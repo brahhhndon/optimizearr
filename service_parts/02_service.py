@@ -486,6 +486,26 @@ class Service:
                     "docs/download-clients.md)")
         return None
 
+    def signals_missing(self):
+        """1.1.3 (FIX-2): what keeps the "Tag dead and unlinked torrents" job from tagging, as one line that says what
+        to turn on and where -> [line], [] when nothing does (the gates qbit_job_apply_hold reads, all of them)"""
+        spec = self.job_spec("qbit-signals")
+        do = []
+        if spec.get("enabled") is not True:
+            do.append("turn on \"Tag dead and unlinked torrents\"")
+        if spec.get("apply") is not True:
+            do.append(f"tick “{APPLY_TICK['qbit-signals'][0].split(' (')[0]}”" + (" on it" if do else
+                      " on the \"Tag dead and unlinked torrents\" job"))
+        out = [f"{sentence(' and '.join(do))} (Settings → Schedule)."] if do else []
+        if self.report_only_on():
+            out.append("Turn Report only off (Settings → General).")
+        if getattr(self, "config_error", None):
+            out.append("Fix the config file first: changes are paused while it has an error.")
+        if not arrtool.qbit_writes_conf(self.cfg or {})["any"]:
+            off = torrent_off_words(self.cfg)
+            out.append(f"{sentence(off[0])}: turn them on at {off[1]}.")
+        return [" ".join(out)] if out else []
+
     def _torrent_job_fix_items(self, add):
         """To fix → torrents: space-pause's held downloads, and qbit-signals' last report (report rows only: the tags
         themselves are the job's, and each run's Undo is listed with the other qBittorrent changes)"""
@@ -504,7 +524,7 @@ class Service:
                 f"since {self._ago(min((str(v.get('at') or '') for v in held.values() if isinstance(v, dict)), default=''))}"
                 + (f" · {last.get('message')}" if last.get("message") else ""),
                 # H5: the button is named only where the row has it
-                "Pausing for low space starts them again once free space is back above its limit. "
+                "Free some space: pausing for low space starts them again once it is back above its limit. "
                 + ("Start the torrents paused for low space… starts them now (turning that pause off leaves them "
                    "stopped)." if arrtool.qbit_writes_conf(self.cfg or {})["any"] else
                    "To start them sooner, start them in the torrent client: there is no Start button here while "
@@ -515,6 +535,15 @@ class Service:
         sg = load(arrtool.SIGNALS_STATE)
         last = sg.get("last") if isinstance(sg.get("last"), dict) else {}
         rows = [r for r in last.get("rows") or [] if isinstance(r, dict)] if isinstance(last.get("rows"), list) else []
+        missing = self.signals_missing()
+        # 1.1.3 (FIX-2): what is really missing, each named with its place; the job's name in quotes, never read as a
+        # verb; no place inside brackets inside brackets (D8)
+        sig_fix = ((f"{missing[0]} Until then the \"Tag dead and unlinked torrents\" job only lists these. "
+                    if missing else "Filter by the tag in the torrent client and decide there. The \"Tag dead and unlinked "
+                    "torrents\" job adds it by itself. ") + "A tag changes nothing else."
+                   + ("" if not missing else " Once tagged, filter by the tag in the torrent client and decide there.")
+                   + "".join(f" {arrtool.DL_CLIENT_LABELS[c]} has no tags, so its torrents are only listed here."
+                             for c in ("deluge", "rtorrent") if isinstance((self.cfg or {}).get(c), dict)))
         for k in arrtool.SIGNAL_KINDS:
             rs = [r for r in rows if r.get("signal") == k and not r.get("has")]
             if not rs:
@@ -530,17 +559,14 @@ class Service:
                 # H5: the tag's name in quotes, and what the no-hardlink one means
                 # 1.1.2 live review (core-16): the two parts in words, no sum to work out: which get the tag at the
                 # job's next run, and which are still being counted
-                f"as of {self._ago(last.get('at'))}" + (f" · {ready} get the tag “{tag}”" + (
-                    " (no hardlink)" if k == "nohl" else "") + " on the job's next run" if ready else "") +
-                (f" · {wait} still being counted: {'it is' if wait == 1 else 'they are'} tagged once seen "
+                f"as of {self._ago(last.get('at'))}" + (
+                    f" · {ready} {'get' if not missing else 'would get'} the tag “{tag}”" + (
+                        " (no hardlink)" if k == "nohl" else "") + (" on the job's next run" if not missing else "")
+                    if ready else "") +
+                (f" · {wait} still being counted: {'it' if wait == 1 else 'they'} "
+                 + (("is" if wait == 1 else "are") if not missing else "would be") + " tagged once seen "
                  + (f"{checks} runs in a row" if checks else "a few runs in a row") if wait else ""),
-                # the job's name in quotes, never read as a verb; no place inside brackets inside brackets (D8)
-                ("The \"Tag dead and unlinked torrents\" job tags these once it is on (Settings → Schedule) and %s "
-                 "buttons are on (Settings → Integrations). Until then it only reports.%s A tag changes nothing else: "
-                 "filter by it in the torrent client and decide there." % (
-                     "qBittorrent's" if torrent_off_words(self.cfg)[1] == QBIT_SWITCH_WHERE else "the client's",
-                     "".join(f" {arrtool.DL_CLIENT_LABELS[k]} has no tags, so its torrents are only listed here."
-                             for k in ("deluge", "rtorrent") if isinstance((self.cfg or {}).get(k), dict)))),
+                sig_fix,
                 # the no-hardlink row's own line, so the advice above is one band for every kind (§9.3); it names
                 # the list that says why, never rows a filtered page may not show (H5)
                 why=["A torrent with no library hardlink is either not imported, imported by copy, or left after an "
@@ -10150,7 +10176,9 @@ class Service:
                 adv = variant_unavailable(n, "Keep", libs_cfg, choices)
                 sv = None
                 if adv:
-                    kw["fix"] += " " + adv[0]
+                    # 1.1.3 (FIX-3): Keep can't be staged there: what can be done first, then why it matters
+                    kw["fix"] = (adv[0] if adv[1] else keep_off_words(n, libs_cfg.get(n))[0]) + " " + \
+                        EFFREFUSE_WHY.format(app=arr_words(v["app"]))
                     sv = {"variant": "Keep", "href": adv[1], "words": adv[2]} if adv[1] else None
                     if not adv[1]:
                         kw["overlay"] = None
@@ -10177,8 +10205,11 @@ class Service:
             sev = arrtool.REVIEW_SEVERITY_WORDS.get(f.get("severity"), "worth a look")
             where = str(f.get("where") or "")
             key = str(f.get("key") or "")
-            fix = f"Change it on {where}" if where.startswith(("Settings", "Setup")) else f"Change it in {where}"
+            # 1.1.3 (FIX-6): a change Settings has no switch for says so; a finding that harms nothing is a note
+            on_page, harmless = where.startswith(("Settings", "Setup")), f.get("harmless") is True
+            fix = f"on {where}" if on_page else f"in the config file only (Settings has no switch for it): {where}"
             fix += f" ({key})." if key and key not in where else "."
+            fix = ("Nothing to do unless you want to change it, " if harmless else "Change it ") + fix
             link = f.get("link") if isinstance(f.get("link"), str) and f["link"].startswith("/") else None
             # the first sentence on the row, the rest a line each (no wall of text)
             said = review_sentences(str(f.get("why") or ""))
@@ -10187,6 +10218,8 @@ class Service:
                      go=("Setup" if link.startswith("/setup") else "Settings") if link else None, kind=sev,
                      why=said[1:] or None,
                      files=[str(x) for x in f.get("items") or []][:100] if isinstance(f.get("items"), list) else None)
+            if harmless:
+                it["info"] = True             # shown, not counted: leaving it as it is costs nothing
             if f.get("items"):
                 it["files_noun"] = f.get("items_noun") if f.get("items_noun") in ("key", "library") else "key"
 
@@ -10215,7 +10248,10 @@ class Service:
                 made.append((str(r["instance"]), kw))
         cut = held_cut_note(min(len(made), HELD_FIX_MAX), len(made))
         for n, kw in made[:HELD_FIX_MAX]:
+            no_ = kw.pop("allow_no", None)
             it_ = add("held", n, kw.pop("ident"), kw.pop("what"), **kw)
+            if no_ and isinstance(it_, dict):
+                it_["allow_no"] = no_         # 1.1.3 (FIX-8): why it takes no Allow an upgrade…
             if cut and isinstance(it_, dict):
                 it_["cut_note"] = cut
             k += 1
@@ -13696,8 +13732,8 @@ class Service:
                 plain_ = queue_reason_words(raw, r.get("instance"))
                 add("queue", r.get("instance"), r.get("downloadId") or r.get("id") or r.get("title"),
                     qname(r), plain_ or raw,
-                    "These finished downloading, but Radarr/Sonarr didn't import them. Import… shows what it would "
-                    "import and asks first. A download without Import… is imported by hand in Radarr/Sonarr (Activity → "
+                    "Press Import…: it shows what it would import and asks first. These finished downloading, but "
+                    "Radarr/Sonarr didn't import them. A download without Import… is imported by hand in Radarr/Sonarr (Activity → "
                     "Queue → Manual Import).",
                     link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks),
                     arr_says=raw if plain_ else None)["qcat"] = "needs_you"
@@ -13710,8 +13746,8 @@ class Service:
                 add("queue", r.get("instance"), "rm:" + str(r.get("downloadId") or r.get("id") or r.get("title")),
                     qname(r), f"Would be removed ({why}): {r.get('detail') or r.get('release') or ''}",
                     # H5: the button each row has (Remove…); a torrent's blocklist one is under More
-                    "Queue cleaning would remove these, but it only reports for now. Remove… on the row takes one "
-                    "out (asks first). For a torrent, Remove and blocklist… under More also stops Radarr/Sonarr grabbing it "
+                    "Press Remove… to take one out (asks first). Queue cleaning would remove these, but it only "
+                    "reports for now. For a torrent, Remove and blocklist… under More also stops Radarr/Sonarr grabbing it "
                     "again, and Radarr/Sonarr searches for another copy.",
                     link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks))["qcat"] = cat
         dj = self.jobs.get("drift") or {}
@@ -13731,9 +13767,9 @@ class Service:
             else:
                 add("drift", None, "live", "A format or score was changed in Radarr/Sonarr by hand",
                     summary_text(dj.get("summary") or ""),
-                    "Nothing is broken: the owner decides whether to keep it. To put the config's version back, Plan "
-                    "it on Changes, then Apply. To keep Radarr/Sonarr's edit, put it in config/overlay.json or stage a "
-                    "score override instead.", cmd=self.cli_line(["plan"]), link="/changes#plan")
+                    "Decide which to keep: to put the config's version back, Plan it on Changes, then Apply. To keep "
+                    "Radarr/Sonarr's edit, put it in config/overlay.json or stage a score override instead. Nothing is "
+                    "broken.", cmd=self.cli_line(["plan"]), link="/changes#plan")
         fl = self.report("fleet") or {}
         for n, v in sorted((fl.get("instances") or {}).items()):
             for h in v.get("health") or []:
@@ -13884,8 +13920,11 @@ class Service:
                 cmd_name = "repair-names" if fx.startswith("repair-names") else "relabel-groups"
                 add("group", n, f"{st}>{fd}", f"{plural(len(rs), 'file')} named …-{fd}, stored as {st or '(nothing)'}",
                     ", ".join(_title(r) for r in rs[:5]) + (" …" if len(rs) > 5 else ""),
-                    "Formats score the stored group, so these score as the wrong group. Relabel… lists each file "
-                    "and asks first. Or run the command: dry run first, add --apply when the list looks right.",
+                    ("Press Relabel…: it lists each file and asks first. Or run the command: dry run first, add "
+                     "--apply when the list looks right."
+                     if f"group:{n}:{st}>{fd}" in relabel else
+                     "Run the command: dry run first, add --apply when the list looks right.")
+                    + " Formats score the stored group, so these score as the wrong group.",
                     cmd=self.cli_line([cmd_name, "--only", n]),
                     gate={"action": RELABEL_POST, "fields": {"row": f"group:{n}:{st}>{fd}"}, "label": "Relabel…"}
                     if f"group:{n}:{st}>{fd}" in relabel else None)
@@ -13920,7 +13959,10 @@ class Service:
                         if legacy and rl else
                         ("Compare it in your player." + nob if legacy else
                          "Compare it in your player. If it looks bad, Replace file… deletes it and searches for a new "
-                         "copy (asks first)."),
+                         "copy (asks first)." if acts else
+                         # 1.1.3 (FIX-4): no Replace file… on this row: why, and what there is instead
+                         "Compare it in your player. No Replace file… here: the audit that listed it didn't say which "
+                         "file it is. Run the audit again (Check again), or open the title."),
                         acts=acts, why=[f"File: {r.get('file')}"] if r.get("file") else None,
                         link=title_href(n, r["item_id"]) if _int(r.get("item_id")) > 0 else None,
                         gate=replace_gate(rid, 1) if rl else None)
@@ -13941,7 +13983,11 @@ class Service:
             # Keep this copy is advised only where the library has a Keep profile
             has_keep = "Keep" in (ovc.get(n) or ())
             # 1.1.1: a Read only library gets no profile from this tool, so no "tick a Keep profile" step there
-            ro = (((self.cfg or {}).get("instances") or {}).get(n) or {}).get("mode") == "protect"
+            inst_ = ((self.cfg or {}).get("instances") or {}).get(n)
+            inst_ = inst_ if isinstance(inst_, dict) else {}
+            ro = inst_.get("mode") == "protect"
+            # 1.1.3 (FIX-3): why Keep this copy is off, by what the library is: "tick one" only where there is a switch
+            k_off = None if has_keep else keep_off_words(n, inst_)
             for r in upgrade_flagged(v):          # a steady climb an older report still flagged: no loop
                 r = dict(r, flags=upgrade_flags(r))
                 sn = upgrade_snooze(n, v.get("app"), r, self.libs(), skipped)
@@ -13958,8 +14004,11 @@ class Service:
                 steps.append(("Keep this copy", None, ": the copy you have stops being replaced.")
                              if has_keep else
                              (LOOP_READ_ONLY_STEP, None, f": {n} is Read only, so Optimizearr sets no profile there. "
-                              f"Set the profile in {arr_word(n)} yourself, or make the library Managed.")
+                              f"Set the profile in {arr_word(n)} yourself"
+                              + ("." if library_is_4k(n, inst_) else ", or make the library Managed."))
                              if ro else
+                             (LOOP_NO_KEEP_STEP, k_off[1] or None, f": {k_off[0]}")
+                             if not str(k_off[1]).startswith("/settings") else
                              ("Settings → Libraries", f"/settings?tab=libraries#lib-{urllib.parse.quote(str(n), safe='-_.')}",
                               f": Keep this copy is off until {n} has a Keep profile: tick one there."))
                 steps.append(("Stop skipping", None, ": lets the upgrade search try it again.")
@@ -13985,6 +14034,8 @@ class Service:
                           overlay={"instance": n, "item": r.get("item"), "title": tname, "year": r.get("year")}
                           if r.get("item") is not None and not r.get("gone_at") else None)
                 it_["steps"] = steps
+                if k_off:
+                    it_["keep_off"] = list(k_off)
                 # 1.1.2 (67): its Hide is for the copy it is about now (the newest import), not the title for good
                 tok = loop_hide_token(r)
                 if tok:
@@ -14021,7 +14072,7 @@ class Service:
             pl_ = placed.get(str(name).lower()) if str(name).lower() not in moves else None
             add("newgroups", None, str(name).lower(), str(name),
                 (f"its grab is named as an AI dub ({ai}): LQ, blocked is picked for you · " if ai else "") + words,
-                "Stage it in a rank, or as LQ, blocked: LQ means low quality, and a blocked group is never "
+                "Stage it in a rank, or as LQ, blocked. LQ means low quality, and a blocked group is never "
                 "grabbed. Or leave it unranked: that is fine, a group nothing ranks scores 0.",
                 link="/changes", go="Open Changes",
                 stage=None if pl_ else (new_group_pick(name, d) or new_group_stage(name, d)) if ai else
@@ -14046,9 +14097,12 @@ class Service:
             if isinstance(r, dict) and not r.get("error"):
                 srcs.append((kind, arrtool.MS_LABEL[kind], r))
         sec_lib = {}                     # (server, its library's name) -> the one arr library it holds
+        lib_sec = {}                     # (server, arr library) -> the names of its libraries there
         for src, _sv, px in srcs:
             for sc_ in px.get("sections") or [] if isinstance(px, dict) and isinstance(px.get("sections"), list) else []:
                 ins_ = _strs(sc_.get("instances")) if isinstance(sc_, dict) else []
+                for x_ in ins_ if isinstance(sc_, dict) and sc_.get("title") else ():
+                    lib_sec.setdefault((src, x_), []).append(str(sc_["title"]))
                 if len(ins_) == 1 and sc_.get("title"):
                     sec_lib[(src, str(sc_["title"]))] = ins_[0]
         ids_by = {}
@@ -14069,15 +14123,14 @@ class Service:
             plex = src == "plex"
             web = ms_web_item_url(src, ((self.cfg or {}).get(src) or {}).get("url")) if not plex else None
             for k, what, fix in (
-                    ("missing", "in {i}, not in {s}", "Scan that {s} library, or check {k}.path_map if many are "
-                                                      "listed."),
+                    ("missing", "in {i}, not in {s}", "In {s}, scan {lib}, or check {k}.path_map if many are listed."),
                     ("stale", "in {s} at a path no app has", MS_STALE_UNSURE),
                     ("unmatched", "unmatched in {s}", "{s} → the item → ⋯ → Fix Match." if plex else
                      "{s} → the item → ⋯ → Identify."),
-                    ("duplicates", "several versions in {s}", "Check which file Radarr/Sonarr keeps. Delete the other in "
+                    ("duplicates", "several versions in {s}", "Check which file Radarr/Sonarr keeps, then delete the other in "
                                                               "Radarr/Sonarr, not in {s}."),
-                    ("watched_lost", "watched before, unwatched now", "A rename may have made {s} create a new item: "
-                                                                      "mark it watched, or check the rename pilot.")):
+                    ("watched_lost", "watched before, unwatched now", "Mark it watched in {s}, or check the rename pilot: "
+                                                                      "a rename may have made {s} create a new item.")):
                 for r in px.get(k) or [] if isinstance(px.get(k), list) else []:
                     if not isinstance(r, dict):
                         continue
@@ -14102,13 +14155,18 @@ class Service:
                         if isinstance(r.get("files"), list) else []
                     item_ = (_int(r.get("id")) if r.get("instance") and _int(r.get("id")) > 0 else
                              title_ids(lib, r.get("title"), r.get("year")) if lib else None)
+                    # 1.1.3 (FIX-7): the media server's own library, named, so the rows of one library share one line
+                    secs_ = [str(r["section"])] if r.get("section") else lib_sec.get((src, str(r.get("instance"))), [])
+                    where_ = (f"the {secs_[0]} library" if len(secs_) == 1 else
+                              f"its library ({' or '.join(secs_[:4])})" if secs_ else "its library")
+                    racts = (plex_refresh_acts(r.get("rk"), name) if src == "plex" and (self.cfg or {}).get("plex")
+                             else ms_refresh_acts(src, r.get("rk"), name) if (self.cfg or {}).get(src) else None)
                     it = add("plex", lib, hashlib.sha1(ident.encode()).hexdigest()[:16], name,
                         what.format(i=r.get("instance") or "an app", s=sv) +
-                        (f": {r['path']}" if r.get("path") else "") + sect, fix.format(s=sv, k=src),
+                        (f": {r['path']}" if r.get("path") else "") + sect, fix.format(s=sv, k=src, lib=where_, btn=MS_REFRESH_NOTE.format(s=sv) if racts else ""),
                         why=[f"File: {x}" for x in fl[:2]] if fl and len(fl) <= 2 else None,
                         files=fl if len(fl) > 2 else None,
-                        acts=plex_refresh_acts(r.get("rk"), name) if src == "plex" and (self.cfg or {}).get("plex")
-                        else ms_refresh_acts(src, r.get("rk"), name) if (self.cfg or {}).get(src) else None,
+                        acts=racts,
                         link=title_href(lib, item_) if item_ else "/media" if src != "plex" else None,
                         go="Open the title" if item_ else None,
                         ext=[(f"Open in {sv}", web(r["rk"]))] if web and k == "unmatched" and
@@ -14138,7 +14196,7 @@ class Service:
             add("plex", None, f"datefix-unticked:{srv}:{hashlib.sha1(title.lower().encode()).hexdigest()[:12]}",
                 f"{title} is fed by {', '.join(feeds)} but not ticked for {sv_}'s date fix",
                 f"The date fix puts back the original added dates only in the {sv_} libraries ticked on its card, "
-                "and this one isn't.", "Add it? Tick it on the card and press Save libraries…. Or leave it out on "
+                "and this one isn't.", "Tick it on the card and press Save libraries…, or leave it out on "
                 "purpose and hide this row.",
                 link=f"/settings?tab=integrations&open={srv}#int-{srv}-libs", go=f"{sv_}'s libraries")
         tr = self.report("trash") or {}
@@ -14174,7 +14232,7 @@ class Service:
         for r in dw.get("rows") or [] if isinstance(dw.get("rows"), list) else []:
             if isinstance(r, dict):
                 add("dict", None, f"{r.get('kind')}:{str(r.get('group')).lower()}", str(r.get("group")),
-                    rank_named_note(r), "Decide: stage the move on the Ladder (the button fills it in; then plan "
+                    rank_named_note(r), "Stage the move on the Ladder (the button fills it in; then plan "
                     "and apply it on Changes), or Hide it here.", link="/dict", stage=dict_stage(r),
                     why=["Also listed under Differences from TRaSH."] if str(r.get("group")).lower() in in_trash
                     else None)
@@ -14197,10 +14255,10 @@ class Service:
                     f"searched {r.get('streak')} times with nothing grabbed"
                     + (": " + "; ".join(str(x[0] if isinstance(x, list) else x) for x in r.get("near") or [])
                        if r.get("near") else ""),
-                    ("The upgrade search has stopped trying it for now. Unmonitor it (asks first), stage Keep this "
-                     "copy, or change its profile. Press Stop skipping to let it be tried again." if sn and sn.get("snoozed")
-                     else "It may not exist at this quality: unmonitor it (asks first), press Skip in upgrade "
-                     "search, or change its profile."),
+                    ("Unmonitor it (asks first), stage Keep this copy, or change its profile: the upgrade search has "
+                     "stopped trying it for now. Press Stop skipping to let it be tried again." if sn and sn.get("snoozed")
+                     else "Unmonitor it (asks first), press Skip in upgrade search, or change its profile: it may not "
+                     "exist at this quality."),
                     link="/search", acts=acts, snooze=sn,
                     overlay=dict(zip(("instance", "item"), key_item(r.get("key")))) if key_item(r.get("key"))[0]
                     else None)
@@ -14238,7 +14296,16 @@ class Service:
         for it in items:
             if it["area"] in FIX_AREA_GATES:
                 it["refuses"] = {k: gate_refusal(it, k, tables) for k in FIX_AREA_GATES[it["area"]]}
+        waits = self._waiting_rows(items, tables)
         items = fix_group_rows(items, self.cfg, lambda it: self._fix_row_state(it, now, seen_))
+        if self.sweep_job_on():
+            # 1.1.3 (FIX-5): every file marked, and the search that replaces them on: a note, not something to do. A
+            # group row is one only when each of its titles waits
+            for it in items:
+                if it["id"] in waits and not it.get("grouped"):
+                    it["info"] = True
+                elif it.get("members") and all(m in waits for m in it["members"]):
+                    it["info"], it["fix"] = True, LANG_MARKED_FIX.format(it="their files", waits=LANG_MARKED_WAITS)
         for it in items:
             it["gkey"] = fix_group_key(it)
         return items
@@ -14304,6 +14371,40 @@ class Service:
             except OSError:
                 pass                     # the move is still in memory; the next save writes it
 
+    def _waiting_rows(self, items, tables):
+        """1.1.3 (FIX-5): the Audio language, Dubbed, Foreign-language and Encodes far smaller rows whose every file
+        carries the low score an earlier Let the upgrade search replace… gave it, by either check's report (the import
+        check and the subtitle check may be of different ages) -> their ids. Each says the same: it waits for the
+        upgrade search, so no replace button, and its search is not the main one (link_first)"""
+        ic = (self.report("import-check") or {}).get("instances")
+        marked = {(n, r.get("file_id")) for n, v in (ic.items() if isinstance(ic, dict) else ()) if isinstance(v, dict)
+                  for r in (v.get("rows") if isinstance(v.get("rows"), list) else ()) if isinstance(r, dict)
+                  and str(r.get("group") or "").strip().upper() in TOOL_LABELS}
+        out = set()
+        for it in items:
+            if it["area"] not in ("language", "dubbed", "subs", "size") or it.get("filed"):
+                continue
+            m = it.get("marked")
+            ts = [t for t in ((tables.get(k) or {}).get(it["id"]) for k in ("replabel", "realow")) if t]
+            fids = [e[0] for e in it.get("sub_files") or ()]
+            if not ((isinstance(m, list) and 0 < _int(m[1]) <= _int(m[0]))
+                    or any(t.get("all_marked") and not t.get("more") for t in ts)
+                    or (fids and all((it["library"], f) in marked for f in fids)
+                        and not any(t.get("more") for t in ts))):
+                continue
+            out.add(it["id"])
+            n = _int(m[1]) if isinstance(m, list) else len(fids) or 1
+            it["fix"] = LANG_MARKED_FIX.format(it="its file" if n == 1 else "its files",
+                                               waits=LANG_MARKED_WAITS if self.sweep_job_on() else LANG_MARKED_OFF)
+            it.pop("gate", None)
+            ident = it["id"].split(":", 2)[2]
+            if not it.get("link") and self._act_ok(it["library"]) and re.match(r"^[1-9]\d{0,8}\Z", ident):
+                it["link"], it["go"] = title_href(it["library"], int(ident)), "Open the title"
+            if it.get("link"):
+                it["link_first"] = True
+            it["why"] = [w.replace(DUB_COUNTED_THERE, ".") for w in _strs(it.get("why"))] or None
+        return out
+
     def _fold_dubbed_into_language(self, items):
         """a movie both Audio language (a problem) and Dubbed (a suggestion) list: the Dubbed row says so, gets the
         language row's buttons too, and isn't counted again (one number per thing). Only beside a live language row
@@ -14332,7 +14433,7 @@ class Service:
                 continue
             # N3: the two checks agree about this movie: it is counted once (there), and this row says so
             it["why"] = ["Also under Audio language (Problems), from the import check: the two checks agree about "
-                         "the same movie, so it is counted once, there."] + _strs(it.get("why"))
+                         "the same movie" + DUB_COUNTED_THERE] + _strs(it.get("why"))
             # both rows' buttons, each once: the Dubbed row's Interactive Search first, as its advice says, and
             # Search now from the language row under More (round 26, D7)
             acts, seen = [], set()
@@ -14467,7 +14568,7 @@ class Service:
             fix = LANG_MARKED_FIX.format(it="its file" if marked == 1 else "its files",
                                          waits=LANG_MARKED_WAITS if self.sweep_job_on() else LANG_MARKED_OFF)
         elif kind == "first":
-            fix = LANG_FIRST_PLAIN_LEAD + fix       # V5: says how it differs from the legacy block's
+            fix += LANG_FIRST_PLAIN_NOTE            # V5: says how it differs from the legacy block's
         rw = (realow or {}).get(f"language:{n}:{ident}") if kind == "first" and not gate else None
         realow_n = 0
         if rw and rw["ok"]:
@@ -14530,9 +14631,9 @@ class Service:
                 area="import", lib=n, ident=f"season:{key}:{season}",
                 what=f"{title_words(r0.get('title'), None, season)} · {len(rows)} episodes",
                 detail=f"all {len(rows)} run {run}; Sonarr lists the series at {said} min per episode",
-                fix=(f"These {len(rows)} episodes of this season all run {run}, while Sonarr lists the series at "
-                     f"{said} min per episode: they are probably fine and the series' runtime is what's off (a show "
-                     "whose later seasons run shorter, or a wrong runtime in Sonarr). Play one to the end. If they are "
+                fix=(f"Play one to the end. These {len(rows)} episodes of this season all run {run}, while Sonarr lists "
+                     f"the series at {said} min per episode: they are probably fine and the series' runtime is what's "
+                     "off (a show whose later seasons run shorter, or a wrong runtime in Sonarr). If they are "
                      "whole, Hide this for good; if one stops early, its title page has Replace file… for that "
                      "episode."),
                 link=title_href(n, r0["item_id"]) if _int(r0.get("item_id")) > 0 else None,
@@ -14636,15 +14737,15 @@ class Service:
             if tags:
                 add("tags", n, "unused", f"{n}: {plural(len(tags), 'tag')} nothing uses",
                     ", ".join(str(t.get("label")) for t in tags[:40]) + (" …" if len(tags) > 40 else ""),
-                    "No title, delay or release profile, indexer, download client, import list, notification or "
-                    "auto-tag uses them. Delete the ones you don't need in Radarr/Sonarr (Settings → Tags). This page never "
-                    "deletes a tag.", arr_path="/settings/tags")
+                    "Delete the ones you don't need in Radarr/Sonarr (Settings → Tags). No title, delay or release "
+                    "profile, indexer, download client, import list, notification or auto-tag uses them. This page "
+                    "never deletes a tag.", arr_path="/settings/tags")
             for x in v.get("seasons") or [] if isinstance(v.get("seasons"), list) else []:
                 if not isinstance(x, dict):
                     continue
                 add("seasons", n, f"season:{_int(x.get('id'))}", _title(dict(x, season=None)), str(x.get("why") or ""),
-                    "Sonarr won't grab the next season of this continuing series by itself. If you still watch it, "
-                    "set Monitor New Seasons to All (or monitor the latest season) on the series in Sonarr"
+                    "If you still watch it, set Monitor New Seasons to All (or monitor the latest season) on the series "
+                    "in Sonarr. It won't grab the next season of this continuing series by itself"
                     + (f". {plural(_int(x.get('plays')), 'play')} so far." if _int(x.get("plays")) else "."),
                     arr_path=f"/series/{x['slug']}" if re.match(r"^[a-z0-9-]{1,200}\Z", str(x.get("slug") or ""))
                     else None)
@@ -14665,8 +14766,8 @@ class Service:
                     f"{_int(x.get('never_watched'))} never watched ({_num_txt(x.get('never_watched_gb'))} GB); "
                     f"{_int(x.get('leaving_soon'))} went to Leaving Soon, {_int(x.get('deleted'))} deleted there, "
                     f"{_int(x.get('gone'))} gone" + (f". Biggest unwatched: {sample}" if sample else ""),
-                    "Few of its titles get watched: consider a stricter list (minimum rating, fewer items), turning "
-                    "off its automatic add, or Leaving Soon rules for its tag. Nothing is changed from here.",
+                    "Make the list stricter (minimum rating, fewer items), turn off its automatic add, or set Leaving "
+                    "Soon rules for its tag: few of its titles get watched. Nothing is changed from here.",
                     arr_path="/settings/importlists")
             at = [x for x in v.get("anime_type") or [] if isinstance(x, dict)] \
                 if isinstance(v.get("anime_type"), list) else []
@@ -14677,8 +14778,8 @@ class Service:
                 it = add("setup", n, "anime-type", f"{n}: {plural(len(at), 'series', 'series')} that look like anime "
                          f"set to {'Standard' if all(str(x.get('type')) == 'standard' for x in at) else 'Standard or Daily'}",
                          ", ".join(f"{_title(x)} ({x.get('why')})" for x in at[:40]) + (" …" if len(at) > 40 else ""),
-                         "Sonarr numbers a Standard series' episodes by season, so anime releases numbered by absolute "
-                         "episode may not import. If a series is anime, set its Series Type to Anime in Sonarr (Edit). "
+                         "If a series is anime, set its Series Type to Anime in Sonarr (Edit). Sonarr numbers a Standard "
+                         "series' episodes by season, so anime releases numbered by absolute episode may not import. "
                          "Nothing is changed from here.",
                          files=[{"text": _title(x), "note": x.get("why"),
                                  "href": title_href(n, x["id"]) if _int(x.get("id")) > 0 and self._act_ok(n) else None,
@@ -14696,16 +14797,16 @@ class Service:
             if prof:
                 add("setup", un, f"pair:{hn}:profile", f"{un} / {hn}: {plural(len(prof), 'title')} with profiles "
                     "that don't fit the library", f"{_int(c.get('both'))} titles are in both",
-                    "A title in the 4K library whose profile stops at 1080p, or one in the 1080p library whose profile "
-                    "allows 2160p, ends up with the same file twice or the wrong one. Change the profile in Radarr/Sonarr. "
+                    "Change the profile in Radarr/Sonarr. A title in the 4K library whose profile stops at 1080p, or one "
+                    "in the 1080p library whose profile allows 2160p, ends up with the same file twice or the wrong one. "
                     "Nothing is changed from here.", files=[f"{_title(x)} · {x.get('why')}" for x in prof][:200])
             for side, other, k in ((un, hn, "uhd_only"), (hn, un, "hd_only")):
                 rows = [x for x in p.get(k) or [] if isinstance(x, dict)] if isinstance(p.get(k), list) else []
                 if rows:
                     add("setup", side, f"pair:{hn}:{k}", f"{side}: {plural(_int(c.get(k)) or len(rows), 'title')} "
                         f"not in {other}", "A report: in one library of the pair only",
-                        "Often on purpose (no 4K release, or 4K only for some titles). Add the ones you want in the "
-                        "other library from there. Nothing is changed from here.",
+                        "Add the ones you want in the other library from there. It is often on purpose (no 4K release, "
+                        "or 4K only for some titles). Nothing is changed from here.",
                         files=[_title(x) for x in rows][:200])
 
     def _subscore_fix_items(self, add, sa, bz_url):
@@ -14738,7 +14839,7 @@ class Service:
                     f"lowest {_num_txt(r.get('score'))}% (under {_num_txt(v.get('min_score'))}%){eps}; "
                     f"{'/'.join(_strs(r.get('languages'))) or '?'}"
                     + (f" from {'/'.join(_strs(r.get('providers')))}" if _strs(r.get("providers")) else ""),
-                    ("Search subtitles (Bazarr still wants one for this title), or open it in Bazarr and pick a "
+                    ("Press Search subtitles (Bazarr still wants one for this title), or open it in Bazarr and pick a "
                      "better match by hand.") if acts else
                     "Open it in Bazarr and search manually for a better match (a low score is often the wrong "
                     "release's timing); Bazarr's upgrade setting replaces it on its own when it finds a better one.",
@@ -14791,7 +14892,7 @@ class Service:
                 if r.get("dub"):
                     it = add("dubbed", n, f"{r.get('id')}", name,
                              f"{orig}, but the audio is {audio_w}{files}; subtitles in the file: {subs_w}",
-                        "Replace the file: Interactive Search, then Grab a release in the original language (avoid "
+                        "Press Interactive Search, then Grab a release in the original language (avoid "
                              "MULTI, FRENCH, RUS…). Radarr/Sonarr swaps the old file out when the new one imports. If the "
                              "audio tag looks odd (cpe, und), play it first: the label may be wrong.",
                              arr_path=page_, acts=acts, why=more_s)
@@ -14824,11 +14925,11 @@ class Service:
                     f"{subs_w}" + ("; " + SUBS_UNCHECKED if blind else
                                    f"; {un} of them not checked for a subtitle file" if un else
                                    "; no subtitle file beside the video" if not v.get("bazarr") else ""),
-                    ("Search subtitles (Bazarr looks for this title now). If Bazarr finds nothing, use "
+                    ("Press Search subtitles (Bazarr looks for this title now). If Bazarr finds nothing, use "
                      "Interactive Search for a release with subtitles built in.") if ext else
                     SUBS_UNCHECKED_FIX if blind else
-                    ("No Bazarr covers this library: use Interactive Search in Radarr/Sonarr for a release with subtitles "
-                     "in your language, or add a Bazarr for it (one Bazarr follows one Radarr and one Sonarr)."),
+                    ("Use Interactive Search in Radarr/Sonarr for a release with subtitles in your language, or add a "
+                     "Bazarr for this library: none covers it (one Bazarr follows one Radarr and one Sonarr)."),
                     arr_path=page_, ext=ext, acts=acts, why=more_s)
                 if isinstance(it, dict) and blind:
                     it["info"] = True             # not known to lack one: shown, not counted
@@ -14854,7 +14955,7 @@ class Service:
                 if isinstance(pv, dict):
                     add("subs", name, f"p:{pv.get('name')}", f"Bazarr provider {pv.get('name')}",
                         f"{pv.get('status')}" + (f" (retry {pv.get('retry')})" if pv.get("retry") else ""),
-                        "Usually clears itself. If it stays, check the provider's account in Bazarr.")
+                        "Nothing to do yet: it usually clears itself. If it stays, check the provider's account in Bazarr.")
         rq = self.report("requests") or {}
         unreleased = collections.OrderedDict()     # library -> the requests not out yet: one line, nothing to do
         for r in rq.get("requests") or [] if isinstance(rq.get("requests"), list) else []:
@@ -14875,7 +14976,8 @@ class Service:
                 blocker + f" · requested {r.get('created') or '?'}"
                 + (f" by {r['requested_by']}" if r.get("requested_by") else ""),
                 REQUEST_APPROVAL_FIX if approval else
-                "Act on the reason shown. The Why not page has the upgrade search's detail for a title in an app.",
+                ("Press Why not for the upgrade search's detail, then act on the reason shown." if ins else
+                 "Act on the reason shown in Seerr: no app here has this title."),
                 link="/why-not?title=" + urllib.parse.quote(title) if ins and not approval else None,
                 ext=[("Open in Seerr", seerr_url.rstrip("/") + "/requests")]
                 if approval and seerr_url.startswith(("http://", "https://")) else None)
@@ -14892,8 +14994,8 @@ class Service:
         fixes = {"paused": "Resume SABnzbd once there is room (it pauses itself when its disk is low).",
                  "failed": "Check the server/provider in SABnzbd; Radarr/Sonarr will try another release.",
                  "not_imported": "Open Radarr/Sonarr's Activity → Queue or import it by hand (Manual Import).",
-                 "arr_stuck": "Radarr/Sonarr → Activity → Queue: the item's message says what blocks the import.",
-                 "setting": "SABnzbd → Config → Switches → Direct Unpack."}
+                 "arr_stuck": "Open Radarr/Sonarr's Activity → Queue: the item's message says what blocks the import.",
+                 "setting": "Change it in SABnzbd: Config → Switches → Direct Unpack."}
         for f in us.get("findings") or [] if isinstance(us.get("findings"), list) else []:
             if isinstance(f, dict) and f.get("kind") != "unpacking":     # waiting to unpack: nothing to fix yet
                 txt = str(f.get("text") or "")
@@ -14974,15 +15076,19 @@ class Service:
                     acts.append(dict(base, do="unmonitor", label=f"Unmonitor in {ci}…"))
             add("storage", None, f"dup:{d.get('app')}:{d.get('id')}", _title(d),
                 "in " + ", ".join(f"{c.get('instance')} ({gb_words(c.get('gb'))})" for c in cps),
-                "Keep one copy: Delete the other copy here (asks first), or in its app "
-                "(the title → Delete, with its files). Deleting it here also unmonitors it in its app.", acts=acts)
+                ("Keep one copy: Delete the other copy here (asks first), or in its app (the title → Delete, with its "
+                 "files). Deleting it here also unmonitors it in its app." if any(a["do"] == "delete-file" for a in acts)
+                 else "Keep one copy: delete the other in its app (the title → Delete, with its files). Unmonitor here "
+                 "only stops it being upgraded." if acts else
+                 "Keep one copy: delete the other in its app (the title → Delete, with its files)."), acts=acts)
         fs = st.get("fs") if isinstance(st.get("fs"), dict) else {}
         for k, what, fix in (
                 ("untracked", "no app this tool reads owns this file",
                  "Check first: it may belong to a library this tool doesn't read. If not, it is a leftover from a failed "
                  "move or rename: import it with Radarr/Sonarr's Manual Import, or delete it by hand."),
                 ("not_linked", "library file and torrent copy are separate files (disk used twice)",
-                 "Normal for an import made before hardlinks worked: once the torrent stops seeding, " + REMOVE_ASKS)):
+                 "Once the torrent stops seeding, " + REMOVE_ASKS + " Normal for an import made before hardlinks "
+                 "worked.")):
             rows = [r for r in fs.get(k) or [] if isinstance(r, dict) and r.get("path")] \
                 if isinstance(fs.get(k), list) else []
             # files in one title's folder are one row: 30 stray episodes of a show are one decision, not 30
@@ -15022,7 +15128,7 @@ class Service:
                     codes = collections.Counter(str(r.get("why_code")) for r in rs if r.get("why_code"))
                     if codes and codes.most_common(1)[0][0] not in ("mounts", "fs"):
                         row_fix = "Once the torrent stops seeding, " + REMOVE_ASKS
-                    row_fix = hardlink_why_text(rs) + row_fix
+                    row_fix += hardlink_why_text(rs)
                 # a file in a library's root folder that the library doesn't list says so by name (round 26, D8)
                 what_ = what
                 if k == "untracked" and libs:
@@ -15055,7 +15161,7 @@ class Service:
                       "year": r.get("year")}
                 add("watch", r.get("instance"), f"rule:{_int(r.get('rule_index'))}:{r.get('id')}", _title(r),
                     f"your rule {name}: {gb_words(r.get('gb'))}, {gb_words(r.get('gbh'), 'GB/h')}, played {plural(r.get('plays'), 'time')}, "
-                    f"{seen}", f"Matches your rule {name}: stage it as {v}, alone or with the rule's Stage button.",
+                    f"{seen}", f"Stage it as {v}, alone or with the rule's Stage button: it matches your rule {name}.",
                     overlay=ov, kind=f"rule: {name}",
                     rule={"name": name, "variant": v} if r.get("stageable") else None)
                 continue
@@ -15193,9 +15299,8 @@ class Service:
             add("torrents", None, "seed-value", f"{plural(len(low), 'finished torrent')} earn little for their space",
                 f"{gb(low)} GB idle {arrtool.SEED_IDLE_DAYS}+ days, uploading under "
                 f"{arrtool.SEED_LOW_PER_GB_MONTH:g} GB per GB a month",
-                "A report: check the tracker's rules (hit-and-run, minimum seeding) before removing any in the "
-                "torrent client. "
-                "Nothing here is changed.",
+                "Check the tracker's rules (hit-and-run, minimum seeding) before removing any in the torrent client. "
+                "This is a report: nothing here is changed.",
                 files=[f"{r.get('name')} · {r.get('tracker') or '-'} · {_num(r.get('size')) / 1e9:.1f} GB · "
                        f"{_num(r.get('per_gb_month')):.3f} GB uploaded per GB a month · idle {_num(r.get('idle_days')):.0f} days"
                        for r in low][:200])
@@ -15209,7 +15314,7 @@ class Service:
                               **cl)] if r.get("files_ok") else [])
             add("torrents", r.get("category"), f"unreg:{r['hash']}", str(r.get("name") or r["hash"]),
                 f"tracker: {r.get('message') or 'unregistered'}" + (f"; {r['why']}" if r.get("why") else ""),
-                "The tracker dropped it: remove it (with its files only where nothing else uses them)." + off + offc([r]),
+                "Remove it (with its files only where nothing else uses them): the tracker dropped it." + off + offc([r]),
                 acts=acts)
         outs = [r for r in cand.get("unreg_outages") or [] if isinstance(r, dict)] \
             if isinstance(cand.get("unreg_outages"), list) else []
@@ -15226,7 +15331,8 @@ class Service:
             add("torrents", None, "unreg-waiting", f"{plural(len(wait), 'torrent')} newly unregistered",
                 f"waiting {plural(_int(qc.get('unregistered_wait_hours')), 'hour')} before Remove is offered "
                 "(qbit_writes.unregistered_wait_hours)",
-                "A tracker sometimes says unregistered for a few hours and then works again, so Remove waits.",
+                "Nothing to do yet: a tracker sometimes says unregistered for a few hours and then works again, so "
+                "Remove waits.",
                 files=names(wait))
         for k, what, fix, do, label in (
                 ("skip_files", "with sample, .nfo, .exe or other files to skip", "Skip them: the torrent client stops "
@@ -15256,7 +15362,7 @@ class Service:
                 srv_w = (" in " + " + ".join(arrtool.client_label(x, many) for x in srv)) if many else ""
                 add("torrents", None, f"undo:{b}", f"Changed from this page: {arrtool.QBIT_WORDS.get(sorted(kinds)[0])}",
                     f"{plural(len(rs), 'torrent')}{srv_w} on {b[2:6]}-{b[6:8]}-{b[8:10]} {b[10:12]}:{b[12:14]} ({b})",
-                    "Undo puts it back as it was (asks first).",
+                    "Nothing to do, unless you want it back: Undo puts it back as it was (asks first).",
                     acts=[{"do": "qbit-undo", "target": b, "label": "Undo…"}], files=[str(q.get("name")) for q in rs][:100])
             cut_off = collections.OrderedDict()   # sent, but the run stopped before it heard back: no Undo offered
             for e, q in arrtool.journal_rows(jdir, "qbit", days=15, interrupted=True):
@@ -15264,8 +15370,8 @@ class Service:
                     cut_off.setdefault(q["batch"], []).append(q)
             for b, rs in cut_off.items():
                 add("torrents", None, f"unknown:{b}", "A torrent client change from this page may not have finished",
-                    f"{plural(len(rs), 'torrent')} in {b}", "The run stopped before the torrent client answered, so it "
-                    "is unknown whether the change was made. Check these torrents in the client; Undo is not offered "
+                    f"{plural(len(rs), 'torrent')} in {b}", "Check these torrents in the client. The run stopped before "
+                    "the torrent client answered, so it is unknown whether the change was made, and Undo is not offered "
                     "for them.", files=[str(q.get("name")) for q in rs][:100])
         # mover-pause: the torrents it stopped for the Unraid mover and still holds (it starts them itself once the
         # mover is done; Start the torrents paused for the mover… starts them now)
@@ -15280,8 +15386,9 @@ class Service:
             add("torrents", None, "mover-pause", f"{plural(len(held), 'torrent')} stopped for the Unraid mover",
                 f"since {self._ago(min((str(v.get('at') or '') for v in held.values() if isinstance(v, dict)), default=''))}"
                 + (f" · {last.get('message')}" if last.get("message") else ""),
-                "Pausing for the mover starts them again once the mover is done (or after its longest hold, "
-                "max_pause_hours in the config file). Start the torrents paused for the mover… starts them now." + off,
+                "Nothing to do: pausing for the mover starts them again once the mover is done (or after its longest hold, "
+                "max_pause_hours in the config file)." + (" Start the torrents paused for the mover… starts them now."
+                                                         if on else "") + off,
                 acts=[{"do": "qbit-mover-resume", "target": "mover", "label": "Start the torrents paused for the mover…"}] if on else None,
                 files=[str(v.get("name") or h) for h, v in sorted(held.items()) if isinstance(v, dict)][:200])
         self._torrent_job_fix_items(add)
@@ -15293,7 +15400,7 @@ class Service:
             add("storage", None, "orphan:" + arrtool.quarantine_id(o["path"]), os.path.basename(o["path"]),
                 f"{gb_words(o.get('gb'))}, {o.get('age_days')} days old · in a torrent folder, no torrent has it" +
                 (" (hardlinked: the library may still use it)" if o.get("hardlinked") else ""),
-                "Left behind by a removed torrent. Check it, then quarantine it (a file) or delete it by hand.",
+                "Check it, then quarantine it (a file) or delete it by hand: it was left behind by a removed torrent.",
                 kind="orphaned in a torrent folder", path=short_path(o["path"]),
                 acts=self._quarantine_acts([o["path"]]) if o.get("file") and not o.get("hardlinked") else None)
         if qr["enabled"]:
@@ -15324,8 +15431,8 @@ class Service:
                 add("decode", n or None, f"chk:{_int(r.get('file'))}:"
                     f"{hashlib.sha1(str(r.get('path')).encode()).hexdigest()[:8]}", _title(r),
                     f"couldn't check ({str(r.get('kind') or 'unknown').replace('_', ' ')}): {r.get('error') or ''}",
-                    "ffprobe could not finish reading it, which says nothing certain about the file. The next run tries "
-                    "again. Play it to check.", path=short_path(str(r.get("path") or "")),
+                    "Play it to check: ffprobe could not finish reading it, which says nothing certain about the file. "
+                    "The next run tries again.", path=short_path(str(r.get("path") or "")),
                     acts=[{"instance": n, "item": str(_int(r["item"])), "title": _title(r)[:200], "do": "refresh",
                            "label": "Rescan files"}] if self._act_ok(n) and _int(r.get("item")) > 0 and r.get("app") != "lidarr"
                     else None)
@@ -15334,8 +15441,8 @@ class Service:
                 # Lidarr is read-only here: no Delete or Refresh button, the fix is made in Lidarr
                 add("decode", n or None, f"{_int(r.get('file'))}:{hashlib.sha1(str(r.get('path')).encode()).hexdigest()[:8]}",
                     _title(r), f"{str(r.get('kind') or 'fails').replace('_', ' ')}: {r.get('error') or ''}",
-                    "ffprobe can't read this track cleanly: it is likely corrupt or cut short. Lidarr is only read "
-                    "here: delete the track in Lidarr and search for the album again, or play it to check.",
+                    "Play it to check, or delete the track in Lidarr and search for the album again: ffprobe can't read "
+                    "it cleanly, so it is likely corrupt or cut short. Lidarr is only read here.",
                     path=short_path(str(r.get("path") or "")))
                 continue
             if self._act_ok(n) and _int(r.get("item")) > 0 and _int(r.get("file")) > 0:
@@ -15346,8 +15453,9 @@ class Service:
                         dict(base, do="refresh", label="Rescan files")]
             add("decode", n or None, f"{_int(r.get('file'))}:{hashlib.sha1(str(r.get('path')).encode()).hexdigest()[:8]}",
                 _title(r), f"{str(r.get('kind') or 'fails').replace('_', ' ')}: {r.get('error') or ''}",
-                "ffprobe can't read it cleanly: it is likely corrupt or cut short. Delete it and search for another "
-                "copy (asks first), or play it to check. The next scan checks the new file first.",
+                ("Play it to check, or press Replace file… to delete it and search for another copy (asks first)." if acts
+                 else "Play it to check, or replace it in its app.")
+                + " ffprobe can't read it cleanly: it is likely corrupt or cut short. The next scan checks the new file first.",
                 path=short_path(str(r.get("path") or "")), acts=acts or None)
 
         for r in ig.get("replacements") or [] if isinstance(ig.get("replacements"), list) else []:
@@ -15356,9 +15464,9 @@ class Service:
             n = str(r.get("instance") or "")
             add("decode", n or None, f"repl:{_int(r.get('item'))}:{_int(r.get('season'))}:{_int(r.get('at'))}",
                 _title(r), "the new copy fails to decode too",
-                "A file that failed was deleted and searched for again, and the copy that came in fails as well. The "
-                "same release (or a bad upload of it) may have been grabbed again: look at the title's history and "
-                "pick another release.", path=short_path(str(r.get("old_path") or "")))
+                "Look at the title's history and pick another release. A file that failed was deleted and searched for "
+                "again, and the copy that came in fails as well: the same release (or a bad upload of it) may have "
+                "been grabbed again.", path=short_path(str(r.get("old_path") or "")))
 
     def quarantine_undo_batches(self):
         """{batch id: {"files", "bytes", "dsts"}} of the quarantine moves Move back… can still take back: the same

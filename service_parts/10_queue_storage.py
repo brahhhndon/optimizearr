@@ -827,27 +827,27 @@ def variant_unavailable(n, want, libs, ov):
         return None
     mode = inst.get("mode")
     if mode == "protect":
-        return (f"{n} is Read only, so nothing is staged for it: Keep and Efficient are for Managed libraries.",
+        return (f"Nothing to stage here: {n} is Read only. Keep and Efficient are for Managed libraries.",
                 "", "", "Read only library")
     if library_is_4k(n, inst):
-        return (f"{n} is a 4K library: it gets no Efficient or Keep copy, so there is nothing to stage here.",
+        return (f"Nothing to stage here: {n} is a 4K library, which gets no Efficient or Keep copy.",
                 "", "", "4K library: no Keep or Efficient copy")
     if mode == "addon":
         # arrtool builds only the language guards (and a pack's formats) for an add-on library: no variant profile,
         # no title moves, whatever its features list
         kind = {"uhd": "Managed (4K)", "anime": "Managed (anime)"}.get(inst.get("pack"), MODE_WORDS["addon"])
-        return (f"{n} is {kind}: this tool builds no Keep or Efficient copy there, so there is nothing to stage. "
-                "Keep and Efficient are for Managed libraries with a ladder (its Type is on Settings → Libraries).",
-                f"/settings?tab=libraries#lib-{urllib.parse.quote(str(n), safe='-_.')}", "Settings → Libraries",
+        # 1.1.3 (FIX-3): no link: its row on Settings → Libraries has no Keep or Efficient switch to press
+        return (f"Nothing to stage here: {n} is {kind}, and this tool builds no Keep or Efficient copy there. "
+                "Keep and Efficient are for Managed libraries with a ladder.", "", "",
                 f"{kind}: no Keep or Efficient copy")
     href = f"/settings?tab=libraries#lib-{urllib.parse.quote(str(n), safe='-_.')}"
     if variants_settable(n, inst):
         # a type Settings → Libraries can't tick it for (Managed, own ladder; a features block set in the file)
-        return (f"{want} isn't turned on for {n}. It is set in the config file: add \"{want}\" to {n}'s features → "
-                "variants (the file's path is on About), then plan and Apply on Changes. Its rows then get the "
-                "button.", VARIANT_SETUP_HREF, f"How to turn on {want}", f"{want} isn't turned on")
-    return (f"{want} isn't turned on for {n}. Tick {want} for it on Settings → Libraries (Per-title copies), then plan "
-            "and Apply on Changes. Its rows then get the button.", href, f"Tick {want} on Settings",
+        return (f"Add \"{want}\" to {n}'s features → variants in the config file (its path is on About), then plan and "
+                f"Apply on Changes. {want} isn't turned on for {n} yet: its rows get the button then.",
+                VARIANT_SETUP_HREF, f"How to turn on {want}", f"{want} isn't turned on")
+    return (f"Tick {want} for {n} on Settings → Libraries (Per-title copies), then plan and Apply on Changes. {want} isn't "
+            "turned on there yet: its rows get the button then.", href, f"Tick {want} on Settings",
             f"{want} isn't turned on")
 
 

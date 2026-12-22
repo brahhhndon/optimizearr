@@ -73,8 +73,10 @@ class ToFixWhatToDo(unittest.TestCase):
         b = S.hdr_fix(["labeled 2160p but the video is 1920x1040: not a 4K file"],
                       blocked="this library may rename files and nothing else")
         self.assertEqual(S.band_words(a, said), a)
-        self.assertTrue(b.startswith("Radarr/Sonarr counts this smaller video as 4K. "))
-        self.assertEqual(S.band_words(b, said), b[len("Radarr/Sonarr counts this smaller video as 4K. "):])
+        self.assertTrue(b.startswith("Use Interactive Search for a real 4K copy"))
+        self.assertEqual(S.band_words(b, said), b)       # 1.1.3 (FIX-9): each starts with its own action
+        c = a.split(". ")[0] + ". Another reason."
+        self.assertEqual(S.band_words(c, said), "Another reason.")
         # a band whose only sentence was said is kept whole (never empty)
         self.assertEqual(S.band_words("Radarr/Sonarr counts this smaller video as 4K.", said),
                          "Radarr/Sonarr counts this smaller video as 4K.")

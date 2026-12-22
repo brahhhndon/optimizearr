@@ -3018,33 +3018,34 @@ FIX_AREA_CMD = {
 LANG_TAG_FIX = ("Play it: the audio is most likely right and only its label is wrong. Fix the label without "
                 "re-encoding (Advanced, below: mkvpropedit … --set language=eng), then Rescan files. Or Hide it.")
 # no audio track in a language you want: the only fix is another copy (Search now). {what}: movie, show or title
-LANG_AUDIO_FIX = ("No track in {want}: Search on the row looks for a copy that has one. If the {what} was made in "
-                  "this language, it is fine as it is: Hide it for good.")
+LANG_AUDIO_FIX = ("Press Search on the row: it looks for a copy with {want} audio. This file has no track in {want}. If the "
+                  "{what} was made in this language, Hide it for good.")
 # the language you want is in the file, behind another track: nothing to download, so no Search now. {who}: the
 # wanted languages found ("English"); with none, LANG_ORIG_NOT_FIRST_FIX
-LANG_NOT_FIRST_FIX = ("{who} is in the file, just not first. Nothing to download: {how} Then players start with "
-                      "{who}. Or pick it in the player's audio menu, or Hide it. Advanced (below): make it the first "
+LANG_NOT_FIRST_FIX = ("{how} Players then start with {who}: it is in the file already, just not first, so there is nothing to "
+                      "download. Or pick it in the player's audio menu, or Hide it. Advanced (below): make it the first "
                       "track with MKVToolNix, no re-encode.")
 # 1.0.6: where the preferred audio language is set, per media server (the ones the config sets up are named; with
 # none, all three). {who}: the wanted language
 LANG_SERVER_HOW = {
-    "plex": "in Plex, set each user's preferred audio language to {who} (Settings → Account → Languages → "
+    "plex": "In Plex, set each user's preferred audio language to {who} (Settings → Account → Languages → "
             "Automatically select audio and subtitle tracks, then Preferred audio language).",
-    "jellyfin": "in Jellyfin, set each user's audio language preference to {who} (the user's Settings → Playback → "
+    "jellyfin": "In Jellyfin, set each user's audio language preference to {who} (the user's Settings → Playback → "
                 "Audio language preference). Leave Play default audio track regardless of language off.",
-    "emby": "in Emby, set each user's preferred audio language to {who} (the user's Settings → Playback → Preferred "
+    "emby": "In Emby, set each user's preferred audio language to {who} (the user's Settings → Playback → Preferred "
             "audio language). Leave Play default audio track regardless of language off.",
 }
-LANG_SERVER_HOW_ANY = ("set {who} as the preferred audio language in your media server, for each user. Plex: Settings "
+LANG_SERVER_HOW_ANY = ("Set {who} as the preferred audio language in your media server, for each user. Plex: Settings "
                        "→ Account → Languages. Jellyfin or Emby: the user's Settings → Playback.")
 # the row's own button (relabel-replace): a new copy instead, for files with a legacy label
 # the same for a "No track in English" row of legacy-labeled files: Search now can't replace them (their label scores
 # them high), so the low score comes first
 REPLABEL_REASON_WORDS = arrtool.REPLABEL_REASON_WORDS   # first-track / no-language / small, in words
-LANG_RELABEL_MISSING_FIX = ("No track in {want}, and its legacy import label scores this file so high that a search "
-                            "won't replace it. Let the upgrade search replace… gives it a low score, so the upgrade "
-                            "search finds a copy with {want}. It downloads new files. The plan must be applied first. "
-                            "If the {what} was made in this language, it is fine as it is: Hide it for good.")
+LANG_RELABEL_MISSING_FIX = ("Press Let the upgrade search replace…: it gives this file a low score, so the upgrade search "
+                            "finds a copy with {want}. It downloads new files. The plan must be applied first. A plain "
+                            "search can't replace it: the file has no track in {want}, but its legacy import label "
+                            "scores it very high. If the {what} was made in this language, it is fine as it is: Hide it "
+                            "for good.")
 # the sentence those lines end on while a plan or staged change waits; nothing waits once it is applied (1.1.1:
 # drop_applied_first takes it out then)
 APPLIED_FIRST = " The plan must be applied first."
@@ -3184,14 +3185,14 @@ def replace_gate(row_id, k):
 
 
 # 1.1.3 (G-05): every file of the row carries the low label already (an earlier Let the upgrade search replace…)
-LANG_MARKED_FIX = "Marked for replacement: {it} got a low score from an earlier press. {waits}"
-LANG_MARKED_WAITS = "Waiting for the upgrade search, which looks for a new copy at its normal pace. Nothing to do here."
-LANG_MARKED_OFF = ("Waiting for the upgrade search, which is off: nothing replaces it until you turn it on (Settings → "
-                   "Schedule).")
-# V5: the two "just not first" blocks of Audio language say first how they differ
-LANG_FIRST_LEGACY_LEAD = ("Legacy-labeled files: their label scores them so high that no search replaces them "
-                          "(these rows have Let the upgrade search replace…). ")
-LANG_FIRST_PLAIN_LEAD = ("Files that score normally: Open the title for its files and searches. ")
+LANG_MARKED_FIX = "{waits} Marked for replacement: {it} got a low score from an earlier press."
+DUB_COUNTED_THERE = ", so it is counted once, there."
+LANG_MARKED_WAITS = "Nothing to do here: the upgrade search looks for a new copy at its normal pace."
+LANG_MARKED_OFF = ("Turn the upgrade search on (Settings → Schedule): it is off, so nothing replaces this until it runs.")
+# V5: the two "just not first" blocks of Audio language say how they differ. 1.1.3 (FIX-9): each starts with what to do
+LANG_FIRST_LEGACY_LEAD = ("Change one player setting, or press Let the upgrade search replace… for new copies: these files' "
+                          "legacy label scores them so high that no search replaces them. ")
+LANG_FIRST_PLAIN_NOTE = " These files score normally: Open the title has its files and searches."
 LANG_RELABEL_FIX = (" To get a new copy instead, Let the upgrade search replace… gives these files a low score, so the "
                     "upgrade search replaces them at its normal pace. It downloads new files. The plan must be applied "
                     "first.")
@@ -3204,14 +3205,14 @@ def lang_server_how(cfg, who):
     if not have:
         return LANG_SERVER_HOW_ANY.format(who=who)
     parts = [LANG_SERVER_HOW[k].format(who=who) for k in have]
-    return " ".join([parts[0]] + ["And " + x for x in parts[1:]])
+    return " ".join([parts[0]] + ["And " + x[:1].lower() + x[1:] for x in parts[1:]])
 
 
 # the same when the track behind is the title's original language and no wanted one is in the file: a copy with a
 # wanted language would need a search, so that isn't ruled out
-LANG_ORIG_NOT_FIRST_FIX = ("The original language is in the file, just not first: pick it in your player's audio menu, "
-                           "or make it the first track with MKVToolNix (Advanced, below: no re-encode, nothing to "
-                           "download). Or Hide it.")
+LANG_ORIG_NOT_FIRST_FIX = ("Pick the original language in your player's audio menu: it is in the file, just not first. Or make "
+                           "it the first track with MKVToolNix (Advanced, below: no re-encode, nothing to download). "
+                           "Or Hide it.")
 # language_problem()'s three sentences (arrtool), read back into their parts for the plain words
 _LANG_FIRST_RX = re.compile(r"^(first|default) audio track is (\S+) \(([^)]*)\); "
                             r"(players start with it|which one plays first was not checked)\Z")
@@ -4583,19 +4584,19 @@ MISMATCH_CAUSE_SHORT = {"scores_as_x264": "name lacks x265/HEVC", "no_release_na
 # line)
 # To fix → broken imports: the advice for each kind of problem (the first one a file has decides its group)
 IMPORT_PROBLEM_FIX = (
-    (re.compile(r"^no runtime"), "Unreadable: Radarr/Sonarr couldn't read how long it runs. Play it. If it doesn't play, "
+    (re.compile(r"^no runtime"), "Play it: Radarr/Sonarr couldn't read how long it runs. If it doesn't play, "
                                  "Replace file… deletes it and searches for a new copy (asks first)."),
-    (re.compile(r"^no audio track"), "No sound: Radarr/Sonarr found no audio track. Play it. If it is silent, Replace "
+    (re.compile(r"^no audio track"), "Play it: Radarr/Sonarr found no audio track. If it is silent, Replace "
                                      "file… deletes it and searches for a new copy (asks first)."),
-    (re.compile(r"^runs \d+ min, expected"), "Shorter than its series and its season: play it to the end. If it "
+    (re.compile(r"^runs \d+ min, expected"), "Play it to the end: it is shorter than its series and its season. If it "
                                             "stops early, Replace file… deletes it and searches for a new copy (asks "
                                             "first). If it really is that short, Hide for good."),
-    (re.compile(r"Mbit/s overall"), "Small for its resolution, which may be fine (a compact x265 encode is): play "
-                                    "a minute of it. If it is blocky or blurry, Replace file… deletes it and searches "
+    (re.compile(r"Mbit/s overall"), "Play a minute of it: it is small for its resolution, which may be fine (a "
+                                    "compact x265 encode is). If it is blocky or blurry, Replace file… deletes it and searches "
                                     "for a new copy (asks first). If it looks fine, Hide it."),
-    (re.compile(r"^label(?:l)?ed \d+p but"), "Smaller video than its label: Radarr/Sonarr counts it as a higher resolution than "
-                                        "it is. Replace file… gets a real copy (asks first), or Hide it if it's fine "
-                                        "to keep."),
+    (re.compile(r"^label(?:l)?ed \d+p but"), "Press Replace file… for a real copy (asks first), or Hide it if it's fine to "
+                                        "keep. The video is smaller than its label: Radarr/Sonarr counts it as a higher "
+                                        "resolution than it is."),
 )
 IMPORT_FIX_DEFAULT = "Play it. If it is broken, Replace file… deletes it and searches for a new copy (asks first)."
 
@@ -4765,10 +4766,9 @@ REMUX_MEANS = ("Radarr/Sonarr reads the title tag inside the MKV when it imports
                "treats it as one, although the grab and the file name say BluRay or WEB. The Remux tag is "
                "Radarr/Sonarr's label for the file, not what the file is. A file renamed since may carry the word in its name "
                "too.")
-REMUX_FIX = ("These files are labeled Remux by mistake. Safe to leave as they are: they play fine and only score as "
-             "a Remux. Fix the label… sets each file's quality to what it is and renames it. It lists the files and "
-             "asks first.")
-REMUX_FIX_NO = ("These files are labeled Remux by mistake. Safe to leave as they are: they play fine and only score "
+REMUX_FIX = ("Press Fix the label… to set each file's quality to what it is and rename it. It lists the files and asks "
+             "first. Or leave them: they are labeled Remux by mistake, but they play fine and only score as a Remux.")
+REMUX_FIX_NO = ("Safe to leave as they are: these files are labeled Remux by mistake, but they play fine and only score "
                 "as a Remux. No Fix the label… here: ")
 # the Command line fold under an area's advice: what the command does, its flags and config keys (never in the advice)
 FIX_CMD_FOLD = {
@@ -4797,10 +4797,11 @@ MISMATCH_CAUSE_FIX = {
                       "rest.",
     "name_lacks_group": "Rename these files so their name carries the release group: Rename… on the row, or the "
                         "Naming fix for the rest.",
-    "no_release_name": "Sonarr scores these from the file name: Rename… on the row puts the group and codec in it.",
-    "no_tier_match": "These names already carry the codec and the group, so renaming won't help. If you applied "
-                     "changes since the audit, run it again first (Check again on Mis-scored files). A file still "
-                     "listed after that needs its group placed in a rank (Ranks, then Changes).",
+    "no_release_name": "Press Rename… on the row: it puts the group and codec in the file name, which is what "
+                       "Sonarr scores these by.",
+    "no_tier_match": "Place the group in a rank (Ranks, then Changes). If you applied changes since the audit, run it "
+                     "again first (Check again on Mis-scored files). Renaming won't help: these names already carry the "
+                     "codec and the group.",
 }
 # the same causes when the row has no Rename… (the names already carry the group and codec, or the library can't be
 # renamed from the page): what helps instead, in G1's words on Mis-scored files (round 26, D3)
@@ -4811,8 +4812,8 @@ MISMATCH_NO_RENAME_FIX = {
                         "libraries it covers (it shows the new names and asks first). Or leave them: they still play "
                         "fine.",
     # review 6 (F2 3): the row's "What it means" already says there is no stored release name: not said twice
-    "no_release_name": "Renaming won't help. Open the title (each one named on the row) and use Replace file… there, "
-                       "or leave them: they still play fine.",
+    "no_release_name": "Open the title (each one named on the row) and use Replace file… there, or leave them: they "
+                       "still play fine. Renaming won't help.",
 }
 FIX_TITLES_SHOWN = 3          # a mis-scored row names up to this many titles; past it, the first two and "+N more"
 
@@ -4861,8 +4862,8 @@ RO_EXCEPTIONS_PLACE = "Settings → Libraries → Read only libraries"
 # x265 file matches no rank, when some of its names lack the codec (arrtool's cause only says the group is in the
 # name): renaming fixes those, not the rest
 MISMATCH_NO_RANK_MIXED_FIX = (
-    "Some of these names lack the codec: Rename… on their row in Mis-scored files adds it. The rest already carry the codec and the group, "
-    "so renaming won't help them. If you applied changes since the audit, run it again first (Check again on "
+    "Press Rename… on their row in Mis-scored files for the names that lack the codec. The rest already carry the codec and "
+    "the group, so renaming won't help them. If you applied changes since the audit, run it again first (Check again on "
     "Mis-scored files). A file still listed after that needs its group placed in a rank (Ranks, then Changes).")
 
 
@@ -4876,8 +4877,8 @@ def no_rank_split(rows):
 PROBLEM_AREA = {"drift found": "drift", "fleet problems": "health", "upgrade loops": "loops",
                 "new release groups": "newgroups"}
 _ONE_FILE_WORDS = (("Rename these files so their name carries", "Rename this file so its name carries"),
-                   ("These names already carry", "This name already carries"), ("Sonarr scores these from",
-                                                                                 "Sonarr scores it from"),
+                   ("these names already carry", "this name already carries"), ("Sonarr scores these by",
+                                                                                 "Sonarr scores it by"),
                    ("Or leave them: they still play fine", "Or leave it: it still plays fine"),
                    ("or leave them: they still play fine", "or leave it: it still plays fine"),
                    ("renaming won't help them", "renaming won't help it"), ("the Naming fix for the rest", "the Naming "

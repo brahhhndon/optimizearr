@@ -69,7 +69,7 @@ class AdviceNamesRealButtons(unittest.TestCase):
                                                      "detail": "a fake"}]}})
         fix = [i["fix"] for i in svc.fix_items() if i["area"] == "queue"]
         self.assertTrue(fix, "no queue row")
-        self.assertIn("Remove… on the row takes one", fix[0])
+        self.assertIn("Press Remove… to take one out", fix[0])
         self.assertNotIn("Remove and blocklist… takes one", fix[0])
 
     def test_space_pause_and_signals_words(self):

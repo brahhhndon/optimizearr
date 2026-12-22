@@ -56,7 +56,7 @@ class OneStageStyle(unittest.TestCase):
     def test_what_to_do_names_the_ladder_and_why_trash_goes_elsewhere(self):
         s = src("02_service.py")
         self.assertNotIn("on the Dictionarry tab (then", s)
-        self.assertIn("Decide: stage the move on the Ladder", s)
+        self.assertIn("Stage the move on the Ladder", s)
         self.assertIn("it shows TRaSH's tier beside yours", s)
 
 

@@ -123,7 +123,7 @@ class BrokenNowWhole(unittest.TestCase):
         self.assertNotIn("Showing 9 of", t)
         # more than FIX_PREVIEW rows are never cut: Broken now is Status' whole list
         with open(os.path.join(ROOT, "service_parts", "06_status_fix.py"), encoding="utf-8") as fh:
-            self.assertIn('cap = max(1, len(rows)) if a == "problem" else FIX_PAGE if area else FIX_PREVIEW', fh.read())
+            self.assertIn('cap = max(1, len(rows)) if a == "problem" else fix_page_size(a) if area else FIX_PREVIEW', fh.read())
 
 
 class JobCounts(unittest.TestCase):

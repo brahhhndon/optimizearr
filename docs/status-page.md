@@ -414,7 +414,9 @@ find anything.
   only other action). A row that picks a rank (a new release group) has the rank list, starting on the suggested
   one, and **Stage this rank**. **Broken now** holds the same alerts as Status: each row's first button opens the
   place it is fixed (Apps, Its log) with its Check again beside it, and each row clears itself when its check passes.
-  Rows that share advice sit under one *What to do* band; a row whose advice is its own says it in the row. A
+  Rows that share advice sit under one *What to do* band; a row whose advice is its own says it in the row. Its first
+  sentence is what to do, the reason comes after it. A row whose files are all marked for replacement already, while
+  the upgrade search is on, says *Nothing to do here* and isn't counted (Audio language, Dubbed, Foreign-language). A
   section whose rows have different advice says when it was checked, with **Check again**, at the right of its
   Review one by one line (on an area's own page). A long command shows
   what it runs (`arrtool plan`) with the exact line to paste one click away. A title row is marked *resolved since
@@ -483,6 +485,8 @@ find anything.
   title has the folder, the files aren't matched to their title, or maybe a second copy of one you have. *Media server
   out of step* then lists only paths whose file is gone, or that couldn't be looked at (no **Folders** on Settings →
   General, or the folder can't be read), which its row says.
+  Its advice names the media server's own library and the scan that clears all its rows at once; **Refresh in Plex** rereads
+  one item only. Its page lists 20 rows, as many as one press takes.
 - **Storage ideas from watch history** (Storage ideas) and **Often-watched titles to protect** (Suggestions: protecting a
   copy you watch isn't a storage idea): an Efficient row carries **Stage:
   Efficient (prefer smaller)**, a Keep row **Stage: Keep this copy**; in a library without Efficient the row says why
@@ -594,7 +598,9 @@ find anything.
   `instances.json` and `overlay.json` against what this version expects and says what is left over, what doesn't fit
   together and what is worth turning on. Each row has a pill: **problem** (amber: something you chose isn't used, or
   a guard of the upgrade search is off), **worth a look** (blue) or **new option**, then why in plain words, and where
-  you change it: the Settings field (the row's **Settings** button goes there) or the key in the config. The rows are
+  you change it: the Settings field (the row's **Settings** button goes there), or *in the config file only* with its
+  key where Settings has no switch for it. A finding that costs nothing if you leave it (left-over template blocks, a
+  Read only library's variants) is shown but not counted. The rows are
   worked out from the config as it is now, so a fix shows at once; the parts that need the live apps (each library's
   profiles and the apps its connections name) come from the last **Config check** or `doctor`
   (`state/config-review.json`), and **Check again** runs the Config check. It never changes the config, and it never

@@ -451,9 +451,10 @@ class Page(D.HttpBase):
         self.svc.cfg["plex"] = {"url": "http://plex"}
         it = self.lang_items()
         a = it["language:radarr:t:12:first"]["fix"]
-        # 1.0.6 fix pass V5: a one-line lead says how this block differs from the legacy one, then the no-download fix
-        self.assertTrue(a.startswith(S.LANG_FIRST_PLAIN_LEAD + "English is in the file, just not first. Nothing to "
-                                                               "download: in Plex"), a)
+        # 1.1.3 (FIX-9): the setting first, then why; a note says how this block differs from the legacy one (V5)
+        self.assertTrue(a.startswith("In Plex, set each user's preferred audio language to English"), a)
+        self.assertIn("nothing to download", a)
+        self.assertIn(S.LANG_FIRST_PLAIN_NOTE, a)
         self.assertIn("Settings → Account → Languages", a)
         self.assertNotIn("Jellyfin", a)
         self.assertLess(a.index("Plex"), a.index("MKVToolNix"))
@@ -465,7 +466,7 @@ class Page(D.HttpBase):
         self.svc.cfg.pop("plex")
         self.svc.cfg["jellyfin"] = {"url": "http://jf"}
         a = self.lang_items()["language:radarr:t:12:first"]["fix"]
-        self.assertIn("in Jellyfin", a)
+        self.assertIn("In Jellyfin", a)
         self.assertIn("Playback", a)
         self.svc.cfg.pop("jellyfin")
         a = self.lang_items()["language:radarr:t:12:first"]["fix"]
@@ -478,11 +479,11 @@ class Page(D.HttpBase):
         self.assertEqual(r["gate"]["fields"], {"id": "language:radarr:t:11:first"})
         self.assertEqual(r["gate"]["label"], "Let the upgrade search replace it…")
         self.assertIn("To get a new copy instead, Let the upgrade search replace…", r["fix"])
-        self.assertLess(r["fix"].index("Nothing to download"), r["fix"].index("new copy"))
+        self.assertLess(r["fix"].index("nothing to download"), r["fix"].index("new copy"))
         g = it["language:radarr:t:13:audio"]["gate"]                     # no English in the file, a legacy label
         self.assertEqual(g["fields"], {"id": "language:radarr:t:13:audio"})
         self.assertTrue(it["language:radarr:t:13:audio"]["fix"].startswith(
-            "No track in English, and its legacy import label scores this file so high"))
+            "Press Let the upgrade search replace…"))
         self.assertNotIn("gate", it["language:radarr-archive:t:21:first"])   # read-only library
         S.PAGE_AUTH_FN = lambda: True
         html_ = S.fix_actions(r, back="/fix?area=language")

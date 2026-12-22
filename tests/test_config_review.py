@@ -45,7 +45,7 @@ class Checks(unittest.TestCase):
         self.assertEqual(f[0]["severity"], "look")
         self.assertIn("never moves a title into or out of it", f[0]["why"])
         self.assertEqual(f[0]["key"], "instances.radarr.features.variants")
-        self.assertEqual(f[0]["link"], "/settings?tab=libraries#lib-radarr")
+        self.assertIsNone(f[0]["link"])          # 1.1.3 (FIX-6): Settings has no tick box for Lossless
         # a live copy of a named profile that holds titles says the same, once
         c["instances"]["radarr"]["score_profiles"] = ["1080p"]
         live = {"instances": {"radarr": {"profiles": [{"name": "1080p", "titles": 9, "scored": True},

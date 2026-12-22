@@ -88,7 +88,7 @@ class Groups(unittest.TestCase):
         short = S.import_problem_fix(["runs 7 min, expected about 22 (cut short, or a sample)"])
         thin = S.import_problem_fix(["0.30 Mbit/s overall: small for 1080p, maybe too small: play a minute of it"])
         self.assertNotEqual(short, thin)
-        self.assertIn("play it to the end", short)
+        self.assertIn("Play it to the end", short)
         self.assertIn("blocky", thin)
         self.assertEqual(S.import_problem_fix(["something new"]), S.IMPORT_FIX_DEFAULT)
 

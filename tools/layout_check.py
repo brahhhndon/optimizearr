@@ -48,7 +48,9 @@ The rules (each finding names the page, the width, a CSS selector path to the el
              its overflow (any overflow but visible or clip): it would stick to that box, not the window, so it never
              stays in view (1.0.9's bars stuck nowhere: their card scrolled sideways). On a phone (760 px or less)
              a bar whose section has nothing ticked sits at the end of its list on purpose, so it is checked only
-             in the pass with every row ticked.
+             in the pass with every row ticked. In that pass a bar over its limit also has its "Keep the first N
+             ticked" button: a button past the bar's own bottom edge is reported too (1.1.3: on a phone the bottom
+             menu covered it).
   cut        A button, field, summary or a.btn that a box which hides its overflow (hidden or clip, so no scrolling
              reaches it) cuts by more than CUT_MIN_PX px either way: a control a reader can't see whole or can't
              reach. (The overlap rule leaves out what such a box hides; this one reports the control itself.)
@@ -563,6 +565,8 @@ MEASURE_JS_SRC = r"""
     for (const d of document.querySelectorAll('details:not([open])')) d.open = true;
     // the second look: every row ticked (the bulk bars' ticked state) and the light theme
     for (const b of document.querySelectorAll('input.bsel')) b.checked = true;
+    // the page's script counts again: a bar over its limit shows "Keep the first N ticked" (1.1.3, FIX-1)
+    document.dispatchEvent(new Event('oa-ticks'));
     D.dataset.theme = 'light';
   }
   // let the page settle: two frames, then every finite animation or transition (folds animate as they open)
@@ -716,6 +720,15 @@ MEASURE_JS_SRC = r"""
     if (pos !== 'sticky' || holder)
       out.bars.push({sel: sel(f), pos, holder: holder ? sel(holder) : null,
                      ov: holder ? cs(holder).overflowX + '/' + cs(holder).overflowY : ''});
+    // a stuck bar held to a height its own buttons run past: what sticks out is under the phone's bottom menu
+    const end = f.getBoundingClientRect().bottom;
+    for (const b of cs(f).overflowY === 'visible' ? f.querySelectorAll('button,a.btn,select') : []) {
+      const over = b.getBoundingClientRect().bottom - end;
+      if (shown(b) && over > 1) {
+        out.bars.push({sel: sel(f), pos, holder: null, past: Math.round(over), text: b.textContent.trim().slice(0, 60)});
+        break;
+      }
+    }
   }
   // controls a box that hides its overflow (no scrolling reaches the rest) cuts: the box a reader sees of each
   for (const el of document.querySelectorAll('button,select,textarea,summary,a.btn,input:not([type=hidden])')) {
@@ -1040,6 +1053,10 @@ def rule_sticky(m):
 def rule_bar(m):
     out = []
     for b in m.get("bars", []):
+        if b.get("past"):
+            out.append(dict(rule="bar", sel=b["sel"], detail=f"its button {b.get('text')!r} runs {b['past']} px past the "
+                            "bar's bottom edge, where the phone's bottom menu covers it"))
+            continue
         if b.get("pos") != "sticky":
             why = f"it is position: {b.get('pos')}, not sticky"
         else:

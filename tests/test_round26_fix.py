@@ -158,7 +158,7 @@ class FirstButtons(unittest.TestCase):
         self.assertGreater(html.index("Search now"), html.index("class=rmenu"))
 
     def test_language_advice_names_the_rows_button(self):
-        self.assertIn("Search on the row looks for a copy", S.LANG_AUDIO_FIX)
+        self.assertIn("Press Search on the row: it looks for a copy", S.LANG_AUDIO_FIX)
 
 
 class TorrentWords(unittest.TestCase):
@@ -189,8 +189,8 @@ class TorrentRows(C.ServiceBase):
             {"hash": "b" * 40, "name": "Y", "signal": "dead", "tag": "dead", "ready": False, "has": False}]}})
         svc.cfg = dict(svc.cfg, qbit={"url": "http://q:8080"})
         it = next(i for i in svc.fix_items() if i["area"] == "torrents")
-        self.assertTrue(it["fix"].startswith('The "Tag dead and unlinked torrents" job tags these once it is on '
-                                             "(Settings → Schedule) and qBittorrent's buttons are on"))
+        self.assertTrue(it["fix"].startswith('Turn on "Tag dead and unlinked torrents"'), it["fix"])
+        self.assertIn("(Settings → Schedule). QBittorrent's buttons are off: turn them on at".lower(), it["fix"].lower())
 
 
 class HdrWords(C.ServiceBase):

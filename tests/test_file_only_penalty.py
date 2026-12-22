@@ -194,9 +194,9 @@ class Scan(unittest.TestCase):
         w = T.file_only_words("radarr", res["rows"][0])
         self.assertEqual(w[0], "This file is scored down by MP4 (-500), which only a stored file can carry.")
         self.assertIn("A release scores 500 higher", w[1])
-        self.assertEqual(w[2], "Searching can't fix it.")
-        self.assertIn("in Radarr", w[3])
-        self.assertIn("your call", w[3])
+        self.assertIn("in Radarr", w[2])                       # 1.1.3 (FIX-9): what to do comes first
+        self.assertEqual(w[3], "Searching can't fix it.")
+        self.assertIn("your call", w[4])
 
     def test_why_not_item_check_reads_the_scored_file(self):
         cli = self.radarr()
@@ -317,7 +317,7 @@ class Page(C.ServiceBase):
         html = S.why_not_file_only_html(t)
         self.assertIn("Scored down by a file-only format", html)
         self.assertIn("a&lt;b&gt;.mp4", html)
-        self.assertEqual(html.count("<li>"), 4)
+        self.assertEqual(html.count("<li>"), 5)
         self.assertEqual(S.why_not_file_only_html({"file_only": "junk"}), "")
 
 
