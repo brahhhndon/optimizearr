@@ -1408,8 +1408,18 @@ def render_removal_regret(rep, job=None, removing=False):
                                          "</th><th class=num>its score</th><th class=num>score of what came in</th>"
                                          "<th>removed</th></tr>", trs) + more_rows(len(rows), 100))
     else:
-        out.append(f"<p class=ok>None of {plural(n_rem, 'removal')} scored higher than what the title got later: "
-                   "queue cleaning's rules aren't costing you better copies.</p>")
+        # 1.1.3 (OPS-11): only a removal whose title got a copy later, both scores known, says anything
+        cmp_ = sum(1 for v in inst.values() for x in v.get("rows") or [] if isinstance(x, dict) and x.get("final")
+                   and _num_or_none(x.get("score")) is not None and _num_or_none(x.get("final_score")) is not None)
+        rest = n_rem - cmp_
+        if not cmp_:
+            out.append(f"<p class=mut>{plural(n_rem, 'download')} removed. None can be compared yet: no title has a later "
+                       "copy with a known score.</p>")
+        else:
+            out.append(f"<p class=ok>None of the {plural(cmp_, 'removal')} with a later copy scored higher than it: there, "
+                       "queue cleaning's rules didn't cost you a better copy.</p>"
+                       + (f"<p class=mut>{rest:,} more can't be compared yet: no later copy with a known score.</p>"
+                          if rest else ""))
     med = [(n, str(ix), h) for n, v in sorted(inst.items()) if isinstance(v.get("hours_to_removal_median"), dict)
            for ix, h in sorted(v["hours_to_removal_median"].items()) if _num_or_none(h) is not None]
     if med:
@@ -3652,7 +3662,12 @@ def left_words(secs, known=True):
 
 BATCH_PILLS = {"waiting": "<span class='pill p-mut'>waiting</span>", "running": "<span class='pill p-run'>running</span>",
                "done": "<span class='pill p-ok'>done</span>", "failed": "<span class='pill p-bad'>failed</span>",
+               "findings": "<span class='pill p-warn'>findings</span>",
+               "needs setup": "<span class='pill p-find'>needs setup</span>",
                "not run": "<span class='pill p-mut'>not run</span>"}
+# a finished check's job_pill kind -> its state in the queue panel; every other kind is "done"
+BATCH_STATE_OF = {"failed": "failed", "findings": "findings", "old": "findings", "setup": "needs setup",
+                  "fixed": "needs setup"}
 
 
 def run_batch_head(rb):
@@ -3846,7 +3861,25 @@ def update_when_words(total, due):
     return f"{'It runs' if total == 1 else 'Each one runs'} at its next time on Tasks."
 
 
-def after_update_html(au, back="/", planned=False, main=True):
+UPDATE_LINE_MAX = 2                   # this many checks to run again are a plain line each, not a card
+
+
+def update_lines_html(new, olds, due, jobs, now, back="/"):
+    """1.1.3 (OPS-10): one or two checks to run again: a quiet line each, with when it runs by itself and Run it now"""
+    out = []
+    for n, why in [(n, None) for n in new] + [(n, r) for n, r in olds if n not in new]:
+        j = (jobs or {}).get(n) if isinstance((jobs or {}).get(n), dict) else {}
+        d = local_dt(j.get("next"))
+        when = ("It is running now." if j.get("running") else "It runs in a moment." if j.get("queued") else
+                "It runs again by itself in the next minutes." if n in due else
+                f"It runs {short_when(d, local_dt(now or time.time()))}." if d else "")
+        said = "is new and has not run yet" if why is None else f"is out of date: {OOD_WORDS.get(why, why)}"
+        out.append(f"<p class='mut afterline'><b>{_e(job_label(n)[0])}</b> {_e(said)}. {_e(when)} "
+                   + run_now_cell(n, j, back, "Run it now", "small") + "</p>")
+    return f"<div id=after-update>{''.join(out)}</div>"
+
+
+def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=None):
     """Status' notice after an update (Service.after_update): what to do, until the next Apply passes; and the
     Run all out of date button beside it. Review 6 (F2 2): titled by its cause. "Updated to <version>" only while the
     update is a cause (its plan line, or a check from before the update), else "Checks to run again" (after an Apply
@@ -3860,6 +3893,8 @@ def after_update_html(au, back="/", planned=False, main=True):
     updated = bool(au.get("plan")) or any(r == "update" for _, r in olds) or (bool(au.get("old")) and not olds)
     out = [f"<h3>Updated to {_e(au.get('version'))}</h3>" if updated else f"<h3>{AFTER_UPDATE_RERUN_TITLE}</h3>"]
     plan = bool(au.get("plan")) and not planned
+    if jobs is not None and not plan and 0 < len(set(new) | {n for n, _ in olds}) <= UPDATE_LINE_MAX:
+        return update_lines_html(new, olds, au.get("due") or [], jobs, now, back)
     if plan:
         out.append("<p>Run plan and Apply so the new formats reach Radarr and Sonarr. "
                    f"<a class='{'btn pri nw' if main else 'nw'}' href='/changes'>Changes to apply →</a></p>")

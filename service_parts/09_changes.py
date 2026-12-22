@@ -4500,6 +4500,32 @@ def queue_where_words(k, x):
     return f"category {x['category']}" if x.get("category") else ""
 
 
+def qb_left_words(x):
+    """1.1.3 (OPS-4): how a torrent only qBittorrent has left the queue, when this tool did it: "Queue cleaning took it
+    off the queue today 13:53 and left it in qBittorrent: …". "" when it didn't, or the report is from before it said"""
+    t = x.get("took_off") if isinstance(x.get("took_off"), dict) else None
+    d = local_dt(t.get("at")) if t else None
+    if not d:
+        return ""
+    by_page = t.get("by") == "page"
+    head = (f"{'Remove… on this page' if by_page else 'Queue cleaning'} took it off the queue "
+            f"{short_when(d, local_dt(time.time()))}")
+    if not t.get("left"):
+        return head + " and asked for the torrent to go too, but qBittorrent still has it"
+    why = keep_in_client_words(t.get("why"))
+    return (head + " and left it in qBittorrent"
+            + (f": {why}" if why else "" if by_page else ", as your Queue cleaning rules say"))
+
+
+QB_ONLY_LEFT = ("Optimizearr took these off an app's queue and they are still in qBittorrent, unfinished. "
+                "Radarr/Sonarr no longer waits for them. Remove one in qBittorrent if you don't want it")
+QB_ONLY_LOST = ("Unfinished, in an app category, but in no app queue, and Optimizearr has no record of taking them off: something "
+                "else did, or Radarr/Sonarr lost track. When one finishes, import it from the title's page, or remove "
+                "it in qBittorrent")
+QB_ONLY_OLD = ("Unfinished, in an app category, but in no app queue. This check is from before Optimizearr noted what took "
+               "each one off, so the next one says. Remove one in qBittorrent if you don't want it")
+
+
 def availability_text(v):
     """qBittorrent's availability (copies of the torrent the swarm holds, a float like 49.98699951171875) as the
     client shows it: two decimals"""
@@ -5081,7 +5107,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                              "availability "
                              f"{availability_text(qbs.get('availability'))}" + (", private" if qbs.get("private") else ""))
             # 1.0.9: each note its own small line under the why, never run on after the arr's words with " · "
-            notes_html = "".join(f"<div class='mut qnote'>{_e(x)}</div>" for x in notes)
+            notes_html = "".join(f"<div class='mut qnote'>{_e(x)}</div>" for x in notes) + strike_restart_html(r)
             # the command line only where the row has no Import… button doing the same job, and never where Import…
             # was withheld as unsafe (a Usenet download whose arr may delete it after import)
             r_acts = queue_acts(r, libs, marks)
@@ -5232,15 +5258,14 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
              # 1.1.2 live review (core-13): the list lives on To fix now, not on Upgrades
              Html(f"Titles that import and then keep being replaced are on <a href='/fix?area=loops'>To fix → "
                   f"{_e(LOOPS_NAME)}</a>.")],
-            lead="Titles grabbed 3 or more times in the last days without an import. These are not downloads in "
+            lead=f"Titles grabbed 3 or more times in the last {_int((rep.get('settings') or {}).get('grab_loop_days')) or 7} "
+                 "days without an import. These are not downloads in "
                  "the queue now, so the count at the top leaves them out.") + common_html + fold_rows(
             ("queue", "loops"), loop_head, trs) + more_rows(len(rep["grab_loops"]), 100), count=len(rep["grab_loops"])))
     for k, title, what in (("tracker_errors", "Tracker errors", "Every tracker of the torrent reports an error. If it "
                                                                 "says unregistered, the tracker deleted it: remove it "
                                                                 "in qBittorrent and search again"),
-                           ("qb_only", "In qBittorrent only", "Unfinished, in an app category, but in no app queue: "
-                                                              "Radarr/Sonarr lost track of it. Import it from the title's "
-                                                              "page when it finishes, or remove it in qBittorrent"),
+                           ("qb_only", "In qBittorrent only", ""),
                            ("arr_only", "In a queue only", "In an app queue, but qBittorrent doesn't have it: remove "
                                                            "it from Radarr/Sonarr's queue (Remove… on its row above, or "
                                                            "Activity → Queue in Radarr/Sonarr)")):
@@ -5248,14 +5273,23 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             # live review mobile-16: qBittorrent's state in words ("metaDL" is "fetching its metadata")
             # live review core-11: one column, the name taking the width, where it is and what the client says on
             # one quiet line under it (a 190 px name column wrapped names to 5 lines beside 700 px of "metaDL")
-            trs = [f"<tr><td>{rel_wbr(x.get('name') or x.get('title') or '')}<div class='mut qwhere'>"
-                   + " · ".join(_e(w) for w in (queue_where_words(k, x), x.get("message") or
-                                                qb_state_words(x.get("state")) or x.get("downloadId")) if w)
-                   + "</div></td></tr>" for x in rep[k][:100]]
-            out.append(fold_section(f"q-{k}", _e(title), f"<p class=mut>{_e(what)}. Nothing here is "
-                                    "changed from this page.</p>" +
-                                    fold_rows(("queue", k), "<tr><th>download</th></tr>",
-                                              trs) + more_rows(len(rep[k]), 100), count=len(rep[k])))
+            def part(rows, what, key):
+                trs = [f"<tr><td>{rel_wbr(x.get('name') or x.get('title') or '')}<div class='mut qwhere'>"
+                       + " · ".join(_e(w) for w in (queue_where_words(k, x), x.get("message") or
+                                                    qb_state_words(x.get("state")) or x.get("downloadId")) if w)
+                       + "</div>" + (f"<div class='mut qwhere'>{_e(qb_left_words(x))}.</div>" if qb_left_words(x) else "")
+                       + "</td></tr>" for x in rows[:100]]
+                return (f"<p class=mut>{_e(what)}. Nothing here is changed from this page.</p>"
+                        + fold_rows(("queue", key), "<tr><th>download</th></tr>", trs) + more_rows(len(rows), 100))
+            if k == "qb_only":
+                # OPS-4: the ones this tool took off the queue apart from the ones really lost
+                left = [x for x in rep[k] if qb_left_words(x)]
+                lost = [x for x in rep[k] if not qb_left_words(x)]
+                body_ = (part(left, QB_ONLY_LEFT, "qb_left") if left else "") + (part(
+                    lost, QB_ONLY_LOST if all("took_off" in x for x in lost) else QB_ONLY_OLD, k) if lost else "")
+            else:
+                body_ = part(rep[k], what, k)
+            out.append(fold_section(f"q-{k}", _e(title), body_, count=len(rep[k])))
     if setup:
         out.append(fold_section("q-setup", "Set up a download client", f"<p class=mut>{_e(no_client)}</p>{setup}",
                                 open_=False))

@@ -124,7 +124,7 @@ class Normal(Demo):
 
     def test_12_words(self):
         h = self.page("/")
-        self.assertIn("22 jobs on · found by: Apps" + NB + "check", h)
+        self.assertIn("22 jobs on · found by: Queue" + NB + "cleaning", h)
         self.assertNotIn("on · with findings", h)
         self.assertIn("look for a better copy of a file that is fine, or a first copy of a missing title.",
                       text(self.page("/search")))

@@ -295,7 +295,8 @@ A few things work the same on every page:
   can't be read. Counts never split from their words, even on a phone.
 - **The list:** one ordered list under the verdict: Broken now (its rows and their buttons), the amber stops that
   worked, then a **Plan and apply** step (under *After that*, or *Next step* when nothing comes first) when changes
-  are staged or a plan is waiting to be read and applied. The Problems areas and the To decide lists are To fix's own
+  are staged or a plan is waiting to be read and applied. When the plan already holds what is staged, the step says
+  *The plan is ready* with how many changes it makes in how many libraries. The Problems areas and the To decide lists are To fix's own
   (1.1.2, the owner's call: the verdict's links lead there).
   **Last night** in the toolbar shows what ran and changed between 20:00 and 08:00.
 - **Problems** are amber (they need you), Broken now red, To decide gray (when you have time). On a phone a To fix
@@ -321,7 +322,8 @@ A few things work the same on every page:
   It sits under its own heading, *Stopped itself, nothing removed*, and counts with the problems, not as broken now.
   A safety stop alone makes the verdict, To fix's pill and the phone's dot amber.
 - **Tiles:** the config check, the upgrade search, app health, tasks, the x265 share, the disk (the free space of the
-  library that fills first, with Trends' forecast of the weeks left, amber under about six months) and space saved,
+  library that fills first, with [Trends' forecast](trends.md#disk-forecast) of the weeks left, amber under about six
+  months) and space saved,
   each linking to its page (the → at a tile's top right). A tile's value is colored only when something isn't fine; a
   long line under it is cut at a word, whole on hover. The Apps tile names the row that made it red (a library that
   isn't read, Prowlarr's or a client's error; a Lidarr that is only read after the rest). It links to Apps' list of things
@@ -341,7 +343,8 @@ A few things work the same on every page:
   after another. Jobs that change things are listed as "run by you from their own page", with a link; no button here
   runs them. At its first start with new check rules the service also queues the old reports itself, a minute apart, once
   for those rules (a job that is off stays off). The notice says *by themselves* only for the checks that are queued; the
-  others run at their next time on Tasks. More than five checks are one closed fold. Tasks' **Run checks now**
+  others run at their next time on Tasks. More than five checks are one closed fold; one or two are a plain line each,
+  with when the check runs by itself and **Run it now**. Tasks' **Run checks now**
   card shows the same list, the same button and the same count.
 - **Latest imports** (the name Upgrades gives the same list; a first download is marked *(new)*): the
   newest five from the last upgrade report (size, codec and score change), each linked to its title page (a downgrade
@@ -631,7 +634,9 @@ removes downloads, a removed torrent leaves the client with its files while **Re
 on (the default; Settings → Rules → Queue cleaning rules → **Keep files in the client…** keeps the files). Cross-seeds, private
 trackers' torrents and Usenet data are never deleted. The **Strikes** tab (`/queue/strikes`) lists each download
 with strikes so far, newest first: the reason, each strike's time, and when queue cleaning would remove it; the
-Queue shows the latest few under **Recent strikes**. A download the last check removed is counted apart ("8 were removed
+Queue shows the latest few under **Recent strikes**. A stalled or slow download that moves a little between checks
+starts its strikes again; when that keeps happening the row says so, and **Progress to reset strikes (%)**
+(Settings → Rules → Queue cleaning rules) lets small moves not count. A download the last check removed is counted apart ("8 were removed
 at 13:53"), not as stalled; its row stays until the next check, and Strikes lists it in a fold of its own.
 
 - **Remove the N flagged downloads…** (with a `queue_clean` block and a page password): checks the queue again and
@@ -663,6 +668,8 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
 - **Filters:** they narrow every list on the page, the healthy downloads too. A list a filter can't narrow is hidden
   while that filter is on. The Category menu also has **Waiting on a delay profile**. qBittorrent's states are said in words
   ("stalled: nothing is coming in, 3 seeds", not `stalledDL`; "no seeders" only when there are none).
+- **In qBittorrent only:** unfinished torrents in an app category but in no app queue. The ones Optimizearr took off
+  the queue come first, each with when and why it stayed; the rest were lost some other way. Nothing here is removed.
 - **Private trackers:** while a torrent client is set up and no private tracker is listed (and Setup's **Private
   trackers?** step isn't answered), a banner asks about them: list them on Settings → Rules → Queue cleaning rules
   (the indexer names your queues and Prowlarr report are suggested; ones Prowlarr marks public are left out and
@@ -679,7 +686,8 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   has in their own column (what that means said once above it), and good releases
   blocked only for stalling; then each queue-cleaning removal against what the title imported later, listing the
   ones that scored higher (with the reason they were removed and a link to Queue cleaning rules) and the typical
-  hours from grab to removal per indexer. Before a first run each says so with **Run now** or **Turn on and run
+  hours from grab to removal per indexer. A removal whose title has no later copy yet is counted apart, never as an
+  all-clear. Before a first run each says so with **Run now** or **Turn on and run
   now…**; with no removals by then, "Queue cleaning had removed nothing as of Dec 20 21:05, so there was nothing to
   compare".
 - *Downloading normally* (done, size, time left) is folded. After Remove, Import or Grab now the row says so at once.
@@ -933,7 +941,9 @@ backups, where Optimizearr's own settings are kept.
     what to do by cause (a score that differs: **Open Changes**; a library that didn't answer: **Open Apps**; a key
     not saved: **Settings → Keys**; a check that stopped on an error: its log), the check's own line folded under
     **The exact line**. Last searches say what came of each:
-    asked the arr to search, grabbed a better copy, nothing good enough found.
+    asked the arr to search, grabbed a better copy, nothing good enough found. The bar and the days left count only
+    titles it can search; the ones it leaves out are said under it (already at their profile's score, held by its
+    guards with a link to To fix, or skipped for now).
   - The **safety checks** (queue, cache, mover, parity, disk), each saying when it makes the search wait. A cache,
     mover or parity check with nothing set says **not set up** (amber) with **Fix it →**, never "says wait"; one set
     but unreadable (a missing mount) says **can't be read**, waits "always, until it can be read or is turned off",
@@ -1428,7 +1438,8 @@ button at all.
   **Changes things** for a writer that writes when it runs, outlined **Reports only for now** (why on hover and
   under More: *its writing switch is off*, *Report only is on*, *not set up yet*) for a writer that only reports now,
   gray **Only reads** for the rest. Every
-  job with its result as a pill (**OK**, a blue **Findings** (amber is kept for what needs you: **needs setup** and **held**) linking to
+  job with its result as a pill (**OK**, a gray **done** when what it found is already counted on To fix, Apps or
+  Indexers, to which it links, a blue **Findings** for what no other number counts (amber is kept for what needs you: **needs setup** and **held**) linking to
   its page whenever a report's summary counts something to look at, such as "3 mis-scored files", "7 flagged", "22
   warnings" from the Apps check (to Apps) or "18 titles looping" (to To fix), with *N rows on To fix →* opening an
   area that has rows (the scorecard's flagged indexers: *See them on Indexers →*); gray **from before the update** for
@@ -1472,7 +1483,8 @@ button at all.
   Apply". A config save reads "Settings saved (Schedule, 2 changes)" ("Settings changed by an Apply (Upgrade search, 1
   change)" for a copy an Apply kept) with a link to Config backups. A write's HTTP call is in its row's closed
   **Details** fold, under a plain line ("Changed the Leaving Soon collection in Plex"). On **Last night** the upgrade
-  search's rows read **searched** (gray) and **grabbed** (blue). The Library filter finds Applies and backups by the
+  search's rows read **searched** (gray) and **grabbed** (blue). A queue cleaning removal names its title, the reason and
+  the indexer, and a run that took out malware or a fake is shown open. The Library filter finds Applies and backups by the
   libraries they hold; it isn't offered on Config saves and Undo, whose entries name none. Each filter has its own
   empty message (Webhooks says how to set them up). A write is one row, its attempt and outcome together ("attempt
   only" in amber when nothing closed it), named by its title (the one the writer journaled, else the last audit's for
@@ -1519,7 +1531,8 @@ The jobs in detail:
   re-check, a webhook): its place in the queue, what started it, and for the running one when it started and how long
   so far. A check the last Run all queued is marked *from Run all*, with a rough time left from each check's last run
   time; the line above the table says how many are still to run. Its finished checks (done, failed, not run) follow
-  in the same table, so each job is listed once; they stay an hour after the last one ends. Columns with nothing in
+  in the same table (one that worked and found something says *findings*, never *failed*), so each job is listed
+  once; they stay an hour after the last one ends. Columns with nothing in
   them (place, started by, time) are left out. With script off, the page reloads itself
   every ten seconds while something runs. With script on, the list follows the jobs as they run, and the page
   reloads itself once one finishes.

@@ -59,6 +59,35 @@ def strike_count_words(r):
     return f"{_int(r.get('strikes'))} <span class=mut>(limit {_int(r.get('strikes_need'))})</span>"
 
 
+def strike_restarts(r):
+    """1.1.3 (OPS-8): how many times this download's strikes started again, among the last checks the report holds: a
+    check on the same reason that counts no higher than the one before it"""
+    log = sorted((x for x in r.get("strike_log") or [] if isinstance(x, (list, tuple)) and len(x) == 3
+                  and isinstance(x[0], (int, float)) and not isinstance(x[0], bool)), key=lambda x: x[0]) \
+        if isinstance(r.get("strike_log"), list) else []
+    return sum(1 for a, b in zip(log, log[1:]) if str(a[1]) == str(b[1]) and _int(b[2]) <= _int(a[2]))
+
+
+STRIKE_RESTART_MIN = 3
+
+
+def strike_restart_words(r):
+    """why a download's strikes stay low check after check ("" when they don't): "" too once it has the strikes it
+    needs"""
+    n = strike_restarts(r)
+    if r.get("category") not in ("stalled", "slow") or n < STRIKE_RESTART_MIN or r.get("act") or r.get("held") or \
+            _int(r.get("strikes")) >= _int(r.get("strikes_need")):
+        return ""
+    return (f"its strikes started again {n} times in the last {len(r['strike_log'])} checks: it moves a little between "
+            "them, and any progress starts them over")
+
+
+def strike_restart_html(r):
+    w = strike_restart_words(r)
+    return (f"<div class='mut qnote'>{_e(w[:1].upper() + w[1:])}. To ignore small moves, set <a href='"
+            f"{_e(SCHEDULE_LINKS['qrules'])}'>Progress to reset strikes</a> to 1%.</div>") if w else ""
+
+
 def _strike_time(ts, now=None):
     """V12: the app's own time words (today 05:00, 12 min ago; the full date on hover), never a mono ISO stamp"""
     d = local_dt(ts) if ts else None
@@ -117,7 +146,8 @@ def render_queue_strikes(rep, hold, libs=None):
         (done if queue_gone(r) else trs).append(f"<tr><td>{title_link(r.get('title'), r.get('instance'), queue_item(r), libs)}"
                    f" <a class=small href='{_e(qhref)}'>On Queue →</a><br><span class=mut>{_e(r.get('instance'))} · "
                    f"{_e(str(r.get('release') or '')[:200])}</span>"
-                   + (f"<details class=slog><summary>{plural(len(log), 'strike')}</summary><ul>{times}</ul></details>"
+                   + strike_restart_html(r)
+                   + (f"<details class=slog><summary>{plural(len(log), 'check')} that found it stuck</summary><ul>{times}</ul></details>"
                       if times else "") +
                    f"</td><td>{strike_pill(r.get('category'))}</td>"
                    f"<td class=num>{strike_count_words(r)}</td>{_strike_time(ts)}"

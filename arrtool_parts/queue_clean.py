@@ -1751,10 +1751,14 @@ def queue_clean_extras(model, ctx, args):
         cats = {d["category"] for d in dcs.values() if d.get("category")}
         qb_names = {d.get("name") for d in dcs.values()}
         if not getattr(args, "only", None):
+            alone = {h: t for h, t in snap["torrents"].items()
+                     if t.get("category") in cats and (t.get("progress") or 0) < 1 and h not in seen}
+            ours = torrents_we_left(model, alone)
+            # took_off: the removal of this tool's that took it off the queue (OPS-4), null when none did
             out["qb_only"] = [{"name": t.get("name"), "category": t.get("category"), "state": t.get("state"),
-                               "progress": t.get("progress"), "added_on": t.get("added_on")}
-                              for h, t in sorted(snap["torrents"].items(), key=lambda x: x[1].get("added_on") or 0)
-                              if t.get("category") in cats and (t.get("progress") or 0) < 1 and h not in seen]
+                               "progress": t.get("progress"), "added_on": t.get("added_on"),
+                               "took_off": ours.get(str(h).upper())}
+                              for h, t in sorted(alone.items(), key=lambda x: x[1].get("added_on") or 0)]
         out["arr_only"] = [dict(v, downloadId=h) for h, v in sorted(seen.items())
                            if v["protocol"] == "torrent" and v["client"] in qb_names and h not in snap["torrents"]]
         out["tracker_errors"] = tracker_errors(snap, cats)

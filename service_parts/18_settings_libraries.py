@@ -2275,7 +2275,7 @@ def history_unit_html(u, now, libs, runs=()):
     j = str(es[0].get("journal") or "")
     lib_n = sorted({str(e.get("lib") or "") for e in es if e.get("lib")})
     where = (" in " + ", ".join(lib_n[:3]) + (f" and {len(lib_n) - 3} more" if len(lib_n) > 3 else "")) if lib_n else ""
-    bad = any(e.get("bad") for e in es)
+    bad = any(e.get("bad") or e.get("alarm") for e in es)      # malware taken out is never behind a closed fold
     inner = "".join(
         f"<li>{history_what(e, libs)}"
         + (f" <span class='mut hchg'>· {_e(e['change'])}</span>" if e.get("change") else
@@ -2403,7 +2403,7 @@ def history_events(rows, backups, hook_events, config_saves, libs=None, config_n
              "bad": r["phase"] in ("error", "unknown"), "lib": r["instance"], "item": r.get("item"),
              "call": f"{r['method']} {r['path']}", "journal": r.get("journal"),
              "jcall": f"{r['method']} {r['path']}", "title": title, "change": str(r.get("change") or ""),
-             "doing": write_words(r["method"], r["path"])}
+             "doing": write_words(r["method"], r["path"]), "alarm": bool(r.get("alarm"))}
         if r["phase"] == "attempt":
             e.update(result="attempt only", pill="p-warn")
             pending[key].append(e)

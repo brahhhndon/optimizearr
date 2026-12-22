@@ -150,7 +150,8 @@ def queue_reason_words(raw, lib=None, size=None, can_import=True):
 # where a report job's findings are when its To fix areas hold no row: its own page, by name
 FINDINGS_PAGE_WORDS = {"/indexers": "Indexers", "/apps": "Apps", "/upgrades": "Upgrades", "/mismatches": "Mis-scored files",
                        "/queue": "Queue", "/trash": "TRaSH", "/templates": "Templates", "/plex": "Plex",
-                       "/media": "Media servers"}
+                       "/media": "Media servers", "/indexers#rss-load": "Indexers, RSS load",
+                       "/queue#q-blrep": "Queue, Blocklist", "/queue#q-regret": "Queue, Removals you might regret"}
 
 
 # a To fix area in two or three words, where a line names several areas' counts side by side
@@ -165,8 +166,11 @@ def job_findings_link(n, kind, counts=None, summary=""):
     (a report counts files, To fix rows), or to its own page (the scorecard's flagged indexers: Indexers) when
     To fix holds none"""
     areas = FIX_SOURCES.get(n)
-    if kind != "findings":
+    if kind not in ("findings", "counted"):
         return ""
+    own = FINDINGS_LINK.get(n) or REPORT_COUNT_RX.get(n, (None, ""))[1]
+    if not areas and n != "fleet" and own in FINDINGS_PAGE_WORDS:     # one page of its own (RSS load); fleet has its line
+        return f"<div><a href='{_e(own)}'>See them on {_e(FINDINGS_PAGE_WORDS[own])}&nbsp;→</a></div>"
     if counts is not None and areas:
         have = [a for a in areas if _int(counts.get(a))]
         if have:

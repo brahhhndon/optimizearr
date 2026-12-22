@@ -1192,9 +1192,12 @@ class Service:
         low = sorted((v["days_left"], n) for n, v in libs.items()
                      if v.get("days_left") is not None and v["days_left"] < days)
         if low:
+            old = [n for _d, n in low[:6] if libs[n].get("pace") == "before"]
             self.alert("disk running out", "; ".join(f"{n}: about {d:.0f} days left" for d, n in low[:6]) +
                        " at the last 30 days' rate (linear; a share's free space is the sum across its disks). "
-                       "Free some space, or let the upgrade search shrink files (Storage).")
+                       + (f"{', '.join(old)}: free space jumped up lately, so this is the pace from before that, with "
+                          "today's free space. " if old else "")
+                       + "Free some space, or let the upgrade search shrink files (Storage).")
         else:
             self.resolve("disk running out", "the forecast is above " + f"{days:g} days")
 
@@ -5801,8 +5804,9 @@ class Service:
                 j = self.jobs.get(n) or {}
                 last = parse_iso(j.get("last"))
                 if last is not None and at is not None and last >= at:
-                    st = "done" if j.get("rc") in (0, None) or str(j.get("summary") or "").startswith("HELD") \
-                        else "failed"
+                    # 1.1.3 (OPS-3): the job's own result, as its row below says it: a check that exits 1 because it
+                    # found something isn't "failed"; one that crashed or ran out of time is
+                    st = BATCH_STATE_OF.get(job_pill(n, dict(j, running=False, queued=False))[0], "done")
                 else:
                     st = "not run"
                 out.append({"job": n, "state": st, "left": 0.0, "known": True, "rc": j.get("rc"),
@@ -13198,6 +13202,9 @@ class Service:
             return [{"guard": "config", "state": "wait", "detail": f"cannot load the config: {e}"}], None
 
     def sweep_progress(self):
+        """the upgrade search's round, from its last plan: targets, those searched in it (done), those still to search
+        (remaining), and those it skips for now (1.1.3, OPS-7: they can't be waited for): met (already at their profile's
+        until score), held (by another guard) and resting (skipped for a time, or by the owner)"""
         out = {"targets": None, "done": None, "remaining": None}
         tpath = os.path.join(self.state_dir, "sweep-targets.csv")
         spath = os.path.join(self.state_dir, "sweep-state.json")
@@ -13214,8 +13221,14 @@ class Service:
             st = {}
         days = (self.cfg.get("sweep") or {}).get("recheck_days", 30)
         cutoff = time.time() - days * 86400
-        done = sum(1 for r in rows if _num(st.get(f"{r['instance']}:{r['id']}:{r['season']}")) >= cutoff)
-        out.update(targets=len(rows), done=done, remaining=len(rows) - done)
+        n = collections.Counter()
+        for r in rows:
+            skip = str(r.get("skip") or "")
+            n["done" if _num(st.get(f"{r['instance']}:{r['id']}:{r['season']}")) >= cutoff or
+              skip.startswith("searched in the last") else
+              "remaining" if not skip else "resting" if not skip.startswith("held: ") else
+              "met" if "at or above its profile's until score" in skip else "held"] += 1
+        out.update(targets=len(rows), **{k: n[k] for k in ("done", "remaining", "met", "held", "resting")})
         return out
 
     def audit_numbers(self):
@@ -13389,7 +13402,9 @@ class Service:
                 "libraries": [{"name": n, "x265_pct": v["x265_now"], "misscored": v["misscored_now"],
                                "cutoff_unmet": v["cutoff_now"], "files": v["files"],
                                "free_gb": round(v["free_now"] / 1e9) if v["free_now"] is not None else None,
-                               "free_bytes": v["free_now"], "days_left": v["days_left"]} for n, v in libs.items()],
+                               "free_bytes": v["free_now"], "days_left": v["days_left"],
+                               # the pace behind days_left: recent, or after / before a jump up in free space
+                               "days_left_pace": v.get("pace")} for n, v in libs.items()],
                 "not_checked": not_checked}
 
     def metrics(self):
@@ -13428,7 +13443,8 @@ class Service:
         m("free_bytes", "free space where the library lives", "gauge",
           [({"library": x["name"]}, x.get("free_bytes") if x.get("free_bytes") is not None else
             (x["free_gb"] * 1e9 if x["free_gb"] is not None else None)) for x in libs])
-        m("disk_days_left", "days until the library's disk is full at the last 30 days' rate (absent: not filling)",
+        m("disk_days_left", "days until the library's disk is full at the last 30 days' rate, or the rate around a jump in free space "
+          "(absent: not filling, or too few nights to say)",
           "gauge", [({"library": x["name"]}, x.get("days_left")) for x in libs])
         m("info", "this Optimizearr's version (the value is always 1)", "gauge", [({"version": arrtool.VERSION}, 1)])
         m("job_last_rc", "exit code of each job's last run", "gauge",
@@ -16229,6 +16245,23 @@ class Service:
         with self.lock:
             return {n: self._job_view(n) for n in JOB_ORDER}
 
+    def mark_counted(self, jobs):
+        """1.1.3 (OPS-6): mark each job view whose findings another number already counts (findings_counted), so Status,
+        Tasks and Logs give it the same pill. -> jobs"""
+        found = [n for n, j in jobs.items() if isinstance(j, dict) and
+                 job_pill(n, dict(j, running=False, queued=False, counted=None))[0] == "findings"]
+        if not found:
+            return jobs
+        try:
+            tally = self.fix_area_tally(list(FIX_AREAS))
+            look = apps_look(self.report("fleet"), self.libs())
+            for n in found:
+                jobs[n]["counted"] = findings_counted(n, jobs[n], tally, len(look[0]), look[2])
+        except Exception:                    # noqa: BLE001  an odd report: they stay "Findings", never hidden
+            for n in found:
+                jobs[n]["counted"] = None
+        return jobs
+
     def job_brief(self, n):
         """an empty page's line about the job that fills it: None for a job this service doesn't know"""
         if n not in JOB_ARGS:
@@ -16779,6 +16812,7 @@ class Service:
                      "blocked": SECRET_RX.sub("[redacted]", str(sw.get("blocked") or "")),
                      "log": logs["sweep"]}
             sweep.update(self.sweep_progress())
+        self.mark_counted(jobs)
         ver = self.read_verified()
         st = {
             "now": iso(self.clock()),
@@ -16833,6 +16867,7 @@ class Service:
             "apply_waiting": self.apply_waiting(),
             "restored_after_apply": self.restored_after_apply(),
             "plan_waiting": self.plan_waiting(),
+            "plan_ready": self.plan_ready(),
             # "each was pushed once" only when something can be pushed to
             "notify_on": bool((self.cfg.get("notify") or {}).get("ntfy_url") or
                               [t for t in (self.cfg.get("notify") or {}).get("targets") or [] if isinstance(t, dict)]),
@@ -16920,6 +16955,18 @@ class Service:
             return 0
         m = re.match(r"^(\d{1,7}) change\(s\) planned", str(pr.get("changes") or ""))
         return int(m.group(1)) if m else 0
+
+    def plan_ready(self):
+        """1.1.3 (OPS-9): with changes staged, the plan that holds exactly them and that Apply would take: {"changes",
+        "libraries"}, else None (no plan, or one older than the staged changes, the config or this version)"""
+        pr = self.plan_result if isinstance(self.plan_result, dict) else {}
+        edits = self.pending_edits()
+        ap, made = parse_iso((self.apply_result or {}).get("at")), parse_iso(pr.get("at"))
+        if not edits or made is None or (ap is not None and ap >= made) or pr.get("rc") != 0 or \
+                pr.get("config_moved") or pr.get("edits") != edits or self.plan_tool_moved():
+            return None
+        libs = [_int(x.get("changes")) for x in (self.plan_details() or {}).get("libraries") or []]
+        return {"changes": sum(libs), "libraries": sum(1 for x in libs if x)}
 
     def restored_after_apply(self):
         """a Restore… from Undo an apply that ran after the last Apply: the arr is back as it was, but the config

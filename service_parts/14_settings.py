@@ -4664,6 +4664,7 @@ INTEGRATION_EDITORS = {
         ("max_removals", "int", "Most removals a run", (1, 500)),
         ("keep_in_client_indexers", "list", "Keep these seeding", 50),
         ("reset_on_progress", "bool", "Progress resets strikes", None),
+        ("min_progress_reset_pct", "int", "Progress to reset strikes (%)", (0, 100)),
         ("slow_days", "int", "Slow: time left over (days)", (0, 365)),
         ("stall_min_days", "int", "Stalled: idle for (days)", (0, 365)),
         ("ignore_above_gb", "int", "Leave alone over (GB)", (0, 100000)),
@@ -4773,6 +4774,8 @@ INTEGRATION_FIELD_HELP = {
     ("queue_clean", "keep_in_client_indexers"): "One indexer name a line, as Radarr and Sonarr name it (e.g. "
                                                 "MyTracker (Prowlarr)).",
     ("queue_clean", "reset_on_progress"): "A download that moved again starts its strikes from zero.",
+    ("queue_clean", "min_progress_reset_pct"): "How much of the download must arrive between two checks to start its "
+                                               "strikes again (0 = any progress).",
     ("queue_clean", "slow_days"): "A download counts as slow when its time left is over this many days (0 = never "
                                   "slow).",
     ("queue_clean", "stall_min_days"): "qBittorrent only: a stalled torrent also needs this many days with no "
@@ -4819,7 +4822,8 @@ URL_EXAMPLE_PORT = {"qbit": 8080, "transmission": 9091, "deluge": 8112, "rtorren
                     "sab": 8080, "nzbget": 6789, "tautulli": 8181, "prowlarr": 9696}
 # a long card's fields in groups: (heading, its fields' keys), in order
 INTEGRATION_FIELD_GROUPS = {"queue_clean": (
-    ("When a download counts as stuck", ("strikes", "min_hours", "reset_on_progress", "slow_days", "stall_min_days",
+    ("When a download counts as stuck", ("strikes", "min_hours", "reset_on_progress", "min_progress_reset_pct",
+                                         "slow_days", "stall_min_days",
                                          "ignore_above_gb", "unpack_wait_hours", "grab_loop_max")),
     ("Private trackers", ("keep_in_client_indexers",)),
     ("What may be removed", ("categories.stalled", "categories.slow", "categories.failed_import", "categories.fake",

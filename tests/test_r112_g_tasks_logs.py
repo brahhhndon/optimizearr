@@ -28,7 +28,7 @@ class TasksDefault(unittest.TestCase):
         fold = h.index("id=tasks-rest")
         self.assertLess(h.index("id='job-fleet'"), fold)                 # failed: listed
         self.assertGreater(h.index("id='job-audit'"), fold)               # worked: in the fold
-        self.assertIn("more jobs on, nothing to look at</summary>", h)
+        self.assertIn("more jobs on, nothing to look at here</summary>", h)
         self.assertNotRegex(h, r"<details class=trest id=tasks-rest open>")
         self.assertIn("aria-current", h[:fold])                           # the Needs a look chip is marked
         self.assertIn(">Needs a look 1<", re.sub(r"<[^>]*class=sr[^>]*>[^<]*</span>", "", h))

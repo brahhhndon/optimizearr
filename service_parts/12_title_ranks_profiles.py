@@ -79,9 +79,12 @@ def disk_left(libs):
     soon = [(v["days_left"], n, v) for n, v in rows if v.get("days_left") is not None]
     if soon:
         d, n, v = min(soon, key=lambda x: x[:2])
-        return {"lib": n, "free": v["free_now"], "days": d}
+        return {"lib": n, "free": v["free_now"], "days": d, "pace": v.get("pace"), "jump": v.get("jump")} \
+            if v.get("jump") else {"lib": n, "free": v["free_now"], "days": d}
     n, v = min(rows, key=lambda x: (x[1]["free_now"], x[0]))
-    return {"lib": n, "free": v["free_now"], "days": None}
+    # 1.1.3 (OPS-1): with a trends() row that has no pace at all there is no forecast yet, which isn't "not filling up"
+    return dict({"lib": n, "free": v["free_now"], "days": None}, **({"unknown": True} if "pace" in v and
+                                                                 v["pace"] is None else {}))
 
 
 VARIANT_PILL_WORDS = {"Efficient": "Efficient: smaller files", "Keep": "Keep: big files kept",
