@@ -4673,13 +4673,17 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
     Prowlarr's sort and filters from the request (apps_view: allow-listed values only). recs: Service.app_recs()
     (Apps → Recommendations, after Other apps; a line under the summary points to it)"""
     view = apps_view(view)
-    more = "".join(as_folds(x, lambda _sid, x=x: "class=bad" in x) for x in extra or () if x)
+    # live review system-4: the settings snapshot's changes (arr-settings) join Changed from this page in one Change
+    # history fold, at the page's end
+    extra = [x for x in extra or () if x]
+    sets_ = next((x for x in extra if x.startswith(APPS_SETTINGS_HEAD)), "")
+    more = "".join(as_folds(x, lambda _sid, x=x: "class=bad" in x) for x in extra if x is not sets_)
     recs_html = render_app_recs(recs)
     if not rep:
         return page("Apps", flash_html(note, err) + empty_state(
             "No app check yet", "Health, versions and risky settings for every Radarr, Sonarr, Lidarr and Prowlarr "
             "this tool reads.", "fleet", "/apps") + recs_html + more + as_folds(render_detect_deletions(detect), True)
-            + (FLEET_DISK_LINK if disk else ""))
+            + as_folds(sets_, lambda _sid: "class=bad" in sets_) + (FLEET_DISK_LINK if disk else ""))
     probs = _fleet_problems(rep, libs)
     seen = {a for a, _ in probs}
     rows_all = fleet_summary(rep)["rows"]
@@ -4977,12 +4981,59 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
                  for r in (((detect or {}).get("instances") or {}).values()
                            if isinstance((detect or {}).get("instances"), dict) else []))
     out.append(as_folds(render_detect_deletions(detect), dd_err))
-    out.append(as_folds(render_fix_recent(recent), bool([r for r in recent or [] if isinstance(r, dict)])))
+    out.append(apps_change_history(render_fix_recent(recent), sets_,
+                                   bool([r for r in recent or [] if isinstance(r, dict)]) or "class=bad" in sets_))
     # notes last (1.1.2, F5-5): Allowed Hosts (optional hardening) and the Read only libraries
     ro_note = readonly_note_html([n for n in readonly_libraries(libs) if n in (rep.get('instances') or {})], 'apps')
     if bottom_notes or ro_note:
         out.append(fold_section("apps-notes", "Notes", bottom_notes + ro_note, open_=False))
-    return page("Apps", "".join(out))
+    body = "".join(out)
+    sidx = apps_section_index(body, seen, apps_tally(rep, libs))
+    at_ = body.find("<section")
+    return page("Apps", body[:at_] + sidx + body[at_:] if at_ >= 0 else sidx + body)
+
+
+APPS_SETTINGS_HEAD = "<section id=arr-settings><h2>Settings changed</h2>"      # render_settings_changes' opening
+APPS_CHANGED_HEAD = "<section id=changed><h2>Changed from this page</h2>"       # render_fix_recent's opening
+
+
+def apps_change_history(recent_html, settings_html, opened=False):
+    """live review system-4: Apps' one Change history fold (id=changed, where every Undo link points): what this
+    page's fix buttons changed, each with its Undo (render_fix_recent), then what changed in the apps themselves, as
+    the nightly settings snapshot saw it (render_settings_changes; its own anchor kept). They were two folds with
+    names that read the same ("Settings changed", "Changed from this page")"""
+    def inner(h, head):
+        return h[len(head):-len("</section>")] if h.startswith(head) and h.endswith("</section>") else ""
+    body = ("<h3>Changed from this page <span class=mut>· by its fix buttons, each with its Undo</span></h3>"
+            + inner(recent_html or "", APPS_CHANGED_HEAD))
+    sets_ = inner(settings_html or "", APPS_SETTINGS_HEAD)
+    if sets_:
+        body += ("<h3 id=arr-settings>Changed in the apps <span class=mut>· by you or another tool, in their own "
+                 "settings</span></h3>" + sets_)
+    return fold_section("changed", "Change history", body, open_=bool(opened))
+
+
+def apps_section_index(body, seen, tally):
+    """live review system-4 and system-2: Apps' jump row. The sections with something to look at (a problem the
+    summary links to, a count above 0, Same fix in several libraries) are chips; the reference ones (Settings matrix,
+    coverage, Change history, Notes…) are behind "+N more". Radarr and Sonarr's chip says its unit ("Radarr and Sonarr
+    12 libraries", the heading's number), Prowlarr's its warnings, as the summary counts them"""
+    look, rest = [], []
+    for sid, h in _SIDX_SEC_RX.findall(body):
+        text, n = sidx_label(h)
+        if not text or any(sid == x[0][1:] for x in look + rest):
+            continue
+        hot = sid == "bulk" or sid in seen or (isinstance(n, int) and n > 0) or (
+            sid == "arrs" and _int(tally.get("libs")) > 0)
+        if sid == "arrs" and isinstance(n, int):
+            text, n = "Radarr and Sonarr", plural(n, "library", "libraries")
+        elif sid == "prowlarr" and _int(tally.get("pr_bad")) + _int(tally.get("pr_warn")):
+            n = sev_count_words(_int(tally.get("pr_bad")), _int(tally.get("pr_warn")))
+            hot = True
+        (look if hot else rest).append((f"#{sid}", text, n, False, False))
+    if len(look) + len(rest) < INDEX_PAGES.get("Apps", 3):
+        return ""
+    return section_index(look, more=rest)
 
 
 # the arrs' settings the siblings table names (the settings matrix's names where it has one); the key stays on hover

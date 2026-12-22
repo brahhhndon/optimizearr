@@ -3421,22 +3421,34 @@ def fold_section(sid, title_html, body_html, count=None, open_=True, cls=""):
             f"</summary>{body_html}</details></section>")
 
 
-def section_index(items, label="On this page"):
+SIDX_MORE_MIN = 2          # live review core-7 / system-4: "+N more" folds at least this many chips (never just one)
+
+
+def section_index(items, label="On this page", more=()):
     """1.0.8 (B2, item 7): one row of pills that jumps to a page's sections, sticky under the toolbar on a wide screen
     (CSS only). items: (href, text, count, current, hot): count an int (a quiet pill at 0), a string (said as it is,
     e.g. "2 notes") or None (no count); current marks the section shown; hot colors the count (something to act on).
-    The row ends in "Top ↑" (the "top" fragment is the document's top in every browser)"""
-    pills = []
-    for href, text, count, current, hot in items:
+    more: pills of the same shape behind one "+N more" (a <details>, no script), after items: live review core-7 and
+    system-4, a row of a dozen chips was two or three lines of the same list the page's folds say again. Fewer than
+    SIDX_MORE_MIN of them are shown with the rest. The row ends in "Top ↑" (the "top" fragment is the document's top in
+    every browser)"""
+    def pill(href, text, count, current, hot):
         zero = isinstance(count, int) and not count
         c = (f" <b class=c>{count:,}</b>" if isinstance(count, int) else
              f" <span class=c>{_e(count)}</span>" if count else "")
         cls = "sp" + (" cur" if current else "") + (" z" if zero else "") + (" hot" if hot and not zero else "")
-        pills.append(f"<a class='{cls}' href='{_e(href)}'{' aria-current=true' if current else ''}>{_e(text)}{c}</a>")
+        return f"<a class='{cls}' href='{_e(href)}'{' aria-current=true' if current else ''}>{_e(text)}{c}</a>"
+    items, more = list(items), list(more)
+    if len(more) < SIDX_MORE_MIN or not items:
+        items, more = items + more, []
+    pills = [pill(*x) for x in items]
     if not pills:
         return ""
+    fold = (f"<details class=spm><summary class=spms><span class=spmo>+{len(more)} more</span><span class=spmf>Fewer"
+            "</span><span class=sr> sections</span></summary>" + "".join(pill(*x) for x in more) + "</details>") \
+        if more else ""
     # a <div role=navigation>, not a <nav>: the sidebar's <nav> rules would pin it to the left edge
-    return (f"<div class=sidx role=navigation aria-label='{_e(label)}'>" + "".join(pills)
+    return (f"<div class=sidx role=navigation aria-label='{_e(label)}'>" + "".join(pills) + fold
             + "<a class='sp top' href='#top'>Top ↑</a></div>")
 
 

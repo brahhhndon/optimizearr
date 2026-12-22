@@ -152,7 +152,10 @@ class ChangedFromThisPage(unittest.TestCase):
         self.assertIn("<section id=changed><h2>Changed from this page</h2>", h)
         self.assertIn("Nothing changed from this page yet", h)
         h = S.render_fleet(rep_with(), None, LIBS, recent=[])
-        self.assertIn("id='changed'><details><summary><h2>Changed from this page", h)   # closed when empty
+        # live review system-4: one Change history fold (closed when empty) holds Changed from this page
+        self.assertIn("id='changed'><details><summary><h2>Change history", h)
+        self.assertIn("<h3>Changed from this page", h)
+        self.assertIn("Nothing changed from this page yet", h)
 
     def test_confirm_links_it(self):
         t = S.fix_confirm_text({"do": "mm-propers", "instance": "radarr"},

@@ -3548,11 +3548,12 @@ def recheck_fix_line(st, area=None):
         return (f"<div class=fixnow><span class='pill p-run'>Fixed just now</span> <span class=mut>checking again "
                 f"({name}, within a few minutes)…</span></div>")
     d = local_dt(st.get("ran"))
-    return (f"<div class='fixnow warn'>Still found after the fix: {name}"
-            + (f", ran again at {d:%H:%M}" if d else ", ran again") + " and found it again.</div>"
-            if own else
-            f"<div class='fixnow warn'>Still found after the fix: {name} ran again"
-            + (f" at {d:%H:%M}" if d else "") + " and found it again.</div>")
+    # live review core-14: one short line on the row ("Still found after the fix · rechecked 05:15"); which check
+    # ran again, and when, is its hover title (it took three lines at 1024 px)
+    tip = (f"{name}, ran again at {d:%H:%M}" if own and d else f"{name}, ran again" if own else
+           f"{name} ran again" + (f" at {d:%H:%M}" if d else "")) + " and found it again."
+    return (f"<div class='fixnow warn' title='{tip[:1].upper() + tip[1:]}'>Still found after the fix"
+            + (f" <span class=nw>· rechecked {d:%H:%M}</span>" if d else "") + "</div>")
 
 
 # Run all (Tasks, Settings → Schedule's folds, To fix, Status): read-only checks only, no confirm page (nothing here

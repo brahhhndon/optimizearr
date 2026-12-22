@@ -69,8 +69,9 @@ class ChangesInWords(unittest.TestCase):
         html = S.render_changes(changes_cs(plan=pl, edits=edits, describe=["move"], plan_details={"libraries": []},
                                            apply_command="arrtool apply p.json"), CHOICES)
         self.assertEqual(html.count("Plan is out of date:"), 1)
-        self.assertIn("<span class='pill p-warn'>out of date</span>", html)
-        self.assertIn("Run plan again", html)
+        # live review core-8: the plan's line says "(now out of date)", the one Run plan again is the stepper card's
+        self.assertIn("<span class=warn>(now out of date)</span>", html)
+        self.assertEqual(html.count(">Run plan again</button>"), 1)
 
     def test_estimate_lanes_in_words(self):
         sim = {"files_at": "2026-12-09T09:06:00", "instances": {"radarr": {

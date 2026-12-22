@@ -101,9 +101,11 @@ class SuggestionsOrder(unittest.TestCase):
                    it("search", "s", "Searched title"), it("plex", "p", "Plex row")])
         lead = S.fix_tab_lead("suggestions", {"hdr": 9, "size": 30, "newgroups": 1, "trash": 1, "tags": 1,
                                               "search": 1, "plex": 1}, S.FIX_TABS["suggestions"][1])
-        # review 6 (F1-10): the lists waiting on a decision first, as the chips and sections are
-        self.assertLess(lead.index("new release groups"), lead.index("encodes far smaller"))
+        # review 6 (F1-10): the lists waiting on a decision first, as the chips and sections are (live review
+        # core-7: the lead says the count only, the chips name the lists)
+        self.assertIn("44 suggestions", lead)
         h = S.render_fix(rows, tab="suggestions", libs=LIBS)
+        self.assertLess(h.index("at=newgroups#newgroups"), h.index("at=size#size"))
         # the decisions first, and open; the bulk information lists folded
         self.assertLess(h.index("id='newgroups'"), h.index("id='size'"))
         self.assertRegex(h, r"id='newgroups'><details open>")

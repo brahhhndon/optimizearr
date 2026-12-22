@@ -75,8 +75,10 @@ class LeadNames(unittest.TestCase):
     def test_no_comma_inside_a_name(self):
         # 1.1.2 (F1-11): the Problems lead says the count only (the section index names the areas)
         self.assertNotIn("worse, or back and forth (", S.fix_tab_lead("problems", {"loops": 1}, S.FIX_TABS["problems"][1]))
+        # live review core-7: the Suggestions lead says the count only too (the chips name the lists)
         lead = S.fix_tab_lead("suggestions", {"search": 2, "setup": 3}, S.FIX_TABS["suggestions"][1])
-        self.assertIn("library setup (3), searched again and again with nothing found (2)", lead)
+        self.assertIn("<b>5 suggestions</b>, none of them urgent.</span>", lead)
+        self.assertNotIn("searched again", lead)
         for a, words in S.FIX_AREA_LEAD_WORDS.items():
             self.assertIn(",", S.FIX_AREAS[a])
             self.assertNotIn(",", words)

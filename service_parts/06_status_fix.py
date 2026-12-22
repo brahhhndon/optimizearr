@@ -1210,6 +1210,7 @@ def key_item(key):
     return None, None
 
 
+FIX_CHIPS_SHOWN = 4          # live review core-7: a tab's jump row shows this many chips, the rest behind "+N more"
 FIX_PREVIEW = 4              # 1.1.2 (F1-11): a tab's section shows this many rows, then "All N →" (was 10)
 FIX_BAND_SHOWN = 10          # 1.1.2 (F1-03): an advice band on an area's page shows this many rows, the rest folded
 FIX_REVIEW_MIN = 3           # Review one by one is offered for a section of at least this many rows
@@ -5317,7 +5318,10 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         # decision 6: outside the phone's tools fold, so Status' "N to decide" link lands on a line that shows
         out.append(fix_decide_line(counts, old_areas, filtered=bool(all_n)))
     if links:
-        out.append(section_index(links, f"{FIX_TABS.get(tab, ('To fix',))[0]}: sections"))
+        # live review core-7: on a tab the chips are a short jump row, the rest behind "+N more": the folds below
+        # list every section again, so a dozen chips were the same list twice before the first row
+        k_ = len(links) if area else FIX_CHIPS_SHOWN
+        out.append(section_index(links[:k_], f"{FIX_TABS.get(tab, ('To fix',))[0]}: sections", more=links[k_:]))
     if more:
         out.append("<p class='mut arealinks2'>" + " · ".join(more) + "</p>")
     if tab == "storage":
@@ -5445,6 +5449,10 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         # review 6 (F1-4): Broken now shows every row on the tab too, as Status does (it is never long, and a row
         # it would cut, such as the failed config check that holds the upgrade search, is the one to see)
         cap = max(1, len(rows)) if a == "problem" else FIX_PAGE if area else FIX_PREVIEW
+        if not area and len(rows) == FIX_PREVIEW + 1:
+            # live review core-4: a tab never cuts one row ("Showing 4 of 5"): the heading, the bar's Select all and
+            # the rows then count the same N
+            cap = len(rows)
         # rows with the same advice are grouped under it, so it is printed once: above the table when the whole
         # area shares it, else as a heading row per group (in the order the advice first appears)
         order = list(dict.fromkeys(i["fix"] for i in rows))
@@ -5551,7 +5559,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         sel_base = page_url("/fix", area=area or "", tab="" if area else tab, ignored=ig, sort=sort or "",
                             dir="desc" if d == "desc" else "", page=str(pg) if pg and pg > 1 else "")
 
-        def band_select(i, a=a, sel_base=sel_base):
+        def band_select(i, a=a, sel_base=sel_base, live_n=live_n):
             if a == "problem" or not all(len(r["id"]) <= 400 and not r["ignored"] for r in shown
                                          if r["fix"] == i["fix"]):
                 return ""
@@ -5564,6 +5572,10 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                         f"{_e(FIX_AREAS.get(a, a))}'>Clear the ticks</a>")
             sep_ = "&" if "?" in sel_base else "?"
             more_ = " on this page" if band_all[i["fix"]] > n_ else ""
+            if not area and not more_ and len(band_all) > 1 and n_ < live_n:
+                # live review core-4: on a tab, a group's count is said as part of the section's one number
+                # ("Select these 3 of 5"), the heading's
+                more_ = f" of {live_n}"
             # review 4 (B1): "Select these N" for a group's rows, so it never reads as a second "Select all" beside
             # the section's own "Select all N in this section" at the bar's foot
             return (f"<a class=bsel-g href='{_e(sel_base + sep_ + 'select_all=' + urllib.parse.quote(a + ':' + gk) + '#' + a)}'>"

@@ -11,6 +11,16 @@ minor, and 2.0.0 is kept for a major update.
   it leaves alone and why (already imported, a grab it can't tie to the run, a Read only library). Removal is
   Remove…'s own: Usenet only leaves the queue, cross-seeds stay in the client, nothing is blocklisted; journaled first,
   each re-checked before its send. Undo: none. The upgrade search's journal now names the title of each release grab.
+- **Live review, third pass (core-4, 6, 7, 8, 14, system-2, 4)**: a To fix tab never cuts a section by one row
+  ("Showing 4 of 5"), and on a tab a group's select link says its part of the heading's number ("Select these 3 of
+  5"); every Stage: Keep this copy / Efficient button is outlined like the Ladder's Stage; a tab's chips are one short
+  row with the rest behind "+N more", and the Suggestions lead says its count only (the chips name the lists);
+  Changes says an out-of-date plan once, in the stepper card with the page's one Run plan again, the last plan's line
+  reads "Last plan 17 h ago (now out of date)", an applied plan is folded for reference, and the applied plan's age
+  uses the page's one clock; "Still found after the fix" is one short line, the check's name on hover; Apps has one
+  Change history (Changed from this page, then what changed in the apps' own settings) and a jump row of the sections
+  with something to look at ("Radarr and Sonarr 12 libraries", "Prowlarr 2 warnings"), the rest behind
+  "+N more"; Mis-scored files' Actions column is never narrower than "Open the title →".
 - **Phone and tablet, second live check**: To fix's ticked bar keeps "Hide 30 days" whole on a phone (the count
   wraps inside its own box and the switch says More under 480 px); a section's What to do and its steps sit behind one
   "What to do" line on a phone, so the first row is on the first screen (a warning that the list is old stays on

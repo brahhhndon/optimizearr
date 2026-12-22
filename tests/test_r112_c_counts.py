@@ -46,7 +46,8 @@ class Length(unittest.TestCase):
         for sec in re.findall(r"<section class='fold[^']*' id=([a-z]+)>(.*?)</section>", h, re.S):
             if sec[0] == "problem":
                 continue
-            self.assertLessEqual(len(re.findall(r"<tr id='r-fix-", sec[1])), S.FIX_PREVIEW, sec[0])
+            # live review core-4: a section of FIX_PREVIEW + 1 rows shows them all (never "Showing 4 of 5")
+            self.assertLessEqual(len(re.findall(r"<tr id='r-fix-", sec[1])), S.FIX_PREVIEW + 1, sec[0])
 
     def test_area_page_at_most_a_page(self):
         h = pages("default")["/fix?area=import"]
