@@ -752,6 +752,18 @@ def known_grabs(results):
     return n if n or "searched" not in results else None
 
 
+def sweep_hold_words(h):
+    """1.1.3 (OPS-13): what held the upgrade search, from its history row: the stored check, or for a check on one
+    library ("guard" is then only its name) the reason after it: "radarr: 4 of 7 indexers unavailable after failures".
+    A row without that reason says it was a check on the library"""
+    g, w = str(h.get("guard") or ""), str(h.get("wait") or "")
+    if " " in g or g in ("cloudflare", "ssh"):
+        return g
+    why = w[len(g) + 1:].strip() if w.startswith(g + ":") else ""
+    why = re.sub(r"\s*\([^()]*(?:\([^()]*\)[^()]*)*\)?\s*\Z", "", why) or why       # the names in its last brackets
+    return arrtool.redact(f"{g}: {why}")[:160] if why else f"a check on {g}"
+
+
 def sweep_activity(state_dir, days=30, now=None, recheck_days=30):
     """from state/sweep-history.jsonl and sweep-targets.csv: per library searches and grabs in `days` and
     targets still to search; and the days a guard held the upgrade search, with which guards"""
@@ -767,7 +779,7 @@ def sweep_activity(state_dir, days=30, now=None, recheck_days=30):
             v["searches"] += 1
             results[str(h["instance"])].append(h.get("result"))
         elif h.get("guard"):
-            held[str(h.get("at") or "")[:10]].add(str(h["guard"]))
+            held[str(h.get("at") or "")[:10]].add(sweep_hold_words(h))
     for n, got in results.items():
         libs[n]["grabbed"] = known_grabs(got)
     try:   # searched within recheck_days counts as done, as on sweep_progress's "remaining"

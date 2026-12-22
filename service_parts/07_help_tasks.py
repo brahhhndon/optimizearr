@@ -2633,7 +2633,15 @@ def needs_you_html(st, hide=False):
                      f"({plural(waiting, 'change')}) is ready to read.<span class=ln>Nothing is changed until Apply is "
                      f"pressed and confirmed.</span></span><span class=tda><a class='{pri}' href='/changes#plan'>Read the plan →</a>"
                      "</span></li>")
-    if staged:
+    ready = st.get("plan_ready") if isinstance(st.get("plan_ready"), dict) else {}
+    if staged and _int(ready.get("changes")):
+        # 1.1.3 (OPS-9): the plan holds them already: say how much Apply changes, not the staged count alone
+        items.append(f"<li class=th>{'After that' if items or lead else 'Next step'}</li><li class=step><span class=tdw>"
+                     f"<b>The plan is ready</b>: {plural(staged, 'staged change')}{step_update_words(st)}, "
+                     f"{plural(_int(ready['changes']), 'change')} in {plural(_int(ready.get('libraries')), 'library', 'libraries')}."
+                     "<span class=ln>Read it, then Apply. Nothing is changed until Apply is pressed and confirmed.</span>"
+                     f"</span><span class=tda><a class='{pri}' href='/changes#plan'>Read the plan →</a></span></li>")
+    elif staged:
         items.append(f"<li class=th>{'After that' if items or lead else 'Next step'}</li><li class=step><span class=tdw>"
                      "<b>Plan and apply</b> the "
                      f"{plural(staged, 'staged change')}{step_update_words(st)}.<span class=ln>The plan shows what each change would do in Radarr/Sonarr."
@@ -3545,9 +3553,10 @@ def sweep_pill(state, word=None):
 def sweep_progress_html(sw, day=None, eta=True):
     """N of M titles searched as a bar (the disk bars' look, not the browser's own meter), and at today's pace about
     how long the rest takes (eta False: the page's lead says it already, in days: one place, one unit)"""
-    total, done = _int(sw.get("targets")), _int(sw.get("done"))
+    # 1.1.3 (OPS-7): the bar is what this round searches; the titles it skips for now are a line of their own
+    done, left = _int(sw.get("done")), _int(sw.get("remaining"))
+    total = done + left
     pct = max(0, min(100, round(100 * done / total))) if total else 0
-    left = _int(sw.get("remaining"))
     per_h = _int((day or {}).get("searches")) / 24
     want_eta, eta = eta, ""
     if want_eta and left and per_h >= 0.5:
@@ -3555,7 +3564,20 @@ def sweep_progress_html(sw, day=None, eta=True):
         eta = f" · about {'%d h' % round(h) if h >= 1.5 else '%d min' % max(1, round(h * 60))} left at this pace"
     return (f"<span class=dbar role=img aria-label='{pct}% searched'><span class=d-ok style='--w:{pct}'></span>"
             # live review mobile-11: titles in this round through the library, not the searches the lead counts
-            f"</span>{_int(done):,} of {_int(total):,} titles searched this round · {left:,} remaining{eta}")
+            f"</span>{_int(done):,} of {_int(total):,} titles searched this round · {left:,} remaining{eta}"
+            + "".join(f"<br><span class=ln>{x}.</span>" for x in sweep_skipped_words(sw)))
+
+
+def sweep_skipped_words(sw):
+    """1.1.3 (OPS-7): the titles the upgrade search found but doesn't search now, a sentence per reason, HTML"""
+    met, held, rest = _int(sw.get("met")), _int(sw.get("held")), _int(sw.get("resting"))
+    n = met + held + rest
+    if not n:
+        return []
+    why = ([f"{met:,} already score what their profile asks for"] if met else []) + (
+        [f"{held:,} held by its guards (<a href='/fix?tab=suggestions#held'>see why</a>)"] if held else []) + (
+        [f"{rest:,} skipped for now"] if rest else [])
+    return [f"Not searched now: {n:,} more. " + ", ".join(why)]
 
 
 def stopped_now(word):
@@ -3681,7 +3703,8 @@ def render_sweep_block(st, libs=None, lead_said=False, cap=None, anchor=True):
     if sw.get("targets") is not None and not stopped_now(word) and not held_by_unset:
         out.append(f"<p class=swprog>{sweep_progress_html(sw, st.get('sweep_day'), eta=not lead_said)}</p>")
     elif sw.get("targets") is not None:
-        out.append(f"<p class=mut>{_int(sw.get('done')):,} of {_int(sw.get('targets')):,} titles searched so far.</p>")
+        out.append(f"<p class=mut>{_int(sw.get('done')):,} of {_int(sw.get('done')) + _int(sw.get('remaining')):,} titles searched so far."
+                   + "".join(f" <span class=ln>{x}.</span>" for x in sweep_skipped_words(sw)) + "</p>")
     if st.get("recent_searches"):
         out.append(render_recent_searches(st["recent_searches"], st.get("now"), libs))
     elif sw.get("searches"):
@@ -3778,7 +3801,8 @@ def render_sweep_activity(sw):
                 by.setdefault(re.sub(r"\d[\d.,]*", "#", str(x)), []).append((str(x), day_label(d)))
         for got in by.values():
             guard, days = held_check_words([x for x, _d in got]), list(dict.fromkeys(d for _x, d in got))
-            head = f"Paused by the {_e(guard)} check on {_e(plural(len(days), 'day'))}"
+            head = (f"Paused: {_e(guard)}, on" if ": " in guard or guard.startswith("a check on ") else
+                    f"Paused by the {_e(guard)} check on") + f" {_e(plural(len(days), 'day'))}"
             out.append(f"<p>{head} ({_e(', '.join(days))})</p>" if len(days) <= 5 else
                        f"<details class=hfold><summary>{head}</summary><p class=mut>{_e(', '.join(days))}</p></details>")
     out.append(("<p class=mut>The search log sees only grabs made at once (a minimum-rank search). Radarr/Sonarr "
@@ -4189,7 +4213,8 @@ def render(st, libs=None):
     # after an update: plan and Apply, and the reports from before it (Run all out of date), until an Apply passes
     # 1.1.3 (B1): with a change staged the hero's step says the update's plan too, and holds the page's green button
     in_step = "<li class=step>" in hero
-    out = [hero, after_update_html(st.get("after_update"), planned=in_step, main=not (hero_next or in_step)),
+    out = [hero, after_update_html(st.get("after_update"), planned=in_step, main=not (hero_next or in_step),
+                                   jobs=st.get("jobs") or {}, now=st.get("now")),
            status_tiles(st)]
     # the safety-check card below names the next step itself: the Setup banner (with no warning of its own) would
     # only say it a third time

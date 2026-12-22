@@ -13187,6 +13187,9 @@ class Service:
             return [{"guard": "config", "state": "wait", "detail": f"cannot load the config: {e}"}], None
 
     def sweep_progress(self):
+        """the upgrade search's round, from its last plan: targets, those searched in it (done), those still to search
+        (remaining), and those it skips for now (1.1.3, OPS-7: they can't be waited for): met (already at their profile's
+        until score), held (by another guard) and resting (skipped for a time, or by the owner)"""
         out = {"targets": None, "done": None, "remaining": None}
         tpath = os.path.join(self.state_dir, "sweep-targets.csv")
         spath = os.path.join(self.state_dir, "sweep-state.json")
@@ -13203,8 +13206,14 @@ class Service:
             st = {}
         days = (self.cfg.get("sweep") or {}).get("recheck_days", 30)
         cutoff = time.time() - days * 86400
-        done = sum(1 for r in rows if _num(st.get(f"{r['instance']}:{r['id']}:{r['season']}")) >= cutoff)
-        out.update(targets=len(rows), done=done, remaining=len(rows) - done)
+        n = collections.Counter()
+        for r in rows:
+            skip = str(r.get("skip") or "")
+            n["done" if _num(st.get(f"{r['instance']}:{r['id']}:{r['season']}")) >= cutoff or
+              skip.startswith("searched in the last") else
+              "remaining" if not skip else "resting" if not skip.startswith("held: ") else
+              "met" if "at or above its profile's until score" in skip else "held"] += 1
+        out.update(targets=len(rows), **{k: n[k] for k in ("done", "remaining", "met", "held", "resting")})
         return out
 
     def audit_numbers(self):
@@ -16524,6 +16533,7 @@ class Service:
             "apply_waiting": self.apply_waiting(),
             "restored_after_apply": self.restored_after_apply(),
             "plan_waiting": self.plan_waiting(),
+            "plan_ready": self.plan_ready(),
             # "each was pushed once" only when something can be pushed to
             "notify_on": bool((self.cfg.get("notify") or {}).get("ntfy_url") or
                               [t for t in (self.cfg.get("notify") or {}).get("targets") or [] if isinstance(t, dict)]),
@@ -16611,6 +16621,18 @@ class Service:
             return 0
         m = re.match(r"^(\d{1,7}) change\(s\) planned", str(pr.get("changes") or ""))
         return int(m.group(1)) if m else 0
+
+    def plan_ready(self):
+        """1.1.3 (OPS-9): with changes staged, the plan that holds exactly them and that Apply would take: {"changes",
+        "libraries"}, else None (no plan, or one older than the staged changes, the config or this version)"""
+        pr = self.plan_result if isinstance(self.plan_result, dict) else {}
+        edits = self.pending_edits()
+        ap, made = parse_iso((self.apply_result or {}).get("at")), parse_iso(pr.get("at"))
+        if not edits or made is None or (ap is not None and ap >= made) or pr.get("rc") != 0 or \
+                pr.get("config_moved") or pr.get("edits") != edits or self.plan_tool_moved():
+            return None
+        libs = [_int(x.get("changes")) for x in (self.plan_details() or {}).get("libraries") or []]
+        return {"changes": sum(libs), "libraries": sum(1 for x in libs if x)}
 
     def restored_after_apply(self):
         """a Restore… from Undo an apply that ran after the last Apply: the arr is back as it was, but the config

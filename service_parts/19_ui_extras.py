@@ -3859,7 +3859,25 @@ def update_when_words(total, due):
     return f"{'It runs' if total == 1 else 'Each one runs'} at its next time on Tasks."
 
 
-def after_update_html(au, back="/", planned=False, main=True):
+UPDATE_LINE_MAX = 2                   # this many checks to run again are a plain line each, not a card
+
+
+def update_lines_html(new, olds, due, jobs, now, back="/"):
+    """1.1.3 (OPS-10): one or two checks to run again: a quiet line each, with when it runs by itself and Run it now"""
+    out = []
+    for n, why in [(n, None) for n in new] + [(n, r) for n, r in olds if n not in new]:
+        j = (jobs or {}).get(n) if isinstance((jobs or {}).get(n), dict) else {}
+        d = local_dt(j.get("next"))
+        when = ("It is running now." if j.get("running") else "It runs in a moment." if j.get("queued") else
+                "It runs again by itself in the next minutes." if n in due else
+                f"It runs {short_when(d, local_dt(now or time.time()))}." if d else "")
+        said = "is new and has not run yet" if why is None else f"is out of date: {OOD_WORDS.get(why, why)}"
+        out.append(f"<p class='mut afterline'><b>{_e(job_label(n)[0])}</b> {_e(said)}. {_e(when)} "
+                   + run_now_cell(n, j, back, "Run it now", "small") + "</p>")
+    return f"<div id=after-update>{''.join(out)}</div>"
+
+
+def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=None):
     """Status' notice after an update (Service.after_update): what to do, until the next Apply passes; and the
     Run all out of date button beside it. Review 6 (F2 2): titled by its cause. "Updated to <version>" only while the
     update is a cause (its plan line, or a check from before the update), else "Checks to run again" (after an Apply
@@ -3873,6 +3891,8 @@ def after_update_html(au, back="/", planned=False, main=True):
     updated = bool(au.get("plan")) or any(r == "update" for _, r in olds) or (bool(au.get("old")) and not olds)
     out = [f"<h3>Updated to {_e(au.get('version'))}</h3>" if updated else f"<h3>{AFTER_UPDATE_RERUN_TITLE}</h3>"]
     plan = bool(au.get("plan")) and not planned
+    if jobs is not None and not plan and 0 < len(set(new) | {n for n, _ in olds}) <= UPDATE_LINE_MAX:
+        return update_lines_html(new, olds, au.get("due") or [], jobs, now, back)
     if plan:
         out.append("<p>Run plan and Apply so the new formats reach Radarr and Sonarr. "
                    f"<a class='{'btn pri nw' if main else 'nw'}' href='/changes'>Changes to apply →</a></p>")
