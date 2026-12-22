@@ -22,7 +22,7 @@ class Search(unittest.TestCase):
         self.day = S.sweep_day_counts(self.tmp, now)
 
     def test_the_day_count_by_kind(self):
-        self.assertEqual(self.day, {"searches": 3, "grabs": 0, "hour": 1, "lanes": {"x264": 2, "missing": 1}})
+        self.assertEqual(self.day, {"searches": 3, "grabs": None, "hour": 1, "lanes": {"x264": 2, "missing": 1}})
 
     def test_the_plan_is_written_per_kind_and_shown(self):
         row = {"instance": "radarr", "app": "radarr", "id": 9, "title": "Harbor", "year": 2001, "season": "", "gain": 5,

@@ -4,7 +4,7 @@
   "Folders are set now: the next run will check" once they are.
 - 1.F41: a season or title row with more than one codec shows "mixed", not "codec unknown".
 - 1.F42: a series' Folder on Copies is the series folder, also for "{Series} Season N" folders.
-- 1.F43: the Space hogs headline promises the upgrade search shrinks only the x264 it searches (Managed libraries).
+- 1.F43: the Space hogs headline tells the x264 the upgrade search covers (Managed libraries) from the rest.
 - 1.F44: the storage log and Copies count 4K copies by one rule (arrtool.storage_4k_pairs / storage_rows_uhd).
 - 1.F71: "Each season" counts movies as movies, not seasons; a series row without a season number says so.
 - 3.F4: Copies promises the Sonarr link only when a row has one; without a slug it links the library's address.
@@ -158,10 +158,10 @@ class Headline(unittest.TestCase):
     def test_only_searched_x264_is_promised(self):
         files = [mv(1, size=10e9), mv(2, lib="radarr-ro", size=5e9), mv(3, codec="x265", size=1e9)]
         w = S.html.unescape(words(S.storage_hogs_summary(files, LIBS)))
-        self.assertIn("15 GB of it is x264: the upgrade search shrinks 10 GB of that over time, and 5 GB is in "
+        self.assertIn("15 GB of it is x264: 10 GB in libraries the upgrade search covers, and 5 GB in "
                       "libraries it doesn't search", w)
         w = words(S.storage_hogs_summary([mv(1)], LIBS))
-        self.assertIn("which the upgrade search shrinks over time", w)
+        self.assertIn("of it is x264, in libraries the upgrade search covers", w)
         w = S.html.unescape(words(S.storage_hogs_summary([mv(2, lib="radarr-ro")], LIBS)))
         self.assertIn("in libraries the upgrade search doesn't search", w)
         self.assertNotIn("shrinks", w)
@@ -170,8 +170,8 @@ class Headline(unittest.TestCase):
 
     def test_big_demo(self):
         st, h = get(DEMO.port, "/storage")
-        self.assertRegex(S.html.unescape(text(h)), r"the upgrade search shrinks [\d.]+ [GT]B of that over time, and "
-                                                   r"[\d.]+ [GT]B is in libraries it doesn't search")
+        self.assertRegex(S.html.unescape(text(h)), r"[\d.]+ [GT]B in libraries the upgrade search covers, and "
+                                                   r"[\d.]+ [GT]B in libraries it doesn't search")
 
 
 # ---------------------------------------------------------------- 7.F22, 2.F5 reasons

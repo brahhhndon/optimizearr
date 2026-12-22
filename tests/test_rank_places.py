@@ -293,7 +293,7 @@ class OwnScore(CH.Base):
         ch = self.svc.change_choices()
         self.assertEqual(ch["current"]["sonarr"]["megusta"], (3700, "placed with x265 QxR"))
         h = S.render_changes(self.svc.changes_status(), ch)
-        self.assertIn("<br>sonarr: x265 MeGusta = 3,700 now (placed with x265 QxR)", h)
+        self.assertNotIn("Other scores that differ", h)         # 1.1.3 (B6): only in the picker, below
         one = S.score_key_options(["megusta"], {"megusta": (3700, "placed with x265 QxR")}, "megusta")
         self.assertIn("<option value='megusta' selected>x265 MeGusta · 3,700 now (placed with x265 QxR) · default 650"
                       "</option>", one)

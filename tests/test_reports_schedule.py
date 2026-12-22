@@ -229,7 +229,7 @@ class RegretView(unittest.TestCase):
         h = S.render_removal_regret(None, {"enabled": False})
         self.assertIn("No removal regret report yet.", words(h))
         h = S.render_removal_regret({"at": "x", "removals": 0, "instances": {}}, {})
-        self.assertIn("Queue cleaning has removed nothing yet, so there is nothing to compare", words(h))
+        self.assertIn("Queue cleaning had removed nothing as of the last check, so there was nothing to compare", words(h))
         self.assertNotIn("<table", h)
         h = S.render_removal_regret({"at": "x", "removals": 4, "instances": {}}, {})
         self.assertIn("no library's history could be read", h)

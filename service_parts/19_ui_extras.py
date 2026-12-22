@@ -1279,9 +1279,9 @@ def _reason_words(r):
 
 
 def when_date(at):
-    """a report's own date for "As of …": "Dec 20 21:05", escaped ("this read" when it has none)"""
+    """a report's own date for "As of …": "Dec 20 21:05", escaped ("the last check" when it has none)"""
     d = local_dt(at)
-    return _e(f"{d:%b} {d.day} {d:%H:%M}") if d else "this read"
+    return _e(f"{d:%b} {d.day} {d:%H:%M}") if d else "the last check"
 
 
 def render_blocklist_report(rep, job=None):

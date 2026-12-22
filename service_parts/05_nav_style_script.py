@@ -1746,7 +1746,7 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
         # the same rank on both sides: the formats that came and went are the reason for the score change, as Status
         # says it (1.1.3, A4: "+x265 Bluray source", a bonus, never a rank)
         why_same = "" if not r.get("old_tier") or r["old_tier"] != r.get("tier") else ", ".join(
-            ["+" + x for x in r.get("gained") or []] + ["−" + x for x in r.get("lost") or []])
+            [m + str(x) for m, k in (("+", "gained"), ("−", "lost")) if isinstance(r.get(k), list) for x in r[k]])
         # a file that grew is a fact, not something that needs you: its words in the bar's slate (1.0.6)
         sdc = "ok" if sd is not None and sd < 0 else "sgrow" if sd is not None and sd > 0 else "mut"
         trs.append(

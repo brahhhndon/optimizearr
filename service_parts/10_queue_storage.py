@@ -1567,13 +1567,13 @@ def real_ranks_only(rep):
         for k in ("recent", "recent_more"):
             if isinstance(v.get(k), list):
                 v[k] = [fixed(r) if isinstance(r, dict) else r for r in v[k]]
-                rows.update({(r.get("key"), r.get("date")): r for r in v[k] if isinstance(r, dict) and r.get("date")})
+                rows.update({(str(r.get("key")), str(r.get("date"))): r for r in v[k] if isinstance(r, dict) and r.get("date")})
 
         def chained(c, key):
             """a flagged title's import keeps no formats: its row in the list above has them"""
             if not isinstance(c, dict) or not (wrong(c.get("tier")) or wrong(c.get("old_tier"))):
                 return c
-            r = rows.get((key, c.get("date"))) or {}
+            r = rows.get((str(key), str(c.get("date")))) or {}
             return dict(c, **{k: (r.get(k) or RANK_NOT_KEPT) for k in ("tier", "old_tier") if wrong(c.get(k))})
         v["flagged"] = [dict(it, chain=[chained(c, it.get("key")) for c in it["chain"]])
                         if isinstance(it.get("chain"), list) else it for it in v["flagged"]]

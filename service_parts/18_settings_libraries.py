@@ -387,7 +387,7 @@ SAVE_CONFIRM_DOES = {
     "integration_many": "This saves the {title} card of Settings → Integrations in Optimizearr's own settings.",
     "general": "This saves {what} in Optimizearr's own settings.",
     # 6.12 / 7.F9: one plain sentence each (the URL is a secret on Keys, never in the settings)
-    "notify_add": "Optimizearr will send to {what}. Its URL is a secret, so it is never written in the settings file. Paste "
+    "notify_add": "Optimizearr will send to {what}. Its URL is a secret, so it is never saved in the settings file. Paste "
                   "it below, and it is kept in Optimizearr's saved keys.",
     "notify_remove": "Optimizearr stops sending to {what}. What was saved for it on Settings → Keys (its URL or "
                      "token) stays there: if you add the same kind of target again (with the same name, if you gave it one of your own), the saved value is used. Remove it there if you don't "

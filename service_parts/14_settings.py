@@ -4355,7 +4355,7 @@ def _render_config_tab(tab, v, auth):
             "pattern='[A-Z][A-Z0-9_]{1,63}' autocomplete=off spellcheck=false></label></details>"
             + _pw_field() + "<div class=saverow><button>Add target…</button></div></form>"
             # S12: that it is asked for on the next page is said once, under Type; here only where it is kept
-            "<p class=mut>The URL is a secret, so it is never written in the settings file. It is kept in "
+            "<p class=mut>The URL is a secret, so it is never saved in the settings file. It is kept in "
             "Optimizearr's saved keys (<a href='/settings?tab=keys'>Settings → Keys</a>), or set it on the container "
             "instead.</p></section>")
         out.append(what_sent_html(nt))

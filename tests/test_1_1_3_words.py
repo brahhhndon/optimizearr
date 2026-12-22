@@ -6,13 +6,17 @@ import datetime
 import json
 import os
 import re
+import sys
 import tempfile
 import unittest
 from html import unescape
 
-from tests import _testenv  # noqa: F401
-import arrtool as T
-import service as S
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
 
 
 def words(h):
@@ -80,6 +84,11 @@ class RankIsARank(unittest.TestCase):
         self.assertIn("+" + BONUS, h)
         self.assertNotIn(f">{BONUS}<", h)
 
+    def test_a_garbled_report_still_reads(self):
+        row = dict(imp(1, BONUS, BONUS, ["x265 QxR"], [BONUS]), key=[1], date={"a": 1}, gained=5, lost="x")
+        S.render_upgrades(upgrades([row], [[["x"], 1], [BONUS, "y"]], flagged=[{"key": {}, "title": "F", "chain": [
+            dict(row, date=[2])]}]))
+
     def test_a_rank_the_old_report_did_not_keep_is_said_so(self):
         rep = S.clean_report("upgrades", upgrades(
             [imp(1, BONUS, "(no rank)")], [["(no rank) -> " + BONUS, 626], ["(no rank) -> x265 QxR", 33]], imports=900))
@@ -137,7 +146,7 @@ class QueueRun(unittest.TestCase):
 
     def test_the_older_reports_say_their_date(self):
         self.assertEqual(S.when_date("2026-12-20T21:05:00"), "Dec 20 21:05")
-        self.assertEqual(S.when_date(None), "this read")
+        self.assertEqual(S.when_date(None), "the last check")
 
 
 class SecretUrl(unittest.TestCase):
@@ -148,7 +157,7 @@ class SecretUrl(unittest.TestCase):
         self.assertNotIn("never changed anything in the settings", src)
         self.assertNotIn("settings file is created once", src)
         self.assertNotIn("config file is created once", src)
-        self.assertIn("so it is never written in the settings file", src)
+        self.assertIn("so it is never saved in the settings file", src)
         self.assertIn("saved in one go", S.WIZ_SAVE_STEPS)
 
 
