@@ -140,7 +140,7 @@ class TasksPage(unittest.TestCase):
     def test_run_all_small_print_is_one_line(self):
         row = S.run_all_row({"old": 1, "checks": 27, "minutes": 25})
         self.assertEqual(row.count("<p class=mut>"), 1)
-        self.assertIn("(about 25 minutes, from their last runs). The jobs that change things", row)
+        self.assertIn("(about 25 minutes). The jobs that change things", row)
 
     def test_result_lines(self):
         self.assertEqual(S.plural_fix("158 2160p file(s)"), "158 2160p files")
@@ -199,7 +199,7 @@ class TasksTop(unittest.TestCase):
         self.assertIn("class='runqueue rqe'", S.run_queue_html([], None))
         h = S.run_all_row({"checks": 3, "minutes": 25, "not_checks": ["posters"]})
         self.assertEqual(h.count("<p class=mut>"), 1)
-        self.assertIn("(about 25 minutes, from their last runs).", h)
+        self.assertIn("(about 25 minutes).", h)
 
 
 class ActivityRows(unittest.TestCase):

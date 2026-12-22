@@ -51,8 +51,8 @@ class Normal(Demo):
         # live review (system-10): the Run all time estimate and "never run from here" joined the first line
         # live re-check system-10: one paragraph, the estimate in a few words
         self.assertRegex(t, r"Run all checks runs the 18 jobs that are on and only read, one after another"
-                            r"( \(about \d+ minutes?, from their last runs\))?\. The jobs that change things never run from here\. Not in "
-                            r"it: Poster cache \(it checks nothing, and runs on its schedule or from its Run now\)\.")
+                            r"( \(about \d+ minutes?\))?\. The jobs that change things never run from here\. Not in "
+                            r"it: Poster cache \(it checks nothing\)\.")
         self.assertIn("22 jobs on", t)
         # live re-check system-3: Settings → Schedule says the same total, and what its folds count besides
         sch = text(self.page("/settings?tab=schedule"))
@@ -194,7 +194,7 @@ class Units(unittest.TestCase):
     def test_run_all_row_names_not_checks(self):
         h = S.run_all_row({"checks": 3, "not_checks": ["posters", "backup"]})
         self.assertIn("Not in it: Poster cache, ", h)
-        self.assertIn("(they check nothing, and run on their schedule or from their Run now).", h)
+        self.assertIn("(they check nothing).", h)
         self.assertNotIn("Not in it", S.run_all_row({"checks": 3}))
 
 

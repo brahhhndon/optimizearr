@@ -376,7 +376,7 @@ class RunAll(Base):
         self.assertIn("Run all out of date (2)", row)
         self.assertIn(f"Run all checks ({c['checks']})", row)
         # E34: the time is an estimate, and the button's number is said in words
-        self.assertIn("(about 6 minutes, from their last runs)", row)
+        self.assertIn("(about 6 minutes)", row)
         self.assertIn(f"runs the {c['checks']} jobs that are on and only read", row)
         # checks that never ran (an update added them): the update bar's button, set and words, as on Status
         self.assertEqual(c["new"], self.svc.new_jobs())
