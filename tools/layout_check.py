@@ -72,6 +72,11 @@ The rules (each finding names the page, the width, a CSS selector path to the el
   tall       At TALL_MIN_VW px and wider (1280 and 1400), one text block in a table cell that wraps onto more than
              TALL_MAX_LINES lines (its line boxes, less the ones a <br> starts): a column squeezed so its text runs
              on and on. A block a `wall` entry allows (fixed help prose) is allowed here too.
+  confirm    A confirm page's footer (.dlg-f) that hides its own way out. A confirm answers a POST, so the crawl never
+             opens one: Status is given confirm cards of render_confirm's own markup (CONFIRM_SHAPES:
+             short and long, two and three buttons, with and without a tick box). A footer stuck to the window must
+             show every button whole, clear of the phone's bottom bar, and take at most CONFIRM_MAX_SHARE of the
+             window; scrolled to the end, every button is whole and clear (1.1.2 hid Cancel under the bar).
   http       A page that answers 500 or more, or fails to load. (4xx answers are listed in the log, not failed:
              the demo links a few titles that are deliberately not found.)
   console    The page script's errors: console.error or console.assert, an uncaught exception or rejected promise,
@@ -144,6 +149,7 @@ WALL_MAX_LINES = 3           # rendered lines it may wrap to (counted at desktop
 WALL_PHONE_W = 768           # below this viewport width only the characters count: every sentence wraps on a phone
 MIDWORD_MIN_TOKEN = 16       # characters with no space that make a token name-like (a release or file name)
 TALL_MAX_LINES = 3           # lines one text block in a table cell may wrap to at desktop widths
+CONFIRM_MAX_SHARE = 0.25     # of the window's height a confirm's stuck footer may cover
 TALL_MIN_VW = 1000           # the tall rule runs at this viewport width and up (1280 and 1400/1440, not a phone)
 SCROLL_MIN_PX = 8            # px a table may pass the box that scrolls it sideways at desktop widths (rounding, a border)
 
@@ -1401,6 +1407,81 @@ def hidden_rows(chrome, width):
     return found
 
 
+def confirm_html(lines, third, tick):
+    """a confirm card as render_confirm writes it (tests/test_fix113b_phone.py compares the two)"""
+    text = "<p class=dlg-does><b>What happens:</b> one made-up line of what this button does, long enough to wrap.</p>"
+    return ("<section class='dlg dlg-bad' aria-labelledby=dlg-h><h2 class=dlg-h id=dlg-h>Replace this file?</h2>"
+            f"<div class=dlg-b>{text * lines}</div><div class=dlg-f><a class=btn href='/'>Cancel, back to Status</a>"
+            + ("<a class='btn dlg-alt' href='/'>Interactive Search instead</a>" if third else "")
+            + "<form class=inline method=post action='/'>"
+            + ("<label class=tick><input type=checkbox name=understood value=1 required> I understand that this can't be "
+               "undone</label> " if tick else "")
+            + "<button class=danger>Replace file</button></form></div></section>")
+
+
+# (name, body lines, a third button, a tick box)
+CONFIRM_SHAPES = (("short", 2, False, False), ("short, three buttons and a tick box", 2, True, True),
+                  ("long", 40, False, False), ("long, three buttons and a tick box", 40, True, True))
+CONFIRM_JS = r"""
+(() => {
+  const foot = document.querySelector('.dlg > .dlg-f'), out = {vh: innerHeight, foot: 0, stuck: false, looks: []};
+  const look = when => {
+    for (const el of foot.querySelectorAll('a.btn, button, input[type=checkbox]')) {
+      const r = el.getBoundingClientRect(), x = [r.left + 3, r.right - 3], y = [r.top + 3, r.bottom - 3];
+      const clear = y.every(b => x.every(a => { const e = document.elementFromPoint(a, b);
+                                                 return e && (el.contains(e) || foot.contains(e)); }));
+      out.looks.push({when, text: (el.textContent || 'the tick box').trim(), clear});
+    }
+  };
+  scrollTo({top: 0, behavior: 'instant'});
+  const r = foot.getBoundingClientRect(), end = foot.parentElement.getBoundingClientRect().bottom;
+  out.stuck = getComputedStyle(foot).position === 'sticky' && r.bottom < end - 3;
+  out.foot = Math.round(r.height);
+  if (out.stuck) look('top');
+  scrollTo({top: document.documentElement.scrollHeight, behavior: 'instant'});
+  look('end');
+  return out;
+})"""
+
+
+def rule_confirm(m, name):
+    """a confirm card's buttons, as CONFIRM_JS measured them"""
+    if not m:
+        return []
+    out = [dict(rule="confirm", sel="div.dlg-f", detail=f"{name} confirm: {x['text']!r} is covered or off screen with "
+                f"the page at its {x['when']}") for x in m["looks"] if not x["clear"]]
+    if m["stuck"] and m["foot"] > m["vh"] * CONFIRM_MAX_SHARE:
+        out.append(dict(rule="confirm", sel="div.dlg-f", detail=f"{name} confirm: its stuck footer covers {m['foot']} of "
+                                                                f"the window's {m['vh']} px"))
+    return out
+
+
+def put_card(chrome, card):
+    """the page's content replaced by a confirm card, through DevTools: the page's CSP and Trusted Types stay on"""
+    root = chrome.call("DOM.getDocument", session=True)["root"]["nodeId"]
+    at = chrome.call("DOM.querySelector", {"nodeId": root, "selector": ".content"}, session=True)["nodeId"]
+    chrome.call("DOM.setOuterHTML", {"nodeId": at, "outerHTML": f"<div class=content>{card}</div>"}, session=True)
+
+
+def confirm_states(chrome, url, widths, script_off=True):
+    """rule_confirm on each of CONFIRM_SHAPES, put in the page at url: at every width, then with script off"""
+    found = []
+    for width, on in [(w, True) for w in widths] + ([(script_off_width(widths), False)] if script_off else []):
+        chrome.viewport(width)
+        chrome.script(on)
+        try:
+            for name, *shape_ in CONFIRM_SHAPES:
+                chrome.load(url)
+                if on:
+                    chrome.settle()
+                put_card(chrome, confirm_html(*shape_))
+                found += [dict(f, width=width, script="on" if on else "off")
+                          for f in rule_confirm(chrome.evaluate(CONFIRM_JS + "()"), name)]
+        finally:
+            chrome.script(True)
+    return found
+
+
 def script_off_width(widths):
     """the one width of the script-off pass: SCRIPT_OFF_WIDTH when it is among widths, else the first"""
     return SCRIPT_OFF_WIDTH if SCRIPT_OFF_WIDTH in widths else widths[0]
@@ -1517,6 +1598,10 @@ def main(argv=None):
                 pick = only or (None if a.crawl else DEMO_PAGES.get(variant))
                 fs, skipped, pages = run_demo(chrome, demo, variant, widths, pick, a.max_pages, log,
                                               script_off=not a.no_script_off)
+                if variant == variants[0]:           # one stylesheet for every demo: once is enough
+                    log(f"[{variant}] confirm cards")
+                    fs += [dict(f, demo=variant, page="/") for f in confirm_states(
+                        chrome, demo.origin + "/", widths, not a.no_script_off)]
             finally:
                 demo.close()
             findings += fs

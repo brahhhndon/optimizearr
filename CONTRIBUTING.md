@@ -264,6 +264,10 @@ Since 1.1.0 every page is checked twice more ways:
   never started). Each finding says which pass found it.
 - For these three, an `ALLOWLIST` entry matches the message itself, with its reason, like any other entry.
 
+A confirm page answers a POST, so the crawl never opens one. The `confirm` rule puts confirm cards (short and long, two
+and three buttons, with and without a tick box) in a page at every width and in the script-off pass: every button must
+be whole and clear of the phone's bottom bar.
+
 It starts three demos: normal, `--unraid --big`, and `realistic` (`--unraid --big --out-of-step`). The realistic one
 only changes Status, Tasks and To fix, so by default it is checked on its own short page list (`DEMO_PAGES`, about a
 minute); `--crawl` crawls it from `/` like the others.
