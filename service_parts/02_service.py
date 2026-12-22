@@ -926,15 +926,16 @@ class Service:
     def _to_digest(self, now, key, msg):
         self.digest = [d for d in self.digest if d.get("key") != key] + [{"at": iso(now), "key": key, "msg": msg[:400]}]
 
-    def alert(self, key, msg, level=None):
+    def alert(self, key, msg, level=None, again=False):
         """a high alert opens a problem: one push, reminders at 24 h and 72 h, then the digest only, and a
         'resolved' push when its check passes again. Low alerts push at most once a day per key; digest alerts
         (and low ones in notify.quiet_hours) wait for the daily digest. The bookkeeping is under self.lock (the
-        page's threads read and save it); the push goes out after the lock is released."""
+        page's threads read and save it); the push goes out after the lock is released. again: the check found
+        something new while its problem is open (the Apps check): pushed now, the reminders' clock unchanged."""
         with self._quiet_lock():
-            return self._alert(key, msg, level)
+            return self._alert(key, msg, level, again)
 
-    def _alert(self, key, msg, level=None):
+    def _alert(self, key, msg, level=None, again=False):
         now = self.clock()
         level = self.alert_level(key, level)
         msg = arrtool.redact(msg)
@@ -945,6 +946,15 @@ class Service:
             if p:
                 since = parse_iso(p.get("since")) or now          # a hand-edited service.json: not a crash
                 due = sum(1 for s in REMIND_AFTER if (now - since).total_seconds() >= s)
+                if again and due <= p.get("reminders", 0):
+                    p["msg"] = msg[:400]
+                    if "sent_to" in p:
+                        p["sent_to"] = self._high_sent_to(key, p["sent_to"])
+                    self.alerts[key] = iso(now)
+                    self.log("service").write(f"{now:%m-%d %H:%M} ALERT {key}: {msg}\n")
+                    self._send(f"Optimizearr: {alert_title(key)}", alert_push_text(key, msg), "high", key)
+                    self.save()
+                    return True
                 if due <= p.get("reminders", 0):
                     if p.get("msg") != msg[:400]:
                         # no push, but the page says why it fails now (an arr down, then its key refused)
@@ -990,6 +1000,23 @@ class Service:
             if any(isinstance(t, dict) and target_takes(t, key)
                    for t in (self.cfg.get("notify") or {}).get("targets") or []):
                 self._send(LS_REQUESTER_TITLE, msg, "household", key)
+
+    def fleet_after(self, rc, summ, lines, end):
+        """the Apps check's alert (1.1.3, U7-01 and U7-02). Exit 1: something new, pushed even while an earlier
+        problem is open. Exit 0: nothing new, so an open problem stays open, with today's words, while the report
+        still counts a serious finding, an app health error or a library it couldn't read, and is resolved only when
+        none is left. A library that didn't answer for the first time (it may only be restarting) is looked at again
+        in FLEET_LOOK_AGAIN seconds; that second look alerts."""
+        text = " ".join(x for x in (fleet_down_words(lines, end), fleet_alert_words(summ)) if x)
+        if rc == 1:
+            self.alert("fleet problems", text, again=True)
+        elif fleet_open_count(summ):
+            if "fleet problems" in self.problems:
+                self.alert("fleet problems", text)
+        else:
+            self.resolve("fleet problems", "the Apps check found nothing wrong any more")
+        if any(x.startswith("LOOK AGAIN: ") for x in lines or []) and self.next.get("fleet") is not None:
+            self.next["fleet"] = min(self.next["fleet"], end + datetime.timedelta(seconds=FLEET_LOOK_AGAIN))
 
     def _settle_problems(self):
         """problems whose own check can no longer pass: the job or the upgrade search was turned off, or the config reads
@@ -1541,10 +1568,8 @@ class Service:
             self.keep_fixed_after(lines, end)
         elif name == "arr-settings" and rc == 1 and summ.startswith("ARR SETTINGS:"):
             self.alert("arr settings changed", summ + self.settings_safety_words())   # low: once a day per key
-        elif name == "fleet" and rc == 1 and summ.startswith("FLEET:"):
-            self.alert("fleet problems", fleet_alert_words(summ))
-        elif name == "fleet" and rc == 0:
-            self.resolve("fleet problems", "the Apps check found nothing")
+        elif name == "fleet" and (rc == 0 or rc == 1 and summ.startswith("FLEET:")):
+            self.fleet_after(rc, summ, lines, end)
         elif name == "groups-report" and rc == 1 and summ.startswith("GROUPS REPORT:"):
             self.alert("new release groups", summ)
         elif name == "upgrade-report" and rc == 1 and summ.startswith("UPGRADE REPORT:"):

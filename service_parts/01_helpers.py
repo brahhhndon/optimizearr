@@ -1384,6 +1384,7 @@ def resolvable(key):
 # low alerts that go out every time (one a run), not once a day: Keep it fixed's notice lists that run's changes
 EVERY_RUN_ALERTS = {"keep fixed"}
 ALWAYS_PUSH = {"verify failed", "queue clean safety stop", "config unreadable", "state not writable"}   # notify.levels can't lower these
+FLEET_LOOK_AGAIN = 240                     # a library that didn't answer: the Apps check's second look, seconds later
 REMIND_AFTER = (86400, 3 * 86400)          # an open problem is pushed again after 24 h and 72 h, then digest only
 NTFY_PRIORITY = {"high": "4", "low": "2", "resolved": "2", "digest": "2"}
 NTFY_TAGS = {"high": "warning", "low": "information_source", "resolved": "white_check_mark", "digest": "memo"}

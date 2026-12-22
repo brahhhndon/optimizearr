@@ -112,6 +112,30 @@ _FLEET_SUM_RX = re.compile(r"^(?:FLEET:\s*)?(\d+) danger, (\d+) warning(?:\(s\)|
                            r"(\d+) (?:instance|librar)\S*(?:, (\d+) new(?:: (\S+) (\S+))?)?(?:; (\d+) not reachable)?\s*\Z")
 
 
+_FLEET_DOWN_RX = re.compile(r"^NOT ANSWERING: ([^|]{1,120}) \| ([A-Za-z]{0,20}) \| ([0-9T:.+-]{10,40}) \| (.{0,400})\Z")
+
+
+def fleet_open_count(summ):
+    """1.1.3 (U7-01): how many serious findings, app health errors and unread libraries the Apps check's FLEET line
+    still counts, new or not (0: nothing is left); None for a line in another shape"""
+    m = _FLEET_SUM_RX.match(str(summ or "").strip())
+    return int(m.group(1)) + int(m.group(3)) + int(m.group(8) or 0) if m else None
+
+
+def fleet_down_words(lines, now):
+    """1.1.3 (U7-02): "Radarr (radarr-4k) is not answering since 10:37: connection refused." for each library the Apps
+    check couldn't read on two looks in a row, from its NOT ANSWERING lines; "" when there is none"""
+    out = []
+    for m in filter(None, (_FLEET_DOWN_RX.match(str(x).strip()) for x in lines or [])):
+        n, app, t, why = m.groups()
+        d = local_dt(t)
+        since = "" if d is None else f" since {d:%H:%M}" if d.date() == now.date() else f" since {d:%b} {d.day} {d:%H:%M}"
+        who = f"{app} ({n})" if app and app.lower() != n.lower() else app or n
+        verb = "is not answering" if why in ("connection refused", "timed out", "name not found") else "can't be read"
+        out.append(f"{who} {verb}{since}: {why.rstrip('.')}.")
+    return " ".join(out[:5]) + (f" {len(out) - 5} more too." if len(out) > 5 else "")
+
+
 def fleet_alert_words(summ):
     """the Apps check's FLEET line as a push reads it: "Apps check: 1 serious finding, 2 warnings, 1 app health error
     across 3 libraries. New: radarr, an indexer is failing." (the arr's check name through health_words); a line
@@ -131,7 +155,7 @@ def fleet_alert_words(summ):
                 f"{'its row' if down == 1 else 'their rows'} on Apps {'says' if down == 1 else 'say'} why.")
     if new and m.group(6):
         what = m.group(7)
-        what = "an app health error" if what == "health" else health_words(what) if what.endswith("Check") else what
+        what = "an app health error" if what == "health" else "not answering" if what == "unreachable" else health_words(what) if what.endswith("Check") else what
         out += f" New: {m.group(6)}, {what}" + (f" (and {new - 1} more)" if new > 1 else "") + "."
     elif new:
         out += f" {plural(new, 'new one')}."

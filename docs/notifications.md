@@ -91,6 +91,10 @@ Older configs may have `notify.ntfy_url`; it still works, as a private topic tha
 | low | new release groups, titles replaced with worse or going back and forth (`upgrade loops`), grab loops, changes to TRaSH's or Dictionarry's group lists, a job's first failure, a safety check holding the upgrade search 12 h+, a restore or rename started from the page that failed, new rows on To fix from a scan | at most once a day per kind; held for the digest in quiet hours |
 | digest | edits made in the arr since the last apply (**Check for edits**, `drift`), and Leaving Soon's lines (titles entering the collection, near their deadline, or shrinking it) | in the daily digest at `digest_at` |
 
+Apps check problems stay open while the check still finds a serious finding, an app health error or a library it
+can't read, and are "fixed" only when none is left; something new is pushed even while an older one is open. A library
+that doesn't answer is looked at again 4 minutes later, and only then alerted on, so a restart sends nothing.
+
 Each service's priority for high and low is in its bullet under [Targets](#targets).
 
 `notify.levels` moves a kind, for example `{"drift found": "low", "new release groups": "digest"}`. The config check
