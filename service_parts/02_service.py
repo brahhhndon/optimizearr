@@ -10486,6 +10486,7 @@ class Service:
         out["auth"] = self.auth_on()
         out["plex_owner_plays_only"] = ls_plex_owner_plays_only(self.cfg)
         out["needs_server"] = ls_needs_server(self.cfg)
+        out["stray"], out["read_only_rules"] = ls_blocking_libraries(self.cfg)       # why it can't be turned on (APPS-6)
         out["servers"] = sorted(set(ls_lib_servers(self.cfg).values()))
         out["ms_kinds"] = ls_ms_kinds(self.cfg)
         out["promote_plex_only"] = bool(any(arrtool.ls_promote_flags(conf)) and

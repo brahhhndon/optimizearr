@@ -76,9 +76,9 @@ def ms_ls_used(cfg, name, spelled=False):
     cfg = cfg if isinstance(cfg, dict) else {}
     ls = cfg.get("leaving_soon") if isinstance(cfg.get("leaving_soon"), dict) else {}
     libs = ls.get("libraries") if isinstance(ls.get("libraries"), dict) else {}
-    out = {}
+    out, stray = {}, set(ls_stray_libraries(cfg))       # a name that is no library here has no collection (APPS-6)
     for n, v in libs.items():
-        if str(n).startswith("_") or not isinstance(v, dict) or v.get("section") in (None, ""):
+        if str(n).startswith("_") or n in stray or not isinstance(v, dict) or v.get("section") in (None, ""):
             continue
         try:
             srv = arrtool.ls_lib_server(cfg, v)

@@ -3219,6 +3219,17 @@ def ls_stray_libraries(cfg):
     return [str(n) for n in libs if not str(n).startswith("_") and n not in insts]
 
 
+def ls_blocking_libraries(cfg):
+    """the libraries whose rules stop Leaving Soon from being turned on, as the config check refuses them: (names that
+    are no library in the config, Read only libraries)"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    ls = cfg.get("leaving_soon") if isinstance(cfg.get("leaving_soon"), dict) else {}
+    libs = ls.get("libraries") if isinstance(ls.get("libraries"), dict) else {}
+    insts = cfg.get("instances") if isinstance(cfg.get("instances"), dict) else {}
+    return ls_stray_libraries(cfg), [str(n) for n in libs if not str(n).startswith("_") and isinstance(
+        insts.get(n), dict) and insts[n].get("mode") == "protect"]
+
+
 def _ls_days_field(f, key, n, label, cur=None):
     """a days field of one Leaving Soon library row. cur: the config's value now, kept as it is when the form sends
     it back unchanged (the config file may hold 30.5 or 4000, which the model accepts), so one such row never

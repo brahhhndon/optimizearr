@@ -1606,8 +1606,19 @@ def ls_off_steps(d):
     job_on = bool((d.get("job") or {}).get("enabled"))
     rules = ("/settings?tab=rules&open=leaving_soon#int-leaving_soon")
     done = lambda t: f" <span class=ok>Done: {_e(t)}.</span>"  # noqa: E731
-    return ("<section id=ls-steps><h2>Leaving Soon is off</h2><p>Nothing is picked and nothing is changed. Three "
-            "steps turn it on:</p><ol class=help>"
+    # APPS-6: what the config check would refuse step 2 for comes first, with the way to clear it
+    stray, ro = _strs(d.get("stray")), _strs(d.get("read_only_rules"))
+    block = ((f"<p>Leaving Soon has rules for {plural(len(stray), 'library', 'libraries')} you don't have: "
+              f"<b>{_e(', '.join(stray))}</b>. Take {'it' if len(stray) == 1 else 'them'} out on "
+              f"<a href='{_e(LS_LIBRARIES_HREF)}'>Settings → Rules → Leaving Soon → Libraries</a>.</p>" if stray else "")
+             + (f"<p>It has rules for {plural(len(ro), 'Read only library', 'Read only libraries')}: "
+                f"<b>{_e(', '.join(ro))}</b>. Take {'it' if len(ro) == 1 else 'them'} out of "
+                "<code>leaving_soon.libraries</code> in the config file.</p>" if ro else ""))
+    if block:
+        block = "<div class='banner warn' id=ls-blocked><p><b>It can't be turned on yet.</b></p>" + block + "</div>"
+    return ("<section id=ls-steps><h2>Leaving Soon is off</h2>" + block
+            + "<p>Nothing is picked and nothing is changed. Three "
+            f"steps turn it on{', once that is done' if block else ''}:</p><ol class=help>"
             f"<li>Fill in the rules on <a href='{_e(rules)}'>Settings → Rules → Leaving Soon</a>: each library's "
             "media server, its library there and the rules that put a title in."
             + (done(f"rules are set for {plural(len(libs), 'library', 'libraries')}") if libs else "") + "</li>"
@@ -1618,7 +1629,8 @@ def ls_off_steps(d):
                                                              "leaving_soon.enabled", "enabled": "on",
                                                              "from": "leaving-soon"}, "Turn Leaving Soon on…",
                                                  WRITER_ON_BTN) + "</div>"
-               if d.get("auth", True) and libs else
+               if d.get("auth", True) and libs and not block else
+               " <span class=mut>Its button appears here once the problem above is fixed.</span>" if block else
                # the config check refuses Leaving Soon on with no library: no button that can only be refused
                " <span class=mut>Its button appears here once step 1 has a library.</span>" if not libs else
                " <span class=mut>The owner turns it on here, logged in.</span>") +

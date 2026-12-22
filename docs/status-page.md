@@ -611,7 +611,8 @@ removes downloads, a removed torrent leaves the client with its files while **Re
 on (the default; Settings → Rules → Queue cleaning rules → **Keep files in the client…** keeps the files). Cross-seeds, private
 trackers' torrents and Usenet data are never deleted. The **Strikes** tab (`/queue/strikes`) lists each download
 with strikes so far, newest first: the reason, each strike's time, and when queue cleaning would remove it; the
-Queue shows the latest few under **Recent strikes**.
+Queue shows the latest few under **Recent strikes**. A download the last check removed is counted apart ("8 were removed
+at 13:53"), not as stalled; its row stays until the next check, and Strikes lists it in a fold of its own.
 
 - **Remove the N flagged downloads…** (with a `queue_clean` block and a page password): checks the queue again and
   lists each download it would remove on a danger confirm (at most 25, with a tick box); each is checked once more
@@ -636,7 +637,8 @@ Queue shows the latest few under **Recent strikes**.
   won't import it by itself after removal, and its undo waits for the unpacking to finish.
 - **Empty queue:** one card, "Nothing is downloading. Checked … ago; problems show here.", with no filters. When
   the report still lists grab loops, the card ends with a link to them ("1 grab loop is listed below.").
-- **Filters:** the Category menu also has **Waiting on a delay profile**. qBittorrent's states are said in words
+- **Filters:** they narrow every list on the page, the healthy downloads too. A list a filter can't narrow is hidden
+  while that filter is on. The Category menu also has **Waiting on a delay profile**. qBittorrent's states are said in words
   ("stalled: nothing is coming in, 3 seeds", not `stalledDL`; "no seeders" only when there are none).
 - **Private trackers:** while a torrent client is set up and no private tracker is listed (and Setup's **Private
   trackers?** step isn't answered), a banner asks about them: list them on Settings → Rules → Queue cleaning rules
@@ -1234,7 +1236,9 @@ back to the page it was opened from and its library (with a **disk use →** lin
   that isn't connected says so and links to its card on Settings → Integrations (with the config block when the
   example is there); its tab has no Check again, which would check the other server.
 - **Leaving Soon:** while it is off, the page says "Leaving Soon is off" once with the three steps that turn it on
-  (step 2 is **Turn Leaving Soon on…**, the Rules card's switch with its red confirm), and none of Turn delete on…,
+  (step 2 is **Turn Leaving Soon on…**, the Rules card's switch with its red confirm). When it has rules for a library
+  you don't have, or for a Read only one, that comes first with the way to fix it, and the button waits. The page then
+  has none of Turn delete on…,
   the empty Undo, the command to paste or a second status. Otherwise it only reads, except **Keep this copy** (or **Hold
   out (this run only)** in a library that takes no Keep entry), **Stage selected: Keep this copy / Efficient** for
   ticked titles (its bar shows before anything is ticked too, faded with *Tick titles first*; it counts the ticks and
@@ -1962,9 +1966,10 @@ Everything here also works without script. The script only makes it quicker, and
     Escape to put it back.
 - **Jump to.** The header box lists matching pages and titles as you type, and Explain for a pasted release name.
   It knows every page and tab by name and by the words people use for it, the Settings places it can open (Report
-  only, Quarantine, the safety checks, each integration), each Schedule row, and every rank and release group (each
-  opens Ranks with it typed in). The arrow keys pick, Enter opens; with only one page matching it is picked already.
-  Enter with nothing picked searches as before.
+  only, Quarantine, the safety checks, every other card, each integration), each Schedule row, and every rank and release
+  group (each opens Ranks with it typed in). The arrow keys pick, Enter opens; with only one page matching it is picked
+  already. Enter with nothing picked, or typed faster than the list, opens Find for the text in the box. Find lists the
+  matching pages and settings first, then the titles.
 - **Keys.** Keys do nothing while you type in a field. A key never presses a button.
   - Every page: `/` goes to the Find box, `?` shows the keys.
   - To fix: `j` and `k` move between rows, `o` or Enter opens the row's title, `e` opens Explain, `s` goes to the

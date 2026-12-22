@@ -716,7 +716,7 @@ def render_integration_forms(v, rules=False):
              Html("Leaving Soon: the collection's name, its grace period and what happens after it, and for each "
                   "library its media server (Plex, Jellyfin or Emby), its library there and the rules that put a "
                   "title in. Exclusions and the other rules are set in the config file: "
-                  "<a href='/leaving-soon'>Leaving Soon</a> lists them per library."),
+                  "<a href='/leaving-soon'>Leaving Soon</a> lists them per library once a library has rules."),
              "Files and checks: the Quarantine buttons' limits, and the limits of the integrity scan, the deleted "
              "file check, the Apps check, the watch audit and the subtitle check."],
             ["Queue removals and Leaving Soon's deleting each have their own button and danger confirm.",
