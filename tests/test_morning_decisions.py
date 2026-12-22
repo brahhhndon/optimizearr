@@ -151,6 +151,14 @@ class QueueStopCountsAmber(unittest.TestCase):
 
 
 class AboutStateFolder(unittest.TestCase):
+    def setUp(self):
+        # STATE_WRITE_ERRORS is the process's own list of failed saves: an earlier test's thread that wrote into its
+        # temporary folder after the folder was gone leaves a row there. These tests read a fresh folder, so they
+        # start from an empty list (the service has one state folder; its list is that folder's)
+        p = mock.patch.dict(S.STATE_WRITE_ERRORS, {}, clear=True)
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_free_space_and_writable(self):
         with tempfile.TemporaryDirectory() as d:
             h = S.state_dir_health(d)
