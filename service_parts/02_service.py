@@ -1774,8 +1774,14 @@ class Service:
                 return
             self._webhook_tick(now)
             self._recheck_tick(now)
+            wait_setup = self.jobs_wait_setup()
             for n in JOB_ORDER:
                 t = self.next.get(n)
+                if t is not None and now >= t and wait_setup and n not in WAITS_SETUP_FREE:
+                    # 1.1.3 (B3): before the wizard's Save it would only stop on a missing key. A daily job waits for
+                    # its next time; the save's reload works every time out again
+                    self.next[n] = next_run(self.job_spec(n), now, now)
+                    continue
                 if t is not None and now >= t:
                     # the scheduled run reads every library
                     self.__dict__.setdefault("run_scope", {}).pop(n, None)
@@ -5213,6 +5219,8 @@ class Service:
             return f"off (service.jobs.{name}.enabled)"
         if name in CONFIG_HELD_WRITERS and getattr(self, "config_error", None):
             return "held: the config can't be read"
+        if self.job_waits_setup(name):
+            return "waits for setup: the setup wizard isn't saved yet"
         return None
 
     def webhook_event(self, source, body):
@@ -5346,6 +5354,9 @@ class Service:
         if self.job_spec(name).get("enabled") is False:
             raise ValueError(said_with(f"{label} is off. Turn it on under Settings → Schedule.",
                                        f"service.jobs.{name}.enabled"))
+        if self.job_waits_setup(name):
+            raise ValueError(f"{label} waits for setup: finish the setup wizard (or press Start the jobs on Settings → "
+                             "Libraries) first.")
         now = self.clock()
         with self.lock:
             if name in self.queue or self.running == name:
@@ -5474,7 +5485,7 @@ class Service:
         """a read-only check that is on, whose app is set up (one that needs an app first would only say so)"""
         cfg = self.cfg or {}
         return recheck_ok_job(n) and self.job_spec(n).get("enabled") is not False and \
-            job_missing_app(n, {k for k in JOB_NEEDS_APPS if cfg.get(k)}) is None
+            not self.job_waits_setup(n) and job_missing_app(n, {k for k in JOB_NEEDS_APPS if cfg.get(k)}) is None
 
     def recheck_after(self, kind, key, scope=None, item=None, block=None, back=None, delay=None, refs=None,
                       only=None):
@@ -12803,6 +12814,32 @@ class Service:
         return (sorted(inst) == ["radarr", "sonarr"] and urls == ["http://radarr:7878", "http://sonarr:8989"]
                 and not named)
 
+    def jobs_wait_setup(self):
+        """1.1.3 (B3): the first start's config is still unsaved (_seeded_by) and its libraries can't be read yet: one
+        has no key, or the setup wizard is under way and no Apps check ever worked (its addresses and keys reach the
+        config at Save). Jobs that need a key wait then (WAITS_SETUP_FREE don't): never started, never a failure.
+        A config whose libraries all have keys and were read before keeps running as it always did"""
+        c = self.cfg or {}
+        if not c.get("_seeded_by"):
+            return False
+        insts = {n for n, i in (c.get("instances") or {}).items() if isinstance(i, dict)} \
+            if isinstance(c.get("instances"), dict) else set()
+        try:
+            store = self._store()
+            if not insts or any(arrtool.saved_key_state(c, store, s["env"]) not in ("env", "saved")
+                                for s in arrtool.secret_slots(c) if s.get("kind") == "arr"):
+                return True
+        except (ValueError, TypeError, KeyError, AttributeError):   # odd keys: the jobs say what is wrong themselves
+            return False
+        if (self.jobs.get("fleet") or {}).get("rc") in (0, 1):
+            return False
+        w = self.wizard_load()
+        return bool((w.get("draft") or {}).get("started")) and not w.get("dismissed") and not w.get("done_at")
+
+    def job_waits_setup(self, n):
+        """jobs_wait_setup for one job"""
+        return n not in WAITS_SETUP_FREE and self.jobs_wait_setup()
+
     def score_profiles_hint(self):
         """the drift job's "no quality profile carries format scores" lines (a fresh Radarr/Sonarr) in the page's own
         words: the library names come from those lines, never arrtool's sentence (it names a config key and a JSON
@@ -15620,6 +15657,10 @@ class Service:
         if n == "verify" and j.get("rc") == 0:
             j["config_changed"] = self.verify_stale()
         j["ood"] = self._ood_reason(n, j)       # why its result is out of date ("" when it is current)
+        if j["enabled"] and not j["running"] and not j["queued"] and self.job_waits_setup(n):
+            # 1.1.3 (B3): nothing failed: it waits, and an earlier stop on a missing key counts nowhere
+            j.update(waits_setup=True, last=None, rc=None, duration=None, summary=None, next=None, run_now=False,
+                     run_now_wait=0, old=False, ood="", fails=0, runs=[])
         return j
 
     def result_is_old(self, n):
@@ -16334,7 +16375,8 @@ class Service:
         """the changes in a plan that is ready and current (made from the live config with nothing staged since,
         no Apply after it), else 0"""
         pr = self.plan_result if isinstance(self.plan_result, dict) else {}
-        if pr.get("rc") != 0 or pr.get("config_moved") or pr.get("edits") or self.pending_edits():
+        if pr.get("rc") != 0 or pr.get("config_moved") or pr.get("edits") or self.pending_edits() or \
+                self.plan_tool_moved():                  # made by another version: Apply would refuse it (1.1.3, B1)
             return 0
         ap = parse_iso((self.apply_result or {}).get("at"))
         made = parse_iso(pr.get("at"))

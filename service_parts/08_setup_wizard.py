@@ -1804,13 +1804,38 @@ WIZ_NO_ANIME = ("No library here is named anime, so this preset is the same as S
 
 def wiz_preset_picked(step, f, draft, cfg):
     """1.1.1: the preset step 3's form picked when Next was pressed, when it isn't the one step 3 holds now (the
-    draft's preset, or Smallest good files, the one ticked at first), else None: Next then fills it in instead of
-    dropping it"""
+    draft's preset), else None: Next then fills it in instead of dropping it. 1.1.3 (B3): Smallest good files, the one
+    ticked at first, counts as picked too while nothing else on the step was: with a library or another answer picked,
+    Next goes on with the owner's picks"""
     if step != 3 or not wiz_presets_offered(cfg):
         return None
     k = (f or {}).get("preset")
-    cur = (draft or {}).get("preset") if (draft or {}).get("preset") in WIZ_PRESET_KEYS else "small"
-    return k if k in WIZ_PRESET_KEYS and k != cur else None
+    cur = (draft or {}).get("preset")
+    if k not in WIZ_PRESET_KEYS or k == cur:
+        return None
+    if k == WIZ_PRESET_KEYS[0] and cur not in WIZ_PRESET_KEYS and \
+            (wiz_libs_picked(draft, cfg) or not wiz_first_preset_as_is(draft)):
+        return None
+    return k
+
+
+def wiz_libs_picked(draft, cfg):
+    """step 3's draft makes a library something other than Read only"""
+    libs = (draft or {}).get("libs") or {}
+    return any((libs.get(n) or {}).get("mode") not in (None, "protect") for n, _app, _h in wizard_libraries(
+        draft or {}, cfg or {}))
+
+
+def wiz_first_preset_as_is(draft):
+    """step 3's other answers are what Smallest good files sets (nothing the owner changed would be lost)"""
+    d = draft or {}
+    return d.get("files") in (None, "", "small") and d.get("lossless") is not False and \
+        d.get("originals") in (None, "", "no")
+
+
+# after a preset is filled in and no library is picked yet: what is still the owner's to do (a preset picks none)
+WIZ_STILL_READ_ONLY = ("Every library is still Read only: pick Managed for each one it may change, or leave it "
+                       "Read only.")
 
 
 def wiz_presets_html(draft, cfg):
