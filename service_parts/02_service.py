@@ -123,6 +123,13 @@ class Service:
                                                       for j in self.jobs.values())
         if updated:
             self.ver_changed_at = iso(clock())
+        # 1.1.3 (STATUS-1): the old reports queued to run again, and the RESULTS_CHANGED_IN they were queued for: each
+        # is queued once for it, whether the version string changed or only the build did
+        ru = st.get("rerun_for") if isinstance(st.get("rerun_for"), dict) else {}
+        self.rerun_for = {"rules": ru.get("rules"), "jobs": [n for n in ru.get("jobs") or [] if n in JOB_ORDER]
+                          if isinstance(ru.get("jobs"), list) else []}
+        if updated or self.rerun_for["rules"] != RESULTS_CHANGED_IN:
+            self.rerun_for = {"rules": RESULTS_CHANGED_IN, "jobs": []}
         self.cfcache = None              # the running Cloudflare cache server (main() sets it), or None
         self.state_size = None
         self.proxy_seen = st.get("proxy_seen")
@@ -216,8 +223,8 @@ class Service:
         self._recheck_init()
         if updated:
             self.settle_after_update(prev_ver)
-            if not self.safe_mode:
-                self.queue_after_update(now)
+        if not self.safe_mode:
+            self.queue_after_update(now)
 
     def settle_after_update(self, prev_ver):
         """once, on the first start of a new version: a report job whose last run exited 1 with its own headline
@@ -1260,6 +1267,7 @@ class Service:
                     "ignored_for": self.ignored_for,
                     "update_check": self.update_info, "tool_version": arrtool.VERSION,
                     "ver_changed_at": getattr(self, "ver_changed_at", None),
+                    "rerun_for": getattr(self, "rerun_for", None),
                     "fix_seen": self.fix_seen, "sweep_searches": list(self.sweep["searches"]),
                     "next": {n: iso(t) for n, t in self.next.items()}, "plan": self.plan_result,
                     "apply": self.apply_result, "page_write": self.page_write,
@@ -1516,6 +1524,7 @@ class Service:
         passed_before = (self.jobs.get(name) or {}).get("passed")
         fails = (self.jobs.get(name) or {}).get("fails", 0)
         runs_before = [r for r in (self.jobs.get(name) or {}).get("runs") or [] if isinstance(r, dict)]
+        night_before = (self.jobs.get(name) or {}).get("night")
         # built whole, then swapped in under the lock: save() and the page read self.jobs from other threads, and
         # a dict that gains keys while json.dump walks it raises
         job = {"last": iso(start), "rc": rc, "duration": round(self.mono() - t0, 1),
@@ -1634,7 +1643,8 @@ class Service:
                or setup_waiting(summ) else "findings" if rc or report_findings(name, summ) else "ok"}
         with self.lock:
             self.jobs[name] = dict(self.jobs[name], fails=fails + 1 if failed else 0,
-                                   runs=(runs_before + [run])[-JOB_RUNS_KEPT:])
+                                   runs=(runs_before + [run])[-JOB_RUNS_KEPT:],
+                                   night=night_add(night_before, run, runs_before))
         if failed and not self.config_unedited():        # a fresh install's jobs fail until the config is edited
             self.alert(f"job failed: {name}", f"{summ or 'it gave no reason'} (exit code {rc})")
         if not failed:
@@ -5815,21 +5825,27 @@ class Service:
     def queue_after_update(self, now=None):
         """after an update: every read-only report from before it runs again by itself, once, a minute apart (the first
         a minute after the start), so a week after an update no page shows the old version's findings. In RUN_NOW's
-        order whatever was due before: the audit reads the file list the upgrade report then judges by"""
+        order whatever was due before: the audit reads the file list the upgrade report then judges by. Asked at every
+        start: a build with the same version name can change the rules too (RESULTS_CHANGED_IN). Each report is queued
+        once for those rules (rerun_for, kept in the state), so a restart never queues it again"""
         now = now or self.clock()
         with self.lock:
-            olds = [n for n in RUN_NOW if self._recheck_on(n) and self.result_is_old(n)]
+            olds = [n for n in RUN_NOW if self._recheck_on(n) and self.result_is_old(n)
+                    and n not in self.rerun_for["jobs"]]
+            self.rerun_for["jobs"] += olds
             for i, n in enumerate(olds):
                 self.recheck_due[n] = now + datetime.timedelta(seconds=UPDATE_STAGGER * (i + 1))
                 self.recheck_only.pop(n, None)               # every library
         if olds:
             self._recheck_save()
+            self.save()
             self.log("service").write(f"{now:%m-%d %H:%M} updated: {', '.join(olds)} run again, a minute apart\n")
         return olds
 
     def after_update(self):
         """Status' notice after an update: {"version", "plan": True while no Apply passed since the update (and a
-        library is Managed), "old": out-of-date reports} or None"""
+        library is Managed), "old": out-of-date reports, "due": those of them the service runs again by itself in the
+        next minutes} or None"""
         vc = parse_iso(getattr(self, "ver_changed_at", None))
         ap = self.apply_result or {}
         passed = parse_iso(ap.get("at")) if ap.get("rc") == 0 and ap.get("verify_rc") in (0, None) and \
@@ -5844,7 +5860,10 @@ class Service:
         old = len(reasons)
         if not plan and not old and not new:
             return None
+        with self.lock:
+            due = [n for n in list(reasons) + new if n in self.recheck_due]
         return {"version": arrtool.VERSION, "plan": plan, "old": old, "new": new, "old_jobs": list(reasons.items()),
+                "due": due,
                 "writers": self.writers_left() if (old or new) else []}
 
     def _plan_and_check_since(self, vc):
@@ -13373,6 +13392,10 @@ class Service:
         # R2-E (S10-07, S07-04): a Suggestions or Storage list from before the update is left out of To decide, as
         # Status leaves it out (old_fix_areas), and said apart in the list
         old_dec = old_fix_areas(fixc, lambda n: {"old": self.result_is_old(n)}, ("suggestions", "storage"))
+        # 1.1.3 (STATUS-4): the Problems lists from before the update aren't counted either: said the same way
+        old_prob = old_problem_areas(fixc, lambda n: {"old": self.result_is_old(n)})
+        if not split:
+            more = max(0, more - sum(_int(fixc.get(a)) for a in old_prob))
         # 1.1.2 (owner, 2026-12-21, decision 6): each list counts once, as Status counts it (decide_count)
         decide = decide_count(fixc, old_dec)
 
@@ -13386,7 +13409,7 @@ class Service:
             return f"{n:,}"
         needs = [f"{FIX_AREAS[a]}: {need_count(a, n)}" + (f" ({k} new this week)" if (k := sum(
             1 for x in items if x["area"] == a and not x["ignored"] and x.get("new"))) else "")
-                 + (" (from before the update, not counted)" if a in old_dec else "")
+                 + (" (from before the update, not counted)" if a in old_dec or a in old_prob else "")
                  for a, n in fixc.items()]
         needs_areas = list(fixc)
         if broken and "problem" not in fixc:
@@ -13485,6 +13508,7 @@ class Service:
                 "libraries": libs, "not_checked": ro, "needs_you": needs, "needs_areas": needs_areas, "to_fix": fixc,
                 "needs_split": {"broken": broken, "problems": more, "decide": decide},
                 "old_decide": sum(_int(fixc.get(a)) for a in old_dec), "old_decide_areas": sorted(old_dec),
+                "old_problem_areas": sorted(old_prob),
                 "robots": robots,
                 "upgrades": dict(cnt),
                 "upgrades_days": up_days, "robot_links": links, "saved_7d": sum(wsaved) if wsaved else None,
@@ -13494,7 +13518,10 @@ class Service:
         """the weekly push's (title, body) from weekly_data()"""
         # every tab's count first, so an area cut from the list below is still counted, and the cut is said
         needs = d["needs_you"] or []
-        ftc = tab_counts(d.get("to_fix") if isinstance(d.get("to_fix"), dict) else {})
+        # 1.1.3 (STATUS-4): without the lists from before the update, as the headline and Status count them
+        old_ = set(d.get("old_decide_areas") or ()) | set(d.get("old_problem_areas") or ())
+        ftc = tab_counts({a: n for a, n in d["to_fix"].items() if a not in old_}
+                         if isinstance(d.get("to_fix"), dict) else {})
         tabs = " · ".join(f"{w} {ftc[t]}" for t, w in (("problems", "Problems"), ("suggestions", "Suggestions"),
                                                       ("storage", "Storage ideas")) if ftc.get(t))
         body = d["headline"] + (f"\n{tabs}" if tabs else "") + \
@@ -15675,6 +15702,8 @@ class Service:
                               and _ERR_UNSET_RX.search(str(j.get("summary") or "")))
         # made by an older version (after an update), or Edits in Radarr or Sonarr from before the last Apply: not current
         j["old"] = self.result_is_old(n)
+        j["due_again"] = n in (getattr(self, "recheck_due", None) or {})     # it runs again by itself in a moment
+        j.pop("night", None)                   # Last night's own record (night_add): read from the jobs, not shown
         if n == "drift":
             j["stale"] = self.drift_stale()
         # Tasks' badge: what it does now (a writer whose writing switch is off only reports)
@@ -15983,7 +16012,7 @@ class Service:
             badges["/system/tasks"] = (len(failing), "bad", named_count_words(
                 len(failing), "job failing", "jobs failing", [job_label(n)[0] for n in failing]),
                 # 1.0.10 (16): the link opens the jobs it counts (one job: its own row)
-                f"/system/tasks#job-{failing[0]}" if len(failing) == 1 else "/system/tasks?show=failed")
+                f"/system/tasks#job-{failing[0]}" if len(failing) == 1 else "/system/tasks?show=failed#jobs")
         # To fix's badge: Status' split, broken now (red) and the more problems beside it (1.0.5)
         split = self.problem_split_now()
         if split is not None and any(split):

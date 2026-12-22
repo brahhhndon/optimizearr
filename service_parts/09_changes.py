@@ -333,7 +333,7 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
                 + "".join(f"<li>{_e(stop(x))}</li>" for x in found) + "</ul>" if found else _e(stop(said)))]
     again = (run_now_cell("verify", vj, "/changes", "Check config again", "small") or
              ("<span class=mut>The config check is running again now.</span>" if vj.get("running") or vj.get("queued")
-              else "<a class='btn small nav' href='/system/tasks?show=failed'>Check config again on Tasks →</a>")
+              else "<a class='btn small nav' href='/system/tasks?show=failed#jobs'>Check config again on Tasks →</a>")
              ) if written else ""
     if rechecked:
         facts.append(f"The config check <span class='pill p-ok'>passed</span> when it ran again {_when(vj['passed'])}.")

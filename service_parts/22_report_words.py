@@ -618,16 +618,17 @@ def indexer_health_lead(lines):
 def indexers_lead_tail(c, named=(), off_said=False):
     """the lead's counts after its first sentence: the turned-off indexers (and how many can't work), the enabled
     indexers whose grabs seldom import that the first sentence didn't name, and the suggested priorities waiting.
-    off_said: the first sentence already said none is enabled, so only the can't-work note is added"""
+    off_said: the first sentence already said none is enabled, so only the can't-work note is added. The turned-off
+    ones are notes on Apps, which opens on its warnings: the link opens the notes (1.1.3, STATUS-10)"""
     out = []
     if c["off"] and off_said:
         if c["nodef"]:
             out.append(f"{plural(c['nodef'], 'indexer')} can't work: {'its' if c['nodef'] == 1 else 'their'} "
-                       "definition is gone, see <a href='/apps#prowlarr'>Apps</a>.")
+                       "definition is gone, see <a href='/apps?psev=info#prowlarr'>Apps</a>.")
     elif c["off"]:
         out.append(f"{plural(c['off'], 'indexer')} {'is' if c['off'] == 1 else 'are'} turned off in Prowlarr"
                    + (f" ({c['nodef']} can't work: {'its' if c['nodef'] == 1 else 'their'} definition is gone, see "
-                      "<a href='/apps#prowlarr'>Apps</a>)" if c["nodef"] else "") + ".")
+                      "<a href='/apps?psev=info#prowlarr'>Apps</a>)" if c["nodef"] else "") + ".")
     low = [x for x in c["low"] if x[0] not in named]
     if low:
         out.append(" ".join(f"<b class=bad>{_e(n)}</b> is enabled, but only {_e(round(ok))}% of its grabs import."

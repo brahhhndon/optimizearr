@@ -308,6 +308,10 @@ def _findings_table(fs, back=None):
     return "".join(out)
 
 
+UPDATE_WAITS_WORDS = "an update is available"
+UPDATE_WAITS_MEANS = "A newer version of the app is out. Nothing is wrong (in Docker, update the container)."
+
+
 def _health_rows(hs, ui, app):
     """an arr's health messages as findings rows: the fix is a link to the page of the app that fixes that check
     (OPEN_PATHS), else its System > Status page"""
@@ -321,6 +325,8 @@ def _health_rows(hs, ui, app):
         href = str(ui).rstrip("/") + path if str(ui or "").startswith(("http://", "https://")) else ""
         out.append({"sev": h.get("type"), "check": health_words(src), "key": src, "msg": h.get("message"),
                     "fix": f"{name}: {OPEN_WORDS.get(path, path)}", "href": href})
+        if update_waits(h):
+            out[-1].update(check=UPDATE_WAITS_WORDS, means=UPDATE_WAITS_MEANS)
     return out
 
 
