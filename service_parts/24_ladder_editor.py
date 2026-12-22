@@ -553,9 +553,9 @@ def ladder_drop_words(x, files=None):
                                                             if len(x["profiles"]) > 3 else "")
     has = isinstance(files, int) and not isinstance(files, bool)
     what = ("No file stands on it now, but one that does later is an upgrade target." if files == 0 and has else
-            f"Its {plural(files, 'file')} {'becomes an upgrade target' if files == 1 else 'become upgrade targets'}: "
+            f"After Apply its {plural(files, 'file')} {'is an upgrade target' if files == 1 else 'are upgrade targets'}: "
             f"{'it' if files == 1 else 'they'} can be searched for and downloaded again." if has else
-            "Its files become upgrade targets: they can be searched for and downloaded again.")
+            "After Apply its files are upgrade targets: they can be searched for and downloaded again.")
     return (f"{x['name']} drops from {fmt_n(x['was'])} to {fmt_n(x['now'])} in {x['lib']}, under the line where upgrades "
             f"stop ({fmt_n(x['until'])} in {who}). {what}"
             + (" Files in a profile that never upgrades stay." if x.get("keeps") and files != 0 else "")

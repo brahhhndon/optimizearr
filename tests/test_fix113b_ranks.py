@@ -63,7 +63,7 @@ class R1UnderTheLine(Page):
         self.assertRegex(h, r"Careful: x265 QxR drops from [\d,]+ to [\d,]+ in sonarr, under the line where upgrades stop")
         box = h[h.index("lstagedp"):]
         self.assertRegex(box, r"<p class='warn ldrop'><b>Careful:</b> x265 QxR drops from")
-        self.assertIn("become upgrade targets", box)
+        self.assertIn("are upgrade targets", box)
         self.assertIn("pick “same level as x265 QxR” in x265 Tier 5&#x27;s move to… list", box)
 
     def test_in_place_says_it_too(self):
@@ -82,15 +82,15 @@ class R1UnderTheLine(Page):
         x = {"lib": "tv", "cf": "x265 A", "key": "a", "name": "x265 A", "was": 5000, "now": 4500, "until": 4700,
              "profiles": ["1080p"], "keeps": False, "tie": None}
         self.assertEqual(S.ladder_drop_words(x, 4644), "x265 A drops from 5,000 to 4,500 in tv, under the line where "
-                         "upgrades stop (4,700 in “1080p”). Its 4,644 files become upgrade targets: they can be "
+                         "upgrades stop (4,700 in “1080p”). After Apply its 4,644 files are upgrade targets: they can be "
                          "searched for and downloaded again.")
-        self.assertIn("Its 1 file becomes an upgrade target: it can", S.ladder_drop_words(x, 1))
+        self.assertIn("After Apply its 1 file is an upgrade target: it can", S.ladder_drop_words(x, 1))
         self.assertIn("No file stands on it now", S.ladder_drop_words(x, 0))
-        self.assertIn("Its files become upgrade targets", S.ladder_drop_words(x))        # not counted: no number
+        self.assertIn("After Apply its files are upgrade targets", S.ladder_drop_words(x))        # not counted: no number
         self.assertIn("a profile that never upgrades stay", S.ladder_drop_words(dict(x, keeps=True), 3))
         v = {"library": "tv", "files": {"labels": {"x265 A": 3}, "total": 9}}
-        self.assertIn("Its 3 files", S._ladder_drop_html(x, v))
-        self.assertIn("Its files", S._ladder_drop_html(dict(x, lib="other"), v))         # another library's files
+        self.assertIn("its 3 files", S._ladder_drop_html(x, v))
+        self.assertIn("its files", S._ladder_drop_html(dict(x, lib="other"), v))         # another library's files
         self.assertIn("&lt;b&gt;", S._ladder_drop_html(dict(x, name="<b>"), v))
 
     def test_the_preview_says_it_before_it_is_staged(self):
@@ -160,6 +160,13 @@ class R3AndR4Cutoff(Page):
         self.fleet(profiles=[live_profile()])
         self.follow(self.cut("Bluray-1080p"))
         self.assertEqual(self.staged()[0]["value"]["cutoff"], "Bluray-1080p")
+
+    def test_the_names_offered_are_the_configs_own_list_when_it_has_one(self):
+        lb = {"instance": "tv", "app": "sonarr", "mode": "tiered", "live": {"quality": [live_profile()]},
+              "merges": {"merge": True}, "want": {"quality_profiles": {"1080p": {"qualities": [
+                  {"name": "WEB", "qualities": ["WEBDL-1080p"]}, "Bluray-1080p"]}}}}
+        self.assertIn("one of: Bluray-1080p, WEB<", S.profile_forms(lb))
+        self.assertIn("one of: 1080p<", S.profile_forms(dict(lb, want={})))
 
     def test_a_library_with_no_form_says_it_at_the_top(self):
         r = self.post("/changes/profile", {"section": "delay", "instance": "radarr-4k", "tags": "",

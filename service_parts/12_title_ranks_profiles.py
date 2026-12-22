@@ -2187,7 +2187,16 @@ def profile_forms(lb, prefill=False, kept=None, flash=""):
     hid = f"<input type=hidden name=instance value='{_e(n)}'>"
     # the qualities and groups this library's profiles allow, offered as you type (a datalist: still free text)
     # 1.1.3 (RANKS-3): only names a cutoff can take now (a new group typed below can be one too, so it stays a text box)
-    tops = {q for p in live.get("quality") or [] if isinstance(p, dict) for q in profile_tops(p, lb.get("merges"))[0]}
+    # (a profile whose qualities your config lists, staged or live, takes only the names in that list)
+    mine = (lb.get("staged") or lb.get("want") or {}).get("quality_profiles")
+    mine = mine if isinstance(mine, dict) else {}
+
+    def tops_of(p):
+        e = mine.get(arrtool.base_of(str(p.get("name") or "")))
+        qs = e.get("qualities") if isinstance(e, dict) else None
+        return [str(x.get("name")) if isinstance(x, dict) else str(x) for x in qs] if isinstance(qs, list) and qs else \
+            profile_tops(p, lb.get("merges"))[0]
+    tops = {q for p in live.get("quality") or [] if isinstance(p, dict) for q in tops_of(p)}
     qnames = sorted(tops or {str(r.get("quality")) for r in live.get("sizes") or []
                              if isinstance(r, dict) and r.get("quality")})
     dl_id = f"q-{re.sub(r'[^A-Za-z0-9_-]', '-', n)}"

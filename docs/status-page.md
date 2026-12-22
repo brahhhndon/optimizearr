@@ -1082,7 +1082,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
   the ladder, under it on a narrow screen) lists every staged change in every library with Unstage, and **Review and
   plan…** opens Changes. When a staged change takes a rank from at or above a profile's **Upgrade until** score to under
   it, a **Careful:** line there names the rank, both scores, the profiles and (once files are counted) how many files
-  become upgrade targets, and the *same level as* choice that avoids it; the move's preview and the press's own result
+  are upgrade targets after Apply, and the *same level as* choice that avoids it; the move's preview and the press's own result
   say it too. It warns, it never refuses. **Move a release group** starts on this library, with every library second in
   its list. Every press only stages; nothing reaches Radarr or Sonarr until plan and Apply. With script
   on, a press is sent in place, and a rank can be dragged by its grip (⠿) or moved with the keyboard (Space, the arrow
