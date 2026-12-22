@@ -283,7 +283,7 @@ def title_history_row(h, lib, prev=None):
         explain = (f"<a href='{_e(explain_href(rel, lib))}' aria-label='Explain {_e(rel[:200])}'>Explain</a>"
                    if rel else "")
         if rel and prev:                       # the copy it replaced, scored side by side (Explain's own batch)
-            explain += (f" <a href='{_e(page_url('/explain', titles=rel[:300] + chr(10) + str(prev)[:300], instance=lib))}'"
+            explain += (f" · <a href='{_e(page_url('/explain', titles=rel[:300] + chr(10) + str(prev)[:300], instance=lib))}'"
                         f" title='Explain this release and the one imported before it, side by side'>"
                         "Compare with the copy before</a>")
     ep = f"<div class=mut>{_e(h['ep'])}</div>" if h.get("ep") else ""

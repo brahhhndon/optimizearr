@@ -1686,8 +1686,10 @@ def _wanted_group_head(lib, rows, back, libs, show_lib=False, future=False):
                                 "do": "search", "label": f"Search season {sn}"}, row_back(back, rid), "small")
                       for sn in nums[:WANTED_SEASON_BUTTONS])
     # R2 (S01-5): one row a show: how many, which episodes and which days ("6 episodes · S04E01–E06"; "Dec 14–19")
+    span = _wanted_ep_span(rows)
+    span = f"<span class=dsep> · </span><span class=nw>{span[3:]}</span>" if span else ""      # "S04E14–E50" never breaks at its dash
     cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) +
-                       f" <span class=mut>· {plural(len(rows), 'episode')}{_wanted_ep_span(rows)}</span>" +
+                       f" <span class=mut>· {plural(len(rows), 'episode')}{span}</span>" +
                        (f"<div class=mut>{_e(lib)}</div>" if show_lib else ""))
     return (f"<tr id='{rid}' class=grp><td>{cell}</td><td>{_wanted_day_span(rows)}</td><td class='act fx'>"
             f"<div class=acts>{act}</div></td></tr>")

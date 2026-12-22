@@ -1142,6 +1142,25 @@ def cardify(body):
     return _CARD_TABLE_RX.sub(one, body)
 
 
+# the elements whose own text stays as it is: an option, a title and a chart's text hold no HTML element, code is copied
+# as it is, and a button is one line already (its words are flex items: a part of its own would lose the space before it)
+_LIBN_NOT = r"(?!</(?:option|title|textarea|script|style|code|pre|button|text|tspan|desc)>)"
+
+
+def lib_names_html(body, names):
+    """a library's name with a hyphen ("radarr-kids") in the page's text, in <bdi class=libn>: the browser may break a
+    plain hyphen, so a line ended "radarr-" and the next began "kids". In the bdi (an inline block) the whole name goes
+    to the next line first, and breaks only when it is wider than its place. Text only: never an attribute, an option,
+    a title, code, or a name that is part of a path or a longer word. names: the config's libraries"""
+    names = sorted({_e(n) for n in names if isinstance(n, str) and "-" in n}, key=len, reverse=True)
+    if not names or not isinstance(body, str):
+        return body
+    one = re.compile(r"(?<![\w/.-])(?:" + "|".join(map(re.escape, names)) + r")(?![\w/-]|\.\w)")
+    # a run of text between two tags, only where one of the names is in it (a plain look first: most runs have none)
+    return re.sub(r">([^<>]*-[^<>]*)(?=<)" + _LIBN_NOT,
+                  lambda m: ">" + one.sub(lambda n: f"<bdi class=libn>{n.group(0)}</bdi>", m.group(1)), body)
+
+
 _STICK_SECTION_RX = re.compile(r"<section\b[^>]*>.*?</section>", re.S)
 _STICK_TABLE_RX = re.compile(r"<table\b[^>]*>.*?</table>", re.S)
 STICK_MARK = "class='bulk inline stick'"
@@ -1166,8 +1185,9 @@ def stick_scrollers(body):
 # tables that share one column layout (Profiles, Leaving Soon, Templates), and Tasks' Running and queued (rq: its time
 # and source cells no longer push a phone sideways) (their own class kept)
 # (1.1.0) a data-oa mark the page script reads (data-oa=virt, trends, organize) rides along and is kept
+# (1.1.3) Torrent jobs' switches (swlist), a media server's Snapshot (snapt) and Titles by style (styl)
 # (1.1.1) Preferences' ladder (prefl: its Place select and button sat off a phone's right edge) and its lists (prefc)
-_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq|prefl|prefc))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
+_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq|prefl|prefc|swlist|snapt|styl))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
 
 
 def clear_url(path, keep=None):

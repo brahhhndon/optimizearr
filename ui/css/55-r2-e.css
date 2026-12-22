@@ -13,6 +13,10 @@ table.uneeds span.usrc{font-size:12px;white-space:normal}
   table.uneeds tr.urow.f-bad{border-left-color:var(--bad)}
   table.uneeds tr.urow.f-warn{border-left-color:var(--warn)}
   table.uneeds tr.urow[class]>td:first-child{border-left:none}
+  /** the button and its Explain link start where the card's text does (01-base's td.act is 1% wide, its text at the
+      right: the cell was 16 px and each row's links began somewhere else) */
+  table.uneeds td.act{width:auto;text-align:left}
+  table.uneeds td.act :is(button,a.btn){margin:0}
   table.uneeds span.ubn{display:flex;flex-wrap:wrap;margin:2px 0;white-space:normal}
 }
 

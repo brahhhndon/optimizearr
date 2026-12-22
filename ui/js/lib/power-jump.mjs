@@ -280,9 +280,9 @@ function jump(form, box) {
       a.append(t);
       if (r.sub) {
         const s = document.createElement("span");
-        s.className = "mut";
-        setText(s, ` ${r.sub}`);
-        a.append(s);
+        s.className = "mut libn"; // a library's name goes to the next line whole, never broken at its hyphen
+        setText(s, r.sub);
+        a.append(" ", s);
       }
       list.append(a);
     }

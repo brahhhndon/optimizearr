@@ -5,12 +5,14 @@ div.sidx~section.fold:has(>details:not([open])){padding-top:0;padding-bottom:0}
 div.sidx~section.fold>details:not([open])>summary{margin-top:0;margin-bottom:0;padding-top:7px;padding-bottom:7px}
 div.sidx~section.fold:has(>details:not([open])):has(+section.fold>details:not([open])){margin-bottom:0;border-bottom-left-radius:0;border-bottom-right-radius:0}
 div.sidx~section.fold:has(>details:not([open]))+section.fold:has(>details:not([open])){border-top-width:0;border-top-left-radius:0;border-top-right-radius:0}
-/** core-11: Queue's Library column breaks a name only after a dash (rel_wbr), never mid-word, and is wide enough for
-    the longest word of a library name ("documentaries") */
+/** core-11: Queue's Library column breaks a name only after a dash, never mid-word, and only a name longer than the
+    column (.libn): it is wide enough for a name like "homelab-radarr" (1.1.3 PHONE-9) */
 table td.qlib{overflow-wrap:normal!important;word-break:normal}
-@media (min-width:1280px){col.qc-lib{width:7.2em}table td.qlib{font-size:13px}}
-@media (min-width:761px) and (max-width:1279px){table:has(>colgroup.qcols) tr{grid-template-columns:minmax(0,1.7fr)
-minmax(8em,.8fr) minmax(0,2.6fr) minmax(0,1.1fr)}}
+@media (min-width:1280px){col.qc-lib{width:9.2em}table td.qlib{font-size:13px}}
+@media (min-width:761px) and (max-width:1279px){table:has(>colgroup.qcols) tr{grid-template-columns:minmax(0,1.9fr)
+minmax(8.6em,.8fr) minmax(0,2.4fr) minmax(9.8em,1.1fr)}
+/** PHONE-6: a state pill breaks between its words, never inside one ("remove / d") */
+table:has(>colgroup.qcols) td .pill{overflow-wrap:normal;word-break:normal}}
 /** core-14: a To fix row's text takes the spare width and its buttons column is as wide as its buttons (it was a fixed
     260 to 310 px, leaving a 200 to 350 px gap and wrapping file names); when the buttons wrap, the row's own action
     stays first (on top) and More after it, the same order as on one line */

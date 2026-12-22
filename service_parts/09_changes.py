@@ -80,8 +80,8 @@ def apply_undo_line(ap, libs=None):
     q = urllib.parse.quote(bk)
     if not btns:
         btns = f"<a class='btn small' href='/backups?show={_e(q)}#b-{_e(q)}'>Undo this Apply…</a>"
-    return (f"<p class='sc-actions undoap'>{btns} <span class=mut>each shows what goes back first, then asks</span> "
-            "· <a class=nw href='/undo'>Every undo →</a></p>")
+    return (f"<p class='sc-actions undoap'>{btns} <span class=mut>each shows what goes back first, then asks</span>"
+            "<span class=dsep> · </span><a class=nw href='/undo'>Every undo →</a></p>")
 
 
 def _apply_changed_words(m):
@@ -2252,8 +2252,11 @@ def formats_fold_html(fb, own, f_open, f_total, open_=False, safe="leaving them 
     n_own = own.count("<li id='own-")
     bits = ([f"{fmt_own_count(f_total)} to keep or stop scoring · {f_total - f_open} decided · {safe}"]
             if fb else []) + ([f"{plural(n_own, 'format')} of yours this tool takes over"] if own else [])
+    first, *more = " · ".join(bits).split(" · ")
+    words = _e(first) + "".join(f"<span class=dsep> · </span><span>{_e(b)}</span>" for b in more)
     return (f"<section class=fmtsec id=fmtsec>{anchor}<details class='hfold fmtall'{' open' if open_ else ''}>"
-            f"<summary>{_e(' · '.join(bits))}</summary>{fb}{own}</details></section>")
+            f"<summary>{words}</summary>"
+            f"{fb}{own}</details></section>")
 
 
 UNSTAGE_DIGEST_RX = re.compile(r"^[0-9a-f]{12}\Z")
@@ -4438,7 +4441,7 @@ def render_queue_normal(rows, libs, q=None, open_=False):
         pv = pct.rstrip("%")
         bar = (f"<span class=pbar style='--p:{_e(pv)}' aria-hidden=true></span>" if pct else "")
         trs.append(f"<tr><td>{title_link(r.get('title') or '?', r.get('instance'), queue_item(r), libs)}"
-                   f"<div class=mut>{_e(r.get('release') or '')}</div></td><td class=qlib>{rel_wbr(r.get('instance') or '')}"
+                   f"<div class=mut>{_e(r.get('release') or '')}</div></td><td class=qlib>{_e(r.get('instance') or '')}"
                    f"<div>{proto_pill(r.get('protocol'))}</div></td><td class=num>{_e(pct)}{bar}</td>"
                    f"<td class=num>{_e(size)}</td><td class=num>{_e(eta)}</td></tr>")
     return fold_section("q-normal", "Downloading normally",
@@ -5015,7 +5018,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                         f"{_e(said)}</div>" if plain_ and said else _e(why_case(r.get("detail") or "")))
             rid = queue_row_id(r)
             trs.append(f"<tr id='{rid}'><td>{queue_title_cell(r, libs)}</td>"
-                       f"<td class=qlib>{rel_wbr(r.get('instance') or '')}<div>{proto_pill(r.get('protocol'))}</div></td>"
+                       f"<td class=qlib>{_e(r.get('instance') or '')}<div>{proto_pill(r.get('protocol'))}</div></td>"
                        # V14: Why reads label over value on a phone on every row, short or long
                        f"<td data-stk>{why_html}{notes_html}{ia_html}</td><td{' class=bad' if r.get('error') else ''}>"
                        f"{queue_state_html(state, r, mark)}</td><td class='act fx'><div class=acts>"
@@ -5042,7 +5045,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             mark = queue_mark(r, marks)
             rid = row_id("qd", r.get("instance"), r.get("downloadId") or r.get("title"))
             trs.append(f"<tr id='{rid}'><td>{queue_title_cell(r, libs)}</td>"
-                       f"<td class=qlib>{rel_wbr(r.get('instance') or '')}<div>{proto_pill(r.get('protocol'))}</div></td><td></td>"
+                       f"<td class=qlib>{_e(r.get('instance') or '')}<div>{proto_pill(r.get('protocol'))}</div></td><td></td>"
                        f"<td>{queue_state_html(mark or delay_words(r), r, mark)}</td><td class='act fx'><div class=acts>"
                        + queue_act_cell(r, libs, marks, rid) + "</div></td></tr>")
         # the same columns as the groups above, so Library and State line up (no Why: the delay profile is the why)
