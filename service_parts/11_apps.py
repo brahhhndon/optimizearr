@@ -2366,7 +2366,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
         out.append(f"<tr><td><span title='Config file: sweep.lanes.{_e(k)}'>{_e(sweep_lane_words(k))}</span>"
                    f"<br><span class=mut>{'Fix' if fix else 'Upgrade'}</span></td>"
                    f"<td class=mut>{_e(SWEEP_LANE_WHAT.get(k, ''))}</td>"
-                   + (f"<td>{plan['lanes'].get(k, (0, 0))[0]:,} of {plan['lanes'].get(k, (0, 0))[1]:,}</td>"
+                   + (f"<td class=nw>{plan['lanes'].get(k, (0, 0))[0]:,} of {plan['lanes'].get(k, (0, 0))[1]:,}</td>"
                       if plan and plan["lanes"] else "")
                    + f"<td>{_int(day['lanes'].get(k)) if day else _e(v.get('today'))}</td>"
                    f"<td>{limit}</td></tr>")
@@ -2381,12 +2381,15 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     # R2 S01-3, S05-11: Now and Safety checks stay open; the statistic sections fold to a one-line count each
     lanes_at = next(k for k in range(len(out)) if "<section id=lanes>" in str(out[k]))
     today_n = sum(_int((v or {}).get("today")) for v in lanes_.values() if isinstance(v, dict))
+    # a kind that is off (0 a day) has titles, but they aren't waiting for anything
+    wait_n = sum(w for k, (w, _) in plan["lanes"].items() if (lanes_.get(k) or {}).get("per_day") != 0) \
+        if plan and plan["lanes"] else plan["waiting"] if plan else 0
     out[lanes_at:] = [out[lanes_at].split("<section id=lanes>")[0]
                       + search_fold("<section id=lanes>" + out[lanes_at].split("<section id=lanes>", 1)[1]
                                     + "".join(out[lanes_at + 1:]),
                                     # 1.1.3 (C-03): what waits, from the last plan; past searches are never
                                     # called queued, and say from when when they are the report's
-                                    f"{plural(plan['waiting'], 'title')} waiting" if plan else
+                                    f"{plural(wait_n, 'title')} waiting" if plan else
                                     f"{plural(_int(day.get('searches')), 'search', 'searches')} in the last 24 h"
                                     if day else f"{plural(today_n, 'title')} searched in the 24 h before the search "
                                     "report")]

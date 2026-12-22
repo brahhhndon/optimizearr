@@ -45,6 +45,12 @@ class Search(unittest.TestCase):
         self.assertRegex(h[h.index("id=caps>"):], r"last 24 h</span></div></td><td[^>]*><div class=v>3<")
         self.assertRegex(h[h.index("id=caps>"):], r"last hour</span></div></td><td[^>]*><div class=v>1<")
 
+    def test_a_kind_that_is_off_has_nothing_waiting(self):
+        plan = S.sweep_plan_view({"eligible": 5, "lanes": {"x264": {"waiting": 2, "total": 2},
+                                                           "missing": {"waiting": 3, "total": 3}}})
+        h = S.render_search({"at": "x", "lanes": {"x264": {"per_day": 9}, "missing": {"per_day": 0}}}, plan=plan)
+        self.assertIn("2 titles waiting", h)
+
     def test_no_plan_yet(self):
         self.assertIsNone(S.sweep_plan_view(None))
         h = S.render_search({"at": "x", "lanes": {}}, st={"sweep_day": self.day, "sweep": {}, "jobs": {}})
