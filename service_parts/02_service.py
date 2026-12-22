@@ -1623,9 +1623,21 @@ class Service:
         return rc
 
     def _state_writes(self):
-        """alert while the state or a log can't be written (a full or read-only disk), resolve when it can again"""
+        """alert while the state or a log can't be written (a full or read-only disk), resolve when it can again. A
+        file that is written rarely (a weekly job's log, the search's stop file) would keep its row long after the
+        disk is fine: once a minute each is tried (1.1.3)"""
         with STATE_WRITE_LOCK:
             bad = dict(STATE_WRITE_ERRORS)
+        now = self.clock()
+        if not bad:
+            self._state_probed = None
+        elif getattr(self, "_state_probed", None) is None:
+            self._state_probed = now                          # just failed: said first, tried from the next minute on
+        elif abs((now - self._state_probed).total_seconds()) >= 60:
+            self._state_probed = now
+            for path in [p for p in bad if can_save_again(p)]:
+                bad.pop(path)
+                note_write(path)
         if bad:
             path, why = sorted(bad.items())[0]
             self.alert("state not writable", f"The service can't save to {path} ({why})" +
@@ -5412,6 +5424,8 @@ class Service:
             self._write_json(self.recheck_path, data)
         except OSError as e:
             note_write(self.recheck_path, e)
+        else:
+            note_write(self.recheck_path)
 
     def _recheck_on(self, n):
         """a read-only check that is on, whose app is set up (one that needs an app first would only say so)"""

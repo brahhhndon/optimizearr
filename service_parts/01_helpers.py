@@ -2549,6 +2549,8 @@ def hdr_fix(problems, blocked=None):
 
 # ================================================================= logs
 STATE_WRITE_ERRORS = {}        # path -> why the service could not write it (a full or read-only disk); see tick()
+STATE_WRITE_AT = {}            # path -> when it last failed (monotonic seconds)
+STATE_WRITE_RECENT = 300       # a failed save this new still explains another action's failure (disk_full_words)
 DISK_FULL_ERRNOS = {errno.ENOSPC, errno.EROFS, getattr(errno, "EDQUOT", errno.ENOSPC)}
 
 
@@ -2560,7 +2562,10 @@ def disk_full_words(e):
         why = e.strerror or os.strerror(e.errno)
     else:
         with STATE_WRITE_LOCK:
-            bad = sorted(STATE_WRITE_ERRORS.items())
+            now = time.monotonic()
+            # 1.1.3: only a save that failed just now; an older one isn't why this action failed
+            bad = sorted((p, w) for p, w in STATE_WRITE_ERRORS.items()
+                         if now - STATE_WRITE_AT.get(p, now) <= STATE_WRITE_RECENT)
         if bad:
             why = str(bad[0][1])[:120]
     if why is None:
@@ -2576,8 +2581,33 @@ def note_write(path, err=None):
     with STATE_WRITE_LOCK:
         if err is None:
             STATE_WRITE_ERRORS.pop(path, None)
+            STATE_WRITE_AT.pop(path, None)
         else:
             STATE_WRITE_ERRORS[path] = str(err)[:200]
+            STATE_WRITE_AT[path] = time.monotonic()
+
+
+STATE_PROBE_NAME = ".save-check"
+STATE_PROBE_BYTES = 64 * 1024
+
+
+def can_save_again(path):
+    """whether a file whose save failed can be saved now: the file itself opens for writing when it is there (nothing
+    is written to it), and its folder takes a small new file (removed again)"""
+    probe = os.path.join(os.path.dirname(path) or ".", STATE_PROBE_NAME)
+    try:
+        if os.path.exists(path):
+            with open(path, "r+b"):
+                pass
+        try:
+            with open(probe, "wb") as fh:
+                fh.write(b"\0" * STATE_PROBE_BYTES)
+        finally:
+            if os.path.exists(probe):
+                os.remove(probe)
+    except OSError:
+        return False
+    return True
 
 
 class RotatingLog:
