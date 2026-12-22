@@ -2924,9 +2924,11 @@ def status_tiles(st):
     if isinstance(dl, dict):
         days = dl.get("days")
         tile("/trends", "Disk", f"{size_text(dl['free'])} free",
-             f"{weeks_text(days)} left at this rate" if days is not None else "not filling up",
+             f"{weeks_text(days)} left {pace_words(dl)}" if days is not None else
+             "no forecast yet" if dl.get("unknown") else "not filling up",
              "warn" if days is not None and days < DISK_SOON_DAYS else "",
-             f"{dl.get('lib')}: the library whose disk fills first, at the last 30 days' rate" if days is not None
+             (f"{dl.get('lib')}: the library whose disk fills first. {pace_long(dl)}" if dl.get("jump") else
+              f"{dl.get('lib')}: the library whose disk fills first, at the last 30 days' rate") if days is not None
              else "")
     if s.get("saved_gb_30d"):
         tile("/upgrades", "Space saved", saved_words(s["saved_gb_30d"]), "in the last 30 days")

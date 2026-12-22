@@ -1192,9 +1192,12 @@ class Service:
         low = sorted((v["days_left"], n) for n, v in libs.items()
                      if v.get("days_left") is not None and v["days_left"] < days)
         if low:
+            old = [n for _d, n in low[:6] if libs[n].get("pace") == "before"]
             self.alert("disk running out", "; ".join(f"{n}: about {d:.0f} days left" for d, n in low[:6]) +
                        " at the last 30 days' rate (linear; a share's free space is the sum across its disks). "
-                       "Free some space, or let the upgrade search shrink files (Storage).")
+                       + (f"{', '.join(old)}: free space jumped up lately, so this is the pace from before that, with "
+                          "today's free space. " if old else "")
+                       + "Free some space, or let the upgrade search shrink files (Storage).")
         else:
             self.resolve("disk running out", "the forecast is above " + f"{days:g} days")
 
@@ -13357,7 +13360,9 @@ class Service:
                 "libraries": [{"name": n, "x265_pct": v["x265_now"], "misscored": v["misscored_now"],
                                "cutoff_unmet": v["cutoff_now"], "files": v["files"],
                                "free_gb": round(v["free_now"] / 1e9) if v["free_now"] is not None else None,
-                               "free_bytes": v["free_now"], "days_left": v["days_left"]} for n, v in libs.items()],
+                               "free_bytes": v["free_now"], "days_left": v["days_left"],
+                               # the pace behind days_left: recent, or after / before a jump up in free space
+                               "days_left_pace": v.get("pace")} for n, v in libs.items()],
                 "not_checked": not_checked}
 
     def metrics(self):
@@ -13396,7 +13401,8 @@ class Service:
         m("free_bytes", "free space where the library lives", "gauge",
           [({"library": x["name"]}, x.get("free_bytes") if x.get("free_bytes") is not None else
             (x["free_gb"] * 1e9 if x["free_gb"] is not None else None)) for x in libs])
-        m("disk_days_left", "days until the library's disk is full at the last 30 days' rate (absent: not filling)",
+        m("disk_days_left", "days until the library's disk is full at the last 30 days' rate, or the rate around a jump in free space "
+          "(absent: not filling, or too few nights to say)",
           "gauge", [({"library": x["name"]}, x.get("days_left")) for x in libs])
         m("info", "this Optimizearr's version (the value is always 1)", "gauge", [({"version": arrtool.VERSION}, 1)])
         m("job_last_rc", "exit code of each job's last run", "gauge",
