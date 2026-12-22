@@ -398,7 +398,7 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
                 if (m.get("next") or 0) > now_ts:
                     t["snoozed"] = "you" if m.get("manual") else "sweep"     # the page's Unsnooze
                 if state.get(k):
-                    t["last_search"] = datetime.datetime.fromtimestamp(state[k]).strftime("%Y-%m-%d")
+                    t["last_search"] = datetime.datetime.fromtimestamp(state[k]).isoformat(timespec="seconds")
                 t["history"] = [{"at": h.get("at"), "result": h.get("result"), "release": h.get("release")}
                                 for h in hist if h.get("instance") == n and h.get("id") == r["id"]
                                 and str(h.get("season") if h.get("season") is not None else "") == str(r["season"])][-5:]
@@ -496,7 +496,7 @@ def cmd_why_not(model, args):
             if x["skip"]:
                 print(f"            skipped now: {x['skip']}")
             if x.get("last_search"):
-                print(f"            last searched by the sweep {x['last_search']}"
+                print(f"            last searched by the sweep {str(x['last_search'])[:16].replace('T', ' ')}"
                       + (f"; {x['streak']} empty search(es) in a row" if x["streak"] else ""))
             for h in x["history"]:
                 print(f"            {str(h['at'])[:10]} {h['result']}" + (f": {h['release']}" if h.get("release") else ""))
@@ -547,7 +547,8 @@ def title_file_row(f):
             "name": os.path.basename(path.replace("\\", "/"))[:300], "relative": rel[:400], "path": path[:600],
             "scene": str(f.get("sceneName") or "")[:300],
             "season": f.get("seasonNumber") if _plain_int(f.get("seasonNumber")) else None,
-            "size": size, "quality": str(q.get("name") or "")[:60], "resolution": res[:20],
+            "size": size, "added": str(f.get("dateAdded") or "")[:25],
+            "quality": str(q.get("name") or "")[:60], "resolution": res[:20],
             "codec": file_codec(f), "video": str(mi.get("videoCodec") or "")[:30],
             "hdr": str(mi.get("videoDynamicRangeType") or "")[:30],
             "audio": (ac + (f" {ch}" if isinstance(ch, (int, float)) and not isinstance(ch, bool) else "")).strip()[:40],
@@ -705,8 +706,9 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
     hist = []
     try:
         h = reads["history"]()
-        for r in sorted([x for x in h or [] if isinstance(x, dict)], key=lambda x: str(x.get("date") or ""),
-                        reverse=True)[:TITLE_HISTORY_MAX]:
+        evs = sorted([x for x in h or [] if isinstance(x, dict)], key=lambda x: str(x.get("date") or ""), reverse=True)
+        origins = replaced_origins(evs, app)
+        for i, r in enumerate(evs[:TITLE_HISTORY_MAX]):
             q = ((r.get("quality") or {}).get("quality") or {}) if isinstance(r.get("quality"), dict) else {}
             data = r.get("data") if isinstance(r.get("data"), dict) else {}
             row = {"date": str(r.get("date") or "")[:25], "event": str(r.get("eventType") or "")[:40],
@@ -718,6 +720,14 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
                 row["reason"] = str(data["reason"])[:40]
             if app == "sonarr" and _plain_int(r.get("episodeId")):
                 row["ep_id"] = r["episodeId"]
+            # 1.1.3 (LIB-8): the score the arr wrote down at the time ("score" is what it gives the row now)
+            if _hist_int(data.get("customFormatScore")) is not None:
+                row["then"] = _hist_int(data["customFormatScore"])
+            # 1.1.3 (LIB-1): the release a replaced file came from, and its score: a renamed file can score as another
+            # group (old_origin)
+            if i in origins and _cf_int(origins[i].get("customFormatScore")):
+                row["from"] = {"release": str(origins[i].get("sourceTitle") or "")[:300],
+                               "score": origins[i]["customFormatScore"]}
             hist.append(row)
     except Exception as e:                   # an older arr without the per-title history: the page says so
         hist = None

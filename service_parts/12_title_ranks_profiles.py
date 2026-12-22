@@ -280,6 +280,11 @@ def title_history_row(h, lib, prev=None):
     else:
         cell = release_name(rel)
         score = score_pill(h.get("score"))
+        then, now_ = _score_int(h.get("then")), _score_int(h.get("score"))
+        if then is not None and now_ is not None and then != now_:
+            # 1.1.3 (LIB-8): what the arr wrote down at the time, the score the upgrade search's holds go by
+            score = (score_pill(then) + f"<div class=mut title='The score Radarr/Sonarr gives this release with today&#39;s "
+                     f"formats'>today {now_:,}</div>")
         explain = (f"<a href='{_e(explain_href(rel, lib))}' aria-label='Explain {_e(rel[:200])}'>Explain</a>"
                    if rel else "")
         if rel and prev:                       # the copy it replaced, scored side by side (Explain's own batch)
@@ -381,6 +386,11 @@ TITLE_STATES = {"not_out": "Not out yet", "missing": "Missing", "at_target": "At
                 "needs_you": "Needs you", "no_target": "No target score", "unknown": "Not known"}
 
 
+RO_NO_SEARCH = "Its library is Read only, so this tool does not search here."
+REST_LABEL = "Resting: it went back and forth"
+REST_NEXT = "Pick a release yourself, or press Stop skipping."
+
+
 def title_state(res, ctx=None):
     """a title's one verdict: {"key": a TITLE_STATES key, "label", "words": [plain sentences], "needs": bool}. One
     answer for the hero, the Why card and Diagnostics (they used to work out their own). Order: not out yet,
@@ -397,6 +407,15 @@ def title_state(res, ctx=None):
             "with bonus formats." if cut and best is not None and best < cut and
             (top is None or cut <= top) else "")
     lists = {str(r.get("list")) for r in ctx.get("search") or [] if isinstance(r, dict)}
+    # 1.1.3 (LIB-3): a loop rest that has not ended: {season or "": until}
+    rests = {str(r.get("key")).split(":")[2] if str(r.get("key")).count(":") >= 2 else "": _int(r.get("next"))
+             for r in ctx.get("search") or [] if isinstance(r, dict) and r.get("list") == "snoozed"
+             and r.get("loop_rest")}
+    if rests and not any(r.get("list") == "snoozed" and not r.get("loop_rest") for r in ctx.get("search") or []
+                         if isinstance(r, dict)):
+        lists.discard("snoozed")
+    # 1.1.3 (LIB-5): the upgrade search never looks in a Read only library (unless the owner let it)
+    ro = res.get("protected") is True and not ctx.get("sweep_protected")
     stopped = ("is skipped in the upgrade search, so it stays as it is until you stop skipping it" if "snoozed" in lists
                else "has stopped trying it for now (see Diagnostics)" if "give_up" in lists else "")
     # 1.1.1: a guard of the upgrade search holds it (the last plan), and the owner hasn't let it through
@@ -436,6 +455,7 @@ def title_state(res, ctx=None):
     elif movie and not has:
         key = "missing"
         words.append("No file on disk, and it isn't monitored: nothing looks for it until you monitor it." if unmon
+                     else "No file on disk: Radarr looks for it on its own. " + RO_NO_SEARCH if ro
                      else "No file on disk: Radarr and the upgrade search look for it.")
     elif not movie and s_eps and not has and not any(isinstance(f, dict) for f in res.get("files") or []):
         key = "missing"
@@ -444,6 +464,8 @@ def title_state(res, ctx=None):
             words.append("No episode has aired yet.")
         elif unmon:
             words.append("No episode file yet, and it isn't monitored: nothing looks for them until you monitor it.")
+        elif ro:
+            words.append("No episode file yet: Sonarr looks for them on its own. " + RO_NO_SEARCH)
         else:
             words.append("No episode file yet: Sonarr and the upgrade search look for them.")
     elif (movie and unmon) or (not movie and (unmon or (_eps_with_files(res) and all(
@@ -466,12 +488,20 @@ def title_state(res, ctx=None):
     elif movie:
         if cut and score is not None and score >= cut:
             key = "at_target"
-            words.append(f"Score {score:,} reaches its target ({cut:,}): the upgrade search leaves it.")
+            words.append(f"Score {score:,} reaches its target ({cut:,})" + ("." if ro else ": the upgrade search leaves it."))
         elif cut and top is not None and cut > top:
             key = "unreachable"
             words.append(f"Score {score:,} (target {cut:,})." if score is not None else f"Target {cut:,}.")
-            words.append(f"The most its profile can give a release is {top:,}, so no release reaches the target "
-                         "and the upgrade search keeps looking.")
+            words.append(f"The most its profile can give a release is {top:,}, so no release reaches the target"
+                         + ("." if ro else " and the upgrade search keeps looking."))
+        elif cut and ro and score is not None:
+            key = "below"
+            words.append(f"Score {score:,} (target {cut:,}): Radarr upgrades it on its own. " + RO_NO_SEARCH)
+        elif cut and rests:
+            key, label = "held", REST_LABEL
+            words.append((f"Score {score:,} (target {cut:,}): the" if score is not None else "The")
+                         + f" upgrade search rests it until {_date(max(rests.values()))}, because it went back and "
+                         "forth. " + REST_NEXT)
         elif cut and stopped:
             key = "held"
             words.append(f"Score {score:,} (target {cut:,}): it {stopped}." if "snoozed" in lists else
@@ -501,6 +531,30 @@ def title_state(res, ctx=None):
                 key = "unreachable"
                 words.append(f"{at} of {len(eps)} episodes are at their target. The most its profile can give a "
                              f"release is {top:,}, below its target of {cut:,}, so the rest never get there.")
+            elif ro:
+                key = "below"
+                words.append(f"{at} of {len(eps)} episodes are at their target. Sonarr upgrades the rest on its own. "
+                             + RO_NO_SEARCH)
+            elif rests and not stopped:
+                # the seasons still to upgrade that rest, and whether others are left for the search
+                low_ = {str(_int(e.get("season"))) for e in eps if not ep_at_target(e, sc_cut)}
+                mine = sorted((s for s in rests if s in low_), key=_int)
+                if arrtool.SERIES_SKIP_SEASON in rests or "" in rests:
+                    mine, low_ = list(rests), set(rests)
+                if mine:
+                    who = ("the upgrade search rests it" if arrtool.SERIES_SKIP_SEASON in rests or "" in rests else
+                           f"the upgrade search rests season{'' if len(mine) == 1 else 's'} {', '.join(mine)}")
+                    rest_ = bool(low_ - set(mine))
+                    key = "below" if rest_ else "held"
+                    label = "" if rest_ else REST_LABEL
+                    words.append(f"{at} of {len(eps)} episodes are at their target; {who} until "
+                                 f"{_date(max(rests[s] for s in mine))}, because "
+                                 f"{'it' if len(mine) == 1 else 'they'} went back and forth. " + REST_NEXT
+                                 + (" It works on the other seasons." if rest_ else ""))
+                else:
+                    key = "below"
+                    words.append(f"{at} of {len(eps)} episodes are at their target; the upgrade search works on the "
+                                 "rest.")
             elif stopped:
                 key = "held"
                 words.append(f"{at} of {len(eps)} episodes are at their target; the upgrade search is skipping or "
@@ -516,7 +570,8 @@ def title_state(res, ctx=None):
             key = "unknown"                # Sonarr gave no episode list: the page can't tell
             words.append("Sonarr didn't list its episodes, so the page can't tell where it stands.")
     # 1.1.3: a report row that no longer holds asks for nothing
-    needs = bool([i for i, _note in title_fix_split(res, ctx)[0] if not fix_row_fact(i)]
+    # LIB-7: counted by To fix's own rule (fix_row_live): a row filed as fine, resolved or staged asks for nothing
+    needs = bool([i for i, _note in title_fix_split(res, ctx)[0] if fix_row_live(i)]
                  or title_mis_live(res, ctx)) or key == "unreachable"
     base = key
     label = label or TITLE_STATES[key]
@@ -567,24 +622,14 @@ def title_event_words(res):
         return ""
     h = hist[0]
     movie = res.get("app") != "sonarr"
-
-    def ep_of(x):
-        if x.get("ep"):
-            return str(x["ep"])
-        m = re.search(r"(?i)\bS(\d{1,3})E(\d{1,4})\b", str(x.get("release") or ""))
-        return f"S{int(m.group(1)):02d}E{int(m.group(2)):02d}" if m else ""
-    ep = "" if movie else ep_of(h)
-    if movie:
-        prev = hist[1] if len(hist) > 1 else None
-    else:
-        prev = next((x for x in hist[1:] if ep and (x.get("ep_id") == h.get("ep_id") and h.get("ep_id") is not None
-                                                     or ep_of(x) == ep)), None)
+    ep = "" if movie else _hist_ep(h)
+    prev, gone = title_replaced(res, hist, 0)
     when = _when(h["date"])
-    gone = replaced_event(res, h, ep)
     if prev is None and gone is None:
         return f"New episode {_e(ep)} added {when}." if ep else ("Added " + when + "." if movie else
                                                                  f"New episodes added {when}.")
-    a, b = replaced_score(prev, gone), _score_int(h.get("score"))
+    b = _score_int(h.get("score"))
+    a = replaced_score(prev, gone, b)
     ca, cb = release_codec((prev or gone or {}).get("release")), release_codec(h.get("release"))
     what = f"{_e(ep)} " if ep else ""
     if a is not None and b is not None and b > a:
@@ -597,6 +642,102 @@ def title_event_words(res):
             return f"{what}Replaced by a new copy {when} (an upgrade in {APP_NAMES.get(res.get('app'), 'the app')}'s eyes)."
         return f"{what}Imported a new copy {when}."     # an older arr's history has no scores: no claim either way
     return f"{what}Replaced by another copy {when}."
+
+
+def _hist_ep(x):
+    """a history row's episode ("S01E04"), from the row or its release name; "" when neither says"""
+    if x.get("ep"):
+        return str(x["ep"])
+    m = re.search(r"(?i)\bS(\d{1,3})E(\d{1,4})\b", str(x.get("release") or ""))
+    return f"S{int(m.group(1)):02d}E{int(m.group(2)):02d}" if m else ""
+
+
+def title_replaced(res, hist, i):
+    """what the import hist[i] (a title's imports, newest first) replaced -> (the import before it of the same movie or
+    episode, the arr's own delete event for it), each None when the history has none"""
+    h = hist[i]
+    ep = "" if res.get("app") != "sonarr" else _hist_ep(h)
+    if res.get("app") != "sonarr":
+        prev = hist[i + 1] if len(hist) > i + 1 else None
+    else:
+        prev = next((x for x in hist[i + 1:] if ep and (x.get("ep_id") == h.get("ep_id") and h.get("ep_id") is not None
+                                                         or _hist_ep(x) == ep)), None)
+    return prev, replaced_event(res, h, ep)
+
+
+def title_best_lost(res):
+    """1.1.3 (LIB-6): the best copy the title's newest import's movie or episode had in the last 30 days, when it scored
+    clearly more (a rank step, arrtool.DRIFT_STEP) than the file there now -> {"score", "release", "date" (when it was
+    replaced), "now", "now_release", "ep"}, else None. Not when the newest import itself replaced it: the page's first
+    sentence says that one"""
+    hist = [h for h in res.get("history") or [] if isinstance(h, dict) and h.get("event") in IMPORT_EVENTS
+            and local_dt(h.get("date"))] if isinstance(res.get("history"), list) else []
+    hist.sort(key=lambda h: str(h.get("date")), reverse=True)
+    if not hist:
+        return None
+    movie, h0 = res.get("app") != "sonarr", hist[0]
+    ep = "" if movie else _hist_ep(h0)
+    if not movie and not ep:
+        return None
+    now_ = [_score_int(f.get("score")) for f in res.get("files") or [] if isinstance(f, dict)] if movie else \
+        [_score_int(e.get("score")) for e in _eps_with_files(res) if h0.get("ep_id") is not None
+         and e.get("id") == h0.get("ep_id")]
+    now_ = now_[0] if len(now_) == 1 and now_[0] is not None else _score_int(h0.get("score"))
+    if now_ is None:
+        return None
+    best = None
+    for i, h in enumerate(hist):
+        if (datetime.datetime.now() - local_dt(h["date"])).days > 30:
+            break
+        if not movie and _hist_ep(h) != ep:
+            continue
+        prev, gone = title_replaced(res, hist, i)
+        a = replaced_score(prev, gone, now_)
+        if a is not None and (best is None or a > best["score"]):
+            src = (gone or {}).get("from") if isinstance((gone or {}).get("from"), dict) else None
+            best = {"score": a, "release": str((src or prev or gone or {}).get("release") or ""), "date": h["date"],
+                    "now": now_, "now_release": str(h0.get("release") or ""), "ep": ep, "newest": i == 0}
+    if not best or best["newest"] or best["score"] - now_ < arrtool.DRIFT_STEP:
+        return None
+    return best
+
+
+def best_lost_words(b):
+    """"A better copy was here until 7 days ago: x265 QxR, score 3,870. Now x264, score 50." (title_best_lost,
+    loop_best_lost), escaped"""
+    def copy(rel, sc):
+        rel = os.path.basename(str(rel or "").replace("\\", "/"))
+        g = str(arrtool._parse_ctx(rel).get("group") or "") if rel else ""
+        what = " ".join(x for x in (release_codec(rel), g) if x)
+        return f"{_e(what)}, score {sc:,}" if what else f"score {sc:,}"
+    return (f"A better copy{' of ' + _e(b['ep']) if b.get('ep') else ''} was here until {_when(b['date'])}: "
+            f"{copy(b['release'], b['score'])}. Now {copy(b['now_release'], b['now'])}.")
+
+
+def title_loop_cleared(res, i, ctx=None):
+    """1.1.3 (LIB-1): why a "score went down" row no longer holds, or "": the replaced file scored high only by its file
+    name, and the release it came from (the title's own history) scored no more than the copy that replaced it. The
+    next report leaves the row out by the same rule (arrtool.old_origin)"""
+    pick = i.get("chain") if isinstance(i.get("chain"), dict) else {}
+    if i.get("area") != "loops" or pick.get("change") != "down" or "imported " in str(i.get("detail") or ""):
+        return ""
+    downs = [c for r in (ctx or {}).get("upgrades") or [] if isinstance(r, dict) and r.get("title") == i.get("what")
+             for c in r.get("chain") or [] if isinstance(c, dict) and c.get("change") == "down"]
+    if len(downs) > 1:
+        return ""
+    hist = [h for h in res.get("history") or [] if isinstance(h, dict) and h.get("event") in IMPORT_EVENTS
+            and local_dt(h.get("date"))]
+    hist.sort(key=lambda h: str(h.get("date")), reverse=True)
+    t = local_dt(pick.get("date"))
+    for n, h in enumerate(hist):
+        if t and h.get("release") == pick.get("release") and abs((local_dt(h["date"]) - t).total_seconds()) <= 2:
+            prev, gone = title_replaced(res, hist, n)
+            b = _score_int(h.get("score"))
+            a = replaced_score(prev, gone, b)
+            if b is not None and a is not None and gone and a <= b and a != _score_int(gone.get("score")):
+                return (f"the copy it replaced came from a release that scored {a:,}, and the new one scored {b:,}: "
+                        "no step down")
+    return ""
 
 
 def replaced_event(res, h, ep=""):
@@ -616,13 +757,17 @@ def replaced_event(res, h, ep=""):
     return None
 
 
-def replaced_score(prev, gone=None):
+def replaced_score(prev, gone=None, new=None):
     """the replaced copy's score, one way for the hero: the arr's deleted event's score, then the import before
-    it, else None (never a guess)"""
+    it, else None (never a guess). 1.1.3 (LIB-1): when that says the new copy (new: its score) is a step down, the
+    release the file came from is asked first (gone["from"], arrtool.replaced_origins): a renamed file can score as
+    another group. Taken only when it scored lower: it can clear a false drop, never make one up"""
     for x in (gone, prev):
         sc = _score_int((x or {}).get("score")) if isinstance(x, dict) else None
         if sc is not None:
-            return sc
+            src = x.get("from") if x is gone and isinstance(x.get("from"), dict) else {}
+            org = _score_int(src.get("score"))
+            return org if new is not None and new < sc and org is not None and org < sc else sc
     return None
 
 
@@ -649,6 +794,11 @@ def title_verdict_html(res, ctx=None, st=None):
         if tail == "Nothing to do.":
             tail = ""                      # G9: a missing title is never "Nothing to do."
     else:
+        lost = title_best_lost(res) if bits else None
+        if lost:
+            bits.append(best_lost_words(lost))
+            if tail == "Nothing to do.":
+                tail = "Interactive Search can look for it again."
         bits += [diag_link(_e(w)) for w in st["words"]]
     return f"<p class='pans tverdict'>{' '.join(bits)}{' ' + tail if tail else ''}</p>"
 
@@ -690,8 +840,9 @@ def title_skip_pill(ctx, lib, item, libs=None, app=None, title="", back=None):
                                    "title": t["title"], "do": "unsnooze-series" if whole else "unsnooze",
                                    "label": lab, "aria": f"{lab}: {what}"}, back, "small")
         # pill and button side by side (the hero's pills row wraps them on a phone)
-        out.append(f"<span class='pill p-off' title='The upgrade search leaves it alone {_e(until)}'>{lead}skipped in "
-                   f"upgrade search {_e(until)}</span>{stop}")
+        out.append(f"<span class='pill p-off' title='The upgrade search leaves it alone {_e(until)}'>{lead}"
+                   + (f"resting {_e(until)}: went back and forth" if r.get("loop_rest") else
+                      f"skipped in upgrade search {_e(until)}") + f"</span>{stop}")
     return " ".join(out[:6])
 
 
@@ -769,6 +920,12 @@ def title_row_stale(res, texts=(), name=None, season=None, at=None):
                 m = _ROW_SE_RX.search(ep or str(h.get("release") or ""))
                 if movie or (m and (int(m.group(1)), int(m.group(2))) in named):
                     return "a new copy was imported since"
+        # 1.1.3 (LIB-2): a long series' history is cut short, so each file's own date is looked at too
+        want = {e.get("file") for e in mine} if named and len(mine) == len(named) else None
+        mine_f = [f for f in files if movie or want and f.get("id") in want]
+        if mine_f and (movie or len(mine_f) == len(want)) and all(
+                local_dt(f.get("added")) and local_dt(f["added"]) > t for f in mine_f):
+            return "a new copy was imported since"
     return ""
 
 
@@ -801,6 +958,11 @@ def title_verdict_stale(res, i):
 STALE_WHEN_UNMONITORED = ("at-quality", "search")
 
 
+# the areas whose rows are about the file itself: a copy imported after their check puts them out of date
+FILE_ROW_AREAS = ("loops", "search", "misscored", "import", "language", "hdr", "decode", "dubbed", "subscore", "subs",
+                  "size", "group", "mislabeled-remux", "effrefuse", "fileonly", "at-quality")
+
+
 def title_fix_split(res, ctx):
     """1.1.3: a title's To fix rows against the read of the title -> ([(row, note)] that still need a look, [(row, why)]
     out of date). An out of date one asks nothing of the owner: it isn't counted, and Needs you doesn't go by it"""
@@ -811,7 +973,12 @@ def title_fix_split(res, ctx):
         if not isinstance(i, dict):
             continue
         area = i.get("area")
-        why = title_row_stale(res, (i.get("what"), i.get("detail")), None, None, title_fix_at(rat).get(area))
+        if i.get("filed"):
+            continue                         # LIB-7: shown under Filed as fine, with its reason
+        why = title_row_stale(res, (i.get("what"), i.get("detail")), None, None,
+                              title_fix_at(rat).get(area) if area in FILE_ROW_AREAS else None) or \
+            title_loop_cleared(res, i, ctx) or \
+            ("it was marked resolved: the title got a new import since" if i.get("resolved") else "")
         if why and why.endswith("monitored now") and area not in STALE_WHEN_UNMONITORED:
             live.append((i, "" if area == "unmonitored" else why))
         elif why or title_verdict_stale(res, i):
@@ -822,8 +989,10 @@ def title_fix_split(res, ctx):
 
 
 def title_fix_at(rat):
-    """{To fix area: when the report its rows come from was made} for a title's report times"""
-    return {"loops": rat.get("upgrades"), "search": rat.get("search"), "misscored": rat.get("audit")}
+    """{To fix area: when the report its rows come from was made} for a title's report times ("areas": the areas with a
+    check of their own, title_context)"""
+    return dict(rat.get("areas") if isinstance(rat.get("areas"), dict) else {},
+                loops=rat.get("upgrades"), search=rat.get("search"), misscored=rat.get("audit"))
 
 
 def title_mis_live(res, ctx):
@@ -1000,8 +1169,9 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     fx_live, fx_old = title_fix_split(res, ctx)
     fx_at = title_fix_at(rat)
     if fx_live:
-        age_ = report_age_words([fx_at[a] for a in {i.get("area") for i, _w in fx_live} if fx_at.get(a)] or
-                                [rat.get("upgrades"), rat.get("search")])
+        # 1.1.3 (LIB-2): the rows' own reports only; each row says its area's age when they differ
+        ages_ = {a: age_words(fx_at.get(a)) for a in {i.get("area") for i, _w in fx_live}}
+        age_ = report_age_words([fx_at[a] for a in ages_ if fx_at.get(a)])
         d.append(f"<h3>To fix <span class=mut>({len(fx_live)}){' · ' + _e(age_) if age_ else ''}</span></h3>"
                  "<table><tr><th>what</th><th>area</th>"
                  "<th class=act><span class=sr>Actions</span></th></tr>" + "".join(
@@ -1011,7 +1181,9 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
                      # 1.0.10 (36): a long one a sentence a line (steps), never one block in the row
                      f"<div class='mut fxadv'><b>What to do:</b> {advice_lines_html(i.get('fix'))}</div>"
                      f"{fix_steps_html(i.get('steps'))}</td>"
-                     f"<td>{_e(FIX_AREAS.get(i['area'], i['area']))}</td><td class=act>"
+                     f"<td>{_e(FIX_AREAS.get(i['area'], i['area']))}"
+                     + (f"<div class=mut>checked {_e(ages_[i.get('area')])} ago</div>"
+                        if len(set(ages_.values())) > 1 and ages_.get(i.get("area")) else "") + "</td><td class=act>"
                      # the 4K HDR row's own fix (its confirm lists the files and asks first), then the row on To fix
                      + (gate_form(i["gate"]["action"], i["gate"]["fields"], i["gate"].get("label") or "Go on…",
                                   "" if i["gate"].get("cls") == "" else "pri")
@@ -1023,6 +1195,17 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
                      + f"<a href='{_e(fix_row_href(i))}'>Open on To fix →</a></td></tr>"
                      for i, st_ in fx_live[:TITLE_FIX_SHOWN])
                  + "</table>")
+    filed_ = [i for i in fx if isinstance(i, dict) and i.get("filed")]
+    if filed_:
+        # 1.1.3 (LIB-7): what To fix files as fine is filed here too, with its reason; it asks for nothing
+        more_ = len(filed_) - TITLE_FIX_SHOWN
+        d.append(f"<details class=hfold><summary>Filed as fine ({len(filed_)}): nothing to do</summary>"
+                 "<table><tr><th>what</th><th>why it's fine</th><th class=act><span class=sr>Actions</span></th></tr>"
+                 + "".join(f"<tr><td>{_e(i.get('what'))}<div class=mut>{_e(FIX_AREAS.get(i.get('area'), i.get('area')))}"
+                           f"</div></td><td class=mut>{_e(str(i['filed'])[:400])}</td><td class=act>"
+                           f"<a href='{_e(fix_row_href(i))}'>Open on To fix →</a></td></tr>"
+                           for i in filed_[:TITLE_FIX_SHOWN]) + "</table>"
+                 + (f"<p class=mut>And {more_} more.</p>" if more_ > 0 else "") + "</details>")
     if fx_old:
         # 1.1.3: what the reports listed that no longer holds: why, and no advice; the next report drops it
         more_ = len(fx_old) - TITLE_FIX_SHOWN
@@ -1075,7 +1258,8 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
             tgt = f"Season {sn}" if re.match(r"^\d{1,4}\Z", sn) else "the movie" if movie else "the series"
             nxt = ("Search season to try again, or Skip" if sn else "Search now to try again, or Skip")
             rows.append(f"<tr><td>{_e(tgt)}</td><td>{_e(sweep_lane_words(r.get('lane')))}"
-                        "</td><td>" + (f"skipped until {_e(until)}" if until else
+                        "</td><td>" + (f"resting until {_e(until)}: it went back and forth. {REST_NEXT}"
+                                       if until and r.get("loop_rest") else f"skipped until {_e(until)}" if until else
                                        f"given up after {_int(r.get('streak'))} empty searches: {nxt}") + "</td></tr>")
         for r in up:
             if fixed:                                       # To fix above already shows this one
@@ -1090,7 +1274,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
         d.append(f"<h3>Upgrade search{' <span class=mut>· ' + _e(age_) + '</span>' if age_ else ''}</h3>" + (
             "<table><tr><th>target</th><th>lane</th><th>state</th></tr>" + "".join(rows) + "</table>" if rows else
             "<p class=mut>The looping grabs are under "
-            f"{'To fix' if any(i.get('area') == 'loops' for i, _w in fx_live) else 'Out of date'} above.</p>"))
+            f"{'To fix' if any(i.get('area') == 'loops' for i, _w in fx_live) else 'Filed as fine' if any(i.get('area') == 'loops' for i in filed_) else 'Out of date'} above.</p>"))
     ls = ctx.get("leaving") or []
     if ls:
         d.append("<h3>Leaving Soon</h3><ul>" + "".join(

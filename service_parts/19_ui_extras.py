@@ -1607,7 +1607,8 @@ def _cal_release(app, r):
 
 def _wanted_row_html(app, lib, r, back, libs, show_lib=False, show_date=True, future=False, also=()):
     """also: other libraries that hold the same release on the same day (the calendar on every library groups them
-    into this one row, its libraries as pills; 1.0.6 R7)"""
+    into this one row, its libraries as pills; 1.0.6 R7). A row whose file is on disk (the calendar lists those too)
+    says so with a link to its title, and has no search button (1.1.3, LIB-10)"""
     rid = row_id("w", lib, r.get("item"), r.get("ep_id") or "")
     yr = f" ({_int(r['year'])})" if r.get("year") else ""
     ep = ""
@@ -1623,6 +1624,10 @@ def _wanted_row_html(app, lib, r, back, libs, show_lib=False, show_date=True, fu
              + "</div>" if also else f"<div class=mut>{_e(lib)}</div>" if show_lib else "")
     cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) + ep + where)
     when = (f"<td>{wanted_date(r)}{kind}</td>" if show_date else f"<td>{_cal_release(app, r)}</td>")
+    if r.get("has_file") and not show_date:
+        ref = title_href(lib, r["item"]) if _int(r.get("item")) > 0 else ""
+        have = f"<a class='pill p-ok' href='{_e(ref)}'>have it</a>" if ref else "<span class='pill p-ok'>have it</span>"
+        return f"<tr id='{rid}'><td>{cell}</td>{when}<td class='act fx'><div class=acts>{have}</div></td></tr>"
     return (f"<tr id='{rid}'><td>{cell}</td>{when}<td class='act fx'><div class=acts>"
             f"{wanted_acts(app, lib, r, row_back(back, rid), libs, future)}</div></td></tr>")
 
@@ -1841,7 +1846,7 @@ def _cal_day(r):
 def _cal_group_key(app, r):
     """one release on one day, whichever library holds it (1.0.6 R7: grouped on the every-library calendar)"""
     return (app, str(r.get("title") or "").lower(), r.get("year"), r.get("season"), r.get("episode"),
-            str(r.get("date") or ""), str(r.get("kind") or ""))
+            str(r.get("date") or ""), str(r.get("kind") or ""), bool(r.get("has_file")))
 
 
 def calendar_shown_n(items, today=None):
@@ -1866,7 +1871,8 @@ def _calendar_html(items, back, libs, show_lib=False, today=None):
         by.setdefault(_cal_day(r), []).append((app, lib, r))
     z = zone_name()
     # nothing out yet: every row would say "not out yet" (no Search before it airs); said once instead
-    all_future = bool(by) and all(str(day) > today for day in by)
+    # (1.1.3, LIB-10: one already on disk says "have it" in the actions column, so the column stays)
+    all_future = bool(by) and all(str(day) > today for day in by) and not any(r.get("has_file") for _a, _l, r in items)
     zn = zone_note("Air times and days here")
     # V8: with the UTC note shown, the zone isn't said a second time
     intro = " ".join(x for x in (("24-hour clock." if zn else f"Times in {_e(z)}, 24-hour clock.") if z else "",

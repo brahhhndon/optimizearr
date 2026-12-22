@@ -801,6 +801,7 @@ def _profile_gaps(cli):
 
 
 ORIGIN_READS_MAX = 150        # titles whose own history one library's upgrade report may read, for old_origin
+REPLACED_WITHIN = 6 * 3600    # seconds between a file's "deleted: upgrade" record and the import that replaced it
 
 
 def old_origin(evs, imp, old, app, key):
@@ -826,6 +827,34 @@ def old_origin(evs, imp, old, app, key):
     return src if str(src.get("sourceTitle") or "").strip() else None
 
 
+def _tool_labeled(name):
+    """is this file name's group a label the tool set itself (LEGACY264 …)? The name is what the arr goes by then"""
+    return any(re.search(rf"-{lab}(?:\.\w+)?\Z", str(name or "")) for lab in LABEL_GROUPS)
+
+
+def replaced_origins(evs, app):
+    """1.1.3 (LIB-1): a title's own history `evs` -> {index of a "deleted: upgrade" record in evs: the import event that
+    file came from}, by old_origin's rules, for the title page (_old_from_release's rule for the report): what replaced
+    the file is the import logged with the delete (REPLACED_WITHIN seconds). Only what the history can tell"""
+    imp_t = ("downloadFolderImported", 3)
+    del_t = ("movieFileDeleted", 6) if app == "radarr" else ("episodeFileDeleted", 5)
+    idk = "movieId" if app == "radarr" else "episodeId"
+    out = {}
+    evs = [e if isinstance(e, dict) else {} for e in evs or []]
+    for i, old in enumerate(evs):
+        t = _when_aware(old.get("date"))
+        if old.get("eventType") not in del_t or t is None or _tool_labeled(old.get("sourceTitle")) or \
+                str((old.get("data") or {}).get("reason") or "").lower() != "upgrade":
+            continue
+        near = [(abs((_when_aware(e.get("date")) - t).total_seconds()), n, e) for n, e in enumerate(evs)
+                if e.get("eventType") in imp_t and e.get(idk) == old.get(idk) and _when_aware(e.get("date"))]
+        near = [x for x in near if x[0] <= REPLACED_WITHIN]
+        src = old_origin(evs, min(near)[2], old, app, old.get(idk)) if near else None
+        if src is not None:
+            out[i] = src
+    return out
+
+
 def _old_from_release(row, evs, imp, old, app, key, history, ranks, scorer):
     """1.1.3: a replaced file whose name lost its encoder scores as another group: "(... Tigole) [QxR]" renamed to
     "...-QxR.mkv" read as x265 QxR, and a real upgrade was called worse. The arr itself judged the file by the release
@@ -833,7 +862,7 @@ def _old_from_release(row, evs, imp, old, app, key, history, ranks, scorer):
     history: history()) and scored by the scorer of the pair. Taken only when it scores lower than the name did: it can
     clear a false drop, never make one up. Sets old_release, or old_by_name when the history doesn't know the file"""
     ot = row.get("old") or ""
-    if any(re.search(rf"-{lab}(?:\.\w+)?\Z", ot) for lab in LABEL_GROUPS):
+    if _tool_labeled(ot):
         return                           # a label the tool set: the name is what the arr goes by
     src = old_origin(evs, imp, old, app, key) or old_origin(history(), imp, old, app, key)
     if src is None:

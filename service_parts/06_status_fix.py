@@ -3643,7 +3643,7 @@ def held_words(w):
     """a guard's reason without its config key ("(sweep.respect_handpicked)"): the docs and Why not's hover name it;
     arrtool's "a; b" as two sentences"""
     parts = re.sub(r"\s*\(sweep\.[A-Za-z_]+\)", "", str(w or "")).split("; ")
-    return ". ".join(p[:1].upper() + p[1:] if i else p for i, p in enumerate(parts))[:300]
+    return ". ".join(p[:1].upper() + p[1:] if i else p for i, p in enumerate(parts))[:400]
 
 
 # 1.1.1 (backlog 45): a held row the guards read as the owner's own choice (hand-picked, a compact collection) offers
@@ -5143,6 +5143,8 @@ def fix_row_href(i):
     u = page_url("/fix", area=i.get("area") or "", q=q, lib=lib)
     if not lib:
         u += ("&" if "?" in u else "?") + "lib="
+    if i.get("filed") and re.match(r"^[a-z0-9_-]{1,40}\Z", str(i.get("area") or "")):
+        return u + f"#filed-{i['area']}"           # 1.1.3 (LIB-7): its row is in the Filed as fine fold, opened by this
     return u + "#" + row_id("fix", i.get("id"))
 
 
