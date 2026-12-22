@@ -56,15 +56,21 @@ ul.sc-chips{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:6px 0 10p
 /** library-16: Explain's way back to the Library page it was opened from */
 p.backl{margin:0 0 10px;font-size:14px}
 
-/** library-17: an unmonitored title's searches, after Monitor…: still there, quieter */
-.tb form.tbquiet>button{color:var(--mut)}.tb form.tbquiet>button:hover{color:var(--hi)}
+/** library-17: an unmonitored title's searches, after Monitor…: still there, quieter (no box, gray words; the box
+    comes back on hover). As specific as the toolbar's own button rule, which comes earlier, so this one wins */
+.toolbar .tb form.tba.tbquiet>button{color:var(--mut);background:transparent;border-color:transparent}
+.toolbar .tb form.tba.tbquiet>button:hover{color:var(--hi);background:var(--btnh);border-color:var(--btnhb)}
 
 /** library-18: a title's Files table. The group never runs into the score beside it; between a phone and 1100 px the
-    Audio and Subtitles columns fold into the file cell's quiet lines (tfas), so the file name gets the width */
-table.tfiles td.tgrp{white-space:nowrap;padding-right:14px}
+    Audio and Subtitles columns fold into the file cell's quiet lines (tfas), so the file name gets the width, and the
+    group column is wide enough for its legacy import pill */
+table.tfiles td.tgrp{white-space:normal;overflow-wrap:anywhere;min-width:0;padding-right:14px}
+/** recheck: a legacy label's "legacy import" pill goes under the group name, inside its own cell, never under the
+    Score pill beside it */
+table.tfiles td.tgrp .lgtag{display:inline-block;margin-top:3px;white-space:nowrap;overflow-wrap:normal}
 div.tfas{display:none}
 @media (min-width:761px) and (max-width:1100px){table.tfiles :is(th,td).tfa{display:none}table.tfiles div.tfas{display:block}
-  table.tfiles tr{grid-template-columns:minmax(0,3fr) minmax(0,1.25fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,.9fr)}}
+  table.tfiles tr{grid-template-columns:minmax(0,2.6fr) minmax(0,1.25fr) minmax(0,.9fr) minmax(7.5em,1.3fr) minmax(0,.9fr)}}
 /** the title page's toolbar between a phone and 1100 px: its buttons and links are their icons (each keeps its name
     for a screen reader and on hover), so the title and its actions share one row */
 @media (min-width:761px) and (max-width:1100px){main:has(section.hero) .toolbar .tb :is(a,form.tba>button){

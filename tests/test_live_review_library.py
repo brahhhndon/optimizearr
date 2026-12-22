@@ -171,6 +171,25 @@ class ExplainHeadlineAndWayBack(unittest.TestCase):
         self.assertIsNone(S.explain_back("http://h:1/settings", "h:1"))
         self.assertEqual(S.explain_back_html(None), "")
 
+    def test_back_holds_with_no_referer(self):
+        """recheck: a new tab, a copied link or a reload sends no Library Referer: &from= (a fixed key) still says
+        where it came from; an unknown key, or an address in it, is no way back"""
+        self.assertEqual(S.explain_back(None, "h:1", "upgrades"), ("/upgrades", "Upgrades"))
+        self.assertEqual(S.explain_back("http://h:1/explain", "h:1", "mismatches"), ("/mismatches", "Mis-scored files"))
+        self.assertEqual(S.explain_back("http://h:1/upgrades?lib=sonarr", "h:1", "mismatches"),
+                         ("/upgrades?lib=sonarr", "Upgrades"))
+        self.assertIsNone(S.explain_back(None, "h:1", "/settings"))
+        self.assertIsNone(S.explain_back(None, "h:1", "http://evil/"))
+        body = "<a href='/explain?title=A.B&amp;instance=radarr'>x</a><a href='/explain'>y</a>"
+        self.assertEqual(S.explain_links_from(body, "upgrades"),
+                         "<a href='/explain?from=upgrades&amp;title=A.B&amp;instance=radarr'>x</a>"
+                         "<a href='/explain?from=upgrades'>y</a>")
+        self.assertEqual(S.explain_links_from(body, "nope"), body)
+        h = S.render_explain(None, "", None, ["radarr"], back=("/upgrades", "Upgrades"))
+        self.assertIn("← Back to Upgrades", h)
+        self.assertEqual(h.count("<input type=hidden name=from value='upgrades'>"), 2)
+        self.assertNotIn("name=from", S.render_explain(None, "", None, ["radarr"]))
+
 
 class TitlePagePlainAndFits(unittest.TestCase):
     """library-17, library-18"""
@@ -195,6 +214,12 @@ class TitlePagePlainAndFits(unittest.TestCase):
         tb = h[h.index("aria-label='Monitor…'"):]
         self.assertIn("aria-label='Search now'", tb)
         self.assertIn("<form class='inline tba tbquiet'", tb[:tb.index("aria-label='Search now'")])
+        # recheck: the quiet rule is as specific as the toolbar's boxed button rule, so it really is quieter
+        css = S.load_css()
+        self.assertIn(".toolbar .tb form.tba.tbquiet>button{color:var(--mut);background:transparent;"
+                      "border-color:transparent}", css)
+        self.assertLess(css.index(".toolbar .tb form.tba>button{color:var(--hi);border:1px solid var(--btnb)"),
+                        css.index(".toolbar .tb form.tba.tbquiet>button{"))
         # the verdict says "Score 5,600 (target 3,700)": the goal line doesn't repeat the score target
         self.assertNotIn("score target 3,700", h[h.index("class=pills"):h.index("Files")])
 
@@ -207,8 +232,20 @@ class TitlePagePlainAndFits(unittest.TestCase):
         self.assertIn("<td class=tgrp>", h)
         self.assertIn("Audio: EAC3 5.1 English · Subtitles: English", words(h))
         css = S.load_css()
-        self.assertIn("table.tfiles td.tgrp{white-space:nowrap;padding-right:14px}", css)
+        self.assertIn("table.tfiles td.tgrp{white-space:normal;overflow-wrap:anywhere;min-width:0;padding-right:14px}",
+                      css)
         self.assertIn("table.tfiles :is(th,td).tfa{display:none}", css)
+
+    def test_a_legacy_pill_wraps_under_its_group(self):
+        """recheck: the legacy import pill was nowrap and ran under the Score pill at 1024"""
+        f = dict(self.movie()["files"][0], group="LEGACY265")
+        h = S.title_files_table(self.movie(), [f], "/title?lib=radarr&id=7", {"radarr": {}})
+        self.assertIn("<td class=tgrp>LEGACY265 <a class='pill p-mut lgtag'", h)
+        css = S.load_css()
+        self.assertIn("table.tfiles td.tgrp .lgtag{display:inline-block;margin-top:3px;white-space:nowrap;"
+                      "overflow-wrap:normal}", css)
+        # between a phone and 1100 px the group column has room for the pill (7.5em at least)
+        self.assertIn("minmax(0,.9fr) minmax(7.5em,1.3fr) minmax(0,.9fr)}}", css)
 
 
 class SearchPageSaysWhatItCounts(unittest.TestCase):

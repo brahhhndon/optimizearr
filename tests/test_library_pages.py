@@ -54,7 +54,7 @@ class Upgrades(unittest.TestCase):
 
     def test_chain_releases_link_to_explain(self):
         h = self.page()
-        self.assertIn("href='/explain?title=Glass.Harbor.2019.x264-BBB&amp;instance=radarr'", h)
+        self.assertIn("href='/explain?from=upgrades&amp;title=Glass.Harbor.2019.x264-BBB&amp;instance=radarr'", h)
         self.assertEqual(h.count("Explain both"), 1)                                   # one Explain per title
         self.assertIn("titles=Glass.Harbor.2019.x265-AAA%0AGlass.Harbor.2019.x264-BBB", h)
         self.assertIn("<span class=mut>Before</span>", h)                       # 1.1.2: Before / Now

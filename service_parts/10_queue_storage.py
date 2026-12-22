@@ -2290,7 +2290,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
         # what the tiles and tables mean: said once above the libraries, not once in each
         out += [f"<h2 class=perlib id=per-library>Per library <span class=mut>({len(lib_secs)})</span></h2>",
                 upgrades_legend_html(yields, lane_tip, has_moves)] + lib_secs
-    return page("Upgrades", "".join(out))
+    return page("Upgrades", explain_links_from("".join(out), "upgrades"))
 
 
 def upgrades_legend_html(yields=(), lane_tip=False, moves=False):
