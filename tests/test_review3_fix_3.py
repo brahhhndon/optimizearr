@@ -89,7 +89,7 @@ class ThemeShots(unittest.TestCase):
         import make as M
         shots = {x[0]: x for x in M.SHOTS}
         self.assertEqual(shots["fix.png"][4], 1280)
-        self.assertIn(("at", "section.ladder.organize"), shots["organize-drag.png"])
+        self.assertIn(("at", "p.lstatus"), shots["ladder-drag.png"])
         self.assertIn(("at", "section:has(> section.tchart)"), shots["trends-chart.png"])
 
 
