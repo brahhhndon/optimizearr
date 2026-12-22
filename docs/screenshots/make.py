@@ -2034,6 +2034,11 @@ def demo_preview(do, rest):
         _app, field, value, _ok, words = T.FIX_FIELD_ACTIONS[do]
         before = {"mm-propers": "preferAndUpgrade", "mm-episode-title": "always", "delay-protocol": "usenet",
                   "indexer-disable": True, "indexer-priority": 25, "indexer-reject-blocklisted": False}.get(do)
+        back = _opt(rest, "value")
+        if back:
+            # an Undo (or Prefer Usenet): the value the form names, as arrtool reads it, from the fix's own value
+            back = {"true": True, "false": False}.get(back, int(back) if back.isdigit() else back)
+            before, value = ("torrent" if back == "usenet" else "usenet") if do == "delay-protocol" else value, back
         # Reject Blocklisted Torrent Hashes is a torrent indexer's setting: a torrent indexer, never a Usenet one
         name = ("Media management" if do.startswith("mm-") else "delay profile 1" if do == "delay-protocol" else
                 "TorrentHub" if do == "indexer-reject-blocklisted" else "Orbit NZB")
