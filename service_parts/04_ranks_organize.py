@@ -2015,8 +2015,11 @@ DECISION_WORDS = {
     "qxr_low_bitrate_penalty": ("Lower QxR's low-bitrate encodes", "Experimental: a small minus for QxR members "
                                 "whose encodes run small."),
     "delete_unmanaged_formats": ("Delete formats this tool didn't build (Managed libraries only)",
-                                 "In Managed libraries, the plan deletes formats scored 0 everywhere and old copies "
-                                 "of ones it replaces. Each delete is listed for you to read before Apply. A Language "
+                                 "In Managed libraries, the plan deletes formats scored 0 everywhere and leftovers of "
+                                 "old formats it knows (1080p, NF, IMAX). Off keeps those. Off or on, a format of yours "
+                                 "that does the job of one of this tool's (TRaSH's WEB Tier or HD Bluray Tier, LQ, "
+                                 "Repack/Proper) is still replaced, rewritten or deleted. The plan names each one before "
+                                 "Apply, and Keep mine separate on Changes keeps one the tool would rename or delete. A Language "
                                  "guards only or Read only library's formats are never touched."),
     "size_floor_exact": ("Set the 1080p size floor exactly", "Lowers a stricter minimum to the floor, so small x265 "
                          "Bluray encodes are allowed."),

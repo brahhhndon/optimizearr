@@ -1821,6 +1821,19 @@ def plan_instance(model, name, app, live, rollout_check=None):
         if m:
             row["by"] = m.group(1)
         ops["own_replaced"].append(row)
+    # 1.1.3 (U4-03): a format of yours with the ladder's own name (TRaSH's LQ, Repack/Proper) is rewritten in place.
+    # Said the first time, while none of the ladder's x265 ranks is in the library: after that the format is the tool's
+    if R["mode"] == "tiered" and not any(n in by_name for n in R["tier_cf"].values()):
+        for u in ops["cf_update"]:
+            nm = u["old_name"]
+            if nm != u["body"]["name"] or nm not in R["cfs"] or not isinstance(by_name.get(nm), dict):
+                continue
+            same, diff = cf_spec_diff(by_name[nm].get("specifications") or [], u["body"].get("specifications") or [], app)
+            ops["own_replaced"].append({"name": nm, "to": nm, "how": "rewritten", "same": same, "diff": diff})
+    for u in ops["cf_update"]:
+        if u["old_name"] in keep and u["old_name"] == u["body"]["name"] and u["old_name"] in R["cfs"]:
+            ops["notes"].append(f"'{u['old_name']}' is in keep_formats, but it has the name of a format this tool "
+                                "builds, so it is still rewritten. Rename yours in the app to keep it")
     # ---- quality definitions: raise to the floor, never lower. Sonarr 5 keeps sizes per profile: raised there, in
     # every profile (as the global definition did), and /qualitydefinition is never written
     if R["size_floor"] and live.get("sizes_in_profiles"):
@@ -2183,6 +2196,26 @@ MODE_PAGE_WORDS = {"protect": "Read only", "tiered": "Managed", "addon": "Langua
 PACK_PAGE_WORDS = {"uhd": "Managed (4K)", "anime": "Managed (anime)"}
 
 
+def own_replaced_lines(ops):
+    """1.1.3 (U4-03): the library's own formats a plan takes over, by name, in plain words, before its notes. Nothing
+    for a library with none (a retired format of the tool's own isn't one)"""
+    own = [o for o in ops.get("own_replaced") or [] if isinstance(o, dict) and o.get("name")
+           and o.get("why") != "retired format"]
+    if not own:
+        return []
+    L = [f"  YOUR FORMATS THIS PLAN CHANGES ({len(own)}), even with 'delete formats this tool didn't build' off:"]
+    for how, word in (("renamed", "replaced"), ("rewritten", "rewritten"), ("deleted", "deleted")):
+        rows = [o for o in own if o.get("how") == how]
+        if rows:
+            L.append(f"      {word}: " + ", ".join(
+                f"'{o['name']}'" + (f" (becomes '{o['to']}')" if how == "renamed" else
+                                    f" ('{o['by']}' does its job)" if o.get("by") else "") for o in rows))
+    if any(o.get("how") == "renamed" or o.get("by") for o in own):
+        L.append("      keep one: Keep mine separate on Changes to apply (or name it in the library's keep_formats), "
+                 "then plan again")
+    return L
+
+
 def describe(ops):
     mode = PACK_PAGE_WORDS.get(ops.get("pack")) if ops.get("mode") == "addon" else None
     L = [f"\n===== {ops['instance']} ({ops['app']}, {mode or MODE_PAGE_WORDS.get(ops['mode'], ops['mode'])})"]
@@ -2229,6 +2262,7 @@ def describe(ops):
                  (f" season(s) {', '.join(str(x) for x in u['seasons'])}" if u.get("seasons") else "") +
                  f": in Leaving Soon since {_day(u.get('entered'))}, grace ended {_day(u.get('deadline'))}"
                  f" ({u.get('reason') or 'rules'}); files and title stay")
+    L += own_replaced_lines(ops)
     for n in ops["notes"]:
         L.append(f"    note: {n}")
     if len(L) == 1:

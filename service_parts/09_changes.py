@@ -2057,6 +2057,10 @@ def own_replaced_html(pd, staged=None, flash=None, plan_moved=False):
     yours as it is and builds the ladder's beside it, so both score)"""
     staged = staged or {}
     out = []
+    # 1.1.3 (U4-03): the deletes that still score: this page never applies those
+    scored_dels = {(str(d.get("instance")), str(d.get("name"))) for d in pd.get("deletes") or []
+                   if isinstance(d, dict) and d.get("scored") and d.get("why") != "retired format"}
+    held = [k for k in scored_dels if staged.get(k) != "keep"]
     for lib in pd.get("libraries") or []:
         own = [o for o in lib.get("own") or [] if isinstance(o, dict) and o.get("name") and o.get("why") != "retired format"] \
             if isinstance(lib, dict) else []
@@ -2078,6 +2082,11 @@ def own_replaced_html(pd, staged=None, flash=None, plan_moved=False):
                        "differs": "Conditions differ. " + " ".join(x[:1].upper() + x[1:] + "." for x in diff)
                        if diff else "Conditions differ."
                        }.get(same, "Renamed to the tool's format: its conditions and scores become the tool's.")
+            elif o.get("how") == "rewritten":
+                what = f"Yours: <b>{_e(name)}</b> → rewritten"
+                how = ("It has the name of one of this tool's formats. "
+                       + ("Its conditions stay the same." if same in ("case", "same") else
+                          "Its conditions become the tool's. " + " ".join(x[:1].upper() + x[1:] + "." for x in diff)))
             else:
                 why = str(o.get("why") or "")
                 m = re.match(r"superseded by '(.+)'\Z", why)
@@ -2087,7 +2096,17 @@ def own_replaced_html(pd, staged=None, flash=None, plan_moved=False):
                        "This tool's rank formats do its job." if "superseded" in why else
                        f"Why: {why}." if why else "One of this tool's formats replaces it.")
             rec2 = ""
-            if same == "differs":
+            if o.get("how") == "rewritten":
+                # one name, one format: there is no Keep mine separate to offer (keep_formats doesn't hold it back)
+                rows.append(f"<li id='{_e(rid)}'><span class=ownwhat><span>{what}</span>"
+                            f"<span class='mut fkcond'>{_e(how)}</span><span class=fkrec>Nothing to press. To keep "
+                            "yours, rename it in Radarr/Sonarr, then run plan again.</span></span></li>")
+                continue
+            if (n, name) in scored_dels:
+                rec = (f"Decide this one: it still has a score, and this page never deletes a scored format. Press {OWN_KEEP}, "
+                       "or apply with the command on the server.")
+                rec2 = f"{OWN_KEEP} keeps yours as it is beside the tool's own, so a release that matches both is scored twice."
+            elif same == "differs":
                 rec = f"Recommended: {OWN_TAKE_OVER}, unless you changed yours on purpose."
                 # review 7 (16): what the other choice does is a second fact: a gray line of its own
                 rec2 = (f"{OWN_KEEP} keeps yours as it is and also adds the tool's own format beside it, so a release "
@@ -2121,12 +2140,15 @@ def own_replaced_html(pd, staged=None, flash=None, plan_moved=False):
     # round 4 (D4): the choices first, one fact a paragraph; why these formats are listed folds away
     return ("<h3 id=own-formats>Formats of yours this tool takes over</h3><p class=mut>The choices are <b>"
             + OWN_TAKE_OVER + "</b> and <b>" + OWN_KEEP + "</b>.</p><p class=mut><b>" + OWN_TAKE_OVER
-            + "</b> is recommended, and it is what happens if you press nothing.</p><p class=mut><b>" + OWN_KEEP
+            + "</b> is recommended, and it is what happens if you press nothing.</p>"
+            + ("<p><b>Apply is held:</b> a format below still has a score and would be deleted. Its row has the two ways "
+               "on.</p>" if held else "") + "<p class=mut><b>" + OWN_KEEP
             + "</b> leaves yours as it is and adds the tool's own format beside it, so both score.</p>"
             "<details class=hfold><summary>Why these formats are listed</summary><p class=mut>These are formats "
             "already in the library that match one of this tool's rank formats.<br>The plan renames each one to the "
             "tool's name and gives it the tool's conditions and scores, so you end up with one format, not two.<br>If "
-            "the plan deletes one of yours, the tool's format takes its place.</p></details>"
+            "the plan deletes one of yours, the tool's format takes its place.<br>This happens with \"Delete formats this tool didn't build\" off "
+            "too: that switch is about formats this tool has no use for.</p></details>"
             + "".join(out))
 
 

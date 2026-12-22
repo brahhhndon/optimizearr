@@ -47,7 +47,7 @@ Nothing changes until you apply a plan, so start by looking:
 2. Open **Changes to apply** and press **Run plan** (from a terminal: `doctor`, `audit` and `plan`; in a container, prefix them as [install.md](install.md#the-naming-fix-in-a-container) shows). The plan lists every format it would create,
    adopt by name, change or delete, and every profile score it would set. It lists each existing format it would
    remove, in red (`FORMAT DELETES` on the command line). Those go only when you pass `apply --confirm-deletes` on the
-   command line after reading them; a plan that deletes a format a profile still scores can't be applied from the page.
+   command line after reading them; a plan that deletes a format a profile still scores (TRaSH's WEB Tier 01-03, usually) can't be applied from the page. Press **Keep mine separate** on those and run plan again, or run the command on the server. This happens with *Delete formats this tool didn't build* off too: that switch only covers formats the tool has no use for.
 3. Stop the other tool from syncing that library: take it out of its config, or remove its schedule. If both keep
    writing, `drift` reports the same change coming back and names "another tool" as the likely cause.
 4. Make one library Managed first (wizard step 3, or Settings → Libraries) and leave the rest Read only. Apply saves a backup of it first (`arrtool.py backup` takes one by hand). Wait for the config check to pass, then do the next library.

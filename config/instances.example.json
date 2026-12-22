@@ -117,7 +117,7 @@
   },
   "delete_unmanaged_formats": {
    "enabled": false,
-   "_why": "Off = plan never deletes a format it didn't build; it lists them as notes. On = it deletes formats scored 0 in every profile and old copies of formats it replaces ('1080p', 'NF', 'IMAX'), the latter only when their conditions look like the old format. Any format named in an instance's keep_formats list is never deleted."
+   "_why": "Off = plan keeps the formats it doesn't use and lists them as notes. On = it deletes formats scored 0 in every profile and leftovers of old formats ('1080p', 'NF', 'IMAX'), the latter only when their conditions look like the old format. Off or on, a format that does the job of one this tool builds is taken over in a Managed library: renamed (TRaSH's 'HD Bluray Tier 01'), rewritten in place when it has the same name ('LQ', 'Repack/Proper'), or deleted when another one took its place ('WEB Tier 01'). The plan names each one. A format in an instance's keep_formats list is never renamed or deleted; one with the same name as this tool's is still rewritten."
   },
   "size_floor_exact": {
    "enabled": false,

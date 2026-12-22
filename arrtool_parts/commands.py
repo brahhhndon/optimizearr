@@ -642,9 +642,10 @@ def describe_deletes(plan, n_read):
     L.append(f"  {len(rows)} format(s) will be deleted (score use checked across {n_read} instance(s) read for "
              f"this plan).")
     if scored:
-        L.append(f"  {len(scored)} of them (!!) still carry a non-zero score somewhere. If that is intended, apply "
-                 f"with --confirm-deletes. If not, don't apply: give the format a non-zero score in a profile on that "
-                 f"instance (then it counts as used) and re-plan.")
+        # 1.1.3 (U4-03): "give it a score and re-plan" never helped: these carry one already
+        L.append(f"  {len(scored)} of them (!!) still carry a non-zero score somewhere. Two ways on: apply with "
+                 "--confirm-deletes on the command line if that is intended, or keep the format: Keep mine separate on "
+                 "Changes to apply (or name it in that library's keep_formats), then plan again.")
     return "\n".join(L)
 
 

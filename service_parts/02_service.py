@@ -2501,7 +2501,7 @@ class Service:
                 out[str(f.get("instance"))][str(f["name"])] = "foreign"
         for lib in pd.get("libraries") or []:
             for o in lib.get("own") or [] if isinstance(lib, dict) else []:
-                if o.get("name") and o.get("why") != "retired format":
+                if o.get("name") and o.get("why") != "retired format" and o.get("how") != "rewritten":
                     out[str(lib.get("instance"))].setdefault(str(o["name"]), "own")
         for n, ic in ((self.cfg or {}).get("instances") or {}).items():
             if isinstance(ic, dict):
@@ -6107,8 +6107,9 @@ class Service:
             return "this is not the plan the page showed (a newer plan ran): reload Changes and read it first"
         if pr.get("confirm_deletes"):
             return said_with("This plan would delete formats that still have a score, so Apply is not offered here. "
-                             "Read the list under FORMAT DELETES in the plan. If you agree, run the command shown "
-                             "there on the server",
+                             "Two ways on: press Keep mine separate on each one, under Formats of yours this tool takes "
+                             "over, then Run plan again. Or read the list under FORMAT DELETES in the plan and, if you "
+                             "agree, run the command shown there on the server",
                              "this plan deletes formats that still carry a score: the page never passes "
                              "--confirm-deletes. Read the FORMAT DELETES block and run the command on the server")
         alive = self.sweep_alive()

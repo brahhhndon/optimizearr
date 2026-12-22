@@ -247,6 +247,81 @@ class X265Blocked(RV.Base):
         self.assertIn("leaving them is safe", S.fmt_optional_line(1, 2, pd, staged))
 
 
+class TakenOver(RV.Base):
+    """U4-03: a first takeover of a TRaSH library, "delete formats this tool didn't build" off"""
+    NAMES = {"HD Bluray Tier 01": 1800, "WEB Tier 01": 1700, "LQ": -10000, "Mine": 5}
+
+    def setUp(self):
+        super().setUp()
+        mem = self.radarr
+        mem.cfs[:] = [{"id": i + 1, "name": n, "includeCustomFormatWhenRenaming": False, "specifications": [
+            T.spec(n, "ReleaseGroupSpecification", "^(Harbor)$")]} for i, n in enumerate(self.NAMES)]
+        for p in mem.profiles:
+            p["formatItems"] = [{"format": c["id"], "name": c["name"], "score": self.NAMES[c["name"]]} for c in mem.cfs]
+
+    def ops(self):
+        return T.plan_instance(self.model, "radarr", "radarr", T.read_live(self.radarr, "radarr"),
+                               rollout_check=lambda R: (True, ""))[0]
+
+    def test_the_plan_names_each_one(self):
+        ops = self.ops()
+        if not ops["cf_delete"]:                      # round 1 of the file marker holds the rest back
+            for b in ops["cf_create"]:
+                self.radarr.cfs.append(dict(b, id=900 + len(self.radarr.cfs)))
+                for p in self.radarr.profiles:
+                    p["formatItems"].append({"format": self.radarr.cfs[-1]["id"], "name": b["name"], "score": 0})
+            ops = self.ops()
+        how = {o["name"]: o["how"] for o in ops["own_replaced"]}
+        self.assertEqual(how, {"HD Bluray Tier 01": "renamed", "WEB Tier 01": "deleted", "LQ": "rewritten"})
+        self.assertTrue(next(o for o in ops["own_replaced"] if o["name"] == "LQ")["diff"])
+        d = T.describe(ops)
+        self.assertIn("YOUR FORMATS THIS PLAN CHANGES (3)", d)
+        self.assertIn("rewritten: 'LQ'", d)
+        self.assertIn("deleted: 'WEB Tier 01'", d)
+        self.assertIn("Keep mine separate", d)
+        # keep_formats: the same-named one is still rewritten, and the plan says so
+        self.model.c["instances"]["radarr"]["keep_formats"] = ["LQ", "WEB Tier 01", "HD Bluray Tier 01"]
+        ops = self.ops()
+        self.assertEqual([o["name"] for o in ops["own_replaced"]], ["LQ"])
+        self.assertTrue([n for n in ops["notes"] if n.startswith("'LQ' is in keep_formats")], ops["notes"])
+
+    def test_an_established_library_lists_nothing(self):
+        path, _p, _o = self.plan()
+        self.run_cmd(T.cmd_apply, planfile=path)
+        path, p, out = self.plan()
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True)
+        self.assertEqual(rc, 0, out)
+        lq = next(c for c in self.radarr.cfs if c["name"] == "LQ")
+        lq["specifications"] = lq["specifications"][:1]           # drift on a format that is the tool's by now
+        ops = self.ops()
+        self.assertIn("LQ", [u["old_name"] for u in ops["cf_update"]])
+        self.assertEqual(ops["own_replaced"], [])
+        self.assertNotIn("YOUR FORMATS", T.describe(ops))
+
+    def test_deletes_block_names_the_two_ways_on(self):
+        plan = {"instances": {"r": {"ops": {"cf_delete": [{"id": 1, "name": "WEB Tier 01", "why": "superseded by 'x'"}]}}},
+                "scored_deletes": [{"instance": "r", "id": 1, "scored": ["r 'HD' +1700"]}]}
+        d = T.describe_deletes(plan, 1)
+        self.assertIn("--confirm-deletes", d)
+        self.assertIn("Keep mine separate", d)
+        self.assertNotIn("give the format a non-zero score", d)
+
+    def test_the_page(self):
+        own = [{"name": "WEB Tier 01", "to": None, "how": "deleted", "why": "superseded by 'x264 Tier 1'", "by": "x264 Tier 1"},
+               {"name": "LQ", "to": "LQ", "how": "rewritten", "same": "differs", "diff": ["other groups"]}]
+        pd = {"libraries": [{"instance": "films", "own": own}],
+              "deletes": [{"instance": "films", "name": "WEB Tier 01", "why": own[0]["why"], "scored": ["films 'HD' +1700"]}]}
+        h = S.own_replaced_html(pd)
+        self.assertIn("Apply is held:", h)
+        self.assertIn("Decide this one: it still has a score", h)
+        self.assertIn("Yours: <b>LQ</b> → rewritten", h)
+        self.assertEqual(h.count(S.OWN_KEEP + "</button>"), 1)             # none for the rewritten one
+        self.assertNotIn("Apply is held:", S.own_replaced_html(pd, {("films", "WEB Tier 01"): "keep"}))
+        self.assertNotIn("Decide this one", S.own_replaced_html(dict(pd, deletes=[])))
+        words = S.DECISION_WORDS["delete_unmanaged_formats"][1]
+        self.assertIn("Off or on", words)
+
+
 def self_row(score, name="x265 (HD)", specs=X265):
     kind, conds, _more = T.cf_conditions({"specifications": specs}, "radarr")
     return {"name": name, "profiles": [["HD", score]], "kind": kind, "conds": conds}
