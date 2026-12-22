@@ -1108,8 +1108,11 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     if read_age is not None:
         # R15-4: the page reuses a read for TITLE_TTL seconds; how old this one is, and Read again (reads it now)
         ago = ("just now" if read_age < 5 else f"{int(read_age)} s ago" if read_age < 90 else
-               f"{int(read_age // 60)} min ago")
-        crumb += (f" <span class=mut>· read from {_e(APP_NAMES.get(app, 'Radarr/Sonarr'))} {ago}</span> <a href='"
+               f"{int(read_age // 60)} min ago" if read_age < 5400 else f"{round(read_age / 3600)} h ago")
+        # 1.1.3: a very long series shows its last read at once while it is read again in the background
+        more = (", reading it again now. Reload in a few seconds for the new read" if res.get("reading") is True else
+                f", not read again: {res['failed']}" if isinstance(res.get("failed"), str) else "")
+        crumb += (f" <span class=mut>· read from {_e(APP_NAMES.get(app, 'Radarr/Sonarr'))} {ago}{_e(more)}</span> <a href='"
                   f"{_e(back + (f'&season={_int(season)}' if season is not None else '') + '&fresh=1')}'>Read again</a>")
     return page(name + yr, f"<p class=crumb>{crumb}</p>" + "".join(out), h1=name + yr, tools="".join(tb), intro="Title")
 

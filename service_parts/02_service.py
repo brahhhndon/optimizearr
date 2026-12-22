@@ -6949,8 +6949,9 @@ class Service:
             res = run()
             slot["res"] = res
             with self.lock:
-                cache[key] = (time.monotonic(), res)
-                cache.move_to_end(key)
+                if not slot.get("old"):          # a button sent since it began (lookup_forget): not kept
+                    cache[key] = (time.monotonic(), res)
+                    cache.move_to_end(key)
                 while len(cache) > LOOKUP_CACHE_MAX:
                     cache.popitem(last=False)
             return res
@@ -6959,7 +6960,8 @@ class Service:
             raise
         finally:
             with self.lock:
-                flying.pop(key, None)
+                if flying.get(key) is slot:
+                    flying.pop(key, None)
             slot["ev"].set()
 
     def lookup_forget(self, lib=None, item=None):
@@ -6969,6 +6971,12 @@ class Service:
             for k in [k for k in cache if k[0] == "title" and (lib is None or (k[1] == lib and
                                                                                (item is None or k[2] == item)))]:
                 cache.pop(k, None)
+            # 1.1.3: a read of it that began before the button is not shared or kept (a background read of a long
+            # series can still be running): the page the button comes back to reads it again
+            flying = getattr(self, "_lookup_flying", None) or {}
+            for k in [k for k in flying if k[0] == "title" and (lib is None or (k[1] == lib and
+                                                                                (item is None or k[2] == item)))]:
+                flying.pop(k)["old"] = True
             # R2 (S08-04): a Why not answer names no single title id: any button sent drops them all
             for k in [k for k in cache if k[0] == "why"]:
                 cache.pop(k, None)
@@ -7040,8 +7048,10 @@ class Service:
             raise ValueError("lib: not a Radarr or Sonarr library")
         if not re.match(r"^[1-9]\d{0,8}\Z", str(item or "")):
             raise ValueError("id: Radarr/Sonarr's id for the movie or series")
+        t = time.monotonic()
         if not self._lookup_acquire(wait, "title lookup", lib):
             raise BlockingIOError(self.lookup_busy_words("title lookup", wait))
+        waited = round(time.monotonic() - t, 2)
         try:
             args = [sys.executable, ARRTOOL] + self.flags() + ["title-info", f"--instance={lib}", f"--item={item}"] + \
                 (["--why-not"] if why else [])
@@ -7059,6 +7069,8 @@ class Service:
         res = tool_json(((r.stdout or "").strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or res.get("instance") != lib or res.get("id") != int(item):
             raise RuntimeError(tool_garbled_words("title-info"))
+        if isinstance(res.get("reads"), dict):
+            res["reads"]["wait"] = waited      # for the slow-page log: another lookup held the one slot this long
         self.note_read(lib, True)              # R2 (S08-02): the library answers, whatever the last Apps check said
         return res
 
@@ -7081,13 +7093,59 @@ class Service:
                     hit = cache.get(k)
                     if hit and now - hit[0] < TITLE_TTL:
                         return hit[1], now - hit[0]
+            old = None if why else self._title_stale(lib, item, now)
+            if old:
+                return old
         down = None if fresh else self.apps_check_down(lib)
         if down:
             raise WantedDown(lib, down)
+        return self._title_read(lib, item, why, fresh), 0.0
+
+    def _title_read(self, lib, item, why, fresh):
         kw = {} if "title_info" in self.__dict__ else {"wait": LOOKUP_WAIT}   # a reader set on this object: tests, demo
-        res = self._lookup_shared(("title", lib, item, bool(why)), TITLE_TTL, fresh,
-                                  lambda: self.title_info(lib, str(item), why, **kw))
-        return res, 0.0
+        return self._lookup_shared(("title", lib, item, bool(why)), TITLE_TTL, fresh,
+                                   lambda: self.title_info(lib, str(item), why, **kw))
+
+    def _title_stale(self, lib, item, now):
+        """1.1.3: a title whose last read was slow (TITLE_SLOW_SECS: a very long series) -> (that read, its age), at
+        once, while one background read gets it again ("reading": True), as Wanted does; a background read that failed
+        is a note on it ("failed": the words) and tried again after TITLE_FAIL_TTL. None: read it now"""
+        with self.lock:
+            cache = getattr(self, "_lookup_cache", None) or {}
+            hit = max((cache[k] for k in (("title", lib, item, False), ("title", lib, item, True)) if k in cache),
+                      key=lambda h: h[0], default=None)
+            fails = getattr(self, "_title_fails", None)
+            if fails is None:
+                fails = self._title_fails = {}
+            fail = fails.get((lib, item))
+            flying = ("title", lib, item, False) in (getattr(self, "_lookup_flying", None) or {})
+        reads = hit[1].get("reads") if hit and isinstance(hit[1], dict) else None
+        took = max([v for v in reads.values() if isinstance(v, (int, float))], default=0) \
+            if isinstance(reads, dict) else 0
+        if took < TITLE_SLOW_SECS or now - hit[0] > TITLE_STALE_MAX:
+            return None
+        down = self.apps_check_down(lib)
+        if down:
+            return dict(hit[1], failed=str(WantedDown(lib, down))), now - hit[0]
+        if fail and fail[0] >= hit[0] and now - fail[0] < TITLE_FAIL_TTL:
+            return dict(hit[1], failed=fail[1]), now - hit[0]
+
+        def again():
+            try:
+                self._title_read(lib, item, False, True)
+                words = None
+            except BaseException as e:         # noqa: BLE001  a note on the page; the last read stays
+                words = timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
+            with self.lock:
+                if words is None:
+                    fails.pop((lib, item), None)
+                else:
+                    if len(fails) > 200:
+                        fails.clear()
+                    fails[(lib, item)] = (time.monotonic(), str(words)[:300])
+        if not flying:
+            threading.Thread(target=again, name="title-refresh", daemon=True).start()
+        return dict(hit[1], reading=True), now - hit[0]
 
     def title_context(self, lib, item, title="", year=None, app=None, ids=None):
         """what the reports already hold about one title (no arr call): its open To fix rows, queue entries, the page's

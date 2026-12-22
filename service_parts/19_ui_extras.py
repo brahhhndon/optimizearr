@@ -17,6 +17,11 @@ WANTED_BG_LOCK_WAIT = 120      # seconds the background read waits for the apps
 WANTED_FIRST_WAIT = 110        # seconds the very first read (nothing to show yet) is waited for
 # 1.1.2: the title page and Explain (one arrtool lookup at a time, for memory)
 TITLE_TTL = 90                 # seconds a title page's title-info answer is reused (Read again reads it now)
+# 1.1.3: a title whose last read took this long (a very long series) is shown from that read at once, with its age, while
+# one background read gets it again; a quick one is just read. Past TITLE_STALE_MAX it is always read first
+TITLE_SLOW_SECS = 1.0
+TITLE_STALE_MAX = 86400
+TITLE_FAIL_TTL = 60            # seconds a failed background read is kept before the next view tries again
 EXPLAIN_TTL = 600              # seconds an Explain answer is reused, until the config, overlay or an Apply changes
 LOOKUP_WAIT = 10               # seconds a lookup waits for another one before it says busy
 LOOKUP_SHARE_WAIT = 130        # seconds a second request for the same lookup waits for the first one's answer
@@ -907,6 +912,8 @@ def render_seasons(res, back, libs=None, snoozed=(), season=None):
         if fe:
             for n in fe[1]:
                 file_of.setdefault((fe[0], n), f)
+    by_id = {f["id"]: f for f in files if _int(f.get("id")) > 0}     # Sonarr's own link, whatever the file is named
+    cut_short = _int(res.get("files_total")) > len(files)
     keys = sorted(set(seasons) | set(ep_by) | {k for k in file_by if k is not None}, key=lambda k: (k == 0, -k))
     if None in file_by:
         keys.append(None)
@@ -1012,11 +1019,13 @@ def render_seasons(res, back, libs=None, snoozed=(), season=None):
                                act_form(dict(ep, do="episode-releases", label="Interactive Search"), b,
                                         "small")]], "Search")
                 num = f"S{sn:02d}E{_int(e.get('episode')):02d}" if e.get("episode") is not None else f"S{sn:02d}"
-                f = file_of.get((sn, _int(e.get("episode")))) if e.get("has_file") else None
+                f = (by_id.get(e.get("file")) or file_of.get((sn, _int(e.get("episode"))))) if e.get("has_file") else None
                 tint = (" class=eps-miss" if word == "missing" else
                         " class=eps-cut" if word == "not at target yet" and cls != "mut" else "")
                 monc = (f"{mon_icon(True)}yes" if e.get("monitored") else f"{mon_icon(False)}no")
                 stc = "" if word == "has file" else f"<span class={cls}>{_e(word)}</span>"
+                if e.get("has_file") and f is None and cut_short:     # never an empty cell that reads as no file
+                    stc += " <span class=mut>file details not read</span>"
                 if word == "missing" and sn is not None:
                     # why this one is missing: Why not for its season (read-only)
                     stc += (f" <a class=mut href='{_e(page_url('/why-not', title=name[:200], season=sn))}'>Why?</a>")
@@ -1042,7 +1051,7 @@ def render_seasons(res, back, libs=None, snoozed=(), season=None):
     if len(eps) >= arrtool.TITLE_EPISODES_MAX:
         out.append(f"<p class=mut>The first {arrtool.TITLE_EPISODES_MAX} episodes.</p>")
     if _int(res.get("files_total")) > len(files):
-        out.append(f"<p class=mut>The first {len(files)} of {_int(res['files_total'])} files.</p>")
+        out.append(f"<p class=mut>File details for the newest {len(files)} of {_int(res['files_total'])} files.</p>")
     out.append("<p class=mut>Search asks Radarr/Sonarr for that one episode now. Interactive Search lists its releases to "
                "pick from (a minute or two). A season's Interactive Search lists season packs.</p></section>")
     return "".join(out)
