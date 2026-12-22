@@ -11517,6 +11517,13 @@ class Service:
         text = lambda k, n: (f.get(k) or "") if len(f.get(k) or "") <= n and not \
             has_line_break_or_control(f.get(k) or "") else None                              # noqa: E731
         num = lambda k: re.match(r"^\d{1,9}\Z", f.get(k, "")) is not None                    # noqa: E731
+
+        def queue_arg():
+            # a queue id is Radarr/Sonarr's own hash, any whole number under 2^31 (arrtool's _plain_int): often 10 digits
+            q = f.get("queue", "")
+            if not re.match(r"^[0-9]{1,10}\Z", q) or int(q) >= 2 ** 31:
+                raise ValueError("This download's id can't be read. Reload Queue and try again.")
+            return f"--queue={q}"
         if do in ("sab-resume", "nzbget-resume"):
             # which server: a name the config gives one (arrtool.block_confs), checked here and again in arrtool;
             # without one only when there is exactly one server (the old button's shape)
@@ -11593,22 +11600,19 @@ class Service:
                 raise ValueError("pick a release from an Interactive Search")
             args += [f"--guid={guid}", f"--indexer={f['indexer']}"] + ([f"--release={release}"] if release else [])
         if do == "queue-remove":
-            if not num("queue"):
-                raise ValueError("queue: Radarr/Sonarr's queue id")
-            args += [f"--queue={f['queue']}"] + (["--blocklist"] if f.get("blocklist") == "1" else [])
+            args += [queue_arg()] + (["--blocklist"] if f.get("blocklist") == "1" else [])
             # 1.1.3 (B-07): the confirm said the torrent stays in the client: it does, whatever changed since
             args += ["--keep-torrent"] if f.get("keep") == "1" else []
         if do == "queue-keep":
             # decision 7 (2026-12-21): the arr forgets one torrent's queue record, the client keeps everything; a
             # fixed shape with no options (never --blocklist), a torrent only (arrtool and its gate read it again)
-            if not num("queue"):
-                raise ValueError("queue: Radarr/Sonarr's queue id")
+            q_arg = queue_arg()
             if f.get("blocklist") not in (None, ""):
                 raise ValueError("blocklist: keeping the torrent never blocklists it")
             if self.queue_protocol(inst, f["queue"]) == "usenet":
                 raise ValueError("this is a Usenet download: only a torrent can be taken off the queue this way "
                                  "(use Remove…)")
-            args.append(f"--queue={f['queue']}")
+            args.append(q_arg)
         if do in arrtool.REPLACE_ACTIONS:
             if icfg.get("mode") == "protect":
                 raise ValueError(f"{inst} is Read only: its files are not replaced from here (delete it in Radarr/Sonarr)")
@@ -11618,9 +11622,7 @@ class Service:
         if do == "force-import":
             if icfg.get("mode") == "protect":
                 raise ValueError(f"{inst} is Read only: import it in Radarr/Sonarr (Activity → Queue → Manual Import)")
-            if not num("queue"):
-                raise ValueError("queue: Radarr/Sonarr's queue id")
-            args.append(f"--queue={f['queue']}")
+            args.append(queue_arg())
             if f.get("key"):
                 if not arrtool.FORCE_IMPORT_KEY_RX.match(f["key"]):
                     raise ValueError("key: the confirm page's fingerprint of the files")
@@ -11638,9 +11640,7 @@ class Service:
                 raise ValueError("episode: the Sonarr id of one episode")
             args.append(f"--episode={f['episode']}")
         if do == "queue-grab":
-            if not num("queue"):
-                raise ValueError("queue: Radarr/Sonarr's queue id")
-            args.append(f"--queue={f['queue']}")
+            args.append(queue_arg())
         if do == "unblock":
             if not num("blk") or f.get("after") not in (None, "", "search"):
                 raise ValueError("blk: Radarr/Sonarr's blocklist id (after: search or nothing)")
