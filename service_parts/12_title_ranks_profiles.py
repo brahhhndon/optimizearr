@@ -1660,11 +1660,11 @@ def ladder_other_variants(d, others, notes):
     if not others:
         return ""
     rows = [r for r in d.get("rows") or [] if isinstance(r, dict)]
-    # ranks-3: it measures the library's Per-title copies setting, not the profiles' names (a profile named
-    # "1080p · Lossless" can exist while the Lossless copy is off), so it says the setting
+    # ranks-3: a copy one of the library's scored profiles is by name ("1080p · Lossless") has its own column above
+    # (tier_ladder's own), so these are the copies neither Per-title copies nor any profile here uses
     out = [f"<details class=hfold><summary>Per-title copies off in {_e(d.get('library') or 'this library')}: "
-           f"{_e(', '.join(others))}</summary><p class=mut>These copies are off in this library's settings, whatever "
-           "its profiles are named. Turn one on under Per-title copies on "
+           f"{_e(', '.join(others))}</summary><p class=mut>Per-title copies has these off in this library, and no "
+           "profile it scores is one of them. Turn one on under Per-title copies on "
            "<a class=nw href='/settings?tab=libraries'>Settings → Libraries</a>.</p><ul class=mut>"]
     for v in others:
         diff = [r for r in rows if (r.get("scores") or {}).get(v) != (r.get("scores") or {}).get("Standard")]

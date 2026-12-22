@@ -8270,11 +8270,19 @@ class Service:
                     sole[g.lower()] = tt.get("cf") or k
         allv = [v for v in ("Efficient", "Lossless", "Keep") if v in model.d.get("variants", {})]
         ic = model.c["instances"].get(lib) or {} if lib else {}
+        # recheck (ranks-3): a copy one of its scored profiles is by name ("1080p · Lossless") gets its column too,
+        # as the Ladder lists it, even with that copy off under Per-title copies
+        try:
+            live = [p.get("name") for p in _ladder_live_profiles(self.report("fleet"), lib)] if lib else []
+        except (OSError, ValueError, TypeError, AttributeError):
+            live = []
+        own = set(ladder_own_variants(ic, allv)) | set(ladder_scored_copies(ic, allv, live))
         return {"library": lib, "libraries": tiered, "rows": rows, "sole": sole,
                 "variants": allv, "notes": variant_notes(model.d, rows),
-                # the library's own copies (Per-title copies on Settings → Libraries) and its scored profiles: the
-                # page shows only those columns, each named after its profile; the rest fold
-                "own": ladder_own_variants(ic, allv), "profiles": ladder_profiles(ic)}
+                # the library's own copies (Per-title copies on Settings → Libraries, or a scored profile that is
+                # one by name) and its scored profiles: the page shows only those columns, each named after its
+                # profile; the rest fold
+                "own": [v for v in allv if v in own], "profiles": ladder_profiles(ic)}
 
     # -- 1.1.2: the ladder pages' caches. Each view kind has its own least-recently-used list, one entry a library
     # (a new stamp replaces the old one, so stale stamps never take room), about four entries a library; nothing is

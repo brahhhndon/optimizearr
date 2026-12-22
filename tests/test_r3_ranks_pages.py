@@ -85,7 +85,7 @@ class Ranks(unittest.TestCase):
     def test_copies_line_says_the_setting(self):
         h = S.render_tiers(ladder(own=[]))
         self.assertIn("<summary>Per-title copies off in radarr: Efficient, Lossless, Keep</summary>", h)
-        self.assertIn("whatever its profiles are named", h)
+        self.assertIn("no profile it scores is one of them", h)
         self.assertNotIn("doesn't use", h)
 
     def test_suggested_ranks_one_line(self):

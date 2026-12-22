@@ -895,9 +895,17 @@ def _ladder_cut_counts(c, fl):
     return n, a
 
 
-def _ladder_cut_row(c, v, cols):
+def _ladder_rows_under(rows, i, fl):
+    """recheck (ranks-7): the Files cells of rows[i:] added up (the rows a line drawn above rows[i] has under it), as
+    _ladder_other_row adds them: a new row has no files yet"""
+    labels = (fl or {}).get("labels") or {}
+    return sum(labels.get(r.get("cf"), 0) for r in rows[i:] if not r.get("new"))
+
+
+def _ladder_cut_row(c, v, cols, under=None):
     """one cutoff line across the ladder: where upgrades stop, for which profiles, and (with counted files) how many
-    files sit under it today and with the staged changes"""
+    files sit under it today and with the staged changes. under: the Files cells under the line added up; when the
+    line's own count differs, it says that sum beside it and why the two differ (recheck, ranks-7)"""
     score = c["at"]
     fl = v.get("files")
     below = ""
@@ -911,6 +919,9 @@ def _ladder_cut_row(c, v, cols):
             one = len(c.get("profiles") or ()) == 1
             below = (f" · <span title='{_e(LADDER_CUT_COUNT_WORDS)}'>{_e(plural(n, 'file'))} in "
                      f"{'this profile' if one else 'these profiles'} score below it today</span>")
+            if isinstance(under, int) and under != n:
+                below += (f" <span class='mut lcutu'>(the Files under it: {_e(fmt_n(under))}, by rank in every "
+                          "profile)</span>")
             if fl.get("staged") and a is None and fl.get("counting"):
                 below += " · with the staged changes: counting…"
             elif fl.get("staged") and isinstance(a, int) and a != n:
@@ -942,10 +953,10 @@ def _ladder_table(v):
     adds = v.get("add_badges") or {}
     out = [_ladder_adds_note(v), f"<div class=lscroll><table class=lgrid data-oa=ladder>{head}<tbody>"]
     prev = None
-    for r in rows:
+    for i, r in enumerate(rows):
         sc = r["after"] if r.get("after") is not None else r["score"]
         while cuts and isinstance(sc, int) and sc < cuts[0]["at"]:
-            out.append(_ladder_cut_row(cuts.pop(0), v, cols))
+            out.append(_ladder_cut_row(cuts.pop(0), v, cols, _ladder_rows_under(rows, i, v.get("files"))))
         changed = r.get("new") or r.get("gone") or (r.get("after") is not None and r["after"] != r["score"])
         src_key, src = r.get("src") or ("", "")
         src_cls = " lsrc-" + re.sub(r"[^a-z]", "", src_key) if src_key else ""
@@ -1026,7 +1037,7 @@ def _ladder_table(v):
             # round 2 (S03-15): the result of a press on this row, right under it
             out.append(f"<tr class=lflash><td colspan={cols}>{fr[1]}</td></tr>")
     for c in cuts:
-        out.append(_ladder_cut_row(c, v, cols))
+        out.append(_ladder_cut_row(c, v, cols, 0))
     out.append(_ladder_other_row(v, cols, copies))
     out.append("</tbody></table></div>")
     if copies:

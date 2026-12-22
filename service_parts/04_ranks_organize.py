@@ -1633,6 +1633,17 @@ def ladder_own_variants(ic, allv):
     return [v for v in allv if v in have]
 
 
+def ladder_scored_copies(ic, allv, live=()):
+    """recheck (ranks-3): the copies a library's scored profiles are, by name, whatever Per-title copies says: a
+    "1080p · Lossless" that score_profiles names, or that the last Apps check read and arrtool.scored_by_name scores
+    (Apply scores it with the Lossless scores: planning.profile_target goes by the name). In the ladder's order"""
+    sp = [x for x in ic.get("score_profiles") or [] if isinstance(x, str)] \
+        if isinstance(ic, dict) and isinstance(ic.get("score_profiles"), list) else []
+    names = sp + [n for n in live or () if isinstance(n, str) and arrtool.scored_by_name(n, sp)]
+    have = {arrtool.variant_of(n) for n in names}
+    return [v for v in allv if v in have]
+
+
 def key_label(k):
     """a config key as words: hevc_webdl_untouched -> 'hevc webdl untouched'"""
     return str(k).replace("_", " ").replace("-", " ")

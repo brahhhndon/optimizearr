@@ -266,5 +266,14 @@ class SearchPageSaysWhatItCounts(unittest.TestCase):
         self.assertNotIn("titles searched in {plural(len(lanes_)", src)
 
 
+class SpaceHogsFitAt1024(unittest.TestCase):
+    """library-4 (re-check)"""
+
+    def test_quality_detail_wraps_between_its_parts(self):
+        css = S.load_css()
+        i = css.index("@media (min-width:761px) and (max-width:1200px){table.hogs td.lib{white-space:nowrap")
+        self.assertIn("table.hogs td.q div.mut{white-space:normal}}", css[i:i + 500])
+
+
 if __name__ == "__main__":
     unittest.main()
