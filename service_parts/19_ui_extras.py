@@ -3793,23 +3793,27 @@ def update_job_lines(new, olds):
     return f"<ul class='oodlist'>{''.join(lines)}</ul>" if lines else ""
 
 
-def after_update_html(au, back="/"):
+def after_update_html(au, back="/", planned=False, main=True):
     """Status' notice after an update (Service.after_update): what to do, until the next Apply passes; and the
     Run all out of date button beside it. Review 6 (F2 2): titled by its cause. "Updated to <version>" only while the
     update is a cause (its plan line, or a check from before the update), else "Checks to run again" (after an Apply
-    or a settings change, the checks that only read are out of date: the notice still shows, its button reruns them)"""
+    or a settings change, the checks that only read are out of date: the notice still shows, its button reruns them).
+    1.1.3 (B1): planned: Status' Plan and apply step says the update's plan already, so its line is left out. main:
+    nothing above holds the page's green button, so the first step here does"""
     if not au:
         return ""
     new = [n for n in (au.get("new") or []) if isinstance(n, str)]
     olds = [x for x in (au.get("old_jobs") or []) if isinstance(x, (list, tuple)) and len(x) == 2]
     updated = bool(au.get("plan")) or any(r == "update" for _, r in olds) or (bool(au.get("old")) and not olds)
     out = [f"<h3>Updated to {_e(au.get('version'))}</h3>" if updated else f"<h3>{AFTER_UPDATE_RERUN_TITLE}</h3>"]
-    if au.get("plan"):
+    plan = bool(au.get("plan")) and not planned
+    if plan:
         out.append("<p>Run plan and Apply so the new formats reach Radarr and Sonarr. "
-                   "<a class=nw href='/changes'>Changes to apply →</a></p>")
+                   f"<a class='{'btn pri nw' if main else 'nw'}' href='/changes'>Changes to apply →</a></p>")
     if au.get("old") or new:
         total = len(set(new) | {n for n, _ in olds}) if olds else len(new) + _int(au.get("old"))
-        btn = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, total, "small pri")
+        btn = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, total,
+                           "small pri" if main and not plan else "small")
         out.append("<p class=mut>These checks only read.</p><p class=mut>Each one is new or out of date: its line "
                    "says why.</p><p class=mut>They run again by themselves, a minute apart. Or now, one after "
                    f"another:</p>{update_job_lines(new, olds)}<div class=btnrow>{btn}</div>")

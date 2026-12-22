@@ -717,6 +717,9 @@ def job_pill(name, j, counts=None):
         return "running", "<span class='pill p-run'>running</span>"
     if j.get("queued"):
         return "queued", "<span class='pill p-run'>queued</span>"
+    if j.get("waits_setup"):
+        return "presetup", ("<span class='pill p-mut' title='It starts once the setup wizard is saved'>waits for setup"
+                            "</span>")
     rc = j.get("rc")
     if rc is None:
         return "never", "<span class='pill p-mut'>not run yet</span>"
@@ -788,7 +791,7 @@ def _job_pill(name, j, rc, counts=None):
 
 
 JOB_RANK = {"failed": 0, "running": 1, "queued": 1, "held": 2, "setup": 2, "findings": 3, "old": 3, "fixed": 3,
-            "waiting": 4, "ok": 4, "unchecked": 4, "never": 5}
+            "waiting": 4, "ok": 4, "unchecked": 4, "never": 5, "presetup": 5}
 
 
 def run_now_cell(n, j, back=None, label="Run now", cls=""):
@@ -1299,6 +1302,7 @@ TASKS_TALLY = (("failed", "failing", "failing", "failed", True), ("running", "ru
                ("findings", "with findings", "with findings", "findings", True), ("ok", "OK", "OK", "", False),
                ("unchecked", "with nothing compared", "with nothing compared", "", True),
                ("waiting", "waiting for an app", "waiting for an app", "", True), ("held", "held", "held", "", True),
+               ("presetup", "waits for setup", "wait for setup", "", False),
                ("never", "not run yet", "not run yet", "", False))
 
 
@@ -1439,7 +1443,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     for i, (n, j) in enumerate(jobs.items()):
         kind, pill = job_pill(n, j, fix_counts)
         miss = job_missing_app(n, configured)
-        if miss and kind in ("ok", "findings", "old", "setup", "fixed", "failed", "never", "waiting", "unchecked"):
+        if miss and kind in ("ok", "findings", "old", "setup", "fixed", "failed", "never", "waiting", "unchecked", "presetup"):
             kind, pill = "waiting", waiting_pill(waiting_app_words(n))
         elif kind == "ok" and verify_changed(n, j):
             pill = verify_changed_pill(j)
@@ -1477,7 +1481,8 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                    if j.get("log") else "")
         miss = job_missing_app(n, configured)
         # an off job's "off" opens its own row on Settings → Schedule
-        nxt = (next_due_cell(j.get("next"), now, kind) if is_on else
+        nxt = ("<span class=mut>once the setup wizard is saved</span>" if is_on and kind == "presetup" else
+               next_due_cell(j.get("next"), now, kind) if is_on else
                "<span class=mut>on, waiting for its app</span>" if miss and j.get("enabled") else
                f"<span class=mut>off</span> <span class=nw>· <a href='{schedule_href(n)}' "
                f"aria-label='Turn {_e(job_label(n)[0])} on: Settings → Schedule'>turn on →</a></span>")
@@ -1610,7 +1615,9 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
         html_, n = body(on, True, 6)
         needs_n = n
         if needs_view and not n:
-            out.append("<p class='ok tneeds'>Nothing needs a look: every job that is on worked.</p>")
+            out.append("<p class='mut tneeds'>Nothing to look at yet: the jobs start once the setup wizard is saved.</p>"
+                       if any(x[4] == "presetup" for x in on) else
+                       "<p class='ok tneeds'>Nothing needs a look: every job that is on worked.</p>")
         else:
             out.append("<table class=tasks>" + head + html_ + "</table>" if n else
                        "<p class=mut>No job here matches that filter. <a href='" + _e(page_url("/system/tasks",
@@ -2380,6 +2387,13 @@ def problems_age_words(st):
             "on Tasks</a>")
 
 
+def step_update_words(st):
+    """1.1.3 (B1): the Plan and apply step names an update's new formats too (one plan and one Apply cover both), so
+    the update note leaves its own plan line out (after_update_html planned=True)"""
+    au = st.get("after_update")
+    return f" and {_e(au.get('version'))}'s new formats" if isinstance(au, dict) and au.get("plan") else ""
+
+
 def needs_you_html(st, hide=False):
     """Status' one answer to "is everything OK?": a verdict that counts exactly the list under it (Broken now,
     Problems, To decide, the Plan and apply step), and the list. Problems is the sidebar badge's number and To decide
@@ -2461,6 +2475,11 @@ def needs_you_html(st, hide=False):
             [f"{saved_words(strip['saved_gb_30d'])} saved in 30 days"] if strip.get("saved_gb_30d") else [])
         verdict = "<b>All good.</b> <span class=vsub>" + _e(" · ".join(bits) if bits else
                                                            "Nothing is waiting for you.") + "</span>"
+    # 5.1: while setup has steps left, its next one leads the hero (Hide on the banner hides it too)
+    lead = "" if cls == "ok" or st.get("setup_hidden") else setup_next_line(st)
+    # 1.1.3 (B1): Status has one green button, on its first next step: setup's (the line above, styled there), else
+    # the Plan and apply step here, else the update note's own (after_update_html, main=)
+    pri = "btn small" if lead else "btn pri"
     items = []
     if red:
         items.append(f"<li class='th bad'>Broken now <b>{len(red)}</b></li>" + "".join(red))
@@ -2475,14 +2494,14 @@ def needs_you_html(st, hide=False):
         items.append(f"<li class=th>{'After that' if items else 'Next step'}</li><li class=step><span class=tdw>"
                      "<b>Plan and apply</b>: the plan "
                      f"({plural(waiting, 'change')}) is ready to read.<span class=ln>Nothing is changed until Apply is "
-                     "pressed and confirmed.</span></span><span class=tda><a class='btn small' href='/changes#plan'>Read the plan →</a>"
+                     f"pressed and confirmed.</span></span><span class=tda><a class='{pri}' href='/changes#plan'>Read the plan →</a>"
                      "</span></li>")
     if staged:
         items.append(f"<li class=th>{'After that' if items else 'Next step'}</li><li class=step><span class=tdw>"
                      "<b>Plan and apply</b> the "
-                     f"{plural(staged, 'staged change')}.<span class=ln>The plan shows what each change would do in Radarr/Sonarr."
+                     f"{plural(staged, 'staged change')}{step_update_words(st)}.<span class=ln>The plan shows what each change would do in Radarr/Sonarr."
                      "</span><span class=ln>Nothing is changed until Apply is pressed and confirmed.</span></span><span class=tda><a "
-                     "class='btn small' href='/changes#plan'>Plan and apply →</a></span></li>")
+                     f"class='{pri}' href='/changes#plan'>Plan and apply →</a></span></li>")
     if broken and st.get("problems"):
         items.append("<li class='foot mut'>" + (
             "Each open problem was pushed once (reminders after 24 h and 72 h). A resolved message follows when its "
@@ -2494,8 +2513,6 @@ def needs_you_html(st, hide=False):
     late = [n for n, j in jobs.items() if job_overdue(n, j, st.get("now"))] if (n_more or n_dec) else []
     if late:
         more = f"<p class='mut vage'>{problems_age_words(st)}</p>" + more
-    # 5.1: while setup has steps left, its next one leads the hero (Hide on the banner hides it too)
-    lead = "" if cls == "ok" or st.get("setup_hidden") else setup_next_line(st)
     if lead and hide:
         lead = f"<div class=nsrow>{lead}{setup_hide_form(short=True)}</div>"
     if cls == "ok":            # S3: nothing needs you, said with the all-clear card
@@ -3951,7 +3968,10 @@ def render(st, libs=None):
     hero = needs_you_html(st, hide=bool(open_))
     hero_next = "class=nextstep" in hero
     # after an update: plan and Apply, and the reports from before it (Run all out of date), until an Apply passes
-    out = [hero, after_update_html(st.get("after_update")), status_tiles(st)]
+    # 1.1.3 (B1): with a change staged the hero's step says the update's plan too, and holds the page's green button
+    in_step = "<li class=step>" in hero
+    out = [hero, after_update_html(st.get("after_update"), planned=in_step, main=not (hero_next or in_step)),
+           status_tiles(st)]
     # the safety-check card below names the next step itself: the Setup banner (with no warning of its own) would
     # only say it a third time
     if banner and not (gaps and not setup_sweep_warning(cl, na=na)):
