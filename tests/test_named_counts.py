@@ -128,7 +128,7 @@ class Badges(C.ServiceBase):
         n, _c, words, href = svc.changes_badge()
         self.assertEqual(href, "/changes")   # 1.1.2 (S02-R2-10)
         self.assertEqual(n, 1)
-        self.assertEqual(words, f"1 step to do: updated to {T.VERSION}, so run plan and Apply")
+        self.assertEqual(words, f"1 step to do: updated to {T.VERSION}, so run plan, then Apply if it finds changes")
 
 
 if __name__ == "__main__":

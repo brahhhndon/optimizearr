@@ -1614,7 +1614,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             d = dict(d, suggest_size=str(q.get("suggest_size") or "")[:120])
             # 1.1.2 (F1-01): one library at a time; compared with library names only (profiles_pick)
             d["lib"] = str(q.get("lib") or "")[:120]
-            d["flash_at"] = q.get("at") if q.get("at") in ("cmp", "th") else ""     # a Stage's result, in its card
+            d["flash_at"] = q.get("at") if q.get("at") in ("cmp", "th", "form") else ""     # a Stage's result, in its card
+            if d["flash_at"] == "form":          # 1.1.3 (RANKS-4): the refused form's fields, kept with its message
+                d["form"] = getattr(self.service.flash.get(q.get("error", "")), "form", None)
             return self._send(200, render_profiles(d, self.service.flash.get(q.get("msg", ""), ""),
                                                    self.service.flash.get(q.get("error", ""), "")),
                               "text/html; charset=utf-8")
@@ -1700,6 +1702,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self._viewer:
                 return self._send(403, "viewer login: this login can only look, not change anything\n")
             return self._act_wait_page(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query))
+        home = post_only_home(path)
+        if home:                                 # 1.1.3 (RANKS-7): Back after a confirm: the page its form is on
+            return self._send(303, "see the page", extra={"Location": home})
         return self._send(404, "not found")
 
     def _wanted_page(self, q, api=False):
@@ -4950,7 +4955,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """staged-change actions: write /config/pending or queue a read-only plan. Never touch an arr."""
         svc = self.service
         dest, msg, fixkey = "/changes", "", ""
+        f = {}
+        drops0 = None
         try:
+            if path in LADDER_DROP_POSTS:        # 1.1.3 (RANKS-1): what was under the line before this press
+                drops0 = ladder_staged_drops(svc, svc.load_model(), svc.pending_edits())
             if path == BULK_POST:
                 got = self._form(BULK_FORM_MAX, pairs=True)
                 f = dict(got)
@@ -5002,7 +5011,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                     if isinstance(p, dict) and p.get("name") == m_), None) \
                         if isinstance(fi_, dict) and isinstance(fi_.get("profiles"), dict) else None
                 words = profile_stage_words(e, base, live_qp)
-                svc.stage(profile_stage_merge(e, base))
+                merged, unchecked = profile_stage_merge(e, base), ""
+                if e["section"] == "quality_profiles" and e.get("value"):
+                    # 1.1.3 (RANKS-3): a name the plan would stop on is refused here, where it was typed
+                    why, unchecked = svc.profile_cutoff_refusal(inst_, m_, merged["value"], e["value"])
+                    if why:
+                        raise ValueError(why)
+                svc.stage(merged)
                 if e["section"] == THRESHOLD_SECTION:
                     pass                         # where the form was (above)
                 elif lib_ok:
@@ -5010,7 +5025,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     dest = page_url("/profiles", lib=inst_, at="cmp") + f"#lib-{inst_}-cmp"
                 # S06-04: the plan queues itself, as on Changes; a Stage that changed nothing queues nothing
                 msg = words + "." if words.startswith("Nothing staged") else \
-                    words + ". " + plan_after_stage(svc, away=True)[1]
+                    words + ". " + (unchecked + " " if unchecked else "") + plan_after_stage(svc, away=True)[1]
                 fixkey = "changes_review"
                 f = {}
             elif path in (TRASH_FORMAT_POST, TRASH_SIZES_POST):
@@ -5167,7 +5182,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # 1.1.2: the Ladder's Move a release group (and its suggested ranks' and rank moves' Stage): back to
                 # the Ladder's library (a checked name), the result in that section, a refusal there too
                 lb_ = str(f.get("lib") or f.get("library") or "")
+                # 1.1.3 (RANKS-6): the form keeps the library it staged for (none sent: every library)
+                in_ = str(f.get("library") or LADDER_EVERY)
                 tiers_back = page_url(LADDER_PATH, lib=lb_ if arrtool.INSTANCE_NAME_RX.match(lb_) else None,
+                                      library=in_ if arrtool.INSTANCE_NAME_RX.match(lb_) and
+                                      (in_ == LADDER_EVERY or arrtool.INSTANCE_NAME_RX.match(in_)) else None,
                                       at="move") + "#" + LADDER_MOVE_ID
             dest = tiers_back or dest
             built = None
@@ -5326,6 +5345,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 row_ = linked_edits(was, i_) if 0 <= i_ < len(was) else [i_]
                 msg = (f"Unstaged: {describe_row([was[j] for j in row_]) if 0 <= i_ < len(was) else 'the change'}. "
                        + (f"{plural(left, 'change')} left." if left else "Nothing is staged now."))
+                if left:
+                    # 1.1.3 (RANKS-8): what is left plans itself (read only), as a stage does; with nothing left there
+                    # is nothing to plan
+                    msg += " " + plan_after_stage(svc, bool(ladder_dest(f, key="")))[1]
                 # 1.1.2 (decision 5): in place, the page takes the row off and writes the count (dialog-inplace.mjs
                 # afterUnstage): the index taken off (the rows after it move up), any that went with it (1.1.3, Q-01: the
                 # other ranks of one Ladder move) and how many are left
@@ -5374,12 +5397,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 msg = (f"Staged the conversion with {plural(n, 'rank move')} from your old copy: read each line, "
                        "unstage any that isn't yours, then Run plan on Changes.")
         except (ValueError, arrtool.Abort) as e:
+            if path == "/changes/profile":
+                e = ValueError(profile_refusal_words(arrtool.redact(e)))
             if self._script():
                 return self._js_reply(False, e)
             if "text/html" in (self.headers.get("Accept") or ""):
-                return self._send(303, "refused", extra={"Location": back_with(dest, "error",
-                                                                               svc.flash_error(str(e)))})
+                eid = svc.flash_error(str(e))
+                if path == "/changes/profile" and f.get("section") in PROFILE_FORM_SECTIONS and \
+                        arrtool.INSTANCE_NAME_RX.match(str(f.get("instance") or "")):
+                    # 1.1.3 (RANKS-4): back to the open form, the typed values kept beside the message (never in the
+                    # address)
+                    svc.flash[eid].form = dict(f)
+                    dest = page_url("/profiles", lib=f["instance"], at="form") + f"#lib-{f['instance']}-form"
+                return self._send(303, "refused", extra={"Location": back_with(dest, "error", eid)})
             return self._send(400, arrtool.redact(e))
+        if drops0 is not None and msg.startswith("Staged"):
+            try:
+                msg += ladder_drops_said(svc, drops0)
+            except (ValueError, arrtool.Abort, OSError):
+                pass                             # the change is staged: the Ladder's Staged list says it again
         if self._script():
             # 1.1.0: a staging button in place: its words, and Changes, where the staged change waits
             return self._js_reply(True, msg or "Staged on Changes.", link={"href": "/changes", "label": "Changes"},

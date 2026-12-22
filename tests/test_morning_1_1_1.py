@@ -46,7 +46,7 @@ class AppliedThenUpdated(unittest.TestCase):
         cs, pl = self.cs("Optimizearr was updated after this plan was made")
         f = S.plan_freshness(cs, pl)
         self.assertEqual(f[0], "stale")
-        self.assertIn("run plan again", f[2])
+        self.assertIn("Run plan again", f[2])
 
     def test_applied_plan_with_no_update_is_still_applied(self):
         cs, pl = self.cs("")

@@ -65,7 +65,7 @@ class OneAnswer(unittest.TestCase):
                              f"Planning (only reads Radarr and Sonarr): {S.RELOADS_WHEN_DONE}."),
             "out of date": (render(plan=dict(PL, stale=True, config_moved=True), plan_details=CS.PD,
                                    apply_command="a"), "Plan is out of date: the settings changed after this plan. "
-                                                       "Run plan again. Apply waits for a plan that holds them."),
+                                                       "Run plan again. Apply waits for a new plan."),
             "apply running": (FC.page(apply={"running": True, "started": PL["at"]}),
                               f"Apply is running: {S.RELOADS_WHEN_DONE}.")}
         for name, (h, want) in states.items():

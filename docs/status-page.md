@@ -264,7 +264,8 @@ A few things work the same on every page:
   that worked fold to one line under them, the off ones to another; **All** shows every job. A link to a folded
   job's row opens its fold. **Logs** lists each log's last result, failed ones first; a log has **Newest line ↓**.
 - Changes to apply counts the planned changes not applied yet. When its *1* is a step, not a count, it says so
-  (*1 step to do: updated to 1.0.9, so run plan and Apply*).
+  (*1 step to do: updated to 1.1.3, so run plan, then Apply if it finds changes*). When the last plan is applied and
+  only Optimizearr changed since, it says that often there is nothing to apply.
 - Status' **Tasks** tile names its jobs: the failing ones under the value (all of them on hover past three), or the
   jobs on (*6 reports on: Library audit, Config check, …*, whole on hover; Tasks says "jobs on" too).
 - The Apps summary lists the Radarr and Sonarr libraries it counts as chips, above the link to their table.
@@ -664,8 +665,8 @@ Queue shows the latest few under **Recent strikes**.
 Every change staged from any page waits here: a rank move, a score override, a decision, a Keep this copy or
 Efficient entry, a profile setting, a library made Managed, an import from another tool. Each staged row has **Unstage**
 (a move on the Ladder that shifts several ranks is one row, and Unstage takes all of it back; a later move of one of
-those ranks joins that row), and **Discard
-staged changes…** (a danger confirm that lists everything it throws away) drops them all. While changes are staged,
+those ranks joins that row). After an Unstage, what is still staged is planned again by itself (only reads), and Apply
+waits for that plan. **Discard staged changes…** (a danger confirm that lists everything it throws away) drops them all. While changes are staged,
 Settings' Save buttons are off, with links to review or discard them.
 
 1. Press **Run plan** (it only reads). The page then leads with **one answer**, a single sentence for where things
@@ -719,7 +720,8 @@ Settings' Save buttons are off, with links to review or discard them.
    plan, never from the form. A press stays in place: the browser comes back to that row with its result, and the
    row shows **Staged: …** with **Change…**. The summary stays while the only changes since the plan are these
    choices, marked out of date; when all are decided it says **All N decided. Run plan again to see what they
-   change**, so the plan runs once, not after every choice. Each choice is a staged change: Run plan again shows it,
+   change**, so the plan runs once, not after every choice. When only something else changed since the plan, the
+   decided formats stay one line (*all decided, kept as they are*). Each choice is a staged change: Run plan again shows it,
    Apply saves it. Step 2 only links up here while some are undecided.
 
    **The steps** below fold to one line when they are finished or empty: **Staged changes · Nothing staged · Add a
@@ -753,7 +755,8 @@ Settings' Save buttons are off, with links to review or discard them.
    as one command for the server's terminal.
 
    A plan made by another version of Optimizearr, or with other rank data, is **out of date** on the page (with
-   both versions when known), and Apply waits for a new plan; `apply` names which part differs (tool, rank data,
+   both versions when known), and Apply waits for a new plan. When that plan was already applied, the page adds that
+   the new plan often finds nothing to change (it can't know before the plan runs); `apply` names which part differs (tool, rank data,
    config or overlay).
 
 Apply is the page's only config write to the arrs (the other buttons are the single-title commands and fixes in
@@ -1077,7 +1080,11 @@ back to the page it was opened from and its library (with a **disk use →** lin
   formats of yours that add to it (Keep or Stop scoring), **Prefer legacy files over low ranks** (the preset, Stage
   for this library), and **Your own ranks** (add, change, remove, each through a confirm page). **Staged** (beside
   the ladder, under it on a narrow screen) lists every staged change in every library with Unstage, and **Review and
-  plan…** opens Changes. Every press only stages; nothing reaches Radarr or Sonarr until plan and Apply. With script
+  plan…** opens Changes. When a staged change takes a rank from at or above a profile's **Upgrade until** score to under
+  it, a **Careful:** line there names the rank, both scores, the profiles and (once files are counted) how many files
+  become upgrade targets, and the *same level as* choice that avoids it; the move's preview and the press's own result
+  say it too. It warns, it never refuses. **Move a release group** starts on this library, with every library second in
+  its list. Every press only stages; nothing reaches Radarr or Sonarr until plan and Apply. With script
   on, a press is sent in place, and a rank can be dragged by its grip (⠿) or moved with the keyboard (Space, the arrow
   keys, Space again; Escape puts it back; Alt+↑ / Alt+↓ press a row's own ▲ and ▼); a drop between two ranks picks
   just above or just below by name. With script off every control is a plain form. The page reads no file: **Count

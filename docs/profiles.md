@@ -140,6 +140,9 @@ here) before you paste this, or the config won't load.
   allowed top-level entry. The custom-format "upgrade until" score stays with the library's `thresholds`
   ([Score thresholds](#score-thresholds-thresholds)). If you change
   `qualities` and the old cutoff isn't allowed any more, the plan stops and asks for `cutoff`.
+  The Profiles page checks the name when you press Stage, against what the last Apps check read (and the groups the
+  plan makes first): a name the profile won't have is refused there, in the open form, with the names to pick from.
+  Not read yet: it stages, and says the plan checks it.
 - `upgrade_allowed`: true or false. Without it, the plan turns **Upgrades Allowed** on for every profile a
   managed (tiered) library names in `score_profiles`, and their Lossless and Efficient copies, as a
   `PROFILE` line (`Upgrades Allowed: off -> on`): a scored profile with upgrades off never upgrades, and the

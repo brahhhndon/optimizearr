@@ -599,7 +599,7 @@ class Http(D.HttpBase):
         self.assertIn("instances.json", self.svc.pending_files())
         code, _, h = self.req("POST", "/changes/profile", self.html(ck),
                               {"section": "delay", "instance": "radarr-4k", "tags": "", "torrent_delay": "30"})
-        self.assertTrue(h["Location"].startswith("/profiles?lib=radarr-4k&error="), h["Location"])
+        self.assertTrue(h["Location"].startswith("/profiles?lib=radarr-4k&at=form&error="), h["Location"])
         self.assertEqual(self.req("POST", "/changes/profile", {"Accept": "text/html"},
                                   {"section": "delay", "instance": "radarr"})[0], 403)      # cross-origin
         before = self.svc.pending_files()
