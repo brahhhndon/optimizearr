@@ -212,11 +212,11 @@ class Strays(Page):
 
     def test_an_older_report_never_says_delete(self):
         i, = self.rows("storage", storage_audit=self.fs(("/media/movies/Lost (1999)/only.mkv", {})))
-        self.assertIn("not checked yet if an app keeps another copy", i["detail"])
-        self.assertIn("Don't delete these yet", i["fix"])
+        self.assertIn("this check didn't look for another one", i["detail"])
+        self.assertIn("Press Check again first", i["fix"])
         self.assertEqual((i["free_gb"], i.get("acts")), (0, None))
         # what the media server's check knows of it is said; its "second" was never proven
-        for why, want in (("no-title", "no Radarr/Sonarr title has this folder"), ("second", "not checked yet")):
+        for why, want in (("no-title", "no Radarr/Sonarr title has this folder"), ("second", "didn't look")):
             px = {"at": "2026-12-20T10:00:00", "counts": {}, "unmanaged": [{"section": "M", "title": "Lost", "why": why,
                   "count": 1, "files": ["/media/movies/Lost (1999)/only.mkv"]}]}
             i, = self.rows("storage", plex_check=px, storage_audit=self.fs(("/media/movies/Lost (1999)/only.mkv", {})))
@@ -342,7 +342,7 @@ class Held(Page):
         rows = self.held(self.HAND, self.HAND, self.BLOCK + ({"lang": {"orig": "Korean", "audio": "kor", "stored": ["English"]}},),
                          self.BLOCK)
         mine, other = [i for i in rows if i["what"] == "Film 3"][0], [i for i in rows if i["what"] == "Film 4"][0]
-        self.assertIn("A false match: the file's audio has Korean", mine["fix"])
+        self.assertIn("It is a false match: the file's audio has Korean", mine["fix"])
         self.assertIn("Radarr has the file as English", mine["fix"])
         self.assertEqual(other["fix"], S.HELD_FIX_BLOCKED)
         self.assertEqual({i["what"] for i in S.fix_advice_order(rows)[:2]}, {"Film 3", "Film 4"})
@@ -395,6 +395,10 @@ class Gone(Page):
 
 # ------------------------------------------------------------------ MEDIA-11, 13, 14
 class Words(Page):
+    def test_every_label_of_a_file_in_no_app_looks_the_same(self):
+        for k in set(S.UNTRACKED_KIND.values()):
+            self.assertIn("pill p-note", S.kind_tag({"kind": k, "area": "storage"}))
+
     def test_a_torrent_row_never_names_the_torrents_size(self):
         def rows(**kw):
             r = dict({"hash": "a" * 40, "name": "T", "size": 50 * 10 ** 9, "files": ["x.nfo"]}, **kw)

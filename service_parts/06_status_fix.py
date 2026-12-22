@@ -3523,8 +3523,8 @@ def ms_versions_words(r, sv, plex):
     split = (f"In {sv}, open the item → ⋯ → Split Apart, then Fix Match on each one" if plex else
              f"In {sv}, open the item → ⋯, split the versions, then Identify each one")
     if ts is None:
-        return (f"several versions in {sv}", "Delete nothing yet: two different films that were joined look the same here, and this "
-                "check is from an older version, which didn't tell them apart. Press Check again.")
+        return (f"several versions in {sv}", "Press Check again first: this check is from an older version, which didn't tell one film's "
+                "copies from two different films joined by mistake. Delete nothing until then.")
     names = [title_words(t.get("title") or "?", t.get("year")) for t in ts]
     if len(ts) > 1:
         return (f"{sv} joined {len(ts)} different films into one: {', '.join(names[:-1])} and {names[-1]}",
@@ -3690,9 +3690,9 @@ HELD_FIX_BLOCKED = ("Check the release (Why not, or the title's Diagnostics), th
 
 
 # 1.1.3 (MEDIA-7): the block is "Not original language", and the file's own audio has that language
-HELD_FIX_LANG = ("A false match: the file's audio has {orig}, the title's original language{stored}. In {app}, open the title, "
-                 "{where}, pick the file and set its Languages to {orig}. The next upgrade-search plan then drops this row. "
-                 "The file itself is fine: don't replace it for this.")
+HELD_FIX_LANG = ("In {app}, open the title, {where}, pick the file and set its Languages to {orig}. It is a false match: the "
+                 "file's audio has {orig}, the title's original language{stored}. The next upgrade-search plan then drops "
+                 "this row. The file itself is fine: don't replace it for this.")
 # 1.1.3 (MEDIA-8): drift_words' phrase for a file that is the same and scores lower: the held list's own filter
 HELD_MOVED = "the scores moved, not the file"
 

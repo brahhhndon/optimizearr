@@ -2196,7 +2196,7 @@ FIX_AREAS = collections.OrderedDict([
     ("requests", "Requests not in your media server yet"), ("dubbed", "Dubbed: not in the original language"),
     ("subs", "Foreign-language titles with no subtitle in your language"),
     ("subscore", "Subtitle scores and Bazarr language profiles"),
-    ("usenet", "Usenet · SABnzbd, NZBGet"), ("storage", "Duplicates and disk used twice"),
+    ("usenet", "Usenet · SABnzbd, NZBGet"), ("storage", "Duplicates, disk used twice and files in no app"),
     ("unmanaged", "Played by your media server but in no Radarr or Sonarr"),
     ("watch", "Storage ideas from watch history"), ("keep", "Often-watched titles to protect"),
     ("decode", "Files that won't play · integrity scan"), ("torrents", "Torrent clients: torrents to tidy"),
@@ -2681,18 +2681,18 @@ def title_folder_before(path):
 # remove; every other answer is "may be your only copy"
 UNTRACKED_WHY = {
     "second": ("Radarr/Sonarr keeps another copy of {it}",
-               "{Second} files here take space for nothing: Radarr/Sonarr keeps another file for the same movie or episode. "
-               "Play the kept file first. Then remove these: {how}."),
+               "Play the kept file first, then remove the ones here: {how}. Radarr/Sonarr keeps another file for the same "
+               "movie or episode, so these only take space."),
     "not-matched": ("the title is in Radarr/Sonarr, but no other copy of {it} was found: may be your only copy",
-                    "Don't delete these: no other copy was found. In Radarr/Sonarr, use Manual Import and pick the movie or "
-                    "the episodes (they are often specials, or numbered another way). Or keep them as they are and Hide "
-                    "this for good."),
+                    "Use Manual Import in Radarr/Sonarr and pick the movie or the episodes (they are often specials, or "
+                    "numbered another way). Or keep them as they are and Hide this for good. Don't delete these: no other "
+                    "copy was found."),
     "no-title": ("no Radarr/Sonarr title has this folder: may be your only copy",
-                 "Don't delete these: no app has another copy. Add the title in Radarr or Sonarr if you want it upgraded "
-                 "and renamed with the rest. Or keep it as it is and Hide this for good."),
-    "": ("not checked yet if an app keeps another copy: may be your only copy",
-         "Don't delete these yet: this check is from an older version, which didn't look for another copy. Press Check "
-         "again, and the next check says it for each file."),
+                 "Add the title in Radarr or Sonarr if you want it upgraded and renamed with the rest. Or keep it as it is "
+                 "and Hide this for good. Don't delete these: no app has another copy."),
+    "": ("may be your only copy: this check didn't look for another one",
+         "Press Check again first: this list is from an older version, which didn't look for another copy. The next check "
+         "says it for each file. Don't delete these until then."),
 }
 UNTRACKED_KIND = {"second": "second copy", "not-matched": "not matched", "no-title": "not in any app", "": "not in any app"}
 

@@ -3724,7 +3724,7 @@ def kind_tag(it):
     boxed like code (round 26, D13); another kind (a rule's name) as its tag"""
     if not it.get("kind"):
         return ""
-    if it["kind"] in STORAGE_KINDS.values():
+    if it["kind"] in (*STORAGE_KINDS.values(), *UNTRACKED_KIND.values()):
         return f"<span class='pill p-note'>{_e(it['kind'])}</span>"
     if it.get("area") == "config" and it["kind"] in CONFIG_REVIEW_PILLS:
         # 1.1.1: the config review's severity, as a pill (amber problem, blue worth a look, new option)

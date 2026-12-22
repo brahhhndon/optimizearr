@@ -479,7 +479,7 @@ find anything.
   `integrity_scan.replace_corrupt: true` (off by default) an integrity-scan row uses a single danger confirm instead,
   which checks the scan's finding again right before the delete and is refused on a Read only library and for a file
   in a Usenet folder. Details: [write-gates.md](write-gates.md).
-- **Duplicates and disk used twice** (Storage ideas): an untracked folder that no title has, under a Radarr or Sonarr root folder,
+- **Duplicates, disk used twice and files in no app** (Storage ideas): an untracked folder that no title has, under a Radarr or Sonarr root folder,
   gets **Add to** *library*… (the arr's lookup of the folder's name, then the match, quality profile and monitored
   you pick on the confirm page; nothing is searched, and the undo is removing it in the arr without ticking Delete
   files). A file stored twice says why it isn't hardlinked: library and download on different file systems or mounts,

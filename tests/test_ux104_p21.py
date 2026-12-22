@@ -240,7 +240,7 @@ class Copies(unittest.TestCase):
         self.assertEqual(S.series_folder(rs), "/mnt/a/tv/Show")
 
     def test_title_folder_still_agrees_with_arrtool(self):
-        for p, want in (("/tv/Show/Show Season 5/x.mkv", "/tv/Show/Show Season 5"),
+        for p, want in (("/tv/Show/Show Season 5/x.mkv", "/tv/Show"),
                         ("/movies/Open Season 2006/f.mkv", "/movies/Open Season 2006"),
                         ("/movies/Open Season 2/f.mkv", "/movies/Open Season 2"),
                         ("/tv/Show/Season 5/x.mkv", "/tv/Show")):

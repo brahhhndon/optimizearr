@@ -577,7 +577,7 @@ class Service:
                 # the no-hardlink row's own line, so the advice above is one band for every kind (§9.3); it names
                 # the list that says why, never rows a filtered page may not show (H5)
                 why=["A torrent with no library hardlink is either not imported, imported by copy, or left after an "
-                     "upgrade: Duplicates and disk used twice (Storage ideas) says which."] if k == "nohl" else None,
+                     "upgrade: Duplicates, disk used twice and files in no app (Storage ideas) says which."] if k == "nohl" else None,
                 files=[f"{r.get('name')} · {r.get('why')}"[:240] for r in rs][:200],
                 link=schedule_url("qbit-signals"), go="Open Schedule settings")   # V11: nav_words adds the →
 
@@ -15257,7 +15257,7 @@ class Service:
                     linked = [r for r in rs if r.get("linked")]
                     free_ = round(sum(_num(r.get("gb")) for r in rs if not r.get("linked")), 1) if why_ == "second" else 0
                     if why_ == "second":
-                        row_fix = row_fix.format(Second="The", how="Quarantine… moves them out first (asks first)" if acts
+                        row_fix = row_fix.format(how="Quarantine… moves them out first (asks first)" if acts
                                                  else "by hand, one title at a time")
                         kept = list(dict.fromkeys(str(r.get("kept")) for r in rs if r.get("kept")))
                         notes_ = [f"Kept: {x}" for x in kept[:3]] + ([f"And {len(kept) - 3} more kept files."]

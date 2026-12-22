@@ -504,7 +504,7 @@ class BigDemo(unittest.TestCase):
 
     def test_storage_ideas_fold_keep_and_status_leaves_it_out(self):
         t = text(get(DEMO.port, "/fix?tab=storage")[1])
-        self.assertIn("10 ideas", t)
+        self.assertIn("11 ideas", t)
         self.assertNotIn("Often-watched titles to protect", t)         # core-16: on Suggestions now
         t = text(get(DEMO.port, "/fix?tab=suggestions")[1])
         self.assertIn("Often-watched titles to protect 2 notes", t)     # an area of notes is still listed
