@@ -203,8 +203,8 @@ class TwoParts(NewUser):
         self.assertNotIn("nothing left to change", html)
         self.assertNotIn("Applied and checked", html)
         # part 2: the queued plan, then the owner's Apply
-        self.svc.queue.remove("plan")
         self.plan()
+        self.assertIn("Part 2 of 2. Apply will make", S.render_changes(self.svc.changes_status(), {}))
         ap = self.apply()
         self.assertEqual((ap["rc"], ap["verify_rc"]), (0, 0), self.log("verify")[-3000:])
         self.assertFalse(S.apply_part1(ap))

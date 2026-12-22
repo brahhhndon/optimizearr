@@ -2479,7 +2479,8 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         flash = pnote + flash
     else:
         n_staged = 0 if plan_out_of_date(cs, pl) else len([e for e in cs.get("edits") or [] if isinstance(e, dict)])
-        tone, text = "", changes_ready_words(pd, pl, n_staged)
+        tone, text = "", ("Part 2 of 2. " if apply_part1(cs.get("apply")) else "") + \
+            changes_ready_words(pd, pl, n_staged)
         ready = [x for x in (pd or {}).get("libraries") or [] if isinstance(x, dict) and _int(x.get("changes"))]
         counts = data_counts(changes=sum(_int(x.get("changes")) for x in ready), libraries=len(ready),
                              staged=n_staged)

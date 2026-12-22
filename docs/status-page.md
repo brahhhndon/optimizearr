@@ -718,7 +718,12 @@ Settings' Save buttons are off, with links to review or discard them.
    runs the config check, after a confirm page. While it runs, the top box and step 3 show **Applying the plan…**
    with a small spinner (still when the system asks for less motion), its steps (backups → write → check what was written →
    config check) and when it started, and step 2's Run plan waits for it (the page refuses a plan meanwhile). Wait
-   for **Applied and checked** on Changes, or **Config check: passed** on Status. If the writes landed but a check
+   for **Applied and checked** on Changes, or **Config check: passed** on Status. The first Apply of a library has two
+   parts: part 1 only adds the 0-point *File on disk* format, then the plan for part 2 runs by itself (a plan only
+   reads) and waits for your second **Apply…**, which sets the formats and scores. In between, Status, Changes and
+   Tasks say **Part 1 of 2 done**, the upgrade search stays locked, and a real failure still shows in red. When every
+   change was made but the config check after it couldn't reach a library, Status, To fix and the notification say
+   *Applied; the config check couldn't reach …* in amber, with **Check config again**. If the writes landed but a check
    after them found something, the result says **applied, check found something** with each thing found on its own
    line and a Run plan again button under them, instead of a red failed; the restore command stays in what Apply
    printed. A failed Apply says what to read next and the Undo an apply line apart, and a config rolled back after an

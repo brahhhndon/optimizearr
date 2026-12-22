@@ -6369,7 +6369,7 @@ class Service:
             self.alert("apply from the page failed", res.get("promote_error") or res.get("summary") or "")
         elif came in ("down", "check"):
             # 1.1.3 (H-03): written and read back; only the check after it failed, which _record_verify said already
-            self.resolve("apply from the page failed", "the next Apply was written")
+            self.resolve("apply from the page failed", "the next Apply made its changes")
         else:
             self.resolve("apply from the page failed", "the next Apply passed")
             if apply_part1(res):
