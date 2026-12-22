@@ -3,12 +3,16 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
-## Unreleased (1.1.2)
+## Version 1.1.2 (2026-12-21)
 
-Version 1.1.2 is not published yet.
+Fewer clicks and clearer pages, from a month of live use. The Ladder is now the one place to change ranks, scores
+and thresholds (Organize and Ranks staging are gone; existing config keeps working). Undo covers more: one Undo this
+Apply… per Apply, and Undo this search run…, which takes out of the queue the downloads one upgrade search run
+started, behind a red confirm. Safety checks each give their own reason, queue cleaning handles torrents stuck
+getting metadata and blocks executables, and phones get a bottom bar. Nothing in an existing config needs changing.
 
 - The version is 1.1.2 (arrtool, cfcache, the Helm chart, the Kubernetes image, the install docs and the Profilarr
-  export). This heading gets its date when 1.1.2 is published.
+  export).
 - Merge follow-ups: Queue quotes Radarr/Sonarr's own words under a Needs you row's plain why in 12px at 1280 px
   and up, so they keep to three lines in the Why column; To fix's warning on an old Edits in Radarr or Sonarr list is
   two short sentences; Undo this search run's message separates its skips and failures with " · ".
