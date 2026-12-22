@@ -1268,9 +1268,10 @@ button at all.
   isn't ticked), folder mappings and notifications (links). Each row is pre-ticked with a one-line reason; a preference
   (Episode Title Required) is not. **Apply the ticked…** asks first on one confirm page that lists every change (red,
   with a tick box, when it turns a fix search on), then runs each through its own button's check or a Settings save;
-  the result lists each row's outcome. What you leave unticked (or mark **Don't suggest this again**) is recorded as
-  declined in `state/decisions.json` and isn't offered again unless what it depends on changes; a value you set
-  yourself is never "corrected". An applied row shows as applied until the check behind it runs again, a day at most;
+  the result lists each row's outcome. A row that started ticked and that you untick, or one you mark **Don't suggest
+  this again**, is recorded as declined in `state/decisions.json` and isn't offered again unless what it depends on
+  changes. A row that starts unticked stays offered. The folded **Declined** list has **Offer it again** for each; a
+  value you set yourself is never "corrected". An applied row shows as applied until the check behind it runs again, a day at most;
   a fix that check still finds is offered again, not ticked, with who set it back.
   **Check my setup again** reads it all again and shows only what's new since. Status links here while anything is
   open, and the Activity log lists the latest decisions.

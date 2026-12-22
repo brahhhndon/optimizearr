@@ -2169,6 +2169,7 @@ JUMP_WORDS = {
     "/system/tasks": "jobs run now tasks", "/system/logs": "logs log output",
     "/system/about": "about support bundle version update", "/queue/strikes": "strikes stalled",
     "/activity": "history activity log what changed", "/help": "help keys docs",
+    "/settings?tab=keys": "api key token secret", "/settings?tab=import": "import from another tool decluttarr config file",
 }
 # Settings places pages already link to: (label, its fixed address, the words an owner may type)
 JUMP_SETTINGS = (
@@ -2184,21 +2185,59 @@ JUMP_SETTINGS = (
     ("Folders", "/settings?tab=general#folders", "path map"),
     ("Quarantine", "/settings?tab=general#quarantine", "expire days"),
     ("Page width", "/settings?tab=general#page-width", "full width wide"),
-    ("Queue cleaning rules", "/settings?tab=rules&open=queue_clean#int-queue_clean", "strikes stalled remove"),
-    ("Leaving Soon rules", "/settings?tab=rules&open=leaving_soon#int-leaving_soon", "grace delete"),
     ("Keep it fixed", "/settings?tab=rules&open=keep_fixed#int-keep_fixed", "fixed"),
-    ("Notification targets", "/settings?tab=notifications#notify-targets", "discord email notify"),
+    ("Notification targets", "/settings?tab=notifications#notify-targets",
+     "add discord telegram ntfy gotify pushover slack apprise matrix email webhook notify alerts phone"),
     ("Webhooks", "/settings?tab=integrations#webhooks", "webhook"),
-    ("Plex", "/settings?tab=integrations&open=plex#int-plex", "plex token"),
-    ("Jellyfin", "/settings?tab=integrations&open=jellyfin#int-jellyfin", "jellyfin"),
-    ("Emby", "/settings?tab=integrations&open=emby#int-emby", "emby"),
-    ("Bazarr", "/settings?tab=integrations&open=bazarr#int-bazarr", "subtitles"),
-    ("Prowlarr", "/settings?tab=integrations&open=prowlarr#int-prowlarr", "indexers"),
-    ("Viewer", "/settings?tab=login#viewer", "read only viewer token"),
+    ("Viewer login", "/settings?tab=login#viewer", "read only viewer token"),
     ("Sessions", "/settings?tab=login#sessions", "log out"),
-    ("Read only libraries", "/settings?tab=libraries#ro-exceptions", "protect"),
-    ("Add a library", "/settings?tab=libraries#find", "new library instance"),
+    ("Read only libraries", "/settings?tab=libraries#ro-exceptions", "protect what may still reach them"),
+    ("Add or remove a library", "/settings?tab=libraries#find", "new library instance find libraries on this server by hand"),
+    # APPS-4: every other card and named fold. The Integrations and Rules cards join from their own lists (jump_cards);
+    # tests/test_fix113b_apps.py reads every tab and fails when a card's name finds nothing here
+    ("Theme", "/settings?tab=general#theme", "dark light auto colors"),
+    ("Update check and host names", "/settings?tab=general#general-card",
+     "general new release other web addresses for this page reverse proxy"),
+    ("Password", "/settings?tab=login#password", "change page password"),
+    ("Forgot the password", "/settings?tab=login#lost-password", "lost reset forgot it"),
+    ("When and how", "/settings?tab=notifications#when-how",
+     "notifications quiet hours digest daily weekly status page address links"),
+    ("What gets sent", "/settings?tab=notifications#what-sent", "alerts events"),
+    ("Notification preview", "/settings?tab=notifications#notify-preview",
+     "show what a target would get daily digest weekly report"),
+    ("Delivery log", "/settings?tab=notifications#notify-log", "notifications sent failed"),
+    ("Muted alerts", "/settings?tab=notifications#mutes", "unmute hide"),
+    ("Time zone", "/settings?tab=schedule#tz", "tz timezone times are in utc clock set your"),
+    ("Look for apps on this server", "/settings?tab=integrations#find-apps",
+     "find detect suggest from radarr and sonarr"),
+    ("Cloudflare cache", "/settings?tab=integrations#cloudflare", "byparr flaresolverr solver cookies"),
+    ("Private trackers", "/settings?tab=rules&open=queue_clean#queue_clean-keep_in_client_indexers",
+     "keep seeding ratio"),
+    ("Leaving Soon libraries", "/settings?tab=rules&open=leaving_soon#ls-libraries", "collection server"),
+    ("Torrent jobs", "/settings?tab=rules#int-torrent_jobs", "tag space pause category moves on or off"),
+    ("Mover pause", "/settings?tab=rules&open=mover_pause#mover-pause", "unraid torrents stop"),
+    ("Ignored downloads", "/settings?tab=rules&open=ignored_downloads#ignored-downloads", "skip leave alone"),
+    ("Saved keys nothing uses", "/settings?tab=keys#unused-keys", "unused old key delete"),
 )
+# what an owner may type for an Integrations or Rules card besides its name and its group's name
+JUMP_CARD_WORDS = {
+    "qbit": "torrent", "transmission": "torrent", "deluge": "torrent", "rtorrent": "torrent rutorrent",
+    "sab": "usenet sab", "nzbget": "usenet", "plex": "token recently added dates", "jellyfin": "api key",
+    "emby": "api key", "tautulli": "watch history", "seerr": "requests", "bazarr": "subtitles",
+    "prowlarr": "indexers", "queue_clean": "strikes stalled remove stuck", "leaving_soon": "grace delete collection",
+    "quarantine": "files cap", "integrity_scan": "corrupt ffprobe", "detect_deletions": "missing refresh",
+    "fleet": "drop in files", "watch_audit": "unwatched rewatched", "sub_audit": "languages",
+}
+
+
+def jump_cards():
+    """every Integrations and Rules card as a Settings place: (its name, its address with it open, the words for it).
+    From the lists those tabs are drawn from, so a new card is found by its name without a line here"""
+    return [(INTEGRATION_EDITORS[b][0], f"/settings?tab={'rules' if g in RULES_GROUPS else 'integrations'}"
+             f"&open={b}#int-{b}", f"{JUMP_CARD_WORDS.get(b, '')} {g.lower()}".strip())
+            for g, blocks in INTEGRATION_GROUPS for b in blocks]
+
+
 _JUMP_CACHE = {}
 
 
@@ -2224,7 +2263,7 @@ def jump_index():
     add("Help", "/help")
     for k, t in SETTINGS_TABS:
         add(f"Settings › {t}", f"/settings?tab={k}", "settings")
-    for t, u, w in JUMP_SETTINGS:
+    for t, u, w in JUMP_SETTINGS + tuple(jump_cards()):
         add(f"Settings › {t}", u, w)
     d = tiers_data()
     ranks = []
@@ -2241,6 +2280,39 @@ def jump_index():
                     key=str.lower)
     return {"p": out, "j": [[n, job_label(n)[0]] for n in JOB_ORDER if schedule_job_known(n)], "g": " ".join(groups),
             "r": ranks}
+
+
+def jump_words(s):
+    """a text's words as the page script splits them (power-calc.mjs words): no accents, lower case, letters and digits"""
+    t = "".join(c for c in unicodedata.normalize("NFKD", str(s or "")) if not unicodedata.combining(c)).lower()
+    return re.findall(r"[^\W_]+", t)
+
+
+def jump_match(q, most=6):
+    """APPS-4: the pages, Settings places and Schedule rows that match what was typed, best first -> [(name, href)].
+    Find lists them as the jump box does (matchEntries): the name starts with it, then each typed word starts one of
+    the name's words, then of the name's and its keywords'. A word under 3 letters must be a whole word"""
+    w = jump_words(q)
+    if not w or len(str(q)) > 60:
+        return []
+    try:
+        ix = jump_index()
+    except Exception:                    # noqa: BLE001  no index: Find answers with titles only
+        return []
+    rows = [tuple(x) for x in ix["p"]] + [(f"Settings › Schedule › {t}", schedule_url(j), f"{j} job when runs")
+                                          for j, t in ix["j"]]
+
+    def hit(x, names):
+        return any(n == x if len(x) < 3 else n.startswith(x) for n in names)
+    joined, got = " ".join(w), []
+    for i, (label, href, more) in enumerate(rows):
+        name, tail = jump_words(label), " ".join(jump_words(label.split("›")[-1]))
+        starts = " ".join(name).startswith(joined) or tail.startswith(joined)
+        rank = 0 if starts and all(hit(x, name) for x in w) else 1 if all(hit(x, name) for x in w) else \
+            2 if all(hit(x, name + jump_words(more)) for x in w) else None
+        if rank is not None:
+            got.append((rank, i, label, href))
+    return [(label, href) for _r, _i, label, href in sorted(got)[:most]]
 
 
 JUMP_PATH = "/ui/api/jump"

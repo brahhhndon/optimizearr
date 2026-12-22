@@ -1249,9 +1249,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             others = svc.find_other_titles(text, {(t["lib"], t["item"]) for t in titles[0]} |
                                            {(t["lib"], find_name_key(t["title"])) for t in titles[0]},
                                            items=fix) if text else None
-            body = render_find(text, fix, counts, svc.libs(), titles, others, svc.audit_at())
             # R17-4: a page's own name typed in the box ("queue", "to fix", "settings"): that page first
             hit = find_page_match(text)
+            body = render_find(text, fix, counts, svc.libs(), titles, others, svc.audit_at(),
+                               [x for x in jump_match(text) if not hit or x[1] != hit[0]])
             if hit:
                 body = body.replace("<div class=content>", "<div class=content><p class='pans findpage'>Did you mean: "
                                     f"<a href='{_e(hit[0])}'>{_e(hit[1])} →</a></p>", 1)
@@ -3315,8 +3316,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         def multi(k):
             return [v for k_, v in got if k_ == k]
-        if path == RECOMMEND_POST and f.get("op") != "recheck" and svc.report_only_on():
-            # Report only: Apply the ticked… changes apps and the config; Check my setup again only reads
+        if path == RECOMMEND_POST and f.get("op") not in ("recheck", "offer") and svc.report_only_on():
+            # Report only: Apply the ticked… changes apps and the config; Check my setup again only reads, and Offer it
+            # again only takes a line out of this page's own ledger
             return self._refused_page(409, REPORT_ONLY_REFUSAL, back="/settings?tab=general#report-only")
         try:
             if path == RECOMMEND_POST and f.get("op") == "recheck":
@@ -3338,6 +3340,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._send(200, json.dumps({"ok": True, "message": msg}), "application/json")
                 return self._send(303, "ok", extra={"Location": flash_to(RECOMMEND_PATH + "?new=1", "msg",
                                                                          svc.flash_error(msg))})
+            if path == RECOMMEND_POST and f.get("op") == "offer":
+                if sorted(k for k, _v in got) != ["id", "op"]:          # exactly these two, once each
+                    raise ValueError(STALE_FORM)
+                what = decisions_reoffer(svc.state_dir, f["id"], svc.clock())
+                still = any(r["id"] == f["id"] for r in recommend_open(svc))
+                msg = f"Offered again: {what or f['id']}." + (
+                    "" if still else " There is nothing to change for it at the moment; it shows when there is.")
+                if not html_:
+                    return self._send(200, json.dumps({"ok": True, "message": msg}), "application/json")
+                return self._send(303, "ok", extra={"Location": flash_to(RECOMMEND_PATH, "msg", svc.flash_error(msg))})
             if not svc.auth_on():
                 raise ValueError("Set a page password on Settings first: these buttons reach Radarr and Sonarr")
             if path == APPS_BULK_POST:

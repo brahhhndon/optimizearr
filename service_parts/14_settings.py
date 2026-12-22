@@ -4269,7 +4269,7 @@ def _render_config_tab(tab, v, auth):
         nt = v.get("notify") or {}
         # 1.0.7: blank, it is filled in with the address this page was opened at (saved only by Save…)
         origin = v.get("page_origin") if not nt.get("base_url") else None
-        when_sec = ("<section><h2>When and how</h2>" + note + "<form method=post action='/settings/config'>"
+        when_sec = ("<section id=when-how><h2>When and how</h2>" + note + "<form method=post action='/settings/config'>"
                    "<input type=hidden name=section value=notify>"
                    f"<label>Status page address, for links in notifications <input name=base_url size=36 "
                    f"value='{_e(nt.get('base_url') or origin or '')}'>"
@@ -4478,7 +4478,7 @@ def _render_config_tab(tab, v, auth):
         out.append("<section id=general-card><h2>General</h2>" + note + "<form method=post action='/settings/config'>"
                    "<input type=hidden name=section value=general>")
         cur = v.get("ui_theme") if v.get("ui_theme") in UI_THEMES else "dark"
-        out.append("<label>Theme <select name=ui_theme>" + "".join(
+        out.append("<label id=theme>Theme <select name=ui_theme>" + "".join(
             f"<option value={t}{' selected' if t == cur else ''}>{lbl}</option>"
             for t, lbl in (("dark", "Dark"), ("light", "Light"), ("auto", "Auto (follow the browser)"))) +
             "</select>" + help_line("Dark is the default. Auto turns light when the browser or system asks for it.") +

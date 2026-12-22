@@ -1300,6 +1300,12 @@ file, then rename) under a lock. An unreadable ledger is never written over (the
 aside). Only the page writes it: an Apply (accepted for what went through, declined for what was unticked), an Apps
 **Apply to N libraries…** (accepted), and **Check my setup again** (custom, and what was seen). A declined or custom
 row is not offered again until its fingerprint changes. The ledger is Optimizearr's own state: it never reaches an app.
+A row counts as declined only when it started ticked and was unticked, or its **Don't suggest this again** is ticked.
+
+**Offer it again** (the folded Declined list, `decisions_reoffer`): the same path with exactly `op=offer` and one `id`
+(`DECISION_ID_RX`), each once. The id must be declined in the ledger at that moment. It takes that one item out of the
+ledger and adds a line "offered again" to its log, under the same lock and in one step. It writes this one state file and
+nothing else, so it also works under Report only. An unreadable ledger is refused. Undo: decline the row again.
 
 ## Keep it fixed
 
