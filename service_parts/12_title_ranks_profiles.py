@@ -1451,7 +1451,7 @@ def suggested_ranks_html(rows, show_all=False, q="", lib=None, ladder=None):
                         aria=f"Stage {r['group']} as {arrtool.SUGGEST_LABELS.get(r['tier'], r['tier'])}") + "</td>"
                 else:
                     # 1.1.2: Ranks only reads; the move is staged on the Ladder, filled in there
-                    act = (f"<td class=act><a class='btn small' href='{_e(ladder_move_href(r['group'], r['tier'], lib))}' "
+                    act = (f"<td class=act><a class='btn small' href='{_e(ladder_move_href(r['group'], r['tier'], lib, LADDER_EVERY))}' "
                            f"aria-label='Stage {_e(r['group'])} as {_e(arrtool.SUGGEST_LABELS.get(r['tier'], r['tier']))} "
                            f"on the Ladder'>{_e(lbl)} on the Ladder →</a></td>")
             t.append(f"<tr><td><a href='{_e(page_url('/what-if', group=r['group']))}'>{_e(r['group'])}</a></td>"
@@ -2246,19 +2246,146 @@ def threshold_quick_form(lib, can_reset=False):
             f"<a href='{_e(page_url('/profiles', lib=n))}#lib-{_e(n)}-th'>Now, config and staged on Profiles</a></p>")
 
 
-def profile_forms(lb, prefill=False):
+def profile_merges(c):
+    """the merges a library's plan makes in its quality profiles before it looks for a cutoff (arrtool's Builder reads
+    the same two settings; only a Managed library has them)"""
+    on = isinstance(c, dict) and c.get("mode") == "tiered"
+    return {"merge": bool(on and c.get("merge_qualities", True)), "merge_remux": bool(on and c.get("remux") == "replace")}
+
+
+def profile_tops(p, R=None):
+    """1.1.3 (RANKS-3): (the qualities and groups one live quality profile allows, highest first, its cutoff's name) as
+    they are when the plan checks a cutoff: the profile the Apps check read, with the plan's own merges (R:
+    profile_merges) done by arrtool's own code. ([], None) when none were read"""
+    items, n = [], 0
+    for e in _live_allowed(p if isinstance(p, dict) else {}):
+        n += 1
+        if isinstance(e, dict):
+            items.append({"id": 100000 + n, "name": str(e["name"]), "allowed": True,
+                          "items": [{"quality": {"id": n * 100 + i, "name": str(q)}, "items": [], "allowed": True}
+                                    for i, q in enumerate(e["qualities"] or [])]})
+        else:
+            items.append({"quality": {"id": n * 100, "name": str(e)}, "items": [], "allowed": True})
+    cut = str((p or {}).get("cutoff") or "")
+    prof = {"name": str((p or {}).get("name") or ""), "formatItems": [], "items": items[::-1], "cutoff": next(
+        (it["id"] if it.get("items") else it["quality"]["id"] for it in items if arrtool._qname(it) == cut), None)}
+    if R and any(R.values()) and items:
+        try:
+            arrtool.apply_profile(prof, {}, {}, {}, R)
+        except (arrtool.Abort, KeyError, TypeError, ValueError, AttributeError):
+            pass                                   # an odd profile: as it was read
+    return ([str(arrtool._qname(it)) for it in reversed(prof["items"]) if it.get("allowed")],
+            arrtool.cutoff_name(prof) if prof["cutoff"] is not None else cut or None)
+
+
+def _or_words(names):
+    names = [str(x) for x in names]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
+
+
+def profile_cutoff_check(inst, name, entry, set_, lives, R=None, known=None):
+    """1.1.3 (RANKS-3): would the plan stop on this quality profile entry's cutoff or qualities? -> (why, "") to refuse
+    the stage in plain words, ("", note) when it can't be told yet, ("", "") when it holds. entry: the whole entry as
+    it would be staged; set_: the fields this form set (nothing of them about the cutoff: nothing is checked); lives:
+    the library's quality profiles as the last Apps check read them; known: every quality name it has, or None"""
+    entry = entry if isinstance(entry, dict) else {}
+    if not {"cutoff", "qualities"} & set(set_ or ()):
+        return "", ""
+    cut, qs = entry.get("cutoff"), entry.get("qualities")
+    read = (" That is what the last Apps check read. If you changed it there since, press Check again on this page "
+            "first. Nothing was staged.")
+    mine = [p for p in lives or () if isinstance(p, dict) and isinstance(p.get("name"), str)
+            and arrtool.base_of(p["name"]) == name]
+    if qs:
+        tops = [str(e.get("name")) if isinstance(e, dict) else str(e) for e in qs]
+        bad = [q for e in qs for q in (e.get("qualities") or [] if isinstance(e, dict) else [e])
+               if known is not None and q not in known]
+        if bad:
+            return f"{inst} has no quality called {_or_words(bad[:3])}.{read}", ""
+        if cut:
+            return ("" if cut in tops else f"{inst} would have no quality called {cut} in profile {name}: its allowed "
+                    f"qualities in your config don't list it. Pick {_or_words(tops)}. Nothing was staged."), ""
+        for p in mine:
+            was = profile_tops(p)[1]
+            if was and was not in tops:
+                return (f"The cutoff of {p['name']} in {inst} is {was}, and your list of allowed qualities doesn't have "
+                        f"it. Add {was} to the list, or set the cutoff to {_or_words(tops)}.{read}"), ""
+        return "", ("" if mine else CUTOFF_NOT_CHECKED)
+    if not cut:
+        return "", ""
+    seen = False
+    for p in mine:
+        tops = profile_tops(p, R)[0]
+        seen = seen or bool(tops)
+        if tops and cut not in tops:
+            if cut in profile_tops(p)[0]:                 # there today, inside a group once the plan has run
+                return (f"Apply puts {cut} into one group with others in profile {p['name']} of {inst}, so it can't be "
+                        f"the cutoff by itself. Pick {_or_words(tops)}. Nothing was staged."), ""
+            return f"{inst} has no quality called {cut} in profile {p['name']}. Pick {_or_words(tops)}.{read}", ""
+    return "", ("" if seen else CUTOFF_NOT_CHECKED)
+
+
+CUTOFF_NOT_CHECKED = ("The cutoff's name couldn't be checked: the Apps check hasn't read this profile's qualities. The "
+                      "plan checks it.")
+_PROFILE_CONF_RX = re.compile(r"^that change doesn't build: (?:config: )?instance (\S+) (?:quality|delay|release)_"
+                              r"(?:profiles|sizes)(?: '([^']{1,120})'|\[\d+\])?: (.*)\Z", re.S)
+
+
+def profile_refusal_words(text):
+    """1.1.3 (RANKS-4): a profile stage's refusal without the config's own words in front: "sonarr, 1080p: …" """
+    m = _PROFILE_CONF_RX.match(str(text))
+    if not m:
+        return str(text)
+    return f"{m.group(1)}{', ' + m.group(2) if m.group(2) else ''}: {m.group(3).rstrip('.')}. Nothing was staged."
+
+
+PROFILE_FORM_SECTIONS = ("quality", "sizes", "delay", "release")
+
+
+def form_kept(h, vals):
+    """a staging form's html with the values a refused press sent put back in its fields (RANKS-4): text boxes, lists
+    and tick boxes, by name. The form is this file's own; every value is escaped"""
+    for k, v in (vals or {}).items():
+        if not re.match(r"^[a-z_]{1,30}\Z", str(k)) or k in ("instance", "section"):
+            continue
+        ev = _e(str(v))
+        h = re.sub(rf"<input name={k}\b([^>]*?)(?: value='[^']*')?>", lambda m: f"<input name={k}{m.group(1)} value='{ev}'>", h)
+        h = re.sub(rf"(<input type=checkbox name={k} value={re.escape(ev)})>", lambda m: m.group(1) + " checked>", h)
+        h = re.sub(rf"(<textarea name={k}\b[^>]*>)[^<]*</textarea>", lambda m: m.group(1) + ev + "</textarea>", h)
+
+        def pick(m):
+            opt = f"<option value='{ev}'"
+            return m.group(0).replace(" selected", "").replace(opt, opt + " selected", 1) if opt in m.group(0) \
+                else m.group(0)
+        h = re.sub(rf"<select name={k}\b.*?</select>", pick, h, flags=re.S)
+    return h
+
+
+def profile_forms(lb, prefill=False, kept=None, flash=""):
     """the three staging forms for one library (never a protected one): each stages one entry of quality_profiles,
     delay_profiles or release_profiles into the pending instances.json. Every field has its words above it.
-    prefill: the quality size form starts filled in with the suggested Bluray-1080p preferred size (1.1.0, 22A)"""
+    prefill: the quality size form starts filled in with the suggested Bluray-1080p preferred size (1.1.0, 22A).
+    kept, flash (1.1.3, RANKS-4): a refused press: the fields it sent, back in the form they came from, and the
+    refusal (html) right over that form, with the fold open"""
     n, app = lb["instance"], lb["app"]
     live = lb.get("live") or {}
     bases = sorted({arrtool.base_of(str(p["name"])) for p in live.get("quality") or []
                     if isinstance(p, dict) and p.get("name")})
     hid = f"<input type=hidden name=instance value='{_e(n)}'>"
     # the qualities and groups this library's profiles allow, offered as you type (a datalist: still free text)
-    qnames = sorted({str(a[0]) for p in live.get("quality") or [] if isinstance(p, dict)
-                     for a in p.get("allowed") or [] if isinstance(a, list) and a and a[0]}
-                    | {str(r.get("quality")) for r in live.get("sizes") or [] if isinstance(r, dict) and r.get("quality")})
+    # 1.1.3 (RANKS-3): only names a cutoff can take now (a new group typed below can be one too, so it stays a text box)
+    # (a profile whose qualities your config lists, staged or live, takes only the names in that list)
+    mine = (lb.get("staged") or lb.get("want") or {}).get("quality_profiles")
+    mine = mine if isinstance(mine, dict) else {}
+
+    def tops_of(p):
+        e = mine.get(arrtool.base_of(str(p.get("name") or "")))
+        qs = e.get("qualities") if isinstance(e, dict) else None
+        return [str(x.get("name")) if isinstance(x, dict) else str(x) for x in qs] if isinstance(qs, list) and qs else \
+            profile_tops(p, lb.get("merges"))[0]
+    tops = {q for p in live.get("quality") or [] if isinstance(p, dict) for q in tops_of(p)}
+    qnames = sorted(tops or {str(r.get("quality")) for r in live.get("sizes") or []
+                             if isinstance(r, dict) and r.get("quality")})
     dl_id = f"q-{re.sub(r'[^A-Za-z0-9_-]', '-', n)}"
     dl = (f"<datalist id='{_e(dl_id)}'>" + "".join(f"<option value='{_e(q)}'>" for q in qnames) + "</datalist>"
           if qnames else "")
@@ -2272,12 +2399,14 @@ def profile_forms(lb, prefill=False):
         return ("<label class=tick><input type=checkbox name=remove value=1> stop managing it</label>"
                 if profile_manages(lb, key) else "")
     # review 2 (19): how staging works opens this fold (it was a second, nearly same-named fold at the page's top)
-    out = [f"<details{' open' if prefill else ''}><summary>Stage a profile setting</summary>" + dl
+    kept = kept if isinstance(kept, dict) and kept.get("section") in PROFILE_FORM_SECTIONS else None
+    out = [f"<details id='lib-{_e(n)}-form'{' open' if prefill or kept else ''}><summary>Stage a profile setting</summary>" + dl
            + profile_stage_note(any(profile_manages(lb, k) for k in ("quality_profiles", "delay_profiles",
                                                                      "release_profiles", "quality_sizes")), False)]
     out.append("<form class='frow pstage' method=post action='/changes/profile'><b>Quality profile</b>" + hid +
                "<input type=hidden name=section value=quality><span class=ctl>" + prof +
                _fl("Quality cutoff", f"<input name=cutoff maxlength=80{lst}>",
+                   "one of: " + _e(", ".join(sorted(tops)[:8])) + (" …" if len(tops) > 8 else "") if tops else
                    "a quality or group name, e.g. Bluray-1080p")
                + _fl("Upgrades", _fsel("upgrade_allowed", (("", "leave as it is"), ("on", "upgrades on"),
                                                              ("off", "upgrades off"))),
@@ -2322,6 +2451,8 @@ def profile_forms(lb, prefill=False):
                    "</span><button aria-label='Stage this release profile'>Stage</button><span class=hint>Matched by name. TRaSH: prefer custom formats. Use "
                    "a release profile only for a hard must or must-not term.</span></form>")
     out.append(quality_sizes_form(lb, hid, prefill))
+    if kept:
+        out = [flash + form_kept(x, kept) if f"name=section value={kept['section']}>" in x else x for x in out]
     out.append("</details>")
     return "".join(out)
 
@@ -2842,7 +2973,9 @@ def render_profiles(d, note="", err=""):
     cmp_flash = flash_html(note, err) if d.get("flash_at") == "cmp" and (note or err) else ""
     # 1.1.2 (owner decision 3): a score thresholds Stage is said in that block (?at=th#lib-<name>-th)
     th_flash = flash_html(note, err) if d.get("flash_at") == "th" and (note or err) else ""
-    out = ["" if cmp_flash or th_flash else flash_html(note, err)]
+    # 1.1.3 (RANKS-4): a refused Stage: said over the form it came from, open, with what was typed (?at=form)
+    form_flash = flash_html(note, err) if d.get("flash_at") == "form" and err and d.get("form") else ""
+    out = ["" if cmp_flash or th_flash or form_flash else flash_html(note, err)]
     stale = bool(d.get("at") and d.get("before_apply"))
     if d.get("at") and not stale:
         out.append(f"<p class=mut>Read from Radarr/Sonarr {when_text(d['at'])} by the Apps check · Check again (above) "
@@ -3057,7 +3190,8 @@ def render_profiles(d, note="", err=""):
             th_ = threshold_stage_form(lb, th_flash)
             th_flash = "" if th_ else th_flash          # said in the block, not again at the top
             out.append(th_)
-            out.append(profile_forms(lb, prefill=pre))
+            out.append(profile_forms(lb, prefill=pre, kept=d.get("form") if form_flash and
+                                     d["form"].get("instance") == lb["instance"] else None, flash=form_flash))
         out.append("</details></section>")
     others = [lb for lb in libs if lb["instance"] != cur]
     if others:
@@ -3075,6 +3209,8 @@ def render_profiles(d, note="", err=""):
                          + "</li>")
         out.append("<section class=pfothers><h2>Other libraries</h2><ul class=pfother>" + "".join(rows_)
                    + "</ul></section>")
+    if form_flash and form_flash not in "".join(out):
+        out[0] = form_flash             # the library shown has no such form (Read only, or gone): at the top
     if cmp_flash or th_flash:
         out[0] = cmp_flash or th_flash  # no comparison (or thresholds block) drawn to hold it: at the top, as before
     return page("Profiles", "".join(out), current="/profiles")

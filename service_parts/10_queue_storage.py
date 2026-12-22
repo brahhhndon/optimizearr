@@ -215,6 +215,7 @@ class FlashText(str):
     fix = ""
     undo = None
     detail = ""
+    form = None              # the fields of a refused form, to fill it in again (Profiles, 1.1.3)
 
 
 # the places a flash may link to: fixed addresses, picked by key. A request never supplies an address.

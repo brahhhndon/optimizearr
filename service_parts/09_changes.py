@@ -506,6 +506,11 @@ def check_after_apply_words(cs):
     return f"Applied {_when(ap['at'])}. " + _e(st[1])
 
 
+# 1.1.3 (RANKS-5): the plan file holds no fingerprint of what the plan builds apart from the code's own (desired_hash
+# covers arrtool's code, and Apply compares that), so the page can't say whether an update changes anything: it says
+# what to press, and that an empty plan is a good end
+PLAN_AFTER_UPDATE = ("Run plan again (it only reads) to see if that changes anything. Often it doesn't: then you are "
+                     "done, with nothing to apply.")
 PLAN_FILE_MOVED = "a settings file changed after this plan was made"          # apply_refusal's words for it
 
 
@@ -519,8 +524,7 @@ def plan_freshness(cs, pl):
     if plan_applied(cs, pl) and pl.get("tool_moved"):
         # 1.1.1 (live check 2026-12-20): an update since this Apply (a new image, new rank data) can change formats,
         # so "live and checked" no longer holds: the config check fails until a new plan is applied
-        return ("stale", "Plan is out of date:", f"{pl['tool_moved']} and applied. Its formats may differ from what "
-                "is live: run plan again to see what the new version changes, then apply it.")
+        return ("stale", "Plan is out of date:", f"{pl['tool_moved']} and applied. " + PLAN_AFTER_UPDATE)
     chk = check_state(cs, pl)
     if chk:
         return "stale", "", chk[1]
@@ -547,7 +551,7 @@ def plan_freshness(cs, pl):
             (["the settings changed after this plan"] if pl.get("config_moved") else [])
         return ("stale", "Plan is out of date:",
                 (", ".join(bits) or "the staged changes differ from this plan") +
-                ". Run plan again. Apply waits for a plan that holds them.")
+                ". Run plan again. Apply waits for a " + ("plan that holds them." if new else "new plan."))
     if str(cs.get("apply_block") or "") and PLAN_FILE_MOVED in str(cs["apply_block"]):
         # 1.1.3: Apply refuses this plan because a settings file isn't what it was: never "current" and "ready" beside it
         return ("stale", "Plan is out of date:", "a settings file changed after this plan was made. Run plan again "
@@ -579,6 +583,13 @@ def plan_moved_by_formats(cs, pl):
     rest = lambda lst: [e for e in lst if not (isinstance(e, dict) and e.get("kind") == "fmtkeep")]  # noqa: E731
     return bool(new or gone) and all(isinstance(e, dict) and e.get("kind") == "fmtkeep" for e in new + gone) \
         and rest(planned) == rest(now)
+
+
+def fmt_choices_moved(cs, pl):
+    """1.1.3 (RANKS-9): were format choices (fmtkeep) staged or unstaged since this plan, whatever else changed? Only
+    then does a new plan show what they change"""
+    pick = lambda lst: [e for e in lst or [] if isinstance(e, dict) and e.get("kind") == "fmtkeep"]  # noqa: E731
+    return bool((pl or {}).get("at")) and pick(pl.get("edits")) != pick((cs or {}).get("edits"))
 
 
 def fmt_pointer(pd, staged=None):
@@ -2080,8 +2091,10 @@ def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top="", bulk=
         # 1.1.2 (F4-04, F3-11): every format decided: one line, the rows behind Review (opened by a press on a row)
         kept = sum(1 for (_, _), c in (staged or {}).items() if c == "keep")
         body = "".join(out).replace("<div class=fmtblock id=formats>", "<div class=fmtfoldin>", 1)
+        # 1.1.3 (RANKS-9): all of them kept: said, so nobody waits for a plan to change something
+        same = not kept and all(fmt_now(f, staged, n) == "keep" for n, fs in fmt_by_library(pd).items() for f in fs)
         return (f"<div class='fmtblock fmtdone' id=formats><details class=fmtfold><summary>"
-                f"{_e(fmt_own_count(f_total))}: all decided"
+                f"{_e(fmt_own_count(f_total))}: all decided{', kept as they are' if same else ''}"
                 + (f" <span class=mut>({kept} staged to keep scored)</span>" if kept else "")
                 + " · <span class=fmtrev>Review</span></summary>" + body + "</details></div>"), f_open, f_total
     return "".join(out), f_open, f_total
@@ -3167,7 +3180,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
     # line after step 3, so step 1 is on the first screen; only format choices staged after the plan (moved) keep
     # them open in the summary, first, since they are what that state is about
     fold_fmt = (show_sum and not moved) or bool(fmt_alone)
-    f_moved = moved if show_sum else fresh0 == "stale"
+    f_moved = moved if show_sum else fmt_choices_moved(cs, pl0)
     fb, f_open, f_total = fmt_block(pd0, fmtkeep_state(cs), fmt_flash, f_moved, bulk=False) if fold_fmt else \
         ("", 0, 0)
     fmt_fold = formats_fold_html(fb, own_replaced_html(pd0, fmtkeep_state(cs), fmt_flash, f_moved) if fold_fmt else "",

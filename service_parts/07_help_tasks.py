@@ -143,14 +143,18 @@ OWN_ARR_NOTE = ("A library here is one whole Radarr or Sonarr. A studio such as 
                 "their own Radarr, or use a per-title copy (Keep, Efficient) instead.")
 
 
-def whatif_lib_select(libs, lib="", name="lib"):
+def whatif_lib_select(libs, lib="", name="lib", here=""):
     """the "in which library" list for a rank move: every library (the default, sent blank), or one Managed library
-    only. Nothing with fewer than two Managed libraries (every library is the one)"""
+    only. Nothing with fewer than two Managed libraries (every library is the one). here (1.1.3, RANKS-6): the library
+    whose page this is, listed first, before every library; lib still says which one is picked"""
     if not libs or len(libs) < 2:
         return ""
-    return (f"<select name={name} aria-label='In which library'><option value=''>in every library</option>" +
-            "".join(f"<option value='{_e(n)}'{' selected' if n == lib else ''}>in {_e(n)} only</option>" for n in libs)
-            + "</select> ")
+
+    def one(n):
+        return f"<option value='{_e(n)}'{' selected' if n == lib else ''}>in {_e(n)} only</option>"
+    every = f"<option value=''{' selected' if here and not lib else ''}>in every library</option>"
+    return (f"<select name={name} aria-label='In which library'>" + (one(here) if here in libs else "") + every +
+            "".join(one(n) for n in libs if n != here) + "</select> ")
 
 
 def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None, example=True):
@@ -162,7 +166,7 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
     return ("<section><h2>What if</h2><form method=get action='/what-if' class=whatif>"
             "<span class=wlab>move release group</span> "
             f"<input name=group aria-label='Release group' value='{_e(group)}' required maxlength=40 list=wgroups "
-            f"placeholder='e.g. Tigole' pattern='[A-Za-z0-9._+-]+' size=14><datalist id=wgroups>{groups}</datalist> "
+            f"placeholder='e.g. Tigole' pattern='[A-Za-z0-9._+\\-]+' size=14><datalist id=wgroups>{groups}</datalist> "
             f"<span class=wto>to</span> <select name=tier required aria-label='Rank (best first)'>{opts}</select> "
             f"{whatif_lib_select(libs, lib)}<button>Show</button></form>"
             + WHATIF_READ_ONLY + (WHATIF_EXAMPLE if example else "") +
@@ -198,7 +202,7 @@ def whatif_preview_html(tiers, by_lib=None, lib=None, libs=None):
     return ("<section class=wipv data-oa=whatif hidden><h2>What if</h2>"
             "<form method=get action='/what-if' class=whatif><span class=wlab>move release group</span> "
             "<input name=group aria-label='Release group' required maxlength=40 placeholder='e.g. Tigole' "
-            "pattern='[A-Za-z0-9._+-]+' size=14> <span class=wto>to</span> "
+            "pattern='[A-Za-z0-9._+\\-]+' size=14> <span class=wto>to</span> "
             f"<select name=tier required aria-label='Rank (best first)'>{whatif_options(tiers, '', '', by_lib)}"
             f"</select> {keep}<button>Show</button></form>"
             + WHATIF_READ_ONLY + "<p class=mut>A group chip below fills in the group.</p>"

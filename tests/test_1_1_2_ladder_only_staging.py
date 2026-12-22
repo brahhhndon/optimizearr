@@ -174,7 +174,7 @@ class Demo(unittest.TestCase):
         sec = sec[:sec.index("</section>")]
         self.assertIn("value=''", sec)
         self.assertNotIn("&lt;b&gt;", sec)
-        self.assertNotIn(" selected>in ", sec)
+        self.assertIn("<option value='sonarr' selected>in sonarr only", sec)     # 1.1.3: this page's library
         # the suggested ranks and the rank moves in use stage from here, back to the Ladder
         _, _, h = self.req("/ladder?lib=radarr")
         if "id=suggested-ranks" in h:
@@ -186,7 +186,7 @@ class Demo(unittest.TestCase):
                                                "lib": "sonarr"})
         self.assertEqual(st, 303)
         loc = hd["Location"]
-        self.assertTrue(loc.startswith("/ladder?lib=sonarr&at=move&msg="), loc)
+        self.assertTrue(loc.startswith("/ladder?lib=sonarr&library=%2A&at=move&msg="), loc)
         self.assertTrue(loc.endswith("#lmove"), loc)
         self.assertTrue(any(e.get("kind") == "move" and e.get("group") == "NTb" and e.get("tier") == "t2"
                             for e in self.svc.pending_edits()))
@@ -349,7 +349,7 @@ class Units(unittest.TestCase):
         rows = [{"group": "NTb", "tier": "t2", "source": "TRaSH", "grabs": 3}]
         h = S.suggested_ranks_html(rows, lib="radarr")
         self.assertNotIn("<form", h)
-        self.assertIn("href='/ladder?lib=radarr&amp;group=NTb&amp;tier=t2#lmove'", h)
+        self.assertIn("href='/ladder?lib=radarr&amp;group=NTb&amp;tier=t2&amp;library=%2A#lmove'", h)
         h = S.suggested_ranks_html(rows, lib="radarr", ladder="radarr")
         self.assertIn("action='/changes/move'", h)
         self.assertIn("<input type=hidden name='back' value='ladder'>", h)

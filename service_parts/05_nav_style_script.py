@@ -71,6 +71,27 @@ NOT_FOUND_GUESS = {"/system": ("/system/tasks", "Tasks"), "/tasks": ("/system/ta
                    "/schedule": ("/settings?tab=schedule", "Settings → Schedule"),
                    "/backups/config": ("/settings?tab=general#config-backups", "Settings → General → Config backups")}
 
+# 1.1.3 (RANKS-7): the addresses only a form's POST answers (a confirm, a refusal, a result shown there): the browser's
+# Back asks for them again with a GET, which gets the page the form is on, never "Not found". Fixed addresses
+POST_ONLY_HOME = {"/changes/apply": "/changes#apply", "/backups/restore": "/backups", "/act": "/", "/act/search-now": "/",
+                  "/undo/run": "/undo", "/undo/search-run": "/undo", "/queue/remove-flagged": "/queue",
+                  "/relabel/run": "/fix", "/leaving-soon/delete": "/leaving-soon", "/naming/act": "/naming",
+                  "/mismatches/rename-bulk": "/mismatches", "/apps/apply-all": "/apps", "/apps/undo-all": "/apps",
+                  "/apps/recommendation": "/apps", "/problem/check-again": "/", "/status/hide-setup": "/",
+                  "/search/first": "/search", "/jobs/run": "/system/tasks", "/ui/width": "/", "/ui/theme": "/"}
+
+
+def post_only_home(path):
+    """the page a GET of a POST-only address goes to, or None for an address this service takes no POST at"""
+    if path in POST_ONLY_HOME:
+        return POST_ONLY_HOME[path]
+    if path in CHANGE_POSTS:
+        return "/changes"
+    if path in SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS + (WEBHOOK_POST, BUNDLE_POST):
+        return "/settings"
+    return "/fix" if path in ("/fix/ignore", BULK_HIDE_POST, FIX_BULK_ACT_POST, RESLABEL_POST, REPLABEL_POST,
+                              REMUX_POST, REALLOW_POST) else None
+
 
 def not_found_hint(path):
     """(href, label) of the page a mistyped address most likely meant: a fixed guess, or the same page without a

@@ -3171,6 +3171,13 @@ class Service:
         return (f"TRaSH size preset '{z['name']}' for {inst}: {plural(len(qs), 'quality', 'qualities')}"
                 + (f" (left out, {inst} doesn't have them: {', '.join(skipped)})" if skipped else ""))
 
+    def profile_cutoff_refusal(self, inst, name, entry, set_):
+        """1.1.3 (RANKS-3): profile_cutoff_check with what the last Apps check read from this library and the merges its
+        plan makes -> (why it is refused or "", a note when it couldn't be checked or "")"""
+        lb = next((x for x in (self.profiles_page() or {}).get("libraries") or [] if x.get("instance") == inst), {})
+        lives = (lb.get("live") or {}).get("quality") or []
+        return profile_cutoff_check(inst, name, entry, set_, lives, lb.get("merges"), self.live_quality_names(inst))
+
     def live_quality_names(self, inst):
         """the quality names the Apps check last read from one library (its sizes, and on Sonarr 5 each profile's),
         or None when it has read none"""
@@ -5926,17 +5933,22 @@ class Service:
         pr = self.plan_result or {}
         if pr.get("rc") == 0 and pr.get("at"):
             # 1.0.9 (16): a 1 that is a step, not a count of changes, says so
+            ap = self.apply_result or {}
+            applied = str(ap.get("plan") or "") == str(pr.get("at")) and ap.get("rc") == 0
+            if applied and not pr.get("config_moved") and self.plan_tool_moved():
+                # 1.1.3 (RANKS-5): what that plan held is applied: only an update since, which often changes nothing
+                return (1, "warn", "1 step to do: Optimizearr or its rank data changed since your last Apply, so run "
+                        "plan again (often there is nothing to apply)", "/changes")
             if pr.get("config_moved") or self.plan_tool_moved():
                 return 1, "warn", "1 step to do: the plan is out of date, so run plan and Apply", "/changes"
             m = re.search(r"\b([1-9]\d*) change\(s\) planned", str(pr.get("changes") or ""))
-            ap = self.apply_result or {}
-            applied = str(ap.get("plan") or "") == str(pr.get("at")) and ap.get("rc") == 0
             if m and not applied and not plan_of_discarded(edits, pr, tool_moved=False):
                 return (_int(m.group(1)), "warn", plural(_int(m.group(1)), "change") + " planned, not applied yet: "
                         "the plan's summary on Changes lists them", "/changes")
         au = self.after_update()
         if au and au.get("plan"):
-            return 1, "warn", f"1 step to do: updated to {arrtool.VERSION}, so run plan and Apply", "/changes"
+            return 1, "warn", (f"1 step to do: updated to {arrtool.VERSION}, so run plan, then Apply if it "
+                                "finds changes"), "/changes"
         return None
 
     def run_plan(self):
@@ -9986,7 +9998,10 @@ class Service:
                                      if c.get("mode") == "tiered" and isinstance(c.get("score_profiles"), list)
                                      else [],
                                      "live": live if isinstance(live, dict) else None, "want": want, "staged": staged,
-                                     "before_apply": bool(out["before_apply"])})
+                                     "before_apply": bool(out["before_apply"]),
+                                     # 1.1.3 (RANKS-3): the plan's own merges, done before it looks for a cutoff
+                                     "merges": profile_merges(pend[n] if pend is not None and
+                                                              isinstance(pend.get(n), dict) else c)})
             # 1.1.2 (owner decision 3): the library's score thresholds: the defaults, the config's own and (when it
             # differs) the staged one; th_default None: this tool never sets them in this library
             lb_ = out["libraries"][-1]

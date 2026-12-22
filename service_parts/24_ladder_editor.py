@@ -479,6 +479,99 @@ def _ladder_copy_cols(R, b, cfg, rows):
     return out[:3]
 
 
+# the staged kinds that set a rank's score: a place, a score of the owner's own, their own rank
+LADDER_RANK_EDITS = ("place", "score", "ctier")
+# the routes that stage one (each says a rank it takes under the line where upgrades stop)
+LADDER_DROP_POSTS = (RANK_PLACE_POST, RANK_ORDER_POST, CTIER_POST, LEGACY_POST, LEGACY_STEP_POST, "/changes/score")
+
+
+def ladder_drops(base, after, lib, live=()):
+    """1.1.3 (RANKS-1): the ranks of one Managed library that model `after` scores lower than model `base`, from at or
+    above a profile's until score to under it: that profile was done with their files, and now they are upgrade
+    targets. Each copy is compared by its own scores and its own until score; a profile that never upgrades has no
+    line. -> [{lib, cf, key, name, was, now, until, profiles, keeps, tie}], best first. keeps: some of its profiles never
+    upgrade; tie: (the rank that now stands at or above it, its name) when that rank can take the same level instead"""
+    b, a = arrtool.Builder(base, lib), arrtool.Builder(after, lib)
+    R, Ra, d = b.build(), a.build(), base.d_for(lib)
+    was_p = {p["name"]: p for p in _ladder_profiles(R, b, d, b.cfg, live)}
+    now_p = _ladder_profiles(Ra, a, after.d_for(lib), a.cfg, live)
+    rows = [r for r in organizer_rows(d, R, b.cfg, None) if r["kind"] != "none"]
+    num = (lambda x: isinstance(x, int) and not isinstance(x, bool))
+    memo = {}
+
+    def scores(side, bb, RR, copy_):
+        if (side, copy_) not in memo:
+            memo[side, copy_] = (bb.variant_scores(RR, copy_)[0] if copy_ else None) or RR["scores"]
+        return memo[side, copy_]
+    out = collections.OrderedDict()
+    for p in now_p:
+        q = was_p.get(p["name"]) or {}
+        if p.get("never") or q.get("never") or not num(p.get("until")) or not num(q.get("until")):
+            continue
+        s0, s1 = scores(0, b, R, p.get("copy")), scores(1, a, Ra, p.get("copy"))
+        for r in rows:
+            x, y = s0.get(r["cf"]), s1.get(r["cf"])
+            if num(x) and num(y) and y < x and x >= q["until"] and y < p["until"]:
+                out.setdefault((r["cf"], x, y, p["until"]), dict(
+                    lib=lib, cf=r["cf"], key=r["key"], name=re.sub(r"\s*\([^()]*\)\Z", "", r["name"]) or r["name"],
+                    was=x, now=y, until=p["until"], profiles=[], keeps=any(z.get("never") for z in now_p),
+                    tie=None))["profiles"].append(p["name"])
+    for x in out.values():
+        if x["key"] not in R["tier_cf"]:
+            continue
+        for r in rows:
+            up = Ra["scores"].get(r["cf"])
+            if r["kind"] == "rank" and r["cf"] != x["cf"] and num(up) and r["score"] < R["scores"][x["cf"]] <= up and any(
+                    t.startswith("with:") and sc == R["scores"][x["cf"]]
+                    for t, _, sc in rank_place_options(base, lib, r["key"])):
+                x["tie"] = (r["key"], re.sub(r"\s*\([^()]*\)\Z", "", r["name"]) or r["name"])
+                break
+    return sorted(out.values(), key=lambda x: -x["was"])
+
+
+def ladder_staged_drops(svc, model, edits):
+    """ladder_drops of every library with a staged rank score, the live config against the staged one ([] when either
+    doesn't build: the page says so on its own)"""
+    libs = [n for n in dict.fromkeys(e.get("instance") for e in edits or () if isinstance(e, dict)
+                                     and e.get("kind") in LADDER_RANK_EDITS)
+            if (model.c["instances"].get(n) or {}).get("mode") == "tiered"]
+    if not libs:
+        return []
+    out = []
+    try:
+        after, fl = svc._staged_model(edits), svc.report("fleet")
+        for n in libs:
+            out += ladder_drops(model, after, n, _ladder_live_profiles(fl, n))
+    except (arrtool.Abort, OSError, KeyError, TypeError, ValueError, AttributeError):
+        return out
+    return out
+
+
+def ladder_drop_words(x, files=None):
+    """one ladder_drops row in plain words. files: how many files stand on that rank, when they are counted"""
+    who = ", ".join(p if p.startswith("every profile") else f"“{p}”" for p in x["profiles"][:3]) + (f" and {len(x['profiles']) - 3} more"
+                                                            if len(x["profiles"]) > 3 else "")
+    has = isinstance(files, int) and not isinstance(files, bool)
+    what = ("No file stands on it now, but one that does later is an upgrade target." if files == 0 and has else
+            f"After Apply its {plural(files, 'file')} {'is an upgrade target' if files == 1 else 'are upgrade targets'}: "
+            f"{'it' if files == 1 else 'they'} can be searched for and downloaded again." if has else
+            "After Apply its files are upgrade targets: they can be searched for and downloaded again.")
+    return (f"{x['name']} drops from {fmt_n(x['was'])} to {fmt_n(x['now'])} in {x['lib']}, under the line where upgrades "
+            f"stop ({fmt_n(x['until'])} in {who}). {what}"
+            + (" Files in a profile that never upgrades stay." if x.get("keeps") and files != 0 else "")
+            + (f" To avoid it, unstage this move and pick “same level as {x['name']}” in {x['tie'][1]}'s move to… list: "
+               "both then have the same score, and neither replaces the other." if x.get("tie") else ""))
+
+
+def ladder_drops_said(svc, before):
+    """after a stage press: "\\nCareful: …" for each rank it (and nothing staged earlier: before) took under a line
+    where upgrades stop, at most three; "" for none. A warning only: the change is staged"""
+    got = ladder_staged_drops(svc, svc.load_model(), svc.pending_edits())
+    new = [x for x in got if x not in before]
+    return "".join("\nCareful: " + ladder_drop_words(x) for x in new[:3]) + (
+        f"\nCareful: {plural(len(new) - 3, 'more rank')} the same way: the Ladder's Staged list names each." if len(new) > 3 else "")
+
+
 def _ladder_compute(svc, model, lib):
     """the Ladder's data for one Managed library, offline and without scoring a file: rows (live and staged), where
     each score comes from, the places each row may take, the cutoff lines, the profiles' thresholds, the copies that
@@ -534,6 +627,7 @@ def _ladder_compute(svc, model, lib):
             "copies": _ladder_copy_cols(Rs, bs, bs.cfg, rows),
             "own_add": own_add, "add_badges": ladder_add_badges(d, own_add),
             "staged": staged is not None, "stage_error": stage_err,
+            "drops": ladder_staged_drops(svc, model, svc.pending_edits()) if staged is not None else [],
             "fleet_at": (fl_ or {}).get("at"), "planned": bool((svc.plan_result or {}).get("file"))}
 
 
@@ -576,6 +670,16 @@ def ladder_preview(svc, lib, keys, to, every=False):
     m = svc._staged_model(edits) if edits else model
     plan = ladder_order_libraries(svc, m, lib, keys, to, every)
     out["libs"] = [(n, len(ed), why) for n, ed, _, why in plan]
+    # 1.1.3 (RANKS-1): said before it is staged too
+    new = [e for _, ed, _, _ in plan for e in ed]
+    if new:
+        try:
+            ks = {svc._edit_key(e) for e in new}
+            after = svc._staged_model([e for e in edits if svc._edit_key(e) not in ks] + new)
+            fl = svc.report("fleet")
+            out["drops"] = [x for n, ed, _, _ in plan if ed for x in ladder_drops(m, after, n, _ladder_live_profiles(fl, n))]
+        except (arrtool.Abort, OSError, KeyError, TypeError, ValueError):
+            pass                                  # staging checks it again and says why
     fin = next((f for n, ed, f, _ in plan if n == lib and ed), {})
     if fin:
         info = ladder_levels(m, lib)
@@ -1183,9 +1287,11 @@ def _ladder_preview_html(v):
         fields["every"] = "1"
     stage = (post_form(RANK_ORDER_POST, fields, "Stage this move", "pri",
                      aria="Stage this move: it joins the Staged list") if go else "")
+    drops = pv.get("drops") or []
     return (f"<section id=lprev class=lprev aria-label='Move preview'><h2>Preview: {_e(lib)} after this move</h2>"
             f"<ol class=lplist>{''.join(lis)}</ol>{line}"
-            + sk
+            + sk + "".join(_ladder_drop_html(dict(x, tie=None), v) for x in drops[:6])
+            + (f"<p class=mut>And {_e(plural(len(drops) - 6, 'more rank'))} the same way.</p>" if len(drops) > 6 else "")
             + f"<div class=btnrow>{stage} {back}</div><p class=mut>Staging only: nothing reaches "
               f"{_e(arr_word(lib))} until you plan and Apply on Changes.</p></section>")
 
@@ -1235,6 +1341,15 @@ def _ladder_adds(v):
             + (" (LQ = low quality)" if lq else "") + f".</p><ul class=ladd>{''.join(lis)}</ul></section>")
 
 
+def _ladder_drop_html(x, v):
+    """1.1.3 (RANKS-1): one rank a staged change takes under the line where upgrades stop; its files counted only for
+    the ladder shown, once they are"""
+    fl = v.get("files") or {}
+    n = (fl.get("labels") or {}).get(x["cf"], 0) if x["lib"] == v.get("library") and fl.get("total") and \
+        not fl.get("now_counting") and not fl.get("count_error") else None
+    return f"<p class='warn ldrop'><b>Careful:</b> {_e(ladder_drop_words(x, n))}</p>"
+
+
 def _ladder_staged(v):
     """the staged changes, every library, this one first: each with its own Unstage (/changes/remove, back here), and
     one link on to Changes to plan them"""
@@ -1266,7 +1381,7 @@ def _ladder_staged(v):
                        + post_form("/changes/remove", dict({"index": i, "back": LADDER_BACK, "lib": lib or ""},
                                                            **({"digest": dg} if dg else {})), "Unstage",
                                    "small", aria=f"Unstage: {w[:80]}") + "</li>")
-        out.append("</ul>")
+        out.append("</ul>" + "".join(_ladder_drop_html(x, v) for x in v.get("drops") or () if x["lib"] == inst))
     out.append(f"<div class=lrun>{staged_run_plan_html(state=v.get('plan_state'))}</div><p class=mut>Nothing reaches Radarr or Sonarr until you plan and "
                "Apply on Changes.</p></aside>")
     return "".join(out)
@@ -1399,14 +1514,17 @@ def render_ladder(v, note="", err="", row=None, at=None):
 # a GET (ladder_move_href), and nothing is staged until the owner presses Stage on the Ladder.
 LADDER_MOVE_ID = "lmove"
 LADDER_GROUPS_SHOWN = 60                  # chips a rank shows under Release groups by rank
+LADDER_EVERY = "*"                        # library=* in the Ladder's address: the move form starts on every library
 LADDER_SHIPPED_WORDS = "this version's rank (takes your move out)"
 
 
 def ladder_move_href(group=None, tier=None, lib=None, library=None):
     """the Ladder's Move a release group form, filled in: group, the rank to move it to (a What if rank, or
-    RANK_SHIPPED to take a move of yours out), lib (the ladder shown) and library (the move for that library only;
-    none: every library). A GET: it stages nothing"""
-    return page_url(LADDER_PATH, lib=lib or library or None, group=group or None, tier=tier or None,
+    RANK_SHIPPED to take a move of yours out), lib (the ladder shown) and library (the move for that library only,
+    LADDER_EVERY for every library; none: the ladder shown, 1.1.3 RANKS-6, and with no ladder named either, every
+    library). A GET: it stages nothing"""
+    own = library if library != LADDER_EVERY else None
+    return page_url(LADDER_PATH, lib=lib or own or None, group=group or None, tier=tier or None,
                     library=library or None) + "#" + LADDER_MOVE_ID
 
 
@@ -1438,8 +1556,10 @@ def ladder_move_view(svc, q, lib, rows=None):
     t = t if t in every or t == arrtool.RANK_SHIPPED else ""
     if t and t in every and t not in tiers:
         tiers = rank_order(tiers + [t])    # a link that names another library's rank keeps it picked
-    one = str(q.get("library") or "")
-    one = one if one in libs else ""
+    # 1.1.3 (RANKS-6): the form starts on this page's library, as every control on its rows does; "every library" is a
+    # choice, kept in the address after a stage. A link that names a group but no ladder means every library
+    one = str(q.get("library") or (LADDER_EVERY if (g or t) and not q.get("lib") else lib) or "")
+    one = one if one in libs else "" if one == LADDER_EVERY or lib not in libs else lib
     try:
         rows = (svc.tier_ladder(lib) or {}).get("rows") or []
     except (arrtool.Abort, OSError, ValueError, KeyError, TypeError):
@@ -1473,15 +1593,15 @@ def _ladder_move(v, flash=""):
              f"{' selected' if shipped else ''}>{_e(LADDER_SHIPPED_WORDS)}</option></optgroup>")
     form = ("<form class=frow method=post action='/changes/move'>"
             f"<input type=hidden name=back value='{LADDER_BACK}'><input type=hidden name=lib value='{_e(lib)}'>"
-            "<b>Move a group</b><span class=ctl><input name=group required maxlength=40 pattern='[A-Za-z0-9._+-]+' "
+            "<b>Move a group</b><span class=ctl><input name=group required maxlength=40 pattern='[A-Za-z0-9._+\\-]+' "
             f"placeholder='release group' aria-label='release group' value='{_e(m['group'])}'><label class=lmto>"
             f"<span class=mut>to</span><select name=tier required aria-label='rank (best first)'>{opts}</select></label>"
-            f"{whatif_lib_select(m['libs'], m['one'], name='library')}</span>"
+            f"{whatif_lib_select(m['libs'], m['one'], name='library', here=lib)}</span>"
             "<button class=pri aria-label='Stage the group move'>Stage move</button></form>")
     out = [f"<section id={LADDER_MOVE_ID} class=lmove aria-label='Move a release group'><h2>Move a release group</h2>",
            flash,
-           "<p class=mut>Gives one release group a new rank: in every library, or in one library only (that "
-           "library's move wins there). It joins the Staged list. Nothing reaches the apps until you plan and Apply."
+           f"<p class=mut>Gives one release group a new rank: in {_e(lib)} only, or in every library (one "
+           "library's own move wins there). It joins the Staged list. Nothing reaches the apps until you plan and Apply."
            "</p>", form]
     if m["group"] and m["tier"] and not shipped:
         out.append(f"<p class=mut><a href='{_e(page_url('/what-if', group=m['group'], tier=m['tier'], lib=m['one'] or None))}'>"
@@ -1489,7 +1609,7 @@ def _ladder_move(v, flash=""):
     if m["groups"]:
         items = []
         for tier, cf, gs in m["groups"]:
-            chips = "".join(f"<a class=chip href='{_e(ladder_move_href(g, lib=lib, library=m['one'] or None))}' "
+            chips = "".join(f"<a class=chip href='{_e(ladder_move_href(g, lib=lib, library=m['one'] or LADDER_EVERY))}' "
                             f"title='Move {_e(g)} to another rank'>{_e(g)}</a>" for g in gs[:LADDER_GROUPS_SHOWN])
             more = (f" <span class=mut>and {_e(plural(len(gs) - LADDER_GROUPS_SHOWN, 'more group'))}: type one "
                     "above</span>" if len(gs) > LADDER_GROUPS_SHOWN else "")

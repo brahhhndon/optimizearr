@@ -322,7 +322,7 @@ class UpdateStep(Base):
         svc = self.svc
         svc.ver_changed_at = S.iso(self.clock())
         self.assertTrue(svc.after_update()["plan"])
-        self.assertIn("so run plan and Apply", svc.changes_badge()[2])
+        self.assertIn("so run plan, then Apply if it finds changes", svc.changes_badge()[2])
         self.clock.advance(minutes=5)
         svc.plan_result = {"at": S.iso(self.clock()), "rc": 0, "file": "p.json", "edits": []}
         svc.plan_nothing_left = lambda: True
