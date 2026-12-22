@@ -214,7 +214,7 @@ class WeeklyAsStatus(C.ServiceBase):
         h = S.render_weekly(d)
         dec = d["needs_split"]["decide"]
         self.assertIn(f"<span>Needs you</span><b>{2 + 124 + dec:,}</b><small>2 broken now, 124 more problems, "
-                      f"{dec:,} to decide</small>", h)
+                      f"{S.decide_words(dec)}</small>", h)
 
     def test_status_and_weekly_agree(self):
         svc = self.service(jobs={})

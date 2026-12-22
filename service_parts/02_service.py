@@ -13098,7 +13098,7 @@ class Service:
                 "x265 not checked (every library is Read only)" if ro and not managed else "no audit history yet")
         head += (f" · {plural(cnt.get('up', 0), 'upgrade')} in {up_days} days"
                  + (f" · {split_words((broken, more))}" if broken or more else " · no problems")
-                 + f" · {decide} to decide")
+                 + f" · {decide_words(decide)}")
         return {"week": f"{y}-W{w:02d}", "at": iso(now), "headline": head, "x265_pct": share, "x265_pct_4w": then,
                 "libraries": libs, "not_checked": ro, "needs_you": needs, "needs_areas": needs_areas, "to_fix": fixc,
                 "needs_split": {"broken": broken, "problems": more, "decide": decide},

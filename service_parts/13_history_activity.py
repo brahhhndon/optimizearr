@@ -394,7 +394,7 @@ def render_weekly(d, ago=0):
                 n_b, n_m, n_d = _int(sp.get("broken")), _int(sp.get("problems")), _int(sp.get("decide"))
                 sub = ", ".join(([f"{n_b:,} broken now"] if n_b else []) + (
                     [plural(n_m, "more problem") if n_b else plural(n_m, "problem")] if n_m or not n_b else [])
-                    + [f"{n_d:,} to decide"])
+                    + [decide_words(n_d)])
                 need_n = n_b + n_m + n_d
             else:
                 # R2-E (S10-07): the lists from before the update left out of To decide, as Status does
@@ -402,7 +402,7 @@ def render_weekly(d, ago=0):
                 old_ = d.get("old_decide_areas") if isinstance(d.get("old_decide_areas"), list) else ()
                 dec_ = decide_count(d.get("to_fix") if isinstance(d.get("to_fix"), dict) else {}, old_)
                 need_n = ftc["problems"] + dec_
-                sub = f"{plural(ftc['problems'], 'problem')}, {dec_:,} to decide"
+                sub = f"{plural(ftc['problems'], 'problem')}, {decide_words(dec_)}"
             tiles += [(f"Upgrades, {_int(d.get('upgrades_days')) or 30} days", f"{ups:,}", "better copies imported"),
                       ("Needs you", f"{need_n:,}", sub)]
         out.append("<div class='wtop wkly'>" + arc_gauge(share, "x265 share", f"{share}%" if share is not None else None,

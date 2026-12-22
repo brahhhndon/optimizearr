@@ -59,7 +59,7 @@ class OneList(unittest.TestCase):
         self.assertIn("<b><a class=vlk href='/fix?tab=problems#problem'><span class=nw><em>1</em> broken now</span>"
                       "</a></b> <span class=vsub><span class=nw><span class=vdot>· </span><a class=vlk "
                       "href='/fix?tab=problems'>3 more problems</a></span> <span class=nw><span class=vdot>· </span>"
-                      "<a class=vlk href='/fix?tab=suggestions#to-decide'>3 to decide</a></span> <span class=nw>"
+                      "<a class=vlk href='/fix?tab=suggestions#to-decide'>3 lists to decide</a></span> <span class=nw>"
                       "<span class=vdot>· </span><a class=vlk href='/changes#plan'>2 changes staged</a></span></span>",
                       h)
         self.assertLess(h.index("Broken now"), h.index("Plan and apply"))

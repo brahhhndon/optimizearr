@@ -143,7 +143,7 @@ class ServiceFlows(C.ServiceBase):
              "needs_you": ["a: 1", "b: 9"], "to_fix": {"problem": 1, "storage": 9}, "robots": ["x"] * 6}
         h = S.render_weekly(d)
         # 1.1.2 (decision 6): a list to decide counts once, whatever its rows
-        self.assertIn("<span>Needs you</span><b>2</b><small>1 problem, 1 to decide</small>", h)
+        self.assertIn("<span>Needs you</span><b>2</b><small>1 problem, 1 list to decide</small>", h)
         self.assertNotIn("things the jobs did", h)
 
     def test_searches_24h_agree_with_tasks(self):

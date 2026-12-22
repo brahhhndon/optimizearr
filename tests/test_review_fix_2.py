@@ -51,11 +51,16 @@ class ThemeSwitch(unittest.TestCase):
         self.assertIn("return `${THEME_SHORT[settingsTheme]} (Settings)`;", mod)
         self.assertIn("setText(short, themeShort(want, settings));", mod)
 
-    def test_the_word_shows_on_a_wide_screen_only(self):
+    def test_the_switch_is_an_icon_at_every_width(self):
+        # live review core-18 (the owner's call 2026-12-21): an icon button with a hover label at every width
         c = css("22-review-features.css")
         self.assertIn("header.top .hl form.thm>button.thm>span.thw{display:none}", c)
-        wide = re.search(r"@media \(min-width:1100px\)\{header\.top \.hl form\.thm.*", c).group(0)
-        self.assertIn("span.thw{display:inline", wide)
+        self.assertNotRegex(S.CSS, r"span\.thw\{[^}]*display:inline")
+        self.assertNotRegex(S.CSS, r"button\.thm\{[^}]*width:auto")
+        h = S.theme_switch_html("settings", "/", "dark")
+        self.assertIn("title='Theme: Settings&#x27; theme. Switch to light (this browser only)'", h)
+        self.assertIn("aria-label='Theme: Settings&#x27; theme. Switch to light (this browser only)'", h)
+        self.assertIn("<form class=thm method=post", h)                    # still a form: works with script off
         # the phone keeps its 40 px icon (the owner's answer): the 760 px rules of 20-header-theme.css still apply
         self.assertIn("header.top .hl form.thm>button.thm{display:flex;width:40px;height:40px;", S.CSS)
 

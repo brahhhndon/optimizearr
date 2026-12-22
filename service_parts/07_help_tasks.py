@@ -1888,6 +1888,17 @@ def decide_count(counts, old=()):
     return len(decide_areas(counts, old))
 
 
+def decide_noun(n):
+    """the words after the "to decide" number: it counts lists, never rows (live review core-18, the owner's call
+    2026-12-21: "17 to decide" beside "72 problems" read as 17 things)"""
+    return f"{'list' if _int(n) == 1 else 'lists'} to decide"
+
+
+def decide_words(n):
+    """"1 list to decide", "17 lists to decide": every place that says the to decide number"""
+    return f"{_int(n):,} {decide_noun(n)}"
+
+
 def decide_by_tab(counts, old=()):
     """decide_areas counted by tab: {"suggestions": n, "storage": n}"""
     out = {t: 0 for t in DECIDE_TABS}
@@ -2363,7 +2374,7 @@ def needs_you_html(st, hide=False):
     dec_href = counts.get("decide_href") or "/fix?tab=suggestions#to-decide"
     parts = ([(f"{len(red)} broken now", STATUS_HREF_BROKEN)] if red else []) + (
         [(plural(n_more, "more problem") if red else plural(n_more, "problem"), STATUS_HREF_PROBLEMS)]
-        if n_more else []) + ([(f"{n_dec} to decide", dec_href)] if n_dec else []) + (
+        if n_more else []) + ([(decide_words(n_dec), dec_href)] if n_dec else []) + (
         [(f"{plural(staged, 'change')} staged", STATUS_HREF_STAGED)] if staged else [])
     if red:
         cls = "bad"
@@ -2377,7 +2388,7 @@ def needs_you_html(st, hide=False):
                    (f" <span class=vsub>{_nw_join_links(parts[1:])}</span>" if parts[1:] else ""))
     elif n_dec:
         cls = "warn"
-        verdict = (f"<b>{_vlink(dec_href, f'<span class=nw><em>{n_dec}</em> to decide</span>')}</b> <span class=vsub>"
+        verdict = (f"<b>{_vlink(dec_href, f'<span class=nw><em>{n_dec:,}</em> {decide_noun(n_dec)}</span>')}</b> <span class=vsub>"
                    "Nothing is broken."
                    + (f" · <span class=nw>{_vlink(STATUS_HREF_STAGED, _e(plural(staged, 'change')) + ' staged')}</span>"
                       if staged else "") + "</span>")

@@ -5,6 +5,9 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **"17 lists to decide"** (live review core-18, the owner's call): Status' headline, To fix, Weekly and the weekly
+  report say the to decide number counts lists, so it no longer reads as 17 things beside "72 problems"; the header's
+  theme switch is its icon at every width, its words a hover label.
 - **Each safety check names its own reason** (live re-check): Unraid's "disk clear is running" and "disk rebuild is
   running" are the parity check's readings, not the free disk space check's, so Tasks, Status, Setup and a library's
   Upgrade search all name parity, and Setup says each reason once.

@@ -37,7 +37,7 @@ class Verdict(unittest.TestCase):
         # 1.1.2 (decision 6): one line of counts, each a link; to decide counts lists (newgroups, hdr)
         self.assertIn("<b><a class=vlk href='/fix?tab=problems'><span class=nw><em>3</em> problems</span></a></b> "
                       "<span class=vsub><span class=nw><span class=vdot>· </span><a class=vlk "
-                      "href='/fix?tab=suggestions#to-decide'>2 to decide</a></span> <span class=nw><span class=vdot>· "
+                      "href='/fix?tab=suggestions#to-decide'>2 lists to decide</a></span> <span class=nw><span class=vdot>· "
                       "</span><a class=vlk href='/changes#plan'>1 change staged</a></span>", h)
         self.assertNotIn("Nothing is broken", h)                     # only when Problems is 0
         self.assertNotIn("<a href='/fix?area=queue'>Downloads that need you</a>", h)
@@ -47,7 +47,7 @@ class Verdict(unittest.TestCase):
         self.assertLess(h.index("problems"), h.index("to decide"))
         self.assertLess(h.index("to decide"), h.index("Plan and apply"))
         ideas = S.needs_you_html(status(to_fix={"hdr": 3}))
-        self.assertIn("<span class=nw><em>1</em> to decide</span></a></b> <span class=vsub>Nothing is broken.", ideas)
+        self.assertIn("<span class=nw><em>1</em> list to decide</span></a></b> <span class=vsub>Nothing is broken.", ideas)
         self.assertIn("<li class=th>Next step</li>", h)                   # 1.1.2: the problems are To fix's list
         one = S.needs_you_html(status(pending_changes=1))
         self.assertIn("<section class='needs hero info haslist'>", one)

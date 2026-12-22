@@ -121,7 +121,7 @@ class WeeklyDecideIsStatus(B1.Base):
         # the page's fallback (no split) leaves them out too
         d = dict(w, needs_split=None)
         h = S.render_weekly(d)
-        self.assertIn("2 to decide", h)
+        self.assertIn("2 lists to decide", h)
 
 
 class Words(unittest.TestCase):

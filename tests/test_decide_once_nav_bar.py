@@ -1,7 +1,7 @@
 """1.1.2, the owner's decisions of 2026-12-21:
 
 6. "to decide" counts each Suggestions or Storage list once (never its rows), and Status' Problems section is one
-   line ("2 broken now · 124 more problems · 20 to decide"), each part a link to its place on To fix. The sidebar
+   line ("2 broken now · 124 more problems · 20 lists to decide"), each part a link to its place on To fix. The sidebar
    badge, Status and To fix say the same numbers on the big demo (make.py --unraid --big).
 14. Below 1024 px the main pages sit in a bar of their own: a bottom bar on a phone, an icon rail on a tablet, with
    icons, short words and the sidebar's badges; More opens the whole menu (the menu's own tick box, no script)."""
@@ -55,7 +55,7 @@ class TestDecideCount(unittest.TestCase):
 
     def test_fix_decide_line(self):
         h = S.fix_decide_line({"hdr": 5, "unmonitored": 400, "storage": 7})
-        self.assertIn("id=to-decide data-count-decide='3'><b>3 to decide</b>", h)
+        self.assertIn("id=to-decide data-count-decide='3'><b>3 lists to decide</b>", h)
         self.assertIn("2 lists on Suggestions and 1 list on Storage ideas", h)
         self.assertEqual(S.fix_decide_line({"loops": 3}), "")
         self.assertIn("in what this filter shows", S.fix_decide_line({"hdr": 1}, filtered=True))
@@ -68,7 +68,7 @@ class TestStatusOneLine(unittest.TestCase):
         h = S.needs_you_html(st)
         self.assertIn("data-count-problems='110' data-count-decide='3'", h)
         self.assertIn("<a class=vlk href='/fix?tab=problems'><span class=nw><em>110</em> problems</span></a>", h)
-        self.assertIn("<a class=vlk href='/fix?tab=suggestions#to-decide'>3 to decide</a>", h)
+        self.assertIn("<a class=vlk href='/fix?tab=suggestions#to-decide'>3 lists to decide</a>", h)
         self.assertIn("<a class=vlk href='/changes#plan'>2 changes staged</a>", h)
         # the per-area tiles and the To decide tiles are To fix's own now (Round 6's "Status keeps Problems" reversed)
         for gone in ("li class='th prob'>Problems", "dec prob", "dec tdc", "To decide <b>", "class=hgo"):
@@ -153,7 +153,7 @@ class TestBigDemoAgrees(unittest.TestCase):
         # To decide: Status' number is the line on To fix's Suggestions and Storage tabs
         for p in ("/fix?tab=suggestions", "/fix?tab=storage"):
             self.assertEqual(_count(self.pages[p], r"<p class='mut fxdec'", "decide"), dec, p)
-        self.assertIn(f"{dec} to decide</a>", home)
+        self.assertIn(f"{S.decide_words(dec)}</a>", home)
 
     def test_decide_is_one_per_list(self):
         # every Suggestions and Storage section chip that counts (not the lists from before the update) is one

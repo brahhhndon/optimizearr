@@ -225,11 +225,11 @@ class StatusTriage(unittest.TestCase):
         h = S.needs_you_html(status(to_fix={"queue": 2, "misscored": 1, "hdr": 3}, strip={"x265_pct": 75.0}))
         # 1.1.2 (decision 6): the verdict's counts are the links (one line), no button row under them
         self.assertIn("<a class=vlk href='/fix?tab=problems'><span class=nw><em>3</em> problems</span></a>", h)
-        self.assertIn("<a class=vlk href='/fix?tab=suggestions#to-decide'>1 to decide</a>", h)
+        self.assertIn("<a class=vlk href='/fix?tab=suggestions#to-decide'>1 list to decide</a>", h)
         self.assertNotIn("class=hgo", h)
         self.assertNotIn("class='gauge", h)
         ideas = S.needs_you_html(status(to_fix={"hdr": 3}))
-        self.assertIn("<a class=vlk href='/fix?tab=suggestions#to-decide'><span class=nw><em>1</em> to decide</span>",
+        self.assertIn("<a class=vlk href='/fix?tab=suggestions#to-decide'><span class=nw><em>1</em> list to decide</span>",
                       ideas)
         self.assertNotIn("Review", ideas)
         self.assertNotIn("class=hgo", S.needs_you_html(status()))
