@@ -260,6 +260,9 @@ Fix what it finds. A layout that is right as it is goes into its `ALLOWLIST` wit
 `wall` is fixed by breaking the list into rows or a fold, not by allowlisting it; only help prose a reader opens on
 purpose (a job's More fold) is allowlisted.
 
+The `hidden` rule: at a phone width and at 768 px, a list row the page takes off (Hide in place sets `hidden`, the
+instant filter adds `qk-off`) must leave the screen. A card rule that gives a row a `display` of its own can undo that.
+
 The crowding rules: `midword` (a release or file name in a table cell broken in the middle of a word, where neither
 side of the break is a space, a separator such as `.` `-` `_` `/`, a bracket, a comma, a colon or a quote), `pill` (a
 pill or chip whose words wrap onto a second line) and `tall` (a table cell's text block on more than three lines at

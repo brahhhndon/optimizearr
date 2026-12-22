@@ -1194,6 +1194,36 @@ def rule_started(st, script_on=True):
     return []
 
 
+# 1.1.3 (U5-01): a row the page takes off the list must leave the screen. For every list row of <main>: hide it as an
+# in-place Hide does (hidden), then as the instant filter does (qk-off), and put it back. Nothing is sent. The answer:
+# [{sel, text, how}] for each kind of row still on show, one row per table shape
+HIDDEN_JS = r"""
+(() => {
+  const out = [], seen = new Set();
+  for (const el of document.querySelectorAll('main tr, main li')) {
+    const table = el.closest('table, ul, ol');
+    const kind = el.tagName.toLowerCase() + ' of ' + (table ? table.tagName.toLowerCase() : '') +
+                 (table && table.classList.length ? '.' + [...table.classList].join('.') : '');
+    if (seen.has(kind) || !el.getClientRects().length) continue;
+    const was = el.hidden, off = el.classList.contains('qk-off');
+    const say = how => { if (el.getClientRects().length && !seen.has(kind)) {
+      seen.add(kind); out.push({sel: kind, how, text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80)});
+    } };
+    el.hidden = true; say('hidden'); el.hidden = was;
+    if (el.tagName === 'TR') { el.classList.add('qk-off'); say('qk-off'); el.classList.toggle('qk-off', off); }
+  }
+  return out;
+})()"""
+HIDDEN_WIDTHS = (768,)          # looked at beside each phone width of the run (rule_hidden_rows)
+
+
+def rule_hidden_rows(rows, width):
+    """a row the page hid (Hide in place, the instant filter) that is still on show"""
+    return [{"rule": "hidden", "sel": r["sel"], "text": r["text"],
+             "detail": f"a row with {r['how']} is still on show at {width} px: Hide and the filter would seem to do "
+                       "nothing"} for r in rows or []]
+
+
 def rule_midword(m):
     """a name-like token broken mid-word in a table cell (one finding per cell)"""
     out, seen = [], set()
@@ -1355,6 +1385,22 @@ def measure(chrome, url, width, log, script_on=True):
     return found, links, status
 
 
+def hidden_rows(chrome, width):
+    """rule_hidden_rows on the page that is open, at a phone width and at HIDDEN_WIDTHS beside it (the widths the card
+    rules change a row's display at); the viewport goes back to width"""
+    if width >= 768:
+        return []
+    found = []
+    try:
+        for w in (width, *HIDDEN_WIDTHS):
+            if w != width:
+                chrome.viewport(w)
+            found += [dict(f, width=w) for f in rule_hidden_rows(chrome.evaluate(HIDDEN_JS), w)]
+    finally:
+        chrome.viewport(width)
+    return found
+
+
 def script_off_width(widths):
     """the one width of the script-off pass: SCRIPT_OFF_WIDTH when it is among widths, else the first"""
     return SCRIPT_OFF_WIDTH if SCRIPT_OFF_WIDTH in widths else widths[0]
@@ -1372,6 +1418,7 @@ def run_demo(chrome, demo, variant, widths, only, max_pages, log, script_off=Tru
                 log(f"[{variant} {width}] {key}")
                 for f in measure(chrome, demo.origin + key, width, log)[0]:
                     findings.append(dict(f, demo=variant, page=key, width=width, script="on"))
+                findings += [dict(f, demo=variant, page=key, script="on") for f in hidden_rows(chrome, width)]
             continue
         queue, seen, per_shape = collections.deque(["/"]), {"/"}, collections.Counter({shape("/"): 1})
         while queue:
@@ -1381,6 +1428,7 @@ def run_demo(chrome, demo, variant, widths, only, max_pages, log, script_off=Tru
             found, links, _ = measure(chrome, demo.origin + key, width, log)
             for f in found:
                 findings.append(dict(f, demo=variant, page=key, width=width, script="on"))
+            findings += [dict(f, demo=variant, page=key, script="on") for f in hidden_rows(chrome, width)]
             for link in links:
                 k, why = page_key(link, demo.origin)
                 if k is None:
