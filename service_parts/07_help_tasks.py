@@ -669,6 +669,37 @@ def report_findings(name, summary):
     return rx[1] if rx and rx[0].search(str(summary or "")) else None
 
 
+def findings_areas(name):
+    """the To fix areas a report job's findings are rows of (none: they are only on a page of their own)"""
+    if name in FIX_SOURCES:
+        return tuple(FIX_SOURCES[name])
+    if name == "trash-watch":
+        return ("trash",)
+    m = re.match(r"/fix\?area=([a-z0-9-]+)\Z", FINDINGS_LINK.get(name) or "")
+    return (m.group(1),) if m else ()
+
+
+def findings_counted(name, j, tally, apps=0, indexers=0):
+    """1.1.3 (OPS-6): where a report job's findings are already counted, so Status and Tasks don't count them a second
+    time: "fix" (rows on To fix, in its Problems or its lists to decide), "settled" (To fix has its rows, every one
+    hidden, staged or filed), "apps" (Apps' number) or "indexers" (Indexers' number); None when no other number holds
+    them. tally: fix_area_tally of every area ({} when To fix couldn't be read: then nothing is "counted")"""
+    summ = str((j or {}).get("summary") or "")
+    if name == "fleet":
+        return "apps" if _int(apps) or _int(indexers) else None
+    if name == "queue-clean" and re.search(r"\b[1-9]\d* (?:flagged|download\(s\) would be removed)", summ):
+        return None                                  # removals it only reports: on Queue alone
+    if name == "scorecard" and re.search(r"\b[1-9]\d* flagged Prowlarr", summ):
+        if not _int(indexers):
+            return None
+        if not re.search(r"\b[1-9]\d* LQ candidate", summ):
+            return "indexers"
+    rows = [(tally or {}).get(a) or {} for a in findings_areas(name)]
+    if any(_int(r.get("todo")) for r in rows):
+        return "fix"
+    return "settled" if any(_int(r.get("rows")) for r in rows) else None
+
+
 def needs_setup(j):
     """a job that stopped (exit 2) because a setting it needs isn't there yet: not a failure, a step to do. A media
     server's job that found no library picked on its card (it exits 0 having saved nothing) is one too"""
@@ -735,7 +766,17 @@ def job_pill(name, j, counts=None):
         # short and amber (V15): the full words are on hover and in the line under it (old_result_html)
         return "old", (f"<span class='pill p-warn nw' title='Not current: {_e(OLD_RESULT_WORDS[old])}. It runs again "
                        "on its own, or Check again now'>out of date</span>")
+    if kind == "findings" and j.get("counted"):
+        # 1.1.3 (OPS-6): it worked, and another number already counts what it found (Service.mark_counted)
+        href = {"apps": "/apps", "indexers": "/indexers"}.get(j["counted"]) or findings_href(name, j.get("summary"), counts)
+        return "counted", (f"<a class='pill p-mut' href='{_e(href)}' title='{_e(COUNTED_WHY[j['counted']])}'>done</a>")
     return kind, pill
+
+
+COUNTED_WHY = {"fix": "What it found is on To fix, and counted there",
+               "settled": "Nothing left to do: every row it added to To fix is hidden, staged or filed",
+               "apps": "What it found is on Apps, and counted there",
+               "indexers": "What it found is on Indexers, and counted there"}
 
 
 # a report job that found its app's block missing exits 0 with a JSON example: "usenet-audit needs a sab block: {…}"
@@ -795,7 +836,7 @@ def _job_pill(name, j, rc, counts=None):
 
 
 JOB_RANK = {"failed": 0, "running": 1, "queued": 1, "held": 2, "setup": 2, "findings": 3, "old": 3, "fixed": 3,
-            "waiting": 4, "ok": 4, "unchecked": 4, "never": 5, "presetup": 5}
+            "waiting": 4, "ok": 4, "counted": 4, "unchecked": 4, "never": 5, "presetup": 5}
 
 
 def run_now_cell(n, j, back=None, label="Run now", cls=""):
@@ -1350,6 +1391,8 @@ TASKS_TALLY = (("failed", "failing", "failing", "failed", True), ("running", "ru
                ("queued", "queued", "queued", "", True), ("setup", "needs setup", "need setup", "failed", True),
                ("fixed", "probably fixed", "probably fixed", "", True),
                ("findings", "with findings", "with findings", "findings", True), ("ok", "OK", "OK", "", False),
+               ("counted", "done, its results counted on another page", "done, their results counted on another page",
+                "", True),
                ("unchecked", "with nothing compared", "with nothing compared", "", True),
                ("waiting", "waiting for an app", "waiting for an app", "", True), ("held", "held", "held", "", True),
                ("presetup", "waits for setup", "wait for setup", "", False),
@@ -1471,7 +1514,7 @@ def report_todo_note(n, kind, j, counts=None):
     """1.1.2 (overnight review 14): the upgrade report counts every title it flagged ("163 titles looping or
     downgraded"); To fix lists only the ones still to do. When To fix holds fewer, one quiet line says which number is
     which, so Tasks and To fix don't seem to disagree. "" otherwise"""
-    if n != "upgrade-report" or kind != "findings" or counts is None:
+    if n != "upgrade-report" or kind not in ("findings", "counted") or counts is None:
         return ""
     m = REPORT_COUNT_RX[n][0].search(str((j or {}).get("summary") or ""))
     # its rows are To fix's Replaced with worse, or back and forth (FINDINGS_LINK: /fix?area=loops)
@@ -1493,7 +1536,8 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     for i, (n, j) in enumerate(jobs.items()):
         kind, pill = job_pill(n, j, fix_counts)
         miss = job_missing_app(n, configured)
-        if miss and kind in ("ok", "findings", "old", "setup", "fixed", "failed", "never", "waiting", "unchecked", "presetup"):
+        if miss and kind in ("ok", "findings", "counted", "old", "setup", "fixed", "failed", "never", "waiting",
+                             "unchecked", "presetup"):
             kind, pill = "waiting", waiting_pill(waiting_app_words(n))
         elif kind == "ok" and verify_changed(n, j):
             pill = verify_changed_pill(j)
@@ -1582,7 +1626,8 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
               "the writers.",
               "Writers: the jobs that can change something. Off: the jobs not turned on.",
               "Run all checks runs only the jobs that are on and only read, so its number is smaller.",
-              "Findings: the report found something to look at. The job itself worked."]
+              "Findings: the report found something to look at that no other number counts. The job itself worked.",
+              "Done: the report worked, and what it found is counted where you handle it (To fix, Apps or Indexers)."]
     if n_old:
         legend.append("Out of date: from before the update, the last Apply or a settings change. The Out of date "
                       "filter shows only those.")
@@ -1683,7 +1728,7 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
         html_, n = body(on, True, 6)
         if n:
             out.append(f"<details class=trest id=tasks-rest{'' if needs_n else ' open'}><summary>"
-                       f"{_e(plural(n, 'more job'))} on, nothing to look at</summary>"
+                       f"{_e(plural(n, 'more job'))} on, nothing to look at here</summary>"
                        f"<table class=tasks>{head}{html_}</table></details>")
         show = "off"
     if off:
@@ -2562,7 +2607,7 @@ def needs_you_html(st, hide=False):
     else:
         cls = "ok"
         day = st.get("sweep_day") or {}
-        ok = sum(1 for n, j in jobs.items() if j.get("enabled") and job_pill(n, j)[0] in ("ok", "findings"))
+        ok = sum(1 for n, j in jobs.items() if j.get("enabled") and job_pill(n, j)[0] in ("ok", "findings", "counted"))
         bits = ([f"{plural(ok, 'job')} OK"] if ok else []) + (
             [plural(_int(day.get("grabs")), "grab") + " in 24 h"] if _int(day.get("grabs")) else []) + (
             [f"{saved_words(strip['saved_gb_30d'])} saved in 30 days"] if strip.get("saved_gb_30d") else [])

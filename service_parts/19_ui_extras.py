@@ -3650,7 +3650,12 @@ def left_words(secs, known=True):
 
 BATCH_PILLS = {"waiting": "<span class='pill p-mut'>waiting</span>", "running": "<span class='pill p-run'>running</span>",
                "done": "<span class='pill p-ok'>done</span>", "failed": "<span class='pill p-bad'>failed</span>",
+               "findings": "<span class='pill p-warn'>findings</span>",
+               "needs setup": "<span class='pill p-find'>needs setup</span>",
                "not run": "<span class='pill p-mut'>not run</span>"}
+# a finished check's job_pill kind -> its state in the queue panel; every other kind is "done"
+BATCH_STATE_OF = {"failed": "failed", "findings": "findings", "old": "findings", "setup": "needs setup",
+                  "fixed": "needs setup"}
 
 
 def run_batch_head(rb):

@@ -5804,8 +5804,9 @@ class Service:
                 j = self.jobs.get(n) or {}
                 last = parse_iso(j.get("last"))
                 if last is not None and at is not None and last >= at:
-                    st = "done" if j.get("rc") in (0, None) or str(j.get("summary") or "").startswith("HELD") \
-                        else "failed"
+                    # 1.1.3 (OPS-3): the job's own result, as its row below says it: a check that exits 1 because it
+                    # found something isn't "failed"; one that crashed or ran out of time is
+                    st = BATCH_STATE_OF.get(job_pill(n, dict(j, running=False, queued=False))[0], "done")
                 else:
                     st = "not run"
                 out.append({"job": n, "state": st, "left": 0.0, "known": True, "rc": j.get("rc"),
@@ -15901,6 +15902,23 @@ class Service:
         with self.lock:
             return {n: self._job_view(n) for n in JOB_ORDER}
 
+    def mark_counted(self, jobs):
+        """1.1.3 (OPS-6): mark each job view whose findings another number already counts (findings_counted), so Status,
+        Tasks and Logs give it the same pill. -> jobs"""
+        found = [n for n, j in jobs.items() if isinstance(j, dict) and
+                 job_pill(n, dict(j, running=False, queued=False, counted=None))[0] == "findings"]
+        if not found:
+            return jobs
+        try:
+            tally = self.fix_area_tally(list(FIX_AREAS))
+            look = apps_look(self.report("fleet"), self.libs())
+            for n in found:
+                jobs[n]["counted"] = findings_counted(n, jobs[n], tally, len(look[0]), look[2])
+        except Exception:                    # noqa: BLE001  an odd report: they stay "Findings", never hidden
+            for n in found:
+                jobs[n]["counted"] = None
+        return jobs
+
     def job_brief(self, n):
         """an empty page's line about the job that fills it: None for a job this service doesn't know"""
         if n not in JOB_ARGS:
@@ -16451,6 +16469,7 @@ class Service:
                      "blocked": SECRET_RX.sub("[redacted]", str(sw.get("blocked") or "")),
                      "log": logs["sweep"]}
             sweep.update(self.sweep_progress())
+        self.mark_counted(jobs)
         ver = self.read_verified()
         st = {
             "now": iso(self.clock()),

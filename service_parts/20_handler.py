@@ -939,7 +939,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             job = q.get("job")
             return self._send(200, render_logs(self.service.state_dir, job if job in log_names() else None,
                                                level=q.get("level", ""), q=q.get("q", ""),
-                                               jobs=self.service.job_runs()),
+                                               jobs=self.service.mark_counted(self.service.job_runs())),
                               "text/html; charset=utf-8")
         if path == "/system/about":
             svc = self.service
