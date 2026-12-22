@@ -889,6 +889,11 @@ def journal_undo(name, path):
         return ["leaving-soon", "--undo", path]
     if name.startswith(("queue-", "import-as-", "actions-")):     # removals, imports and the page's commands
         return None
+    if SWEEP_RUN_JOURNAL_RX.match(name):
+        # the upgrade search's own journal holds only searches, refreshes and grabs (POSTs with no old value):
+        # undo-labels would find nothing in it, and a search can't be taken back (live review core-19). Its import
+        # repairs (sweep-repairs-…) and quality fixes (sweep-quality-…) keep their undo below
+        return None
     if name.startswith("cross-seed-"):          # only webhook calls asking cross-seed to look: nothing to undo
         return None
     if name.startswith("quality-undo-") or name.startswith("res-label-undo-"):
@@ -917,6 +922,7 @@ def read_json_or_none(path):
 
 
 ADDEDAT_JOURNAL_RX = re.compile(r"^plex-addedat-\d{8}-\d{6}\.jsonl\Z")
+SWEEP_RUN_JOURNAL_RX = re.compile(r"^sweep-\d{8}-\d{6}\.jsonl\Z")     # never sweep-repairs-… or sweep-quality-…
 
 
 def undo_spec(name):

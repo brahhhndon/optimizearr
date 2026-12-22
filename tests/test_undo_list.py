@@ -39,9 +39,10 @@ class UndoList(LE.Pages):
         jd = os.path.join(sd, "journals")
         os.makedirs(jd, exist_ok=True)
         # a run with its own Undo this run… (Set to 1080p…), and one with no undo (a queue removal)
-        for name in ("res-label-20261221-090000.jsonl", "queue-clean-20261219-080000.jsonl"):
+        for name, at in (("res-label-20261221-090000.jsonl", "2026-12-21T09:00:00"),
+                         ("queue-clean-20261219-080000.jsonl", "2026-12-19T08:00:05")):
             with open(os.path.join(jd, name), "w") as fh:
-                fh.write(json.dumps({"at": "2026-12-21T09:00:00", "method": "PUT", "instance": "radarr",
+                fh.write(json.dumps({"at": at, "method": "PUT", "instance": "radarr",
                                      "path": "/api/v3/moviefile/editor", "phase": "ok"}) + "\n")
         # a config backup a Settings save kept
         cb = os.path.join(sd, "config-backups")
@@ -129,16 +130,84 @@ class UndoList(LE.Pages):
         self.assertIn("<a href='/undo'>Every undo in one list → Undo</a>", h)
 
 
+class UpgradeSearchRuns(LE.Pages):
+    """live review core-19: an upgrade search run's journal (sweep-…) holds only searches, refreshes and grabs, so
+    undo-labels would put nothing back: no button, no command, "No undo" said plainly. Its import repairs and quality
+    fixes keep their own undo"""
+
+    def seed(self):
+        jd = os.path.join(self.svc.state_dir, "journals")
+        os.makedirs(jd, exist_ok=True)
+        rows = {"sweep-20261221-115300.jsonl": [
+                    {"at": "2026-12-21T11:53:01", "method": "POST", "instance": "radarr", "path": "/api/v3/command",
+                     "body": {"name": "MoviesSearch", "movieIds": [1]}, "old": None, "phase": "attempt"},
+                    {"at": "2026-12-21T13:40:00", "method": "POST", "instance": "radarr", "path": "/api/v3/command",
+                     "body": None, "old": None, "phase": "ok"}],
+                "sweep-repairs-20261221.jsonl": [
+                    {"at": "2026-12-21T11:54:00", "method": "PUT", "instance": "radarr",
+                     "path": "/api/v3/moviefile/7", "body": {"releaseGroup": "QxR"}, "old": {"releaseGroup": None},
+                     "phase": "ok"}],
+                "replace-label-20261220-232100.jsonl": [
+                    {"at": "2026-12-20T23:21:00", "method": "PUT", "instance": "radarr",
+                     "path": "/api/v3/moviefile/8", "body": {"releaseGroup": "LEGACYREPLACE"},
+                     "old": {"releaseGroup": "LEGACY264"}, "phase": "ok"}]}
+        for name, rs in rows.items():
+            with open(os.path.join(jd, name), "w") as fh:
+                fh.write("".join(json.dumps(r) + "\n" for r in rs))
+
+    def test_no_undo_for_searches(self):
+        self.assertIsNone(S.journal_undo("sweep-20261221-115300.jsonl", "/x/sweep-20261221-115300.jsonl"))
+        self.assertEqual(S.journal_undo("sweep-repairs-20261221.jsonl", "/x/j")[0], "undo-labels")
+        self.assertEqual(S.journal_undo("sweep-quality-20261221.jsonl", "/x/j")[0], "repair-quality")
+        self.seed()
+        got = {r["what"].split("</span>")[0]: r for r in S.undo_list_rows(self.svc) if r["kind"] == "Run"}
+        sw = next(r for k, r in got.items() if "sweep-20261221-115300" in k)
+        self.assertFalse(sw["has"])
+        import html
+        self.assertEqual(html.unescape(text(sw["undo"])), "No undo: a search can't be taken back. A download it "
+                                                          "started shows on Queue, where Remove… takes it out.")
+        self.assertNotIn("undo-labels", sw["undo"])
+        self.assertIn("Searches for better copies", sw["what"])
+        # its time is its last write (as the Activity log says), not the file name's start
+        self.assertEqual(sw["at"], "2026-12-21T13:40:00")
+        rep = next(r for k, r in got.items() if "sweep-repairs" in k)
+        self.assertIn("undo-labels", rep["undo"])
+        # the Activity log's Undo filter no longer lists the search run as undoable
+        h = self.req("GET", "/activity?kind=undo")[1].decode()
+        self.assertNotIn("undo-labels " + os.path.join(self.svc.state_dir, "journals", "sweep-20261221-115300"), h)
+
+    def test_low_score_run_is_explained(self):
+        self.seed()
+        h = self.req("GET", "/undo")[1].decode()
+        t = text(h)
+        self.assertIn("Low score for a new copy, Dec 20 23:21", t)
+        self.assertIn("Files given a low score so the upgrade search replaces them (To fix → Let the upgrade search "
+                      "replace…). Undo gives them their old label back.", t)
+
+    def test_config_save_words(self):
+        w = S.config_note_words
+        self.assertEqual(w("Before a save: Schedule, 1 change"), "Schedule settings saved (1 change)")
+        self.assertEqual(w("Before an Apply: Libraries, 2 changes"), "Settings changed by an Apply: Libraries "
+                                                                       "(2 changes)")
+        self.assertEqual(w("Before a save: Schedule, Libraries, 3 changes"), "Settings saved: Schedule, Libraries "
+                                                                              "(3 changes)")
+        self.assertEqual(w("Before a roll back: Schedule, 1 change"), "Settings rolled back: Schedule (1 change)")
+        self.assertEqual(w("Before an Apply"), "Settings changed by an Apply")
+        self.assertEqual(w(None), "Settings saved")
+        self.assertEqual(w("Before a save: no setting changed"), "Settings saved (no setting changed)")
+
+    def test_header_link_names_the_backups_page(self):
+        self.assertEqual(S.PAGE_TOOLS["Undo"][0][:2], ("/backups", "Radarr/Sonarr backups"))
+
+
 class UndoThisApply(unittest.TestCase):
     AP = {"at": "2026-12-20T10:10:10", "rc": 0, "verify_rc": 0, "backup": BK, "summary": "APPLY OK"}
 
     def test_on_the_apply_card(self):
         card = S.apply_card(dict(self.AP), (), ["radarr", "sonarr"])
-        fs = forms(card, S.RESTORE_POST)
-        self.assertEqual(len(fs), 2)
-        self.assertIn("Undo this Apply in radarr…", fs[0])
-        self.assertIn("Undo this Apply in sonarr…", fs[1])
-        self.assertTrue(all(f"name=backup value='{BK}'" in f for f in fs))
+        # core-19: two libraries or more get one Undo this Apply… that opens the library picker (a GET)
+        self.assertEqual(forms(card, S.RESTORE_POST), [])
+        self.assertIn(f"href='/undo/apply?backup={BK}'>Undo this Apply…</a>", card)
         self.assertIn("href='/undo'", card)
         one = S.apply_card(dict(self.AP), (), ["radarr"])
         self.assertIn(">Undo this Apply…</button>", one)

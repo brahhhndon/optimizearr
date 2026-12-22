@@ -43,3 +43,7 @@ div.filed p.fsum a.fclose::before{content:'';transform:rotate(45deg)}
     starts from no width and grows to at most its own: it never pushes More actions onto a second line, past the
     bar's 96 px and under the phone's bottom bar */
 @media (max-width:760px){form.bulk.bmbar>button.bfirst{flex:1 1 0;max-width:max-content}}
+/* core-19: Undo this Apply's library picker (/undo/apply), one library a line; a run's plain words under its name */
+fieldset.upicks{border:0;padding:0;margin:0 0 10px;display:flex;flex-direction:column;gap:8px}
+label.upick{display:flex;gap:8px;align-items:center;font-weight:600}
+span.uhint{display:block;margin-top:2px;font-size:.9em}
