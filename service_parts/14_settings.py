@@ -5457,9 +5457,8 @@ def _integration_found(v):
 # why a scan can't run with the static connection, in words, and where to change it
 # a static connection: what this owner does first; the Unraid way (the Local method) after it, as a side note
 # V16: the connection type in plain words, as its select names the two choices, said once
-CONN_STATIC_WHY = ("{alt}: this server's connection type is Static (a fixed address per app), so it doesn't look "
-                   "around for {what}. On Unraid, switch it to Local (Unraid appdata folder) on Settings → General → "
-                   "Connection, and it finds them.")
+CONN_STATIC_WHY = ("{alt}: the connection type is Static (a fixed address per app), so it doesn't look for {what}. "
+                   "On Unraid, Local (Unraid appdata folder) finds them: Settings → General → Connection.")
 CONN_LINK = " <a href='/settings?tab=general#connection'>Set the connection →</a>"
 APPDATA_MOUNT = "/host/appdata"          # where the Unraid template mounts the appdata share (seed_config's default)
 
