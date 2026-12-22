@@ -2800,18 +2800,167 @@ DICT_NONE_NOTE = ("<p class=mut><b>Stage: no rank (0 points)</b> takes the group
                   "something.</p>")
 
 
-def dict_stage(r):
-    """a Dictionarry row's Stage button as a To fix stage (the same /changes/move as the TRaSH page), or None"""
-    t = DICT_STAGE.get(r.get("kind")) if isinstance(r, dict) else None
-    g = str(r.get("group") or "") if isinstance(r, dict) else ""
+# 1.1.3: what each guide says about a group, so a row of one guide says what the other thinks (guide_view)
+GUIDE_NAMES = {"trash": "TRaSH", "dict": "Dictionarry"}
+GUIDE_ASK = ("dict_banned_ranked", "dict_tier_lq", "conflict", "new_lq", "unknown_tier", "tier_mismatch",
+             "lq_vs_ranked")
+
+
+def guide_verdicts(trash, dct):
+    """{"trash" / "dict": {group, lower case: (side, tier)}} from the last trash-watch and dict-watch reports. side:
+    "low" (an LQ, bad-dual or banned list), "ranked" (a tier list) or "mixed" (one list of each); tier: the best of
+    "t1" to "t3" a ranked group's lists give, None when they give none of the three"""
+    out = {"trash": {}, "dict": {}}
+    acc = {"trash": {}, "dict": {}}
+    specs = trash.get("specs") if isinstance(trash, dict) and isinstance(trash.get("specs"), dict) else {}
+    for f, conds in specs.items():
+        side = "low" if str(f).split("/")[-1] in arrtool.TRASH_FILES["lq"] else \
+            "ranked" if str(f).split("/")[-1] in arrtool.TRASH_FILES["tier"] else ""
+        if side and isinstance(conds, dict):
+            for g, v in conds.items():
+                if str(v).startswith("ReleaseGroupSpecification: "):
+                    acc["trash"].setdefault(str(g).lower(), []).append((side, f"TRaSH: {f}"))
+    cfs = dct.get("cfs") if isinstance(dct, dict) and isinstance(dct.get("cfs"), dict) else {}
+    for cf, groups in cfs.items():
+        side = "low" if re.search(r"banned", str(cf), re.I) else \
+            "ranked" if re.search(r"\btier\b", str(cf), re.I) and not re.search(r"trash", str(cf), re.I) else ""
+        if side:
+            for g in _strs(groups):
+                acc["dict"].setdefault(g.lower(), []).append((side, f"Dictionarry: {cf}"))
+    for src, by in acc.items():
+        for g, vs in by.items():
+            sides = {s for s, _ in vs}
+            side = sides.pop() if len(sides) == 1 else "mixed"
+            sug = arrtool.suggest_rank([w for _, w in vs]) if side == "ranked" else None
+            out[src][g] = (side, sug["tier"] if sug else None)
+    return out
+
+
+def rank_in_effect(ours):
+    """the one rank a group listed in several places gets, as a list for rank_pos_words: a low-quality list wins over
+    every other"""
+    ours = _strs(ours)
+    return next(([k] for k in ("lq_groups", "lq_soft") if k in ours), ours)
+
+
+def guide_side_words(v):
+    side, tier = v
+    return {"low": "lists it as low quality", "mixed": "has it in a low-quality list and in a tier list"}.get(
+        side, f"has it in Tier {tier[1]}" if tier else "has it in a tier, below its first three")
+
+
+def guide_view(src, r, verdicts, moves=None, dict_live=(), now=None, placed=()):
+    """one TRaSH ("trash") or Dictionarry ("dict") row beside the other guide -> {"words": [sentences], "note": True
+    when the row asks for nothing, "tier": the rank a Stage button may offer (None: no button), "both": True when both
+    guides rate the group differently from the owner, "staged": the rank staged on Changes or None}.
+    A guide that agrees with the owner, or two guides that disagree with each other, make the row a note: no button is
+    pushed as the answer. moves: {group: rank} staged on Changes. dict_live: the groups whose Dictionarry row asks
+    already (a group is counted once). now: the tier data in use; placed: the groups the owner's own moves and ranks
+    place in it, to see a move applied since the check"""
+    g = str(r.get("group") or "")
+    gl, kind = g.lower(), str(r.get("kind") or "")
+    out = {"words": [], "note": False, "tier": None, "both": False, "staged": (moves or {}).get(gl)}
+    n = r.get("files")
+    if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+        out["words"].append(f"You have {plural(n, 'file')} from it.")
+    if kind not in GUIDE_ASK:
+        return out
+    ours = _strs(r.get("ours"))
+    if now is not None:
+        try:
+            pos = arrtool.group_position(now, g)
+        except (KeyError, TypeError, AttributeError):
+            pos = ours
+        if gl in placed and set(pos) != set(ours):
+            out["note"] = True
+            out["words"].insert(0, f"Its rank changed since this check: it is {rank_pos_words(rank_in_effect(pos))} "
+                                "now. The next check compares it again.")
+            return out
+        if kind == "new_lq" and arrtool.lq_title_blocks(now, g):
+            out["note"] = True
+            out["words"].insert(0, "Nothing to do: your LQ (Release Title) format blocks its releases already.")
+            return out
+    mine = "low" if any(x in ("lq_groups", "lq_soft") for x in ours) else "ranked" if ours else ""
+    other = "dict" if src == "trash" else "trash"
+    name = GUIDE_NAMES[other]
+    mv = verdicts[src].get(gl)
+    said = "ranked" if kind in ("dict_tier_lq", "unknown_tier", "tier_mismatch") or \
+        (kind == "conflict" and mine == "low") else "low"
+    nums = sorted(re.findall(r"tier-(\d\d)", " ".join(_strs(r.get("trash")))))
+    tier = "lq" if said == "low" else (next((TRASH_TIER[x] for x in nums if x in TRASH_TIER), None) if src == "trash"
+                                       else mv[1] if mv and mv[0] == "ranked" else None)
+    ov = verdicts[other].get(gl)
+    if ov is None:
+        if verdicts[other]:                       # an empty answer is no report yet: nothing is known about it
+            out["words"].append(f"{name} doesn't list it.")
+        out["tier"] = tier or ("none" if kind == "dict_tier_lq" else None)
+    elif kind == "tier_mismatch":
+        x = re.search(r"yours T([123])\Z", str(r.get("note") or ""))
+        if ov[0] == "ranked" and x and ov[1] == f"t{x.group(1)}":
+            out["note"] = True
+            out["words"].append(f"{name} has it in Tier {x.group(1)}, as you do: 2 of 3 agree with you. Nothing to do.")
+        elif ov == ("ranked", tier):
+            out["both"], out["tier"] = True, tier
+            out["words"].append(f"{name} has it in that tier too: both guides differ from you.")
+        else:
+            out["note"] = True
+            out["words"].append(f"The guides disagree: {name} {guide_side_words(ov)}. Keep yours unless you know better.")
+    elif ov[0] == mine:
+        out["note"] = True
+        out["words"].append(f"{name} {'lists it as low quality' if mine == 'low' else 'ranks it'} too: 2 of 3 agree "
+                            "with you. Nothing to do.")
+    elif ov[0] == said:
+        out["both"] = True
+        out["tier"] = "lq" if said == "low" else tier or ov[1] or ("none" if mine == "low" else None)
+        out["words"].append(f"{name} {guide_side_words(ov)} too: both guides differ from you.")
+    else:
+        out["note"] = True
+        out["words"].append(f"The guides disagree: {name} {guide_side_words(ov)}. No clear answer, so nothing is "
+                            "suggested.")
+    if src == "trash" and gl in dict_live and not out["note"]:
+        out["note"] = True
+        out["words"].append("It is counted once, under Differences from Dictionarry.")
+    if out["note"] or out["staged"]:
+        out["tier"] = None
+    return out
+
+
+def guide_stage(r, view):
+    """the Stage button a guide's row gets for the rank guide_view offers, or None"""
+    g, t = str(r.get("group") or ""), view.get("tier")
     if not t or not re.match(r"^[A-Za-z0-9._+-]{1,40}\Z", g):
         return None
-    return {"action": "/changes/move", "fields": {"group": g, "tier": t[0]}, "label": t[1]}
+    return {"action": "/changes/move", "fields": {"group": g, "tier": t},
+            "label": LQ_STAGE if t == "lq" else DICT_STAGE["dict_tier_lq"][1] if t == "none" else
+            f"Stage as {tier_word(t)}"}
 
 
-def render_dict(rep, note="", err=""):
+def guide_order(rows, views):
+    """a guide's rows in the order to read them: both guides differ, then one guide's, then staged ones and notes"""
+    return sorted(rows, key=lambda r: (views[id(r)]["note"] or bool(views[id(r)]["staged"]), not views[id(r)]["both"]))
+
+
+GUIDE_STAGED_FIX = "Staged on Changes: it waits for a plan and Apply there."
+GUIDE_NOTE_FIX = "Nothing to do. This is a note, not counted. Hide it if you don't want it listed."
+
+
+def guide_mark(it, view):
+    """a TRaSH or Dictionarry To fix row: guide_view's sentences, and what isn't counted (staged, a note)"""
+    if view["words"]:
+        it["detail"] = " ".join([str(it.get("detail") or "").rstrip(".") + "."] + view["words"])
+    if view["staged"]:
+        it["staged"] = tier_word(view["staged"])
+    elif view["note"]:
+        it["info"] = True
+
+
+def guide_staged_html(view):
+    return f"<a class='pill' href='/changes'>Staged: {_e(tier_word(view['staged']))}, waits for Apply</a>"
+
+
+def render_dict(rep, note="", err="", view=None):
     """/dict: where Dictionarry's group lists disagree with yours (dict-watch), each row with a Stage button that
-    stages the move on Changes, like the TRaSH tab. Read-only otherwise."""
+    stages the move on Changes, like the TRaSH tab. Read-only otherwise. view(row): guide_view's answer for it"""
     rows = [r for r in rep.get("rows") or [] if isinstance(r, dict) and isinstance(r.get("group"), str)] \
         if isinstance(rep, dict) and isinstance(rep.get("rows"), list) else None
     if rows is None:
@@ -2828,24 +2977,32 @@ def render_dict(rep, note="", err=""):
         sel = [r for r in rows if r.get("kind") == kind]
         if not sel:
             continue
-        out.append(f"<section><h2>{_e(label)} · {len(sel)}</h2><table><tr><th>group</th><th>difference</th>"
-                   "<th>stage</th></tr>")
-        for r in sel[:300]:
-            st = dict_stage(r)
+        views = {id(r): (view(r) if view else guide_view("dict", r, guide_verdicts(None, rep))) for r in sel}
+        todo = sum(1 for r in sel if not views[id(r)]["note"] and not views[id(r)]["staged"])
+        out.append(f"<section><h2>{_e(label)} · {len(sel)}</h2>" +
+                   (f"<p class=mut>{todo or 'None'} to decide. The rest are staged, or the guides don't agree against "
+                    "you.</p>" if todo < len(sel) else "") +
+                   "<table><tr><th>group</th><th>difference</th><th>stage</th></tr>")
+        for r in guide_order(sel, views)[:300]:
+            vw = views[id(r)]
+            st = guide_stage(r, vw)
             # 1.1.2: staged on the Ladder only (the owner's decision of 2026-12-21), filled in there
-            btn = ladder_stage_link(st["fields"]["group"], st["fields"]["tier"], st["label"]) if st else ""
+            btn = ladder_stage_link(st["fields"]["group"], st["fields"]["tier"], st["label"]) if st else \
+                guide_staged_html(vw) if vw["staged"] else ""
             # see it first: the same What if the TRaSH rows link, with the staged rank picked
             if re.match(r"^[A-Za-z0-9._+-]{1,40}\Z", r["group"]):
                 wi = page_url("/what-if", group=r["group"], tier=st["fields"]["tier"]) if st else \
                     page_url("/what-if", group=r["group"])
                 btn += f" <a class=small href='{_e(wi)}'>Open What if →</a>"
-            ours = [x for x in _strs(r.get("ours"))]
+            ours = rank_in_effect(r.get("ours"))
             out.append(f"<tr><td>{'<b>new</b> ' if r.get('new') else ''}{_e(r['group'])}</td>"
                        f"<td>{_e(r.get('note') or '')}" +
                        (f"<div class=mut>yours: {_e(', '.join(dict.fromkeys(rank_pos_words([x]) for x in ours)))}"
                         "</div>" if ours else "")
+                       + (f"<div>{_e(' '.join(vw['words']))}</div>" if vw["words"] else "")
                        + f"</td><td>{btn}</td></tr>")
-        out.append("</table>" + (DICT_NONE_NOTE if kind == "dict_tier_lq" else "") + "</section>")
+        out.append("</table>" + (DICT_NONE_NOTE if any(v["tier"] == "none" for v in views.values()) else "") +
+                   "</section>")
     if not rows:
         out.append("<section class=ok>Your lists agree with Dictionarry's.</section>")
     return page("Dictionarry lists", "".join(out))
@@ -2876,9 +3033,9 @@ TRASH_NOTHING_TO_DO = frozenset(("regex_changed", "spec_added", "spec_removed", 
 TRASH_OPEN_RX = re.compile(r"^t-[a-z_]{1,30}\Z")
 
 
-def render_trash(rep, ack_list=None, note="", err="", open_kind=None):
+def render_trash(rep, ack_list=None, note="", err="", open_kind=None, view=None):
     """/trash: TRaSH's lists against yours, each row with its Stage button and "I disagree on purpose" (both staged
-    on Changes), and the config's acknowledged differences with Un-acknowledge"""
+    on Changes), and the config's acknowledged differences with Un-acknowledge. view(row): guide_view's answer"""
     rep = clean_report("trash", rep) if rep else None
     if not rep:
         return page("TRaSH lists", empty_state("No TRaSH check yet", "Where TRaSH Guides' release-group lists "
@@ -2904,31 +3061,25 @@ def render_trash(rep, ack_list=None, note="", err="", open_kind=None):
         if not rows:
             continue
         rows.sort(key=lambda r: not r.get("new"))           # what's new first
+        views = {id(r): (view(r) if view else guide_view("trash", r, guide_verdicts(rep, None))) for r in rows}
+        rows = guide_order(rows, views)                     # what asks for nothing last
         body = ["<table><tr><th>Group</th><th>Difference</th><th>What to do</th></tr>"]
         for r in rows[:300]:
-            btn = ""
-            if kind == "new_lq":
-                btn = ladder_stage_link(r["group"], "lq", LQ_STAGE, "")
-            elif kind == "tier_mismatch":
-                nums = sorted(re.findall(r"tier-(\d\d)", " ".join(_strs(r.get("trash")))))
-                t = next((TRASH_TIER[x] for x in nums if x in TRASH_TIER), None)
-                if t:
-                    btn = ladder_stage_link(r["group"], t, f"Stage as {tier_word(t)}", "")
-            elif kind == "unknown_tier":
-                # a group in several TRaSH lists (bluray tier 3, web tier 1) is staged at its best tier
-                nums = sorted(re.findall(r"tier-(\d\d)", " ".join(_strs(r.get("trash")))))
-                t = next((TRASH_TIER[x] for x in nums if x in TRASH_TIER), None)
-                if t:
-                    btn = ladder_stage_link(r["group"], t, f"Stage as {tier_word(t)}", "")
+            # a group in several TRaSH lists (bluray tier 3, web tier 1) is staged at its best tier
+            vw = views[id(r)]
+            st = guide_stage(r, vw) if kind in ("new_lq", "tier_mismatch", "unknown_tier") or vw["both"] else None
+            btn = ladder_stage_link(r["group"], st["fields"]["tier"], st["label"], "") if st else \
+                guide_staged_html(vw) if vw["staged"] else ""
             btn = btn or TRASH_KIND_NEXT.get(kind, "").replace("{w}", _e(page_url("/what-if", group=r["group"])))
             key = f"{kind}:{r['group'].lower()}"
             btn += trash_ack_form(key, True) if TRASH_ACK_RX.match(key) else ""
             body.append(f"<tr><td>{'<b>new</b> ' if r.get('new') else ''}{_e(r['group'])}</td>"
                         f"<td>{_e(r.get('note') or '')}<div class=mut>TRaSH: {_e(', '.join(_strs(r.get('trash'))))}" +
                         # R19-11: the ranks in words, as the Dictionarry rows say them ("x264 Tier 3", not a list key)
-                        (f" · yours: {_e(', '.join(dict.fromkeys(rank_pos_words([x]) for x in _strs(r.get('ours')))))}"
+                        (f" · yours: {_e(', '.join(dict.fromkeys(rank_pos_words([x]) for x in rank_in_effect(r.get('ours')))))}"
                          if r.get("ours") else "") +
-                        f"</div></td><td>{btn}</td></tr>")
+                        f"</div>{('<div>' + _e(' '.join(vw['words'])) + '</div>') if vw['words'] else ''}</td>"
+                        f"<td>{btn}</td></tr>")
         body.append("</table>" + (f"<p class=mut>The first 300 of {len(rows)}.</p>" if len(rows) > 300 else ""))
         # the first kind with rows opens; the rest fold with their counts
         out.append(fold_section(f"t-{kind}", _e(label), "".join(body), len(rows),

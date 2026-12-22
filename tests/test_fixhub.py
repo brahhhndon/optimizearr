@@ -58,9 +58,9 @@ class Hub(C.ServiceBase):
         page = S.render_fix(items)
         self.assertIn("Audio language", page)
         self.assertIn(">Hide this row:<", page)
-        self.assertEqual(svc.fix_counts(items)["hdr"], 2)
-        self.assertTrue(svc.summary()["to_fix"] >= 9)
-        self.assertIn('optimizearr_to_fix{area="hdr"} 2', svc.metrics())
+        self.assertEqual(svc.fix_counts(items)["hdr"], 1)            # 1.1.3: the plain SDR season is a note
+        self.assertTrue(svc.summary()["to_fix"] >= 8)
+        self.assertIn('optimizearr_to_fix{area="hdr"} 1', svc.metrics())
 
     def test_broken_and_language_split(self):
         svc = self.service(jobs={})

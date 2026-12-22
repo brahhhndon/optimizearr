@@ -3500,12 +3500,12 @@ def big_group_audit(sd):
     """five encodes far smaller than their group's usual size, all from one season of one show"""
     s = _big_titles("sonarr", "x265", skip=12)[0]
     rows = [{"title": s["title"], "season": 2, "group": s["path"].rsplit("-", 1)[-1][:-4].lower(), "res": 1080,
-             "codec": "x265", "gbh": round(0.21 + k * 0.02, 2), "median": 0.74, "n": 211,
+             "codec": "x265", "gbh": round(0.21 + k * 0.02, 2), "median": 0.74, "n": 211, "norm": "show", "of": "live action",
              "file": os.path.basename(r["path"]), "item_id": r["item"], "file_id": r["file"]}
             for k, r in enumerate(_big_eps("sonarr", s["item"], 2)[:5])]
     # and two starved LEGACY265 movies (1.0.6: Let the upgrade search replace it…)
     leg = [{"title": r["title"], "year": r.get("year"), "group": "legacy265", "group_name": "LEGACY265", "res": 1080,
-            "codec": "x265", "gbh": round(0.31 + k * 0.05, 2), "median": 1.9, "n": 64,
+            "codec": "x265", "gbh": round(0.31 + k * 0.05, 2), "median": 1.9, "n": 64, "norm": "group", "of": "live action",
             "file": os.path.basename(r["path"]).rsplit("-", 1)[0] + "-LEGACY265.mkv", "item_id": r["item"],
             "file_id": r["file"]} for k, r in enumerate(_big_titles("radarr", "x265", n=2, skip=40))]
     wj(os.path.join(sd, "group-audit.json"), {"at": at(1, 2), "instances": {

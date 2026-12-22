@@ -2681,7 +2681,7 @@ def hdr_fix_groups(hd):
     for n, v in sorted(insts.items() if isinstance(insts, dict) else []):
         seen = collections.OrderedDict()
         for r in (v.get("rows") or []) if isinstance(v, dict) and isinstance(v.get("rows"), list) else []:
-            if not isinstance(r, dict):
+            if not isinstance(r, dict) or r.get("sdr"):    # 1.1.3: an upscale or an SDR release, as it was picked
                 continue
             k = (r.get("title"), r.get("season") if isinstance(r.get("season"), int) else None,
                  "; ".join(_strs(r.get("problems"))))
@@ -2713,8 +2713,34 @@ def hdr_fix(problems, blocked=None):
     if "no HDR10 fallback" in p:
         return "Search for a release with an HDR10 base layer (DV+HDR10). It plays everywhere. DV-only does not."
     if "generated" in p:
-        return "Look for a studio HDR release to replace it."
-    return "Look for an HDR release of this title."
+        return "It plays as it is. For a studio HDR release instead, Interactive Search shows what there is."
+    return ("Nothing has to be done: this check can't tell whether an HDR release exists. Interactive Search shows what "
+            "there is.")
+
+
+def hdr_words(pr):
+    """a 4K HDR row's problems as To fix says them: a report from before 1.1.3 claimed an HDR release it never
+    looked for"""
+    return str(pr).replace("SDR at 2160p: an HDR release likely exists", "SDR at 2160p: the file has no HDR")
+
+
+def hdr_counts(problems):
+    """does a 4K HDR row ask for something? Dolby Vision with no fallback plays wrong on many screens, and a wrong 4K
+    label misleads Radarr/Sonarr; a plain SDR file or generated HDR plays fine, so its row is a note"""
+    p = " ".join(problems)
+    return "no HDR10 fallback" in p or "not a 4K file" in p
+
+
+def size_row_words(r, gname):
+    """an Encodes far smaller row's one line: its size and the usual one it was measured against. A row from a report
+    before 1.1.3 says that report's comparison was cruder"""
+    what = f"{r.get('res')}p {r.get('codec')}, {plural(_int(r.get('n')), 'file')}"
+    if r.get("norm") == "show":
+        return f"{r.get('gbh')} GB/h; this show's other {gname} files are usually {r.get('median')} GB/h ({what})"
+    of = {"animation": " animation", "live action": " live action"}.get(str(r.get("of") or ""), "")
+    old = "" if r.get("norm") else (". This check is from an older version that measured cartoons and short clips "
+                                    "against everything else: run it again first")
+    return f"{r.get('gbh')} GB/h; {gname}{of} is usually {r.get('median')} GB/h ({what}){old}"
 
 
 # ================================================================= logs

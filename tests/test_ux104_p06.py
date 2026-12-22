@@ -500,7 +500,8 @@ class Dictionarry(unittest.TestCase):
         self.assertIn("href='/what-if?group=Yew&amp;tier=lq'>Open What if →</a>", h)
         self.assertIn("takes the group out of every list, its x264 ranks too", h)
         t = text(h)
-        self.assertIn("yours: x264 Tier 1, x264 Tier 3, LQ, last resort", t)
+        self.assertIn("yours: LQ, last resort", t)               # 1.1.3: the one rank in effect, not every list
+        self.assertNotIn("x264 Tier 3", t)
         self.assertIn("yours: x265 QxR", t)
         self.assertNotIn("extra_t3", h)
         self.assertNotIn("2026-12-01T03:00", h)

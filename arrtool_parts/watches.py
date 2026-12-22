@@ -181,6 +181,34 @@ def _our_x264_tier(d, app, g):
     return None
 
 
+def lq_title_blocks(d, group, app=None):
+    """does an "LQ (Release Title)" pattern of the tier data match every release of this group already? app: "radarr"
+    or "sonarr" (the patterns that format has there), None: in both"""
+    if app is None:
+        return all(lq_title_blocks(d, group, a) for a in ("radarr", "sonarr"))
+    for nm, rx in d.get("lq_title") or []:
+        try:
+            if (app == "radarr" or nm not in (d.get("lq_title_radarr_only") or [])) and \
+                    re.search(rx, f"Movie.2020.1080p.BluRay.x264-{group}", re.I):
+                return True
+        except re.error:
+            pass
+    return False
+
+
+def group_files_owned(model, rows):
+    """how many files the last audit found from each row's group, put on the row as "files" (left out when there is no
+    audit yet). The reports name groups by hand, so the match ignores case"""
+    snap = read_snapshot(model.state_dir, "snapshot-files.json.gz")
+    insts = snap.get("instances") if isinstance(snap, dict) else None
+    if not isinstance(insts, dict) or not rows:
+        return
+    n = collections.Counter(str(f.get("group") or "").lower() for v in insts.values() if isinstance(v, dict)
+                            for f in v.get("files") or [] if isinstance(f, dict))
+    for r in rows:
+        r["files"] = n.get(str(r.get("group") or "").lower(), 0)
+
+
 def trash_watch(model, fetch=None, info=None):
     """-> (rows, notes). info (optional dict) receives "specs" {app/file: {spec name: value}} and "gone" [app/file
     that answered 404], for the run-to-run value diff in cmd_trash_watch"""
@@ -215,6 +243,9 @@ def trash_watch(model, fetch=None, info=None):
     for g, src in sorted(found["lq"].items(), key=lambda x: x[0].lower()):
         pos = group_position(d, g)
         if g.lower() in ours_lq:
+            continue
+        # 1.1.3: blocked already by your LQ (Release Title) format, in each app whose list names it: no gap
+        if not pos and all(lq_title_blocks(d, g, a) for a in {x.split("/")[0] for x in src}):
             continue
         rows.append({"group": g, "trash": sorted(src), "ours": pos,
                      "kind": "conflict" if pos else "new_lq",
@@ -318,6 +349,7 @@ def cmd_trash_watch(model, args):
     except (OSError, ValueError):
         seen, prev_specs = None, None
     rows += trash_value_rows(prev_specs, info["specs"], info["gone"])
+    group_files_owned(model, rows)
     for r in rows:
         r["ack"] = trash_acknowledged(model, r)
     live = [r for r in rows if not r["ack"]]
@@ -525,6 +557,7 @@ def cmd_dict_watch(model, args):
     else:
         confirmed = snap                          # first run: the baseline
     rows = dict_rows(model.d, snap)
+    group_files_owned(model, rows)
     seen = set(prev.get("seen") or [])
     for r in rows:
         r["new"] = bool(prev) and f"{r['kind']}:{r['group'].lower()}" not in seen

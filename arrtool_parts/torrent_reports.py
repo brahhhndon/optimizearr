@@ -1888,8 +1888,25 @@ def group_audit_rows(model, app, items, files):
     return rows, empty
 
 
+SIZE_MIN_HOURS = 0.25      # a shorter video is a clip or a short, never measured against full episodes
+
+
+def size_hours(it, f):
+    """the hours a file's size is divided by, or None when it is no fair measure: season 0 (extras and clips), or a
+    video measured shorter than SIZE_MIN_HOURS. The title's own runtime stands in only for a file Radarr/Sonarr never
+    measured, never for one it measured as short"""
+    if f.get("seasonNumber") == 0 and not isinstance(f.get("seasonNumber"), bool):
+        return None
+    parts = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", str((f.get("mediaInfo") or {}).get("runTime") or ""))]
+    h = 0.0
+    for x in parts[-3:]:                       # "1:02:33" or "42:10"
+        h = h * 60 + x
+    h = h / 3600 or (it.get("runtime") or 0) / 60
+    return h if h >= SIZE_MIN_HOURS else None
+
+
 def size_bands(files, skip=()):
-    """{(group, resolution, codec): {"n", "median", "q1", "q3"}} in GB per hour, from the library itself.
+    """{(group, resolution, codec): {"n", "median", "q1", "q3", "rows"}} in GB per hour, from the library itself.
     skip: labels that are not a real group (the legacy-import labels)"""
     vals = collections.defaultdict(list)
     skip = {x.lower() for x in skip}
@@ -1897,8 +1914,8 @@ def size_bands(files, skip=()):
         g = (f.get("releaseGroup") or "").strip().lower()
         if not g or g in skip or not f.get("size"):
             continue
-        h = runtime_hours(f.get("mediaInfo"), it.get("runtime"))
-        if not h or h < 0.25:
+        h = size_hours(it, f)
+        if not h:
             continue
         res = ((f.get("quality") or {}).get("quality") or {}).get("resolution") or 0
         vals[(g, res, file_codec(f))].append((f["size"] / 1e9 / h, it, f))
@@ -1911,22 +1928,98 @@ def size_bands(files, skip=()):
 
 
 SIZE_OUTLIERS_MAX = 300    # group-audit's size_outliers rows a library keeps: the real groups', and LEGACY265's apart
+SIZE_WHOLE_SHOW = 0.3      # a show whose own usual size is under this share of its group's is small as a whole
+SIZE_MIN_TITLES = 3        # titles a group's usual size comes from, at least: one show is no norm for another
+ANIMATION_GENRES = frozenset(("animation", "anime"))
+WEB_DL_SOURCES = frozenset(("web", "webdl"))       # Sonarr's and Radarr's names for a WEB-DL (not a WEBRip)
 
 
-def size_outliers(bands, share=0.4, min_n=5):
-    """files far below their own group's usual size (a fake, a retag, a broken encode): < share x the median"""
+def size_kind(it):
+    """"animation" or "live action" as the arr's genres (or Sonarr's series type) say, "" when they say nothing:
+    a drawing needs far fewer bits than a filmed picture, so the two are never one norm"""
+    genres = {str(g).strip().lower() for g in it.get("genres") or [] if str(g).strip()}
+    if genres & ANIMATION_GENRES or str(it.get("seriesType") or "").lower() == "anime":
+        return "animation"
+    return "live action" if genres else ""
+
+
+def encoder_groups(d):
+    """the groups (lower case) that make their own encodes, so a file of theirs is one whatever its source label
+    says: the x265 ranks', the LQ lists' and the legacy-import labels"""
+    return {str(n).lower() for t in d["x265_tiers"].values() for n in t.get("names") or []} | \
+        {str(n).lower() for n in d["lq_groups"] + d["lq_soft"]} | \
+        {str(v[1]).lower() for v in (d.get("legacy_labels") or {}).values()}
+
+
+def small_file_profiles(model, name, profiles):
+    """the ids of the library's profiles chosen for small files: Efficient, and the owner's styles built from it"""
+    small = {"Efficient"} | {k for k, v in styles_of(model.inst(name) or {}).items() if style_from(v) == "Efficient"}
+    return {p.get("id") for p in profiles or [] if isinstance(p, dict) and variant_of(p.get("name")) in small}
+
+
+def size_outliers(bands, share=0.4, min_n=5, encoders=None, small_profiles=()):
+    """files far below what is usual for files like them (a fake, a retag, a broken encode): under share x a norm.
+    Like is compared with like (1.1.3), each norm from at least min_n files of the same group, resolution and codec:
+    - the same show's own files, when there are enough;
+    - the group's files of at least SIZE_MIN_TITLES titles of the same kind (size_kind), leaving out the two sorts of
+      file below. With both norms the smaller one counts, so a file has to be small for its show and for its group;
+      only a live-action show that is small as a whole (its own usual size under SIZE_WHOLE_SHOW of its group's) is
+      measured by its group's;
+    - an untouched WEB-DL (its size is the streaming service's choice) and a title on a profile chosen for small files
+      (small_profiles) are measured by their own show only.
+    With no fair norm a file isn't listed. encoders: encoder_groups, None: no WEB-DL is told apart"""
     out = []
+
+    def usual(xs):
+        return sorted(xs)[len(xs) // 2]
     for (g, res, codec), b in bands.items():
-        if b["n"] < min_n:
-            continue
+        shows, kinds = collections.defaultdict(list), collections.defaultdict(list)
+
+        def own_only(it, f, g=g):
+            src = str(((f.get("quality") or {}).get("quality") or {}).get("source") or "").lower()
+            return it.get("qualityProfileId") in small_profiles or \
+                (encoders is not None and src in WEB_DL_SOURCES and g not in encoders)
         for gbh, it, f in b["rows"]:
-            if gbh < share * b["median"]:
-                out.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
-                            "group": g, "group_name": str(f.get("releaseGroup") or "").strip()[:100] or None,
-                            "res": res, "codec": codec, "gbh": round(gbh, 2), "median": round(b["median"], 2),
-                            "n": b["n"], "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
-                            "item_id": it.get("id"), "file_id": f.get("id")})
+            if f.get("seasonNumber") is not None:
+                shows[it.get("id")].append(gbh)
+            if not own_only(it, f):
+                kinds[size_kind(it)].append((gbh, it.get("id") or it.get("title")))
+        like = {k: (usual([x[0] for x in v]), len(v)) for k, v in kinds.items()
+                if len(v) >= min_n and len({x[1] for x in v}) >= SIZE_MIN_TITLES}
+        own = {k: (usual(v), len(v)) for k, v in shows.items() if len(v) >= min_n}
+        for gbh, it, f in b["rows"]:
+            kind = size_kind(it)
+            norm, by = own.get(it.get("id")) if f.get("seasonNumber") is not None else None, "show"
+            group = None if own_only(it, f) else like.get(kind)
+            if group and (not norm or group[0] < norm[0] or
+                          (kind != "animation" and norm[0] < SIZE_WHOLE_SHOW * group[0])):
+                norm, by = group, "group"
+            if not norm or gbh >= share * norm[0]:
+                continue
+            out.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
+                        "group": g, "group_name": str(f.get("releaseGroup") or "").strip()[:100] or None,
+                        "res": res, "codec": codec, "gbh": round(gbh, 2), "median": round(norm[0], 2),
+                        "n": norm[1], "norm": by, "of": kind,
+                        "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
+                        "item_id": it.get("id"), "file_id": f.get("id")})
     return sorted(out, key=lambda r: r["gbh"] / (r["median"] or 1))
+
+
+def size_norm_words(r):
+    """what a size_outliers row was measured against: "this show's other NTb files", "your live-action NTb files",
+    "your NTb files". A row from before 1.1.3 names the group alone, as that version measured it"""
+    g = str(r.get("group_name") or r.get("group") or "").strip()
+    if r.get("norm") == "show":
+        return f"this show's other {g} files"
+    of = str(r.get("of") or "").replace("live action", "live-action")
+    return f"your {of + ' ' if of else ''}{g} files" if r.get("norm") else f"{g} files"
+
+
+def size_row_left(model, app, it, prof, f):
+    """(code, why) when relabel-replace leaves a LEGACY265 row's file as it is whatever the plan says: its title or
+    season isn't monitored, it is a remux, or its profile's upgrades are off (Keep); ("", "") else"""
+    code, why = replabel_why_not_code(model, app, f, it, prof, {}, None, {})
+    return ("", "") if code in ("", "needs-plan", "no-profile") else (code, why)
 
 
 def cmd_group_audit(model, args):
@@ -1943,12 +2036,22 @@ def cmd_group_audit(model, args):
         # legacy labels stay out
         bands = size_bands(files, [v[1] for v in (model.d.get("legacy_labels") or {}).values()
                                    if v[1] not in REPLABEL_SMALL_FROM])
-        small = size_outliers(bands)
+        profiles = [p for p in cli.get("/qualityprofile") or [] if isinstance(p, dict)]
+        small = size_outliers(bands, encoders=encoder_groups(model.d),
+                              small_profiles=small_file_profiles(model, n, profiles))
         # the real groups' rows keep their 1.0.5 cap of 300 (the same rows and counts as before); the LEGACY265
         # band's rows have a cap of their own, after them
         real = [r for r in small if r.get("group_name") not in REPLABEL_SMALL_FROM]
         leg = [r for r in small if r.get("group_name") in REPLABEL_SMALL_FROM]
         small = real[:SIZE_OUTLIERS_MAX] + leg[:SIZE_OUTLIERS_MAX]
+        # 1.1.3: why Let the upgrade search replace it… would leave a LEGACY265 file as it is, so To fix offers no
+        # button that can change nothing
+        by_file = {f.get("id"): (it, f) for it, f in files} if leg else {}
+        by_prof = {p.get("id"): p for p in profiles}
+        for r in small:
+            if r.get("group_name") in REPLABEL_SMALL_FROM and r["file_id"] in by_file:
+                it, f = by_file[r["file_id"]]
+                r["left"], r["left_why"] = size_row_left(model, app, it, by_prof.get(it.get("qualityProfileId")), f)
         # rank_norms (1.0.8): the usual size an hour of each rank you hold, the new groups' suggested rank's yardstick
         out["instances"][n] = {"app": app, "files": len(files), "empty_group": empty, "rows": rows[:500],
                                "size_outliers": small, "rank_norms": rank_norms(model.d, app, bands)}
@@ -1959,13 +2062,13 @@ def cmd_group_audit(model, args):
         for (st, fd), c in by.most_common(15):
             print(f"  {c:5} x stored {st!r}, the name ends in {fd} ({known_groups(model).get(fd.lower())})")
         if real:
-            print(f"  {len(real)} file(s) under 40% of their group's usual size (GB/h, same resolution and codec, "
-                  "5+ files):")
+            print(f"  {len(real)} file(s) under 40% of what is usual for files like them (GB/h, same group, resolution "
+                  "and codec; the same show's, or the same kind of title's):")
             for r in real[:15]:
                 print(f"    {r['title']}{' S%02d' % r['season'] if r['season'] is not None else ''}: {r['gbh']} GB/h, "
-                      f"{r['group']} usually {r['median']} (n={r['n']}, {r['res']}p {r['codec']})")
+                      f"{size_norm_words(r)} are usually {r['median']} (n={r['n']}, {r['res']}p {r['codec']})")
         if leg:
-            print(f"  {len(leg)} LEGACY265 file(s) under 40% of the library's other LEGACY265 files' usual size")
+            print(f"  {len(leg)} LEGACY265 file(s) under 40% of the usual size of LEGACY265 files like them")
     write_json_atomic(state_path(model, "group-audit.json"), out)
     print(f"\nGROUP AUDIT: {total} file(s) with a known group Radarr/Sonarr didn't store")
     return 0
@@ -1974,6 +2077,19 @@ def cmd_group_audit(model, args):
 # a video is 4K when it is at least this wide or this high (hdr_rows): 4:3 and 1.37:1 UHD films are 2880-2960 wide
 UHD_MIN_WIDTH, UHD_MIN_HEIGHT = 3000, 1700
 HDR_FLAGS = {"DV": "Dolby Vision with no HDR10 fallback: wrong colors on players without DV"}
+
+
+SDR_NAME_RX = re.compile(r"(?<![A-Za-z0-9])SDR(?![A-Za-z0-9])")
+UPSCALED_RX = re.compile(r"(?<![A-Za-z0-9])(?:AI[ ._-]?)?Upscaled?(?![A-Za-z0-9])", re.I)
+
+
+def sdr_on_purpose(f):
+    """"upscaled" or "named" when an SDR 4K file's own names (now, or as it was grabbed) say it is an upscale of an
+    SDR picture or an SDR release: it is what it was picked as, so To fix lists nothing. "" else"""
+    names = [str(f.get(k) or "") for k in ("relativePath", "path", "sceneName", "originalFilePath")]
+    names = [os.path.basename(x) for x in names if x]
+    return "upscaled" if any(UPSCALED_RX.search(x) for x in names) else \
+        "named" if any(SDR_NAME_RX.search(x) for x in names) else ""
 
 
 def hdr_rows(model, items, files):
@@ -2013,11 +2129,14 @@ def hdr_rows(model, items, files):
         if grp.lower() in gen and re.search(r"DV|HDR10Plus|HDR10\+", rt):
             probs.append(f"{grp}: TRaSH lists it for generated (not studio) dynamic HDR")
         if not rt and mi:
-            probs.append("SDR at 2160p: an HDR release likely exists")
+            probs.append("SDR at 2160p: the file has no HDR")
         if probs:
             rows.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
                          "file": os.path.basename(f.get("relativePath") or f.get("path") or ""), "range": rt or "SDR",
                          "group": grp, "problems": probs, "item_id": it.get("id"), "file_id": f.get("id")})
+            said = sdr_on_purpose(f) if not rt else ""
+            if said:
+                rows[-1]["sdr"] = said
     return rows, kinds
 
 

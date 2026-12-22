@@ -2527,6 +2527,26 @@ def _has_copy(app, it):
     return True if not isinstance(st, dict) else (st.get("episodeFileCount") or 0) > 0
 
 
+def keep_moot(cli, app, it, prof, files=None):
+    """does nothing replace this title's copy anyway (1.1.3), so a Keep suggestion would gain nothing? It isn't
+    monitored, its profile's upgrades are off, or every regular file is at the profile's upgrade-until score and
+    quality cutoff. files: a series' /episodefile list (a movie's scored record is read here). Unsure: False"""
+    if it.get("monitored") is False or (prof or {}).get("upgradeAllowed") is False:
+        return True
+    until = (prof or {}).get("cutoffFormatScore")
+    if not _cf_int(until):
+        return False
+    if app == "radarr":
+        try:
+            files = cli.get(f"/moviefile?movieId={it['id']}")
+        except Exception:                            # one read more, for the row only: unread, the row stays
+            return False
+    fs = [f for f in files or [] if isinstance(f, dict) and f.get("seasonNumber") != 0]
+    sc = _mr_scored(fs)
+    ranks, cut = profile_quality_ranks(prof)
+    return bool(sc and min(sc) >= until and _mr_meets(fs, ranks, cut))
+
+
 def watch_audit(model, clients, stats, now_ts=None):
     """-> {"rows": [...], "skipped": [...]}: EFFICIENT, KEEP and TRANSCODED 4K suggestions. Reads only. Suggestions
     are made for tiered libraries; a 4K library is only read, to suggest a 1080p copy in the tiered library."""
@@ -2534,18 +2554,19 @@ def watch_audit(model, clients, stats, now_ts=None):
     wa = watch_audit_conf(model)
     cut = now_ts - float(wa["unwatched_days"]) * 86400
     rules = [r for r in (wa.get("variant_rules") or []) if isinstance(r, dict) and r.get("stage") in VARIANT_RULE_STAGES]
-    lists, skipped = {}, []
+    lists, skipped, profs = {}, [], {}
     for n, (cli, app, ver) in sorted(clients.items()):
         cfg = model.inst(n) or {}
         is4k = is_4k(n, model)
         tiered = cfg.get("mode") == "tiered"
         try:
             items = cli.get("/movie" if app == "radarr" else "/series") or []
-            profiles = {p["id"]: p["name"] for p in (cli.get("/qualityprofile") or [])} if tiered or is4k else {}
+            full = {p["id"]: p for p in (cli.get("/qualityprofile") or [])} if tiered or is4k else {}
         except Exception as e:
             skipped.append(f"{n}: not read ({redact(str(e))[:80]})")
             continue
-        lists[n] = (app, items, profiles, cfg, is4k, tiered)
+        profs[n] = full
+        lists[n] = (app, items, {k: p["name"] for k, p in full.items()}, cfg, is4k, tiered)
     rows = []
 
     def row(kind, n, app, it, profile, w, gb, reclaim, **extra):
@@ -2566,7 +2587,10 @@ def watch_audit(model, clients, stats, now_ts=None):
         cli = clients[n][0]
         vars_on = set((cfg.get("features") or {}).get("variants") or [])
         unread = 0
+        small = small_file_profiles(model, n, profs[n].values())
+        small_styles = {"Efficient"} | {k for k, v in styles_of(cfg).items() if style_from(v) == "Efficient"}
         for it in items:
+            fs = None
             if app == "radarr":
                 mf = it.get("movieFile")
                 if not mf:
@@ -2600,7 +2624,11 @@ def watch_audit(model, clients, stats, now_ts=None):
                 if reclaim > 0:
                     row("efficient", n, app, it, profile, w, gb, reclaim, gbh=round(gbh, 2), variant="Efficient",
                         stageable="Efficient" in vars_on)
-            if w and (w.get("plays") or 0) >= wa["rewatch_plays"] and variant != "Keep" and listed != "Keep":
+            # 1.1.3: never against a small-files choice (Efficient, or a style built from it), nor where nothing
+            # would replace the copy anyway
+            if w and (w.get("plays") or 0) >= wa["rewatch_plays"] and variant != "Keep" and listed != "Keep" and \
+                    it.get("qualityProfileId") not in small and listed not in small_styles and \
+                    not keep_moot(cli, app, it, profs[n].get(it.get("qualityProfileId")), fs):
                 row("keep", n, app, it, profile, w, gb, 0, gbh=round(gbh, 2), variant="Keep",
                     stageable="Keep" in vars_on)
             for ri, rule in enumerate(rules):

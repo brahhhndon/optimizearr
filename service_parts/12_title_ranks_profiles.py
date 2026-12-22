@@ -572,14 +572,18 @@ def title_state(res, ctx=None):
     # 1.1.3: a report row that no longer holds asks for nothing
     # LIB-7: counted by To fix's own rule (fix_row_live): a row filed as fine, resolved or staged asks for nothing.
     # A row counted in its season's group row there counts by itself here (the page lists no group rows)
-    needs = bool([i for i, _note in title_fix_split(res, ctx)[0] if fix_row_live(dict(i, info=False) if i.get("grouped") else i)]
-                 or title_mis_live(res, ctx)) or key == "unreachable"
+    asks = [i for i, _note in title_fix_split(res, ctx)[0]
+            if fix_row_live(dict(i, info=False) if i.get("grouped") else i)]
+    # SUGG-7: nor does a row of To fix's Suggestions tab ("none of them urgent" there): the tail names it instead
+    firm = [i for i in asks if FIX_TAB_OF.get(i.get("area")) != "suggestions" or i.get("needs_you")]
+    needs = bool(firm or title_mis_live(res, ctx)) or key == "unreachable"
     base = key
     label = label or TITLE_STATES[key]
     if needs and key != "unreachable":
         key = "needs_you"
         label = f"Needs you ({label[:1].lower() + label[1:]})"
-    return {"key": key, "base": base, "label": label, "words": words, "needs": needs, "hint": hint}
+    return {"key": key, "base": base, "label": label, "words": words, "needs": needs, "hint": hint,
+            "suggests": len(asks) - len(firm)}
 
 
 def title_queue_words(queue):
@@ -609,6 +613,9 @@ def title_state_tail(st, lib="", queue=None):
                 + _e(page_url("/profiles", lib=lib or None) + (f"#lib-{lib}" if lib else "")) + "'>Profiles</a>.")
     if any(REST_NEXT in w for w in st["words"]):
         return title_queue_words(queue) or ""      # the rest's own next step is said; never "Nothing to do." after it
+    if st.get("suggests"):
+        return title_queue_words(queue) or (f"Nothing urgent: {plural(st['suggests'], 'suggestion')} in "
+                                            "<a href='#diag'>Diagnostics</a> below.")
     return title_queue_words(queue) or "Nothing to do."
 
 
@@ -1514,6 +1521,8 @@ def rank_named_note(r, dflt=""):
     tiers rank it x264 Tier 2")"""
     note = str(r.get("note") or dflt) if isinstance(r, dict) else str(dflt)
     ours = _strs(r.get("ours")) if isinstance(r, dict) else []
+    if ours and note.endswith("you list it as LQ"):       # 1.1.3: the one of the two LQ lists it is in
+        note = note[:-len("you list it as LQ")] + "yours: " + rank_pos_words(rank_in_effect(ours))
     if ours and note.endswith("your tiers rank it"):
         note += " " + ", ".join(dict.fromkeys(rank_pos_words([x]) for x in ours))
     return note
