@@ -637,6 +637,12 @@ def ladder_view(svc, lib=None, count=False):
         except (arrtool.Abort, OSError, ValueError, KeyError, TypeError):   # the panel only loses its note
             badge = None
         out["pending_step"] = badge[2] if badge and len(badge) > 2 else None
+    else:
+        # 1.1.3 (B5): where the plan of these stands, read as Changes reads it (None: only Run plan is offered)
+        try:
+            out["plan_state"] = changes_plan_state(svc.changes_status())
+        except Exception:                        # noqa: BLE001  an odd plan file or report only loses the state
+            out["plan_state"] = None
     # 1.1.2 (the owner's ask of 2026-12-21): the old tiers copy's conversion, staged or not (None: no copy in use)
     out["conversion"] = svc.conversion_view(edits)
     out["conversion_edit"] = next(((i, edit_digest(e)) for i, e in enumerate(edits)
@@ -1261,7 +1267,7 @@ def _ladder_staged(v):
                                                            **({"digest": dg} if dg else {})), "Unstage",
                                    "small", aria=f"Unstage: {w[:80]}") + "</li>")
         out.append("</ul>")
-    out.append(f"<div class=lrun>{staged_run_plan_html()}</div><p class=mut>Nothing reaches Radarr or Sonarr until you plan and "
+    out.append(f"<div class=lrun>{staged_run_plan_html(state=v.get('plan_state'))}</div><p class=mut>Nothing reaches Radarr or Sonarr until you plan and "
                "Apply on Changes.</p></aside>")
     return "".join(out)
 
@@ -1378,7 +1384,12 @@ def render_ladder(v, note="", err="", row=None, at=None):
         "change is staged."]))
     out.append(f"<div class=ledit><div class=lmain>{''.join(main)}</div></div>")
     counting = bool(fl and fl.get("counting") and not fl.get("count_error"))
-    return page(LADDER_TITLE, "".join(out), current=LADDER_PATH, refresh=ORGANIZE_REFRESH_S if counting else False)
+    # 1.1.3 (B5): "Planning…" gives way to Review and Apply by itself, as Changes does
+    planning = (v.get("plan_state") or {}).get("step") in ("planning", "applying")
+    if planning:
+        out.append(f"<div hidden data-busy='{'plan' if v['plan_state']['step'] == 'planning' else 'apply'}'></div>")
+    return page(LADDER_TITLE, "".join(out), current=LADDER_PATH,
+                refresh=ORGANIZE_REFRESH_S if counting or planning else False)
 
 
 # ---- 1.1.2 (the owner's decision of 2026-12-21): the Ladder is the only place a rank change is staged
