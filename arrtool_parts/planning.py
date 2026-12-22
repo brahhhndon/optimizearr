@@ -1791,6 +1791,13 @@ def plan_instance(model, name, app, live, rollout_check=None):
             row["kind"], row["conds"], more = cf_conditions(by_name[n], app)
             if more:
                 row["more"] = more
+            # 1.1.3 (U4-02): it cancels the x265 ranks (TRaSH's "x265 (HD)" at -10000): said, never changed
+            neg = min(s for _p, s in v)
+            if neg < 0 and not row["zeroed"]:
+                off = x265_blocked(model, name, app, R, by_name[n], neg)
+                if off:
+                    row["x265"] = off
+                    ops["notes"].append("!! " + x265_blocked_words(row, app))
         ops["foreign_scored"].append(row)
     # 1.1.0 (backlog 29): the room left for the owner's own formats and which of them use it (read-only, for the page)
     if R["mode"] == "tiered":

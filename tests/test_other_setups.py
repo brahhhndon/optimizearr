@@ -171,5 +171,86 @@ class PageSaysIt(unittest.TestCase):
         self.assertIn("A 4K profile you don't tick is left alone", h)
 
 
+X265 = [T.spec("x265", "ReleaseTitleSpecification", r"[xh][ ._-]?265|\bHEVC\b", required=True),
+        T.spec("Not 2160p", "ResolutionSpecification", 2160, negate=True, required=True)]
+AV1 = [T.spec("AV1", "ReleaseTitleSpecification", r"\bAV1\b", required=True)]
+ONE = [T.spec("x265", "ReleaseTitleSpecification", r"x265", required=True),
+       T.spec("Harbor", "ReleaseGroupSpecification", "^(Harbor)$", required=True)]
+
+
+class X265Blocked(RV.Base):
+    """U4-02: a kept format that cancels the x265 ranks (TRaSH's "x265 (HD)" at -10000)"""
+    def add(self, mem, name, specs, score, pid=None):
+        cid = max(c["id"] for c in mem.cfs) + 1
+        mem.cfs.append({"id": cid, "name": name, "includeCustomFormatWhenRenaming": False, "specifications": specs})
+        for p in mem.profiles:
+            p["formatItems"].append({"format": cid, "name": name, "score": score if pid in (None, p["id"]) else 0})
+
+    def applied(self):
+        path, _p, _o = self.plan()
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path)
+        self.assertEqual(rc, 0, out)
+
+    def row(self, n, mem, name):
+        ops = T.plan_instance(self.model, n, n, T.read_live(mem, n))[0]
+        return next(r for r in ops["foreign_scored"] if r["name"] == name), ops
+
+    def test_the_plan_says_it_blocks_every_rank(self):
+        for n, mem in (("radarr", self.radarr), ("sonarr", self.sonarr)):
+            self.add(mem, "x265 (HD)", copy.deepcopy(X265), -10000)
+            self.add(mem, "AV1", copy.deepcopy(AV1), -10000)
+            self.add(mem, "Harbor", copy.deepcopy(ONE), -10000)
+            r, ops = self.row(n, mem, "x265 (HD)")
+            self.assertEqual(r["x265"]["refused"], r["x265"]["of"], r)
+            self.assertGreater(r["x265"]["of"], 5)
+            said = [x for x in ops["notes"] if "'x265 (HD)'" in x]
+            self.assertEqual(len(said), 1, ops["notes"])
+            self.assertTrue(said[0].startswith("!! "))
+            self.assertIn("grabs no x265 release", said[0])
+            self.assertEqual(S.fmt_recommend(r)[0], "zero")
+            for other in ("AV1", "Harbor"):                  # another codec, one group's x265: not the ranks' business
+                r = self.row(n, mem, other)[0]
+                self.assertNotIn("x265", r)
+                self.assertEqual(S.fmt_recommend(r)[0], "keep")
+
+    def test_smaller_scores(self):
+        self.add(self.radarr, "x265 (HD)", copy.deepcopy(X265), -200)
+        self.assertNotIn("x265", self.row("radarr", self.radarr, "x265 (HD)")[0])
+        for p in self.radarr.profiles:
+            p["formatItems"][-1]["score"] = -4500
+        r = self.row("radarr", self.radarr, "x265 (HD)")[0]
+        self.assertLess(r["x265"]["refused"], r["x265"]["of"])
+        self.assertEqual(S.fmt_recommend(r)[0], "zero")
+
+    def test_verify_warns_and_passes_until_it_scores_0(self):
+        self.applied()
+        self.add(self.radarr, "x265 (HD)", copy.deepcopy(X265), -10000)
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 0, out)
+        self.assertRegex(out, r"warn +radarr: your format 'x265 \(HD\)' scores -10000")
+        self.model.c["instances"]["radarr"]["zero_formats"] = ["x265 (HD)"]
+        self.applied()
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("x265 (HD)", out)
+
+    def test_the_page_never_says_leaving_it_is_safe(self):
+        r = dict(self_row(-10000), instance="films")
+        pd = {"foreign": [r, dict(self_row(-10000, "AV1", AV1), instance="films")], "libraries": []}
+        h = S.fmt_block(pd)[0]
+        self.assertIn("Decide x265 (HD):", h)
+        self.assertNotIn("Leaving them is safe", h)
+        self.assertIn("it stops x265", S.fmt_optional_line(2, 2, pd, {}))
+        self.assertIn("it stops x265", S.fmt_pointer(pd))
+        staged = {("films", "x265 (HD)"): "zero"}
+        self.assertIn("Leaving them is safe", S.fmt_block(pd, staged)[0])
+        self.assertIn("leaving them is safe", S.fmt_optional_line(1, 2, pd, staged))
+
+
+def self_row(score, name="x265 (HD)", specs=X265):
+    kind, conds, _more = T.cf_conditions({"specifications": specs}, "radarr")
+    return {"name": name, "profiles": [["HD", score]], "kind": kind, "conds": conds}
+
+
 if __name__ == "__main__":
     unittest.main()

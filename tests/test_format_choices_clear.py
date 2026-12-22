@@ -146,7 +146,11 @@ class Recommend(unittest.TestCase):
         self.assertEqual(S.fmt_recommend(foreign("HD Bluray Tier 01", GROUPS, 1700))[0], "zero")
         self.assertIn("ranks release groups", S.fmt_recommend(foreign("HD Bluray Tier 01", GROUPS, 1700))[1])
         self.assertEqual(S.fmt_recommend(foreign("x265 (HD)", CODEC, 500))[0], "zero")
-        self.assertEqual(S.fmt_recommend(foreign("x265 (HD)", CODEC, -10000))[0], "keep")      # a block stays
+        # 1.1.3 (U4-02, the owner's decision of 2026-12-22): a block on x265 cancels this tool's x265 ranks
+        c, why = S.fmt_recommend(foreign("x265 (HD)", CODEC, -10000))
+        self.assertEqual(c, "zero")
+        self.assertIn("no x265 release is ever grabbed", why)
+        self.assertEqual(S.fmt_recommend(foreign("x265 (HD)", CODEC, -200))[0], "keep")       # a nudge stays
 
     def test_an_old_plan_is_judged_from_the_name_and_says_so(self):
         for name, want in (("x265 (HD)", "zero"), ("IMAX", "keep")):

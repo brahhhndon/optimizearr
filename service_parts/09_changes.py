@@ -552,7 +552,7 @@ def fmt_pointer(pd, staged=None):
     if not n:
         return ""
     return (f"<p class=mut><a href='#formats'>{plural(n, 'optional choice')} about formats you didn't build "
-            "↑</a> (leaving them is safe)</p>")
+            f"↑</a> ({_e(fmt_safe_words(pd, staged))})</p>")
 
 
 def plan_other_config(cs):
@@ -1419,7 +1419,10 @@ def render_plan_summary(pd, words=False):
         out.append(f"<details class=hfold><summary>{plural(len(fo), 'format')} you didn't build still "
                    f"{'carries' if len(fo) == 1 else 'carry'} a score (optional)</summary><p class=mut>Those points "
                    "add to the rank scores, so a release can be counted twice (a TRaSH or Recyclarr set left in "
-                   "place does this). Leaving them is safe: the plan keeps them as they are. Set them to 0 in "
+                   "place does this). "
+                   + ("Leaving them is safe: the plan keeps them as they are. " if not fmt_x265_left(pd) else
+                      f"The plan keeps them as they are, but {_e(', '.join(x[1] for x in fmt_x265_left(pd)[:3]))} stops "
+                      "x265 releases. ") + "Set them to 0 in "
                    "Radarr/Sonarr, turn the other sync tool off for this library, or press Keep it scored as it is on Changes "
                    "if you mean it.</p>"
                    "<table><tr><th>library</th><th>format</th><th>scores</th></tr>" + rows + "</table></details>")
@@ -1790,11 +1793,42 @@ def _fmt_conds(f):
 FMT_PATTERN_RX = re.compile(r"[\\(\[{|^$*+?]")      # a title match written as a regex, not a plain name
 
 
+def fmt_blocks_x265(f):
+    """1.1.3 (U4-02): does this format stop x265 releases (TRaSH's "x265 (HD)" at -10000)? The plan works it out
+    (arrtool.x265_blocked). A plan from before 1.1.3 has no word on it: then an unscoped x265 format at -5000 or lower"""
+    if isinstance(f.get("x265"), dict):
+        return True
+    return f.get("kind") == "codec" and any(c.startswith("codec x265") for c in _fmt_conds(f)) and any(
+        isinstance(p, list) and len(p) == 2 and isinstance(p[1], int) and p[1] <= -5000 for p in f.get("profiles") or [])
+
+
+def fmt_x265_left(pd, staged=None):
+    """the formats that stop x265 releases and have no choice yet -> [(library, name)]"""
+    return [(n, str(f["name"])) for n, fs in fmt_by_library(pd).items() for f in fs
+            if fmt_blocks_x265(f) and fmt_now(f, staged or {}, n) == "later"]
+
+
+def fmt_safe_words(pd, staged=None):
+    """"leaving them is safe", or what isn't"""
+    left = fmt_x265_left(pd, staged)
+    if not left:
+        return "leaving them is safe"
+    return f"decide {left[0][1]}: it stops x265" if len(left) == 1 else f"decide {len(left)}: they stop x265"
+
+
 def fmt_recommend(f):
     """one format this tool didn't build -> (the recommended choice, keep | zero; why, in a few words). Read from
     what it matches (the plan's kind and conds); a plan without them is judged from the name, and says so"""
     scores = [p[1] for p in f.get("profiles") or [] if isinstance(p, list) and len(p) == 2
               and isinstance(p[1], int) and not isinstance(p[1], bool)]
+    if scores and fmt_blocks_x265(f):
+        x = f.get("x265") if isinstance(f.get("x265"), dict) else {}
+        some = _int(x.get("refused")) if _int(x.get("refused")) < _int(x.get("of")) else 0
+        return "zero", (("it takes away the points of most x265 ranks, so they no longer count"
+                         if x and not _int(x.get("refused")) else
+                         f"it refuses the x265 releases of {some} of {_int(x.get('of'))} x265 ranks" if some else
+                         "it refuses x265, so no x265 release is ever grabbed")
+                        + "; this tool ranks x265 first, so the two work against each other")
     if scores and all(s < 0 for s in scores):
         return "keep", "it pushes these releases down, and this tool's rankings don't block them"
     kind = f.get("kind")
@@ -1980,10 +2014,17 @@ def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top="", bulk=
     undecided = fmt_undecided(pd, staged)
     n_left = sum(len(v) for v in undecided.values())
     one = f_total == 1
+    stops = fmt_x265_left(pd, staged)               # 1.1.3 (U4-02): leaving one of these isn't safe
     out = [f"<div class=fmtblock id=formats>{flash_top}<h3>{FMT_OPTIONAL_HEAD}</h3><ul class=fmtfacts>"
            f"<li>{plural(f_total, 'format')} in your profiles {'was' if one else 'were'} not made by Optimizearr and "
-           f"still {'scores' if one else 'score'} releases.</li><li><b>Leaving {'it' if one else 'them'} is safe:</b> the "
-           f"plan keeps {'it' if one else 'them'} as {'it is' if one else 'they are'}.</li><li>One that ranks release "
+           f"still {'scores' if one else 'score'} releases.</li>"
+           + (f"<li><b>Decide {_e(', '.join(x[1] for x in stops[:3]))}:</b> {'it stops' if len(stops) == 1 else 'they stop'} "
+              "x265 releases, which this tool ranks first. The plan leaves it unless you press Stop scoring it. "
+              "Leaving the others is safe.</li><li>" if stops and not one else
+              "<li><b>Decide this one:</b> it stops x265 releases, which this tool ranks first. The plan leaves it unless "
+              "you press Stop scoring it.</li><li>" if stops else
+              f"<li><b>Leaving {'it' if one else 'them'} is safe:</b> the "
+              f"plan keeps {'it' if one else 'them'} as {'it is' if one else 'they are'}.</li><li>") + "One that ranks release "
            "groups or codecs counts a release twice beside this tool's ranks (a TRaSH or Recyclarr set left in place "
            "does this).</li></ul>",
            f"<details class=hfold><summary>What the choices do</summary><p class='mut fkexplain'>{FMTKEEP_EXPLAIN}"
@@ -2139,11 +2180,11 @@ def fmt_optional_line(n, total=None, pd=None, staged=None):
     total = n if total is None else total
     left = sum(len(v) for v in fmt_undecided(pd, staged).values()) if pd else 0
     return (f"<div class=optline><p><a href='{FMT_FOLD_HREF}'>{_e(fmt_own_count(total))} to keep or stop scoring "
-            f"↓</a> <span class=mut>· {total - n} decided · leaving them is safe</span></p>"
+            f"↓</a> <span class=mut>· {total - n} decided · {_e(fmt_safe_words(pd, staged))}</span></p>"
             + (fmt_bulk_button(None, left) if left else "") + "</div>")
 
 
-def formats_fold_html(fb, own, f_open, f_total, open_=False):
+def formats_fold_html(fb, own, f_open, f_total, open_=False, safe="leaving them is safe"):
     """1.1.2 (S01-1, S06-03): the optional format choices and the formats of yours this tool takes over, one closed
     fold after step 3 (open on ?at=formats or a press on one of its rows). id=own-formats is always on the page, so
     Setup's link to it lands (S11-12)"""
@@ -2151,7 +2192,7 @@ def formats_fold_html(fb, own, f_open, f_total, open_=False):
     if not own and (not fb or "fmtdone" in fb):
         return anchor + fb              # every choice made: fmt_block's own one line (F4-04), no fold around a fold
     n_own = own.count("<li id='own-")
-    bits = ([f"{fmt_own_count(f_total)} to keep or stop scoring · {f_total - f_open} decided · leaving them is safe"]
+    bits = ([f"{fmt_own_count(f_total)} to keep or stop scoring · {f_total - f_open} decided · {safe}"]
             if fb else []) + ([f"{plural(n_own, 'format')} of yours this tool takes over"] if own else [])
     return (f"<section class=fmtsec id=fmtsec>{anchor}<details class='hfold fmtall'{' open' if open_ else ''}>"
             f"<summary>{_e(' · '.join(bits))}</summary>{fb}{own}</details></section>")
@@ -3034,7 +3075,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
     fb, f_open, f_total = fmt_block(pd0, fmtkeep_state(cs), fmt_flash, f_moved, bulk=False) if fold_fmt else \
         ("", 0, 0)
     fmt_fold = formats_fold_html(fb, own_replaced_html(pd0, fmtkeep_state(cs), fmt_flash, f_moved) if fold_fmt else "",
-                                 f_open, f_total, fmt_open)
+                                 f_open, f_total, fmt_open, fmt_safe_words(pd0, fmtkeep_state(cs)))
     ans = None if show_sum else top_answer(cs, pl0, pd0, plan_freshness(cs, pl0), card)
     # 1.1.2 (F4-04, R11-03): the three steps as one strip right under the tabs, with the step to do now's one primary
     # button (the summary's Apply… sits right under it when a plan can be applied)

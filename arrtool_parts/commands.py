@@ -506,6 +506,9 @@ def cmd_doctor(model, args):
             # 1.1.0 (decision 4b): own formats past the room, formats only in the arr among them: a warning only
             for w in own_room_warnings(n, ops.get("own_room")):
                 print(f"  room    WARNING: {w}")
+            for w in (x265_blocked_words(r, app) for r in ops.get("foreign_scored") or []):
+                if w:
+                    print(f"  x265    WARNING: {n}: {w}")
             live_f = invariants(model, n, R, live["cfs"], live["profiles"])
             if live_f:
                 print(f"  drift   {n:30} live state breaks {len(live_f)} invariant(s) (run plan/apply): {live_f[0]}")
@@ -1451,6 +1454,8 @@ def cmd_verify(model, args):
                 pending_cfs = set(marker_formats(R)) - {c.get("name") for c in live["cfs"] if isinstance(c, dict)}
         # 1.1.0 (decision 4b): own formats past the room, formats only in the arr among them (never a failure)
         warns += own_room_warnings(n, ops.get("own_room"))
+        # 1.1.3 (U4-02): a format of the owner's that stops every x265 grab: a warning, never a failure
+        warns += [f"{n}: {w}" for w in (x265_blocked_words(r, app) for r in ops.get("foreign_scored") or []) if w]
         sp = model.inst(n).get("score_profiles")
         warns += [f"{n}: {w}" for w in profile_resolution_warnings(
             app, live["profiles"], [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None)]

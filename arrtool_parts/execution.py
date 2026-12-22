@@ -230,6 +230,69 @@ def own_format_room(model, name, foreign=None):
     return {"room": room, "used": used, "left": room - used, "formats": rows}
 
 
+X265_UNLISTED = "Zzqx"           # a group no list holds: a format that matches it goes by the codec, not the group
+
+
+def _x265_samples(app, source, group, codec="x265"):
+    """made-up release names for one source and group, in the two shapes the x265 groups use"""
+    when = "2020" if app == "radarr" else "S01E01"
+    out = [f"Sample.Film.{when}.1080p.{source}.{codec}-{group}",
+           f"Sample Film {when} (1080p {source} {codec} {'HEVC 10bit ' if codec == 'x265' else ''}AAC 5.1 {group})"]
+    return out + ([f"Sample.Film.{when}.1080p.WEB-DL.DDP5.1.{'H.265' if codec == 'x265' else 'H.264'}-{group}"]
+                  if source == "WEB-DL" else [])
+
+
+def x265_blocked(model, name, app, R, cf, score):
+    """1.1.3 (U4-02), read-only: does a format this tool didn't build, at this negative score, cancel the x265 ranks of a
+    Managed library (TRaSH's "x265 (HD)" at -10000)? Worked out from what it matches: made-up x265 releases, one per
+    rank, scored as the arr would. -> {"refused": ranks whose releases fall under the minimum, "ranks": ranks whose
+    points it takes away, "of": all of them}, or None: it doesn't go by x265, or most ranks still count and none is
+    refused"""
+    if R.get("mode") != "tiered" or not isinstance(cf, dict) or not isinstance(score, int) or score >= 0:
+        return None
+    own = [cf]
+    hit = lambda t: bool(evaluate(own, t, app, size_gib=2))      # noqa: E731
+    if not any(hit(a) and not hit(b) for src in ("BluRay", "WEB-DL", "WEBRip")
+               for a, b in zip(_x265_samples(app, src, X265_UNLISTED), _x265_samples(app, src, X265_UNLISTED, "x264"))):
+        return None
+    tiers = library_model(model, name).d.get("x265_tiers") or {}
+    ladder, S = list(R["cfs"].values()), R["scores"]
+    floor = R["thresholds"].get("minFormatScore")
+    floor = floor if isinstance(floor, int) else 0
+    refused = gone = of = 0
+    for t, rank in R["tier_cf"].items():
+        pts = S.get(rank)
+        if not isinstance(pts, int) or pts <= 0:
+            continue
+        of += 1
+        td = tiers.get(t) if isinstance(tiers.get(t), dict) else {}
+        src = {"web": "WEB-DL", "bluray": "BluRay"}.get(td.get("source"), "BluRay")
+        names = [g for g in td.get("names") or [] if isinstance(g, str)][:2] or [X265_UNLISTED]
+        rows = [x for g in names for x in _x265_samples(app, src, g) if hit(x)]
+        if not rows:
+            continue
+        gone += score <= -pts
+        totals = [sum(S.get(c, 0) for c in evaluate(ladder, x, app, size_gib=2)) for x in rows]
+        refused += max(totals + [pts]) + score < floor
+    return {"refused": refused, "ranks": gone, "of": of} if of and (refused or gone * 2 >= of) else None
+
+
+def x265_blocked_words(row, app):
+    """the one sentence plan and verify print for a format with x265_blocked, or None. row: a foreign_scored row"""
+    x = row.get("x265") if isinstance(row, dict) else None
+    if not isinstance(x, dict) or row.get("zeroed"):
+        return None
+    arr = "Radarr" if app == "radarr" else "Sonarr"
+    neg = [(p, s) for p, s in row.get("profiles") or [] if isinstance(s, int) and s < 0]
+    low = min([s for _p, s in neg] or [0])
+    where = ", ".join(f"'{p}'" for p, _s in neg[:3]) + (f" and {len(neg) - 3} more" if len(neg) > 3 else "")
+    what = (f"{arr} grabs no x265 release there" if x.get("refused") == x.get("of") else
+            f"{arr} refuses the x265 releases of {x['refused']} of the {x['of']} x265 ranks there" if x.get("refused") else
+            f"it takes away the points of {x['ranks']} of the {x['of']} x265 ranks there")
+    return (f"your format '{row['name']}' scores {low} in {where}, so {what}. Set it to 0: Stop scoring it on Changes "
+            "to apply, or do it in the profile")
+
+
 OWN_ROOM_LIST_MAX = 10      # formats named one a line in doctor's and verify's warning; the rest are counted
 
 

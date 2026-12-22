@@ -62,9 +62,12 @@ Optimizearr doesn't build are left as they are unless you choose otherwise, but 
 points add to or take away from the ladder's, so a release can be counted twice. After **Run plan**, **Changes to apply → Optional:
 formats you didn't build** lists each one with what it does, its library and score, the recommended button first
 (**Keep it scored as it is** or **Stop scoring it**: 0 in those profiles, shown in the plan before you Apply), and
-what it matches in its **Details**; not choosing is safe and leaves it as it is, and **Use all N recommendations**
+what it matches in its **Details**; not choosing leaves it as it is, and **Use all N recommendations**
 stages every recommended choice at once. A format that ranks release groups
-or codecs on its own does the ladder's job twice: stop scoring it. One tied to some titles, one that only pushes
+or codecs on its own does the ladder's job twice: stop scoring it. One that pushes x265 down is not safe to leave:
+TRaSH's `x265 (HD)` at -10,000 outweighs every x265 rank, so no x265 release is ever grabbed. The page recommends
+**Stop scoring it**, the plan marks it `!!`, and the config check passes with a warning while it stays. One tied to
+some titles, one that only pushes other
 releases down, or one you added for something else (IMAX, a streaming service, Repack) is safe to keep. A format of
 yours the plan would rename into the ladder or delete has two choices: **Let the tool take it over** (recommended, what happens if you press nothing) and
 **Keep mine separate** (yours stays, the tool's is added beside it, both score). In the config these are the library's
