@@ -3589,16 +3589,17 @@ def run_all_row(ra, back="/system/tasks"):
     return (f"<section class=runall id=run-all><h2>Run checks now</h2>{named}<div class=btnrow>{old} {allc}</div>"
             # live review 2026-12-21 (system-10): one line of small print, not four (the job list is what the page
             # is for)
+            # live re-check system-10: the small print is one paragraph, the estimate in a few words
             + (f"<p class=mut>Run all checks runs the {plural(_int(ra.get('checks')), 'job')} that are on "
                "and only read, one after another"
-               + (f" (about {plural(mins, 'minute')} in all, an estimate from their last runs)" if mins else "")
-               + ". The jobs that change things never run from here.</p>" if _int(ra.get("checks")) else "")
-            # review 8 (3): a job on that only reads but checks nothing (Posters) is in Tasks' jobs on, not here
-            + (lambda nc: f"<p class=mut>Not in it: {_e(', '.join(job_label(n)[0] for n in nc))}. "
-               + ("It is on and only reads, but checks nothing. It runs on its schedule or from its Run now."
-                  if len(nc) == 1 else
-                  "They are on and only read, but check nothing. They run on their schedule or from their Run now.")
-               + "</p>" if nc else "")([n for n in (ra.get("not_checks") or []) if isinstance(n, str)])
+               + (f" (about {plural(mins, 'minute')}, from their last runs)" if mins else "")
+               + ". The jobs that change things never run from here."
+               # review 8 (3): a job on that only reads but checks nothing (Posters) is in Tasks' jobs on, not here
+               + (lambda nc: f" Not in it: {_e(', '.join(job_label(n)[0] for n in nc))} ("
+                  + ("it checks nothing; it runs on its schedule or from its Run now)." if len(nc) == 1 else
+                     "they check nothing; they run on their schedule or from their Run now).")
+                  if nc else "")([n for n in (ra.get("not_checks") or []) if isinstance(n, str)])
+               + "</p>" if _int(ra.get("checks")) else "")
             + ("" if _int(ra.get("checks")) else "<p class=mut>The jobs that change things never run from here.</p>")
             + "</section>")
 

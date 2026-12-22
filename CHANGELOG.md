@@ -5,6 +5,9 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Tasks** (live re-check system-2, system-10): the Apps check row says Apps' own count (the check's own count line
+  is its hover title), an empty Running and queued is hidden (it shows when a job runs), and Run checks now's small
+  print is one paragraph.
 - **Queue and Changes words** (live re-check core-13, core-21): the grab loop section and its chip share one name
   ("Titles in a grab loop"), a Recommendation the rows share is said once above the table, a series row says where to
   search it instead of a bare "-"; a plan made before the fix shows the overlay note as one paragraph, without the
