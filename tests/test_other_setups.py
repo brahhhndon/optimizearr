@@ -128,7 +128,7 @@ class PageSaysIt(unittest.TestCase):
     def test_unticked_but_scored(self):
         h = self.cell(["HD-1080p"], lang_any=True)
         self.assertEqual(h.count("Not ticked, still scored"), 1)              # Any; not SD, not HD-1080p, not Ultra-HD
-        self.assertIn("Apply sets its scores, minimum and cutoff and its language.", h)
+        self.assertIn("Apply sets its scores, minimum, cutoff and language.", h)
         self.assertNotIn("language", self.cell(["HD-1080p"]))
         self.assertIn("Not ticked, still scored", self.cell([], mode="addon"))
         self.assertNotIn("minimum", self.cell([], mode="addon"))

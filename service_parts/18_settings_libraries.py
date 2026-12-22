@@ -27,8 +27,8 @@ PROFILE_4K_PICKED = ("This is a 4K profile: Managed refuses every HDR and Dolby 
 def still_scored_words(mode, lang_any=False):
     """what an unticked profile that already carries format scores gets anyway, by the library's mode (plan_instance's
     scored_profiles)"""
-    return ("Not ticked, still scored: it already carries format scores. Apply sets its scores, minimum and cutoff"
-            + (" and its language" if lang_any else "") + "." if mode == "tiered" else
+    return ("Not ticked, still scored: it already carries format scores. Apply sets its scores, "
+            + ("minimum, cutoff and language." if lang_any else "minimum and cutoff.") if mode == "tiered" else
             "Not ticked, still scored: it already carries format scores.")
 
 

@@ -2096,8 +2096,8 @@ def _wiz_profiles(draft, ctx):
             lang = app == "radarr" and isinstance(ci.get("features"), dict) and \
                 bool(ci["features"].get("profile_language_any"))
             body.append(f"<p class=help>Managed: the profiles {you} are scored, and so is every 1080p or lower profile "
-                        f"that already has format scores, {ticked}. Apply sets each one's scores, minimum and cutoff"
-                        + (" and its language" if lang else "") + ". A 4K profile you don't "
+                        f"that already has format scores, {ticked}. Apply sets each one's scores, "
+                        + ("minimum, cutoff and language" if lang else "minimum and cutoff") + ". A 4K profile you don't "
                         + ("tick" if profs else "name") + " is left alone.</p>")
         if profs:
             # 1.1.3 (U6-01): a 4K profile is never the one ticked for you in a Managed library
