@@ -46,8 +46,17 @@ class AppsCounts(unittest.TestCase):
         h = S.fleet_tasks_note(rep(), {})
         self.assertIn("On Apps: <a href='/apps#look'>3 things to look at</a>", h)
         self.assertIn("4 warnings in 2 libraries, 1 warning in Prowlarr", h)
-        self.assertIn("title='The count above is every warning in every app read", h)
+        self.assertIn("title='{raw}Apps counts each app once", h)
         self.assertEqual(S.fleet_tasks_note({}, {}), "")
+        # live re-check system-2: Tasks' row says Apps' count only; the check's own count line is in its title
+        jobs = {"fleet": {"enabled": True, "rc": 0, "summary": "FLEET: 0 danger, 19 warning(s), 0 health error(s) "
+                                                               "on 13 instance(s), 0 new", "at": "2026-12-21T05:00:00"}}
+        t = S.render_jobs(jobs, None, notes={"fleet": h})
+        vis = re.sub(r"title='[^']*'", "", t)
+        self.assertIn("On Apps: <a href='/apps#look'>3 things to look at</a>", vis)
+        self.assertNotIn("19 warnings", vis)
+        self.assertIn("title='The check&#x27;s own line: 19 warnings across 13 apps read", t)
+        self.assertNotIn("{raw}", t)
         self.assertIn("across 14 apps read", S.summary_text(
             "FLEET: 0 danger, 22 warning(s), 1 health error(s) on 14 instance(s), 0 new"))
 

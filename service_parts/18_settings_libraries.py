@@ -4335,16 +4335,18 @@ def apps_tally_words(t):
 
 
 def fleet_tasks_note(rep, libs):
-    """Tasks' Apps check row: the line under its result that says how Apps counts the same report (live review
-    2026-12-21, system-2: "19 warnings across 13 libraries" beside an Apps badge of 11 read as lost findings)"""
+    """Tasks' Apps check row: its result in Apps' own count (live review 2026-12-21, system-2: "19 warnings across 13
+    libraries" beside an Apps badge of 11 read as lost findings; the re-check: "19 warnings across 13 apps read" beside
+    Apps' "20 warnings … 3 warnings" still did). render_jobs shows this line in place of the check's own count line,
+    which goes in its hover title"""
     if not rep:
         return ""
     probs = _fleet_problems(rep, libs)
     if not probs:
         return ""
     tw = apps_tally_words(apps_tally(rep, libs))
-    return ("<div class=mut title='The count above is every warning in every app read: Read only libraries, old "
-            "copies and Prowlarr&#x27;s indexer checks included. Apps counts each app once.'>On Apps: "
+    return ("<div class=mut title='{raw}Apps counts each app once, and inside them the warnings of its Radarr/Sonarr "
+            "libraries and Prowlarr.'>On Apps: "
             f"<a href='/apps#look'>{plural(look_count(probs, rep.get('unreachable')), 'thing')} to look at</a>"
             + (f" ({_e(tw)})" if tw else "") + "</div>")
 

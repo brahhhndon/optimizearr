@@ -1485,8 +1485,16 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                    "can be started from this page'>schedule only</span>")
         result = ("" if kind == "waiting" and miss else job_failed_html(n, j) if kind in ('failed', 'setup', 'fixed')
                   else "" if verify_changed(n, j) else job_result_html(j.get('summary')))
+        nt = (notes or {}).get(n, '') if result else ''
+        if nt and "{raw}" in nt and kind not in ('failed', 'setup', 'fixed'):
+            # live re-check system-2: one count on the row, Apps' own; the check's own count line on hover only
+            raw_ = summary_text(j.get("summary") or "")
+            result, nt = nt.replace("{raw}", _e(f"The check's own line: {raw_} (every app it read, every warning "
+                                                 "in them). ") if raw_ else "", 1), ""
+        elif nt:
+            nt = nt.replace("{raw}", "", 1)
         return (f"<tr id='job-{_e(n)}'{' class=failing' if kind == 'failed' else ''}><td>{task_name_html(n, tail, j) if view is not None else job_name_html(n, tail=tail, short=log_links)}{log}</td>"
-                f"<td>{pill}{result}{(notes or {}).get(n, '') if result else ''}"
+                f"<td>{pill}{result}{nt}"
                 f"{job_findings_link(n, kind, fix_counts, j.get('summary') or '')}{report_todo_note(n, kind, j, fix_counts)}"
                 f"{old_result_html(n, j) if kind == 'old' else ood_row_html(n, j, kind)}"
                 + verify_changed_html(n, j)
