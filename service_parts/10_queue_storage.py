@@ -1426,8 +1426,8 @@ SWEEP_LANE_WHAT = {
     "language": "files whose name marks the wrong audio language, so a right-language copy scores higher",
     "hdr": "4K files with Dolby Vision and no HDR10 fallback, SDR or generated HDR, where the profile scores a "
            "clean HDR copy higher",
-    "badfile": "files the import check found broken, where Radarr/Sonarr would take another copy. One that comes back "
-               "the same, or after 2 empty searches, rests 90 days and is listed for Replace file…"}
+    "badfile": "files the import check found broken. One that comes back the same, or after 2 empty searches, "
+               "rests 90 days and is listed for Replace file…"}
 SWEEP_FIX_LANES = ("language", "hdr", "badfile")
 SWEEP_LANE_OFF = "off until you set a daily limit"
 

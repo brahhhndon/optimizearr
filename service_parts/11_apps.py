@@ -2353,7 +2353,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
            "<table><tr><th>kind</th><th>what it looks for</th>"
            + ("<th title='Titles this kind has still to search, of all it found, in the last plan'>waiting</th>"
               if plan and plan["lanes"] else "")
-           + ("<th title='Searches in the 24 h before now'>searched, last 24 h</th>" if day else
+           + ("<th title='Searches in the 24 h before now'>last 24 h</th>" if day else
               "<th title='Titles each kind searched in the 24 h before this search report'>titles searched</th>")
            + "<th>daily limit</th></tr>"]
     lanes_ = rep.get("lanes") or {}
