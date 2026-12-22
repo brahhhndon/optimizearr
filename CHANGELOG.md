@@ -5,6 +5,8 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Media server check counts** (live re-check system-11): "stale 500" was the 500 rows kept, not the number found;
+  the Plex, Jellyfin and Emby checks now count every stale path, duplicate, unmatched item and lost watched state.
 - **Tasks** (live re-check system-2, system-10): the Apps check row says Apps' own count (the check's own count line
   is its hover title), an empty Running and queued is hidden (it shows when a job runs), and Run checks now's small
   print is one paragraph.
