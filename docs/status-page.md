@@ -1037,7 +1037,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
   *Replaced by an upgrade* in a neutral tone) and everything the reports say about it (To fix rows, each with **Open
   on To fix →** filtered to it, with how old its own check is; a row whose file is newer than its check is under **Out
   of date**, and one To fix files as fine is under **Filed as fine**, neither counted; queue, upgrade flags,
-  searches, Leaving Soon), with links to Radarr or Sonarr and Bazarr. Diagnostics draws its Upgrade search table only when it has rows. Since 1.1.1 it also lists each target
+  searches, Leaving Soon), with links to Radarr or Sonarr and Bazarr.
+  Diagnostics draws its Upgrade search table only when it has rows. Since 1.1.1 it also lists each target
   the upgrade search's guards hold (the last plan) with the reason, and **Allow an upgrade…** or
   **Hold again**; the one answer then says the upgrade search holds it.
 - Toolbar buttons: Rescan files, Search, Interactive Search (per season for a series), Monitor… / Unmonitor…, Skip in

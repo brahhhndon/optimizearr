@@ -98,7 +98,8 @@ last. A title that keeps finding nothing rests for a while (it shows as skipped)
 recently waits. A title that looped (the upgrade report saw 2 or more imports that scored lower than the file they
 replaced, or brought back a copy it had before) rests 90 days from its last import: To fix → Replaced with worse, or back and forth files it
 as "rested: pick a release yourself if you care". **Stop skipping** wakes it, and the same loop never puts it back to
-sleep; its title page says until when it rests, at the top and in **Why no upgrade?**. Your own Skip always stands. A Read only library is searched only if you list it in `sweep.protected_libraries`, and then only in
+sleep; its title page says until when it rests, at the top and in **Why no upgrade?**.
+Your own Skip always stands. A Read only library is searched only if you list it in `sweep.protected_libraries`, and then only in
 the missing and cutoff lanes. A title whose quality profile has **Upgrades Allowed** off is never searched (a search
 couldn't replace its file). The plan turns it on for the profiles a Managed library scores, and for their Efficient and Lossless copies.
 It scores a Keep, Efficient or Lossless copy of a profile named in `score_profiles` with that profile.
