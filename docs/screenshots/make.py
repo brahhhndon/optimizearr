@@ -133,10 +133,34 @@ def tier_format(name):
 # not just the bare rank. Only a Managed library's: a read-only library's scores are the arr's own (the demo keeps the
 # numbers it wrote for those).
 SCORE_MODEL = []       # the demo's arrtool Model (build() sets it before any report is written)
-SCORE_CACHE = {}       # (model id, library) -> (Builder, built formats, their list, app)
+SCORE_CACHE = {}       # (model id, library) -> (Builder, built formats, their lists, app, memo, shas)
 
 
 SCORE_TAIL = re.compile(r"(?:19|20)\d\d\.|S\d\d(?:E\d\d)?\.")   # where a demo name's title ends
+
+# one process builds the demo many times (the test suite: each test or test module its own), and every build matches
+# the same names against the same formats. EVAL_MEMO keeps each match for the exact same inputs: the formats' own
+# text (their sha), the name, the file name and every condition value. A changed format, tier or name is another key.
+# The formats are matched prepared (T.prepare_cfs, as arrtool's Estimate matches thousands of files: cf_matches's
+# answer exactly). A patched matcher (a test's spy) is never answered from the memo: it gets the plain format list
+EVAL_MEMO = {}
+_MATCHERS = ("evaluate", "cf_matches", "spec_matches", "_spec_ok", "_parse_ctx", "release_title", "sval")
+_REAL_MATCHERS = tuple(getattr(T, n, None) for n in _MATCHERS)
+
+
+def _cfs_sha(cfs):
+    return hashlib.sha256(json.dumps(cfs, sort_keys=True, default=repr).encode()).hexdigest()
+
+
+def _evaluate(cfs, prepared, sha, title, app, fname, kw):
+    """T.evaluate(cfs, title, app, filename=fname, **kw), kept in EVAL_MEMO by its exact inputs"""
+    if tuple(getattr(T, n, None) for n in _MATCHERS) != _REAL_MATCHERS:
+        return T.evaluate(cfs, title, app, filename=fname, **kw)
+    key = (sha, title, app, fname, tuple(sorted(kw.items())))
+    hit = EVAL_MEMO.get(key)
+    if hit is None:
+        hit = EVAL_MEMO[key] = frozenset(T.evaluate(prepared, title, app, filename=fname, **kw))
+    return set(hit)
 
 
 def _scorer(lib):
@@ -150,7 +174,9 @@ def _scorer(lib):
         cfs = list(R["cfs"].values())
         sized = [c for c in cfs if any(sp.get("implementation") == "SizeSpecification"
                                        for sp in c.get("specifications") or [])]
-        SCORE_CACHE[key] = (b, R, [c for c in cfs if c not in sized], sized, (m.inst(lib) or {}).get("app"), {})
+        plain = [c for c in cfs if c not in sized]
+        SCORE_CACHE[key] = (b, R, plain, sized, (m.inst(lib) or {}).get("app"), {},
+                            (_cfs_sha(plain), _cfs_sha(sized)), (T.prepare_cfs(plain), T.prepare_cfs(sized)))
     return SCORE_CACHE[key]
 
 
@@ -161,7 +187,7 @@ def demo_scores(lib, items, profile="1080p", release=False):
     sc = _scorer(lib)
     if sc is None:
         return [None] * len(items)
-    b, R, plain, sized, app, memo = sc
+    b, R, plain, sized, app, memo, (plain_sha, sized_sha), (plain_prep, sized_prep) = sc
     out = []
     for name, size, height in items:
         base = os.path.basename(str(name))
@@ -175,8 +201,8 @@ def demo_scores(lib, items, profile="1080p", release=False):
         m = SCORE_TAIL.search(base)
         k = (release, height, base[m.start():] if m else base)
         if k not in memo:
-            memo[k] = T.evaluate(plain, title, app, filename=fname, **kw)
-        names = memo[k] | T.evaluate(sized, title, app, filename=fname, **kw)
+            memo[k] = _evaluate(plain, plain_prep, plain_sha, title, app, fname, kw)
+        names = memo[k] | _evaluate(sized, sized_prep, sized_sha, title, app, fname, kw)
         out.append(T._whatif_score(b, R, names, profile))
     return out
 

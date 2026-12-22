@@ -14,28 +14,39 @@ on:
 permissions:
   contents: read
 
+# a newer push to a pull request (or a manual run on another branch) cancels that ref's older run: its result no longer
+# counts. Main never cancels: each run on main is its own group, so a publish is never cut off or replaced
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && format('main-{0}', github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
+  # the suite in 4 shards per leg, balanced by tests/shard_times.json (tools/test_shards.py). The split comes from the
+  # files in tests/, so a new test module always runs in one shard; test-all below checks that and every shard's result
   test:
     runs-on: ubuntu-latest
     # a broken gate in a test can turn a quick failure into retries that wait for hours: fail the job instead.
-    # The suite took 32 min on 3.12 and 43 on 3.9's container for 1.1.0, and it grows each release: 75 leaves room
+    # The whole suite took 35 to 52 min per leg for 1.1.2 (3.9's container the slowest); a shard is about a quarter
+    # of that, and 75 still leaves room for a slow runner
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        # the oldest Python the project supports (AGENTS.md) and the one the image runs
+        # the oldest Python the project supports (AGENTS.md) and the one the image runs, and the suite once more on
+        # 3.12 with the state database on, as an owner's container runs it (statedb.py is on by default;
+        # tests/_testenv.py turns it off unless OPTIMIZEARR_STATE_DB says otherwise). Each leg x shard is its own job,
+        # with its own time limit
         python: ["3.9", "3.12"]
-        statedb: ["0"]
-        # and the suite once more with the state database on, as an owner's container runs it (statedb.py is on by
-        # default; tests/_testenv.py turns it off unless OPTIMIZEARR_STATE_DB says otherwise). Each leg is its own
-        # job, with its own 45-minute limit
-        include:
-          - python: "3.12"
+        statedb: ["0", "1"]
+        shard: [1, 2, 3, 4]
+        exclude:
+          - python: "3.9"
             statedb: "1"
     # the official image: setup-python has no 3.9 build for the newest Ubuntu runners
     container: python:${{ matrix.python }}
     env:
       OPTIMIZEARR_STATE_DB: ${{ matrix.statedb }}
+      SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -44,12 +55,42 @@ jobs:
       # nowhere else. Pinned by version and by the hash of its Linux x86_64 wheel, so a new release changes it only
       # by a reviewed commit. Once is enough: ruff.toml checks the code against Python 3.9 either way
       - name: ruff
-        if: matrix.python == '3.12' && matrix.statedb == '0'
+        if: matrix.python == '3.12' && matrix.statedb == '0' && matrix.shard == 1
         run: |
           echo "ruff==0.17.8 --hash=sha256:c7bd5ecaa7d7546b337e0219be60a935b1bb9ef390fa337c7879b691bc022824" > /tmp/ruff-req.txt
           python3 -m pip install --no-cache-dir --disable-pip-version-check --require-hashes -r /tmp/ruff-req.txt
           ruff --version && ruff check .
-      - run: python3 --version && echo "OPTIMIZEARR_STATE_DB=${OPTIMIZEARR_STATE_DB}" && python3 -m unittest discover -s tests -v
+      # the modules discover would run (python3 -m unittest discover -s tests), this shard's share, with the same
+      # names and from the same folder
+      - name: tests, one shard
+        run: |
+          set -eu
+          python3 --version && echo "OPTIMIZEARR_STATE_DB=${OPTIMIZEARR_STATE_DB} shard ${SHARD} of 4"
+          mods=$(python3 tools/test_shards.py --of 4 --shard "${SHARD}")
+          test -n "${mods}"
+          # shellcheck disable=SC2086  # one argument per module name, split on purpose
+          PYTHONPATH=tests python3 -m unittest -v ${mods}
+
+  # one result for all the shards: fails unless every module in tests/ is in exactly one shard (from the file list,
+  # never the timing file) and every shard job passed. Runs even when a shard failed or was cancelled, so it reports
+  # that instead of being skipped; the image job needs it and the shards both
+  test-all:
+    needs: [test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false   # nothing later needs git's copy of the token
+      - name: every test module is in exactly one shard
+        run: python3 tools/test_shards.py --of 4 --check
+      - name: every shard passed
+        env:
+          RESULT: ${{ needs.test.result }}
+        run: |
+          echo "shards: ${RESULT}"
+          test "${RESULT}" = "success"
 
   # the page script (ui/js): syntax, unit tests, types and lint. Node is here for CI and dev only: the image installs
   # none (tests/test_page_script.py checks the Dockerfile). The tools are pinned by dev/js/package-lock.json and
@@ -133,7 +174,7 @@ jobs:
           echo "$out" | python3 -c "import sys; d=sys.stdin.read().split('---'); s=[x for x in d if 'kind: Service' in x]; lb=[x for x in s if 'LoadBalancer' in x]; assert len(s) == 2 and len(lb) == 1 and '8191' not in lb[0] and 'cfcache' not in lb[0], d"
 
   image:
-    needs: [test, js, helm, image-check]
+    needs: [test, test-all, js, helm, image-check]
     # main only: a manual run from another branch must not push :latest
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

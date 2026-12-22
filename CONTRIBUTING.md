@@ -55,9 +55,12 @@ A change to a download-client reader or writer also needs the opt-in live tests 
 (`OPTIMIZEARR_LIVE=1`; see [docs/download-clients.md](docs/download-clients.md#live-tests)).
 
 CI runs the suite on Python 3.9 and 3.12, and once more on 3.12 with `OPTIMIZEARR_STATE_DB=1` (the state database on,
-as an owner's container runs it). It also checks the page script (below), lints and renders the Helm chart, and builds
-the image for amd64 and arm64 on every run, then starts it with no network (every module imports, a page renders,
-both entry points answer `--help`). Main publishes the image only after all of that passes.
+as an owner's container runs it), each leg in 4 shards (`tools/test_shards.py`, balanced by
+`tests/shard_times.json`; a module the file doesn't list still runs, weighed at the median). A final job fails
+unless every module in tests/ ran in exactly one shard and every shard passed. Refresh the timings after a big change
+in the suite: each module on its own, at most two at once. It also checks the page script (below), lints and renders
+the Helm chart, and builds the image for amd64 and arm64 on every run, then starts it with no network (every module
+imports, a page renders, both entry points answer `--help`). Main publishes the image only after all of that passes.
 
 ### Regression corpus
 

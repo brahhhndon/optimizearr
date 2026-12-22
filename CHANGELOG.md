@@ -3,6 +3,15 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Unreleased (1.1.3)
+
+- Dev only (CI): the test suite runs in 4 shards per leg (3.9, 3.12, 3.12 with the state database on), balanced by
+  tests/shard_times.json (`tools/test_shards.py`), so the wait is about a quarter of what it was. A final `test-all`
+  job fails unless every module in tests/ ran in exactly one shard and every shard passed, and the image waits for
+  it; a newer push to a pull request cancels its older run (never on main). The demo the tests build keeps each
+  format match by its exact inputs (docs/screenshots/make.py), so a process builds it in a fraction of the time after
+  the first, with the same scores; the tests check the same things.
+
 ## Version 1.1.2 (2026-12-21)
 
 Fewer clicks and clearer pages, from a month of live use. The Ladder is now the one place to change ranks, scores

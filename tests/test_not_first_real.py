@@ -267,7 +267,9 @@ class Confirm(unittest.TestCase):
         with open(os.path.join(root, "docs", "write-gates.md"), encoding="utf-8") as fh:
             self.assertIn("not-first", fh.read())
         with open(os.path.join(root, "CHANGELOG.md"), encoding="utf-8") as fh:
-            self.assertIn("not-first", fh.read().split("## ", 2)[1])
+            text = fh.read()
+        # 1.1.2's own section (it was the top one; an Unreleased heading may sit above it now)
+        self.assertIn("not-first", text.split("## Version 1.1.2 ", 1)[1].split("\n## ", 1)[0])
 
 
 if __name__ == "__main__":
