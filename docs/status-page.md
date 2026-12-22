@@ -538,6 +538,11 @@ find anything.
 - **Release group stored wrong** has **Relabel…** (a library that isn't Read only): a red confirm lists every file
   of the row (title, file, stored → new group) from a dry run, at most 200 a confirm, then changes only each file's
   stored release group in the arr. Journaled; undo with `undo-labels JOURNAL --apply` (the result names the journal).
+- **Good to know, not counted** (1.1.3): lists that are true of your library and need nothing from you stand last on
+  Suggestions under this label: *At your quality and still monitored*, *Unmonitored but upgradable*, *Held by the
+  upgrade search's guards* and *Scored down by a file-only format*. Their buttons work as before, but no number counts
+  them: the sidebar badge, the tabs, Status, the weekly report, alerts and a title page's *Needs you*. One held row
+  does count: a file scored as blocked, which only you can fix.
 - **Unmonitored but upgradable** and **At your quality and still monitored** (Suggestions, 1.1.1, from the daily
   audit, which only reads). The first lists unmonitored titles (a movie; a season of an unmonitored series, or an
   unmonitored season) whose files score 500 or more under their profile's until score, on a profile with Upgrades

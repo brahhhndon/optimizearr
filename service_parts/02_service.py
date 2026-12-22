@@ -13359,7 +13359,8 @@ class Service:
 
         def add(area, lib, ident, what, detail="", fix="", cmd=None, link=None, overlay=None, files=None, kind=None,
                 path=None, arr_path=None, ext=None, acts=None, snooze=None, means=None, stage=None, rule=None,
-                gate=None, go=None, arr_says=None, why=None, setup_variant=None, filed=None, lines=None):
+                gate=None, go=None, arr_says=None, why=None, setup_variant=None, filed=None, lines=None,
+                needs_you=None):
             items.append({"id": f"{area}:{lib or '-'}:{ident}", "area": area, "library": lib, "what": what,
                           "detail": detail, "fix": fix, "cmd": cmd, "link": link, "overlay": overlay})
             if filed:
@@ -13369,7 +13370,7 @@ class Service:
             for k_, v_ in (("files", files), ("kind", kind), ("path", path), ("arr_path", arr_path), ("ext", ext),
                            ("acts", acts), ("snooze", snooze), ("means", means), ("stage", stage), ("rule", rule),
                            ("gate", gate), ("go", go), ("arr_says", arr_says), ("why", why),
-                           ("setup_variant", setup_variant), ("lines", lines)):
+                           ("setup_variant", setup_variant), ("lines", lines), ("needs_you", needs_you)):
                 if v_:
                     items[-1][k_] = v_
             return items[-1]
@@ -15131,8 +15132,7 @@ class Service:
 
     def fix_counts(self, items=None):
         items = self.fix_items() if items is None else items
-        c = collections.Counter(i["area"] for i in items if not i["ignored"] and not i.get("resolved")
-                                and not i.get("staged") and not i.get("info"))
+        c = collections.Counter(i["area"] for i in items if fix_row_live(i))
         return {a: c[a] for a in FIX_AREAS if c[a]}
 
     def fix_area_tally(self, areas, lib=None):
@@ -15199,7 +15199,7 @@ class Service:
         areas = set(FIX_SOURCES.get(job, ())) if job else set(FIX_AREAS) - FIX_ALERTED
         # a note (info: shown, not counted) is no new finding
         new = [i for i in items if not fix_seen_before(i, prev) and i["area"] in areas and not i["ignored"]
-               and not i.get("info")]
+               and not i.get("info") and not fix_row_fact(i)]
         self.fix_seen = {"ids": sorted(ids), "at": iso(self.clock())}
         if new and not first:
             by = collections.Counter(FIX_AREAS[i["area"]] for i in new)

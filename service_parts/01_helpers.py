@@ -2086,6 +2086,12 @@ FIX_TABS = collections.OrderedDict([
     ("storage", ("Storage ideas", ("storage", "watch", "torrents", "lists"))),
 ])
 FIX_TAB_OF = {a: t for t, (_, areas) in FIX_TABS.items() for a in areas}
+# 1.1.3 (the owner, 2026-12-22): lists of things that are true of the library and need nothing from the owner. They
+# stay on To fix with their buttons, last on their tab, but no number counts them: the menu badge, the tabs, Status,
+# the weekly report, a new-row alert, a title page's "needs you". The one place that says which: fix_row_fact reads it
+# (a row that does need the owner says "needs_you" and counts, such as a held file scored as blocked)
+FIX_FACT_AREAS = frozenset({"at-quality", "held", "unmonitored", "fileonly"})
+FIX_FACT_LABEL = "Good to know, not counted"
 
 
 def tab_counts(counts):

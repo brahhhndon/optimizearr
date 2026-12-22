@@ -308,7 +308,7 @@ class Page(C.ServiceBase):
         self.assertIn("MP4 (-500)", it["detail"])
         self.assertIn("Searching can't fix it.", it["fix"])
         self.assertEqual(it["link"], S.title_href(lib, 4))
-        html = S.render_fix([dict(it, ignored=False)])
+        html = S.render_fix([dict(it, ignored=False)], tab="suggestions")
         self.assertIn("Harbor &lt;Lights&gt;", html)
         self.assertNotIn("<Lights>", html)
 

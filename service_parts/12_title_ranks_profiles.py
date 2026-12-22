@@ -515,7 +515,8 @@ def title_state(res, ctx=None):
         else:
             key = "unknown"                # Sonarr gave no episode list: the page can't tell
             words.append("Sonarr didn't list its episodes, so the page can't tell where it stands.")
-    needs = bool(ctx.get("fix") or ctx.get("mismatch")) or key == "unreachable"
+    needs = bool([i for i in ctx.get("fix") or [] if not (isinstance(i, dict) and fix_row_fact(i))]
+                 or ctx.get("mismatch")) or key == "unreachable"
     base = key
     label = label or TITLE_STATES[key]
     if needs and key != "unreachable":
@@ -3217,10 +3218,21 @@ def fix_group_row(gid, ms, cfg=None):
     return g
 
 
-def fix_row_live(i):
-    """a To fix row that counts: not hidden, not resolved since the scan, not staged, not a note (the tab counts and
-    Review one by one's cards both use this, so "Review all N" opens N cards)"""
+def fix_row_fact(i):
+    """1.1.3: a row that is true and needs nothing from the owner (FIX_FACT_AREAS): shown with its buttons, never
+    counted; one that does need the owner ("needs_you") counts as any other row"""
+    return i.get("area") in FIX_FACT_AREAS and not i.get("needs_you")
+
+
+def fix_row_open(i):
+    """a To fix row still there to look at: not hidden, not resolved since the scan, not staged, not a note"""
     return not i.get("ignored") and not i.get("resolved") and not i.get("staged") and not i.get("info")
+
+
+def fix_row_live(i):
+    """a To fix row that counts: open, and not a list that needs nothing from you (fix_row_fact). The tab counts and
+    Review one by one's cards both use this, so "Review all N" opens N cards"""
+    return fix_row_open(i) and not fix_row_fact(i)
 
 
 def fix_review_rows(items, area):
@@ -3229,7 +3241,9 @@ def fix_review_rows(items, area):
     areas = FIX_TABS[FIX_REVIEW_TABS[area]][1] if area in FIX_REVIEW_TABS else (area,)
     out = []
     for a in areas:
-        out += fix_advice_order([i for i in items if i["area"] == a and fix_row_live(i)])
+        # 1.1.3: a list that isn't counted is reviewed on its own page only, never in a tab's "Review all N"
+        out += fix_advice_order([i for i in items if i["area"] == a and (fix_row_open(i) if a == area else
+                                                                          fix_row_live(i))])
     return out
 
 
