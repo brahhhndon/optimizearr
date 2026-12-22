@@ -2,7 +2,7 @@
 the ETag checked before a page is built, the arrtool launcher that lets a job load arrtool's .pyc, and the ruff check
 in CI. Offline.
 Run: python3 -m unittest tests.test_server_speed -v"""
-import http.client, io, os, re, subprocess, sys, threading, time, unittest, unittest.mock, urllib.parse
+import http.client, io, os, re, subprocess, sys, threading, unittest, unittest.mock, urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -223,21 +223,18 @@ class EarlyEtag(C.ServiceBase):
         self.svc = self.service()
         self.svc.page_cache = True
         self.sd = self.cfg["state_dir"]
+        # as the service's start does (service_parts/23_main.py, drop_old_snapshots on the main thread): the state
+        # database opened from a thread that lives as long as the page. Without it every connection is a request
+        # thread's, and on Linux SQLite folds its -wal into the file and deletes it when the last one closes, which
+        # the ETag key (a state-folder listing) sees as a change between two asks (macOS's SQLite keeps the -wal)
+        st_ = S.statedb.get(self.sd)
+        if st_ is not None:
+            self.addCleanup(st_.close)
         self.srv = S.make_server(self.svc, 0, "127.0.0.1")
         self.port = self.srv.server_address[1]
         self.host = f"127.0.0.1:{self.port}"
         _testenv.serve(self.srv)
         self.req("GET", "/")                # a new service's first page settles what it keeps (the Setup count)
-        # with the state database on, its file can still be written just after that first page (on a slow CI
-        # runner, while /fix is being built below): the ETag key reads the state folder, so start only once it
-        # is still. The asserts below are unchanged; this only stops a write from before the test counting in it
-        deadline, last = time.monotonic() + 10, None
-        while time.monotonic() < deadline:
-            key = self.svc.page_state_key()
-            if key == last:
-                break
-            last = key
-            time.sleep(0.2)
         self.built = []
         real = S.render_fix
         p = unittest.mock.patch.object(S, "render_fix", side_effect=lambda *a, **kw: (self.built.append(1),
