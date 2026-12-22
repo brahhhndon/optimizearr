@@ -1065,8 +1065,8 @@ def _ladder_other_row(v, cols, copies):
     n = int(fl["total"]) - shown
     if n <= 0:
         return ""
-    return (f"<tr class=lother><td class=lname><span class=mut>Other files: two ranks at once, or a "
-            f"rank and a LQ format</span></td><td class='num lsc'></td><td class=lsrc></td>"
+    return ("<tr class=lother><td class=lname><span class=mut>Other files: two ranks at once, or a "
+            "rank and a LQ format</span></td><td class='num lsc'></td><td class=lsrc></td>"
             + "".join("<td class='num lcopy'></td>" for _ in copies)
             + f"<td class='num lfl' data-label=files>{_e(fmt_n(n))}</td><td class=lact></td></tr>")
 

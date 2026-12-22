@@ -10,8 +10,8 @@
 // - Alt+↑ and Alt+↓ on a row press nothing: they send that row's own ▲ or ▼ form, the same request.
 // Script off, the page is the same forms, each a page load. The server checks every request again.
 
-import { formPairs, routeOf } from "./dialog-rules.mjs";
 import { UNSTAGE, unstageInPlace } from "./dialog-inplace.mjs";
+import { formPairs, routeOf } from "./dialog-rules.mjs";
 import { showToast } from "./dialog-toast.mjs";
 import { setText } from "./dom.mjs";
 import { JS_POSTS, postForm, urlBase } from "./net.mjs";
@@ -167,8 +167,12 @@ function ladder(table) {
   root.addEventListener("submit", (e) => {
     const ev = /** @type {SubmitEvent} */ (e);
     const form = ev.target;
-    if (form instanceof HTMLFormElement && !ev.defaultPrevented && form.closest(".lstagedp") &&
-        routeOf(form.getAttribute("action") ?? "", urlBase()) === UNSTAGE) {
+    if (
+      form instanceof HTMLFormElement &&
+      !ev.defaultPrevented &&
+      form.closest(".lstagedp") &&
+      routeOf(form.getAttribute("action") ?? "", urlBase()) === UNSTAGE
+    ) {
       // 1.1.2 (decision 5): Unstage in place (dialog-inplace.mjs); once its row is gone the page loads again, so the
       // ladder's scores show the list as it is now
       ev.preventDefault();
@@ -240,7 +244,9 @@ function ladder(table) {
     const lvlBelow = at < o.length ? o[at].getAttribute("data-lvl") : null;
     const lvlAbove = at > 0 ? o[at - 1].getAttribute("data-lvl") : null;
     const named = lift.places.find(
-      (p) => (lvlBelow !== null && p.token === `above:${lvlBelow}`) || (lvlAbove !== null && p.token === `below:${lvlAbove}`),
+      (p) =>
+        (lvlBelow !== null && p.token === `above:${lvlBelow}`) ||
+        (lvlAbove !== null && p.token === `below:${lvlAbove}`),
     );
     if (named) {
       return named;

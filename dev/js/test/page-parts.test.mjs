@@ -8,9 +8,11 @@ import { HttpError, LOGIN_WORDS } from "../../../ui/js/lib/net.mjs";
 import { countWords } from "../../../ui/js/lib/quick-bulk.mjs";
 
 test("the bulk bar counts the ticks the filter hides apart: a press leaves them out", () => {
-  assert.equal(countWords(3, null, 200), "3 selected · cap 200");
-  assert.equal(countWords(3, null, 200, 2), "3 selected · 2 hidden by the filter, not sent · cap 200");
-  assert.equal(countWords(1, 2e9, null, 1), "1 selected · 2.0 GB · 1 hidden by the filter, not sent");
+  assert.equal(countWords(3, null), "3 selected");
+  assert.equal(countWords(3, null, 2), "3 selected · 2 hidden by the filter, not sent");
+  assert.equal(countWords(1, 2e9, 1), "1 selected · 2.0 GB · 1 hidden by the filter, not sent");
+  // R2 S05-10: no bar-wide "cap N"; each button's cap is on the caps line
+  assert.doesNotMatch(countWords(3, 12.4e9, 0), /cap/);
 });
 
 test("the log stream's stop note says to log in again after a 401, else to reload", () => {

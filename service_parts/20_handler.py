@@ -3072,7 +3072,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         written; with it: Service.search_first_save, then back to /search#searched-first"""
         svc = self.service
         html_ = "text/html" in (self.headers.get("Accept") or "")
-        back = SEARCH_FIRST_BACK
         try:
             f = self._form(1024)
             if set(f) - {"lib", "do", "seen", "confirmed"} or f.get("do") not in SEARCH_FIRST_DOS or \

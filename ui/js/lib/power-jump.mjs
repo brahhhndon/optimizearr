@@ -37,7 +37,10 @@ function linkName(a) {
  */
 export function bareLabel(s) {
   return String(s || "")
-    .replace(/\s+(?:\d+\/\d+|\+?\d[\d,]*(?:\s+more)?|off|not set up)(?:\s+(?:\+?\d[\d,]*(?:\s+more)?|off|not set up))*$/u, "")
+    .replace(
+      /\s+(?:\d+\/\d+|\+?\d[\d,]*(?:\s+more)?|off|not set up)(?:\s+(?:\+?\d[\d,]*(?:\s+more)?|off|not set up))*$/u,
+      "",
+    )
     .trim();
 }
 

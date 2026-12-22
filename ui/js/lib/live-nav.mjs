@@ -307,7 +307,10 @@ let ticking;
 /** @param {Pulse} p */
 function drawRunning(p) {
   const r0 = p.running;
-  const extra = runExtra(r0 && /** @type {{ j?: string }} */ (r0).j ? String(/** @type {{ j?: string }} */ (r0).j) : "", p.queue);
+  const extra = runExtra(
+    r0 && /** @type {{ j?: string }} */ (r0).j ? String(/** @type {{ j?: string }} */ (r0).j) : "",
+    p.queue,
+  );
   once("running", [r0, extra.waiting, extra.age === null], () => {
     const head = document.querySelector("header.top");
     if (!head) {

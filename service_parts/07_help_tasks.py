@@ -2366,7 +2366,7 @@ def needs_you_html(st, hide=False):
     new", neutral: those lists aren't counted, and aren't known to be fine either).
     hide: the Setup banner below is left out (R6), so the hero's Next step line carries its Hide button"""
     broken, probs, decide, counts, staged = status_lists(st)
-    n_prob, n_dec = counts["problems"], counts["decide"]
+    n_dec = counts["decide"]
     # owner, 2026-12-19: Broken now holds and counts the red rows; an amber one (queue cleaning's safety stop) leads
     # the Problems and counts there, so it never makes the verdict, the header or a badge red
     red, amber = broken_red_amber(broken)

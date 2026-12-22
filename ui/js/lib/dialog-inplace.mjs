@@ -518,7 +518,10 @@ function writeCounts(raw) {
     for (const a of Array.from(sec.querySelectorAll("span.bsall a[href]"))) {
       const was = a.textContent || "";
       if (/^Select all /.test(was)) {
-        setText(a, was.replace(/^Select all (?:[\d,]+ )?/, n > 1 ? `Select all ${n.toLocaleString("en-US")} ` : "Select all "));
+        setText(
+          a,
+          was.replace(/^Select all (?:[\d,]+ )?/, n > 1 ? `Select all ${n.toLocaleString("en-US")} ` : "Select all "),
+        );
       }
     }
   }
@@ -644,9 +647,7 @@ function focusAtPress(form, submitter) {
   const now = document.activeElement;
   const row = form.closest("tr");
   if (row) {
-    return (
-      row.contains(now) || row.classList.contains("kfocus") || (submitter !== null && row.contains(submitter))
-    );
+    return row.contains(now) || row.classList.contains("kfocus") || (submitter !== null && row.contains(submitter));
   }
   return form.contains(now) || now === document.body || now === null;
 }

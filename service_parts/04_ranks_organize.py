@@ -1214,7 +1214,6 @@ def _prefs_ladder(v):
         choice = "<span class='pill p-find'>" + "</span> <span class='pill p-find'>".join(_e(w) for w in mine) + \
             "</span>" if mine else "<span class=mut>default</span>"
         act = ""
-        opts = r.get("opts") or []
         if r.get("staged"):
             # round 2 (S04-R2-05): a staged score or place shows here too; it is changed or taken back on the Ladder
             choice += f" <span class='pill p-run'>staged: {_e(r['staged'])}</span>"

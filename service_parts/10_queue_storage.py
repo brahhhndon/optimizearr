@@ -648,7 +648,7 @@ def hog_phone_lines(r, bits, hrs, by):
     det = [x for x in (wrap_name(os.path.basename(str(r.get("path")))) if r.get("path") and by == "file" else "",
                        _e(r.get("quality") or ""), bits, f"{_e(hrs)} h" if hrs != "-" else "") if x]
     return (f" <span class='hogsz nw'>{_gb2(r['size'])}</span><div class='mut hogm'>{meta}</div>"
-            + (f"<details class='hogx mut'><summary>File details</summary>"
+            + ("<details class='hogx mut'><summary>File details</summary>"
                + "".join(f"<div>{x}</div>" for x in det) + "</details>" if det else ""))
 
 
