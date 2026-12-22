@@ -698,7 +698,8 @@ def demo_replace_label(args, rest):
         rows.append({"library": lib, "file": fid, "item": r.get("item_id"),
                      "title": f"{r.get('title') or '?'}" + (f" ({r['year']})" if r.get("year") else ""),
                      "name": str(r.get("file") or ""), "from": grp, "to": "LEGACYREPLACE", "reason": why,
-                     "problem": prob})
+                     "problem": prob, "held": [] if rows else [["handpicked", "its file was picked by hand; the upgrade "
+                                                               "search never replaces a hand-picked file"]]})
     plan = ["radarr"] if os.environ.get("DEMO_REPLABEL_NEEDS_PLAN") else []
     if plan:
         rows = []
@@ -887,6 +888,9 @@ def write_queue(sd):
     loops = [{"instance": "sonarr", "key": "112:9001", "title": "Slow Horses", "grabs": 4, "imported": 0,
               "failed": 4, "app_name": "Sonarr",
               "why": [["marked failed through Sonarr's API by another tool or by hand (blocklisted, searched again)", 4]],
+              # 1.1.3 (APPS-5): when the last one happened
+              "last": {"marked failed through Sonarr's API by another tool or by hand (blocklisted, searched again)":
+                       utc(2, 5)},
               "said": [], "hint": T.GRAB_LOOP_OTHER_TOOL.replace("{App}", "Sonarr"),
               "releases": ["Slow.Horses.S04E02.1080p.WEB.h264-ETHEL", "Slow.Horses.S04E02.1080p.WEB.x265-MeGusta"]}]
     wj(os.path.join(sd, T.ARR_SETTINGS_DIR, "sonarr.json"), {"version": "4.0.11", "at": ts(0), "host": {},
@@ -916,7 +920,10 @@ def write_storage(sd, files):
             c["gb"] = round(f["size"] / GB, 1)
     wj(os.path.join(sd, "storage-audit.json"), {"at": at(1, 3), "duplicates": [dup], "fs": {
         "untracked": [{"path": "/data/media/movies/Heat (1995)/Heat.1995.1080p.BluRay.x264-old.mkv",
-                       "gb": 14.2, "instance": "radarr"}],
+                       "gb": 14.2, "instance": "radarr", "why": "second",
+                       "kept": "Heat.1995.1080p.BluRay.x265-SEV.mkv"},
+                      {"path": "/data/media/movies/Night Harbor (1998)/Night.Harbor.1998.576p.DVDRip.mkv",
+                       "gb": 2.1, "instance": "radarr", "why": "no-title"}],
         "not_linked": [{"path": "/data/media/tv/Dark (2017)/Season 03/Dark.S03E0%d.1080p.BluRay.x265-SEV.mkv" % e,
                         "gb": 0.9, "instance": "sonarr", "why_code": "mounts",
                         "why": T.HARDLINK_WHY["mounts"].format(dropped="/downloads", imported="/tv")}
@@ -1250,7 +1257,7 @@ JOB_RESULTS = {      # name: (hours ago, rc, seconds, summary)
     "search-report": (5, 0, 14, "SEARCH REPORT: 768 searches, 119 grabs"),
     "hdr-audit": (26, 0, 88, "HDR AUDIT: no problems"), "group-audit": (26, 0, 140, "GROUP AUDIT: no problems"),
     "scorecard": (5, 0, 31, "SCORECARD: 560 grabs, 4 indexers"), "plex-check": (4, 0, 47, "PLEX CHECK: clean"),
-    "storage-audit": (27, 1, 655, "STORAGE AUDIT: 1 duplicate, 1 untracked folder"),
+    "storage-audit": (27, 1, 655, "STORAGE AUDIT: 1 duplicate, 2 untracked files"),
     "leaving-soon": (8, 0, 21, "LEAVING SOON: 5 in the collection, 1 added"),
     "plex-snapshot": (6, 0, 30, "done"), "watch-audit": (28, 0, 44, "WATCH AUDIT: no ideas"),
     "posters": (14, 0, 25, "done"),
@@ -2870,6 +2877,9 @@ def big_fleet_findings(sd):
         "warn", "cutoff-score", "profile 'HD-1080p': cutoff score 9000 is above the 6200 its formats can reach "
         "together, so it never stops upgrading", "Lower Upgrade Until Custom Format Score: Settings → Profiles",
         ref={"profile": 4, "cutoff": 9000, "max": 6200}))
+    q_ = ((insts["radarr-docs"].get("profiles") or {}).get("quality") or [])
+    if q_ and not any(x.get("id") == 4 for x in q_):            # the profile it names is on the Profiles page too
+        insts["radarr-docs"]["profiles"]["quality"] = q_ + [dict(q_[0], id=4, name="HD-1080p", until_score=9000)]
     for n, free in (("radarr", 61), ("sonarr", 61), ("sonarr-daily-news-and-talk", 61)):
         insts[n]["findings"].append(T.finding(
             "warn", "root-free", f"root folder /data/media/{n}/ has {free} GB free: below 100 GB Radarr/Sonarr soon refuses "
@@ -2897,6 +2907,9 @@ def big_fleet_findings(sd):
     for n in insts:
         insts[n]["findings"].sort(key=lambda x: T.SEV_ORDER.get(x["sev"], 3))
     fl["drift"] = T.sibling_drift(insts)
+    # 1.1.3 (APPS-1): what the Apps check says about qBittorrent's own settings
+    fl["qbit"] = {"version": "v5.1.2", "connection_status": "connected", "findings": T.qbit_lint(
+        {"excluded_file_names_enabled": True, "auto_tmm_enabled": True}, {}, {"up_limit": 20 * 1024}, {})}
     fl["download_clients"] = [
         {"kind": "qbit", "client": "qBittorrent", "version": "v5.1.2", "ok": True, "connection": "connected",
          "queue": 37, "downloading": 9, "stalled": 4, "free_gb": 1123.0},
@@ -3111,16 +3124,16 @@ def big_reports(svc, sd):
 
 def big_scorecard(svc, sd):
     """the scorecard as its run 19 hours ago left it: it disagrees with the newer Apps check (other query counts, a
-    "slow" and a "backed off" flag with a time already past), an enabled indexer whose grabs import 32% of the time
-    (Orbit NZB), eight suggested
-    priorities of which two are for indexers now off or without a definition, release groups with no result yet and
+    "slow" and a "backed off" flag with a time already past), an enabled indexer whose grabs import 28% of the time
+    (Orbit NZB) and that Prowlarr still tries before better ones, so five get a suggested priority (the others have too
+    few finished grabs), release groups with no result yet and
     groups that are only a piece of a name. 8.3 for 4.x (Indexers)"""
     br = random.Random(23)
     t0 = NOW - datetime.timedelta(hours=19)
     rows = []
     # (indexer, grabs, imported share, failed share) -> one row per grab, as score_grabs makes them
     plan = [("UsenetPrime", 214, 0.94, 0.03), ("NZBVault", 167, 0.9, 0.05), ("TorrentHub", 121, 0.78, 0.04),
-            ("Orbit NZB", 58, 0.35, 0.5), ("Pinewood NZB", 77, 0.88, 0.06), ("Lumen Torrents", 41, 0.7, 0.1),
+            ("Orbit NZB", 58, 0.35, 0.62), ("Pinewood NZB", 77, 0.88, 0.06), ("Lumen Torrents", 41, 0.7, 0.1),
             ("Harborline", 14, 0.5, 0.36), ("DriftNZB", 9, 0.67, 0.22)]
     # groups as grabs carry them (never one of Optimizearr's own LEGACY labels: those are given to files after import)
     groups = ["Prof", "SEV", "QxR", "TAoE", "FLUX", "NTb", "CtrlHD", "NTG", "DDP5", "H", "x265", "AAC2"]
@@ -3148,14 +3161,16 @@ def big_scorecard(svc, sd):
                      "hours": 1.5})
     ix = T.scorecard_table(rows, "indexer")
     grp = T.scorecard_table(rows, "group")
-    pri = T.suggest_priorities(ix)
     # Prowlarr's numbers as the scorecard read them then (not the Apps check's, run since)
     old = {x[0]: x for x in BIG_INDEXERS}
     for r in ix:
         o = old.get(r["indexer"])
-        r["priority"], r["suggest"] = (o[3] if o else None), pri.get(r["indexer"])
+        r["priority"] = o[3] if o else None
         r["prowlarr"] = {"queries": int(o[4] * 0.97), "grabs": o[7], "failed_queries": o[6], "avg_ms": o[8]} \
             if o else None
+    pri = T.suggest_priorities(ix)
+    for r in ix:
+        r["suggest"] = pri.get(r["indexer"])
     flags = {"Orbit NZB": ["SLOW", "FAILING"], "Harborline": ["DISABLED", "FAILING"]}
     ih = {"days": 30, "slow_ms": 3000, "fail_share": 0.2, "cloudflare_unmatched": [], "rows": [
         {"name": n, "id": i + 1, "enable": on or n == BIG_FAILING, "privacy": None, "protocol": p, "priority": pr,
@@ -3500,12 +3515,12 @@ def big_group_audit(sd):
     """five encodes far smaller than their group's usual size, all from one season of one show"""
     s = _big_titles("sonarr", "x265", skip=12)[0]
     rows = [{"title": s["title"], "season": 2, "group": s["path"].rsplit("-", 1)[-1][:-4].lower(), "res": 1080,
-             "codec": "x265", "gbh": round(0.21 + k * 0.02, 2), "median": 0.74, "n": 211,
+             "codec": "x265", "gbh": round(0.21 + k * 0.02, 2), "median": 0.74, "n": 211, "norm": "show", "of": "live action",
              "file": os.path.basename(r["path"]), "item_id": r["item"], "file_id": r["file"]}
             for k, r in enumerate(_big_eps("sonarr", s["item"], 2)[:5])]
     # and two starved LEGACY265 movies (1.0.6: Let the upgrade search replace it…)
     leg = [{"title": r["title"], "year": r.get("year"), "group": "legacy265", "group_name": "LEGACY265", "res": 1080,
-            "codec": "x265", "gbh": round(0.31 + k * 0.05, 2), "median": 1.9, "n": 64,
+            "codec": "x265", "gbh": round(0.31 + k * 0.05, 2), "median": 1.9, "n": 64, "norm": "group", "of": "live action",
             "file": os.path.basename(r["path"]).rsplit("-", 1)[0] + "-LEGACY265.mkv", "item_id": r["item"],
             "file_id": r["file"]} for k, r in enumerate(_big_titles("radarr", "x265", n=2, skip=40))]
     wj(os.path.join(sd, "group-audit.json"), {"at": at(1, 2), "instances": {

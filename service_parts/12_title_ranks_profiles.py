@@ -31,6 +31,11 @@ def num_text(x, digits=1):
     return t.rstrip("0").rstrip(".") if "." in t else t
 
 
+def small_size_text(b):
+    """bytes of a few small files: "3.4 MB" under a GB, else size_text"""
+    return f"{b / 1e6:.1f} MB" if 0 <= b < 1e9 else size_text(b)
+
+
 def size_text(b):
     """bytes as GB (one decimal under 100 GB) or TB (from 1,000 GB), with no trailing '.0'"""
     if not isinstance(b, (int, float)) or isinstance(b, bool):
@@ -74,9 +79,12 @@ def disk_left(libs):
     soon = [(v["days_left"], n, v) for n, v in rows if v.get("days_left") is not None]
     if soon:
         d, n, v = min(soon, key=lambda x: x[:2])
-        return {"lib": n, "free": v["free_now"], "days": d}
+        return {"lib": n, "free": v["free_now"], "days": d, "pace": v.get("pace"), "jump": v.get("jump")} \
+            if v.get("jump") else {"lib": n, "free": v["free_now"], "days": d}
     n, v = min(rows, key=lambda x: (x[1]["free_now"], x[0]))
-    return {"lib": n, "free": v["free_now"], "days": None}
+    # 1.1.3 (OPS-1): with a trends() row that has no pace at all there is no forecast yet, which isn't "not filling up"
+    return dict({"lib": n, "free": v["free_now"], "days": None}, **({"unknown": True} if "pace" in v and
+                                                                 v["pace"] is None else {}))
 
 
 VARIANT_PILL_WORDS = {"Efficient": "Efficient: smaller files", "Keep": "Keep: big files kept",
@@ -572,14 +580,18 @@ def title_state(res, ctx=None):
     # 1.1.3: a report row that no longer holds asks for nothing
     # LIB-7: counted by To fix's own rule (fix_row_live): a row filed as fine, resolved or staged asks for nothing.
     # A row counted in its season's group row there counts by itself here (the page lists no group rows)
-    needs = bool([i for i, _note in title_fix_split(res, ctx)[0] if fix_row_live(dict(i, info=False) if i.get("grouped") else i)]
-                 or title_mis_live(res, ctx)) or key == "unreachable"
+    asks = [i for i, _note in title_fix_split(res, ctx)[0]
+            if fix_row_live(dict(i, info=False) if i.get("grouped") else i)]
+    # SUGG-7: nor does a row of To fix's Suggestions tab ("none of them urgent" there): the tail names it instead
+    firm = [i for i in asks if FIX_TAB_OF.get(i.get("area")) != "suggestions" or i.get("needs_you")]
+    needs = bool(firm or title_mis_live(res, ctx)) or key == "unreachable"
     base = key
     label = label or TITLE_STATES[key]
     if needs and key != "unreachable":
         key = "needs_you"
         label = f"Needs you ({label[:1].lower() + label[1:]})"
-    return {"key": key, "base": base, "label": label, "words": words, "needs": needs, "hint": hint}
+    return {"key": key, "base": base, "label": label, "words": words, "needs": needs, "hint": hint,
+            "suggests": len(asks) - len(firm)}
 
 
 def title_queue_words(queue):
@@ -609,6 +621,9 @@ def title_state_tail(st, lib="", queue=None):
                 + _e(page_url("/profiles", lib=lib or None) + (f"#lib-{lib}" if lib else "")) + "'>Profiles</a>.")
     if any(REST_NEXT in w for w in st["words"]):
         return title_queue_words(queue) or ""      # the rest's own next step is said; never "Nothing to do." after it
+    if st.get("suggests"):
+        return title_queue_words(queue) or (f"Nothing urgent: {plural(st['suggests'], 'suggestion')} in "
+                                            "<a href='#diag'>Diagnostics</a> below.")
     return title_queue_words(queue) or "Nothing to do."
 
 
@@ -633,6 +648,11 @@ def title_event_words(res):
                                                                  f"New episodes added {when}.")
     b = _score_int(h.get("score"))
     a = replaced_score(prev, gone, b)
+    if a is not None and b is not None and b < a:
+        # 1.1.3 (PROB-3): the app scored the file low only while it was imported (before its rename): the file's own score
+        # now, read with this page, says whether it was a step down
+        live = title_file_score(res, h)
+        b = live if live is not None and live >= a else b
     ca, cb = release_codec((prev or gone or {}).get("release")), release_codec(h.get("release"))
     what = f"{_e(ep)} " if ep else ""
     if a is not None and b is not None and b > a:
@@ -645,6 +665,17 @@ def title_event_words(res):
             return f"{what}Replaced by a new copy {when} (an upgrade in {APP_NAMES.get(res.get('app'), 'the app')}'s eyes)."
         return f"{what}Imported a new copy {when}."     # an older arr's history has no scores: no claim either way
     return f"{what}Replaced by another copy {when}."
+
+
+def title_file_score(res, h):
+    """the score of the file there now that came with the title's newest import h (the movie's one file, or that
+    episode's), as Radarr/Sonarr gives it with this page; None when it can't be told"""
+    if res.get("app") != "sonarr":
+        got = [_score_int(f.get("score")) for f in res.get("files") or [] if isinstance(f, dict)]
+    else:
+        got = [_score_int(e.get("score")) for e in _eps_with_files(res) if h.get("ep_id") is not None
+               and e.get("id") == h.get("ep_id")]
+    return got[0] if len(got) == 1 else None
 
 
 def _hist_ep(x):
@@ -803,6 +834,9 @@ def title_verdict_html(res, ctx=None, st=None):
             if tail == "Nothing to do.":
                 tail = "Interactive Search can look for it again."
         bits += [diag_link(_e(w)) for w in st["words"]]
+    gl = grab_loop_html((ctx or {}).get("grab_loop"))
+    if gl:                                 # PROB-8: grabs that never arrive come first, and "Nothing to do." is not true
+        bits, tail = [gl] + bits, "" if tail == "Nothing to do." or "Interactive Search" in tail else tail
     return f"<p class='pans tverdict'>{' '.join(bits)}{' ' + tail if tail else ''}</p>"
 
 
@@ -1514,6 +1548,8 @@ def rank_named_note(r, dflt=""):
     tiers rank it x264 Tier 2")"""
     note = str(r.get("note") or dflt) if isinstance(r, dict) else str(dflt)
     ours = _strs(r.get("ours")) if isinstance(r, dict) else []
+    if ours and note.endswith("you list it as LQ"):       # 1.1.3: the one of the two LQ lists it is in
+        note = note[:-len("you list it as LQ")] + "yours: " + rank_pos_words(rank_in_effect(ours))
     if ours and note.endswith("your tiers rank it"):
         note += " " + ", ".join(dict.fromkeys(rank_pos_words([x]) for x in ours))
     return note
@@ -3105,6 +3141,14 @@ def render_profiles(d, note="", err=""):
                     th_after = {k: (f"<div class=mut>{_e(fmt_n(v))} set by the last Apply (not re-read yet)</div>"
                                     if lb.get("before_apply") else f"<div class=mut>→ {_e(fmt_n(v))} on Apply</div>")
                                 for v, k, _w in profile_threshold_changes(lb, p)}
+                    cf_ = (lb.get("cutoffs") or {}).get(p.get("id")) if p.get("id") is not None else None
+                    if cf_:
+                        # 1.1.3 (CHG-11): the same finding Apps lists, short, with the way there
+                        top_ = _int(cf_["ref"].get("max"))
+                        th_after["until_score"] = th_after.get("until_score", "") + (
+                            f"<div class={'warn' if cf_.get('sev') == 'warn' else 'mut'}>Its formats reach {fmt_n(top_)} "
+                            f"at most.{'' if cf_.get('sev') == 'warn' else ' No monitored title uses it.'} "
+                            f"<a class=nw href='{_e(fleet_lib_href(n))}'>Apps →</a></div>")
                     stp = profile_staged_pills(lb, p.get("name") or "")
                     th_count = {k: data_counts(after=v) for v, k, _w in profile_threshold_changes(lb, p)}
                     out.append(f"<tr><td><span class=t>{_e(p.get('name'))}</span>"
@@ -3456,12 +3500,14 @@ if set(FIX_REVIEW_TABS) & set(FIX_AREAS) or set(FIX_REVIEW_TABS.values()) != set
 def fix_advice_order(rows):
     """a section's rows in suggested order: rows that share their advice first, each group under its one band (in
     the order the advice first appears), then the rows with advice of their own (V5: a shared band never sits
-    between a lone row and the next)"""
+    between a lone row and the next). Advice only notes and staged rows share comes last (1.1.3)"""
     if any(i.get("igroup") for i in rows):
         return list(rows)                 # import check: its kinds stay worst first (each kind has its own band)
     order = list(dict.fromkeys(i["fix"] for i in rows))
     n = collections.Counter(i["fix"] for i in rows)
-    return sorted(rows, key=lambda i: (n[i["fix"]] < 2, order.index(i["fix"])))
+    # a group with a row to act on comes first (MEDIA-7: also in a list that otherwise needs nothing from the owner)
+    asks = {i["fix"] for i in rows if not i.get("info") and not i.get("staged") and not fix_row_fact(i)}
+    return sorted(rows, key=lambda i: (i["fix"] not in asks, n[i["fix"]] < 2, order.index(i["fix"])))
 
 
 FIX_GROUP_MIN = 2                 # a group of one stays a normal row
@@ -3741,7 +3787,7 @@ def kind_tag(it):
     boxed like code (round 26, D13); another kind (a rule's name) as its tag"""
     if not it.get("kind"):
         return ""
-    if it["kind"] in STORAGE_KINDS.values():
+    if it["kind"] in (*STORAGE_KINDS.values(), *UNTRACKED_KIND.values()):
         return f"<span class='pill p-note'>{_e(it['kind'])}</span>"
     if it.get("area") == "config" and it["kind"] in CONFIG_REVIEW_PILLS:
         # 1.1.1: the config review's severity, as a pill (amber problem, blue worth a look, new option)

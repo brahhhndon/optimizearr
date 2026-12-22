@@ -4200,7 +4200,7 @@ MM_SHOWN = 25       # rows a library's card lists until Show all (S01-6: 250 KB 
 
 
 def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="", err="", applied_at=None, full=None,
-                      tally=None):
+                      tally=None, holds=None):
     """q: the page's GET parameters (filters kept; sort/dir sort each cause's table; open: the library a sort was
     clicked in, the only one it opens). applied_at: the last Apply from the page that went through (an audit
     from before it scored the files against the old formats, so its all-clear says so). full: the report before the
@@ -4396,12 +4396,13 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
             out[last_tick] = bulk_rename_form(sel_url, sa, fid, n, len(seen))
         if r.get("reencode"):
             out.append("<details><summary><b>re-encode suspects</b> · HEVC on disk, but the name it is scored by says "
-                       "x264: it keeps scoring as x264 and the upgrade search keeps trying to upgrade it</summary><table><tr><th>file</th>"
-                       "<th>group</th></tr>")
+                       "x264, so it scores as x264</summary><p class=mut>Usually a copy re-encoded in place. It can also be "
+                       "a fake or a poor early copy: open the title and look at its size. Replace file… is on its title "
+                       "page.</p><table><tr><th>file</th><th>now</th><th>group</th></tr>")
             for x in r["reencode"][:100]:
                 tl = title_link(x["title"], n, x.get("item"), libs) if x.get("item") else _e(x["title"])
-                out.append(f"<tr><td>{tl}<div class=mut>{_e(x['name'])}</div></td><td>{group_html(x['group'])}"
-                           "</td></tr>")
+                out.append(f"<tr><td>{tl}<div class=mut>{_e(x['name'])}</div></td><td>{reencode_now(n, x, holds)}</td>"
+                           f"<td>{group_html(x['group'])}</td></tr>")
             out.append("</table></details>")
         if len(seen) >= 2 and not anyt:
             out.append(bulk_rename_form(sel_url, sa, fid, n, len(seen)))
@@ -4428,6 +4429,22 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
             f"action='{BULK_RENAME_POST}'>", f"action='{BULK_RENAME_POST}'><input type=hidden name=back "
                                              f"value='{_e(mback)}'>")
     return page("Mismatches", explain_links_from(body, "mismatches"))
+
+
+def reencode_now(n, x, holds=None):
+    """1.1.3 (PROB-13): what is true of one re-encode suspect: its score and size as the audit saw them, and whether the
+    upgrade search holds it (holds: Service.search_holds). A report from before 1.1.3 says neither score nor size"""
+    out = []
+    if _score_int(x.get("score")) is not None:
+        out.append(f"<b class=nw>scores {signed_score(x['score'])}</b>")
+    if isinstance(x.get("size"), (int, float)) and not isinstance(x.get("size"), bool) and x["size"] > 0:
+        out.append(f"<span class=nw>{x['size'] / 1e9:.1f} GB</span>")
+    sn = x.get("season")
+    h = (holds or {}).get(f"{n}:{_int(x.get('item'))}:{'' if sn in (None, '') else sn}")
+    if h:
+        out.append(f"<span class=mut>Held by the upgrade search{' (the whole season)' if sn not in (None, '') else ''}: "
+                   f"{_e(arrtool.SWEEP_GUARD_WORDS.get(h[0][0], h[0][0]))}</span>")
+    return "<br>".join(out) or "<span class=mut>not in this report</span>"
 
 
 def queue_explain(r):
@@ -4498,6 +4515,32 @@ def queue_where_words(k, x):
     if x.get("kind"):
         return str(x["kind"])
     return f"category {x['category']}" if x.get("category") else ""
+
+
+def qb_left_words(x):
+    """1.1.3 (OPS-4): how a torrent only qBittorrent has left the queue, when this tool did it: "Queue cleaning took it
+    off the queue today 13:53 and left it in qBittorrent: …". "" when it didn't, or the report is from before it said"""
+    t = x.get("took_off") if isinstance(x.get("took_off"), dict) else None
+    d = local_dt(t.get("at")) if t else None
+    if not d:
+        return ""
+    by_page = t.get("by") == "page"
+    head = (f"{'Remove… on this page' if by_page else 'Queue cleaning'} took it off the queue "
+            f"{short_when(d, local_dt(time.time()))}")
+    if not t.get("left"):
+        return head + " and asked for the torrent to go too, but qBittorrent still has it"
+    why = keep_in_client_words(t.get("why"))
+    return (head + " and left it in qBittorrent"
+            + (f": {why}" if why else "" if by_page else ", as your Queue cleaning rules say"))
+
+
+QB_ONLY_LEFT = ("Optimizearr took these off an app's queue and they are still in qBittorrent, unfinished. "
+                "Radarr/Sonarr no longer waits for them. Remove one in qBittorrent if you don't want it")
+QB_ONLY_LOST = ("Unfinished, in an app category, but in no app queue, and Optimizearr has no record of taking them off: something "
+                "else did, or Radarr/Sonarr lost track. When one finishes, import it from the title's page, or remove "
+                "it in qBittorrent")
+QB_ONLY_OLD = ("Unfinished, in an app category, but in no app queue. This check is from before Optimizearr noted what took "
+               "each one off, so the next one says. Remove one in qBittorrent if you don't want it")
 
 
 def availability_text(v):
@@ -4822,12 +4865,13 @@ def queue_run_words(applied, n):
 
 
 def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", err="", q=None, marks=None,
-                 blocked=None, setup="", bulk_off="off", trackers="", extra=""):
+                 blocked=None, setup="", bulk_off="off", trackers="", extra="", cap=None):
     """hold: None when the service removes downloads, else why it doesn't (queue_apply_hold). import_cmd(instance,
     download id) -> the import-as check for a needs-you row, or None. q: the page's GET parameters (filters kept;
     sort=download|library&dir= sorts the rows within each category). setup: the download-client blocks to paste
     when none is in the config (the arrs' queues still show; the client checks need one). extra: the weekly reports'
-    sections at the end (blocklist by reason, removals you might regret), already html."""
+    sections at the end (blocklist by reason, removals you might regret), already html. cap: qBittorrent's upload cap
+    in KiB/s while it may be why torrents stall (Service.upload_cap_open)."""
     q = q or {}
     srt = q.get("sort") if q.get("sort") in QUEUE_SORTS else None
     d = "desc" if q.get("dir") == "desc" else "asc"
@@ -4912,6 +4956,14 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         notes.append(("warn", f"qBittorrent is {_e(qb['connection_status'])}: stall strikes are frozen until it "
                               "connects. The next queue check unfreezes them by itself. Check the VPN and the forwarded "
                               "port. <a href='/apps#clients'>Apps → Download clients</a> shows its connection."))
+    n_stall = sum(1 for r in rep["rows"] if r.get("category") in ("stalled", "low_availability")
+                  and str(r.get("protocol") or "torrent").lower() == "torrent" and not queue_gone(r, marks))
+    if cap and n_stall:
+        notes.append(("warn", f"<b>qBittorrent's upload is capped at {_int(cap):,} KiB/s.</b> That can be why torrents "
+                              "stall: other peers send little to one that barely uploads. It may be on purpose."
+                              "<div class=btnrow><a class='btn small' href='/apps#clients'>How to raise it →</a> "
+                              + post_form("/fix/ignore", {"id": f"{UPLOAD_CAP_ID}{_int(cap)}", "days": "forever",
+                                                          "back": "/queue"}, "It's on purpose", "small") + "</div>"))
     for x in rep.get("safety_stop") or []:
         notes.append(("bad", f"Safety stop, nothing removed: {_e(x)}. Check why so many downloads look bad (an "
                              "indexer or download client problem?) before raising the most removals per run in the "
@@ -5072,7 +5124,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                              "availability "
                              f"{availability_text(qbs.get('availability'))}" + (", private" if qbs.get("private") else ""))
             # 1.0.9: each note its own small line under the why, never run on after the arr's words with " · "
-            notes_html = "".join(f"<div class='mut qnote'>{_e(x)}</div>" for x in notes)
+            notes_html = "".join(f"<div class='mut qnote'>{_e(x)}</div>" for x in notes) + strike_restart_html(r)
             # the command line only where the row has no Import… button doing the same job, and never where Import…
             # was withheld as unsafe (a Usenet download whose arr may delete it after import)
             r_acts = queue_acts(r, libs, marks)
@@ -5176,7 +5228,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         for x in rep["grab_loops"][:100]:
             n = str(x.get("instance") or "")
             item = str(x.get("key") or "").split(":")[0]
-            why = "<br>".join(f"{_e(w)} ×{_int(c)}" for w, c in x.get("why") or [])
+            last_ = x.get("last") if isinstance(x.get("last"), dict) else {}
+            why = "<br>".join(f"{_e(w)} ×{_int(c)}" + (f" <span class=mut>(last {_when(last_[w])})</span>"
+                                                       if last_.get(w) else "") for w, c in x.get("why") or [])
             said = "".join(f"<div class=mut>{_e(x.get('app_name') or 'Radarr/Sonarr')} said: {_e(m)}</div>"
                            for m in x.get("said") or [])
             # 1.0.9: the next step is a Recommendation line (rec_line); when another tool may have taken the grabs
@@ -5221,15 +5275,14 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
              # 1.1.2 live review (core-13): the list lives on To fix now, not on Upgrades
              Html(f"Titles that import and then keep being replaced are on <a href='/fix?area=loops'>To fix → "
                   f"{_e(LOOPS_NAME)}</a>.")],
-            lead="Titles grabbed 3 or more times in the last days without an import. These are not downloads in "
+            lead=f"Titles grabbed 3 or more times in the last {_int((rep.get('settings') or {}).get('grab_loop_days')) or 7} "
+                 "days without an import. These are not downloads in "
                  "the queue now, so the count at the top leaves them out.") + common_html + fold_rows(
             ("queue", "loops"), loop_head, trs) + more_rows(len(rep["grab_loops"]), 100), count=len(rep["grab_loops"])))
     for k, title, what in (("tracker_errors", "Tracker errors", "Every tracker of the torrent reports an error. If it "
                                                                 "says unregistered, the tracker deleted it: remove it "
                                                                 "in qBittorrent and search again"),
-                           ("qb_only", "In qBittorrent only", "Unfinished, in an app category, but in no app queue: "
-                                                              "Radarr/Sonarr lost track of it. Import it from the title's "
-                                                              "page when it finishes, or remove it in qBittorrent"),
+                           ("qb_only", "In qBittorrent only", ""),
                            ("arr_only", "In a queue only", "In an app queue, but qBittorrent doesn't have it: remove "
                                                            "it from Radarr/Sonarr's queue (Remove… on its row above, or "
                                                            "Activity → Queue in Radarr/Sonarr)")):
@@ -5237,14 +5290,23 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             # live review mobile-16: qBittorrent's state in words ("metaDL" is "fetching its metadata")
             # live review core-11: one column, the name taking the width, where it is and what the client says on
             # one quiet line under it (a 190 px name column wrapped names to 5 lines beside 700 px of "metaDL")
-            trs = [f"<tr><td>{rel_wbr(x.get('name') or x.get('title') or '')}<div class='mut qwhere'>"
-                   + " · ".join(_e(w) for w in (queue_where_words(k, x), x.get("message") or
-                                                qb_state_words(x.get("state")) or x.get("downloadId")) if w)
-                   + "</div></td></tr>" for x in rep[k][:100]]
-            out.append(fold_section(f"q-{k}", _e(title), f"<p class=mut>{_e(what)}. Nothing here is "
-                                    "changed from this page.</p>" +
-                                    fold_rows(("queue", k), "<tr><th>download</th></tr>",
-                                              trs) + more_rows(len(rep[k]), 100), count=len(rep[k])))
+            def part(rows, what, key):
+                trs = [f"<tr><td>{rel_wbr(x.get('name') or x.get('title') or '')}<div class='mut qwhere'>"
+                       + " · ".join(_e(w) for w in (queue_where_words(k, x), x.get("message") or
+                                                    qb_state_words(x.get("state")) or x.get("downloadId")) if w)
+                       + "</div>" + (f"<div class='mut qwhere'>{_e(qb_left_words(x))}.</div>" if qb_left_words(x) else "")
+                       + "</td></tr>" for x in rows[:100]]
+                return (f"<p class=mut>{_e(what)}. Nothing here is changed from this page.</p>"
+                        + fold_rows(("queue", key), "<tr><th>download</th></tr>", trs) + more_rows(len(rows), 100))
+            if k == "qb_only":
+                # OPS-4: the ones this tool took off the queue apart from the ones really lost
+                left = [x for x in rep[k] if qb_left_words(x)]
+                lost = [x for x in rep[k] if not qb_left_words(x)]
+                body_ = (part(left, QB_ONLY_LEFT, "qb_left") if left else "") + (part(
+                    lost, QB_ONLY_LOST if all("took_off" in x for x in lost) else QB_ONLY_OLD, k) if lost else "")
+            else:
+                body_ = part(rep[k], what, k)
+            out.append(fold_section(f"q-{k}", _e(title), body_, count=len(rep[k])))
     if setup:
         out.append(fold_section("q-setup", "Set up a download client", f"<p class=mut>{_e(no_client)}</p>{setup}",
                                 open_=False))

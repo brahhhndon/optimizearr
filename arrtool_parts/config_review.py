@@ -445,7 +445,7 @@ REVIEW_NEW_OPTIONS = (
     _rv_opt_fix_lanes,
     _rv_opt("sweep.skip_file_only", "Skip titles a search can't fix",
             "The upgrade search skips a title the last audit found scored down by a format only a stored file can "
-            "carry (often your own, such as one for MP4 files): a new copy would carry the same penalty.",
+            "carry (often your own, such as one for MP4 files): the same release would carry the same penalty.",
             "Settings → Schedule → Upgrade search", REVIEW_SCHEDULE_PACE),
     _rv_opt("sweep.repair_quality", "Fix the quality label of what the upgrade search imported",
             "After each batch the upgrade search checks what it just imported and sets a wrong quality label "

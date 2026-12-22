@@ -2316,11 +2316,13 @@ def grab_loop_hint(app, said, why):
     return ""
 
 
-def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None, blocks=None):
+def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None, blocks=None, left=None, gone=None):
     """titles grabbed again and again without an import: {key: {title, grabs, failed, imported, releases, why, said,
     hint}}. A season pack's many rows count once (by downloadId). min_count: queue_clean.grab_loop_max (a fixed 3
     here made a lower setting do nothing). ours: {downloadId (upper): Optimizearr's removal reason}; blocks:
-    {downloadId (upper): the arr's last queue status message, as queue-clean saw it}. A loop whose movie or episodes
+    {downloadId (upper): the arr's last queue status message, as queue-clean saw it}. left: the downloads (upper)
+    that were in the queue at the last check; gone: {downloadId (upper): when a check first missed it}, added to here.
+    "last" on a loop is {why: when that last happened}, only where that is known. A loop whose movie or episodes
     were all imported after its last failed grab, by any download (a season pack too), is over and left out: it
     no longer stops a removal from searching again."""
     now_ts = now_ts or time.time()
@@ -2335,7 +2337,7 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
         e = r.get("eventType")
         return next((k for k, v in ht.items() if e in (k, v, str(v))), e)
     by_dl = collections.defaultdict(lambda: {"eps": set(), "item": None, "title": "", "src": "", "at": ""})
-    imported, failed = set(), {}
+    imported, failed, fail_at = set(), {}, {}
     got = {}                                  # movie or episode id -> its latest import, by any download
     for r in recs:
         e = et(r)
@@ -2359,10 +2361,18 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
             imported.add(dl)
         elif e == "downloadFailed":
             failed[dl] = str((r.get("data") or {}).get("message") or "")[:200]
+            fail_at[dl] = max(fail_at.get(dl, ""), at)
     q = {str(x).upper() for x in queued}
+    gone = {} if gone is None else gone
+    known = q | imported | set(failed) | set(ours)
+    for dl in known & set(gone):
+        del gone[dl]                          # back in the queue, or its history says what happened
+    for dl in set(left or ()) - known:
+        gone.setdefault(dl, utc_from_ts(now_ts).strftime("%Y-%m-%dT%H:%M:%SZ"))
     loops = collections.defaultdict(lambda: {"title": "", "grabs": 0, "failed": 0, "imported": 0, "releases": [],
                                              "downloads": [], "_rel": [], "_why": collections.Counter(),
-                                             "_items": set(), "_last_fail": "", "said": []})
+                                             "_items": set(), "_last_fail": "", "said": [],
+                                             "_when": collections.defaultdict(list)})
     for dl, d in by_dl.items():
         if d["item"] is None:
             continue
@@ -2376,7 +2386,9 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
             L["imported"] += 1
         elif dl not in q:
             L["failed"] += 1                  # grabbed, gone from the queue, never imported (or marked failed)
-            L["_why"][grab_loop_why(app, dl, failed.get(dl), ours)] += 1
+            w = grab_loop_why(app, dl, failed.get(dl), ours)
+            L["_why"][w] += 1
+            L["_when"][w].append((fail_at.get(dl) or gone.get(dl) or "", d["at"]))
             L["_last_fail"] = max(L["_last_fail"], d["at"])
         if d["src"]:
             L["_rel"].append((d["at"], d["src"]))
@@ -2391,6 +2403,11 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
             continue                          # imported since its last failed grab: over
         L["releases"] = [x[1] for x in sorted(L.pop("_rel"), key=lambda x: x[0], reverse=True)][:5]
         L["why"] = [[w, c] for w, c in L.pop("_why").most_common(5)]
+        # a download that left before a check could see it has no time of its own: grabbed after the last known loss,
+        # it may be the last one, so nothing is said
+        when = L.pop("_when")
+        L["last"] = {w: max(x[0] for x in when[w]) for w, _ in L["why"]
+                     if when[w] and max(x[0] for x in when[w]) >= max([x[1] for x in when[w] if not x[0]] or ["0"])}
         L["hint"] = grab_loop_hint(app, L["said"], L["why"])
         L["app_name"] = app.capitalize()
         L.pop("_items")
@@ -2408,6 +2425,39 @@ def loop_our_removals(model, days):
         if r.get("downloadId") and str(r.get("at") or "") >= cut:
             out[str(r["downloadId"]).upper()] = "queue-clean, " + str(r.get("category") or "?") + (
                 f" ({str(r.get('detail'))[:80]})" if r.get("detail") else "")
+    for e in page_queue_removals(model):
+        if str(e.get("at") or "") >= cut:
+            w_ = str(e.get("what"))
+            out[str(e["downloadId"]).upper()] = "the page's " + (
+                "Remove and blocklist…" if "+ blocklist" in w_ else
+                "Remove from the queue, keep the torrent…" if w_.startswith(
+                    "Remove from queue, keep the torrent") else "Remove…")
+    return out
+
+
+def torrents_we_left(model, torrents):
+    """1.1.3 (OPS-4): {hash (upper): {"at", "by" ("queue-clean" or "page"), "left" (the removal kept it in the client),
+    "why"}} for the torrents ({hash: row}) this tool took off an app's queue since they were added, newest removal
+    first in line. From the journals only: a torrent not in it was taken off by something else, or never was in a queue.
+    Reads only."""
+    have = {str(h).upper(): t for h, t in (torrents or {}).items()}
+    out = {}
+
+    def add(e, by, left, why):
+        h, at = str(e.get("downloadId") or "").upper(), _local_iso_ts(e.get("at"))
+        if h in have and at is not None and at >= float(have[h].get("added_on") or 0) and \
+                (h not in out or str(e["at"]) > out[h]["at"]):
+            out[h] = {"at": str(e["at"])[:19], "by": by, "left": bool(left), "why": str(why or "")[:200]}
+    for r in queue_clean_removals(model):
+        add(r, "queue-clean", r.get("left_in_client"), r.get("kept_why"))
+    for e in page_queue_removals(model):
+        add(e, "page", "removeFromClient=false" in str(e.get("path") or ""), "")
+    return out
+
+
+def page_queue_removals(model):
+    """the page's Remove… presses that worked: the rows of the actions journals, oldest first"""
+    out = []
     d = state_path(model, "journals")
     try:
         names = sorted(f for f in os.listdir(d) if re.fullmatch(r"actions-\d{8}\.jsonl", f))
@@ -2421,15 +2471,9 @@ def loop_our_removals(model, days):
                         e = json.loads(line)
                     except ValueError:
                         continue
-                    if not isinstance(e, dict) or e.get("phase") != "ok" or e.get("method") != "DELETE" or \
-                            not e.get("downloadId") or str(e.get("at") or "") < cut:
-                        continue
-                    if str(e.get("what") or "").startswith("Remove from queue"):
-                        w_ = str(e.get("what"))
-                        out[str(e["downloadId"]).upper()] = "the page's " + (
-                            "Remove and blocklist…" if "+ blocklist" in w_ else
-                            "Remove from the queue, keep the torrent…" if w_.startswith(
-                                "Remove from queue, keep the torrent") else "Remove…")
+                    if isinstance(e, dict) and e.get("phase") == "ok" and e.get("method") == "DELETE" and \
+                            e.get("downloadId") and str(e.get("what") or "").startswith("Remove from queue"):
+                        out.append(e)
         except OSError:
             continue
     return out
@@ -2533,9 +2577,11 @@ def qbit_lint(prefs, cats, snap, arr_dcs):
     if up is None and prefs:
         up = prefs.get("up_limit")
     if isinstance(up, (int, float)) and 0 < up < 50 * 1024:
-        F.append(finding("info", "qbit-upload", f"upload is capped at {up / 1024:.0f} KiB/s: stalls on public swarms "
-                         "are likely self-inflicted (peers choke leechers that don't upload)",
-                         "Leave it if intended; otherwise raise the cap"))
+        kib = max(1, round(up / 1024))
+        F.append(finding("info", "qbit-upload", f"upload is capped at {kib} KiB/s: public torrents often stall that "
+                         "way, as other peers send little to one that barely uploads",
+                         "Leave it if you set it on purpose. Otherwise raise it: Options → Speed → Global Rate Limits "
+                         "→ Upload (0 is no limit)", ref={"kib": kib}))
     if snap.get("connection_status") in ("firewalled", "disconnected"):
         F.append(finding("warn", "qbit-connection", f"qBittorrent is {snap['connection_status']}: stall strikes are "
                          "frozen until it connects", "Check the VPN and the forwarded port"))

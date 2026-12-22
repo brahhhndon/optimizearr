@@ -3355,6 +3355,12 @@ def replace_gate(row_id, k):
 LANG_MARKED_FIX = "{waits} Marked for replacement: {it} got a low score from an earlier press."
 DUB_COUNTED_THERE = ", so it is counted once, there."
 LANG_MARKED_WAITS = "Nothing to do here: the upgrade search looks for a new copy at its normal pace."
+# 1.1.3 (PROB-9): marked, and a guard of the upgrade search still holds it: that counts, with what lifts it
+LANG_MARKED_HELD = "The upgrade search won't replace it yet: {why} {how}"
+LANG_MARKED_ALLOW = "Press Allow an upgrade…, or replace the file yourself."
+LANG_MARKED_CHECK = "No press here lifts that: open the title and check it, or replace the file yourself."
+LANG_MARKED_SKIPPED = ("Nothing to do here: the upgrade search skips it for now, and looks for a new copy after that. Stop "
+                       "skipping on its title page lets it look sooner.")
 LANG_MARKED_OFF = ("Turn the upgrade search on (Settings → Schedule): it is off, so nothing replaces this until it runs.")
 # V5: the two "just not first" blocks of Audio language say how they differ. 1.1.3 (FIX-9): each starts with what to do
 LANG_FIRST_LEGACY_LEAD = ("Change one player setting, or press Let the upgrade search replace… for new copies: these files' "
@@ -4751,6 +4757,8 @@ MISMATCH_CAUSE_SHORT = {"scores_as_x264": "name lacks x265/HEVC", "no_release_na
 # line)
 # To fix → broken imports: the advice for each kind of problem (the first one a file has decides its group)
 IMPORT_PROBLEM_FIX = (
+    (re.compile(r"^the file is (empty|only [\d.]+ MB for)"), "Press Replace file…: it deletes this file and searches for a "
+                                                              "new copy (asks first). What is there can't be played."),
     (re.compile(r"^no runtime"), "Play it: Radarr/Sonarr couldn't read how long it runs. If it doesn't play, "
                                  "Replace file… deletes it and searches for a new copy (asks first)."),
     (re.compile(r"^no audio track"), "Play it: Radarr/Sonarr found no audio track. If it is silent, Replace "
@@ -4769,12 +4777,12 @@ IMPORT_FIX_DEFAULT = "Play it. If it is broken, Replace file… deletes it and s
 
 
 # each IMPORT_PROBLEM_FIX entry's short name and how bad it is (0 worst): the import check's groups, worst first
-IMPORT_PROBLEM_KINDS = ((0, "Unreadable"), (1, "No sound"), (4, "Shorter than expected"), (3, "Low bitrate"),
+IMPORT_PROBLEM_KINDS = ((-1, "Empty or far too small"), (0, "Unreadable"), (1, "No sound"), (4, "Shorter than expected"), (3, "Low bitrate"),
                         (2, "Smaller video than its label"))
 IMPORT_KIND_OTHER = (2, "Looks broken another way")
 IMPORT_KIND_RANK = {k: r for r, k in IMPORT_PROBLEM_KINDS + (IMPORT_KIND_OTHER,)}
 # a kind's fixed code in a group row's id (fix_group_rows): never its words, which may be reworded (N8)
-IMPORT_KIND_CODE = {"Unreadable": "unreadable", "No sound": "nosound", "Shorter than expected": "short",
+IMPORT_KIND_CODE = {"Empty or far too small": "empty", "Unreadable": "unreadable", "No sound": "nosound", "Shorter than expected": "short",
                     "Low bitrate": "lowrate", "Smaller video than its label": "smallvideo",
                     "Looks broken another way": "other"}
 

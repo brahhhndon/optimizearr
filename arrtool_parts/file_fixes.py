@@ -2078,9 +2078,9 @@ def reslabel_undo(model, args):
 #                behind it ("the first audio track is Hindi (tracks: Hindi, English)"), language_problem's own sentence;
 #   no-language  no audio track in a wanted language or the original one ("audio is hin; wanted English"), only what
 #                language_problem reports (its 1.0.5 exclusions stay: subtitles, a foreign original, a wrong tag);
-#   small        a LEGACY265 file far smaller than the library's other LEGACY265 files at that resolution: group-audit's
-#                own size_outliers rule (under 0.4 x the band's median GB/h, at least 5 files), the x265 counterpart
-#                of relabel-lo.
+#   small        a LEGACY265 file far smaller than the LEGACY265 files like it at that resolution (its own show's, or
+#                the same kind of title's): group-audit's own size_outliers rule (under 0.4 x their usual GB/h, at
+#                least 5 files), the x265 counterpart of relabel-lo.
 # Its legacy label scores it high (LEGACY265 5600, over the cutoff), so the upgrade search never replaces it. relabel-replace
 # gives it LEGACYREPLACE (data/tiers.json legacy_labels.legacyreplace, scored 100: under every ranked tier), so the
 # upgrade search replaces it at its own pace. The write is write_label's (releaseGroup alone, the record read again
@@ -2123,20 +2123,20 @@ def audio_missing_problem(f, item, wanted=("English",), default_lang=None):
     return lp if lp and LANG_MISSING_RX.match(lp) else None
 
 
-def small_legacy265(pairs):
-    """{file id: size_outliers row} for the LEGACY265 files of one library that group-audit's size rule flags: the
-    library's own LEGACY265 band per resolution and codec, under 0.4 x its median GB/h, with at least 5 files.
-    pairs: [(item, file)] of the whole library"""
+def small_legacy265(pairs, small_profiles=()):
+    """{file id: size_outliers row} for the LEGACY265 files of one library that group-audit's size rule flags (one
+    rule: a file To fix lists is one this takes). pairs: [(item, file)] of the whole library; small_profiles:
+    small_file_profiles' ids"""
     own = [(it, f) for it, f in pairs if (f.get("releaseGroup") or "").strip() in REPLABEL_SMALL_FROM]
-    return {r["file_id"]: r for r in size_outliers(size_bands(own)) if r.get("file_id") is not None}
+    return {r["file_id"]: r for r in size_outliers(size_bands(own), small_profiles=small_profiles)
+            if r.get("file_id") is not None}
 
 
 def _small_problem(f, item, wanted, default_lang, small):
     """the "small" reason's re-check: small_legacy265's row for this file, while its label is still one it acts on"""
     r = (small or {}).get(f.get("id"))
     if r and (f.get("releaseGroup") or "").strip() in REPLABEL_REASON_TABLE["small"]["labels"]:
-        return (f"{r['gbh']} GB/h; LEGACY265 files at {r['res']}p are usually {r['median']} GB/h "
-                f"({r['n']} files)")
+        return f"{r['gbh']} GB/h; {size_norm_words(r)} at {r['res']}p are usually {r['median']} GB/h ({r['n']} files)"
     return None
 
 
@@ -2365,9 +2365,10 @@ def cmd_relabel_replace(model, args):
         if not picks or need_small:
             lib_pairs = list(iter_files(cli, app, cli.get("/movie" if app == "radarr" else "/series") or []))
         if need_small:
-            small = small_legacy265(lib_pairs)
+            small = small_legacy265(lib_pairs, small_file_profiles(model, n, profs.values()))
 
         eps_of = {}
+        holds = label_holds_reader(model, n, cli, app, profs, label) if picks and not args.apply else None
 
         def judge(f, it, reason, fresh_small=None):
             """(problem, why not, its code) for one file now"""
@@ -2425,13 +2426,15 @@ def cmd_relabel_replace(model, args):
             if len(rows) >= cap:
                 more += 1
                 continue
+            if holds:
+                row["held"] = holds(f, it)
             rows.append(row)
         if not args.apply or stopped or fmt_id is None:
             continue
         if any(r["reason"] == "small" for r in rows if r["library"] == n):
             # the size band read again, so the reason is checked against the library as it is now
             small = small_legacy265(list(iter_files(cli, app, cli.get("/movie" if app == "radarr" else "/series")
-                                                    or [])))
+                                                    or [])), small_file_profiles(model, n, profs.values()))
         ep = "/episodefile" if app == "sonarr" else "/moviefile"
         for r in [x for x in rows if x["library"] == n]:
             f = _reslabel_read(cli, app, r["file"])          # right before the write: still as listed?
@@ -2473,7 +2476,7 @@ def cmd_relabel_replace(model, args):
     jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
     if args.page:
         keep = ("library", "file", "item", "title", "name", "from", "to", "reason", "problem", "result", "why",
-                "original", "code", "season")
+                "original", "code", "season", "held")
         print(json.dumps({"ok": stopped is None, "rows": [{k: r.get(k) for k in keep if k in r}
                                                           for r in rows[:REPLABEL_LIST]],
                           "refused": [{k: r.get(k) for k in keep if k in r} for r in refused[:REPLABEL_LIST]],
@@ -2483,6 +2486,8 @@ def cmd_relabel_replace(model, args):
         for r in rows:
             print(f"  {r['library']}: {r['title'][:40]:40} {r['name'][-50:]:50} {r['from']} -> {r['to']} "
                   f"({r['reason']})" + (f"  [{r['result']}]" if r.get("result") else ""))
+            for _g, w in r.get("held") or []:
+                print(f"      the upgrade search would still hold it: {w}")
         for r in refused:
             print(f"  {r['library']}: {r['title'][:40]:40} {r['name'][-50:]:50} left as it is: {r['why']}")
         for s in summary:
@@ -2807,6 +2812,7 @@ def cmd_relabel_real(model, args):
         pscores = {pid: {fi.get("format"): fi.get("score") for fi in p.get("formatItems") or [] if isinstance(fi, dict)}
                    for pid, p in profs.items()}
         items, eps_of = {}, {}
+        holds = label_holds_reader(model, n, cli, app, profs, label) if not args.apply else None
 
         def judge(f, it, reason):
             """(problem, why not, its code) for one file now: the reason's check, an external subtitle Bazarr found
@@ -2874,6 +2880,7 @@ def cmd_relabel_real(model, args):
                 g = own_grab_release(cli, app, it.get("id"), f, _replabel_eps(cli, app, f, eps_of))
                 if g:
                     row["grab"], row["grab_blocked"], row["grab_usenet"] = g["release"], g["blocked"], g["usenet"]
+                row["held"] = holds(f, it)
             rows.append(row)
         if not args.apply or stopped or fmt_id is None:
             continue
@@ -2919,7 +2926,7 @@ def cmd_relabel_real(model, args):
     jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
     if args.page:
         keep = ("library", "file", "item", "title", "name", "from", "to", "reason", "problem", "result", "why",
-                "original", "code", "season", "grab", "grab_blocked", "grab_usenet")
+                "original", "code", "season", "grab", "grab_blocked", "grab_usenet", "held")
         print(json.dumps({"ok": stopped is None, "rows": [{k: r.get(k) for k in keep if k in r} for r in rows],
                           "refused": [{k: r.get(k) for k in keep if k in r} for r in refused[:REPLABEL_LIST]],
                           "more": more, "needs_plan": sorted(missing_fmt), "format": fmt_name, "label": label,
@@ -2928,6 +2935,8 @@ def cmd_relabel_real(model, args):
         for r in rows:
             print(f"  {r['library']}: {r['title'][:40]:40} {r['name'][-50:]:50} {r['from']} -> {r['to']} "
                   f"({r['reason']})" + (f"  [{r['result']}]" if r.get("result") else ""))
+            for _g, w in r.get("held") or []:
+                print(f"      the upgrade search would still hold it: {w}")
         for r in refused:
             print(f"  {r['library']}: {r['title'][:40]:40} {r['name'][-50:]:50} left as it is: {r['why']}")
         for s_ in summary:

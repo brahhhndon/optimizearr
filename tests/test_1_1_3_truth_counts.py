@@ -76,7 +76,7 @@ class NotCounted(C.ServiceBase):
     def test_a_title_page_doesnt_say_needs_you_for_them(self):
         row = {"area": "at-quality", "what": "x"}
         self.assertFalse(S.title_state({"app": "radarr"}, {"fix": [row]})["needs"])
-        self.assertTrue(S.title_state({"app": "radarr"}, {"fix": [row, {"area": "hdr"}]})["needs"])
+        self.assertTrue(S.title_state({"app": "radarr"}, {"fix": [row, {"area": "loops"}]})["needs"])
 
     def test_every_area_is_a_real_one(self):
         self.assertLessEqual(S.FIX_FACT_AREAS, set(S.FIX_AREAS))

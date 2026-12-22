@@ -109,7 +109,7 @@ class UpgradesCountsExplainThemselves(unittest.TestCase):
     def test_funnel_line(self):
         h = words(S.upgrade_funnel_html(41, 17, 5, {"todo": 2, "filed": 15}))
         self.assertEqual(h, "41 imports scored lower (each library's count) → 17 titles in the report, one per title, "
-                            "going back and forth included (12 really worse, 5 replaced a legacy label) → 2 to do, "
+                            "going back and forth included (12 scored lower, 5 replaced a legacy label) → 2 to do, "
                             "15 filed as fine.")
         self.assertEqual(S.upgrade_funnel_html(41, 17, 5, None, searching=True), "")
 

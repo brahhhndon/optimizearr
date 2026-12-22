@@ -313,7 +313,7 @@ class Queue(unittest.TestCase):
         # QW21
         h = S.render_queue(self.rep(qb_only=[{"name": "Quiet Pines", "category": "radarr"}]), "report only", "cmd",
                            libs=LIBS)
-        self.assertIn("Radarr/Sonarr lost track of it", h)
+        self.assertIn("in no app queue. This check is from before", h)
         self.assertNotIn("Report only.", h)
 
     def test_footnote_and_setup(self):

@@ -15,6 +15,8 @@ const PILLS = Object.freeze({
   running: "p-run",
   done: "p-ok",
   failed: "p-bad",
+  findings: "p-warn",
+  "needs setup": "p-find",
   "not run": "p-mut",
 });
 

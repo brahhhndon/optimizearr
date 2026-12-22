@@ -3207,7 +3207,7 @@ def sweep_pace_cell(sw, typed=None, lanes=None, libs=None):
 # owner's call: it changes what the upgrade search does, as the other sweep switches). The owner ticks it; an agent never does (AGENTS.md rule 8)
 SKIP_FILE_ONLY_WORDS = (
     "Ticked, the upgrade search skips a title the last audit found scored down by a format only a stored file can "
-    "carry (often your own format, such as one for MP4 files): a new copy would carry the same penalty, so searching "
+    "carry (often your own format, such as one for MP4 files): the same release would carry the same penalty, so searching "
     "again only loops. It uses the audit's list as it is. Run audit to refresh it. Unticked, those titles are "
     "searched as before from the next run. To end the loop for good, lower or remove that format's score.")
 

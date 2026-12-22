@@ -940,7 +940,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             job = q.get("job")
             return self._send(200, render_logs(self.service.state_dir, job if job in log_names() else None,
                                                level=q.get("level", ""), q=q.get("q", ""),
-                                               jobs=self.service.job_runs()),
+                                               jobs=self.service.mark_counted(self.service.job_runs())),
                               "text/html; charset=utf-8")
         if path == "/system/about":
             svc = self.service
@@ -1005,7 +1005,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                               "text/html; charset=utf-8")
         if path == "/dict":
             return self._send(200, render_dict(self.service.report("dict"), self.service.flash.get(q.get("msg", ""), ""),
-                                               self.service.flash.get(q.get("error", ""), "")),
+                                               self.service.flash.get(q.get("error", ""), ""),
+                                               lambda r, v=self.service.guide_views(): v("dict", r)),
                               "text/html; charset=utf-8")
         if path in ("/leaving-soon", "/api/leaving-soon"):
             d = self.service.leaving_soon_page()
@@ -1336,7 +1337,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 rep, self.service.disk_space(), self.service.libs(), self.service.fix_recent(),
                 self.service.flash.get(q.get("msg", ""), ""), self.service.flash.get(q.get("error", ""), ""),
                 detect=self.service.report("detect"), extra=extra, cfg=self.service.cfg,
-                open_lib=q.get("open"), bulk=self._apps_bulk_box(rep), view=q, recs=self._apps_recs()),
+                open_lib=q.get("open"), bulk=self._apps_bulk_box(rep), view=q, recs=self._apps_recs(),
+                noted=self.service.ignored),
                 "text/html; charset=utf-8")
         if path in ("/wanted", "/api/wanted"):
             return self._wanted_page(q, path == "/api/wanted")
@@ -1369,6 +1371,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                     self.service.queue_marks((rep or {}).get("at") if isinstance(rep, dict) else None),
                                     good_, self.service.client_setup(),
                                     self.service.queue_bulk_off(), self.service.private_trackers_note(),
+                                    cap=self.service.upload_cap_open(),
                                     extra=render_strike_recent(rep, hold_, filt_)
                                     + ("" if gone_ else render_blocklist_report(
                                         bl_, self.service.job_brief("blocklist-report"))
@@ -1385,7 +1388,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 body = render_trash(rep, sorted(self.service.trash_ack_choices()[1]),
                                     self.service.flash.get(q.get("msg", ""), ""),
-                                    self.service.flash.get(q.get("error", ""), ""), q.get("open"))
+                                    self.service.flash.get(q.get("error", ""), ""), q.get("open"),
+                                    lambda r, v=self.service.guide_views(): v("trash", r))
             return self._send(200, body, "text/html; charset=utf-8")
         if path == "/explain" and q.get("sandbox") == "1":
             libs = sorted((self.service.cfg.get("instances") or {}))
@@ -1494,7 +1498,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                      self.service.flash.get(q.get("error", ""), ""),
                                                      applied_at=ap.get("at") if ap.get("rc") == 0 else None,
                                                      full=full,
-                                                     tally=self.service.fix_area_tally(("import", "language"), lib_)),
+                                                     tally=self.service.fix_area_tally(("import", "language"), lib_),
+                                                     holds=self.service.search_holds()),
                               "text/html; charset=utf-8")
         if path == "/title":
             return self._title_page(q)
@@ -1857,8 +1862,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             why_ = timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
             if re.search(r"\bno (movie|series) with id \d{1,9}\b", str(why_)):
                 # R01-9: the arr answered and has no such title: 404, never "check the URL Base"
+                svc.title_gone(lib, item)
                 return fail(404, why_, f"<a class='btn nav' href='{_e(page_url('/find', q=''))}'>Find it by name →</a> ")
             return fail(502, why_, f"<a class=btn href='{_e(again)}&amp;fresh=1'>Try again</a> ")
+        svc.title_gone(lib, item, False)
         return self._send(200, render_title(res, svc.title_context(lib, res["id"], res.get("title"), res.get("year"), res.get("app"),
                                                           {k: res.get(k) for k in ("tmdbId", "tvdbId")}),
                                             svc.title_links(lib, res), svc.libs(), svc.safe_overlay_choices(),
@@ -2476,7 +2483,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             back = hide_back(f.get("back"))         # the area or tab page it was pressed on, its sort and page kept
             if back == "/fix" and area:
                 back = f"/fix?tab={FIX_TAB_OF[area]}"
-            words = ignore_words(f["days"])
+            words = (ignore_words(f["days"]) if not f["id"].startswith(UPLOAD_CAP_ID) else
+                     "Queue mentions the upload cap again while downloads are stalled." if f["days"] == "0" else
+                     "Noted: the upload cap is on purpose. Queue stops mentioning it, unless the cap changes. Nothing "
+                     "changed in qBittorrent. Undo below, or later on Apps → Download clients.")
             review = (f.get("review") in FIX_AREAS or f.get("review") in FIX_REVIEW_TABS) and \
                 re.match(r"^\d{1,5}\Z", f.get("i", ""))
             if self._script() and f["id"] == PHONE_ALERTS_ID:
@@ -2509,7 +2519,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # browser lands (#msg), not at the top of a long page
             undo = ("hide", f["id"], back) if f["days"] != "0" else None
             loc = back_with(back, "msg", self.service.flash_error(words, undo=undo)) + (f"&at={area}" if area else "")
-            return self._send(303, "ok", extra={"Location": loc + "#msg"})
+            return self._send(303, "ok", extra={"Location": loc if "#" in loc else loc + "#msg"})
         self.service.request_stop(by_user=True)
         if self._script() or "text/html" in (self.headers.get("Accept") or ""):
             words = ("Stop requested. The upgrade search starts again after the next nightly config check passes. "
@@ -3303,7 +3313,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             led, _ = decisions_read(svc.state_dir)
             since = iso(svc.clock() - datetime.timedelta(days=7))
             presses = apps_presses_open(svc, since)
-            return apps_bulk_box(apps_bulk_groups(rep, svc.libs()), led, presses, svc.clock())
+            groups = apps_bulk_groups(rep, svc.libs())
+            return apps_bulk_box(groups, led, presses, svc.clock(), fixes_set_back(svc) if groups else {}, rep)
         except Exception as e:                     # noqa: BLE001  the rest of Apps still shows
             svc.log("service").write(f"Apps: the Same fix box failed: {arrtool.redact(repr(e))[:200]}\n")
             return ""

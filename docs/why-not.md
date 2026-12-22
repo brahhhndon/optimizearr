@@ -44,8 +44,9 @@ Since 1.0.9 the same name can score differently as a release (what Interactive S
 
 A file can also score lower than any release of it because a format matches only stored files (an `MP4` format whose
 condition is the `.mp4` ending). The card then says **Scored down by a file-only format**: which format, how much higher
-a release scores, and that searching can't fix it because the new copy would carry the same penalty. Changing or
-removing that format in the arr is your call ([diagnostics.md](diagnostics.md#green-upgrade-arrows-on-a-file-whose-replacement-is-the-same-container)).
+its own release scores, and that grabbing the same release again would carry the same penalty (another group's MKV
+would not carry an MP4 one). For a language format, check the audio first and leave the score alone. Otherwise changing
+or removing that format in the arr is your call ([diagnostics.md](diagnostics.md#green-upgrade-arrows-on-a-file-whose-replacement-is-the-same-container)).
 
 ## What if
 

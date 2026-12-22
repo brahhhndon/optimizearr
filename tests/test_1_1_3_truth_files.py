@@ -92,7 +92,9 @@ class FileGone(unittest.TestCase):
     def test_scored_low_only_while_importing_is_said_and_still_counts(self):
         it = movie(score=0, grab_score=2200, old_score=1800)
         note = S.loop_import_note(S.loop_chain_pick(it))
-        self.assertIn("The next audit scores the file itself", note)
+        self.assertIn("Open the title to see what the file scores now", note)      # no audit scores this library
+        self.assertIn("The next audit scores the file itself", S.loop_import_note(S.loop_chain_pick(
+            dict(movie(score=0, grab_score=2200, old_score=1800), managed=True))))
         self.assertIsNone(S.loop_filed_words(it))                    # weak evidence never clears a row
         self.assertEqual(S.loop_import_note(S.loop_chain_pick(movie(score=0, grab_score=900))), "")
         self.assertEqual(S.loop_import_note(S.loop_chain_pick(dict(it, now_score=2200))), "")

@@ -1401,6 +1401,8 @@ FIX_TAB_SORTS = collections.OrderedDict([("suggested", "Suggested order"), ("wha
 def fix_row_gb(i):
     """the GB a To fix row could free, from its detail ("3 files, 10.9 GB · …"); a duplicate counts its smaller
     copy, as Storage ideas' headline does. None: the row names no size"""
+    if "free_gb" in i:                       # 1.1.3 (MEDIA-3): what removing it frees; 0 or None for a maybe-only copy
+        return i["free_gb"] or None
     # a thousands separator ("1,234.5 GB") is read as one number, never as 234.5
     nums = [float(x.replace(",", "")) for x in re.findall(r"(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?) GB",
                                                           str(i.get("detail") or ""))]
@@ -1525,8 +1527,14 @@ HIDE_BACK_RX = re.compile(r"^/fix\?(?:lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}&)?(?
                           r"(&dir=desc)?(&page=[1-9]\d{0,3})?(&row=r-fix-[A-Za-z0-9_-]{1,76})?\Z")
 
 
+HIDE_BACK_CAP = ("/queue", "/apps#clients")       # 1.1.3 (APPS-1)
+
+
 def hide_back(b):
-    """b when it is a To fix area or tab page HIDE_BACK_RX accepts (a known area or tab), else /fix"""
+    """b when it is a To fix area or tab page HIDE_BACK_RX accepts (a known area or tab), or one of the two places
+    the upload cap's "It's on purpose" is on, else /fix"""
+    if b in HIDE_BACK_CAP:
+        return b
     m = HIDE_BACK_RX.match(str(b or ""))
     if m and ((m.group(1) and m.group(1) in FIX_AREAS) or (m.group(2) and (m.group(2) in FIX_TABS or
                                                                             m.group(2) == FIX_NEW_TAB))):
@@ -2402,6 +2410,33 @@ def replabel_left_html(p):
     return left_out_html(k, p["left_why"], "can't be given the low score here")
 
 
+def label_held_html(rows):
+    """1.1.3 (PROB-1): on the confirm of both Let the upgrade search replace… presses: the listed files a guard of the
+    upgrade search would still hold after the press (the dry run's "held"), each with why, and what lifts it. The score
+    drop the press itself makes holds nothing. Files whose library's history was never read: not known yet, said"""
+    held = [x for x in rows if isinstance(x.get("held"), list) and x["held"]]
+    unknown = [x for x in rows if "held" in x and x["held"] is None]
+    out = ""
+    if held:
+        lis = "".join(f"<li><b>{_e(x.get('title'))}</b> <span class=mut>{_e(x.get('name'))}</span>: " + " ".join(
+            _e(sentence(held_words(h[1])).rstrip(".") + ".") for h in x["held"] if isinstance(h, list) and len(h) == 2)
+            + "</li>" for x in held)
+        lift = [x for x in held if all(isinstance(h, list) and h and h[0] in arrtool.SWEEP_ALLOW_GUARDS for h in x["held"])]
+        one = len(held) == 1
+        out += (f"<div class='banner warn' role=alert><b>The upgrade search would still hold {plural(len(held), 'file')} "
+                f"here.</b> The low score alone doesn't make it replace {'this one' if one else 'these'}:"
+                f"<ul class=rleft>{lis}</ul>"
+                + (f"<p>To let it, press <b>Allow an upgrade…</b> on {'its' if one else 'each'} title page"
+                   + ("." if len(lift) == len(held) else f" ({len(lift)} of these can be allowed; the others need a look "
+                      "first).") + "</p>" if lift else
+                   "<p>No press here lifts that: open the title and check its file first.</p>") + "</div>")
+    if unknown:
+        out += ("<p class=mut>Whether a guard of the upgrade search holds "
+                + ("these files" if len(unknown) > 1 else "this file")
+                + " isn't known yet: it hasn't read this library's grab history. Its next run does.</p>")
+    return out
+
+
 def render_replabel_confirm(p):
     """Let the upgrade search replace…: every file the dry run would give the low label (title, file, library, its
     reason and what the check saw, label now → after), the files it leaves as they are and why, the plan that must be
@@ -2451,6 +2486,7 @@ def render_replabel_confirm(p):
                "anyway.</p>" if any(x.get("reason") == "first-track" for x in rows) else "")
             + ("<table><tr><th>title and file</th><th>library</th><th>why</th><th>label now → after</th></tr>"
                + trs + "</table>" if rows else "")
+            + label_held_html(rows)
             + (f"<p class=mut>{_int(p['more'])} more are not listed here: press again for them after this.</p>"
                if p.get("more") else "")
             + (f"<p><b>Left as they are:</b></p><ul class=rleft>{rtr}</ul>" if rtr else "")
@@ -2568,6 +2604,7 @@ def render_realow_confirm(p):
                if n else "")
             + ("<table><tr><th>title and file</th><th>library</th><th>why</th><th>release group now → after</th></tr>"
                + trs + "</table>" if rows else "")
+            + label_held_html(rows)
             + (f"<p class=mut>{_int(p['more'])} more are not listed here: press again for them after this.</p>"
                if p.get("more") else "")
             + (f"<p class=mut>{_e(realow_more_words(p.get('series_more')).strip())}</p>"
@@ -3504,6 +3541,42 @@ def plex_refresh_acts(rk, title):
     return [{"do": "plex-refresh", "rk": str(rk), "title": str(title or "")[:200], "label": "Refresh in Plex"}]
 
 
+def plex_web_item_url(url, machine):
+    """1.1.3 (MEDIA-12): Plex's own web page for one item -> a function of its ratingKey, or None (no address, or a report
+    without the server's id)"""
+    url = str(url or "").rstrip("/")
+    if not re.match(r"^https?://[^/\s'\"<>]+", url) or not re.match(r"^[A-Za-z0-9-]{8,80}\Z", str(machine or "")):
+        return None
+    return lambda rk: f"{url}/web/index.html#!/server/{machine}/details?key=%2Flibrary%2Fmetadata%2F{urllib.parse.quote(str(rk))}"
+
+
+def ms_versions_words(r, sv, plex):
+    """1.1.3 (MEDIA-1): a "several versions" row by whose files they are -> (what the row says, what to do). Two
+    different films joined into one item are both wanted: never a word about deleting one. A report from before 1.1.3
+    didn't look (no "titles"), so it says that"""
+    ts = [t for t in r["titles"] if isinstance(t, dict)] if isinstance(r.get("titles"), list) else None
+    split = (f"In {sv}, open the item → ⋯ → Split Apart, then Fix Match on each one" if plex else
+             f"In {sv}, open the item → ⋯, split the versions, then Identify each one")
+    if ts is None:
+        return (f"several versions in {sv}", "Press Check again first: this check is from an older version, which didn't tell one film's "
+                "copies from two different films joined by mistake. Delete nothing until then.")
+    names = [title_words(t.get("title") or "?", t.get("year")) for t in ts]
+    if len(ts) > 1:
+        return (f"{sv} joined {len(ts)} different films into one: {', '.join(names[:-1])} and {names[-1]}",
+                f"{split}. Both films are yours to keep: delete neither file.")
+    if not ts:
+        return (f"several versions in {sv}, none of them in Radarr/Sonarr",
+                f"Play both files first: they may be two different films. If they are, split them. {split}.")
+    if _int(r.get("loose")):
+        return (f"several versions in {sv}: one is {names[0]} in {ts[0].get('instance') or 'Radarr'}, and "
+                f"{'one is' if _int(r['loose']) == 1 else plural(_int(r['loose']), 'file') + ' are'} in no app",
+                f"Play the file no app has first: it may be another film, and then your only copy of it. If it is, split "
+                f"them. {split}.")
+    return (f"several versions in {sv}, all of them {names[0]} in Radarr/Sonarr",
+            f"Keep them all if you want each copy (a 4K and a 1080p one, for example). If not, delete the one you don't "
+            f"want in Radarr/Sonarr, not in {sv}.")
+
+
 def ms_refresh_acts(kind, rk, title):
     """Refresh in Jellyfin/Emby for one item (its id from the report), or []"""
     if kind not in arrtool.MS_KINDS or not arrtool.MS_ID_RX.match(str(rk or "")):
@@ -3651,6 +3724,41 @@ HELD_FIX_BLOCKED = ("Check the release (Why not, or the title's Diagnostics), th
                     "yourself. A file scored as blocked is never let through from here.")
 
 
+# 1.1.3 (MEDIA-7): the block is "Not original language", and the file's own audio has that language
+HELD_FIX_LANG = ("In {app}, open the title, {where}, pick the file and set its Languages to {orig}. It is a false match: the "
+                 "file's audio has {orig}, the title's original language{stored}. The next upgrade-search plan then drops "
+                 "this row. The file itself is fine: don't replace it for this.")
+# 1.1.3 (MEDIA-8): drift_words' phrase for a file that is the same and scores lower: the held list's own filter
+HELD_MOVED = "the scores moved, not the file"
+
+
+def held_lang_words(r):
+    """a held row's advice when its audio contradicts the block ("lang", arrtool's false_language_block), or None"""
+    x = r.get("lang")
+    if not isinstance(x, dict) or not x.get("orig"):
+        return None
+    has = [s for s in _strs(x.get("stored")) if s != x["orig"]]
+    app = "Sonarr" if r.get("app") == "sonarr" else "Radarr"
+    return HELD_FIX_LANG.format(orig=x["orig"], app=app, stored=f", but {app} has the file as {', '.join(has)}" if has else "",
+                                where="then Manage Episodes" if app == "Sonarr" else "then its Files tab")
+
+
+def held_moved_line(rows, q=""):
+    """Held by the upgrade search's guards: how many of its rows are held because the scores changed since the grab, with
+    the link to just those ('' for none). The number is the list's own: the link filters by the words it counts"""
+    n = sum(1 for r in rows or [] if isinstance(r, dict) and HELD_MOVED in str(r.get("detail") or ""))
+    if not n:
+        return ""
+    if q:
+        return (f"<p class=mut>These {plural(n, 'title')} are held because the scores changed after their files were grabbed. "
+                f"The files are the same. <a href='{_e(page_url('/fix', area='held', q=''))}'>Show every held title →</a></p>"
+                if q == HELD_MOVED else "")
+    return (f"<p><b>{plural(n, 'title')}</b> {'is' if n == 1 else 'are'} held because the scores changed after "
+            f"{'its file was' if n == 1 else 'their files were'} grabbed, so the upgrade search leaves "
+            f"{'it' if n == 1 else 'them'} alone. <a href='{_e(page_url('/fix', area='held', q=HELD_MOVED))}'>See "
+            f"{'it' if n == 1 else 'just those'} →</a></p>")
+
+
 def held_words(w):
     """a guard's reason without its config key ("(sweep.respect_handpicked)"): the docs and Why not's hover name it;
     arrtool's "a; b" as two sentences"""
@@ -3721,7 +3829,8 @@ def held_fix_row(lib, libs, r, ov=None, styles_from=None):
             a["bulk_key"] = k
             a["bulk_files"] = files
     # 1.1.3: a held row needs nothing from the owner, except one whose file is scored as blocked
-    fix = (HELD_FIX_BLOCKED if "blocked" in gs else HELD_FIX_UNREAD if "unread" in gs else HELD_FIX)
+    fix = held_lang_words(r) if "blocked" in gs else None
+    fix = fix or (HELD_FIX_BLOCKED if "blocked" in gs else HELD_FIX_UNREAD if "unread" in gs else HELD_FIX)
     out = {"ident": f"{item}:{'' if sn is None else sn}", "what": name + (f" season {sn}" if sn is not None else ""),
            "detail": f"Held: {held_words(holds[0][1] or arrtool.SWEEP_GUARD_WORDS.get(holds[0][0], ''))}",
            "fix": fix, "why": why, "acts": acts, "link": title_href(lib, item), "needs_you": "blocked" in gs}
@@ -4886,7 +4995,9 @@ def storage_ideas_head(live, items):
         if i.get("area") != "storage":
             continue
         nums = [float(x) for x in _GB_RX.findall(str(i.get("detail") or ""))]
-        if nums:
+        if "free_gb" in i:
+            gb += i["free_gb"] or 0          # 1.1.3 (MEDIA-3): only a proven second copy counts as space to free
+        elif nums:
             gb += min(nums) if str(i.get("id") or "").split(":")[2:3] == ["dup"] else nums[0]
     off = False
     qoff = False
@@ -6007,6 +6118,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         if a == "queue":
             mis_n += fix_queue_split_line(rows)
         mis_n += section_cut_notes(rows)
+        if a == "held":
+            mis_n += held_moved_line(rows, q)
         kinds_ = fix_kinds_line(a, ordered, cap, p, srt, lambda n, a=a, ig=ig: page_url(
             "/fix", area=a, ignored=ig, page=n if n > 1 else "")) if area else fix_kinds_line(a, ordered, 0, 1, srt)
         out.append(f"<section{cls} id='{_e(a)}'><details{' open' if open_ else ''}><summary><h2>{_e(lbl)} "
@@ -6032,6 +6145,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             n_ = band_n[i["fix"]]
             if n_ < 2:
                 return ""                       # a band over one row: nothing to select all of
+            if all(r.get("info") and not r.get("overlay") for r in shown if r["fix"] == i["fix"]):
+                return ""                       # 1.1.3: a band of notes has no tick boxes (A29)
             if select_all == f"{a}:{gk}":
                 return (f"<a class=bsel-g href='{_e(sel_base + '#' + a)}' aria-label='Clear the ticks: "
                         f"{_e(FIX_AREAS.get(a, a))}'>Clear the ticks</a>")

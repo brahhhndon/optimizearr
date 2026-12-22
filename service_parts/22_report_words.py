@@ -150,7 +150,8 @@ def queue_reason_words(raw, lib=None, size=None, can_import=True):
 # where a report job's findings are when its To fix areas hold no row: its own page, by name
 FINDINGS_PAGE_WORDS = {"/indexers": "Indexers", "/apps": "Apps", "/upgrades": "Upgrades", "/mismatches": "Mis-scored files",
                        "/queue": "Queue", "/trash": "TRaSH", "/templates": "Templates", "/plex": "Plex",
-                       "/media": "Media servers"}
+                       "/media": "Media servers", "/indexers#rss-load": "Indexers, RSS load",
+                       "/queue#q-blrep": "Queue, Blocklist", "/queue#q-regret": "Queue, Removals you might regret"}
 
 
 # a To fix area in two or three words, where a line names several areas' counts side by side
@@ -165,8 +166,11 @@ def job_findings_link(n, kind, counts=None, summary=""):
     (a report counts files, To fix rows), or to its own page (the scorecard's flagged indexers: Indexers) when
     To fix holds none"""
     areas = FIX_SOURCES.get(n)
-    if kind != "findings":
+    if kind not in ("findings", "counted"):
         return ""
+    own = FINDINGS_LINK.get(n) or REPORT_COUNT_RX.get(n, (None, ""))[1]
+    if not areas and n != "fleet" and own in FINDINGS_PAGE_WORDS:     # one page of its own (RSS load); fleet has its line
+        return f"<div><a href='{_e(own)}'>See them on {_e(FINDINGS_PAGE_WORDS[own])}&nbsp;→</a></div>"
     if counts is not None and areas:
         have = [a for a in areas if _int(counts.get(a))]
         if have:
@@ -490,7 +494,8 @@ def scorecard_batch_list(rep):
         return isinstance(v, int) and not isinstance(v, bool)
     return [str(r.get("indexer")) for r in rep["indexers"] if isinstance(r, dict) and ids.get(str(r.get("indexer"))) == 1
             and str(r.get("indexer")) not in skip and num(r.get("suggest")) and num(r.get("priority")) and 1 <= r["suggest"] <= 50
-            and r["suggest"] != r["priority"] and not r.get("set_now")][:arrtool.FIX_TARGETS_MAX]
+            and r["suggest"] != r["priority"] and not arrtool.priority_no_guide(r)
+            and not r.get("set_now")][:arrtool.FIX_TARGETS_MAX]
 
 
 def scorecard_left_out(rep):
@@ -517,6 +522,9 @@ def scorecard_left_out(rep):
             why = "its definition is gone from Prowlarr"
         elif len(mine) != 1:
             why = "not matched to one Prowlarr indexer"
+        elif arrtool.priority_no_guide(r):
+            why = ("too few finished grabs to rank by" if arrtool.priority_no_guide(r) == "few" else
+                   "Prowlarr's grab count is too far from Radarr and Sonarr's")
         else:
             why = f"past the {arrtool.FIX_TARGETS_MAX} a press"
         out.append((name, why))
@@ -559,7 +567,7 @@ def indexers_lead_counts(rep, fleet):
     for r in (rep or {}).get("indexers") or [] if isinstance(rep, dict) and isinstance(rep.get("indexers"), list) else []:
         ok = r.get("success") if isinstance(r, dict) else None
         res = r.get("resolved") if isinstance(r, dict) else None
-        # too few finished grabs to judge (the suggestions need SCORE_MIN_GRABS too): not named
+        # too few finished grabs to judge: not named
         few = isinstance(res, (int, float)) and not isinstance(res, bool) and res < arrtool.SCORE_MIN_GRABS
         if isinstance(ok, (int, float)) and not isinstance(ok, bool) and ok < LOW_IMPORT_SHARE and not few and \
                 str(r.get("indexer")) not in off_names:
@@ -940,11 +948,12 @@ def plex_lead(d, jobs, now=None, card=False):
         bits.append("<b>Nothing compared yet</b>: no Plex library covers your libraries' folders, so the Plex check "
                     "had nothing to compare (Plex check below).")
     elif isinstance(pc, dict):
-        found = sum(_int(v) for v in (pc.get("counts") or {}).values())
+        found = ms_disagree_n(pc)
         when = f" (checked {rel_time(pc.get('at'), now)})" if pc.get("at") and rel_time(pc.get("at"), now) else ""
         bits.append(f"<b>Plex, Radarr and Sonarr agree</b>{_e(when)}." if not found else
                     f"<b>Plex, Radarr and Sonarr disagree on {plural(found, 'item')}</b>{_e(when)}: "
                     "<a href='/fix?area=plex'>see them on To fix</a>.")
+        bits += [x for x in (ms_unmanaged_line(pc, "Plex"),) if x]
     else:
         bits.append("<b>Not checked yet</b>: the " + _e((ms_cadence(jobs, "plex-check", "weekly") + " Plex check").strip())
                     + " compares Plex with Radarr and Sonarr.")

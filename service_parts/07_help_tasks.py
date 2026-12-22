@@ -669,6 +669,37 @@ def report_findings(name, summary):
     return rx[1] if rx and rx[0].search(str(summary or "")) else None
 
 
+def findings_areas(name):
+    """the To fix areas a report job's findings are rows of (none: they are only on a page of their own)"""
+    if name in FIX_SOURCES:
+        return tuple(FIX_SOURCES[name])
+    if name == "trash-watch":
+        return ("trash",)
+    m = re.match(r"/fix\?area=([a-z0-9-]+)\Z", FINDINGS_LINK.get(name) or "")
+    return (m.group(1),) if m else ()
+
+
+def findings_counted(name, j, tally, apps=0, indexers=0):
+    """1.1.3 (OPS-6): where a report job's findings are already counted, so Status and Tasks don't count them a second
+    time: "fix" (rows on To fix, in its Problems or its lists to decide), "settled" (To fix has its rows, every one
+    hidden, staged or filed), "apps" (Apps' number) or "indexers" (Indexers' number); None when no other number holds
+    them. tally: fix_area_tally of every area ({} when To fix couldn't be read: then nothing is "counted")"""
+    summ = str((j or {}).get("summary") or "")
+    if name == "fleet":
+        return "apps" if _int(apps) or _int(indexers) else None
+    if name == "queue-clean" and re.search(r"\b[1-9]\d* (?:flagged|download\(s\) would be removed)", summ):
+        return None                                  # removals it only reports: on Queue alone
+    if name == "scorecard" and re.search(r"\b[1-9]\d* flagged Prowlarr", summ):
+        if not _int(indexers):
+            return None
+        if not re.search(r"\b[1-9]\d* LQ candidate", summ):
+            return "indexers"
+    rows = [(tally or {}).get(a) or {} for a in findings_areas(name)]
+    if any(_int(r.get("todo")) for r in rows):
+        return "fix"
+    return "settled" if any(_int(r.get("rows")) for r in rows) else None
+
+
 def needs_setup(j):
     """a job that stopped (exit 2) because a setting it needs isn't there yet: not a failure, a step to do. A media
     server's job that found no library picked on its card (it exits 0 having saved nothing) is one too"""
@@ -735,7 +766,17 @@ def job_pill(name, j, counts=None):
         # short and amber (V15): the full words are on hover and in the line under it (old_result_html)
         return "old", (f"<span class='pill p-warn nw' title='Not current: {_e(OLD_RESULT_WORDS[old])}. It runs again "
                        "on its own, or Check again now'>out of date</span>")
+    if kind == "findings" and j.get("counted"):
+        # 1.1.3 (OPS-6): it worked, and another number already counts what it found (Service.mark_counted)
+        href = {"apps": "/apps", "indexers": "/indexers"}.get(j["counted"]) or findings_href(name, j.get("summary"), counts)
+        return "counted", (f"<a class='pill p-mut' href='{_e(href)}' title='{_e(COUNTED_WHY[j['counted']])}'>done</a>")
     return kind, pill
+
+
+COUNTED_WHY = {"fix": "What it found is on To fix, and counted there",
+               "settled": "Nothing left to do: every row it added to To fix is hidden, staged or filed",
+               "apps": "What it found is on Apps, and counted there",
+               "indexers": "What it found is on Indexers, and counted there"}
 
 
 # a report job that found its app's block missing exits 0 with a JSON example: "usenet-audit needs a sab block: {…}"
@@ -795,7 +836,7 @@ def _job_pill(name, j, rc, counts=None):
 
 
 JOB_RANK = {"failed": 0, "running": 1, "queued": 1, "held": 2, "setup": 2, "findings": 3, "old": 3, "fixed": 3,
-            "waiting": 4, "ok": 4, "unchecked": 4, "never": 5, "presetup": 5}
+            "waiting": 4, "ok": 4, "counted": 4, "unchecked": 4, "never": 5, "presetup": 5}
 
 
 def run_now_cell(n, j, back=None, label="Run now", cls=""):
@@ -1333,7 +1374,7 @@ def tasks_filter_ok(show, x, is_on, configured=None, now=None):
     if show == "rest":
         return is_on and not tasks_needs_look(x)
     if show == "findings":
-        return x[4] == "findings"
+        return is_on and x[4] == "findings"          # the tally's own count: an off job's old result is under Off
     if show == "failed":
         return x[4] in ("failed", "setup")
     if show == "ood":
@@ -1350,6 +1391,8 @@ TASKS_TALLY = (("failed", "failing", "failing", "failed", True), ("running", "ru
                ("queued", "queued", "queued", "", True), ("setup", "needs setup", "need setup", "failed", True),
                ("fixed", "probably fixed", "probably fixed", "", True),
                ("findings", "with findings", "with findings", "findings", True), ("ok", "OK", "OK", "", False),
+               ("counted", "done, its results counted on another page", "done, their results counted on another page",
+                "", True),
                ("unchecked", "with nothing compared", "with nothing compared", "", True),
                ("waiting", "waiting for an app", "waiting for an app", "", True), ("held", "held", "held", "", True),
                ("presetup", "waits for setup", "wait for setup", "", False),
@@ -1471,7 +1514,7 @@ def report_todo_note(n, kind, j, counts=None):
     """1.1.2 (overnight review 14): the upgrade report counts every title it flagged ("163 titles looping or
     downgraded"); To fix lists only the ones still to do. When To fix holds fewer, one quiet line says which number is
     which, so Tasks and To fix don't seem to disagree. "" otherwise"""
-    if n != "upgrade-report" or kind != "findings" or counts is None:
+    if n != "upgrade-report" or kind not in ("findings", "counted") or counts is None:
         return ""
     m = REPORT_COUNT_RX[n][0].search(str((j or {}).get("summary") or ""))
     # its rows are To fix's Replaced with worse, or back and forth (FINDINGS_LINK: /fix?area=loops)
@@ -1493,7 +1536,8 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     for i, (n, j) in enumerate(jobs.items()):
         kind, pill = job_pill(n, j, fix_counts)
         miss = job_missing_app(n, configured)
-        if miss and kind in ("ok", "findings", "old", "setup", "fixed", "failed", "never", "waiting", "unchecked", "presetup"):
+        if miss and kind in ("ok", "findings", "counted", "old", "setup", "fixed", "failed", "never", "waiting",
+                             "unchecked", "presetup"):
             kind, pill = "waiting", waiting_pill(waiting_app_words(n))
         elif kind == "ok" and verify_changed(n, j):
             pill = verify_changed_pill(j)
@@ -1583,7 +1627,8 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
               "the writers.",
               "Writers: the jobs that can change something. Off: the jobs not turned on.",
               "Run all checks runs only the jobs that are on and only read, so its number is smaller.",
-              "Findings: the report found something to look at. The job itself worked."]
+              "Findings: the report found something to look at that no other number counts. The job itself worked.",
+              "Done: the report worked, and what it found is counted where you handle it (To fix, Apps or Indexers)."]
     if n_old:
         legend.append("Out of date: from before the update, the last Apply or a settings change. The Out of date "
                       "filter shows only those.")
@@ -1684,7 +1729,7 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
         html_, n = body(on, True, 6)
         if n:
             out.append(f"<details class=trest id=tasks-rest{'' if needs_n else ' open'}><summary>"
-                       f"{_e(plural(n, 'more job'))} on, nothing to look at</summary>"
+                       f"{_e(plural(n, 'more job'))} on, nothing to look at here</summary>"
                        f"<table class=tasks>{head}{html_}</table></details>")
         show = "off"
     if off:
@@ -2563,7 +2608,7 @@ def needs_you_html(st, hide=False):
     else:
         cls = "ok"
         day = st.get("sweep_day") or {}
-        ok = sum(1 for n, j in jobs.items() if j.get("enabled") and job_pill(n, j)[0] in ("ok", "findings"))
+        ok = sum(1 for n, j in jobs.items() if j.get("enabled") and job_pill(n, j)[0] in ("ok", "findings", "counted"))
         bits = ([f"{plural(ok, 'job')} OK"] if ok else []) + (
             [plural(_int(day.get("grabs")), "grab") + " in 24 h"] if _int(day.get("grabs")) else []) + (
             [f"{saved_words(strip['saved_gb_30d'])} saved in 30 days"] if strip.get("saved_gb_30d") else [])
@@ -2589,7 +2634,15 @@ def needs_you_html(st, hide=False):
                      f"({plural(waiting, 'change')}) is ready to read.<span class=ln>Nothing is changed until Apply is "
                      f"pressed and confirmed.</span></span><span class=tda><a class='{pri}' href='/changes#plan'>Read the plan →</a>"
                      "</span></li>")
-    if staged:
+    ready = st.get("plan_ready") if isinstance(st.get("plan_ready"), dict) else {}
+    if staged and _int(ready.get("changes")):
+        # 1.1.3 (OPS-9): the plan holds them already: say how much Apply changes, not the staged count alone
+        items.append(f"<li class=th>{'After that' if items or lead else 'Next step'}</li><li class=step><span class=tdw>"
+                     f"<b>The plan is ready</b>: {plural(staged, 'staged change')}{step_update_words(st)}, "
+                     f"{plural(_int(ready['changes']), 'change')} in {plural(_int(ready.get('libraries')), 'library', 'libraries')}."
+                     "<span class=ln>Read it, then Apply. Nothing is changed until Apply is pressed and confirmed.</span>"
+                     f"</span><span class=tda><a class='{pri}' href='/changes#plan'>Read the plan →</a></span></li>")
+    elif staged:
         items.append(f"<li class=th>{'After that' if items or lead else 'Next step'}</li><li class=step><span class=tdw>"
                      "<b>Plan and apply</b> the "
                      f"{plural(staged, 'staged change')}{step_update_words(st)}.<span class=ln>The plan shows what each change would do in Radarr/Sonarr."
@@ -2636,10 +2689,12 @@ def summary_look(fl):
         probs.append(("prowlarr", "Prowlarr: " + plural(len(pe), "problem")))
     probs += [("clients", f"{c.get('client') or 'A download client'}: not read") for c in fl.get("clients_down") or []
               if isinstance(c, dict)]
+    probs += [("clients", f"{c}: {sev_count_words(b, w)}") for c, b, w in fl.get("clients_look") or []]
     if (fl.get("cloudflare") or {}).get("error"):
         probs.append(("other-apps", "Cloudflare cache: not read"))
     ix = _int((fl.get("prowlarr") or {}).get("indexers"))      # said apart, as Indexers' own badge (M28)
     bad = bool(fl.get("unreachable") or fl.get("clients_down") or (fl.get("prowlarr") or {}).get("health_errors")
+               or any(b for _c, b, _w in fl.get("clients_look") or [])
                or (fl.get("cloudflare") or {}).get("error")) or any(
         r["health_errors"] or r["danger"] for r in fl.get("rows") or [])
     return probs, bad, ix
@@ -2925,9 +2980,11 @@ def status_tiles(st):
     if isinstance(dl, dict):
         days = dl.get("days")
         tile("/trends", "Disk", f"{size_text(dl['free'])} free",
-             f"{weeks_text(days)} left at this rate" if days is not None else "not filling up",
+             f"{weeks_text(days)} left {pace_words(dl)}" if days is not None else
+             "no forecast yet" if dl.get("unknown") else "not filling up",
              "warn" if days is not None and days < DISK_SOON_DAYS else "",
-             f"{dl.get('lib')}: the library whose disk fills first, at the last 30 days' rate" if days is not None
+             (f"{dl.get('lib')}: the library whose disk fills first. {pace_long(dl)}" if dl.get("jump") else
+              f"{dl.get('lib')}: the library whose disk fills first, at the last 30 days' rate") if days is not None
              else "")
     if s.get("saved_gb_30d"):
         tile("/upgrades", "Space saved", saved_words(s["saved_gb_30d"]), "in the last 30 days")
@@ -3499,9 +3556,10 @@ def sweep_pill(state, word=None):
 def sweep_progress_html(sw, day=None, eta=True):
     """N of M titles searched as a bar (the disk bars' look, not the browser's own meter), and at today's pace about
     how long the rest takes (eta False: the page's lead says it already, in days: one place, one unit)"""
-    total, done = _int(sw.get("targets")), _int(sw.get("done"))
+    # 1.1.3 (OPS-7): the bar is what this round searches; the titles it skips for now are a line of their own
+    done, left = _int(sw.get("done")), _int(sw.get("remaining"))
+    total = done + left
     pct = max(0, min(100, round(100 * done / total))) if total else 0
-    left = _int(sw.get("remaining"))
     per_h = _int((day or {}).get("searches")) / 24
     want_eta, eta = eta, ""
     if want_eta and left and per_h >= 0.5:
@@ -3509,7 +3567,20 @@ def sweep_progress_html(sw, day=None, eta=True):
         eta = f" · about {'%d h' % round(h) if h >= 1.5 else '%d min' % max(1, round(h * 60))} left at this pace"
     return (f"<span class=dbar role=img aria-label='{pct}% searched'><span class=d-ok style='--w:{pct}'></span>"
             # live review mobile-11: titles in this round through the library, not the searches the lead counts
-            f"</span>{_int(done):,} of {_int(total):,} titles searched this round · {left:,} remaining{eta}")
+            f"</span>{_int(done):,} of {_int(total):,} titles searched this round · {left:,} remaining{eta}"
+            + "".join(f"<br><span class=ln>{x}.</span>" for x in sweep_skipped_words(sw)))
+
+
+def sweep_skipped_words(sw):
+    """1.1.3 (OPS-7): the titles the upgrade search found but doesn't search now, a sentence per reason, HTML"""
+    met, held, rest = _int(sw.get("met")), _int(sw.get("held")), _int(sw.get("resting"))
+    n = met + held + rest
+    if not n:
+        return []
+    why = ([f"{met:,} already score what their profile asks for"] if met else []) + (
+        [f"{held:,} held by its guards (<a href='/fix?tab=suggestions#held'>see why</a>)"] if held else []) + (
+        [f"{rest:,} skipped for now"] if rest else [])
+    return [f"Not searched now: {n:,} more. " + ", ".join(why)]
 
 
 def stopped_now(word):
@@ -3635,7 +3706,8 @@ def render_sweep_block(st, libs=None, lead_said=False, cap=None, anchor=True):
     if sw.get("targets") is not None and not stopped_now(word) and not held_by_unset:
         out.append(f"<p class=swprog>{sweep_progress_html(sw, st.get('sweep_day'), eta=not lead_said)}</p>")
     elif sw.get("targets") is not None:
-        out.append(f"<p class=mut>{_int(sw.get('done')):,} of {_int(sw.get('targets')):,} titles searched so far.</p>")
+        out.append(f"<p class=mut>{_int(sw.get('done')):,} of {_int(sw.get('done')) + _int(sw.get('remaining')):,} titles searched so far."
+                   + "".join(f" <span class=ln>{x}.</span>" for x in sweep_skipped_words(sw)) + "</p>")
     if st.get("recent_searches"):
         out.append(render_recent_searches(st["recent_searches"], st.get("now"), libs))
     elif sw.get("searches"):
@@ -3732,7 +3804,8 @@ def render_sweep_activity(sw):
                 by.setdefault(re.sub(r"\d[\d.,]*", "#", str(x)), []).append((str(x), day_label(d)))
         for got in by.values():
             guard, days = held_check_words([x for x, _d in got]), list(dict.fromkeys(d for _x, d in got))
-            head = f"Paused by the {_e(guard)} check on {_e(plural(len(days), 'day'))}"
+            head = (f"Paused: {_e(guard)}, on" if ": " in guard or guard.startswith("a check on ") else
+                    f"Paused by the {_e(guard)} check on") + f" {_e(plural(len(days), 'day'))}"
             out.append(f"<p>{head} ({_e(', '.join(days))})</p>" if len(days) <= 5 else
                        f"<details class=hfold><summary>{head}</summary><p class=mut>{_e(', '.join(days))}</p></details>")
     out.append(("<p class=mut>The search log sees only grabs made at once (a minimum-rank search). Radarr/Sonarr "
@@ -4143,7 +4216,8 @@ def render(st, libs=None):
     # after an update: plan and Apply, and the reports from before it (Run all out of date), until an Apply passes
     # 1.1.3 (B1): with a change staged the hero's step says the update's plan too, and holds the page's green button
     in_step = "<li class=step>" in hero
-    out = [hero, after_update_html(st.get("after_update"), planned=in_step, main=not (hero_next or in_step)),
+    out = [hero, after_update_html(st.get("after_update"), planned=in_step, main=not (hero_next or in_step),
+                                   jobs=st.get("jobs") or {}, now=st.get("now")),
            status_tiles(st)]
     # the safety-check card below names the next step itself: the Setup banner (with no warning of its own) would
     # only say it a third time

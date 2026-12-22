@@ -565,9 +565,9 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         # a 4K library with ten titles that have no 1080p copy
         self.assertRegex(t, r"radarr-4k \u2194 radarr 10 The ")
 
-    def test_scorecard_is_old_and_suggests_eight(self):
+    def test_scorecard_is_old_and_suggests_five(self):
         sc = _rd("scorecard.json")
-        self.assertEqual(sum(1 for r in sc["indexers"] if r.get("suggest") is not None), 8)
+        self.assertEqual(sum(1 for r in sc["indexers"] if r.get("suggest") is not None), 5)
         t = S.parse_iso(APPLIED.svc.jobs["scorecard"]["last"])
         self.assertAlmostEqual((M.NOW - t).total_seconds() / 3600, 19, delta=0.1)
         orbit = next(r for r in sc["indexers"] if r["indexer"] == "Orbit NZB")
@@ -575,9 +575,9 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         # no grab carries Optimizearr's own labels: they are given to files after import
         self.assertFalse(any(S.is_legacy_group(g["group"]) for g in sc["groups"]))
         page = text(get(APPLIED.port, "/indexers")[1])
-        self.assertIn("Orbit NZB fails many of its searches and is slow to answer and only 32% of its grabs import",
+        self.assertIn("Orbit NZB fails many of its searches and is slow to answer and only 28% of its grabs import",
                       page)
-        self.assertIn("Set the suggested priorities (7)", page)   # 8 suggested; DriftNZB is off in Prowlarr
+        self.assertIn("Set the suggested priorities (4)", page)   # one of the five has its number already
         self.assertIn("Harborline", page)
 
     def test_to_fix_has_every_kind_of_row(self):

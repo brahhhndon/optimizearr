@@ -39,7 +39,10 @@ def queue_clean_removals(model):
                 out.append({"at": e.get("at"), "instance": e.get("instance"),
                             **{k: o.get(k) for k in ("title", "release", "category", "detail", "indexer", "score",
                                                      "tier", "movieId", "seriesId", "added", "protocol",
-                                                     "downloadId")}})
+                                                     "downloadId")},
+                            # 1.1.3 (OPS-4): did the removal leave the torrent in the client, and why
+                            "left_in_client": "removeFromClient=false" in str(e.get("path") or ""),
+                            "kept_why": o.get("keep_in_client")})
     return out
 
 
@@ -1034,16 +1037,148 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
             flags.append("x265 replaced by x264")
         rows += chain
         if flags:
-            items.append({"instance": n, "key": k, "title": name, "flags": flags, "imports": len(chain),
+            items.append({"instance": n, "key": k, "title": name, "flags": flags, "imports": len(chain), "gap": gap,
                           "item": it.get("id"), "year": it.get("year"),
                           "season": None if app == "radarr" else ep.get("seasonNumber"),
                           "chain": [{x: c.get(x) for x in ("date", "release", "score", "tier", "change", "old",
                                                             "old_score", "old_tier", "by", "grab_score", "small_drop",
-                                                            "old_size", "old_release", "old_by_name")
-                                     if x not in ("grab_score", "small_drop", "old_size", "old_release",
+                                                            "size", "old_size", "old_release", "old_by_name")
+                                     if x not in ("grab_score", "small_drop", "size", "old_size", "old_release",
                                                   "old_by_name") or x in c}
                                     for c in chain]})
     return rows, items
+
+
+LOOP_WAIT_DAYS = 3            # a low import score waits this long for the audit's own look at the file, then it counts
+LOOP_QUIET_DAYS = 3           # a title imported again and again is settled only after this many days with no import
+_MEDIA_STEM_END_RX = re.compile(r"\.(?:mkv|mp4|m4v|avi|ts|webm|wmv|mov|mpg|mpeg|m2ts)\Z", re.I)
+
+
+def copy_stem(v):
+    """a release or file name without its folder and media extension, lowercased: the same copy or another one"""
+    return _MEDIA_STEM_END_RX.sub("", _base_name(v).strip()).lower()
+
+
+def _known(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _legacy_label_side(c):
+    """the replaced file's score came from a legacy import label (LEGACY264 ...): bookkeeping, not a real release"""
+    return bool(re.search(r"\bLEGACY(?:264|265|HQ|LO|REPLACE)", f"{c.get('old') or ''} {c.get('old_tier') or ''}", re.I)) or \
+        "legacy import" in str(c.get("old_tier") or "").lower()
+
+
+def same_copy(a, a_size, b, b_size):
+    """the same release: one name (copy_stem), and one size within 1% when both sizes are known"""
+    x, y = copy_stem(a), copy_stem(b)
+    if not x or x != y:
+        return False
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0     # noqa: E731
+    return not (num(a_size) and num(b_size)) or abs(a_size - b_size) <= max(a_size, b_size) * 0.01
+
+
+def old_as_file(it, c):
+    """a chain entry's old_score as its file scores: the app's record of a replaced file goes by its release or its name
+    alone (old_release, old_by_name), without the points your own formats give a kind of file. When that file was the
+    same kind (.mp4 ...) as the title's file now, the same points count on both sides. None when no score is known"""
+    s = c.get("old_score")
+    if not _known(s) or not (c.get("old_release") or c.get("old_by_name")):
+        return s if _known(s) else None
+    ext = lambda v: os.path.splitext(str(v or ""))[1].lower()                              # noqa: E731
+    if not ext(it.get("now_file")) or ext(c.get("old")) != ext(it.get("now_file")):
+        return s
+    return s + sum(x[1] for x in it.get("now_own") or [] if isinstance(x, list) and len(x) == 2 and _known(x[1]))
+
+
+def chain_best(it):
+    """the best score a copy of this title had in its chain (the report's days): (score, its name), a legacy label's
+    score left out; None when no score is known"""
+    best = None
+    for c in it.get("chain") or []:
+        if not isinstance(c, dict):
+            continue
+        got = [(c.get("score"), c.get("release"))]
+        if not _legacy_label_side(c):
+            got += [(old_as_file(it, c), c.get("old_release") or c.get("old")),
+                    (c.get("old_now_score"), c.get("old_release") or c.get("old"))]
+        for s, nm in got:
+            if _known(s) and (best is None or s > best[0]):
+                best = (s, _base_name(nm)[:300])
+    return best
+
+
+def loop_again(it):
+    """1.1.3 (PROB-6): the release that keeps coming back because its file scores less than its name: {"grab", "now",
+    "own": [[format, points], ...], "ext"} when the title's newest release was imported more than once and its file
+    scores under what the arr gave the release when it grabbed it (so the arr grabs it again), else None"""
+    ch = [c for c in it.get("chain") or [] if isinstance(c, dict)]
+    now, g = it.get("now_score"), ch[-1].get("grab_score") if ch else None
+    if not ch or not _known(now) or not _known(g) or now >= g:
+        return None
+    last = ch[-1]
+    if sum(1 for c in ch if same_copy(c.get("release"), c.get("size"), last.get("release"), last.get("size"))) < 2:
+        return None
+    ext = os.path.splitext(str(it.get("now_file") or ""))[1].lower()
+    return {"grab": g, "now": now, "own": [x for x in it.get("now_own") or [] if isinstance(x, list) and len(x) == 2],
+            "ext": ext if ARR_MEDIA_EXT_RX.search(ext) else ""}
+
+
+def loop_standing(it, now_ts=None):
+    """1.1.3 (PROB-3, 5, 7, 11): why a title the upgrade report flagged is no problem to act on, or None when it is one:
+    - "waiting": the newest import scored low only in the app's record of it, while the release scored at least the
+      replaced copy at the grab; a Managed library's next audit scores the file itself (LOOP_WAIT_DAYS at most)
+    - "settled": imported again and again, but the newest copy is a new release, scores at least every copy before it,
+      and nothing came for LOOP_QUIET_DAYS
+    - "same": the lower import was the same release again (one name, one size)
+    - "small": the file scores less than the replaced copy by under the profile's own upgrade step
+    - "marked": the file has the low score the owner gave it, so the upgrade search replaces it
+    A release that keeps coming back (loop_again), a real drop and a better copy lost earlier in the chain stay
+    problems. The page and the report both ask here, so they count the same titles"""
+    now_ts = now_ts or time.time()
+    ch = [c for c in it.get("chain") or [] if isinstance(c, dict)]
+    if not ch:
+        return None
+    flags = [str(x) for x in it.get("flags") or []]
+    last, now = ch[-1], it.get("now_score")
+    last_t = _when_aware(last.get("date"))
+    age = (now_ts - last_t.timestamp()) / 86400 if last_t else None
+    if any(x.startswith("imported ") for x in flags) and not chain_rising(ch):
+        cur, best = now if _known(now) else last.get("score"), chain_best(it)
+        fresh = not any(copy_stem(c.get("release")) == copy_stem(last.get("release")) for c in ch[:-1])
+        if fresh and age is not None and age >= LOOP_QUIET_DAYS and _known(cur) and best and cur >= best[0] and \
+                not it.get("now_marked") and (_known(now) or last.get("change") in ("up", "same")):
+            return "settled"
+        return None
+    if it.get("now_marked") is True:
+        return "marked"
+    if "x265 replaced by x264" in flags or loop_again(it):
+        return None
+    down = [c for c in ch if c.get("change") == "down"]
+    if not down:
+        return None
+    c, best = down[-1], chain_best(it)
+    old, sc, g = c.get("old_score"), c.get("score"), c.get("grab_score")
+    if not _known(now):
+        if it.get("managed") is True and c is last and c.get("by") == "arr" and _known(old) and _known(sc) and \
+                _known(g) and sc < old <= g and age is not None and age < LOOP_WAIT_DAYS and \
+                best[0] - g < DRIFT_STEP:
+            return "waiting"
+        return None
+    if c is last and same_copy(c.get("release"), c.get("size"), c.get("old_release") or c.get("old"),
+                                        c.get("old_size")) or (
+            c is last and len(ch) > 1 and same_copy(c.get("release"), c.get("size"), ch[-2].get("release"),
+                                                    ch[-2].get("size"))):
+        others = [x for x in ch if copy_stem(x.get("release")) != copy_stem(c.get("release"))]
+        lost = max([x for y in others for x in (y.get("score"), None if _legacy_label_side(y) else old_as_file(it, y))
+                    if _known(x)], default=None)
+        if lost is None or lost - now < DRIFT_STEP:
+            return "same"
+    was = c.get("old_now_score")
+    gap = it.get("gap") if _known(it.get("gap")) and it["gap"] > 0 else UPGRADE_GAP_DEFAULT
+    if c is last and _known(was) and 0 <= was - now < gap and best[0] - now < DRIFT_STEP:
+        return "small"
+    return None
 
 
 def chain_rising(chain):
@@ -1075,10 +1210,14 @@ def flagged_now_scores(model, n, app, items, snap):
     knows its library's own read time and read it after the import (file_gone)"""
     inst = ((snap or {}).get("instances") or {}).get(n) if isinstance(snap, dict) else None
     files = inst.get("files") if isinstance(inst, dict) else None
+    for it in items or ():               # an audit scores this library's files (loop_standing's "waiting" needs one)
+        it.pop("managed", None)
+        if (model.inst(n) or {}).get("mode") == "tiered" and not model.protected(n):
+            it["managed"] = True
     if not items or not isinstance(files, list) or (model.inst(n) or {}).get("mode") != "tiered":
         return
     for it in items:                     # judged before on an older snapshot: start clean
-        for k in ("now_score", "now_file", "now_at", "gone_at"):
+        for k in ("now_score", "now_file", "now_at", "gone_at", "now_marked", "now_own"):
             it.pop(k, None)
         for c in it.get("chain") or []:
             if isinstance(c, dict):
@@ -1090,6 +1229,7 @@ def flagged_now_scores(model, n, app, items, snap):
     b = Builder(model, n)
     R = b.build()
     cfs = prepare_cfs(R["cfs"].values())
+    own = _own_points_reader(inst.get("own"), app)
     by_item = collections.defaultdict(list)
     for f in files:
         if isinstance(f, dict) and f.get("item") is not None:
@@ -1113,13 +1253,40 @@ def flagged_now_scores(model, n, app, items, snap):
             continue                     # none, or not one file: no guess
         f = fs[0]
         res = f.get("res") if isinstance(f.get("res"), int) and not isinstance(f.get("res"), bool) else 1080
-        names = evaluate(cfs, str(f.get("name") or ""), app, filename=stored_file_name(f),
-                         group=str(f.get("group") or ""), size_gib=f["size"] / 1024 ** 3, release_type=1,
-                         resolution=res or 1080)
-        it["now_score"] = _whatif_score(b, R, names, str(f.get("profile") or ""))
-        it["now_file"] = os.path.basename(str(stored_file_name(f) or f.get("name") or ""))[:300]
+        fname, prof, grp = stored_file_name(f), str(f.get("profile") or ""), str(f.get("group") or "")
+        if tool_set_label(model, grp):
+            # the low score the owner gave it (Let the upgrade search replace…): scored as the copy it is, by the group
+            # its name says; the label's own score says nothing about the copy
+            it["now_marked"] = True
+            grp = next((g for g in (_parse_ctx(release_title(x)).get("group") for x in (f.get("name"), fname) if x)
+                        if g and not tool_set_label(model, g)), "")
+        over = {"group": grp, "size_gib": f["size"] / 1024 ** 3, "release_type": 1, "resolution": res or 1080}
+        names = evaluate(cfs, str(f.get("name") or ""), app, filename=fname, **over)
+        mine = own(str(f.get("name") or ""), fname, prof, over)
+        it["now_score"] = _whatif_score(b, R, names, prof) + sum(s for _n, s in mine)
+        if mine:
+            it["now_own"] = [[x, s] for x, s in mine][:8]
+        it["now_file"] = os.path.basename(str(fname or f.get("name") or ""))[:300]
         it["now_at"] = at[:40]
-        flagged_old_now_score(b, R, cfs, app, chain, res or 1080, str(f.get("profile") or ""))
+        flagged_old_now_score(b, R, cfs, app, chain, res or 1080, prof, own, it["now_file"])
+
+
+def _own_points_reader(own, app):
+    """a function (title, file name, profile, evaluate's own values) -> [(format, points), ...]: what the library's own
+    scored formats (the snapshot's "own", from the audit) give a file. [] with an older snapshot, which has none"""
+    own = own if isinstance(own, dict) else {}
+    fmts = [c for c in own.get("formats") or [] if isinstance(c, dict) and c.get("name") and c.get("specifications")]
+    scores = own.get("scores") if isinstance(own.get("scores"), dict) else {}
+    if not fmts or not scores:
+        return lambda title, fname, prof, over: []
+    ready = prepare_cfs(fmts)
+
+    def points(title, fname, prof, over):
+        sc = scores.get(prof) or {}
+        if not sc:
+            return []
+        return sorted((x, sc[x]) for x in evaluate(ready, title, app, filename=fname, **over) if _known(sc.get(x)) and sc[x])
+    return points
 
 
 def file_gone(inst, app, it, fs):
@@ -1175,7 +1342,7 @@ _EP_RANGE_RX = re.compile(r"E\d{1,4}(?:-E?|\s+-\s+E)\d{1,4}(?!\d*p\b)", re.I)
 _RES_TAG_RX = re.compile(r"\b(?:2160|1080|720|576|480)p\b", re.I)
 
 
-def flagged_old_now_score(b, R, cfs, app, chain, res, profile):
+def flagged_old_now_score(b, R, cfs, app, chain, res, profile, own=None, now_file=""):
     """R2-E (S07-02): the copy the flagged import replaced, scored by the same rules, formats and profile as the file
     now (its name as a file, .mkv when it has no extension, and its size when the arr kept it), so the page compares
     one scorer with itself. Sets old_now_score on the chain entry the page picks (the newest import that scored
@@ -1192,9 +1359,13 @@ def flagged_old_now_score(b, R, cfs, app, chain, res, profile):
     if not _RES_TAG_RX.search(old):
         over["resolution"] = res          # a name with no resolution tag: the title's file now stands in
     # 1.1.3: the release it came from, when its name alone would score it as another group (_old_from_release)
-    names = evaluate(cfs, str(c.get("old_release") or old), app,
-                     filename=old if ARR_MEDIA_EXT_RX.search(old) else old + ".mkv", **over)
-    c["old_now_score"] = _whatif_score(b, R, names, profile)
+    fname = old if ARR_MEDIA_EXT_RX.search(old) else old + ".mkv"
+    if fname != old and copy_stem(old) == copy_stem(c.get("release")) and ARR_MEDIA_EXT_RX.search(now_file or ""):
+        fname = old + os.path.splitext(now_file)[1]      # the same release again: the same kind of file, not a guess
+    title = str(c.get("old_release") or old)
+    names = evaluate(cfs, title, app, filename=fname, **over)
+    c["old_now_score"] = _whatif_score(b, R, names, profile) + (
+        sum(s for _n, s in own(title, fname, profile, over)) if own else 0)
 
 
 def _when_aware(v):
@@ -1264,9 +1435,9 @@ def cmd_upgrade_report(model, args):
                                                          UPGRADE_NIGHT_HOURS)[:UPGRADE_NIGHT_KEEP]}
         if args.days >= 7:               # 1.1.3 (U7-04): the whole week's counts, never counted from "recent" (50 rows)
             out["instances"][n]["counts_7d"] = dict(collections.Counter(r["change"] for r in newer_than(rows, 7 * 24)))
-        # a title whose file is gone is no problem to act on: kept in the report (To fix files it as settled), never
-        # counted or alerted
-        items = [it for it in items if not it.get("gone_at")]
+        # a title whose file is gone, or that loop_standing says needs nothing now, is no problem to act on: kept in the
+        # report (To fix files it, with why), never counted or alerted
+        items = [it for it in items if not it.get("gone_at") and not loop_standing(it)]
         problems += len(items)
         print(f"\n===== {n}: {len(rows)} import(s) in {args.days:g} days: {cnt.get('up', 0)} up, "
               f"{cnt.get('down', 0)} down, {cnt.get('same', 0)} same, {cnt.get('new', 0)} new"
@@ -1311,7 +1482,7 @@ def cmd_upgrade_report(model, args):
     except (OSError, ValueError):
         seen = {}
     keys = {f"{n}:{it['key']}:{fl.split(' ')[0]}" for n, v in out["instances"].items() for it in v["flagged"]
-            if not it.get("gone_at") for fl in it["flags"]}
+            if not it.get("gone_at") and not loop_standing(it) for fl in it["flags"]}
     new = sorted(keys - set(seen))
     stamp = now().isoformat(timespec="seconds")
     kept = {k: v for k, v in seen.items()
@@ -1391,6 +1562,29 @@ def measured_res(mi, label=0):
     w, h = int(m.group(1)), int(m.group(2))
     return 2160 if w >= 3000 or h >= 1700 else 1080 if w >= 1800 or h >= 1000 else 720 if w >= 1200 or h >= 700 \
         else 480
+
+
+EMPTY_MBPS = 0.05                   # Mbit/s over the title's runtime under which a file with no media info is no video
+_CLIP_NAME_RX = re.compile(r"\b(sample|trailer|featurette|teaser|clip|promo|extra|interview|scene)s?\b", re.I)
+
+
+def empty_file(f, expected_min):
+    """1.1.3 (MEDIA-2): what is wrong with a file that can't be video -> str or None. A file of 0 bytes, whatever its
+    name; or one the arr read no media info from that is far too small for its title's runtime (15 minutes or more). A
+    clip by its name (a sample, an extra, a special) is never judged by its size"""
+    size = f.get("size")
+    if not _plain_int(size) or size < 0:
+        return None
+    if size == 0:
+        return "the file is empty (0 bytes): nothing can play it"
+    name = os.path.basename(str(f.get("relativePath") or f.get("path") or ""))
+    if f.get("mediaInfo") or not expected_min or expected_min < 15 or f.get("seasonNumber") == 0 or \
+            _CLIP_NAME_RX.search(name) or SHORT_ON_PURPOSE.search(name):
+        return None
+    if size * 8 / (expected_min * 60) / 1e6 >= EMPTY_MBPS:
+        return None
+    return (f"the file is only {size / 1e6:.1f} MB for {expected_min} min, and no video could be read in it: it can't be "
+            "the whole thing")
 
 
 def file_problems(f, expected_min, app, season_min=None, season_mbps=None):
@@ -1773,9 +1967,22 @@ def cmd_import_check(model, args):
         for it, f in pairs:
             if since and (f.get("dateAdded") or "") < since:
                 continue
-            if app == "sonarr" and f.get("seasonNumber") == 0:
+            broken = empty_file(f, it.get("runtime") or 0)
+            if broken and f.get("size") and app == "sonarr":
+                # a small file: its episode's own runtime decides when Sonarr has one (a short in a long series)
+                if it.get("id") not in eps_of:
+                    eps_of[it.get("id")] = _safe_get(cli, f"/episode?seriesId={it.get('id')}", []) or []
+                broken = empty_file(f, episode_runtime(eps_of[it.get("id")], f) or it.get("runtime") or 0)
+            if app == "sonarr" and f.get("seasonNumber") == 0 and not broken:
                 continue
             checked += 1
+            if broken:
+                rows.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
+                             "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
+                             "item_id": it.get("id"), "file_id": f.get("id"), "problems": [broken],
+                             "orig": str((it.get("originalLanguage") or {}).get("name") or "")[:40],
+                             "group": str(f.get("releaseGroup") or "").strip()[:100]})
+                continue
             if not f.get("mediaInfo"):
                 no_info += 1
                 continue
@@ -1888,8 +2095,25 @@ def group_audit_rows(model, app, items, files):
     return rows, empty
 
 
+SIZE_MIN_HOURS = 0.25      # a shorter video is a clip or a short, never measured against full episodes
+
+
+def size_hours(it, f):
+    """the hours a file's size is divided by, or None when it is no fair measure: season 0 (extras and clips), or a
+    video measured shorter than SIZE_MIN_HOURS. The title's own runtime stands in only for a file Radarr/Sonarr never
+    measured, never for one it measured as short"""
+    if f.get("seasonNumber") == 0 and not isinstance(f.get("seasonNumber"), bool):
+        return None
+    parts = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", str((f.get("mediaInfo") or {}).get("runTime") or ""))]
+    h = 0.0
+    for x in parts[-3:]:                       # "1:02:33" or "42:10"
+        h = h * 60 + x
+    h = h / 3600 or (it.get("runtime") or 0) / 60
+    return h if h >= SIZE_MIN_HOURS else None
+
+
 def size_bands(files, skip=()):
-    """{(group, resolution, codec): {"n", "median", "q1", "q3"}} in GB per hour, from the library itself.
+    """{(group, resolution, codec): {"n", "median", "q1", "q3", "rows"}} in GB per hour, from the library itself.
     skip: labels that are not a real group (the legacy-import labels)"""
     vals = collections.defaultdict(list)
     skip = {x.lower() for x in skip}
@@ -1897,8 +2121,8 @@ def size_bands(files, skip=()):
         g = (f.get("releaseGroup") or "").strip().lower()
         if not g or g in skip or not f.get("size"):
             continue
-        h = runtime_hours(f.get("mediaInfo"), it.get("runtime"))
-        if not h or h < 0.25:
+        h = size_hours(it, f)
+        if not h:
             continue
         res = ((f.get("quality") or {}).get("quality") or {}).get("resolution") or 0
         vals[(g, res, file_codec(f))].append((f["size"] / 1e9 / h, it, f))
@@ -1911,22 +2135,98 @@ def size_bands(files, skip=()):
 
 
 SIZE_OUTLIERS_MAX = 300    # group-audit's size_outliers rows a library keeps: the real groups', and LEGACY265's apart
+SIZE_WHOLE_SHOW = 0.3      # a show whose own usual size is under this share of its group's is small as a whole
+SIZE_MIN_TITLES = 3        # titles a group's usual size comes from, at least: one show is no norm for another
+ANIMATION_GENRES = frozenset(("animation", "anime"))
+WEB_DL_SOURCES = frozenset(("web", "webdl"))       # Sonarr's and Radarr's names for a WEB-DL (not a WEBRip)
 
 
-def size_outliers(bands, share=0.4, min_n=5):
-    """files far below their own group's usual size (a fake, a retag, a broken encode): < share x the median"""
+def size_kind(it):
+    """"animation" or "live action" as the arr's genres (or Sonarr's series type) say, "" when they say nothing:
+    a drawing needs far fewer bits than a filmed picture, so the two are never one norm"""
+    genres = {str(g).strip().lower() for g in it.get("genres") or [] if str(g).strip()}
+    if genres & ANIMATION_GENRES or str(it.get("seriesType") or "").lower() == "anime":
+        return "animation"
+    return "live action" if genres else ""
+
+
+def encoder_groups(d):
+    """the groups (lower case) that make their own encodes, so a file of theirs is one whatever its source label
+    says: the x265 ranks', the LQ lists' and the legacy-import labels"""
+    return {str(n).lower() for t in d["x265_tiers"].values() for n in t.get("names") or []} | \
+        {str(n).lower() for n in d["lq_groups"] + d["lq_soft"]} | \
+        {str(v[1]).lower() for v in (d.get("legacy_labels") or {}).values()}
+
+
+def small_file_profiles(model, name, profiles):
+    """the ids of the library's profiles chosen for small files: Efficient, and the owner's styles built from it"""
+    small = {"Efficient"} | {k for k, v in styles_of(model.inst(name) or {}).items() if style_from(v) == "Efficient"}
+    return {p.get("id") for p in profiles or [] if isinstance(p, dict) and variant_of(p.get("name")) in small}
+
+
+def size_outliers(bands, share=0.4, min_n=5, encoders=None, small_profiles=()):
+    """files far below what is usual for files like them (a fake, a retag, a broken encode): under share x a norm.
+    Like is compared with like (1.1.3), each norm from at least min_n files of the same group, resolution and codec:
+    - the same show's own files, when there are enough;
+    - the group's files of at least SIZE_MIN_TITLES titles of the same kind (size_kind), leaving out the two sorts of
+      file below. With both norms the smaller one counts, so a file has to be small for its show and for its group;
+      only a live-action show that is small as a whole (its own usual size under SIZE_WHOLE_SHOW of its group's) is
+      measured by its group's;
+    - an untouched WEB-DL (its size is the streaming service's choice) and a title on a profile chosen for small files
+      (small_profiles) are measured by their own show only.
+    With no fair norm a file isn't listed. encoders: encoder_groups, None: no WEB-DL is told apart"""
     out = []
+
+    def usual(xs):
+        return sorted(xs)[len(xs) // 2]
     for (g, res, codec), b in bands.items():
-        if b["n"] < min_n:
-            continue
+        shows, kinds = collections.defaultdict(list), collections.defaultdict(list)
+
+        def own_only(it, f, g=g):
+            src = str(((f.get("quality") or {}).get("quality") or {}).get("source") or "").lower()
+            return it.get("qualityProfileId") in small_profiles or \
+                (encoders is not None and src in WEB_DL_SOURCES and g not in encoders)
         for gbh, it, f in b["rows"]:
-            if gbh < share * b["median"]:
-                out.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
-                            "group": g, "group_name": str(f.get("releaseGroup") or "").strip()[:100] or None,
-                            "res": res, "codec": codec, "gbh": round(gbh, 2), "median": round(b["median"], 2),
-                            "n": b["n"], "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
-                            "item_id": it.get("id"), "file_id": f.get("id")})
+            if f.get("seasonNumber") is not None:
+                shows[it.get("id")].append(gbh)
+            if not own_only(it, f):
+                kinds[size_kind(it)].append((gbh, it.get("id") or it.get("title")))
+        like = {k: (usual([x[0] for x in v]), len(v)) for k, v in kinds.items()
+                if len(v) >= min_n and len({x[1] for x in v}) >= SIZE_MIN_TITLES}
+        own = {k: (usual(v), len(v)) for k, v in shows.items() if len(v) >= min_n}
+        for gbh, it, f in b["rows"]:
+            kind = size_kind(it)
+            norm, by = own.get(it.get("id")) if f.get("seasonNumber") is not None else None, "show"
+            group = None if own_only(it, f) else like.get(kind)
+            if group and (not norm or group[0] < norm[0] or
+                          (kind != "animation" and norm[0] < SIZE_WHOLE_SHOW * group[0])):
+                norm, by = group, "group"
+            if not norm or gbh >= share * norm[0]:
+                continue
+            out.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
+                        "group": g, "group_name": str(f.get("releaseGroup") or "").strip()[:100] or None,
+                        "res": res, "codec": codec, "gbh": round(gbh, 2), "median": round(norm[0], 2),
+                        "n": norm[1], "norm": by, "of": kind,
+                        "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
+                        "item_id": it.get("id"), "file_id": f.get("id")})
     return sorted(out, key=lambda r: r["gbh"] / (r["median"] or 1))
+
+
+def size_norm_words(r):
+    """what a size_outliers row was measured against: "this show's other NTb files", "your live-action NTb files",
+    "your NTb files". A row from before 1.1.3 names the group alone, as that version measured it"""
+    g = str(r.get("group_name") or r.get("group") or "").strip()
+    if r.get("norm") == "show":
+        return f"this show's other {g} files"
+    of = str(r.get("of") or "").replace("live action", "live-action")
+    return f"your {of + ' ' if of else ''}{g} files" if r.get("norm") else f"{g} files"
+
+
+def size_row_left(model, app, it, prof, f):
+    """(code, why) when relabel-replace leaves a LEGACY265 row's file as it is whatever the plan says: its title or
+    season isn't monitored, it is a remux, or its profile's upgrades are off (Keep); ("", "") else"""
+    code, why = replabel_why_not_code(model, app, f, it, prof, {}, None, {})
+    return ("", "") if code in ("", "needs-plan", "no-profile") else (code, why)
 
 
 def cmd_group_audit(model, args):
@@ -1943,12 +2243,22 @@ def cmd_group_audit(model, args):
         # legacy labels stay out
         bands = size_bands(files, [v[1] for v in (model.d.get("legacy_labels") or {}).values()
                                    if v[1] not in REPLABEL_SMALL_FROM])
-        small = size_outliers(bands)
+        profiles = [p for p in cli.get("/qualityprofile") or [] if isinstance(p, dict)]
+        small = size_outliers(bands, encoders=encoder_groups(model.d),
+                              small_profiles=small_file_profiles(model, n, profiles))
         # the real groups' rows keep their 1.0.5 cap of 300 (the same rows and counts as before); the LEGACY265
         # band's rows have a cap of their own, after them
         real = [r for r in small if r.get("group_name") not in REPLABEL_SMALL_FROM]
         leg = [r for r in small if r.get("group_name") in REPLABEL_SMALL_FROM]
         small = real[:SIZE_OUTLIERS_MAX] + leg[:SIZE_OUTLIERS_MAX]
+        # 1.1.3: why Let the upgrade search replace it… would leave a LEGACY265 file as it is, so To fix offers no
+        # button that can change nothing
+        by_file = {f.get("id"): (it, f) for it, f in files} if leg else {}
+        by_prof = {p.get("id"): p for p in profiles}
+        for r in small:
+            if r.get("group_name") in REPLABEL_SMALL_FROM and r["file_id"] in by_file:
+                it, f = by_file[r["file_id"]]
+                r["left"], r["left_why"] = size_row_left(model, app, it, by_prof.get(it.get("qualityProfileId")), f)
         # rank_norms (1.0.8): the usual size an hour of each rank you hold, the new groups' suggested rank's yardstick
         out["instances"][n] = {"app": app, "files": len(files), "empty_group": empty, "rows": rows[:500],
                                "size_outliers": small, "rank_norms": rank_norms(model.d, app, bands)}
@@ -1959,13 +2269,13 @@ def cmd_group_audit(model, args):
         for (st, fd), c in by.most_common(15):
             print(f"  {c:5} x stored {st!r}, the name ends in {fd} ({known_groups(model).get(fd.lower())})")
         if real:
-            print(f"  {len(real)} file(s) under 40% of their group's usual size (GB/h, same resolution and codec, "
-                  "5+ files):")
+            print(f"  {len(real)} file(s) under 40% of what is usual for files like them (GB/h, same group, resolution "
+                  "and codec; the same show's, or the same kind of title's):")
             for r in real[:15]:
                 print(f"    {r['title']}{' S%02d' % r['season'] if r['season'] is not None else ''}: {r['gbh']} GB/h, "
-                      f"{r['group']} usually {r['median']} (n={r['n']}, {r['res']}p {r['codec']})")
+                      f"{size_norm_words(r)} are usually {r['median']} (n={r['n']}, {r['res']}p {r['codec']})")
         if leg:
-            print(f"  {len(leg)} LEGACY265 file(s) under 40% of the library's other LEGACY265 files' usual size")
+            print(f"  {len(leg)} LEGACY265 file(s) under 40% of the usual size of LEGACY265 files like them")
     write_json_atomic(state_path(model, "group-audit.json"), out)
     print(f"\nGROUP AUDIT: {total} file(s) with a known group Radarr/Sonarr didn't store")
     return 0
@@ -1974,6 +2284,19 @@ def cmd_group_audit(model, args):
 # a video is 4K when it is at least this wide or this high (hdr_rows): 4:3 and 1.37:1 UHD films are 2880-2960 wide
 UHD_MIN_WIDTH, UHD_MIN_HEIGHT = 3000, 1700
 HDR_FLAGS = {"DV": "Dolby Vision with no HDR10 fallback: wrong colors on players without DV"}
+
+
+SDR_NAME_RX = re.compile(r"(?<![A-Za-z0-9])SDR(?![A-Za-z0-9])")
+UPSCALED_RX = re.compile(r"(?<![A-Za-z0-9])(?:AI[ ._-]?)?Upscaled?(?![A-Za-z0-9])", re.I)
+
+
+def sdr_on_purpose(f):
+    """"upscaled" or "named" when an SDR 4K file's own names (now, or as it was grabbed) say it is an upscale of an
+    SDR picture or an SDR release: it is what it was picked as, so To fix lists nothing. "" else"""
+    names = [str(f.get(k) or "") for k in ("relativePath", "path", "sceneName", "originalFilePath")]
+    names = [os.path.basename(x) for x in names if x]
+    return "upscaled" if any(UPSCALED_RX.search(x) for x in names) else \
+        "named" if any(SDR_NAME_RX.search(x) for x in names) else ""
 
 
 def hdr_rows(model, items, files):
@@ -2013,11 +2336,14 @@ def hdr_rows(model, items, files):
         if grp.lower() in gen and re.search(r"DV|HDR10Plus|HDR10\+", rt):
             probs.append(f"{grp}: TRaSH lists it for generated (not studio) dynamic HDR")
         if not rt and mi:
-            probs.append("SDR at 2160p: an HDR release likely exists")
+            probs.append("SDR at 2160p: the file has no HDR")
         if probs:
             rows.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
                          "file": os.path.basename(f.get("relativePath") or f.get("path") or ""), "range": rt or "SDR",
                          "group": grp, "problems": probs, "item_id": it.get("id"), "file_id": f.get("id")})
+            said = sdr_on_purpose(f) if not rt else ""
+            if said:
+                rows[-1]["sdr"] = said
     return rows, kinds
 
 

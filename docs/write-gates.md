@@ -864,7 +864,8 @@ everywhere.
   up to 200 ticked rows at `/fix/ignore-bulk`, `days` only `30` or `forever`, never a Broken now row, from each To fix
   section's own bar: only the service's own state; Hidden on the page lists them and Show again brings one back; a
   group row's Hide also stores its titles' ids, from the service's own To fix list, so they stay hidden if the group
-  breaks up, and its Show again brings them back too) and
+  breaks up, and its Show again brings them back too), note that qBittorrent's upload cap is on purpose (the same
+  `/fix/ignore`, an id with the cap in it: Queue then stops mentioning it) and
   queue a `plan`.
 - **Webhooks** (`/api/webhooks/<source>/<secret>`, for Radarr, Sonarr, Tautulli, Seerr, Jellyfin and
   Emby). The secret in the path
@@ -2144,15 +2145,16 @@ named per file in the confirm, the journal and the undo):
 - `no-language`: To fix → **Audio language**, no track in a wanted language ("audio is hin; wanted English"): only what
   import-check's language check reports, its exclusions unchanged.
 - `small`: To fix → **Encodes far smaller** (`area=size`, group-audit's `size_outliers`), a `LEGACY265` file under 0.4 ×
-  the median GB/h of the library's other `LEGACY265` files at that resolution and codec (at least 5): group-audit's
-  own rule, which since 1.0.6 gives `LEGACY265` a band of its own (the other legacy labels stay out; small x264 is
+  the usual GB/h of `LEGACY265` files like it at that resolution and codec (at least 5; its own show's, or titles of the
+  same kind: docs/commands.md, `group-audit`): group-audit's own rule, which since 1.0.6 gives `LEGACY265` a band of its own (the other legacy labels stay out; small x264 is
   `relabel-lo`'s). Its rows have a cap of their own (300 a library), after the real groups' rows, which keep their
   cap of 300 as before. A legacy-labeled row there gets only this button, never the red **Replace file…** the
   real groups' rows have.
 
 The button gives such a file the label `LEGACYREPLACE`: its own format (plan → apply, `data/tiers.json`
 `legacy_labels.legacyreplace`) scores 100, under every rank, so the upgrade search replaces the file at its normal
-pace.
+pace. A guard of the upgrade search can still hold it (a file you picked by hand, a block format): the confirm names each
+such file with why, and **Allow an upgrade…** lifts it where a press can (1.1.3; the same on the next gate's confirm).
 
 | Button | Where | POST | What runs (fixed argv) |
 |---|---|---|---|
@@ -2423,6 +2425,8 @@ starting app said it, and the arr may have applied the write.
     `respect_compact_collections`; an assistant never does, AGENTS.md rule 8). What they read is `GET /history/since`
     (grabbed, downloadFolderImported) and the files; the cache `state/sweep-provenance.json` and the preview's
     `state/sweep-preview.json` are local files. A library whose history was never read has its targets held.
+    A file with the tool's own low score (`LEGACYREPLACE`) is judged without the drop the low score itself makes
+    (`label_cost_reader`, 1.1.3): any other drop of that file, and every other guard, still holds it.
   - **The fix lanes** (`language`, `hdr`, `badfile`): the same search commands through `search_target`, nothing
     else (no delete, no `deleteFiles`, no blocklist, no queue change); off (`sweep.lanes.<lane>: 0`) until the owner
     sets a share, Managed and add-on libraries only (`fix_lane_targets` leaves a protected one out), and

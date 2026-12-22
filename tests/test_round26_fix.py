@@ -181,7 +181,7 @@ class TorrentRows(C.ServiceBase):
             {"path": "/m/movies/Loose/x.mkv", "gb": 2}]}})
         rows = {i["what"]: i for i in svc.fix_items() if i["area"] == "storage"}
         self.assertIn("in radarr's root folder, but radarr doesn't list it", rows["Quiet Pines (2001)"]["detail"])
-        self.assertIn("no app this tool reads owns this file", rows["Loose"]["detail"])
+        self.assertIn("may be your only copy: this check didn't look for another one", rows["Loose"]["detail"])
 
     def test_signals_band_quotes_the_job(self):
         svc = self.service(jobs={})

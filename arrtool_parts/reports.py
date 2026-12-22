@@ -350,7 +350,9 @@ def cmd_audit(model, args):
         # the profiles with Upgrades Allowed off, so the estimate leaves out files no upgrade can replace
         snap[n] = {"app": app, "files": files, "read_at": read_at, "unsure": files_unsure(app, live["items"], files),
                    "noup_profiles": sorted(str(p.get("name")) for p in live["profiles"]
-                                           if p.get("upgradeAllowed") is False and p.get("name"))}
+                                           if p.get("upgradeAllowed") is False and p.get("name")),
+                   # 1.1.3 (PROB-6): the library's own scored formats, so a file is scored offline as the arr scores it
+                   "own": own_scored_formats(live, ops.get("foreign_scored"))}
         mism[n] = mismatch_report(n, app, mis, files, remux)
         # the whole count (rows are capped): a later audit --merge adds a library it leaves out from these
         by_t = {m["title"] for m in mis}
@@ -502,6 +504,33 @@ def audit_merge_kept(model, args, snap, mism, fonly, monrev, effref, rep, n_mis)
 WHATIF_X264 = {"t1": "br1", "t2": "br2", "t3": "br3"}
 
 
+# the condition kinds this tool can judge offline (_spec_ok); a format with any other is never judged by guess
+OWN_SPEC_KINDS = frozenset(("ReleaseTitleSpecification", "ReleaseGroupSpecification", "SourceSpecification",
+                            "ResolutionSpecification", "QualityModifierSpecification", "SizeSpecification",
+                            "ReleaseTypeSpecification"))
+
+
+def own_scored_formats(live, foreign):
+    """1.1.3 (PROB-6): the formats this tool didn't build that a scored profile gives points (the plan's foreign_scored),
+    for the audit's snapshot: {"formats": [{"name", "specifications"}], "scores": {profile: {name: score}},
+    "unread": [names whose conditions can't be judged offline]}. The arr counts them on every file, so a file's score
+    without them is not the arr's score (an own "MP4" format at -500 is why the same release keeps coming back)"""
+    by = {c.get("name"): c for c in live.get("cfs") or [] if isinstance(c, dict)}
+    out = {"formats": [], "scores": {}, "unread": []}
+    for row in foreign or []:
+        nm = row.get("name") if isinstance(row, dict) else None
+        specs = [s for s in (by.get(nm) or {}).get("specifications") or [] if isinstance(s, dict)]
+        if not specs or any(s.get("implementation") not in OWN_SPEC_KINDS for s in specs):
+            if nm:
+                out["unread"].append(nm)
+            continue
+        out["formats"].append({"name": nm, "specifications": specs})
+        for prof, sc in row.get("profiles") or []:
+            if _cf_int(sc) and sc:
+                out["scores"].setdefault(str(prof), {})[nm] = sc
+    return out
+
+
 def snapshot_file(it, f, profiles):
     q = (f.get("quality") or {}).get("quality") or {}
     # tvdbId/tmdbId: the page stages overlay Keep/Efficient entries from these (ids only, nothing secret)
@@ -515,6 +544,8 @@ def snapshot_file(it, f, profiles):
             "profile": profiles.get(it.get("qualityProfileId"), ""), "src": file_source(f)}
     if "remux" in json.dumps(f.get("quality") or {}).lower():
         row["remux"] = True            # audit's x264 size counts leave a Remux out, as relabel-lo / relabel-hq do
+    if reencode_suspect(row) and _cf_int(f.get("customFormatScore")):
+        row["arr_score"] = f["customFormatScore"]      # 1.1.3 (PROB-13): what the arr scores it, for its row
     return row
 
 
@@ -1787,6 +1818,12 @@ def mismatch_cause(app, m):
     return "no_tier_match"
 
 
+def reencode_suspect(f):
+    """a snapshot row that is HEVC on disk while the name it is scored by says x264 only"""
+    return f.get("codec") == "x265" and bool(REENCODE_X264.search(f["name"] or "")) and \
+        not REENCODE_X265.search(f["name"] or "")
+
+
 def mismatch_report(n, app, mis, files, remux=None):
     """audit's mis-scored files grouped by cause, plus re-encode suspects (HEVC on disk, but the name the arr scores
     says x264: an in-place re-encode keeps the old name, so the file keeps scoring as x264 and the sweep keeps
@@ -1799,9 +1836,8 @@ def mismatch_report(n, app, mis, files, remux=None):
                      "x264_formats": m.get("x264_formats") or [], "score": m.get("score"),
                      "monitored": m.get("monitored")})
     reenc = [{"title": f["title"], "item": f.get("item"), "season": f.get("season"), "group": f["group"],
-              "name": f["name"]}
-             for f in files if f.get("codec") == "x265" and REENCODE_X264.search(f["name"] or "")
-             and not REENCODE_X265.search(f["name"] or "")]
+              "name": f["name"], "score": f.get("arr_score"), "size": f.get("size")}
+             for f in files if reencode_suspect(f)]
     counts = collections.Counter(r["cause"] for r in rows)
     remux = [{k: r.get(k) for k in ("title", "item", "file", "season", "name", "quality", "to", "why")}
              for r in remux or []]
@@ -1965,15 +2001,32 @@ def file_only_formats_words(row):
                         (x for x in row.get("formats") or [] if isinstance(x, (list, tuple)) and len(x) == 2))
 
 
+FILE_ONLY_LANG_RX = re.compile(r"language|dub|original|audio track", re.I)
+FILE_ONLY_BOX_RX = re.compile(r"(?<![A-Za-z0-9])(?:mp4|m4v|avi|wmv|container)(?![A-Za-z0-9])", re.I)
+FILE_ONLY_LQ_RX = re.compile(r"(?<![A-Za-z0-9])LQ(?![A-Za-z0-9])|low.quality", re.I)
+
+
 def file_only_words(app, row):
     """the plain lines why-not and the page say about one flagged file, one point per line"""
-    return [f"This file is scored down by {file_only_formats_words(row)}, which only a stored file can carry.",
-            f"A release scores {row.get('gap')} higher, so it looks like an upgrade, but the copy it brings would "
-            "carry the same penalty.",
-            f"Change that format's score, or remove it, in "
-            f"{ {'radarr': 'Radarr', 'sonarr': 'Sonarr'}.get(app, 'Radarr/Sonarr')} if you don't mind what it marks.",
-            "Searching can't fix it.",
-            "That is your call: the file can stay as it is."]
+    arr = {"radarr": "Radarr", "sonarr": "Sonarr"}.get(app, "Radarr/Sonarr")
+    names = " ".join(str(x[0]) for x in row.get("formats") or [] if isinstance(x, (list, tuple)) and x)
+    out = [f"This file is scored down by {file_only_formats_words(row)}, which its release name doesn't show.",
+           f"Its own release scores {row.get('gap')} higher, so it looks like an upgrade, but grabbing the same release "
+           "again would carry the same penalty."]
+    if FILE_ONLY_LANG_RX.search(names):
+        # never "change the score": that format is what keeps dubs out of the whole library
+        return out + [f"Check the file's audio in {arr} or a player first: the penalty is about its language.",
+                      "If the audio is right, the file can stay as it is. Leave the format's score alone: it keeps "
+                      "wrong-language releases out of the whole library."]
+    if FILE_ONLY_BOX_RX.search(names):
+        out.append("An MKV from another group would not carry it: Interactive Search shows what there is.")
+    elif FILE_ONLY_LQ_RX.search(names):
+        out.append("A release from a group that isn't on that list would not carry it: Interactive Search shows what "
+                   "there is.")
+    else:
+        out.append("A different release may not carry it: Interactive Search shows what there is.")
+    return out + [f"Or change that format's score, or remove it, in {arr} if you don't mind what it marks.",
+                  "That is your call: the file can stay as it is."]
 
 
 def file_only_audit_lines(n, res):
@@ -1985,7 +2038,7 @@ def file_only_audit_lines(n, res):
         for r in res["rows"]:
             by.setdefault(r["title"], r)
         out = [f"- {FILE_ONLY_SECTION.lower()}: {len(res['rows'])} file(s) in {len(by)} title(s). A release scores "
-               "higher, but the copy it brings would carry the same penalty, so searching can't fix these "
+               "higher, but the same release again would carry the same penalty (a different one may not) "
                "(why-not --title explains one)"]
         out += [f"  - {t}: {file_only_formats_words(r)}, a release scores {r['gap']} higher"
                 for t, r in list(by.items())[:FILE_ONLY_TOP]]

@@ -597,6 +597,9 @@ def realow_check(n):
 # the labels the tool sets on purpose (arrtool.tool_set_label: data/tiers.json legacy_labels.legacyreplace; a test
 # keeps the two the same): never a "Release group stored wrong" row, never a Relabel… target
 TOOL_LABELS = ("LEGACYREPLACE",)
+# 1.1.3 (PROB-2): the journals that say which files a press gave (or an Undo took off) that label, read by label_marks
+LABEL_JOURNAL_RX = re.compile(r"^replace-(?:real|label)-(?:undo-)?\d{8}-\d{6}\.jsonl\Z")
+LABEL_JOURNALS_READ = 40
 
 
 class _CfgModel:
@@ -2196,7 +2199,7 @@ FIX_AREAS = collections.OrderedDict([
     ("requests", "Requests not in your media server yet"), ("dubbed", "Dubbed: not in the original language"),
     ("subs", "Foreign-language titles with no subtitle in your language"),
     ("subscore", "Subtitle scores and Bazarr language profiles"),
-    ("usenet", "Usenet · SABnzbd, NZBGet"), ("storage", "Duplicates and disk used twice"),
+    ("usenet", "Usenet · SABnzbd, NZBGet"), ("storage", "Duplicates, disk used twice and files in no app"),
     ("unmanaged", "Played by your media server but in no Radarr or Sonarr"),
     ("watch", "Storage ideas from watch history"), ("keep", "Often-watched titles to protect"),
     ("decode", "Files that won't play · integrity scan"), ("torrents", "Torrent clients: torrents to tidy"),
@@ -2533,7 +2536,8 @@ def settings_ours_words(ours):
 
 
 # a request the arr counts as not out yet (requests-audit's blocker): folded into one line per library
-REQUEST_UNRELEASED_RX = re.compile(r"not released yet|not yet released|not available yet", re.I)
+REQUEST_UNRELEASED_RX = re.compile(r"not released yet|not yet released|not available yet|not aired yet|"
+                                   r"no episode has aired yet", re.I)
 # a request waiting for approval in Seerr: what to do about it (A29)
 REQUEST_APPROVAL_FIX = ("Approve it or decline it in Seerr (Requests). Once it is approved, Seerr sends it to Radarr/Sonarr. "
                         "Nothing here changes it.")
@@ -2664,11 +2668,36 @@ def short_path(p):
 
 def title_folder(path):
     """the folder a file belongs to as a title: /tv/Show/Season 1/x.mkv -> /tv/Show; /movies/Film (2020)/f.mkv ->
-    /movies/Film (2020)"""
+    /movies/Film (2020). 1.1.3 (MEDIA-9): arrtool's own rule ("Show Season 4" and "Show Specials" in "Show" too)"""
+    return arrtool.title_folder(path)
+
+
+def title_folder_before(path):
+    """title_folder as it was before 1.1.3: a row's earlier id, so a Hide carries over ("was")"""
     d = os.path.dirname(path.rstrip("/"))
     while _SEASON_DIR_RX.match(os.path.basename(d)) and os.path.dirname(d) not in ("", "/"):
         d = os.path.dirname(d)
     return d
+
+
+# 1.1.3 (MEDIA-3): what is known of a file no app has, and the one advice for each. Only "second" is ever something to
+# remove; every other answer is "may be your only copy"
+UNTRACKED_WHY = {
+    "second": ("Radarr/Sonarr keeps another copy of {it}",
+               "Play the kept file first, then remove the ones here: {how}. Radarr/Sonarr keeps another file for the same "
+               "movie or episode, so these only take space."),
+    "not-matched": ("the title is in Radarr/Sonarr, but no other copy of {it} was found: may be your only copy",
+                    "Use Manual Import in Radarr/Sonarr and pick the movie or the episodes (they are often specials, or "
+                    "numbered another way). Or keep them as they are and Hide this for good. Don't delete these: no other "
+                    "copy was found."),
+    "no-title": ("no Radarr/Sonarr title has this folder: may be your only copy",
+                 "Add the title in Radarr or Sonarr if you want it upgraded and renamed with the rest. Or keep it as it is "
+                 "and Hide this for good. Don't delete these: no app has another copy."),
+    "": ("may be your only copy: this check didn't look for another one",
+         "Press Check again first: this list is from an older version, which didn't look for another copy. The next check "
+         "says it for each file. Don't delete these until then."),
+}
+UNTRACKED_KIND = {"second": "second copy", "not-matched": "not matched", "no-title": "not in any app", "": "not in any app"}
 
 
 def hdr_fix_groups(hd):
@@ -2681,7 +2710,7 @@ def hdr_fix_groups(hd):
     for n, v in sorted(insts.items() if isinstance(insts, dict) else []):
         seen = collections.OrderedDict()
         for r in (v.get("rows") or []) if isinstance(v, dict) and isinstance(v.get("rows"), list) else []:
-            if not isinstance(r, dict):
+            if not isinstance(r, dict) or r.get("sdr"):    # 1.1.3: an upscale or an SDR release, as it was picked
                 continue
             k = (r.get("title"), r.get("season") if isinstance(r.get("season"), int) else None,
                  "; ".join(_strs(r.get("problems"))))
@@ -2713,8 +2742,34 @@ def hdr_fix(problems, blocked=None):
     if "no HDR10 fallback" in p:
         return "Search for a release with an HDR10 base layer (DV+HDR10). It plays everywhere. DV-only does not."
     if "generated" in p:
-        return "Look for a studio HDR release to replace it."
-    return "Look for an HDR release of this title."
+        return "It plays as it is. For a studio HDR release instead, Interactive Search shows what there is."
+    return ("Nothing has to be done: this check can't tell whether an HDR release exists. Interactive Search shows what "
+            "there is.")
+
+
+def hdr_words(pr):
+    """a 4K HDR row's problems as To fix says them: a report from before 1.1.3 claimed an HDR release it never
+    looked for"""
+    return str(pr).replace("SDR at 2160p: an HDR release likely exists", "SDR at 2160p: the file has no HDR")
+
+
+def hdr_counts(problems):
+    """does a 4K HDR row ask for something? Dolby Vision with no fallback plays wrong on many screens, and a wrong 4K
+    label misleads Radarr/Sonarr; a plain SDR file or generated HDR plays fine, so its row is a note"""
+    p = " ".join(problems)
+    return "no HDR10 fallback" in p or "not a 4K file" in p
+
+
+def size_row_words(r, gname):
+    """an Encodes far smaller row's one line: its size and the usual one it was measured against. A row from a report
+    before 1.1.3 says that report's comparison was cruder"""
+    what = f"{r.get('res')}p {r.get('codec')}, {plural(_int(r.get('n')), 'file')}"
+    if r.get("norm") == "show":
+        return f"{r.get('gbh')} GB/h; this show's other {gname} files are usually {r.get('median')} GB/h ({what})"
+    of = {"animation": " animation", "live action": " live action"}.get(str(r.get("of") or ""), "")
+    old = "" if r.get("norm") else (". This check is from an older version that measured cartoons and short clips "
+                                    "against everything else: run it again first")
+    return f"{r.get('gbh')} GB/h; {gname}{of} is usually {r.get('median')} GB/h ({what}){old}"
 
 
 # ================================================================= logs

@@ -54,7 +54,7 @@ class ClientLint(unittest.TestCase):
         rep = {"download_clients": [{"client": "Transmission", "ok": True, "connection": "ok", "findings": [
             T.finding("warn", "client-paused-add", "adds <paused>", "untick it")]}]}
         html = S.render_fleet(S.clean_report("fleet", rep))
-        self.assertIn("adds &lt;paused&gt;", html)
+        self.assertIn("Adds &lt;paused&gt;", html)
         self.assertIn("Fix: Untick it", html)
 
 

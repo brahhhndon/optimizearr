@@ -59,6 +59,35 @@ def strike_count_words(r):
     return f"{_int(r.get('strikes'))} <span class=mut>(limit {_int(r.get('strikes_need'))})</span>"
 
 
+def strike_restarts(r):
+    """1.1.3 (OPS-8): how many times this download's strikes started again, among the last checks the report holds: a
+    check on the same reason that counts no higher than the one before it"""
+    log = sorted((x for x in r.get("strike_log") or [] if isinstance(x, (list, tuple)) and len(x) == 3
+                  and isinstance(x[0], (int, float)) and not isinstance(x[0], bool)), key=lambda x: x[0]) \
+        if isinstance(r.get("strike_log"), list) else []
+    return sum(1 for a, b in zip(log, log[1:]) if str(a[1]) == str(b[1]) and _int(b[2]) <= _int(a[2]))
+
+
+STRIKE_RESTART_MIN = 3
+
+
+def strike_restart_words(r):
+    """why a download's strikes stay low check after check ("" when they don't): "" too once it has the strikes it
+    needs"""
+    n = strike_restarts(r)
+    if r.get("category") not in ("stalled", "slow") or n < STRIKE_RESTART_MIN or r.get("act") or r.get("held") or \
+            _int(r.get("strikes")) >= _int(r.get("strikes_need")):
+        return ""
+    return (f"its strikes started again {n} times in the last {len(r['strike_log'])} checks: it moves a little between "
+            "them, and any progress starts them over")
+
+
+def strike_restart_html(r):
+    w = strike_restart_words(r)
+    return (f"<div class='mut qnote'>{_e(w[:1].upper() + w[1:])}. To ignore small moves, set <a href='"
+            f"{_e(SCHEDULE_LINKS['qrules'])}'>Progress to reset strikes</a> to 1%.</div>") if w else ""
+
+
 def _strike_time(ts, now=None):
     """V12: the app's own time words (today 05:00, 12 min ago; the full date on hover), never a mono ISO stamp"""
     d = local_dt(ts) if ts else None
@@ -117,7 +146,8 @@ def render_queue_strikes(rep, hold, libs=None):
         (done if queue_gone(r) else trs).append(f"<tr><td>{title_link(r.get('title'), r.get('instance'), queue_item(r), libs)}"
                    f" <a class=small href='{_e(qhref)}'>On Queue →</a><br><span class=mut>{_e(r.get('instance'))} · "
                    f"{_e(str(r.get('release') or '')[:200])}</span>"
-                   + (f"<details class=slog><summary>{plural(len(log), 'strike')}</summary><ul>{times}</ul></details>"
+                   + strike_restart_html(r)
+                   + (f"<details class=slog><summary>{plural(len(log), 'check')} that found it stuck</summary><ul>{times}</ul></details>"
                       if times else "") +
                    f"</td><td>{strike_pill(r.get('category'))}</td>"
                    f"<td class=num>{strike_count_words(r)}</td>{_strike_time(ts)}"
@@ -524,7 +554,7 @@ def _storage_hogs(d, q):
     elif ro and storage_read_only(libs):
         ro_note = f" · <a href='{_e(page_url('/storage', **dict(keep, ro=None)))}'>hide Read only libraries</a>"
     replaced = d.get("replaced") or {}
-    out = [storage_hogs_summary(sf["files"], libs, d.get("search_saved")),
+    out = [storage_hogs_summary(sf["files"], libs, d.get("search_saved"), d.get("all_saved")),
            "<form method=get action='/storage' class='filters hogf'><input type=hidden name=view value=hogs>"
            + ("<input type=hidden name=ro value=1>" if ro else "")
            + q_input(fq, "filter by title, path or codec") + " "
@@ -704,7 +734,15 @@ def upgrade_search_saved(rep):
     return (got, _int(rep.get("days")) or 30) if got > 0 else None
 
 
-def storage_hogs_summary(files, libs=None, saved=None):
+def upgrades_all_saved(rep):
+    """1.1.3 (MEDIA-13): the bytes every upgrade of the last 30 days saved (Status' Space saved: the same field), or None"""
+    insts = rep.get("instances") if isinstance(rep, dict) else None
+    got = [_int(v["space"]["30"].get("saved")) for v in (insts.values() if isinstance(insts, dict) else ())
+           if isinstance(v, dict) and isinstance(v.get("space"), dict) and isinstance(v["space"].get("30"), dict)]
+    return sum(got) if got else None
+
+
+def storage_hogs_summary(files, libs=None, saved=None, all_saved=None):
     """Space hogs' plain answer: how much the library files take, how much of it is x264 in libraries the upgrade
     search covers (their size, never a promise of what comes back: A10), what its searches saved so far (saved:
     upgrade_search_saved), and where to free space now"""
@@ -735,7 +773,11 @@ def storage_hogs_summary(files, libs=None, saved=None):
     ro = (f" ({plural(ro_n, 'file')} in Read only libraries, which Trends doesn't count)" if ro_n else "")
     # review 3 (B8): one fact a line: the total (and what Trends leaves out), the x264 share, then where to free space
     shrink = shrink[2:] + ".<br>" if shrink.startswith("; ") else ""
-    if saved and mine:
+    if saved and mine and saved[1] == 30 and all_saved and all_saved >= saved[0]:
+        # 1.1.3 (MEDIA-13): Status' number and this one, in one sentence
+        shrink += (f"All upgrades saved {_e(size_text(all_saved))} in 30 days; {_e(size_text(saved[0]))} of it came from "
+                   "this app's own searches.<br>")
+    elif saved and mine:
         shrink += f"The upgrades after its searches saved {_e(size_text(saved[0]))} in {plural(saved[1], 'day')}.<br>"
     return (f"<p class=pans><b>{_e(size_text(total))} in {plural(len(rs), 'file')}</b>{ro}.<br>{shrink}To free space "
             "now, see <a href='/fix?tab=storage'>Storage ideas →</a></p>")
@@ -1677,9 +1719,17 @@ def loop_best_lost(ch, pick, r):
         if c.get("change") == "down" and a is not None and c.get("by") == by and \
                 not chain_replaced_legacy(c) and (best is None or a > _score_int(best.get("old_score"))):
             best = c
+    # 1.1.3 (PROB-3): no audit has scored the newest file yet: its release's own score stands in for a low import score
+    if now_ is not None and not _is_int(r.get("now_score")) and r.get("managed") is True and \
+            _is_int(last.get("grab_score")):
+        now_ = max(now_, last["grab_score"])
     if best is None or best is pick or now_ is None or best["old_score"] - now_ < arrtool.DRIFT_STEP:
         return None
-    if _is_int(r.get("now_score")) and best["old_score"] - r["now_score"] < arrtool.DRIFT_STEP:
+    if arrtool.same_copy(best.get("old_release") or best.get("old"), best.get("old_size"), last.get("release"),
+                         last.get("size")):
+        return None                      # the same release is there now: nothing lost
+    was = arrtool.old_as_file(r, best)
+    if _is_int(r.get("now_score")) and (best["old_score"] if was is None else was) - r["now_score"] < arrtool.DRIFT_STEP:
         return None                      # the audit scored the file there now nearly as high: nothing lost
     return {"score": best["old_score"], "release": str(best.get("old_release") or best.get("old") or "")[:300],
             "date": str(best.get("date") or "")[:40], "now": now_, "now_release": str(last.get("release") or "")[:300]}
@@ -1713,7 +1763,12 @@ def loop_chain_pick(r):
             # the history doesn't know the file, so its score is from its name
             "old_release": str(c.get("old_release") or "")[:300], "old_by_name": c.get("old_by_name") is True,
             # 1.1.3 (A-01): when a newer audit found no file for this title any more
-            "gone_at": str(r.get("gone_at") or "")[:40]}
+            "gone_at": str(r.get("gone_at") or "")[:40],
+            # 1.1.3: why it needs nothing (arrtool.loop_standing, the report's own count), the release that keeps coming
+            # back (loop_again), its low score (now_marked) and the profile's upgrade step
+            "standing": arrtool.loop_standing(dict(r, flags=upgrade_flags(r))) or "",
+            "again": arrtool.loop_again(r), "now_marked": r.get("now_marked") is True,
+            "last": str(ch[-1].get("date") or "")[:40]}
 
 
 def _is_int(v):
@@ -1775,14 +1830,17 @@ def loop_gone_words(pick):
 def loop_import_note(pick):
     """1.1.3 (A-03): the file scored low only in the app's record of its import, while the release scored at least the
     replaced copy at the grab, and no audit has read the file since: said, so "now 0" isn't read as the file's
-    score. The row still counts until an audit has looked"""
+    score. In a Managed library the row waits for that audit, filed (arrtool.loop_standing's "waiting"); no audit scores
+    another library's files, so there the row counts and the note says how to look"""
     p = pick if isinstance(pick, dict) else {}
     g, sc, old = p.get("grab_score"), p.get("score"), p.get("old_score")
     if p.get("change") != "down" or p.get("by") != "arr" or _is_int(p.get("now_score")) or p.get("gone_at") or \
             not (_is_int(g) and _is_int(sc) and _is_int(old)) or not sc < old <= g:
         return ""
     return (f"The release scored {g:,} at the grab, at least the {old:,} it replaced. The {sc:,} was given while the "
-            "file was imported, before its rename. The next audit scores the file itself.")
+            "file was imported, before its rename. " + (
+                "The next audit scores the file itself." if p.get("standing") == "waiting" else
+                "Open the title to see what the file scores now."))
 
 
 def loop_filed_words(r):
@@ -1796,7 +1854,95 @@ def loop_filed_words(r):
         return FILED_LOOP_LEGACY
     if k == "fine":
         return loop_fine_words(pick) + "."
+    if k in LOOP_STANDING_WORDS:
+        return loop_standing_words(k, pick) + "."
     return None
+
+
+# 1.1.3 (PROB-3, 5, 7, 11): the rows arrtool.loop_standing files, each with its reason
+LOOP_STANDING_WORDS = {
+    "waiting": "Waiting for the next audit: its import scored low, its release didn't",
+    "settled": "Settled: the newest copy scores at least every copy before it, and nothing was imported since {last}",
+    "same": "The same release again: the copy it replaced was the same one, so nothing was lost",
+    "small": "No real drop: it scores {drop} less than the copy it replaced (both by this tool's rules today), under "
+             "this profile's upgrade step",
+    "marked": "Its file has the low score from Let the upgrade search replace…, so the upgrade search looks for a new copy "
+              "at its normal pace",
+}
+# the kinds that need nothing from the owner: To fix files them, Upgrades sorts them last
+LOOP_FILED_KINDS = ("legacy", "fine", "gone") + tuple(LOOP_STANDING_WORDS)
+
+
+def _iso_epoch(v):
+    """an ISO time as a unix time, or None"""
+    t = arrtool._when_aware(v)
+    return t.timestamp() if t else None
+
+
+def loop_standing_words(k, pick):
+    """LOOP_STANDING_WORDS for one row, no full stop"""
+    old, now = loop_old_now(pick), pick.get("now_score")
+    drop = old - now if _is_int(old) and _is_int(now) else 0
+    if k == "small" and drop <= 0:
+        return "No real drop: it scores as much as the copy it replaced, both by this tool's rules today"
+    return LOOP_STANDING_WORDS[k].format(last=_date(_iso_epoch(pick.get("last"))), drop=f"{drop:,} points" if drop != 1 else
+                                         "1 point")
+
+
+def loop_again_words(pick):
+    """1.1.3 (PROB-6): why the same release keeps coming back and what stops it, or "" """
+    a = (pick if isinstance(pick, dict) else {}).get("again")
+    if not isinstance(a, dict):
+        return ""
+    names = [f"{nm} ({signed_score(s)})" for nm, s in a.get("own") or [] if _is_int(s) and s < 0]
+    ext = a.get("ext") or ""
+    return (f"The same release came back because its {ext + ' ' if ext else ''}file scores {a['grab'] - a['now']:,} less "
+            "than its name" + (f" (your own format{'s' if len(names) > 1 else ''} {', '.join(names)})" if names else "")
+            + ". Radarr/Sonarr sees the name as an upgrade each time. Skip it in the upgrade search"
+            + (", or pick an .mkv yourself." if ext and ext != ".mkv" else ", or pick another release yourself."))
+
+
+def loop_rest_words(pick):
+    """1.1.3 (PROB-4): a title the upgrade search rests after a loop, whose file is clearly worse than a copy it had: both
+    scores, and what to press. "" for every other row"""
+    w = (pick if isinstance(pick, dict) else {}).get("rest_worse")
+    if not isinstance(w, dict):
+        return ""
+    return (f"Had a copy that scored {w['best']:,}, now {w['now']:,}. The upgrade search rests until {w['until']}, so "
+            "nothing brings it back by itself: pick a release (Interactive Search), or press Stop skipping.")
+
+
+def loop_rest_worse(r, until):
+    """{"best", "now", "until"} when a resting title's file scores a rank step or more under the best copy of the
+    report's days (arrtool.chain_best), else None: then the rest is all there is to say"""
+    best = arrtool.chain_best(r)
+    last = next((c for c in reversed(r.get("chain") or []) if isinstance(c, dict)), {})
+    now_ = r.get("now_score") if _is_int(r.get("now_score")) else _score_int(last.get("score"))
+    if not best or now_ is None or best[0] - now_ < arrtool.DRIFT_STEP or arrtool.loop_standing(r):
+        return None
+    return {"best": best[0], "now": now_, "until": _date(until)}
+
+
+def grab_loop_of(rep, n, app, item, key=None):
+    """1.1.3 (PROB-8): queue-clean's grab-loop entry for one title (a movie, or the episode key names; key None: any
+    episode of the series), or None: grabbed again and again with no import, so a search only adds one more"""
+    for x in (rep or {}).get("grab_loops") or [] if isinstance(rep, dict) else []:
+        if not isinstance(x, dict) or x.get("instance") != n or _int(x.get("imported")) > 0:
+            continue
+        k = str(x.get("key") or "").split(":")
+        eps = re.findall(r"\d+", k[1]) if len(k) > 1 else []
+        if k[0] == str(_int(item)) and (app != "sonarr" or key is None or str(key) in eps):
+            return {"grabs": _int(x.get("grabs")), "hint": str(x.get("hint") or "")[:300]}
+    return None
+
+
+def grab_loop_html(g):
+    """a title's grab loop in one line, with its way to Queue's list"""
+    if not isinstance(g, dict):
+        return ""
+    return (f"<b class=warn>{count_words(g['grabs'], 'grab')} in the last days, none imported.</b> "
+            + (f"{_e(g['hint'])} " if g.get("hint") else "") + "Another search would likely end the same way: see "
+            "<a href='/queue#q-grab-loops'>Titles in a grab loop</a>.")
 
 
 def chain_replaced_legacy(c):
@@ -1823,12 +1969,15 @@ def loop_kind(flags, pick):
     pick = pick if isinstance(pick, dict) else {}
     if pick.get("gone_at"):
         return "gone"
+    st = pick.get("standing") if pick.get("standing") in LOOP_STANDING_WORDS else ""
     if any(x.startswith("imported ") for x in flags):
-        return "loop"
+        return "settled" if st == "settled" else "loop"
     if pick.get("legacy") and pick.get("change") == "down":
         return "legacy"
     if loop_fine_now(pick):
         return "fine"
+    if st:
+        return st
     if "score went down" in flags or pick.get("change") == "down":
         return "down"
     return "x264" if "x265 replaced by x264" in flags else "other"
@@ -1855,6 +2004,10 @@ def _loop_verdict_line(flags, pick):
         return "Probably fine: the file it replaced scored only from a legacy label"
     if k == "fine":
         return _e(loop_fine_words(pick))
+    if k == "marked" and pick.get("marked_held"):
+        return "Its file has the low score from Let the upgrade search replace…"     # why it stays: the line under it
+    if k in LOOP_STANDING_WORDS:
+        return _e(loop_standing_words(k, pick))
     if k == "loop":
         n_ = next(x for x in flags if x.startswith("imported "))
         return f"Going back and forth: {_e(n_)}"
@@ -1882,9 +2035,19 @@ LOOP_NEXT = {
              "nothing is needed. To fix files it as fine."),
     "gone": ("File removed since", "the last audit found no file for it in the library, so there is no worse copy to "
              "replace.", "nothing is needed. To fix files it as fine."),
+    "waiting": ("Waiting for the audit", "Radarr/Sonarr scored the file low while it was imported, though its release "
+                "scored well.", "nothing yet. The next audit scores the file itself."),
+    "settled": ("Settled", "it was imported again and again, and the newest copy is the best of them.",
+                "nothing is needed. To fix files it as fine."),
+    "same": ("The same release again", "the copy it replaced was the same release.", "nothing is needed. To fix files "
+             "it as fine."),
+    "small": ("No real drop", "the difference is under the profile's upgrade step.", "nothing is needed. To fix files "
+              "it as fine."),
+    "marked": ("Marked for replacement", "its file has the low score from Let the upgrade search replace….",
+               "nothing is needed. To fix files it as fine."),
     "other": ("Other", "its imports didn't climb steadily.", "look at its imports. Interactive Search picks a release."),
 }
-LOOP_KIND_ORDER = ("down", "loop", "x264", "legacy", "fine", "gone", "other")
+LOOP_KIND_ORDER = ("down", "loop", "x264", "legacy", "fine", "gone", "waiting", "settled", "same", "small", "marked", "other")
 
 
 def loop_why_html(kinds):
@@ -2070,12 +2233,17 @@ def loop_row_item(i):
     k = loop_kind(flags, pick)
     i = dict(i, detail="")
     acts = [a for a in i.get("acts") or [] if isinstance(a, dict)]
-    if acts and k not in ("legacy", "fine", "gone"):
+    gl = pick.get("grab_loop")
+    # PROB-6, PROB-8: neither a release that keeps coming back nor a grab loop is helped by a search first
+    if acts and not i.get("filed") and k not in LOOP_FILED_KINDS and not gl and not pick.get("again"):
         i["acts"] = [dict(acts[0], pri=True)] + acts[1:]
     lib = str(i.get("library") or "").split(", ")[0] or None
     exp = loop_explain_link({}, pick, lib)
-    html = (f"<div class='lrow f-{LOOP_TONE.get(k, 'quiet')}'><p class=fverdict>{loop_verdict(flags, pick)}</p>"
-            f"{loop_pair_html(pick)}" + (f"<p class=mut>{_e(loop_import_note(pick))}</p>" if loop_import_note(pick)
+    notes = [x for x in (loop_rest_words(pick), loop_again_words(pick), str(pick.get("marked_held") or "")) if x]
+    html = (f"<div class='lrow f-{LOOP_TONE.get(k, 'quiet')}'>" + (f"<p>{grab_loop_html(gl)}</p>" if gl else "")
+            + f"<p class=fverdict>{loop_verdict(flags, pick)}</p>"
+            + "".join(f"<p>{_e(x)}</p>" for x in notes)
+            + loop_pair_html(pick) + (f"<p class=mut>{_e(loop_import_note(pick))}</p>" if loop_import_note(pick)
                                          else "") + (f"<p class=fexpl>{exp}</p>" if exp else "") + "</div>")
     return i, html
 
@@ -2188,18 +2356,23 @@ def upgrade_needs_lead(lt, nflag, searching=False):
     return "<p class=ulead>" + " · ".join(parts) + "</p>"
 
 
-def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False):
+def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None):
     """live review (library-6): how the per-library "scored lower" becomes the titles in the report and the ones to
-    do, on one line: "41 imports scored lower → 17 titles in the report (12 really worse, 5 replaced a legacy label)
-    → 2 to do, 15 filed as fine". "" while searching, or with nothing to explain"""
+    do, on one line: "41 imports scored lower → 17 titles in the report (12 scored lower: 3 still worse or looping, 5
+    with no file any more, 4 better now or no real drop; 5 replaced a legacy label) → 2 to do, 15 filed as fine". split
+    (PROB-12): {"worse", "gone", "fine"}: how many of each. "" while searching, or with nothing to explain"""
     if searching or not nflag:
         return ""
     steps = []
     if _int(lower):
         steps.append(f"{count_words(lower, 'import')} scored lower (each library's count)")
-    kinds = [f"{nflag - n_leg:,} really worse"] + ([f"{n_leg:,} replaced a legacy label"] if n_leg else [])
+    parts = [f"{_int((split or {}).get(k)):,} {w}" for k, w in (
+        ("worse", "still worse or looping"), ("gone", "with no file any more"), ("fine", "better now or no real drop"))
+             if _int((split or {}).get(k))]
+    kinds = [f"{nflag - n_leg:,} scored lower" + (f": {', '.join(parts)}" if parts else "")] + (
+        [f"{n_leg:,} replaced a legacy label"] if n_leg else [])
     steps.append(f"{count_words(nflag, 'title')} in the report, one per title, going back and forth included ("
-                 + ", ".join(kinds) + ")")
+                 + ("; " if parts else ", ").join(kinds) + ")")
     if lt is not None:
         rest = [f"{_int(lt.get(k)):,} {w}" for k, w in (("filed", "filed as fine"), ("hidden", "hidden"),
                                                          ("resolved", "resolved since the scan"), ("staged", "staged"),
@@ -2215,7 +2388,7 @@ def upgrade_need_row(n, r, it, pick, flags, k, libs, back):
     rid = row_id("u", n, it.get("item"), it.get("title"))
     b = row_back(back, rid)
     acts = [a for a in upgrade_acts(n, r.get("app"), it, libs)]
-    btn = act_form(acts[0], b, "small pri rowpri" if k not in ("legacy", "fine") else "small") \
+    btn = act_form(acts[0], b, "small pri rowpri" if k not in LOOP_FILED_KINDS else "small") \
         if acts and k != "gone" else ""
     exp = loop_explain_link(it, pick, n)
     leg = bool(pick.get("legacy")) and pick.get("change") == "down"
@@ -2292,7 +2465,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
     # R2-E (S07-03): To fix's own rows for these titles (their ids, from the page's handler): the list, the lead and
     # the button count the titles still to do, the one number To fix and Status say
     live_ids = lt.get("ids") if lt is not None and isinstance(lt.get("ids"), (set, frozenset)) else None
-    live_kinds = collections.Counter()
+    live_kinds, split = collections.Counter(), collections.Counter()
     for n, r in insts.items():
         for it in upgrade_flagged(r):
             # every flagged title counts in the report's number (said apart from the to-do one)
@@ -2300,6 +2473,9 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             pick = loop_chain_pick(it) or {}
             leg = bool(pick.get("legacy")) and pick.get("change") == "down"
             n_leg += leg
+            if not leg:
+                k = loop_kind(upgrade_flags(it), pick)
+                split["gone" if k == "gone" else "fine" if k in LOOP_FILED_KINDS else "worse"] += 1
             live = live_ids is None or upgrade_loop_fix_id(n, it) in live_ids
             if live:
                 live_kinds[upgrade_flag_kind(it)] += 1
@@ -2312,10 +2488,10 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             drop = (pick["score"] - pick["old_score"]) if pick.get("change") == "down" and \
                 isinstance(pick.get("score"), int) and isinstance(pick.get("old_score"), int) else 0
             # 1.1.3 (LIB-6): a title that lost a clearly better copy lately comes first, by what it lost
-            lost = pick.get("lost") if k not in ("legacy", "fine", "gone") else None
+            lost = pick.get("lost") if k not in LOOP_FILED_KINDS else None
             if lost:
                 drop = min(drop, lost["now"] - lost["score"])
-            frows.append(((k in ("legacy", "fine", "gone"), not lost, drop, len(frows)), (n, r, it, pick, flags, k)))
+            frows.append(((k in LOOP_FILED_KINDS, not lost, drop, len(frows)), (n, r, it, pick, flags, k)))
     frows = [x for _, x in sorted(frows, key=lambda x: x[0])]
     if frows or (nflag and fkind):
         pills = ""
@@ -2324,7 +2500,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                 href = page_url("/upgrades", lib=qq.get("lib") or "", q=qq.get("q") or "", kind=k) + "#needs"
                 return (f"<a href='{_e(href)}'{' aria-current=true' if k == fkind else ''}>{_e(words)}</a>")
             pills = ("<p class='mut ufk'>Show: " + " · ".join((
-                pill("real", f"Really worse ({nflag - n_leg:,})"), pill("legacy", f"Replaced a legacy label "
+                pill("real", f"Scored lower ({nflag - n_leg:,})"), pill("legacy", f"Replaced a legacy label "
                                                                                     f"({n_leg:,})"), pill("", "All")))
                      + "</p>")
         # F4-01 / F1-04: the list is To fix's (where every row has all its buttons): here the newest few as compact
@@ -2352,7 +2528,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
         # the others went, then the report's own count
         lead = upgrade_needs_lead(lt, nflag, searching) + upgrade_funnel_html(
             sum(_int((r.get("counts") or {}).get("down")) for r in insts.values()
-                if isinstance(r, dict) and isinstance(r.get("counts"), dict)), nflag, n_leg, lt, searching)
+                if isinstance(r, dict) and isinstance(r.get("counts"), dict)), nflag, n_leg, lt, searching, split)
         # the rows carry their own red mark: the section around them stays plain (no amber frame)
         needs = (f"<section id=needs><h2>{_e(UPGRADE_LOOP_HEAD)}</h2>{lead}{body}</section>")
     else:
@@ -2800,18 +2976,167 @@ DICT_NONE_NOTE = ("<p class=mut><b>Stage: no rank (0 points)</b> takes the group
                   "something.</p>")
 
 
-def dict_stage(r):
-    """a Dictionarry row's Stage button as a To fix stage (the same /changes/move as the TRaSH page), or None"""
-    t = DICT_STAGE.get(r.get("kind")) if isinstance(r, dict) else None
-    g = str(r.get("group") or "") if isinstance(r, dict) else ""
+# 1.1.3: what each guide says about a group, so a row of one guide says what the other thinks (guide_view)
+GUIDE_NAMES = {"trash": "TRaSH", "dict": "Dictionarry"}
+GUIDE_ASK = ("dict_banned_ranked", "dict_tier_lq", "conflict", "new_lq", "unknown_tier", "tier_mismatch",
+             "lq_vs_ranked")
+
+
+def guide_verdicts(trash, dct):
+    """{"trash" / "dict": {group, lower case: (side, tier)}} from the last trash-watch and dict-watch reports. side:
+    "low" (an LQ, bad-dual or banned list), "ranked" (a tier list) or "mixed" (one list of each); tier: the best of
+    "t1" to "t3" a ranked group's lists give, None when they give none of the three"""
+    out = {"trash": {}, "dict": {}}
+    acc = {"trash": {}, "dict": {}}
+    specs = trash.get("specs") if isinstance(trash, dict) and isinstance(trash.get("specs"), dict) else {}
+    for f, conds in specs.items():
+        side = "low" if str(f).split("/")[-1] in arrtool.TRASH_FILES["lq"] else \
+            "ranked" if str(f).split("/")[-1] in arrtool.TRASH_FILES["tier"] else ""
+        if side and isinstance(conds, dict):
+            for g, v in conds.items():
+                if str(v).startswith("ReleaseGroupSpecification: "):
+                    acc["trash"].setdefault(str(g).lower(), []).append((side, f"TRaSH: {f}"))
+    cfs = dct.get("cfs") if isinstance(dct, dict) and isinstance(dct.get("cfs"), dict) else {}
+    for cf, groups in cfs.items():
+        side = "low" if re.search(r"banned", str(cf), re.I) else \
+            "ranked" if re.search(r"\btier\b", str(cf), re.I) and not re.search(r"trash", str(cf), re.I) else ""
+        if side:
+            for g in _strs(groups):
+                acc["dict"].setdefault(g.lower(), []).append((side, f"Dictionarry: {cf}"))
+    for src, by in acc.items():
+        for g, vs in by.items():
+            sides = {s for s, _ in vs}
+            side = sides.pop() if len(sides) == 1 else "mixed"
+            sug = arrtool.suggest_rank([w for _, w in vs]) if side == "ranked" else None
+            out[src][g] = (side, sug["tier"] if sug else None)
+    return out
+
+
+def rank_in_effect(ours):
+    """the one rank a group listed in several places gets, as a list for rank_pos_words: a low-quality list wins over
+    every other"""
+    ours = _strs(ours)
+    return next(([k] for k in ("lq_groups", "lq_soft") if k in ours), ours)
+
+
+def guide_side_words(v):
+    side, tier = v
+    return {"low": "lists it as low quality", "mixed": "has it in a low-quality list and in a tier list"}.get(
+        side, f"has it in Tier {tier[1]}" if tier else "has it in a tier, below its first three")
+
+
+def guide_view(src, r, verdicts, moves=None, dict_live=(), now=None, placed=()):
+    """one TRaSH ("trash") or Dictionarry ("dict") row beside the other guide -> {"words": [sentences], "note": True
+    when the row asks for nothing, "tier": the rank a Stage button may offer (None: no button), "both": True when both
+    guides rate the group differently from the owner, "staged": the rank staged on Changes or None}.
+    A guide that agrees with the owner, or two guides that disagree with each other, make the row a note: no button is
+    pushed as the answer. moves: {group: rank} staged on Changes. dict_live: the groups whose Dictionarry row asks
+    already (a group is counted once). now: the tier data in use; placed: the groups the owner's own moves and ranks
+    place in it, to see a move applied since the check"""
+    g = str(r.get("group") or "")
+    gl, kind = g.lower(), str(r.get("kind") or "")
+    out = {"words": [], "note": False, "tier": None, "both": False, "staged": (moves or {}).get(gl)}
+    n = r.get("files")
+    if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+        out["words"].append(f"You have {plural(n, 'file')} from it.")
+    if kind not in GUIDE_ASK:
+        return out
+    ours = _strs(r.get("ours"))
+    if now is not None:
+        try:
+            pos = arrtool.group_position(now, g)
+        except (KeyError, TypeError, AttributeError):
+            pos = ours
+        if gl in placed and set(pos) != set(ours):
+            out["note"] = True
+            out["words"].insert(0, f"Its rank changed since this check: it is {rank_pos_words(rank_in_effect(pos))} "
+                                "now. The next check compares it again.")
+            return out
+        if kind == "new_lq" and arrtool.lq_title_blocks(now, g):
+            out["note"] = True
+            out["words"].insert(0, "Nothing to do: your LQ (Release Title) format blocks its releases already.")
+            return out
+    mine = "low" if any(x in ("lq_groups", "lq_soft") for x in ours) else "ranked" if ours else ""
+    other = "dict" if src == "trash" else "trash"
+    name = GUIDE_NAMES[other]
+    mv = verdicts[src].get(gl)
+    said = "ranked" if kind in ("dict_tier_lq", "unknown_tier", "tier_mismatch") or \
+        (kind == "conflict" and mine == "low") else "low"
+    nums = sorted(re.findall(r"tier-(\d\d)", " ".join(_strs(r.get("trash")))))
+    tier = "lq" if said == "low" else (next((TRASH_TIER[x] for x in nums if x in TRASH_TIER), None) if src == "trash"
+                                       else mv[1] if mv and mv[0] == "ranked" else None)
+    ov = verdicts[other].get(gl)
+    if ov is None:
+        if verdicts[other]:                       # an empty answer is no report yet: nothing is known about it
+            out["words"].append(f"{name} doesn't list it.")
+        out["tier"] = tier or ("none" if kind == "dict_tier_lq" else None)
+    elif kind == "tier_mismatch":
+        x = re.search(r"yours T([123])\Z", str(r.get("note") or ""))
+        if ov[0] == "ranked" and x and ov[1] == f"t{x.group(1)}":
+            out["note"] = True
+            out["words"].append(f"{name} has it in Tier {x.group(1)}, as you do: 2 of 3 agree with you. Nothing to do.")
+        elif ov == ("ranked", tier):
+            out["both"], out["tier"] = True, tier
+            out["words"].append(f"{name} has it in that tier too: both guides differ from you.")
+        else:
+            out["note"] = True
+            out["words"].append(f"The guides disagree: {name} {guide_side_words(ov)}. Keep yours unless you know better.")
+    elif ov[0] == mine:
+        out["note"] = True
+        out["words"].append(f"{name} {'lists it as low quality' if mine == 'low' else 'ranks it'} too: 2 of 3 agree "
+                            "with you. Nothing to do.")
+    elif ov[0] == said:
+        out["both"] = True
+        out["tier"] = "lq" if said == "low" else tier or ov[1] or ("none" if mine == "low" else None)
+        out["words"].append(f"{name} {guide_side_words(ov)} too: both guides differ from you.")
+    else:
+        out["note"] = True
+        out["words"].append(f"The guides disagree: {name} {guide_side_words(ov)}. No clear answer, so nothing is "
+                            "suggested.")
+    if src == "trash" and gl in dict_live and not out["note"]:
+        out["note"] = True
+        out["words"].append("It is counted once, under Differences from Dictionarry.")
+    if out["note"] or out["staged"]:
+        out["tier"] = None
+    return out
+
+
+def guide_stage(r, view):
+    """the Stage button a guide's row gets for the rank guide_view offers, or None"""
+    g, t = str(r.get("group") or ""), view.get("tier")
     if not t or not re.match(r"^[A-Za-z0-9._+-]{1,40}\Z", g):
         return None
-    return {"action": "/changes/move", "fields": {"group": g, "tier": t[0]}, "label": t[1]}
+    return {"action": "/changes/move", "fields": {"group": g, "tier": t},
+            "label": LQ_STAGE if t == "lq" else DICT_STAGE["dict_tier_lq"][1] if t == "none" else
+            f"Stage as {tier_word(t)}"}
 
 
-def render_dict(rep, note="", err=""):
+def guide_order(rows, views):
+    """a guide's rows in the order to read them: both guides differ, then one guide's, then staged ones and notes"""
+    return sorted(rows, key=lambda r: (views[id(r)]["note"] or bool(views[id(r)]["staged"]), not views[id(r)]["both"]))
+
+
+GUIDE_STAGED_FIX = "Staged on Changes: it waits for a plan and Apply there."
+GUIDE_NOTE_FIX = "Nothing to do. This is a note, not counted. Hide it if you don't want it listed."
+
+
+def guide_mark(it, view):
+    """a TRaSH or Dictionarry To fix row: guide_view's sentences, and what isn't counted (staged, a note)"""
+    if view["words"]:
+        it["detail"] = " ".join([str(it.get("detail") or "").rstrip(".") + "."] + view["words"])
+    if view["staged"]:
+        it["staged"] = tier_word(view["staged"])
+    elif view["note"]:
+        it["info"] = True
+
+
+def guide_staged_html(view):
+    return f"<a class='pill' href='/changes'>Staged: {_e(tier_word(view['staged']))}, waits for Apply</a>"
+
+
+def render_dict(rep, note="", err="", view=None):
     """/dict: where Dictionarry's group lists disagree with yours (dict-watch), each row with a Stage button that
-    stages the move on Changes, like the TRaSH tab. Read-only otherwise."""
+    stages the move on Changes, like the TRaSH tab. Read-only otherwise. view(row): guide_view's answer for it"""
     rows = [r for r in rep.get("rows") or [] if isinstance(r, dict) and isinstance(r.get("group"), str)] \
         if isinstance(rep, dict) and isinstance(rep.get("rows"), list) else None
     if rows is None:
@@ -2828,24 +3153,32 @@ def render_dict(rep, note="", err=""):
         sel = [r for r in rows if r.get("kind") == kind]
         if not sel:
             continue
-        out.append(f"<section><h2>{_e(label)} · {len(sel)}</h2><table><tr><th>group</th><th>difference</th>"
-                   "<th>stage</th></tr>")
-        for r in sel[:300]:
-            st = dict_stage(r)
+        views = {id(r): (view(r) if view else guide_view("dict", r, guide_verdicts(None, rep))) for r in sel}
+        todo = sum(1 for r in sel if not views[id(r)]["note"] and not views[id(r)]["staged"])
+        out.append(f"<section><h2>{_e(label)} · {len(sel)}</h2>" +
+                   (f"<p class=mut>{todo or 'None'} to decide. The rest are staged, moved since the check, or a guide "
+                    "backs you.</p>" if todo < len(sel) else "") +
+                   "<table><tr><th>group</th><th>difference</th><th>stage</th></tr>")
+        for r in guide_order(sel, views)[:300]:
+            vw = views[id(r)]
+            st = guide_stage(r, vw)
             # 1.1.2: staged on the Ladder only (the owner's decision of 2026-12-21), filled in there
-            btn = ladder_stage_link(st["fields"]["group"], st["fields"]["tier"], st["label"]) if st else ""
+            btn = ladder_stage_link(st["fields"]["group"], st["fields"]["tier"], st["label"]) if st else \
+                guide_staged_html(vw) if vw["staged"] else ""
             # see it first: the same What if the TRaSH rows link, with the staged rank picked
             if re.match(r"^[A-Za-z0-9._+-]{1,40}\Z", r["group"]):
                 wi = page_url("/what-if", group=r["group"], tier=st["fields"]["tier"]) if st else \
                     page_url("/what-if", group=r["group"])
                 btn += f" <a class=small href='{_e(wi)}'>Open What if →</a>"
-            ours = [x for x in _strs(r.get("ours"))]
+            ours = rank_in_effect(r.get("ours"))
             out.append(f"<tr><td>{'<b>new</b> ' if r.get('new') else ''}{_e(r['group'])}</td>"
                        f"<td>{_e(r.get('note') or '')}" +
                        (f"<div class=mut>yours: {_e(', '.join(dict.fromkeys(rank_pos_words([x]) for x in ours)))}"
                         "</div>" if ours else "")
+                       + (f"<div>{_e(' '.join(vw['words']))}</div>" if vw["words"] else "")
                        + f"</td><td>{btn}</td></tr>")
-        out.append("</table>" + (DICT_NONE_NOTE if kind == "dict_tier_lq" else "") + "</section>")
+        out.append("</table>" + (DICT_NONE_NOTE if any(v["tier"] == "none" for v in views.values()) else "") +
+                   "</section>")
     if not rows:
         out.append("<section class=ok>Your lists agree with Dictionarry's.</section>")
     return page("Dictionarry lists", "".join(out))
@@ -2876,9 +3209,9 @@ TRASH_NOTHING_TO_DO = frozenset(("regex_changed", "spec_added", "spec_removed", 
 TRASH_OPEN_RX = re.compile(r"^t-[a-z_]{1,30}\Z")
 
 
-def render_trash(rep, ack_list=None, note="", err="", open_kind=None):
+def render_trash(rep, ack_list=None, note="", err="", open_kind=None, view=None):
     """/trash: TRaSH's lists against yours, each row with its Stage button and "I disagree on purpose" (both staged
-    on Changes), and the config's acknowledged differences with Un-acknowledge"""
+    on Changes), and the config's acknowledged differences with Un-acknowledge. view(row): guide_view's answer"""
     rep = clean_report("trash", rep) if rep else None
     if not rep:
         return page("TRaSH lists", empty_state("No TRaSH check yet", "Where TRaSH Guides' release-group lists "
@@ -2904,31 +3237,25 @@ def render_trash(rep, ack_list=None, note="", err="", open_kind=None):
         if not rows:
             continue
         rows.sort(key=lambda r: not r.get("new"))           # what's new first
+        views = {id(r): (view(r) if view else guide_view("trash", r, guide_verdicts(rep, None))) for r in rows}
+        rows = guide_order(rows, views)                     # what asks for nothing last
         body = ["<table><tr><th>Group</th><th>Difference</th><th>What to do</th></tr>"]
         for r in rows[:300]:
-            btn = ""
-            if kind == "new_lq":
-                btn = ladder_stage_link(r["group"], "lq", LQ_STAGE, "")
-            elif kind == "tier_mismatch":
-                nums = sorted(re.findall(r"tier-(\d\d)", " ".join(_strs(r.get("trash")))))
-                t = next((TRASH_TIER[x] for x in nums if x in TRASH_TIER), None)
-                if t:
-                    btn = ladder_stage_link(r["group"], t, f"Stage as {tier_word(t)}", "")
-            elif kind == "unknown_tier":
-                # a group in several TRaSH lists (bluray tier 3, web tier 1) is staged at its best tier
-                nums = sorted(re.findall(r"tier-(\d\d)", " ".join(_strs(r.get("trash")))))
-                t = next((TRASH_TIER[x] for x in nums if x in TRASH_TIER), None)
-                if t:
-                    btn = ladder_stage_link(r["group"], t, f"Stage as {tier_word(t)}", "")
+            # a group in several TRaSH lists (bluray tier 3, web tier 1) is staged at its best tier
+            vw = views[id(r)]
+            st = guide_stage(r, vw) if kind in ("new_lq", "tier_mismatch", "unknown_tier") or vw["both"] else None
+            btn = ladder_stage_link(r["group"], st["fields"]["tier"], st["label"], "") if st else \
+                guide_staged_html(vw) if vw["staged"] else ""
             btn = btn or TRASH_KIND_NEXT.get(kind, "").replace("{w}", _e(page_url("/what-if", group=r["group"])))
             key = f"{kind}:{r['group'].lower()}"
             btn += trash_ack_form(key, True) if TRASH_ACK_RX.match(key) else ""
             body.append(f"<tr><td>{'<b>new</b> ' if r.get('new') else ''}{_e(r['group'])}</td>"
                         f"<td>{_e(r.get('note') or '')}<div class=mut>TRaSH: {_e(', '.join(_strs(r.get('trash'))))}" +
                         # R19-11: the ranks in words, as the Dictionarry rows say them ("x264 Tier 3", not a list key)
-                        (f" · yours: {_e(', '.join(dict.fromkeys(rank_pos_words([x]) for x in _strs(r.get('ours')))))}"
+                        (f" · yours: {_e(', '.join(dict.fromkeys(rank_pos_words([x]) for x in rank_in_effect(r.get('ours')))))}"
                          if r.get("ours") else "") +
-                        f"</div></td><td>{btn}</td></tr>")
+                        f"</div>{('<div>' + _e(' '.join(vw['words'])) + '</div>') if vw['words'] else ''}</td>"
+                        f"<td>{btn}</td></tr>")
         body.append("</table>" + (f"<p class=mut>The first 300 of {len(rows)}.</p>" if len(rows) > 300 else ""))
         # the first kind with rows opens; the rest fold with their counts
         out.append(fold_section(f"t-{kind}", _e(label), "".join(body), len(rows),
@@ -3038,7 +3365,9 @@ def fleet_summary(rep):
             if isinstance(rep.get("connect_errors"), dict) else {},
             "clients_down": [{"client": str(c.get("client") or "?")[:40], "error": str(c.get("error") or "")[:300]}
                              for c in (rep.get("download_clients") if isinstance(rep.get("download_clients"), list)
-                                       else []) if isinstance(c, dict) and c.get("ok") is False]}
+                                       else []) if isinstance(c, dict) and c.get("ok") is False],
+            # 1.1.3 (APPS-1): the ones that answered, with problems or warnings in their settings
+            "clients_look": client_sevs(rep)}
 
 
 def cloudflare_brief(br):

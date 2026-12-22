@@ -1,0 +1,376 @@
+"""1.1.3, third live review: the disk forecast after a jump, Run all's results, jobs whose findings are counted
+elsewhere, torrents only qBittorrent has, queue cleaning's rows in Activity, the upgrade search's counts and pauses,
+strikes that start again, Status' ready plan and its line for one check. Offline.
+Run: python3 -m unittest discover -s tests -v"""
+import datetime
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+import types
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_recheck as R  # noqa: E402
+from test_trends_alerts import hist_line  # noqa: E402
+
+DAY, TB = 86400, 1e12
+
+
+def text(h):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", h))
+
+
+def fall(start, per_day, n, at=0):
+    """n nightly readings that lose per_day each"""
+    return [(at + i * DAY, start - i * per_day) for i in range(n)]
+
+
+class ForecastAfterAJump(unittest.TestCase):
+    """OPS-1"""
+    OLD = fall(10 * TB, 0.2 * TB, 20)                                  # 20 nights, 0.2 TB a day
+
+    def added(self, n, per_day=0.2 * TB, by=12 * TB):
+        return self.OLD + fall(self.OLD[-1][1] + by, per_day, n, at=20 * DAY)
+
+    def test_a_disk_added_keeps_the_pace_from_before_it(self):
+        fc = S.disk_forecast(self.added(1))
+        self.assertEqual(fc["pace"], "before")
+        self.assertAlmostEqual(fc["days"], (6.2 + 12) / 0.2, delta=0.2)            # today's free space, the old pace
+        # the old way: one line through the jump, years or nothing
+        wrong = S.forecast_days(self.added(1))
+        self.assertTrue(wrong is None or wrong > 2 * fc["days"])
+
+    def test_its_own_days_once_there_are_enough(self):
+        self.assertEqual(S.disk_forecast(self.added(2))["pace"], "before")
+        fc = S.disk_forecast(self.added(4, per_day=0.4 * TB))
+        self.assertEqual(fc["pace"], "after")
+        self.assertAlmostEqual(fc["days"], (18.2 - 1.2) / 0.4, delta=0.2)
+
+    def test_a_big_clean_up_counts_too(self):
+        fc = S.disk_forecast(self.added(1, by=3 * TB))
+        self.assertEqual((fc["pace"], fc["days"]), ("before", 46.0))
+
+    def test_a_disk_that_fills_is_never_hidden(self):
+        fc = S.disk_forecast(self.OLD)
+        self.assertEqual((fc["pace"], fc["jump"], fc["days"]), ("recent", None, 31.0))
+        # small nightly ups and downs, and a small clean-up, are no jump
+        wobble = [(t, y + (0.1 * TB if i % 3 == 0 else 0)) for i, (t, y) in enumerate(self.OLD)]
+        self.assertEqual(S.disk_forecast(wobble)["pace"], "recent")
+        # after a jump the disk still fills: under six months stays amber
+        v = {"days_left": S.disk_forecast(self.added(1))["days"], "pace": "before", "jump": 20 * DAY}
+        self.assertLess(v["days_left"], 180)
+
+    def test_no_forecast_from_too_little(self):
+        self.assertIsNone(S.disk_forecast(fall(5 * TB, 0.1 * TB, 2)))
+        self.assertIsNone(S.disk_forecast(fall(1 * TB, 0.1 * TB, 2) + fall(9 * TB, 0.1 * TB, 1, at=2 * DAY)))
+
+    def test_words(self):
+        self.assertEqual(S.pace_words({"pace": "recent"}), "at this rate")
+        self.assertEqual(S.pace_words({}), "at this rate")                          # a row from an older version
+        self.assertIn("before", S.pace_words({"pace": "before"}))
+        self.assertIn("a disk was added, or a lot was cleaned up", S.pace_long({"pace": "before", "jump": 20 * DAY}))
+        self.assertEqual(S.pace_long({"pace": "recent", "jump": None}), "")
+
+
+class OneForecastEverywhere(R.Base):
+    """OPS-1: the pages, the alert, /api/summary; OPS-12: the backlog's pace"""
+
+    def write(self, free, cut=None):
+        now = self.clock()
+        n = len(free)
+        os.makedirs(os.path.join(self.cfg["state_dir"], "history"), exist_ok=True)
+        for i, f in enumerate(free):
+            at = now - datetime.timedelta(days=n - 1 - i, minutes=1)
+            with open(os.path.join(self.cfg["state_dir"], "history", f"{at:%Y-%m}.jsonl"), "a") as fh:
+                fh.write(json.dumps(hist_line("radarr", S.iso(at), 50, 50, 0, cut[i] if cut else 5, f)) + "\n")
+
+    def test_the_alert_after_a_jump(self):
+        self.write([2.4 * TB - 0.1 * TB * i for i in range(22)] + [1.2 * TB])     # 0.3 TB left, then 0.9 TB more
+        with mock.patch.object(self.svc, "alert") as al:
+            self.svc.disk_check()
+        self.assertEqual(al.call_args[0][0], "disk running out")
+        self.assertIn("about 12 days left", al.call_args[0][1])
+        self.assertIn("the pace from before that", al.call_args[0][1])
+        libs = {x["name"]: x for x in self.svc.summary()["libraries"]}
+        self.assertEqual((libs["radarr"]["days_left"], libs["radarr"]["days_left_pace"]), (12.0, "before"))
+        week = S.weekly_numbers(self.cfg["state_dir"], self.clock())["radarr"]
+        self.assertEqual((week["days_left"], week["pace"]), (12.0, "before"))
+
+    def test_the_alert_with_no_jump(self):
+        self.write([3.0 * TB - 0.1 * TB * i for i in range(22)])
+        with mock.patch.object(self.svc, "alert") as al:
+            self.svc.disk_check()
+        self.assertIn("about 9 days left", al.call_args[0][1])
+        self.assertNotIn("jumped", al.call_args[0][1])
+
+    def test_a_big_disk_added_ends_the_alert(self):
+        self.write([3.0 * TB - 0.1 * TB * i for i in range(22)] + [20 * TB])
+        with mock.patch.object(self.svc, "alert") as al:
+            self.svc.disk_check()
+        al.assert_not_called()
+
+
+class RunAllResults(R.Base):
+    """OPS-3"""
+
+    def test_found_something_is_not_failed_and_a_crash_is(self):
+        self.svc.run_all(S.RUN_ALL_CHECKS)
+        names = [r["job"] for r in self.svc.run_batch_view()["jobs"]]
+        got = {"fleet": {"rc": 1, "summary": "FLEET: 0 danger(s), 2 warning(s)"}, "audit": {"rc": 1, "summary": "boom"},
+               "verify": {"rc": 124, "summary": "timed out after 60 min"}}
+        self.assertLessEqual(set(got), set(names))
+        self.svc.queue.clear()
+        for n in names:
+            self.svc.jobs[n] = dict({"last": S.iso(self.clock()), "duration": 1}, **got.get(n, {"rc": 0, "summary": "ok"}))
+        st = {r["job"]: r["state"] for r in self.svc.run_batch_view()["jobs"]}
+        self.assertEqual((st["fleet"], st["audit"], st["verify"]), ("findings", "failed", "failed"))
+        self.assertIn(">findings</span>", S.run_queue_html([], self.svc.run_batch_view()))
+
+    def test_the_script_knows_every_state(self):
+        with open(os.path.join(os.path.dirname(HERE), "ui", "js", "lib", "live-tasks.mjs"), encoding="utf-8") as f:
+            js = f.read()
+        for s in set(S.BATCH_STATE_OF.values()):
+            self.assertIn(s, S.BATCH_PILLS)
+            self.assertRegex(js, r"['\"]?%s['\"]?:" % re.escape(s))
+
+
+class CountedOnce(unittest.TestCase):
+    """OPS-6"""
+
+    def test_what_another_number_holds(self):
+        f = S.findings_counted
+        audit = {"summary": "3 mis-scored files"}
+        self.assertEqual(f("audit", audit, {a: {"todo": 3, "rows": 3} for a in S.findings_areas("audit")}), "fix")
+        self.assertEqual(f("audit", audit, {a: {"todo": 0, "rows": 3} for a in S.findings_areas("audit")}), "settled")
+        self.assertEqual(f("fleet", {"summary": "2 warnings"}, {}, apps=2), "apps")
+        self.assertEqual(f("scorecard", {"summary": "1 flagged Prowlarr indexer(s)"}, {}, indexers=1), "indexers")
+
+    def test_what_nothing_else_counts_still_counts(self):
+        f = S.findings_counted
+        self.assertIsNone(f("audit", {"summary": "3 mis-scored files"}, {}))        # To fix can't be read
+        self.assertIsNone(f("fleet", {"summary": "2 warnings"}, {}))
+        self.assertIsNone(f("scorecard", {"summary": "1 flagged Prowlarr indexer(s)"}, {}))
+        self.assertIsNone(f("queue-clean", {"summary": "4 flagged"}, {a: {"todo": 9, "rows": 9} for a in S.FIX_AREAS}))
+        j = {"rc": 1, "last": "2026-12-20T03:00:00", "summary": "FLEET: 0 danger(s), 2 warning(s)", "enabled": True}
+        self.assertEqual(S.job_pill("fleet", j)[0], "findings")
+        kind, html = S.job_pill("fleet", dict(j, counted="apps"))
+        self.assertEqual(kind, "counted")
+        self.assertIn(">done</a>", html)
+        # never for a job that failed
+        bad = {"rc": 1, "last": "2026-12-20T03:00:00", "summary": "boom", "enabled": True, "counted": "fix"}
+        self.assertEqual(S.job_pill("fleet", bad)[0], "failed")
+
+
+def journal(d, name, rows):
+    os.makedirs(os.path.join(d, "journals"), exist_ok=True)
+    with open(os.path.join(d, "journals", name), "w") as fh:
+        for r in rows:
+            fh.write(json.dumps(r) + "\n")
+
+
+def removal(h, at, client="false", phase="ok", **old):
+    return {"at": at, "instance": "sonarr", "method": "DELETE", "phase": phase,
+            "path": f"/queue/7?removeFromClient={client}&blocklist=false&skipRedownload=true&changeCategory=false",
+            "old": dict({"title": "Quiet Pines", "release": "Quiet.Pines.S04E06.1080p.WEB-GRP", "category": "stalled",
+                         "detail": "no seeders", "indexer": "SomeIndexer (Prowlarr)", "seriesId": 12, "downloadId": h},
+                        **old)}
+
+
+class OnlyInQbittorrent(unittest.TestCase):
+    """OPS-4"""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.m = types.SimpleNamespace(state_dir=self.d, c={})
+
+    def at(self, days):
+        return (datetime.datetime.now() - datetime.timedelta(days=days)).isoformat(timespec="seconds")
+
+    def test_who_took_it_off(self):
+        now = time.time()
+        journal(self.d, "queue-clean-20261220-010101.jsonl", [
+            removal("AA", self.at(1), keep_in_client="private flag unknown"), removal("BB", self.at(1), client="true"),
+            removal("CC", self.at(9)), removal("EE", self.at(1), phase="attempt"), removal("EE", self.at(1), phase="error")])
+        journal(self.d, "actions-20261220.jsonl", [
+            {"at": self.at(1), "phase": "ok", "method": "DELETE", "downloadId": "ff", "what": "Remove from queue, keep the "
+             "torrent: sonarr: x", "path": "/queue/3?removeFromClient=false&blocklist=false"}])
+        got = T.torrents_we_left(self.m, {h: {"added_on": now - 3 * DAY} for h in ("aa", "bb", "cc", "dd", "ee", "ff")})
+        self.assertEqual(sorted(got), ["AA", "BB", "FF"])      # CC: added again since; DD: not ours; EE: never went through
+        self.assertEqual((got["AA"]["left"], got["AA"]["why"], got["AA"]["by"]), (True, "private flag unknown", "queue-clean"))
+        self.assertFalse(got["BB"]["left"])
+        self.assertEqual(got["FF"]["by"], "page")
+
+    def test_the_page_says_only_what_is_known(self):
+        row = {"name": "Quiet.Pines.S04E06.1080p.WEB-GRP", "category": "tv", "state": "stalledDL", "progress": 0.2}
+        rep = {"at": self.at(0), "rows": [], "normal": [], "delayed": [], "grab_loops": []}
+        ours = dict(row, took_off={"at": self.at(0), "by": "queue-clean", "left": True, "why": "private flag unknown"})
+        both = text(S.render_queue(dict(rep, qb_only=[ours, dict(row, name="Other.Film-GRP", took_off=None)]), None, "cmd"))
+        self.assertIn("Queue cleaning took it off the queue", both)
+        self.assertIn("left it in qBittorrent: private flag unknown", both)
+        self.assertIn("something else did, or Radarr/Sonarr lost track", both)
+        self.assertEqual(both.count("took it off the queue"), 1)
+        # a report from before 1.1.3 blames nobody
+        old = text(S.render_queue(dict(rep, qb_only=[row]), None, "cmd"))
+        self.assertIn("so the next one says", old)
+        self.assertNotIn("lost track", old)
+        gone = S.qb_left_words(dict(row, took_off={"at": self.at(0), "by": "queue-clean", "left": False}))
+        self.assertIn("asked for the torrent to go too, but qBittorrent still has it", gone)
+
+
+class RemovalsInActivity(unittest.TestCase):
+    """OPS-5"""
+
+    def test_a_removal_names_its_title_reason_and_indexer(self):
+        d = tempfile.mkdtemp()
+        journal(d, "queue-clean-20261220-010101.jsonl", [
+            removal("AA", "2026-12-20T01:01:01", client="true", category="malware", detail="blocked file(s): x.exe"),
+            {"at": "2026-12-20T01:01:02", "instance": "sonarr", "method": "DELETE", "phase": "ok", "path": "/queue/8"},
+            removal("BB", "2026-12-20T01:01:03", title=None)])
+        rows = {r["at"][-2:]: r for r in S.journal_rows(d)[0]}
+        r = rows["01"]
+        self.assertEqual((r["title"], r["item"], r["alarm"]), ("Quiet Pines S04E06", 12, True))
+        self.assertEqual(r["change"], "Queue cleaning's removal: malware (blocked file(s): x.exe), from SomeIndexer")
+        self.assertIn("02", rows)                                                     # an old row still renders
+        self.assertFalse(rows["02"].get("alarm") or rows["03"].get("alarm"))
+
+    def test_only_malware_and_fakes_open_the_run(self):
+        base = {"at": "2026-12-20T01:01:01", "journal": "queue-clean-20261220-010101.jsonl", "result": "ok", "kind": "change",
+                "lib": "sonarr", "title": "Quiet Pines S04E06", "doing": "x", "change": "y", "method": "DELETE", "path": "/queue/7"}
+        now = datetime.datetime(2026, 12, 20, 9)
+        self.assertIn("<details class=hrun open>", S.history_unit_html(("run", [dict(base, alarm=True), base]), now, {}))
+        self.assertIn("<details class=hrun>", S.history_unit_html(("run", [base, base]), now, {}))
+
+
+class SearchCounts(R.Base):
+    """OPS-7, OPS-13"""
+
+    def test_held_titles_are_not_waiting(self):
+        held = "held: its files score 5200, at or above its profile's until score (5,200): Radarr/Sonarr won't upgrade it"
+        rows = [(1, ""), (2, ""), (3, ""), (4, held), (5, "held: its file was picked by hand (Interactive Search)"),
+                (6, "grabbed in the last 3 days"), (7, "searched in the last 30 days")]
+        with open(os.path.join(self.cfg["state_dir"], "sweep-targets.csv"), "w") as fh:
+            fh.write("instance,app,id,title,season,gbh,lane,gain,reason,skip\n")
+            for i, skip in rows:
+                fh.write(f'radarr,radarr,{i},Film,,1,x264,1,r,"{skip}"\n')
+        with open(os.path.join(self.cfg["state_dir"], "sweep-state.json"), "w") as fh:
+            json.dump({"radarr:1:": time.time()}, fh)
+        p = self.svc.sweep_progress()
+        self.assertEqual(p, {"targets": 7, "done": 2, "remaining": 2, "met": 1, "held": 1, "resting": 1})
+        h = text(S.sweep_progress_html(p, {"searches": 48}))
+        self.assertIn("2 of 4 titles searched this round · 2 remaining", h)
+        self.assertIn("Not searched now: 3 more. 1 already score what their profile asks for, 1 held by its guards (see "
+                      "why), 1 skipped for now.", h)
+        self.assertNotIn("Not searched", S.sweep_progress_html({"targets": 5, "done": 5, "remaining": 0}))
+
+    def test_a_pause_names_its_reason(self):
+        w = S.sweep_hold_words
+        self.assertEqual(w({"guard": "radarr", "wait": "radarr: 4 of 7 indexers unavailable after failures (A (Prowlarr), "
+                                                       "B (Prowlarr))"}), "radarr: 4 of 7 indexers unavailable after failures")
+        self.assertEqual(w({"guard": "radarr", "wait": "radarr: 4 of 7 indexers unavailable after failures (A (Prowlarr), B (Pr"}),
+                         "radarr: 4 of 7 indexers unavailable after failures")           # cut at 200 letters
+        self.assertEqual(w({"guard": "mover is running", "wait": "mover is running"}), "mover is running")
+        self.assertEqual(w({"guard": "radarr"}), "a check on radarr")
+        h = text(S.render_sweep_activity({"days": 30, "libraries": {}, "held": {
+            "2026-12-18": ["radarr: 4 of 7 indexers unavailable after failures", "mover is running"],
+            "2026-12-19": ["radarr: 5 of 7 indexers unavailable after failures"]}}))
+        self.assertIn("Paused: radarr: 4–5 of 7 indexers unavailable after failures, on 2 days", h)
+        self.assertIn("Paused by the mover is running check on 1 day", h)
+
+
+class StrikesThatStartAgain(unittest.TestCase):
+    """OPS-8"""
+
+    def row(self, ns, **kw):
+        return dict({"title": "Quiet Pines", "instance": "sonarr", "category": "stalled", "strikes": ns[-1], "strikes_need": 3,
+                     "strike_log": [[1000.0 * i, "stalled", n] for i, n in enumerate(ns)], "waiting": True}, **kw)
+
+    def test_said_only_when_it_keeps_happening(self):
+        self.assertEqual(S.strike_restarts(self.row([1, 1, 2, 1, 1])), 3)
+        w = S.strike_restart_words(self.row([1, 1, 2, 1, 1]))
+        self.assertIn("started again 3 times in the last 5 checks", w)
+        self.assertEqual(S.strike_restart_words(self.row([1, 2, 1])), "")
+        self.assertEqual(S.strike_restart_words(self.row([1, 1, 1, 1, 2, 3])), "")            # it has its strikes
+        # a change of reason starts the count too, and is not progress
+        r = self.row([1, 1, 1, 1])
+        r["strike_log"] = [[1.0, "stalled", 1], [2.0, "slow", 1], [3.0, "stalled", 1], [4.0, "slow", 1]]
+        self.assertEqual(S.strike_restarts(r), 0)
+        self.assertEqual(S.strike_restarts({"strike_log": "x"}), 0)
+        self.assertEqual(S.strike_restarts({}), 0)
+
+    def test_both_pages_and_the_setting(self):
+        rep = {"at": S.iso(datetime.datetime.now()), "rows": [self.row([1, 1, 1, 1], release="Quiet.Pines-GRP", queue_id=1,
+                                                                       downloadId="A", protocol="torrent")]}
+        for h in (S.render_queue_strikes(rep, None), S.render_queue(rep, None, "cmd")):
+            self.assertIn("Its strikes started again 3 times in the last 4 checks", text(h))
+        self.assertIn("min_progress_reset_pct", S.INTEGRATION_FIELD_GROUPS["queue_clean"][0][1])
+
+
+class StatusSteps(R.Base):
+    """OPS-9, OPS-10"""
+
+    def test_a_ready_plan_says_what_apply_changes(self):
+        edits = [{"kind": "x"}]
+        self.svc.plan_result = {"at": S.iso(self.clock()), "rc": 0, "file": "p", "edits": edits}
+        det = {"libraries": [{"instance": "a", "changes": 30}, {"instance": "b", "changes": 5}, {"instance": "c", "changes": 0}]}
+        with mock.patch.object(self.svc, "pending_edits", return_value=edits), \
+                mock.patch.object(self.svc, "plan_tool_moved", return_value=False), \
+                mock.patch.object(self.svc, "plan_details", return_value=det):
+            self.assertEqual(self.svc.plan_ready(), {"changes": 35, "libraries": 2})
+            self.svc.plan_result["config_moved"] = True
+            self.assertIsNone(self.svc.plan_ready())
+            self.svc.plan_result = dict(self.svc.plan_result, config_moved=False, edits=[])
+            self.assertIsNone(self.svc.plan_ready())                      # staged after the plan was made
+        with mock.patch.object(S, "status_lists", return_value=([], [], [], {"decide": 0}, 1)):
+            st = {"jobs": {}, "plan_ready": {"changes": 35, "libraries": 2}}
+            h = S.needs_you_html(st)
+            self.assertIn("The plan is ready: 1 staged change, 35 changes in 2 libraries.", text(h))
+            self.assertIn("Read the plan →", h)
+            h = S.needs_you_html(dict(st, plan_ready=None))
+            self.assertIn("Plan and apply the 1 staged change", text(h))
+
+    def test_one_check_is_a_line_and_three_are_the_card(self):
+        au = {"version": "1.1.3", "plan": False, "old": 1, "new": [], "old_jobs": [("drift", "settings")], "due": [],
+              "writers": ["queue-clean"]}
+        jobs = {"drift": {"next": "2026-12-22T19:46:00", "run_now": True}}
+        h = S.after_update_html(au, jobs=jobs, now="2026-12-22T17:40:00")
+        self.assertIn("is out of date", h)
+        self.assertIn("It runs today 19:46.", h)
+        self.assertIn(">Run it now</button>", h)
+        self.assertNotIn("<section", h)
+        self.assertNotIn("change things", h)
+        three = dict(au, old=3, old_jobs=[(n, "settings") for n in ("drift", "audit", "fleet")])
+        self.assertIn("<section class='warn afterup'", S.after_update_html(three, jobs=jobs))
+        self.assertIn("Run plan and Apply", S.after_update_html(dict(au, plan=True), jobs=jobs))   # never dropped
+
+
+class RegretWords(unittest.TestCase):
+    """OPS-11"""
+
+    def rep(self, rows):
+        return {"at": "2026-12-20T05:00:00", "removals": len(rows), "instances": {"radarr": {"rows": rows}}}
+
+    def test_no_all_clear_without_anything_to_compare(self):
+        h = text(S.render_removal_regret(self.rep([{"title": "A", "score": 100}] * 33)))
+        self.assertIn("33 downloads removed. None can be compared yet", h)
+        self.assertNotIn("scored higher than it", h)
+
+    def test_the_all_clear_counts_only_the_compared(self):
+        rows = [{"title": "A", "score": 100, "final": "A-GRP", "final_score": 200}, {"title": "B", "score": 100}]
+        h = text(S.render_removal_regret(self.rep(rows)))
+        self.assertIn("None of the 1 removal with a later copy scored higher", h)
+        self.assertIn("1 more can't be compared yet", h)
+        bad = dict(rows[0], regret=True, final_score=50)
+        self.assertIn("1 removal of 2 scored higher", text(S.render_removal_regret(self.rep([bad, rows[1]]))))
+
+
+if __name__ == "__main__":
+    unittest.main()
