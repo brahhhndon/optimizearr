@@ -597,6 +597,9 @@ def realow_check(n):
 # the labels the tool sets on purpose (arrtool.tool_set_label: data/tiers.json legacy_labels.legacyreplace; a test
 # keeps the two the same): never a "Release group stored wrong" row, never a Relabel… target
 TOOL_LABELS = ("LEGACYREPLACE",)
+# 1.1.3 (PROB-2): the journals that say which files a press gave (or an Undo took off) that label, read by label_marks
+LABEL_JOURNAL_RX = re.compile(r"^replace-(?:real|label)-(?:undo-)?\d{8}-\d{6}\.jsonl\Z")
+LABEL_JOURNALS_READ = 40
 
 
 class _CfgModel:

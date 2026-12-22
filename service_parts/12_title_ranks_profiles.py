@@ -633,6 +633,11 @@ def title_event_words(res):
                                                                  f"New episodes added {when}.")
     b = _score_int(h.get("score"))
     a = replaced_score(prev, gone, b)
+    if a is not None and b is not None and b < a:
+        # 1.1.3 (PROB-3): the app scored the file low only while it was imported (before its rename): the file's own score
+        # now, read with this page, says whether it was a step down
+        live = title_file_score(res, h)
+        b = live if live is not None and live >= a else b
     ca, cb = release_codec((prev or gone or {}).get("release")), release_codec(h.get("release"))
     what = f"{_e(ep)} " if ep else ""
     if a is not None and b is not None and b > a:
@@ -645,6 +650,17 @@ def title_event_words(res):
             return f"{what}Replaced by a new copy {when} (an upgrade in {APP_NAMES.get(res.get('app'), 'the app')}'s eyes)."
         return f"{what}Imported a new copy {when}."     # an older arr's history has no scores: no claim either way
     return f"{what}Replaced by another copy {when}."
+
+
+def title_file_score(res, h):
+    """the score of the file there now that came with the title's newest import h (the movie's one file, or that
+    episode's), as Radarr/Sonarr gives it with this page; None when it can't be told"""
+    if res.get("app") != "sonarr":
+        got = [_score_int(f.get("score")) for f in res.get("files") or [] if isinstance(f, dict)]
+    else:
+        got = [_score_int(e.get("score")) for e in _eps_with_files(res) if h.get("ep_id") is not None
+               and e.get("id") == h.get("ep_id")]
+    return got[0] if len(got) == 1 else None
 
 
 def _hist_ep(x):
@@ -803,6 +819,9 @@ def title_verdict_html(res, ctx=None, st=None):
             if tail == "Nothing to do.":
                 tail = "Interactive Search can look for it again."
         bits += [diag_link(_e(w)) for w in st["words"]]
+    gl = grab_loop_html((ctx or {}).get("grab_loop"))
+    if gl:                                 # PROB-8: grabs that never arrive come first, and "Nothing to do." is not true
+        bits, tail = [gl] + bits, "" if tail == "Nothing to do." or "Interactive Search" in tail else tail
     return f"<p class='pans tverdict'>{' '.join(bits)}{' ' + tail if tail else ''}</p>"
 
 

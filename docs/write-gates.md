@@ -2152,7 +2152,8 @@ named per file in the confirm, the journal and the undo):
 
 The button gives such a file the label `LEGACYREPLACE`: its own format (plan → apply, `data/tiers.json`
 `legacy_labels.legacyreplace`) scores 100, under every rank, so the upgrade search replaces the file at its normal
-pace.
+pace. A guard of the upgrade search can still hold it (a file you picked by hand, a block format): the confirm names each
+such file with why, and **Allow an upgrade…** lifts it where a press can (1.1.3; the same on the next gate's confirm).
 
 | Button | Where | POST | What runs (fixed argv) |
 |---|---|---|---|
@@ -2423,6 +2424,8 @@ starting app said it, and the arr may have applied the write.
     `respect_compact_collections`; an assistant never does, AGENTS.md rule 8). What they read is `GET /history/since`
     (grabbed, downloadFolderImported) and the files; the cache `state/sweep-provenance.json` and the preview's
     `state/sweep-preview.json` are local files. A library whose history was never read has its targets held.
+    A file with the tool's own low score (`LEGACYREPLACE`) is judged without the drop the low score itself makes
+    (`label_cost_reader`, 1.1.3): any other drop of that file, and every other guard, still holds it.
   - **The fix lanes** (`language`, `hdr`, `badfile`): the same search commands through `search_target`, nothing
     else (no delete, no `deleteFiles`, no blocklist, no queue change); off (`sweep.lanes.<lane>: 0`) until the owner
     sets a share, Managed and add-on libraries only (`fix_lane_targets` leaves a protected one out), and

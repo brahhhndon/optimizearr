@@ -2402,6 +2402,33 @@ def replabel_left_html(p):
     return left_out_html(k, p["left_why"], "can't be given the low score here")
 
 
+def label_held_html(rows):
+    """1.1.3 (PROB-1): on the confirm of both Let the upgrade search replace… presses: the listed files a guard of the
+    upgrade search would still hold after the press (the dry run's "held"), each with why, and what lifts it. The score
+    drop the press itself makes holds nothing. Files whose library's history was never read: not known yet, said"""
+    held = [x for x in rows if isinstance(x.get("held"), list) and x["held"]]
+    unknown = [x for x in rows if "held" in x and x["held"] is None]
+    out = ""
+    if held:
+        lis = "".join(f"<li><b>{_e(x.get('title'))}</b> <span class=mut>{_e(x.get('name'))}</span>: " + " ".join(
+            _e(sentence(held_words(h[1])).rstrip(".") + ".") for h in x["held"] if isinstance(h, list) and len(h) == 2)
+            + "</li>" for x in held)
+        lift = [x for x in held if all(isinstance(h, list) and h and h[0] in arrtool.SWEEP_ALLOW_GUARDS for h in x["held"])]
+        one = len(held) == 1
+        out += (f"<div class='banner warn' role=alert><b>The upgrade search would still hold {plural(len(held), 'file')} "
+                f"here.</b> The low score alone doesn't make it replace {'this one' if one else 'these'}:"
+                f"<ul class=rleft>{lis}</ul>"
+                + (f"<p>To let it, press <b>Allow an upgrade…</b> on {'its' if one else 'each'} title page"
+                   + ("." if len(lift) == len(held) else f" ({len(lift)} of these can be allowed; the others need a look "
+                      "first).") + "</p>" if lift else
+                   "<p>No press here lifts that: open the title and check its file first.</p>") + "</div>")
+    if unknown:
+        out += ("<p class=mut>Whether a guard of the upgrade search holds "
+                + ("these files" if len(unknown) > 1 else "this file")
+                + " isn't known yet: it hasn't read this library's grab history. Its next run does.</p>")
+    return out
+
+
 def render_replabel_confirm(p):
     """Let the upgrade search replace…: every file the dry run would give the low label (title, file, library, its
     reason and what the check saw, label now → after), the files it leaves as they are and why, the plan that must be
@@ -2451,6 +2478,7 @@ def render_replabel_confirm(p):
                "anyway.</p>" if any(x.get("reason") == "first-track" for x in rows) else "")
             + ("<table><tr><th>title and file</th><th>library</th><th>why</th><th>label now → after</th></tr>"
                + trs + "</table>" if rows else "")
+            + label_held_html(rows)
             + (f"<p class=mut>{_int(p['more'])} more are not listed here: press again for them after this.</p>"
                if p.get("more") else "")
             + (f"<p><b>Left as they are:</b></p><ul class=rleft>{rtr}</ul>" if rtr else "")
@@ -2568,6 +2596,7 @@ def render_realow_confirm(p):
                if n else "")
             + ("<table><tr><th>title and file</th><th>library</th><th>why</th><th>release group now → after</th></tr>"
                + trs + "</table>" if rows else "")
+            + label_held_html(rows)
             + (f"<p class=mut>{_int(p['more'])} more are not listed here: press again for them after this.</p>"
                if p.get("more") else "")
             + (f"<p class=mut>{_e(realow_more_words(p.get('series_more')).strip())}</p>"

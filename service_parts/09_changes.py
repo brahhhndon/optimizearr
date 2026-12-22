@@ -4183,7 +4183,7 @@ MM_SHOWN = 25       # rows a library's card lists until Show all (S01-6: 250 KB 
 
 
 def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="", err="", applied_at=None, full=None,
-                      tally=None):
+                      tally=None, holds=None):
     """q: the page's GET parameters (filters kept; sort/dir sort each cause's table; open: the library a sort was
     clicked in, the only one it opens). applied_at: the last Apply from the page that went through (an audit
     from before it scored the files against the old formats, so its all-clear says so). full: the report before the
@@ -4379,12 +4379,13 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
             out[last_tick] = bulk_rename_form(sel_url, sa, fid, n, len(seen))
         if r.get("reencode"):
             out.append("<details><summary><b>re-encode suspects</b> · HEVC on disk, but the name it is scored by says "
-                       "x264: it keeps scoring as x264 and the upgrade search keeps trying to upgrade it</summary><table><tr><th>file</th>"
-                       "<th>group</th></tr>")
+                       "x264, so it scores as x264</summary><p class=mut>Usually a copy re-encoded in place. It can also be "
+                       "a fake or a poor early copy: open the title and look at its size. Replace file… is on its title "
+                       "page.</p><table><tr><th>file</th><th>now</th><th>group</th></tr>")
             for x in r["reencode"][:100]:
                 tl = title_link(x["title"], n, x.get("item"), libs) if x.get("item") else _e(x["title"])
-                out.append(f"<tr><td>{tl}<div class=mut>{_e(x['name'])}</div></td><td>{group_html(x['group'])}"
-                           "</td></tr>")
+                out.append(f"<tr><td>{tl}<div class=mut>{_e(x['name'])}</div></td><td>{reencode_now(n, x, holds)}</td>"
+                           f"<td>{group_html(x['group'])}</td></tr>")
             out.append("</table></details>")
         if len(seen) >= 2 and not anyt:
             out.append(bulk_rename_form(sel_url, sa, fid, n, len(seen)))
@@ -4411,6 +4412,22 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
             f"action='{BULK_RENAME_POST}'>", f"action='{BULK_RENAME_POST}'><input type=hidden name=back "
                                              f"value='{_e(mback)}'>")
     return page("Mismatches", explain_links_from(body, "mismatches"))
+
+
+def reencode_now(n, x, holds=None):
+    """1.1.3 (PROB-13): what is true of one re-encode suspect: its score and size as the audit saw them, and whether the
+    upgrade search holds it (holds: Service.search_holds). A report from before 1.1.3 says neither score nor size"""
+    out = []
+    if _score_int(x.get("score")) is not None:
+        out.append(f"<b class=nw>scores {signed_score(x['score'])}</b>")
+    if isinstance(x.get("size"), (int, float)) and not isinstance(x.get("size"), bool) and x["size"] > 0:
+        out.append(f"<span class=nw>{x['size'] / 1e9:.1f} GB</span>")
+    sn = x.get("season")
+    h = (holds or {}).get(f"{n}:{_int(x.get('item'))}:{'' if sn in (None, '') else sn}")
+    if h:
+        out.append(f"<span class=mut>Held by the upgrade search{' (the whole season)' if sn not in (None, '') else ''}: "
+                   f"{_e(arrtool.SWEEP_GUARD_WORDS.get(h[0][0], h[0][0]))}</span>")
+    return "<br>".join(out) or "<span class=mut>not in this report</span>"
 
 
 def queue_explain(r):

@@ -1677,9 +1677,17 @@ def loop_best_lost(ch, pick, r):
         if c.get("change") == "down" and a is not None and c.get("by") == by and \
                 not chain_replaced_legacy(c) and (best is None or a > _score_int(best.get("old_score"))):
             best = c
+    # 1.1.3 (PROB-3): no audit has scored the newest file yet: its release's own score stands in for a low import score
+    if now_ is not None and not _is_int(r.get("now_score")) and r.get("managed") is True and \
+            _is_int(last.get("grab_score")):
+        now_ = max(now_, last["grab_score"])
     if best is None or best is pick or now_ is None or best["old_score"] - now_ < arrtool.DRIFT_STEP:
         return None
-    if _is_int(r.get("now_score")) and best["old_score"] - r["now_score"] < arrtool.DRIFT_STEP:
+    if arrtool.same_copy(best.get("old_release") or best.get("old"), best.get("old_size"), last.get("release"),
+                         last.get("size")):
+        return None                      # the same release is there now: nothing lost
+    was = arrtool.old_as_file(r, best)
+    if _is_int(r.get("now_score")) and (best["old_score"] if was is None else was) - r["now_score"] < arrtool.DRIFT_STEP:
         return None                      # the audit scored the file there now nearly as high: nothing lost
     return {"score": best["old_score"], "release": str(best.get("old_release") or best.get("old") or "")[:300],
             "date": str(best.get("date") or "")[:40], "now": now_, "now_release": str(last.get("release") or "")[:300]}
@@ -1713,7 +1721,12 @@ def loop_chain_pick(r):
             # the history doesn't know the file, so its score is from its name
             "old_release": str(c.get("old_release") or "")[:300], "old_by_name": c.get("old_by_name") is True,
             # 1.1.3 (A-01): when a newer audit found no file for this title any more
-            "gone_at": str(r.get("gone_at") or "")[:40]}
+            "gone_at": str(r.get("gone_at") or "")[:40],
+            # 1.1.3: why it needs nothing (arrtool.loop_standing, the report's own count), the release that keeps coming
+            # back (loop_again), its low score (now_marked) and the profile's upgrade step
+            "standing": arrtool.loop_standing(dict(r, flags=upgrade_flags(r))) or "",
+            "again": arrtool.loop_again(r), "now_marked": r.get("now_marked") is True,
+            "last": str(ch[-1].get("date") or "")[:40]}
 
 
 def _is_int(v):
@@ -1775,14 +1788,17 @@ def loop_gone_words(pick):
 def loop_import_note(pick):
     """1.1.3 (A-03): the file scored low only in the app's record of its import, while the release scored at least the
     replaced copy at the grab, and no audit has read the file since: said, so "now 0" isn't read as the file's
-    score. The row still counts until an audit has looked"""
+    score. In a Managed library the row waits for that audit, filed (arrtool.loop_standing's "waiting"); no audit scores
+    another library's files, so there the row counts and the note says how to look"""
     p = pick if isinstance(pick, dict) else {}
     g, sc, old = p.get("grab_score"), p.get("score"), p.get("old_score")
     if p.get("change") != "down" or p.get("by") != "arr" or _is_int(p.get("now_score")) or p.get("gone_at") or \
             not (_is_int(g) and _is_int(sc) and _is_int(old)) or not sc < old <= g:
         return ""
     return (f"The release scored {g:,} at the grab, at least the {old:,} it replaced. The {sc:,} was given while the "
-            "file was imported, before its rename. The next audit scores the file itself.")
+            "file was imported, before its rename. " + (
+                "The next audit scores the file itself." if p.get("standing") == "waiting" else
+                "Open the title to see what the file scores now."))
 
 
 def loop_filed_words(r):
@@ -1796,7 +1812,95 @@ def loop_filed_words(r):
         return FILED_LOOP_LEGACY
     if k == "fine":
         return loop_fine_words(pick) + "."
+    if k in LOOP_STANDING_WORDS:
+        return loop_standing_words(k, pick) + "."
     return None
+
+
+# 1.1.3 (PROB-3, 5, 7, 11): the rows arrtool.loop_standing files, each with its reason
+LOOP_STANDING_WORDS = {
+    "waiting": "Waiting for the next audit: its import scored low, its release didn't",
+    "settled": "Settled: the newest copy scores at least every copy before it, and nothing was imported since {last}",
+    "same": "The same release again: the copy it replaced was the same one, so nothing was lost",
+    "small": "No real drop: it scores {drop} less than the copy it replaced (both by this tool's rules today), under "
+             "this profile's upgrade step",
+    "marked": "Its file has the low score from Let the upgrade search replace…, so the upgrade search looks for a new copy "
+              "at its normal pace",
+}
+# the kinds that need nothing from the owner: To fix files them, Upgrades sorts them last
+LOOP_FILED_KINDS = ("legacy", "fine", "gone") + tuple(LOOP_STANDING_WORDS)
+
+
+def _iso_epoch(v):
+    """an ISO time as a unix time, or None"""
+    t = arrtool._when_aware(v)
+    return t.timestamp() if t else None
+
+
+def loop_standing_words(k, pick):
+    """LOOP_STANDING_WORDS for one row, no full stop"""
+    old, now = loop_old_now(pick), pick.get("now_score")
+    drop = old - now if _is_int(old) and _is_int(now) else 0
+    if k == "small" and drop <= 0:
+        return "No real drop: it scores as much as the copy it replaced, both by this tool's rules today"
+    return LOOP_STANDING_WORDS[k].format(last=_date(_iso_epoch(pick.get("last"))), drop=f"{drop:,} points" if drop != 1 else
+                                         "1 point")
+
+
+def loop_again_words(pick):
+    """1.1.3 (PROB-6): why the same release keeps coming back and what stops it, or "" """
+    a = (pick if isinstance(pick, dict) else {}).get("again")
+    if not isinstance(a, dict):
+        return ""
+    names = [f"{nm} ({signed_score(s)})" for nm, s in a.get("own") or [] if _is_int(s) and s < 0]
+    ext = a.get("ext") or ""
+    return (f"The same release came back because its {ext + ' ' if ext else ''}file scores {a['grab'] - a['now']:,} less "
+            "than its name" + (f" (your own format{'s' if len(names) > 1 else ''} {', '.join(names)})" if names else "")
+            + ". Radarr/Sonarr sees the name as an upgrade each time. Skip it in the upgrade search"
+            + (", or pick an .mkv yourself." if ext and ext != ".mkv" else ", or pick another release yourself."))
+
+
+def loop_rest_words(pick):
+    """1.1.3 (PROB-4): a title the upgrade search rests after a loop, whose file is clearly worse than a copy it had: both
+    scores, and what to press. "" for every other row"""
+    w = (pick if isinstance(pick, dict) else {}).get("rest_worse")
+    if not isinstance(w, dict):
+        return ""
+    return (f"Had a copy that scored {w['best']:,}, now {w['now']:,}. The upgrade search rests until {w['until']}, so "
+            "nothing brings it back by itself: pick a release (Interactive Search), or press Stop skipping.")
+
+
+def loop_rest_worse(r, until):
+    """{"best", "now", "until"} when a resting title's file scores a rank step or more under the best copy of the
+    report's days (arrtool.chain_best), else None: then the rest is all there is to say"""
+    best = arrtool.chain_best(r)
+    last = next((c for c in reversed(r.get("chain") or []) if isinstance(c, dict)), {})
+    now_ = r.get("now_score") if _is_int(r.get("now_score")) else _score_int(last.get("score"))
+    if not best or now_ is None or best[0] - now_ < arrtool.DRIFT_STEP or arrtool.loop_standing(r):
+        return None
+    return {"best": best[0], "now": now_, "until": _date(until)}
+
+
+def grab_loop_of(rep, n, app, item, key=None):
+    """1.1.3 (PROB-8): queue-clean's grab-loop entry for one title (a movie, or the episode key names; key None: any
+    episode of the series), or None: grabbed again and again with no import, so a search only adds one more"""
+    for x in (rep or {}).get("grab_loops") or [] if isinstance(rep, dict) else []:
+        if not isinstance(x, dict) or x.get("instance") != n or _int(x.get("imported")) > 0:
+            continue
+        k = str(x.get("key") or "").split(":")
+        eps = re.findall(r"\d+", k[1]) if len(k) > 1 else []
+        if k[0] == str(_int(item)) and (app != "sonarr" or key is None or str(key) in eps):
+            return {"grabs": _int(x.get("grabs")), "hint": str(x.get("hint") or "")[:300]}
+    return None
+
+
+def grab_loop_html(g):
+    """a title's grab loop in one line, with its way to Queue's list"""
+    if not isinstance(g, dict):
+        return ""
+    return (f"<b class=warn>{count_words(g['grabs'], 'grab')} in the last days, none imported.</b> "
+            + (f"{_e(g['hint'])} " if g.get("hint") else "") + "Another search would likely end the same way: see "
+            "<a href='/queue#q-grab-loops'>Titles in a grab loop</a>.")
 
 
 def chain_replaced_legacy(c):
@@ -1823,12 +1927,15 @@ def loop_kind(flags, pick):
     pick = pick if isinstance(pick, dict) else {}
     if pick.get("gone_at"):
         return "gone"
+    st = pick.get("standing") if pick.get("standing") in LOOP_STANDING_WORDS else ""
     if any(x.startswith("imported ") for x in flags):
-        return "loop"
+        return "settled" if st == "settled" else "loop"
     if pick.get("legacy") and pick.get("change") == "down":
         return "legacy"
     if loop_fine_now(pick):
         return "fine"
+    if st:
+        return st
     if "score went down" in flags or pick.get("change") == "down":
         return "down"
     return "x264" if "x265 replaced by x264" in flags else "other"
@@ -1855,6 +1962,8 @@ def _loop_verdict_line(flags, pick):
         return "Probably fine: the file it replaced scored only from a legacy label"
     if k == "fine":
         return _e(loop_fine_words(pick))
+    if k in LOOP_STANDING_WORDS:
+        return _e(loop_standing_words(k, pick))
     if k == "loop":
         n_ = next(x for x in flags if x.startswith("imported "))
         return f"Going back and forth: {_e(n_)}"
@@ -1882,9 +1991,19 @@ LOOP_NEXT = {
              "nothing is needed. To fix files it as fine."),
     "gone": ("File removed since", "the last audit found no file for it in the library, so there is no worse copy to "
              "replace.", "nothing is needed. To fix files it as fine."),
+    "waiting": ("Waiting for the audit", "Radarr/Sonarr scored the file low while it was imported, though its release "
+                "scored well.", "nothing yet. The next audit scores the file itself."),
+    "settled": ("Settled", "it was imported again and again, and the newest copy is the best of them.",
+                "nothing is needed. To fix files it as fine."),
+    "same": ("The same release again", "the copy it replaced was the same release.", "nothing is needed. To fix files "
+             "it as fine."),
+    "small": ("No real drop", "the difference is under the profile's upgrade step.", "nothing is needed. To fix files "
+              "it as fine."),
+    "marked": ("Marked for replacement", "its file has the low score from Let the upgrade search replace….",
+               "nothing is needed. To fix files it as fine."),
     "other": ("Other", "its imports didn't climb steadily.", "look at its imports. Interactive Search picks a release."),
 }
-LOOP_KIND_ORDER = ("down", "loop", "x264", "legacy", "fine", "gone", "other")
+LOOP_KIND_ORDER = ("down", "loop", "x264", "legacy", "fine", "gone", "waiting", "settled", "same", "small", "marked", "other")
 
 
 def loop_why_html(kinds):
@@ -2070,12 +2189,17 @@ def loop_row_item(i):
     k = loop_kind(flags, pick)
     i = dict(i, detail="")
     acts = [a for a in i.get("acts") or [] if isinstance(a, dict)]
-    if acts and k not in ("legacy", "fine", "gone"):
+    gl = pick.get("grab_loop")
+    # PROB-6, PROB-8: neither a release that keeps coming back nor a grab loop is helped by a search first
+    if acts and not i.get("filed") and k not in LOOP_FILED_KINDS and not gl and not pick.get("again"):
         i["acts"] = [dict(acts[0], pri=True)] + acts[1:]
     lib = str(i.get("library") or "").split(", ")[0] or None
     exp = loop_explain_link({}, pick, lib)
-    html = (f"<div class='lrow f-{LOOP_TONE.get(k, 'quiet')}'><p class=fverdict>{loop_verdict(flags, pick)}</p>"
-            f"{loop_pair_html(pick)}" + (f"<p class=mut>{_e(loop_import_note(pick))}</p>" if loop_import_note(pick)
+    notes = [x for x in (loop_rest_words(pick), loop_again_words(pick), str(pick.get("marked_held") or "")) if x]
+    html = (f"<div class='lrow f-{LOOP_TONE.get(k, 'quiet')}'>" + (f"<p>{grab_loop_html(gl)}</p>" if gl else "")
+            + f"<p class=fverdict>{loop_verdict(flags, pick)}</p>"
+            + "".join(f"<p>{_e(x)}</p>" for x in notes)
+            + loop_pair_html(pick) + (f"<p class=mut>{_e(loop_import_note(pick))}</p>" if loop_import_note(pick)
                                          else "") + (f"<p class=fexpl>{exp}</p>" if exp else "") + "</div>")
     return i, html
 
@@ -2188,18 +2312,23 @@ def upgrade_needs_lead(lt, nflag, searching=False):
     return "<p class=ulead>" + " · ".join(parts) + "</p>"
 
 
-def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False):
+def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None):
     """live review (library-6): how the per-library "scored lower" becomes the titles in the report and the ones to
-    do, on one line: "41 imports scored lower → 17 titles in the report (12 really worse, 5 replaced a legacy label)
-    → 2 to do, 15 filed as fine". "" while searching, or with nothing to explain"""
+    do, on one line: "41 imports scored lower → 17 titles in the report (12 scored lower: 3 still worse or looping, 5
+    with no file any more, 4 better now or no real drop; 5 replaced a legacy label) → 2 to do, 15 filed as fine". split
+    (PROB-12): {"worse", "gone", "fine"}: how many of each. "" while searching, or with nothing to explain"""
     if searching or not nflag:
         return ""
     steps = []
     if _int(lower):
         steps.append(f"{count_words(lower, 'import')} scored lower (each library's count)")
-    kinds = [f"{nflag - n_leg:,} really worse"] + ([f"{n_leg:,} replaced a legacy label"] if n_leg else [])
+    parts = [f"{_int((split or {}).get(k)):,} {w}" for k, w in (
+        ("worse", "still worse or looping"), ("gone", "with no file any more"), ("fine", "better now or no real drop"))
+             if _int((split or {}).get(k))]
+    kinds = [f"{nflag - n_leg:,} scored lower" + (f": {', '.join(parts)}" if parts else "")] + (
+        [f"{n_leg:,} replaced a legacy label"] if n_leg else [])
     steps.append(f"{count_words(nflag, 'title')} in the report, one per title, going back and forth included ("
-                 + ", ".join(kinds) + ")")
+                 + ("; " if parts else ", ").join(kinds) + ")")
     if lt is not None:
         rest = [f"{_int(lt.get(k)):,} {w}" for k, w in (("filed", "filed as fine"), ("hidden", "hidden"),
                                                          ("resolved", "resolved since the scan"), ("staged", "staged"),
@@ -2215,7 +2344,7 @@ def upgrade_need_row(n, r, it, pick, flags, k, libs, back):
     rid = row_id("u", n, it.get("item"), it.get("title"))
     b = row_back(back, rid)
     acts = [a for a in upgrade_acts(n, r.get("app"), it, libs)]
-    btn = act_form(acts[0], b, "small pri rowpri" if k not in ("legacy", "fine") else "small") \
+    btn = act_form(acts[0], b, "small pri rowpri" if k not in LOOP_FILED_KINDS else "small") \
         if acts and k != "gone" else ""
     exp = loop_explain_link(it, pick, n)
     leg = bool(pick.get("legacy")) and pick.get("change") == "down"
@@ -2292,7 +2421,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
     # R2-E (S07-03): To fix's own rows for these titles (their ids, from the page's handler): the list, the lead and
     # the button count the titles still to do, the one number To fix and Status say
     live_ids = lt.get("ids") if lt is not None and isinstance(lt.get("ids"), (set, frozenset)) else None
-    live_kinds = collections.Counter()
+    live_kinds, split = collections.Counter(), collections.Counter()
     for n, r in insts.items():
         for it in upgrade_flagged(r):
             # every flagged title counts in the report's number (said apart from the to-do one)
@@ -2300,6 +2429,9 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             pick = loop_chain_pick(it) or {}
             leg = bool(pick.get("legacy")) and pick.get("change") == "down"
             n_leg += leg
+            if not leg:
+                k = loop_kind(upgrade_flags(it), pick)
+                split["gone" if k == "gone" else "fine" if k in LOOP_FILED_KINDS else "worse"] += 1
             live = live_ids is None or upgrade_loop_fix_id(n, it) in live_ids
             if live:
                 live_kinds[upgrade_flag_kind(it)] += 1
@@ -2312,10 +2444,10 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             drop = (pick["score"] - pick["old_score"]) if pick.get("change") == "down" and \
                 isinstance(pick.get("score"), int) and isinstance(pick.get("old_score"), int) else 0
             # 1.1.3 (LIB-6): a title that lost a clearly better copy lately comes first, by what it lost
-            lost = pick.get("lost") if k not in ("legacy", "fine", "gone") else None
+            lost = pick.get("lost") if k not in LOOP_FILED_KINDS else None
             if lost:
                 drop = min(drop, lost["now"] - lost["score"])
-            frows.append(((k in ("legacy", "fine", "gone"), not lost, drop, len(frows)), (n, r, it, pick, flags, k)))
+            frows.append(((k in LOOP_FILED_KINDS, not lost, drop, len(frows)), (n, r, it, pick, flags, k)))
     frows = [x for _, x in sorted(frows, key=lambda x: x[0])]
     if frows or (nflag and fkind):
         pills = ""
@@ -2324,7 +2456,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                 href = page_url("/upgrades", lib=qq.get("lib") or "", q=qq.get("q") or "", kind=k) + "#needs"
                 return (f"<a href='{_e(href)}'{' aria-current=true' if k == fkind else ''}>{_e(words)}</a>")
             pills = ("<p class='mut ufk'>Show: " + " · ".join((
-                pill("real", f"Really worse ({nflag - n_leg:,})"), pill("legacy", f"Replaced a legacy label "
+                pill("real", f"Scored lower ({nflag - n_leg:,})"), pill("legacy", f"Replaced a legacy label "
                                                                                     f"({n_leg:,})"), pill("", "All")))
                      + "</p>")
         # F4-01 / F1-04: the list is To fix's (where every row has all its buttons): here the newest few as compact
@@ -2352,7 +2484,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
         # the others went, then the report's own count
         lead = upgrade_needs_lead(lt, nflag, searching) + upgrade_funnel_html(
             sum(_int((r.get("counts") or {}).get("down")) for r in insts.values()
-                if isinstance(r, dict) and isinstance(r.get("counts"), dict)), nflag, n_leg, lt, searching)
+                if isinstance(r, dict) and isinstance(r.get("counts"), dict)), nflag, n_leg, lt, searching, split)
         # the rows carry their own red mark: the section around them stays plain (no amber frame)
         needs = (f"<section id=needs><h2>{_e(UPGRADE_LOOP_HEAD)}</h2>{lead}{body}</section>")
     else:

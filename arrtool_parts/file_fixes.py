@@ -2368,6 +2368,7 @@ def cmd_relabel_replace(model, args):
             small = small_legacy265(lib_pairs)
 
         eps_of = {}
+        holds = label_holds_reader(model, n, cli, app, profs, label) if picks and not args.apply else None
 
         def judge(f, it, reason, fresh_small=None):
             """(problem, why not, its code) for one file now"""
@@ -2425,6 +2426,8 @@ def cmd_relabel_replace(model, args):
             if len(rows) >= cap:
                 more += 1
                 continue
+            if holds:
+                row["held"] = holds(f, it)
             rows.append(row)
         if not args.apply or stopped or fmt_id is None:
             continue
@@ -2473,7 +2476,7 @@ def cmd_relabel_replace(model, args):
     jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
     if args.page:
         keep = ("library", "file", "item", "title", "name", "from", "to", "reason", "problem", "result", "why",
-                "original", "code", "season")
+                "original", "code", "season", "held")
         print(json.dumps({"ok": stopped is None, "rows": [{k: r.get(k) for k in keep if k in r}
                                                           for r in rows[:REPLABEL_LIST]],
                           "refused": [{k: r.get(k) for k in keep if k in r} for r in refused[:REPLABEL_LIST]],
@@ -2483,6 +2486,8 @@ def cmd_relabel_replace(model, args):
         for r in rows:
             print(f"  {r['library']}: {r['title'][:40]:40} {r['name'][-50:]:50} {r['from']} -> {r['to']} "
                   f"({r['reason']})" + (f"  [{r['result']}]" if r.get("result") else ""))
+            for _g, w in r.get("held") or []:
+                print(f"      the upgrade search would still hold it: {w}")
         for r in refused:
             print(f"  {r['library']}: {r['title'][:40]:40} {r['name'][-50:]:50} left as it is: {r['why']}")
         for s in summary:
@@ -2807,6 +2812,7 @@ def cmd_relabel_real(model, args):
         pscores = {pid: {fi.get("format"): fi.get("score") for fi in p.get("formatItems") or [] if isinstance(fi, dict)}
                    for pid, p in profs.items()}
         items, eps_of = {}, {}
+        holds = label_holds_reader(model, n, cli, app, profs, label) if not args.apply else None
 
         def judge(f, it, reason):
             """(problem, why not, its code) for one file now: the reason's check, an external subtitle Bazarr found
@@ -2874,6 +2880,7 @@ def cmd_relabel_real(model, args):
                 g = own_grab_release(cli, app, it.get("id"), f, _replabel_eps(cli, app, f, eps_of))
                 if g:
                     row["grab"], row["grab_blocked"], row["grab_usenet"] = g["release"], g["blocked"], g["usenet"]
+                row["held"] = holds(f, it)
             rows.append(row)
         if not args.apply or stopped or fmt_id is None:
             continue
@@ -2919,7 +2926,7 @@ def cmd_relabel_real(model, args):
     jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
     if args.page:
         keep = ("library", "file", "item", "title", "name", "from", "to", "reason", "problem", "result", "why",
-                "original", "code", "season", "grab", "grab_blocked", "grab_usenet")
+                "original", "code", "season", "grab", "grab_blocked", "grab_usenet", "held")
         print(json.dumps({"ok": stopped is None, "rows": [{k: r.get(k) for k in keep if k in r} for r in rows],
                           "refused": [{k: r.get(k) for k in keep if k in r} for r in refused[:REPLABEL_LIST]],
                           "more": more, "needs_plan": sorted(missing_fmt), "format": fmt_name, "label": label,
@@ -2928,6 +2935,8 @@ def cmd_relabel_real(model, args):
         for r in rows:
             print(f"  {r['library']}: {r['title'][:40]:40} {r['name'][-50:]:50} {r['from']} -> {r['to']} "
                   f"({r['reason']})" + (f"  [{r['result']}]" if r.get("result") else ""))
+            for _g, w in r.get("held") or []:
+                print(f"      the upgrade search would still hold it: {w}")
         for r in refused:
             print(f"  {r['library']}: {r['title'][:40]:40} {r['name'][-50:]:50} left as it is: {r['why']}")
         for s_ in summary:

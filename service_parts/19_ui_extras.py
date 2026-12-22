@@ -3433,7 +3433,7 @@ RECHECK_ACTS = {
     "replabel-preview": ((), "a dry run"), "queue-bulk-preview": ((), "a dry run"),
     "undo": (("group-audit", "hdr-audit", "import-check"), ""), "relabel": (("group-audit",), ""),
     "reslabel": (("hdr-audit",), ""), "replabel": (("import-check", "group-audit"), ""),
-    "realow-preview": ((), "a dry run"), "realow": (("sub-audit",), ""),
+    "realow-preview": ((), "a dry run"), "realow": (("sub-audit", "import-check"), ""),
     "queue-bulk": ((), _QUEUE_MARKS), "search-undo-preview": ((), "a dry run"), "search-undo": ((), _QUEUE_MARKS),
     "fix-bulk": ((), "each command it sends is the single button, which queues its own re-check"),
 }

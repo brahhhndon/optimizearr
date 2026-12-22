@@ -7364,6 +7364,7 @@ class Service:
         sw_ = (self.cfg or {}).get("sweep") if isinstance((self.cfg or {}).get("sweep"), dict) else {}
         out["sweep_protected"] = lib in _strs(sw_.get("protected_libraries"))
         out["queue_marks"] = self.queue_marks(q.get("at"))
+        out["grab_loop"] = grab_loop_of(q, lib, (self.libs().get(lib) or {}).get("app"), item)
         rows, _ = journal_rows(self.state_dir, 1000)
 
         def mine(r):
@@ -10321,6 +10322,8 @@ class Service:
         except (OSError, ValueError):
             return None
         rep = current_libs_only(clean_report(kind, rep), self.cfg, kind)
+        if kind in ("import-check", "subs", "group-audit"):
+            rep = self._marks_over(kind, rep)
         ia = getattr(self, "ix_acted", None)
         if kind in ("scorecard", "fleet") and report_has_prowlarr_rows(kind, rep):
             # the priorities set before a restart come from the journal; a press since (in memory) is newer
@@ -13942,7 +13945,8 @@ class Service:
                     kw["gspec"] = {"id": "language:-:" + f"first-tip:{who}"[:80], "kind": "first-tip", "who": who}
         for _, kw in sorted(lang_rows, key=lambda x: x[0]):
             ref = kw.pop("ref", None)
-            extra_ = {k_: kw.pop(k_) for k_ in ("was", "gspec", "replabel_n", "realow_n", "lkind", "marked")
+            extra_ = {k_: kw.pop(k_) for k_ in ("was", "gspec", "replabel_n", "realow_n", "lkind", "marked",
+                                                "mark_seasons")
                       if k_ in kw}
             add(**kw)
             items[-1].update({k_: v_ for k_, v_ in extra_.items() if v_})
@@ -14041,6 +14045,7 @@ class Service:
         ovc = self.safe_overlay_choices()
         skipped = self.sweep_skipped_keys()   # the sweep's skip state, so one title shows one state
         loop_rest = self.loop_rested()
+        grab_q = self.report("queue") or {}   # queue-clean's grab loops (PROB-8)
         for n, v in sorted((up.get("instances") or {}).items()):
             # Keep this copy is advised only where the library has a Keep profile
             has_keep = "Keep" in (ovc.get(n) or ())
@@ -14059,7 +14064,9 @@ class Service:
                 # (R14-F13): a one-time drop leads with Search (its first button), a back-and-forth loop with
                 # Interactive Search. R05-18: the words name no menu, so they read the same on a title's page
                 kind_ = loop_kind(r.get("flags"), loop_chain_pick(r))
-                steps = ([("Interactive Search", None, ": a back-and-forth loop: pick one release yourself (a plain "
+                gl_ = grab_loop_of(grab_q, n, v.get("app"), r.get("item"), r.get("key"))
+                steps = ([] if gl_ else
+                         [("Interactive Search", None, ": a back-and-forth loop: pick one release yourself (a plain "
                            "search would grab the same copies again).")] if kind_ == "loop" else
                          [("Search", None, ": today's scores pick a better copy."),
                           ("Interactive Search", None, ": pick one release yourself.")])
@@ -14081,6 +14088,22 @@ class Service:
                 steps.append(("See the grabs", grabs, ": the chain of copies on Upgrades."))
                 lk = f"{sn['instance']}:{sn['item']}:{sn['season']}" if sn else None
                 rest_until = loop_rest.get(lk) if lk else None
+                ch_ = loop_chain_pick(r)
+                filed_ = loop_filed_words(r)
+                if ch_ and gl_:
+                    ch_["grab_loop"] = gl_        # its grabs never arrive: said first, and no search leads
+                worse_ = loop_rest_worse(r, rest_until) if rest_until else None
+                if ch_ and worse_ and not filed_:
+                    ch_["rest_worse"] = worse_    # PROB-4: at rest with a clearly worse file: a problem, with its press
+                elif rest_until:
+                    filed_ = filed_ if kind_ in LOOP_STANDING_WORDS else FILED_LOOP_REST.format(until=_date(rest_until))
+                held_ = None
+                if kind_ == "marked":             # PROB-11: nothing to do only while the search can replace it
+                    sn_ = r.get("season")
+                    words_, waits_, held_ = self.marked_state(n, v.get("app"), _int(r.get("item")), tname,
+                                                              [sn_] if isinstance(sn_, int) else [])
+                    if not waits_:
+                        filed_, ch_["marked_held"] = None, words_
                 # N8: the report's key; without one, the arr's id (an older report), never the title's words
                 lid = r.get("key") or (f"{n}:{_int(r.get('item'))}" if _int(r.get("item")) > 0 else _title(r))
                 # 1.1.1: a lower score that only lost to a legacy import label is no real downgrade (Upgrades'
@@ -14088,11 +14111,11 @@ class Service:
                 # F3-05: one whose file now scores at least the copy it replaced is filed as fine too (loop_filed_words)
                 it_ = add("loops", n, lid, _title(r), "; ".join(_strs(r.get("flags"))) or
                           str(r.get("why") or ""), LOOP_FIX_SKIPPING if skipping else LOOP_FIX,
-                          filed=FILED_LOOP_REST.format(until=_date(rest_until)) if rest_until else
-                          loop_filed_words(r),
+                          filed=filed_,
                           link=grabs,
                           # 1.1.3 (A-01): no Search and no Stage for a title whose file is gone
-                          acts=None if r.get("gone_at") else upgrade_acts(n, v.get("app"), r, self.libs()), snooze=sn,
+                          acts=None if r.get("gone_at") else
+                          list(held_ or []) + upgrade_acts(n, v.get("app"), r, self.libs()), snooze=sn,
                           overlay={"instance": n, "item": r.get("item"), "title": tname, "year": r.get("year")}
                           if r.get("item") is not None and not r.get("gone_at") else None)
                 it_["steps"] = steps
@@ -14105,7 +14128,6 @@ class Service:
                 if lid != (r.get("key") or _title(r)):
                     it_["was"] = [f"loops:{n}:{_title(r)}"]
                 # A1: the one fact the row needs, what replaced what, as Upgrades says it
-                ch_ = loop_chain_pick(r)
                 if ch_:
                     it_["chain"] = ch_
         g = self.groups() or {}
@@ -14360,14 +14382,13 @@ class Service:
                 it["refuses"] = {k: gate_refusal(it, k, tables) for k in FIX_AREA_GATES[it["area"]]}
         waits = self._waiting_rows(items, tables)
         items = fix_group_rows(items, self.cfg, lambda it: self._fix_row_state(it, now, seen_))
-        if self.sweep_job_on():
-            # 1.1.3 (FIX-5): every file marked, and the search that replaces them on: a note, not something to do. A
-            # group row is one only when each of its titles waits
-            for it in items:
-                if it["id"] in waits and not it.get("grouped"):
-                    it["info"] = True
-                elif it.get("members") and all(m in waits for m in it["members"]):
-                    it["info"], it["fix"] = True, LANG_MARKED_FIX.format(it="their files", waits=LANG_MARKED_WAITS)
+        # 1.1.3 (FIX-5): every file marked, and the search that replaces them on: a note, not something to do. A
+        # group row is one only when each of its titles waits. One a guard still holds counts (PROB-9)
+        for it in items:
+            if waits.get(it["id"]) and not it.get("grouped"):
+                it["info"] = True
+            elif it.get("members") and all(waits.get(m) for m in it["members"]):
+                it["info"], it["fix"] = True, LANG_MARKED_FIX.format(it="their files", waits=LANG_MARKED_WAITS)
         for it in items:
             it["gkey"] = fix_group_key(it)
         return items
@@ -14436,13 +14457,14 @@ class Service:
     def _waiting_rows(self, items, tables):
         """1.1.3 (FIX-5): the Audio language, Dubbed, Foreign-language and Encodes far smaller rows whose every file
         carries the low score an earlier Let the upgrade search replace… gave it, by either check's report (the import
-        check and the subtitle check may be of different ages) -> their ids. Each says the same: it waits for the
-        upgrade search, so no replace button, and its search is not the main one (link_first)"""
+        check and the subtitle check may be of different ages) -> {id: True when it only waits for the upgrade search,
+        False when that search is off or holds it (marked_state)}. No replace button on them; a waiting row's search is
+        not its main one (link_first)"""
         ic = (self.report("import-check") or {}).get("instances")
         marked = {(n, r.get("file_id")) for n, v in (ic.items() if isinstance(ic, dict) else ()) if isinstance(v, dict)
                   for r in (v.get("rows") if isinstance(v.get("rows"), list) else ()) if isinstance(r, dict)
                   and str(r.get("group") or "").strip().upper() in TOOL_LABELS}
-        out = set()
+        out = {}
         for it in items:
             if it["area"] not in ("language", "dubbed", "subs", "size") or it.get("filed"):
                 continue
@@ -14454,18 +14476,123 @@ class Service:
                     or (fids and all((it["library"], f) in marked for f in fids)
                         and not any(t.get("more") for t in ts))):
                 continue
-            out.add(it["id"])
             n = _int(m[1]) if isinstance(m, list) else len(fids) or 1
-            it["fix"] = LANG_MARKED_FIX.format(it="its file" if n == 1 else "its files",
-                                               waits=LANG_MARKED_WAITS if self.sweep_job_on() else LANG_MARKED_OFF)
-            it.pop("gate", None)
             ident = it["id"].split(":", 2)[2]
+            ref_ = fix_ref(it)
+            item_ = ref_[1] if ref_ else int(ident) if re.match(r"^[1-9]\d{0,8}\Z", ident) else 0
+            seas = it.get("mark_seasons") or sorted({e[2] for e in it.get("sub_files") or () if len(e) > 2
+                                                     and isinstance(e[2], int)})
+            words, waits, allow = self.marked_state(it["library"], (self.libs().get(it["library"]) or {}).get("app"),
+                                                    item_, it.get("what"), seas)
+            out[it["id"]] = waits
+            it["fix"] = LANG_MARKED_FIX.format(it="its file" if n == 1 else "its files", waits=words)
+            if allow:
+                it["acts"] = [dict(allow[0], pri=True)] + allow[1:] + list(it.get("acts") or [])
+            it.pop("gate", None)
             if not it.get("link") and self._act_ok(it["library"]) and re.match(r"^[1-9]\d{0,8}\Z", ident):
                 it["link"], it["go"] = title_href(it["library"], int(ident)), "Open the title"
-            if it.get("link"):
+            if it.get("link") and not allow:
                 it["link_first"] = True
             it["why"] = [w.replace(DUB_COUNTED_THERE, ".") for w in _strs(it.get("why"))] or None
         return out
+
+    def marked_state(self, lib, app, item, title, seasons):
+        """1.1.3 (PROB-9, PROB-11): what the upgrade search does with a title whose files have the low score -> (words,
+        True when it only waits for its turn, [the Allow an upgrade… buttons]). By the last plan's holds (search_holds):
+        a guard that holds it means it never comes, so that is said and counted"""
+        if not self.sweep_job_on():
+            return LANG_MARKED_OFF, False, []
+        keys = [f"{lib}:{item}:{s}" for s in (seasons or [""])]
+        holds = self.search_holds()
+        hit = [k for k in keys if k in holds]
+        if not hit:
+            sk = self.sweep_skipped_keys()
+            skipped = all(k in sk for k in keys) or f"{lib}:{item}:{arrtool.SERIES_SKIP_SEASON}" in sk
+            return (LANG_MARKED_SKIPPED if skipped else LANG_MARKED_WAITS), True, []
+        acts = []
+        for k in hit[:4]:
+            sn = k.rsplit(":", 1)[-1]
+            acts += sweep_allow_target(lib, app, item, int(sn) if sn.isdigit() else "", title, holds[k], False,
+                                       self.libs())
+        why = held_words(holds[hit[0]][0][1] or arrtool.SWEEP_GUARD_WORDS.get(holds[hit[0]][0][0], "a guard holds it"))
+        return LANG_MARKED_HELD.format(why=sentence(why).rstrip(".") + ".", how=LANG_MARKED_ALLOW if acts else LANG_MARKED_CHECK), False, acts
+
+    def search_holds(self):
+        """{sweep key: [[guard, words], ...]}: what the upgrade search's guards held in its last plan
+        (sweep-preview.json), less the targets the owner has allowed since (the live sweep-meta.json). The until score
+        is no hold: a file with the low score is never at it. Only reads"""
+        def read():
+            pv = read_json_or_none(os.path.join(self.state_dir, arrtool.SWEEP_PREVIEW_FILE))
+            meta = read_json_or_none(os.path.join(self.state_dir, "sweep-meta.json"))
+            out = {}
+            for r in (pv.get("rows") if isinstance(pv, dict) and isinstance(pv.get("rows"), list) else []):
+                if not isinstance(r, dict) or r.get("guard") in (None, "until") or _int(r.get("id")) <= 0:
+                    continue
+                k = f"{r.get('instance')}:{_int(r['id'])}:{'' if r.get('season') in (None, '') else r.get('season')}"
+                al = arrtool.sweep_allow_of((meta or {}).get(k)) if isinstance(meta, dict) else None
+                lifted = al["guards"] if al and al.get("fp") == r.get("files_fp") else ()
+                hs = [h for h in (r.get("holds") if isinstance(r.get("holds"), list) else [[r["guard"], r.get("why")]])
+                      if isinstance(h, list) and len(h) == 2 and isinstance(h[0], str) and h[0] not in lifted]
+                if hs:
+                    out[k] = hs
+            return out
+        return self._req_once(("search-holds",), read)
+
+    def label_marks(self):
+        """1.1.3 (PROB-2): {(library, file id): (when, group now)} from the journals of Let the upgrade search replace… and
+        its undos (replace-real-*, replace-label-*): the files a press changed, known at once, before the check that
+        lists them runs again. The newest write of a file wins, so an Undo takes the mark off. Only reads"""
+        def read():
+            d, out = os.path.join(self.state_dir, "journals"), {}
+            try:
+                names = sorted(x for x in os.listdir(d) if LABEL_JOURNAL_RX.match(x))
+            except OSError:
+                return out
+            names.sort(key=lambda x: re.search(r"\d{8}-\d{6}", x).group(0))
+            for name in names[-LABEL_JOURNALS_READ:]:
+                try:
+                    with open(os.path.join(d, name), encoding="utf-8") as fh:
+                        rows = [json.loads(x) for x in fh if x.strip()]
+                except (OSError, ValueError):
+                    continue
+                for r in rows:
+                    m = re.match(r"^/(?:movie|episode)file/([1-9]\d{0,9})\Z", str(r.get("path") or "")) \
+                        if isinstance(r, dict) else None
+                    at = _iso_epoch(r.get("at")) if m else None
+                    if at is None or r.get("phase") != "ok" or not isinstance(r.get("body"), dict):
+                        continue
+                    k = (str(r.get("instance")), int(m.group(1)))
+                    if k not in out or at >= out[k][0]:
+                        out[k] = (at, str(r["body"].get("releaseGroup") or ""))
+            return out
+        return self._req_once(("label-marks",), read)
+
+    def _marks_over(self, kind, rep):
+        """a check's report (the import check's, the subtitle check's or group-audit's) with the groups a later press gave
+        its files (label_marks): the rows say so at once. A file changed before the check read it stays as the check
+        saw it"""
+        at = _iso_epoch(rep.get("at")) if isinstance(rep, dict) else None
+        marks = {k: g for k, (t, g) in self.label_marks().items() if at is not None and t > at}
+        insts = rep.get("instances") if isinstance(rep, dict) else None
+        if not marks or not isinstance(insts, dict):
+            return rep
+        for n, v in insts.items():
+            if not isinstance(v, dict):
+                continue
+            if kind == "import-check":
+                for r in v.get("rows") or [] if isinstance(v.get("rows"), list) else []:
+                    if isinstance(r, dict) and (n, r.get("file_id")) in marks:
+                        r["group"] = marks[(n, r["file_id"])]
+            elif kind == "subs":
+                for r in v.get("missing") or [] if isinstance(v.get("missing"), list) else []:
+                    for e in r.get("file_rows") or [] if isinstance(r, dict) and isinstance(r.get("file_rows"), list) else []:
+                        if isinstance(e, dict) and (n, e.get("file_id")) in marks:
+                            e["group"] = marks[(n, e["file_id"])]
+            elif isinstance(v.get("size_outliers"), list):
+                # group-audit never lists a file with the low label (arrtool.tool_set_label)
+                v["size_outliers"] = [r for r in v["size_outliers"] if not isinstance(r, dict) or
+                                      marks.get((n, r.get("file_id")), "").upper() not in TOOL_LABELS]
+        return rep
 
     def _fold_dubbed_into_language(self, items):
         """a movie both Audio language (a problem) and Dubbed (a suggestion) list: the Dubbed row says so, gets the
@@ -14655,7 +14782,7 @@ class Service:
             return dict(area="language", lib=n, ident=ident, what=name, detail="; ".join(ws), fix=fix, link=link,
                         acts=acts, gate=gate, why=[f"File: {x.get('file')}"] if x.get("file") else None, ref=ref,
                         filed=filed, was=was, replabel_n=files_n, realow_n=realow_n, lkind=kind,
-                        marked=[marked, 1] if marked else None)
+                        marked=[marked, 1] if marked else None, mark_seasons=seas)
         notes = list(dict.fromkeys(w for _, ws, _, _ in grp for w in ws))
         files = [str(x.get("file") or "") for x, _, _, _ in grp if x.get("file")]
         # 1.1.1: "9 files" beside "replace these 8…": the row says why the counts differ (a why line, so the advice
@@ -14669,7 +14796,7 @@ class Service:
                                    .replace("is already marked for replacement and wait ",
                                             "is already marked for replacement and waits ")]
         return dict(area="language", lib=n, ident=ident, gate=gate, filed=filed, was=was, replabel_n=files_n, why=why_,
-                    realow_n=realow_n, lkind=kind, marked=[marked, len(grp)] if marked else None,
+                    realow_n=realow_n, lkind=kind, marked=[marked, len(grp)] if marked else None, mark_seasons=seas,
                     what=f"{title_words(r.get('title'), None if seas else r.get('year'))} · {len(grp)} "
                          f"{'episodes' if seas else 'files'}" + (f" ({season_list_words(seas)})" if seas else ""),
                     detail="; ".join(notes[:3]) + (f"; +{len(notes) - 3} more" if len(notes) > 3 else ""),

@@ -584,7 +584,7 @@ def sweep_context(model, n, cli, app, sw, items=None, score_ids=None, prov=None)
            "compact_names": ({R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)}
                              if (model.inst(n) or {}).get("mode") == "tiered" else set()),
            # where the files came from (read_provenance): this library's index, None when its history wasn't read
-           "prov": (prov or {}).get(n)}
+           "prov": (prov or {}).get(n), "label_cost": label_cost_reader(model, n, app, R)}
     try:
         ctx["tags"] = sweep_tag_sets(cli, sw)
     except Exception:
@@ -885,9 +885,46 @@ def file_not_as_named(f, release):
     return words(fres, fcod), words(rres, rcod)
 
 
+def label_cost_reader(model, n, app, R=None):
+    """1.1.3 (PROB-1): what the tool's own replace label (tool_set_label: Let the upgrade search replace…) costs a file, so
+    the score-drift guard can leave out exactly that: a function (file, its release name, its profile's name) -> points.
+    Both sides are scored offline the same way (this library's formats, the same name, size and resolution), once with
+    the label as the group and once with the group the release name says, so only the label differs. 0 for every other
+    file, in a library that isn't Managed, and when the name says no group (then the guard stays as it is)"""
+    if (model.inst(n) or {}).get("mode") != "tiered" or model.protected(n):
+        return lambda f, release, pname: 0
+    kept = {}
+
+    def cost(f, release, pname):
+        label = str(f.get("releaseGroup") or "").strip()
+        if not tool_set_label(model, label):
+            return 0
+        name = _base_name(f.get("relativePath") or f.get("path"))
+        title = str(f.get("sceneName") or release or ARR_MEDIA_EXT_RX.sub("", name) or "")
+        group = next((g for g in (_parse_ctx(release_title(x)).get("group") for x in (release, f.get("sceneName"), name)
+                                  if x) if g and not tool_set_label(model, g)), "")
+        size = f.get("size")
+        if not title or not group or not isinstance(size, (int, float)) or isinstance(size, bool) or size <= 0:
+            return 0
+        if not kept:
+            kept["b"] = Builder(model, n)
+            kept["R"] = R or kept["b"].build()
+            kept["cfs"] = prepare_cfs(kept["R"]["cfs"].values())
+        q = ((f.get("quality") or {}).get("quality") or {}).get("resolution")
+        over = {"size_gib": size / 1024 ** 3, "release_type": 1}
+        if _cf_int(q) and q > 0:
+            over["resolution"] = q
+
+        def score(g):
+            return _whatif_score(kept["b"], kept["R"], evaluate(kept["cfs"], title, app, filename=name or None, group=g,
+                                                                **over), pname)
+        return max(0, score(group) - score(label))
+    return cost
+
+
 def drift_words(hits, app):
     """the score-drift hold in words: the episode and the file it is about (the biggest drop), and what is known of why.
-    hits: [(file, provenance row)]"""
+    hits: [(file, provenance row)]; a file with the tool's replace label comes with the score it has without it"""
     f, p = max(hits, key=lambda h: h[1][1] - h[0]["customFormatScore"])
     fs, p = f["customFormatScore"], list(p) + [None] * 3
     name = os.path.basename(str(f.get("relativePath") or f.get("path") or "").replace("\\", "/")).replace(";", ",")
@@ -903,6 +940,8 @@ def drift_words(hits, app):
                "file is not what the release scored as")
     else:
         why = f"{who} scored {p[1]:,} when it was grabbed and scores {fs:,} now: the scores moved, not the file"
+    if f.get("_label_cost"):
+        why += " (its low score from Let the upgrade search replace… left out)"
     return f"{why}{more}. Check it before the upgrade search replaces it (sweep.{SWEEP_GUARD_KEYS['drift']})"
 
 
@@ -946,7 +985,10 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
                                            f"file (sweep.{SWEEP_GUARD_KEYS['handpicked']})"))
                 fs = f.get("customFormatScore")
                 if on["drift"] and _cf_int(p[1]) and _cf_int(fs) and p[1] >= DRIFT_FROM_MIN and p[1] - fs > DRIFT_STEP:
-                    drift.append((f, p))
+                    # the drop the owner's own low score made is no drift; any other drop of the same file still is
+                    cost = ctx["label_cost"](f, p[4] if len(p) > 4 else None, pname) if ctx.get("label_cost") else 0
+                    if p[1] - (fs + cost) > DRIFT_STEP:
+                        drift.append((dict(f, customFormatScore=fs + cost, _label_cost=cost) if cost else f, p))
             out += [h for h in (hand, ("drift", drift_words(drift, app)) if drift else None) if h]
     if on["compact"] and not variant_of(pname):
         names = ctx.get("compact_names") or set()
@@ -1367,11 +1409,11 @@ def cutoff_guards(model, n, cli, app, sw, rows, plist, prot, index, season_files
     if not any(sweep_guards_on(sw).values()):
         return rows
     pfull = {p["id"]: p for p in plist if isinstance(p, dict) and "id" in p}
-    names = set()
+    names, R = set(), None
     if not prot and model.inst(n).get("mode") == "tiered":
         R = Builder(model, n).build()
         names = {R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)}
-    ctx = {"sw": sw, "prov": index, "compact_names": names}
+    ctx = {"sw": sw, "prov": index, "compact_names": names, "label_cost": label_cost_reader(model, n, app, R)}
     if app == "radarr":
         try:
             mfile = movie_files(cli, [r["id"] for r in rows])
@@ -1398,6 +1440,48 @@ def cutoff_guards(model, n, cli, app, sw, rows, plist, prot, index, season_files
     return rows
 
 
+def label_holds_reader(model, n, cli, app, profs, label):
+    """1.1.3 (PROB-1): for the dry runs of relabel-real and relabel-replace, which guards would still hold a file once it
+    has the low score: a function (file, its title's record) -> [[guard, words], ...] ([] when none does), or None when
+    this library's grab history was never read (then nobody knows yet, and no history is read for it here). Reads only.
+    The guards look at the file as it is now, so the drop the label will make is not in it; the owner's Allow an
+    upgrade… for the same files counts"""
+    sw = model.c.get("sweep") or {}
+    if not isinstance(load_provenance(model).get(n), dict) and \
+            any(sweep_guards_on(sw)[g] for g in ("handpicked", "drift")):
+        return lambda f, it: None
+    index = read_provenance(model, {n: (cli, app, None)}, sw).get(n)
+    R = Builder(model, n).build()
+    ctx = {"sw": sw, "prov": index, "compact_names": {R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)}}
+    meta = read_json_quiet(state_path(model, "sweep-meta.json"))
+    series = {}
+
+    def holds(f, it):
+        iid, sn = it.get("id"), f.get("seasonNumber") if app == "sonarr" else ""
+        title_files = [f]
+        if app == "sonarr":
+            if iid not in series:
+                got = cli.get(f"/episodefile?seriesId={iid}")
+                series[iid] = [x for x in got if isinstance(x, dict)] if isinstance(got, list) else []
+            title_files = [x for x in series[iid] if x.get("id") != f.get("id")] + [f]
+        elif not f.get("customFormats"):
+            f = dict(f, **(movie_files(cli, [iid]).get(iid) or {}))
+            title_files = [f]
+        mine = dict(f, releaseGroup=label)            # no longer a file of its compact group
+        title_files = [mine if x is f or x.get("id") == f.get("id") else x for x in title_files]
+        season_files = [x for x in title_files if app == "radarr" or x.get("seasonNumber") == sn]
+        prof = profs.get(it.get("qualityProfileId")) or {}
+        r = {"instance": n, "id": iid, "season": sn}
+        hold_rows([r], lambda *_: None, (r, [], season_files, title_files, prof, prof.get("name") or "", ctx, app, iid))
+        if not r.get("guard"):
+            return []
+        m = (meta or {}).get(target_key(r)) if isinstance(meta, dict) else None
+        a = sweep_allow_of(copy.deepcopy(m)) if isinstance(m, dict) else None
+        lifted = a["guards"] if a and a["fp"] == r.get("files_fp") else ()
+        return [list(h) for h in r["holds"] if h[0] not in lifted]
+    return holds
+
+
 # ---------------------------------------------------------------- the fix lanes (language, hdr, badfile)
 # Search only, like every lane: search_target's MoviesSearch / EpisodeSearch / SeasonSearch. Never a delete, a
 # blocklist or a queue change (a file a search can't replace is listed for the owner's own Replace file…). Managed
@@ -1413,6 +1497,8 @@ BADFILE_EMPTY_MAX = 2            # ... after this many empty searches, or at onc
 FIX_CANT = {
     "language": "a search can't replace it: its name doesn't say the language, so a right-language copy scores the "
                 "same. Use Replace file…",
+    "language_marked": "it has the low score set by Let the upgrade search replace…, so any better copy scores higher: "
+                       "the upgrade search replaces it in its ordinary turn, unless one of its guards holds it",
     "language_guard_off": "a search can't replace it: its profile scores the language guards 0, so a right-language "
                           "copy scores the same. Use Replace file…",
     "badfile": "a search can't replace it: Radarr/Sonarr counts this file as good as its profile wants (cutoff met, top "
@@ -1659,8 +1745,8 @@ def _fix_item(model, n, cli, app, it, files, pfull, best, tier_names, sw, tsets,
                                                     f"right-language release scores {-neg} more", -neg))
             elif fid in lang_f and (not known or language_problem(f, it, wanted)):   # a stale finding: re-checked
                 off = [x for x in names if x in LANGUAGE_GUARD_FORMATS]
-                cant("language", f, (FIX_CANT["language_guard_off"] if off else FIX_CANT["language"])
-                     + f" ({lang_f[fid][1][0]})")
+                cant("language", f, FIX_CANT["language_marked"] if tool_set_label(model, f.get("releaseGroup")) else
+                     (FIX_CANT["language_guard_off"] if off else FIX_CANT["language"]) + f" ({lang_f[fid][1][0]})")
         if "hdr" in want and fid in hdr_f:
             probs = hdr_f[fid][1]
             now_h = sum(pscore.get(x) or 0 for x in names if x in HDR_LANE_FORMATS)

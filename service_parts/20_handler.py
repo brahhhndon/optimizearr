@@ -1493,7 +1493,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                      self.service.flash.get(q.get("error", ""), ""),
                                                      applied_at=ap.get("at") if ap.get("rc") == 0 else None,
                                                      full=full,
-                                                     tally=self.service.fix_area_tally(("import", "language"), lib_)),
+                                                     tally=self.service.fix_area_tally(("import", "language"), lib_),
+                                                     holds=self.service.search_holds()),
                               "text/html; charset=utf-8")
         if path == "/title":
             return self._title_page(q)
