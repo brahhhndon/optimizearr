@@ -2947,6 +2947,7 @@ def settings_view(svc):
             "arr_roots": fleet_arr_roots(svc),
             "ms_datefix": ms_datefix_state(svc),
             "ls_libs": ls_library_rows(cfg),
+            "ls_stray": ls_stray_libraries(cfg),
             # 1.0.5 (D105): the protect-mode exceptions per read-only library, and names the lists hold besides
             "ro_exceptions": ro_exceptions_now(cfg),
             # C5 (1.0.8): when each Settings card was last saved from the page (since the service started)
@@ -3205,6 +3206,17 @@ def ls_library_rows(cfg):
     return out
 
 
+def ls_stray_libraries(cfg):
+    """1.1.3 (U2-01): the names leaving_soon.libraries has that are no library in the config (left from the example
+    file, or a library renamed by hand), in the config's order. The config check refuses Leaving Soon on while one is
+    there, so the Libraries table lists each with a Take it out box. Never a library that exists, whatever its type"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    ls = cfg.get("leaving_soon") if isinstance(cfg.get("leaving_soon"), dict) else {}
+    libs = ls.get("libraries") if isinstance(ls.get("libraries"), dict) else {}
+    insts = cfg.get("instances") if isinstance(cfg.get("instances"), dict) else {}
+    return [str(n) for n in libs if not str(n).startswith("_") and n not in insts]
+
+
 def _ls_days_field(f, key, n, label, cur=None):
     """a days field of one Leaving Soon library row. cur: the config's value now, kept as it is when the form sends
     it back unchanged (the config file may hold 30.5 or 4000, which the model accepts), so one such row never
@@ -3228,7 +3240,8 @@ def _sections_has(sc, ref):
 def ls_libraries_mutation(f, cfg):
     """Settings → Rules → Leaving Soon → Libraries: each library's media server, its library there and the two rules
     that put a title in (srv~N, sec~N, wm~N, np~N for each library row the form sent). A blank library takes it out of
-    Leaving Soon (only when the config file gives it no other rule). The library is added to that server's sections
+    Leaving Soon (only when the config file gives it no other rule). stray~N=1 takes out the entry of a library that
+    isn't in the config (ls_stray_libraries). The library is added to that server's sections
     (the libraries this tool may change) when it isn't there, and the confirm page says so. Never a writer switch:
     leaving_soon.enabled and delete stay with their own buttons."""
     cfg = cfg if isinstance(cfg, dict) else {}
@@ -3246,6 +3259,11 @@ def ls_libraries_mutation(f, cfg):
     libs = dict(libs)
     adds = {}                                   # server -> library names added to its sections
     said = []
+    for n in ls_stray_libraries(cfg):
+        # 1.1.3 (U2-01): an entry for a library that isn't in the config, ticked to be taken out: only that entry
+        if f.get(f"stray~{n}") == "1":
+            libs.pop(n)
+            said.append(f"{n}: its rules taken out (there is no library called {n})")
     for n in sent:
         sec = str(f.get(f"sec~{n}") or "").strip()
         cur = libs.get(n) if isinstance(libs.get(n), dict) else None

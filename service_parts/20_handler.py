@@ -2628,8 +2628,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         f["key"] = str(preview.get("key") or "")
                         svc.act_args(f)                      # the preview's key passes the same check
                 elif do == "queue-remove":
-                    preview = dict(svc.queue_row_context(f.get("instance"), f.get("queue")),
-                                   protocol=svc.queue_protocol(f.get("instance"), f.get("queue")))
+                    f.pop("keep", None)                      # only the confirm page's own dry run sets it
+                    proto_ = svc.queue_protocol(f.get("instance"), f.get("queue"))
+                    # B-07: what the removal's own checks say now (a known Usenet download needs none: only its queue
+                    # record ever goes). The live record's protocol beats the report's
+                    plan_ = svc.queue_remove_preview(f) if proto_ != "usenet" else None
+                    live_ = (plan_ or {}).get("protocol")
+                    preview = dict(svc.queue_row_context(f.get("instance"), f.get("queue")), plan=plan_,
+                                   protocol=live_ if live_ in ("torrent", "usenet") else proto_)
+                    if queue_remove_stays(f, preview) or (live_ == "usenet"):
+                        f["keep"] = "1"
                 elif do == "delete-file":
                     f.pop("blocklist", None)                 # only the confirm page's own tick box sets it
                     preview = svc.delete_file_preview(f)
@@ -2645,7 +2653,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                         if f.get(k) and k != "understood"},
                     act_button_label(f, preview), back,
                     danger=f["do"] in ("delete-file", "queue-remove") + arrtool.DANGER_ACTIONS,
-                    tone="warn" if do == "queue-remove" and queue_remove_kind(f, preview) == "usenet" or
+                    tone="warn" if do == "queue-remove" and not queue_remove_needs_tick(f, preview) or
                     do in ("grab", "sweep-allow", "queue-keep") else None,
                     alt=("Unblock and search", {"after": "search"}) if do == "unblock" else None,
                     check=danger_check(do, bool(isinstance(preview, dict) and preview.get("quarantine")))
@@ -3151,8 +3159,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         FIX_BULK_NONE))})
                 p = svc.fix_bulk_plan(kind, ids)
                 if not p["cmds"]:
-                    raise ValueError("nothing to send: " + ("; ".join(
-                        (f"{t}: {w}" if t else w) for t, w in p["left"][:3]) or "no ticked row offers it"))
+                    raise ValueError("nothing to send: " + (left_out_words([("", t, w) for t, w in p["left"]])
+                                                            or "no ticked row offers it"))
                 if not html_:
                     return self._send(200, json.dumps({"ok": True, "commands": [
                         dict(f_, row=r) for r, _t, _l, f_ in p["cmds"]], "left": p["left"], "over": p["over"]}),
@@ -4885,9 +4893,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 f = dict(got)
                 if f.get("back") in BULK_BACKS or STYLES_BACK_RX.match(str(f.get("back") or "")):
                     dest = f["back"]
-                n, skipped = svc.stage_bulk(f.get("variant", ""), [v for k, v in got if k == "sel"]
-                                            + svc.fix_overlay_picks([v for k, v in got if k == "id"]),
-                                            keep_guard=f.get("from_rule") == "1")
+                picks, left = svc.fix_overlay_picks([v for k, v in got if k == "id"], f.get("variant", ""))
+                picks = [v for k, v in got if k == "sel"] + picks
+                if left and not picks:
+                    # 1.1.3 (G-02): rows were ticked, none can be staged like this: which, and why
+                    raise ValueError(f"nothing staged: {left_out_words(left)}.")
+                n, skipped = svc.stage_bulk(f.get("variant", ""), picks, keep_guard=f.get("from_rule") == "1")
                 lib_ = re.match(r"^/styles\?lib=([A-Za-z0-9_.-]{1,100})", str(f.get("back") or ""))
                 if lib_ and STYLES_BACK_RX.match(str(f.get("back") or "")):
                     # 1.1.2 (R08-7): Titles by style says the move and the library
@@ -4898,7 +4909,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     msg = (f"Staged {plural(n, 'title')} as {variant_words(f.get('variant'))} on Changes: plan and "
                            "Apply to make it real.")
-                msg += (f" Skipped {len(skipped)}: " + "; ".join(skipped[:3]) if skipped else "")
+                msg += (f" Skipped {len(skipped)}: " + "; ".join(skipped[:3]) + "." if skipped else "")
+                msg += (f" Left out: {left_out_words(left)}." if left else "")
                 fixkey = "changes_review"
                 f = {}
             elif path == "/changes/profile":

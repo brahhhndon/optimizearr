@@ -448,6 +448,8 @@ class FakeChrome:
         if expr == L.SETTLE_JS:
             self.calls.append(("settle-look",))
             return {"ready": "complete", "script": True, "js": False}
+        if expr == L.HIDDEN_JS:                 # 1.1.3 (U5-01): every row the page hides leaves the screen
+            return []
         self.calls.append(("measure", expr[len(L.MEASURE_JS):]))
         return json.dumps({"vw": self.width, "sw": self.width, "links": []})
 

@@ -3177,6 +3177,11 @@ def replace_gate(row_id, k):
             "label": "Let the upgrade search replace it…" if k == 1 else f"Let the upgrade search replace these {k}…"}
 
 
+# 1.1.3 (G-05): every file of the row carries the low label already (an earlier Let the upgrade search replace…)
+LANG_MARKED_FIX = "Marked for replacement: {it} got a low score from an earlier press. {waits}"
+LANG_MARKED_WAITS = "Waiting for the upgrade search, which looks for a new copy at its normal pace. Nothing to do here."
+LANG_MARKED_OFF = ("Waiting for the upgrade search, which is off: nothing replaces it until you turn it on (Settings → "
+                   "Schedule).")
 # V5: the two "just not first" blocks of Audio language say first how they differ
 LANG_FIRST_LEGACY_LEAD = ("Legacy-labeled files: their label scores them so high that no search replaces them "
                           "(these rows have Let the upgrade search replace…). ")
@@ -4368,6 +4373,10 @@ _CFG_RULES = (
     (_CFG_LS_RO_RX,
      lambda m: f"{m.group(1)} is Read only and is in Leaving Soon's libraries (Settings → Rules): a library can't be "
                "both. Take it out there first."),
+    # 1.1.3 (U2-01): an entry left from the example file, or a library renamed by hand: where to take it out
+    (re.compile(r"^leaving_soon\.libraries names '([^']+)', not in the config's instances"),
+     lambda m: f"Leaving Soon has rules for {m.group(1)}, and there is no library called {m.group(1)}. Take it out "
+               "under Settings → Rules → Leaving Soon → Libraries, then turn Leaving Soon on."),
     (re.compile(r"^instance (\S+) mode must be tiered, ladder, addon or protect"),
      lambda m: f"library {m.group(1)}: its type must be Managed, Language guards only or Read only."),
     (re.compile(r"^instance (\S+) has unknown keys (\[.*\])"),

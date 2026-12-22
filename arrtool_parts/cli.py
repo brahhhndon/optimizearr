@@ -125,6 +125,9 @@ def cli_parser():
     sp.add_argument("--guid"); sp.add_argument("--indexer", type=int); sp.add_argument("--release")
     sp.add_argument("--guid-stdin", action="store_true", help="read --guid from stdin (the page: out of the argv)")
     sp.add_argument("--queue", type=int); sp.add_argument("--blocklist", action="store_true")
+    sp.add_argument("--keep-torrent", action="store_true", dest="keep_torrent",
+                    help="queue-remove: the torrent stays in the client with its files whatever a fresh check says (its "
+                         "confirm page said it stays)")
     sp.add_argument("--file", type=int); sp.add_argument("--after", choices=("search", "unmonitor"))
     sp.add_argument("--episode", type=int); sp.add_argument("--blk", type=int); sp.add_argument("--files")
     sp.add_argument("--rk"); sp.add_argument("--section"); sp.add_argument("--days", choices=SNOOZE_DAYS)

@@ -82,6 +82,21 @@ function tickedBoxes(form) {
 }
 
 /**
+ * Take a row off the list (hidden: 85-hidden-rows.css) and close its More menu, so Show again brings the row back with
+ * the menu shut, and a menu nobody sees never holds back the live updates.
+ * @param {HTMLElement} row
+ */
+function takeOff(row) {
+  for (const box of Array.from(row.querySelectorAll("input.rmr"))) {
+    if (box instanceof HTMLInputElement && box.checked) {
+      box.checked = false;
+      box.dispatchEvent(new Event("change", { bubbles: true })); // quick-menus.mjs says it is shut
+    }
+  }
+  row.hidden = true;
+}
+
+/**
  * After a bulk bar's answer, for the boxes that were ticked when it was pressed (sent): Hide selected takes their rows
  * off the list only when the server says it hid every one of them (its "hidden" count); both untick them.
  * @param {HTMLFormElement} form
@@ -107,7 +122,7 @@ function afterBulk(form, sent, hide, hidden, had) {
     for (const box of ids) {
       const row = box.closest("tr, li");
       if (row instanceof HTMLElement) {
-        row.hidden = true;
+        takeOff(row);
         if (row instanceof HTMLTableRowElement && row.id.startsWith("r-fix-")) {
           lastRow = row;
         }
@@ -249,7 +264,7 @@ async function send(form, route, fields, button, sent, had = false) {
     }
   }
   if (route === "/fix/ignore" && row) {
-    row.hidden = true; // hidden, or shown again from the Hidden list: either way it leaves this list
+    takeOff(row); // hidden, or shown again from the Hidden list: either way it leaves this list
     if (had) {
       keysToNext(row, row.closest("section")); // R2 S05-03: a mouse press too (had is read at the press)
     }

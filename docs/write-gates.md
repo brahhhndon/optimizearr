@@ -962,6 +962,12 @@ These may act on any library in the config, protect mode included, unless noted.
   `understood=1` unless the report says Usenet, and passes `--understood`; arrtool reads the live record and refuses a
   removal with `removeFromClient=true` without `--understood` (`QUEUE_REMOVE_FILES_UNTICKED`), before the journal and
   the send. A Usenet removal, and a torrent kept in the client (a cross-seed, an unread client), need no tick.
+  The confirm says what this removal will do (1.1.3): `act --do=queue-remove --preview` only reads and runs the
+  removal's own checks (`queue_remove_keep`, the client's Remove Failed). A torrent that stays gets an amber confirm
+  with the reason, no tick box and `keep=1`: the service then passes `--keep-torrent` and never `--understood`, and
+  arrtool leaves the torrent and its files in the client even when a fresh check would let them go. A torrent whose
+  files would go keeps the red confirm, and is still kept when the fresh check right before the send says so. When the
+  dry run can't be had, the red confirm says it couldn't be checked.
 - **Remove from the queue, keep the torrent…** (`act --do=queue-keep`, 1.1.2, the owner's decision 7 of 2026-12-21),
   on the Queue page for a torrent row: the arr forgets that one queue record; the torrent, its files and its seeding
   stay in the client, nothing is blocklisted and no search starts. The one write is
@@ -1067,7 +1073,12 @@ fixes, Stop skipping and the Apps fix buttons.
 Each To fix section has one bulk bar (`bulk_bar`: the form its tick boxes belong to, sticky while a row is ticked, "N
 ticked" counted by CSS, Select all N in this section and Select these N). Beside Hide selected and Stage
 selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at least one row of the section offers
-(`FIX_BULK_BUTTONS`: one line a list). Each is the bulk form of a single command above, and nothing else:
+(`FIX_BULK_BUTTONS`: one line a list). Which rows a button takes, and why not, has one answer (1.1.3,
+`fix_row_refuses`; for the buttons with a gate of their own it comes from that gate's own table): the tick boxes carry
+it (`data-no`), so with script a button none of the ticked rows takes is off with its reason and one some of them take
+says "2 of the 5 ticked"; without script the bar prints the counts. It opens nothing: the press looks each row up
+again and is refused with each row's reason when it takes none. Each button is the bulk form of a single command
+above, and nothing else:
 
 | Button | The single command | Cap a press (`arrtool.BULK_ACT_MAX`) | Undo |
 |---|---|---|---|
@@ -1893,6 +1904,13 @@ it wrongly.
     Remove Failed is known to be off (`queue_delete_path`): a blocklisted download counts as failed, and Remove Failed
     can be turned back on. A kept torrent (cross-seed, private, below its seed target) is blocklisted only when its
     client's Remove Failed is known to be off.
+  - A single-file torrent qBittorrent is still downloading may have only its unfinished file on disk, named with
+    `.!qB` at the end. Remove… and queue cleaning then check that file (`removal_shared_reason`, 1.1.3, the owner's
+    yes of 2026-12-22) with every check of a finished one: another torrent with either name, hard links, symlinks to
+    either name, two clients, a torrent outside the path_map, an unread folder. It must also be a regular file inside a
+    known torrent folder and outside every Usenet folder, symlinks resolved. A second hard link anywhere keeps it.
+    Then the torrent and its partial file may go, through the same queue DELETE. Only for a qBittorrent torrent known
+    to be unfinished; the category change and the torrent buttons (`qbit_files_ok`) still refuse it.
   - A torrent still fetching its metadata (`metaDL`/`forcedMetaDL` or no metadata, nothing downloaded, no size:
     `metadata_only_torrent`) is not kept for its unknown private flag or for the cross-seed file checks: it has no
     files. Owner-approved 2026-12-21. A private torrent or indexer, an unread Prowlarr, another library's queue or

@@ -1787,10 +1787,61 @@ def _xs_names(hashes, snap):
     return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
 
 
-def shared_payload_reason(t, snap):
+PARTIAL_EXT = ".!qB"                # qBittorrent's ending for an unfinished file on disk (its own setting)
+
+
+def _partial_payload(t, snap):
+    """1.1.3 (P-02, the owner's yes of 2026-12-22): the unfinished file of a single-file qBittorrent torrent, here, when
+    only that is on disk: qBittorrent names the finished file (its path isn't here) while the file it is writing has
+    .!qB after the name. None for anything else: another client, a finished torrent or one whose progress isn't known,
+    a path that is here (a broken symlink too), or a .!qB that is no regular file"""
+    prog = t.get("progress")
+    if id_kind(tid(t)) != "qbit" or isinstance(prog, bool) or not isinstance(prog, (int, float)) or prog >= 1:
+        return None
+    lp = _xseed_state(snap)["local"].get(str(t.get("hash") or "").lower())
+    if not lp or lp.endswith(PARTIAL_EXT) or os.path.lexists(lp):
+        return None
+    fp = lp + PARTIAL_EXT
+    return fp if os.path.isfile(fp) and not os.path.islink(fp) else None
+
+
+def _partial_place_reason(lp, fp, snap):
+    """why an unfinished file (fp, its finished name lp) may not go with its torrent because of where it is: a Usenet
+    download folder, or a folder that isn't a known torrent folder (qBittorrent's save paths, torrent_roots), both with
+    symlinks resolved. "" when its place is fine"""
+    # a Usenet client's own folders too, unless the torrents' path_map points at the same mount (then it is the whole
+    # share, and says nothing about one folder; a usenet folder inside it is refused by its name all the same)
+    maps = [os.path.normpath(str(v)) for pm in (snap.get("path_maps") or {}).values() for v in (pm or {}).values()]
+    forbid = [x for x in (os.path.normpath(str(r)) for r in snap.get("usenet_roots") or [])
+              if not any(_path_under(m, x) for m in maps)]
+    forbid += [os.path.realpath(x) for x in forbid]
+    for p in (lp, fp, os.path.realpath(lp), os.path.realpath(fp)):
+        if usenet_forbidden(p, forbid):
+            return "its unfinished file is in a Usenet folder"
+    roots = _xseed_state(snap)["roots"]
+    if not any(_path_under(fp, r) for r in roots) or \
+            not any(_path_under(os.path.realpath(fp), os.path.realpath(r)) for r in roots):
+        return "its unfinished file isn't in a known torrent download folder"
+    return ""
+
+
+def removal_shared_reason(t, snap):
+    """shared_payload_reason for the two removals that may take a torrent's files with it (Remove… on Queue, and queue
+    cleaning): the same, and an unfinished single-file torrent with only its .!qB file on disk is checked by that file
+    (_partial_payload), with every check of the finished one and its place (_partial_place_reason). The category
+    change and the torrent buttons (qbit_files_ok) keep using shared_payload_reason: nothing changes for them"""
+    fp = _partial_payload(t, snap)
+    if not fp:
+        return shared_payload_reason(t, snap)
+    return _partial_place_reason(fp[:-len(PARTIAL_EXT)], fp, snap) or shared_payload_reason(t, snap, partial=fp)
+
+
+def shared_payload_reason(t, snap, partial=None):
     """"" when the torrent's payload is known not to be shared with another torrent; else why it stays in the
     client. Fails closed: a path the client doesn't give, no path_map for its client, files not readable here, a
-    torrent folder that couldn't be walked or a torrent outside the path_map all mean "can't tell", so it stays."""
+    torrent folder that couldn't be walked or a torrent outside the path_map all mean "can't tell", so it stays.
+    partial: removal_shared_reason's unfinished file, checked in place of the finished one that isn't here yet; both
+    names are looked for in the other torrents' paths and in every symlink"""
     st = _xseed_state(snap)
     h = str(t.get("hash") or "").lower()
     kind = t.get("client_kind") or "qbit"
@@ -1808,12 +1859,12 @@ def shared_payload_reason(t, snap):
     lp = st["local"].get(h) or _local_payload(t, pm)
     if not lp:
         return f"its path is outside {pmn}, so a hardlinked cross-seed can't be ruled out"
-    if not os.path.exists(lp):
+    if not os.path.exists(partial or lp):
         # R22-04: the reason fills a narrow State cell on Queue: no path in it (a long path made the row 566 px tall)
         return "its files aren't readable here, so a hardlinked cross-seed can't be ruled out"
-    if os.path.islink(lp):
+    if os.path.islink(lp) or (partial and os.path.islink(partial)):
         return f"its payload here is a symlink ({lp}), so what it shares can't be ruled out"
-    others = _local_sharers(h, lp, st)
+    others = _local_sharers(h, lp, st) | (_local_sharers(h, partial, st) if partial else set())
     if others:
         return f"cross-seeded: {_xs_names(others, snap)} use{'s' if len(others) == 1 else ''} the same files here"
     others = [x for x in st["unmapped"] if x != h]
@@ -1822,21 +1873,23 @@ def shared_payload_reason(t, snap):
     idx, why = _xseed_index(st)
     if idx is None:
         return f"cross-seed check incomplete ({why})"
-    files = _payload_files(lp)
+    files = _payload_files(partial or lp)
     if files is None:
         return "its files could not all be read, so a hardlinked cross-seed can't be ruled out"
     for p, s in files:
         if s.st_nlink < 2:
             continue
         for o in idx.get((s.st_dev, s.st_ino), ()):
-            if not _path_under(o, lp):
+            if not _path_under(o, partial or lp):
                 owner = _owner_of(o, st)
                 return "cross-seeded: hardlinked with " + (_xs_names({owner}, snap) if owner and owner != h else o)
-    real = os.path.realpath(lp)
+        if partial:                             # no arr imports an unfinished file: its other link is somebody's
+            return "its unfinished file has a second hardlink outside the torrent folders"
+    reals = [os.path.realpath(x) for x in (lp, partial) if x]
     for link, target in getattr(idx, "links", ()):
         if _path_under(link, lp):
             continue                            # a link inside this payload itself
-        if _path_under(target, real) or _path_under(real, target):
+        if any(_path_under(target, real) or _path_under(real, target) for real in reals):
             owner = _owner_of(link, st)
             return "cross-seeded: symlinked from " + (_xs_names({owner}, snap) if owner and owner != h else link)
     return ""

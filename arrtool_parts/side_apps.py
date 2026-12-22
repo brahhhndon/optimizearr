@@ -292,7 +292,7 @@ def cmd_act_send(model, args):
     _ActJournal.current_item = args.item if _plain_int(getattr(args, "item", None)) and cfg else None
     out = act_print                    # one JSON line, every string in it redacted
     jpath = state_path(model, "journals", f"actions-{now():%Y%m%d}.jsonl")
-    if getattr(args, "preview", False) and do not in PREVIEW_ACTIONS + ("delete-file",):
+    if getattr(args, "preview", False) and do not in PREVIEW_ACTIONS + ("delete-file", "queue-remove"):
         die(f"--preview is for {', '.join(PREVIEW_ACTIONS)} only")
     bulk_why = bulk_act_refusal(do, getattr(args, "bulk", None))
     if bulk_why or (getattr(args, "bulk", None) is not None and getattr(args, "preview", False)):
@@ -524,6 +524,9 @@ def cmd_act_send(model, args):
         # cross-seeds: a torrent whose files another torrent shares stays in the client and
         # only the arr's queue record goes; so does one whose client can't be read (fail safe)
         torrent, keep, from_client = queue_remove_keep(model, found, q, n)
+        if from_client and getattr(args, "keep_torrent", False):
+            # 1.1.3 (B-07): the confirm page said it stays in the client; it could go now, but nobody said yes to that
+            keep, from_client = QUEUE_REMOVE_KEPT_AS_SAID, False
         bl = bool(args.blocklist) and torrent
         not_bl = ""
         if bl and keep:
@@ -532,6 +535,13 @@ def cmd_act_send(model, args):
             if rf is not False:
                 bl, not_bl = False, ("; not blocklisted (Radarr/Sonarr's Remove Failed would delete it from the client)"
                                      if rf else "; not blocklisted (the client's Remove Failed setting is unknown)")
+        if getattr(args, "preview", False):
+            # 1.1.3 (B-07): the confirm page's facts, from the same checks the removal makes; nothing journaled or sent
+            return out(ok=True, preview={"protocol": str(q.get("protocol") or "unknown")[:20],
+                                         "release": str(q.get("title") or "?")[:160],
+                                         "client": str(q.get("downloadClient") or "")[:100],
+                                         "keep": keep or None, "from_client": from_client, "blocklist": bl,
+                                         "not_blocklisted": not_bl.lstrip("; ") or None})
         if from_client and not getattr(args, "understood", False):
             # 8a (2026-12-21): the red confirm's tick box; the service checks it too. Nothing is journaled or sent
             die(QUEUE_REMOVE_FILES_UNTICKED)

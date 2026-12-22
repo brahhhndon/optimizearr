@@ -171,6 +171,51 @@ class Act(SC.Act):
             self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3, understood=True)
         self.assertEqual(deletes(c), [KEEP.replace("removeFromClient=false", "removeFromClient=true")])
 
+    KEPT = "cross-seeded: B uses the same files"
+
+    def act_remove(self, why, rf=None, **kw):
+        """queue-remove with the shared check answering why and Remove Failed rf -> (result, the DELETEs)"""
+        c = arr(["torrent"])
+        snap = {"configured": True, "ok": True, "label": "qBittorrent", "torrents": {"abcdef": {"hash": "abcdef"}}}
+        with mock.patch.object(T, "qbit_snapshot", lambda *a, **k: snap), \
+                mock.patch.object(T, "shared_payload_reason", lambda t, s: why), \
+                mock.patch.object(T, "act_remove_failed", lambda cli, n: rf), \
+                mock.patch.object(T, "queue_id_owners", lambda m, cl: {"abcdef": {"kr"}}):
+            res = self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3, **kw)
+        self.assertEqual([x for x in c.sent if x[0] not in ("GET", "DELETE")], [])
+        return res, deletes(c)
+
+    def test_the_dry_run_says_what_the_removal_will_do(self):
+        """1.1.3 (B-07): the same checks, only reads; the plan it shows is what the removal then does"""
+        for why, rf, bl, want in (("", None, False, (None, True, False)), ("", None, True, (None, True, True)),
+                                  (self.KEPT, None, False, (self.KEPT, False, False)),
+                                  (self.KEPT, True, True, (self.KEPT, False, False)),
+                                  (self.KEPT, None, True, (self.KEPT, False, False)),
+                                  (self.KEPT, False, True, (self.KEPT, False, True))):
+            with self.subTest(why=why, rf=rf, bl=bl):
+                res, sent = self.act_remove(why, rf, blocklist=bl, preview=True)
+                p = res["preview"]
+                self.assertEqual((p["keep"], p["from_client"], p["blocklist"]), want)
+                self.assertEqual(bool(p["not_blocklisted"]), bl and not want[2])
+                self.assertEqual(sent, [])
+                self.assertFalse(os.path.isdir(os.path.join(self.tmp, "journals")) and self.journal())
+        for why, rf, bl in (("", None, True), (self.KEPT, True, True), (self.KEPT, False, True)):
+            p = self.act_remove(why, rf, blocklist=bl, preview=True)[0]["preview"]
+            _, sent = self.act_remove(why, rf, blocklist=bl, understood=True)
+            self.assertIn(f"removeFromClient={'true' if p['from_client'] else 'false'}&blocklist="
+                          f"{'true' if p['blocklist'] else 'false'}", sent[0])
+
+    def test_said_to_stay_it_stays_even_when_it_could_go_now(self):
+        res, sent = self.act_remove("", keep_torrent=True, understood=True)
+        self.assertEqual(sent, [KEEP])
+        self.assertIn(T.QUEUE_REMOVE_KEPT_AS_SAID, res["message"])
+        _, sent = self.act_remove("", True, keep_torrent=True, blocklist=True)       # Remove Failed on: no blocklist
+        self.assertEqual(sent, [KEEP])
+
+    def test_said_to_go_it_still_stays_when_shared_by_then(self):
+        _, sent = self.act_remove(self.KEPT, understood=True)
+        self.assertEqual(sent, [KEEP])
+
     def test_a_usenet_remove_needs_no_tick(self):
         c = arr(["usenet"])
         self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3)
@@ -250,6 +295,8 @@ class Page(SC.Page):
         self.queue_report("torrent")
         f = {"do": "queue-remove", "instance": "kr", "item": "12", "queue": "7", "title": "CleanTree"}
         page = self.req("POST", "/act", self.html(ck), dict(f, back="/queue"))[1].decode()
+        self.assertEqual([a[-1] for a in self.ran], ["--preview"])          # 1.1.3 (B-07): the confirm's dry run
+        self.ran.clear()
         self.assertIn("class='dlg dlg-bad'", page)
         self.assertIn("name=understood value=1 required", page)
         self.assertIn(S._e(S.QUEUE_REMOVE_FILES_UNDERSTOOD), page)
@@ -265,6 +312,62 @@ class Page(SC.Page):
         self.svc.act_at.clear()
         self.svc.act(f)
         self.assertNotIn("--understood", self.ran[-1])
+
+    def confirm(self, plan, **kw):
+        self.start()
+        ck = self.set_password()
+        self.queue_report("torrent")
+        self.fake_runner({"ok": True, "preview": dict({"protocol": "torrent", "release": "CleanTree.2020", "client": "qb",
+                                                       "keep": None, "from_client": True, "blocklist": False,
+                                                       "not_blocklisted": None}, **plan)})
+        f = dict({"do": "queue-remove", "instance": "kr", "item": "12", "queue": "7", "title": "CleanTree"}, **kw)
+        return f, self.req("POST", "/act", self.html(ck), dict(f, back="/queue", keep="1"))[1].decode(), ck
+
+    def test_a_torrent_that_stays_gets_an_amber_confirm_with_the_reason(self):
+        """1.1.3 (B-07)"""
+        why = "its files aren't readable here, so a hardlinked cross-seed can't be ruled out"
+        f, page, ck = self.confirm({"keep": why, "from_client": False})
+        self.assertIn("class='dlg dlg-warn'", page)
+        self.assertNotIn("name=understood", page)
+        self.assertIn(S._e(why), page)
+        self.assertIn("name='keep' value='1'", page)
+        self.assertNotIn("delete its", page)
+        self.assertIn("remove it in qb itself", page)
+        self.fake_runner({"ok": True, "message": "kr: removed"})
+        self.assertEqual(self.req("POST", "/act", self.html(ck), dict(f, back="/queue", keep="1", confirmed="1"))[0], 303)
+        self.assertIn("--keep-torrent", self.ran[-1])
+        self.assertNotIn("--understood", self.ran[-1])
+        self.assertIn("the torrent stays", self.req("GET", "/queue", ck)[1].decode())
+
+    def test_kept_and_blocklist(self):
+        _, page, _ = self.confirm({"keep": "cross-seeded: B", "from_client": False, "blocklist": True}, blocklist="1")
+        self.assertIn("class='dlg dlg-warn'", page)
+        self.assertIn("The release is blocklisted", page)
+
+    def test_kept_and_not_blocklistable_says_why(self):
+        _, page, _ = self.confirm({"keep": "cross-seeded: B", "from_client": False, "not_blocklisted":
+                                   "not blocklisted (Radarr/Sonarr's Remove Failed would delete it from the client)"},
+                                  blocklist="1")
+        self.assertIn(S._e("It can't be blocklisted here: Radarr/Sonarr's Remove Failed would delete it from the client."
+                           ).replace("It can&#x27;t", "It can't"), page)
+        self.assertNotIn("The release is blocklisted", page)
+
+    def test_files_that_go_stay_red_and_a_form_cannot_say_keep(self):
+        _, page, _ = self.confirm({})
+        self.assertIn("class='dlg dlg-bad'", page)
+        self.assertIn("name=understood value=1 required", page)
+        self.assertNotIn("name='keep'", page)                               # only the dry run sets it
+
+    def test_no_dry_run_says_it_could_not_be_checked(self):
+        self.start()
+        ck = self.set_password()
+        self.queue_report("torrent")
+        self.fake_runner({"ok": False}, rc=2)
+        f = {"do": "queue-remove", "instance": "kr", "item": "12", "queue": "7", "title": "CleanTree"}
+        page = self.req("POST", "/act", self.html(ck), dict(f, back="/queue"))[1].decode()
+        self.assertIn("class='dlg dlg-bad'", page)
+        self.assertIn("couldn't be checked just now", page.replace("&#x27;", "'"))
+        self.assertIn("name=understood value=1 required", page)
 
 
 class LeavingSoonDeleteOn(unittest.TestCase):

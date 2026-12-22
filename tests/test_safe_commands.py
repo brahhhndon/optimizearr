@@ -542,7 +542,8 @@ class PageConfirm(Page):
         page = self.req("POST", "/act", self.html(ck), form)[1].decode()
         self.assertIn(S.QUEUE_REMOVE_LABEL["usenet"], page)
         self.assertNotIn(S.QUEUE_REMOVE_LABEL["torrent"], page)
-        self.assertEqual(self.ran, [])                                     # the confirm pages sent nothing
+        # the confirm pages sent nothing: only the torrent's dry run, which reads (1.1.3, B-07); Usenet needs none
+        self.assertEqual([a[-1] for a in self.ran], ["--preview"])
 
     def test_import_shows_the_dry_run_and_never_on_protect(self):
         self.start()

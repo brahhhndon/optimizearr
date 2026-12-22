@@ -469,6 +469,55 @@ FIX_WHAT = {   # do -> (what happens, what stays) in words
                    "The proxy's tags, timeout and every other setting, and the indexers themselves."),
 }
 
+# 1.1.3 (U2-02): the same for the Undo of one ({after}: the value put back): what the undo does, never the fix again.
+# delay-protocol isn't here: its button names the protocol each time, so its words fit the change and its undo
+FIX_UNDO_WHAT = {
+    "indexer-disable": ("Prowlarr searches this indexer again and sends it to Radarr and Sonarr again.",
+                        "Its other settings, and every other indexer."),
+    "indexer-priority": ("Radarr and Sonarr choose between this indexer and the others by its old priority again. A "
+                         "lower number is tried first.", "The indexer stays as it is, with all its other settings."),
+    "indexer-reject-blocklisted": ("Radarr/Sonarr stops checking a torrent against its blocklist before it sends it "
+                                   "to the download client. A release you blocked can come back under another name.",
+                                   "Everything else in the library's indexer settings, and the blocklist itself."),
+    "mm-propers": ("Radarr/Sonarr handles Propers and Repacks by its old setting again ({after}), not by "
+                   "Optimizearr's scores alone.", "Every other media management setting."),
+    "mm-episode-title": ("Sonarr goes back to its old rule for episodes whose title isn't known yet ({after}). A "
+                         "season pack may wait for its titles before it is imported.",
+                         "Every other media management setting."),
+    "cutoff-score": ("Radarr/Sonarr keeps upgrading a title until its file scores {after} again. If no release can "
+                     "score that much, it never stops looking.",
+                     "The profile's formats, scores, qualities and every other setting."),
+    "proxy-host": ("Prowlarr sends the searches of the indexers this proxy serves (by its tags) to the old Host "
+                   "again, not through this container's Cloudflare cache.",
+                   "The proxy's tags, timeout and every other setting, and the indexers themselves."),
+}
+FIX_UNDO_AGAIN = "press the fix's own button again if you change your mind. The setting is read again from the app " \
+                 "before it is changed and after."
+
+
+def fix_is_undo(f, p):
+    """whether a fix confirm is an Undo of one: the form carries the old value to put back, or the new value isn't
+    the one the fix sets (fix_parts' heading and fix_confirm_text's three lines use this one test)"""
+    do = f.get("do")
+    if do not in FIX_UNDO_WHAT:
+        return False
+    if str(f.get("value") or ""):
+        return True
+    rows = [r for r in p.get("rows") or [] if isinstance(r, dict)]
+    spec = arrtool.FIX_FIELD_ACTIONS.get(do)
+    return bool(spec and rows and rows[0].get("after") != spec[2])
+
+
+def fix_what_words(f, p):
+    """(what happens, what stays) of a fix confirm: the fix's words, or its undo's (fix_is_undo)"""
+    do = f.get("do")
+    if not fix_is_undo(f, p):
+        return FIX_WHAT[do]
+    rows = [r for r in p.get("rows") or [] if isinstance(r, dict)]
+    after = _fix_words(rows[0].get("after")) if rows else "the old value"
+    does, keeps = FIX_UNDO_WHAT[do]
+    return does.format(after=after), keeps
+
 
 def fix_parts(f, p):
     """an Apps fix button's heading and button words, built from the action and the preview's rows (arrtool's own
@@ -482,7 +531,7 @@ def fix_parts(f, p):
         return f"Test {what} in {where} again?", FIX_CONFIRM_LABEL.get(do, "Confirm")
     if do in arrtool.FIX_COMPUTED_ACTIONS and rows:
         name, lib = _e(rows[0].get("name")), _e(f.get("instance") or "the library")
-        undo = bool(str(f.get("value") or ""))
+        undo = fix_is_undo(f, p)
         if do == "proxy-host":
             if undo:
                 return f"Put {name}'s old Host back in Prowlarr?", "Put the old host back"
@@ -494,7 +543,7 @@ def fix_parts(f, p):
     if not spec or not rows:
         return _e(p.get("title") or do), FIX_CONFIRM_LABEL.get(do, "Confirm")
     after = rows[0].get("after")
-    undo = after != spec[2] and do != "delay-protocol"
+    undo = fix_is_undo(f, p)
     name, lib = _e(rows[0].get("name")), _e(f.get("instance") or "the library")
     if undo:
         was = _e(_fix_words(after))
@@ -562,11 +611,11 @@ def fix_confirm_text(f, p):
     if do in arrtool.FIX_COMPUTED_ACTIONS:
         _app, field_, words_ = arrtool.FIX_COMPUTED_ACTIONS[do]
         detail += f". Setting: {_e(words_)} (<code>{_e(field_)}</code>)"
-        does, keeps = FIX_WHAT[do]
-        undo_ = (f"Apps → {FIX_CHANGED_LINK} puts the old value back"
+        does, keeps = fix_what_words(f, p)
+        undo_ = _e(FIX_UNDO_AGAIN) if fix_is_undo(f, p) else (f"Apps → {FIX_CHANGED_LINK} puts the old value back"
                  + (" (Put the old host back…)" if do == "proxy-host" else "")
                  + ". It is read again from the app before it is changed and after.")
-        if do == "proxy-host":
+        if do == "proxy-host" and not fix_is_undo(f, p):
             detail += (". Prowlarr's own Test of the new Host ran before this page (it saves nothing) and runs again "
                        "right before the change. The Undo puts the old Host back without a test")
         return confirm_text("".join(out), does=_e(does), keeps=_e(keeps), undo=undo_,
@@ -574,10 +623,11 @@ def fix_confirm_text(f, p):
                                             "value, never the record.")
     if do in arrtool.FIX_FIELD_ACTIONS:
         detail += f". Setting: {_e(arrtool.FIX_FIELD_ACTIONS[do][4])} (<code>{_e(arrtool.FIX_FIELD_ACTIONS[do][1])}</code>)"
-        does, keeps = FIX_WHAT[do]
+        does, keeps = fix_what_words(f, p)
         return confirm_text("".join(out), does=_e(does), keeps=_e(keeps),
-                            undo=f"Apps → {FIX_CHANGED_LINK} puts the old value back. It is read again from the "
-                                 "app before it is changed and after.",
+                            undo=_e(FIX_UNDO_AGAIN) if fix_is_undo(f, p) else
+                            f"Apps → {FIX_CHANGED_LINK} puts the old value back. It is read again from the "
+                            "app before it is changed and after.",
                             detail=detail + ". Recorded in the Activity log first: the setting, its old and new "
                                             "value, never the record.")
     if do == "indexer-suggested":
