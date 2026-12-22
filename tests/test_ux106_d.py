@@ -65,7 +65,7 @@ class H6DiskNote(unittest.TestCase):
         # library's line names it (several libraries: their names, each one's reason folded under them)
         # review 7 (12): a statement, then its reason as its own sentence
         self.assertIn("<p class=mut><b><bdi class=libn>sonarr-4k</bdi> rows have no Stage: Efficient button.</b> "
-                      "<bdi class=libn>sonarr-4k</bdi> is a 4K library", h)
+                      "Nothing to stage here: <bdi class=libn>sonarr-4k</bdi> is a 4K library", h)
         self.assertNotIn("No row here has a Stage: Efficient button", h)
         libs = {"radarr-4k": {"app": "radarr", "mode": "tiered"}, "sonarr-4k": {"app": "sonarr", "mode": "tiered"}}
         f = S.efficient_missing_html(["radarr-4k", "sonarr-4k"], libs, {})

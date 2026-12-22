@@ -78,6 +78,12 @@ class R1UnderTheLine(Page):
         self.assertEqual(S.ladder_staged_drops(self.svc, self.svc.load_model(), self.staged()), [])
         self.assertNotIn("Careful:", self.req("GET", "/ladder?lib=sonarr")[1].decode())
 
+    def test_a_long_move_is_said_whole(self):
+        """three ranks trading places made a line over 200 characters, cut in the middle of a rank's name"""
+        words = "radarr: " + ", ".join(f"x265 Tier {n} (Group One, Group Two, Group Three) moved" for n in range(9)) + " END"
+        h = S._ladder_staged({"library": "radarr", "edits": [(0, "radarr", words, "")]})
+        self.assertIn("(Group One, Group Two, Group Three) moved END</span>", h)
+
     def test_words_and_counts(self):
         x = {"lib": "tv", "cf": "x265 A", "key": "a", "name": "x265 A", "was": 5000, "now": 4500, "until": 4700,
              "profiles": ["1080p"], "keeps": False, "tie": None}

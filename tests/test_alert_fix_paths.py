@@ -64,7 +64,7 @@ class IndexerHealth(Auth):
         self.assertEqual(S.apps_look(rep, {})[2], 1)
         h = S.render_fleet(rep)
         self.assertNotIn("<a href='/indexers#health'>Indexers</a></td>", h)
-        self.assertIn("<a class=warn href='/indexers#health'>1 indexer to look at</a>", h)
+        self.assertIn("<a class='warn nw' href='/indexers#health'>1 indexer to look at</a>", h)
 
 
 class StoredTwice(D.HttpBase):

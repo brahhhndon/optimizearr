@@ -17,7 +17,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
-from _bigdemo import REAL_CONNECT, M, S, big_demo, get, text  # noqa: E402
+from _bigdemo import REAL_CONNECT, M, S, big_demo, get, plain_names, text  # noqa: E402
 from test_demo_hermetic import LINT_EXTRA, PAGES  # noqa: E402
 from _csscheck import first_number  # noqa: E402
 
@@ -321,7 +321,7 @@ class ReadOnlyLibrariesSaid(unittest.TestCase):
         # what, the names as chips, then each fact a line (1.0.10: never one sentence)
         self.assertIn("4 libraries are set to Read only and left out:", t)
         for n in READ_ONLY:
-            self.assertIn(f"<li><span class=chip>{n}</span></li>", page)
+            self.assertIn(f"<li><span class=chip><bdi class=libn>{n}</bdi></span></li>", page)
         self.assertIn("Optimizearr never changes their formats, profiles or scores.", t)
         self.assertIn("To have Optimizearr manage one, change its type from Read only on Settings → Libraries", t)
         # nothing to apply: no table, so the count is the fold's name in step 2 (the note inside it)
@@ -329,7 +329,7 @@ class ReadOnlyLibrariesSaid(unittest.TestCase):
         self.assertNotIn("read-only librar", t)
         self.assertEqual(page.count("id=readonly"), 1)
         for n in READ_ONLY:                                     # and the plan's libraries leave them out
-            self.assertNotIn(f"<b>{n}</b> · ", page)
+            self.assertNotIn(f"<b>{n}</b> · ", plain_names(page))
 
     def test_apps_says_the_same_about_its_count(self):
         _, page = get(APPLIED.port, "/apps")
@@ -340,7 +340,7 @@ class ReadOnlyLibrariesSaid(unittest.TestCase):
         self.assertIn("The fix buttons on this page still work on them (each asks first).", t)
         # the names are chips (a list), not a sentence
         for n in ("radarr-4k", "radarr-docs", "sonarr-4k", "sonarr-kids"):
-            self.assertIn(f"<li><span class=chip>{n}</span></li>", page)
+            self.assertIn(f"<li><span class=chip><bdi class=libn>{n}</bdi></span></li>", page)
         # the fix buttons write to these libraries too: the line never says they aren't written
         note = text(re.search(r"<div class=sc-block id=readonly-count>.*?</div>", page, re.S).group(0))
         self.assertNotIn("never changed", note)

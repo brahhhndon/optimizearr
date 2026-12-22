@@ -231,7 +231,7 @@ class LibraryRefusals(Served):
         page = self.req("GET", h["Location"].partition("#")[0], self.ck)[1].decode()
         self.assertIn("<details class=hfold open><summary>Remove a library", page)
         row = page[page.index("id='rmlib-sonarr-kids'"):]
-        self.assertIn("<p class=bad>sonarr-kids is still named in", row[:row.index("</tr>")])
+        self.assertIn("<p class=bad><bdi class=libn>sonarr-kids</bdi> is still named in", row[:row.index("</tr>")])
         self.assertIn("sonarr-kids", self.file()["instances"])
 
     def test_the_remove_confirm_cancel_goes_back_to_the_row(self):
@@ -484,7 +484,7 @@ class BigDemo(unittest.TestCase):
     def test_look_for_apps_counts_only_answers(self):
         st, page = get(DEMO.port, "/settings?tab=integrations&detect=1")
         self.assertEqual(st, 200)
-        panel = page[page.index("<div class=findpanel>"):]
+        panel = page[page.index("<div class=findpanel"):]
         panel = panel[:panel.index("</div>")]
         self.assertIn("<h3>Look for apps on this server</h3>", panel)
         self.assertIn("1 app found, not set up yet", panel)

@@ -395,8 +395,8 @@ class Pages(CH.Base):
         self.assertEqual(self.svc.pending_edits(), [])
         prev = h.split("id=lprev", 1)[1].split("</section>", 1)[0]
         self.assertIn("<li>sonarr: ", prev)
-        self.assertIn("<li>sonarr-4k: Language guards only", prev)
-        self.assertIn("<li>radarr-4k: Read only", prev)
+        self.assertIn("<li><bdi class=libn>sonarr-4k</bdi>: Language guards only", prev)
+        self.assertIn("<li><bdi class=libn>radarr-4k</bdi>: Read only", prev)
         self.assertIn("name='every' value='1'", prev)
 
 

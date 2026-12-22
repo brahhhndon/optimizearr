@@ -1377,7 +1377,7 @@ def _ladder_staged(v):
             w = re.sub(r" \((?:[a-z_, ]*)?(?:instances|overlay|rank-moves)\.json\)\s*\Z", "", str(words))
             if inst and w.startswith(inst + ": "):
                 w = w[len(inst) + 2:]
-            out.append(f"<li><span>{_e(w[:200])}</span>"
+            out.append(f"<li><span>{_e(w)}</span>"
                        + post_form("/changes/remove", dict({"index": i, "back": LADDER_BACK, "lib": lib or ""},
                                                            **({"digest": dg} if dg else {})), "Unstage",
                                    "small", aria=f"Unstage: {w[:80]}") + "</li>")

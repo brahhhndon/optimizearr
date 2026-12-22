@@ -1478,9 +1478,10 @@ The jobs in detail:
   Both choices are in the address, so a sorted or filtered list can be linked to; anything else in the address is
   ignored.
 - **Run checks now** (a card above the jobs) lists the checks that are new or out of date under its buttons, each with
-  its reason on one line; more than five are a closed fold, and a reason they all share is said once. After an update it has
-  the update bar's button, **Run new and out of date checks (N)**, with the same checks and count as Status; otherwise **Run all out of date (N)**. **Run all checks (N)** sits beside
-  it. Run all out of date queues every check that only reads whose result is from before the update or the last Apply, or
+  its reason on one line; more than five are a closed fold, and a reason they all share is said once. After an update
+  it has the update bar's button, **Run new and out of date checks (N)**, with the same checks and count as Status;
+  otherwise **Run all out of date (N)**. **Run all checks (N)** sits beside it.
+  Run all out of date queues every check that only reads whose result is from before the update or the last Apply, or
   stopped on a setting saved since; Run all checks queues every check that only reads and is on, with a rough
   time from their last runs. No confirm page (nothing changes),
   and the banner names each job queued. Jobs already queued or running, or started from the page in the last two

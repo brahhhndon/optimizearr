@@ -133,8 +133,11 @@ class ByArrtool(Base):
         ts = [threading.Thread(target=lambda m=m: got.append(self.svc.what_if(*m)["of"])) for m in MOVES[:3]]
         for t in ts:
             t.start()
-        for _ in range(200):
-            if going[0]:
+        # all three are in the line (one going, two waiting for its turn) before the short wait is set: a thread that
+        # reached the line later on a busy machine took the short wait itself, and was turned away
+        line = self.svc.whatif_slots._cond._waiters
+        for _ in range(500):
+            if going[0] and len(line) == 2:
                 break
             threading.Event().wait(0.02)
         self.assertIn("What if", self.svc.busy_now())                                  # the slow-page log names it

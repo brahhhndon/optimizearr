@@ -145,7 +145,7 @@ class MediaServers(unittest.TestCase):
         """system-16: an amber +478 with no legend; "0 items" beside 88 skipped; a second list of the sections"""
         h = S.render_plex(self.D)
         self.assertIn("<th>fed by</th>", h)
-        self.assertIn("<td>sonarr-reality</td>", h)
+        self.assertIn("<td data-label='Fed by'><div class=v>sonarr-reality</div></td>", h)
         self.assertNotIn("Sections and the libraries that feed them", h)
         self.assertIn("<span class='pill p-mut' title='478 remembered dates for items no longer here", h)
         self.assertNotIn("pill p-warn", h[h.index("<h2>Snapshot</h2>"):h.index("</table>")])
@@ -157,6 +157,7 @@ class MediaServers(unittest.TestCase):
     def test_without_the_last_run_the_table_has_no_feeds_column(self):
         h = S.render_plex(dict(self.D, last_run=None))
         self.assertNotIn("<th>fed by</th>", h)
+        self.assertNotIn("data-label='Fed by'", h)
 
 
 if __name__ == "__main__":

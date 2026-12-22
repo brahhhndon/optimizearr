@@ -76,7 +76,7 @@ class Keys(SCF.Base):
         page = self.req("POST", S.CONFIG_POST, self.html(self.ck),
                         {"section": "instance_remove", "instance": "radarr-archive"})[1].decode()
         lead = page.split("<p>What changes:</p>")[1].split("</ul>")[0]
-        self.assertIn("radarr-archive: taken out of Optimizearr&#x27;s config", lead)
+        self.assertIn("<bdi class=libn>radarr-archive</bdi>: taken out of Optimizearr&#x27;s config", lead)
         self.assertNotIn("not set (default)", lead)
         self.assertIn("instances.radarr-archive", page)                         # the keys stay in Details
 

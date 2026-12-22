@@ -149,7 +149,7 @@ class ErrorTail(unittest.TestCase):
     def test_broken_fix(self):
         # 1.1.2 (R04-1): To fix's Broken now is Status' own row: the name said once
         h = page("/fix", "broken")
-        self.assertIn("<b>sonarr-4k refused its key</b>. Or a proxy in front of it wants its own login.", h)
+        self.assertIn("<b><bdi class=libn>sonarr-4k</bdi> refused its key</b>. Or a proxy in front of it wants its own login.", h)
         self.assertNotIn("sonarr-4k · sonarr-4k", h)
         self.assertEqual(set(S.ERROR_TAIL_ALONE), {"key", "login"})
 
@@ -178,7 +178,8 @@ class EfficientMissing(unittest.TestCase):
 
     def test_demo(self):
         h = page("/storage")
-        self.assertIn("<b>sonarr-4k rows have no Stage: Efficient button.</b> sonarr-4k is a 4K library", h)
+        self.assertIn("<b><bdi class=libn>sonarr-4k</bdi> rows have no Stage: Efficient button.</b> Nothing to stage here: "
+                      "<bdi class=libn>sonarr-4k</bdi> is a 4K library", h)
         self.assertNotIn("Why sonarr-4k rows", h)
 
 

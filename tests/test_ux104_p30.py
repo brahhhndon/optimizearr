@@ -95,7 +95,7 @@ class PlaceholderWalk(unittest.TestCase):
         st, page = get(DEMOS["big"].port, "/settings?tab=notifications")
         self.assertIn("Optimizearr makes the name (DISCORD_URL, NTFY_TOKEN, ...)", page)
         st, page = get(DEMOS["plain"].port, "/wizard?step=2")
-        self.assertIn("<span class=fhelp>e.g. radarr-4k</span>", page)                 # Round 26 J5
+        self.assertIn("<span class=fhelp>e.g. <bdi class=libn>radarr-4k</bdi></span>", page)                 # Round 26 J5
 
     def test_general_host_names_are_folded(self):
         h = S.render_config_tab("general", {"allowed_hosts": []}, True)
@@ -313,7 +313,7 @@ class LibrariesTab(unittest.TestCase):
     def test_examples_are_lines_under_the_field(self):
         for demo in DEMOS.values():
             page = get(demo.port, "/settings?tab=libraries")[1]
-            self.assertIn("<span class=fhelp>e.g. radarr-4k</span>", page)
+            self.assertIn("<span class=fhelp>e.g. <bdi class=libn>radarr-4k</bdi></span>", page)
             self.assertNotIn("placeholder='other names'", page)
             self.assertNotIn("placeholder='http://host:port'", page)
 

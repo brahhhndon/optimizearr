@@ -168,9 +168,14 @@ def get(port, path, data=None):
         return e.code, e.read().decode(errors="replace")
 
 
+def plain_names(page):
+    """the page without the <bdi class=libn> a hyphened library name is kept whole in (lib_names_html)"""
+    return re.sub(r"<bdi class=libn>([^<]*)</bdi>", r"\1", page or "")
+
+
 def text(page):
     """a page's text as a person reads it: styles and tags taken out, entities read, spaces squeezed"""
-    t = re.sub(r"<(style|script)\b.*?</\1>", " ", page or "", flags=re.S | re.I)
+    t = re.sub(r"<(style|script)\b.*?</\1>", " ", plain_names(page), flags=re.S | re.I)
     # a line-break chance and the span that keeps a -GROUP whole are no space to a reader
     t = re.sub(r"<span class=nwg>([^<]*)</span>", r"\1", t.replace("<wbr>", ""))
     t = re.sub(r"<[^>]+>", " ", t)
