@@ -292,7 +292,7 @@ A few things work the same on every page:
   the tiles shows only when it says more than that line: the upgrade search's warning, or a library that is gone or
   can't be read. Counts never split from their words, even on a phone.
 - **The list:** one ordered list under the verdict: Broken now (its rows and their buttons), the amber stops that
-  worked, then a **Plan and apply** step (under *After that*, or *Next step* when nothing else is listed) when changes
+  worked, then a **Plan and apply** step (under *After that*, or *Next step* when nothing comes first) when changes
   are staged or a plan is waiting to be read and applied. The Problems areas and the To decide lists are To fix's own
   (1.1.2, the owner's call: the verdict's links lead there).
   **Last night** in the toolbar shows what ran and changed between 20:00 and 08:00.

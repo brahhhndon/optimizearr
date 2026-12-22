@@ -2524,13 +2524,13 @@ def needs_you_html(st, hide=False):
         items += old_lists_html(counts.get("old"))
     if waiting and not staged:
         # the wizard's first plan (or any plan made and not applied) is the step the About text names
-        items.append(f"<li class=th>{'After that' if items else 'Next step'}</li><li class=step><span class=tdw>"
+        items.append(f"<li class=th>{'After that' if items or lead else 'Next step'}</li><li class=step><span class=tdw>"
                      "<b>Plan and apply</b>: the plan "
                      f"({plural(waiting, 'change')}) is ready to read.<span class=ln>Nothing is changed until Apply is "
                      f"pressed and confirmed.</span></span><span class=tda><a class='{pri}' href='/changes#plan'>Read the plan →</a>"
                      "</span></li>")
     if staged:
-        items.append(f"<li class=th>{'After that' if items else 'Next step'}</li><li class=step><span class=tdw>"
+        items.append(f"<li class=th>{'After that' if items or lead else 'Next step'}</li><li class=step><span class=tdw>"
                      "<b>Plan and apply</b> the "
                      f"{plural(staged, 'staged change')}{step_update_words(st)}.<span class=ln>The plan shows what each change would do in Radarr/Sonarr."
                      "</span><span class=ln>Nothing is changed until Apply is pressed and confirmed.</span></span><span class=tda><a "

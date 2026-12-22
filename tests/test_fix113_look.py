@@ -231,6 +231,7 @@ class OneGreenOnStatus(W.Page):
             st["setup_hidden"] = False
             h = S.needs_you_html(st)
         self.assertEqual(pris(h), [])                                   # its link is the green one (CSS)
+        self.assertIn("<li class=th>After that</li>", h)                # never two "Next step" labels
         self.assertIn("section.needs.hero p.nextstep>b+a{", css("86-fix113-look.css"))
 
 
