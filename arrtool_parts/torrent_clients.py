@@ -2408,6 +2408,39 @@ def loop_our_removals(model, days):
         if r.get("downloadId") and str(r.get("at") or "") >= cut:
             out[str(r["downloadId"]).upper()] = "queue-clean, " + str(r.get("category") or "?") + (
                 f" ({str(r.get('detail'))[:80]})" if r.get("detail") else "")
+    for e in page_queue_removals(model):
+        if str(e.get("at") or "") >= cut:
+            w_ = str(e.get("what"))
+            out[str(e["downloadId"]).upper()] = "the page's " + (
+                "Remove and blocklist…" if "+ blocklist" in w_ else
+                "Remove from the queue, keep the torrent…" if w_.startswith(
+                    "Remove from queue, keep the torrent") else "Remove…")
+    return out
+
+
+def torrents_we_left(model, torrents):
+    """1.1.3 (OPS-4): {hash (upper): {"at", "by" ("queue-clean" or "page"), "left" (the removal kept it in the client),
+    "why"}} for the torrents ({hash: row}) this tool took off an app's queue since they were added, newest removal
+    first in line. From the journals only: a torrent not in it was taken off by something else, or never was in a queue.
+    Reads only."""
+    have = {str(h).upper(): t for h, t in (torrents or {}).items()}
+    out = {}
+
+    def add(e, by, left, why):
+        h, at = str(e.get("downloadId") or "").upper(), _local_iso_ts(e.get("at"))
+        if h in have and at is not None and at >= float(have[h].get("added_on") or 0) and \
+                (h not in out or str(e["at"]) > out[h]["at"]):
+            out[h] = {"at": str(e["at"])[:19], "by": by, "left": bool(left), "why": str(why or "")[:200]}
+    for r in queue_clean_removals(model):
+        add(r, "queue-clean", r.get("left_in_client"), r.get("kept_why"))
+    for e in page_queue_removals(model):
+        add(e, "page", "removeFromClient=false" in str(e.get("path") or ""), "")
+    return out
+
+
+def page_queue_removals(model):
+    """the page's Remove… presses that worked: the rows of the actions journals, oldest first"""
+    out = []
     d = state_path(model, "journals")
     try:
         names = sorted(f for f in os.listdir(d) if re.fullmatch(r"actions-\d{8}\.jsonl", f))
@@ -2421,15 +2454,9 @@ def loop_our_removals(model, days):
                         e = json.loads(line)
                     except ValueError:
                         continue
-                    if not isinstance(e, dict) or e.get("phase") != "ok" or e.get("method") != "DELETE" or \
-                            not e.get("downloadId") or str(e.get("at") or "") < cut:
-                        continue
-                    if str(e.get("what") or "").startswith("Remove from queue"):
-                        w_ = str(e.get("what"))
-                        out[str(e["downloadId"]).upper()] = "the page's " + (
-                            "Remove and blocklist…" if "+ blocklist" in w_ else
-                            "Remove from the queue, keep the torrent…" if w_.startswith(
-                                "Remove from queue, keep the torrent") else "Remove…")
+                    if isinstance(e, dict) and e.get("phase") == "ok" and e.get("method") == "DELETE" and \
+                            e.get("downloadId") and str(e.get("what") or "").startswith("Remove from queue"):
+                        out.append(e)
         except OSError:
             continue
     return out

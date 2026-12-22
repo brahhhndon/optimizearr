@@ -39,7 +39,10 @@ def queue_clean_removals(model):
                 out.append({"at": e.get("at"), "instance": e.get("instance"),
                             **{k: o.get(k) for k in ("title", "release", "category", "detail", "indexer", "score",
                                                      "tier", "movieId", "seriesId", "added", "protocol",
-                                                     "downloadId")}})
+                                                     "downloadId")},
+                            # 1.1.3 (OPS-4): did the removal leave the torrent in the client, and why
+                            "left_in_client": "removeFromClient=false" in str(e.get("path") or ""),
+                            "kept_why": o.get("keep_in_client")})
     return out
 
 

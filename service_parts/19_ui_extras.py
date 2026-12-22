@@ -1408,8 +1408,18 @@ def render_removal_regret(rep, job=None, removing=False):
                                          "</th><th class=num>its score</th><th class=num>score of what came in</th>"
                                          "<th>removed</th></tr>", trs) + more_rows(len(rows), 100))
     else:
-        out.append(f"<p class=ok>None of {plural(n_rem, 'removal')} scored higher than what the title got later: "
-                   "queue cleaning's rules aren't costing you better copies.</p>")
+        # 1.1.3 (OPS-11): only a removal whose title got a copy later, both scores known, says anything
+        cmp_ = sum(1 for v in inst.values() for x in v.get("rows") or [] if isinstance(x, dict) and x.get("final")
+                   and _num_or_none(x.get("score")) is not None and _num_or_none(x.get("final_score")) is not None)
+        rest = n_rem - cmp_
+        if not cmp_:
+            out.append(f"<p class=mut>{plural(n_rem, 'download')} removed. None can be compared yet: no title has a later "
+                       "copy with a known score.</p>")
+        else:
+            out.append(f"<p class=ok>None of the {plural(cmp_, 'removal')} with a later copy scored higher than it: there, "
+                       "queue cleaning's rules didn't cost you a better copy.</p>"
+                       + (f"<p class=mut>{rest:,} more can't be compared yet: no later copy with a known score.</p>"
+                          if rest else ""))
     med = [(n, str(ix), h) for n, v in sorted(inst.items()) if isinstance(v.get("hours_to_removal_median"), dict)
            for ix, h in sorted(v["hours_to_removal_median"].items()) if _num_or_none(h) is not None]
     if med:

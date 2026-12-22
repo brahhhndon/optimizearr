@@ -639,6 +639,34 @@ def journal_change_words(body, old):
     return arrtool.redact("; ".join(parts[:3]))[:200]
 
 
+QC_WHY_WORDS = {"malware": "malware", "fake": "a fake", "failed_import": "it failed to import",
+                "not_upgrade": "not an upgrade", "missing_files": "its files are missing", "slow": "too slow",
+                "stalled": "stalled", "metadata_stuck": "it never got its file list", "low_availability":
+                "not enough of it is shared"}
+QC_EP_RX = re.compile(r"(?<![A-Za-z0-9])S\d{1,4}(?:E\d{1,4}(?:-?E?\d{1,4})?)?(?![A-Za-z0-9])", re.I)
+
+
+def queue_removal_row(name, r):
+    """1.1.3 (OPS-5): a queue cleaning journal row's {title, item, change, alarm} from the names and reason it keeps
+    ("Quiet Pines S04E06", "Queue cleaning's removal: malware, …"): never only an entry number. {} for any other row,
+    or one that names no title"""
+    o = r.get("old") if isinstance(r.get("old"), dict) else {}
+    if not str(name).startswith("queue-clean-") or r.get("method") != "DELETE" or not isinstance(o.get("title"), str):
+        return {}
+    ep = QC_EP_RX.search(str(o.get("release") or "")) if o.get("seriesId") else None
+    cat, detail = str(o.get("category") or ""), str(o.get("detail") or "").strip()
+    why = QC_WHY_WORDS.get(cat, cat.replace("_", " ") or "no reason kept")
+    ix = re.sub(r" \(Prowlarr\)\Z", "", str(o.get("indexer") or ""))
+    item = next((o[k] for k in ("movieId", "seriesId") if isinstance(o.get(k), int) and not isinstance(o[k], bool)
+                 and o[k] > 0), None)
+    return {"title": arrtool.redact(o["title"] + (f" {ep.group(0).upper()}" if ep else ""))[:200], "item": item,
+            "change": arrtool.redact(f"Queue cleaning's removal: {why}" + (f" ({detail})" if detail else "")
+                                     + (f", from {ix}" if ix else "")
+                                     + ("; left in the download client" if "removeFromClient=false" in
+                                        str(r.get("path") or "") else ""))[:400],
+            "alarm": cat in ("malware", "fake")}
+
+
 def journal_titles(rows, index):
     """C1 (1.0.8): a journal row that names a title by its arr id only gets the title the last audit read for it
     (index: Service.find_index, called only when a row needs it). Changes rows in place"""
@@ -687,6 +715,7 @@ def journal_rows(state_dir, limit=200):
                          not isinstance(r.get("item"), bool) else None,
                          # 1.0.8 (C1): the title a writer named, else the record's own name; what the write changed
                          "title": journal_row_title(r), "change": journal_change_words(r.get("body"), r.get("old"))})
+            rows[-1].update(queue_removal_row(f, r))
         # an "attempt" row with no ok/error/unknown row after it: the process died mid-write
         done = kinds.get("ok", 0) + kinds.get("error", 0) + kinds.get("unknown", 0)
         files.append({"journal": f, "path": path, "rows": sum(kinds.values()),
