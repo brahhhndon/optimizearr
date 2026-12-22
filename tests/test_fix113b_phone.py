@@ -1,7 +1,7 @@
 """1.1.3, the second live review on a phone and a tablet (PHONE-1 to 7, 9 to 11): a confirm's buttons are never under the
 bottom bar, Upgrades' buttons share one edge, wide tables are cards, library names stay whole. Offline; made-up names.
 Run: python3 -m unittest discover -s tests -v"""
-import base64, os, re, sys, unittest
+import base64, json, os, re, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -127,6 +127,21 @@ class Boxes(unittest.TestCase):
         found = " ".join(f["detail"] for f in L.rule_confirm(m, "long"))
         self.assertIn("'Cancel, back to Status' is covered", found)
         self.assertIn("stuck footer covers", found)
+
+    def test_the_selection_bars_words_are_level_with_its_buttons(self):
+        bar = ("<section><input type=checkbox class=bsel checked><form class='bulk inline stick bmbar'>"
+               "<span class=qk-sel>1 selected:</span><button class=bfirst>Hide selected for 30 days</button>"
+               "<span class=bmx><button>Hide selected for good</button><span class='mut caps'>Per press, at most: 200 to hide"
+               "</span><span class=bsall><a href='/'>Select all 25 on this page</a></span><span class='mut qk-hint'>"
+               "Shift-click ticks a run of rows.</span></span></form></section>")
+        def off(page=shown):
+            self.show(bar, 1600, page)
+            m = json.loads(self.ch.evaluate(L.MEASURE_JS + "(false)"))
+            return [f["detail"] for f in L.rule_bar(m) if "middle of the buttons" in f["detail"]]
+        self.assertEqual(off(), [])
+        old = off(lambda b: shown(b).replace("</style>", "form.bulk.bmbar>span.bmx>*{align-self:flex-start!important}</style>"))
+        self.assertEqual(len(old), 1, old)                              # the check finds what 1.1.3 first shipped
+        self.assertIn("above the middle", old[0])
 
     def test_upgrades_buttons_share_the_texts_edge(self):
         def row(label, exp):

@@ -50,7 +50,8 @@ The rules (each finding names the page, the width, a CSS selector path to the el
              a bar whose section has nothing ticked sits at the end of its list on purpose, so it is checked only
              in the pass with every row ticked. In that pass a bar over its limit also has its "Keep the first N
              ticked" button: a button past the bar's own bottom edge is reported too (1.1.3: on a phone the bottom
-             menu covered it).
+             menu covered it). A part of the bar more than 2 px off the middle of a button in its row is reported
+             too (1.1.3: "Per press, at most…" and "Select all…" sat higher than the buttons).
   cut        A button, field, summary or a.btn that a box which hides its overflow (hidden or clip, so no scrolling
              reaches it) cuts by more than CUT_MIN_PX px either way: a control a reader can't see whole or can't
              reach. (The overlap rule leaves out what such a box hides; this one reports the control itself.)
@@ -726,6 +727,21 @@ MEASURE_JS_SRC = r"""
     if (pos !== 'sticky' || holder)
       out.bars.push({sel: sel(f), pos, holder: holder ? sel(holder) : null,
                      ov: holder ? cs(holder).overflowX + '/' + cs(holder).overflowY : ''});
+    // one row, one center line: a part of the bar (through a display:contents wrapper too) off the buttons' middle
+    const parts = [], take = e => { for (const c of e.children) {
+      if (cs(c).display === 'contents') take(c);
+      else if (shown(c) && cs(c).position !== 'absolute' && words(c)) parts.push([c, c.getBoundingClientRect()]);
+    } };
+    take(f);
+    const btn = parts.filter(([e]) => e.tagName === 'BUTTON');
+    for (const [e, r] of parts) {
+      const mate = btn.find(([b, q]) => b !== e && Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top) > 4);
+      const off = mate ? Math.round(((r.top + r.bottom) - (mate[1].top + mate[1].bottom)) / 2) : 0;
+      if (Math.abs(off) > 2) {
+        out.bars.push({sel: sel(f), pos, holder: null, off, text: words(e).slice(0, 60)});
+        break;
+      }
+    }
     // a stuck bar held to a height its own buttons run past: what sticks out is under the phone's bottom menu
     const end = f.getBoundingClientRect().bottom;
     for (const b of cs(f).overflowY === 'visible' ? f.querySelectorAll('button,a.btn,select') : []) {
@@ -1062,6 +1078,10 @@ def rule_bar(m):
         if b.get("past"):
             out.append(dict(rule="bar", sel=b["sel"], detail=f"its button {b.get('text')!r} runs {b['past']} px past the "
                             "bar's bottom edge, where the phone's bottom menu covers it"))
+            continue
+        if b.get("off"):
+            out.append(dict(rule="bar", sel=b["sel"], detail=f"{b.get('text')!r} sits {abs(b['off'])} px "
+                            f"{'above' if b['off'] < 0 else 'below'} the middle of the buttons in its row"))
             continue
         if b.get("pos") != "sticky":
             why = f"it is position: {b.get('pos')}, not sticky"

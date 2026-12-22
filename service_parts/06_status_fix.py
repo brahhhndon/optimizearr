@@ -1093,9 +1093,10 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
     # why (H4: they work once a row is ticked). Each button's cap: the caps line (and its tip, and its confirm)
     # review 2 (13): Select all in this section is on a line of its own at the bar's bottom left, in every section
     # (never after a sentence or beside another button)
-    note = ("<span class=mut><span class=tkoff>Tick rows first. </span>"
-            + ("Staging changes nothing in Radarr and Sonarr until you Apply on Changes. " if vs and stage_note else "")
-            + "</span>"
+    # the hint alone is the whole part: hidden once a row is ticked, an empty holder kept a gap before the caps line
+    note = (("<span class=mut><span class=tkoff>Tick rows first. </span>"
+             "Staging changes nothing in Radarr and Sonarr until you Apply on Changes. </span>" if vs and stage_note else
+             "<span class='mut tkoff'>Tick rows first. </span>")
             + bulk_caps_line(([("to hide", BULK_HIDE_MAX)] if hide else []) + ([("to stage", BULK_MAX)] if vs else [])
                              + list(caps or ())) + (takes.line(vs) if takes else "")
             + f"<span class=bsall>{sel}</span>")
@@ -1195,8 +1196,8 @@ def bulk_form(fid, ov, instances, back, section=False, hint=True):
         # the shared bar (1.0.9): shown with nothing ticked too, saying so; its buttons faded until a title is ticked
         # (a press with none ticked stages nothing: stage_bulk refuses it), "N ticked:" and the cap line
         return bulk_bar(fid, BULK_POST, back, [stage_button(v) for v in vs],
-                        "<span class=mut><span class=tkoff>Tick titles first.</span>"
-                        + ("" if not hint else f" {_e(bulk_hint_words())}") + "</span>"
+                        (f"<span class=mut><span class=tkoff>Tick titles first.</span> {_e(bulk_hint_words())}</span>"
+                         if hint else "<span class='mut tkoff'>Tick titles first.</span>")
                         + bulk_caps_line([("to stage", BULK_MAX)]))
     return (f"<form id={_e(fid)} class='bulk inline{' stick' if section else ''}' method=post action='{BULK_POST}'>"
             f"<input type=hidden name=back value='{_e(back)}'><span class=mut>"

@@ -127,6 +127,7 @@ Nothing in an existing config needs changing.
   used to ask its question with no button to answer it. Long release names wrap, so the table fits.
 - **On a phone, Cancel and the red button are never hidden** under the bottom menu, and neither is To fix's "Keep the
   first 20 ticked".
+- The selection bar's words ("Per press, at most…", "Select all…") are level with its buttons.
 - **The Ladder warns when a move drops another rank under the score where upgrades stop**, before and after you stage
   it, with the way to avoid it. After a stage or an Unstage the page plans what is left and shows the next step by itself.
 - **Profiles refuses a cutoff the profile doesn't have** when you press Stage, lists the names, and keeps what you typed.
