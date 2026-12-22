@@ -181,6 +181,55 @@ class FakeArr:
         self.srv.server_close()
 
 
+class LiveArr:
+    """a fake app that can be written to: arrtool's in-memory MemArr behind HTTP on 127.0.0.1, for tests that run plan,
+    Apply and the config check as real arrtool processes. .url, .mem (the state), .key (the one key it takes), .stop()"""
+
+    def __init__(self, mem, key=KEY):
+        self.mem, self.key, self.down = mem, key, False
+        me, lock = self, threading.Lock()
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _answer(self, code, body=None):
+                data = json.dumps(body).encode() if body is not None else b""
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def _do(self):
+                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if self.headers.get("X-Api-Key") != me.key:
+                    return self._answer(401)
+                if me.down:
+                    return self._answer(503, {"message": "down"})
+                path = re.sub(r"^/api/v\d+", "", self.path)
+                fn = getattr(me.mem, self.command.lower())
+                try:
+                    with lock:
+                        got = fn(path, json.loads(raw)) if self.command in ("POST", "PUT") else fn(path)
+                except KeyError:
+                    return self._answer(404, {"message": "NotFound"})
+                except RuntimeError as e:
+                    return self._answer(400, {"message": str(e)})
+                return self._answer(200, got)
+
+            do_GET = do_POST = do_PUT = do_DELETE = _do
+
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.srv.daemon_threads = True
+        threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def stop(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
 def static_config(root, radarr_url, sonarr_url, extra=None):
     """a static config for both fake apps in root (instances.json, an empty overlay.json, a state folder) -> path"""
     state = os.path.join(root, "state")

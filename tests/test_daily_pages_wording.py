@@ -137,7 +137,7 @@ class UpgradesPhone(unittest.TestCase):
 class SmallWords(unittest.TestCase):
     def test_remove_refusal_names_the_page_not_a_config_key(self):
         cfg = {"instances": {"radarr": {"app": "radarr", "url": "http://x"}, "sonarr": {"app": "sonarr", "url": "http://y"}},
-               "leaving_soon": {"libraries": {"radarr": {}}}}
+               "leaving_soon": {"enabled": True, "libraries": {"radarr": {}}}}
         with self.assertRaises(ValueError) as cm:
             S.instance_remove_mutation({"instance": "radarr"}, cfg)
         msg = str(cm.exception)

@@ -36,7 +36,7 @@ def apply_card(ap, nxt=None, libs=None):
     ok = ap.get("rc") == 0 and ap.get("verify_rc") == 0 and not ap.get("promote_error") and \
         not (ap.get("running") or ap.get("queued"))
     rb = ap.get("rolled_back") if isinstance(ap.get("rolled_back"), dict) else None
-    if not ok or not ap.get("at") or rb or check_failed_after(ap.get("verify_job"), ap.get("at")):
+    if not ok or not ap.get("at") or rb or apply_part1(ap) or check_failed_after(ap.get("verify_job"), ap.get("at")):
         return ""                       # S05-06: a newer config check that failed outranks this Apply's own
     libs = [str(x) for x in libs or []]
     where = (" in " + _e(", ".join(libs[:-1]) + " and " + libs[-1] if len(libs) > 1 else libs[0])) if libs else ""
@@ -124,6 +124,7 @@ PLAN_PART_WORDS = {"tool": "Optimizearr was updated", "rank data": "the rank dat
 # the last line apply printed, by what it says, in words (first match wins; the line itself stays in the fold under
 # "What Apply printed"). The page's own refusals ("refused: ...") already read as sentences
 APPLY_WORDS = (
+    (re.compile(r"(?:STOP:\s*)?APPLY OK \(part 1 of 2\b"), f"{PART1_DONE}. {PART1_NEXT}"),
     (re.compile(r"(?:STOP:\s*)?APPLY OK\b"),
      "Every change was made and read back, and a fresh plan finds nothing left to change."),
     (re.compile(r"(?:STOP:\s*)?this plan was made with a different (tool|rank data|config or overlay|config|overlay)(?= \(|\.)(.*?)\."
@@ -249,6 +250,27 @@ def promoted_words(names, cap=True):
     return sentence_case(t) + "." if cap else t
 
 
+def apply_part1_html(ap, libs=None):
+    """1.1.3 (U3-02): step 3 after an Apply that nothing failed in and that isn't the last one: part 1 of 2, or one
+    library applied while another waits for its own. Neutral, never the red of a failed check"""
+    part1 = apply_part1(ap)
+    head = PART1_DONE if part1 else "applied"
+    facts = [f"Last Apply {_when(ap['at'])}: <span class='pill p-ok'>{_e(head.lower())}</span>",
+             _e(PART1_NEXT if part1 else setup_waiting_said(ap.get("verify_summary")))]
+    if part1:
+        facts.append("The plan for part 2 runs by itself (it only reads). Read it above, then press Apply….")
+    if ap.get("verify_rc") != 0:
+        facts.append("The config check and the upgrade search wait until then.")
+    if ap.get("promoted"):
+        facts.append(_e(promoted_words(ap["promoted"])))
+    run, earlier = apply_log_runs(ap.get("log"))
+    return ("<div class=sc><ul class=sc-facts>" + "".join(f"<li>{f}</li>" for f in facts) + "</ul>"
+            "<p class=sc-quiet>To put an app back as it was, <a href='/backups'>Undo an apply</a> has Restore…</p>"
+            + apply_undo_line(ap, libs) + "</div>"
+            + (f"<details><summary>What Apply printed, line by line (last 60)</summary><pre>"
+               f"{_e(chr(10).join(run))}</pre></details>" if run else "") + earlier_apply_fold(earlier))
+
+
 def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
     """the last Apply from the page, or the one running now. lead: its all-clear card is at the top of the page
     already, so step 3 keeps the plain line. updated (html, stale_after_update_words): an update since made its plan
@@ -267,7 +289,7 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
         run, earlier = apply_log_runs(ap.get("log"))
         # 1.1.2 (overnight review 5): the Apply's own result first (it went through), then why its plan is out of
         # date now, so the card says OK without opening What Apply printed
-        said = ("Every change was made and read back." if APPLY_WORDS[0][0].match(str(ap.get("summary") or "").strip())
+        said = ("Every change was made and read back." if APPLY_WORDS[1][0].match(str(ap.get("summary") or "").strip())
                 else re.sub(r"^Apply failed:\s*", "", apply_words(ap.get("summary")), flags=re.I).strip())
         vrc = ap.get("verify_rc")
         chk = ("" if vrc is None else " The config check right after it <span class='pill p-ok'>passed</span>."
@@ -278,6 +300,8 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
                 "<p class=sc-quiet>To put an app back as it was, <a href='/backups'>Undo an apply</a> has Restore…</p>"
                 + apply_undo_line(ap, libs) + "</div>" + (f"<details><summary>What Apply printed, line by line (last 60)</summary><pre>"
                             f"{_e(chr(10).join(run))}</pre></details>" if run else "") + earlier_apply_fold(earlier))
+    if apply_outcome(ap) in ("ok", "waiting") and (apply_part1(ap) or setup_waiting(ap.get("verify_summary"))):
+        return apply_part1_html(ap, libs)
     ok = ap.get("rc") == 0 and ap.get("verify_rc") in (0, None) and not ap.get("promote_error")
     # the writes landed and a check after them found something: amber "applied, check found…", not red "failed"
     landed = not ok and ap.get("rc") not in (0, None) and apply_checks_failed(ap.get("summary"))
@@ -312,9 +336,7 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
     if rechecked:
         facts.append(f"The config check <span class='pill p-ok'>passed</span> when it ran again {_when(vj['passed'])}.")
     elif down:
-        names = ", ".join(down[:-1]) + " and " + down[-1] if len(down) > 1 else down[0]
-        facts.append(f"<span class='pill p-warn'>check not finished</span> Applied; the config check couldn't reach "
-                     f"{_e(names)} (not responding).")
+        facts.append(f"<span class='pill p-warn'>check not finished</span> {html.escape(applied_down_words(down), quote=False)}.")
     elif ap.get("verify_rc") is not None:
         why = verify_why(ap.get("verify_summary")) if ap["verify_rc"] != 0 else ""
         facts.append(f"The config check <span class='pill {'p-ok' if ap['verify_rc'] == 0 else 'p-bad'}'>"
@@ -434,7 +456,7 @@ def check_failed_after(vj, *ats):
     """1.1.2 (S05-06): the config check's newest run ended later than every time in ats (the plan, the last Apply)
     and failed -> its time (ISO), else None. Not while it runs or waits again, and not when it passed since"""
     vj = vj if isinstance(vj, dict) else {}
-    if vj.get("running") or vj.get("queued") or vj.get("rc") in (0, None):
+    if vj.get("running") or vj.get("queued") or vj.get("rc") in (0, None) or setup_waiting(vj.get("summary")):
         return None
     last = local_dt(vj.get("last"))
     passed = local_dt(vj.get("passed"))
@@ -498,6 +520,10 @@ def plan_freshness(cs, pl):
     if chk:
         return "stale", "", chk[1]
     if plan_applied(cs, pl):
+        ap_ = (cs or {}).get("apply") or {}
+        if apply_part1(ap_) or setup_waiting(ap_.get("verify_summary")):
+            return ("applied", "Applied:", (f"{PART1_DONE}. {PART1_NEXT}" if apply_part1(ap_) else
+                                            setup_waiting_said(ap_.get("verify_summary"))) + " Run plan to go on.")
         vrc = ((cs or {}).get("apply") or {}).get("verify_rc")
         down = [str(x) for x in ((cs or {}).get("apply") or {}).get("verify_down") or [] if isinstance(x, str)]
         return ("applied", "Applied:", "this plan was applied already, so it is live now" + (
@@ -2432,6 +2458,8 @@ def top_answer(cs, pl, pd, fresh, card):
         return "warn", text, failed + links
     if (pd or {}).get("error"):
         return "warn", "The last plan can't be shown: 2. Plan says why. Run plan again.", failed
+    if fresh[0] == "applied" and apply_outcome(ap) == "waiting" or apply_part1(ap) and fresh[0] == "applied":
+        return "plain", fresh[2], failed
     if fresh[0] == "applied":
         return "warn", "The last Apply needs a look: 3. Apply says what happened.", failed
     if fresh[0] == "stale":
@@ -2514,7 +2542,8 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         flash = pnote + flash
     else:
         n_staged = 0 if plan_out_of_date(cs, pl) else len([e for e in cs.get("edits") or [] if isinstance(e, dict)])
-        tone, text = "", changes_ready_words(pd, pl, n_staged)
+        tone, text = "", ("Part 2 of 2. " if apply_part1(cs.get("apply")) else "") + \
+            changes_ready_words(pd, pl, n_staged)
         ready = [x for x in (pd or {}).get("libraries") or [] if isinstance(x, dict) and _int(x.get("changes"))]
         counts = data_counts(changes=sum(_int(x.get("changes")) for x in ready), libraries=len(ready),
                              staged=n_staged)
@@ -3046,9 +3075,10 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
     # last Apply's result stay at full strength (a dimmed warning reads as disabled)
     # a newer plan that finds nothing to apply after an Apply that passed its check: step 3 is done too
     ap_passed = bool(ap0.get("at")) and ap0.get("rc") == 0 and ap0.get("verify_rc") == 0 and \
+        not apply_part1(ap0) and \
         not ap0.get("promote_error") and not (ap0.get("running") or ap0.get("queued")) and \
         not isinstance(ap0.get("rolled_back"), dict)
-    st3 = (("st-done" if ap0.get("verify_rc") == 0 else "st-open") if fresh0 == "applied" else
+    st3 = (("st-done" if ap0.get("verify_rc") == 0 and not apply_part1(ap0) else "st-open") if fresh0 == "applied" else
            "st-done" if plan_ok and ap_passed and plan_has_nothing(cs.get("plan_details"), pl0) else
            "st-now" if plan_ok and cs.get("apply_command") else
            "st-open" if ap0.get("at") or ap0.get("running") or ap0.get("queued") or

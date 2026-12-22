@@ -168,7 +168,7 @@ Each one:
 ### General
 
 - Every write command is a dry run without `--apply`.
-- `--config`, `--data` (tier data), `--overlay` and `--rank-moves` come before the command and name other files than the defaults.
+- `--config`, `--data` (tier data), `--overlay`, `--rank-moves` and `--secrets` (the keys saved on the page, `secrets.json`) come before the command and name other files than the defaults.
 - `--only NAME…` limits a command to some instances; `--exclude NAME…` leaves some out, and `--app radarr|sonarr` keeps only one app's libraries. Both narrow the libraries a command connects to and never widen it (a rename's default libraries stay the default).
 - Writes are refused on an arr major newer than this tool was tested on (Radarr 7, Sonarr 5, Lidarr 3, Prowlarr 3: the Prowlarr fix buttons were checked against Prowlarr 3.1's source, whose routes and shapes match 2.x) until `decisions.allow_untested_arr_versions` lists it; `doctor` warns. HolyArrs (it answers as Radarr or Sonarr but names itself in `instanceName` / `packageAuthor`) is only read, whatever that list says. A write that gets redirected fails instead of quietly turning into a read.
 - Every write is journaled before it is sent and again with its outcome; a write that got no answer shows as "unknown outcome" in `undo-labels`. The **Activity log** (`/activity`) prints each journal's own undo command (`undo-labels`, or `plex-addedat --undo`; queue removals and imports have none).

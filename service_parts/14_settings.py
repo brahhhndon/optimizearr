@@ -2882,7 +2882,7 @@ def settings_view(svc):
                  # 3.8: Leaving Soon is on and lists it: Read only would make the settings stop loading
                  "ls_listed": ls_blocks_read_only(cfg, n),
                  # 3.13: where else the config names it (Remove… is refused until it is taken out there)
-                 "refs": config_refs_where(cfg, n)}
+                 "refs": config_refs_where(cfg, n, removing=True)}
              for n, i in sorted((cfg.get("instances") or {}).items()) if config_library(n, i)}
     for e in svc.pending_edits() if hasattr(svc, "pending_edits") else []:
         if e.get("kind") == "mode" and e.get("instance") in modes:       # the pick staged on Changes

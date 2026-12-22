@@ -580,7 +580,12 @@ class Service:
         # arrtool reads rank-moves.json beside the config by itself: named only when it is another file (a plan made
         # from a staged instances.json still uses the live rank moves)
         same = os.path.abspath(moves) == os.path.join(os.path.dirname(os.path.abspath(config)), arrtool.RANK_MOVES_FILE)
-        return f + (["--data", data] if data else []) + ([] if same else ["--rank-moves", moves])
+        # 1.1.3: the same for the keys saved on the page: a run from a copy of the config (a staged change's plan, its
+        # Apply, the printed command, the estimate, the file counts) reads the live secrets.json by its path. The file
+        # is never copied, and no key is ever in an argument
+        sec = [] if os.path.abspath(arrtool.secrets_path(config)) == os.path.abspath(self.secrets_path) else \
+            ["--secrets", self.secrets_path]
+        return f + (["--data", data] if data else []) + ([] if same else ["--rank-moves", moves]) + sec
 
     def placed_groups(self):
         """review 6 (F1-8): {group, lowercased: the rank's words} for the groups the config in use places itself: a
@@ -1527,7 +1532,10 @@ class Service:
                 self.resolve("apply from the page failed", "the config check passed")
             else:
                 self._block(f"verify failed ({summ or 'exit ' + str(rc)})")
-                if getattr(self, "verify_quiet_once", False):
+                if setup_waiting(summ):
+                    # 1.1.3 (U3-02): setup isn't applied yet: the search stays locked, and nothing failed
+                    self.resolve("verify failed", "setup isn't applied yet")
+                elif getattr(self, "verify_quiet_once", False):
                     # the setup wizard's first check, before any check passed: said on its done page, not pushed
                     self.log("service").write(f"{end:%m-%d %H:%M} the setup wizard's config check didn't pass yet "
                                               "(no alert: none has passed before)\n")
@@ -1537,6 +1545,8 @@ class Service:
             self.verify_quiet_once = False          # one check only: the next one alerts as always
         elif name == "drift" and rc == 1 and summ.startswith("DRIFT:"):
             self.alert("drift found", summ or "live differs from the desired state")
+        elif name == "drift" and rc == 1 and setup_waiting(summ):
+            pass                                        # nothing to compare until setup is applied: not a failed job
         elif name == "keep-fixed" and rc == 0:
             self.keep_fixed_after(lines, end)
         elif name == "arr-settings" and rc == 1 and summ.startswith("ARR SETTINGS:"):
@@ -1592,7 +1602,7 @@ class Service:
         # a failure is what fell through to here: rc 1 with a report's own headline is "found something"
         # the last JOB_RUNS_KEPT runs (time, exit code, how it went) for Tasks' dots; each links to its log
         run = {"at": iso(start), "rc": rc, "kind": "failed" if failed else "setup" if needs_setup({"rc": rc, "summary": summ})
-               else "findings" if rc or report_findings(name, summ) else "ok"}
+               or setup_waiting(summ) else "findings" if rc or report_findings(name, summ) else "ok"}
         with self.lock:
             self.jobs[name] = dict(self.jobs[name], fails=fails + 1 if failed else 0,
                                    runs=(runs_before + [run])[-JOB_RUNS_KEPT:])
@@ -6258,8 +6268,14 @@ class Service:
             self.resolve("verify failed", "the config check after Apply passed")
         else:
             self._block(f"verify failed after Apply ({summ or 'exit ' + str(rc)})")
-            self.alert("verify failed", f"Config check after Apply failed: {verify_reason(lines, summ)}. The "
-                                        "upgrade search waits until it passes.")
+            down = verify_unreachable_only(rc, lines)
+            if setup_waiting(summ):
+                self.resolve("verify failed", "setup isn't applied yet")
+            else:
+                # 1.1.3 (H-03): the Apply itself worked, so this is the one problem and the one push, and it says so
+                said = applied_down_words(down) if down else f"{APPLIED_CHECK_LEAD}: {verify_reason(lines, summ)}"
+                self.jobs["verify"]["down"] = down
+                self.alert("verify failed", f"{said}. The upgrade search waits until it passes.")
 
     def run_apply(self):
         """apply the plan (same files it was made from), copy the staged files into place, verify: what the printed
@@ -6362,12 +6378,20 @@ class Service:
             f"{self.clock():%m-%d %H:%M} Apply ({who}) of the plan from {plan_id}: exit {res['rc']}"
             + (f", verify exit {res['verify_rc']}" if res["verify_rc"] is not None else "")
             + (f"; {res['promote_error']}" if res.get("promote_error") else "") + "\n")
-        if res["rc"] != 0 or res["verify_rc"] not in (0, None) or res.get("promote_error"):
+        came = apply_outcome(res)
+        if came in (None, "write"):
             # Status shows it under Broken now, so it pushes like the other broken things
-            self.alert("apply from the page failed", res.get("promote_error") or res.get("verify_summary") or
-                       res.get("summary") or "")
-        elif res["rc"] == 0:
+            self.alert("apply from the page failed", res.get("promote_error") or res.get("summary") or "")
+        elif came in ("down", "check"):
+            # 1.1.3 (H-03): written and read back; only the check after it failed, which _record_verify said already
+            self.resolve("apply from the page failed", "the next Apply made its changes")
+        else:
             self.resolve("apply from the page failed", "the next Apply passed")
+            if apply_part1(res):
+                # 1.1.3 (U3-02): part 2's plan runs by itself (it only reads). Its Apply is the owner's press, always
+                self.queue_plan()
+                self.log("service").write(f"{self.clock():%m-%d %H:%M} part 1 of 2 applied: the plan for part 2 is "
+                                          "queued (it only reads)\n")
             # Edits in Radarr or Sonarr and the audit are from before this Apply now: they run again by themselves
             # 1.1.2 (61): the audit reads only the libraries this plan changed (every one when that can't be told)
             self.recheck_after("post", APPLY_POST, delay=5, only=changed)
@@ -12810,8 +12834,10 @@ class Service:
         st["gone_libs"] = gone
         guards = st.get("guards") or []
         # "n/a": a static connection (no Unraid cache, mover or parity to read) or a guard turned off in
-        # sweep.skip_guards. Nothing to wait for, so the step is done; only a guard that can't be read waits.
-        waiting = [g.get("guard") for g in guards if g.get("state") not in ("ok", "n/a")]
+        # sweep.skip_guards. Nothing to wait for, so the step is done; only a guard that can't be read waits. 1.1.3
+        # (H-02): one that says wait because the server is busy (a parity check, the mover) was read, so it works
+        waiting = [g.get("guard") for g in guards if g.get("state") not in ("ok", "n/a") and
+                   (g.get("state") != "wait" or guard_not_set_up(g))]
         static = str(((self.cfg or {}).get("connection") or {}).get("method") or "static") == "static"
         jobs = st.get("jobs") or {}
         sp = self.score_profiles_hint()
@@ -12857,7 +12883,9 @@ class Service:
              "its address on Settings → Libraries or its key on Settings → Keys"],
             ["first audit done", st.get("audit") is not None,
              f"runs on its own {self.job_when('audit')}, or press Run now"],
-            ["VERIFY PASSED", bool(st.get("verify_passed")), sp or "on Changes: read What Apply changes, then press "
+            ["VERIFY PASSED", bool(st.get("verify_passed")), sp or (
+                f"{PART1_DONE}. {PART1_NEXT} The plan for part 2 runs by itself; read it on Changes, then press Apply…"
+                if setup_waiting((jobs.get("verify") or {}).get("summary")) == "part2" else "") or "on Changes: read What Apply changes, then press "
              "Apply…. The config check runs right after and marks this done"],
             ["naming fixed", edited and not unnamed, ("after the first Apps check reads each library's naming "
              "format") if unread else ("file names without codec or group: " + ", ".join(unnamed) +
@@ -13470,7 +13498,10 @@ class Service:
                 continue
             if k in tied_:
                 continue                    # said under the row of the library that is down, above
+            if k == "apply from the page failed" and apply_outcome(self.apply_result) not in (None, "write"):
+                continue                    # an older version's row for a check that failed: the check's row says it
             words, href, label = alert_fix(k)
+            words = applied_alert_title(k, p.get("msg")) or words
             job = problem_job(k)
             # the same words as Status → Broken now (problem_words): the plain line, then the exact error
             ew = problem_words(k, p.get("msg"))
@@ -16107,6 +16138,9 @@ class Service:
             "state_mb": round(self.state_size / 1e6, 1) if self.state_size is not None else None,
             "state_db": {k: v for k, v in statedb.status(self.state_dir).items() if k in ("ok", "wal", "fts")},
             "apply_failed": self.apply_failed(),
+            # the last Apply was written, whatever the check after it said (apply_outcome)
+            "apply_checked": apply_outcome(self.apply_result) not in (None, "write"),
+            "apply_waiting": self.apply_waiting(),
             "restored_after_apply": self.restored_after_apply(),
             "plan_waiting": self.plan_waiting(),
             # "each was pushed once" only when something can be pushed to
@@ -16219,19 +16253,29 @@ class Service:
                 "after_apply": after,
                 "kept": [str(x)[:120] for x in (self.apply_result or {}).get("kept") or []][:4] if after else []}
 
+    def apply_waiting(self):
+        """1.1.3 (U3-02): between the first Apply's two parts: {"part2": True, "planning", "ready"} until part 2 is
+        applied, else None"""
+        v = self.jobs.get("verify") or {}
+        ap = self.apply_result or {}
+        if setup_waiting(v.get("summary")) != "part2" and not (apply_part1(ap) and apply_outcome(ap) in ("ok",
+                                                                                                         "waiting")):
+            return None
+        return {"part2": True, "planning": "plan" in self.queue or self.running == "plan",
+                "ready": bool(self.plan_waiting())}
+
     def apply_failed(self):
         """the last Apply from the page, when it failed (its words), until a later Apply or config check passes"""
         ap = self.apply_result or {}
-        if ap.get("rc") is None or not (ap["rc"] != 0 or ap.get("verify_rc") not in (0, None) or
-                                        ap.get("promote_error")):
-            return None
+        if apply_outcome(ap) != "write":
+            return None                     # a failed check after a good Apply is the config check's own row (H-03)
         v = self.jobs.get("verify") or {}
         after = parse_iso(v.get("last")) and parse_iso(ap.get("at")) and parse_iso(v["last"]) > parse_iso(ap["at"])
         if after and v.get("rc") == 0:
             return None
         if ap["rc"] != 0:
             return str(ap.get("summary") or f"exit {ap['rc']}")[:300]
-        return str(ap.get("promote_error") or ap.get("verify_summary") or "the config check after it failed")[:300]
+        return str(ap["promote_error"])[:300]
 
     def setup_banner_hidden(self):
         """the setup progress [done, total] at which the owner hid Status' setup banner, or None"""

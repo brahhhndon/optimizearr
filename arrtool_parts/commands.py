@@ -1035,6 +1035,7 @@ def cmd_apply(model, args):
     prev = read_json_quiet(state_path(model, "applied.json"))
     prev = prev.get("rollout_held") if isinstance(prev, dict) else None
     rollout_held = {k: v for k, v in (prev if isinstance(prev, dict) else {}).items() if k not in names}
+    part1, full = [], []
     for n in names:
         cli, app, ver = clients[n]
         cli.journal = journal
@@ -1066,6 +1067,9 @@ def cmd_apply(model, args):
             f.append(f"{n}: re-plan after apply still shows {count_ops(ops2)} change(s) (not idempotent)")
         if (ops2.get("rollout") or {}).get("held"):
             rollout_held[n] = fingerprint(live)
+            part1.append(n)
+        else:
+            full.append(n)
         fails += f
     logf.close()
     if fails:
@@ -1077,6 +1081,11 @@ def cmd_apply(model, args):
     write_json_atomic(state_path(model, "applied.json"),
                       dict({"at": now().isoformat(), "desired_hash": desired_hash(model), "backup": bdir},
                            **({"rollout_held": rollout_held} if rollout_held else {})))
+    setup_done_mark(model, full)
+    if part1:
+        print(f"\nAPPLY OK (part 1 of 2: {', '.join(part1)}): invariants hold. Next: python3 "
+              f"{os.path.basename(TOOL_PATH)} plan, then apply that plan too: it sets the formats and scores")
+        return 0
     print(f"\nAPPLY OK: invariants hold and a re-plan is empty. Next: python3 {os.path.basename(TOOL_PATH)} verify")
     return 0
 
@@ -1414,7 +1423,7 @@ def cmd_verify(model, args):
     banner(model, "verify")
     clients = connect(model, args.only, need_all_listed=not args.only)
     fails, inconclusive, checks, untested, warns = [], [], 0, [], []
-    rollout_pending, lives = [], {}
+    rollout_pending, lives, waiting = [], {}, {}
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
             continue
@@ -1429,7 +1438,14 @@ def cmd_verify(model, args):
         R = Builder(model, n).build()
         f = invariants(model, n, R, live["cfs"], live["profiles"]) + resource_invariants(n, R, live)
         ops, _ = plan_instance(model, n, app, live)
-        if count_ops(ops):
+        # 1.1.3: a library that never had its first full Apply can't pass yet: its missing formats and scores are said
+        # as waiting (the sweep stays locked), never as failures. What the config itself gets wrong still fails
+        wait = setup_waiting(model, n, R, live, ops)
+        if wait:
+            waiting[n] = wait
+            own = set(tiered_score_invariants(model, n, R)) if R.get("mode") == "tiered" else set()
+            f = [x for x in f if x in own]
+        elif count_ops(ops):
             f.append(f"{n}: live differs from desired ({count_ops(ops)} change(s)); run plan + apply first")
         fails += f
         # X9, the file marker (1.0.9): between the rollout's rounds (P1) a, b and d; after round 2 (P2) all of them
@@ -1453,6 +1469,8 @@ def cmd_verify(model, args):
                              else f"ROLLOUT: round 2 of 2 pending on {n}: plan and Apply again")
                 # the formats round 2 adds aren't there yet: the parser cases don't ask for them
                 pending_cfs = set(marker_formats(R)) - {c.get("name") for c in live["cfs"] if isinstance(c, dict)}
+        if wait:                     # no format to test a release name against yet
+            continue
         # 1.1.0 (decision 4b): own formats past the room, formats only in the arr among them (never a failure)
         warns += own_room_warnings(n, ops.get("own_room"))
         # 1.1.3 (U4-02): a format of the owner's that stops every x265 grab: a warning, never a failure
@@ -1540,7 +1558,7 @@ def cmd_verify(model, args):
             (getattr(model, "connect_errors", None) or {}).get(n) or "not reachable", lib_app_name(model, n)))
     has_managed = any(isinstance(ic, dict) and ic.get("mode") != "protect"
                       for ic in (model.c.get("instances") or {}).values())
-    if not checks and not fails and not inconclusive and not (not args.only and sweep_protected(model) and
+    if not checks and not fails and not inconclusive and not waiting and not (not args.only and sweep_protected(model) and
                                                               not has_managed):
         # 0 checks is a failure: it says why, never a bare VERIFY FAILED
         fails.append("no library answered, so nothing was checked" if ro_down and not clients else
@@ -1572,6 +1590,14 @@ def cmd_verify(model, args):
     if search_only:
         print("  note  no managed library: this tool writes no format or profile anywhere; the sweep may search "
               "only the libraries in sweep.protected_libraries")
+    for n, w in sorted(waiting.items()):
+        print(f"  note  {n}: {SETUP_WAITING_WORDS[w]}, so its formats and scores were not checked")
+    if waiting and not fails and not inconclusive:
+        # locked exactly as after a failure: only a pass after the last part unlocks the sweep
+        lock_sweep(model)
+        print(f"VERIFY WAITING - the sweep is locked until setup is applied: {setup_waiting_line(waiting)}. "
+              "Next: plan, then apply")
+        return 1
     if fails or inconclusive or (not checks and not search_only):
         # an earlier pass must not keep the sweep unlocked once a verify fails
         lock_sweep(model)
@@ -1587,6 +1613,7 @@ def cmd_verify(model, args):
                       dict({"at": now().isoformat(), "desired_hash": desired_hash(model), "instances": checked,
                             "parts": desired_hash_parts(model)},
                            **({"rollout_pending": sorted(rollout_pending)} if rollout_pending else {})))
+    setup_done_mark(model, [n for n in checked if n not in rollout_pending])
     if rollout_pending:
         print("VERIFY PASSED - sweep unlocked for this exact tool/data/config (rollout round 2 pending: "
               f"{', '.join(sorted(rollout_pending))})")
@@ -1657,7 +1684,7 @@ def writer_suspect_line(n, app, back, times):
 def cmd_drift(model, args):
     banner(model, "drift")
     clients = connect(model, args.only)
-    problems = []
+    problems, waiting = [], {}
     hp = state_path(model, "drift-history.json")
     try:
         with open(hp) as fh:
@@ -1673,6 +1700,17 @@ def cmd_drift(model, args):
         live = read_live(cli, app)
         ops, R = plan_instance(model, n, app, live)
         f = invariants(model, n, R, live["cfs"], live["profiles"]) + resource_invariants(n, R, live)
+        wait = setup_waiting(model, n, R, live, ops)
+        if wait:
+            # 1.1.3: never fully applied, so nothing was edited: said as waiting. "found edits" on the by-library
+            # line keeps queue cleaning's "not an upgrade" hold on it
+            waiting[n] = wait
+            by_lib[n] = "found edits"
+            if not (model.inst(n) or {}).get("score_profiles"):
+                for x in f:
+                    if "no quality profile carries format scores" in x:
+                        print("  note: " + x)
+            continue
         if count_ops(ops):
             problems.append(f"{n}: {count_ops(ops)} difference(s) from desired state")
         ro = ops.get("rollout") or {}
@@ -1722,6 +1760,10 @@ def cmd_drift(model, args):
                                                               method="POST"), timeout=20)
             except Exception as e:
                 print(f"  (notify failed: {redact(e)})")
+        return 1
+    if waiting:
+        print(f"DRIFT WAITING - nothing to compare until setup is applied: {setup_waiting_line(waiting)}. "
+              "Next: plan, then apply")
         return 1
     print("no drift: live matches desired state and all invariants hold")
     return 0

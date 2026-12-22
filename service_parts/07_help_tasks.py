@@ -767,6 +767,10 @@ def _job_pill(name, j, rc, counts=None):
             # review 3 (C17): amber, as Status' Tasks tile and Apps' "N to look at" say it (FINDINGS_PILL)
             return "findings", f"<a class='{FINDINGS_PILL}' href='{_e(findings_href(name, j.get('summary'), counts))}'>Findings</a>"
         return "ok", "<span class='pill p-ok'>OK</span>"
+    if rc == 1 and setup_waiting(j.get("summary")):
+        # 1.1.3: nothing failed: the first Apply isn't finished (its part 2, or all of it)
+        w = "part 1 of 2 done" if setup_waiting(j.get("summary")) == "part2" else "waits for Apply"
+        return "waiting", (f"<span class='pill p-mut' title='{_e(setup_waiting_said(j.get('summary')))}'>{w}</span>")
     fails = _int(j.get("fails"))
     # rc 1 with the job's own headline is "found something" whatever "fails" holds (1.0.1 stored some as failures);
     # never "exit code 1" under Findings. Without it, rc 1 is a failure: a tool that can't start, or a crash before
@@ -1994,6 +1998,8 @@ def status_lists(st):
                                                          ew.head.startswith("It ") else ew.head), strong=True) +
                           _also_failing(tied), recheck_form()))
     ap = st.get("apply_failed")
+    if not ap and st.get("apply_checked"):
+        used.add("apply from the page failed")      # an older version's row for a check that failed (H-03)
     if ap:
         used.add("apply from the page failed")
         # the plain words first ("radarr answered with an error of its own"), arrtool's line as the exact error
@@ -2073,8 +2079,11 @@ def status_lists(st):
             used.add(f"job:{PROBLEM_OF_JOB[k]}")
         body, btns = problem_html(k, p.get("msg") or "")
         # owner, 2026-12-19: queue cleaning's safety stop is amber, not red: the limit did its job and nothing was
-        # removed (a red row teaches raising the limit to clear it)
-        broken.append(row("warn" if k in AMBER_ALERTS else "bad", f"<b>{_e(alert_fix(k)[0])}</b> <span class=mut>"
+        # removed (a red row teaches raising the limit to clear it). 1.1.3 (H-03): amber too for a config check that
+        # couldn't reach a library right after an Apply that worked
+        title = applied_alert_title(k, p.get("msg"))
+        soft = k in AMBER_ALERTS or str(p.get("msg") or "").startswith(APPLIED_DOWN_LEAD)
+        broken.append(row("warn" if soft else "bad", f"<b>{_e(title or alert_fix(k)[0])}</b> <span class=mut>"
                           f"since {when_text(p.get('since'))}</span>{_lead_sep(body)}{body}", btns))
     # a job that failed once (an open problem only from its second failure) is broken now all the same
     for n in sorted(jobs):
@@ -2268,6 +2277,17 @@ def _nw_join_links(parts):
     return " ".join(f"<span class=nw><span class=vdot>· </span>{_vlink(h, _e(x))}</span>" for x, h in parts)
 
 
+def part2_words(st):
+    """1.1.3 (U3-02): between the first Apply's two parts, what to do now ("" when it isn't there)"""
+    pw = st.get("apply_waiting") if isinstance(st.get("apply_waiting"), dict) else None
+    if not pw:
+        return ""
+    return (f"{PART1_DONE}. {PART1_NEXT} " +
+            ("The plan for part 2 is running now (it only reads)." if pw.get("planning") else
+             "That plan is ready: read it on Changes, then press Apply." if pw.get("ready") else
+             "Run plan on Changes, read it, then press Apply."))
+
+
 def setup_next_line(st):
     """5.1: the hero's first line while setup has steps left: "Next step: <step> →", said as the way to turning the
     upgrade search on (HTML; '' when setup is done, was not built, or its steps are all not needed here)"""
@@ -2276,12 +2296,14 @@ def setup_next_line(st):
         return ""
     cl = setup_counted(st.get("checklist"), st.get("setup_na"))
     done = sum(1 for x in cl if x[1])
-    nxt = left[0]
+    # between the first Apply's two parts, finishing it comes first
+    nxt = "VERIFY PASSED" if st.get("apply_waiting") and "VERIFY PASSED" in left else left[0]
     stopped = sweep_stopped_word(st.get("sweep"))
     why = (f"the upgrade search is on but {'stopped on an error' if stopped == 'error' else stopped}: Upgrade search says why" if nxt == "sweep enabled" and stopped else
            # 1.1.1: never a push to turn it on right away; its preview and the held list come first
            "this one turns the upgrade search on, when you're ready: Upgrade search's preview lists what it would "
            "search first" if nxt == "sweep enabled" else
+           part2_words(st) if nxt == "VERIFY PASSED" and st.get("apply_waiting") else
            f"{plural(len(left), 'step')} left before the upgrade search turns on" if "sweep enabled" in left else
            f"{plural(len(left), 'step')} left")
     why = f"<span class=nw>{_e(why)}</span>" if len(why) < 16 else _e(why)    # "3 steps left" never splits (R7)
@@ -2444,7 +2466,7 @@ def needs_you_html(st, hide=False):
         items.append(f"<li class='th bad'>Broken now <b>{len(red)}</b></li>" + "".join(red))
     if amber:
         # the amber rows (a stop that worked) keep their own buttons here; counted with the problems in the verdict
-        items.append(f"<li class='th prob'>{_e(FIX_STOPS_LABEL)} <b>{len(amber)}</b></li>" + "".join(amber))
+        items.append(f"<li class='th prob'>{_e(fix_stops_label(amber))} <b>{len(amber)}</b></li>" + "".join(amber))
     if counts.get("old"):
         items.append("<li class=th>From before the update <span class=mut>not counted above</span></li>"
                      + "".join(counts["old"]))
@@ -2605,6 +2627,14 @@ def status_tiles(st):
         # 1.1.2 (R20-16): a pass from before an Apply that failed part way vouches for the settings as they were
         tile("/system/tasks#job-verify", "Config check", "check again", "passed before the failed Apply", "warn",
              "It passed before the last Apply, which failed part way: run it again to see where things stand.")
+    elif setup_waiting(vj.get("summary")):
+        part2 = setup_waiting(vj.get("summary")) == "part2"
+        tile("/changes", "Config check", "part 1 of 2 done" if part2 else "waits for Apply",
+             "one more plan and Apply" if part2 else "nothing is applied yet", "warn", setup_waiting_said(vj["summary"]))
+    elif vj.get("rc") not in (None, 0) and vj.get("down"):
+        # 1.1.3 (H-03): amber, as its row: the Apply worked, a library didn't answer the check after it
+        tile("/system/logs?job=verify&amp;level=error", "Config check", "not finished",
+             "couldn't reach " + ", ".join(str(x) for x in vj["down"]), "warn")
     elif vj.get("rc") not in (None, 0):
         # the reason in a few words (the row in Broken now says what to do)
         why = verify_reason([], plain_error(vj.get("summary") or ""))
@@ -2983,6 +3013,9 @@ def sweep_reason_words(state, reason):
             return "held", SWEEP_CONFIG_CHANGED_WORDS, raw
         mw = re.match(r"(?i:verify failed)(?: after Apply)?\s*\((.*)\)\s*\Z", raw, re.S)
         inner = mw.group(1).strip() if mw else raw
+        if setup_waiting(inner):
+            return ("held", "Held until setup is applied and the config check passes. " + setup_waiting_said(inner),
+                    inner)
         if inner.startswith("VERIFY FAILED"):
             why = verify_reason([], inner)
             return ("held", "Held: the config check failed, so the upgrade search waits until it passes."
@@ -3370,6 +3403,8 @@ def held_cause(reason):
         return "down"
     if re.fullmatch(r"exit -?\d+", inner):
         return "crash"
+    if setup_waiting(inner):
+        return "setup"
     if SWEEP_CONFIG_CHANGED_RX.match(inner):
         return "changed"
     if (inner.startswith("VERIFY FAILED") or re.search(r"didn't score|test release|not applied|wasn't applied", inner)
@@ -3386,6 +3421,10 @@ def held_todo(reason):
         return (("/system/tasks#job-verify", "Check config again"),
                 "<p><b>What to do:</b> press Check config again. It only reads, and it also runs on its own tonight. "
                 f"If it finds a format or score that differs, {_HELD_CHANGES} shows it.</p>")
+    if cause == "setup":
+        return (("/changes", "Open Changes"),
+                "<p><b>What to do:</b> finish the first Apply: read the plan on Changes, then press Apply. The config "
+                "check runs right after it.</p>")
     if cause == "scores":
         return (("/changes#plan", "Open Changes"),
                 # live review: two short sentences, not a wall (layout check)

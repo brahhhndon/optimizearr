@@ -98,6 +98,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     owner stopped stays stopped. A sweep started outside the page still refuses the press;
   - run `arrtool.py apply` as a subprocess, so every refusal in `apply` still runs;
   - record who-and-when in the job log and show apply's output and the verify result on the page.
+  - a plan of staged changes and its Apply run from a copy of the staged config. That run is told where the live
+    `secrets.json` is (`--secrets <path>`, 1.1.3): the file is only read there, never copied beside the copy, and no key
+    is in an argument;
 - **Staging** writes only files under `/config/pending/`, live only after Run plan → Apply:
   - Changes to apply: rank moves, score overrides, decisions. A rank move (`/changes/move`) is staged from the Ladder
     only (1.1.2, the owner's decision of 2026-12-21): its **Move a release group** form, its Suggested ranks and its
@@ -282,6 +285,14 @@ everywhere.
   (`applied.json` `rollout_held`, the plan fingerprint), and verify **fails** (sweep locked) while live differs from
   it, or when there is no record (round 1 applied by an older build): plan and Apply round 2, whose plan shows every
   change. `drift` exits 1 ("changes pending", rollout round 2 pending): never "done".
+- **A library's first Apply (1.1.3).** Before it, and between its two rounds, a library has none of the ladder's
+  formats, so `verify` can't pass. It then says `VERIFY WAITING - the sweep is locked until setup is applied: <library>
+  (not applied yet | part 1 of 2 applied)` and `drift` says `DRIFT WAITING`; both still exit 1, no `verified.json` is
+  written and the sweep stays locked exactly as after a failure. It is only said for a library that has no rank format
+  and no full Apply or passing verify on record (`library-setup.json` in the state folder), and between the rounds
+  only while live is what round 1 left. A hand edit, a failed marker check (X9), a score that breaks a rank rule or an
+  app that doesn't answer is still `VERIFY FAILED`. After round 1 the page queues the second **plan** by itself (a
+  plan only reads); the second Apply is the owner's button, as every Apply is.
 - **verify X9** (every tiered library with `file_marker` on): a. `File on disk` exists with the exact condition at 0 in
   every scored profile; b. up to 3 stored files list it; c. one listed-group x264 1080p file lists `x264 kept (listed
   group)` (a note if none); d. `/parse` of the synthetic unknown Bluray title, with and without `.mkv`, lists none
@@ -526,6 +537,8 @@ everywhere.
   `skip_instances`, `detect_deletions.instances`, `fleet.skip`, both sides of `fleet.pairs`, and the libraries a
   `plex` / `jellyfin` / `emby` `sections` object lists. A qBittorrent category, a section name or `fleet.baseline`'s
   app keys are never a reference.
+  Remove… (not Stop checking) doesn't count a `leaving_soon` block that is off: it takes the library's entry out of
+  `leaving_soon.libraries` in the same save, and the confirm's Details list it.
   Its saved key that no other library or app names is removed from `secrets.json` right after the save
   (`keys_going_after`, then `wizard_drop_unused_keys`), as Integrations' Remove… does: the confirm page names it,
   and Put it back… doesn't bring it back (save it again on Keys).

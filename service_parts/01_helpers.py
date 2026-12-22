@@ -1404,6 +1404,61 @@ def tool_json(text):
         raise RuntimeError(tool_garbled_words("the tool") + f" (output not JSON: {e.msg})") from None
 
 
+def setup_waiting(summary):
+    """1.1.3: arrtool's "VERIFY WAITING" / "DRIFT WAITING" line (a library that never had its first full Apply has
+    nothing to pass yet): "part2" when part 1 of the first Apply is done somewhere, "first" when nothing is applied
+    yet, else "". Never a failure and never a pass: the upgrade search stays locked"""
+    t = str(summary or "")
+    if not re.match(r"(?:VERIFY|DRIFT) WAITING\b", t):
+        return ""
+    return "part2" if "part 1 of 2 applied" in t else "first"
+
+
+PART1_DONE = "Part 1 of 2 done"
+PART1_NEXT = "The first Apply has two parts. One more plan and Apply sets the formats and scores."
+NOT_APPLIED_YET = "Not applied yet: read the plan on Changes, then press Apply."
+
+
+def setup_waiting_said(summary):
+    """setup_waiting as one or two sentences ("" when it isn't one)"""
+    w = setup_waiting(summary)
+    return f"{PART1_DONE}. {PART1_NEXT}" if w == "part2" else NOT_APPLIED_YET if w else ""
+
+
+def apply_part1(ap):
+    """this Apply wrote part 1 of 2 only (the file marker): part 2 is a plan and an Apply of its own"""
+    ap = ap if isinstance(ap, dict) else {}
+    return ap.get("rc") == 0 and str(ap.get("summary") or "").startswith("APPLY OK (part 1 of 2")
+
+
+def apply_outcome(ap):
+    """1.1.3: what became of an Apply, one reading for Status, To fix, Changes and the push: None (none, or it
+    refused before it ran), "ok", "waiting" (part 1 of 2 written, or a library not applied yet: nothing failed),
+    "write" (a change, or a check inside the Apply, failed), "down" (every change was made; the config check after it
+    couldn't reach a library) or "check" (every change was made; the config check after it failed)"""
+    ap = ap if isinstance(ap, dict) else {}
+    if ap.get("rc") is None:
+        return None
+    if ap["rc"] != 0 or ap.get("promote_error"):
+        return "write"
+    if ap.get("verify_rc") in (0, None):
+        return "ok"
+    if setup_waiting(ap.get("verify_summary")):
+        return "waiting"
+    return "down" if ap.get("verify_down") else "check"
+
+
+APPLIED_DOWN_LEAD = "Applied; the config check couldn't reach "
+APPLIED_CHECK_LEAD = "Applied; the config check after it failed"
+
+
+def applied_down_words(down):
+    """"Applied; the config check couldn't reach radarr and sonarr (not responding)" """
+    down = [str(x) for x in down or []]
+    names = ", ".join(down[:-1]) + " and " + down[-1] if len(down) > 1 else "".join(down)
+    return f"{APPLIED_DOWN_LEAD}{names} (not responding)"
+
+
 def job_failing(name, j):
     """the job's last run failed, as run_job decided it: it counts fails (exit 1 without the job's own headline is a
     failure too), and a verify that didn't pass is one"""
@@ -1411,6 +1466,8 @@ def job_failing(name, j):
         return False
     if job_found_something(name, j):
         return False                    # its own headline: found something, whatever an older version stored
+    if setup_waiting(j.get("summary")):
+        return False                    # setup isn't applied yet: nothing failed
     return (j.get("fails") or 0) > 0 or j.get("rc") not in (0, 1) or (name == "verify" and j.get("rc") != 0)
 
 
@@ -2659,7 +2716,7 @@ def summary_of(lines):
     for line in reversed(lines):
         if line.startswith(SUMMARY_STARTS):
             return SECRET_RX.sub("[redacted]", line.strip())[:200]
-    marks = ("VERIFY PASSED", "VERIFY FAILED", "DRIFT:", "no drift", "POST-APPLY CHECKS FAILED", "GROUPS REPORT:", "STOP:", "DOCTOR",
+    marks = ("VERIFY PASSED", "VERIFY FAILED", "VERIFY WAITING", "DRIFT WAITING", "DRIFT:", "no drift", "POST-APPLY CHECKS FAILED", "GROUPS REPORT:", "STOP:", "DOCTOR",
              "report:", "repaired", "sweep run finished")
     lines = list(lines)
     for i in range(len(lines) - 1, -1, -1):

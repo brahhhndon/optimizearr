@@ -397,6 +397,7 @@ class NewLibrary(Base):
     def setUp(self):
         super().setUp()
         self.model.c["instances"]["radarr"]["score_profiles"] = ["1080p"]
+        os.remove(os.path.join(self.model.state_dir, T.SETUP_DONE_FILE))     # Base applied it in full: this one is new
         self.mem.cfs = []
         for p in self.mem.profiles:
             p["formatItems"] = []
@@ -410,7 +411,10 @@ class NewLibrary(Base):
         self.assertEqual([c["name"] for c in self.mem.cfs], [T.FILE_MARKER_CF])
         rc, out = self.run_cmd(T.cmd_verify)               # nothing scored yet: the sweep stays locked
         self.assertEqual(rc, 1, out)
-        self.assertIn("no quality profile carries format scores", out)
+        # 1.1.3 (U3-02): between the first two rounds it waits, it did not fail
+        self.assertIn("VERIFY WAITING - the sweep is locked until setup is applied: radarr (part 1 of 2 applied)", out)
+        self.assertNotIn("FAIL", out)
+        self.assertFalse(os.path.exists(os.path.join(self.model.state_dir, "verified.json")))
         rc, out = self.run_cmd(T.cmd_plan)
         self.assertEqual(rc, 0, out)
         rc, out = self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))
@@ -418,6 +422,72 @@ class NewLibrary(Base):
         self.assertEqual(self.score(KEPT), 90)
         rc, out = self.run_cmd(T.cmd_verify)
         self.assertEqual(rc, 0, out)
+
+
+class NewLibraryWaits(NewLibrary):
+    """1.1.3 (U3-02, U3-04): what the config check and Check for edits say of a library before its first full Apply,
+    and what still fails"""
+
+    test_two_rounds_from_nothing = None
+
+    def round_one(self):
+        rc, out = self.run_cmd(T.cmd_plan)
+        rc, out = self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))
+        self.assertEqual(rc, 0, out)
+        return out
+
+    def test_before_the_first_apply(self):
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("VERIFY WAITING - the sweep is locked until setup is applied: radarr (not applied yet)", out)
+        self.assertNotIn("VERIFY FAILED", out)
+        rc, out = self.run_cmd(T.cmd_drift)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("DRIFT WAITING", out)
+        self.assertNotIn("DRIFT:", out)
+        self.assertIn("radarr found edits", out)           # queue cleaning's "not an upgrade" stays held
+
+    def test_round_one_says_what_is_next(self):
+        self.assertIn("APPLY OK (part 1 of 2: radarr)", self.round_one())
+
+    def test_a_hand_edit_between_the_rounds_is_a_failure(self):
+        self.round_one()
+        self.mem.profiles[0]["minFormatScore"] = 5
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("VERIFY FAILED", out)
+        self.assertIn("not what the last Apply left", out)
+
+    def test_a_broken_marker_between_the_rounds_is_a_failure(self):
+        self.round_one()
+        with mock.patch.object(T, "_base_name", lambda p: "x.mkv"), \
+                mock.patch.object(self.mem, "_scored_file", lambda f: dict(f, customFormats=[])):
+            rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("VERIFY FAILED", out)
+        self.assertIn("file marker (X9)", out)
+
+    def test_a_library_once_set_up_never_waits_again(self):
+        self.round_one()
+        rc, out = self.run_cmd(T.cmd_plan)
+        rc, out = self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("part 1 of 2", out)
+        self.mem.cfs = []                                   # someone deleted every format by hand
+        for p in self.mem.profiles:
+            p["formatItems"] = []
+        for fn, word in ((T.cmd_verify, "VERIFY FAILED"), (T.cmd_drift, "DRIFT:")):
+            rc, out = self.run_cmd(fn)
+            self.assertEqual(rc, 1, out)
+            self.assertIn(word, out)
+            self.assertNotIn("WAITING", out)
+
+    def test_a_library_set_up_before_the_record_fails_as_before(self):
+        self.mem.cfs = [{"id": 5, "name": "x265 QxR", "specifications": []}]
+        for p in self.mem.profiles:
+            p["formatItems"] = [{"format": 5, "name": "x265 QxR", "score": 0}]
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertIn("VERIFY FAILED", out)
 
 
 class ConfigCheck(unittest.TestCase):

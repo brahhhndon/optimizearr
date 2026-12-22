@@ -34,7 +34,7 @@ class MissingKeyWords(unittest.TestCase):
         self.assertNotIn("xport", w)
         self.assertIn("Settings → Keys", w)
         self.assertIn("cleantree (CT_KEY)", w)
-        self.assertIn("No key is saved for it", S.error_fix_html("STOP: " + w, lib="cleantree"))
+        self.assertIn("No key is saved for cleantree", S.error_fix_html("STOP: " + w, lib="cleantree"))
 
     def test_a_key_saved_for_an_old_address_says_so(self):
         m = self.model({"keys": {"CT_KEY": {"value": "x" * 32, "urls": ["http://old:7878"]}}})

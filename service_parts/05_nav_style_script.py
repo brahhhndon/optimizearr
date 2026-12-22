@@ -2880,7 +2880,7 @@ def page_script(title, body, bare=False, script=True):
     return URL_BASE_META + tag if tag else ""
 
 
-_CMD_FLAGS = ("--config", "--overlay", "--data", "--rank-moves")
+_CMD_FLAGS = ("--config", "--overlay", "--data", "--rank-moves", "--secrets")
 
 
 def short_cmd(cmd):
@@ -3576,6 +3576,7 @@ SUMMARY_PREFIXES = (
     (re.compile(r"SAFETY STOP(?: \([^)]*\))?:\s*"), "Stopped itself, nothing removed: "),
     (re.compile(r"QUEUE CLEAN \(the page's (\d+)\): (\d+) removed, (\d+) skipped, (\d+) failed"),
      _queue_clean_page_words),
+    (re.compile(r"APPLY OK \(part 1 of 2\b.*", re.S), f"{PART1_DONE}. {PART1_NEXT}"),
     (re.compile(r"APPLY OK\b.*", re.S), "Applied: every change is in place and nothing is left to apply."),
     (re.compile(r"POST-APPLY CHECKS FAILED:?\s*"), "After Apply, a check failed: "),
     (re.compile(r"INVARIANTS FAIL on the planned state[^:]*:?\s*"),
@@ -3627,9 +3628,13 @@ def summary_text(text, semis=True):
     if mw:
         head = "Config check after Apply failed" if mw.group(1) else "Config check failed"
         t = mw.group(2).strip()
+        if setup_waiting(t):
+            return setup_waiting_said(t)
         if not t.startswith("VERIFY"):
             why = "it stopped on an error (exit %s)" % t[5:] if re.fullmatch(r"exit \d+", t) else summary_text(t)
             return plural_fix(f"{head}: the upgrade search waits. Why: {why}")
+    if setup_waiting(t):
+        return setup_waiting_said(t)
     # arrtool's two verify lines ("VERIFY PASSED - sweep unlocked ...", "VERIFY FAILED - the sweep is locked. Why: ...")
     # are the Config check's result here
     mv = re.match(r"VERIFY (PASSED|FAILED)\b(?:\s*-\s*)?", t)
@@ -3949,6 +3954,8 @@ _LIB_ANCHOR_RX = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}\Z")
 # PLEX_TOKEN (the Plex token) is not set" / "(the Seerr API key) is not set"
 _ERR_UNSET_RX = re.compile(r"environment variables? not set|\bno key for\b|environment variables? [A-Z][A-Z0-9_]{0,63}"
                            r"(?: \([^)]{0,80}\))? is not set|\(the [^()]{0,40}(?:key|token|password)\) is not set", re.I)
+# arrtool's missing_keys_words ("no key for sonarr (SONARR_API_KEY), tv (TV_API_KEY): save it …"): the libraries in it
+_NO_KEY_LIBS_RX = re.compile(r"(?:\bno key for |, )([A-Za-z0-9][A-Za-z0-9._-]{0,63}) \([A-Z][A-Z0-9_]{1,63}\)(?=[,:])")
 _ERR_EXPORT_RX = re.compile(r"\.?\s*Export (?:it|them) before running, or save the key on the page's Settings\.?", re.I)
 # a refused key: an HTTP 401/403 status (never a bare number: "GET /api/v3/movie/403: HTTP 404" is a title's id), or
 # the words for it. "api key" alone is not one: arrtool's "got a web page … check the API key" is a proxy or login page
@@ -4263,8 +4270,13 @@ def error_words(text, app=None, lib=None):
         head, tail, detail = clean, "", ""             # arrtool's own words already say it
         fix = f"<a href='{_e(keys)}'>Save it again on Settings → Keys</a>."
     elif kind == "unset":
-        head, tail = "No key is saved for it.", ""
-        fix = f"<a href='{_e(keys)}'>Save it on Settings → Keys</a>."
+        # 1.1.3 (E-01): which library, and the way out for one the owner doesn't have (the example names both apps)
+        libs_ = _NO_KEY_LIBS_RX.findall(clean)
+        names_ = " and ".join([", ".join(libs_[:-1]), libs_[-1]] if len(libs_) > 1 else libs_)
+        head, tail = f"No key is saved for {names_ or 'it'}.", ""
+        fix = f"<a href='{_e(keys)}'>Save it on Settings → Keys</a>" + (
+            f", or if you don't use {names_ if len(libs_) == 1 else 'one of them'}, <a href='/settings?tab=libraries"
+            f"#rmlib-{_e(libs_[0])}'>remove it on Settings → Libraries</a>." if libs_ else ".")
     elif kind == "setup":
         head, tail = "It needs the server's connection settings", ", and one is missing or wrong."
         fix = f"<a href='{CONN_FIX_HREF}'>Set the server address on Settings → General → Connection</a>."

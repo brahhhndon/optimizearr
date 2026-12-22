@@ -2017,15 +2017,23 @@ def cmd_profile_usage(model, args):
             not all(INSTANCE_NAME_RX.match(n) and ".." not in n for n in names):
         die(f"--names: 1 to {PROFILE_USAGE_MAX} library names (letters, digits and . _ -), comma separated")
     out = {"at": now().isoformat(timespec="seconds"), "libraries": {}}
-    try:
-        disc = discover(model)                  # static: the configured addresses and keys; local/SSH: the appdata
-    except (Abort, Exception, SystemExit):      # noqa: BLE001  each library then says it couldn't be read
-        disc = {}
+    static = (model.c.get("connection") or {}).get("method") == "static"
+    disc, why = {}, {}
+    # 1.1.3 (E-02): a static config is read one library at a time, so one with no key never hides the others; the
+    # look around the appdata (local, SSH) is one look for all of them
+    for ask in ([[n] for n in names if n in (model.c.get("instances") or {})] if static else [None]):
+        model.discover_only = ask
+        try:
+            disc.update(discover(model))
+        except (Abort, Exception, SystemExit) as e:      # noqa: BLE001  that library then says why it couldn't be read
+            why.update({n: redact(str(e)) for n in ask or names})
+        finally:
+            model.discover_only = None
     for n in names:
         row = {"app": None, "profiles": [], "error": None}
         try:
             if n not in disc:
-                raise RuntimeError("not found: not in the config with an address and key, and not found by discovery")
+                raise RuntimeError(why.get(n) or "not found: not in the config with an address and key, and not found by discovery")
             base, st = _status_v3_or_v1(disc[n][0], disc[n][1], n)
             app = str(st.get("appName") or "").lower()
             cli = Client(base, disc[n][1], app, n, True, retry_waits=[], timeout=30)

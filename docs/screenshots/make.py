@@ -1826,7 +1826,7 @@ def _cmd(args):
     if a and str(a[0]).endswith("arrtool.py"):
         a = a[1:]
     flags = {}
-    while len(a) >= 2 and a[0] in ("--config", "--data", "--overlay", "--rank-moves"):
+    while len(a) >= 2 and a[0] in ("--config", "--data", "--overlay", "--rank-moves", "--secrets"):
         flags[a[0][2:]] = a[1]
         a = a[2:]
     return (a[0] if a else ""), a[1:], flags
