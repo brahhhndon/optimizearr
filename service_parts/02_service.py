@@ -158,7 +158,7 @@ class Service:
         self.sweep = {"enabled": self.svc["jobs"]["sweep"].get("enabled") is True, "proc": None, "state": "off",
                       "reason": "", "started": None, "restart_at": now, "blocked": None, "user_stopped": False,
                       "user_stopped_at": None,
-                      "stopping_for_verify": False, "wait_guard": None, "wait_since": None, "blocked_verified": 0,
+                      "stopping_for_verify": False, "stopping_for_apply": None, "wait_guard": None, "wait_since": None, "blocked_verified": 0,
                       "searches": collections.deque(st.get("sweep_searches") or [], maxlen=15)}
         hold = st.get("sweep_hold") if isinstance(st.get("sweep_hold"), dict) else {}
         if hold.get("user_stopped"):        # a Stop from the page outlasts a restart (a nightly backup stops it)
@@ -1744,6 +1744,20 @@ class Service:
                     self.request_stop()
                 self.sweep["state"], self.sweep["reason"] = "stopping", "ending its batch for the nightly verify"
                 return
+            if job == "apply" and self.sweep_alive():
+                # 1.1.3: Apply asks the upgrade search to step aside, as the config check does. Not a Stop by the
+                # owner: a clean end sets its own restart time, and it never starts while the Apply waits or runs
+                since = self.sweep["stopping_for_apply"]
+                if since is None or self.mono() - since[0] <= APPLY_SWEEP_WAIT:
+                    if since is None:
+                        self.sweep["stopping_for_apply"] = (self.mono(), now)
+                        self.log("service").write(f"{now:%m-%d %H:%M} the upgrade search is asked to pause for an "
+                                                  "Apply from the page\n")
+                    if not os.path.exists(self.stop_file):
+                        self.request_stop()
+                    self.sweep["state"], self.sweep["reason"] = "stopping", SWEEP_STOPS_FOR_APPLY
+                    return
+                # past the limit it is claimed below: run_apply's own check refuses it (nothing is written) and says so
             # claimed under the lock: a Run now arriving between the pop and the run queues a run of its own
             manual = False
             if job:
@@ -6097,9 +6111,12 @@ class Service:
                              "there on the server",
                              "this plan deletes formats that still carry a score: the page never passes "
                              "--confirm-deletes. Read the FORMAT DELETES block and run the command on the server")
-        if self.sweep_alive():
-            return "the upgrade search is running: stop it after its batch on the Status page, then apply"
-        pid = self.sweep_lock_held()
+        alive = self.sweep_alive()
+        if alive and at_run:
+            # 1.1.3: on the press the service's own search is no refusal: tick asks it to pause and Apply waits for it.
+            # When the Apply comes to run it must have ended, so nothing is ever written beside it
+            return f"the upgrade search didn't pause within {APPLY_SWEEP_WAIT // 60} minutes. Press Apply\u2026 again"
+        pid = None if alive else self.sweep_lock_held()      # its own search holds the lock too
         if pid:
             return said_with("an upgrade search started outside the page (from the command line?) is still running: "
                              "let it end or stop it, then apply", f"sweep.lock is held by pid {pid}")
@@ -6138,9 +6155,33 @@ class Service:
             if why:
                 raise ValueError(why)
             self.apply_req = (plan_id, who, demotions)
+            self.sweep["stopping_for_apply"] = None
             self.queue.append("apply")
         self.log("service").write(f"{self.clock():%m-%d %H:%M} Apply of the plan from {plan_id} queued from the "
                                   f"status page ({who})\n")
+
+    def apply_waits_search(self):
+        """an Apply waiting for the upgrade search to pause: {"since", "until"} (times), else None"""
+        with self.lock:
+            w = self.sweep.get("stopping_for_apply")
+            if not w or "apply" not in self.queue:
+                return None
+            return {"since": iso(w[1]), "until": iso(w[1] + datetime.timedelta(seconds=APPLY_SWEEP_WAIT))}
+
+    def apply_ready(self):
+        """an Apply is queued and no upgrade search runs beside it: the main loop doesn't sleep out its 20 s"""
+        return "apply" in self.queue and not self.sweep_alive()
+
+    def apply_search_note(self):
+        """what Apply's confirm page says about the upgrade search (html), "" when none is running"""
+        if not self.sweep_alive():
+            return ""
+        with self.lock:
+            stopped, pause = self.sweep.get("user_stopped"), max(1, int(self.sweep_pause) // 60)
+        after = ("It stays stopped afterward, because you stopped it" if stopped else
+                 f"Once the config check passes, it starts again by itself, about {pause} minutes after it paused")
+        return ("<p><b>The upgrade search pauses first.</b> It finishes the search it is on, then Apply runs. If it "
+                f"hasn't paused within {APPLY_SWEEP_WAIT // 60} minutes, nothing is applied. {after}.</p>")
 
     def _time_limit(self, name, start, t0, timed_out):
         """should_abort for a job the scheduler runs itself (plan, apply, the verify after Apply): its
@@ -6211,6 +6252,7 @@ class Service:
         start = self.clock()
         plan_id, who, dm_ok = (tuple(self.apply_req or (None, "?")) + (None,))[:3]
         self.apply_req = None
+        waited, self.sweep["stopping_for_apply"] = self.sweep["stopping_for_apply"], None
         res = {"at": iso(start), "plan": plan_id, "by": who, "rc": None, "verify_rc": None, "promoted": []}
         changed = None
         self.running = "apply"            # tick() set it already, under the lock; a direct call sets it here
@@ -6222,6 +6264,9 @@ class Service:
                 res.update(rc=None, summary="refused: " + p_ + (f" ({d_})" if d_ else ""))
                 self.apply_result = res
                 self.log("service").write(f"{start:%m-%d %H:%M} Apply refused when it came to run: {why}\n")
+                if waited:
+                    # the owner pressed Apply and may have left: an Apply that waited and then didn't run is said
+                    self.alert("apply from the page failed", f"Nothing was applied: {p_.rstrip('.')}.")
                 self.save()
                 return None
             pr = dict(self.plan_result)
@@ -6335,7 +6380,7 @@ class Service:
                 return why
         if kind != "rename-plan":                 # rename-plan only reads
             if self.sweep_alive():
-                return "the upgrade search is running: stop it after its batch on the Status page, then try again"
+                return "the upgrade search is running: stop it on the Upgrade search page, then try again"
             pid = self.sweep_lock_held()
             if pid:
                 return said_with("an upgrade search started outside the page (from the command line?) is still "
@@ -6734,6 +6779,7 @@ class Service:
                 "after": self.after_activity(),
                 "apply_block": self.apply_refusal() if pr else None, "auth_on": self.auth_on(),
                 "apply": dict(self.apply_result or {}, queued="apply" in self.queue, running=self.running == "apply",
+                              waits_search=self.apply_waits_search(),
                               backup=self.apply_backup_name(),
                               started=iso(self.apply_started) if getattr(self, "apply_started", None) and
                               self.running == "apply" else None,

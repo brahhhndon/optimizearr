@@ -89,7 +89,12 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     service refuses without the tick or with another digest, checks the digest again when the Apply job runs, and
     only then adds `--confirm-demotions`. `apply` itself scores the files again from live and the snapshot and
     refuses when its list differs from the plan's (run plan again), or when the flag is missing;
-  - refuse while the sweep is running or its lock is held;
+  - never run while the sweep is running or its lock is held. The service's own upgrade search is asked to pause (1.1.3,
+    the owner's decision of 2026-12-22; Apply only, Restore and the Naming fix still refuse): the press queues the Apply,
+    `tick` writes `sweep.stop` once the Apply is next in line, and the Apply runs only after that process has ended. Every
+    refusal is checked again then, the lock included. After `APPLY_SWEEP_WAIT` (5 minutes) nothing is applied, and an alert
+    says so. The search starts again by itself after its pause (`sweep.pause`), only if the config check passed; one the
+    owner stopped stays stopped. A sweep started outside the page still refuses the press;
   - run `arrtool.py apply` as a subprocess, so every refusal in `apply` still runs;
   - record who-and-when in the job log and show apply's output and the verify result on the page.
 - **Staging** writes only files under `/config/pending/`, live only after Run plan → Apply:
@@ -839,7 +844,7 @@ everywhere.
   bar's `run-all-update` queues the new and out of date checks, the same list; Tasks' Running and queued section
   only reads the queue).
 - The page may also stop the upgrade search after its batch (it resumes after the next nightly verify passes, never from a
-  page button), hide a To fix row (Ignore, or **Hide selected for 30 days** / **Hide selected for good** on
+  page button; one that paused for an Apply isn't stopped by the owner, so it goes on by itself), hide a To fix row (Ignore, or **Hide selected for 30 days** / **Hide selected for good** on
   up to 200 ticked rows at `/fix/ignore-bulk`, `days` only `30` or `forever`, never a Broken now row, from each To fix
   section's own bar: only the service's own state; Hidden on the page lists them and Show again brings one back; a
   group row's Hide also stores its titles' ids, from the service's own To fix list, so they stay hidden if the group

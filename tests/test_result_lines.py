@@ -131,7 +131,7 @@ class LastApply(unittest.TestCase):
                           ("STOP: BLOCKED before any write: radarr is newer than tested. Nothing was applied.",
                            "Nothing was applied: radarr is newer than tested."),
                           ("refused: the upgrade search is running: stop it after its batch",
-                           "in the middle of a batch")]:
+                           "it pauses the search first")]:
             h = S.render_apply_state(dict(self.BASE, rc=None, summary=raw))
             self.assertIn(want, h, raw)
             m = re.search(r"<details[^>]*><summary>What Apply printed, line by line \(last 60\)</summary>(.*?)</details>",

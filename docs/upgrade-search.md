@@ -152,7 +152,7 @@ Status' tile:
 | limit reached | the hourly or daily limit is used up; it goes on as older searches age out | gray |
 | waiting on a safety check | a check holds it (named: the download queue, the mover…); a cache, mover or parity check that isn't set up, or is set but can't be read (a missing mount), says so with its **Set up** button and won't clear by itself | amber |
 | paused | the config check runs or a plan is being applied, or the settings file has an error | amber |
-| stopping | it ends after its current batch | amber |
+| stopping | it ends after its current batch, or pauses for an Apply and then starts again by itself | amber |
 | held | the config check failed; **What to do** follows the cause: a format or score differs → **Open Changes**, run the plan and Apply; a library didn't answer → **Open Apps**; a key isn't saved → **Settings → Keys**; the check stopped on an error → its log. It starts again once the check passes (the Tasks row links to the Config check row) | amber: it waits on purpose, nothing broke |
 | error | it stopped on an error; it starts again after the next config check passes | red |
 | stopped by you | you pressed **Stop upgrade search**; it starts again after the next nightly config check | gray |
@@ -213,6 +213,9 @@ says where to turn it on; the first lines appear after its first batch.
 **Stop upgrade search** (on Upgrade search) ends it after the current batch. It starts again after the next nightly
 **Config check** passes, so it is a pause until tomorrow. To turn it off, untick it on **Settings → Schedule**.
 Nothing it already grabbed is undone.
+
+You don't need to stop it to apply a plan: **Apply…** asks it to pause, waits up to 5 minutes for it, and it starts again
+by itself once the config check passes. **Restore…** and the Naming fix still need it stopped.
 
 ## The settings most people change
 

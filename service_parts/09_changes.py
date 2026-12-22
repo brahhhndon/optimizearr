@@ -138,8 +138,8 @@ APPLY_WORDS = (
      _apply_blocked_words),
     (re.compile(r"(?:STOP:\s*)?POST-APPLY CHECKS FAILED:?\s*(.*)", re.S), _apply_checks_words),
     (re.compile(r"refused: the upgrade search is running\b"),
-     "Nothing was applied: the upgrade search is in the middle of a batch. Press Stop upgrade search, wait a "
-     "minute, then Apply again."),
+     "Nothing was applied: the upgrade search was in the middle of a batch. Press Apply\u2026 again: it pauses the "
+     "search first."),
     (re.compile(r"refused:\s*(.*)", re.S), lambda m: "Nothing was applied: " + m.group(1).strip()),
 )
 
@@ -161,6 +161,12 @@ REFRESH_EVERY = 5           # seconds: Changes looks again while a plan or an Ap
 # 1.1.1 (item 43): true both ways: with script the page reloads once the job is done; without, it refreshes every
 # REFRESH_EVERY s until then
 RELOADS_WHEN_DONE = "this page reloads when it is done"
+
+
+def apply_busy_words(ap):
+    """the one line for an Apply that runs or waits; 1.1.3: one waiting for the upgrade search to pause says so"""
+    return (f"Apply runs once the upgrade search pauses: {RELOADS_WHEN_DONE}." if ap.get("waits_search")
+            else f"Apply is running: {RELOADS_WHEN_DONE}.")
 
 
 def job_running_html(what, steps, started=None, queued=False, extra=""):
@@ -247,6 +253,12 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
     """the last Apply from the page, or the one running now. lead: its all-clear card is at the top of the page
     already, so step 3 keeps the plain line. updated (html, stale_after_update_words): an update since made its plan
     out of date, so the line says that, not "nothing left to change" and "the config check passed" (F5-7)"""
+    w = ap.get("waits_search") if isinstance(ap.get("waits_search"), dict) else None
+    if w:
+        t1, t2 = local_dt(w.get("since")), local_dt(w.get("until"))
+        return job_running_html("Waiting for the upgrade search to pause", ("search pauses",) + APPLY_STEPS, queued=True,
+                                extra=f"<p class=mut>Asked at {t1:%H:%M}. If it hasn't paused by {t2:%H:%M}, "
+                                      "nothing is applied.</p>" if t1 and t2 else "")
     if ap.get("running") or ap.get("queued"):
         return job_running_html("Applying the plan…", APPLY_STEPS, ap.get("started"), not ap.get("running"))
     if not ap.get("at"):
@@ -752,10 +764,12 @@ def unstaged_change_note(names, staged):
             "version sets). Read them before you apply.</p>")
 
 
-def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", plan_at=None, health=None, only=None):
+def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", plan_at=None, health=None, only=None,
+                       search=""):
     """Apply's confirm page: what you staged, per library what changes (formats by name), which libraries it leaves
     alone, and the undo. plan_at: the plan job's time, the one Changes shows (else the form's). health:
-    changes_lib_health; only: the libraries a scoped plan read (the rest weren't planned this time)"""
+    changes_lib_health; only: the libraries a scoped plan read (the rest weren't planned this time); search: what
+    happens to a running upgrade search (Service.apply_search_note)"""
     libs = [x for x in (pd or {}).get("libraries") or [] if isinstance(x, dict)]
     total = sum(_int(x.get("changes")) for x in libs)
     names = [str(x.get("instance")) for x in libs if _int(x.get("changes"))]
@@ -789,7 +803,7 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
              "change: Apply only runs the config check.</p>" if not staged else
              f"<p class=ok><b>Plan is current:</b> made {made} and it holds every staged change.</p>")
     # a failed last Apply first: pressing Apply again meets the same error unless its cause is fixed
-    out = [f"<h2>{_e(head)}</h2>{failed}{lead}{fresh}", confirm_lines(
+    out = [f"<h2>{_e(head)}</h2>{failed}{lead}{fresh}{search}", confirm_lines(
         does="Optimizearr backs up each library's settings, then makes the changes listed below in Radarr and "
              "Sonarr, reads them back to make sure they took, and runs the config check."
              + ("" if other_config else " Apply refuses if anything changed since the plan."),
@@ -2339,7 +2353,7 @@ def top_answer(cs, pl, pd, fresh, card):
     ap = cs.get("apply") or {}
     failed = apply_failed_html(ap, pl) if not (ap.get("running") or ap.get("queued")) else ""
     if ap.get("running") or ap.get("queued"):
-        return "run", f"Apply is running: {RELOADS_WHEN_DONE}.", ""
+        return "run", apply_busy_words(ap), ""
     if pl.get("running"):
         return "run", f"Planning (only reads Radarr and Sonarr): {RELOADS_WHEN_DONE}.", failed
     if pl.get("queued"):
@@ -2428,7 +2442,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         tone, text = "warn", ("Plan is out of date: you staged format choices after it. Decide the rest, then run "
                               "plan again. Apply waits for that plan.")
     elif ap.get("running") or ap.get("queued"):
-        tone, text = "run", f"Apply is running: {RELOADS_WHEN_DONE}."
+        tone, text = "run", apply_busy_words(ap)
     elif fresh[0] == "stale":
         tone, text = "warn", f"{fresh[1]} {fresh[2]}".strip()
     elif nothing:
@@ -2501,7 +2515,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
     if ap.get("running") or ap.get("queued"):
         # Apply is working: the bar says so (no ⚠ count, no button), the steps are in step 3
         out.append("<div class=applygo>" + job_running_html(
-            "Apply is running…", APPLY_STEPS, ap.get("started"), not ap.get("running"),
+            "Waiting for the upgrade search to pause…" if ap.get("waits_search") else "Apply is running…", APPLY_STEPS, ap.get("started"), not ap.get("running"),
             "<p><a href='#apply'>See step 3</a></p>") + "</div>")
     elif not nothing:
         look = (f"<p class=golook><b>{_e(plural(n_warn, 'thing'))} above {'is' if n_warn == 1 else 'are'} marked "
@@ -2901,7 +2915,8 @@ def step_strip_html(cs, pl, fresh, n_staged, show_sum, moved, flash=""):
     plan_w = ("planning…" if pl.get("running") else "waiting to start" if pl.get("queued") else
               "out of date" if moved else STEP_PLAN_WORDS.get(fresh, ""))
     ready = show_sum and not moved and bool(cs.get("apply_command")) and not nothing and not a_busy
-    apply_w = ("applying…" if a_busy else "applied" if fresh == "applied" else "ready: review, then Apply…" if ready
+    waits = bool(ap.get("waits_search"))
+    apply_w = ("waits for the upgrade search" if waits else "applying…" if a_busy else "applied" if fresh == "applied" else "ready: review, then Apply…" if ready
                else "nothing to apply" if fresh == "current" and nothing else "waits for a plan")
     # S06-07: a failed last Apply or a planned library the Apps check couldn't read is said in the strip, never a
     # plain green "ready" over them
@@ -2918,7 +2933,7 @@ def step_strip_html(cs, pl, fresh, n_staged, show_sum, moved, flash=""):
     lis = "".join(f"<li{cls(n)}><a href='{h}'><b>{n}. {t}</b> "
                   f"<span class=mut>{_e(w)}</span></a></li>" for n, t, w, h in items)
     if a_busy:
-        act = f"<span class=mut>Apply is running: {RELOADS_WHEN_DONE}.</span>"
+        act = f"<span class=mut>{apply_busy_words(ap)}</span>"
     elif p_busy:
         act = (f"<span class=mut>Planning… ({RELOADS_WHEN_DONE}). It only reads Radarr and Sonarr.</span>"
                if pl.get("running") else "<span class=mut>Run plan is waiting its turn (see below).</span>")

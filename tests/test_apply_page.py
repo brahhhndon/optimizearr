@@ -1,6 +1,6 @@
 """Apply from the page (docs/write-gates.md, "Formats and profiles"): the one write the page may start. It applies only the plan
-the Changes page showed, shows a confirm page every time (login once), never passes --confirm-deletes, refuses while the
-sweep runs, and runs apply and verify as subprocesses (a fake runner here). Run from the tool folder:
+the Changes page showed, shows a confirm page every time (login once), never passes --confirm-deletes, never runs beside the
+upgrade search, and runs apply and verify as subprocesses (a fake runner here). Run from the tool folder:
     python3 -m unittest discover -s tests -v"""
 import json, os, re, sys, unittest
 from unittest import mock
@@ -301,19 +301,103 @@ class ApplyPage(D.HttpBase):
             self.assertEqual(self.apply(ck, pid, ack="on")[0], 303)
         self.assertIn("apply", self.svc.queue)
 
-    def test_sweep_running_refuses_now_and_when_the_job_runs(self):
+    # -- 1.1.3: Apply asks the service's own upgrade search to pause
+    def waiting_apply(self):
+        """an Apply pressed while the upgrade search runs -> (cookie, the search's process)"""
         self.start()
         ck = self.set_password()
         pid = self.make_plan()
-        self.svc.sweep["proc"] = C.FakeProc()
-        self.assertIn("upgrade search is running", self.error_of(self.apply(ck, pid)[2]))
-        self.svc.sweep["proc"] = None
+        self.t = [1000.0]
+        self.svc.mono = lambda: self.t[0]
+        proc = self.svc.sweep["proc"] = C.FakeProc()
+        self.svc.sweep["enabled"] = True
+        with open(os.path.join(self.svc.state_dir, "sweep.lock"), "w") as fh:
+            fh.write(str(os.getpid()))                                     # its own lock is no other sweep's
+        self.assertNotIn("Apply from the page is off", self.req("GET", "/changes", ck)[1].decode())
+        page = self.apply(ck, pid, confirmed=False)[1].decode()
+        self.assertIn("The upgrade search pauses first", page)
         self.assertEqual(self.apply(ck, pid)[0], 303)
-        self.svc.sweep["proc"] = C.FakeProc()                              # started while the Apply waited
+        self.svc.tick()
+        return ck, proc
+
+    def end_search(self, proc):
+        os.remove(os.path.join(self.svc.state_dir, "sweep.lock"))
+        proc.rc = 0
+
+    def test_apply_waits_for_the_search_then_runs_and_the_search_goes_on(self):
+        ck, proc = self.waiting_apply()
+        self.assertEqual(self.calls, [])                                   # nothing written beside it
+        self.assertTrue(os.path.exists(self.svc.stop_file))
+        self.assertFalse(self.svc.sweep["user_stopped"])
+        self.assertFalse(self.svc.apply_ready())
+        h = self.req("GET", "/changes", ck)[1].decode()
+        self.assertIn("Waiting for the upgrade search to pause", h)
+        self.assertIn("waits for the upgrade search", h)
+        self.assertNotIn("Apply is running", h)
+        os.remove(self.svc.stop_file)                                      # lost under it: asked again
+        self.svc.tick()
+        self.assertTrue(os.path.exists(self.svc.stop_file))
+        self.end_search(proc)
+        self.assertTrue(self.svc.apply_ready())
+        self.svc.tick()
+        self.assertEqual([n for n, _ in self.calls], ["apply", "verify"])
+        self.assertEqual(self.svc.apply_result["rc"], 0)
+        self.assertFalse(os.path.exists(self.svc.stop_file))
+        sw = self.svc.sweep
+        self.assertIsNone(sw["proc"])                                      # its pause first
+        self.assertIsNone(sw["stopping_for_apply"])
+        with mock.patch.object(self.svc, "_sweep_stale_hold", return_value=()), self.svc.lock:
+            self.svc._sweep_maybe_start(sw["restart_at"])
+        self.assertIsNotNone(sw["proc"])                                   # and it starts again by itself
+
+    def test_a_search_that_never_pauses_applies_nothing(self):
+        ck, proc = self.waiting_apply()
+        self.t[0] += S.APPLY_SWEEP_WAIT
+        self.svc.tick()
+        self.assertIn("apply", self.svc.queue)
+        self.t[0] += 1
         self.svc.tick()
         self.assertEqual(self.calls, [])
-        self.assertIn("refused", self.svc.apply_result["summary"])
+        self.assertNotIn("apply", self.svc.queue)
+        self.assertIn("didn't pause within 5 minutes", self.svc.apply_result["summary"])
         self.assertTrue(self.svc.pending_files())
+        self.assertIn("apply from the page failed", self.svc.problems)
+        self.assertIn("Nothing was applied", self.req("GET", "/changes", ck)[1].decode())
+
+    def test_a_search_the_owner_stopped_stays_stopped(self):
+        _ck, proc = self.waiting_apply()
+        self.svc.request_stop(by_user=True)
+        self.assertIn("stays stopped", self.svc.apply_search_note())
+        self.end_search(proc)
+        self.svc.tick()
+        self.assertEqual(self.svc.apply_result["rc"], 0)
+        with self.svc.lock:
+            self.svc._sweep_maybe_start(self.svc.clock())
+        self.assertIsNone(self.svc.sweep["proc"])
+        self.assertTrue(self.svc.sweep["user_stopped"])
+
+    def test_every_check_runs_again_after_the_wait(self):
+        _ck, proc = self.waiting_apply()
+        proc.rc = 0                                                        # ended, but another sweep has the lock
+        self.svc.tick()
+        self.assertEqual(self.calls, [])
+        self.assertIn("sweep.lock", self.svc.apply_result["summary"])
+
+    def test_a_running_search_refuses_an_apply_that_comes_to_run(self):
+        self.start()
+        self.set_password()
+        pid = self.make_plan()
+        self.svc.sweep["proc"] = C.FakeProc()
+        self.svc.apply_req = (pid, "test", None)
+        self.svc.run_apply()
+        self.assertEqual(self.calls, [])
+        self.assertIn("refused", self.svc.apply_result["summary"])
+
+    def test_restore_still_refuses_while_the_search_runs(self):
+        self.start()
+        self.set_password()
+        self.svc.sweep["proc"] = C.FakeProc()
+        self.assertIn("upgrade search is running", self.svc.page_write_refusal("restore", {}))
 
     def test_queued_apply_holds_the_sweep(self):
         self.start()

@@ -724,6 +724,8 @@ REPORTS["regret"] = "removal-regret.json"
 LOG_MAX = 5 * 1024 * 1024
 LOG_KEEP = 3
 ALERT_EVERY = 86400
+APPLY_SWEEP_WAIT = 5 * 60      # an Apply waits this long for the upgrade search to pause, then applies nothing (1.1.3)
+SWEEP_STOPS_FOR_APPLY = "ending its batch for an Apply"
 GUARD_WAIT_ALERT = 12 * 3600
 SHUTDOWN_WAIT = 60
 SIDE_RETRY = datetime.timedelta(hours=1)        # a tick side task (digest, weekly report...) that failed: try again

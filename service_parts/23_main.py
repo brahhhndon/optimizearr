@@ -100,6 +100,8 @@ def main(argv=None):
             if svc.shutdown_at is not None or svc.signaled or svc.restart_wanted:
                 break
             time.sleep(1)
+            if svc.apply_ready():
+                break
     if svc.restart_wanted and not svc.signaled and svc.shutdown_at is None:
         return restart_service(svc, srv, one, argv)
     svc.signaled = True

@@ -5,6 +5,10 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.3)
 
+- **Apply… works while the upgrade search is on** (the owner's decision of 2026-12-22): Changes no longer says "ready" with
+  no button. The confirm page says the search pauses first; Apply waits for it (at most 5 minutes, else nothing is
+  applied and you are told), then runs with every check made again. The search starts again by itself after the config
+  check passes. One you stopped yourself stays stopped, and one started from the command line still blocks Apply.
 - Dev only (CI): the test suite runs in 4 shards per leg (3.9, 3.12, 3.12 with the state database on), balanced by
   tests/shard_times.json (`tools/test_shards.py`), so the wait is about a quarter of what it was. A final `test-all`
   job fails unless every module in tests/ ran in exactly one shard and every shard passed, and the image waits for

@@ -2975,6 +2975,7 @@ def sweep_reason_words(state, reason):
         return "off", "Off: it doesn't search until you turn it on.", ""
     if st == "stopping":
         return ("stopping", "Finishing its batch before the nightly config check." if "verify" in raw
+                else "Pausing for an Apply: it starts again by itself afterward." if raw == SWEEP_STOPS_FOR_APPLY
                 else "Finishing its current batch, then stopping.", "")
     if st == "error":
         if SWEEP_CONFIG_CHANGED_RX.match(raw):

@@ -4717,7 +4717,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                   failed, (cs_.get("plan") or {}).get("at"),
                                                   health=changes_lib_health(svc.report("fleet"),
                                                                             allowed_versions(svc.cfg)),
-                                                  only=(cs_.get("plan") or {}).get("only")),
+                                                  only=(cs_.get("plan") or {}).get("only"),
+                                                  search=svc.apply_search_note()),
                     APPLY_POST, self._ctok(APPLY_POST, fields), apply_confirm_label(pl),
                     "/changes#apply", danger=bool(dmo), tone=None if dmo else "warn" if failed else None,
                     check=DEMOTIONS_TICK if dmo else None), "text/html; charset=utf-8")
