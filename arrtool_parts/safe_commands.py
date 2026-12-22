@@ -82,6 +82,7 @@ QUEUE_KEEP_NOT_TORRENT = ("only a torrent can be taken off the queue this way (R
 # checked by the service and here, right before the send
 QUEUE_REMOVE_FILES_UNTICKED = ("queue-remove needs --understood (the confirm page's tick box: the torrent and its "
                                "downloaded files are deleted from the download client); nothing was sent")
+QUEUE_REMOVE_KEPT_AS_SAID = "the confirm page said it stays"
 SAFE_GUID_MAX = 2000
 SAFE_RELEASES_MAX = 150
 SAFE_RENAME_MAX = 200            # files in one Rename (a series: one season at a time past this)

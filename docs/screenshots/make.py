@@ -2009,6 +2009,14 @@ def demo_preview(do, rest):
     if do in T.CLIENT_ACTIONS:
         return {"quarantine": None, "rows": [{"name": "Prisoners.2013.1080p.BluRay.x265.10bit-PixelForge", "ok": True,
                                               "size": int(6.1 * GB), "why": "seeded 31 days, ratio 2.4", "links": 1}]}
+    if do == "queue-remove":
+        # arrtool's dry run of one Remove…: every third download is a cross-seed, so its confirm says it stays
+        kept = int(_opt(rest, "queue") or 0) % 3 == 0
+        return {"protocol": "torrent", "release": _opt(rest, "title") or "Heat", "client": "qBittorrent",
+                "keep": "cross-seeded: Heat.1995.1080p.BluRay.x265-PixelForge uses the same files" if kept else None,
+                "from_client": not kept, "blocklist": "--blocklist" in rest and not kept, "not_blocklisted":
+                "not blocklisted (Radarr/Sonarr's Remove Failed would delete it from the client)"
+                if kept and "--blocklist" in rest else None}
     if do == "prowlarr-sync":
         # arrtool's own preview: Sync tests nothing, so it lists no indexers
         return {"title": "Sync Prowlarr's indexers to its apps now?", "rows": [],

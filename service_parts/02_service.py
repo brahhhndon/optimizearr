@@ -11482,6 +11482,8 @@ class Service:
             if not num("queue"):
                 raise ValueError("queue: Radarr/Sonarr's queue id")
             args += [f"--queue={f['queue']}"] + (["--blocklist"] if f.get("blocklist") == "1" else [])
+            # 1.1.3 (B-07): the confirm said the torrent stays in the client: it does, whatever changed since
+            args += ["--keep-torrent"] if f.get("keep") == "1" else []
         if do == "queue-keep":
             # decision 7 (2026-12-21): the arr forgets one torrent's queue record, the client keeps everything; a
             # fixed shape with no options (never --blocklist), a torrent only (arrtool and its gate read it again)
@@ -11735,6 +11737,17 @@ class Service:
         "also blocklist the release"?), "recycle", "recycle_days", "freed_words" (the space it really frees), ...}.
         None when it can't be had: the confirm page is shown all the same, with no blocklist tick box (the delete
         checks everything again)."""
+        return self._facts_preview(f)
+
+    def queue_remove_preview(self, f):
+        """1.1.3 (B-07): a queue removal's confirm facts: act queue-remove --preview, read-only, the removal's own
+        checks -> {"protocol", "release", "client", "keep" (why the torrent stays in the client, or None), "from_client",
+        "blocklist", "not_blocklisted"}. None when it can't be had: the confirm says it couldn't be checked, and keeps
+        its tick box."""
+        return self._facts_preview({k: v for k, v in f.items() if k not in ("keep", "understood")})
+
+    def _facts_preview(self, f):
+        """one act --preview whose answer only informs its confirm page, or None"""
         try:
             args, _ = self.act_args(f)
         except ValueError:
@@ -11887,7 +11900,9 @@ class Service:
                 raise ValueError(f"tick \"{danger_check(do, arrtool.qbit_quarantine_mode(self.cfg or {}))}\" "
                                  "first: nothing was changed")
             args = args + ["--understood"]
-        if do == "queue-remove" and self.queue_protocol(f.get("instance"), f.get("queue")) != "usenet":
+        if do == "queue-remove" and f.get("keep") == "1":
+            pass    # 1.1.3 (B-07): --keep-torrent, so no file is deleted: no tick, and never --understood
+        elif do == "queue-remove" and self.queue_protocol(f.get("instance"), f.get("queue")) != "usenet":
             # 8a (2026-12-21): a torrent's Remove… deletes its files from the client: the red confirm's tick box,
             # checked here and by arrtool (QUEUE_REMOVE_FILES_UNTICKED) right before the send. A download the last
             # queue report saw as Usenet has no tick box; arrtool reads the live record and refuses a torrent unticked
@@ -11980,7 +11995,7 @@ class Service:
             raise RuntimeError(tool_garbled_words(do, wrote=True))
         if do in ("queue-remove", "queue-grab", "queue-keep"):
             self.mark_queue_acted(f, {"queue-remove": "removed just now", "queue-grab": "grabbed just now"}.get(
-                do, "taken off the queue just now (the torrent stays)"))
+                do if f.get("keep") != "1" else "", "taken off the queue just now (the torrent stays)"))
         if do == "indexer-suggested":
             # what arrtool wrote, as data ({"id", "name", "after"} each; the message is only for the flash): by
             # Prowlarr id, like the row buttons, so a later press or an Undo of the same indexer replaces it

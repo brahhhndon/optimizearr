@@ -1606,7 +1606,7 @@ APP_NAMES ={"radarr": "Radarr", "sonarr": "Sonarr", "lidarr": "Lidarr", "readarr
 
 ACT_FIELDS = ("do", "instance", "item", "season", "title", "guid", "indexer", "release", "queue", "blocklist", "file",
               "after", "download", "path", "episode", "blk", "files", "rk", "section", "days", "key", "year", "server",
-              "target", "value", "understood", "profile", "monitored", "client", "seeds")
+              "target", "value", "understood", "profile", "monitored", "client", "seeds", "keep")
 UNDERSTOOD = "I understand the indexer is deleted from Prowlarr and can't be added back"
 # delete-file: arrtool refuses it without this tick when the arr has no Recycle Bin
 DELETE_FILE_UNDERSTOOD = "I understand that with no Recycle Bin in this app the file is gone for good"
@@ -2551,18 +2551,38 @@ def render_relabel_confirm(p):
 CONFIRM_BUTTON = {"bad": "danger", "warn": "amber", "pri": "pri", "info": "pri"}
 
 
+def queue_remove_plan(preview):
+    """the dry run of one queue removal (act --do=queue-remove --preview) in a confirm's preview, {} when it couldn't
+    be had"""
+    p = preview.get("plan") if isinstance(preview, dict) else None
+    return p if isinstance(p, dict) else {}
+
+
+def queue_remove_stays(f, preview):
+    """1.1.3 (B-07): a Remove… confirm that says the torrent stays in the client: it posts keep=1, so the removal
+    leaves it there whatever a fresh check says by then"""
+    return f.get("do") == "queue-remove" and queue_remove_kind(f, preview) in ("kept", "keptblock")
+
+
 def queue_remove_kind(f, preview):
-    """a queue removal's consequence: "usenet" (only the arr's record goes), "blocklist" (a torrent's files deleted
-    and the release blocklisted), "torrent" (a torrent's files deleted), "unknown" (the client wasn't read)"""
+    """a queue removal's consequence: "usenet" (only the arr's record goes), "kept" (1.1.3, B-07: a torrent the
+    removal's own check keeps in the client, by the dry run in preview["plan"]), "keptblock" (the same, and the release
+    blocklisted), "blocklist" (a torrent's files deleted and the release blocklisted), "torrent" (a torrent's files
+    deleted), "unknown" (the client wasn't read)"""
     proto = (preview or {}).get("protocol") if isinstance(preview, dict) else None
     if proto == "usenet":
         return "usenet"
+    plan = queue_remove_plan(preview)
+    if plan.get("keep"):
+        return "keptblock" if plan.get("blocklist") else "kept"
     if proto == "torrent":
         return "blocklist" if f.get("blocklist") == "1" else "torrent"
     return "unknown"
 
 
 QUEUE_REMOVE_LABEL = {"usenet": "Take it off the queue", "torrent": "Remove and delete its files",
+                      "kept": "Take it off the queue, keep the torrent",
+                      "keptblock": "Take it off the queue and blocklist it",
                       "blocklist": "Remove, delete its files and blocklist", "unknown": "Remove it from the queue"}
 # decision 7 (2026-12-21): the Queue row's "Remove from the queue, keep the torrent and its files" (queue-keep)
 QUEUE_KEEP_LABEL = "Take it off the queue, keep the torrent"
@@ -2570,8 +2590,9 @@ QUEUE_KEEP_UNDO = "none: the torrent stays in the client; Radarr/Sonarr may grab
 
 
 def queue_remove_needs_tick(f, preview):
-    """8a: a Remove… confirm whose removal may delete a torrent's files (anything but a known Usenet download)"""
-    return f.get("do") == "queue-remove" and queue_remove_kind(f, preview) != "usenet"
+    """8a: a Remove… confirm whose removal may delete a torrent's files (anything but a known Usenet
+    download or a torrent its own check keeps in the client)"""
+    return f.get("do") == "queue-remove" and queue_remove_kind(f, preview) not in ("usenet", "kept", "keptblock")
 
 
 def delete_file_label(f):
@@ -2841,13 +2862,30 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                  "only Radarr/Sonarr's queue entry goes and it keeps seeding." + (
                      "" if proto == "torrent" else " A Usenet download's files stay in the client."))
         kind = queue_remove_kind(f, preview)
+        plan = queue_remove_plan(preview)
+        if queue_remove_stays(f, preview):
+            does = ("Only Radarr/Sonarr's queue entry goes. " + (
+                "The release is blocklisted, so Radarr/Sonarr won't grab it again, and it searches for another one."
+                if kind == "keptblock" else "Nothing is deleted and no search starts."))
+            keeps = "The torrent, its downloaded files and its seeding stay in the download client."
+        elif not plan and proto != "usenet":
+            keeps = ("What happens to this one couldn't be checked just now, so it is checked right before the removal. "
+                     + keeps)
+        elif plan.get("from_client"):
+            keeps = ("Radarr/Sonarr's title and its other files. It is checked again right before the removal: if "
+                     "another torrent shares its files by then, the torrent stays.")
         head = {"usenet": f"Take {rel} off the queue?",
+                "kept": f"Take {rel} off the queue and keep the torrent?",
+                "keptblock": f"Take {rel} off the queue, keep the torrent and blocklist the release?",
                 "torrent": f"Remove {rel} and delete its downloaded files?",
                 "blocklist": f"Remove {rel}, delete its downloaded files and blocklist it?",
                 "unknown": (f"Remove {rel}, delete its downloaded files and blocklist it?" if bl else
                             f"Remove {rel} from the queue?")}[kind]
         undo = {"usenet": "nothing is lost: the download client still has it. To bring it in, use Radarr/Sonarr's Wanted → "
                           "Manual Import, pointed at the client's completed folder.",
+                "kept": _e(QUEUE_KEEP_UNDO[0].upper() + QUEUE_KEEP_UNDO[1:]),
+                "keptblock": "the blocklist entry can be removed in Radarr/Sonarr (Activity → Blocklist), or with "
+                             f"Unblock… on {QUEUE_BLOCKLIST_LINK}. The queue entry doesn't come back.",
                 "torrent": "none for the deleted files. Radarr/Sonarr can search for the title again.",
                 "blocklist": "the blocklist entry can be removed in Radarr/Sonarr (Activity → Blocklist), or with Unblock… "
                              f"on {QUEUE_BLOCKLIST_LINK}; the deleted files can't be brought back.",
@@ -2856,7 +2894,14 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                     ". Radarr/Sonarr can search for the title again.")}[kind]
         pv = preview if isinstance(preview, dict) else {}
         unpack = ""
-        if pv.get("unpacking"):
+        if queue_remove_stays(f, preview):
+            # why it stays, in the check's own words, and what to do for a real removal
+            no_bl = (f" It can't be blocklisted here: {_e(plan['not_blocklisted'].replace('not blocklisted (', '').rstrip(')'))}."
+                     if bl and plan.get("not_blocklisted") else "")
+            unpack = (f"<p><b>The torrent stays in the download client:</b> {_e(plan['keep'])}.{no_bl}</p>"
+                      f"<p>To delete it and its files, remove it in {_e(plan.get('client') or 'the download client')} "
+                      "itself.</p>")
+        elif pv.get("unpacking"):
             # a healthy download still unpacking: its files aren't in the completed folder yet, so the usual undo
             # (Manual Import from there) can't work until the client finishes
             unpack = ("<p><b>It is still unpacking.</b> After it is removed from the queue, Radarr/Sonarr won't import it "
@@ -2872,7 +2917,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                     "unknown": "if the client keeps it, wait until it finishes unpacking, then use Radarr/Sonarr's Wanted → "
                                "Manual Import. Files the client deletes can't be brought back."}[kind]
         priv = ("<p class=mut>Its tracker is private: removing it ends its seeding, which may count against your "
-                "ratio.</p>" if pv.get("private") else "")
+                "ratio.</p>" if pv.get("private") and not queue_remove_stays(f, preview) else "")
         # the item first: the release and its library, and why it is listed; then What happens, What stays, Undo
         lead = ((f"<code class=rel>{_wb(f.get('release'))}</code> in <b>{lib}</b>." if f.get("release") else
                  f"In <b>{lib}</b>.")

@@ -2605,8 +2605,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         f["key"] = str(preview.get("key") or "")
                         svc.act_args(f)                      # the preview's key passes the same check
                 elif do == "queue-remove":
-                    preview = dict(svc.queue_row_context(f.get("instance"), f.get("queue")),
-                                   protocol=svc.queue_protocol(f.get("instance"), f.get("queue")))
+                    f.pop("keep", None)                      # only the confirm page's own dry run sets it
+                    proto_ = svc.queue_protocol(f.get("instance"), f.get("queue"))
+                    # B-07: what the removal's own checks say now (a known Usenet download needs none: only its queue
+                    # record ever goes). The live record's protocol beats the report's
+                    plan_ = svc.queue_remove_preview(f) if proto_ != "usenet" else None
+                    live_ = (plan_ or {}).get("protocol")
+                    preview = dict(svc.queue_row_context(f.get("instance"), f.get("queue")), plan=plan_,
+                                   protocol=live_ if live_ in ("torrent", "usenet") else proto_)
+                    if queue_remove_stays(f, preview) or (live_ == "usenet"):
+                        f["keep"] = "1"
                 elif do == "delete-file":
                     f.pop("blocklist", None)                 # only the confirm page's own tick box sets it
                     preview = svc.delete_file_preview(f)
@@ -2622,7 +2630,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                         if f.get(k) and k != "understood"},
                     act_button_label(f, preview), back,
                     danger=f["do"] in ("delete-file", "queue-remove") + arrtool.DANGER_ACTIONS,
-                    tone="warn" if do == "queue-remove" and queue_remove_kind(f, preview) == "usenet" or
+                    tone="warn" if do == "queue-remove" and not queue_remove_needs_tick(f, preview) or
                     do in ("grab", "sweep-allow", "queue-keep") else None,
                     alt=("Unblock and search", {"after": "search"}) if do == "unblock" else None,
                     check=danger_check(do, bool(isinstance(preview, dict) and preview.get("quarantine")))

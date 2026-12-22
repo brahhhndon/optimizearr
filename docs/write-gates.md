@@ -948,6 +948,12 @@ These may act on any library in the config, protect mode included, unless noted.
   `understood=1` unless the report says Usenet, and passes `--understood`; arrtool reads the live record and refuses a
   removal with `removeFromClient=true` without `--understood` (`QUEUE_REMOVE_FILES_UNTICKED`), before the journal and
   the send. A Usenet removal, and a torrent kept in the client (a cross-seed, an unread client), need no tick.
+  The confirm says what this removal will do (1.1.3): `act --do=queue-remove --preview` only reads and runs the
+  removal's own checks (`queue_remove_keep`, the client's Remove Failed). A torrent that stays gets an amber confirm
+  with the reason, no tick box and `keep=1`: the service then passes `--keep-torrent` and never `--understood`, and
+  arrtool leaves the torrent and its files in the client even when a fresh check would let them go. A torrent whose
+  files would go keeps the red confirm, and is still kept when the fresh check right before the send says so. When the
+  dry run can't be had, the red confirm says it couldn't be checked.
 - **Remove from the queue, keep the torrent…** (`act --do=queue-keep`, 1.1.2, the owner's decision 7 of 2026-12-21),
   on the Queue page for a torrent row: the arr forgets that one queue record; the torrent, its files and its seeding
   stay in the client, nothing is blocklisted and no search starts. The one write is
