@@ -760,7 +760,7 @@ def sweep_hold_words(h):
     if " " in g or g in ("cloudflare", "ssh"):
         return g
     why = w[len(g) + 1:].strip() if w.startswith(g + ":") else ""
-    why = re.sub(r"\s*\([^()]*(?:\([^()]*\)[^()]*)*\)?\s*\Z", "", why) or why       # the names in its last brackets
+    why = why.split(" (")[0]                          # not the names in brackets after it
     return arrtool.redact(f"{g}: {why}")[:160] if why else f"a check on {g}"
 
 

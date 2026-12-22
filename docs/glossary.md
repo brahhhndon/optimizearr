@@ -76,7 +76,8 @@ Titles To fix looked at and left alone on purpose, each with its reason (a short
 
 ## Findings
 
-A job's result: it worked and found something for you to look at. Not a failure.
+A job's result: it worked and found something for you to look at that no other number counts. Not a failure. When To
+fix, Apps or Indexers already counts what it found, the job says done instead.
 
 ## Grab and import
 

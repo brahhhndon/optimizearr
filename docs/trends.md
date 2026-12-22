@@ -49,8 +49,16 @@ Without script the page works as before.
 ## Disk forecast
 
 From the free-space points of each library (several libraries on one share are forecast once), a straight line
-gives the days until the disk is full at the current rate. It needs at least three audits over two days, and says
-nothing while free space isn't shrinking. When the 30-day rate puts a disk under `notify.disk_days` (14) days from
+over the last 30 days gives the days until the disk is full at the current rate. It needs at least three audits over
+two days, and says nothing while free space isn't shrinking.
+
+**After a jump** (free space goes up far more than it usually changes in a day: a disk was added, or a lot was
+cleaned up) the line starts again from that day, so added space never reads as a disk that fills more slowly. Until
+there are enough nights after it, the forecast is the pace from before the jump with today's free space. The page
+says which pace it used ("at the pace before free space jumped"). Status, Trends, the weekly report, the alert,
+`/api/summary` and `/metrics` all use this one forecast.
+
+When the 30-day rate puts a disk under `notify.disk_days` (14) days from
 full, that is a high alert ([notifications.md](notifications.md#levels)). The levers that free space are gathered in
 [storage.md](storage.md); Leaving Soon's `disk_tiers` shorten its day rules as the disk fills
 ([leaving-soon.md](leaving-soon.md)).
