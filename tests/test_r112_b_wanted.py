@@ -190,7 +190,7 @@ class Chips(unittest.TestCase):
         libs = {"sonarr": {"app": "sonarr", "mode": "tiered"}, "radarr": {"app": "radarr", "mode": "protect"}}
         h = S.render_wanted(None, None, ["sonarr", "radarr"], libs, every=[("sonarr", d)])
         self.assertIn("<summary>Show the 36 episodes</summary>", h)     # R2 S01-5: one row a show, all folded
-        self.assertIn("· 36 episodes · S04E01–E36</span>", h)
+        self.assertIn("· 36 episodes<span class=dsep> · </span><span class=nw>S04E01–E36</span>", h)
         # the folded episodes are a list, never a table inside the list's table (that kept the whole list from being
         # a phone's cards and from the table's roles)
         self.assertIn("<ul class=wgt><li id='r-w-sonarr-7-", h)

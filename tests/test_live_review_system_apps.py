@@ -98,7 +98,7 @@ class AppsTable(unittest.TestCase):
         # live re-check system-6: a row whose finding has no Same fix group reads like the others (title, then
         # details ↓); two groups are two different links, each named by its check
         w = S.apps_look_words([{"sev": "warn", "check": "propers", "key": "propers"}], "#i-a")
-        self.assertEqual(w, f"{S._e(S.check_words('propers'))} <span class=nw>· <a href='#i-a'>details ↓</a></span>")
+        self.assertEqual(w, f"{S._e(S.check_words('propers'))}<span class=dsep> · </span><a class=nw href='#i-a'>details ↓</a>")
         frows = [{"sev": "warn", "check": "indexer-failing", "key": "indexer-failing"},
                  {"sev": "warn", "check": "indexer-blocklist", "key": "indexer-blocklist"}]
         w = S.apps_look_words(frows, "#i-x", {"indexer-failing": "bulk-arr-retest",
