@@ -3,7 +3,11 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
-## Unreleased (1.1.3)
+## Version 1.1.3 (2026-12-22)
+
+Apply works while the upgrade search is on, To fix stops warning about things that are fine, and a first setup no
+longer looks like it failed. Plan, Apply and queued jobs are quicker, and long series show every season's files.
+Nothing in an existing config needs changing.
 
 - **Apply… works while the upgrade search is on** (the owner's decision of 2026-12-22): Changes no longer says "ready" with
   no button. The confirm page says the search pauses first; Apply waits for it (at most 5 minutes, else nothing is

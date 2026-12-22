@@ -44,7 +44,7 @@ from dataclasses import asdict, dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-VERSION = "1.1.2"          # the same as arrtool.VERSION: one version for the whole image
+VERSION = "1.1.3"          # the same as arrtool.VERSION: one version for the whole image
 EXPIRY_HISTORY = 5  # cookie ages-at-expiry kept per site for /stats
 MAX_REQUEST_BYTES = 1 << 20    # a /v1 request body (Prowlarr's are a few hundred bytes)
 MAX_RESPONSE_BYTES = 16 << 20  # a solver answer, a fetched page, and a page after gzip/deflate
