@@ -678,6 +678,20 @@ def integrity_durations(model):
             isinstance(v.get("duration"), (int, float)) and not isinstance(v.get("duration"), bool)}
 
 
+def storage_fs_kept(f, last):
+    """1.1.3 (A-02): a folder check that was put off (a parity check runs) has found nothing out: its record keeps the
+    last full check's lists and counts, with that check's own time ("kept_at"), instead of empty ones. f: this run's
+    fs; last: the report it replaces. No earlier full check: f as it is ("ran" false: not checked yet)"""
+    old = last.get("fs") if isinstance(last, dict) else None
+    if not isinstance(old, dict) or not isinstance(old.get("untracked"), list) or \
+            not isinstance(old.get("not_linked"), list):
+        return f
+    at = last.get("at") if old.get("ran") is not False else old.get("kept_at")
+    if not isinstance(at, str) or not at:
+        return f
+    return dict(old, ran=False, skipped=f["skipped"], kept_at=at)
+
+
 def cmd_storage_audit(model, args):
     """read-only: duplicates across instances, space by codec and profile variant and, with a storage block, the
     untracked and not-hardlinked files and the recycle bins. Never deletes, moves or renames anything."""
@@ -724,6 +738,8 @@ def cmd_storage_audit(model, args):
     f = dict(fs, untracked=fs["untracked"][:2000], not_linked=fs["not_linked"][:2000],
              untracked_count=len(fs["untracked"]), untracked_gb=round(sum(x["gb"] for x in fs["untracked"]), 2),
              not_linked_count=len(fs["not_linked"]), not_linked_gb=round(sum(x["gb"] for x in fs["not_linked"]), 2))
+    if par_why:
+        f = storage_fs_kept(f, read_json_quiet(state_path(model, "storage-audit.json")))
     rep = {"at": now().isoformat(timespec="seconds"), "duplicates": dups, "copies_4k": copies, "space": space,
            "fs": f}
     write_json_atomic(state_path(model, "storage-audit.json"), rep)
@@ -759,7 +775,8 @@ def cmd_storage_audit(model, args):
         for c in copies[:10]:
             print(f"  {c['title']} ({c['year']}): " + ", ".join(f"{x['instance']} {x['gb']:.1f} GB" for x in c["copies"]))
     if fs["skipped"]:
-        print(f"\nfile-system checks skipped: {fs['skipped']}")
+        print(f"\nfile-system checks skipped: {fs['skipped']}"
+              + (f"; the lists of {f['kept_at'][:16].replace('T', ' ')} are kept" if f.get("kept_at") else ""))
     else:
         print()
         for x in f["untracked"][:40]:
@@ -779,7 +796,7 @@ def cmd_storage_audit(model, args):
         if f["stopped"]:
             print(f"  STOPPED WALKING: {f['stopped']}")
         print(f"  {f['files_seen']} file(s) looked at")
-    found = bool(dups or f["untracked_count"] or f["not_linked_count"])
+    found = bool(dups or fs["ran"] and (f["untracked_count"] or f["not_linked_count"]))
     print(f"\nSTORAGE AUDIT: {len(dups)} duplicate(s), {n4k} 4K cop{'y' if n4k == 1 else 'ies'}, "
           + (f"{f['untracked_count']} untracked file(s) ({f['untracked_gb']:.1f} GB), {f['not_linked_count']} not "
              f"hardlinked ({f['not_linked_gb']:.1f} GB on disk twice)" if fs["ran"] else "file-system checks not run")

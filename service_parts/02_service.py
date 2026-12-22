@@ -64,8 +64,8 @@ class Service:
         ALLOWED_VERSIONS_FN = lambda: allowed_versions(self.cfg)   # noqa: E731
         global SAVED_SECRET_FN
         NAV_OFF_FN, JOB_INFO_FN, SAVED_SECRET_FN = self.off_pages, self.job_brief, self.saved_secret
-        global UPDATE_RUN_N_FN
-        UPDATE_RUN_N_FN = self.update_run_count
+        global UPDATE_RUN_N_FN, FOLDERS_FN
+        UPDATE_RUN_N_FN, FOLDERS_FN = self.update_run_count, lambda: self.report("storage")
         global THEME_FN, TOOLBAR_STATE_FN
         THEME_FN, TOOLBAR_STATE_FN = self.ui_theme, self.toolbar_state
         global PROBLEM_RECHECK_FN
@@ -13233,9 +13233,12 @@ class Service:
                 v = fsr.get(f"{k}_count")
                 return _int(v) if isinstance(v, int) and not isinstance(v, bool) else \
                     len(fsr.get(k)) if isinstance(fsr.get(k), list) else 0
+            fsk = folders_skipped(sto)           # 1.1.3 (A-02): never "0 untracked files" for folders not looked in
             robots.append(f"storage: {plural(len(sto.get('duplicates') or []), 'duplicate')}, "
-                          f"{plural(fs_count('untracked'), 'untracked file')}, "
-                          f"{fs_count('not_linked')} not hardlinked")
+                          + (f"{plural(fs_count('untracked'), 'untracked file')}, "
+                             f"{fs_count('not_linked')} not hardlinked" + (
+                                 f" (folders last checked {when_plain(fsk[2])})" if fsk else "")
+                             if not fsk or fsk[2] else "folders not checked"))
             links.append("/storage")
         if wat and isinstance(wat.get("totals"), dict):
             t = wat["totals"]

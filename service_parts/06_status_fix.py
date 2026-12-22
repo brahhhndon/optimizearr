@@ -1304,6 +1304,44 @@ def fix_update_run_html(back="/fix"):
     return run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, n, "small pri")
 
 
+FOLDERS_FN = lambda: None        # noqa: E731  the running Service's last storage-audit report
+
+
+def folders_skipped(rep):
+    """1.1.3 (A-02): the last Storage check didn't look inside the folders: (when, why, the time of the full check
+    whose lists it kept or None), else None"""
+    fs = rep.get("fs") if isinstance(rep, dict) else None
+    if not isinstance(fs, dict) or fs.get("ran") is not False:
+        return None
+    return str(rep.get("at") or ""), str(fs.get("skipped") or "").split(":")[0].split(",")[0][:120], \
+        str(fs.get("kept_at") or "") or None
+
+
+def folders_note(back, empty=False):
+    """1.1.3 (A-02): the line that says the last Storage check left the folders out, and whose lists show instead,
+    with Check again. "" when it did look. No media folders set up is said only where there is nothing else to show
+    (empty)"""
+    try:
+        rep = FOLDERS_FN()
+    except Exception:                            # noqa: BLE001  an odd report only loses the line
+        rep = None
+    sk = folders_skipped(rep)
+    if not sk:
+        return ""
+    at, why, kept = sk
+    if why.startswith("no storage block"):
+        return ("<p class=mut>Folders are not checked for leftover files and files stored twice: no media folders are set "
+                "up. <a href='/settings?tab=general#folders'>Set them up →</a></p>") if empty else ""
+    try:
+        btn = run_now_cell("storage-audit", JOB_INFO_FN("storage-audit"), back, "Check again", "small")
+    except Exception:                            # noqa: BLE001
+        btn = ""
+    return (f"<div class=fsnote><p class=warn>Folders not checked {when_text(at)} ({_e(why)}). "
+            + (f"Leftover files and files stored twice are from the check {when_text(kept)}." if kept else
+               "Leftover files and files stored twice are not checked yet.")
+            + "</p>" + (f"<p class=btnrow>{btn}</p>" if btn else "") + "</div>")
+
+
 def fix_empty_words(tab, lib=None):
     """an empty To fix tab, in words: with a library picked, says the library (the other libraries may have some)"""
     t = FIX_EMPTY[tab]
@@ -5349,6 +5387,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
     if more:
         out.append("<p class='mut arealinks2'>" + " · ".join(more) + "</p>")
     if tab == "storage":
+        none_ = not any(i["area"] == "storage" and fix_row_live(i) for i in items)
+        out.append(folders_note(page_url("/fix", area=area) if area else page_url("/fix", tab=tab), empty=none_))
         out.append("<p class=mut>Browse the whole library on <a href='/storage'>Storage</a>: the biggest files, GB per "
                    "hour, files not in x265 yet, <a href='/storage?view=copies'>copies side by side</a> and the "
                    "<a href='/storage?view=quarantine'>quarantine</a>.</p>")
@@ -5415,7 +5455,10 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 out.append(all_clear(head + ".", (f"<span class=ln>{when_}</span>" if when_ else "")
                                      + (f"<span class=ln>{rest_}</span>" if rest_ else "")))
         else:
-            out.append(f"<section class=ok>{_e(fix_empty_words(tab, lib))}</section>")
+            # 1.1.3 (A-02): folders not looked in are no all-clear
+            none_ = "No storage ideas from what was checked." if tab == "storage" and folders_note("/fix", True) else \
+                fix_empty_words(tab, lib)
+            out.append(f"<section class={'empty' if none_.endswith('what was checked.') else 'ok'}>{_e(none_)}</section>")
     # 1.0.8: a group row's members sit in its own fold, not as rows of their own; a member of a hidden group (not
     # shown) goes with it; a member whose group row a filter left out is a row of its own
     grp_rows = {i["id"] for i in in_tab if i.get("members")}
