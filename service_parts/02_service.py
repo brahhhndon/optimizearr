@@ -7275,7 +7275,7 @@ class Service:
             out.append((f"Open in {APP_NAMES.get(res.get('app'), lib)}",
                         str(a["ui"]).rstrip("/") + f"/{kind}/{urllib.parse.quote(slug)}"))
         for b in arrtool.bazarr_confs(type("M", (), {"c": self.cfg or {}})()):
-            if isinstance(b, dict) and lib in (b.get("instances") or []) and \
+            if isinstance(b, dict) and lib in arrtool.bazarr_serves(self.cfg or {}, b)[0] and \
                     str(b.get("url") or "").startswith(("http://", "https://")):
                 out.append((f"Open in {b.get('name') or 'Bazarr'}", str(b["url"]).rstrip("/") +
                             (f"/movies/{_int(res.get('id'))}" if res.get("app") == "radarr" else
@@ -13212,7 +13212,7 @@ class Service:
                           f"more space upgrades used in 7 days: {arrtool.fmt_bytes_signed(-sum(wsaved))}")
             links.insert(1, "/upgrades")
         sa, rq, us = self.report("subs") or {}, self.report("requests") or {}, self.report("usenet") or {}
-        nosub = sum(_int(x.get("files")) for v in (sa.get("instances") or {}).values() if isinstance(v, dict)
+        nosub = sum(max(0, _int(x.get("files")) - _int(x.get("side_unchecked"))) for v in (sa.get("instances") or {}).values() if isinstance(v, dict)
                     for x in v.get("missing") or [] if isinstance(x, dict)) if isinstance(sa.get("instances"), dict) else 0
         if sa:
             robots.append(f"files with no subtitle in your language: {nosub}")
@@ -14563,14 +14563,24 @@ class Service:
                 if v.get("bazarr") and str(bz_url.get(v["bazarr"]) or "").startswith(("http://", "https://")):
                     ext.append([f"Open {v['bazarr']}", str(bz_url[v["bazarr"]]).rstrip("/") +
                                 (f"/movies/{r.get('id')}" if movie else f"/series/{r.get('id')}")])
+                # 1.1.3 (J-01): "no subtitle" is said, and counted, only when the files beside the video were looked at
+                # (by Bazarr or on the disk). A report from before then with no Bazarr hadn't looked
+                un = _int(r.get("side_unchecked")) if "side_unchecked" in r else \
+                    0 if v.get("bazarr") else max(1, _int(r.get("files")))
+                blind = un >= max(1, _int(r.get("files")))
                 it = add("subs", n, f"{r.get('id')}", name,
                     (orig + "; " if orig else "") + f"audio {audio_w}{files}; subtitles in the file: "
-                    f"{subs_w}",
+                    f"{subs_w}" + ("; " + SUBS_UNCHECKED if blind else
+                                   f"; {un} of them not checked for a subtitle file" if un else
+                                   "; no subtitle file beside the video" if not v.get("bazarr") else ""),
                     ("Search subtitles (Bazarr looks for this title now). If Bazarr finds nothing, use "
                      "Interactive Search for a release with subtitles built in.") if ext else
+                    SUBS_UNCHECKED_FIX if blind else
                     ("No Bazarr covers this library: use Interactive Search in Radarr/Sonarr for a release with subtitles "
                      "in your language, or add a Bazarr for it (one Bazarr follows one Radarr and one Sonarr)."),
                     arr_path=page_, ext=ext, acts=acts, why=more_s)
+                if isinstance(it, dict) and blind:
+                    it["info"] = True             # not known to lack one: shown, not counted
                 if isinstance(it, dict) and sub_files is not None:
                     it["sub_files"] = sub_files
                 realow_on_row(it, realow.get(f"subs:{n}:{_int(r.get('id'))}"), sub_files, SUB_RELABEL_FIX)

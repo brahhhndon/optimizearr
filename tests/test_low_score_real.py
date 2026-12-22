@@ -278,7 +278,7 @@ class Command(G.Command):
         with mock.patch.object(T, "REALLOW_BAZARR", lambda conf: bz):
             x = self.run_real(file=[self.SUB])[1]["refused"][0]
         self.assertEqual(x["code"], "problem-gone")
-        self.assertIn("Bazarr has an external subtitle", x["why"])
+        self.assertIn("has an external subtitle in a language you want now", x["why"])
         self.assertEqual(bz.calls[0], ("/api/movies", {"radarrid[]": 4}))
         bad = SS.FakeSide({"/api/movies": RuntimeError("HTTP 500")})
         with mock.patch.object(T, "REALLOW_BAZARR", lambda conf: bad):

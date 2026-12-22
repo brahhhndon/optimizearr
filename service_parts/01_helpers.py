@@ -2091,6 +2091,10 @@ FIX_TAB_OF = {a: t for t, (_, areas) in FIX_TABS.items() for a in areas}
 # the weekly report, a new-row alert, a title page's "needs you". The one place that says which: fix_row_fact reads it
 # (a row that does need the owner says "needs_you" and counts, such as a held file scored as blocked)
 FIX_FACT_AREAS = frozenset({"at-quality", "held", "unmonitored", "fileonly"})
+SUBS_UNCHECKED = "subtitle files beside the video were not checked"
+SUBS_UNCHECKED_FIX = ("No Bazarr covers this library and its media folder can't be read here, so this title may have a "
+                      "subtitle file already: look in its folder first. To have them checked, set Folders on Settings → "
+                      "General, or name the libraries your Bazarr serves (\"instances\" of its block in the config file).")
 FIX_FACT_LABEL = "Good to know, not counted"
 
 
