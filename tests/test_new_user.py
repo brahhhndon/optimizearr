@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -96,6 +97,9 @@ class NewUser(unittest.TestCase):
     def plan(self):
         if "plan" in self.svc.queue:
             self.svc.queue.remove("plan")               # the scheduler takes it off as it starts it
+        # a plan is known by its second: a fast machine plans, applies and plans again within one, which a person can't
+        while (self.svc.plan_result or {}).get("at") == S.iso(self.svc.clock()):
+            time.sleep(0.05)
         rc = self.svc.run_plan()
         self.assertEqual(rc, 0, self.log("plan")[-3000:])
         return self.svc.plan_result
