@@ -5817,7 +5817,7 @@ class Service:
             m = re.search(r"\b([1-9]\d*) change\(s\) planned", str(pr.get("changes") or ""))
             ap = self.apply_result or {}
             applied = str(ap.get("plan") or "") == str(pr.get("at")) and ap.get("rc") == 0
-            if m and not applied:
+            if m and not applied and not plan_of_discarded(edits, pr, tool_moved=False):
                 return (_int(m.group(1)), "warn", plural(_int(m.group(1)), "change") + " planned, not applied yet: "
                         "the plan's summary on Changes lists them", "/changes")
         au = self.after_update()

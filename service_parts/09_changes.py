@@ -2346,6 +2346,14 @@ def plan_applied_words(pd, ap):
     return f"Applied {ago}: {what}"
 
 
+def plan_of_discarded(edits, pl, tool_moved=None):
+    """everything the plan was made for was unstaged or discarded since, and nothing else moved: the plan holds changes
+    that no longer exist, so there is nothing to apply. The one reading of it for Changes' answer and the sidebar's
+    badge (1.1.3, D-01: they said opposite things)"""
+    return bool(not edits and (pl or {}).get("edits") and not pl.get("config_moved") and
+                not (pl.get("tool_moved") if tool_moved is None else tool_moved))
+
+
 def top_answer(cs, pl, pd, fresh, card):
     """the answer at the top of Changes when there is no plan to review there: (tone, sentence, extra html), or None
     when the Apply card says it (or nothing is known yet). 1.1.2 (R20-08): a failed last Apply is said under the
@@ -2374,7 +2382,7 @@ def top_answer(cs, pl, pd, fresh, card):
     if fresh[0] == "stale":
         if check_state(cs, pl):
             return "warn", fresh[2], failed
-        if not cs.get("edits") and not pl.get("tool_moved") and not pl.get("config_moved") and pl.get("edits"):
+        if plan_of_discarded(cs.get("edits"), pl):
             # R16-2: everything staged was discarded: the plan held changes that no longer exist, so no plan of them
             return ("plain", "Nothing is staged: the last plan held changes you discarded, so it has nothing to "
                     "apply. Run plan only to check the live config.", failed)
