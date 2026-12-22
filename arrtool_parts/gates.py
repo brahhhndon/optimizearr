@@ -394,6 +394,30 @@ class Client:
         except Exception:                           # noqa: BLE001
             return False
         return proto == "torrent"
+    # set by undo-search-run alone (Undo this search run…, 1.1.2, the owner's approval of 2026-12-21): {} for the whole
+    # run (every write refused), then right before each send {"path", "downloadId"}: the one queued download it
+    # re-checked. Never bound by anything else, never with queue_remove or queue_keep
+    search_undo = None
+
+    def _search_undo_ok(self, method, path, body):
+        """Undo this search run…: exactly the bound path, SEARCH_UNDO_PATH_RX's one shape (never blocklisted, no new
+        search, no category move), no body, and the record read again here: still in the queue under the bound
+        download id, and a torrent when it leaves the client (never Usenet, never a record that can't be read)"""
+        su = self.search_undo
+        if method != "DELETE" or body is not None or not isinstance(su, dict) or not su.get("path") or \
+                path != su.get("path") or not su.get("downloadId"):
+            return False
+        m = SEARCH_UNDO_PATH_RX.match(path)
+        if not m:
+            return False
+        try:
+            rec = queue_record(self, int(m.group(1))) or {}
+        except Exception:                           # noqa: BLE001
+            return False
+        if str(rec.get("downloadId") or "").lower() != str(su["downloadId"]).lower():
+            return False
+        return m.group(2) == "false" or rec.get("protocol") == "torrent"
+
     monitor_target = None      # set by cmd_act / ls-delete alone: the one "/movie|series/<id>" a (un)monitor may PUT
     queue_grab = None         # set by cmd_act alone: the one "/queue/grab/<id>" a Grab now may post (a delayed item)
 
@@ -580,6 +604,9 @@ class Client:
         if method != "GET" and self.pack_grab is not None and not self._pack_grab_write(method, path, body):
             die(f"BLOCKED: {method} {path} on {self.name}: while the sweep's pack grab is bound, only that one season "
                 "pack may be sent")
+        if method != "GET" and self.search_undo is not None and not self._search_undo_ok(method, path, body):
+            die(f"BLOCKED: {method} {path} on {self.name}: while Undo this search run is bound, only the one queued "
+                "download it re-checked may be removed")
         if method != "GET" and "changeCategory=true" in str(path) and not self._move_category_ok(method, path):
             die(f"BLOCKED: {method} {path} on {self.name}: a category move is only the one kept torrent bound for it")
         if method != "GET" and urllib.parse.urlparse(path).path in QUALITY_EDITOR_PATHS:
@@ -733,7 +760,12 @@ def journal_summary(body, limit=JOURNAL_BODY_MAX):
 class SummaryJournal(Journal):
     """apply's, restore's and the sweep's journal: every row as Journal writes it, the body as journal_summary keeps
     it (never a full record). The sweep's never holds a release guid (it can carry an indexer key or a passkey)."""
+    target = None              # the sweep's: the target ("library:id:season") its next writes are for (1.1.2: Undo
+                               # this search run… ties a release grab, whose body names no title, to its title)
+
     def write(self, inst, method, path, body, old=None, **extra):
+        if self.target and "target" not in extra:
+            extra["target"] = self.target
         if isinstance(body, dict) and "guid" in body:
             body = {k: v for k, v in body.items() if k != "guid"}
         super().write(inst, method, path, journal_summary(body), journal_summary(old), **extra)

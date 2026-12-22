@@ -76,6 +76,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `cross-seed-trigger` | What cross-seed would be asked after an upgrade | Reads | Command line only |
 | **Queue and download clients** | | |
 | `queue-clean` | Queue cleaning: stuck, fake and failed downloads | Removes downloads | Queue |
+| `undo-search-run` | The downloads one upgrade search run started that are still in the queue | Removes downloads | Undo → Undo this search run… |
 | `queue-review` | Queue downloads not worth keeping | Removes downloads | Queue |
 | `import-as` | Imports a stuck download as the title you name | Imports | Queue → **Import…** |
 | `blocklist-report` / `removal-regret` | The blocklist by reason; removals you'd regret | Reads | Queue → Blocklist, by reason / Removals you might regret |
@@ -235,6 +236,15 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
 - With a `tautulli` block (`TAUTULLI_API_KEY` in the environment), or a `jellyfin` or `emby` block whose watch history is on (plays of the last 365 days; with Tautulli too, the latest play wins), the upgrade search searches titles watched in the last 90 days first and never-watched ones last; each lane keeps its own order within those groups. Only an order: nothing is proposed for deletion, and the watch data stays in a hashed cache on your server.
 
 ### The download queue and clients
+
+### undo-search-run
+
+`undo-search-run --journal=sweep-YYYYmmdd-HHMMSS.jsonl` lists the downloads that upgrade search run started that are
+still in Radarr/Sonarr's queue (a dry run: one JSON line, nothing sent), and what it leaves alone and why (already
+imported, a grab it can't tie to the run, a Read only library). The page's **Undo this search run…** confirm runs it
+with `--apply --understood --only-ids=… --max=N` (at most 25); you don't type that yourself. Each removal is Remove…'s
+own: Usenet only leaves the queue, a cross-seed stays in the client, nothing is blocklisted. Undo: none. The gate is
+in [write-gates.md](write-gates.md), "Undo this search run…".
 
 ### queue-clean
 

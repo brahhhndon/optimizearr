@@ -5,6 +5,12 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Undo this search run…** (new write, the owner's approval of 2026-12-21): on Undo, an upgrade search run whose
+  downloads are still in the queue offers to take them out. A dry run matches the run's searches to Radarr/Sonarr's
+  grab history and queue and lists each download on a red confirm (what happens to its files, at most 25), with what
+  it leaves alone and why (already imported, a grab it can't tie to the run, a Read only library). Removal is
+  Remove…'s own: Usenet only leaves the queue, cross-seeds stay in the client, nothing is blocklisted; journaled first,
+  each re-checked before its send. Undo: none. The upgrade search's journal now names the title of each release grab.
 - **Phone and tablet, second live check**: To fix's ticked bar keeps "Hide 30 days" whole on a phone (the count
   wraps inside its own box and the switch says More under 480 px); a section's What to do and its steps sit behind one
   "What to do" line on a phone, so the first row is on the first screen (a warning that the list is old stays on

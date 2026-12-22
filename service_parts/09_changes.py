@@ -5112,6 +5112,116 @@ UNDO_RUN_HINTS = {
 }
 
 
+def search_undo_offer(path, qrep, now_ts=None):
+    """an upgrade-search run's row on Undo: (offer the button, why not). Offered only when the last queue check (the
+    queue report's "queued": every queued download by title and when it was added) holds a download of a title this
+    run searched, added after that search and within the time arrtool ties a grab to it; a queue report that doesn't
+    hold the run's library (an older report, a cut-off queue) can't tell, so the button shows and its dry run
+    decides. Reads only local files: the journal and the queue report"""
+    run = arrtool.search_run_summary(path) if path else None
+    if not run or run.get("start") is None:
+        return False, "its journal can't be read"
+    now_ts = time.time() if now_ts is None else now_ts
+    found = [s for s in run["searches"] if s.get("kind") in ("search", "grab")]
+    if not found:
+        return False, "it searched nothing (only refreshes, or nothing was sent)"
+    if run["end"] < now_ts - arrtool.SEARCH_UNDO_MAX_DAYS * 86400:
+        return False, (f"it is more than {arrtool.SEARCH_UNDO_MAX_DAYS} days old: what it started has long finished "
+                       "or been replaced")
+    q = qrep if isinstance(qrep, dict) else {}
+    queued = q.get("queued") if isinstance(q.get("queued"), list) else None
+    libs = set(q.get("queued_libs") or []) if isinstance(q.get("queued_libs"), list) else set()
+    checked = arrtool._local_iso_ts(q.get("at")) if q.get("at") else None
+    if queued is None or checked is None or checked < run["end"] or {s["instance"] for s in found} - libs:
+        return True, ""                       # the last queue check can't tell: the dry run decides
+    for x in queued:
+        if not isinstance(x, dict) or x.get("instance") not in libs:
+            continue
+        added = arrtool.parse_utc(x.get("added")) if x.get("added") else None
+        for s_ in found:
+            if s_["instance"] != x["instance"] or not arrtool.search_hits(
+                    s_, "sonarr" if x.get("seriesId") is not None else "radarr", x.get("movieId"), x.get("seriesId"),
+                    x.get("season"), [e for e in x.get("episodes") or [] if isinstance(e, int)]):
+                continue
+            if added is None or s_["at"] - arrtool.SEARCH_UNDO_SKEW_SEC <= added <= s_["at"] + (
+                    arrtool.SEARCH_UNDO_GRAB_SEC if s_["kind"] == "grab" else arrtool.SEARCH_UNDO_CAUSE_MIN * 60):
+                return True, ""
+    return False, "nothing it started is still downloading (as the queue was last checked)"
+
+
+SEARCH_UNDO_GROUPS = (("files", "Removed with their files from the download client"),
+                      ("kept", "Off the queue, the torrent stays in the download client"),
+                      ("usenet", "Usenet: only off the queue, its files stay in the download client"))
+
+
+def _search_undo_left(p):
+    """the downloads the dry run leaves alone, each with why, grouped (already imported first)"""
+    parts = []
+    for key, head in (("imported", "Already imported: not touched"), ("gone", "Not in the queue any more"),
+                      ("protected", "Read only library: not touched"),
+                      ("untied", "Not tied to this run with certainty: left out"),
+                      ("unread", "Couldn't be checked: nothing removed there")):
+        rows = [x for x in p.get(key) or [] if isinstance(x, dict)][:50]
+        if rows:
+            parts.append(f"<h3>{_e(head)} · {len(rows)}</h3><ul class=mut>" + "".join(
+                f"<li>{_e(x.get('instance'))}{': ' if x.get('instance') else ''}{_e(x.get('release'))}"
+                + (f" <span class=mut>({_e(x.get('why'))})</span>" if x.get("why") else "") + "</li>"
+                for x in rows) + "</ul>")
+    return "".join(parts)
+
+
+def render_search_undo_confirm(p):
+    """Undo → Undo this search run…: each download that run started that is still in the queue (from arrtool's dry
+    run), what its removal does to its files, the ones left alone and why, the cap and the undo (none). Red, with the
+    one tick box; nothing else is ticked. The ids go back with the confirm, and arrtool checks each again"""
+    rows = [x for x in p.get("remove") or [] if isinstance(x, dict)][:SEARCH_UNDO_MAX]
+    name = str(p.get("journal") or "")
+    left = _search_undo_left(p)
+    when = journal_words(name)
+    if not rows:
+        body = (f"<h2>Nothing to take out of the queue</h2><p>None of the downloads this upgrade search run "
+                f"({_e(when)}) started is still downloading, or none could be tied to it with certainty. Nothing was "
+                "changed.</p>" + left)
+        return render_confirm("Undo this search run", body, SEARCH_UNDO_PATH, {}, None, UNDO_LIST_PATH,
+                              detail=f"<p>Run: <code>{_e(name)}</code></p>")
+    groups = collections.OrderedDict((k, []) for k, _ in SEARCH_UNDO_GROUPS)
+    for x in rows:
+        g = "usenet" if x.get("protocol") != "torrent" else "files" if x.get("from_client") else "kept"
+        files = {"files": "deleted with the torrent", "usenet": "kept"}.get(g) or \
+            f"kept ({x.get('kept') or 'it stays in the client'})"
+        groups[g].append(f"<tr><td><b>{_e(x.get('title'))}</b><div class='mut rel' title='{_e(x.get('release'))}'>"
+                         f"{_e(x.get('release'))}</div></td><td>{_e(x.get('instance'))}</td>"
+                         f"<td>{_e(x.get('client'))}</td><td>{_e(files)}</td></tr>")
+    trs = []
+    for g, head in SEARCH_UNDO_GROUPS:
+        if groups[g]:
+            trs.append(f"<h3>{_e(head)} · {len(groups[g])}</h3><table><tr><th>download</th><th>library</th>"
+                       "<th>client</th><th>files</th></tr>" + "".join(groups[g]) + "</table>")
+    n = len(rows)
+    body = (f"<h2>Take these {plural(n, 'download')} out of the queue?</h2>"
+            f"<p>{_e(when)} searched {plural(_int(p.get('searched')), 'title')}. Radarr/Sonarr's grab history ties "
+            "each download below to one of those searches, and each is still downloading.</p>"
+            "<p>Each is checked again right before its removal: one that finished or changed is skipped.</p>"
+            + "".join(trs)
+            + (f"<p class=warn>{_int(p['more'])} more are tied to this run: they are not on this list and stay for "
+               f"now (at most {SEARCH_UNDO_MAX} per confirm). Press the button again afterwards.</p>"
+               if _int(p.get("more")) else "") + left)
+    inputs = "".join(f"<input type=hidden name=id value='{_e(x['id'])}'>" for x in rows) + \
+        f"<input type=hidden name=n value='{n}'>"
+    return render_confirm(
+        "Undo this search run", body, SEARCH_UNDO_PATH, {"journal": name}, f"Remove {plural(n, 'download')}",
+        UNDO_LIST_PATH, danger=True, check=SEARCH_UNDO_UNDERSTOOD, inputs=inputs,
+        does="Each download listed leaves Radarr/Sonarr's queue now. A torrent leaves the client with its files "
+             "unless the list says they are kept. A Usenet download only leaves the queue.",
+        keeps="Usenet files, imported downloads, anything not tied to this run, and the blocklist: no release is "
+              "blocklisted.",
+        risk="Deleted torrent files are gone, and the searches themselves can't be taken back.",
+        undo="none. Radarr/Sonarr searches for these titles again only if you ask it to (Search now) or at its own "
+             "next search.",
+        detail=f"<p>Run: <code>{_e(name)}</code>. Each removal is recorded in the Activity log (Upgrade search undo) "
+               "first.</p>")
+
+
 def config_note_words(note):
     """a config backup's note ("Before a save: Schedule, 1 change") as the Undo list says it: "Schedule settings saved
     (1 change)", "Settings changed by an Apply: Libraries (1 change)", "Settings rolled back (…)" """
@@ -5160,6 +5270,10 @@ def undo_list_rows(svc):
         jrows, files = journal_rows(svc.state_dir, 1000)
     except Exception:                     # noqa: BLE001
         jrows, files = [], []
+    try:
+        qrep = svc.report("queue")
+    except Exception:                     # noqa: BLE001  no queue check: an upgrade search row's dry run decides
+        qrep = None
     # a run's time is its last write, as the Activity log shows it (a long upgrade search finishes hours after its
     # file is named); the file name's time when no row has one
     last = {}
@@ -5173,6 +5287,15 @@ def undo_list_rows(svc):
             continue
         btn = undo_button(name, back="/activity", path=f.get("path"))
         cmd = journal_undo(name, f.get("path"))
+        sweep_run = bool(SWEEP_RUN_JOURNAL_RX.match(name))
+        if sweep_run:
+            # 1.1.2 (the owner's approval of 2026-12-21): Undo this search run… while a download it started is still
+            # in the queue; its press opens the dry run on a red confirm (SEARCH_UNDO_PATH, a GET)
+            offer, why_no = search_undo_offer(f.get("path"), qrep)
+            btn = (f"<form class=inline method=get action='{SEARCH_UNDO_PATH}'><input type=hidden name=journal "
+                   f"value='{_e(name)}'><button class='small danger'"
+                   + ("" if PAGE_AUTH_FN() else f" disabled title='{_e(NOPASS_TIP_UNDO)}'")
+                   + ">Undo this search run…</button></form>") if offer else ""
         if btn.startswith("<form"):
             cell, has = btn, True
         elif btn:
@@ -5180,6 +5303,8 @@ def undo_list_rows(svc):
         elif cmd:
             cell, has = ("<span class=mut>Its undo runs on the server, a dry run first:</span>"
                          + undo_cmd(svc.cli_line(cmd), "add --apply to do it", HISTORY_CMD_FOLD)), False
+        elif sweep_run:
+            cell, has = (f"<span class=mut>No undo: {_e(why_no)}. A search can't be taken back.</span>"), False
         else:
             # 1.1.2 live review (core-19): "No undo: a download removed …", never "No undo: None: …"
             why_ = re.sub(r"^(?i:none)[:.]?\s*", "", journal_undo_words(name))

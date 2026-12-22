@@ -140,6 +140,9 @@ ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (Radarr/Sonarr
                                       "a few seconds"),
                   "queue-bulk-preview": ("Checking the queue again for the downloads that would go", "up to a minute"),
                   "queue-bulk": ("Removing the downloads you confirmed, each checked again first", "up to a minute"),
+                  "search-undo-preview": ("Matching the run's searches to Radarr/Sonarr's grab history and queue (a "
+                                          "dry run)", "up to a minute"),
+                  "search-undo": ("Removing the downloads you confirmed, each checked again first", "up to a minute"),
                   "undo-preview": ("Reading what an undo of this run would put back (a dry run)", "up to a minute"),
                   "undo": ("Putting back what the run changed, each item checked again first", "up to a few minutes"),
                   "relabel-preview": ("Reading which files a relabel would change (a dry run)", "up to a few minutes"),
@@ -225,7 +228,7 @@ def short_key_words(slot):
 # journal; arrtool's sweep_snooze / sweep_snooze_series, never an app), so it still works while Report only is on
 # Hold again (sweep-hold, 1.1.1) too: it only puts the guards back. Its Allow an upgrade… is refused
 ACT_REPORT_ONLY_OK = ("snooze", "unsnooze", "snooze-series", "unsnooze-series", "sweep-hold")
-ACT_READS = ("releases", "episode-releases", "queue-bulk-preview", "undo-preview", "relabel-preview",
+ACT_READS = ("releases", "episode-releases", "queue-bulk-preview", "undo-preview", "search-undo-preview", "relabel-preview",
              "reslabel-preview", "replabel-preview", "remuxlabel-preview", "realow-preview")
 
 # a message in two parts, for a flash or a "Not done" page: the plain sentence, then the exact error after this line
@@ -449,7 +452,8 @@ def busy_words(what, n=None):
 ACT_WAIT_NAMES = {"releases": "Interactive Search", "episode-releases": "Interactive Search", "import": "Import",
                   "search": "Search now", "episode-search": "Search now",
                   "queue-bulk-preview": "Remove the flagged downloads", "queue-bulk": "Remove the flagged downloads",
-                  "undo-preview": "Undo this run", "undo": "Undo this run", "relabel-preview": "Relabel files",
+                  "undo-preview": "Undo this run", "undo": "Undo this run",
+                  "search-undo-preview": "Undo this search run", "search-undo": "Undo this search run", "relabel-preview": "Relabel files",
                   "relabel": "Relabel files", "reslabel-preview": "Set the quality label",
                   "reslabel": "Set the quality label", "replabel-preview": "Let the upgrade search replace",
                   "remuxlabel-preview": "Fix the label", "remuxlabel": "Fix the label",
@@ -478,6 +482,18 @@ UNDO_POST = "/undo/run"
 UNDO_FORM_MAX = 4096
 UNDO_TIMEOUT = 900                 # seconds: an undo reads each item back from the media server before it writes
 UNDO_UNDERSTOOD = arrtool.UNDO_UNDERSTOOD
+# Undo → "Undo this search run…" (1.1.2, the owner's approval of 2026-12-21; docs/write-gates.md, "Undo this search
+# run…"): the downloads one upgrade-search run started that are still in Radarr/Sonarr's queue. A GET of the route
+# runs arrtool's dry run (undo-search-run --journal NAME, only reads) for the red confirm; its POST with the tick box
+# runs undo-search-run --apply --understood with the ids the confirm listed (at most SEARCH_UNDO_MAX, arrtool checks
+# it too). The journal is a name SWEEP_RUN_JOURNAL_RX allows that the service finds in its own journals folder, never
+# a path. Owner-pressed only: never in JS_POSTS, RUN_NOW, a schedule or a webhook
+SEARCH_UNDO_PATH = "/undo/search-run"
+SEARCH_UNDO_MAX = arrtool.SEARCH_UNDO_MAX
+SEARCH_UNDO_FORM_MAX = 16384       # bytes: 25 ids (library|download id|files or queue, percent-encoded) and the rest
+SEARCH_UNDO_TIMEOUT = 600          # seconds: it reads each library's grab history, its queue and the torrent clients
+SEARCH_UNDO_UNDERSTOOD = ("I read the list: these downloads leave the queue now, and a torrent marked so leaves the "
+                          "download client with its files. None of this can be undone here")
 # Queue → "Remove the N flagged downloads…" (docs/write-gates.md, "Queue removal: the page's bulk button"): owner-pressed
 # only (never a schedule, Run now or webhook), a danger confirm listing each download from a fresh read-only run
 # (queue-clean --preview), a tick box the service and arrtool both check, at most QUEUE_BULK_MAX per confirm (arrtool

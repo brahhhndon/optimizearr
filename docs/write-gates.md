@@ -1506,7 +1506,9 @@ an undo (`…-undo-…` journal).
 - Other journals on the Activity log (labels, queue removals, imports, the page's commands) keep their command
   folded under **Show the command**; an apply is rolled back with **Restore…** on Undo an apply.
 - From 1.1.2 every one of these buttons is also on **Undo** (`/undo`, below: every undo in one list), the same
-  form with `back=/activity`.
+  form with `back=/activity`. An upgrade search run's row has no Undo this run… (its searches can't be taken back);
+  while a download it started is still in the queue it has **Undo this search run…**, its own gate ("Undo this
+  search run…", under Queue removal).
   - The key comes from `api_key_env` (`JELLYFIN_API_KEY` / `EMBY_API_KEY`) or a Settings key slot; Jellyfin's goes
     in `Authorization: MediaBrowser ... Token="..."`, Emby's in `X-Emby-Token`, both redacted.
   - **Now playing**: `now-playing` reads `GET /Sessions` through `MediaServerClient` (GET only) for the
@@ -1942,6 +1944,50 @@ it wrongly.
   the client, the protected-library, unhealthy-client and `max_removals` stops), journaled attempt → ok / error /
   unknown. Anything else is skipped with its reason and the page's banner says how many went, were skipped or
   failed. Both runs go behind the Working… page.
+
+### Undo this search run… (1.1.2)
+
+- **Undo → Undo this search run…** (`SEARCH_UNDO_PATH` = `/undo/search-run`; the owner's approval of 2026-12-21):
+  takes out of Radarr/Sonarr's queue the downloads one upgrade-search run (`sweep-YYYYmmdd-HHMMSS.jsonl`) started.
+  Owner-pressed only: never in `JS_POSTS`, `RUN_NOW`, a schedule or a webhook. Logged in, a page password set; the
+  journal is a name `SWEEP_RUN_JOURNAL_RX` allows that the service's own journals folder lists, never a path. The
+  /undo row shows the button only while the last queue check (`queue-clean.json`'s `queued`) holds a download of a
+  title the run searched, added in its window, or can't tell (a library it doesn't cover, a check older than the
+  run); otherwise "No undo: nothing it started is still downloading". A run more than 14 days old, or one that
+  searched nothing, keeps "No undo" with its reason. Refused while that run is still going.
+  - **Which downloads** (`search_undo_match`): the run's journal gives each search it sent (attempt then ok or
+    unknown: `MoviesSearch`, `EpisodeSearch`, `SeasonSearch`, and its own `/release` grabs by the row's `target`,
+    written from 1.1.2; an older journal's release grab names no title and is listed as not tied). The arr's grab
+    history (`history/since`) gives each grab's title, `downloadId`, time and `releaseSource`. A download is tied
+    only when the same library and title were grabbed after the run's search of it (60 s clock skew allowed) and
+    within 60 minutes (a release grab of the run's own: 5 minutes), by an automatic search (`Search` /
+    `UserInvokedSearch`; `InteractiveSearch` for the run's own release grab), with no other search of that title
+    (another run, the page's buttons) in between. Then: imported (`downloadFolderImported`) → listed "already
+    imported: not touched"; not in the live queue → listed "not in the queue any more"; else a candidate. Anything
+    else (RSS, a hand pick, another app's push, an unknown source, too late) is listed as not tied, with why, and
+    left. A library whose history or queue can't be read, or whose queue is cut off, removes nothing.
+  - **Dry run**: the GET runs `undo-search-run --journal=NAME` (reads only) behind Working… and shows a red confirm
+    (danger banner, does / keeps / risk / undo) listing each candidate (title, release, library, client, what
+    happens to its files), the ones left alone and why, and one tick box (`SEARCH_UNDO_UNDERSTOOD`); nothing else is
+    ticked. At most `SEARCH_UNDO_MAX` (25) are listed; more are counted, for another press.
+  - **The removal**: the confirm's POST (same origin) carries the listed ids (`library|downloadId|files|queue`,
+    `SEARCH_UNDO_ID_RX`) and their count. The service refuses without the tick box, over 25, an id twice or not well
+    formed, a count that doesn't match, or while Report only is on (`REPORT_ONLY_POSTS`), then runs exactly
+    `undo-search-run --journal=NAME --apply --understood --only-ids=<ids> --max=<n>`. arrtool refuses the same before
+    it reads anything, and Report only too. It ties every download to the run again, then for each listed id still
+    tied, re-reads its queue record and decides its files again with Remove…'s own rule (`queue_remove_keep`:
+    Usenet → `removeFromClient=false`; a cross-seed, a torrent sharing files, an unreadable client or a torrent
+    not found → `removeFromClient=false`); one whose decision changed since the confirm is skipped. A Read only
+    library only where `queue_clean.protected_libraries` lists it (`connect(..., queue_clean=True)`).
+  - **Its own gate** (`Client._search_undo_ok`): while bound (`Client.search_undo`) the client sends nothing but
+    one `DELETE /queue/{id}?removeFromClient=true|false&blocklist=false&skipRedownload=false&changeCategory=false`
+    (`SEARCH_UNDO_PATH_RX`), no body, for the one `downloadId` it was bound to right before the send; the gate
+    reads the record again itself and refuses a different download, a gone one, and `removeFromClient=true` for
+    anything not a torrent. Never blocklisted, never a new search, never a category change. The queue_clean,
+    protect, version and Report only gates still apply.
+  - **Journal**: `search-undo-YYYYmmdd-HHMMSS.jsonl`, attempt → ok / error / unknown before each send, with the
+    queue id path, the download id, the run's name and a short what (title and release); never a record.
+  - **Undo**: none. A removed download stays removed; Radarr/Sonarr searches for the title again only if asked.
 
 ## Files on disk
 

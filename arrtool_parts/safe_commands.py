@@ -689,6 +689,16 @@ def act_cross_seed_keep(model, clients, q, instance=None):
     return other_queue_reason({"queue_owners": queue_id_owners(model, clients)}, t.get("hash"), instance)
 
 
+def queue_remove_keep(model, clients, q, instance=None):
+    """Remove…'s choice for one queued download (cmd_act's queue-remove, and Undo this search run… the same way):
+    (torrent, keep, from_client). A Usenet download (anything not known to be a torrent) only leaves the arr's queue,
+    never its client; a torrent leaves its client with its files unless act_cross_seed_keep keeps it there (a
+    cross-seed, shared files, another library's queue, another qBittorrent, a client that can't be read). Reads only"""
+    torrent = (q or {}).get("protocol") == "torrent"
+    keep = act_cross_seed_keep(model, clients, q, instance) if torrent else ""
+    return torrent, keep, bool(torrent and not keep)
+
+
 BLOCKLIST_IMPORT_MATCH_MIN = 10        # minutes between a file's dateAdded and its import, when the name changed since
 
 

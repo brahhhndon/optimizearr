@@ -45,6 +45,15 @@ def cli_parser():
     sp.add_argument("--titles-file"); sp.add_argument("--offline", action="store_true",
                                                       help="this tool's formats only; no Radarr/Sonarr call")
     sp.add_argument("--fixtures", action="store_true", help="print tests/fixtures.json entries for the titles")
+    sp = p("undo-search-run", description="Undo this search run…: the downloads one upgrade-search run started "
+           "that are still in Radarr/Sonarr's queue (a dry run), and with --apply --understood their removal")
+    sp.add_argument("--journal", required=True, help="the run's journal name, sweep-YYYYmmdd-HHMMSS.jsonl (never a path)")
+    sp.add_argument("--apply", action="store_true")
+    sp.add_argument("--understood", action="store_true", help="the confirm page's tick box")
+    sp.add_argument("--only-ids", metavar="IDS", default=None,
+                    help="with --apply: the downloads the confirm listed (library|download id|files or queue, comma "
+                         f"separated, at most {SEARCH_UNDO_MAX})")
+    sp.add_argument("--max", type=int, default=None, help="with --only-ids: the number of ids the confirm listed")
     sp = p("queue-clean"); sp.add_argument("--apply", action="store_true")
     sp.add_argument("--preview", action="store_true",
                     help="the run without --apply, it only reads and saves nothing (strikes, report): one JSON line of "
@@ -367,7 +376,7 @@ def run_parsed(a):
               "overlay-pin": cmd_overlay_pin, "undo-labels": cmd_undo_labels, "restore": cmd_restore,
               "sweep": cmd_sweep, "groups-report": cmd_groups_report, "scorecard": cmd_scorecard,
               "what-if": cmd_what_if, "simulate": cmd_simulate, "ladder-matches": cmd_ladder_matches, "explain": cmd_explain, "queue-clean": cmd_queue_clean,
-              "mover-pause": cmd_mover_pause, "qbit-tag": cmd_qbit_tag,
+              "undo-search-run": cmd_undo_search_run, "mover-pause": cmd_mover_pause, "qbit-tag": cmd_qbit_tag,
               "qbit-signals": cmd_qbit_signals, "space-pause": cmd_space_pause, "qbit-category": cmd_qbit_category,
               "upgrade-report": cmd_upgrade_report, "import-check": cmd_import_check,
               "group-audit": cmd_group_audit, "hdr-audit": cmd_hdr_audit, "dict-watch": cmd_dict_watch,
