@@ -1403,7 +1403,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, render_explain(None, "", inst, libs, batch=b, titles=q["titles"], offline=off,
                                                   dev=q.get("dev") == "1",
                                                   back=explain_back(self.headers.get("Referer"),
-                                                                    self.headers.get("Host"))),
+                                                                    self.headers.get("Host"), q.get("from"))),
                               "text/html; charset=utf-8")
         if path in ("/explain", "/api/explain"):
             libs = sorted((self.service.cfg.get("instances") or {}))
@@ -1440,7 +1440,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, render_explain(res, title, inst, libs, app=app,
                                                   staged=self.service.pending_edits(),
                                                   back=explain_back(self.headers.get("Referer"),
-                                                                    self.headers.get("Host"))),
+                                                                    self.headers.get("Host"), q.get("from"))),
                               "text/html; charset=utf-8")
         if path in ("/storage/export", "/mismatches/export", "/fix/export", "/upgrades/export"):
             return self._export(path, q)

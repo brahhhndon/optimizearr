@@ -3459,17 +3459,40 @@ EXPLAIN_BACK_PAGES = {"/upgrades": "Upgrades", "/mismatches": "Mis-scored files"
                       "/wanted": "Wanted", "/trends": "Trends", "/search": "Upgrade search", "/title": "the title"}
 
 
-def explain_back(referer, host):
+# recheck (library-16): the pages whose Explain links also say where they were opened from (&from=KEY, a fixed key,
+# never an address), so the way back holds with no Referer (a new tab, a copied link, a reload)
+EXPLAIN_FROM = {"upgrades": "/upgrades", "mismatches": "/mismatches"}
+
+
+def explain_back(referer, host, frm=None):
     """the Library page an Explain was opened from (the same-origin Referer, its query checked as theme_back checks a
-    back), as (address, words), or None"""
+    back; else &from=, one of EXPLAIN_FROM's keys), as (address, words), or None"""
     try:
         path = urllib.parse.urlparse(str(referer or "")).path
     except ValueError:
-        return None
-    if path not in EXPLAIN_BACK_PAGES:
-        return None
-    back = changes_came_from(referer, host, path)
-    return (back, EXPLAIN_BACK_PAGES[path]) if back else None
+        path = ""
+    back = changes_came_from(referer, host, path) if path in EXPLAIN_BACK_PAGES else None
+    if back:
+        return (back, EXPLAIN_BACK_PAGES[path])
+    if isinstance(frm, str) and frm in EXPLAIN_FROM:
+        return (EXPLAIN_FROM[frm], EXPLAIN_BACK_PAGES[EXPLAIN_FROM[frm]])
+    return None
+
+
+def explain_links_from(body, key):
+    """a Library page's body with every Explain link carrying &from=key (server-written links only: key is fixed)"""
+    if key not in EXPLAIN_FROM:
+        return body
+    return (body.replace("href='/explain?", f"href='/explain?from={key}&amp;")
+            .replace("href='/explain'", f"href='/explain?from={key}'"))
+
+
+def explain_from_field(back):
+    """the Explain forms' hidden &from= field, so explaining another name keeps the way back ("" for none)"""
+    if not (isinstance(back, tuple) and len(back) == 2):
+        return ""
+    k = next((k for k, u in EXPLAIN_FROM.items() if str(back[0]).split("?")[0] == u), None)
+    return f"<input type=hidden name=from value='{k}'>" if k else ""
 
 
 def explain_back_html(back):
@@ -3486,12 +3509,13 @@ def render_explain(res, title, instance, libs, err="", batch=None, titles="", of
     staged: the staged changes (a staged move of the parsed group is said instead of the What if offer)"""
     opts = "<option value=''>all libraries</option>" + "".join(
         f"<option{' selected' if n == instance else ''}>{_e(n)}</option>" for n in libs)
-    out = [explain_back_html(back) + explain_switch(), "<section><form method=get action='/explain' class=lfl><label>Release name <input name=title size=60 maxlength=300 "
+    fromf = explain_from_field(back)
+    out = [explain_back_html(back) + explain_switch(), f"<section><form method=get action='/explain' class=lfl>{fromf}<label>Release name <input name=title size=60 maxlength=300 "
            f"value='{_e(title)}' required placeholder='{EXAMPLE_RELEASE}'></label><label>Library <select name=instance>{opts}</select></label>"
            "<button>Explain</button></form><p class=mut>Asks Radarr/Sonarr how it reads the name (only reads) "
            "and compares it with what this tool's formats expect. To try titles or a regex of your own without asking "
            "an app, use the <a href='/explain?sandbox=1'>sandbox</a>.</p></section>"]
-    several = ("<section><h2>Several at once</h2><form method=get action='/explain'><label>Release names, one per line "
+    several = (f"<section><h2>Several at once</h2><form method=get action='/explain'>{fromf}<label>Release names, one per line "
                f"(up to 50)<br><textarea name=titles rows=6 cols=70 maxlength=16000 placeholder='{EXAMPLE_RELEASES}'>"
                f"{_e(titles)}</textarea></label>"
                f"<label>Library <select name=instance>{opts}</select></label><label><input type=checkbox name=offline "
@@ -4201,7 +4225,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
         body = body.replace("name=back value='/mismatches'>", f"name=back value='{_e(mback)}'>").replace(
             f"action='{BULK_RENAME_POST}'>", f"action='{BULK_RENAME_POST}'><input type=hidden name=back "
                                              f"value='{_e(mback)}'>")
-    return page("Mismatches", body)
+    return page("Mismatches", explain_links_from(body, "mismatches"))
 
 
 def queue_explain(r):

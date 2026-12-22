@@ -629,6 +629,13 @@ def ladder_view(svc, lib=None, count=False):
            "moves": [(str(e.get("group")), str(e.get("tier"))) for e in edits if isinstance(e, dict)
                      and e.get("kind") == "move" and e.get("instance") in (None, "", lib) and e.get("group")
                      and e.get("tier") and e.get("tier") != arrtool.RANK_SHIPPED]}
+    if not edits:
+        # recheck (ranks-13): the step Changes' badge names when nothing is staged (None: no step)
+        try:
+            badge = svc.changes_badge()
+        except (arrtool.Abort, OSError, ValueError, KeyError, TypeError):   # the panel only loses its note
+            badge = None
+        out["pending_step"] = badge[2] if badge and len(badge) > 2 else None
     # 1.1.2 (the owner's ask of 2026-12-21): the old tiers copy's conversion, staged or not (None: no copy in use)
     out["conversion"] = svc.conversion_view(edits)
     out["conversion_edit"] = next(((i, edit_digest(e)) for i, e in enumerate(edits)
@@ -895,9 +902,17 @@ def _ladder_cut_counts(c, fl):
     return n, a
 
 
-def _ladder_cut_row(c, v, cols):
+def _ladder_rows_under(rows, i, fl):
+    """recheck (ranks-7): the Files cells of rows[i:] added up (the rows a line drawn above rows[i] has under it), as
+    _ladder_other_row adds them: a new row has no files yet"""
+    labels = (fl or {}).get("labels") or {}
+    return sum(labels.get(r.get("cf"), 0) for r in rows[i:] if not r.get("new"))
+
+
+def _ladder_cut_row(c, v, cols, under=None):
     """one cutoff line across the ladder: where upgrades stop, for which profiles, and (with counted files) how many
-    files sit under it today and with the staged changes"""
+    files sit under it today and with the staged changes. under: the Files cells under the line added up; when the
+    line's own count differs, it says that sum beside it and why the two differ (recheck, ranks-7)"""
     score = c["at"]
     fl = v.get("files")
     below = ""
@@ -911,6 +926,9 @@ def _ladder_cut_row(c, v, cols):
             one = len(c.get("profiles") or ()) == 1
             below = (f" · <span title='{_e(LADDER_CUT_COUNT_WORDS)}'>{_e(plural(n, 'file'))} in "
                      f"{'this profile' if one else 'these profiles'} score below it today</span>")
+            if isinstance(under, int) and under != n:
+                below += (f" <span class='mut lcutu'>(the Files under it: {_e(fmt_n(under))}, by rank in every "
+                          "profile)</span>")
             if fl.get("staged") and a is None and fl.get("counting"):
                 below += " · with the staged changes: counting…"
             elif fl.get("staged") and isinstance(a, int) and a != n:
@@ -942,10 +960,10 @@ def _ladder_table(v):
     adds = v.get("add_badges") or {}
     out = [_ladder_adds_note(v), f"<div class=lscroll><table class=lgrid data-oa=ladder>{head}<tbody>"]
     prev = None
-    for r in rows:
+    for i, r in enumerate(rows):
         sc = r["after"] if r.get("after") is not None else r["score"]
         while cuts and isinstance(sc, int) and sc < cuts[0]["at"]:
-            out.append(_ladder_cut_row(cuts.pop(0), v, cols))
+            out.append(_ladder_cut_row(cuts.pop(0), v, cols, _ladder_rows_under(rows, i, v.get("files"))))
         changed = r.get("new") or r.get("gone") or (r.get("after") is not None and r["after"] != r["score"])
         src_key, src = r.get("src") or ("", "")
         src_cls = " lsrc-" + re.sub(r"[^a-z]", "", src_key) if src_key else ""
@@ -1026,7 +1044,7 @@ def _ladder_table(v):
             # round 2 (S03-15): the result of a press on this row, right under it
             out.append(f"<tr class=lflash><td colspan={cols}>{fr[1]}</td></tr>")
     for c in cuts:
-        out.append(_ladder_cut_row(c, v, cols))
+        out.append(_ladder_cut_row(c, v, cols, 0))
     out.append(_ladder_other_row(v, cols, copies))
     out.append("</tbody></table></div>")
     if copies:
@@ -1213,9 +1231,14 @@ def _ladder_staged(v):
     lib = v.get("library")
     edits = v.get("edits") or []
     if not edits:
+        # recheck (ranks-13): nothing staged, but Changes still has a step (the plan out of date, a plan not applied,
+        # an update's Apply): the sidebar's badge words, so the "!" there is explained here
+        step = v.get("pending_step")
+        more = (f"<p class=lspend><a href='/changes'>Changes to apply</a>: {_e(str(step).rstrip('.'))}.</p>"
+                if step else "")
         return ("<aside class='lstagedp lsempty' aria-label='Staged changes'><h2>Staged</h2><p class=mut>Nothing staged "
                 "yet. Each move or score you set here waits in this list until you plan and Apply it on Changes.</p>"
-                "</aside>")
+                f"{more}</aside>")
     groups = collections.OrderedDict()
     for x in sorted(edits, key=lambda x: (x[1] != lib, x[1] or "~", x[0])):
         # (index, library, words[, digest]): an older view without the digest still unstages by index

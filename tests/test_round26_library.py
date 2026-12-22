@@ -270,7 +270,7 @@ class CheckLibrary(unittest.TestCase):
     def test_g1_no_rank_rows_have_explain_and_a_next_step(self):
         h = self.page()
         rad = self.card(h, "radarr")
-        self.assertIn("href='/explain?title=Heat.1080p.BluRay.x265-SEV&amp;instance=radarr'", rad)
+        self.assertIn("href='/explain?from=mismatches&amp;title=Heat.1080p.BluRay.x265-SEV&amp;instance=radarr'", rad)
         self.assertIn(">Explain</a>", rad)
         self.assertIn("ranked only for another source or resolution matches no rank here: Explain on the row shows "
                       "which.", text(rad))

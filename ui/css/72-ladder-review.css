@@ -45,6 +45,9 @@ table.lgrid tr.lother>td{border-bottom:0;font-size:.88em}
 details.lsug{margin-top:.8em}
 details.lsug #suggested-ranks>h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .lmove form.frow select{max-width:30em}
+/** re-check: the forms' field rule (form.frow .ctl :is(input…, select){width:200px}) outranked the line above, so a
+    picked rank ("x265 Tier 5 (TAoE, NAN0, SQS, Vialle) · 3,200") was cut at 200 px: the rank list takes its names' width */
+.lmove form.frow .ctl label.lmto>select[name=tier]{width:auto;min-width:200px;max-width:min(30em,100%)}
 label.lmto{display:inline-flex;gap:.4em;align-items:center}
 /** mobile-3: a phone's row is a card: name and score, then where the score comes from and its files, then one line of
     controls in the same place on every row; the library chips one row that scrolls sideways */

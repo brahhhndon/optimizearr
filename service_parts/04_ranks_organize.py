@@ -1072,9 +1072,11 @@ def render_organizer(v, note="", err=""):
               "rank, or back to its default place. The plan lists any file that would score lower.",
               "A rank's name opens its groups on Ranks. Edit on Ladder opens its row on the Ladder, where you can "
               "type a score of your own.",
-              "File counts come from the last library audit"
-              + (f" ({v['files_at']})" if v.get("files_at") else "") + ". Cutoffs come from the last Apps check"
-              + (f" ({v['fleet_at']})" if v.get("fleet_at") else "") + ". Nothing here calls Radarr or Sonarr."]))
+              # ranks-18 (re-check): the audit's and the Apps check's times as the other pages say them
+              Html("File counts come from the last library audit"
+                   + (f" ({when_text(v['files_at'])})" if v.get("files_at") else "") + ". Cutoffs come from the last "
+                   "Apps check" + (f" ({when_text(v['fleet_at'])})" if v.get("fleet_at") else "")
+                   + ". Nothing here calls Radarr or Sonarr.")]))
     if v.get("stage_error"):
         out.append(f"<section class=warn><p>The staged changes can't be shown: {_e(v['stage_error'])}</p></section>")
     if v.get("staged"):
@@ -1234,6 +1236,23 @@ def _prefs_ladder(v):
     return "".join(out)
 
 
+def prefs_ladder_summary(v, opened=False):
+    """recheck (ranks-9): Preferences' ladder as a short summary (how many ranks, the best three, the owner's own
+    choices), with the whole read-only table, each row's Edit on Ladder link in it, in a fold. Open while a row is
+    staged or a press came back here (its row is the address's #pr- anchor); the Ladder stays the one editor"""
+    rows_ = [r for r in v.get("rows") or [] if isinstance(r, dict)]
+    top = [str(r.get("name") or "") for r in rows_[:3] if r.get("name")]
+    mine = sum(1 for r in rows_ if r.get("place") or r.get("own_score") or r.get("kind") == "own")
+    staged = any(r.get("staged") for r in rows_)
+    best = (f"{_e(plural(len(rows_), 'rank'))}, best first: {_e(', '.join(top))}"
+            + (" …" if len(rows_) > 3 else "."))
+    yours = (f"{_e(plural(mine, 'rank'))} {'has' if mine == 1 else 'have'} a place, a score or a rank of yours."
+             if mine else "Every rank has its default place and score.")
+    return (f"<p class=prefsum><span class=ln>{best}</span> <span class=ln>{yours}</span></p>"
+            f"<details class='hfold prefall'{' open' if staged or opened else ''}><summary>Every rank, best first "
+            f"<span class=mut>({_e(fmt_n(len(rows_)))})</span></summary>{_prefs_ladder(v)}</details>")
+
+
 def prefs_until_html(v):
     """1.1.2 (R05-03): where upgrades stop, per profile, today and after the next Apply when the two differ ('Upgrades
     stop at 5,600 today; 3,700 after the next Apply'), from the cutoff lines Organize draws (v["cutoffs"]); the plan's
@@ -1296,8 +1315,10 @@ def render_preferences(v, note="", err=""):
               "Apply on Changes."),
          Html("A title moves to Keep, Efficient or one of your styles from its own page (Stage), from To fix, or "
               f"several at once on <a href='{STYLES_PATH}'>Titles by style</a>.")],
-        more=["The file counts come from the last library audit"
-              + (f" ({v['files_at']})" if v.get("files_at") else "") + ". Nothing here calls Radarr or Sonarr.",
+        # ranks-18 (re-check): the audit's time as the other pages say it ("15 h ago", the exact time on hover)
+        more=[Html("The file counts come from the last library audit"
+                   + (f" ({when_text(v['files_at'])})" if v.get("files_at") else "")
+                   + ". Nothing here calls Radarr or Sonarr."),
               "A style is a copy of a quality profile with its own ranks and until score. You add one under the "
               "library's styles in the config file."])]
     if v.get("staged_count"):
@@ -1320,7 +1341,7 @@ def render_preferences(v, note="", err=""):
                    # ranks-9: this table only reads; the Ladder is where it changes
                    + f"<p class=mut>This table only reads. <a href='{_e(page_url(LADDER_PATH, lib=lib))}'>Change "
                      "ranks, scores and where upgrades stop on the Ladder →</a></p>"
-                   + _prefs_ladder(v)
+                   + prefs_ladder_summary(v, bool(note or err))
                    + f"<p class=mut>More: <a href='{_e(page_url(LADDER_PATH, lib=lib))}'>Ladder</a> (move ranks, "
                      "your own ranks and legacy labels, with file counts) · <a href='/what-if'>What if</a> (move one "
                      "group) · "
@@ -1399,8 +1420,9 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
          Html("Tick titles and <b>Stage selected</b> to move them. <b>Standard</b> takes a title out of Keep, Efficient "
               "or a style. Nothing changes in Radarr or Sonarr until you plan and Apply on <a href='/changes'>"
               "Changes</a>.")],
-        more=["The titles and file counts come from the last library audit"
-              + (f" ({v['files_at']})" if v.get("files_at") else "") + ". Nothing here calls Radarr or Sonarr.",
+        more=[Html("The titles and file counts come from the last library audit"
+                   + (f" ({when_text(v['files_at'])})" if v.get("files_at") else "")
+                   + ". Nothing here calls Radarr or Sonarr."),
               f"Picked in {arr}: the title is in that profile in {arr} and overlay.json doesn't name it. The plan "
               "leaves it there until you stage another list for it."]))
     if v.get("staged_count"):
@@ -1630,6 +1652,17 @@ def ladder_own_variants(ic, allv):
     """the variant profiles a library uses (its Per-title copies, features.variants), in the ladder's order"""
     f = ic.get("features") if isinstance(ic, dict) else None
     have = _wiz_variants(f) if isinstance(f, dict) else []
+    return [v for v in allv if v in have]
+
+
+def ladder_scored_copies(ic, allv, live=()):
+    """recheck (ranks-3): the copies a library's scored profiles are, by name, whatever Per-title copies says: a
+    "1080p · Lossless" that score_profiles names, or that the last Apps check read and arrtool.scored_by_name scores
+    (Apply scores it with the Lossless scores: planning.profile_target goes by the name). In the ladder's order"""
+    sp = [x for x in ic.get("score_profiles") or [] if isinstance(x, str)] \
+        if isinstance(ic, dict) and isinstance(ic.get("score_profiles"), list) else []
+    names = sp + [n for n in live or () if isinstance(n, str) and arrtool.scored_by_name(n, sp)]
+    have = {arrtool.variant_of(n) for n in names}
     return [v for v in allv if v in have]
 
 
