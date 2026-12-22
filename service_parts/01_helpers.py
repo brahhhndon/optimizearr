@@ -728,6 +728,7 @@ APPLY_SWEEP_WAIT = 5 * 60      # an Apply waits this long for the upgrade search
 SWEEP_STOPS_FOR_APPLY = "ending its batch for an Apply"
 GUARD_WAIT_ALERT = 12 * 3600
 SHUTDOWN_WAIT = 60
+IDLE_WAIT = 20                 # seconds between two looks of the main loop when no job can start (loop_wait)
 SIDE_RETRY = datetime.timedelta(hours=1)        # a tick side task (digest, weekly report...) that failed: try again
 CLOCK_BACK_SLACK = datetime.timedelta(minutes=5)  # the clock read this much earlier than the last tick: it went back
 GUARDS_TTL = 60          # seconds the status page reuses a guard reading

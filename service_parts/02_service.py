@@ -6168,9 +6168,13 @@ class Service:
                 return None
             return {"since": iso(w[1]), "until": iso(w[1] + datetime.timedelta(seconds=APPLY_SWEEP_WAIT))}
 
-    def apply_ready(self):
-        """an Apply is queued and no upgrade search runs beside it: the main loop doesn't sleep out its 20 s"""
-        return "apply" in self.queue and not self.sweep_alive()
+    def job_ready(self):
+        """the next tick can start a queued job, so the main loop doesn't sleep out its IDLE_WAIT. Not while the first
+        one is the config check or an Apply that waits for the upgrade search to end (tick returns without a job then,
+        and looking again at once would spin)"""
+        first = self.queue[:1]
+        return bool(first) and not (first[0] in ("verify", "apply") and self.sweep_alive()) and \
+            not getattr(self, "safe_mode", None)
 
     def apply_search_note(self):
         """what Apply's confirm page says about the upgrade search (html), "" when none is running"""
@@ -6231,12 +6235,13 @@ class Service:
                 pass
             raise
 
-    def _record_verify(self, start, rc, lines):
+    def _record_verify(self, start, rc, lines, took=None):
         """the verify after a page Apply counts like any verify: queue-clean's hold, the upgrade search's block and the
-        "verify failed" problem follow it. It never resumes a sweep stopped from the page (only the nightly one does)"""
+        "verify failed" problem follow it. It never resumes a sweep stopped from the page (only the nightly one does).
+        took: its own seconds (1.1.3: the run before it kept its place on Tasks)"""
         summ = summary_of(lines)
         prev = self.jobs.get("verify") or {}
-        self.jobs["verify"] = dict(prev, last=iso(start), rc=rc, summary=summ,
+        self.jobs["verify"] = dict(prev, last=iso(start), rc=rc, summary=summ, duration=took,
                                    passed=iso(start) if rc == 0 else prev.get("passed"))
         if rc == 0:
             self.sweep["blocked"] = None
@@ -6320,13 +6325,14 @@ class Service:
                 except (OSError, ValueError) as e:
                     res["promote_error"] = arrtool.redact(f"copying the staged files into place failed: {e}")[:300]
                     self.log("apply").write(f"PROMOTE FAILED: {res['promote_error']}\n")
-                vstart = self.clock()
+                vstart, vt0 = self.clock(), self.mono()
                 vrc, vlines = self._run_limited("verify", self.flags(self.config_path) + ["verify"])
                 res.update(verify_rc=vrc, verify_summary=summary_of(vlines))
+                vtook = round(self.mono() - vt0, 1)
                 down = verify_unreachable_only(vrc, vlines)
                 if down:
                     res["verify_down"] = down     # 1.1.2 (65): the check failed only because these didn't answer
-                self._record_verify(vstart, vrc, vlines)
+                self._record_verify(vstart, vrc, vlines, vtook)
                 self.pending_promoted()
                 if vrc != 0 and isinstance(self.plan_result, dict):
                     # 1.1.2 (S06-01): the check after this Apply failed: what the other libraries matched is no

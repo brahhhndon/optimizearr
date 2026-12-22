@@ -329,7 +329,7 @@ class ApplyPage(D.HttpBase):
         self.assertEqual(self.calls, [])                                   # nothing written beside it
         self.assertTrue(os.path.exists(self.svc.stop_file))
         self.assertFalse(self.svc.sweep["user_stopped"])
-        self.assertFalse(self.svc.apply_ready())
+        self.assertFalse(self.svc.job_ready())
         h = self.req("GET", "/changes", ck)[1].decode()
         self.assertIn("Waiting for the upgrade search to pause", h)
         self.assertIn("waits for the upgrade search", h)
@@ -338,7 +338,7 @@ class ApplyPage(D.HttpBase):
         self.svc.tick()
         self.assertTrue(os.path.exists(self.svc.stop_file))
         self.end_search(proc)
-        self.assertTrue(self.svc.apply_ready())
+        self.assertTrue(self.svc.job_ready())
         self.svc.tick()
         self.assertEqual([n for n, _ in self.calls], ["apply", "verify"])
         self.assertEqual(self.svc.apply_result["rc"], 0)
