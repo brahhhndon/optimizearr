@@ -10408,6 +10408,97 @@ class Service:
         self.log("service").write(f"{now:%m-%d %H:%M} page command {what}: {'ok' if res.get('ok') else 'failed'}\n")
         return {"ok": bool(res.get("ok")), "message": (f"Undo of {name}: " + msg)[:600]}
 
+    def search_undo_journal(self, name):
+        """Undo this search run…: the run's journal name, only when it is an upgrade-search run's own journal
+        (SWEEP_RUN_JOURNAL_RX) that our own journals folder lists (never a path from the request) and a page password
+        is set. -> the name"""
+        if not self.auth_on():
+            raise ValueError("set a page password first (Settings → Login): this button removes downloads")
+        name = str(name or "")
+        if not SWEEP_RUN_JOURNAL_RX.match(name):
+            raise ValueError("journal: the name of an upgrade search run's journal (sweep-YYYYmmdd-HHMMSS.jsonl)")
+        try:
+            listed = set(os.listdir(os.path.join(self.state_dir, "journals")))
+        except OSError:
+            listed = set()
+        if name not in listed:
+            raise ValueError(f"no upgrade search run named {name} in the journals folder")
+        return name
+
+    def _search_undo_exec(self, args):
+        """undo-search-run with fixed arguments as a subprocess (the keys stay in arrtool) -> its last line's JSON"""
+        if not self.act_slots.acquire(blocking=False):
+            raise BlockingIOError(busy_words(None, ACT_AT_ONCE))
+        try:
+            r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + ["undo-search-run"] + args,
+                                SEARCH_UNDO_TIMEOUT)
+        finally:
+            self.act_slots.release()
+        res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
+        if not isinstance(res, dict) or not res.get("ok"):
+            raise ValueError(stop_words(r.stdout + r.stderr, rc=r.returncode, cmd="undo-search-run", wrote=True))
+        return res
+
+    def search_undo_preview(self, name):
+        """the confirm page's list: undo-search-run's dry run (reads only, sends nothing) -> its preview"""
+        name = self.search_undo_journal(name)
+        now = self.clock()
+        with self.lock:
+            last = self.act_at.get(("search-undo-preview", name))
+            if last is not None and (now - last).total_seconds() < ACT_EVERY:
+                raise BlockingIOError(too_soon_words("Undo this search run", last))
+            self.act_at[("search-undo-preview", name)] = now
+        p = self._search_undo_exec([f"--journal={name}"]).get("preview")
+        if not isinstance(p, dict):
+            raise ValueError("undo-search-run answered without its list: nothing was removed")
+        rows = [x for x in p.get("remove") or [] if isinstance(x, dict)
+                and arrtool.SEARCH_UNDO_ID_RX.match(str(x.get("id") or ""))][:SEARCH_UNDO_MAX]
+        return dict(p, remove=rows, journal=name)
+
+    def search_undo_args(self, name, ids, f):
+        """the confirmed form -> undo-search-run's arguments. Refused unless the tick box is ticked, the ids are well
+        formed, none twice, 1 to SEARCH_UNDO_MAX, and as many as the confirm said (n); arrtool checks it all again"""
+        name = self.search_undo_journal(name)
+        if f.get("understood") != "1":
+            raise ValueError(f"tick \"{SEARCH_UNDO_UNDERSTOOD}\" first: nothing was removed")
+        if not ids or len(ids) > SEARCH_UNDO_MAX:
+            raise ValueError(f"1 to {SEARCH_UNDO_MAX} downloads per confirm: nothing was removed")
+        if len(set(ids)) != len(ids) or not all(arrtool.SEARCH_UNDO_ID_RX.match(x) for x in ids):
+            raise ValueError("a download is not one the confirm page lists: nothing was removed")
+        if f.get("n") != str(len(ids)):
+            raise ValueError("the confirm page's count doesn't match its list: nothing was removed")
+        return [f"--journal={name}", "--apply", "--understood", "--only-ids=" + ",".join(ids), f"--max={len(ids)}"]
+
+    def search_undo(self, args):
+        """the confirmed button: undo-search-run --apply (arrtool ties each download to the run again and re-checks it
+        right before its removal, journaled first) -> {"ok", "message"}"""
+        now = self.clock()
+        name = args[0].split("=", 1)[1]
+        with self.lock:
+            last = self.act_at.get(("search-undo", name))
+            if last is not None and (now - last).total_seconds() < ACT_EVERY:
+                raise BlockingIOError(too_soon_words("Undo this search run", last))
+            self.act_at[("search-undo", name)] = now
+        n = int(args[-1].split("=", 1)[1])
+        try:
+            res = self._search_undo_exec(args)
+        except (ValueError, RuntimeError, BlockingIOError) as e:
+            self.log("service").write(f"{now:%m-%d %H:%M} page command undo-search-run {name} ({n} confirmed): "
+                                      f"{arrtool.redact(e)}\n")
+            raise
+        done = [x for x in res.get("removed") or [] if isinstance(x, str)]
+        skipped = [x for x in res.get("skipped") or [] if isinstance(x, dict)]
+        errs = [x for x in res.get("errors") or [] if isinstance(x, dict)]
+        self.log("service").write(f"{now:%m-%d %H:%M} page command undo-search-run {name} ({n} confirmed): "
+                                  f"{len(done)} removed, {len(skipped)} skipped, {len(errs)} failed\n")
+        msg = f"Removed {plural(len(done), 'download')} of the {n} you confirmed from the queue."
+        if skipped:
+            msg += f" Skipped {len(skipped)} (checked again first): " + "; ".join(
+                str(x.get("why") or "")[:80] for x in skipped[:3]) + ("…" if len(skipped) > 3 else "") + "."
+        if errs:
+            msg += f" Failed {len(errs)}: " + "; ".join(str(x.get("error") or "")[:80] for x in errs[:2]) + "."
+        return {"ok": not errs, "message": msg + " Each removal is in the Activity log (Upgrade search undo)."}
+
     def relabel_rows(self):
         """To fix "Release group stored wrong" rows Relabel… may act on: {row id: (library, stored, found)}, from the
         group-audit report this service read. Only a Radarr/Sonarr library in the config that isn't protected, and

@@ -1750,7 +1750,8 @@ JOURNAL_KIND_WORDS = {"leaving-soon": "Leaving Soon sync", "leaving-soon-undo": 
                       "res-label-undo": "Quality label set undo", "replace-label": "Low score for a new copy",
                       "replace-label-undo": "Low score for a new copy undo",
                       "replace-real": "Low score for a new copy (release group)",
-                      "replace-real-undo": "Low score for a new copy (release group) undo", "keep-fixed": "Keep it fixed"}
+                      "replace-real-undo": "Low score for a new copy (release group) undo", "keep-fixed": "Keep it fixed",
+                      "search-undo": "Upgrade search undo"}
 
 
 def journal_words(name):

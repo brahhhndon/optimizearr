@@ -1165,6 +1165,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, render_undo_list(undo_list_rows(svc), now=iso(svc.clock()),
                                                     kind=str(q.get("type") or "")[:20]),
                               "text/html; charset=utf-8")
+        if path == SEARCH_UNDO_PATH:
+            # Undo → Undo this search run… (the owner's approval of 2026-12-21): the run's dry run behind Working…,
+            # then its red confirm. Reads only; the confirm's form is the one POST, with the tick box
+            return self._search_undo_get(q)
         if path == UNDO_APPLY_PICK_PATH:
             # core-19 (the owner's approval of 2026-12-21): one Apply's libraries, to pick one; reads only. Its form is
             # Restore…'s own, so the next page is that library's dry run on Restore's danger confirm
@@ -2124,7 +2128,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path not in ("/api/stop-sweep", "/fix/ignore", SETUP_HIDE_POST, "/jobs/run", "/login", "/logout", APPLY_POST,
                         ACT_POST, SEARCH_NOW_POST, WIZARD_POST,
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
-                        NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST, RESLABEL_POST,
+                        NAMING_POST, QUEUE_BULK_POST, UNDO_POST, SEARCH_UNDO_PATH, RELABEL_POST, RESLABEL_POST,
                         REPLABEL_POST, REMUX_POST, REALLOW_POST, FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST, REC_POST,
                         PROBLEM_RECHECK_POST, SEARCH_FIRST_POST) + \
                 BULK_SETUP_POSTS + CHANGE_POSTS + \
@@ -2140,7 +2144,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._same_origin() and not (path not in ("/login", "/logout", BULK_HIDE_POST, APPLY_POST, ACT_POST, SEARCH_NOW_POST, WEBHOOK_POST,
                                                           BUNDLE_POST, WIZARD_POST, REC_POST,
                                                           CONFIG_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST,
-                                                          NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST,
+                                                          NAMING_POST, QUEUE_BULK_POST, UNDO_POST, SEARCH_UNDO_PATH,
+                                                          RELABEL_POST,
                                                           RESLABEL_POST, REPLABEL_POST, REMUX_POST, REALLOW_POST,
                                                           FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST,
                                                           SEARCH_FIRST_POST) + BULK_SETUP_POSTS
@@ -2253,6 +2258,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._recheck_post()
         if path == QUEUE_BULK_POST:
             return self._queue_bulk_post()
+        if path == SEARCH_UNDO_PATH:
+            return self._search_undo_post()
         if path in BULK_SETUP_POSTS:
             return self._bulk_setup_post(path)
         if path == UNDO_POST:
@@ -2701,6 +2708,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if job["f"].get("do") == "queue-bulk-preview":
             self._readable = True
             return self._send(200, render_queue_bulk_confirm(res), "text/html; charset=utf-8")
+        if job["f"].get("do") == "search-undo-preview":
+            self._readable = True
+            return self._send(200, render_search_undo_confirm(res), "text/html; charset=utf-8")
         if job["f"].get("do") == "undo-preview" and res.get("nothing"):
             # the dry run found nothing to put back: a note (blue) on the page it came from, not a red error
             return self._send(303, "nothing", extra={"Location": flash_to(back, "note", svc.flash_error(
@@ -2723,7 +2733,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if job["f"].get("do") == "realow-preview":
             self._readable = True
             return self._send(200, render_realow_confirm(res), "text/html; charset=utf-8")
-        if job["f"].get("do") in ("queue-bulk", "undo", "relabel", "reslabel", "replabel", "remuxlabel", "realow",
+        if job["f"].get("do") in ("queue-bulk", "search-undo", "undo", "relabel", "reslabel", "replabel", "remuxlabel", "realow",
                                   "fix-bulk"):
             return self._send(303, "ok", extra={"Location": flash_to(back, "msg" if res.get("ok") else "error",
                                                                      svc.flash_error(str(res.get("message"))))})
@@ -3361,6 +3371,53 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 e, subprocess.TimeoutExpired) else arrtool.redact(e)
             if html_:
                 return self._send(303, "refused", extra={"Location": flash_to("/queue", "error", svc.flash_error(why))})
+            return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
+
+    def _search_undo_get(self, q):
+        """GET /undo/search-run?journal=NAME: undo-search-run's dry run (sends nothing) behind the Working… page, then
+        the red confirm. The name must be an upgrade-search run's journal our own journals folder lists"""
+        svc = self.service
+        name = str(q.get("journal") or "")[:80]
+        try:
+            name = svc.search_undo_journal(name)
+            tok, done = svc.act_start({"do": "search-undo-preview"}, UNDO_LIST_PATH,
+                                      lambda: svc.search_undo_preview(name))
+        except (ValueError, RuntimeError, BlockingIOError) as e:
+            return self._send(303, "refused", extra={"Location": flash_to(UNDO_LIST_PATH, "error",
+                                                                          svc.flash_error(arrtool.redact(e)))})
+        if not done:
+            return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
+        return self._act_result(svc.act_take(tok))
+
+    def _search_undo_post(self):
+        """Undo this search run…'s confirm: logged in, same origin, a page password set, confirmed=1 and the tick box;
+        then undo-search-run --apply --understood with the confirm's ids, behind the Working… page. A POST without
+        confirmed is refused: the dry run is the page's GET"""
+        svc = self.service
+        html_ = "text/html" in (self.headers.get("Accept") or "")
+        try:
+            got = self._form(SEARCH_UNDO_FORM_MAX, pairs=True)
+        except ValueError as e:
+            return self._send(400, f"{arrtool.redact(e)}\n")
+        f = {k: v for k, v in got if k != "id"}
+        ids = [v for k, v in got if k == "id"]
+        try:
+            if f.get("confirmed") != "1":
+                raise ValueError("open Undo → Undo this search run… first: its confirm page lists what would go")
+            args = svc.search_undo_args(f.get("journal", ""), ids, f)
+            fn = (lambda: svc.search_undo(args))
+            if not html_:
+                return self._send(200, json.dumps(fn()), "application/json")
+            tok, done = svc.act_start({"do": "search-undo"}, UNDO_LIST_PATH, fn)
+            if not done:
+                return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
+            return self._act_result(svc.act_take(tok))
+        except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
+            why = "it took too long; see the Activity log (Upgrade search undo) and Radarr/Sonarr's queue" if \
+                isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
+            if html_:
+                return self._send(303, "refused", extra={"Location": flash_to(UNDO_LIST_PATH, "error",
+                                                                              svc.flash_error(why))})
             return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
 
     def _ls_delete_post(self):

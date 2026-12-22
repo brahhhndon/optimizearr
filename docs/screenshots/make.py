@@ -1104,6 +1104,49 @@ def write_leaving_soon(sd):
                              "phase": "ok", "what": "add The Grand Budapest Hotel to Leaving Soon"}) + "\n")
 
 
+def demo_search_run_name():
+    """the demo's upgrade search run journal: today 02:00 (a fixed name, so the layout check can open its confirm:
+    /undo/search-run?journal=sweep-<today>-020000.jsonl)"""
+    return f"sweep-{NOW:%Y%m%d}-020000.jsonl"
+
+
+def write_search_run(sd):
+    """an upgrade search run of two films, as its journal holds it: each search an attempt row then its ok row"""
+    jd = os.path.join(sd, "journals")
+    os.makedirs(jd, exist_ok=True)
+    t0 = NOW.replace(hour=2, minute=0)
+    with open(os.path.join(jd, demo_search_run_name()), "w") as fh:
+        for i, m in enumerate(MOVIES[8:10]):
+            when = (t0 + datetime.timedelta(minutes=3 * i)).isoformat(timespec="seconds")
+            for phase in ("attempt", "ok"):
+                fh.write(json.dumps({"at": when, "instance": "radarr", "method": "POST", "path": "/command",
+                                     "body": {"name": "MoviesSearch", "movieIds": [m[0]]} if phase == "attempt"
+                                     else None, "phase": phase, "target": f"radarr:{m[0]}:"}) + "\n")
+
+
+def demo_search_undo(args, rest):
+    """undo-search-run's dry run for the demo's run: one torrent that leaves with its files, one Usenet download that
+    only leaves the queue, one already imported and one grabbed from RSS"""
+    if "--apply" in rest:
+        ids = (_opt(rest, "only-ids") or "").split(",")
+        return _json_done(args, {"ok": True, "removed": [i for i in ids if i], "skipped": [], "errors": [],
+                                 "journal": None})
+    return _json_done(args, {"ok": True, "preview": {
+        "journal": _opt(rest, "journal"), "searched": 2, "more": 0, "max": 25, "remove": [
+            {"id": "radarr|demo1|files", "instance": "radarr", "title": "Dune",
+             "release": "Dune.2021.1080p.BluRay.x265.10bit.AAC5.1-DEMO", "protocol": "torrent", "client": "qBittorrent",
+             "from_client": True, "files": "the torrent and its downloaded files leave the download client"},
+            {"id": "radarr|sabnzbd_nzo_demo2|queue", "instance": "radarr", "title": "Parasite",
+             "release": "Parasite.2019.1080p.BluRay.DDP5.1.x265.10bit-DEMO", "protocol": "usenet",
+             "client": "SABnzbd", "from_client": False,
+             "files": "only Radarr/Sonarr's queue forgets it: the Usenet download and its files stay in the download "
+                      "client"}],
+        "imported": [{"instance": "radarr", "release": "Dune.2021.2160p.WEB-DL.DDP5.1.HDR.x265-DEMO", "why": ""}],
+        "untied": [{"instance": "radarr", "release": "Parasite.2019.720p.WEB-DL.x265-DEMO",
+                    "why": "grabbed from RSS, not from the run's search"}],
+        "gone": [], "protected": [], "unread": []}})
+
+
 def write_quality_run(sd, n=12):
     """a quality repair run three hours ago: n file writes, each an attempt row then its ok row, as the Activity log
     reads a real run (one folded line with its count; the run and its Undo at the top). Review 7 (17): n of radarr's
@@ -2004,6 +2047,8 @@ def demo_act(args, timeout=None, stdin=None):
         return demo_repair_quality(args, rest)
     if cmd == "relabel-replace":
         return demo_replace_label(args, rest)
+    if cmd == "undo-search-run":
+        return demo_search_undo(args, rest)
     if cmd == "restore":
         inst = rest[rest.index("--only") + 1] if "--only" in rest[:-1] else "radarr"
         return _done(args, f"\n===== {inst}: 2 custom-format change(s) to restore; profiles, size floors, naming, "
@@ -4257,6 +4302,7 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
     write_plex_check(sd)
     write_leaving_soon(sd)
     write_quality_run(sd)
+    write_search_run(sd)
     write_sweep(sd, ALL_FILES)
     write_search_report(sd)
     fill_posters(sd)

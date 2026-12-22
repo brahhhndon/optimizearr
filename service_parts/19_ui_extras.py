@@ -2342,6 +2342,7 @@ SAFE_MODE_POSTS = ("/login", "/logout", "/settings/password", ROLLBACK_POST, "/c
 # Report only (Settings → General): the page POSTs that change an app, a torrent or a file, refused while it is on
 # (/act is checked by its action: its reads still work)
 REPORT_ONLY_POSTS = (APPLY_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST, NAMING_POST, QUEUE_BULK_POST, UNDO_POST,
+                     SEARCH_UNDO_PATH,
                      RELABEL_POST, RESLABEL_POST, REPLABEL_POST, REMUX_POST, APPS_BULK_POST, APPS_UNDO_ALL_POST,
                      REALLOW_POST)
 # FIX_BULK_ACT_POST is checked by its kind (_fix_bulk_act_post, fix_bulk_send): only Skip the ticked for 30 days…
@@ -3402,7 +3403,7 @@ RECHECK_ACTS = {
     "undo": (("group-audit", "hdr-audit", "import-check"), ""), "relabel": (("group-audit",), ""),
     "reslabel": (("hdr-audit",), ""), "replabel": (("import-check", "group-audit"), ""),
     "realow-preview": ((), "a dry run"), "realow": (("sub-audit",), ""),
-    "queue-bulk": ((), _QUEUE_MARKS),
+    "queue-bulk": ((), _QUEUE_MARKS), "search-undo-preview": ((), "a dry run"), "search-undo": ((), _QUEUE_MARKS),
     "fix-bulk": ((), "each command it sends is the single button, which queues its own re-check"),
 }
 # a Restore or naming step run from the page (run_page_write's kinds)
@@ -3453,7 +3454,7 @@ RECHECK_POSTS = {
     "/backups/restore": ("page-write", ""), "/naming/act": ("page-write", ""),
     "/relabel/run": ("act", ""), "/fix/res-label": ("act", ""), "/fix/replace-label": ("act", ""), "/fix/replace-real": ("act", ""),
     "/fix/bulk-act": ("act", ""),
-    "/undo/run": ("act", ""), "/queue/remove-flagged": ("act", ""),
+    "/undo/run": ("act", ""), "/queue/remove-flagged": ("act", ""), "/undo/search-run": ("act", ""),
     "/leaving-soon/delete": ((), "Leaving Soon is a writer. Its page re-reads each title before a delete"),
     "/settings/rollback": (("verify",), ""), "/wizard": (("verify",), ""),
     "/settings/key": ((), "a key that tests OK re-runs every check a missing key stopped (after_key_ok)"),

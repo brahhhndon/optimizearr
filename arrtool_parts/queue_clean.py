@@ -678,6 +678,9 @@ def strike_log_add(slog, key, at, cat, count):
     e["log"] = (e["log"] + [[round(float(at), 1), str(cat), int(count)]])[-STRIKE_LOG_MAX:]
 
 
+QUEUED_KEPT = 2000          # queue-clean.json's "queued" list: at most this many downloads, every library together
+
+
 def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
     """-> rows [{instance, queue_id, downloadId, title, release, protocol, category, detail, strikes, act}].
     ctx (optional, from cmd_queue_clean): qBittorrent snapshot, content-verdict cache, /manualimport budget, grab
@@ -696,9 +699,22 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
     for r in q.get("records") or []:
         by_dl[r.get("downloadId") or r["id"]].append(r)
     seen = ctx.setdefault("seen", {})
+    if app in ("radarr", "sonarr") and not cut:
+        ctx.setdefault("queued_libs", []).append(n)     # its "queued" list below is the whole queue
     for dl, rs in by_dl.items():
         seen[str(dl).lower()] = {"instance": n, "protocol": (rs[0].get("protocol") or "").lower(),
                                  "client": rs[0].get("downloadClient") or "", "title": rs[0].get("title") or ""}
+        if app in ("radarr", "sonarr") and len(ctx.setdefault("queued", [])) < QUEUED_KEPT:
+            # every queued download by title and when it was added (ids only): the Undo page tells from it whether
+            # an upgrade search run started something still downloading (Undo this search run…; reads only)
+            eps = sorted({x.get("episodeId") for x in rs if _plain_int(x.get("episodeId"))})
+            sns = {(x.get("episode") or {}).get("seasonNumber") for x in rs if isinstance(x.get("episode"), dict)}
+            ctx["queued"].append({"instance": n, "downloadId": str(dl)[:120], "movieId": rs[0].get("movieId"),
+                                  "seriesId": rs[0].get("seriesId"), "episodes": eps[:50],
+                                  "season": next(iter(sns)) if len(sns) == 1 else None,
+                                  "added": str(rs[0].get("added") or "")[:30] or None})
+    if len(ctx.get("queued") or []) >= QUEUED_KEPT and n in (ctx.get("queued_libs") or []):
+        ctx["queued_libs"].remove(n)                 # cut short: not the whole queue any more
     policy = {}
     if cfg["categories"].get("policy") and app != "lidarr":
         policy = {x["downloadId"]: x for x in queue_review(model, n, cli, app) if x["why"]}
@@ -1707,7 +1723,8 @@ def queue_clean_extras(model, ctx, args):
         write_json_atomic(ctx["block_path"], queue_messages_prune(ctx.get("block_msgs") or {},
                                                                   ctx.get("block_days", 7)))
     out = {"qbit": {k: snap.get(k) for k in ("configured", "ok", "why", "version", "connection_status")},
-           "delayed": ctx.get("delayed") or [], "normal": ctx.get("normal") or []}
+           "delayed": ctx.get("delayed") or [], "normal": ctx.get("normal") or [],
+           "queued": ctx.get("queued") or [], "queued_libs": sorted(set(ctx.get("queued_libs") or []))}
     seen = ctx.get("seen") or {}
     if snap.get("ok"):
         dcs = snap.get("arr_clients") or {}
@@ -1749,3 +1766,404 @@ def queue_clean_extras(model, ctx, args):
     return out
 
 
+
+
+# ================================================================= Undo this search run… (1.1.2)
+# The owner's approval of 2026-12-21 (docs/write-gates.md, "Undo this search run…"): take out of Radarr/Sonarr's
+# queue the downloads one upgrade-search run started. Which downloads: the run's own journal (sweep-…jsonl) says what
+# it searched and when; the arr's grab history says what was grabbed, for which title, when and by what (its
+# releaseSource); the live queue says what is still downloading. A download counts only when all of it agrees: the
+# same library and title, grabbed after the run searched it and within SEARCH_UNDO_CAUSE_MIN (a release grab of the
+# run's own: within SEARCH_UNDO_GRAB_SEC), by an automatic search (an interactive pick for the run's own release
+# grab), with no other search of that title in between, never imported, still in the queue. Anything else is left
+# out and said. Each removal is Remove…'s own (queue_remove_keep): a Usenet download only leaves the queue, a
+# cross-seed or a torrent whose client can't be read stays in its client, nothing is ever blocklisted and no new
+# search starts; a Read only library only where queue_clean.protected_libraries lists it. Dry run without --apply;
+# --apply needs --understood (the confirm's tick box), the ids the confirm listed and --max their count.
+SEARCH_UNDO_MAX = 25                  # downloads one confirm removes (the service checks it too)
+SEARCH_UNDO_CAUSE_MIN = 60            # a grab this many minutes after the run's search of the title counts
+SEARCH_UNDO_GRAB_SEC = 300            # the run's own release grab: the arr's grab within this many seconds of it
+SEARCH_UNDO_SKEW_SEC = 60             # clock difference allowed between this machine and the arr
+SEARCH_UNDO_MAX_DAYS = 14             # an older run is not undone from the page (its downloads are long settled)
+SEARCH_RUN_RX = re.compile(r"sweep-\d{8}-\d{6}\.jsonl\Z")          # a run's own journal, never sweep-repairs-…
+SEARCH_UNDO_ID_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})\|([A-Za-z0-9_.:-]{1,120})\|(files|queue)\Z")
+SEARCH_UNDO_PATH_RX = re.compile(r"^/queue/(\d+)\?removeFromClient=(true|false)&blocklist=false&skipRedownload=false"
+                                 r"&changeCategory=false\Z")
+SEARCH_UNDO_SOURCES = ("Search", "UserInvokedSearch")     # what a POST /command search's grab is recorded as
+SEARCH_UNDO_GRAB_SOURCES = ("InteractiveSearch",)         # what the run's own POST /release grab is recorded as
+SEARCH_UNDO_UNTICKED = ("undo-search-run --apply needs --understood (the confirm page's tick box): nothing was "
+                        "removed")
+SEARCH_UNDO_JOURNAL_READ_MAX = 8 << 20
+
+
+def _local_iso_ts(v):
+    """a journal row's "at" (this machine's local time, no zone) -> epoch seconds, else None"""
+    try:
+        return datetime.datetime.fromisoformat(str(v)).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def _ids(v, most=50):
+    return [x for x in v if _plain_int(x)][:most] if isinstance(v, list) else []
+
+
+def search_rows_of(rows, own_release=True):
+    """a journal's searches and grabs that were sent ("ok", or "unknown": no answer, so maybe sent) -> [{instance, at,
+    kind ("search" | "grab"), movie, series, season, episodes}]. A release grab names its title only by the row's
+    target (the sweep's, from 1.1.2) or item (the page's commands); one with neither is listed as {kind: "untied"}.
+    own_release False: a page journal's /release (another's search, for the in-between check) needs its item"""
+    out, tried = [], {}
+    for r in rows:
+        if not isinstance(r, dict) or r.get("method") != "POST":
+            continue
+        rpath = re.sub(r"^/api/v\d{1,2}(?=/)", "", str(r.get("path") or ""))
+        r = dict(r, path=rpath)
+        key = (r.get("instance"), rpath)
+        if r.get("phase") == "attempt":
+            tried[key] = r                               # the body is on the attempt row; its answer comes next
+            continue
+        if r.get("phase") not in ("ok", "unknown"):
+            tried.pop(key, None)
+            continue
+        a = tried.pop(key, None)
+        if a is not None and r.get("body") is None:
+            r = dict(r, body=a.get("body"), at=a.get("at"), **{k: a[k] for k in ("target", "item") if k in a})
+        at, inst = _local_iso_ts(r.get("at")), r.get("instance")
+        if at is None or not isinstance(inst, str) or not INSTANCE_NAME_RX.match(inst):
+            continue
+        b = r.get("body") if isinstance(r.get("body"), dict) else {}
+        tgt = str(r.get("target") or "").rsplit(":", 2)
+        t_id = int(tgt[1]) if len(tgt) == 3 and tgt[0] == inst and re.match(r"^\d{1,9}\Z", tgt[1]) else None
+        t_season = int(tgt[2]) if t_id is not None and re.match(r"^\d{1,4}\Z", tgt[2]) else None
+        row = {"instance": inst, "at": at, "movie": None, "series": None, "season": None, "episodes": None}
+        if r.get("path") == "/command":
+            name = b.get("name")
+            if name == "MoviesSearch" and len(_ids(b.get("movieIds"))) == 1:
+                row.update(kind="search", movie=_ids(b["movieIds"])[0])
+            elif name == "EpisodeSearch" and _ids(b.get("episodeIds")):
+                row.update(kind="search", episodes=set(_ids(b["episodeIds"])),
+                           series=t_id if t_id is not None else (b.get("seriesId") if _plain_int(b.get("seriesId"))
+                                                                  else None))
+            elif name == "SeasonSearch" and _plain_int(b.get("seriesId")) and _plain_int(b.get("seasonNumber")):
+                row.update(kind="search", series=b["seriesId"], season=b["seasonNumber"])
+            elif name in ("SeriesSearch",) and _plain_int(b.get("seriesId")):
+                row.update(kind="search", series=b["seriesId"])
+            else:
+                continue                                 # a refresh, a rename: not a search
+        elif r.get("path") == "/release":
+            item = r.get("item") if _plain_int(r.get("item")) else None
+            if t_id is not None:
+                row.update(kind="grab", movie=t_id if t_season is None else None,
+                           series=t_id if t_season is not None else None, season=t_season, title_any=True)
+            elif item is not None and not own_release:
+                row.update(kind="grab", movie=item, series=item, title_any=True)
+            else:
+                row.update(kind="untied")
+        else:
+            continue
+        out.append(row)
+    return out
+
+
+def read_journal_rows(path, most=SEARCH_UNDO_JOURNAL_READ_MAX):
+    """a journal file's rows (bad lines skipped); None when it can't be read or is too big"""
+    try:
+        if os.path.getsize(path) > most:
+            return None
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            rows = []
+            for line in fh:
+                try:
+                    rows.append(json.loads(line))
+                except ValueError:
+                    continue
+        return rows
+    except OSError:
+        return None
+
+
+def search_run_summary(path):
+    """an upgrade-search run's journal -> {"start", "end", "searches": search_rows_of(...)}, None when unreadable.
+    Reads only this one file (the page uses it too, for whether to offer the button)"""
+    rows = read_journal_rows(path)
+    if rows is None:
+        return None
+    ats = [t for t in (_local_iso_ts(r.get("at")) for r in rows if isinstance(r, dict)) if t is not None]
+    return {"start": min(ats) if ats else None, "end": max(ats) if ats else None, "searches": search_rows_of(rows)}
+
+
+def search_hits(s, app, movie=None, series=None, season=None, episodes=()):
+    """is this (a grab record's or a queued download's) title the one search s looked for? A season search needs the
+    season known; an episode search one of its episodes"""
+    if s.get("kind") not in ("search", "grab"):
+        return False
+    if app == "radarr":
+        return s.get("movie") is not None and movie == s["movie"]
+    if s.get("title_any") and s.get("series") is not None and s.get("season") is None and s.get("movie") == s["series"]:
+        return series == s["series"]                     # a page grab of a series (no season known): the series
+    if s.get("episodes"):
+        return bool(set(episodes or ()) & s["episodes"])
+    if s.get("series") is None or series != s["series"]:
+        return False
+    return s.get("season") is None or season == s["season"]
+
+
+def _hist_season(r):
+    ep = r.get("episode") if isinstance(r.get("episode"), dict) else {}
+    return ep.get("seasonNumber") if _plain_int(ep.get("seasonNumber")) or ep.get("seasonNumber") == 0 else None
+
+
+def search_undo_match(inst, app, searches, grabs, imports, others, queue):
+    """one library: which of its queued downloads this run started. searches: this run's (search_rows_of) in this
+    library; grabs, imports: the arr's grabbed / downloadFolderImported history records since the run began; others:
+    every other journal's searches of this library (search_rows_of) in that time; queue: the live queue records.
+    -> {"tied": [{downloadId, records, grab_at, search_at, release, source}], "untied": [{release, why}],
+        "imported": [...], "gone": [...]} (tied: still queued, never imported)"""
+    mine = [s for s in searches if s["instance"] == inst and s.get("kind") in ("search", "grab")]
+    by_dl = collections.OrderedDict()
+    for g in sorted((g for g in grabs if isinstance(g, dict) and g.get("downloadId")),
+                    key=lambda g: str(g.get("date") or "")):
+        by_dl.setdefault(str(g["downloadId"]).lower(), []).append(g)
+    imported = {str(r.get("downloadId") or "").lower() for r in imports if isinstance(r, dict) and r.get("downloadId")}
+    queued = collections.defaultdict(list)
+    for q in queue:
+        if isinstance(q, dict) and q.get("downloadId"):
+            queued[str(q["downloadId"]).lower()].append(q)
+    out = {"tied": [], "untied": [], "imported": [], "gone": []}
+    for dl, recs in by_dl.items():
+        g_at = min(t for t in (parse_utc(r.get("date")) for r in recs) if t is not None) if any(
+            parse_utc(r.get("date")) is not None for r in recs) else None
+        if g_at is None:
+            continue
+        rel = str(recs[0].get("sourceTitle") or "")[:300]
+
+        def hit(s):
+            return any(search_hits(s, app, r.get("movieId"), r.get("seriesId"), _hist_season(r),
+                                   [r.get("episodeId")] if _plain_int(r.get("episodeId")) else ()) for r in recs)
+        cands = [s for s in mine if hit(s)]
+        if not cands:
+            continue                                     # another title's grab: not this run's business
+        src = str((recs[0].get("data") or {}).get("releaseSource") or "") if isinstance(recs[0].get("data"),
+                                                                                         dict) else ""
+        win = [s for s in cands if s["at"] - SEARCH_UNDO_SKEW_SEC <= g_at <= s["at"] + (
+            SEARCH_UNDO_GRAB_SEC if s["kind"] == "grab" else SEARCH_UNDO_CAUSE_MIN * 60)]
+        why = ""
+        if not win:
+            if all(g_at < s["at"] - SEARCH_UNDO_SKEW_SEC for s in cands):
+                continue                                 # grabbed before the run searched it: never the run's
+            why = f"grabbed more than {SEARCH_UNDO_CAUSE_MIN} minutes after the run searched it"
+        else:
+            s = max(win, key=lambda x: x["at"])          # the run's last search of it before the grab
+            ok_src = SEARCH_UNDO_GRAB_SOURCES if s["kind"] == "grab" else SEARCH_UNDO_SOURCES
+            if not src or src == "Unknown":
+                why = "Radarr/Sonarr's history doesn't say what started this grab"
+            elif src not in ok_src:
+                why = {"Rss": "grabbed from RSS, not from the run's search",
+                       "InteractiveSearch": "picked by hand in an interactive search",
+                       "ReleasePush": "sent to Radarr/Sonarr by another app"}.get(
+                    src, f"grabbed by {src[:40]}, not by the run's search")
+            elif any(o["instance"] == inst and s["at"] < o["at"] <= g_at + SEARCH_UNDO_SKEW_SEC and hit(o)
+                     for o in others):
+                why = "another search of this title came between the run's search and the grab"
+        row = {"downloadId": dl, "release": rel, "grab_at": g_at, "records": recs}
+        if why:
+            out["untied"].append(dict(row, why=why))
+            continue
+        row.update(search_at=s["at"], source=src)
+        if dl in imported:
+            out["imported"].append(row)
+        elif dl not in queued:
+            out["gone"].append(row)
+        else:
+            out["tied"].append(dict(row, queue=queued[dl]))
+    return out
+
+
+def search_undo_preview_row(n, app, t, torrent, keep, from_client):
+    q = t["queue"][0]
+    item = q.get("movie") if app == "radarr" else q.get("series")
+    title = str((item or {}).get("title") or "")[:200] if isinstance(item, dict) else ""
+    files = ("the torrent and its downloaded files leave the download client" if from_client else
+             f"the torrent stays in the download client ({keep})" if torrent else
+             "only Radarr/Sonarr's queue forgets it: the Usenet download and its files stay in the download client")
+    return {"id": f"{n}|{t['downloadId']}|{'files' if from_client else 'queue'}", "instance": n,
+            "title": title or f"#{q.get('movieId') if app == 'radarr' else q.get('seriesId')}",
+            "release": str(q.get("title") or t.get("release") or "")[:300],
+            "protocol": "torrent" if torrent else "usenet",
+            "client": str(q.get("downloadClient") or "")[:100], "from_client": from_client,
+            "kept": str(keep)[:200] or None, "files": files, "queue_id": q.get("id")}
+
+
+def _search_undo_args(args):
+    """the command line's checks, before anything is read: the journal a name SEARCH_RUN_RX allows (never a path),
+    --apply only with --understood, the confirm's ids (SEARCH_UNDO_ID_RX, none twice, 1 to SEARCH_UNDO_MAX) and --max
+    their count. -> the ids (None for the dry run)"""
+    name = str(getattr(args, "journal", None) or "")
+    if not SEARCH_RUN_RX.match(name) or "/" in name or "\\" in name:
+        die("--journal: an upgrade-search run's journal name (sweep-YYYYmmdd-HHMMSS.jsonl), never a path")
+    raw = getattr(args, "only_ids", None)
+    if not args.apply:
+        if raw is not None or getattr(args, "max", None) is not None:
+            die("--only-ids and --max: only with --apply (the run without it is the dry run)")
+        return None
+    if not getattr(args, "understood", False):
+        die(SEARCH_UNDO_UNTICKED)
+    ids = [x for x in str(raw or "").split(",") if x]
+    if not ids or len(ids) > SEARCH_UNDO_MAX:
+        die(f"--only-ids: 1 to {SEARCH_UNDO_MAX} downloads, as the confirm page listed them: nothing was removed")
+    if getattr(args, "max", None) != len(ids):
+        die("--max must be the number of downloads the confirm page listed: nothing was removed")
+    if len(set(ids)) != len(ids) or not all(SEARCH_UNDO_ID_RX.match(x) for x in ids):
+        die("--only-ids: a download is not library|download id|files or queue, or is listed twice: nothing was "
+            "removed")
+    return ids
+
+
+def _other_searches(model, jdir, name, start, end):
+    """every other journal's searches and grabs (the page's commands, other upgrade-search runs) from start on: a
+    grab after one of them can't be told from this run's"""
+    out = []
+    for f in sorted(os.listdir(jdir)) if os.path.isdir(jdir) else []:
+        if f == name or not (f.startswith("actions-") or SEARCH_RUN_RX.match(f)):
+            continue
+        m = re.search(r"-(\d{8})(?:-\d{6})?\.jsonl\Z", f)
+        if m:
+            try:
+                day = datetime.datetime.strptime(m.group(1), "%Y%m%d").timestamp()
+            except ValueError:
+                continue
+            if day + 2 * 86400 < start or day > end + 86400:
+                continue
+        rows = read_journal_rows(os.path.join(jdir, f))
+        out += [s for s in search_rows_of(rows or [], own_release=False) if s["at"] >= start - SEARCH_UNDO_SKEW_SEC]
+    return out
+
+
+def cmd_undo_search_run(model, args):
+    """Undo this search run…: the downloads one upgrade-search run started that are still in Radarr/Sonarr's queue,
+    and with --apply --understood their removal, the confirm's ids only, each checked again right before its send.
+    Prints one JSON line"""
+    ids = _search_undo_args(args)
+    if ids is not None:
+        report_only_gate("undo-search-run --apply")
+    name = args.journal
+    jdir = state_path(model, "journals")
+    path = os.path.join(jdir, name)
+    if not os.path.isfile(path) or os.path.islink(path):
+        die(f"{name}: no such upgrade-search run in the journals folder (it may have been cleaned up): nothing was "
+            "removed")
+    run = search_run_summary(path)
+    if run is None or run["start"] is None:
+        die(f"{name}: the run's journal can't be read: nothing was removed")
+    now_ts = time.time()
+    if run["end"] < now_ts - SEARCH_UNDO_MAX_DAYS * 86400:
+        die(f"that run is more than {SEARCH_UNDO_MAX_DAYS} days old: what it started has long finished or been "
+            "replaced. Remove a download on Queue instead: nothing was removed")
+    newest = max((f for f in os.listdir(jdir) if SEARCH_RUN_RX.match(f)), default=None)
+    if sweep_lock_holder(model) and name == newest:
+        die("that upgrade search is still running: stop it first (Upgrade search → Stop after this batch) or let it "
+            "finish, then undo it: nothing was removed")
+    mine = run["searches"]
+    untied_grabs = sum(1 for s in mine if s.get("kind") == "untied")
+    libs = sorted({s["instance"] for s in mine if s.get("kind") in ("search", "grab")})
+    qc = model.c.get("queue_clean") if isinstance(model.c.get("queue_clean"), dict) else {}
+    allowed = qc.get("protected_libraries") if isinstance(qc.get("protected_libraries"), list) else []
+    res = {"journal": name, "started": run["start"], "ended": run["end"], "searched": sum(
+        1 for s in mine if s.get("kind") in ("search", "grab")), "remove": [], "imported": [], "gone": [],
+        "untied": [], "protected": [], "unread": [], "max": SEARCH_UNDO_MAX}
+    if untied_grabs:
+        res["untied"].append({"instance": "", "release": "", "why": f"{plural_n(untied_grabs, 'release grab')} of this "
+                              "run name no title in its journal (an older version wrote it): not tied to a download"})
+    others = _other_searches(model, jdir, name, run["start"], now_ts)
+    clients = connect(model, only=libs, queue_clean=True) if libs else {}
+    since = utc_from_ts(run["start"] - SEARCH_UNDO_SKEW_SEC - 60).strftime("%Y-%m-%dT%H:%M:%SZ")
+    plans = {}
+    for n in libs:
+        if n not in clients:
+            res["unread"].append({"instance": n, "why": "Radarr/Sonarr didn't answer, or isn't in the config"})
+            continue
+        cli, app, _ = clients[n]
+        if app not in ("radarr", "sonarr"):
+            continue
+        cli.search_undo = {}                         # nothing may be sent through this client but the bound removal
+        try:
+            inc = "&includeEpisode=true" if app == "sonarr" else ""
+            hist = history_since(cli, since, ["grabbed", "downloadFolderImported"], inc)
+            q = queue_read(cli, app, "&includeMovie=true" if app == "radarr" else "&includeSeries=true&includeEpisode=true")
+        except (RuntimeError, urllib.error.URLError, OSError, ValueError) as e:
+            res["unread"].append({"instance": n, "why": f"its history or queue couldn't be read ({redact(str(e))[:80]})"})
+            continue
+        if queue_truncated(q):
+            res["unread"].append({"instance": n, "why": f"its queue has {q.get('totalRecords')} records, more than "
+                                                        "this tool reads"})
+            continue
+        grabs = [r for r in hist if _hist_kind(r) == "grab"]
+        imps = [r for r in hist if _hist_kind(r) == "import"]
+        m = search_undo_match(n, app, mine, grabs, imps, others, q.get("records") or [])
+        for k in ("untied", "imported", "gone"):
+            res[k] += [{"instance": n, "release": x["release"], "why": x.get("why") or ""} for x in m[k]]
+        if not m["tied"]:
+            continue
+        if model.protected(n) and n not in allowed:
+            res["protected"] += [{"instance": n, "release": x["release"],
+                                  "why": "a Read only library that queue_clean.protected_libraries doesn't list"}
+                                 for x in m["tied"]]
+            continue
+        plans[n] = (cli, app, m["tied"])
+    rows = []
+    for n, (cli, app, tied) in plans.items():
+        for t in tied:
+            torrent, keep, from_client = queue_remove_keep(model, clients, t["queue"][0], n)
+            rows.append((n, cli, app, t, search_undo_preview_row(n, app, t, torrent, keep, from_client)))
+    if ids is None:
+        res["remove"] = [r[4] for r in rows[:SEARCH_UNDO_MAX]]
+        res["more"] = max(0, len(rows) - SEARCH_UNDO_MAX)
+        act_print(ok=True, preview=res)
+        return 0
+    want = list(ids)
+    by_id = {r[4]["id"]: r for r in rows}
+    by_dl = {r[4]["id"].rsplit("|", 1)[0]: r for r in rows}
+    jpath = state_path(model, "journals", f"search-undo-{now():%Y%m%d-%H%M%S}.jsonl")
+    done, skipped, errors = [], [], []
+    for i in want:
+        r = by_id.get(i)
+        if r is None:
+            now_r = by_dl.get(i.rsplit("|", 1)[0])
+            skipped.append({"id": i, "why": "what happens to its files changed since the confirm: look again" if now_r
+                            else "no longer one this run started that is still downloading (imported, gone, or not "
+                                 "tied to the run now)"})
+            continue
+        n, cli, app, t, pv = r
+        q0 = t["queue"][0]
+        try:
+            q = queue_record(cli, q0.get("id"), app, q0.get("movieId") if app == "radarr" else q0.get("seriesId"))
+        except (RuntimeError, urllib.error.URLError, OSError) as e:
+            errors.append({"id": i, "error": f"its queue record couldn't be read again ({redact(str(e))[:80]})"})
+            continue
+        if not q or str(q.get("downloadId") or "").lower() != t["downloadId"]:
+            skipped.append({"id": i, "why": "no longer in the queue"})
+            continue
+        torrent, keep, from_client = queue_remove_keep(model, clients, q, n)        # again, right before the send
+        if ("files" if from_client else "queue") != i.rsplit("|", 1)[1]:
+            skipped.append({"id": i, "why": "what happens to its files changed since the confirm: look again"})
+            continue
+        qpath = (f"/queue/{q['id']}?removeFromClient={'true' if from_client else 'false'}&blocklist=false"
+                 "&skipRedownload=false&changeCategory=false")
+        what = (f"Undo search run: remove from queue{' with its files' if from_client else ''}"
+                f"{' (kept in the client)' if torrent and keep else ''}: {pv['title'][:120]}: {pv['release'][:160]}")
+        cli.journal = _ActJournal(jpath, what, {"downloadId": t["downloadId"][:100], "run": name})
+        cli.search_undo = {"path": qpath, "downloadId": t["downloadId"]}
+        try:
+            cli.delete(qpath)
+            done.append(i)
+            print(f"  REMOVED {n}: {pv['release'][:120]} ({pv['files']})")
+        except Abort:
+            raise
+        except (RuntimeError, urllib.error.URLError, OSError) as e:
+            errors.append({"id": i, "error": redact(str(e))[:200]})
+        finally:
+            cli.search_undo, cli.journal = {}, None
+    act_print(ok=True, removed=done, skipped=skipped, errors=errors,
+              journal=os.path.basename(jpath) if done or errors else None)
+    return 0 if not errors else 1

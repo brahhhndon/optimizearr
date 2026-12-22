@@ -887,7 +887,7 @@ def journal_undo(name, path):
         return None
     if name.startswith("leaving-soon-"):
         return ["leaving-soon", "--undo", path]
-    if name.startswith(("queue-", "import-as-", "actions-")):     # removals, imports and the page's commands
+    if name.startswith(("queue-", "import-as-", "actions-", "search-undo-")):   # removals, imports, the page's commands
         return None
     if SWEEP_RUN_JOURNAL_RX.match(name):
         # the upgrade search's own journal holds only searches, refreshes and grabs (POSTs with no old value):

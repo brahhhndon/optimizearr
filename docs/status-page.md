@@ -774,10 +774,22 @@ QxR) · default 650`; "varies by library" when your libraries differ, listed und
 **Undo** (`/undo`, 1.1.2; **All undos** on Undo an apply) lists every undo the app offers, newest first: each
 Apply's and Restore's **Undo this Apply…** / **Undo this Restore…** (Restore… of the backup it took first; with two
 libraries or more, one button that opens a page to pick the library, then that library's dry run and confirm), each
-run's **Undo this run…** (or its command, or "No undo" and why: an upgrade search's searches can't be taken back),
+run's **Undo this run…** (or its command, or "No undo" and why), an upgrade search run's **Undo this search run…**
+while a download it started is still in the queue (its searches themselves can't be taken back; with nothing of it
+left downloading, as the last queue check saw it, the row says so),
 the Apps fix buttons' **Undo…**, To fix's **Undo…** and **Move back…**, and each config backup's **Roll back…**. A
 Type filter shows one kind at a time. Each button is the one on the undo's own page, with its own confirm. The
 Apply's card on Changes has **Undo this Apply…** too.
+
+**Undo this search run…** first runs a dry run that sends nothing: it matches the run's searches to Radarr/Sonarr's
+grab history and the live queue, then shows a red confirm listing each download it would take out of the queue
+(title, release, library, download client, what happens to its files), at most 25. Below the list it says what it
+leaves alone and why: already imported (not touched), no longer in the queue, a Read only library, a download it can't
+tie to the run with certainty (grabbed from RSS or by hand, too long after the search, or after another search of the
+same title), and a library it couldn't read. Nothing is pre-ticked but the one tick box. A torrent leaves the
+download client with its files unless another torrent shares them or its client can't be read; a Usenet download only
+leaves the queue. Nothing is blocklisted and no new search starts. Undo: none; Radarr/Sonarr searches for those titles
+again only when asked.
 
 **Undo an apply** (`/backups`, the second tab) holds Optimizearr's pre-apply, pre-restore and manual backups. Each
 backup is one group, headed by what it was taken before ("Before the Apply 50 min ago: 5 changes in 2 libraries", the

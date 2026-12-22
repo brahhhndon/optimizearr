@@ -521,12 +521,10 @@ def cmd_act_send(model, args):
         q = queue_record(cli, args.queue, app, args.item) or {}
         if q.get("id") != args.queue or q.get(("movieId" if app == "radarr" else "seriesId")) != args.item:
             die("that queued download is not for this title any more; check the Queue page again")
-        torrent = q.get("protocol") == "torrent"
-        bl = bool(args.blocklist) and torrent
         # cross-seeds: a torrent whose files another torrent shares stays in the client and
         # only the arr's queue record goes; so does one whose client can't be read (fail safe)
-        keep = act_cross_seed_keep(model, found, q, n) if torrent else ""
-        from_client = torrent and not keep
+        torrent, keep, from_client = queue_remove_keep(model, found, q, n)
+        bl = bool(args.blocklist) and torrent
         not_bl = ""
         if bl and keep:
             # blocklisting marks it failed, and the arr's Remove Failed would then delete it from the client

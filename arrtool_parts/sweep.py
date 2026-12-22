@@ -3183,6 +3183,7 @@ def _cmd_sweep(model, args):
                         print(f"  {now():%m-%d %H:%M} file gone, refreshed instead: {r['instance']} {r['title']}",
                               flush=True)
                         continue
+                sweep_journal.target = key              # each row names its target (Undo this search run…)
                 try:
                     if r.get("pack_first"):           # sweep.skip_file_only's pack first: re-checked before each send
                         note, grabbed, pending = search_target(
@@ -3198,6 +3199,8 @@ def _cmd_sweep(model, args):
                 except Exception as e:
                     print(f"  search failed for {r['title']} {r['season']}: {e}")
                     continue
+                finally:
+                    sweep_journal.target = None
                 t = time.time()
                 state[key] = t
                 if r.get("pack_first_episodes_sent"):  # the episode search after the pack search: a second search

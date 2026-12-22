@@ -162,10 +162,11 @@ class UpgradeSearchRuns(LE.Pages):
         self.seed()
         got = {r["what"].split("</span>")[0]: r for r in S.undo_list_rows(self.svc) if r["kind"] == "Run"}
         sw = next(r for k, r in got.items() if "sweep-20261221-115300" in k)
-        self.assertFalse(sw["has"])
-        import html
-        self.assertEqual(html.unescape(text(sw["undo"])), "No undo: a search can't be taken back. A download it "
-                                                          "started shows on Queue, where Remove… takes it out.")
+        # 1.1.2 (the owner's approval of 2026-12-21): no queue check covers the run, so Undo this search run… shows
+        # (its dry run decides); it is a GET to its own confirm, never undo-labels
+        self.assertIn(f"action='{S.SEARCH_UNDO_PATH}'", sw["undo"])
+        self.assertIn("method=get", sw["undo"])
+        self.assertIn("Undo this search run…", sw["undo"])
         self.assertNotIn("undo-labels", sw["undo"])
         self.assertIn("Searches for better copies", sw["what"])
         # its time is its last write (as the Activity log says), not the file name's start

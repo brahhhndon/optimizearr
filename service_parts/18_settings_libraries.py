@@ -2772,7 +2772,9 @@ UNDO_JOURNAL_WORDS = {
                  "search again.",
     "cross-seed": "Nothing to undo: it only asked cross-seed to look for matches.",
     # live review core-19: an upgrade search run's journal holds searches and grabs only
-    "sweep": "None: a search can't be taken back. A download it started shows on Queue, where Remove… takes it out.",
+    "sweep": "None for the searches: a search can't be taken back. While a download it started is still in the queue, "
+             "Undo → Undo this search run… takes it out (Remove… on Queue does one at a time).",
+    "search-undo": "None: a download removed from the queue stays removed. Search for the title again if you want it.",
 }
 API_PREFIX_RX = re.compile(r"^/?(?:api/(?:v\d{1,2}/)?)?")
 
@@ -2800,10 +2802,10 @@ def journal_undo_words(name, rows=None):
     Prowlarr"), never "no undo" alone. rows: its Activity entries (jcall: "METHOD path", what: the row's words)"""
     m = re.match(r"^([a-z0-9-]+?)-\d{8}(?:-\d{6})?\.jsonl\Z", str(name or ""))
     kind = m.group(1) if m else ""
-    if kind.endswith("-undo"):
-        return "This was an undo itself: to go back, run the original again."
     if kind in UNDO_JOURNAL_WORDS:
         return UNDO_JOURNAL_WORDS[kind]
+    if kind.endswith("-undo"):
+        return "This was an undo itself: to go back, run the original again."
     said = []
     for e in rows or []:
         meth, _, path = str(e.get("jcall") or "").partition(" ")
