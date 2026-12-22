@@ -94,6 +94,20 @@ class AppsTable(unittest.TestCase):
         self.assertIn("same fix ↑", w)
         self.assertIn("details ↓", w)
 
+    def test_one_shape_and_two_fixes_read_apart(self):
+        # live re-check system-6: a row whose finding has no Same fix group reads like the others (title, then
+        # details ↓); two groups are two different links, each named by its check
+        w = S.apps_look_words([{"sev": "warn", "check": "propers", "key": "propers"}], "#i-a")
+        self.assertEqual(w, f"{S._e(S.check_words('propers'))} <span class=nw>· <a href='#i-a'>details ↓</a></span>")
+        frows = [{"sev": "warn", "check": "indexer-failing", "key": "indexer-failing"},
+                 {"sev": "warn", "check": "indexer-blocklist", "key": "indexer-blocklist"}]
+        w = S.apps_look_words(frows, "#i-x", {"indexer-failing": "bulk-arr-retest",
+                                              "indexer-blocklist": "bulk-indexer-reject-blocklisted"})
+        self.assertEqual(w.count("same fix"), 2)
+        self.assertNotIn("same fix ↑", w)
+        self.assertIn("href='#bulk-arr-retest'>same fix: ", w)
+        self.assertIn("href='#bulk-indexer-reject-blocklisted'>same fix: ", w)
+
 
 class AppsWords(unittest.TestCase):
     def test_no_doubled_words(self):

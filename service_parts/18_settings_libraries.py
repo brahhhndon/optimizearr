@@ -4583,24 +4583,26 @@ def apps_look_words(frows, href, covered=None):
     covered = covered or {}
     allf = sorted((f for f in frows if isinstance(f, dict) and str(f.get("sev")) != "info"),
                   key=lambda f: SEV_ORDER.get(str(f.get("sev")), 9))
-    fs = [f for f in allf if str(f.get("key") or f.get("check") or "") not in covered]
-    grp = list(dict.fromkeys(covered[str(f.get("key") or f.get("check") or "")] for f in allf
-                             if str(f.get("key") or f.get("check") or "") in covered))
-    same = (" " if fs else "") + " ".join(f"<a class=nw href='#{_e(a)}'>same fix ↑</a>" for a in grp[:2]) \
-        if grp else ""
-    if not fs and grp:
-        # live review 2026-12-21 (system-6): the finding's short title first, as every other row, then the links
-        first = check_words(allf[0].get("check")) or str(allf[0].get("msg") or "")[:80]
-        more = f" <span class=mut>+{len(allf) - 1} more</span>" if len(allf) > 1 else ""
-        return (f"{_e(first)}{more} " + same.strip()
-                + (f" <span class=nw>· <a href='{_e(href)}'>details ↓</a></span>" if href else ""))
-    if not fs:
+    if not allf:
         notes = sum(1 for f in frows if isinstance(f, dict))
         return (f"<a href='{_e(href)}'>{plural(notes, 'note')} ↓</a>" if notes and href else
                 "<span class=mut>-</span>")
-    first = check_words(fs[0].get("check")) or str(fs[0].get("msg") or "")[:80]
-    more = f" <span class=mut>+{len(fs) - 1} more</span>" if len(fs) > 1 else ""
-    return (f"<a href='{_e(href)}'>{_e(first)}</a>" if href else _e(first)) + more + same
+    # live re-check system-6: one shape on every row, the worst finding's short title first, "+N more", then a "same
+    # fix ↑" link per Same fix group (named by its check when there are two, never two links reading the same), then
+    # "details ↓"
+    grp = {}
+    for f in allf:
+        k = str(f.get("key") or f.get("check") or "")
+        if k in covered:
+            grp.setdefault(covered[k], check_words(f.get("check")) or k)
+    grp = list(grp.items())[:2]
+    first = check_words(allf[0].get("check")) or str(allf[0].get("msg") or "")[:80]
+    more = f" <span class=mut>+{len(allf) - 1} more</span>" if len(allf) > 1 else ""
+    same = "".join(f" <a class=nw href='#{_e(a)}'>"
+                   + (f"same fix: {_e(w[:1].lower() + w[1:])} ↑" if len(grp) > 1 else "same fix ↑") + "</a>"
+                   for a, w in grp)
+    return (f"{_e(first)}{more}{same}"
+            + (f" <span class=nw>· <a href='{_e(href)}'>details ↓</a></span>" if href else ""))
 
 
 def apps_summary_html(probs, rep):

@@ -5,6 +5,9 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Apps' To look at column has one shape** (live re-check system-6): every row says its worst finding first, then
+  "+N more", its Same fix link and details; a row with two Same fix groups names each link by its check instead of
+  two "same fix ↑" links that go to different fixes.
 - **Media server check counts** (live re-check system-11): "stale 500" was the 500 rows kept, not the number found;
   the Plex, Jellyfin and Emby checks now count every stale path, duplicate, unmatched item and lost watched state.
 - **Tasks** (live re-check system-2, system-10): the Apps check row says Apps' own count (the check's own count line
