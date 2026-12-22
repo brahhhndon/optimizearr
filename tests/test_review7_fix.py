@@ -119,8 +119,9 @@ class OrganizeProfiles(unittest.TestCase):
         self.assertIn("<tr><td>“1080p · Efficient”</td><td><span class='pill p-mut'>Efficient copy</span></td><td "
                       "class=num data-label='upgrades stop at'><b>4,800</b> today → <b>2,200</b> after Apply</td>", h)
         self.assertNotIn("Radarr/Sonarr has", h)
-        # 1.1.2 (R02-8): Run plan right in the staged box
-        self.assertIn("action='/changes/plan'><button class=pri>Run plan</button>", h)
+        # 1.1.2 (R02-8): the next step right in the staged box; 1.1.3 (B5): this demo's plan is done, so it is Apply's
+        self.assertRegex(h, r"<a class='btn pri' href='/changes'>Review and Apply \(\d+ changes\) →</a>")
+        self.assertIn("action='/changes/plan'><button class=pri>Run plan</button>", S.staged_run_plan_html())
 
 
 class SameScoreWords(unittest.TestCase):

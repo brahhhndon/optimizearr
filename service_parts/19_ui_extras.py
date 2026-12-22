@@ -3789,6 +3789,7 @@ def run_all_words(queued, skipped):
 
 
 UPDATE_RUN_LABEL = "Run new and out of date checks"
+UPDATE_LINES_OPEN = 5                 # more checks than this are folded in Status' update note
 AFTER_UPDATE_RERUN_TITLE = "Checks to run again"
 
 
@@ -3821,9 +3822,12 @@ def after_update_html(au, back="/", planned=False, main=True):
         total = len(set(new) | {n for n, _ in olds}) if olds else len(new) + _int(au.get("old"))
         btn = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, total,
                            "small pri" if main and not plan else "small")
+        lines = update_job_lines(new, olds)
+        if total > UPDATE_LINES_OPEN and lines:
+            lines = f"<details><summary>The {total} checks</summary>{lines}</details>"
         out.append("<p class=mut>These checks only read.</p><p class=mut>Each one is new or out of date: its line "
                    "says why.</p><p class=mut>They run again by themselves, a minute apart. Or now, one after "
-                   f"another:</p>{update_job_lines(new, olds)}<div class=btnrow>{btn}</div>")
+                   f"another:</p>{lines}<div class=btnrow>{btn}</div>")
     wr = [n for n in (au.get("writers") or []) if isinstance(n, str)]
     if wr:
         # review 6 (F2 2): never a to-do. These run on their own schedule, the button leaves them out

@@ -46,7 +46,33 @@ Nothing in an existing config needs changing.
   instead of asking you to make one Managed.
 - Places on the Ladder are named by where the score lands, so "just above x264 Tier 3" no longer sits under it.
 
+**Clearer pages**
+
+- **Status has one green button**, for the next step. An update's new formats are part of that step, and lists made by
+  the older version are one line, not a row each.
+- **The green button follows the plan** on Changes and the Ladder: Run plan, then Review and Apply, then none right
+  after an Apply.
+- **A new install shows no failed jobs before setup is done**: jobs that need a key say "waits for setup". Next on the
+  wizard's step 3 uses the preset that is ticked.
+- To fix: a new group's suggested rank is a line under its name, and closed lists join up again. On a phone or tablet
+  the bar shows only Select all until you tick a row.
+- Upgrades and Status: a Bluray bonus is no longer shown as a file's rank.
+- Preferences and the wizard say the top x265 ranks can still replace a lossless-audio file. They used to say none can.
+- Upgrade search, Tasks and Last night: "467 searches, 152 upgrades imported after them" instead of "0 grabbed", which
+  can't be known for a normal search.
+- Storage says how much x264 the upgrade search covers, not that it will shrink all of it.
+- Queue: the last cleaning says how many downloads it removed and how many wait.
+- A Cloudflare cache that is down is said plainly, with the exact error folded under it.
+- A long library name no longer runs over the next column in What Apply changes. Score override's help is two short
+  sentences. Garbled sentences on Notifications and Setup are fixed. Storage's rows fit on fewer lines, and the
+  selected tab in the light theme's phone menu is readable.
+
 **Fewer false warnings**
+
+- **After this update the read-only checks run once more by themselves**, so problems about files that are gone drop
+  off. Until then those lists say they are from the older version and aren't counted.
+- Reject Blocklisted Torrent Hashes: Prowlarr sets it on every sync, so Apps now names Prowlarr's own switch
+  (Settings → Apps → the app, Show Advanced). A fix that was set back says so, and offers no Undo.
 
 - To fix: lists that are true but need nothing from you are labeled "Good to know, not counted". No number counts
   them, and their buttons stay.
@@ -66,6 +92,8 @@ Nothing in an existing config needs changing.
 
 **Buttons and confirms**
 
+- **Queue's buttons work for every download.** Remove…, Keep, Force import and Grab now refused any download whose id
+  has 10 digits, about half of them.
 - **To fix's bar says which ticked rows a button takes.** A button none of the ticked rows can use is off and says
   why. One that only some can use says "2 of the 5 ticked". With script off, the bar prints how many rows each button
   takes.
@@ -88,7 +116,8 @@ Nothing in an existing config needs changing.
   job at once. The config check after an Apply shows its own run time.
 - **What if no longer slows the other pages**: it runs on its own, one at a time. If one is still running after 30
   seconds, the page says so and keeps what you typed.
-- **A confirm pressed twice** opens the first press's result page instead of an error. Nothing runs twice.
+- **A confirm that can be used only once**, pressed twice, opens the first press's result page instead of an error:
+  Apply's, and Settings' for keys, webhooks and switches that need a second look. Nothing runs twice.
 - **Storage's Space hogs** shows at most 500 rows a page with Per page on all. The page numbers go through the rest,
   and the CSV has every row.
 - **A move on the Ladder is one staged change**: Unstage puts back every rank it shifted (it used to put back one of
@@ -103,8 +132,10 @@ Nothing in an existing config needs changing.
   looked empty. It now reads up to 3,000, newest first, and much faster.
 - **A slow title page shows its last read at once**, with its age, and reads again behind it. The slow-page log line
   names the app read that was slow.
-- **Replace file… searches only the episode it deleted**, not the whole season, when the file holds one episode. The
-  confirm says when a title isn't monitored, so nothing looks for it later.
+- **Replace file… searches for exactly the episodes the deleted file held**, monitored or not, instead of the whole
+  season. A season search skips unmonitored episodes, so a file with two of them could be deleted with nothing looked
+  for. If Radarr/Sonarr can't say which episodes a file holds and a season search could miss one, nothing is deleted.
+  The confirm says when a title isn't monitored, so nothing looks for it later.
 - **"Can't save its own state" goes away once the disk is fine again**, and an old failed save is no longer blamed for
   a new problem.
 - **For contributors:** main skips the test shards when the pull request already passed on exactly the same files, and

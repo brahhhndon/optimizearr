@@ -45,3 +45,8 @@ p.perpg :is(a,b){display:inline-block;padding:4px 7px}p.perpg>b{color:var(--hi)}
 @media (max-width:760px){p.perpg{margin:0 auto}p.perpg :is(a,b){padding:10px}}
 /** B5: the Ladder's Staged box: its next step stands clear of the last staged row's line */
 div.lrun{margin-top:10px}
+/** Status' lists from before the update, folded into one line once there are more than two */
+ol.todo>li.oldfold{display:block}
+li.oldfold>details>summary{min-height:28px;cursor:pointer}
+li.oldfold>details>summary>span.mut{margin-left:6px}
+li.oldfold>details>ol.todo{margin:8px 0 0}

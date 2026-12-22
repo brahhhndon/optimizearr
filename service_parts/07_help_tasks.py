@@ -2411,6 +2411,23 @@ def step_update_words(st):
     return f" and {_e(au.get('version'))}'s new formats" if isinstance(au, dict) and au.get("plan") else ""
 
 
+OLD_ROWS_SHOWN = 2
+
+
+def old_lists_html(rows):
+    """Status' lists from before the update, as list items: their rows, or with more than OLD_ROWS_SHOWN one line that
+    opens to them (each keeps its Check again)"""
+    rows = list(rows or [])
+    if not rows:
+        return []
+    head = "<li class=th>From before the update <span class=mut>not counted above</span></li>"
+    if len(rows) <= OLD_ROWS_SHOWN:
+        return [head + "".join(rows)]
+    return [head + f"<li class='old oldfold'><details><summary>{plural(len(rows), 'list')} from the older version "
+            "<span class=mut>checked again by themselves, then counted</span></summary>"
+            f"<ol class=todo>{''.join(rows)}</ol></details></li>"]
+
+
 def needs_you_html(st, hide=False):
     """Status' one answer to "is everything OK?": a verdict that counts exactly the list under it (Broken now,
     Problems, To decide, the Plan and apply step), and the list. Problems is the sidebar badge's number and To decide
@@ -2503,9 +2520,8 @@ def needs_you_html(st, hide=False):
     if amber:
         # the amber rows (a stop that worked) keep their own buttons here; counted with the problems in the verdict
         items.append(f"<li class='th prob'>{_e(fix_stops_label(amber))} <b>{len(amber)}</b></li>" + "".join(amber))
-    if counts.get("old"):
-        items.append("<li class=th>From before the update <span class=mut>not counted above</span></li>"
-                     + "".join(counts["old"]))
+    if len(counts.get("old") or []) <= OLD_ROWS_SHOWN:
+        items += old_lists_html(counts.get("old"))
     if waiting and not staged:
         # the wizard's first plan (or any plan made and not applied) is the step the About text names
         items.append(f"<li class=th>{'After that' if items else 'Next step'}</li><li class=step><span class=tdw>"
@@ -2519,6 +2535,10 @@ def needs_you_html(st, hide=False):
                      f"{plural(staged, 'staged change')}{step_update_words(st)}.<span class=ln>The plan shows what each change would do in Radarr/Sonarr."
                      "</span><span class=ln>Nothing is changed until Apply is pressed and confirmed.</span></span><span class=tda><a "
                      f"class='{pri}' href='/changes#plan'>Plan and apply →</a></span></li>")
+    if len(counts.get("old") or []) > OLD_ROWS_SHOWN:
+        # after the next step: right after an update nearly every list is one of these, and a wall of the same row
+        # hid the page's one green button
+        items += old_lists_html(counts["old"])
     if broken and st.get("problems"):
         items.append("<li class='foot mut'>" + (
             "Each open problem was pushed once (reminders after 24 h and 72 h). A resolved message follows when its "

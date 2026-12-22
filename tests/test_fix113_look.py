@@ -234,6 +234,39 @@ class OneGreenOnStatus(W.Page):
         self.assertIn("section.needs.hero p.nextstep>b+a{", css("86-fix113-look.css"))
 
 
+class OldListsFold(unittest.TestCase):
+    """right after an update nearly every list is from before it: one line, after the next step, never a wall of rows"""
+    ROW = "<li class='old'>row<button>Check again</button></li>"
+
+    def test_two_stay_rows(self):
+        h = "".join(S.old_lists_html([self.ROW] * 2))
+        self.assertNotIn("<details", h)
+        self.assertEqual(h.count("Check again"), 2)
+        self.assertEqual(S.old_lists_html([]), [])
+
+    def test_more_fold_and_keep_their_buttons(self):
+        h = "".join(S.old_lists_html([self.ROW] * 14))
+        self.assertIn("<summary>14 lists from the older version", h)
+        self.assertEqual(h.count("Check again"), 14)
+
+    def test_the_next_step_comes_first(self):
+        jobs = {n: {"rc": 0, "old": True, "summary": "x", "enabled": True, "run_now": True}
+                for n in ("import-check", "audit", "upgrade-report", "hdr-audit", "group-audit")}
+        st = {"jobs": jobs, "pending_changes": 1,
+              "to_fix": {"import": 5, "misscored": 5, "loops": 18, "hdr": 3, "norms": 4}}
+        old = S.status_lists(st)[3]["old"]
+        self.assertGreater(len(old), S.OLD_ROWS_SHOWN)
+        h = S.needs_you_html(st)
+        self.assertIn("oldfold", h)
+        self.assertLess(h.index("<b>Plan and apply</b>"), h.index("oldfold"))
+
+    def test_the_update_note_folds_a_long_list(self):
+        au = {"version": "1.1.3", "old": 9, "old_jobs": [[n, "update"] for n in S.JOB_ORDER[:9]]}
+        self.assertIn("<details><summary>The 9 checks</summary>", S.after_update_html(au))
+        au = {"version": "1.1.3", "old": 2, "old_jobs": [[n, "update"] for n in S.JOB_ORDER[:2]]}
+        self.assertNotIn("<details>", S.after_update_html(au))
+
+
 class HintUnderTheName(unittest.TestCase):
     """B4"""
 

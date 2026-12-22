@@ -116,7 +116,10 @@ class Icons(unittest.TestCase):
 
 class NavButtons(unittest.TestCase):
     def test_r1_no_green_link_buttons(self):
-        self.assertNotIn("<a class='btn pri'", SRC)
+        # one exception, approved by the owner on 2026-12-22 (1.1.3, B5): the Ladder's next step once a plan is ready
+        ready = "<a class='btn pri' href='/changes'>Review and Apply"
+        self.assertEqual(SRC.count(ready), 1)
+        self.assertNotIn("<a class='btn pri'", SRC.replace(ready, ""))
         self.assertNotIn("<a class='btn small pri'", SRC)
 
     def test_r1_nav_words(self):

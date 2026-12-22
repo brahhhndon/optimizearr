@@ -327,8 +327,8 @@ A few things work the same on every page:
 - **A safety check that isn't set up** (the mover on Unraid, say) gets its own card while the upgrade search is on:
   *The upgrade search is waiting for the mover check*, its two ways out as two short steps, and one button to
   Settings → General → Safety checks. A Cloudflare cache that is down says that instead (*The upgrade search is
-  waiting: the Cloudflare cache doesn't answer*), with the exact error folded under it. While the card shows, the Setup banner stays hidden (the card is its next step),
-  unless the banner has a warning of its own.
+  waiting: the Cloudflare cache doesn't answer*), with the exact error folded under it. While the card shows, the Setup banner
+  stays hidden (the card is its next step), unless the banner has a warning of its own.
 - **After an update:** a notice under the headline headed *Updated to 1.0.7*, then *Run plan and Apply so the new
   formats reach your arrs*, with a link to Changes to apply. It is amber when it is the only warning on Status, and a
   plain note when other amber boxes already show. It stays until the next Apply passes (only while a library is Managed).
