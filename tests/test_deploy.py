@@ -147,7 +147,8 @@ class DeployTests(unittest.TestCase):
     def test_publish_runs_one_at_a_time_after_every_check(self):
         wf = read(ROOT, ".github", "workflows", "image.yml")
         image = wf.split("\n  image:\n")[1]
-        self.assertIn("needs: [test, js, helm, image-check]", image)                 # 1.1.0: the page script's checks too
+        # 1.1.0: the page script's checks too; 1.1.3: every test shard and the check that they cover every module
+        self.assertIn("needs: [test, test-all, js, helm, image-check]", image)
         self.assertIn("group: image-${{ github.ref }}", image)
         self.assertIn("cancel-in-progress: false", image)
         jobs = re.findall(r"(?m)^  ([a-z-]+):\n((?:    .*\n|\n)+)", wf.split("\njobs:\n")[1])
@@ -159,12 +160,15 @@ class DeployTests(unittest.TestCase):
         # (tests/_testenv.py) unless OPTIMIZEARR_STATE_DB says otherwise: one 3.12 leg says 1
         wf = read(ROOT, ".github", "workflows", "image.yml")
         test_job = wf.split("\n  test:\n")[1].split("\n  js:\n")[0]
-        self.assertIn('python: ["3.9", "3.12"]\n        statedb: ["0"]\n', test_job)
-        self.assertIn('include:\n          - python: "3.12"\n            statedb: "1"\n', test_job)
+        # 1.1.3: 3.9, 3.12 and 3.12 with the state database on, each in shards: 3.9 skips only the state database leg
+        self.assertIn('python: ["3.9", "3.12"]\n        statedb: ["0", "1"]\n', test_job)
+        self.assertIn('exclude:\n          - python: "3.9"\n            statedb: "1"\n', test_job)
+        self.assertNotIn("include:", test_job)
         self.assertIn("env:\n      OPTIMIZEARR_STATE_DB: ${{ matrix.statedb }}\n", test_job)
-        self.assertIn("timeout-minutes: 75", test_job)                  # per leg: each matrix entry is its own job
-        self.assertIn("python3 -m unittest discover -s tests", test_job)
-        self.assertIn("if: matrix.python == '3.12' && matrix.statedb == '0'", test_job)    # ruff once
+        self.assertIn("timeout-minutes: 75", test_job)                  # per shard: each matrix entry is its own job
+        self.assertIn("python3 -m unittest discover -s tests", test_job)   # what each shard's share is taken from
+        self.assertIn("PYTHONPATH=tests python3 -m unittest -v ${mods}", test_job)
+        self.assertIn("if: matrix.python == '3.12' && matrix.statedb == '0' && matrix.shard == 1", test_job)  # ruff once
         self.assertIn('os.environ.setdefault("OPTIMIZEARR_STATE_DB", "0")', read(ROOT, "tests", "_testenv.py"))
 
     def test_image_check_starts_the_built_image(self):

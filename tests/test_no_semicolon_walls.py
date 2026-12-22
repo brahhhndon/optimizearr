@@ -9,6 +9,7 @@ alert pushed to an outside service, a refusal of three items at most), add it he
 """
 import ast
 import collections
+import functools
 import os
 import sys
 import unittest
@@ -129,15 +130,22 @@ def semicolon_joins(src):
     return found
 
 
+@functools.lru_cache(maxsize=1)
+def service_joins():
+    """semicolon_joins of the service's source, read and scanned once for both tests below (the source can't
+    change during a run)"""
+    return dict(semicolon_joins(_testenv.service_source()))
+
+
 class NoSemicolonWalls(unittest.TestCase):
     def test_every_semicolon_join_is_allowed_with_a_reason(self):
-        found = semicolon_joins(_testenv.service_source())
+        found = service_joins()
         new = {f: n for f, n in found.items() if n > ALLOWED.get(f, (0, ""))[0]}
         self.assertEqual(new, {}, "a list joined with '; ' in page text: show it one item a line (sc_chips, a <ul>, "
                                   "problem_lines), or add the function to ALLOWED with its reason")
 
     def test_allowlist_has_no_stale_entries(self):
-        found = semicolon_joins(_testenv.service_source())
+        found = service_joins()
         stale = {f: (n, found.get(f, 0)) for f, (n, _) in ALLOWED.items() if found.get(f, 0) < n}
         self.assertEqual(stale, {}, "lower or remove these ALLOWED counts: the joins are gone")
         self.assertTrue(all(isinstance(r, str) and r for _, r in ALLOWED.values()))
