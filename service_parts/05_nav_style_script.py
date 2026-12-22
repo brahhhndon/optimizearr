@@ -2880,7 +2880,7 @@ def page_script(title, body, bare=False, script=True):
     return URL_BASE_META + tag if tag else ""
 
 
-_CMD_FLAGS = ("--config", "--overlay", "--data", "--rank-moves")
+_CMD_FLAGS = ("--config", "--overlay", "--data", "--rank-moves", "--secrets")
 
 
 def short_cmd(cmd):

@@ -97,6 +97,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     owner stopped stays stopped. A sweep started outside the page still refuses the press;
   - run `arrtool.py apply` as a subprocess, so every refusal in `apply` still runs;
   - record who-and-when in the job log and show apply's output and the verify result on the page.
+  - a plan of staged changes and its Apply run from a copy of the staged config. That run is told where the live
+    `secrets.json` is (`--secrets <path>`, 1.1.3): the file is only read there, never copied beside the copy, and no key
+    is in an argument;
 - **Staging** writes only files under `/config/pending/`, live only after Run plan → Apply:
   - Changes to apply: rank moves, score overrides, decisions. A rank move (`/changes/move`) is staged from the Ladder
     only (1.1.2, the owner's decision of 2026-12-21): its **Move a release group** form, its Suggested ranks and its

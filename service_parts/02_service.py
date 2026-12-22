@@ -580,7 +580,12 @@ class Service:
         # arrtool reads rank-moves.json beside the config by itself: named only when it is another file (a plan made
         # from a staged instances.json still uses the live rank moves)
         same = os.path.abspath(moves) == os.path.join(os.path.dirname(os.path.abspath(config)), arrtool.RANK_MOVES_FILE)
-        return f + (["--data", data] if data else []) + ([] if same else ["--rank-moves", moves])
+        # 1.1.3: the same for the keys saved on the page: a run from a copy of the config (a staged change's plan, its
+        # Apply, the printed command, the estimate, the file counts) reads the live secrets.json by its path. The file
+        # is never copied, and no key is ever in an argument
+        sec = [] if os.path.abspath(arrtool.secrets_path(config)) == os.path.abspath(self.secrets_path) else \
+            ["--secrets", self.secrets_path]
+        return f + (["--data", data] if data else []) + ([] if same else ["--rank-moves", moves]) + sec
 
     def placed_groups(self):
         """review 6 (F1-8): {group, lowercased: the rank's words} for the groups the config in use places itself: a

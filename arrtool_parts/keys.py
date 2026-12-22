@@ -14,6 +14,17 @@ def secrets_path(config_path):
     return os.path.join(os.path.dirname(os.path.abspath(config_path)), SECRETS_FILE)
 
 
+def secrets_file_arg(path):
+    """--secrets FILE: the live config's saved keys, for a run made from a copy of the config (a staged change's plan
+    and its Apply): the copy's folder has no secrets.json, and the keys are never copied beside it. None: the file
+    beside the config, as before. Only a file named secrets.json"""
+    if not path:
+        return None
+    if os.path.basename(path) != SECRETS_FILE:
+        die(f"--secrets: the path of a {SECRETS_FILE}")
+    return os.path.abspath(path)
+
+
 def secret_slots(c):
     """[{env, kind, label, url}] for every key the config names: Plex, Tautulli, Seerr, each Bazarr, SABnzbd,
     qBittorrent, Transmission, Deluge, rTorrent, NZBGet, and with a static connection Prowlarr and each arr. One entry per (block, variable)."""
@@ -190,7 +201,9 @@ def missing_keys_words(model, unset):
     and, for a key saved on the page for an address that changed since, that it must be saved again. Never says
     "export": the page's owner never set a variable."""
     try:
-        store = read_secrets(secrets_path(model.config_path)) if getattr(model, "config_path", None) else {}
+        sec = getattr(model, "secrets_file", None)
+        store = read_secrets(sec or secrets_path(model.config_path)) if sec or getattr(model, "config_path", None) \
+            else {}
     except Exception:                                     # noqa: BLE001  the plain line below still says what to do
         store = {}
     moved = [f"{n} ({env})" for n, env in unset if saved_key_state(model.c, store, env) == "moved"]
@@ -251,11 +264,12 @@ def saved_key_state(c, store, env, environ=None):
     return "moved"
 
 
-def apply_saved_keys(c, config_path, environ=None):
+def apply_saved_keys(c, config_path, environ=None, secrets=None):
     """put each saved key the config still uses (at the same address) into this run's environment, unless the
-    environment already has that variable. -> names applied. Registered as secrets: no output shows one."""
+    environment already has that variable. secrets: the saved keys' file when it isn't the one beside the config
+    (--secrets). -> names applied. Registered as secrets: no output shows one."""
     environ = os.environ if environ is None else environ
-    store = read_secrets(secrets_path(config_path))
+    store = read_secrets(secrets or secrets_path(config_path))
     done = []
     for env in sorted({s["env"] for s in secret_slots(c)}):
         st = saved_key_state(c, store, env, environ)

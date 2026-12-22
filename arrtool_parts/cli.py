@@ -9,6 +9,8 @@ def cli_parser():
     ap.add_argument("--overlay")
     ap.add_argument("--rank-moves", dest="rank_moves",
                     help="the owner's rank moves (default: rank-moves.json beside the config)")
+    ap.add_argument("--secrets", metavar="FILE",
+                    help="the page's saved keys (default: secrets.json beside the config); only read, never copied")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def p(name, **kw):
@@ -357,6 +359,7 @@ def run_parsed(a):
     is a STOP line on stderr, as before"""
     try:
         model = Model(a.data, a.config, a.overlay, moves_path=a.rank_moves)
+        model.secrets_file = secrets_file_arg(getattr(a, "secrets", None))
         lib_filter(model, a)
         if getattr(a, "url", None):
             draft_urls(model.c, a.url)
@@ -366,7 +369,7 @@ def run_parsed(a):
             draft_host(model.c, a.host)
         # keys saved on the page's Settings, into this run's environment only (the environment wins). Only here: a
         # Model the page builds in its own process must not take them, or its jobs would inherit stale keys.
-        apply_saved_keys(model.c, model.config_path)
+        apply_saved_keys(model.c, model.config_path, secrets=model.secrets_file)
         if a.cmd == "doctor" and a.fleet:
             a.cmd = "fleet"
         fn = {"doctor": cmd_doctor, "fleet": cmd_fleet, "plan": cmd_plan, "apply": cmd_apply, "verify": cmd_verify, "drift": cmd_drift,
@@ -455,7 +458,8 @@ def lookup_worker_args(req, libraries):
     inst = req.get("instance")
     if "instance" in req and (not isinstance(inst, str) or inst not in libraries):
         die("refused: instance is not a Radarr or Sonarr library in the config")
-    base = dict(cmd=cmd, config=None, data=None, overlay=None, rank_moves=None, only=None, exclude=None, app=None)
+    base = dict(cmd=cmd, config=None, data=None, overlay=None, rank_moves=None, secrets=None, only=None, exclude=None,
+                app=None)
     if cmd == "title-info":
         if not _lw_int(req["item"], 1, 999999999):
             die("refused: item is Radarr/Sonarr's id for the title")
@@ -506,6 +510,7 @@ def lookup_worker_answer(a, req, base_env):
     except Abort as e:
         return {"id": rid, "error": str(e)[:300]}
     ns.config, ns.data, ns.overlay, ns.rank_moves = a.config, a.data, a.overlay, a.rank_moves
+    ns.secrets = getattr(a, "secrets", None)
     os.environ.clear()                       # the environment a one-shot run starts with: no key a request before
     os.environ.update(base_env)              # this one put there (apply_saved_keys reads secrets.json again)
     out, err = io.StringIO(), io.StringIO()
