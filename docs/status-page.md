@@ -1154,7 +1154,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
     (never replaced, just above or just below a rank, the default) works the score out from that library's ladder and
     stages a score override on Changes for one library or all Managed libraries, the same override as Changes → Score
     override; **Prefer legacy files over low ranks** lists what it would stage, then stages it (it only raises a
-    score). When the counts show no file on those labels, it says so and offers nothing. The result shows in the block. Read only and Language guards only libraries aren't listed. See
+    score). When the counts show no file on those labels, it says so and offers nothing.
+    The result shows in the block. Read only and Language guards only libraries aren't listed. See
     [tiers.md](tiers.md#moving-a-legacy-label-on-ranks).
   - **Ranks in use:** a saved move this version leaves out (a rank it no longer has, or a move that would leave an
     x265 rank with no group, which 1.0.3 still saved) reads **not used:** with the reason, and keeps **Stage: this
@@ -1225,7 +1226,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
     together before a release could rank above one from a better rank (about 20 on Radarr and 40 on Sonarr with
     1.0.9's scores), how many they use and what is left. **What the room is and which formats use it** lists each
     one with a positive score: your config's `custom_formats`, and formats only in the arr that still score in a
-    scored profile (from the last plan; set to 0 with Stop scoring it on Changes, they stop counting). Past the room it says by how much, and for each format with no choice yet what Changes
+    scored profile (from the last plan; set to 0 with Stop scoring it on Changes, they stop counting).
+    Past the room it says by how much, and for each format with no choice yet what Changes
     advises and how many files Stop scoring would drop under the score where upgrades stop. One you chose to keep is a
     quiet note, and one whose title pattern names only a few of the library's titles isn't in the total. The
     plan file carries the same numbers per library (`ops.own_room`).
