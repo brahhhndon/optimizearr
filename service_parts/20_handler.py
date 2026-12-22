@@ -1234,7 +1234,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if text:
                 qq = {"q": text}
                 qr, ur, mm = svc.report("queue"), svc.report("upgrades"), svc.mismatches()
-                n = len(filter_queue(qr, qq)[0]["rows"]) if isinstance(qr, dict) else 0
+                # its healthy and delayed downloads too: the Queue's filter finds them (APPS-1)
+                qf = filter_queue(qr, qq)[0] if isinstance(qr, dict) else {}
+                n = sum(len(qf.get(k) or []) for k in ("rows", "normal", "delayed"))
                 counts.append(("Queue", f"/queue?q={urllib.parse.quote(text)}", n))
                 n = sum(len(r.get("flagged") or []) for r in filter_upgrades(ur, qq)[0]["instances"].values()) \
                     if isinstance(ur, dict) else 0
@@ -1352,18 +1354,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # each library with its address in the arr (the Apps check's), for a row's Open in Radarr ↗
                 ui_ = self.service.arr_links()
                 libs_ = {n: dict(v, ui=(ui_.get(n) or {}).get("ui") or "") for n, v in self.service.libs().items()}
-                body = render_queue(rep, self.service.queue_apply_hold(), self.service.queue_clean_command(), bar,
+                good_, bl_, rg_ = filter_queue_reports(self.service.report("blocklist"), self.service.report("regret"), q)
+                hold_, filt_ = self.service.queue_apply_hold(), queue_filter_on(q)
+                # a filter that leaves a report out leaves its "no report yet" line out too
+                gone_ = filt_ and bool(q.get("q") or q.get("kind") or q.get("proto"))
+                body = render_queue(rep, hold_, self.service.queue_clean_command(), bar,
                                     self.service.import_as_command, libs_,
                                     self.service.flash.get(q.get("msg", ""), ""),
                                     self.service.flash.get(q.get("error", ""), ""), q,
                                     self.service.queue_marks((rep or {}).get("at") if isinstance(rep, dict) else None),
-                                    self.service.report("blocklist"), self.service.client_setup(),
+                                    good_, self.service.client_setup(),
                                     self.service.queue_bulk_off(), self.service.private_trackers_note(),
-                                    extra=render_strike_recent(rep, self.service.queue_apply_hold())
-                                    + render_blocklist_report(self.service.report("blocklist"),
-                                                                  self.service.job_brief("blocklist-report"))
-                                    + render_removal_regret(self.service.report("regret"),
-                                                            self.service.job_brief("removal-regret")))
+                                    extra=render_strike_recent(rep, hold_, filt_)
+                                    + ("" if gone_ else render_blocklist_report(
+                                        bl_, self.service.job_brief("blocklist-report"))
+                                       + render_removal_regret(rg_, self.service.job_brief("removal-regret"),
+                                                               removing=hold_ is None)))
             elif kind == "upgrades":
                 rep, bar = filter_upgrades(rep, q) if isinstance(rep, dict) else (rep, "")
                 bar = rem + bar

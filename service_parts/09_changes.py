@@ -2414,6 +2414,9 @@ def queue_wait_words(w):
     def say(m):
         n, lim, h, need = int(m.group(1)), int(m.group(2)), m.group(3), m.group(4)
         lead = f"{plural(n, 'strike')} (limit {lim}{' reached' if n >= lim else ''})"
+        if n >= lim and h == need:
+            # a report from before the hours were rounded down ("6/6 h" at 5.6 h): it is waiting, so not there yet
+            return f"{lead}, stuck almost the {need} h it needs"
         return f"{lead}, stuck {h} of the {need} h it needs"
     return _QUEUE_WAIT_RX.sub(say, str(w or "")) if w else w
 
@@ -4633,18 +4636,55 @@ def queue_state_html(state, r, mark=None):
     return f"<span class='pill {cls}'>{_e(head)}</span>" + tail + (f"<div class=mut>{_e(rest)}</div>" if rest else "") + nxt
 
 
-def queue_summary_html(rep, by, hold, paused, acts, filt=None):
+QUEUE_GONE_MARKS = ("removed", "taken off")          # queue_mark's words for a row the page took off the queue
+
+
+def queue_gone(r, marks=None):
+    """is this row's download off the queue already (that check removed it, or this page did since)? Its row stays
+    listed until the next check, but it is no longer counted as stalled, slow and so on (APPS-5)"""
+    return r.get("removed") is True or queue_mark(r, marks).startswith(QUEUE_GONE_MARKS)
+
+
+def queue_at_words(at, now=None):
+    """when a check ran, after a verb: "at 13:53" today, else "yesterday 13:53" or "Dec 9 13:53" ("" unknown)"""
+    d = local_dt(at)
+    if not d:
+        return ""
+    now = local_dt(now) if now is not None else local_dt(time.time())
+    return f" at {d:%H:%M}" if d.date() == now.date() else f" {short_when(d, now)}"
+
+
+def queue_gone_words(rows, marks, at):
+    """"8 were removed at 13:53." and "1 was taken off from this page since." for the rows queue_gone finds, or "" """
+    gone = [r for r in rows if queue_gone(r, marks)]
+    ran = sum(1 for r in gone if r.get("removed") is True)
+    page_ = len(gone) - ran
+    return " ".join(([f"{ran:,} {'was' if ran == 1 else 'were'} removed{queue_at_words(at)}."] if ran else [])
+                    + ([f"{page_:,} {'was' if page_ == 1 else 'were'} taken off from this page since."] if page_ else []))
+
+
+def queue_summary_html(rep, by, hold, paused, acts, filt=None, marks=None):
     """Queue's plain answer: how many downloads, how many in each group that needs a look (needs you first), the rest
     fine, and what queue cleaning does with them (reports, or removes). filt: the page's filters when one is on (an
-    empty list then says nothing matches, never that the queue is empty)"""
+    empty list then says nothing matches, never that the queue is empty). What was removed already (queue_gone) is said
+    apart, never counted as stalled"""
     normal, delayed = len(rep.get("normal") or []), len(rep.get("delayed") or [])
+    gone = queue_gone_words([r for rs in by.values() for r in rs], marks, rep.get("at"))
+    by = {c: [r for r in rs if not queue_gone(r, marks)] for c, rs in by.items()}
     parts = [(f"{len(rs)} need you" if len(rs) != 1 else "1 needs you") if c == "needs_you" else
              f"{len(rs)} {queue_head(c).lower()}" for c, rs in by.items() if rs]
     if delayed:
         parts.append(f"{delayed} waiting on a delay profile")
     total = sum(len(rs) for rs in by.values()) + normal + delayed
-    if not total and filt:
-        return nothing_matches(filt.get("q"), clear_url("/queue"), f" in {filt['lib']}" if filt.get("lib") else "")
+    if not total and filt and not gone:
+        none = nothing_matches(filt.get("q"), clear_url("/queue"), f" in {filt['lib']}" if filt.get("lib") else "")
+        # a grab loop or one of the client's own torrents matches: no download in the queue does, and they are below
+        below = any(rep.get(k) for k in ("grab_loops", "qb_only", "arr_only", "tracker_errors", "blocked_n"))
+        return none.replace("Nothing matches", "No download in the queue matches", 1).replace(
+            ". <a ", ". What does is listed below. <a ", 1) if below else none
+    if not total and gone:
+        return (f"<p class=pans><b{data_counts(downloads=0, delayed=0, normal=0, needs_you=0)}>Nothing "
+                f"{'that matches ' if filt else ''}is left in the queue.</b> {_e(gone)}</p>")
     if not total:
         return queue_empty_card(rep.get("at"), loops=len(rep.get("grab_loops") or []))
     if not parts:
@@ -4658,7 +4698,7 @@ def queue_summary_html(rep, by, hold, paused, acts, filt=None):
     nxt = " Start with <a href='#q-needs_you'>Needs you</a>." if by.get("needs_you") else ""
     counts = data_counts(downloads=total, delayed=delayed, normal=normal,
                          **{c: len(rs) for c, rs in by.items() if rs or c == "needs_you"})
-    return f"<p class=pans><b{counts}>{_e(lead)}</b> {mode}{nxt}</p>"
+    return f"<p class=pans><b{counts}>{_e(lead)}</b> {_e(gone + ' ') if gone else ''}{mode}{nxt}</p>"
 
 
 def queue_empty_card(at, loops=0):
@@ -4767,7 +4807,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         return page("Queue", queue_trackers_banner(trackers) + empty_state(
             "No queue check yet", "Downloads that are stuck, failed or waiting for a manual import, and titles that "
             "keep grabbing the same release.", "queue-clean", "/queue", setup) + extra)
-    acts = [r for r in rep["rows"] if r.get("act")]
+    acts = [r for r in rep["rows"] if r.get("act") and not queue_gone(r, marks)]
     applied = rep.get("applied") is True
     # the note says what the rows below show: a check that did read a client (since taken out of the config) still
     # shows that client's details until the next check
@@ -4850,15 +4890,17 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             for k, h in notes) + "</ul></section>")
     cmd_tail = ""
     if not apply_on and acts and not bulk_off:
-        label = ("Remove the " + plural(len(acts), "flagged download") + "…" if len(acts) <= QUEUE_BULK_MAX else
-                 f"Remove the first {QUEUE_BULK_MAX} of {len(acts)} flagged downloads…")
+        # the button takes every flagged download, not only the ones a filter shows: its count is of them all
+        n_acts = max(len(acts), _int(rep.get("flagged"))) if queue_filter_on(q) else len(acts)
+        label = ("Remove the " + plural(n_acts, "flagged download") + "…" if n_acts <= QUEUE_BULK_MAX else
+                 f"Remove the first {QUEUE_BULK_MAX} of {n_acts} flagged downloads…")
         btn = post_form(QUEUE_BULK_POST, {}, label, "danger")
         if rep.get("safety_stop"):
             btn = ("<details class=hfold><summary>The last check hit the safety stop: look at why first</summary>"
                    "<p class=mut>So many flagged downloads at once usually means an indexer or the download client is "
                    "the problem, not the downloads.</p>" + btn + "</details>")
-        out.append("<section class=warn id=remove-flagged><p><b>" + plural(len(acts), "download") + " would be removed."
-                   "</b> The button checks the queue again and lists each download before anything goes (at most "
+        out.append("<section class=warn id=remove-flagged><p><b>" + plural(n_acts, "download") + " would be removed."
+                   "</b>" + (" (All of them, not only the ones the filter shows.)" if n_acts > len(acts) else "") + " The button checks the queue again and lists each download before anything goes (at most "
                    f"{QUEUE_BULK_MAX} at a time).</p>" + btn + "</section>")
     elif not apply_on and acts:
         # one sentence per thing, and the command line after the rows (it is the last resort, not the first)
@@ -4891,12 +4933,15 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     by = queue_category_order(arrtool.QUEUE_CATEGORIES)
     for r in rep["rows"]:
         by.setdefault(str(r.get("category") or "?"), []).append(r)
-    filt = q if any(q.get(k) for k in ("q", "lib", "kind", "proto")) else None
-    out[answer_at] = queue_summary_html(rep, by, hold, paused, acts, filt) + (
+    filt = q if queue_filter_on(q) else None
+    bl_good = sum(len(v.get("stalled_good_tier") or []) for v in ((blocked or {}).get("instances") or {}).values()
+                  if isinstance(v, dict))
+    out[answer_at] = queue_summary_html(dict(rep, blocked_n=bl_good), by, hold, paused, acts, filt, marks) + (
         "<details class='hfold qabout'><summary>About queue cleaning</summary>" + "".join(about) + "</details>")
     on = (rep.get("settings") if isinstance(rep.get("settings"), dict) else {}).get("categories") or {}
-    jumps = [(f"q-{c}", queue_head(c), len(rs), c in QUEUE_FIRST + QUEUE_OPEN or any(r.get("act") for r in rs))
-             for c, rs in by.items() if rs]
+    left_n = {c: sum(1 for r in rs if not queue_gone(r, marks)) for c, rs in by.items()}      # APPS-5
+    jumps = [(f"q-{c}", queue_head(c), left_n[c], c in QUEUE_FIRST + QUEUE_OPEN or any(
+        r.get("act") and not queue_gone(r, marks) for r in rs)) for c, rs in by.items() if left_n[c]]
     normal_html = render_queue_normal(rep.get("normal") or [], libs, q,
                                       open_=not rep["rows"] or q.get("open") == "normal")
     jumps += [(i, t, len(rep.get(k) or []), False) for i, t, k in (
@@ -4946,6 +4991,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
              ".")
         if srt:
             rows = sorted(rows, key=QUEUE_SORTS[srt], reverse=d == "desc")
+        else:
+            rows = sorted(rows, key=lambda r: queue_gone(r, marks))      # what is still there first (stable)
         head = queue_head(cat)
         # round 4 (D1, D3): the meaning's "; " clauses are sentences of their own, and Radarr/Sonarr, not "the arr"
         what_s = ". ".join(sentence(w) for w in re.sub(r"\bthe arr\b", "Radarr/Sonarr", what).split("; "))
@@ -4953,6 +5000,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         how_html = "".join(f"<span class=ln>{_e(sentence(x.rstrip('.')))}.</span>" for x in how_lines)
         intro = f"<p class=mut><span class=ln>{_e(what_s)}.</span>{how_html}</p>".replace(
             "→ Queue cleaning rules)", f"→ <a href='{PRIVATE_TRACKERS_HREF}'>Queue cleaning rules</a>)")
+        gone_w = queue_gone_words(rows, marks, rep.get("at"))
+        if gone_w:
+            intro += f"<p class='mut qgone'>{_e(gone_w)} Rows already off the queue stay listed until the next check.</p>"
         if cat == "needs_you" and any(queue_import_withheld(r) for r in rows):
             # review 3 (C21): why a Usenet download has no Import… is folded under the lead, not a seven-line block
             intro += ("<details class='hmore qusnet'><summary>Why a Usenet download has no Import…</summary>"
@@ -5027,7 +5077,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         out.append(fold_section(f"q-{cat}", _e(head), (flash_html(note, err) if cat == flash_cat else "")
                                 + intro + fold_rows(
             ("queue", cat), thead, trs, n=FOLD_ROWS if hot else 8)
-            + more_rows(len(rows), 200, "Sort the table to bring others to the top."), count=len(rows),
+            + more_rows(len(rows), 200, "Sort the table to bring others to the top."), count=left_n[cat],
             open_=hot or q.get("open") == cat or cat == flash_cat))
     if not rep["rows"] and not filt and (rep.get("normal") or rep.get("delayed")):
         # (an empty queue is said once, by the answer's card above)

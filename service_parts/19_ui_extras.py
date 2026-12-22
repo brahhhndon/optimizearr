@@ -1297,8 +1297,11 @@ def render_blocklist_report(rep, job=None):
             "releases blocked only because their download stalled.", job, "/queue#q-blrep"), open_=False)
     inst = {str(k): v for k, v in (rep.get("instances") or {}).items() if isinstance(v, dict)} \
         if isinstance(rep.get("instances"), dict) else {}
+    # APPS-8: the list with Unblock… is named only when it is on the page (it has a row)
+    good = any(isinstance(v.get("stalled_good_tier"), list) and v["stalled_good_tier"] for v in inst.values())
     out = [f"<p class=mut>Read {when_text(rep.get('at'))}. Unblocking is your call: in Radarr/Sonarr (Activity → "
-           "Blocklist), or <b>Unblock…</b> on a good release above. This list changes nothing.</p>"]
+           "Blocklist)" + (", or under <a href='#q-blocklisted'>Good releases blocklisted for stalling</a>" if good
+                           else "") + ". This list changes nothing.</p>"]
     if not inst:
         out.append("<p class=mut>No library's blocklist could be read on that run. Check <a href='/apps'>Apps</a>, "
                    "then run it again.</p>")
@@ -1353,10 +1356,11 @@ def render_blocklist_report(rep, job=None):
     return fold_section("q-blrep", title, "".join(out), count=None if gone_n else total, open_=False)
 
 
-def render_removal_regret(rep, job=None):
+def render_removal_regret(rep, job=None, removing=False):
     """Queue → Removals you might regret (the removal-regret job's last report): each queue-cleaning removal against
     what the title imported afterwards; a regret is a removed release that scored higher than what finally came in.
-    Also how long each indexer's grabs lasted before queue cleaning removed them"""
+    Also how long each indexer's grabs lasted before queue cleaning removed them. removing: queue cleaning's removals
+    are on"""
     title = "Removals you might regret"
     rules = SCHEDULE_LINKS["qrules"]
     if not isinstance(rep, dict):
@@ -1369,6 +1373,9 @@ def render_removal_regret(rep, job=None):
            "scored higher than the copy the title imported later. This list changes nothing.</p>"]
     if not _int(rep.get("removals")):
         out.append(f"<p class=mut>Queue cleaning had removed nothing as of {when_date(rep.get('at'))}, so there was nothing "
+                   "to compare. Its removals are on: this report's next run compares what they took off.</p>" if removing
+                   else
+                   f"<p class=mut>Queue cleaning had removed nothing as of {when_date(rep.get('at'))}, so there was nothing "
                    "to compare. This fills in after its removals are on (<a href='" + schedule_href("queue-clean")
                    + "'>Settings → "
                    "Schedule</a>, Queue cleaning) and it has removed something.</p>")

@@ -1051,12 +1051,17 @@ def apps_bulk_groups(rep, libs):
     return out
 
 
+# the app names a sentence may start with: never lower case (APPS-8)
+KEEP_CAPITAL_RX = re.compile(r"(?:Radarr|Sonarr|Prowlarr|Lidarr|Plex|Jellyfin|Emby|Optimizearr|Unraid|Usenet|Deluge|"
+                             r"Transmission|Tautulli|Bazarr|Seerr)\b")
+
+
 def after_colon(t):
     """a sentence put after a colon: its first letter lower case ("Turn it on: a release …"), unless the first word
-    is a name or short for one (a capital or a digit after it: "SABnzbd", "HDR10")"""
+    is a name (KEEP_CAPITAL: "Radarr/Sonarr") or short for one (a capital or a digit after it: "SABnzbd", "HDR10")"""
     t = str(t or "")
     w = t.split(" ", 1)[0]
-    if len(w) > 1 and (w[1:2].isupper() or w[1:2].isdigit()):
+    if len(w) > 1 and (w[1:2].isupper() or w[1:2].isdigit()) or KEEP_CAPITAL_RX.match(w):
         return t
     return t[:1].lower() + t[1:]
 
@@ -1201,7 +1206,7 @@ def apps_bulk_confirm(p):
                 arrtool.prowlarr_synced(r.get("name")) for x in todo for r in x["rows"]) else ""))
     if spec:
         does, keeps = FIX_WHAT[do]
-        does = ("Each ticked library in turn, through its own fix button's check: " + does[0].lower() + does[1:])
+        does = ("Each ticked library in turn, through its own fix button's check: " + after_colon(does))
         undo = (f"Apps → {FIX_CHANGED_LINK} has an Undo for each library, and the result page an "
                 f"{_e(APPS_BULK_UNDO_ALL)} that puts every library back.")
     else:

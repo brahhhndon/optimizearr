@@ -895,7 +895,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             if srule["min_hours"] is not None:
                 min_h = max(float(srule["min_hours"]), float(cfg.get(f"{cat}_hours") or 0))
         ripe = not needs or (s["count"] >= n_str and hours >= min_h)
-        waiting = "" if ripe or not enabled else f"strike {s['count']}/{n_str}, {hours:.0f}/{min_h:g} h"
+        waiting = "" if ripe or not enabled else f"strike {s['count']}/{n_str}, {math.floor(hours)}/{min_h:g} h"      # never up: 5.6 of 6 h isn't 6
         if cat == "stalled" and t and cfg.get("stall_min_days") and t.get("last_activity"):
             idle = (run_at - t["last_activity"]) / 86400
             if idle < cfg["stall_min_days"]:

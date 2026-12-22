@@ -1567,7 +1567,7 @@ def filter_queue(rep, q):
     keep = [r for r in rows if q.get("kind") != "delayed" and (not q.get("lib") or r.get("instance") == q["lib"]) and
             (not q.get("kind") or r.get("category") == q["kind"]) and
             (not q.get("proto") or r.get("protocol") == q["proto"]) and
-            _match(q.get("q"), r.get("title"), r.get("detail"), r.get("downloadId"), r.get("indexer"))]
+            _match(q.get("q"), r.get("title"), r.get("release"), r.get("detail"), r.get("downloadId"), r.get("indexer"))]
     # the pills pick the protocol (the category is the filter's own drop-down); each keeps the text, library and
     # category already chosen
     proto = q.get("proto") if q.get("proto") in ("usenet", "torrent") else ""
@@ -1582,9 +1582,63 @@ def filter_queue(rep, q):
           (not q.get("proto") or r.get("protocol") == q["proto"]) and
           _match(q.get("q"), r.get("title"), r.get("release"), r.get("downloadId"))] \
         if isinstance(rep.get("delayed"), list) else rep.get("delayed")
+    # APPS-1: the other lists take the same text, library and protocol. A list a filter can't narrow (a grab loop has no
+    # protocol, qBittorrent's own torrents no library, none of them a category) is left out while that filter is on,
+    # never shown whole as if it matched
+    kind, lib, prot = q.get("kind"), q.get("lib"), q.get("proto")
+
+    def some(key, ok, *fields):
+        v = rep.get(key)
+        if not isinstance(v, list):
+            return v
+        return [r for r in v if isinstance(r, dict) and _match(q.get("q"), *[
+            " ".join(_strs(r.get(f))) if isinstance(r.get(f), list) else r.get(f) for f in fields])] if ok else []
+    more = {
+        "normal": [r for r in some("normal", not kind, "title", "release") or [] if (not lib or r.get("instance") == lib)
+                   and (not prot or r.get("protocol") == prot)],
+        "grab_loops": [r for r in some("grab_loops", not kind and not prot, "title", "releases") or []
+                       if not lib or r.get("instance") == lib],
+        "arr_only": [r for r in some("arr_only", not kind and prot != "usenet", "name", "title", "downloadId") or []
+                     if not lib or r.get("instance") == lib],
+        "qb_only": some("qb_only", not kind and not lib and prot != "usenet", "name", "category") or [],
+        "tracker_errors": some("tracker_errors", not kind and not lib and prot != "usenet", "name", "message") or []}
     # the run's own counts, of every row: a filter hides rows, it doesn't change what the run did (1.1.3, A7)
-    return dict(rep, rows=keep, delayed=dl, run_counts=queue_run_counts(rows)), queue_filter_fold(
+    return dict(rep, rows=keep, delayed=dl, run_counts=queue_run_counts(rows),
+                flagged=sum(1 for r in rows if r.get("act") and not r.get("removed")), **more), queue_filter_fold(
         q, pills + filter_bar("/queue", q, libs, kinds, "category", {"proto": proto}))
+
+
+def queue_filter_on(q):
+    """is one of Queue's filters on (its text, library, category or protocol)?"""
+    return any((q or {}).get(k) for k in ("q", "lib", "kind", "proto"))
+
+
+def filter_queue_reports(blocked, regret, q):
+    """Queue's weekly reports under the page's filters (APPS-1) -> (the good releases blocked for stalling, the
+    blocklist by reason, the removals report). A library narrows all three. The text narrows the good releases; the
+    other two count by reason and by indexer, so a text, category or protocol filter leaves them out (None)"""
+    if not queue_filter_on(q):
+        return blocked, blocked, regret
+
+    def lib_only(rep):
+        inst = rep.get("instances") if isinstance(rep, dict) else None
+        if not q.get("lib") or not isinstance(inst, dict):
+            return rep
+        out = dict(rep, instances={k: v for k, v in inst.items() if k == q["lib"]})
+        if "removals" in rep:              # the report's own total is of every library
+            v = out["instances"].get(q["lib"])
+            out["removals"] = len(v["rows"]) if isinstance(v, dict) and isinstance(v.get("rows"), list) else 0
+        return out
+    good = lib_only(blocked)
+    if q.get("kind") or q.get("proto") == "usenet":          # they are stalled torrents, in no category
+        good = None
+    elif q.get("q") and isinstance(good, dict) and isinstance(good.get("instances"), dict):
+        good = dict(good, instances={k: dict(v, stalled_good_tier=[
+            x for x in v.get("stalled_good_tier") or [] if isinstance(x, dict) and _match(
+                q["q"], x.get("title"), x.get("release"))]) for k, v in good["instances"].items() if isinstance(v, dict)})
+    if q.get("q") or q.get("kind") or q.get("proto"):
+        return good, None, None
+    return good, lib_only(blocked), lib_only(regret)
 
 
 def queue_filter_fold(q, inner):
