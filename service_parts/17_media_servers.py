@@ -70,15 +70,16 @@ def ms_lib_label(lib, ls_for):
     return " · ".join(bits)
 
 
-def ms_ls_used(cfg, name, spelled=False):
+def ms_ls_used(cfg, name, spelled=False, leave_out=()):
     """{library ref, lower case: [Radarr/Sonarr libraries]} that Leaving Soon puts in its collection on this server
-    (spelled: the ref as the config spells it)"""
+    (spelled: the ref as the config spells it; leave_out: names that are no library here, which the card doesn't list:
+    APPS-6. A save's own check counts every entry)"""
     cfg = cfg if isinstance(cfg, dict) else {}
     ls = cfg.get("leaving_soon") if isinstance(cfg.get("leaving_soon"), dict) else {}
     libs = ls.get("libraries") if isinstance(ls.get("libraries"), dict) else {}
     out = {}
     for n, v in libs.items():
-        if str(n).startswith("_") or not isinstance(v, dict) or v.get("section") in (None, ""):
+        if str(n).startswith("_") or n in leave_out or not isinstance(v, dict) or v.get("section") in (None, ""):
             continue
         try:
             srv = arrtool.ls_lib_server(cfg, v)

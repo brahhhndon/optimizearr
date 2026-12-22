@@ -35,7 +35,9 @@ def strike_entries(rep):
 
 
 def strike_when(r, hold, at=None):
-    """when queue cleaning would remove this download, in words"""
+    """when queue cleaning would remove this download, in words (when it did, once that check took it off: APPS-5)"""
+    if r.get("removed") is True:
+        return "removed" + queue_at_words(at)
     if r.get("held"):
         return f"not removed: {str(r['held'])[:200]}"
     if r.get("act"):
@@ -48,7 +50,7 @@ def strike_when(r, hold, at=None):
     if first and now and isinstance(r.get("hours_need"), (int, float)):
         left = float(r["hours_need"]) - (now - first).total_seconds() / 3600
         if left > 0:
-            parts.append(f"{left:.0f} more h" if left >= 1 else "under an hour more")
+            parts.append(f"{int(-(-left // 1))} more h" if left >= 1 else "under an hour more")
     return "after " + " and ".join(parts) if parts else "on the next run that counts it"
 
 
@@ -66,9 +68,11 @@ def _strike_time(ts, now=None):
     return f"<td>{when_rel_html(d.isoformat(timespec='seconds'), nd)}</td>"
 
 
-def render_strike_recent(rep, hold):
-    """Queue: a short Recent strikes card, with View all"""
-    ents = strike_entries(clean_report("queue", rep) if isinstance(rep, dict) else None)
+def render_strike_recent(rep, hold, filtered=False):
+    """Queue: a short Recent strikes card, with View all. A download that check already removed is not in it. filtered:
+    the Queue's filters are on, so View all names no count (the Strikes page lists every one)"""
+    ents = [e for e in strike_entries(clean_report("queue", rep) if isinstance(rep, dict) else None)
+            if not queue_gone(e[1])]
     if not ents:
         return ""
     # the download first: on a phone each row is a card headed by its title, not by a time
@@ -85,7 +89,7 @@ def render_strike_recent(rep, hold):
                   for ts, r, _ in ents[:STRIKES_RECENT])
     return (f"<section id=q-strikes class=strikecard><h2>Recent strikes</h2><p class=mut>A strike is one check that still finds a download stuck.</p><table class=strikes><tr>"
             "<th>download</th><th>reason</th><th class=num>strikes</th><th>last strike</th></tr>"
-            f"{trs}</table><p><a href='/queue/strikes'>View all {plural(len(ents), 'download')} with strikes →"
+            f"{trs}</table><p><a href='/queue/strikes'>View all {'downloads' if filtered else plural(len(ents), 'download')} with strikes →"
             "</a></p></section>")
 
 
@@ -102,14 +106,15 @@ def render_queue_strikes(rep, hold, libs=None):
     if not ents:
         return page("Strikes", intro + all_clear("No strikes.", f"No download has a strike at the last check "
                                                                 f"({when_text(rep.get('at'))})."))
-    trs = []
+    # APPS-5: what is still in the queue first, then what that check already removed, under a heading of its own
+    trs, done = [], []
     nd = local_dt(time.time())
     for ts, r, log in ents:
         times = "".join(f"<li><span class=nw title='{d:%Y-%m-%d %H:%M}'>{_e(short_when(d, nd))}</span> "
                         f"{strike_pill(c)} <span class=mut>strike {n}</span></li>"
                         for t, c, n in log for d in [local_dt(t)] if d)
         qhref = page_url("/queue", q=str(r.get("title") or "")[:100] or None)
-        trs.append(f"<tr><td>{title_link(r.get('title'), r.get('instance'), queue_item(r), libs)}"
+        (done if queue_gone(r) else trs).append(f"<tr><td>{title_link(r.get('title'), r.get('instance'), queue_item(r), libs)}"
                    f" <a class=small href='{_e(qhref)}'>On Queue →</a><br><span class=mut>{_e(r.get('instance'))} · "
                    f"{_e(str(r.get('release') or '')[:200])}</span>"
                    + (f"<details class=slog><summary>{plural(len(log), 'strike')}</summary><ul>{times}</ul></details>"
@@ -117,9 +122,14 @@ def render_queue_strikes(rep, hold, libs=None):
                    f"</td><td>{strike_pill(r.get('category'))}</td>"
                    f"<td class=num>{strike_count_words(r)}</td>{_strike_time(ts)}"
                    f"<td>{_e(strike_when(r, hold, rep.get('at')))}</td></tr>")
+    head = ("<table class=strikes><tr><th>download</th><th>reason</th><th class=num>strikes</th>"
+            "<th>last strike</th><th>removed when</th></tr>")
     return page("Strikes", intro + f"<p class=mut>From the check {when_text(rep.get('at'))}.</p>"
-                "<table class=strikes><tr><th>download</th><th>reason</th><th class=num>strikes</th>"
-                "<th>last strike</th><th>removed when</th></tr>" + "".join(trs) + "</table>")
+                + (head + "".join(trs) + "</table>" if trs else
+                   all_clear("No strikes left.", "Every download with a strike was removed by that check."))
+                + (fold_section("strikes-removed", f"Removed{_e(queue_at_words(rep.get('at')))}",
+                                "<p class=mut>That check took these off the queue.</p>" + head + "".join(done)
+                                + "</table>", count=len(done), open_=not trs) if done else ""))
 
 
 QUEUE_BACK_RX = re.compile(r"^/queue\?(?=[a-z])(q=[A-Za-z0-9%._~-]{1,1200})?(&?lib=[A-Za-z0-9%._~-]{1,100})?"

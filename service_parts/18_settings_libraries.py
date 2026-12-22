@@ -1480,7 +1480,7 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
                 "to log in again. Use it after logging in on a computer that isn't yours.</p>"
                 + post_form("/logout", {}, "Log out everywhere…") + "</section>")
     if auth == "password":
-        out.append("<section><h2>Password</h2><form method=post action='/settings/password'>"
+        out.append("<section id=password><h2>Password</h2><form method=post action='/settings/password'>"
                    f"<label>Current <input type=password name=current autocomplete=current-password required></label> "
                    f"<label>New {pw('new', 'new-password')}</label> <label>Again {pw('again', 'new-password')}"
                    + help_line("A new password logs every other browser out.") + "</label>"
@@ -3149,12 +3149,20 @@ def find_none_words(q, none, some, read=True):
     return f"Nothing about <b>{_e(q)}</b> needs you: {_e(said)}."
 
 
-def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit_at=None):
+def render_find_pages(rows):
+    """Find: the pages and settings that match, above the titles (APPS-4). rows: [(name, href)]"""
+    if not rows:
+        return ""
+    return ("<section class=findpages><h2>Pages and settings</h2><ul class=alist>" + "".join(
+        f"<li><a href='{_e(u)}'>{_e(t)} →</a></li>" for t, u in rows) + "</ul></section>")
+
+
+def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit_at=None, pages_=()):
     """/find: one title across the reports. counts: {page: (label, href, n)} from the pages' own filters; titles:
     (hits, total) from every library the audit read; others: titles the audit doesn't hold that the queue, upgrades,
-    To fix or Wanted name (Service.find_other_titles)"""
+    To fix or Wanted name (Service.find_other_titles); pages_: the pages and settings that match (jump_match)"""
     q = (q or "").strip()[:FIND_Q_MAX]
-    out = []
+    out = [render_find_pages(pages_)]
     if not q:
         return page("Find", "<section class=empty><h2>Find a title</h2><p>Type a movie or series in the box above. "
                             "It looks through every library (the last audit's file list), To fix, the queue, "

@@ -543,7 +543,7 @@ def render_detect_bar(v):
         n = len([a for a in (d or {}).get("apps") or [] if isinstance(a, dict) and a.get("found")]) \
             if isinstance(d, dict) else None
         return ("<p class=help>" + conn_static_line("type each app's address in its card below") + "</p>"
-                + "<div class=findpanel><h3>Suggest from Radarr and Sonarr</h3><p class=help>Reads the download "
+                + "<div class=findpanel id=find-apps><h3>Suggest from Radarr and Sonarr</h3><p class=help>Reads the download "
                 "clients and connections your Radarr and Sonarr already have (the address only: never a user name or "
                 "password) and asks each one who it is. A suggestion shows on its card below.</p>"
                 + (f"<p class=help><b>{_e(plural(n, 'suggestion'))}</b> <span class=mut>· {when_text(d.get('at'))}"
@@ -554,11 +554,11 @@ def render_detect_bar(v):
                 + f"<a class=btn href='/settings?tab=integrations&amp;detect="
                 f"{'1' if n is None else 'fresh'}'>{'Suggest addresses' if n is None else 'Suggest again'}</a></div>")
     if v.get("detect_error"):
-        return (f"<div class=findpanel><h3>Look for apps on this server</h3><p class=warn>Looking for apps failed: "
+        return (f"<div class=findpanel id=find-apps><h3>Look for apps on this server</h3><p class=warn>Looking for apps failed: "
                 f"{_e(friendly_error(v['detect_error']))}"
                 "</p><a class=btn href='/settings?tab=integrations&amp;detect=1'>Look again</a></div>")
     if not isinstance(d, dict):
-        return ("<div class=findpanel><h3>Look for apps on this server</h3><p class=help>Finds qBittorrent, "
+        return ("<div class=findpanel id=find-apps><h3>Look for apps on this server</h3><p class=help>Finds qBittorrent, "
                 "Transmission, Deluge, rTorrent, SABnzbd, NZBGet, Plex, Jellyfin, Emby, Tautulli, Seerr and Bazarr "
                 "by their folder in the appdata share and their usual port (or the address an app's download client "
                 "names), and other apps that share their work (Byparr or FlareSolverr, Recyclarr, Configarr, "
@@ -566,7 +566,7 @@ def render_detect_bar(v):
                 "key or login is sent, and no file in their folders is opened."
                 "</p><a class=btn href='/settings?tab=integrations&amp;detect=1'>Look for apps</a></div>")
     if d.get("error"):
-        return (f"<div class=findpanel><h3>Look for apps on this server</h3><p class=warn>Looking for apps failed: "
+        return (f"<div class=findpanel id=find-apps><h3>Look for apps on this server</h3><p class=warn>Looking for apps failed: "
                 f"{_e(d['error'])}</p><a class=btn "
                 "href='/settings?tab=integrations&amp;detect=fresh'>Look again</a></div>")
     apps = [a for a in d.get("apps") or [] if isinstance(a, dict)]
@@ -611,7 +611,7 @@ def render_detect_bar(v):
             + (f", and {len(answered) - 12} more" if len(answered) > 12 else "")
             + ". <span class=mut>" + ("Its card" if len(answered) == 1 else "Each card")
             + " below has Use this address.</span></p>")
-    return ("<div class=findpanel><h3>Look for apps on this server</h3>" + nohost + "<p class=help><b>" +
+    return ("<div class=findpanel id=find-apps><h3>Look for apps on this server</h3>" + nohost + "<p class=help><b>" +
             _e(plural(len(answered), "app") + " found, not set up yet" if answered else
                "No app folder found" if nohost and not hint and not silent else "No new app answered" if silent
                else "Nothing new found") +
@@ -716,7 +716,7 @@ def render_integration_forms(v, rules=False):
              Html("Leaving Soon: the collection's name, its grace period and what happens after it, and for each "
                   "library its media server (Plex, Jellyfin or Emby), its library there and the rules that put a "
                   "title in. Exclusions and the other rules are set in the config file: "
-                  "<a href='/leaving-soon'>Leaving Soon</a> lists them per library."),
+                  "<a href='/leaving-soon'>Leaving Soon</a> lists them per library once a library has rules."),
              "Files and checks: the Quarantine buttons' limits, and the limits of the integrity scan, the deleted "
              "file check, the Apps check, the watch audit and the subtitle check."],
             ["Queue removals and Leaving Soon's deleting each have their own button and danger confirm.",
@@ -772,7 +772,7 @@ def render_integration_forms(v, rules=False):
                                          check=(v.get("client_checks") or {}).get(name),
                                          arr_libs=v.get("arr_libs"), checks=v.get("client_checks"),
                                          libs=v.get("ms_libraries"), datefix=v.get("ms_datefix"),
-                                         ls_used=ms_ls_used(blocks, name) if name in MS_SECTION_CARDS else None,
+                                         ls_used=ms_ls_used(blocks, name, leave_out=v.get("ls_stray") or ()) if name in MS_SECTION_CARDS else None,
                                          folders=v.get("folder_sug"), arr_roots=v.get("arr_roots")))
             # live review (system-19): the apps you run first, as full cards; the ones not set up (nothing saved,
             # nothing found on this server) fold into one short "Add another" row under them

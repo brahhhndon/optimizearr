@@ -1234,7 +1234,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if text:
                 qq = {"q": text}
                 qr, ur, mm = svc.report("queue"), svc.report("upgrades"), svc.mismatches()
-                n = len(filter_queue(qr, qq)[0]["rows"]) if isinstance(qr, dict) else 0
+                # its healthy and delayed downloads too: the Queue's filter finds them (APPS-1)
+                qf = filter_queue(qr, qq)[0] if isinstance(qr, dict) else {}
+                n = sum(len(qf.get(k) or []) for k in ("rows", "normal", "delayed"))
                 counts.append(("Queue", f"/queue?q={urllib.parse.quote(text)}", n))
                 n = sum(len(r.get("flagged") or []) for r in filter_upgrades(ur, qq)[0]["instances"].values()) \
                     if isinstance(ur, dict) else 0
@@ -1247,9 +1249,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             others = svc.find_other_titles(text, {(t["lib"], t["item"]) for t in titles[0]} |
                                            {(t["lib"], find_name_key(t["title"])) for t in titles[0]},
                                            items=fix) if text else None
-            body = render_find(text, fix, counts, svc.libs(), titles, others, svc.audit_at())
             # R17-4: a page's own name typed in the box ("queue", "to fix", "settings"): that page first
             hit = find_page_match(text)
+            body = render_find(text, fix, counts, svc.libs(), titles, others, svc.audit_at(),
+                               [x for x in jump_match(text) if not hit or x[1] != hit[0]])
             if hit:
                 body = body.replace("<div class=content>", "<div class=content><p class='pans findpage'>Did you mean: "
                                     f"<a href='{_e(hit[0])}'>{_e(hit[1])} →</a></p>", 1)
@@ -1352,18 +1355,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # each library with its address in the arr (the Apps check's), for a row's Open in Radarr ↗
                 ui_ = self.service.arr_links()
                 libs_ = {n: dict(v, ui=(ui_.get(n) or {}).get("ui") or "") for n, v in self.service.libs().items()}
-                body = render_queue(rep, self.service.queue_apply_hold(), self.service.queue_clean_command(), bar,
+                good_, bl_, rg_ = filter_queue_reports(self.service.report("blocklist"), self.service.report("regret"), q)
+                hold_, filt_ = self.service.queue_apply_hold(), queue_filter_on(q)
+                # a filter that leaves a report out leaves its "no report yet" line out too
+                gone_ = filt_ and bool(q.get("q") or q.get("kind") or q.get("proto"))
+                body = render_queue(rep, hold_, self.service.queue_clean_command(), bar,
                                     self.service.import_as_command, libs_,
                                     self.service.flash.get(q.get("msg", ""), ""),
                                     self.service.flash.get(q.get("error", ""), ""), q,
                                     self.service.queue_marks((rep or {}).get("at") if isinstance(rep, dict) else None),
-                                    self.service.report("blocklist"), self.service.client_setup(),
+                                    good_, self.service.client_setup(),
                                     self.service.queue_bulk_off(), self.service.private_trackers_note(),
-                                    extra=render_strike_recent(rep, self.service.queue_apply_hold())
-                                    + render_blocklist_report(self.service.report("blocklist"),
-                                                                  self.service.job_brief("blocklist-report"))
-                                    + render_removal_regret(self.service.report("regret"),
-                                                            self.service.job_brief("removal-regret")))
+                                    extra=render_strike_recent(rep, hold_, filt_)
+                                    + ("" if gone_ else render_blocklist_report(
+                                        bl_, self.service.job_brief("blocklist-report"))
+                                       + render_removal_regret(rg_, self.service.job_brief("removal-regret"),
+                                                               removing=hold_ is None)))
             elif kind == "upgrades":
                 rep, bar = filter_upgrades(rep, q) if isinstance(rep, dict) else (rep, "")
                 bar = rem + bar
@@ -3309,8 +3316,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         def multi(k):
             return [v for k_, v in got if k_ == k]
-        if path == RECOMMEND_POST and f.get("op") != "recheck" and svc.report_only_on():
-            # Report only: Apply the ticked… changes apps and the config; Check my setup again only reads
+        if path == RECOMMEND_POST and f.get("op") not in ("recheck", "offer") and svc.report_only_on():
+            # Report only: Apply the ticked… changes apps and the config; Check my setup again only reads, and Offer it
+            # again only takes a line out of this page's own ledger
             return self._refused_page(409, REPORT_ONLY_REFUSAL, back="/settings?tab=general#report-only")
         try:
             if path == RECOMMEND_POST and f.get("op") == "recheck":
@@ -3332,6 +3340,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._send(200, json.dumps({"ok": True, "message": msg}), "application/json")
                 return self._send(303, "ok", extra={"Location": flash_to(RECOMMEND_PATH + "?new=1", "msg",
                                                                          svc.flash_error(msg))})
+            if path == RECOMMEND_POST and f.get("op") == "offer":
+                if sorted(k for k, _v in got) != ["id", "op"]:          # exactly these two, once each
+                    raise ValueError(STALE_FORM)
+                what = decisions_reoffer(svc.state_dir, f["id"], svc.clock())
+                still = any(r["id"] == f["id"] for r in recommend_open(svc))
+                msg = f"Offered again: {what or f['id']}." + (
+                    "" if still else " There is nothing to change for it at the moment; it shows when there is.")
+                if not html_:
+                    return self._send(200, json.dumps({"ok": True, "message": msg}), "application/json")
+                return self._send(303, "ok", extra={"Location": flash_to(RECOMMEND_PATH, "msg", svc.flash_error(msg))})
             if not svc.auth_on():
                 raise ValueError("Set a page password on Settings first: these buttons reach Radarr and Sonarr")
             if path == APPS_BULK_POST:

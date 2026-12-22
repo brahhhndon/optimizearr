@@ -1567,7 +1567,7 @@ def filter_queue(rep, q):
     keep = [r for r in rows if q.get("kind") != "delayed" and (not q.get("lib") or r.get("instance") == q["lib"]) and
             (not q.get("kind") or r.get("category") == q["kind"]) and
             (not q.get("proto") or r.get("protocol") == q["proto"]) and
-            _match(q.get("q"), r.get("title"), r.get("detail"), r.get("downloadId"), r.get("indexer"))]
+            _match(q.get("q"), r.get("title"), r.get("release"), r.get("detail"), r.get("downloadId"), r.get("indexer"))]
     # the pills pick the protocol (the category is the filter's own drop-down); each keeps the text, library and
     # category already chosen
     proto = q.get("proto") if q.get("proto") in ("usenet", "torrent") else ""
@@ -1582,9 +1582,63 @@ def filter_queue(rep, q):
           (not q.get("proto") or r.get("protocol") == q["proto"]) and
           _match(q.get("q"), r.get("title"), r.get("release"), r.get("downloadId"))] \
         if isinstance(rep.get("delayed"), list) else rep.get("delayed")
+    # APPS-1: the other lists take the same text, library and protocol. A list a filter can't narrow (a grab loop has no
+    # protocol, qBittorrent's own torrents no library, none of them a category) is left out while that filter is on,
+    # never shown whole as if it matched
+    kind, lib, prot = q.get("kind"), q.get("lib"), q.get("proto")
+
+    def some(key, ok, *fields):
+        v = rep.get(key)
+        if not isinstance(v, list):
+            return v
+        return [r for r in v if isinstance(r, dict) and _match(q.get("q"), *[
+            " ".join(_strs(r.get(f))) if isinstance(r.get(f), list) else r.get(f) for f in fields])] if ok else []
+    more = {
+        "normal": [r for r in some("normal", not kind, "title", "release") or [] if (not lib or r.get("instance") == lib)
+                   and (not prot or r.get("protocol") == prot)],
+        "grab_loops": [r for r in some("grab_loops", not kind and not prot, "title", "releases") or []
+                       if not lib or r.get("instance") == lib],
+        "arr_only": [r for r in some("arr_only", not kind and prot != "usenet", "name", "title", "downloadId") or []
+                     if not lib or r.get("instance") == lib],
+        "qb_only": some("qb_only", not kind and not lib and prot != "usenet", "name", "category") or [],
+        "tracker_errors": some("tracker_errors", not kind and not lib and prot != "usenet", "name", "message") or []}
     # the run's own counts, of every row: a filter hides rows, it doesn't change what the run did (1.1.3, A7)
-    return dict(rep, rows=keep, delayed=dl, run_counts=queue_run_counts(rows)), queue_filter_fold(
+    return dict(rep, rows=keep, delayed=dl, run_counts=queue_run_counts(rows),
+                flagged=sum(1 for r in rows if r.get("act") and not r.get("removed")), **more), queue_filter_fold(
         q, pills + filter_bar("/queue", q, libs, kinds, "category", {"proto": proto}))
+
+
+def queue_filter_on(q):
+    """is one of Queue's filters on (its text, library, category or protocol)?"""
+    return any((q or {}).get(k) for k in ("q", "lib", "kind", "proto"))
+
+
+def filter_queue_reports(blocked, regret, q):
+    """Queue's weekly reports under the page's filters (APPS-1) -> (the good releases blocked for stalling, the
+    blocklist by reason, the removals report). A library narrows all three. The text narrows the good releases; the
+    other two count by reason and by indexer, so a text, category or protocol filter leaves them out (None)"""
+    if not queue_filter_on(q):
+        return blocked, blocked, regret
+
+    def lib_only(rep):
+        inst = rep.get("instances") if isinstance(rep, dict) else None
+        if not q.get("lib") or not isinstance(inst, dict):
+            return rep
+        out = dict(rep, instances={k: v for k, v in inst.items() if k == q["lib"]})
+        if "removals" in rep:              # the report's own total is of every library
+            v = out["instances"].get(q["lib"])
+            out["removals"] = len(v["rows"]) if isinstance(v, dict) and isinstance(v.get("rows"), list) else 0
+        return out
+    good = lib_only(blocked)
+    if q.get("kind") or q.get("proto") == "usenet":          # they are stalled torrents, in no category
+        good = None
+    elif q.get("q") and isinstance(good, dict) and isinstance(good.get("instances"), dict):
+        good = dict(good, instances={k: dict(v, stalled_good_tier=[
+            x for x in v.get("stalled_good_tier") or [] if isinstance(x, dict) and _match(
+                q["q"], x.get("title"), x.get("release"))]) for k, v in good["instances"].items() if isinstance(v, dict)})
+    if q.get("q") or q.get("kind") or q.get("proto"):
+        return good, None, None
+    return good, lib_only(blocked), lib_only(regret)
 
 
 def queue_filter_fold(q, inner):
@@ -2115,6 +2169,7 @@ JUMP_WORDS = {
     "/system/tasks": "jobs run now tasks", "/system/logs": "logs log output",
     "/system/about": "about support bundle version update", "/queue/strikes": "strikes stalled",
     "/activity": "history activity log what changed", "/help": "help keys docs",
+    "/settings?tab=keys": "api key token secret", "/settings?tab=import": "import from another tool decluttarr config file",
 }
 # Settings places pages already link to: (label, its fixed address, the words an owner may type)
 JUMP_SETTINGS = (
@@ -2130,21 +2185,59 @@ JUMP_SETTINGS = (
     ("Folders", "/settings?tab=general#folders", "path map"),
     ("Quarantine", "/settings?tab=general#quarantine", "expire days"),
     ("Page width", "/settings?tab=general#page-width", "full width wide"),
-    ("Queue cleaning rules", "/settings?tab=rules&open=queue_clean#int-queue_clean", "strikes stalled remove"),
-    ("Leaving Soon rules", "/settings?tab=rules&open=leaving_soon#int-leaving_soon", "grace delete"),
     ("Keep it fixed", "/settings?tab=rules&open=keep_fixed#int-keep_fixed", "fixed"),
-    ("Notification targets", "/settings?tab=notifications#notify-targets", "discord email notify"),
+    ("Notification targets", "/settings?tab=notifications#notify-targets",
+     "add a discord telegram ntfy gotify pushover slack apprise matrix email webhook notify alerts phone"),
     ("Webhooks", "/settings?tab=integrations#webhooks", "webhook"),
-    ("Plex", "/settings?tab=integrations&open=plex#int-plex", "plex token"),
-    ("Jellyfin", "/settings?tab=integrations&open=jellyfin#int-jellyfin", "jellyfin"),
-    ("Emby", "/settings?tab=integrations&open=emby#int-emby", "emby"),
-    ("Bazarr", "/settings?tab=integrations&open=bazarr#int-bazarr", "subtitles"),
-    ("Prowlarr", "/settings?tab=integrations&open=prowlarr#int-prowlarr", "indexers"),
-    ("Viewer", "/settings?tab=login#viewer", "read only viewer token"),
+    ("Viewer login", "/settings?tab=login#viewer", "read only viewer token"),
     ("Sessions", "/settings?tab=login#sessions", "log out"),
-    ("Read only libraries", "/settings?tab=libraries#ro-exceptions", "protect"),
-    ("Add a library", "/settings?tab=libraries#find", "new library instance"),
+    ("Read only libraries", "/settings?tab=libraries#ro-exceptions", "protect what may still reach them"),
+    ("Add or remove a library", "/settings?tab=libraries#find", "new library instance find libraries on this server add one by hand"),
+    # APPS-4: every other card and named fold. The Integrations and Rules cards join from their own lists (jump_cards);
+    # tests/test_fix113b_apps.py reads every tab and fails when a card's name finds nothing here
+    ("Theme", "/settings?tab=general#theme", "dark light auto colors"),
+    ("Update check and host names", "/settings?tab=general#general-card",
+     "general advanced new release other web addresses for this page reverse proxy"),
+    ("Password", "/settings?tab=login#password", "change page password"),
+    ("Forgot the password", "/settings?tab=login#lost-password", "lost reset forgot it"),
+    ("When and how", "/settings?tab=notifications#when-how",
+     "notifications quiet hours digest daily weekly status page address links"),
+    ("What gets sent", "/settings?tab=notifications#what-sent", "alerts events"),
+    ("Notification preview", "/settings?tab=notifications#notify-preview",
+     "show what a target would get daily digest weekly report"),
+    ("Delivery log", "/settings?tab=notifications#notify-log", "notifications sent failed"),
+    ("Muted alerts", "/settings?tab=notifications#mutes", "unmute hide"),
+    ("Time zone", "/settings?tab=schedule#tz", "tz timezone times are in utc clock set your"),
+    ("Look for apps on this server", "/settings?tab=integrations#find-apps",
+     "find detect suggest from radarr and sonarr"),
+    ("Cloudflare cache", "/settings?tab=integrations#cloudflare", "byparr flaresolverr solver cookies"),
+    ("Private trackers", "/settings?tab=rules&open=queue_clean#queue_clean-keep_in_client_indexers",
+     "keep seeding ratio"),
+    ("Leaving Soon libraries", "/settings?tab=rules&open=leaving_soon#ls-libraries", "collection server"),
+    ("Torrent jobs", "/settings?tab=rules#int-torrent_jobs", "tag space pause category moves on or off"),
+    ("Mover pause", "/settings?tab=rules&open=mover_pause#mover-pause", "unraid torrents stop"),
+    ("Ignored downloads", "/settings?tab=rules&open=ignored_downloads#ignored-downloads", "skip leave alone"),
+    ("Saved keys nothing uses", "/settings?tab=keys#unused-keys", "unused old key delete"),
 )
+# what an owner may type for an Integrations or Rules card besides its name and its group's name
+JUMP_CARD_WORDS = {
+    "qbit": "torrent", "transmission": "torrent", "deluge": "torrent", "rtorrent": "torrent rutorrent",
+    "sab": "usenet sab", "nzbget": "usenet", "plex": "token recently added dates", "jellyfin": "api key",
+    "emby": "api key", "tautulli": "watch history", "seerr": "requests", "bazarr": "subtitles",
+    "prowlarr": "indexers", "queue_clean": "strikes stalled remove stuck", "leaving_soon": "grace delete collection",
+    "quarantine": "files cap", "integrity_scan": "corrupt ffprobe", "detect_deletions": "missing refresh",
+    "fleet": "drop in files", "watch_audit": "unwatched rewatched", "sub_audit": "languages",
+}
+
+
+def jump_cards():
+    """every Integrations and Rules card as a Settings place: (its name, its address with it open, the words for it).
+    From the lists those tabs are drawn from, so a new card is found by its name without a line here"""
+    return [(INTEGRATION_EDITORS[b][0], f"/settings?tab={'rules' if g in RULES_GROUPS else 'integrations'}"
+             f"&open={b}#int-{b}", f"{JUMP_CARD_WORDS.get(b, '')} {g.lower()}".strip())
+            for g, blocks in INTEGRATION_GROUPS for b in blocks]
+
+
 _JUMP_CACHE = {}
 
 
@@ -2170,7 +2263,7 @@ def jump_index():
     add("Help", "/help")
     for k, t in SETTINGS_TABS:
         add(f"Settings › {t}", f"/settings?tab={k}", "settings")
-    for t, u, w in JUMP_SETTINGS:
+    for t, u, w in JUMP_SETTINGS + tuple(jump_cards()):
         add(f"Settings › {t}", u, w)
     d = tiers_data()
     ranks = []
@@ -2187,6 +2280,39 @@ def jump_index():
                     key=str.lower)
     return {"p": out, "j": [[n, job_label(n)[0]] for n in JOB_ORDER if schedule_job_known(n)], "g": " ".join(groups),
             "r": ranks}
+
+
+def jump_words(s):
+    """a text's words as the page script splits them (power-calc.mjs words): no accents, lower case, letters and digits"""
+    t = "".join(c for c in unicodedata.normalize("NFKD", str(s or "")) if not unicodedata.combining(c)).lower()
+    return re.findall(r"[^\W_]+", t)
+
+
+def jump_match(q, most=6):
+    """APPS-4: the pages, Settings places and Schedule rows that match what was typed, best first -> [(name, href)].
+    Find lists them as the jump box does (matchEntries): the name starts with it, then each typed word starts one of
+    the name's words, then of the name's and its keywords'. A word under 3 letters must be a whole word"""
+    w = jump_words(q)
+    if not w or len(str(q)) > 60:
+        return []
+    try:
+        ix = jump_index()
+    except Exception:                    # noqa: BLE001  no index: Find answers with titles only
+        return []
+    rows = [tuple(x) for x in ix["p"]] + [(f"Settings › Schedule › {t}", schedule_url(j), f"{j} job when runs")
+                                          for j, t in ix["j"]]
+
+    def hit(x, names):
+        return any(n == x if len(x) < 3 else n.startswith(x) for n in names)
+    joined, got = " ".join(w), []
+    for i, (label, href, more) in enumerate(rows):
+        name, tail = jump_words(label), " ".join(jump_words(label.split("›")[-1]))
+        starts = " ".join(name).startswith(joined) or tail.startswith(joined)
+        rank = 0 if starts and all(hit(x, name) for x in w) else 1 if all(hit(x, name) for x in w) else \
+            2 if all(hit(x, name + jump_words(more)) for x in w) else None
+        if rank is not None:
+            got.append((rank, i, label, href))
+    return [(label, href) for _r, _i, label, href in sorted(got)[:most]]
 
 
 JUMP_PATH = "/ui/api/jump"

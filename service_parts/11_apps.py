@@ -873,7 +873,7 @@ ACT_WAIT_NAMES.update({"apps-bulk-preview": "Apply to all", "apps-bulk": "Apply 
 DECISIONS_FILE = "decisions.json"
 DECISION_STATES = ("accepted", "declined", "custom", "auto")
 LEDGER_WORDS = {"accepted": "accepted", "declined": "declined", "custom": "your own value kept",
-                  "auto": "applied automatically"}
+                  "auto": "applied automatically", "offered": "offered again"}
 DECISIONS_LOG_KEEP = 500
 DECISION_ID_RX = re.compile(r"^[a-z]{1,12}:[a-z0-9:._-]{1,100}\Z")
 DECISIONS_LOCK = threading.Lock()
@@ -944,6 +944,26 @@ def decisions_record(state_dir, entries, now, via="page"):
         led["log"] = led["log"][-DECISIONS_LOG_KEEP:]
         _decisions_write(state_dir, led)
     return n
+
+
+def decisions_reoffer(state_dir, rid, now):
+    """Recommended setup's Offer it again: takes one declined recommendation out of the ledger's items, so the page
+    offers it again while it still applies, with a line in the ledger's log. Only a row that is declined now, only this
+    file, never an app. -> its words"""
+    at = iso(now) if isinstance(now, datetime.datetime) else str(now)
+    with DECISIONS_LOCK:
+        led, ok = decisions_read(state_dir)
+        if not ok:
+            raise ValueError(DECISIONS_BAD)
+        it = led["items"].get(rid) if DECISION_ID_RX.match(str(rid)) else None
+        if not isinstance(it, dict) or it.get("state") != "declined":
+            raise ValueError("that one isn't declined any more: nothing was changed")
+        del led["items"][rid]
+        led["log"].append({"at": at, "id": rid, "state": "offered", "fp": str(it.get("fp") or ""),
+                           "what": str(it.get("what") or ""), "via": "page"})
+        led["log"] = led["log"][-DECISIONS_LOG_KEEP:]
+        _decisions_write(state_dir, led)
+    return str(it.get("what") or "")
 
 
 def decisions_mark_seen(state_dir, recs, now):
@@ -1057,12 +1077,17 @@ def apps_bulk_groups(rep, libs):
     return out
 
 
+# the app names a sentence may start with: never lower case (APPS-8)
+KEEP_CAPITAL_RX = re.compile(r"(?:Radarr|Sonarr|Prowlarr|Lidarr|Plex|Jellyfin|Emby|Optimizearr|Unraid|Usenet|Deluge|"
+                             r"Transmission|Tautulli|Bazarr|Seerr)\b")
+
+
 def after_colon(t):
     """a sentence put after a colon: its first letter lower case ("Turn it on: a release …"), unless the first word
-    is a name or short for one (a capital or a digit after it: "SABnzbd", "HDR10")"""
+    is a name (KEEP_CAPITAL: "Radarr/Sonarr") or short for one (a capital or a digit after it: "SABnzbd", "HDR10")"""
     t = str(t or "")
     w = t.split(" ", 1)[0]
-    if len(w) > 1 and (w[1:2].isupper() or w[1:2].isdigit()):
+    if len(w) > 1 and (w[1:2].isupper() or w[1:2].isdigit()) or KEEP_CAPITAL_RX.match(w):
         return t
     return t[:1].lower() + t[1:]
 
@@ -1207,7 +1232,7 @@ def apps_bulk_confirm(p):
                 arrtool.prowlarr_synced(r.get("name")) for x in todo for r in x["rows"]) else ""))
     if spec:
         does, keeps = FIX_WHAT[do]
-        does = ("Each ticked library in turn, through its own fix button's check: " + does[0].lower() + does[1:])
+        does = ("Each ticked library in turn, through its own fix button's check: " + after_colon(does))
         undo = (f"Apps → {FIX_CHANGED_LINK} has an Undo for each library, and the result page an "
                 f"{_e(APPS_BULK_UNDO_ALL)} that puts every library back.")
     else:
@@ -1665,8 +1690,10 @@ def render_recommended(recs, led, new_only=False, note="", err="", now=None):
         open_ = [r for r in open_ if seen.get(r["id"]) != r["fp"] and not pend.get(r["id"])]
     out = [flash_html(note, err)]
     intro = ("<p class=mut>What Optimizearr would change, worked out from what it last read. Tick what you want, "
-             "untick what you don't, then Apply: it asks first and lists every change. What you untick is remembered "
-             "as declined and isn't offered again unless what it depends on changes. Nothing here runs on its own.</p>")
+             "untick what you don't, then Apply: it asks first and lists every change. A ticked row you untick is "
+             "remembered as declined and isn't offered again unless what it depends on changes. A row that starts "
+             "unticked stays offered until you tick its <b>Don't suggest this again</b>. Nothing here runs on its "
+             "own.</p>")
     when = (led or {}).get("checked_at")
     out.append(intro + (f"<p class=mut>Last checked {when_text(when, now)}"
                         + (" · showing only what's new since then: <a href='/setup/recommended'>show everything "
@@ -1688,7 +1715,10 @@ def render_recommended(recs, led, new_only=False, note="", err="", now=None):
             trs = []
             for r in rows:
                 new = (" <span class='pill p-warn'>new</span>" if when and seen.get(r["id"]) != r["fp"] else "")
-                shown = f"<input type=hidden form=recf name=shown value='{_e(r['id'])}'>"
+                # APPS-2: only a row that starts ticked says no by being unticked; the others have their own box
+                shown = f"<input type=hidden form=recf name=shown value='{_e(r['id'])}'>" if r["ticked"] else \
+                    (f"<label class='tick mut'><input type=checkbox form=recf name=quiet value='{_e(r['id'])}'> "
+                     "Don't suggest this again</label>")
                 if pend.get(r["id"]):
                     cell = (f"<b>{_e(r['title'])}</b> <span class='pill p-ok'>applied</span><div class=mut>Applied "
                             f"{when_text(pend[r['id']], now)}: the next check confirms it, then this row goes.</div>")
@@ -1716,7 +1746,27 @@ def render_recommended(recs, led, new_only=False, note="", err="", now=None):
         out.append(f"<section><div class=acts>{btn} {recheck}</div><p class=mut>Apply asks first. Each change goes "
                    "through the same check as its own button or Settings save, and is recorded in the Activity "
                    "log.</p></section>")
+    out.append(render_recommend_declined(recs, led, now))
     return page("Recommended setup", "".join(out), current=RECOMMEND_PATH)
+
+
+def render_recommend_declined(recs, led, now=None):
+    """Recommended setup: what the owner declined, folded, each with Offer it again (APPS-2). One whose inputs changed
+    since is offered above already, so it isn't listed"""
+    cur = {r["id"]: r["fp"] for r in recs}
+    rows = [(k, v) for k, v in ((led or {}).get("items") or {}).items() if v.get("state") == "declined"
+            and DECISION_ID_RX.match(k) and cur.get(k, v.get("fp")) == v.get("fp")]
+    if not rows:
+        return ""
+    rows.sort(key=lambda kv: str(kv[1].get("at") or ""), reverse=True)
+    return fold_section("rec-declined", "Declined", (
+        "<p class=mut>You said no to these, so they aren't offered. Offer it again puts one back in the list above, "
+        "not applied. It changes nothing in an app.</p><table class=rect>" + "".join(
+            f"<tr><td><b>{_e(v.get('what') or k)}</b><div class=mut>Declined {when_text(v.get('at'), now)}."
+            + ("" if k in cur else " Nothing to change for it at the moment.") + "</div>"
+            f"<form method=post action='{RECOMMEND_POST}'><input type=hidden name=op value=offer>"
+            f"<input type=hidden name=id value='{_e(k)}'><button class='small sec'>Offer it again</button></form></td></tr>"
+            for k, v in rows) + "</table>"), count=len(rows), open_=False)
 
 
 def recommend_pick(svc, picks, declined):
