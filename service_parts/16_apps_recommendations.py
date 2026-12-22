@@ -186,7 +186,7 @@ def rec_last(queue_rep):
 
 
 def rec_seen_words(wid, by_lib, days=7, last=None, now=None):
-    """one warning's evidence in words: "seen now: 5 grabs in binhex-sonarr, 3 in binhex-radarr (last 7 days)" when it
+    """one warning's evidence in words: "seen now: 5 grabs in sonarr, 3 in radarr (last 7 days)" when it
     happened in the last day; else when it last happened (last: rec_last's) and when it drops off. No time known:
     only that it is from the last days"""
     libs = sorted(by_lib.items(), key=lambda kv: (-kv[1], kv[0]))[:4]
