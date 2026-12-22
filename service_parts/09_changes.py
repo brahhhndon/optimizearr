@@ -289,7 +289,7 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
         run, earlier = apply_log_runs(ap.get("log"))
         # 1.1.2 (overnight review 5): the Apply's own result first (it went through), then why its plan is out of
         # date now, so the card says OK without opening What Apply printed
-        said = ("Every change was made and read back." if APPLY_WORDS[0][0].match(str(ap.get("summary") or "").strip())
+        said = ("Every change was made and read back." if APPLY_WORDS[1][0].match(str(ap.get("summary") or "").strip())
                 else re.sub(r"^Apply failed:\s*", "", apply_words(ap.get("summary")), flags=re.I).strip())
         vrc = ap.get("verify_rc")
         chk = ("" if vrc is None else " The config check right after it <span class='pill p-ok'>passed</span>."

@@ -336,22 +336,17 @@ class OnlyRadarr(NewUser):
         mutate(cfg)
         return what
 
-    def test_the_example_lets_go_of_a_library(self):
-        c = self.example()
-        self.assertEqual(S.config_refs(c, "sonarr"), [])
-        self.remove(c)
-        self.assertEqual(list(c["instances"]), ["radarr"])
-
     def test_remove_takes_it_out_of_a_leaving_soon_that_is_off(self):
-        c = self.example()                          # what 1.1.2 and before wrote at the first start
-        c["leaving_soon"]["libraries"] = c["leaving_soon"].pop("_libraries_example")
+        c = self.example()                          # what the first start writes
+        self.assertIn("sonarr", c["leaving_soon"]["libraries"])
         self.assertEqual(S.config_refs_where(c, "sonarr", removing=True), [])
         self.remove(c)
         self.assertEqual(list(c["leaving_soon"]["libraries"]), ["radarr"])
+        self.assertEqual(list(c["instances"]), ["radarr"])
 
     def test_a_leaving_soon_that_is_on_still_refuses(self):
         c = self.example()
-        c["leaving_soon"].update(enabled=True, libraries=c["leaving_soon"].pop("_libraries_example"))
+        c["leaving_soon"]["enabled"] = True
         with self.assertRaisesRegex(ValueError, "Leaving Soon"):
             self.remove(c)
         self.assertIn("sonarr", c["instances"])

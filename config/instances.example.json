@@ -352,8 +352,7 @@
   "warn_days": 3,
   "unmonitor": true,
   "delete": {"enabled": false},
-  "libraries": {},
-  "_libraries_example": {
+  "libraries": {
    "radarr": {
     "section": "Movies",
     "watched_more_than_days": 730,
