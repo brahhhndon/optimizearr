@@ -5539,7 +5539,7 @@ class Service:
         """(under the tick's lock) move due re-checks into the queue, once each, as Run now does: a job running now
         waits for its next turn (that run started before the fix), one already queued needs nothing more"""
         changed = False
-        for n, due in list(self.recheck_due.items()):
+        for n, due in sorted(self.recheck_due.items(), key=lambda kv: kv[1]):      # the first due runs first
             if now < due or self.running == n:
                 continue
             del self.recheck_due[n]
@@ -5799,13 +5799,15 @@ class Service:
         return run_all_words(queued, skipped)
 
     def queue_after_update(self, now=None):
-        """after an update: every read-only report from before it runs again by itself, a minute apart (the first a
-        minute after the start), so a week after an update no page shows the old version's findings"""
+        """after an update: every read-only report from before it runs again by itself, once, a minute apart (the first
+        a minute after the start), so a week after an update no page shows the old version's findings. In RUN_NOW's
+        order whatever was due before: the audit reads the file list the upgrade report then judges by"""
         now = now or self.clock()
         with self.lock:
             olds = [n for n in RUN_NOW if self._recheck_on(n) and self.result_is_old(n)]
             for i, n in enumerate(olds):
-                self.recheck_due.setdefault(n, now + datetime.timedelta(seconds=UPDATE_STAGGER * (i + 1)))
+                self.recheck_due[n] = now + datetime.timedelta(seconds=UPDATE_STAGGER * (i + 1))
+                self.recheck_only.pop(n, None)               # every library
         if olds:
             self._recheck_save()
             self.log("service").write(f"{now:%m-%d %H:%M} updated: {', '.join(olds)} run again, a minute apart\n")
