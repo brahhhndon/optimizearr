@@ -1397,6 +1397,7 @@ def render_storage(d, q, note="", err="", disk=None, remembered=""):
     # the page starts with its tabs like every other hub, Disk space sits in Space hogs (the view
     # it is about), and the browser tab names the view
     return page("Storage", flash_html(note, err) + remembered_lib_html("/storage", remembered) + bar
+                + (folders_note("/storage?view=" + view) if view in ("hogs", "copies") else "")
                 + (storage_disk_strip(disk, d.get("libs")) if disk and view == "hogs" else "") + body,
                 current="/storage", doc_title=f"{STORAGE_VIEWS[view]} · Storage")
 
@@ -1431,8 +1432,8 @@ SWEEP_LANE_WHAT = {
     "language": "files whose name marks the wrong audio language, so a right-language copy scores higher",
     "hdr": "4K files with Dolby Vision and no HDR10 fallback, SDR or generated HDR, where the profile scores a "
            "clean HDR copy higher",
-    "badfile": "files the import check found broken, where Radarr/Sonarr would take another copy. One that comes back "
-               "the same, or after 2 empty searches, rests 90 days and is listed for Replace file…"}
+    "badfile": "files the import check found broken. One that comes back the same, or after 2 empty searches, "
+               "rests 90 days and is listed for Replace file…"}
 SWEEP_FIX_LANES = ("language", "hdr", "badfile")
 SWEEP_LANE_OFF = "off until you set a daily limit"
 
@@ -1590,7 +1591,9 @@ def loop_chain_pick(r):
             # F3-05: the title's file now, scored from the audit's file snapshot (the report's now_score)
             "now_score": _score_int(r.get("now_score")), "now_file": str(r.get("now_file") or "")[:300],
             # R2-E (S07-02): the replaced copy scored by the same rules as now_score (flagged_old_now_score)
-            "old_now_score": _score_int(c.get("old_now_score"))}
+            "old_now_score": _score_int(c.get("old_now_score")),
+            # 1.1.3 (A-01): when a newer audit found no file for this title any more
+            "gone_at": str(r.get("gone_at") or "")[:40]}
 
 
 def _is_int(v):
@@ -1642,11 +1645,33 @@ def loop_fine_words(pick):
             + f" the {f[1]:,} the copy it replaced scores (both by this tool's rules today)")
 
 
+def loop_gone_words(pick):
+    """1.1.3 (A-01): "Its file was removed since: the audit found none at Dec 21 23:29", or "" while it has one or
+    that isn't known"""
+    at = (pick if isinstance(pick, dict) else {}).get("gone_at")
+    return f"Its file was removed since: the audit found none in the library ({when_plain(at)})" if at else ""
+
+
+def loop_import_note(pick):
+    """1.1.3 (A-03): the file scored low only in the app's record of its import, while the release scored at least the
+    replaced copy at the grab, and no audit has read the file since: said, so "now 0" isn't read as the file's
+    score. The row still counts until an audit has looked"""
+    p = pick if isinstance(pick, dict) else {}
+    g, sc, old = p.get("grab_score"), p.get("score"), p.get("old_score")
+    if p.get("change") != "down" or p.get("by") != "arr" or _is_int(p.get("now_score")) or p.get("gone_at") or \
+            not (_is_int(g) and _is_int(sc) and _is_int(old)) or not sc < old <= g:
+        return ""
+    return (f"The release scored {g:,} at the grab, at least the {old:,} it replaced. The {sc:,} was given while the "
+            "file was imported, before its rename. The next audit scores the file itself.")
+
+
 def loop_filed_words(r):
     """why To fix files a Replaced with worse row as fine (a note, never counted in to do), else None: it only lost to
     a legacy import label (1.1.1), or its file now scores at least the replaced copy (F3-05)"""
     pick = loop_chain_pick(r)
     k = loop_kind(r.get("flags") if isinstance(r, dict) else None, pick)
+    if k == "gone":
+        return loop_gone_words(pick) + ". Nothing to fix here."
     if k == "legacy":
         return FILED_LOOP_LEGACY
     if k == "fine":
@@ -1676,6 +1701,8 @@ def loop_kind(flags, pick):
     upgrade_flags gives them)"""
     flags = [str(x) for x in flags or []]
     pick = pick if isinstance(pick, dict) else {}
+    if pick.get("gone_at"):
+        return "gone"
     if any(x.startswith("imported ") for x in flags):
         return "loop"
     if pick.get("legacy") and pick.get("change") == "down":
@@ -1693,6 +1720,8 @@ def loop_verdict(flags, pick):
     pick = pick if isinstance(pick, dict) else {}
     k = loop_kind(flags, pick)
     when = f" {_when(pick['date'])}" if pick.get("date") else ""
+    if k == "gone":
+        return _e(loop_gone_words(pick))
     if k == "legacy":
         return "Probably fine: the file it replaced scored only from a legacy label"
     if k == "fine":
@@ -1722,9 +1751,11 @@ LOOP_NEXT = {
     "fine": ("Probably fine", "the file on disk now (another copy than the lower import) scores at least what the "
              "copy it replaced scores, both by this tool's rules today.",
              "nothing is needed. To fix files it as fine."),
+    "gone": ("File removed since", "the last audit found no file for it in the library, so there is no worse copy to "
+             "replace.", "nothing is needed. To fix files it as fine."),
     "other": ("Other", "its imports didn't climb steadily.", "look at its imports. Interactive Search picks a release."),
 }
-LOOP_KIND_ORDER = ("down", "loop", "x264", "legacy", "fine", "other")
+LOOP_KIND_ORDER = ("down", "loop", "x264", "legacy", "fine", "gone", "other")
 
 
 def loop_why_html(kinds):
@@ -1905,12 +1936,13 @@ def loop_row_item(i):
     k = loop_kind(flags, pick)
     i = dict(i, detail="")
     acts = [a for a in i.get("acts") or [] if isinstance(a, dict)]
-    if acts and k not in ("legacy", "fine"):
+    if acts and k not in ("legacy", "fine", "gone"):
         i["acts"] = [dict(acts[0], pri=True)] + acts[1:]
     lib = str(i.get("library") or "").split(", ")[0] or None
     exp = loop_explain_link({}, pick, lib)
     html = (f"<div class='lrow f-{LOOP_TONE.get(k, 'quiet')}'><p class=fverdict>{loop_verdict(flags, pick)}</p>"
-            f"{loop_pair_html(pick)}" + (f"<p class=fexpl>{exp}</p>" if exp else "") + "</div>")
+            f"{loop_pair_html(pick)}" + (f"<p class=mut>{_e(loop_import_note(pick))}</p>" if loop_import_note(pick)
+                                         else "") + (f"<p class=fexpl>{exp}</p>" if exp else "") + "</div>")
     return i, html
 
 
@@ -2049,7 +2081,8 @@ def upgrade_need_row(n, r, it, pick, flags, k, libs, back):
     rid = row_id("u", n, it.get("item"), it.get("title"))
     b = row_back(back, rid)
     acts = [a for a in upgrade_acts(n, r.get("app"), it, libs)]
-    btn = act_form(acts[0], b, "small pri rowpri" if k not in ("legacy", "fine") else "small") if acts else ""
+    btn = act_form(acts[0], b, "small pri rowpri" if k not in ("legacy", "fine") else "small") \
+        if acts and k != "gone" else ""
     exp = loop_explain_link(it, pick, n)
     leg = bool(pick.get("legacy")) and pick.get("change") == "down"
     src = loop_score_sources(pick)
@@ -2066,6 +2099,8 @@ def upgrade_need_row(n, r, it, pick, flags, k, libs, back):
         if not isinstance(pick.get("now_score"), int) else score_change_html(
         {"score": now, "old_score": src["base"], "change": "same"}) if _is_int(src["base"]) else ""
     churn = next((str(x) for x in flags or [] if str(x).startswith("imported ")), "")
+    if k == "gone":
+        after, delta = "<b>no file</b>", ""
     if k == "loop" and churn:
         # live review (library-5): a title going back and forth shows its churn, not a +/- against one import
         delta = f"<span class='pill p-warn' title='each import replaced the file again'>{_e(churn)}</span>"
@@ -2142,7 +2177,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             k = loop_kind(flags, pick)
             drop = (pick["score"] - pick["old_score"]) if pick.get("change") == "down" and \
                 isinstance(pick.get("score"), int) and isinstance(pick.get("old_score"), int) else 0
-            frows.append(((k in ("legacy", "fine"), drop, len(frows)), (n, r, it, pick, flags, k)))
+            frows.append(((k in ("legacy", "fine", "gone"), drop, len(frows)), (n, r, it, pick, flags, k)))
     frows = [x for _, x in sorted(frows, key=lambda x: x[0])]
     if frows or (nflag and fkind):
         pills = ""

@@ -759,6 +759,20 @@ def integrity_durations(model):
             isinstance(v.get("duration"), (int, float)) and not isinstance(v.get("duration"), bool)}
 
 
+def storage_fs_kept(f, last):
+    """1.1.3 (A-02): a folder check that was put off (a parity check runs) has found nothing out: its record keeps the
+    last full check's lists and counts, with that check's own time ("kept_at"), instead of empty ones. f: this run's
+    fs; last: the report it replaces. No earlier full check: f as it is ("ran" false: not checked yet)"""
+    old = last.get("fs") if isinstance(last, dict) else None
+    if not isinstance(old, dict) or not isinstance(old.get("untracked"), list) or \
+            not isinstance(old.get("not_linked"), list):
+        return f
+    at = last.get("at") if old.get("ran") is not False else old.get("kept_at")
+    if not isinstance(at, str) or not at:
+        return f
+    return dict(old, ran=False, skipped=f["skipped"], kept_at=at)
+
+
 def cmd_storage_audit(model, args):
     """read-only: duplicates across instances, space by codec and profile variant and, with a storage block, the
     untracked and not-hardlinked files and the recycle bins. Never deletes, moves or renames anything."""
@@ -805,6 +819,8 @@ def cmd_storage_audit(model, args):
     f = dict(fs, untracked=fs["untracked"][:2000], not_linked=fs["not_linked"][:2000],
              untracked_count=len(fs["untracked"]), untracked_gb=round(sum(x["gb"] for x in fs["untracked"]), 2),
              not_linked_count=len(fs["not_linked"]), not_linked_gb=round(sum(x["gb"] for x in fs["not_linked"]), 2))
+    if par_why:
+        f = storage_fs_kept(f, read_json_quiet(state_path(model, "storage-audit.json")))
     rep = {"at": now().isoformat(timespec="seconds"), "duplicates": dups, "copies_4k": copies, "space": space,
            "fs": f}
     write_json_atomic(state_path(model, "storage-audit.json"), rep)
@@ -840,7 +856,8 @@ def cmd_storage_audit(model, args):
         for c in copies[:10]:
             print(f"  {c['title']} ({c['year']}): " + ", ".join(f"{x['instance']} {x['gb']:.1f} GB" for x in c["copies"]))
     if fs["skipped"]:
-        print(f"\nfile-system checks skipped: {fs['skipped']}")
+        print(f"\nfile-system checks skipped: {fs['skipped']}"
+              + (f"; the lists of {f['kept_at'][:16].replace('T', ' ')} are kept" if f.get("kept_at") else ""))
     else:
         print()
         for x in f["untracked"][:40]:
@@ -860,7 +877,7 @@ def cmd_storage_audit(model, args):
         if f["stopped"]:
             print(f"  STOPPED WALKING: {f['stopped']}")
         print(f"  {f['files_seen']} file(s) looked at")
-    found = bool(dups or f["untracked_count"] or f["not_linked_count"])
+    found = bool(dups or fs["ran"] and (f["untracked_count"] or f["not_linked_count"]))
     print(f"\nSTORAGE AUDIT: {len(dups)} duplicate(s), {n4k} 4K cop{'y' if n4k == 1 else 'ies'}, "
           + (f"{f['untracked_count']} untracked file(s) ({f['untracked_gb']:.1f} GB), {f['not_linked_count']} not "
              f"hardlinked ({f['not_linked_gb']:.1f} GB on disk twice)" if fs["ran"] else "file-system checks not run")
@@ -1839,7 +1856,12 @@ def stream_tracks(d):
         lang = str((s.get("tags") or {}).get("language") or "und")[:8] if isinstance(s.get("tags"), dict) else "und"
         kind = s.get("codec_type")
         if kind == "audio":
-            out["audio"].append({"lang": lang, "default": disp.get("default") == 1})
+            a = {"lang": lang, "default": disp.get("default") == 1}
+            # 1.1.3 (R-02): a commentary isn't the film's own audio in that language (only the yes is kept, no title)
+            if disp.get("comment") == 1 or re.search(r"\bcommentar", str(
+                    (s.get("tags") or {}).get("title") if isinstance(s.get("tags"), dict) else ""), re.I):
+                a["comment"] = True
+            out["audio"].append(a)
         elif kind == "subtitle":
             codec = str(s.get("codec_name") or "")[:40]
             out["subs"].append({"lang": lang, "codec": codec, "image_only": codec in IMAGE_SUB_CODECS,
@@ -1853,9 +1875,9 @@ def stream_tracks(d):
 
 
 def default_audio_lang(tracks):
-    """the language of the audio track flagged default (what a player picks), or None"""
+    """the language of the audio track flagged default (what a player picks), or None; never a commentary's"""
     for a in (tracks or {}).get("audio") or []:
-        if a.get("default"):
+        if a.get("default") and not a.get("comment"):
             return a.get("lang")
     return None
 

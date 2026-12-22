@@ -380,7 +380,7 @@ def cmd_act_send(model, args):
     if do in ("episode-search", "episode-releases") and cfg.get("app") != "sonarr":
         die("an episode is a Sonarr thing")
     if do == "subs":
-        conf = next((b for b in bazarr_confs(model) if n in (b.get("instances") or [])), None)
+        conf = bazarr_for(model, n)
         if not conf:
             die(f"no Bazarr follows {n}")
         movie = cfg["app"] == "radarr"
@@ -773,6 +773,7 @@ def needs_subs(f, item, wanted):
     audio is in, when it isn't a wanted one"""
     ok = _lang_set(wanted)
     langs = [x for x in audio_info(f.get("mediaInfo"))["languages"] if x not in UNKNOWN_LANG and x != "any"]
+    ok |= {c for c, nm in CREOLE_OF.items() if nm in wanted}      # a mistyped tag (import-check says so), not a dub
     if langs:      # "en-gb" counts as "en"
         return None if _lang_hit(langs, ok) else "/".join(langs)
     orig = ((item.get("originalLanguage") or {}).get("name") or "").strip()
@@ -788,6 +789,95 @@ def sub_row_extra(item, ok):
     known = orig and orig not in ("Unknown", "Original", "Any")
     return {"original": orig if known else None, "dub": bool(known and _lang_hit([orig.lower()], ok)),
             "slug": item.get("titleSlug")}
+
+
+# 1.1.3 (J-01): subtitle files beside a video ("Show - S01E01.en.srt", ".en.sdh.srt", ".English.forced.ass"), read from
+# the disk whether or not a Bazarr serves the library. Only a folder listing, only inside storage.path_map's folders
+SIDE_SUB_EXT = (".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx", ".sup", ".smi")
+SIDE_SUB_FLAGS = frozenset({"sdh", "forced", "hi", "cc", "default", "foreign"})
+
+
+def side_sub_reader(model):
+    """-> langs(item, file): the lowercase languages (as the names write them) of the subtitle files beside an arr's
+    file, a set (empty: none there), or None when it wasn't checked: no storage.path_map, a path outside it, a Usenet
+    folder, a folder that can't be read, or the video itself not seen there (then the folder isn't the right one).
+    A movie's folder with one video counts "<any name>.<lang>.srt" too. Lists folders, opens no file"""
+    sc = _storage_conf(model)
+    pm, vids = (sc or {}).get("path_map") or {}, tuple((sc or {}).get("video_ext") or STORAGE_VIDEO_EXT)
+    forbid, last = usenet_client_dirs(model.c) if pm else [], {}
+
+    def names(d):
+        if d not in last:
+            last.clear()                          # files come folder by folder: one listing is kept
+            try:
+                last[d] = os.listdir(d)
+            except OSError:
+                last[d] = None
+        return last[d]
+
+    def langs(it, f):
+        ap = _arr_file_path(it, f)
+        lp = _map_path(ap, pm) if ap and pm else None
+        if not lp:
+            return None
+        lp = os.path.normpath(lp)
+        if usenet_forbidden(lp, forbid):
+            return None
+        d, base = os.path.split(lp)
+        ls = names(d)
+        if ls is None or base not in ls:
+            return None
+        stem = os.path.splitext(base)[0].lower() + "."
+        alone = isinstance((f or {}).get("movieId"), int) and sum(x.lower().endswith(vids) for x in ls) == 1
+        out = set()
+        for x in ls:
+            low = x.lower()
+            root, ext = os.path.splitext(low)
+            if ext not in SIDE_SUB_EXT:
+                continue
+            if low.startswith(stem):
+                tags = root[len(stem):].split(".")
+            elif alone:
+                tags = root.split(".")[1:]
+            else:
+                continue
+            out |= set([t for t in tags if t and t not in SIDE_SUB_FLAGS and not t.isdigit()][-1:])
+        return out
+    return langs
+
+
+def bazarr_serves(c, conf):
+    """(the libraries this Bazarr serves, True when that is worked out and not said). A block that names none
+    ("instances" left out) isn't one that serves none (1.1.3, J-01): the config's only Bazarr serves its only Radarr
+    and its only Sonarr (one Bazarr follows one of each). Several of an app, or several Bazarrs: nothing is guessed"""
+    ins = conf.get("instances")
+    if ins:
+        return [n for n in ins if isinstance(n, str)], False
+    c = getattr(c, "c", c)
+    if len(bazarr_confs(c)) != 1:
+        return [], False
+    by = collections.defaultdict(list)
+    for n, i in (c.get("instances") or {}).items() if isinstance(c.get("instances"), dict) else ():
+        if isinstance(i, dict) and i.get("app") in ("radarr", "sonarr"):
+            by[i["app"]].append(n)
+    out = [v[0] for _, v in sorted(by.items()) if len(v) == 1]
+    return out, bool(out)
+
+
+def bazarr_for(c, n):
+    """the Bazarr that serves library n (bazarr_serves), or None"""
+    return next((b for b in bazarr_confs(c) if n in bazarr_serves(c, b)[0]), None)
+
+
+def bazarr_fits(bc, app, items):
+    """True when the titles Bazarr lists are this library's own, by id and name: checked before a Bazarr that names
+    no library is read as this one's (another Radarr's ids would clear the wrong rows)"""
+    idk = "radarrId" if app == "radarr" else "sonarrSeriesId"
+    have = {it.get("id"): str(it.get("title") or "").casefold() for it in items if isinstance(it, dict)}
+    rows = [r for r in _bazarr_paged(bc, "/api/movies" if app == "radarr" else "/api/series") if isinstance(r, dict)
+            and r.get("title")]
+    same = sum(have.get(r.get(idk)) == str(r["title"]).casefold() for r in rows)
+    return bool(rows) and same >= 0.9 * len(rows)
 
 
 SUB_FILES_MAX = 50     # per-file entries a sub-audit row keeps (the rest counted in files_more)
@@ -1179,14 +1269,16 @@ def sub_audit(model, clients, make_bazarr=None):
     Bazarr) external. Read-only."""
     make_bazarr = make_bazarr or (lambda conf: SideClient("Bazarr", conf, header="X-API-KEY"))
     skip = set((model.c.get("sub_audit") or {}).get("skip_instances") or [])
-    baz, served = {}, {}
+    baz, served, guessed, side_of = {}, {}, set(), side_sub_reader(model)
     for conf in bazarr_confs(model):
         try:
             baz[conf["name"]] = {"client": make_bazarr(conf), "conf": conf}
         except RuntimeError as e:
             baz[conf["name"]] = {"error": str(e), "conf": conf}
-        for n in conf.get("instances") or []:
+        ns, said = bazarr_serves(model, conf)
+        for n in ns:
             served[n] = conf["name"]
+        guessed |= set(ns) if said else set()
     rep = {"at": now().isoformat(timespec="seconds"), "instances": {}, "bazarr": {}}
     for name, b in baz.items():
         rep["bazarr"][name] = {"error": b["error"]} if "error" in b else bazarr_report(b["client"])
@@ -1206,12 +1298,23 @@ def sub_audit(model, clients, make_bazarr=None):
         bname = served.get(n)
         bc = (baz.get(bname) or {}).get("client") if bname else None
         res = {"app": app, "languages": wanted, "bazarr": bname, "checked": 0, "need": 0, "embedded": 0,
-               "sidecar": 0, "missing": [], "note": None}
+               "sidecar": 0, "missing": [], "note": None,
+               # 1.1.3 (J-01): files whose subtitle files beside the video weren't checked (no Bazarr read them and the
+               # folder isn't readable here); each row says its own (side_unchecked)
+               "side_unchecked": 0}
         rep["instances"][n] = res
         if bname and not bc:
             res["note"] = f"{bname} not read ({baz[bname]['error'][:100]}): external subtitles are not counted"
         try:
             items = cli.get("/movie" if app == "radarr" else "/series") or []
+            if bc and n in guessed:
+                try:
+                    fits = bazarr_fits(bc, app, items)
+                except (RuntimeError, AttributeError, TypeError):
+                    fits = False
+                if not fits:
+                    bc = bname = res["bazarr"] = None
+            bz_read = bool(bc)
             if app == "radarr":
                 side, bz_rows = {}, None
                 if bc:
@@ -1219,6 +1322,7 @@ def sub_audit(model, clients, make_bazarr=None):
                         bz_rows = _bazarr_paged(bc, "/api/movies")
                         side = _sidecars(bz_rows, "radarrId")
                     except RuntimeError as e:
+                        bz_read = False
                         res["note"] = f"{bname}: {str(e)[:100]}; external subtitles are not counted"
                     if bz_rows is not None:
                         bazarr_extras(res, app, items, bc, bname, baz[bname]["conf"], baz[bname].get("profiles"),
@@ -1238,9 +1342,16 @@ def sub_audit(model, clients, make_bazarr=None):
                         elif _lang_hit(side.get(it.get("id"), set()), ok):
                             res["sidecar"] += 1
                         else:
+                            here = side_of(it, f)
+                            if here and _lang_hit(here, ok):
+                                res["sidecar"] += 1
+                                continue
+                            un = int(here is None and not bz_read)
+                            res["side_unchecked"] += un
                             ents, more = sub_file_entries([f])
                             res["missing"].append(dict({"title": it.get("title"), "year": it.get("year"),
                                                         "id": it.get("id"), "audio": aud, "files": 1, "seasons": [],
+                                                        "side_unchecked": un,
                                                         "subs": "/".join(subtitle_langs(f.get("mediaInfo"))) or "none",
                                                         "file_rows": ents, "files_more": more},
                                                        **sub_row_extra(it, ok)))
@@ -1263,6 +1374,7 @@ def sub_audit(model, clients, make_bazarr=None):
                         res["embedded"] += 1
                     else:
                         lack.append((f, aud))
+                bz_ok = bool(bc)
                 if lack and bc:
                     try:
                         eps = cli.get(f"/episode?seriesId={it['id']}") or []
@@ -1272,7 +1384,18 @@ def sub_audit(model, clients, make_bazarr=None):
                         res["sidecar"] += sum(1 for f, _ in lack if f.get("id") in have)
                         lack = [(f, a) for f, a in lack if f.get("id") not in have]
                     except (RuntimeError, AttributeError) as e:
+                        bz_ok = False
                         res["note"] = f"{bname}: {str(e)[:100]}; external subtitles are not counted"
+                un, still = 0, []
+                for f, a in lack:
+                    here = side_of(it, f)
+                    if here and _lang_hit(here, ok):
+                        res["sidecar"] += 1
+                        continue
+                    un += here is None and not bz_ok
+                    still.append((f, a))
+                lack = still
+                res["side_unchecked"] += un
                 if lack:
                     ents, more = sub_file_entries(sorted((f for f, _ in lack), key=lambda f: (
                         f.get("seasonNumber") if isinstance(f.get("seasonNumber"), int) else -1,
@@ -1281,7 +1404,7 @@ def sub_audit(model, clients, make_bazarr=None):
                                            "file_rows": ents, "files_more": more,
                                            "id": it.get("id"),
                                            "audio": collections.Counter(a for _, a in lack).most_common(1)[0][0],
-                                           "files": len(lack),
+                                           "files": len(lack), "side_unchecked": un,
                                            "seasons": sorted({f.get("seasonNumber") for f, _ in lack
                                                               if f.get("seasonNumber") is not None}),
                                            "subs": "/".join(sorted({x for f, _ in lack
@@ -1299,17 +1422,21 @@ def cmd_sub_audit(model, args):
     clients = connect(model, args.only)
     rep = sub_audit(model, clients)
     write_json_atomic(state_path(model, "sub-audit.json"), rep)
-    lacking = 0
+    lacking = unknown = 0
     for n, r in rep["instances"].items():
-        miss = sum(x["files"] for x in r["missing"])
+        un = r.get("side_unchecked") or 0
+        miss = sum(x["files"] for x in r["missing"]) - un
         lacking += miss
+        unknown += un
         print(f"\n## {n} ({'/'.join(r['languages'])}): {r['checked']} files; {r['need']} not in a wanted language: "
               f"{r['embedded']} with an embedded subtitle, {r['sidecar']} with an external one"
-              f"{' (' + r['bazarr'] + ')' if r['bazarr'] else ''}, {miss} with none")
+              f"{' (' + r['bazarr'] + ')' if r['bazarr'] else ''}, {miss} with none"
+              + (f", {un} not checked for a subtitle file beside the video" if un else ""))
         if r["note"]:
             print(f"  note: {r['note']}")
-        if not r["bazarr"] and r["need"]:
-            print("  note: no Bazarr is listed for this library, so external .srt files are not counted")
+        if un and not r["bazarr"]:
+            print("  note: no Bazarr is listed for this library and its media folder can't be read here "
+                  "(storage.path_map), so its .srt files were not checked")
         if r.get("bazarr_note"):
             print(f"  note: {r['bazarr_note']}")
         for x in (r.get("low_scores") or [])[:args.show]:
@@ -1347,7 +1474,8 @@ def cmd_sub_audit(model, args):
         for e in b.get("errors") or []:
             bad += 1
             print(f"  note: {e}")
-    print(f"\nSUB AUDIT: {lacking} file(s) with no subtitle in a wanted language; {bad} Bazarr finding(s). It only reads.")
+    print(f"\nSUB AUDIT: {lacking} file(s) with no subtitle in a wanted language; "
+          + (f"{unknown} not checked for a subtitle file; " if unknown else "") + f"{bad} Bazarr finding(s). It only reads.")
     return 1 if lacking or bad else 0
 
 

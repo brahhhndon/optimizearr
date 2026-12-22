@@ -1691,14 +1691,15 @@ def cmd_media_check(model, args):
                                                     f"{kind}.path_map)"))
         for k, what in (("missing", f"in an app, not in {mc.label}"),
                         ("stale", f"in {mc.label}, no longer in any app (old path?)"),
+                        ("unmanaged", f"plays in {mc.label}, on the disk, but no app manages it"),
                         ("duplicates", "movie with several versions"), ("unmatched", f"unmatched in {mc.label}"),
                         ("watched_lost", "watched before, unwatched now")):
-            if rep[k]:
+            if rep.get(k):
                 print(f"\n{what}: {rep['counts'][k]}")
                 for r in rep[k][:15]:
                     yr = f" ({r['year']})" if r.get("year") and f"({r['year']})" not in str(r.get("title")) else ""
                     print(f"  {r.get('title')}{' ' + r['episode'] if r.get('episode') else ''}"
-                          f"{yr}  {r.get('path') or ''}")
+                          f"{yr}  {r.get('path') or (unmanaged_words(r) if k == 'unmanaged' else '')}")
         if rep["shared_ids"]:
             print(f"\nsharing one provider id (dates and Leaving Soon skip them as ambiguous; fix the match in "
                   f"{mc.label}): {len(rep['shared_ids'])}")

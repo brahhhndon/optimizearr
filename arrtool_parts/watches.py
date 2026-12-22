@@ -1994,17 +1994,54 @@ def cmd_fleet(model, args):
              if prowlarr_health_fault(h, pr.get("indexers"))}
     keys |= {f"qbit|{f['check']}|{f['msg'][:80]}" for f in (out.get("qbit") or {}).get("findings") or []
              if f["sev"] == "danger"}
-    new = sorted(keys - seen)
+    # 1.1.3 (U7-02): a library still not read on a second look is a problem of its own; one that failed for the first
+    # time may only be restarting, so the service looks again a few minutes later (LOOK AGAIN)
+    down, first = fleet_down(model, out, read_json_quiet(state_path(model, "fleet.json")))
+    keys |= {f"{n}|unreachable|" for n in down}
+    # what a library that wasn't read had alerted on isn't gone: it is not new when the library answers again
+    keys |= {k for k in seen if isinstance(k, str) and "|unreachable|" not in k
+             and k.split("|", 1)[0] in out["unreachable"]}
+    new = sorted(keys - seen, key=lambda k: ("|unreachable|" not in k, k))
     out["new"] = new
     if getattr(args, "only", None):   # keep what the libraries this run didn't read had already alerted on
         covered = set(clients) | set(out["instances"]) | {"prowlarr", "qbit"}
         keys |= {k for k in seen if isinstance(k, str) and k.split("|", 1)[0] not in covered}
     write_json_atomic(seen_p, sorted(keys))
     write_json_atomic(state_path(model, "fleet.json"), out)
+    for n in down:
+        print(f"NOT ANSWERING: {n} | {lib_app_name(model, n) or ''} | {out['unreachable_since'][n]} | "
+              + connect_error_words(out["connect_errors"].get(n), lib_app_name(model, n)))
+    if first:
+        print("LOOK AGAIN: " + ", ".join(first))
     print(f"\nFLEET: {cnt['danger']} danger, {cnt['warn']} warning(s), {cnt['health_error']} health error(s) on "
           f"{len(out['instances'])} instance(s), {len(new)} new" + (f": {new[0].split('|', 1)[0]} "
-                                                                   f"{new[0].split('|')[1]}" if new else ""))
+                                                                   f"{new[0].split('|')[1]}" if new else "")
+          + (f"; {len(out['unreachable'])} not reachable" if out["unreachable"] else ""))
     return 1 if new else 0
+
+
+DOWN_AGAIN_AFTER = 120                 # seconds a library must stay unread before the Apps check alerts on it
+
+
+def fleet_down(model, out, prev):
+    """1.1.3 (U7-02): the libraries this run tried and couldn't read, split by whether an earlier run already
+    couldn't, at least DOWN_AGAIN_AFTER ago: (down, first), each [name]. out gets "unreachable_since" ({name: when it
+    was first not read}), carried over from the last report while a library stays down. One with no key saved, or
+    whose appdata folder is gone, is a setting to finish or an old copy to remove: never "not answering"."""
+    prev = prev if isinstance(prev, dict) else {}
+    since = prev.get("unreachable_since") if isinstance(prev.get("unreachable_since"), dict) else {}
+    was = {str(n) for n in prev.get("unreachable") or [] if isinstance(n, str)}
+    errs, at = out.get("connect_errors") or {}, out["at"]
+    out["unreachable_since"], down, first = {}, [], []
+    for n in out["unreachable"]:
+        e = str(errs.get(n) or "")
+        if not e or e == APPDATA_GONE_WORDS or _CONN_UNSET_RX.search(e):
+            continue
+        t = str(since.get(n) or (prev.get("at") if n in was else "") or at)[:40]
+        out["unreachable_since"][n] = t
+        a, b = _local_iso_ts(t), _local_iso_ts(at)
+        (down if a and b and b - a >= DOWN_AGAIN_AFTER else first).append(n)
+    return down, first
 
 
 # ================================================================= indexer and release-group scorecard (read-only)

@@ -710,7 +710,10 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertTrue(any("quiet hours" in str(h.get("wait")) for h in hist))
         t = text(get(APPLIED.port, "/search")[1])
         self.assertIn("Paused by the quiet hours check on 10 days", t)
-        self.assertIn("Searches in the last hour 6 no hourly cap config file", t)          # the caps table
+        # the caps table: the history's own counts, Now's number (1.1.3, C-03), not the hours-old report's
+        self.assertIn("Searches in the last hour 0 no hourly cap config file", t)
+        self.assertIn("0 searches in the last 24 h", t)
+        self.assertIn("Searches in the last 24 h 0 no overall cap", t)
         self.assertIn("NZBVault 720 1000 a day (72% used)", t)                            # near its daily limit
         st = _rd("storage-audit.json")
         self.assertEqual(len(st["copies_4k"]), 866)

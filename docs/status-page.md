@@ -476,6 +476,11 @@ find anything.
   the arr set to copy, a Usenet download, a file rewritten after import, no import in the arr's history, or another
   download imported it. With that torrent client's buttons on, a row whose torrent copy belongs to a torrent that met its seed
   goal gets that torrent's **Remove…** and **Remove with files…**.
+- **Played by your media server but in no Radarr or Sonarr** (Storage ideas, 1.1.3, from plex-check and
+  media-check): files Plex, Jellyfin or Emby plays that are on the disk and in no Radarr or Sonarr, a row per title: no
+  title has the folder, the files aren't matched to their title, or maybe a second copy of one you have. *Media server
+  out of step* then lists only paths whose file is gone, or that couldn't be looked at (no **Folders** on Settings →
+  General, or the folder can't be read), which its row says.
 - **Storage ideas from watch history** (Storage ideas) and **Often-watched titles to protect** (Suggestions: protecting a
   copy you watch isn't a storage idea): an Efficient row carries **Stage:
   Efficient (prefer smaller)**, a Keep row **Stage: Keep this copy**; in a library without Efficient the row says why
@@ -538,6 +543,11 @@ find anything.
 - **Release group stored wrong** has **Relabel…** (a library that isn't Read only): a red confirm lists every file
   of the row (title, file, stored → new group) from a dry run, at most 200 a confirm, then changes only each file's
   stored release group in the arr. Journaled; undo with `undo-labels JOURNAL --apply` (the result names the journal).
+- **Good to know, not counted** (1.1.3): lists that are true of your library and need nothing from you stand last on
+  Suggestions under this label: *At your quality and still monitored*, *Unmonitored but upgradable*, *Held by the
+  upgrade search's guards* and *Scored down by a file-only format*. Their buttons work as before, but no number counts
+  them: the sidebar badge, the tabs, Status, the weekly report, alerts and a title page's *Needs you*. One held row
+  does count: a file scored as blocked, which only you can fix.
 - **Unmonitored but upgradable** and **At your quality and still monitored** (Suggestions, 1.1.1, from the daily
   audit, which only reads). The first lists unmonitored titles (a movie; a season of an unmonitored series, or an
   unmonitored season) whose files score 500 or more under their profile's until score, on a profile with Upgrades
@@ -914,7 +924,10 @@ backups, where Optimizearr's own settings are kept.
     (the keys stay out of the page's process), one lookup at a time; more than 10 matches shows the tool's STOP line.
     Looking a title up only reads; the buttons on a result act (Search now and Rescan files at once, Unmonitor…
     after a confirm, and the Stage buttons wait on Changes to apply). The guide: [why-not.md](why-not.md).
-  - The lanes, **Titles the search gave up on** (its lead always shown; with **Stage: Keep this copy** / **Skip 90
+  - **What it searches today**: per kind, how many titles wait of all it found (the last plan,
+    `state/sweep-preview.json`), its searches in the last 24 h (the search history, the same count as Now and Caps) and
+    its daily limit, with the next 10 titles folded under **Next in line** (1.1.3).
+  - **Titles the search gave up on** (its lead always shown; with **Stage: Keep this copy** / **Skip 90
     days**), the titles skipped
     in upgrade search (with **Stop skipping**), and the last 30 days per library.
 - **Mis-scored files** (`/mismatches`): files from the last audit that score wrong, grouped by cause and folded by

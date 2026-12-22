@@ -226,7 +226,8 @@ class OldListsLeftOut(unittest.TestCase):
                                                             "media-check": dict(v["media-check"], enabled=True)}).get),
                          "media-check")
         self.assertEqual(S.fix_check_job("hdr", v.get), "hdr-audit")
-        self.assertEqual(S.FIX_CHECK_ALL, {"plex": ("plex-check", "media-check")})
+        self.assertEqual(S.FIX_CHECK_ALL, {"plex": ("plex-check", "media-check"),
+                                           "unmanaged": ("plex-check", "media-check")})
 
     def test_tab_and_status_leave_the_old_list_out(self):
         v = self.jobs()

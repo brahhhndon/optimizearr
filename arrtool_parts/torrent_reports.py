@@ -950,12 +950,20 @@ def flagged_now_scores(model, n, app, items, snap):
     it (file name, group, size, resolution: no arr call), with this tool's formats for its profile, the way every
     stored file is scored. Sets now_score, now_file and now_at on the items whose file the snapshot holds and whose
     snapshot is newer than the title's newest import (an older snapshot holds the copy before it). A library that
-    isn't Managed, or no snapshot, sets nothing"""
+    isn't Managed, or no snapshot, sets nothing.
+    1.1.3: a title with no file any more gets gone_at (when that library was read) instead: only from a snapshot that
+    knows its library's own read time and read it after the import (file_gone)"""
     inst = ((snap or {}).get("instances") or {}).get(n) if isinstance(snap, dict) else None
     files = inst.get("files") if isinstance(inst, dict) else None
     if not items or not isinstance(files, list) or (model.inst(n) or {}).get("mode") != "tiered":
         return
-    at = str((snap or {}).get("at") or "")
+    for it in items:                     # judged before on an older snapshot: start clean
+        for k in ("now_score", "now_file", "now_at", "gone_at"):
+            it.pop(k, None)
+        for c in it.get("chain") or []:
+            if isinstance(c, dict):
+                c.pop("old_now_score", None)
+    at = str(inst.get("read_at") or inst.get("kept_at") or (snap or {}).get("at") or "")
     snap_t = _when_aware(at)
     if snap_t is None:
         return
@@ -972,6 +980,9 @@ def flagged_now_scores(model, n, app, items, snap):
         if last_t is None or snap_t <= last_t:
             continue                     # the snapshot is from before the newest import: not the file now
         fs = by_item.get(it.get("item")) or []
+        if file_gone(inst, app, it, fs):
+            it["gone_at"] = at[:40]
+            continue
         if app != "radarr":
             m = re.search(r" S(\d+)E(\d+)$", str(it.get("title") or ""))
             if not m:
@@ -991,6 +1002,56 @@ def flagged_now_scores(model, n, app, items, snap):
         flagged_old_now_score(b, R, cfs, app, chain, res or 1080, str(f.get("profile") or ""))
 
 
+def file_gone(inst, app, it, fs):
+    """1.1.3 (A-01): the audit's read of this library holds no file for a flagged title (fs: the title's files in it).
+    True only on a full read that says so: the library's own read time is known, the read listed files, and the app
+    didn't say the title has one (unsure). An episode is gone when its season has no file, or when every file of the
+    season names its episodes and none is this one; a name that can't be read leaves it unknown (False)"""
+    item = it.get("item")
+    if not inst.get("read_at") or not inst.get("files") or not _plain_int(item) or \
+            not isinstance(inst.get("unsure"), list) or item in inst["unsure"]:
+        return False
+    if app == "radarr":
+        return not fs
+    m = re.search(r" S(\d+)E(\d+)$", str(it.get("title") or ""))
+    if not m:
+        return False
+    sn, ep = int(m.group(1)), int(m.group(2))
+    for f in fs:
+        if not _plain_int(f.get("season")):
+            return False                 # a file of no known season could be this episode
+        if f["season"] != sn:
+            continue
+        name = stored_file_name(f) or f.get("name")
+        if not any(int(x.group(1)) == sn for x in _EP_IN_NAME_RX.finditer(str(name or ""))) or \
+                _EP_RANGE_RX.search(str(name)) or _file_holds_episode(name, sn, ep):
+            return False
+    return True
+
+
+def rejudge_upgrades(model, snap):
+    """after an audit (1.1.3, A-01, A-03): the last upgrade report's flagged titles judged again with the file list the
+    audit just read, so a file that was removed, or scored 0 only while it was imported, stops being a problem now and
+    not at the next upgrade report. Rewrites upgrades.json's flagged rows alone; no arr call"""
+    path = state_path(model, "upgrades.json")
+    rep = read_json_quiet(path)
+    insts = rep.get("instances") if isinstance(rep, dict) else None
+    changed = False
+    for n, v in (insts or {}).items() if isinstance(insts, dict) else ():
+        old = v.get("flagged") if isinstance(v, dict) else None
+        if n not in ((snap or {}).get("instances") or {}) or not isinstance(old, list) or not old or \
+                not all(isinstance(x, dict) for x in old):
+            continue
+        items = copy.deepcopy(old)
+        flagged_now_scores(model, n, v.get("app"), items, snap)
+        if items != old:
+            v["flagged"], changed = items, True
+    if changed:
+        write_json_atomic(path, rep)
+
+
+# "S01E01-E05" and "S01E01-05": a range names only its ends
+_EP_RANGE_RX = re.compile(r"E\d{1,4}(?:-E?|\s+-\s+E)\d{1,4}(?!\d*p\b)", re.I)
 _RES_TAG_RX = re.compile(r"\b(?:2160|1080|720|576|480)p\b", re.I)
 
 
@@ -1029,6 +1090,14 @@ def _int_or(v, d=-1):
 
 
 UPGRADE_RECENT_KEEP = 50      # the newest imports the upgrade report keeps per library (the page's Latest imports)
+# ... and the ones after those that are this new, up to UPGRADE_NIGHT_KEEP: the Activity log's Last night lists them
+UPGRADE_NIGHT_HOURS, UPGRADE_NIGHT_KEEP = 36, 400
+
+
+def newer_than(rows, hours, at=None):
+    """the ledger rows of the last `hours` (each row's date is UTC, as the arr's history says it)"""
+    cut = ((at or utcnow()) - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%S")
+    return [r for r in rows if str(r.get("date") or "") >= cut]
 
 
 def cmd_upgrade_report(model, args):
@@ -1061,13 +1130,21 @@ def cmd_upgrade_report(model, args):
                 if h.get("instance") == n]
         ydays = (model.c.get("sweep") or {}).get("yield_days", 3)
         yld = sweep_yield(rows, hist, ydays)
+        newest = sorted(rows, key=lambda r: r["date"] or "", reverse=True)
         out["instances"][n] = {"app": app, "imports": len(rows), "counts": dict(cnt), "score_gain": gain,
                                "space": space, "sweep": dict({k: v for k, v in yld.items() if k != "earned"},
                                                              yield_days=ydays),
                                "bonus_only": len(bonus), "bonus_examples": [r["release"] for r in bonus[:10]],
                                "repack_other_group": len(rog), "repack_examples": [r["release"] for r in rog[:10]],
                                "moves": moves.most_common(15), "flagged": items[:200],
-                               "recent": sorted(rows, key=lambda r: r["date"] or "", reverse=True)[:UPGRADE_RECENT_KEEP]}
+                               "recent": newest[:UPGRADE_RECENT_KEEP],
+                               "recent_more": newer_than(newest[UPGRADE_RECENT_KEEP:],
+                                                         UPGRADE_NIGHT_HOURS)[:UPGRADE_NIGHT_KEEP]}
+        if args.days >= 7:               # 1.1.3 (U7-04): the whole week's counts, never counted from "recent" (50 rows)
+            out["instances"][n]["counts_7d"] = dict(collections.Counter(r["change"] for r in newer_than(rows, 7 * 24)))
+        # a title whose file is gone is no problem to act on: kept in the report (To fix files it as settled), never
+        # counted or alerted
+        items = [it for it in items if not it.get("gone_at")]
         problems += len(items)
         print(f"\n===== {n}: {len(rows)} import(s) in {args.days:g} days: {cnt.get('up', 0)} up, "
               f"{cnt.get('down', 0)} down, {cnt.get('same', 0)} same, {cnt.get('new', 0)} new"
@@ -1112,7 +1189,7 @@ def cmd_upgrade_report(model, args):
     except (OSError, ValueError):
         seen = {}
     keys = {f"{n}:{it['key']}:{fl.split(' ')[0]}" for n, v in out["instances"].items() for it in v["flagged"]
-            for fl in it["flags"]}
+            if not it.get("gone_at") for fl in it["flags"]}
     new = sorted(keys - set(seen))
     stamp = now().isoformat(timespec="seconds")
     kept = {k: v for k, v in seen.items()
@@ -1265,10 +1342,16 @@ ISO639_1 = {"English": "en", "Japanese": "ja", "French": "fr", "Korean": "ko", "
             "Albanian": "sq", "Bosnian": "bs", "Macedonian": "mk"}
 
 
+# a creole's code on a track is a mistyped language ("cpe", the first code after "eng" in some tools' lists), never a dub
+CREOLE_OF = {"cpe": "English", "cpf": "French", "cpp": "Portuguese"}
+
+
 def language_problem(f, item, wanted=("English",), default_lang=None):
     """-> str when no audio track is in the title's original language or a wanted one, or when the track a player
     starts with is in neither: the track flagged default (default_lang, from integrity-scan's ffprobe data) when known,
-    else the first. Unknown codes ("und") and unknown language names are never flagged."""
+    else the first. Unknown codes ("und") and unknown language names are never flagged.
+    f may be audio_facts' copy: "_tracks_known" (ffprobe read the tracks, so no default flag means the first plays) and
+    "_side_subs" (the languages of the subtitle files beside it, asked only when it matters)"""
     langs = audio_info(f.get("mediaInfo"))["languages"]
     if not langs:
         return None
@@ -1283,6 +1366,11 @@ def language_problem(f, item, wanted=("English",), default_lang=None):
     if not known:
         return None
     want = " or ".join(dict.fromkeys(x for x in [orig] + list(wanted) if x))
+    creole = {c for c, nm in CREOLE_OF.items() if nm in names}
+    if all(x in creole for x in known):
+        return (f"audio is tagged {known[0]} ({CREOLE_OF[known[0]]}-based creole): probably a wrong tag for "
+                f"{CREOLE_OF[known[0]]}, not another language")
+    ok |= creole
     # a language word in the title explains a tag only when that tag is unwanted: "Johnny English" tagged eng is
     # simply right (1.0.5 flagged it before checking)
     tagged = None if _lang_hit(known, ok) else title_language_tag(f, known)
@@ -1290,8 +1378,11 @@ def language_problem(f, item, wanted=("English",), default_lang=None):
         return (f"audio is tagged {tagged[0]}, and \"{tagged[1]}\" is a word in the title: probably a wrong tag, "
                 "not a dub")
     if not _lang_hit(known, ok):
-        if not release_says_language(f, known) and (
-                orig and orig != "English" or _lang_hit(subtitle_langs(f.get("mediaInfo")), _lang_set(list(wanted)))):
+        w_ok = _lang_set(list(wanted))
+        subbed = _lang_hit(subtitle_langs(f.get("mediaInfo")), w_ok) or \
+            bool(callable(f.get("_side_subs")) and _lang_hit(f["_side_subs"]() or (), w_ok))
+        if not release_says_language(f, known, name_is_dub=not (subbed and len(langs) == 1)) and (
+                orig and orig != "English" or subbed):
             # 1.0.5: the arr's "original language" is TMDB's one field: often the country that made the film, not the
             # language spoken in it (Emilia Pérez: French, spoken in Spanish; Letters from Iwo Jima: English, spoken in
             # Japanese). A file whose release name names no language and no dub is the film as it was made when the arr
@@ -1304,8 +1395,92 @@ def language_problem(f, item, wanted=("English",), default_lang=None):
             return f"default audio track is {default_lang} ({'/'.join(langs)}); players start with it"
         return None
     if not _lang_hit([langs[0]], ok) and langs[0] not in UNKNOWN_LANG:
-        return f"first audio track is {langs[0]} ({'/'.join(langs)}); players start with it"
+        # 1.1.3 (R-02): without the tracks' flags this is the first track, not surely the one that plays
+        return f"first audio track is {langs[0]} ({'/'.join(langs)}); " + (
+            "players start with it" if f.get("_tracks_known") else "which one plays first was not checked")
     return None
+
+
+def without_commentary(f, tracks):
+    """the arr's file record with the audio languages ffprobe read, its commentary tracks left out; f itself when no
+    track is a commentary (or all are)"""
+    au = [a for a in (tracks or {}).get("audio") or [] if isinstance(a, dict)]
+    own = [a for a in au if not a.get("comment")]
+    if not own or len(own) == len(au):
+        return f
+    mi = dict(f.get("mediaInfo") or {}, audioStreams=None,
+              audioLanguages="/".join(str(a.get("lang") or "und") for a in own))
+    return dict(f, mediaInfo=mi)
+
+
+def audio_facts(model):
+    """-> facts(item, file, tracks=None): (a copy of the file for language_problem, its default audio language): what is
+    known of a file beyond the arr's flat language list, the same for the import check and the low-score buttons:
+    ffprobe's tracks (commentaries out) and the subtitle files beside the video. The copy is judged, never sent"""
+    tracks_of, side_of = probed_tracks(model), side_sub_reader(model)
+
+    def facts(it, f, tracks=None):
+        tr = tracks or tracks_of(it, f)
+        return dict(without_commentary(f, tr), _tracks_known=bool((tr or {}).get("audio")),
+                    _side_subs=lambda: side_of(it, f)), default_audio_lang(tr)
+    return facts
+
+
+IMPORT_PROBE_CACHE = "import-probe.json"      # {local path: {"key": "size:mtime", "tracks", "at"}}: import-check's own
+IMPORT_PROBE_MAX = 300                        # files read a run
+IMPORT_PROBE_SECS = 600                       # and seconds a run
+
+
+def flagged_prober(model, exe=None, run=subprocess.run, clock=time.monotonic):
+    """-> (probe(item, file), save()): the tracks of a file the import check is about to list, read once with ffprobe
+    (R-02: its default flag and commentaries), or None. Read-only, only inside storage.path_map's folders, never a
+    Usenet folder, never while a parity check runs; no ffprobe or no path_map: probe always gives None"""
+    import shutil
+    exe = exe or shutil.which("ffprobe")
+    sc = _storage_conf(model)
+    path = state_path(model, IMPORT_PROBE_CACHE)
+    cache = read_json_quiet(path) if sc and exe else None
+    cache = cache if isinstance(cache, dict) else {}
+    forbid = usenet_client_dirs(model.c) if sc else []
+    st_ = {"n": 0, "until": None, "off": not (sc and exe), "asked": False, "dirty": False}
+
+    def probe(it, f):
+        ap = _arr_file_path(it, f)
+        lp = _map_path(ap, sc["path_map"]) if ap and not st_["off"] else None
+        if not lp:
+            return None
+        lp = os.path.normpath(lp)
+        if usenet_forbidden(lp, forbid):
+            return None
+        try:
+            s = os.stat(lp)
+        except OSError:
+            return None
+        key = f"{s.st_size}:{int(s.st_mtime)}"
+        c = cache.get(lp)
+        if isinstance(c, dict) and c.get("key") == key:
+            return c.get("tracks") if isinstance(c.get("tracks"), dict) else None
+        if not st_["asked"]:
+            st_["asked"], st_["until"] = True, clock() + IMPORT_PROBE_SECS
+            if storage_parity_running(model):
+                st_["off"] = True
+                return None
+        if st_["n"] >= IMPORT_PROBE_MAX or clock() >= st_["until"]:
+            return None
+        st_["n"] += 1
+        res = ffprobe_file(exe, lp, 60, run=run)
+        if res["kind"] in ("timeout", "probe_failed"):
+            return None                          # says nothing about the file: asked again next run
+        cache[lp] = {"key": key, "tracks": res.get("tracks"), "at": int(time.time())}
+        st_["dirty"] = True
+        return res.get("tracks")
+
+    def save():
+        if st_["dirty"]:
+            for p in [p for p in cache if not os.path.exists(p) and os.path.isdir(os.path.dirname(p))]:
+                del cache[p]                     # replaced or removed since
+            write_json_atomic(path, cache)
+    return probe, save
 
 
 # words a release name uses for a dubbed or extra-language copy (beside the language's own name and 3-letter code)
@@ -1313,12 +1488,16 @@ DUB_WORDS = re.compile(r"(?<![A-Za-z0-9])(?:dub(?:bed)?|dual|multi(?:-?audio)?|l
                        r"vfi|ita|ger|esp|spa|fre|rus|hin|jap|kor|chi|por|pol|dutch|vostfr)(?![A-Za-z0-9])", re.I)
 
 
-def release_says_language(f, known):
+def release_says_language(f, known, name_is_dub=True):
     """True when the file's release name (or file name) names one of these audio languages or a dub: its English
-    name ("Spanish") or a code of it ("spa"), or a dub word (DUB_WORDS)"""
+    name ("Spanish") or a code of it ("spa"), or a dub word (DUB_WORDS). name_is_dub False (1.1.3, R-02: a file with one
+    audio track and subtitles in a wanted language is the film as made; some groups name the language on every
+    release): the language's own name says nothing, a dub word still does"""
     name = " ".join(str(f.get(k) or "") for k in ("sceneName", "relativePath", "path"))
     if DUB_WORDS.search(name):
         return True
+    if not name_is_dub:
+        return False
     for lang, cs in ISO639_2.items():
         if set(known) & (cs | {ISO639_1.get(lang, "")}) and re.search(
                 rf"(?<![A-Za-z0-9]){re.escape(lang)}(?![A-Za-z0-9])", name, re.I):
@@ -1338,11 +1517,11 @@ def title_language_tag(f, known):
     return None
 
 
-def _probed_entry(model):
+def _probed_entry(model, name=None):
     """-> lookup(item, file) giving integrity-scan's cache entry for an arr file, or None. Only a cached result of
     the same size is used (a replaced file is not the one that was probed)."""
     sc = _storage_conf(model)
-    cache = read_json_quiet(state_path(model, INTEGRITY_CACHE)) if sc else None
+    cache = read_json_quiet(state_path(model, name or INTEGRITY_CACHE)) if sc else None
     if not isinstance(cache, dict) or not cache:
         return lambda it, f: None
 
@@ -1358,10 +1537,11 @@ def _probed_entry(model):
 
 def probed_tracks(model):
     """-> lookup(item, file) giving integrity-scan's per-track data for an arr file, or None (_probed_entry)"""
-    entry = _probed_entry(model)
+    entry, mine = _probed_entry(model), _probed_entry(model, IMPORT_PROBE_CACHE)
 
     def look(it, f):
-        c = entry(it, f)
+        c = mine(it, f)                          # import-check's own read (newer: it knows commentaries) goes first
+        c = c if c is not None and isinstance(c.get("tracks"), dict) else entry(it, f)
         return c["tracks"] if c is not None and isinstance(c.get("tracks"), dict) else None
     return look
 
@@ -1459,12 +1639,13 @@ def cmd_import_check(model, args):
     out = {"at": now().isoformat(timespec="seconds"), "days": args.days, "instances": {}}
     total = 0
     probe_secs, ms_durs = probed_seconds(model), media_durations(model)
+    facts, (probe, probe_save) = audio_facts(model), flagged_prober(model)
+    wanted = (model.c.get("import_check") or {}).get("languages") or ["English"]
     for n, (cli, app, ver) in clients.items():
         if model.inst(n) is None:
             continue
         items = cli.get("/movie" if app == "radarr" else "/series") or []
         rows, checked, no_info, filed, eps_of = [], 0, 0, [], {}
-        tracks_of = probed_tracks(model)
         pairs = list(iter_files(cli, app, items))
         seasons = season_files(pairs) if app == "sonarr" else {}
         for it, f in pairs:
@@ -1501,8 +1682,13 @@ def cmd_import_check(model, args):
                                       "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
                                       "item_id": it.get("id"), "file_id": f.get("id"), "problem": short,
                                       "note": note})
-            lp = language_problem(f, it, (model.c.get("import_check") or {}).get("languages") or ["English"],
-                                  default_audio_lang(tracks_of(it, f)))
+            jf, dl = facts(it, f)
+            lp = language_problem(jf, it, wanted, dl)
+            if lp and not lp.startswith("audio is tagged "):
+                tr = probe(it, f)                # about to be listed: read its tracks first
+                if tr:
+                    jf, dl = facts(it, f, tr)
+                    lp = language_problem(jf, it, wanted, dl)
             if lp:
                 probs.append(lp)
             if probs:
@@ -1526,6 +1712,7 @@ def cmd_import_check(model, args):
             print(f"  filed as fine: {len(filed)} file(s) whose stored runtime looks wrong (measured full length)")
             for r in filed[:10]:
                 print(f"  {r['title']}{' S%02d' % r['season'] if r['season'] is not None else ''}: {r['note']}")
+    probe_save()
     write_json_atomic(state_path(model, "import-check.json"), out)
     print(f"\nIMPORT CHECK: {total} suspect file(s)")
     return 0

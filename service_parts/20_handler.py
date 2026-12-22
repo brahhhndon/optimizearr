@@ -1207,7 +1207,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # always built (it is cheap), so the Overnight tab's count is right before it is opened
             with svc.lock:
                 jobs = {n: dict(j) for n, j in svc.jobs.items()}
-            night = overnight_events(ev, jobs, recent_upgrades_feed(svc.report("upgrades"), 500), svc.clock(),
+            night = overnight_events(ev, jobs, recent_upgrades_feed(svc.report("upgrades"), 2000, more=True), svc.clock(),
                                      recent_searches(svc.state_dir, 5000, 524288))
             # R03-12: a job's routine runs that worked are one row; R19-10: All entries holds Last night's rows too
             night = fold_night_runs(night)
@@ -1308,7 +1308,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                  self.service.flash.get(q.get("error", ""), ""),
                                                  st=self.service.status(),
                                                  activity=self.service.search_activity(),
-                                                 first=search_first_html(self.service.cfg)),
+                                                 first=search_first_html(self.service.cfg),
+                                                 plan=sweep_plan_view(read_json_or_none(os.path.join(
+                                                     self.service.state_dir, arrtool.SWEEP_PREVIEW_FILE)))),
                               "text/html; charset=utf-8")
         if path in ("/indexers", "/api/scorecard"):
             rep = self.service.report("scorecard")

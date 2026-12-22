@@ -112,6 +112,30 @@ _FLEET_SUM_RX = re.compile(r"^(?:FLEET:\s*)?(\d+) danger, (\d+) warning(?:\(s\)|
                            r"(\d+) (?:instance|librar)\S*(?:, (\d+) new(?:: (\S+) (\S+))?)?(?:; (\d+) not reachable)?\s*\Z")
 
 
+_FLEET_DOWN_RX = re.compile(r"^NOT ANSWERING: ([^|]{1,120}) \| ([A-Za-z]{0,20}) \| ([0-9T:.+-]{10,40}) \| (.{0,400})\Z")
+
+
+def fleet_open_count(summ):
+    """1.1.3 (U7-01): how many serious findings, app health errors and unread libraries the Apps check's FLEET line
+    still counts, new or not (0: nothing is left); None for a line in another shape"""
+    m = _FLEET_SUM_RX.match(str(summ or "").strip())
+    return int(m.group(1)) + int(m.group(3)) + int(m.group(8) or 0) if m else None
+
+
+def fleet_down_words(lines, now):
+    """1.1.3 (U7-02): "Radarr (radarr-4k) is not answering since 10:37: connection refused." for each library the Apps
+    check couldn't read on two looks in a row, from its NOT ANSWERING lines; "" when there is none"""
+    out = []
+    for m in filter(None, (_FLEET_DOWN_RX.match(str(x).strip()) for x in lines or [])):
+        n, app, t, why = m.groups()
+        d = local_dt(t)
+        since = "" if d is None else f" since {d:%H:%M}" if d.date() == now.date() else f" since {d:%b} {d.day} {d:%H:%M}"
+        who = f"{app} ({n})" if app and app.lower() != n.lower() else app or n
+        verb = "is not answering" if why in ("connection refused", "timed out", "name not found") else "can't be read"
+        out.append(f"{who} {verb}{since}: {why.rstrip('.')}.")
+    return " ".join(out[:5]) + (f" {len(out) - 5} more too." if len(out) > 5 else "")
+
+
 def fleet_alert_words(summ):
     """the Apps check's FLEET line as a push reads it: "Apps check: 1 serious finding, 2 warnings, 1 app health error
     across 3 libraries. New: radarr, an indexer is failing." (the arr's check name through health_words); a line
@@ -131,7 +155,7 @@ def fleet_alert_words(summ):
                 f"{'its row' if down == 1 else 'their rows'} on Apps {'says' if down == 1 else 'say'} why.")
     if new and m.group(6):
         what = m.group(7)
-        what = "an app health error" if what == "health" else health_words(what) if what.endswith("Check") else what
+        what = "an app health error" if what == "health" else "not answering" if what == "unreachable" else health_words(what) if what.endswith("Check") else what
         out += f" New: {m.group(6)}, {what}" + (f" (and {new - 1} more)" if new > 1 else "") + "."
     elif new:
         out += f" {plural(new, 'new one')}."
@@ -1298,6 +1322,44 @@ def fix_update_run_html(back="/fix"):
     return run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, n, "small pri")
 
 
+FOLDERS_FN = lambda: None        # noqa: E731  the running Service's last storage-audit report
+
+
+def folders_skipped(rep):
+    """1.1.3 (A-02): the last Storage check didn't look inside the folders: (when, why, the time of the full check
+    whose lists it kept or None), else None"""
+    fs = rep.get("fs") if isinstance(rep, dict) else None
+    if not isinstance(fs, dict) or fs.get("ran") is not False:
+        return None
+    return str(rep.get("at") or ""), str(fs.get("skipped") or "").split(":")[0].split(",")[0][:120], \
+        str(fs.get("kept_at") or "") or None
+
+
+def folders_note(back, empty=False):
+    """1.1.3 (A-02): the line that says the last Storage check left the folders out, and whose lists show instead,
+    with Check again. "" when it did look. No media folders set up is said only where there is nothing else to show
+    (empty)"""
+    try:
+        rep = FOLDERS_FN()
+    except Exception:                            # noqa: BLE001  an odd report only loses the line
+        rep = None
+    sk = folders_skipped(rep)
+    if not sk:
+        return ""
+    at, why, kept = sk
+    if why.startswith("no storage block"):
+        return ("<p class=mut>Folders are not checked for leftover files and files stored twice: no media folders are set "
+                "up. <a href='/settings?tab=general#folders'>Set them up →</a></p>") if empty else ""
+    try:
+        btn = run_now_cell("storage-audit", JOB_INFO_FN("storage-audit"), back, "Check again", "small")
+    except Exception:                            # noqa: BLE001
+        btn = ""
+    return (f"<div class=fsnote><p class=warn>Folders not checked {when_text(at)} ({_e(why)}). "
+            + (f"Leftover files and files stored twice are from the check {when_text(kept)}." if kept else
+               "Leftover files and files stored twice are not checked yet.")
+            + "</p>" + (f"<p class=btnrow>{btn}</p>" if btn else "") + "</div>")
+
+
 def fix_empty_words(tab, lib=None):
     """an empty To fix tab, in words: with a library picked, says the library (the other libraries may have some)"""
     t = FIX_EMPTY[tab]
@@ -1352,13 +1414,17 @@ def fix_more_todo(shown, rows, href):
     """R04-8: a tab's section footer in the heading's own unit (head_n): "Showing 4 of 17 to do (+1 resolved) · All
     18 →", so the footer and the heading never seem to count two lists"""
     todo = sum(1 for r in rows if fix_row_live(r))
+    if not todo and any(fix_row_fact(r) for r in rows):          # 1.1.3: nothing in it is "to do"
+        return f"Showing {len(shown):,} of {len(rows):,} · <a href='{_e(href)}'>All {len(rows):,} →</a>"
     todo_shown = sum(1 for r in shown if fix_row_live(r))
     # live review core-15: the rows not counted are named as the heading names them (head_n): "+1 staged, 2 notes"
     st = sum(1 for r in rows if r.get("staged"))
     inf = sum(1 for r in rows if r.get("info") and not r.get("staged"))
-    res = len(rows) - todo - st - inf
+    facts = sum(1 for r in rows if fix_row_fact(r) and fix_row_open(r))
+    res = len(rows) - todo - st - inf - facts
     other = ", ".join(x for x in ((f"{st:,} staged" if st else ""), (plural(inf, "note") if inf else ""),
-                                  (f"{res:,} resolved" if res > 0 else "")) if x)
+                                  (f"{res:,} resolved" if res > 0 else ""),
+                                  (f"{facts:,} not counted" if facts else "")) if x)
     return (f"Showing {todo_shown:,} of {todo:,} to do" + (f" (+{other})" if other else "")
             + f" · <a href='{_e(href)}'>All {len(rows):,} →</a>")
 
@@ -3608,10 +3674,11 @@ def held_fix_row(lib, libs, r, ov=None, styles_from=None):
         if a.get("do") == "sweep-allow" and arrtool.SWEEP_ALLOW_KEY_RX.match(k):
             a["bulk_key"] = k
             a["bulk_files"] = files
+    # 1.1.3: a held row needs nothing from the owner, except one whose file is scored as blocked
     fix = (HELD_FIX_BLOCKED if "blocked" in gs else HELD_FIX_UNREAD if "unread" in gs else HELD_FIX)
     out = {"ident": f"{item}:{'' if sn is None else sn}", "what": name + (f" season {sn}" if sn is not None else ""),
            "detail": f"Held: {held_words(holds[0][1] or arrtool.SWEEP_GUARD_WORDS.get(holds[0][0], ''))}",
-           "fix": fix, "why": why, "acts": acts, "link": title_href(lib, item)}
+           "fix": fix, "why": why, "acts": acts, "link": title_href(lib, item), "needs_you": "blocked" in gs}
     sug = held_suggest(gs, (ov or {}).get(lib), (styles_from or {}).get(lib))
     if sug:
         why.append(held_intent_words(gs, sug))
@@ -4314,8 +4381,8 @@ def render_fix_bulk_confirm(p, back, error=None):
 # confirm page); the section's bar has Monitor the ticked… (red) and Unmonitor the ticked…
 MONITOR_LOW_FIX = ("Turned off by mistake? Monitor… lets Radarr/Sonarr and the upgrade search find a better copy (it "
                    "may download one). Meant it? Hide the row, or stage the title as Keep or Efficient.")
-MONITOR_DONE_FIX = ("Nothing would replace it, so watching it only costs searches. Unmonitor… stops Radarr/Sonarr "
-                    "searching for it. The files stay, and Monitor… on its page turns it back on.")
+MONITOR_DONE_FIX = ("Nothing to do: nothing would replace it. Unmonitor… only tidies it away in Radarr/Sonarr. The "
+                    "files stay, and Monitor… on its page turns it back on.")
 
 
 def _monitor_name(r):
@@ -5230,8 +5297,14 @@ def head_n(rows):
     # a row a newer import made stale is shown, not counted (fix_row_live): said apart, so the heading's number is
     # the tab's and Status' (A8: 18 here, 17 on the link above, for one resolved row)
     res = sum(1 for r in rows if r.get("resolved") and not r.get("staged") and not r.get("info"))
-    n = len(rows) - st - inf - res
-    extra = ", ".join(x for x in ((f"{st} staged" if st else ""), (plural(inf, "note") if inf else ""),
+    # 1.1.3: rows that need nothing from you are said by their own number, never as "to do"
+    facts = sum(1 for r in rows if fix_row_fact(r) and not (r.get("staged") or r.get("info") or r.get("resolved")))
+    n = len(rows) - st - inf - res - facts
+    if facts and not n:
+        return f"{facts:,} not counted" + (f", {st} staged" if st else "") + (
+            f", {res} resolved since the scan" if res else "")
+    extra = ", ".join(x for x in ((f"{facts:,} not counted" if facts else ""),
+                                  (f"{st} staged" if st else ""), (plural(inf, "note") if inf else ""),
                                   (f"{res} resolved since the scan" if res else "")) if x)
     return f"{n} to do, {extra}" if extra else str(n)       # never "(1, 1 staged)" (round 26, R14)
 
@@ -5326,7 +5399,9 @@ def fix_area_rank(tab, a, counts, old_areas=()):
     own = FIX_TABS[tab][1]
     i = own.index(a) if a in own else len(own)
     if tab == "suggestions":
-        return (a not in FIX_DECISION_AREAS, a in old_areas, -_int(counts.get(a, 0)), i)
+        # 1.1.3: the lists that need nothing from you come last, after everything that counts
+        return (a in FIX_FACT_AREAS and not _int(counts.get(a, 0)), a not in FIX_DECISION_AREAS, a in old_areas,
+                -_int(counts.get(a, 0)), i)
     return (i,)
 
 
@@ -5370,7 +5445,9 @@ def fix_answer_counts(items, area, broken=None, lib=None, q=""):
         lead = fix_lead_text(fix_tab_lead(
             tab, c_, areas, split=split if tab == "problems" and not (lib or filter_q(q)) else None, old=old_areas,
             total=shown_n.get("problems") if tab == "problems" and broken is not None else None))
-    return {"area": area, "head": head_n(rows) if rows else "nothing left here", "chip": _int(counts.get(area)),
+    return {"area": area, "head": head_n(rows) if rows else "nothing left here",
+            # 1.1.3: a list that isn't counted keeps its chip's words ("483 not counted")
+            "chip": None if any(fix_row_fact(i) for i in rows) and not counts.get(area) else _int(counts.get(area)),
             "tabs": {t: _int(n) for t, n in shown_n.items()},
             "badge": [_int(x) for x in split] if isinstance(split, (list, tuple)) and len(split) == 2 else None,
             "lead": lead, "all": {t: _int(n) for t, n in all_n.items()} if all_n else None,
@@ -5467,6 +5544,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
     notes_n = collections.Counter(i["area"] for i in items if i.get("info") and not i["ignored"]
                                   and not i.get("resolved") and not i.get("staged") and not i.get("grouped"))
     tab_notes = tab_counts(notes_n)
+    facts_n = collections.Counter(i["area"] for i in items if fix_row_fact(i) and fix_row_open(i))     # 1.1.3
     # 1.1.2 (R04-1, F5-1, R20-09, R20-10): Broken now is Status' own list (Service.broken_now), its red rows counted,
     # its amber ones (a stop that worked) leading the Problems apart; arr health errors are one of its rows (with
     # Open →), as on Status. Every count of it on this page (tab, chip, heading, headline) is len() of these lists
@@ -5500,9 +5578,10 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
     # shown is marked, and listed even with nothing in it: one name in the row and the heading (D15)
     links = [(page_url('/fix', area=a) if area else page_url('/fix', tab=tab, at=a) + "#" + a, FIX_AREAS[a],
               (f"{counts[a]:,} · from before the update" if a in old_areas else
+               f"{facts_n[a]:,} not counted" if facts_n[a] and not counts[a] else
                counts[a] if counts[a] or not notes_n[a] else plural(notes_n[a], 'note')), a == area,
               tab == "problems" and a not in old_areas)
-             for a in areas if (counts[a] or notes_n[a] or a == area) and (tab != FIX_NEW_TAB)]
+             for a in areas if (counts[a] or notes_n[a] or facts_n[a] or a == area) and (tab != FIX_NEW_TAB)]
     if bk_amber and not area:
         at_ = next((k + 1 for k, l_ in enumerate(links) if l_[1] == FIX_AREAS["problem"]), 0)
         links.insert(at_, (page_url('/fix', tab=tab) + "#stops", fix_stops_label(bk_amber), len(bk_amber), False, True))
@@ -5595,11 +5674,13 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
     if more:
         out.append("<p class='mut arealinks2'>" + " · ".join(more) + "</p>")
     if tab == "storage":
+        none_ = not any(i["area"] == "storage" and fix_row_live(i) for i in items)
+        out.append(folders_note(page_url("/fix", area=area) if area else page_url("/fix", tab=tab), empty=none_))
         out.append("<p class=mut>Browse the whole library on <a href='/storage'>Storage</a>: the biggest files, GB per "
                    "hour, files not in x265 yet, <a href='/storage?view=copies'>copies side by side</a> and the "
                    "<a href='/storage?view=quarantine'>quarantine</a>.</p>")
     in_tab = [i for i in items if i["area"] in areas and (show_ignored or not i["ignored"]) and
-              (tab != FIX_NEW_TAB or (i.get("new") and not i.get("resolved"))) and i["area"] not in bk_drop]
+              (tab != FIX_NEW_TAB or (i.get("new") and not i.get("resolved") and not fix_row_fact(i))) and i["area"] not in bk_drop]
     bulk_at = len(out)
     has_bk = bool(bk_red or bk_amber)
     # only over an empty list: once a check has found something, its rows are the page (and Status' setup line says
@@ -5661,7 +5742,10 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 out.append(all_clear(head + ".", (f"<span class=ln>{when_}</span>" if when_ else "")
                                      + (f"<span class=ln>{rest_}</span>" if rest_ else "")))
         else:
-            out.append(f"<section class=ok>{_e(fix_empty_words(tab, lib))}</section>")
+            # 1.1.3 (A-02): folders not looked in are no all-clear
+            none_ = "No storage ideas from what was checked." if tab == "storage" and folders_note("/fix", True) else \
+                fix_empty_words(tab, lib)
+            out.append(f"<section class={'empty' if none_.endswith('what was checked.') else 'ok'}>{_e(none_)}</section>")
     # 1.0.8: a group row's members sit in its own fold, not as rows of their own; a member of a hidden group (not
     # shown) goes with it; a member whose group row a filter left out is a row of its own
     grp_rows = {i["id"] for i in in_tab if i.get("members")}
@@ -5677,6 +5761,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
     in_tab = in_tab_
     n_sections = sum(1 for a in areas if any(i["area"] == a for i in in_tab))
     sec_no = 0
+    fact_said = False
     first_open = None                    # 1.1.2 (F1-11): the Problems tab opens Broken now and its first area only
     for a in areas:
         lbl = FIX_AREAS[a]
@@ -5702,12 +5787,18 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         # a tab with many sections opens the first three; the rest fold to their heading and count. A9: Suggestions
         # opens the sections that wait on a decision instead (the bulk information lists start folded)
         dec_ = tab == "suggestions" and any(any(i["area"] == x for i in in_tab) for x in FIX_DECISION_AREAS)
+        fact_sec = a in FIX_FACT_AREAS and not any(fix_row_live(i) for i in rows)
+        if fact_sec and not area and not fact_said:
+            # 1.1.3: one plain line before the lists that need nothing from you
+            fact_said = True
+            out.append(f"<p class='mut fxfacts' id=not-counted><b>{_e(FIX_FACT_LABEL)}.</b> True of your library, and "
+                       "nothing to do. The buttons work if you want to change one.</p>")
         if tab == "problems" and not area:
             if first_open is None and a != "problem":
                 first_open = a
             open_ = a in ("problem", first_open, at)
         else:
-            open_ = bool(area) or n_sections <= 4 or a == at or (
+            open_ = bool(area) or a == at or not fact_sec and n_sections <= 4 or not fact_sec and (
                 a in FIX_DECISION_AREAS if dec_ and not area else sec_no <= 3)
         stageable = set()                # libraries of this section's rows with a Stage-as tick box
         hideable = False                 # a row of this section with a "Hide selected" tick box
@@ -5784,7 +5875,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                             page=p if p > 1 else "") if area else \
             page_url("/fix", tab=tab, ignored=ig,          # R2 S05-14: the tab's own order kept, as its sort bar says it
                      sort=tab_sort if tab_sort and tab_sort != fix_tab_sort(tab, None) else "")
-        live_n = sum(1 for r in rows if fix_row_live(r))
+        live_n = sum(1 for r in rows if fix_row_open(r))
         review = (f"<span><a href='/fix/review?area={_e(a)}'>Review one by one →</a> <span class=mut>one "
                   "card at a time, with Next and Hide</span></span>") if live_n >= FIX_REVIEW_MIN and not lib \
             and not q and not (tab in FIX_TABS and not area and tabs[tab] >= FIX_REVIEW_MIN) else ""
