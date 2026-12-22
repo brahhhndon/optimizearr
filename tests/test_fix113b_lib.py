@@ -151,6 +151,7 @@ class Rests(unittest.TestCase):
         self.assertEqual(st["key"], "held")
         self.assertIn(f"rests it until {S._date(self.NEXT)}, because it went back and forth", " ".join(st["words"]))
         self.assertNotIn("still looks", " ".join(st["words"]))
+        self.assertNotIn("Nothing to do", S.title_verdict_html(movie(), ctx))
         h = S.render_title(movie(), ctx, [], LIBS, {})
         hero = h.split("<section class='hero", 1)[1].split("</section>", 1)[0]
         self.assertIn(f"resting until {S._date(self.NEXT)}: went back and forth", hero)

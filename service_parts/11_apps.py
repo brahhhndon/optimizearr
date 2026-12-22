@@ -2253,6 +2253,8 @@ def why_not_sentence(t, buttons=False, state=None, lib=""):
                 bits.append(f"The upgrade search rests {'it' if where == 'It' else where} until {_e(rest.group(1))}: it "
                             f"went back and forth ({_e(rest.group(2))}).")
                 held = "" if state else "Pick a release yourself, or press <b>Stop skipping</b> under Details."
+            elif again and x.get("last_search") and state and any(REST_NEXT in w for w in state["words"]):
+                pass                       # the rest below says until when; no second date
             elif again and x.get("last_search"):
                 bits.append(f"Its next turn comes {_e(again.group(1))} days after that search.")
             else:

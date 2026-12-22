@@ -210,7 +210,7 @@ class Guards(_Radarr):
         self.radarr.history = [grab(1, 3, "ABC", 3760, "UserInvokedSearch"), imported(2, 3, "ABC", 650)]
         r = self.row(3)
         self.assertEqual(r["guard"], "drift")
-        self.assertIn("3,760 when it was grabbed", r["guard_why"])
+        self.assertIn("scored 650 at its import, its release 3,760 at the grab", r["guard_why"])
         self.assertNotIn("guard", self.row(3, respect_score_drift=False))
 
     def test_a_small_drift_is_not_held(self):
@@ -429,9 +429,9 @@ class Provenance(unittest.TestCase):
     def test_grab_and_import_fold_in(self):
         now = T._iso_ts("2026-11-20T00:00:00Z")
         c = T.provenance_update({}, [imported(2, 5, "ab"), grab(1, 5, "AB", 3760, "Search")], "radarr", now)
-        self.assertEqual(c["imports"]["2"], [5, T._iso_ts(ADDED), 3760, "Search"])
+        self.assertEqual(c["imports"]["2"][:4], [5, T._iso_ts(ADDED), 3760, "Search"])
         c = T.provenance_update(c, [imported(3, 5, "", 400, date="2026-11-15T00:00:00Z")], "radarr", now)
-        self.assertEqual(c["imports"]["3"][2:], [400, "manual"])
+        self.assertEqual(c["imports"]["3"][2:4], [400, "manual"])
         idx = T.provenance_index(c)
         self.assertEqual(T.file_provenance(idx, 5, {"dateAdded": "2026-11-14T10:03:00Z"})[2], "Search")
         self.assertIsNone(T.file_provenance(idx, 5, {"dateAdded": "2026-11-14T12:00:00Z"}))

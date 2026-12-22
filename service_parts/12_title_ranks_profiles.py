@@ -607,6 +607,8 @@ def title_state_tail(st, lib="", queue=None):
     if st.get("hint"):
         return ("Check the target on <a href='"
                 + _e(page_url("/profiles", lib=lib or None) + (f"#lib-{lib}" if lib else "")) + "'>Profiles</a>.")
+    if any(REST_NEXT in w for w in st["words"]):
+        return title_queue_words(queue) or ""      # the rest's own next step is said; never "Nothing to do." after it
     return title_queue_words(queue) or "Nothing to do."
 
 

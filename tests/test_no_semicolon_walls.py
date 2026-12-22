@@ -78,7 +78,7 @@ ALLOWED = {
     "host_guards_mutation": (1, JOURNAL),
     "journal_change_words": (1, JOURNAL),
     "list_text": (1, CELL),
-    "loop_verdict": (1, CELL),
+    "_loop_verdict_line": (1, CELL),
     "ls_keep_servers": (1, JOURNAL),
     "ls_libraries_mutation": (2, JOURNAL),
     "naming_undo_html": (1, FLASH + " (inline=True; the page's own Undo block is a <ul>)"),
