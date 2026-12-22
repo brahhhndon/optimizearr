@@ -5,6 +5,10 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Queue and Changes words** (live re-check core-13, core-21): the grab loop section and its chip share one name
+  ("Titles in a grab loop"), a Recommendation the rows share is said once above the table, a series row says where to
+  search it instead of a bare "-"; a plan made before the fix shows the overlay note as one paragraph, without the
+  file name.
 - **"17 lists to decide"** (live review core-18, the owner's call): Status' headline, To fix, Weekly and the weekly
   report say the to decide number counts lists, so it no longer reads as 17 things beside "72 problems"; the header's
   theme switch is its icon at every width, its words a hover label.

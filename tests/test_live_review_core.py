@@ -148,6 +148,21 @@ class DiskClearIsParity(unittest.TestCase):
         self.assertEqual(said, [self.CLEAR, self.DISK["detail"]])     # the full disk is named with its own reason
 
 
+class OldPlanNote(unittest.TestCase):
+    def test_an_old_plans_overlay_note_is_one_paragraph_without_the_file_name(self):
+        # live re-check core-21: a plan made before the fix kept the old words, which the page split into bullets
+        old = ("129 titles stay in the Keep/Efficient profile Sonarr has them in, though overlay.json doesn't list "
+               "them: the overlay only adds. To move one back, set its profile in Sonarr, or list it under "
+               "\"Standard\" in overlay.json.")
+        items = S.plan_note_items([old])
+        self.assertEqual(len(items), 1)
+        h = S.plan_notes_html(items)
+        self.assertNotIn("overlay.json", h)
+        self.assertNotIn("fxlines", h)                      # never split into a list
+        self.assertIn("129 titles stay in the Keep/Efficient profile Sonarr has them in because", h)
+        self.assertIn("To move one back change its profile in Sonarr.", h)
+
+
 class SidebarAndHeader(C.ServiceBase):
     def test_foot_and_pill_follow_the_last_reading(self):
         svc = self.service({"sweep": {"enabled": True}})

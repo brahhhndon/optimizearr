@@ -78,7 +78,22 @@ class Tables(unittest.TestCase):
         import test_ux_fix_queue_wanted as Q
         h = S.render_queue(Q.Queue("rep").rep(grab_loops=loops), "report only", "cmd", libs=LIBS)
         self.assertIn("<th class='act gl-a'>Actions</th>", h)      # 1.1.2 (R22-05): only when a row has one
-        self.assertIn("title='Interactive Search is offered for movies only'>-</span>", h)
+        self.assertIn("title='Interactive Search is offered for movies only'>a series: search it on its title page</span>", h)
+
+    def test_grab_loops_say_their_shared_recommendation_once(self):
+        # live re-check core-13: the chip and the section have one name; a hint the rows share is said once on top
+        hint = "Marked failed by another tool: let one tool clean the queue."
+        loops = [{"instance": "radarr", "key": str(k), "title": f"T{k}", "grabs": 4, "imported": 0, "hint": hint,
+                  "why": [["marked failed by another tool or by hand", 5]], "releases": ["a"]} for k in (1, 2, 3)]
+        loops.append({"instance": "radarr", "key": "9", "title": "Odd", "grabs": 3, "imported": 0,
+                      "hint": "Its own advice.", "why": [["failed import", 3]], "releases": ["b"]})
+        import test_ux_fix_queue_wanted as Q
+        h = S.render_queue(Q.Queue("rep").rep(grab_loops=loops), "report only", "cmd", libs=LIBS)
+        self.assertEqual(h.count("Marked failed by another tool: let one tool clean the queue."), 1)
+        self.assertIn("<b>Recommendation</b> (for the rows below):", h)
+        self.assertIn("Its own advice.", h)
+        self.assertIn("Titles in a grab loop", h)
+        self.assertNotIn(">Grab loops<", h)
 
 
 class OneLibraryNote(unittest.TestCase):
