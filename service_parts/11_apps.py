@@ -2658,9 +2658,10 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     sz = [r for r in rep.get("snoozed") or [] if isinstance(r, dict)]
     out.append(f"</details></section><section id=skipped class=fold><details><summary><h2>Skipped in upgrade search "
                f"<span class=mut>({len(sz)})</span></h2></summary>"
-               "<p class=mut>Titles resting after empty searches (a grab or a rank-data change ends that), titles resting "
-               "because they went back and forth (until the date, or Stop skipping), and ones you skipped (only Stop "
-               "skipping ends those). As of the last search report.</p>")
+               "<ul class=mut><li>Empty searches: a grab or a rank-data change ends the rest.</li>"
+               "<li>Went back and forth: it rests until the date.</li>"
+               "<li>Skipped by you: only Stop skipping ends it.</li></ul>"
+               "<p class=mut>As of the last search report.</p>")
     if sz:
         out.append("<table><tr><th>title</th><th>kind</th><th>until</th><th>by</th><th class=act><span class=sr>Actions</span></th></tr>")
         for r in sz[:300]:
