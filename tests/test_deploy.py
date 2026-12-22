@@ -148,7 +148,7 @@ class DeployTests(unittest.TestCase):
         wf = read(ROOT, ".github", "workflows", "image.yml")
         image = wf.split("\n  image:\n")[1]
         # 1.1.0: the page script's checks too; 1.1.3: every test shard and the check that they cover every module
-        self.assertIn("needs: [test, test-all, js, helm, image-check]", image)
+        self.assertIn("needs: [plan, test, test-all, js, lint, helm, image-check]", image)
         self.assertIn("group: image-${{ github.ref }}", image)
         self.assertIn("cancel-in-progress: false", image)
         jobs = re.findall(r"(?m)^  ([a-z-]+):\n((?:    .*\n|\n)+)", wf.split("\njobs:\n")[1])
@@ -168,7 +168,7 @@ class DeployTests(unittest.TestCase):
         self.assertIn("timeout-minutes: 75", test_job)                  # per shard: each matrix entry is its own job
         self.assertIn("python3 -m unittest discover -s tests", test_job)   # what each shard's share is taken from
         self.assertIn("PYTHONPATH=tests python3 -m unittest -v ${mods}", test_job)
-        self.assertIn("if: matrix.python == '3.12' && matrix.statedb == '0' && matrix.shard == 1", test_job)  # ruff once
+        self.assertIn("needs: [plan, lint, js]", test_job)             # ruff once, in its own job, before the shards
         self.assertIn('os.environ.setdefault("OPTIMIZEARR_STATE_DB", "0")', read(ROOT, "tests", "_testenv.py"))
 
     def test_image_check_starts_the_built_image(self):

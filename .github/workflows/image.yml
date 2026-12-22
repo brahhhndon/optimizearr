@@ -21,9 +21,37 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # what this run checks: the git tree, and on a push to main whether the pull request's own run already passed on
+  # exactly that tree (tools/ci_tree_proof.py says what counts; anything unknown is "no"). It asks GitHub for this
+  # workflow's runs and their jobs, so it may read Actions and nothing else. A manual run always tests everything
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tree: ${{ steps.proof.outputs.tree }}
+      tested: ${{ steps.proof.outputs.tested }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false   # nothing later needs git's copy of the token
+      - name: the tree, and whether it was already tested
+        id: proof
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tools/ci_tree_proof.py
+
   # the suite in 4 shards per leg, balanced by tests/shard_times.json (tools/test_shards.py). The split comes from the
   # files in tests/, so a new test module always runs in one shard; test-all below checks that and every shard's result
   test:
+    # a lint error stops the run in a minute instead of after every shard. Skipped only when plan proved this very
+    # tree passed; a plan job that failed or said nothing means every test runs
+    needs: [plan, lint, js]
+    if: >-
+      !cancelled() && needs.lint.result == 'success' && needs.js.result == 'success'
+      && !(needs.plan.result == 'success' && needs.plan.outputs.tested == 'true')
     runs-on: ubuntu-latest
     # a broken gate in a test can turn a quick failure into retries that wait for hours: fail the job instead.
     # The whole suite took 35 to 52 min per leg for 1.1.2 (3.9's container the slowest); a shard is about a quarter
@@ -51,15 +79,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false   # nothing later needs git's copy of the token
-      # ruff (ruff.toml: syntax errors and pyflakes only, never formatting): a dev-only check, installed here and
-      # nowhere else. Pinned by version and by the hash of its Linux x86_64 wheel, so a new release changes it only
-      # by a reviewed commit. Once is enough: ruff.toml checks the code against Python 3.9 either way
-      - name: ruff
-        if: matrix.python == '3.12' && matrix.statedb == '0' && matrix.shard == 1
-        run: |
-          echo "ruff==0.17.8 --hash=sha256:c7bd5ecaa7d7546b337e0219be60a935b1bb9ef390fa337c7879b691bc022824" > /tmp/ruff-req.txt
-          python3 -m pip install --no-cache-dir --disable-pip-version-check --require-hashes -r /tmp/ruff-req.txt
-          ruff --version && ruff check .
       # the modules discover would run (python3 -m unittest discover -s tests), this shard's share, with the same
       # names and from the same folder
       - name: tests, one shard
@@ -72,10 +91,11 @@ jobs:
           PYTHONPATH=tests python3 -m unittest -v ${mods}
 
   # one result for all the shards: fails unless every module in tests/ is in exactly one shard (from the file list,
-  # never the timing file) and every shard job passed. Runs even when a shard failed or was cancelled, so it reports
+  # never the timing file) and every shard job passed, or all of them were skipped because plan proved this tree was
+  # already tested. Runs even when a shard failed or was cancelled, so it reports
   # that instead of being skipped; the image job needs it and the shards both
   test-all:
-    needs: [test]
+    needs: [plan, test]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -88,9 +108,11 @@ jobs:
       - name: every shard passed
         env:
           RESULT: ${{ needs.test.result }}
+          PLAN: ${{ needs.plan.result }}
+          TESTED: ${{ needs.plan.outputs.tested }}
         run: |
-          echo "shards: ${RESULT}"
-          test "${RESULT}" = "success"
+          echo "shards: ${RESULT}; plan: ${PLAN}, already tested: ${TESTED}"
+          test "${RESULT}" = "success" || test "${RESULT} ${PLAN} ${TESTED}" = "skipped success true"
 
   # the page script (ui/js): syntax, unit tests, types and lint. Node is here for CI and dev only: the image installs
   # none (tests/test_page_script.py checks the Dockerfile). The tools are pinned by dev/js/package-lock.json and
@@ -115,6 +137,23 @@ jobs:
         run: npm run types
       - name: lint and format (Biome)
         run: npm run lint
+
+  # ruff (ruff.toml: syntax errors and pyflakes only, never formatting): a dev-only check, installed here and nowhere
+  # else. Pinned by version and by the hash of its Linux x86_64 wheel, so a new release changes it only by a reviewed
+  # commit. ruff.toml checks the code against Python 3.9
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: python:3.12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false   # nothing later needs git's copy of the token
+      - name: ruff
+        run: |
+          echo "ruff==0.17.8 --hash=sha256:c7bd5ecaa7d7546b337e0219be60a935b1bb9ef390fa337c7879b691bc022824" > /tmp/ruff-req.txt
+          python3 -m pip install --no-cache-dir --disable-pip-version-check --require-hashes -r /tmp/ruff-req.txt
+          ruff --version && ruff check .
 
   # every run (pull request, push to main, manual): build the image for both platforms without pushing, and start it,
   # so a Dockerfile or COPY mistake shows up before main and never reaches :latest. The image job needs this one
@@ -173,10 +212,34 @@ jobs:
           out=$(helm template t deploy/helm/optimizearr --set service.type=LoadBalancer --set service.cfcache=true)
           echo "$out" | python3 -c "import sys; d=sys.stdin.read().split('---'); s=[x for x in d if 'kind: Service' in x]; lb=[x for x in s if 'LoadBalancer' in x]; assert len(s) == 2 and len(lb) == 1 and '8191' not in lb[0] and 'cfcache' not in lb[0], d"
 
+  # pull requests only, and only when every other job passed: its name is the record of the tree this run tested,
+  # which plan reads on main after the merge (every job of a run checks out the same commit)
+  tested-tree:
+    name: tested tree ${{ needs.plan.outputs.tree }}
+    needs: [plan, test, test-all, js, lint, helm, image-check]
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: the tree
+        env:
+          TREE: ${{ needs.plan.outputs.tree }}
+        run: |
+          echo "${TREE}"
+          test "${#TREE}" -eq 40
+
   image:
-    needs: [test, test-all, js, helm, image-check]
-    # main only: a manual run from another branch must not push :latest
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [plan, test, test-all, js, lint, helm, image-check]
+    # main only: a manual run from another branch must not push :latest. The status function is there because skipped
+    # shards would skip this job too, so every needed result is asked for by name: test-all passes only when every
+    # shard did, or when they were skipped with plan's proof
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && needs.test-all.result == 'success' && needs.js.result == 'success' && needs.lint.result == 'success'
+      && needs.helm.result == 'success' && needs.image-check.result == 'success'
+      && (needs.test.result == 'success' || (needs.test.result == 'skipped'
+      && needs.plan.result == 'success' && needs.plan.outputs.tested == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # two merges close together: the second publish waits for the first, so an older commit never ends up as :latest

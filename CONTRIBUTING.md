@@ -62,6 +62,17 @@ in the suite: each module on its own, at most two at once. It also checks the pa
 the Helm chart, and builds the image for amd64 and arm64 on every run, then starts it with no network (every module
 imports, a page renders, both entry points answer `--help`). Main publishes the image only after all of that passes.
 
+- **ruff and the page script's checks run first**: an error there stops the run before the test shards start.
+- **Main skips the test shards when the pull request already ran them on the same files.** A pull request run that
+  passes everything ends with a job named `tested tree <hash>`. After the merge, the `plan` job
+  (`tools/ci_tree_proof.py`) skips the shards only when the merged commit's git tree has that very hash, the run was
+  of the merged branch's last commit in this repository, and it is at most 7 days old. Anything else, or no answer
+  from GitHub, runs every test. A squash merge always runs them. The other checks and the image build always run. To
+  test main in full anyway, run the workflow by hand (Actions → image → Run workflow).
+- **A flaky test on main** (it fails there and passes on the same files elsewhere): use **Re-run failed jobs** on that
+  run. It repeats only the failed shard, then publishes, with no new commit. Then fix the flake: a test that fails
+  now and then hides real failures.
+
 ### Regression corpus
 
 Regression corpus: `python3 tools/import_corpus.py trash` refreshes `tests/corpus/trash.json` (TRaSH's own test names, MIT). `python3 tools/import_corpus.py dictionarry` fetches Dictionarry's into `tests/corpus/local/`, which is gitignored and never shipped (that repo has no license file); `tests/test_corpus.py` uses it when present. Intended differences are in `tests/corpus/allow.json`.
