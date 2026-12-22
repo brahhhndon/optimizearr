@@ -112,7 +112,7 @@ PARTS = ("model", "formats", "gates", "connect", "planning", "execution", "comma
          "monitor_review", "config_review", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")
 PART_FILES = tuple(os.path.join(PARTS_DIR, p + ".py") for p in PARTS)
-PARTS_SHA256 = "d26a22bd036d58cd8f397e1f55ff53cdf6790fb45a539adbaccde8d52acdd337"
+PARTS_SHA256 = "20eae17e9e6124b59360fe658d10abcf2dadf6074dd1eecb0f77de1669244cae"
 
 
 def parts_sha256():

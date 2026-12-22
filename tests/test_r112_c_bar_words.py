@@ -23,7 +23,7 @@ class Bar(unittest.TestCase):
                        more=["<button>Other</button>"])
         self.assertIn("bmbar", h)
         self.assertIn("<input type=checkbox class=bmt id='bmt-bx1' aria-label='More actions for the ticked rows'>", h)
-        self.assertIn("<label class=bmtl for=bmt-bx1 aria-hidden=true>More actions</label>", h.replace("'", ""))
+        self.assertIn("<label class=bmtl for=bmt-bx1 aria-hidden=true>More<span class=bmw> actions</span></label>", h.replace("'", ""))
         self.assertIn("<span class=bmx><button>Other</button>", h)
         # without more: the bar as before (Styles uses it)
         self.assertNotIn("bmt", S.bulk_bar("bx2", S.BULK_HIDE_POST, "/fix", ["<button>Hide</button>"]))

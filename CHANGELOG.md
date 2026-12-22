@@ -5,6 +5,10 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Phone and tablet, second live check**: To fix's ticked bar keeps "Hide 30 days" whole on a phone (the count
+  wraps inside its own box and the switch says More under 480 px); a section's What to do and its steps sit behind one
+  "What to do" line on a phone, so the first row is on the first screen (a warning that the list is old stays on
+  show); on a tablet each Ladder rank is one row again; the load report's per-library RSS calls have a comma.
 - **Phone and tablet menu** (live review): More no longer repeats the bar's four pages, dims the page behind it (a
   tap there closes it), sits flush on the bar and never moves the page when it opens; its badge is a dot (the count is
   on the section inside), its chevrons line up, and More lights on a page that isn't in the bar.

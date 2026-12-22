@@ -1122,7 +1122,7 @@ def bulk_bar(fid, action, back, buttons, note="", lead="Selected in this section
         return head + note + "</form>"
     tid = f"bmt-{fid}"
     return (head + f"<input type=checkbox class=bmt id='{_e(tid)}' aria-label='More actions for the ticked rows'>"
-            f"<label class=bmtl for='{_e(tid)}' aria-hidden=true>More actions</label>"
+            f"<label class=bmtl for='{_e(tid)}' aria-hidden=true>More<span class=bmw> actions</span></label>"
             "<span class=bmx>" + "".join(b for b in more if b) + note + "</span></form>")
 
 
@@ -4703,6 +4703,18 @@ def fix_steps_first(steps):
             f"{'step' if len(steps) == 2 else 'steps'})</span></summary>{fix_steps_html(steps[1:])}</details>")
 
 
+def fix_guide_fold(area, howto, steps):
+    """mobile-6 (second live check): a section's What to do box and its steps, behind a "What to do" switch on a phone
+    (a tick box and its label, no script, like the bar's More actions), so the first row is on the first screen. On a
+    wider window the switch is hidden and both show as before. A warning that the list is old (div.hold) stays on
+    show either way"""
+    if not (howto or steps):
+        return ""
+    tid = f"wtd-{re.sub(r'[^A-Za-z0-9_-]+', '-', str(area or 'x'))}"
+    return (f"<input type=checkbox class=wtdt id='{_e(tid)}' aria-label='Show what to do'>"
+            f"<label class=wtdl for='{_e(tid)}' aria-hidden=true>What to do</label>{howto}{steps}")
+
+
 def fix_howto(area, shared, back, means=None, cmd=None):
     """the box above an area's rows: what to do (when every row shares it), what it means and the command (when every
     row has the same). Its check ("checked … Check again") is in the section's heading row (fix_check_in_summary) or,
@@ -4720,6 +4732,8 @@ def fix_howto(area, shared, back, means=None, cmd=None):
     if j and old_result_kind(job, j):
         old = (f"<p class=mut><b>{_e(OLD_RESULT_WORDS[old_result_kind(job, j)][:1].upper() + OLD_RESULT_WORDS[old_result_kind(job, j)][1:])}"
                f":</b> {_e(OLD_RESULT_WHY[old_result_kind(job, j)])} Check again makes it anew.</p>") + old
+    # mobile-6 (second live check): a warning that the list is old stays on show when a phone folds the advice
+    old = f"<div class=hold>{old}</div>" if old else ""
     return f"<div class=howto><div>{old}{''.join(paras)}{cmd}</div></div>"
 
 
@@ -5525,8 +5539,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         out.append(f"<section{cls} id='{_e(a)}'><details{' open' if open_ else ''}><summary><h2>{_e(lbl)} "
                    f"<span class=mut>({head_n(rows)})</span></h2>{sum_chk}</summary>" + here + mis_n + kinds_
                    + ("<p class=mut>Each row clears itself when its check passes.</p>" if a == "problem" else "")
-                   + howto
-                   + (f"<div class=stepsall>{fix_steps_first(one_steps)}</div>" if one_steps else "") + review
+                   + fix_guide_fold(a, howto, (f"<div class=stepsall>{fix_steps_first(one_steps)}</div>"
+                                               if one_steps else "")) + review
                    + f"<table class=fixt><tr><th class=pk><span class=sr>Select</span></th>{head}"
                      "<th class=act>actions</th></tr>")
         last = None

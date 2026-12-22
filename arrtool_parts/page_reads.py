@@ -1960,7 +1960,7 @@ def cmd_load_report(model, args):
         idle = grabs == 0 and iv
         out["instances"][n] = {"app": app, "monitored": mon, "rss_interval": iv, "rss_indexers": len(rss),
                                "rss_calls_per_day": calls, "grabs_30d": grabs, "idle": bool(idle)}
-        print(f"  {n}: {mon} monitored, RSS every {iv} min on {len(rss)} indexer(s) = ~{calls} calls/day, "
+        print(f"  {n}: {mon} monitored, RSS every {iv} min on {len(rss)} indexer(s) = ~{calls:,} calls/day, "
               f"{grabs if grabs is not None else '?'} grab(s) in 30 days" +
               (" -> idle: set Settings → Indexers → RSS Sync Interval to 0 (searches still work)" if idle else ""))
     try:
