@@ -16,6 +16,71 @@ COPY_WORDS = {"Keep": "copy made for Keep", "Efficient": "copy made for Efficien
               "Lossless": "copy made for Lossless"}
 
 
+# 1.1.3 (F-01, U4-01): what a tick means for one profile, said where it is picked (Settings → Libraries, the wizard's
+# step 4, the save's confirm)
+PROFILE_4K_LEFT = ("4K, not ticked: left alone. Managed's ranks are for 1080p and would refuse every HDR and Dolby "
+                   "Vision release in it.")
+PROFILE_4K_PICKED = ("This is a 4K profile: Managed refuses every HDR and Dolby Vision release in it. Untick it, and "
+                     "keep 4K in a library of its own (Managed (4K)).")
+
+
+def still_scored_words(mode, lang_any=False):
+    """what an unticked profile that already carries format scores gets anyway, by the library's mode (plan_instance's
+    scored_profiles)"""
+    return ("Not ticked, still scored: it already carries format scores. Apply sets its scores, minimum and cutoff"
+            + (" and its language" if lang_any else "") + "." if mode == "tiered" else
+            "Not ticked, still scored: it already carries format scores.")
+
+
+def profile_pick_note(mode, row, picked, lang_any=False):
+    """the note under one profile of a library's picker -> (tone, sentence) or None. row: {name, scored, uhd}, picked:
+    the names ticked now"""
+    if mode not in ("tiered", "addon"):
+        return None
+    by_name = arrtool.scored_by_name(row.get("name"), picked)
+    if row.get("uhd") and mode == "tiered":
+        return ("warn", PROFILE_4K_PICKED) if by_name else ("mut", PROFILE_4K_LEFT) if row.get("scored") else None
+    return ("mut", still_scored_words(mode, lang_any)) if row.get("scored") and not by_name else None
+
+
+def profile_pick_said(before, after, live):
+    """1.1.3 (F-01): after a change of a library's profiles to score, the truth the names alone don't say -> [sentence]:
+    which unticked profiles stay scored, a 4K one now left alone, a 4K one now picked. before, after: whole configs;
+    live: live_quality_profiles"""
+    out = []
+    old = (before or {}).get("instances") if isinstance((before or {}).get("instances"), dict) else {}
+    new = (after or {}).get("instances") if isinstance((after or {}).get("instances"), dict) else {}
+    for n, x in new.items():
+        y = old.get(n)
+        if not isinstance(x, dict) or not isinstance(y, dict) or x.get("mode") not in ("tiered", "addon"):
+            continue
+        sp, sp0 = (([p for p in z.get("score_profiles") or [] if isinstance(p, str)]
+                    if isinstance(z.get("score_profiles"), list) else []) for z in (x, y))
+        if sp == sp0:
+            continue
+        rows = [p for p in (live or {}).get(n) or [] if isinstance(p, dict)]
+        tiered = x["mode"] == "tiered"
+        uhd = [p for p in rows if p.get("uhd") and tiered]
+        still = [p["name"] for p in rows if p.get("scored") and p not in uhd
+                 and not arrtool.scored_by_name(p["name"], sp)]
+        if still:
+            one = len(still) == 1
+            lang = tiered and x.get("app") == "radarr" and isinstance(x.get("features"), dict) and \
+                bool(x["features"].get("profile_language_any"))
+            out.append(f"{n}: {', '.join(still)} {'is' if one else 'are'} still scored without a tick, because "
+                       f"{'it already carries' if one else 'they already carry'} format scores"
+                       + (f" (scores, minimum, cutoff{' and language' if lang else ''})" if tiered else ""))
+        for p in uhd:
+            now, was = arrtool.scored_by_name(p["name"], sp), arrtool.scored_by_name(p["name"], sp0)
+            if now and not was:
+                out.append(f"{n}: {p['name']} is a 4K profile, and Managed refuses every HDR and Dolby Vision release "
+                           "in it")
+            elif was and not now:
+                out.append(f"{n}: {p['name']} is a 4K profile and is left alone from now on. The scores it has stay: "
+                           "nothing is put back")
+    return out
+
+
 def libraries_profiles_cell(n, m, live):
     """Settings → Libraries' "Quality profiles to score" cell for library n (m: settings_view's modes entry, live: the
     last Apps check's profiles). Field names and values are the ones the save reads (spshown~, spk~<n>~<i> in the
@@ -24,7 +89,8 @@ def libraries_profiles_cell(n, m, live):
     Managed (5.12), and a library the check hasn't read says so (6.F9)"""
     cur_sp = [str(x) for x in m.get("score_profiles") or []]
     staged = m.get("staged")
-    ro = (staged[0] if staged else m.get("mode")) == "protect"
+    eff = staged[0] if staged else m.get("mode")
+    ro = eff == "protect"
     if live:
         names = {p["name"] for p in live}
         used = set(m.get("variants") or [])
@@ -35,20 +101,23 @@ def libraries_profiles_cell(n, m, live):
                    f"{' checked' if nm in cur_sp else ''}> {_e(nm)}"
                    + (f" <span class=mut>({_e(plural(_int(p['scored']), 'format'))} scored)</span>"
                       if p.get("scored") else "") + "</label>")
+            note = profile_pick_note(eff, p, cur_sp, bool(m.get("lang_any")))
+            nh = "" if not note else (f"<span class='fhelp {'warnline' if note[0] == 'warn' else 'mut'}'>{_e(note[1])}"
+                                      "</span>")
             if not copy_of:
-                return lbl + " "
+                return f"<div class=vprof>{lbl}{nh}</div>" if nh else lbl + " "
             v = arrtool.variant_of(nm)
             warn = ""
             # a copy this library uses, with no scores of its own yet and not ticked: the next plan leaves it
             # unscored, so its titles rank nothing (ticking it fixes that). A copy of a ticked profile needs no tick:
             # the plan scores it with its base (1.1.0, arrtool.scored_by_name). Only a base scored without being
             # ticked (it already carries scores) leaves its copy out
-            if v in used and nm not in cur_sp and not p.get("scored") and not ro and copy_of not in cur_sp and \
+            if v in used and nm not in cur_sp and not p.get("scored") and not p.get("uhd") and not ro and copy_of not in cur_sp and \
                     any(q.get("scored") for q in live if q["name"] == copy_of):
                 warn = (f"<span class='fhelp warnline'>{_e(nm)} is in use (per-title copies: {_e(v)}) but has no "
                         "format scores yet and isn't ticked: tick it so the next plan scores it.</span>")
             return (f"<div class=vcopy title='{_e(f'a copy of {copy_of}, scored with it')}'>{lbl} "
-                    f"<span class=mut>{_e(COPY_WORDS.get(v, 'copy'))}</span>{warn}</div>")
+                    f"<span class=mut>{_e(COPY_WORDS.get(v, 'copy'))}</span>{warn}{nh}</div>")
         idx = {p["name"]: i for i, p in enumerate(live)}
         bases = [p for p in live if not (arrtool.variant_of(p["name"]) and arrtool.base_of(p["name"]) in idx)]
         parts = []

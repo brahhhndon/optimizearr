@@ -451,7 +451,8 @@ def review_uncovered_profiles(ctx):
         gone = set(_rv_list(i.get("delete_profiles")))
         for p in prof:
             t = p.get("titles") if isinstance(p.get("titles"), int) else 0
-            if p.get("scored") or scored_by_name(p["name"], sp) or p["name"] in gone or \
+            # 1.1.3: never "score it" for a 4K profile: Managed would refuse HDR and Dolby Vision there
+            if p.get("scored") or scored_by_name(p["name"], sp) or p["name"] in gone or p.get("uhd") or \
                     t < REVIEW_MANY_TITLES or t < REVIEW_MANY_SHARE * total:
                 continue
             out.append(review_finding(
@@ -527,7 +528,8 @@ def review_live_facts(model, clients, lives=None):
                 per = collections.Counter(x.get("qualityProfileId") for x in items or [] if isinstance(x, dict))
                 facts["instances"][n] = {"app": app, "profiles": [
                     {"name": p.get("name"), "titles": per.get(p.get("id"), 0),
-                     "scored": any(fi.get("score") for fi in p.get("formatItems") or [] if isinstance(fi, dict))}
+                     "scored": any(fi.get("score") for fi in p.get("formatItems") or [] if isinstance(fi, dict)),
+                     **({"uhd": True} if is_4k_profile(p) else {})}
                     for p in profiles or [] if isinstance(p, dict) and isinstance(p.get("name"), str)]}
             except Exception:                       # noqa: BLE001  a library that can't be read adds nothing
                 pass

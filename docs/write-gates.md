@@ -57,7 +57,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   config it stays in the arr with its last score, under the normal rule for formats the tool doesn't build.
   The scored profiles are the ones that carry a format score, the ones a library names in `score_profiles`, and
   (1.1.0) the Keep, Efficient and Lossless copies of a named one, even before they carry a score; never a Read only
-  library's, never one in `delete_profiles`.
+  library's, never one in `delete_profiles`, and (1.1.3) never a 4K profile of a Managed library that `score_profiles`
+  doesn't name, even when it carries scores (`left_out_4k`: plan, apply and verify all ask it).
   A scored profile's `PUT /qualityprofile/<id>` also carries `upgradeAllowed: true` for the profiles a tiered
   library names in `score_profiles` (not Keep copies, not where `quality_profiles` sets `upgrade_allowed`), shown
   in the plan as `Upgrades Allowed: off -> on`; `verify` and `drift` count it like any other profile field.

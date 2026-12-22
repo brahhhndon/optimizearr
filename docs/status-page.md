@@ -1569,7 +1569,9 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
     formats it scores (*54 formats scored*). A per-title copy (*1080p · Keep*) sits under the profile it is a copy
     of, marked *copy made for Keep*. A copy of a ticked profile is scored with it, so it needs no tick.
     An amber line asks you to tick a copy only when the library uses it, it has no format scores yet, and its own
-    profile isn't ticked although that profile carries scores. On a Read only row the picker is grayed under *Used only if you make this
+    profile isn't ticked although that profile carries scores. A profile that isn't ticked but already carries scores
+    says it is still scored, and with what (scores, minimum, cutoff, language); in a Managed library a 4K profile says it
+    is left alone when it isn't ticked, and warns when it is. On a Read only row the picker is grayed under *Used only if you make this
     library Managed* (what is ticked is kept). A library the Apps check hasn't read has a text field and *Not read
     yet: see Apps*,
   - a **language guards** tick box for Managed libraries, with one line under it on what it does,

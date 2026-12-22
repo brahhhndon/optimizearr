@@ -1898,7 +1898,8 @@ def profile_usage_rows(profiles, items):
             continue
         fis = [fi for fi in p.get("formatItems") or [] if isinstance(fi, dict) and fi.get("score")]
         rows.append({"name": str(p.get("name") or "")[:100], "titles": used.get(p.get("id"), 0), "scored": len(fis),
-                     "formats": [str(fi.get("name") or "")[:100] for fi in fis if fi.get("name")][:PROFILE_USAGE_FORMATS]})
+                     "formats": [str(fi.get("name") or "")[:100] for fi in fis if fi.get("name")][:PROFILE_USAGE_FORMATS],
+                     **({"uhd": True} if is_4k_profile(p) else {})})
     return sorted(rows, key=lambda r: (-r["titles"], r["name"].lower()))[:60]
 
 

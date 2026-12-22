@@ -1454,6 +1454,8 @@ def cmd_verify(model, args):
         sp = model.inst(n).get("score_profiles")
         warns += [f"{n}: {w}" for w in profile_resolution_warnings(
             app, live["profiles"], [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None)]
+        warns += [f"{n}: {w.lstrip('! ')}" for w in uhd_profile_notes(model.inst(n), app, live["profiles"])
+                  if w.startswith("!!")]
         lib = live["items"]
         it = next((x for x in lib if re.match(r"^[A-Za-z][A-Za-z ]{2,40}\Z", x.get("title") or "")
                    and not ({w.lower() for w in x["title"].split()} & {"ghost", "silence", "prof", "kira", "panda", "lion"})),

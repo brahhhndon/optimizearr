@@ -154,6 +154,7 @@ def uhd_pack_fits(name, cfg):
     return is_4k_conf(name, {k: v for k, v in cfg.items() if k != "pack"})
 
 
+HDR_BLOCK_CF = "HDR/DV (block)"       # Managed's own format: -20000 for every HDR or Dolby Vision release
 UHD_PROFILE_RX = re.compile(r"(?i)4k|uhd|2160p?|ultra[- ]?hd")
 
 
@@ -178,6 +179,86 @@ def is_4k_conf(name, cfg):
 def is_4k(name, model=None):
     """a 4K library, by is_4k_conf on its config"""
     return is_4k_conf(name, (model.inst(name) or {}) if hasattr(model, "inst") else {})
+
+
+def _profile_resolutions(p):
+    """the resolutions a quality profile allows, from the arr's own record (its items) or the Apps check's row (its
+    "allowed" list) -> set; empty when none can be read"""
+    if isinstance(p.get("allowed"), list):
+        names = [q for a in p["allowed"] if isinstance(a, (list, tuple)) and len(a) == 2 for q in (a[1] or [a[0]])]
+        return {quality_res(q) for q in names} - {0}
+    out = set()
+    for it in p.get("items") or []:
+        if not isinstance(it, dict) or not it.get("allowed"):
+            continue
+        for q in it.get("items") or [it]:
+            q = q.get("quality") if isinstance(q, dict) else None
+            if isinstance(q, dict):
+                r = q.get("resolution")
+                out.add(r if isinstance(r, int) and not isinstance(r, bool) and r else quality_res(q.get("name")))
+    return out - {0}
+
+
+def is_4k_profile(p):
+    """1.1.3: is this one quality profile for 4K? Yes when every quality it allows is 2160p, and when it is named so
+    ("Ultra-HD") and allows 2160p beside a lower fallback. A profile that allows everything ("Any") is not. With no
+    qualities to read, the name decides. p: the arr's record, or the Apps check's row"""
+    if not isinstance(p, dict):
+        return False
+    name, res = str(p.get("name") or ""), _profile_resolutions(p)
+    if res and (min(res) >= 2160 or max(res) < 2160):
+        return min(res) >= 2160
+    return bool(UHD_PROFILE_RX.search(name)) and "1080" not in name
+
+
+def left_out_4k(cfg, p):
+    """1.1.3 (the owner's decision of 2026-12-22): a 4K profile of a Managed library that score_profiles doesn't name
+    (nor its base, for a copy) is left alone even when it carries format scores: Managed's ranks are for 1080p and
+    refuse every HDR and Dolby Vision release. Plan, apply, verify and the page all ask this. cfg: the library's
+    config block"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    return cfg.get("mode") == "tiered" and is_4k_profile(p) and \
+        not scored_by_name(p.get("name"), cfg.get("score_profiles") if isinstance(cfg.get("score_profiles"), list)
+                           else [])
+
+
+def uhd_profile_notes(cfg, app, profiles, ops=None):
+    """1.1.3: what plan and verify say about a Managed library's 4K profiles -> [note]: one picked (HDR is refused
+    there), one left alone although it carries scores (why), one that still holds this tool's scores from an earlier
+    version, and (ops) the formats a left-alone profile scores that this plan changes: formats are shared by every
+    profile. Nothing for a library without a scored or picked 4K profile"""
+    if not isinstance(cfg, dict) or cfg.get("mode") != "tiered":
+        return []
+    arr = "Radarr" if app == "radarr" else "Sonarr"
+    out = []
+    for p in profiles or []:
+        if not is_4k_profile(p):
+            continue
+        name = p.get("name")
+        sc = {fi.get("name"): fi.get("score") for fi in p.get("formatItems") or [] if isinstance(fi, dict)
+              and fi.get("score")}
+        if not left_out_4k(cfg, p):
+            out.append(f"!! '{name}' is a 4K profile and it is picked: Managed's ranks are for 1080p, so every HDR and "
+                       f"Dolby Vision release is refused in it ('{HDR_BLOCK_CF}'). Untick it on Settings → Libraries "
+                       f"to leave it alone, and keep 4K in a {arr} of its own as Managed (4K)")
+            continue
+        if not sc:
+            continue
+        if HDR_BLOCK_CF in sc:
+            out.append(f"!! '{name}' is a 4K profile that this tool scored before: '{HDR_BLOCK_CF}' is still "
+                       f"{sc[HDR_BLOCK_CF]} there, so {arr} keeps refusing HDR and Dolby Vision in it. It isn't picked, so "
+                       "it is left alone now: its scores, minimum, cutoff and language stay as they are and nothing "
+                       f"is put back. To take HDR again, set '{HDR_BLOCK_CF}' to 0 in that profile in {arr}")
+        else:
+            out.append(f"'{name}' is left alone: it is a 4K profile and it isn't picked. Managed's ranks are for 1080p "
+                       "and would refuse every HDR and Dolby Vision release there. Its scores, minimum, cutoff and "
+                       "language stay as they are")
+        hit = [f"'{u['old_name']}'" for u in (ops or {}).get("cf_update") or [] if u.get("old_name") in sc] + \
+              [f"'{c['name']}' (deleted)" for c in (ops or {}).get("cf_delete") or [] if c.get("name") in sc]
+        if hit:
+            out.append(f"!! every profile shares the library's formats, so this plan still changes {len(hit)} that "
+                       f"'{name}' scores: {', '.join(hit[:8])}" + (f" and {len(hit) - 8} more" if len(hit) > 8 else ""))
+    return out
 
 
 def _arr_file_path(it, f):

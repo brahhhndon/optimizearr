@@ -2875,6 +2875,8 @@ def settings_view(svc):
                  if isinstance(i.get("features") or {}, dict) else True,
                  "language_blocks": bool((i.get("features") or {}).get("language_blocks"))
                  if isinstance(i.get("features") or {}, dict) else False,
+                 "lang_any": i.get("app") == "radarr" and isinstance(i.get("features"), dict)
+                 and bool(i["features"].get("profile_language_any")),
                  "variants": _wiz_variants(i.get("features")),
                  "features_ok": isinstance(i.get("features", {}), dict),
                  # 3.8: Leaving Soon is on and lists it: Read only would make the settings stop loading
@@ -3318,7 +3320,8 @@ def live_quality_profiles(svc):
         pr = v.get("profiles") if isinstance(v, dict) else None
         q = pr.get("quality") if isinstance(pr, dict) else None
         if isinstance(q, list):
-            rows = [{"name": str(p.get("name") or "")[:100], "scored": _int(p.get("scored"))}
+            rows = [{"name": str(p.get("name") or "")[:100], "scored": _int(p.get("scored")),
+                     **({"uhd": True} if arrtool.is_4k_profile(p) else {})}
                     for p in q[:60] if isinstance(p, dict) and p.get("name")]
             if rows:
                 out[n] = rows
@@ -4424,7 +4427,9 @@ def _render_config_tab(tab, v, auth):
                             "gives the library's title rows its Stage button. The plan makes the copy of the profile "
                             "the first time a title moves into it, and scores it with the profile it is a copy of.",
                             "Quality profiles: tick the ones your titles use (\"formats scored\" counts the formats "
-                            "that already carry a score in it). Tick boxes appear once the Apps check has read the "
+                            "that already carry a score in it). A profile that already carries scores is scored "
+                            "without a tick too, except a 4K one in a Managed library: that is left alone unless you "
+                            "tick it. Tick boxes appear once the Apps check has read the "
                             "library. Before that, type the names, separated by commas.",
                             ("Address: blank uses the one found on this server. " if not v.get("static") else
                              "Address: where the library answers. ") +

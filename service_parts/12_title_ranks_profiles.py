@@ -1696,8 +1696,10 @@ def profile_tool_sets(lb, p):
     base = arrtool.base_of(name)
     # scored as arrtool's plan says it (arrtool.scored_by_name): named in score_profiles, a copy of a named one, or
     # already carrying a format score ("scored": the number of formats with a score, from the Apps check's read)
+    # (1.1.3: never a 4K profile the library doesn't name: arrtool.left_out_4k)
     scored = bool(name) and lb.get("mode") == "tiered" and (arrtool.scored_by_name(name, sp)
-                                                            or _int(p.get("scored")) > 0)
+                                                            or _int(p.get("scored")) > 0) and \
+        not arrtool.left_out_4k({"mode": "tiered", "score_profiles": sp}, p)
     qp = (lb.get("want") or {}).get("quality_profiles")
     own = (qp.get(base) or {}) if isinstance(qp, dict) and isinstance(qp.get(base), dict) else {}
     upgrades = scored and base in sp and arrtool.variant_of(name) != "Keep" and "upgrade_allowed" not in own

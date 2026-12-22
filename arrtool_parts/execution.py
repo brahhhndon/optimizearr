@@ -22,6 +22,8 @@ def invariants(model, name, R, cfs, profiles, qdefs_before=None, qdefs_after=Non
     cfg = model.inst(name)
     app = cfg["app"]
     fails += profile_settings_invariants(model, name, R, profiles)
+    # 1.1.3: a 4K profile nobody picked is left alone (left_out_4k), so none of the promises below are about it
+    profiles = [p for p in profiles or [] if not left_out_4k(cfg, p)]
     # every "in every scored profile" check below passes vacuously when no profile carries a score: then the
     # -10000 blocks score 0 and nothing ranks, so verify must not pass (it unlocks sweep --apply)
     if not any(any(fi.get("score") for fi in p.get("formatItems") or []) for p in profiles or []):
@@ -1071,8 +1073,8 @@ def execute(model, cli, ops, R, log, readback=True):
     for p in [] if held else profiles:
         if p["name"] in R["delete_profiles"]:
             continue
-        if any(fi["score"] for fi in p["formatItems"]) or p["id"] in scored_before or \
-                scored_by_name(p["name"], want_scored):
+        if not left_out_4k(b.cfg, p) and (any(fi["score"] for fi in p["formatItems"]) or p["id"] in scored_before or
+                                          scored_by_name(p["name"], want_scored)):
             sc, th, fl = profile_target(R, p, b)
             ch = apply_profile(p, sc, th, fl, R)
         elif base_of(p["name"]) in settings:          # declared, not scored: its settings only (as plan does)

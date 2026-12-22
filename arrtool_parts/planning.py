@@ -1724,10 +1724,11 @@ def plan_instance(model, name, app, live, rollout_check=None):
         die(f"{name}: score_profiles names profile(s) that don't exist: {missing_sp}. Its profiles: "
             + (", ".join(repr(p["name"]) for p in profiles[:12]) or "none"))
     # scored: already carrying a format score, named in score_profiles, or a Keep / Efficient / Lossless copy of a
-    # named one (1.1.0: scored with its base even before it has a score of its own)
+    # named one (1.1.0: scored with its base even before it has a score of its own). Never a 4K profile the config
+    # doesn't name (1.1.3, left_out_4k; uhd_profile_notes says why)
     scored_profiles = [p for p in profiles if (any(fi["score"] for fi in p["formatItems"])
                                                or scored_by_name(p["name"], want_scored))
-                       and p["name"] not in R["delete_profiles"]]
+                       and p["name"] not in R["delete_profiles"] and not left_out_4k(b.cfg, p)]
     if not scored_profiles:
         ops["notes"].append("NO PROFILE CARRIES FORMAT SCORES: the formats would be created but nothing would use "
                             "them. " + score_profiles_hint(name, profiles))
@@ -1818,7 +1819,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
     if R["size_floor"] and live.get("sizes_in_profiles"):
         su = []
         for p in profiles:
-            if p["name"] in R["delete_profiles"]:
+            if p["name"] in R["delete_profiles"] or left_out_4k(b.cfg, p):
                 continue
             rows, notes = profile_size_floor(model, R, copy.deepcopy(p))
             ops["notes"] += notes
@@ -1918,6 +1919,9 @@ def plan_instance(model, name, app, live, rollout_check=None):
                                 "planned now")
     elif stage == "P2":
         ops["rollout"] = {"stage": stage, "held": False}
+    # 1.1.3: the 4K profiles of a Managed library, last: which formats this plan changes is known now (a round-1 plan
+    # changes none)
+    ops["notes"] += uhd_profile_notes(b.cfg, app, profiles, ops)
     return ops, R
 
 
@@ -2008,7 +2012,7 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
 
     # as plan_instance's scored_profiles: never a profile the plan deletes
     def scored(p):
-        return bool(p) and p["name"] not in gone and (any(fi["score"] for fi in p["formatItems"])
+        return bool(p) and p["name"] not in gone and not left_out_4k(model.inst(name), p) and (any(fi["score"] for fi in p["formatItems"])
                                                       or scored_by_name(p["name"], want_scored))
     def label(it):
         return it["title"] if app == "sonarr" else f"{it['title']} ({it.get('year')})"

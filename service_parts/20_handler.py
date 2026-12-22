@@ -4161,6 +4161,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                  "taken out." if svc.mode_staged(n) else "")
                             for n in ro_now]
                     lead += [x for e in mode_edits for x in [svc.mode_edit_words(e)] if x]
+                    if f.get("section") == "general" and any(k.startswith(("spshown~", "sp_")) for k in f):
+                        # 1.1.3 (F-01): "profiles to score: none" alone isn't true while one already carries scores
+                        try:
+                            after_ = copy.deepcopy(svc.cfg or {})
+                            mutate(after_)
+                            lead += [x + "." for x in profile_pick_said(svc.cfg, after_, live_quality_profiles(svc))]
+                        except (KeyError, TypeError, ValueError, AttributeError):
+                            pass
                     if f.get("section") == "general":
                         lead += variants_left_words(f, svc.cfg or {})
                     if f.get("section") == "start_jobs":
@@ -4246,6 +4254,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                        "Nothing changed." + (f" {key_said}" if key_said else ""))
                 libs_said = libraries_saved_words(cfg_before, svc.cfg) if saved and \
                     f.get("section") == "general" and f.get("tab") == "libraries" else []
+                if libs_said:
+                    libs_said += profile_pick_said(cfg_before, svc.cfg, live_quality_profiles(svc))
                 if libs_said:                    # 5.14: a line per library the save changed
                     msg = f"Saved: {'; '.join(libs_said)}. {BACKUP_KEPT_WORDS}"
                 if saved and f.get("section") == "schedule":

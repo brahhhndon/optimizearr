@@ -1954,6 +1954,8 @@ def own_formats_words(own):
             "formats of the same purpose: the plan renames, rewrites or deletes them, each marked. If Recyclarr or "
             "another tool syncs this library, stop it for this library first. Language guards only keeps them.")
 # names that say a library isn't films or series the ladder knows: no suggestion
+WIZ_4K_PROFILE = ("This profile is for 4K. Managed's ranks are for 1080p and would refuse every HDR and Dolby Vision "
+                  "release in it. Leave it unticked, and keep 4K in a Radarr or Sonarr of its own.")
 WIZ_NO_SUGGEST_RX = re.compile(r"(?i)music|concert|sport|audio ?book|podcast|fitness|workout|youtube|home ?video")
 WIZ_MAIN_RX = re.compile(r"(?i)(?:[a-z0-9]+[-_])?(radarr|sonarr)\Z")
 
@@ -2089,13 +2091,25 @@ def _wiz_profiles(draft, ctx):
                         f"pack's formats are scored in the profiles {you} and in every profile that already has "
                         f"format scores, {ticked}; Upgrades Allowed is left as it is (a profile with it off never "
                         "upgrades: turn it on in Radarr/Sonarr if you want upgrades there).</p>")
+        if mode == "tiered":
+            # 1.1.3 (F-01, U4-05): Managed says it too, not only the add-on types
+            lang = app == "radarr" and isinstance(ci.get("features"), dict) and \
+                bool(ci["features"].get("profile_language_any"))
+            body.append(f"<p class=help>Managed: the profiles {you} are scored, and so is every 1080p or lower profile "
+                        f"that already has format scores, {ticked}. Apply sets each one's scores, minimum and cutoff"
+                        + (" and its language" if lang else "") + ". A 4K profile you don't "
+                        + ("tick" if profs else "name") + " is left alone.</p>")
         if profs:
-            pick = cur or ([profs[0]["name"]] if _int(profs[0].get("titles")) > 0 else [])
+            # 1.1.3 (U6-01): a 4K profile is never the one ticked for you in a Managed library
+            first = next((p for p in profs if not (mode == "tiered" and p.get("uhd"))), None)
+            pick = cur or ([first["name"]] if first and _int(first.get("titles")) > 0 else [])
             body.append("".join(
                 f"<label class=wchoice><input type=checkbox name='pk~{_e(n)}~{k}' value='{_e(p['name'])}'"
                 f"{' checked' if _wc(ctx, f'pk~{n}~{k}', p['name'] in pick) else ''}> <b>{_e(p['name'])}</b> <span class=mut>"
                 f"{_e(plural(_int(p.get('titles')), 'title'))}"
                 + (f", {_int(p['scored'])} formats scored already" if _int(p.get("scored")) else "") + "</span></label>"
+                + (f"<p class='help {'warn' if p['name'] in pick else 'mut'}'>{_e(WIZ_4K_PROFILE)}</p>"
+                   if mode == "tiered" and p.get("uhd") else "")
                 for k, p in enumerate(profs[:60])))
             if not any(_int(p.get("scored")) for p in profs):
                 body.append("<p class=mut>No profile has format scores yet: that's normal for a fresh library.</p>")
