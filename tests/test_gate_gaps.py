@@ -4,7 +4,7 @@ skip-files, quarantine moves and the indexer fix, the redaction of media-server 
 journal end to end and execute's own protected-library refusal. Also the page command's output redaction, connect's
 version gate, the in-memory arr behaving like the real apps, and the shared test setup (tests/_testenv.py).
 Offline. Run: python3 -m unittest discover -s tests -v"""
-import contextlib, datetime, errno, glob, io, json, os, re, shutil, sys, tempfile, unittest
+import contextlib, datetime, errno, glob, io, json, os, re, shutil, sys, tempfile, threading, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -58,6 +58,42 @@ class TestEnv(unittest.TestCase):
                 S.THEME_FN = lambda: "light"
         Inner().run(unittest.TestResult())
         self.assertIs(S.THEME_FN, keep)
+
+    def test_a_late_failed_write_never_reaches_the_next_test(self):
+        """1.1.3 (U8-01, U8-02): a page thread of an earlier test logged after its folder was deleted; the row it left
+        in the process's list failed later tests (the publish run of 2026-12-22)"""
+        gone = tempfile.mkdtemp()
+        log = S.RotatingLog(os.path.join(gone, "logs", "service.log"))
+        shutil.rmtree(gone)
+        seen, start, done = [], threading.Event(), threading.Event()
+
+        def late():
+            start.wait(10)
+            log.write("slow page\n")
+            done.set()
+        t = threading.Thread(target=late, daemon=True)
+        t.start()
+
+        class Leaves(unittest.TestCase):
+            def runTest(self):
+                S.note_write("/config/state/x.json", OSError(28, "No space left on device"))
+                seen.append(len(S.STATE_WRITE_ERRORS))
+
+        class Next(unittest.TestCase):
+            def runTest(self):
+                seen.append(len(S.STATE_WRITE_ERRORS))
+                start.set()                                   # the late write lands in the middle of this test
+                done.wait(10)
+                seen.append(len(S.STATE_WRITE_ERRORS))
+        Leaves().run(unittest.TestResult())
+        Next().run(unittest.TestResult())
+        t.join(10)
+        self.assertEqual(seen, [1, 0, 0])
+        with tempfile.TemporaryDirectory() as d:              # a real failure (the folder is there) still counts
+            S.RotatingLog(os.path.join(d, "a.log")).write("x")
+            os.mkdir(os.path.join(d, "b.log"))
+            S.RotatingLog(os.path.join(d, "b.log")).write("x")
+            self.assertEqual(list(S.STATE_WRITE_ERRORS), [os.path.join(d, "b.log")])
 
     def test_offline_client_fails_at_once_instead_of_retrying(self):
         cli = _testenv.offline_client("http://127.0.0.1:9/api/v3", "k", "radarr", "radarr", False)

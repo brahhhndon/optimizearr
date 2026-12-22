@@ -6,6 +6,7 @@ in a clean state:
 - the service module's page hooks (`PAGE_AUTH_FN`, `THEME_FN`, ...) a Service sets in its constructor are put back,
   so later page renders never call a dead Service's methods;
 - arrtool's Report only flag (`REPORT_ONLY`, set when a Model loads a config with report_only on) is put back;
+- the service's list of failed saves starts and ends empty, and a late write into a deleted folder is not noted;
 - environment variables a test set or removed are put back;
 - the state database (statedb.py) is off (`OPTIMIZEARR_STATE_DB=0`) unless a test turns it on, so other tests see
   the files only;
@@ -73,7 +74,27 @@ def _snapshot():
     sv = sys.modules.get("service")
     if sv is not None:
         snap["hooks"] = {k: v for k, v in vars(sv).items() if k.endswith("_FN") and k.isupper()}
+        if hasattr(sv, "note_write"):
+            _own_saves(sv)
     return snap
+
+
+def _own_saves(sv):
+    """the service's list of saves that failed (STATE_WRITE_ERRORS) is one for the whole process. A page thread of an
+    earlier test can write its slow-page line after that test deleted its folder; the row it left made the next
+    tests' scheduler alert and About say the state folder can't be saved to (main's run of 2026-12-22). So a failure
+    whose folder is gone is not noted, and no test starts with, or leaves, a row"""
+    note = sv.note_write
+    if not getattr(note, "_testenv", False):
+        def note_write(path, err=None):
+            if isinstance(err, FileNotFoundError) and not os.path.isdir(os.path.dirname(str(path))):
+                return None
+            return note(path, err)
+        note_write._testenv = True
+        sv.note_write = note_write
+    with sv.STATE_WRITE_LOCK:
+        sv.STATE_WRITE_ERRORS.clear()
+        sv.STATE_WRITE_AT.clear()
 
 
 def _restore(snap):
@@ -101,6 +122,8 @@ def _restore(snap):
             at._KNOWN_SECRETS.intersection_update(keep)
             at._KNOWN_SECRETS.update(keep)
     sv = sys.modules.get("service")
+    if sv is not None and hasattr(sv, "note_write"):
+        _own_saves(sv)
     if sv is not None and "hooks" in snap:
         for k, v in snap["hooks"].items():
             setattr(sv, k, v)

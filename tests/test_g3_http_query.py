@@ -24,6 +24,10 @@ HOSTILE = (
 
 
 class HostileQuery(PR.Base):
+    def setUp(self):
+        super().setUp()
+        self.svc.page_cache = True      # as the running service has it (main())
+
     def get(self, path):
         return self.req("GET", path, self.ck)
 
