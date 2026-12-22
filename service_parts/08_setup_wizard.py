@@ -1495,7 +1495,8 @@ def _wiz_libraries(draft, ctx):
                           Html("A key is saved in this page's <span title='secrets.json, next to the config'>key "
                                "store</span> for that address and never shown again. The address itself is saved "
                                "with the rest on the last step."),
-                          Html("To take a library out, use Remove… on <a href='/settings?tab=libraries'>Settings → "
+                          Html("Only have one of these apps? Every check waits for the other's key, so take the one you "
+                               "don't use out: Remove… on <a href='/settings?tab=libraries'>Settings → "
                                "Libraries</a> (it asks first).")]))
     elif insts:
         # the last Apps check's reach per library: an amber note with the reason, beside its type

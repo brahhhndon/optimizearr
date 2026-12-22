@@ -1583,7 +1583,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
 
   **Remove…** on a library takes it out of Optimizearr's config only. For a library that isn't Read only its confirm
   says its formats and scores stay in Radarr or Sonarr and keep working, and points to **Restore…** on Undo an apply
-  for rolling them back first.
+  for rolling them back first. It is offered once no other setting names the library; a Leaving Soon that is off
+  doesn't hold it, and its entry for the library goes too.
 
   A library added from an archived appdata copy (a name starting `_archive`, possible on installs from 1.0.0) is marked
   **archived copy**; its **Remove…** takes it out.

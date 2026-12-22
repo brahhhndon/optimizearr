@@ -536,6 +536,8 @@ everywhere.
   `skip_instances`, `detect_deletions.instances`, `fleet.skip`, both sides of `fleet.pairs`, and the libraries a
   `plex` / `jellyfin` / `emby` `sections` object lists. A qBittorrent category, a section name or `fleet.baseline`'s
   app keys are never a reference.
+  Remove… (not Stop checking) doesn't count a `leaving_soon` block that is off: it takes the library's entry out of
+  `leaving_soon.libraries` in the same save, and the confirm's Details list it.
   Its saved key that no other library or app names is removed from `secrets.json` right after the save
   (`keys_going_after`, then `wizard_drop_unused_keys`), as Integrations' Remove… does: the confirm page names it,
   and Put it back… doesn't bring it back (save it again on Keys).

@@ -1229,6 +1229,12 @@ CONFIG_REF_WHERE = {
 }
 
 
+def leaving_soon_off(cfg):
+    """Leaving Soon isn't on: its entry for a library does nothing (the shipped example named radarr and sonarr there)"""
+    ls = (cfg or {}).get("leaving_soon") if isinstance(cfg, dict) else None
+    return isinstance(ls, dict) and ls.get("enabled") is not True
+
+
 def config_refs(cfg, name):
     """where the config names library name outside its own instances entry: ["queue_clean.protected_libraries",
     "leaving_soon.libraries.radarr", ...]. Only the fields that hold library names (the config check reads each one
@@ -1281,22 +1287,25 @@ def config_refs(cfg, name):
     return sorted(set(out))
 
 
-def config_refs_where(cfg, name):
-    """config_refs as [(words, link or None)], one per block, in config_refs' order"""
+def config_refs_where(cfg, name, removing=False):
+    """config_refs as [(words, link or None)], one per block, in config_refs' order. removing: what still stands in
+    Remove…'s way (1.1.3, E-01: a Leaving Soon that is off doesn't: Remove… takes its entry out too)"""
     out = []
     for r_ in config_refs(cfg, name):
         top = re.split(r"[.\[]", r_, 1)[0]
+        if removing and top == "leaving_soon" and leaving_soon_off(cfg):
+            continue
         w_ = CONFIG_REF_WHERE.get(top, (f"the {top.replace('_', ' ')} settings", None))
         if w_ not in out:
             out.append(w_)
     return out
 
 
-def config_refs_refusal(cfg, name, then="remove it here"):
+def config_refs_refusal(cfg, name, then="remove it here", removing=False):
     """Remove…'s refusal while another block of the config still names library name (config_refs), or "". Stop
     checking says the same; Add a library says it for a name a list still holds (a library added under it would
     take that setting on: a protected list, Leaving Soon...)"""
-    tops = [w_ for w_, _ in config_refs_where(cfg, name)]
+    tops = [w_ for w_, _ in config_refs_where(cfg, name, removing)]
     if not tops:
         return ""
     return f"{name} is still named in {', '.join(tops[:6])}: take it out there first, then {then} (nothing was changed)"
@@ -1527,13 +1536,15 @@ def instance_remove_mutation(f, cfg):
         raise ValueError("no such library")
     if sum(1 for k, v in insts.items() if config_library(k, v)) <= 1:
         raise ValueError("the last library can't be removed")
-    why = config_refs_refusal(cfg, name)
+    why = config_refs_refusal(cfg, name, removing=True)
     if why:
         raise ValueError(why)
     i = insts[name]
 
     def mutate(c):
         c["instances"].pop(name, None)
+        if leaving_soon_off(c) and isinstance(c["leaving_soon"].get("libraries"), dict):
+            c["leaving_soon"]["libraries"].pop(name, None)
     return mutate, (f"remove {name} ({APP_NAMES.get(i.get('app'), i.get('app') or '?')}, {inst_mode_words(i)}) from "
                     "Optimizearr's config. Every "
                     "job stops reading it: the upgrade search, queue checks, audits and reports. Nothing changes in "

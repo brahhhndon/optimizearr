@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -91,6 +92,8 @@ class NewUser(unittest.TestCase):
             return fh.read()
 
     def plan(self):
+        if "plan" in self.svc.queue:
+            self.svc.queue.remove("plan")               # the scheduler takes it off as it starts it
         rc = self.svc.run_plan()
         self.assertEqual(rc, 0, self.log("plan")[-3000:])
         return self.svc.plan_result
@@ -313,6 +316,86 @@ class SetupStaysDone(NewUser):
         s = self.step("cannot read /proc/mdstat")
         self.assertFalse(s[1])
         self.assertIn("parity", s[2])
+
+
+class OnlyRadarr(NewUser):
+    """E-01, E-02: the example names a Sonarr this user doesn't have"""
+
+    def setUp(self):
+        super().setUp()
+        self.svc = self.service({"radarr": self.lib("radarr", self.radarr.url),
+                                 "sonarr": self.lib("sonarr", "http://sonarr:8989", mode="protect")})
+        self.svc.save_key("RADARR_API_KEY", R_KEY)
+
+    def example(self):
+        with open(os.path.join(S.HERE, "config", "instances.example.json"), encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def remove(self, cfg, name="sonarr"):
+        mutate, what = S.instance_remove_mutation({"instance": name}, cfg)
+        mutate(cfg)
+        return what
+
+    def test_the_example_lets_go_of_a_library(self):
+        c = self.example()
+        self.assertEqual(S.config_refs(c, "sonarr"), [])
+        self.remove(c)
+        self.assertEqual(list(c["instances"]), ["radarr"])
+
+    def test_remove_takes_it_out_of_a_leaving_soon_that_is_off(self):
+        c = self.example()                          # what 1.1.2 and before wrote at the first start
+        c["leaving_soon"]["libraries"] = c["leaving_soon"].pop("_libraries_example")
+        self.assertEqual(S.config_refs_where(c, "sonarr", removing=True), [])
+        self.remove(c)
+        self.assertEqual(list(c["leaving_soon"]["libraries"]), ["radarr"])
+
+    def test_a_leaving_soon_that_is_on_still_refuses(self):
+        c = self.example()
+        c["leaving_soon"].update(enabled=True, libraries=c["leaving_soon"].pop("_libraries_example"))
+        with self.assertRaisesRegex(ValueError, "Leaving Soon"):
+            self.remove(c)
+        self.assertIn("sonarr", c["instances"])
+
+    def test_the_missing_key_names_the_library_and_the_way_out(self):
+        self.assertNotEqual(self.svc.run_plan(), 0)                 # plan still fails closed
+        said = self.svc.plan_result["summary"]
+        self.assertIn("no key for sonarr", said)
+        h = S.error_html(S.error_words(said))
+        self.assertIn("No key is saved for sonarr", h)
+        self.assertIn("/settings?tab=libraries#rmlib-sonarr", h)
+        self.assertIn("if you don't use sonarr", h)
+        two = S.error_words("STOP: no key for sonarr (SONARR_API_KEY), tv (TV_API_KEY): save it on the page")
+        self.assertIn("sonarr and tv", two.said)
+
+    def test_finish_with_radarr_alone(self):
+        """Remove… sonarr on the page, then plan and both Applies to a passed config check"""
+        page = S.render_instance_forms({"modes": {"radarr": {"app": "radarr", "refs": []},
+                                                  "sonarr": {"app": "sonarr", "refs": S.config_refs_where(
+                                                      self.svc.cfg, "sonarr", removing=True)}}})
+        self.assertEqual(page.count("Remove…"), 2)
+        mutate, what = S.instance_remove_mutation({"instance": "sonarr"}, self.svc.cfg)
+        draft = S.wizard_draft_from_config(self.svc.cfg)
+        self.svc.save_config(mutate, what)
+        self.assertEqual([x[0] for x in S.wizard_libraries(draft, self.svc.cfg)], ["radarr"])
+        for _part in (1, 2):
+            self.plan()
+            ap = self.apply()
+        self.assertEqual((ap["rc"], ap["verify_rc"]), (0, 0), self.log("verify")[-2000:])
+        self.assertEqual(self.sent, [])
+
+    def usage(self, names):
+        r = subprocess.run([sys.executable, S.ARRTOOL] + self.svc.flags() + ["profile-usage", "--names", names],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout.strip().splitlines()[-1])["libraries"]
+
+    def test_profiles_are_read_library_by_library(self):
+        u = self.usage("radarr,sonarr,nope")
+        self.assertEqual([(p["name"], p["titles"]) for p in u["radarr"]["profiles"]], [("HD-1080p", 1)])
+        self.assertIsNone(u["radarr"]["error"])
+        self.assertIn("no key for sonarr", u["sonarr"]["error"])
+        self.assertNotIn("not found", u["sonarr"]["error"])
+        self.assertIn("not found", u["nope"]["error"])
 
 
 if __name__ == "__main__":

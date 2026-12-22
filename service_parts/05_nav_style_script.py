@@ -3954,6 +3954,8 @@ _LIB_ANCHOR_RX = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}\Z")
 # PLEX_TOKEN (the Plex token) is not set" / "(the Seerr API key) is not set"
 _ERR_UNSET_RX = re.compile(r"environment variables? not set|\bno key for\b|environment variables? [A-Z][A-Z0-9_]{0,63}"
                            r"(?: \([^)]{0,80}\))? is not set|\(the [^()]{0,40}(?:key|token|password)\) is not set", re.I)
+# arrtool's missing_keys_words ("no key for sonarr (SONARR_API_KEY), tv (TV_API_KEY): save it …"): the libraries in it
+_NO_KEY_LIBS_RX = re.compile(r"(?:\bno key for |, )([A-Za-z0-9][A-Za-z0-9._-]{0,63}) \([A-Z][A-Z0-9_]{1,63}\)(?=[,:])")
 _ERR_EXPORT_RX = re.compile(r"\.?\s*Export (?:it|them) before running, or save the key on the page's Settings\.?", re.I)
 # a refused key: an HTTP 401/403 status (never a bare number: "GET /api/v3/movie/403: HTTP 404" is a title's id), or
 # the words for it. "api key" alone is not one: arrtool's "got a web page … check the API key" is a proxy or login page
@@ -4268,8 +4270,13 @@ def error_words(text, app=None, lib=None):
         head, tail, detail = clean, "", ""             # arrtool's own words already say it
         fix = f"<a href='{_e(keys)}'>Save it again on Settings → Keys</a>."
     elif kind == "unset":
-        head, tail = "No key is saved for it.", ""
-        fix = f"<a href='{_e(keys)}'>Save it on Settings → Keys</a>."
+        # 1.1.3 (E-01): which library, and the way out for one the owner doesn't have (the example names both apps)
+        libs_ = _NO_KEY_LIBS_RX.findall(clean)
+        names_ = " and ".join([", ".join(libs_[:-1]), libs_[-1]] if len(libs_) > 1 else libs_)
+        head, tail = f"No key is saved for {names_ or 'it'}.", ""
+        fix = f"<a href='{_e(keys)}'>Save it on Settings → Keys</a>" + (
+            f", or if you don't use {names_ if len(libs_) == 1 else 'one of them'}, <a href='/settings?tab=libraries"
+            f"#rmlib-{_e(libs_[0])}'>remove it on Settings → Libraries</a>." if libs_ else ".")
     elif kind == "setup":
         head, tail = "It needs the server's connection settings", ", and one is missing or wrong."
         fix = f"<a href='{CONN_FIX_HREF}'>Set the server address on Settings → General → Connection</a>."
