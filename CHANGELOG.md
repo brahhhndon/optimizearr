@@ -107,6 +107,17 @@ minor, and 2.0.0 is kept for a major update.
   (Profiles shows now, config and staged and links there; its "back to the defaults" tick moved with it); the Ladder's
   Move a release group lists only the ranks that library's Ladder has; and a group chip's What if shows the move one
   rank up, one rank down and to LQ at once, as links, with Stage a move on the Ladder beside them.
+- **Ranks and the Ladder agree, second look** (live re-check): Ranks gives a copy its own column when a profile the
+  library scores is that copy by name ("1080p · Lossless"), as the Ladder lists it, instead of calling it off. A
+  Ladder line whose file count differs from the Files cells under it says that sum beside it and why (it counts its
+  profiles by whole score, the column every profile by rank). Preferences sums up its ladder in two lines (how many
+  ranks, the best three, your own choices), the whole table in a fold. The Ladder's empty Staged panel names the step
+  Changes to apply still has (the sidebar's "!"). Preferences, Titles by style and Organize say the audit's time as
+  "15 h ago". The Move a group rank list is wide enough for a rank's whole name.
+- **Library pages, second look** (live re-check): Explain keeps its "← Back to Upgrades" (or Mis-scored files) with no
+  Referer, from a new tab or a reload. An unmonitored title's Search now and Interactive Search really are quiet now.
+  A title's "legacy import" pill sits under its group, never under the Score pill, at 1024 px. Space hogs' Quality
+  detail wraps between its parts, so the table fits its card at 1024 px.
 - **Apps' counts say what they count** (live review, system-2): "N things to look at" says the warnings inside them
   (in libraries, in Prowlarr), the libraries' heading and chip read "Radarr and Sonarr libraries", and Tasks' Apps
   check says "across N apps read" with a line on how Apps counts the same report.
