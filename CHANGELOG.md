@@ -5,6 +5,8 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Settings → Libraries rows are shorter** (live re-check system-17): an address found by itself is one closed line
+  ("Found · use a different address", the address on hover and inside) instead of two lines on every row.
 - **Activity log** (live re-check system-14, system-15): a run says its span ("Upgrade search, Dec 21 11:53 to
   14:00"), a run whose undo is a server command says "No undo from the page" plainly, a job's result is a pill with
   its own findings under its name, and an import's release name sits under its title, the Result its pill alone.

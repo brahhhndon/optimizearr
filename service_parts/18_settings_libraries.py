@@ -162,6 +162,12 @@ def libraries_address_cell(n, u, static, found):
         said = "Not read yet: see <a href='/apps'>Apps</a>"
     if u:
         said = f"Uses: <code>{_e(u)}</code> <span class=mut>(your address)</span>"
+    elif found.startswith(("http://", "https://")):
+        # live re-check system-17: an address found by itself is one closed line (the address on hover and inside),
+        # not two lines on every library's row
+        return (f"<details class=hfold><summary title='Found: {_e(found)}'>Found · use a different address</summary>"
+                f"<div class=fhelp>{said}</div>{field}<span class='mut fhelp'>Blank uses the one found.</span>"
+                "</details>")
     return (f"<div class=fhelp>{said}</div><details class=hfold{' open' if u else ''}><summary>Use a different "
             f"address</summary>{field}<span class='mut fhelp'>Blank uses the one found.</span></details>")
 

@@ -103,7 +103,10 @@ class Rows(unittest.TestCase):
         # the fleet report's address for the library (the base its API was read at), dated to the check
         # 1.0.6 M33: "at the last Apps check" is said once over the table, on hover here
         self.assertIn("Found: <code title='the address it answered at, at the last Apps check'>http://box:7878</code>", r)
-        self.assertIn("<details class=hfold><summary>Use a different address</summary><input name='url_films'", r)
+        # live re-check system-17: one closed line, the found address on hover and inside
+        self.assertIn("<details class=hfold><summary title='Found: http://box:7878'>Found · use a different address"
+                      "</summary><div class=fhelp>Found: <code", r)
+        self.assertIn("</code></div><input name='url_films'", r)
         # an override set: said, and the fold open
         r4 = row(self.html, "films-4k")
         self.assertIn("Uses: <code>http://box:7879</code>", r4)
@@ -313,7 +316,7 @@ class BigDemo(unittest.TestCase):
         self.assertEqual(st, 200)
         t = text(page)
         # 5.13: each library's found address, the override folded
-        self.assertRegex(t, r"Found: http://[0-9.]+:7878 Use a different address")
+        self.assertRegex(t, r"Found · use a different address Found: http://[0-9.]+:7878")
         # 5.15: the demo's Efficient copy sits under its profile with its words
         self.assertIn("1080p · Efficient copy made for Efficient", t)
         # 2.F10: the 4K libraries saved Read only carry no Suggested pill
