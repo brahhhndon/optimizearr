@@ -206,6 +206,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                    bool(getattr(self.service, "report_only_on", lambda: False)()), back)
             if getattr(self, "_viewer", False):
                 body = viewer_html(body)            # a read-only viewer gets no form that writes
+            if getattr(self, "_readable", False):
+                body = lib_names_html(body, ((getattr(self.service, "cfg", None) or {}).get("instances") or {}))
         base = self._url_base()
         # the page's CSP follows its head: CSP_SCRIPT only for a page whose head has the page script's own tag, the
         # script-free CSP for everything else (a confirm, the login, JSON, a file)

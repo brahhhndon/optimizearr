@@ -232,7 +232,7 @@ class TitlePagePlainAndFits(unittest.TestCase):
         self.assertIn("<td class=tgrp>", h)
         self.assertIn("Audio: EAC3 5.1 English · Subtitles: English", words(h))
         css = S.load_css()
-        self.assertIn("table.tfiles td.tgrp{white-space:normal;overflow-wrap:anywhere;min-width:0;padding-right:14px}",
+        self.assertIn("table.tfiles td.tgrp{white-space:normal;overflow-wrap:anywhere;min-width:0}",
                       css)
         self.assertIn("table.tfiles :is(th,td).tfa{display:none}", css)
 
@@ -271,7 +271,7 @@ class SpaceHogsFitAt1024(unittest.TestCase):
 
     def test_quality_detail_wraps_between_its_parts(self):
         css = S.load_css()
-        i = css.index("@media (min-width:761px) and (max-width:1200px){table.hogs td.lib{white-space:nowrap")
+        i = css.index("@media (min-width:761px) and (max-width:1200px){table.hogs td.lib{white-space:normal")
         self.assertIn("table.hogs td.q div.mut{white-space:normal}}", css[i:i + 500])
 
 

@@ -4758,7 +4758,7 @@ def apps_look_words(frows, href, covered=None):
                    + (f"same fix: {_e(w[:1].lower() + w[1:])} ↑" if len(grp) > 1 else "same fix ↑") + "</a>"
                    for a, w in grp)
     return (f"{_e(first)}{more}{same}"
-            + (f" <span class=nw>· <a href='{_e(href)}'>details ↓</a></span>" if href else ""))
+            + (f"<span class=dsep> · </span><a class=nw href='{_e(href)}'>details ↓</a>" if href else ""))
 
 
 def apps_summary_html(probs, rep):
@@ -4813,7 +4813,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
     summ = (f" <span class=nw>· <a href='#look'>{plural(look_count(probs, rep.get('unreachable')), 'thing')} to look "
             "at ↓</a></span>" + (f" <span class=mut>(each app counts once · inside them: {_e(tw)})</span>" if tw else "")
             if probs else "" if _ix else " <span class=nw>· <span class=ok>nothing to look at</span></span>")
-    summ += (f" <span class=nw>· <a class=warn href='/indexers#health'>{plural(_ix, 'indexer')} to look at</a></span>"
+    summ += (f"<span class=dsep> · </span><a class='warn nw' href='/indexers#health'>{plural(_ix, 'indexer')} to look at</a>"
              if _ix else "")
     unread = [str(n) for n in rep.get("unreachable") or []]
     pr_ = prowlarr_set_up(rep)
@@ -5014,7 +5014,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
                              or "<span class=mut>not read</span>")
             r = by_n.get(n) or {"health_errors": [], "danger": 0, "health_warnings": 0, "warn": 0}
             b_, w_ = len(r["health_errors"]) + r["danger"], r["health_warnings"] + r["warn"]
-            det = f" · <a href='{_e(fleet_lib_href(n))}'>details ↓</a>" if has_block(n) else ""
+            det = f"<span class=dsep> · </span><a class=nw href='{_e(fleet_lib_href(n))}'>details ↓</a>" if has_block(n) else ""
             # no version note: the read-only line above already says Optimizearr never writes to them
             body.append(f"<tr><td>{_e(n)}</td><td><span class=mut>{_e(APP_NAMES.get(str(v.get('app')), v.get('app')))} "
                         f"{_e(v.get('version'))}</span></td>"

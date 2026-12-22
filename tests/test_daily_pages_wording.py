@@ -33,7 +33,7 @@ class AppsCounts(unittest.TestCase):
         self.assertEqual(ix, 1)
         h = S.render_fleet(rep)
         self.assertIn("3 things to look at", h)
-        self.assertIn("<a class=warn href='/indexers#health'>1 indexer to look at</a>", h)
+        self.assertIn("<a class='warn nw' href='/indexers#health'>1 indexer to look at</a>", h)
         self.assertEqual(len(re.findall(r"<tr><td><a href='[^']+'>[^<]+</a></td><td class=", h)), 3)
         st = {"fleet": S.fleet_summary(rep), "apps_look": (probs, bad, ix), "jobs": {}, "strip": {}}
         # 1.1.2 (R04-10): the tile's number is Apps' own (3), the flagged indexer stays on its line
