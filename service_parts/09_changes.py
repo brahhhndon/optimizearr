@@ -262,7 +262,7 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
                if vrc == 0 else " The config check right after it <span class='pill p-bad'>failed</span>.")
         return (f"<div class=sc><ul class=sc-facts><li>Last Apply {_when(ap['at'])}: <span class='pill p-ok'>"
                 f"applied OK</span> {_e(said if not said or said[-1] in '.!?' else said + '.')}{chk}</li>"
-                f"<li><span class='pill p-warn'>out of date</span> {updated}</li></ul>"
+                f"<li>{updated}</li></ul>"
                 "<p class=sc-quiet>To put an app back as it was, <a href='/backups'>Undo an apply</a> has Restore…</p>"
                 + apply_undo_line(ap, libs) + "</div>" + (f"<details><summary>What Apply printed, line by line (last 60)</summary><pre>"
                             f"{_e(chr(10).join(run))}</pre></details>" if run else "") + earlier_apply_fold(earlier))
@@ -914,6 +914,10 @@ def apply_confirm_label(pd):
     return f"Apply {plural(total, 'change')}" if total else "Apply"
 
 
+PLAN_AGAIN_AT_TOP = ("Apply waits for a plan that holds every staged change: <a href='#main'>Run plan again, at the "
+                     "top ↑</a>")
+
+
 def render_apply_form(cs, pl, short=False):
     """the Apply button: only for the plan shown above, a confirm page next, never --confirm-deletes. short: step 3's
     copy of it (the same form and confirm), with no repeat of what Apply does (the top of the page says it)"""
@@ -924,12 +928,13 @@ def render_apply_form(cs, pl, short=False):
         p_, d_ = split_said(why)
         return (f"<div class='warn errbox'><p><span class=errp>Apply from the page is off: {_e(said_mid(p_).rstrip('.'))}."
                 f"</span></p>{error_detail_html(d_)}</div>")
-    # step 2 shows Run plan again as the page's one primary when the plan is out of date; this copy is then secondary
-    again = "" if plan_freshness(cs, pl)[0] == "stale" else "pri"
     if plan_out_of_date(cs, pl):
-        # an out-of-date plan gets no Apply: the way forward is right here
+        # an out-of-date plan gets no Apply. 1.1.2 live review (core-8): out of date, the stepper card at the top
+        # holds the page's one Run plan again, so this line points there; else the way forward is right here
+        if plan_freshness(cs, pl)[0] == "stale":
+            return f"<div class=pline>{PLAN_AGAIN_AT_TOP}</div>"
         return ("<div class=pline>Apply waits for a plan that holds every staged change. " +
-                post_form("/changes/plan", {}, "Run plan again", again) + "</div>")
+                post_form("/changes/plan", {}, "Run plan again", "pri") + "</div>")
     dels = (cs.get("plan_details") or {}).get("deletes") or []
     ack = (f"<p><label><input type=checkbox name=ack required> I read the {plural(len(dels), 'format delete')} above</label>"
            "</p>" if dels else "")
@@ -1357,12 +1362,14 @@ def plan_result_html(pl, counted="", pill="", busy=False):
     cls = "ok" if pl.get("rc") == 0 else "bad"
     said = [x for x in (str(counted).split("; ") if counted else
                         [summary_text(pl.get("changes") or pl.get("summary"))]) if str(x or "").strip()]
+    # 1.1.2 live review (core-8, mobile-10): out of date is the plan's state now, never "ok" beside it: "Last plan
+    # 17 h ago (now out of date)"; the stepper card at the top says why, with the one Run plan again
+    stale = "out of date" in pill and pl.get("rc") == 0
     return (f"<div class='sc planres'><ul class=sc-facts><li>{'Previous plan' if busy else 'Last plan'} "
-            f"{_when(pl.get('at'))}: "
-            # 1.1.2 live review (core-8): out of date is the plan's state now, never "ok" beside it
-            + ("" if "out of date" in pill and pl.get("rc") == 0 else
-               f"<b class={cls}>{'ok' if pl.get('rc') == 0 else 'failed'}</b>")
-            + f"{(' ' if 'out of date' not in pill else '') + pill if pill else ''}</li>" + "".join(f"<li>{_e(sc_line(x))}</li>" for x in said)
+            f"{_when(pl.get('at'))}"
+            + (" <span class=warn>(now out of date)</span>" if stale else
+               f": <b class={cls}>{'ok' if pl.get('rc') == 0 else 'failed'}</b>" + (f" {pill}" if pill else ""))
+            + "</li>" + "".join(f"<li>{_e(sc_line(x))}</li>" for x in said)
             + "</ul></div>")
 
 
@@ -2313,7 +2320,8 @@ def plan_applied_words(pd, ap):
         return ""
     at = (ap or {}).get("at")
     # 1.1.2 live review (core-9): rounded as step 3's "Last Apply 17 h ago" (when_text), never 16 h beside it
-    ago = rel_time(at, datetime.datetime.now()) or when_plain(at)
+    # live review core-8: one time source with every other age on the page (_when: local_dt, then rel_time)
+    ago = (rel_time(local_dt(at), datetime.datetime.now()) if local_dt(at) else "") or when_plain(at)
     if len(libs) == 1:
         s = libs[0].get("summary")
         what = plan_counts_words(s) if isinstance(s, dict) else plural(_int(libs[0].get("changes")), "change")
@@ -3198,13 +3206,9 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         # primary). An out-of-date plan says why on this one line, with its button
         btn = post_form("/changes/plan", {}, "Run plan again" if pl.get("at") else "Run plan", "") + \
             " <span class='mut bhint'>reads Radarr/Sonarr, saves only a plan file</span>"
-        if fresh[0] == "stale" and not moved and not fresh[1]:
-            out.append(f"<div class='pline stale'><p class=warn><b>Out of date:</b> {_e(fresh[2])}</p>{btn}</div>")
-        elif fresh[0] == "stale" and not moved:
-            # 1.1.2 live review (core-8): the answer at the top says why ("Plan is out of date: …") once; here the
-            # button, and the pill on the last plan's line
-            out.append(f"<div class='pline stale'>{btn}</div>")
-        else:
+        # 1.1.2 live review (core-8): out of date, the stepper card at the top says why ("Plan is out of date: …")
+        # once, with the page's one Run plan again; here only the last plan's line says "(now out of date)"
+        if not (fresh[0] == "stale" and not moved):
             out.append(btn)
         if pl.get("only") and pl.get("rc") == 0:
             # 1.1.2 (S06-01): when that was, never an undated "last full plan"
@@ -3212,6 +3216,9 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                     "the last full plan")
             out.append(f"<p class=mut>This plan read only {_e(names_words(_strs(pl['only'])))}: your staged changes "
                        f"touch no other library, and the others matched your config at {full}.</p>")
+    # 1.1.2 live review (core-8): a plan that was applied and is out of date now is kept for reference, its
+    # libraries, estimate and printed lines folded shut under its one line, so it never reads as work still to do
+    ref_fold = bool(pl.get("at")) and not busy and fresh[0] == "stale" and plan_applied(cs, pl)
     if pl.get("at"):
         # while a new plan runs, the last one stays readable but folded, dimmed and named as the previous one
         out.append(f"<details class='old prevplan'><summary class=mut>From the previous plan ({when_text(pl['at'])})"
@@ -3225,6 +3232,9 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         counted = ((plan_applied(cs, pl) and plan_applied_words(pd, cs.get("apply"))) or plan_total_words(pd)) \
             if pl.get("rc") == 0 else ""
         out.append(plan_result_html(pl, counted, pill, busy))
+        if ref_fold:
+            out.append("<details class='old prevplan refplan'><summary class=mut>The applied plan, for reference: each "
+                       "library's changes and what it printed</summary>")
         if pd.get("error"):
             out.append(f"<p class=bad>{_e(pd['error'])}</p>")
         # the formats this tool didn't build are chosen at the top: here one line while some are undecided
@@ -3269,7 +3279,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                                    plan_has_nothing(cs.get("plan_details"), pl)))
         out.append(f"<details class=planlib{' open' if pl.get('rc') != 0 else ''}><summary>What the plan printed, line by line (last 60)</summary>"
                    f"<p class=mut>Lines that say 'apply with: python3 …' are for the command line. Here the Apply… button does that.</p><pre class=plantext>{_e(chr(10).join(pl.get('log') or []))}</pre></details>")
-        out.append("</details>" if busy else "")
+        out.append("</details>" if busy or ref_fold else "")
     ro = [str(x) for x in cs.get("read_only") or []]
     if ro:
         out.append(f"<details class='planlib rofold'><summary>{plural(len(ro), 'Read only library', 'Read only libraries')}"
@@ -3302,9 +3312,9 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         # right after a successful Apply: the result says applied and what the config check said; nothing to apply
         out.append(f"<p class=mut>{_e(fresh[2])}</p>")
     elif cs["apply_command"]:
-        if fresh[0] == "stale":
-            out.append("<p class=mut>Apply waits for a new plan (<a href='#plan'>step 2</a>).</p>")
         nothing = plan_has_nothing(cs.get("plan_details"), pl)
+        if fresh[0] == "stale" and (nothing or show_sum):
+            out.append(f"<p class=mut>{PLAN_AGAIN_AT_TOP}</p>")      # (else the Apply form's own line says it)
         if nothing and cs.get("verify_needed"):
             out.append("<p>" + config_check_cell({"verify": cs.get("verify_job") or {}}, "/changes") + "</p>")
         elif show_sum and nothing:
@@ -3355,7 +3365,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         out.append("<p class='warn fresh'><b>Apply waits for a new plan:</b> format choices were staged after "
                    f"this one. Finish them under <a href='#formats'>{_e(FMT_OPTIONAL_HEAD)}</a>, then run plan again.</p>")
     elif fresh[0] == "stale" and not busy:
-        out.append("<p class=mut>Apply waits for a new plan (<a href='#plan'>step 2</a>).</p>")
+        out.append(f"<p class=mut>{PLAN_AGAIN_AT_TOP}</p>")
     else:
         out.append("<p class=mut>Run a plan first. The Apply button and the exact command appear here when it "
                    "succeeds.</p>")

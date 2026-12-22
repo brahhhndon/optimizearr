@@ -226,7 +226,8 @@ class ChangesBadgeAndPage(unittest.TestCase):
 class RecheckLine(unittest.TestCase):
     def test_the_row_names_its_own_check(self):
         st_ = {"state": "after", "job": "import-check", "ran": "2026-12-21T05:15:00"}
-        self.assertIn("the audio language check, part of the Broken file check, ran again at 05:15",
+        # live review core-14: the check's name is the line's hover title (the visible line is short)
+        self.assertIn("title='The audio language check, part of the Broken file check, ran again at 05:15",
                       S.recheck_fix_line(st_, "language"))
         self.assertIn("Broken file check ran again at 05:15", S.recheck_fix_line(st_, "import"))
 

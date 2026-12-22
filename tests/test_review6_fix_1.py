@@ -256,8 +256,9 @@ class OrderAndWords(unittest.TestCase):
     def test_suggestions_headline(self):
         lead = text(S.fix_tab_lead("suggestions", {"hdr": 5, "newgroups": 1, "search": 1, "lqcand": 1},
                                    S.FIX_TABS["suggestions"][1]))
-        self.assertIn("8 suggestions , none of them urgent: new release groups to place (1), 4K HDR (5), searched "
-                      "again and again with nothing found (1) and 1 more.", lead)
+        # live review core-7: the count only; the chips under it name the lists, in fix_area_rank's order
+        self.assertIn("8 suggestions , none of them urgent.", lead)
+        self.assertNotIn("4K HDR", lead)
 
     def test_organize_arrows(self):
         # 1.1.2: Organize is the Ladder; a staged score shows "now N" under it there (test_ladder_editor)
