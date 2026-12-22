@@ -67,6 +67,23 @@ Nothing in an existing config needs changing.
   sentences. Garbled sentences on Notifications and Setup are fixed. Storage's rows fit on fewer lines, and the
   selected tab in the light theme's phone menu is readable.
 
+- **What to do starts with the action** on every To fix row, then the reason. It names only buttons and switches that
+  exist for that library: a Read only library is no longer sent to a Keep switch it doesn't have.
+- To fix names the lists to decide, each a link. Lists from before the update come last, closed. Media server out of
+  step gives one scan instruction per library.
+- Status' cards open where their number is. Tasks folds the out of date checks under their buttons.
+- Last night keeps every failed run and how often each job ran, all day. The Weekly report's "since last week" matches
+  last week's page.
+- Queue: the filter narrows every list, and downloads the last check removed are counted apart.
+- Every Settings card can be found from the search box at the top. Enter never opens a result for older text, and Find
+  lists pages and settings before titles.
+- Recommended setup: a row that starts unticked is no longer saved as declined, and a Declined list can offer one again.
+- Leaving Soon says first what stops it from being turned on.
+- Why no upgrade?: a title resting because it went back and forth says until when. One line per reason, and no place in
+  line for a title just searched. Wanted's calendar says "have it" for an episode you have.
+- On a phone: tables that hid their last column are cards, buttons start at the same edge, and a rank's groups use the
+  card's full width. Library names stay on one line where they fit, and buttons keep their words on a tablet.
+
 **Fewer false warnings**
 
 - **After this update the read-only checks run once more by themselves**, so problems about files that are gone drop
@@ -79,6 +96,12 @@ Nothing in an existing config needs changing.
 - Replaced with worse: before a drop is believed, the replaced file is scored by the release it came from, looked up in
   Radarr's or Sonarr's history. A Tigole file renamed to `…-QxR.mkv` used to count as x265 QxR, so a real upgrade over
   it was listed as worse. When the history can't say, the row's scores fold does.
+- Title pages use the same rule, say when a clearly better copy was there in the last 30 days, and ask for nothing about
+  files that were replaced since the check or are filed as fine.
+- Upgrade search: an episode imported together with others is no longer held because of another episode's score. The
+  first search after the update reads the import history again once, which can take a minute or more.
+- Files already marked for replacement aren't counted while the upgrade search is on.
+- Apps: a Prowlarr update that is only available is a note, not "can't be installed".
 - Replaced with worse: a title whose file is gone, or was scored too early, stops being listed as a problem after the
   next audit.
 - Apps check alert: "fixed" is sent only when nothing is left, new problems are sent while an old one is open, and a
@@ -102,6 +125,12 @@ Nothing in an existing config needs changing.
   has 10 digits, about half of them.
 - **Let the upgrade search replace…** says "Turn this on first", with a link to its switch, while that switch is off. It
   used to ask its question with no button to answer it. Long release names wrap, so the table fits.
+- **On a phone, Cancel and the red button are never hidden** under the bottom menu, and neither is To fix's "Keep the
+  first 20 ticked".
+- **The Ladder warns when a move drops another rank under the score where upgrades stop**, before and after you stage
+  it, with the way to avoid it. After a stage or an Unstage the page plans what is left and shows the next step by itself.
+- **Profiles refuses a cutoff the profile doesn't have** when you press Stage, lists the names, and keeps what you typed.
+- **The browser's Back to a confirm** opens the page it came from, not "Not found".
 - **To fix's bar says which ticked rows a button takes.** A button none of the ticked rows can use is off and says
   why. One that only some can use says "2 of the 5 ticked". With script off, the bar prints how many rows each button
   takes.
