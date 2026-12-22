@@ -4356,6 +4356,10 @@ _CFG_RULES = (
     (_CFG_LS_RO_RX,
      lambda m: f"{m.group(1)} is Read only and is in Leaving Soon's libraries (Settings → Rules): a library can't be "
                "both. Take it out there first."),
+    # 1.1.3 (U2-01): an entry left from the example file, or a library renamed by hand: where to take it out
+    (re.compile(r"^leaving_soon\.libraries names '([^']+)', not in the config's instances"),
+     lambda m: f"Leaving Soon has rules for {m.group(1)}, and there is no library called {m.group(1)}. Take it out "
+               "under Settings → Rules → Leaving Soon → Libraries, then turn Leaving Soon on."),
     (re.compile(r"^instance (\S+) mode must be tiered, ladder, addon or protect"),
      lambda m: f"library {m.group(1)}: its type must be Managed, Language guards only or Read only."),
     (re.compile(r"^instance (\S+) has unknown keys (\[.*\])"),

@@ -673,6 +673,13 @@ def ls_libraries_html(v):
                    # K28b: short enough for its column (the list itself shows as you type)
                    + ("" if r["section"] else "<span class=fhelp>Not in Leaving Soon yet.</span>") + "</td>"
                    f"<td>{num('wm', r['watched'])}</td><td>{num('np', r['never'])}</td></tr>")
+    # 1.1.3 (U2-01): entries for libraries that aren't in the config: Leaving Soon can't be turned on with one there
+    stray = [str(n) for n in v.get("ls_stray") or []]
+    stray_html = ("<div class='banner warn' id=ls-stray><p><b>Leaving Soon also has rules for "
+                  f"{plural(len(stray), 'library', 'libraries')} you don't have.</b> It can't be turned on until they "
+                  "are taken out. Tick each one, then Save libraries.</p>"
+                  + "".join(f"<p><label><input type=checkbox name='stray~{_e(n)}' value=1> Take out <b>{_e(n)}</b>"
+                            "</label></p>" for n in stray) + "</div>") if stray else ""
     return (head + help_line("Where each library's collection goes, and the rules that put a title in. A blank "
                              "library leaves it out of Leaving Soon. If a library you pick here isn't one the "
                              "server's date fix may change yet, saving adds it to that list too (the confirm page "
@@ -680,7 +687,7 @@ def ls_libraries_html(v):
             + "<form method=post action='/settings/config'><input type=hidden name=section value=ls_libraries>"
             + "".join(lists) + "<table class=lslibs><tr><th>Library</th><th>Media server"
             "</th><th>Its library there</th><th>Watched, then not played for (days)</th><th>Never played and in the library for (days)"
-            "</th></tr>" + "".join(trs) + "</table>"
+            "</th></tr>" + "".join(trs) + "</table>" + stray_html
             + help_line(Html("A title enters when either rule matches: watched, then not played again for that long, "
                              "or never played and in the library that long. Exclusions, per-user rules, sizes and the "
                              "rest are set in the config file: <a href='/help#leaving-soon'>Help → Leaving Soon</a>, "
