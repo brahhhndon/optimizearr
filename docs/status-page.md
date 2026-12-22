@@ -649,7 +649,9 @@ Queue shows the latest few under **Recent strikes**.
 ## Changes to apply
 
 Every change staged from any page waits here: a rank move, a score override, a decision, a Keep this copy or
-Efficient entry, a profile setting, a library made Managed, an import from another tool. Each staged row has **Unstage**, and **Discard
+Efficient entry, a profile setting, a library made Managed, an import from another tool. Each staged row has **Unstage**
+(a move on the Ladder that shifts several ranks is one row, and Unstage takes all of it back; a later move of one of
+those ranks joins that row), and **Discard
 staged changes…** (a danger confirm that lists everything it throws away) drops them all. While changes are staged,
 Settings' Save buttons are off, with links to review or discard them.
 

@@ -62,7 +62,7 @@ class Service:
         VERIFY_STALE_FN = self.verify_stale
         KEY_ENV_FN = self.key_env_for
         global STAGED_FN
-        STAGED_FN = lambda: len(self.pending_edits())    # noqa: E731  how many (0: none)
+        STAGED_FN = lambda: staged_count(self.pending_edits())    # noqa: E731  how many (0: none)
         global ALLOWED_VERSIONS_FN
         ALLOWED_VERSIONS_FN = lambda: allowed_versions(self.cfg)   # noqa: E731
         global SAVED_SECRET_FN
@@ -2248,6 +2248,8 @@ class Service:
         before = self.pending_edits()
         base = [e for e in before if self._edit_key(e) != self._edit_key(edit)]
         edits = base + [edit]
+        if k == "place":                         # 1.1.3 (Q-01): a rank an earlier Ladder move shifted stays with it
+            base, edits = (link_places(before, x, edit["instance"], [edit["key"]]) for x in (base, edits))
         if single and k in STAGE_NOOP_KINDS and self._same_staged(base, edits):
             # 1.1.2 (R05-01): a change equal to the config as it is (or as the rest of the list leaves it) is not
             # staged or counted; one that puts back a change staged earlier takes that one off the list
@@ -3124,7 +3126,9 @@ class Service:
         if not 0 <= index < len(edits):
             raise ValueError("no such change")
         before = list(edits)
-        gone = edits.pop(index)
+        gone = edits[index]
+        out = set(linked_edits(edits, index))        # 1.1.3 (Q-01): the ranks one Ladder move shifted go together
+        edits = [e for i, e in enumerate(edits) if i not in out]
         if gone.get("kind") == "move":
             # the same check as staging: removing a move must not leave a move staged after it unused
             self._refuse_new_unused_moves(before, edits, str(gone.get("group") or ""), removing=True)
@@ -5802,13 +5806,13 @@ class Service:
         (the tool or rank data changed, or the settings), a plan holds changes not applied yet, or an update waits for
         its Apply; else None"""
         edits = self.pending_edits()
-        staged = len(edits)
+        staged = staged_count(edits)
         # 1.0.10 (16): the words name what is counted. 1.1.2 (S02-R2-10): every link opens Changes at the top, where
         # the step strip names the step and holds its one button
         if staged:
             return staged, "warn", named_count_words(
                 staged, "change staged, not applied yet", "changes staged, not applied yet",
-                [describe_edit(e).split(" (")[0] for e in edits if isinstance(e, dict)], cap=5), "/changes"
+                [w.split(" (")[0] for w in staged_words(edits)], cap=5), "/changes"
         pr = self.plan_result or {}
         if pr.get("rc") == 0 and pr.get("at"):
             # 1.0.9 (16): a 1 that is a step, not a count of changes, says so
@@ -8105,7 +8109,7 @@ class Service:
                 "usage": self.profile_usage_cached(), "indexers": self.indexer_names(),
                 "private_indexers": self.private_indexer_names(),
                 "auth": self.auth_on(), "token": bool(self.token), "staged": bool(self.pending_edits()),
-                "staged_n": len(self.pending_edits() or []),
+                "staged_n": staged_count(self.pending_edits()),
                 "setup_code_path": self.setup_code_path() if not self.auth_on() else None,
                 "no_trackers": PRIVATE_TRACKERS_ID in (self.ignored or {}),
                 **self.arr_dl_kinds(),
@@ -8738,6 +8742,15 @@ class Service:
             live_p = arrtool.rank_places_of(live.inst(e["instance"]) or {}).get(e["key"])
             if e["value"] != live_p:
                 edits.append(e)              # the same as live: the staged one (if any) just goes
+        joined = set()                       # 1.1.3 (Q-01): the libraries where it builds on an earlier staged move
+        for n, ed, _, _ in plan:
+            if ed:
+                ks = {e["key"] for e in ed}
+                edits = link_places(before, edits, n, ks)
+                here = [e for e in edits if e.get("kind") == "place" and e.get("instance") == n and e.get("press")]
+                if any(e["key"] in ks for e in here) and any(
+                        e.get("press") and e.get("instance") == n and e.get("key") in ks for e in before):
+                    joined.add(n)
         try:
             self._write_pending(edits)
         except ValueError:
@@ -8748,7 +8761,7 @@ class Service:
             if ed:
                 moved = ", ".join(f"{tier_word(k)} {fmt_n(fin.get(k))}" for k in keys if k in fin)
                 words.append(f"{n}: {moved}" + (f" ({plural(len(ed), 'rank')} take a new place)" if len(ed) > 1
-                                                  else ""))
+                                                  else "") + (". " + MOVE_JOINED if n in joined else ""))
             elif why:
                 words.append(f"{n}: {why}")
         return words
@@ -8959,9 +8972,10 @@ class Service:
             if fa is None:
                 count_err = self.ladder_bg_failed_why(("organize", lib, (now_stamp, sk)))
         got = self._organizer_compute(model, lib, live, side, fa)
-        out = dict(got, library=lib, libraries=libs, staged_count=len(edits), stage_error=stage_err,
-                   staged_here=[describe_edit(e) for e in edits if e.get("instance") in (None, lib)
-                                and e.get("kind") in ("move", "score", "ctier", "convert", "place")],
+        out = dict(got, library=lib, libraries=libs, staged_count=staged_count(edits), stage_error=stage_err,
+                   staged_here=[describe_row(es) for _, es in staged_rows(edits)
+                                if es[0].get("instance") in (None, lib)
+                                and es[0].get("kind") in ("move", "score", "ctier", "convert", "place")],
                    own_add=self._organizer_own_add(model, lib),
                    # the staged file counts are being worked out (a change to which formats match): shown without
                    counting=not count_err and (now_wait is not None or (side is not None and live["has_files"]
@@ -9262,7 +9276,7 @@ class Service:
         guards = [(g, arrtool.SWEEP_GUARD_WORDS.get(g, g), arrtool.SWEEP_GUARD_KEYS[g], on)
                   for g, on in arrtool.sweep_guards_on(sw).items()]
         out = {"library": lib, "libraries": managed, "others": others, "guards": guards,
-               "staged_count": len(self.pending_edits())}
+               "staged_count": staged_count(self.pending_edits())}
         if lib is None:
             return out
         snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
@@ -9401,7 +9415,7 @@ class Service:
         managed = [n for n, c in insts.items() if c.get("mode") == "tiered" and c.get("app") in OVERLAY_ID]
         if lib not in managed:
             lib = managed[0] if managed else None
-        out = {"library": lib, "libraries": managed, "staged_count": len(self.pending_edits())}
+        out = {"library": lib, "libraries": managed, "staged_count": staged_count(self.pending_edits())}
         if lib is None:
             return out
         snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
@@ -15521,7 +15535,7 @@ class Service:
             run = bool(sw.get("enabled")) and sw.get("state") in ("running", "waiting")
         cfg = self.cfg or {}
         # Check again only where it would do something: a job that is on, and whose app is in the config
-        return {"sweep_running": run and not os.path.exists(self.stop_file), "staged": len(self.pending_edits()),
+        return {"sweep_running": run and not os.path.exists(self.stop_file), "staged": staged_count(self.pending_edits()),
                 "jobs_off": sorted(n for n in TOOLBAR_JOBS if self.job_spec(n).get("enabled") is False),
                 "configured": sorted(k for k in JOB_NEEDS_APPS if cfg.get(k))}
 
@@ -16069,7 +16083,7 @@ class Service:
             "strip": self._safe_summary(),
             "groups": self.groups(),
             "whatif_tiers": self.whatif_tiers(),
-            "pending_changes": len(self.pending_edits()),
+            "pending_changes": staged_count(self.pending_edits()),
             "fleet": fleet_summary(self.report("fleet")),
             "apps_look": apps_look(self.report("fleet"), self.libs()),
             "recent_upgrades": recent_upgrades_feed(self.report("upgrades")),

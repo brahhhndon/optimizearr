@@ -248,18 +248,18 @@ class Pages(CH.Base):
 
     def test_in_place_answer_carries_the_staged_count(self):
         self.svc.stage({"kind": "score", "instance": "radarr", "key": "av1", "value": "-750"})
-        # 1.1.2: ▼ swaps QxR with TAoE (two places staged); Organize is the Ladder
+        # 1.1.2: ▼ swaps QxR with TAoE (1.1.3: one change, whatever ranks it shifts); Organize is the Ladder
         code, body, _ = self.req("POST", S.RANK_PLACE_POST, {"do": "down", "instance": "sonarr", "key": "qxr"},
                                  dict(self.origin, **JS))
         self.assertEqual(code, 200, body)
         a = json.loads(body)
         self.assertTrue(a["ok"])
-        self.assertEqual(a["staged"], 3)
+        self.assertEqual(a["staged"], 2)
         self.assertEqual(a["row"], "lr-qxr")
         self.assertRegex(a["score"], r"^[\d,-]+ → [\d,-]+ staged\Z")
         self.assertIn("Planning now", a["message"])
         h = self.get("/ladder?lib=sonarr")
-        self.assertIn("Staged <span class=lbadge>3</span>", h)
+        self.assertIn("Staged <span class=lbadge>2</span>", h)
         self.assertIn("id='lr-qxr'", h)
 
     def test_edit_on_ladder_anchors_exist(self):

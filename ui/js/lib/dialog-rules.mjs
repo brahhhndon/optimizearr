@@ -154,6 +154,17 @@ export function formPairs(entries, submitter) {
 }
 
 /**
+ * Where a staged change stands in the server's list once others left it (Unstage in place: one row, or every rank one
+ * Ladder move shifted): one up for each of them before it.
+ * @param {number} i the index the page's form holds
+ * @param {readonly number[]} gone the indexes the server took off
+ * @returns {number}
+ */
+export function indexAfter(i, gone) {
+  return i - gone.filter((n) => n < i).length;
+}
+
+/**
  * Whether Hide selected's answer covers every row the press sent: the server hides all of them or none, and says how
  * many (hidden). Only then does the page take the rows off the list itself.
  * @param {readonly string[]} sentIds the ticked rows' ids that went

@@ -2894,7 +2894,7 @@ def settings_view(svc):
     return {"jobs": sv["jobs"], "allowed_hosts": sv["allowed_hosts"], "notify": cfg.get("notify") or {},
             "ui_theme": sv.get("ui_theme", "dark"), "update_check": bool(sv.get("update_check")),
             "instances": insts, "static": static, "backups": svc.config_backups()[:10],
-            "staged": bool(svc.pending_edits()), "staged_n": len(svc.pending_edits() or []),
+            "staged": bool(svc.pending_edits()), "staged_n": staged_count(svc.pending_edits()),
             "verify_ok": svc.verify_ok() if hasattr(svc, "verify_ok") else True,
             "sweep": cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {},
             # 1.1.2: the libraries Schedule's "searched first" may pick (sweep.library_priority)

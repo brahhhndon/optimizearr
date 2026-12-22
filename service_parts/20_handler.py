@@ -5050,6 +5050,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     # round 2 (S02-R2-03): the plan queues itself (read only), as a stage on Changes does
                     msg = rank_place_staged_words(str(f["key"]), inst, was, now, f.get("place"),
                                                   plan=staged_plan_words(svc.queue_plan_staged()))
+                    if MOVE_JOINED in str(done):
+                        msg += " " + MOVE_JOINED
                     self._rank_reply = rank_inplace_reply(svc, f, f["key"], was, now)
                     fixkey = "changes_review"
                 f = {}
@@ -5225,7 +5227,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if ov_ed is not None and TITLE_BACK_RX.match(str(f.get("back") or "")):
                     # back to the title page it came from, saying what waits and where (one button: Changes)
                     dest, fixkey = f["back"], "changes_review"
-                    n = len(svc.changes_status().get("describe") or [])
+                    n = staged_count(svc.pending_edits())
                     msg = (f"{variant_words(f.get('variant'))[:1].upper()}{variant_words(f.get('variant'))[1:]} for "
                            f"{str(f.get('title') or 'this title')[:120]} is waiting on Changes "
                            f"({plural(n, 'change')} waiting). Nothing changes until you apply it there.")
@@ -5262,12 +5264,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             raise ValueError("That change was already unstaged (the list changed in another tab). "
                                              "Reload Changes.")
                         raise
-                left = len(svc.pending_edits())
-                msg = (f"Unstaged: {describe_edit(was[i_]) if 0 <= i_ < len(was) else 'the change'}. "
+                left = staged_count(svc.pending_edits())
+                row_ = linked_edits(was, i_) if 0 <= i_ < len(was) else [i_]
+                msg = (f"Unstaged: {describe_row([was[j] for j in row_]) if 0 <= i_ < len(was) else 'the change'}. "
                        + (f"{plural(left, 'change')} left." if left else "Nothing is staged now."))
                 # 1.1.2 (decision 5): in place, the page takes the row off and writes the count (dialog-inplace.mjs
-                # afterUnstage): the index taken off (the rows after it move up one) and how many are left
-                self._unstage_reply = {"unstaged": i_, "staged": left}
+                # afterUnstage): the index taken off (the rows after it move up), any that went with it (1.1.3, Q-01: the
+                # other ranks of one Ladder move) and how many are left
+                self._unstage_reply = {"unstaged": i_, "with": [j for j in row_ if j != i_], "staged": left}
             elif path == "/changes/discard":
                 # from a Settings banner or the wizard: back to that tab or step (a fixed shape, never the request's
                 # text otherwise)
@@ -5276,7 +5280,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if bk:
                     dest = bk
                 if f.get("confirmed") != "1":
-                    staged = svc.changes_status()["describe"]
+                    staged = staged_words(svc.changes_status()["edits"])
                     if not staged:
                         raise ValueError("Nothing is staged, so there is nothing to discard.")
                     if "text/html" not in (self.headers.get("Accept") or ""):
@@ -5286,7 +5290,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         "Discard staged changes", discard_confirm_text(staged), "/changes/discard",
                         {"back": bk} if bk else {}, "Discard staged changes", bk or "/changes", tone="warn"),
                         "text/html; charset=utf-8")
-                n_ = len(svc.pending_edits())
+                n_ = staged_count(svc.pending_edits())
                 svc.discard()
                 if bk:
                     msg = "Staged changes discarded: every save here works again."

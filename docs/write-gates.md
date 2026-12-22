@@ -40,7 +40,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   (`UNSTAGE_POST`, `/changes/remove`). Script's form must carry the digest of the change the page showed
   (`unstage_refusal`); the handler refuses it when the staged list changed since (`UNSTAGE_MOVED`) and the page shows
   that refusal on the row. It only takes a change out of the pending files: nothing reaches an arr, a client or the
-  config. Without script it is the same form post as before.
+  config. Without script it is the same form post as before. 1.1.3: the ranks one Ladder move shifts are one row and
+  are unstaged together (`staged_rows`, `linked_edits`; the digest covers the whole move).
 
 ## Formats and profiles: plan → apply → verify
 
@@ -162,7 +163,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     ladder's invariants (`ladder_steps`); a rank that shares its level gets no swap. `with:<rank>` (same level, a tie)
     is only ever the owner's pick from the list. The staged config must load, build and pass the ladder invariants. It
     stages at once, no confirm page (a place, as Rank it like); a page-script route since 1.1.2 (in `JS_POSTS`,
-    approved by the owner on 2026-12-21, staging only). Undo: Unstage on Changes or the Ladder before Apply; after
+    approved by the owner on 2026-12-21, staging only). Undo: Unstage on Changes or the Ladder before Apply (every rank the move shifted, together); after
     Apply, Place → its default place (and the ranks it swapped with), or Roll back…. The plan's FILES DEMOTED gate
     lists any file a place lowers. Preferences only reads its ladder since 1.1.2 (no form posts there).
   - **The Ladder's group move and "In every Managed library"** (1.1.2, the owner's decisions 2 and 12 of
@@ -175,7 +176,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     presses Preview the move (a GET of the Ladder: the new order, the libraries it stages in and the ones it skips,
     nothing staged); Stage this move on that preview is the only form that posts it. Every library's entries go in one
     write, all or none, recomputed from the staged config when pressed. Not a page-script route (not in `JS_POSTS`).
-    Never an arr call. Undo: Unstage each line on Changes or the Ladder before Apply; after Apply, move the ranks back
+    Never an arr call. Undo: Unstage each line (one a library) on Changes or the Ladder before Apply; after Apply, move the ranks back
     or Roll back….
   - **Profiles page**: `POST /changes/profile` stages one `quality_profiles`, `delay_profiles` or
     `release_profiles` entry into `/config/pending/instances.json`. The staged config must load in `arrtool.Model`
