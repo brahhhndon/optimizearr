@@ -3131,8 +3131,9 @@ def setup_wait_words(st, guards):
     said = [t for _k, t, _s in wl]
     for g in guards or []:
         k = (str(g.get("guard") or "").split() or [""])[0].lower() if isinstance(g, dict) else ""
-        if k and k not in keys and g.get("state") not in ("ok", "n/a"):
-            said.append(str(g.get("detail") or g.get("guard")).rstrip("."))
+        t = str(g.get("detail") or g.get("guard")).rstrip(".") if isinstance(g, dict) else ""
+        if k and k not in keys and g.get("state") not in ("ok", "n/a") and t not in said:
+            said.append(t)                  # one reason once, whichever check's list it came from
             keys.add(k)
     return said or ["a safety check"]
 

@@ -16285,8 +16285,20 @@ def container_name(hostname=None):
     return "optimizearr"
 
 
+# the parity guard's readings while Unraid's md driver works (arrtool's resync_running_words): "disk clear is running"
+# and "disk rebuild is running" are the parity check's, never the free disk space check's (live re-check 2026-12-21:
+# Tasks named free disk space while Status named parity, and Setup said the reason twice)
+_PARITY_READING_RX = re.compile(r"(?:disk (?:clear|rebuild)|parity (?:check|sync)(?: or disk rebuild)?) is running\b")
+_GUARD_KEY_LEAD_RX = re.compile(r"(cache|mover|parity|queue|disk): ")
+
+
 def guard_of(reason):
-    r = reason.lower()
+    r = reason.lower().strip()
+    m = _GUARD_KEY_LEAD_RX.match(r)
+    if m:                                      # "parity: …": the check that wrote it says so
+        return m.group(1)
+    if _PARITY_READING_RX.match(r):
+        return "parity"
     if r.startswith(("disk ", "cannot read disk ")):
         return "disk"
     if "cloudflare" in r:                      # before "cache": its reasons mention the Cloudflare cache

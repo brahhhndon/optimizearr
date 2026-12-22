@@ -105,6 +105,49 @@ class OneSearchState(unittest.TestCase):
         self.assertEqual(S.sweep_waits_now_html({}), "")
 
 
+class DiskClearIsParity(unittest.TestCase):
+    """live re-check 2026-12-21: with parity and free disk space both holding the search, the parity guard's reading
+    "disk clear is running …" was put down to the free disk space check (it starts with "disk "): Tasks named free
+    disk space, Status parity, Setup said the reason twice and the library's Upgrade search headline blamed free disk
+    space. Each check is named with its own reason on every page"""
+    CLEAR = "disk clear is running (a new disk is being cleared)"
+    DISK = {"guard": "disk", "state": "wait", "detail": "disk /mnt/disk3 is 97% full (limit 95%)"}
+
+    def case(self):
+        par = {"guard": "parity", "state": "wait", "detail": self.CLEAR}
+        return st(sweep={"enabled": True, "state": "waiting", "reason": self.CLEAR,
+                         "waiting_on": S.guard_of(self.CLEAR), "waiting_since": "2026-12-21T00:08:00"},
+                  guards=[par, self.DISK]), par
+
+    def test_each_reading_is_its_own_check(self):
+        for r in (self.CLEAR, "disk rebuild is running", "parity sync is running",
+                  "parity sync or disk rebuild is running", "parity check is running", "parity: " + self.CLEAR):
+            self.assertEqual(S.guard_of(r), "parity", r)
+        self.assertEqual(S.guard_of(self.DISK["detail"]), "disk")
+        self.assertEqual(S.guard_of("cannot read disk /mnt/x: gone"), "disk")
+        self.assertEqual(S.guard_of("disk: disk /mnt/x is 99% full"), "disk")
+
+    def test_every_page_names_parity_with_its_reason(self):
+        s, par = self.case()
+        word, plain, _d = S.sweep_reason_words("waiting", self.CLEAR)
+        self.assertEqual(plain, "Waiting on the parity check: disk clear is running (a new disk is being cleared).")
+        self.assertNotIn("free disk space", plain)
+        sn = S.sweep_now(s)
+        self.assertEqual(sn["wait_sub"], "on parity")
+        self.assertEqual([k for k, _t, _s in sn["wait_list"]], ["parity"])
+        for html in (S.render_sweep_task(s), S.search_summary_html(s, {}), "".join(S.status_tiles(s))):
+            self.assertNotIn("free disk space check", html)
+        self.assertIn("Waiting on the parity check", S.render_sweep_task(s))
+        self.assertIn("Waiting on the parity check", S.search_summary_html(s, {}))
+        self.assertIn("<b>waiting</b><span>on parity</span>", "".join(S.status_tiles(s)))
+
+    def test_setup_says_each_reason_once(self):
+        s, par = self.case()
+        said = S.setup_wait_words(s, [par, self.DISK])
+        self.assertEqual(said.count(self.CLEAR), 1)
+        self.assertEqual(said, [self.CLEAR, self.DISK["detail"]])     # the full disk is named with its own reason
+
+
 class SidebarAndHeader(C.ServiceBase):
     def test_foot_and_pill_follow_the_last_reading(self):
         svc = self.service({"sweep": {"enabled": True}})

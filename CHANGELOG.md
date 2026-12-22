@@ -5,6 +5,9 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Each safety check names its own reason** (live re-check): Unraid's "disk clear is running" and "disk rebuild is
+  running" are the parity check's readings, not the free disk space check's, so Tasks, Status, Setup and a library's
+  Upgrade search all name parity, and Setup says each reason once.
 - **Phone and tablet menu** (live review): More no longer repeats the bar's four pages, dims the page behind it (a
   tap there closes it), sits flush on the bar and never moves the page when it opens; its badge is a dot (the count is
   on the section inside), its chevrons line up, and More lights on a page that isn't in the bar.
