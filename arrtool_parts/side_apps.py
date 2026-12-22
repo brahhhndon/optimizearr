@@ -720,6 +720,7 @@ def needs_subs(f, item, wanted):
     audio is in, when it isn't a wanted one"""
     ok = _lang_set(wanted)
     langs = [x for x in audio_info(f.get("mediaInfo"))["languages"] if x not in UNKNOWN_LANG and x != "any"]
+    ok |= {c for c, nm in CREOLE_OF.items() if nm in wanted}      # a mistyped tag (import-check says so), not a dub
     if langs:      # "en-gb" counts as "en"
         return None if _lang_hit(langs, ok) else "/".join(langs)
     orig = ((item.get("originalLanguage") or {}).get("name") or "").strip()

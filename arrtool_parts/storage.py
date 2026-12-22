@@ -1775,7 +1775,12 @@ def stream_tracks(d):
         lang = str((s.get("tags") or {}).get("language") or "und")[:8] if isinstance(s.get("tags"), dict) else "und"
         kind = s.get("codec_type")
         if kind == "audio":
-            out["audio"].append({"lang": lang, "default": disp.get("default") == 1})
+            a = {"lang": lang, "default": disp.get("default") == 1}
+            # 1.1.3 (R-02): a commentary isn't the film's own audio in that language (only the yes is kept, no title)
+            if disp.get("comment") == 1 or re.search(r"\bcommentar", str(
+                    (s.get("tags") or {}).get("title") if isinstance(s.get("tags"), dict) else ""), re.I):
+                a["comment"] = True
+            out["audio"].append(a)
         elif kind == "subtitle":
             codec = str(s.get("codec_name") or "")[:40]
             out["subs"].append({"lang": lang, "codec": codec, "image_only": codec in IMAGE_SUB_CODECS,
@@ -1789,9 +1794,9 @@ def stream_tracks(d):
 
 
 def default_audio_lang(tracks):
-    """the language of the audio track flagged default (what a player picks), or None"""
+    """the language of the audio track flagged default (what a player picks), or None; never a commentary's"""
     for a in (tracks or {}).get("audio") or []:
-        if a.get("default"):
+        if a.get("default") and not a.get("comment"):
             return a.get("lang")
     return None
 

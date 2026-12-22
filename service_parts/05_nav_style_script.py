@@ -3202,7 +3202,9 @@ LANG_ORIG_NOT_FIRST_FIX = ("The original language is in the file, just not first
                            "or make it the first track with MKVToolNix (Advanced, below: no re-encode, nothing to "
                            "download). Or Hide it.")
 # language_problem()'s three sentences (arrtool), read back into their parts for the plain words
-_LANG_FIRST_RX = re.compile(r"^(first|default) audio track is (\S+) \(([^)]*)\); players start with it\Z")
+_LANG_FIRST_RX = re.compile(r"^(first|default) audio track is (\S+) \(([^)]*)\); "
+                            r"(players start with it|which one plays first was not checked)\Z")
+LANG_FIRST_UNCHECKED = ", which one plays first not checked"      # 1.1.3 (R-02): no one read the tracks' default flag
 _LANG_MISSING_RX = re.compile(r"^audio is (?!tagged )(\S+); wanted (.+)\Z")
 _LANG_NAME_OF = {}
 
@@ -3264,7 +3266,8 @@ def lang_problem_words(text, wanted=("English",)):
         have = [lang_name(x) for x in allc]
         who = ", ".join(dict.fromkeys(w for w in wanted if w in have))
         which = "first" if m.group(1) == "first" else "default"
-        return "first", (f"the {which} audio track is {lang_name(m.group(2))} (tracks: {lang_words(allc)})"), who
+        return "first", (f"the {which} audio track is {lang_name(m.group(2))} (tracks: {lang_words(allc)})"
+                         + (LANG_FIRST_UNCHECKED if "not checked" in m.group(4) else "")), who
     m = _LANG_MISSING_RX.match(t)
     if m:
         return "missing", f"audio is {lang_words(m.group(1))}: no {m.group(2)} track", ""
@@ -3275,8 +3278,8 @@ def lang_problem_words(text, wanted=("English",)):
 # English)"): the codes as names, the "; " gone (review5-crowding)
 _LANG_IN_TEXT_RX = re.compile(r"\baudio is (?!tagged )([a-z]{2,3}(?:-[A-Za-z]{2,4})?(?:/[a-z]{2,3}(?:-[A-Za-z]{2,4})?)*)"
                               r"; wanted ([^()]+?)(?=\)|\Z)")
-_LANG_FIRST_IN_TEXT_RX = re.compile(r"\b(first|default) audio track is ([a-z]{2,3}) \(([a-z/-]*)\); players start with "
-                                    r"it")
+_LANG_FIRST_IN_TEXT_RX = re.compile(r"\b(first|default) audio track is ([a-z]{2,3}) \(([a-z/-]*)\); (players start with "
+                                    r"it|which one plays first was not checked)")
 
 
 def lang_text_words(text):
@@ -3285,7 +3288,7 @@ def lang_text_words(text):
     t = _LANG_IN_TEXT_RX.sub(lambda m: f"audio is {lang_words(m.group(1))}: no {m.group(2)} track", str(text or ""))
     return _LANG_FIRST_IN_TEXT_RX.sub(
         lambda m: (f"the {m.group(1)} audio track is {lang_name(m.group(2))} (tracks: "
-                   f"{lang_words([x for x in m.group(3).split('/') if x])}): players start with it"), t)
+                   f"{lang_words([x for x in m.group(3).split('/') if x])}): {m.group(4)}"), t)
 
 
 def language_fix_groups(ic, wanted, libs, broken=None):

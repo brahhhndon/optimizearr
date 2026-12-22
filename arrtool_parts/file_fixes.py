@@ -2342,7 +2342,7 @@ def cmd_relabel_replace(model, args):
     with contextlib.redirect_stdout(buf if args.page else sys.stdout):
         banner(model, "relabel-replace")
     clients = connect(model, libs or None)
-    tracks_of = probed_tracks(model)
+    facts = audio_facts(model)
     journal = Journal(state_path(model, "journals", f"replace-label-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply \
         else None
     rows, refused, more, done, changed, gone, stopped, missing_fmt = [], [], 0, 0, 0, 0, None, []
@@ -2371,7 +2371,8 @@ def cmd_relabel_replace(model, args):
 
         def judge(f, it, reason, fresh_small=None):
             """(problem, why not, its code) for one file now"""
-            prob = replace_reason_problem(reason, f, it, wanted, default_audio_lang(tracks_of(it, f)),
+            jf, dl = facts(it, f)
+            prob = replace_reason_problem(reason, jf, it, wanted, dl,
                                           small if fresh_small is None else fresh_small)
             if not prob:
                 return None, replace_reason_gone(reason), "problem-gone"
@@ -2402,8 +2403,8 @@ def cmd_relabel_replace(model, args):
             for it, f in lib_pairs:
                 if (f.get("releaseGroup") or "").strip() not in REPLABEL_FROM:
                     continue
-                dl = default_audio_lang(tracks_of(it, f))
-                reason = next((r for r in reasons if replace_reason_problem(r, f, it, wanted, dl, small)), None)
+                jf, dl = facts(it, f)
+                reason = next((r for r in reasons if replace_reason_problem(r, jf, it, wanted, dl, small)), None)
                 if reason:
                     cands.append((f, it, reason))
         for f, it, reason in cands:
@@ -2794,7 +2795,7 @@ def cmd_relabel_real(model, args):
     # not-first (1.1.2): the import check's languages and integrity-scan's default track, as relabel-replace's
     # first-track reads them (read only when a not-first file is named)
     ic_wanted = (model.c.get("import_check") or {}).get("languages") or ["English"]
-    tracks_of = probed_tracks(model) if any(p[2] == "not-first" for p in picks) else (lambda it, f: None)
+    facts = audio_facts(model)
     for n, (cli, app, ver) in sorted(clients.items()):
         wanted = sub_languages(model, n)
         ok = _lang_set(wanted)
@@ -2811,7 +2812,8 @@ def cmd_relabel_real(model, args):
             """(problem, why not, its code) for one file now: the reason's check, an external subtitle Bazarr found
             since (no-subtitle), then relabel-real's own conditions"""
             if reason == "not-first":
-                prob = replace_reason_problem(reason, f, it, ic_wanted, default_audio_lang(tracks_of(it, f)), None)
+                jf, dl = facts(it, f)
+                prob = replace_reason_problem(reason, jf, it, ic_wanted, dl, None)
             else:
                 prob = replace_reason_problem(reason, f, it, wanted, None, None)
             if not prob:
