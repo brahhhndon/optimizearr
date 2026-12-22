@@ -340,7 +340,7 @@ class LoopsAndFiled(Base):
         h = S.render_upgrades(rep, q={})
         self.assertIn("replaced a legacy label</span>", h)
         self.assertLess(h.index("Made Up Real"), h.index("Made Up Old"))   # real downgrades first
-        self.assertIn("Really worse (1)", h)
+        self.assertIn("Scored lower (1)", h)
         self.assertIn("Replaced a legacy label (1)", h)
         only = S.render_upgrades(rep, q={"kind": "real"})
         self.assertIn("Made Up Real", only)

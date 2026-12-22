@@ -146,7 +146,8 @@ class Events(unittest.TestCase):
                              {"date": ago(9), "event": imp, "release": "Oak.Tree.x264-NTb", "score": 1800}])
         self.assertIn("Upgraded", S.title_event_words(res))
         self.assertIn("from x264 to x265 (score 1,800 → 3,700)", S.title_event_words(res))
-        down = movie(history=[{"date": ago(2), "event": imp, "release": "Oak.Tree.x264-NTb", "score": 1800},
+        down = movie(files=[{"id": 1, "name": "Oak.Tree.mkv", "score": 1800}],
+                     history=[{"date": ago(2), "event": imp, "release": "Oak.Tree.x264-NTb", "score": 1800},
                               {"date": ago(9), "event": imp, "release": "Oak.Tree.x265-QxR", "score": 3700}])
         self.assertIn("Replaced by a lower-scoring copy", S.title_event_words(down))
         self.assertNotIn("Upgraded", S.title_event_words(down))

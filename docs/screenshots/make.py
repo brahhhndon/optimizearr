@@ -698,7 +698,8 @@ def demo_replace_label(args, rest):
         rows.append({"library": lib, "file": fid, "item": r.get("item_id"),
                      "title": f"{r.get('title') or '?'}" + (f" ({r['year']})" if r.get("year") else ""),
                      "name": str(r.get("file") or ""), "from": grp, "to": "LEGACYREPLACE", "reason": why,
-                     "problem": prob})
+                     "problem": prob, "held": [] if rows else [["handpicked", "its file was picked by hand; the upgrade "
+                                                               "search never replaces a hand-picked file"]]})
     plan = ["radarr"] if os.environ.get("DEMO_REPLABEL_NEEDS_PLAN") else []
     if plan:
         rows = []

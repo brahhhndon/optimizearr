@@ -384,7 +384,11 @@ find anything.
   them: a season whose episodes all run about the same short length (Sonarr's runtime is probably wrong), an SD file
   from before 2008 with a low bitrate when the upgrade search has seen nothing better, audio in the title's original
   language, titles with English in the file but not first (one tip row about your media server's preferred audio
-  language), and titles replaced with worse or going back and forth that the upgrade search is resting.
+  language), and titles replaced with worse or going back and forth that the upgrade search is resting. Of those titles
+  these are filed too (1.1.3), each with its reason: a low import score of a good release that the next audit has yet to
+  look at (3 days at most), a title that settled on its best copy, the same release imported again, a drop under the
+  profile's upgrade step, and a file you gave the low score. A resting title whose file is clearly worse than a copy it
+  had in the report's days (500 points or more) counts, with both scores and what to press.
 - **Settings changed in Radarr/Sonarr** (Suggestions): each change arr-settings found, in plain words: what changed in
   the arr's own labels (*Indexer Tracker (Prowlarr): switched off for all searching*, *RSS on → off*), why it matters,
   who likely did it (Prowlarr for an indexer named "(Prowlarr)": it turns an indexer off after repeated failures) and
@@ -422,7 +426,9 @@ find anything.
   place it is fixed (Apps, Its log) with its Check again beside it, and each row clears itself when its check passes.
   Rows that share advice sit under one *What to do* band; a row whose advice is its own says it in the row. Its first
   sentence is what to do, the reason comes after it. A row whose files are all marked for replacement already, while
-  the upgrade search is on, says *Nothing to do here* and isn't counted (Audio language, Dubbed, Foreign-language). A
+  the upgrade search is on, says *Nothing to do here* and isn't counted (Audio language, Dubbed, Foreign-language). When
+  a guard of the upgrade search holds the title (a file you picked by hand, say), the row says that, leads with **Allow
+  an upgrade…** and counts (1.1.3). A press marks its rows at once; the checks behind them run again a minute later. A
   section whose rows have different advice says when it was checked, with **Check again**, at the right of its
   Review one by one line (on an area's own page). A long command shows
   what it runs (`arrtool plan`) with the exact line to paste one click away. A title row is marked *resolved since
