@@ -135,5 +135,37 @@ class FleetReport(FG.Fleet):
         self.assertEqual(rc, 0, out)
 
 
+class UpgradeWeek(C.ServiceBase):
+    def rows(self, n, hours):
+        t = T.utcnow()
+        return [{"date": (t - datetime.timedelta(hours=hours * i / n)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 "change": "up" if i % 4 else "same", "title": f"Made Up {i}", "release": f"Made.Up.{i}"}
+                for i in range(n)]
+
+    def test_the_report_counts_the_whole_week_and_the_page_reads_it(self):
+        model = T.Model(config_path=I.CONFIG, need_overlay=False)
+        model.state_dir = self.cfg["state_dir"]
+        os.makedirs(model.state_dir, exist_ok=True)
+        rows = self.rows(200, 6 * 24)
+        args = type("A", (), {"only": None, "days": 30, "loop_min": 3})()
+        with FG.mock.patch.object(T, "connect", lambda m, *a, **k: {"radarr": (None, "radarr", "6")}), \
+                FG.mock.patch.object(T, "upgrade_ledger", lambda *a: (rows, [])), FG.redirect_stdout(FG.io.StringIO()):
+            T.cmd_upgrade_report(model, args)
+        svc = self.service(jobs={})
+        rep = svc.report("upgrades")
+        self.assertEqual(len(rep["instances"]["radarr"]["recent"]), T.UPGRADE_RECENT_KEEP)
+        self.assertEqual(svc.summary()["upgrades_7d"], 150)
+        # the Activity log's Last night: every import of the last 36 h, not only the newest 50
+        self.assertEqual(len(S.recent_upgrades_feed(rep, 2000, more=True)), 51)
+        busy = {"instances": {"radarr": {"recent": self.rows(50, 2), "recent_more": self.rows(30, 3)}}}
+        self.assertEqual((len(S.recent_upgrades_feed(busy, None)), len(S.recent_upgrades_feed(busy, None, more=True))),
+                         (50, 80))
+
+    def test_an_older_report_uses_its_own_seven_day_number(self):
+        self.assertEqual(S.upgrades_in_week({"recent": [], "space": {"7": {"up": {"sized": 189}}}}), 189)
+        for bad in (None, {}, {"space": {"7": None}}, {"space": {"7": {"up": 3}}}):
+            self.assertEqual(S.upgrades_in_week(bad), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

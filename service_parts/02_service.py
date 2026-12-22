@@ -13021,10 +13021,7 @@ class Service:
         today = sweep_day_counts(self.state_dir, now)["searches"]
         q = self.report("queue") or {}
         up = self.report("upgrades") or {}
-        cut = (now - datetime.timedelta(days=7)).isoformat()
-        ups = sum(1 for v in (up.get("instances") or {}).values() if isinstance(v, dict)
-                  for r in (v.get("recent") if isinstance(v.get("recent"), list) else [])
-                  if isinstance(r, dict) and r.get("change") == "up" and str(r.get("date") or "") >= cut)
+        ups = sum(upgrades_in_week(v) for v in (up.get("instances") or {}).values())
         saved = [_int(v["space"]["30"].get("saved")) for v in (up.get("instances") or {}).values()
                  if isinstance(v, dict) and isinstance(v.get("space"), dict) and isinstance(v["space"].get("30"), dict)]
         # G1 S2: the x265 share, mis-scored and cutoff counts over the scored libraries only, by the same function
@@ -16244,15 +16241,30 @@ def digest_line(key, msg):
 RECENT_FEED_MAX = 12
 
 
-def recent_upgrades_feed(rep, n=RECENT_FEED_MAX):
+def upgrades_in_week(v):
+    """1.1.3 (U7-04): one library's upgrades in the last 7 days, from the upgrade report's own whole-week count; a
+    report from before 1.1.3: the replacements it sized over 7 days. Never counted from "recent", which holds only the
+    newest 50 imports"""
+    v = v if isinstance(v, dict) else {}
+    if isinstance(v.get("counts_7d"), dict):
+        return _int(v["counts_7d"].get("up"))
+    d = v.get("space")
+    for k in ("7", "up"):
+        d = d.get(k) if isinstance(d, dict) else None
+    return _int(d.get("sized")) if isinstance(d, dict) else 0
+
+
+def recent_upgrades_feed(rep, n=RECENT_FEED_MAX, more=False):
     """Status: the newest upgrades from upgrades.json (every library's "recent"), each with its size delta, codec
-    change and score change. Plain values only; a row the report can't explain is shown without the missing parts."""
+    change and score change. Plain values only; a row the report can't explain is shown without the missing parts.
+    more: the last day and a half's imports after those too ("recent_more"), for the Activity log's Last night"""
     def num(x):
         return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
     rows = []
     insts = (rep or {}).get("instances") if isinstance(rep, dict) else None
     for inst, v in (insts or {}).items() if isinstance(insts, dict) else ():
-        for r in (v.get("recent") or []) if isinstance(v, dict) and isinstance(v.get("recent"), list) else []:
+        lists = [v.get(k) for k in (("recent", "recent_more") if more else ("recent",))] if isinstance(v, dict) else []
+        for r in [x for rs in lists if isinstance(rs, list) for x in rs]:
             if not isinstance(r, dict) or not r.get("date"):
                 continue
             size, old = num(r.get("size")), num(r.get("old_size"))

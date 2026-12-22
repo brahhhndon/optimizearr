@@ -1090,6 +1090,14 @@ def _int_or(v, d=-1):
 
 
 UPGRADE_RECENT_KEEP = 50      # the newest imports the upgrade report keeps per library (the page's Latest imports)
+# ... and the ones after those that are this new, up to UPGRADE_NIGHT_KEEP: the Activity log's Last night lists them
+UPGRADE_NIGHT_HOURS, UPGRADE_NIGHT_KEEP = 36, 400
+
+
+def newer_than(rows, hours, at=None):
+    """the ledger rows of the last `hours` (each row's date is UTC, as the arr's history says it)"""
+    cut = ((at or utcnow()) - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%S")
+    return [r for r in rows if str(r.get("date") or "") >= cut]
 
 
 def cmd_upgrade_report(model, args):
@@ -1122,13 +1130,18 @@ def cmd_upgrade_report(model, args):
                 if h.get("instance") == n]
         ydays = (model.c.get("sweep") or {}).get("yield_days", 3)
         yld = sweep_yield(rows, hist, ydays)
+        newest = sorted(rows, key=lambda r: r["date"] or "", reverse=True)
         out["instances"][n] = {"app": app, "imports": len(rows), "counts": dict(cnt), "score_gain": gain,
                                "space": space, "sweep": dict({k: v for k, v in yld.items() if k != "earned"},
                                                              yield_days=ydays),
                                "bonus_only": len(bonus), "bonus_examples": [r["release"] for r in bonus[:10]],
                                "repack_other_group": len(rog), "repack_examples": [r["release"] for r in rog[:10]],
                                "moves": moves.most_common(15), "flagged": items[:200],
-                               "recent": sorted(rows, key=lambda r: r["date"] or "", reverse=True)[:UPGRADE_RECENT_KEEP]}
+                               "recent": newest[:UPGRADE_RECENT_KEEP],
+                               "recent_more": newer_than(newest[UPGRADE_RECENT_KEEP:],
+                                                         UPGRADE_NIGHT_HOURS)[:UPGRADE_NIGHT_KEEP]}
+        if args.days >= 7:               # 1.1.3 (U7-04): the whole week's counts, never counted from "recent" (50 rows)
+            out["instances"][n]["counts_7d"] = dict(collections.Counter(r["change"] for r in newer_than(rows, 7 * 24)))
         # a title whose file is gone is no problem to act on: kept in the report (To fix files it as settled), never
         # counted or alerted
         items = [it for it in items if not it.get("gone_at")]

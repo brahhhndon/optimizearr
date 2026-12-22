@@ -1191,7 +1191,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # always built (it is cheap), so the Overnight tab's count is right before it is opened
             with svc.lock:
                 jobs = {n: dict(j) for n, j in svc.jobs.items()}
-            night = overnight_events(ev, jobs, recent_upgrades_feed(svc.report("upgrades"), 500), svc.clock(),
+            night = overnight_events(ev, jobs, recent_upgrades_feed(svc.report("upgrades"), 2000, more=True), svc.clock(),
                                      recent_searches(svc.state_dir, 5000, 524288))
             # R03-12: a job's routine runs that worked are one row; R19-10: All entries holds Last night's rows too
             night = fold_night_runs(night)
