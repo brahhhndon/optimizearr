@@ -2873,6 +2873,9 @@ def big_fleet_findings(sd):
         "warn", "cutoff-score", "profile 'HD-1080p': cutoff score 9000 is above the 6200 its formats can reach "
         "together, so it never stops upgrading", "Lower Upgrade Until Custom Format Score: Settings → Profiles",
         ref={"profile": 4, "cutoff": 9000, "max": 6200}))
+    q_ = ((insts["radarr-docs"].get("profiles") or {}).get("quality") or [])
+    if q_ and not any(x.get("id") == 4 for x in q_):            # the profile it names is on the Profiles page too
+        insts["radarr-docs"]["profiles"]["quality"] = q_ + [dict(q_[0], id=4, name="HD-1080p", until_score=9000)]
     for n, free in (("radarr", 61), ("sonarr", 61), ("sonarr-daily-news-and-talk", 61)):
         insts[n]["findings"].append(T.finding(
             "warn", "root-free", f"root folder /data/media/{n}/ has {free} GB free: below 100 GB Radarr/Sonarr soon refuses "

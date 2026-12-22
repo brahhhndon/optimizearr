@@ -3088,7 +3088,7 @@ def render_profiles(d, note="", err=""):
                         top_ = _int(cf_["ref"].get("max"))
                         th_after["until_score"] = th_after.get("until_score", "") + (
                             f"<div class={'warn' if cf_.get('sev') == 'warn' else 'mut'}>Its formats reach {fmt_n(top_)} "
-                            f"at most{'' if cf_.get('sev') == 'warn' else '. No monitored title uses it'} "
+                            f"at most.{'' if cf_.get('sev') == 'warn' else ' No monitored title uses it.'} "
                             f"<a class=nw href='{_e(fleet_lib_href(n))}'>Apps →</a></div>")
                     stp = profile_staged_pills(lb, p.get("name") or "")
                     th_count = {k: data_counts(after=v) for v, k, _w in profile_threshold_changes(lb, p)}
