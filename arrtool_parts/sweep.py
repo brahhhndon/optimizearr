@@ -626,6 +626,7 @@ COMPACT_AUTO_SOURCES = ("Rss", "Search", "UserInvokedSearch", "ReleasePush")   #
 PROV_FILE = "sweep-provenance.json"
 PROV_MATCH_SECONDS = 600         # a file's dateAdded and its import's history date are seconds apart
 PROV_GRAB_KEEP_DAYS = 120        # a grab whose import hasn't come in this long is let go
+PROV_READ = 2                    # what a cached import holds: 2 also keeps its file's id, release and own score (1.1.3)
 PROV_OVERLAP = 86400             # each read starts a day before the last one ended (a record dated late is not lost)
 HANDPICKED_SOURCES = ("InteractiveSearch", "manual")
 # 1.1.1: the owner's per-title release (Allow an upgrade…, act --do=sweep-allow): an allow in
@@ -664,9 +665,10 @@ def _hist_kind(r):
 
 def provenance_update(cache, recs, app, now_ts):
     """fold history records (grabbed, downloadFolderImported) into one library's provenance cache, in place.
-    grabs: {downloadId: [ts, score at grab, releaseSource]}; imports: {history id: [item id, ts, score, source]} where
-    score is the higher of the import's and its grab's customFormatScore, and source is the grab's releaseSource, or
-    "manual" for an import with no download id (a manual import)"""
+    grabs: {downloadId: [ts, score at grab, releaseSource]}; imports: {history id: [item id, ts, score, source, file
+    id, release, import score]} where score is the higher of the import's and its grab's customFormatScore, source is
+    the grab's releaseSource, or "manual" for an import with no download id (a manual import), file id is the id the
+    arr gave the imported file (data.fileId) and import score the import's own; each None when the arr gave none"""
     grabs, imps = cache.setdefault("grabs", {}), cache.setdefault("imports", {})
     item_key = "movieId" if app == "radarr" else "seriesId"
     recs = sorted((r for r in recs if isinstance(r, dict)), key=lambda r: (_hist_kind(r) != "grab", r.get("date") or ""))
@@ -679,7 +681,8 @@ def provenance_update(cache, recs, app, now_ts):
             g = grabs.get(dl) if dl else None
             sc = [x for x in (_hist_int(d.get("customFormatScore")), g[1] if g else None) if x is not None]
             src = (g[2] if g else None) if dl else "manual"
-            imps[str(r["id"])] = [r[item_key], ts, max(sc) if sc else None, src]
+            imps[str(r["id"])] = [r[item_key], ts, max(sc) if sc else None, src, _hist_int(d.get("fileId")) or None,
+                                  str(r.get("sourceTitle") or "")[:200] or None, _hist_int(d.get("customFormatScore"))]
     cut = now_ts - PROV_GRAB_KEEP_DAYS * 86400
     for k in [k for k, v in grabs.items() if not isinstance(v, list) or (v[0] or 0) < cut]:
         del grabs[k]
@@ -687,11 +690,12 @@ def provenance_update(cache, recs, app, now_ts):
 
 
 def provenance_index(cache):
-    """{item id (text): [[ts, score, source], ...]} from one library's cache"""
+    """{item id (text): [[ts, score, source, file id, release, import score], ...]} from one library's cache (the last
+    three None in a cache from before 1.1.3)"""
     out = collections.defaultdict(list)
     for v in ((cache or {}).get("imports") or {}).values():
-        if isinstance(v, list) and len(v) == 4:
-            out[str(v[0])].append(v[1:])
+        if isinstance(v, list) and len(v) in (4, 7):
+            out[str(v[0])].append((v + [None] * 3)[1:7])
     return dict(out)
 
 
@@ -722,7 +726,8 @@ def read_provenance(model, clients, sw, now_ts=None):
         if not (n in prot or (not model.protected(n) and model.inst(n).get("mode") in ("tiered", "addon"))):
             continue
         c = caches.get(n) if isinstance(caches.get(n), dict) and caches[n].get("app") == app else None
-        since_ts = (_iso_ts(c.get("read_to")) or 0) - PROV_OVERLAP if c else 0
+        # a cache from before 1.1.3 has no file ids: the history is read from the start once, over it
+        since_ts = (_iso_ts(c.get("read_to")) or 0) - PROV_OVERLAP if c and c.get("read") == PROV_READ else 0
         since = utc_from_ts(max(0, since_ts)).strftime("%Y-%m-%dT%H:%M:%SZ")
         stamp = utc_from_ts(now_ts).strftime("%Y-%m-%dT%H:%M:%SZ")
         try:
@@ -735,7 +740,7 @@ def read_provenance(model, clients, sw, now_ts=None):
             continue
         c = c or {"app": app}
         provenance_update(c, recs, app, now_ts)
-        c["read_to"] = stamp
+        c["read_to"], c["read"] = stamp, PROV_READ
         caches[n] = c
         out[n] = provenance_index(c)
         changed = True
@@ -748,13 +753,17 @@ def read_provenance(model, clients, sw, now_ts=None):
 
 
 def file_provenance(index, item_id, f):
-    """the import a file came from -> [ts, score, source], or None: the import of this title whose date is closest to
-    the file's dateAdded, within PROV_MATCH_SECONDS"""
+    """the import a file came from -> provenance_index's row, or None: the import of this title whose date is closest to
+    the file's dateAdded, within PROV_MATCH_SECONDS. 1.1.3: never one that names another file's id: the episodes of a
+    series imported together are seconds apart, and one's score was read as another's"""
     fts = _iso_ts((f or {}).get("dateAdded"))
     if not fts or not index:
         return None
     best = None
+    fid = (f or {}).get("id")
     for e in index.get(str(item_id)) or []:
+        if len(e) > 3 and _plain_int(e[3]) and _plain_int(fid) and e[3] != fid:
+            continue
         d = abs((e[0] or 0) - fts)
         if d <= PROV_MATCH_SECONDS and (best is None or d < best[0]):
             best = (d, e)
@@ -851,6 +860,52 @@ def compact_auto_grabbed(files, compact_names, prov, item_id):
     return bool(hits)
 
 
+def _res_codec(name):
+    """(resolution, codec) a release name says, each 0 or "" when it says none"""
+    m = re.search(r"(?i)(?<![0-9a-z])(2160|1080|720|576|480)[pi](?![0-9a-z])", str(name or ""))
+    x5 = re.search(r"(?i)(?<![0-9a-z])(?:x265|hevc|h[ .]?265)(?![0-9a-z])", str(name or ""))
+    x4 = re.search(r"(?i)(?<![0-9a-z])(?:x264|avc|h[ .]?264)(?![0-9a-z])", str(name or ""))
+    return int(m.group(1)) if m else 0, "x265" if x5 and not x4 else "x264" if x4 and not x5 else ""
+
+
+def file_not_as_named(f, release):
+    """1.1.3 (LIB-8): what MediaInfo measured of a file against its release name -> ("720p x265", "1080p x264") when the
+    resolution or the codec differs, else None (one side not known: no claim)"""
+    rres, rcod = _res_codec(release)
+    mi = f.get("mediaInfo") if isinstance(f.get("mediaInfo"), dict) else {}
+    fres, fcod = measured_res(mi), file_codec(f)
+    rres = 480 if rres in (480, 576) else rres
+    bad_res = bool(rres and fres and rres != fres)
+    bad_cod = bool(rcod and fcod in ("x264", "x265") and rcod != fcod)
+    if not (bad_res or bad_cod):
+        return None
+
+    def words(res, cod):
+        return " ".join(x for x in (f"{res}p" if bad_res else "", cod if bad_cod else "") if x)
+    return words(fres, fcod), words(rres, rcod)
+
+
+def drift_words(hits, app):
+    """the score-drift hold in words: the episode and the file it is about (the biggest drop), and what is known of why.
+    hits: [(file, provenance row)]"""
+    f, p = max(hits, key=lambda h: h[1][1] - h[0]["customFormatScore"])
+    fs, p = f["customFormatScore"], list(p) + [None] * 3
+    name = os.path.basename(str(f.get("relativePath") or f.get("path") or "").replace("\\", "/")).replace(";", ",")
+    ep = re.search(r"(?i)(?<![a-z0-9])S\d{1,4}E\d{1,4}(?:-?E\d{1,4})*", name) if app == "sonarr" else None
+    who = (f"{ep.group(0).upper()}'s file" if ep else "its file") + (
+        f" ({name[:87] + '…' if len(name) > 88 else name})" if app == "sonarr" and name else "")
+    more = f" ({len(hits) - 1} more of its files dropped too)" if len(hits) > 1 else ""
+    odd = file_not_as_named(f, p[4])
+    if odd:
+        why = f"{who} is {odd[0]}, but its release was named {odd[1]}: it scored {p[1]:,} at the grab and scores {fs:,} now"
+    elif _cf_int(p[5]) and p[1] - p[5] > DRIFT_STEP:
+        why = (f"{who} scored {p[5]:,} at its import, its release {p[1]:,} at the grab, and it scores {fs:,} now: the "
+               "file is not what the release scored as")
+    else:
+        why = f"{who} scored {p[1]:,} when it was grabbed and scores {fs:,} now: the scores moved, not the file"
+    return f"{why}{more}. Check it before the upgrade search replaces it (sweep.{SWEEP_GUARD_KEYS['drift']})"
+
+
 def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, item_id):
     """[(guard, words), ...]: every guard that holds a would-be target, in SWEEP_GUARD_ORDER ([] when none does).
     target: the files that make it a target; season_files: every file a search for it could replace (a season search
@@ -880,7 +935,7 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
             out.append(("unread", ("the grab history wasn't read, so the hand-picked and score-drift guards can't "
                                    "tell; held until it can be read")))
         else:
-            hand = drift = None
+            hand, drift = None, []
             for f in season_files:
                 p = file_provenance(prov, item_id, f)
                 if not p:
@@ -890,12 +945,9 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
                     hand = ("handpicked", (f"its file was {how}; the upgrade search never replaces a hand-picked "
                                            f"file (sweep.{SWEEP_GUARD_KEYS['handpicked']})"))
                 fs = f.get("customFormatScore")
-                if drift is None and on["drift"] and _cf_int(p[1]) and _cf_int(fs) and p[1] >= DRIFT_FROM_MIN and \
-                        p[1] - fs > DRIFT_STEP:
-                    drift = ("drift", (f"its file scored {p[1]:,} when it was grabbed and scores {fs:,} now: the "
-                                       f"scores moved, not the file. Check it before the upgrade search replaces it "
-                                       f"(sweep.{SWEEP_GUARD_KEYS['drift']})"))
-            out += [h for h in (hand, drift) if h]
+                if on["drift"] and _cf_int(p[1]) and _cf_int(fs) and p[1] >= DRIFT_FROM_MIN and p[1] - fs > DRIFT_STEP:
+                    drift.append((f, p))
+            out += [h for h in (hand, ("drift", drift_words(drift, app)) if drift else None) if h]
     if on["compact"] and not variant_of(pname):
         names = ctx.get("compact_names") or set()
 
@@ -2200,8 +2252,9 @@ def cloudflare_check(model, sw):
         more = f" and {len(s['backoff']) - 1} more site(s)" if len(s["backoff"]) > 1 else ""
         return {"guard": "cloudflare", "state": "wait", "summary": s,
                 "detail": f"the Cloudflare cache is backing off {b['host']}{more} ({b['minutes_left']:g} min left)"}
-    hr = "n/a" if s["hit_rate"] is None else f"{s['hit_rate'] * 100:.0f}%"
-    return {"guard": "cloudflare", "state": "ok", "summary": s, "detail": f"no site backing off; cookie hit rate {hr}"}
+    # 1.1.3: no rate yet (nothing asked since the cache started): the words end there, never "cookie hit rate" alone
+    hr = "" if s["hit_rate"] is None else f"; cookie hit rate {s['hit_rate'] * 100:.0f}%"
+    return {"guard": "cloudflare", "state": "ok", "summary": s, "detail": f"no site backing off{hr}"}
 
 
 def cloudflare_guard(model, sw):

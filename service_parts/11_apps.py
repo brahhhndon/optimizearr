@@ -2022,7 +2022,7 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="")
                                            if pb is not None else "") + "</p>")
     notes = _strs(t.get("notes"))
     if notes:
-        out.append("<ul>" + "".join(f"<li class=mut>{why_words_html(n)}</li>" for n in notes) + "</ul>")
+        out.append("<ul>" + "".join(f"<li class=mut>{why_words_html(n)}</li>" for n in why_notes_grouped(notes)) + "</ul>")
     tg = [x for x in t.get("targets") or [] if isinstance(x, dict)] if isinstance(t.get("targets"), list) else []
     if tg:
         out.append("<details class=wndet><summary>Details</summary>")
@@ -2071,12 +2071,13 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="")
                         "".join(f"<li>{_e(r.get('title'))} <span class=mut>score {_e(r.get('score'))}</span>"
                                 + "".join(f"<div class=mut>{_e(j)}</div>" for j in _strs(r.get("rejections"))[:5])
                                 + "</li>" for r in top[:10]) + "</ul></details>")
-            pl = x.get("plan") if isinstance(x.get("plan"), dict) else None
+            pl = x.get("plan") if isinstance(x.get("plan"), dict) and not why_searched_since(x) else None
             # a place in line, and when the plan was made (not an appointment)
             plan = ((f"{_e(ordinal(pl['position']))} in line" if isinstance(pl.get("position"), int) else "not in line")
                     + (f" of {_e(pl.get('eligible'))}" if pl.get("eligible") is not None else "")
                     + f"<div class=mut>in the last plan, made {_when(pl.get('at'))}</div>"
-                    if pl else "<span class=mut>not in the last plan</span>")
+                    if pl else "<span class=mut>searched since the last plan</span>" if why_searched_since(x) else
+                    "<span class=mut>not in the last plan</span>")
             out.append(f"<tr><td>{_e(where)}<div class=mut>{semi_lines(x.get('reason'))}</div></td>"
                        f"<td><span title='{_e(x.get('lane'))}'>{_e(sweep_lane_words(x.get('lane')))}</span>"
                        f"<div class=mut>{cap}</div></td><td>{held}</td><td>{srch}</td>"
@@ -2084,6 +2085,51 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="")
         out.append("</table></details>")
     out.append("</section>")
     return "".join(out)
+
+
+def why_searched_since(x):
+    """1.1.3 (LIB-4): was this target searched after the plan its place in line comes from? Then it has no place now"""
+    at = local_dt((x.get("plan") if isinstance(x.get("plan"), dict) else {}).get("at"))
+    last = local_dt(x.get("last_search"))
+    # the plan's time has no seconds
+    return bool(at and last and last >= at + datetime.timedelta(minutes=1))
+
+
+_WHY_SEASON_NOTE_RX = re.compile(r"season (\d{1,4}): (.+)\Z", re.S)
+
+
+def season_ranges(ns):
+    """[1, 2, 3, 5] -> "1–3, 5" """
+    out = []
+    for n in sorted(set(ns)):
+        if out and n == out[-1][1] + 1:
+            out[-1][1] = n
+        else:
+            out.append([n, n])
+    return ", ".join(str(a) if a == b else f"{a}–{b}" if b > a + 1 else f"{a}, {b}" for a, b in out)
+
+
+def why_notes_grouped(notes):
+    """1.1.3 (LIB-9): Why not's notes, one line per reason: the seasons that share one are named together ("seasons 1–18:
+    not monitored in Sonarr"), and a reason said once per file says how many ("season 24, 7 files: …")"""
+    out, by = [], {}
+    for n in notes:
+        m = _WHY_SEASON_NOTE_RX.match(str(n))
+        k = m.group(2) if m else str(n)
+        if (bool(m), k) not in by:
+            by[(bool(m), k)] = c = collections.Counter()
+            out.append((bool(m), k, c))
+        by[(bool(m), k)][int(m.group(1)) if m else 0] += 1
+    lines = []
+    for season, k, c in out:
+        if not season:
+            lines.append(k)
+        elif max(c.values()) == 1:
+            lines.append(f"season{'' if len(c) == 1 else 's'} {season_ranges(c)}: {k}")
+        else:
+            lines.append(", ".join(f"season {s} ({plural(v, 'file')})"
+                                   for s, v in sorted(c.items())) + f": {k}")
+    return lines
 
 
 _WHY_KEY_PAREN_RX = re.compile(r"\s*\(([^()]*\b(?:sweep|decisions)\.[\w.]+[^()]*)\)")
@@ -2103,7 +2149,9 @@ def why_words(text):
     def paren(m):
         keys.append(m.group(1))
         return ""
-    t = _WHY_KEY_PAREN_RX.sub(paren, str(text or ""))
+    t = str(text or "").replace("season 0 (specials): sweep.skip_specials is on",
+                                "specials are skipped (sweep.skip_specials)")
+    t = _WHY_KEY_PAREN_RX.sub(paren, lang_text_words(t))
 
     def bare(m):
         keys.append(m.group(0))
@@ -2205,7 +2253,18 @@ def why_not_sentence(t, buttons=False, state=None, lib=""):
             bits.append(f"It's {_e(ordinal(pos))}{of} in the “{_e(sweep_lane_words(x.get('lane')))}” line{nxt}.")
         elif x.get("skip"):
             sk = str(x["skip"])
-            bits.append(f"It waits for now: {why_words_html(sk)}.")
+            rest = re.match(r"rested until ([A-Z][a-z]{2} \d{1,2}): it looped \(([^()]*)\)", sk)
+            again = re.match(r"searched in the last (\d+) days\Z", sk)
+            if rest:                       # 1.1.3 (LIB-3)
+                bits.append(f"The upgrade search rests {'it' if where == 'It' else where} until {_e(rest.group(1))}: it "
+                            f"went back and forth ({_e(rest.group(2))}).")
+                held = "" if state else "Pick a release yourself, or press <b>Stop skipping</b> under Details."
+            elif again and x.get("last_search") and state and any(REST_NEXT in w for w in state["words"]):
+                pass                       # the rest below says until when; no second date
+            elif again and x.get("last_search"):
+                bits.append(f"Its next turn comes {_e(again.group(1))} days after that search.")
+            else:
+                bits.append(f"It waits for now: {why_words_html(sk)}.")
             if sk.startswith("whole series skipped by you"):
                 held = "You skipped the whole series: its title page's <b>Search now</b> wakes it."
             elif "skipped by you" in sk:
@@ -2605,8 +2664,10 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     sz = [r for r in rep.get("snoozed") or [] if isinstance(r, dict)]
     out.append(f"</details></section><section id=skipped class=fold><details><summary><h2>Skipped in upgrade search "
                f"<span class=mut>({len(sz)})</span></h2></summary>"
-               "<p class=mut>Titles resting after empty searches (a grab or a rank-data change ends that), and ones "
-               "you skipped (only Stop skipping ends those). As of the last search report.</p>")
+               "<ul class=mut><li>Empty searches: a grab or a rank-data change ends the rest.</li>"
+               "<li>Went back and forth: it rests until the date.</li>"
+               "<li>Skipped by you: only Stop skipping ends it.</li></ul>"
+               "<p class=mut>As of the last search report.</p>")
     if sz:
         out.append("<table><tr><th>title</th><th>kind</th><th>until</th><th>by</th><th class=act><span class=sr>Actions</span></th></tr>")
         for r in sz[:300]:
@@ -2615,7 +2676,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
             rid = row_id("s", r.get("key"))
             out.append(f"<tr id='{rid}'><td>{title_link(search_key_label(r.get('key')), *key_item(r.get('key')), libs)}"
                        f"{search_key_note(r.get('key'))}</td><td>{_e(sweep_lane_words(r.get('lane')))}</td><td>{_e(until)}</td>"
-                       f"<td>{'you' if r.get('manual') else (_e(str(r.get('streak')) + ' empty searches') if isinstance(r.get('streak'), int) else 'the search')}</td>"
+                       f"<td>{'you' if r.get('manual') else 'it went back and forth' if r.get('loop_rest') else 'the search' if not _int(r.get('streak')) else (_e(str(r.get('streak')) + ' empty searches') if isinstance(r.get('streak'), int) else 'the search')}</td>"
                        f"<td class=act>{snooze_menu(key_snooze(r.get('key'), libs, True), row_back('/search', rid))}"
                        "</td></tr>")
         out.append("</table>")

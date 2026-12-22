@@ -1653,6 +1653,27 @@ def upgrade_chain_html(it, n=None):
     return "<ol class=chain>" + "".join(items) + "</ol>"
 
 
+def loop_best_lost(ch, pick, r):
+    """1.1.3 (LIB-6): the best copy this chain (the last 30 days) had and lost, when it scored clearly more (a rank step)
+    than the copy there now and the pair shown (pick) doesn't say it -> {"score", "release", "date", "now",
+    "now_release"} (best_lost_words), else None. A replaced file's score is the one the report settled on: its
+    release's, when its name alone scored it too high (old_release). Both sides by one scorer"""
+    last = ch[-1] if ch else {}
+    now_, by = _score_int(last.get("score")), last.get("by")
+    best = None
+    for c in ch:
+        a = _score_int(c.get("old_score"))
+        if c.get("change") == "down" and a is not None and c.get("by") == by and \
+                not chain_replaced_legacy(c) and (best is None or a > _score_int(best.get("old_score"))):
+            best = c
+    if best is None or best is pick or now_ is None or best["old_score"] - now_ < arrtool.DRIFT_STEP:
+        return None
+    if _is_int(r.get("now_score")) and best["old_score"] - r["now_score"] < arrtool.DRIFT_STEP:
+        return None                      # the audit scored the file there now nearly as high: nothing lost
+    return {"score": best["old_score"], "release": str(best.get("old_release") or best.get("old") or "")[:300],
+            "date": str(best.get("date") or "")[:40], "now": now_, "now_release": str(last.get("release") or "")[:300]}
+
+
 def loop_chain_pick(r):
     """a flagged title's one import that says what went wrong (A1): its newest import that scored lower than the file
     it replaced, else its newest import, as a small dict (date, rank, score, change, its release, the replaced file's
@@ -1664,7 +1685,9 @@ def loop_chain_pick(r):
     c = (down or ch or [None])[-1]
     if not c:
         return None
-    return {"date": str(c.get("date") or "")[:40], "tier": rank_words(c.get("tier")), "score": _score_int(c.get("score")),
+    lost = loop_best_lost(ch, c, r)
+    return {**({"lost": lost} if lost else {}),
+            "date": str(c.get("date") or "")[:40], "tier": rank_words(c.get("tier")), "score": _score_int(c.get("score")),
             "change": str(c.get("change") or "")[:8], "old_tier": rank_words(c.get("old_tier")),
             "old_score": _score_int(c.get("old_score")), "old": str(c.get("old") or "")[:300],
             "release": str(c.get("release") or "")[:300], "latest": c is ch[-1], "legacy": chain_replaced_legacy(c),
@@ -1801,7 +1824,16 @@ def loop_kind(flags, pick):
 
 
 def loop_verdict(flags, pick):
-    """a flagged title's verdict in one plain line: what happened, and when"""
+    """a flagged title's verdict: what happened, and when, in one plain line; then the better copy it had in the last 30
+    days, when the pair beside it doesn't show it (loop_best_lost)"""
+    out = _loop_verdict_line(flags, pick)
+    lost = pick.get("lost") if isinstance(pick, dict) and isinstance(pick.get("lost"), dict) else None
+    if lost and loop_kind([str(x) for x in flags or []], pick) in ("loop", "down", "x264", "other"):
+        out += ".<br>" + best_lost_words(lost)
+    return out
+
+
+def _loop_verdict_line(flags, pick):
     flags = [str(x) for x in flags or []]
     pick = pick if isinstance(pick, dict) else {}
     k = loop_kind(flags, pick)
@@ -2268,7 +2300,11 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             k = loop_kind(flags, pick)
             drop = (pick["score"] - pick["old_score"]) if pick.get("change") == "down" and \
                 isinstance(pick.get("score"), int) and isinstance(pick.get("old_score"), int) else 0
-            frows.append(((k in ("legacy", "fine", "gone"), drop, len(frows)), (n, r, it, pick, flags, k)))
+            # 1.1.3 (LIB-6): a title that lost a clearly better copy lately comes first, by what it lost
+            lost = pick.get("lost") if k not in ("legacy", "fine", "gone") else None
+            if lost:
+                drop = min(drop, lost["now"] - lost["score"])
+            frows.append(((k in ("legacy", "fine", "gone"), not lost, drop, len(frows)), (n, r, it, pick, flags, k)))
     frows = [x for _, x in sorted(frows, key=lambda x: x[0])]
     if frows or (nflag and fkind):
         pills = ""

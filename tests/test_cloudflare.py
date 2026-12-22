@@ -114,7 +114,7 @@ class Stats(Base):
         self.fake.payload = dict(CALM, cache_hit_rate=None, hosts={})
         s = T.cloudflare_summary(T.cloudflare_stats(self.fake.url))
         self.assertIsNone(s["hit_rate"])
-        self.assertIn("hit rate n/a", T.cloudflare_check(self.model, self.sw)["detail"])
+        self.assertEqual(T.cloudflare_check(self.model, self.sw)["detail"], "no site backing off")   # 1.1.3: no rate
 
 
 # ---------------------------------------------------------------- the sweep guard

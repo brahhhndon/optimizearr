@@ -3672,6 +3672,22 @@ def upgrade_search_imports(up):
     return out
 
 
+def held_check_words(texts):
+    """one check's stored lines, alike but for their numbers, as one: "25–31 downloads queued (limit 20)" """
+    nums = [re.findall(r"\d[\d.,]*", t) for t in texts]
+
+    def span(vals):
+        if len(set(vals)) == 1:
+            return vals[0]
+        try:
+            ns = sorted(set(vals), key=lambda v: float(v.rstrip(".,").replace(",", "")))
+        except ValueError:
+            return "…"
+        return f"{ns[0].rstrip('.,')}–{ns[-1]}"
+    spans = iter([span([n[i] for n in nums]) for i in range(len(nums[0]))])
+    return re.sub(r"\d[\d.,]*", lambda m: next(spans), texts[0])
+
+
 def render_sweep_activity(sw):
     """Upgrade search: each library's searches and grabs over the last days (sweep_activity), and the days a safety
     check paused it"""
@@ -3707,8 +3723,10 @@ def render_sweep_activity(sw):
         by = collections.OrderedDict()
         for d, g in sw["held"].items():
             for x in (g if isinstance(g, (list, tuple)) else [g]):
-                by.setdefault(str(x), []).append(day_label(d))
-        for guard, days in by.items():
+                # 1.1.3 (LIB-9): the same check with another count ("25 downloads queued", "31 …") is one line
+                by.setdefault(re.sub(r"\d[\d.,]*", "#", str(x)), []).append((str(x), day_label(d)))
+        for got in by.values():
+            guard, days = held_check_words([x for x, _d in got]), list(dict.fromkeys(d for _x, d in got))
             head = f"Paused by the {_e(guard)} check on {_e(plural(len(days), 'day'))}"
             out.append(f"<p>{head} ({_e(', '.join(days))})</p>" if len(days) <= 5 else
                        f"<details class=hfold><summary>{head}</summary><p class=mut>{_e(', '.join(days))}</p></details>")

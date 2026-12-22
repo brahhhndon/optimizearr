@@ -7338,6 +7338,19 @@ class Service:
         for r in (q.get("rows") or []) + (q.get("delayed") or []):
             if r.get("instance") == lib and queue_item(r) == item:
                 out["queue"].append(r)
+        # 1.1.3 (LIB-2): when each area's own check made its rows: a size row is as old as its check, not as the upgrades
+        ats = {}
+        for area in sorted({str(i.get("area")) for i in out["fix"]} - {"loops", "search", "misscored"}):
+            job = fix_check_job(area, JOB_INFO_FN)
+            rep_ = self.report(fix_report_kind(job)) if job and fix_report_kind(job) else None
+            if isinstance(rep_, dict) and isinstance(rep_.get("at"), str):
+                ats[area] = rep_["at"]
+            elif job in ("audit", "plex-check"):
+                ats[area] = out["report_at"].get("audit") if job == "audit" else (self.report("plex") or {}).get("at")
+        out["report_at"]["areas"] = {k: v for k, v in ats.items() if v}
+        # 1.1.3 (LIB-5): a Read only library the owner let the upgrade search look in (its missing and cutoff lists)
+        sw_ = (self.cfg or {}).get("sweep") if isinstance((self.cfg or {}).get("sweep"), dict) else {}
+        out["sweep_protected"] = lib in _strs(sw_.get("protected_libraries"))
         out["queue_marks"] = self.queue_marks(q.get("at"))
         rows, _ = journal_rows(self.state_dir, 1000)
 
@@ -7366,7 +7379,8 @@ class Service:
 
         def live_snoozed(k):
             m = meta.get(k) if meta is not None else None
-            return isinstance(m, dict) and bool(m.get("manual")) and _int(m.get("next")) > now_ts
+            # 1.1.3 (LIB-3): a title resting because it went back and forth is skipped too, until its date
+            return isinstance(m, dict) and bool(m.get("manual") or m.get("loop_rest")) and _int(m.get("next")) > now_ts
         for k in ("give_up", "snoozed"):
             for r in sr.get(k) or []:
                 if isinstance(r, dict) and key_item(r.get("key")) == (lib, item):
@@ -7376,7 +7390,12 @@ class Service:
         have = {str(r.get("key")) for r in out["search"] if r.get("list") == "snoozed"}
         for k, m in sorted((meta or {}).items()):
             if isinstance(k, str) and k not in have and key_item(k) == (lib, item) and live_snoozed(k):
-                out["search"].append({"key": k, "lane": m.get("lane"), "next": _int(m.get("next")), "list": "snoozed"})
+                out["search"].append({"key": k, "lane": m.get("lane"), "next": _int(m.get("next")), "list": "snoozed",
+                                      "manual": bool(m.get("manual"))})
+        for r in out["search"]:              # the live file says whose skip it is: yours wins over a loop's rest
+            m = (meta or {}).get(str(r.get("key"))) if r.get("list") == "snoozed" else None
+            if isinstance(m, dict):
+                r["loop_rest"] = "" if m.get("manual") else str(m.get("loop_rest") or "")
         # 1.1.1: what the upgrade search's guards hold (the last plan's sweep-preview.json), and the owner's allows
         # in the live sweep-meta.json (Allow an upgrade… / Hold again show at once)
         out["held"] = []

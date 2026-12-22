@@ -98,7 +98,8 @@ last. A title that keeps finding nothing rests for a while (it shows as skipped)
 recently waits. A title that looped (the upgrade report saw 2 or more imports that scored lower than the file they
 replaced, or brought back a copy it had before) rests 90 days from its last import: To fix → Replaced with worse, or back and forth files it
 as "rested: pick a release yourself if you care". **Stop skipping** wakes it, and the same loop never puts it back to
-sleep; your own Skip always stands. A Read only library is searched only if you list it in `sweep.protected_libraries`, and then only in
+sleep; its title page says until when it rests, at the top and in **Why no upgrade?**.
+Your own Skip always stands. A Read only library is searched only if you list it in `sweep.protected_libraries`, and then only in
 the missing and cutoff lanes. A title whose quality profile has **Upgrades Allowed** off is never searched (a search
 couldn't replace its file). The plan turns it on for the profiles a Managed library scores, and for their Efficient and Lossless copies.
 It scores a Keep, Efficient or Lossless copy of a profile named in `score_profiles` with that profile.
@@ -107,7 +108,7 @@ Keep copies stay off on purpose.
 **What it never replaces (1.1.1).** The upgrade search never makes a library worse than you chose. A target is
 held, listed but never searched, when its file is already at the profile's until score, carries a block format
 (-10000; not when the arr's own quality says SDTV or DVD, or the name says XviD or DivX: that block is certain; nor when every block is a name match, a low-quality group or a dub or audio-description tag), came from a release you picked by hand (Interactive Search) or a manual import, scores more than one tier
-step lower than when it was grabbed (the scores moved, not the file), or belongs to a title that is mostly one compact
+step lower than when it was grabbed (the scores moved, or the file isn't what its release name said), or belongs to a title that is mostly one compact
 group on a Standard profile. `sweep --preview` lists what would go first and every held target with its guard and the
 counts (also in `state/sweep-preview.json`); `why-not` names the guard for one title. Each guard but the until score
 can be turned off in the config (`sweep.respect_blocked`, `respect_handpicked`, `respect_score_drift`,
