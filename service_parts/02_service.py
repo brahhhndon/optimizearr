@@ -8638,7 +8638,7 @@ class Service:
             raise ValueError("that rank isn't on any library's ladder: nothing was staged")
         return self._stage_scores(key, [(n, v, place) for n, v in todo], model)
 
-    def stage_legacy_step(self, key, instance, do):
+    def stage_legacy_step(self, key, instance, do, shown=None):
         """Organize's Up or Down for a legacy label (LEGACY_STEP_POST): one place up or down from where the label
         sits now, with every change staged so far (another tab's too), on the ladder the Organize page draws (the
         staged one). The place is worked out here, never taken from the form, so a second press moves it again.
@@ -8663,13 +8663,14 @@ class Service:
             sc = L["scores"].get(key)
             if not isinstance(sc, int) or isinstance(sc, bool):
                 raise ValueError(f"{instance} doesn't use {tag}: nothing was staged.")
+            refuse_moved_step(tag, shown, sc)
             st = organizer_step(organizer_places(L), sc, do == "up")
             if not st:
                 raise ValueError(f"{tag} is at the {'top' if do == 'up' else 'bottom'} place already: nothing was "
                                  "staged.")
             return self.stage_legacy(key, instance, st[0]), sc, st[1]
 
-    def stage_rank_place(self, key, instance, do, place=None):
+    def stage_rank_place(self, key, instance, do, place=None, shown=None):
         """Organize's Up, Down or Place for one of this version's x265 ranks in one Managed library
         (RANK_PLACE_POST): Up and Down step from where the rank sits now, with every change staged so far; Place takes
         a token from the rank's own list (rank_place_options). Staged as kind "place" (rank_places in the pending
@@ -8692,6 +8693,8 @@ class Service:
                     why = "No place to pick for it in this library."
                 raise ValueError(f"{tier_word(key)} can't be placed in {instance}. {why} Nothing was staged.")
             cur = arrtool.Builder(m, instance).scores().get(key)
+            if do != "place":
+                refuse_moved_step(tier_word(key), shown, cur)
             if do == "place":
                 st = next(((t, v) for t, _, v in opts if t == place), None)
                 if st is None:
@@ -9604,6 +9607,8 @@ class Service:
         place = str(f.get("place") or "")
         if do in ("up", "down"):
             sc = (cur or {}).get("score")
+            if SHOWN_RX.match(str(f.get("shown") or "")):
+                refuse_moved_step(cur.get("name") or key, f["shown"], sc)
             pts = sorted({v for _, _, v in organizer_places(lad)})
             nxt = [v for v in pts if v > sc] if do == "up" else [v for v in pts if v < sc]
             if not nxt:
@@ -15813,9 +15818,10 @@ class Service:
         return c[1]
 
     def pulse_state(self):
-        """a short digest of what the pages show that only a job, the queue, the upgrade search or a config save
-        changes (each job's last run and result, the running job and the queue, the config and overlay files): the
-        page script says "Updated" when it moves. Not the minute, nor a log line, nor the page's own POSTs"""
+        """a short digest of what the pages show that only a job, the queue, the upgrade search, a config save or a
+        staged change changes (each job's last run and result, the running job and the queue, the config and overlay
+        files, the staged list): the page script says "Updated" when it moves. Not the minute nor a log line. 1.1.3
+        (U5-03): staging and unstaging count too, so a second tab's list and Changes' plan state never stay old"""
         with self.lock:
             jobs = [(n, (self.jobs.get(n) or {}).get("last"), (self.jobs.get(n) or {}).get("rc")) for n in JOB_ORDER]
             run = (self.running, list(self.queue), (getattr(self, "sweep", None) or {}).get("enabled"),
@@ -15823,7 +15829,8 @@ class Service:
                    # 1.1.2 (62): Changes names the Estimate while it runs, and shows it once it is done
                    bool(getattr(self, "simulate_running", False)))
         files = []
-        for p_ in (self.config_path, getattr(self, "overlay_path", None)):
+        for p_ in (self.config_path, getattr(self, "overlay_path", None),
+                   os.path.join(self.pending_dir, "pending.json") if getattr(self, "pending_dir", None) else None):
             try:
                 st = os.stat(p_) if p_ else None
                 files.append((st.st_mtime_ns, st.st_size) if st else None)

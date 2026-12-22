@@ -801,6 +801,9 @@ LADDER_NO_STEP = "<span class=lnostep aria-hidden=true></span>"
 
 
 def _ladder_step(action, fields, up, r):
+    sc = r["after"] if r.get("after") is not None else r.get("score")
+    if isinstance(sc, int) and not isinstance(sc, bool):
+        fields = dict(fields, shown=sc)          # 1.1.3: a page another tab's move made old is refused
     return post_form(action, dict(fields, do="up" if up else "down"), "▲" if up else "▼", "small lstep",
                      aria=f"Move {r['name']} {'up' if up else 'down'} one place (swap with the rank "
                           f"{'above' if up else 'below'})")

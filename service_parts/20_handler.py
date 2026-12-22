@@ -5045,7 +5045,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     fixkey = "changes_review"
                     self._rank_reply = rank_inplace_reply(svc, f, f["key"], now, now)
                 else:
-                    done, was, now = svc.stage_rank_place(str(f["key"]), inst, str(f["do"]), f.get("place"))
+                    done, was, now = svc.stage_rank_place(str(f["key"]), inst, str(f["do"]), f.get("place"),
+                                                           shown=f.get("shown"))
                     # round 2 (S02-R2-03): the plan queues itself (read only), as a stage on Changes does
                     msg = rank_place_staged_words(str(f["key"]), inst, was, now, f.get("place"),
                                                   plan=staged_plan_words(svc.queue_plan_staged()))
@@ -5077,7 +5078,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                   else None)
                 if legacy_step_refusal(f):
                     raise ValueError(STALE_FORM)
-                done, was, now = svc.stage_legacy_step(str(f["key"]), inst, str(f["do"]))
+                done, was, now = svc.stage_legacy_step(str(f["key"]), inst, str(f["do"]), shown=f.get("shown"))
                 if not ladder_dest(f):
                     dest += "#" + ladder_row_id(f["key"])        # 1.1.2 (F3-16): back at the row it moved
                 msg = (f"Staged: {legacy_label_word(tiers_data(), str(f['key'])) or str(f['key'])} goes "

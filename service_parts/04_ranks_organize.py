@@ -13,10 +13,21 @@ LEGACY_PLACE_RX = re.compile(r"^(?:never|default|(?:above|below):[a-z0-9_]{1,40}
 LEGACY_POST = "/changes/legacy"
 # Organize's Up and Down for a legacy label (review4-updown, the owner's decision of 2026-12-18): one place up or down
 # from where the label sits NOW, with the changes staged so far (Service.stage_legacy_step), as your own ranks' Up and
-# Down are. Its own exact-shape gate: exactly these three fields, each checked by a pattern ending in \Z; it only
+# Down are. Its own exact-shape gate: exactly these three fields (1.1.3: and shown), each checked by a pattern ending in \Z; it only
 # stages (the same score override LEGACY_POST's Place stages), never an arr
 LEGACY_STEP_POST = "/changes/legacy-step"
 LEGACY_STEP_FIELDS = frozenset({"do", "instance", "key"})
+# 1.1.3 (U5-03): the score the page showed beside ▲ and ▼ (the Ladder sends it): a rank another tab moved since is
+# refused, never moved a second place, as Unstage refuses a list that changed (its digest). Left out: not checked
+SHOWN_RX = re.compile(r"^-?\d{1,6}\Z")
+
+
+def refuse_moved_step(name, shown, cur):
+    """ValueError when an Up or Down was pressed on a page that shows another score than the rank has now"""
+    if shown not in (None, "") and isinstance(cur, int) and int(shown) != cur:
+        raise ValueError(f"{name} is at {fmt_n(cur)} now, not {fmt_n(int(shown))} as the page showed: it was "
+                         "moved since (in another tab, or by the press before this one). Nothing was staged. Look at the "
+                         "ladder, then press again.")
 LEGACY_KEY_RX = re.compile(r"^[a-z0-9_]{1,40}\Z")
 
 
@@ -79,6 +90,10 @@ def rank_place_refusal(f):
     if do not in RANK_PLACE_DO:
         return "only Up, Down or Place"
     keys = set(f) - {"from"}                     # from=preferences: Preferences' own Place returns there (a token)
+    if do != "place" and "shown" in f:
+        if not SHOWN_RX.match(str(f["shown"])):
+            return "shown is the score the page showed"
+        keys -= {"shown"}
     if f.get("from", "preferences") not in ("preferences", "ladder"):
         # no from (Organize, the default), from=preferences or (1.1.2 preview) from=ladder: the words say which
         return "only back to Preferences (from=preferences), the Ladder (from=ladder), or to Organize with no from"
@@ -176,11 +191,14 @@ def rank_place_step(opts, score, up):
 
 
 def legacy_step_refusal(f):
-    """why LEGACY_STEP_POST may not take this form ("" when it may): do up or down, one library, one label key, and
-    no other field"""
+    """why LEGACY_STEP_POST may not take this form ("" when it may): do up or down, one library, one label key, the
+    score the page showed (or none), and no other field"""
     f = f if isinstance(f, dict) else {}
     # 1.1.2 preview: the Ladder's Up and Down add back=ladder (that word only), to land back there
-    if set(f) != LEGACY_STEP_FIELDS and not (set(f) == LEGACY_STEP_FIELDS | {"back"} and f.get("back") == "ladder"):
+    if "shown" in f and not SHOWN_RX.match(str(f["shown"])):
+        return "shown is the score the page showed"
+    keys = set(f) - {"shown"}
+    if keys != LEGACY_STEP_FIELDS and not (keys == LEGACY_STEP_FIELDS | {"back"} and f.get("back") == "ladder"):
         return "only the fields Up and Down send (do, instance, key; back=ladder from the Ladder)"
     if f.get("do") not in ("up", "down"):
         return "only Up or Down"
