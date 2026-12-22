@@ -481,7 +481,8 @@ def scorecard_batch_list(rep):
         return isinstance(v, int) and not isinstance(v, bool)
     return [str(r.get("indexer")) for r in rep["indexers"] if isinstance(r, dict) and ids.get(str(r.get("indexer"))) == 1
             and str(r.get("indexer")) not in skip and num(r.get("suggest")) and num(r.get("priority")) and 1 <= r["suggest"] <= 50
-            and r["suggest"] != r["priority"] and not r.get("set_now")][:arrtool.FIX_TARGETS_MAX]
+            and r["suggest"] != r["priority"] and not arrtool.priority_no_guide(r)
+            and not r.get("set_now")][:arrtool.FIX_TARGETS_MAX]
 
 
 def scorecard_left_out(rep):
@@ -508,6 +509,9 @@ def scorecard_left_out(rep):
             why = "its definition is gone from Prowlarr"
         elif len(mine) != 1:
             why = "not matched to one Prowlarr indexer"
+        elif arrtool.priority_no_guide(r):
+            why = ("too few finished grabs to rank by" if arrtool.priority_no_guide(r) == "few" else
+                   "Prowlarr's grab count is too far from Radarr and Sonarr's")
         else:
             why = f"past the {arrtool.FIX_TARGETS_MAX} a press"
         out.append((name, why))
@@ -550,7 +554,7 @@ def indexers_lead_counts(rep, fleet):
     for r in (rep or {}).get("indexers") or [] if isinstance(rep, dict) and isinstance(rep.get("indexers"), list) else []:
         ok = r.get("success") if isinstance(r, dict) else None
         res = r.get("resolved") if isinstance(r, dict) else None
-        # too few finished grabs to judge (the suggestions need SCORE_MIN_GRABS too): not named
+        # too few finished grabs to judge: not named
         few = isinstance(res, (int, float)) and not isinstance(res, bool) and res < arrtool.SCORE_MIN_GRABS
         if isinstance(ok, (int, float)) and not isinstance(ok, bool) and ok < LOW_IMPORT_SHARE and not few and \
                 str(r.get("indexer")) not in off_names:

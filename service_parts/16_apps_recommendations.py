@@ -162,13 +162,46 @@ def rec_evidence(queue_rep, drift_summary=""):
     return {k: dict(v) for k, v in out.items() if v}
 
 
-def rec_seen_words(wid, by_lib, days=7):
-    """one warning's evidence in words: "seen now: 5 grabs in binhex-sonarr, 3 in binhex-radarr (last 7 days)" """
+REC_NOW = datetime.timedelta(days=1)       # a loss this recent is "seen now"
+
+
+def rec_last(queue_rep):
+    """1.1.3 (APPS-5): when each grab-loop warning last happened, as far as the report says: {warning id: {"last": local
+    time, "together": how many left in the same check}}. Nothing for one the report has no time for"""
+    out = {}
+    for x in (queue_rep or {}).get("grab_loops") or [] if isinstance(queue_rep, dict) else []:
+        last = x.get("last") if isinstance(x, dict) and isinstance(x.get("last"), dict) else {}
+        for w in x.get("why") or [] if isinstance(x, dict) and isinstance(x.get("why"), list) else []:
+            t = str(w[0]) if isinstance(w, (list, tuple)) and len(w) == 2 else ""
+            wid = "marked-failed" if "by another tool or by hand" in t else \
+                "left-queue" if t.startswith("left the queue with no import") else ""
+            if not wid:
+                continue
+            o, d = out.setdefault(wid, {"last": None, "together": 0, "all": True}), local_dt(last.get(t))
+            if d is None:
+                o["all"] = False                  # one with no time could be the last: then nothing is said
+            elif o["last"] is None or d > o["last"]:
+                o["last"], o["together"] = d, _int(x.get("together"))
+    return {k: v for k, v in out.items() if v.pop("all") and v["last"]}
+
+
+def rec_seen_words(wid, by_lib, days=7, last=None, now=None):
+    """one warning's evidence in words: "seen now: 5 grabs in binhex-sonarr, 3 in binhex-radarr (last 7 days)" when it
+    happened in the last day; else when it last happened (last: rec_last's) and when it drops off. No time known:
+    only that it is from the last days"""
     libs = sorted(by_lib.items(), key=lambda kv: (-kv[1], kv[0]))[:4]
     if wid == "format-drift":
         return "seen now in " + ", ".join(n for n, _ in libs)
     parts = [f"{plural(c, 'grab')} in {n}" if i == 0 else f"{_int(c)} in {n}" for i, (n, c) in enumerate(libs)]
-    return "seen now: " + ", ".join(parts) + f" (last {plural(days, 'day')})"
+    what, now = ", ".join(parts), now or datetime.datetime.now()
+    if not last:
+        return f"in the last {plural(days, 'day')}: {what}"
+    more = (f". {last['together']} downloads left at the same time then, so it may have been one clear-out"
+            if last.get("together") and wid == "left-queue" else "")
+    if now - last["last"] <= REC_NOW:
+        return f"seen now: {what} (last {plural(days, 'day')}){more}"
+    return (f"last seen {short_when(last['last'], now)}: {what}{more}. If it doesn't happen again, this goes away by "
+            f"{day_text(last['last'] + datetime.timedelta(days=days), now)}")
 
 
 def rec_found(snaps, seen):
@@ -226,14 +259,15 @@ def rec_parts_on(cfg, libs):
             "torrents": q or any(writes(n) for n in ("qbit-tag", "qbit-signals", "qbit-category"))}
 
 
-def app_recs(cfg, libs, queue_rep, snaps, seen, drift_summary="", hidden=()):
+def app_recs(cfg, libs, queue_rep, snaps, seen, drift_summary="", hidden=(), now=None):
     """Apps → Recommendations -> {"shown": [card], "hidden": [card], "quiet": [name]}. A recognized tool is shown when
     a part of Optimizearr it overlaps is on, or a warning it can cause is seen now (Notifiarr only then); a warning
     seen with no tool recognized for it gets the generic card. hidden: the keys the owner marked "this is mine".
     card: {key, name, what, how, guide, note, found, warns: [(id, label, href, seen words)], change, instead, seen}"""
     days = _int(((queue_rep or {}).get("settings") or {}).get("grab_loop_days")) if isinstance(queue_rep, dict) \
         and isinstance(queue_rep.get("settings"), dict) else 0
-    ev = rec_evidence(queue_rep, drift_summary)
+    ev, last = rec_evidence(queue_rep, drift_summary), rec_last(queue_rep)
+    now = now or datetime.datetime.now()
     found = rec_found(snaps, seen)
     on = rec_parts_on(cfg, libs)
     hidden = set(hidden or ())
@@ -249,14 +283,16 @@ def app_recs(cfg, libs, queue_rep, snaps, seen, drift_summary="", hidden=()):
                 if any(x[0] == w for x in warns):
                     continue
                 warns.append((w, REC_WARNINGS[w][0], REC_WARNINGS[w][1],
-                              rec_seen_words(w, ev[w], days or 7) if w in ev else ""))
+                              rec_seen_words(w, ev[w], days or 7, last.get(w), now) if w in ev else ""))
         seen_any = bool(seen_roles)
+        is_now = any(x[0] in ev and (x[0] == "format-drift" or x[0] in last and now - last[x[0]]["last"] <= REC_NOW)
+                     for x in warns)
         overlap = [r for r in roles if on.get(r)]
         # the parts it overlaps here: the one a warning is seen for first, then the ones that are on; the card's
         # Overlaps here and its "Or keep it, and turn … off" links name the same parts, one link each
         both = list(dict.fromkeys(seen_roles + overlap))
         return {"key": k, "name": t["name"], "what": t["what"], "how": t["how"], "guide": t.get("guide") or "",
-                "note": t.get("note") or "", "found": found_by, "warns": warns, "seen": seen_any,
+                "note": t.get("note") or "", "found": found_by, "warns": warns, "seen": seen_any, "now": is_now,
                 "parts": [REC_ROLES[r]["part"] for r in both],
                 "change": list(dict.fromkeys(REC_ROLES[r]["change"] for r in roles)),
                 # 1.0.10 (32): never "turn … off" for a part that is off already: those are said as off instead
@@ -286,7 +322,8 @@ def app_recs(cfg, libs, queue_rep, snaps, seen, drift_summary="", hidden=()):
 def rec_card_html(c):
     """one recommendation as an Integrations-style card: what it is, how it was found, the warnings it can cause
     (seen now in amber), what turning it off would change, how (in that app), the other way round, and the hide"""
-    pill = ("<span class='pill p-warn'>seen now</span>" if c["seen"] else
+    pill = ("<span class='pill p-warn'>seen now</span>" if c.get("now") else
+            "<span class='pill p-warn'>seen lately</span>" if c["seen"] else
             "<span class='pill p-mut'>may overlap</span>")
     k = str(c["key"])
     body = []
@@ -363,7 +400,9 @@ def rec_summary_html(recs):
     n_seen = sum(1 for c in shown if c.get("seen"))
     # recsum: its own line, spaced from the chips above it (review 3, B5)
     return (f"<p class='mut recsum'><a href='#recommendations'>{plural(len(shown), 'recommendation')} about other apps ↓</a>"
-            + (f" · <span class=warn>{n_seen} linked to a warning seen now</span>" if n_seen else "") + "</p>")
+            + (f" · <span class=warn>{n_seen} linked to a warning seen "
+               f"{'now' if all(c.get('now') for c in shown if c.get('seen')) else 'lately'}</span>" if n_seen else "")
+            + "</p>")
 
 
 # 1.0.7: Settings → Integrations → Cloudflare cache: shown when Look for apps found a solver (Byparr or FlareSolverr)

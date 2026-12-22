@@ -4805,12 +4805,13 @@ def queue_run_words(applied, n):
 
 
 def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", err="", q=None, marks=None,
-                 blocked=None, setup="", bulk_off="off", trackers="", extra=""):
+                 blocked=None, setup="", bulk_off="off", trackers="", extra="", cap=None):
     """hold: None when the service removes downloads, else why it doesn't (queue_apply_hold). import_cmd(instance,
     download id) -> the import-as check for a needs-you row, or None. q: the page's GET parameters (filters kept;
     sort=download|library&dir= sorts the rows within each category). setup: the download-client blocks to paste
     when none is in the config (the arrs' queues still show; the client checks need one). extra: the weekly reports'
-    sections at the end (blocklist by reason, removals you might regret), already html."""
+    sections at the end (blocklist by reason, removals you might regret), already html. cap: qBittorrent's upload cap
+    in KiB/s while it may be why torrents stall (Service.upload_cap_open)."""
     q = q or {}
     srt = q.get("sort") if q.get("sort") in QUEUE_SORTS else None
     d = "desc" if q.get("dir") == "desc" else "asc"
@@ -4895,6 +4896,14 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         notes.append(("warn", f"qBittorrent is {_e(qb['connection_status'])}: stall strikes are frozen until it "
                               "connects. The next queue check unfreezes them by itself. Check the VPN and the forwarded "
                               "port. <a href='/apps#clients'>Apps → Download clients</a> shows its connection."))
+    n_stall = sum(1 for r in rep["rows"] if r.get("category") in ("stalled", "low_availability")
+                  and str(r.get("protocol") or "torrent").lower() == "torrent" and not queue_gone(r, marks))
+    if cap and n_stall:
+        notes.append(("warn", f"<b>qBittorrent's upload is capped at {_int(cap):,} KiB/s.</b> That can be why torrents "
+                              "stall: other peers send little to one that barely uploads. It may be on purpose."
+                              "<div class=btnrow><a class='btn small' href='/apps#clients'>How to raise it →</a> "
+                              + post_form("/fix/ignore", {"id": f"{UPLOAD_CAP_ID}{_int(cap)}", "days": "forever",
+                                                          "back": "/queue"}, "It's on purpose", "small") + "</div>"))
     for x in rep.get("safety_stop") or []:
         notes.append(("bad", f"Safety stop, nothing removed: {_e(x)}. Check why so many downloads look bad (an "
                              "indexer or download client problem?) before raising the most removals per run in the "
@@ -5159,7 +5168,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         for x in rep["grab_loops"][:100]:
             n = str(x.get("instance") or "")
             item = str(x.get("key") or "").split(":")[0]
-            why = "<br>".join(f"{_e(w)} ×{_int(c)}" for w, c in x.get("why") or [])
+            last_ = x.get("last") if isinstance(x.get("last"), dict) else {}
+            why = "<br>".join(f"{_e(w)} ×{_int(c)}" + (f" <span class=mut>(last {_when(last_[w])})</span>"
+                                                       if last_.get(w) else "") for w, c in x.get("why") or [])
             said = "".join(f"<div class=mut>{_e(x.get('app_name') or 'Radarr/Sonarr')} said: {_e(m)}</div>"
                            for m in x.get("said") or [])
             # 1.0.9: the next step is a Recommendation line (rec_line); when another tool may have taken the grabs

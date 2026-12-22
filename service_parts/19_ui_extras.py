@@ -2492,6 +2492,8 @@ def script_form_refusal(path, f):
             return "days must be 0, 7, 30, 90 or forever"
         if f.get("id") == PRIVATE_TRACKERS_ID:
             return "this answer goes on to another page: press it on the page"
+        if str(f.get("id") or "").startswith(UPLOAD_CAP_ID):
+            return "this answer changes the page around it: press it on the page"
         if f.get("id") == PHONE_ALERTS_ID and f.get("days") != "forever":
             return "only No thanks"
         if "review" in f and not ((f.get("review") in FIX_AREAS or f.get("review") in FIX_REVIEW_TABS) and

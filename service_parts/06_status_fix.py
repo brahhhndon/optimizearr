@@ -1525,8 +1525,14 @@ HIDE_BACK_RX = re.compile(r"^/fix\?(?:lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}&)?(?
                           r"(&dir=desc)?(&page=[1-9]\d{0,3})?(&row=r-fix-[A-Za-z0-9_-]{1,76})?\Z")
 
 
+HIDE_BACK_CAP = ("/queue", "/apps#clients")       # 1.1.3 (APPS-1)
+
+
 def hide_back(b):
-    """b when it is a To fix area or tab page HIDE_BACK_RX accepts (a known area or tab), else /fix"""
+    """b when it is a To fix area or tab page HIDE_BACK_RX accepts (a known area or tab), or one of the two places
+    the upload cap's "It's on purpose" is on, else /fix"""
+    if b in HIDE_BACK_CAP:
+        return b
     m = HIDE_BACK_RX.match(str(b or ""))
     if m and ((m.group(1) and m.group(1) in FIX_AREAS) or (m.group(2) and (m.group(2) in FIX_TABS or
                                                                             m.group(2) == FIX_NEW_TAB))):

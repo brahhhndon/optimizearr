@@ -3038,7 +3038,9 @@ def fleet_summary(rep):
             if isinstance(rep.get("connect_errors"), dict) else {},
             "clients_down": [{"client": str(c.get("client") or "?")[:40], "error": str(c.get("error") or "")[:300]}
                              for c in (rep.get("download_clients") if isinstance(rep.get("download_clients"), list)
-                                       else []) if isinstance(c, dict) and c.get("ok") is False]}
+                                       else []) if isinstance(c, dict) and c.get("ok") is False],
+            # 1.1.3 (APPS-1): the ones that answered, with problems or warnings in their settings
+            "clients_look": client_sevs(rep)}
 
 
 def cloudflare_brief(br):

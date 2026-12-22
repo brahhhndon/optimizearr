@@ -3082,6 +3082,14 @@ def render_profiles(d, note="", err=""):
                     th_after = {k: (f"<div class=mut>{_e(fmt_n(v))} set by the last Apply (not re-read yet)</div>"
                                     if lb.get("before_apply") else f"<div class=mut>→ {_e(fmt_n(v))} on Apply</div>")
                                 for v, k, _w in profile_threshold_changes(lb, p)}
+                    cf_ = (lb.get("cutoffs") or {}).get(p.get("id")) if p.get("id") is not None else None
+                    if cf_:
+                        # 1.1.3 (CHG-11): the same finding Apps lists, short, with the way there
+                        top_ = _int(cf_["ref"].get("max"))
+                        th_after["until_score"] = th_after.get("until_score", "") + (
+                            f"<div class={'warn' if cf_.get('sev') == 'warn' else 'mut'}>Its formats reach {fmt_n(top_)} "
+                            f"at most{'' if cf_.get('sev') == 'warn' else '. No monitored title uses it'} "
+                            f"<a class=nw href='{_e(fleet_lib_href(n))}'>Apps →</a></div>")
                     stp = profile_staged_pills(lb, p.get("name") or "")
                     th_count = {k: data_counts(after=v) for v, k, _w in profile_threshold_changes(lb, p)}
                     out.append(f"<tr><td><span class=t>{_e(p.get('name'))}</span>"

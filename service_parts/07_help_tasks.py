@@ -2635,10 +2635,12 @@ def summary_look(fl):
         probs.append(("prowlarr", "Prowlarr: " + plural(len(pe), "problem")))
     probs += [("clients", f"{c.get('client') or 'A download client'}: not read") for c in fl.get("clients_down") or []
               if isinstance(c, dict)]
+    probs += [("clients", f"{c}: {sev_count_words(b, w)}") for c, b, w in fl.get("clients_look") or []]
     if (fl.get("cloudflare") or {}).get("error"):
         probs.append(("other-apps", "Cloudflare cache: not read"))
     ix = _int((fl.get("prowlarr") or {}).get("indexers"))      # said apart, as Indexers' own badge (M28)
     bad = bool(fl.get("unreachable") or fl.get("clients_down") or (fl.get("prowlarr") or {}).get("health_errors")
+               or any(b for _c, b, _w in fl.get("clients_look") or [])
                or (fl.get("cloudflare") or {}).get("error")) or any(
         r["health_errors"] or r["danger"] for r in fl.get("rows") or [])
     return probs, bad, ix

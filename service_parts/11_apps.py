@@ -137,6 +137,13 @@ CHECK_MEANS = {
     "prowlarr-missing": "An app lacks indexers Prowlarr should have given it. Searches there miss those sites.",
     "prowlarr-extra": "An app still has indexers Prowlarr no longer syncs to it.",
     "prowlarr-local": "An app has indexers added by hand; Prowlarr can't manage them.",
+    "qbit-category": "Each app finds its own downloads by their category. Without one of its own it misses them, or "
+                     "sees another app's.",
+    "qbit-share-limit": "A torrent that reaches this limit is deleted with its files, also one Radarr or Sonarr "
+                        "hasn't imported yet.",
+    "qbit-excluded-files": "A fake release can carry a program. With this on, qBittorrent never writes such files.",
+    "qbit-tmm": "Downloads then land in the default folder, not in their category's.",
+    "qbit-connection": "Other peers can't reach it, so downloads are slow or stall.",
 }
 
 
@@ -343,7 +350,7 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
         out = []
         if key in ("IndexerStatusCheck", "IndexerLongTermStatusCheck"):
             out.append({"do": "prowlarr-retest", "target": "all", "label": "Retest all…"})
-        if key == "prowlarr-missing":
+        if key == "prowlarr-missing" and not ref.get("stays"):    # stays: more syncs haven't added it (APPS-3)
             out.append({"do": "prowlarr-sync", "label": "Sync now…"})
         if key == "prowlarr-proxy" and pid("proxy"):
             # the fleet report lists it only while this container's Cloudflare cache is on and answered
@@ -380,7 +387,7 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
         return [dict(base, do="mm-propers", label="Set Do not Prefer…")]
     if key == "episode-title" and lib.get("app") == "sonarr":
         return [dict(base, do="mm-episode-title", label="Set Only for Bulk Season Releases…")]
-    if key == "cutoff-score" and pid("profile") and cutoff_button_ok(lib):
+    if key == "cutoff-score" and pid("profile") and ref.get("titles") != 0 and cutoff_button_ok(lib):
         return [dict(base, do="cutoff-score", target=str(pid("profile")), label="Set it to what the formats reach…")]
     return []
 
@@ -483,7 +490,10 @@ def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False, recent=()):
             f["link"] = keep_fixed_href(kf), "Keep it fixed"
         if kind == "arr" and key == "cutoff-score" and not read_only:
             lib = (libs or {}).get(n) or {}
-            if lib.get("mode") in ("tiered", "ladder"):
+            if (f.get("ref") or {}).get("titles") == 0:
+                f["note"] = "Nothing to do now. Lower it before you give titles this profile."
+                f["means"] = "A title given this profile would keep upgrading forever: no release reaches that score."
+            elif lib.get("mode") in ("tiered", "ladder"):
                 f["note"] = ("Not a button: Changes can't stage one profile's cutoff score. In this library it comes "
                              "from the rank thresholds, which the next plan sets.")
                 f["link"] = ("/changes", "Plan it on Changes")
@@ -527,8 +537,8 @@ FIX_WHAT = {   # do -> (what happens, what stays) in words
                          "The indexer stays on, with all its other settings."),
     "indexer-reject-blocklisted": ("Radarr/Sonarr checks a torrent against its blocklist before it sends it to the "
                                    "download client.", "Everything else in the library's indexer settings."),
-    "delay-protocol": ("When both a torrent and a Usenet release are found, the library waits for the preferred "
-                       "one.", "Its other delay settings."),
+    "delay-protocol": ("When both a torrent and a Usenet release are found, the library takes the preferred one "
+                       "first.", "Its other delay settings, the minutes too."),
     "mm-propers": ("Optimizearr's scores decide upgrades instead (a Repack still scores higher).",
                    "Every other media management setting."),
     "mm-episode-title": ("Season packs can be imported before each episode's title is known.",
@@ -838,7 +848,7 @@ APPS_BULK_CHECK = {"indexer-reject-blocklisted": "Reject Blocklisted Torrent Has
                    "arr-retest": "Indexers failing in Radarr/Sonarr"}
 APPS_BULK_WHY = {"indexer-reject-blocklisted": "A release you removed and blocklisted can come straight back under "
                                                "another name.",
-                 "delay-protocol": "The library waits for a release it can't download before it takes the other kind.",
+                 "delay-protocol": "It prefers a kind of release the library has no download client for.",
                  "mm-propers": "A Repack can replace a better-ranked release. Optimizearr's scores decide instead.",
                  "mm-episode-title": "A fresh episode with a TBA title waits up to 12 h for its name.",
                  "arr-retest": "A passing test clears the indexer's failure backoff."}
@@ -1031,6 +1041,28 @@ def apps_bulk_kind(a):
     return a["do"] + (f":{a.get('value')}" if a["do"] == "delay-protocol" else "")
 
 
+def delay_wait(r, ref):
+    """1.1.3 (APPS-2): how many minutes a release the library can download waits first, because its delay profile
+    prefers a kind no client handles: 0 is no wait at all, None when the report doesn't say. From the finding, or (a
+    report from before 1.1.3) from the delay profiles the same Apps check read"""
+    v = ref.get("wait")
+    if not _is_int(v):
+        live = r.get("profiles") if isinstance(r.get("profiles"), dict) else {}
+        d = next((x for x in live.get("delay") or [] if isinstance(x, dict) and x.get("id") == ref.get("delay")), {}) \
+            if isinstance(live.get("delay"), list) else {}
+        v = d.get(f"{ref.get('to')}_delay")
+    return v if _is_int(v) else None
+
+
+def apps_bulk_why(g):
+    """a group's reason in words; for a delay profile with its real wait, never one that isn't there"""
+    if g["do"] == "delay-protocol" and g.get("wait"):
+        to = str(g["kind"]).partition(":")[2]
+        return (f"A {to} release waits up to {plural(g['wait'], 'minute')} in case a "
+                f"{'Usenet' if to == 'torrent' else 'torrent'} one turns up, and the library can't download those.")
+    return APPS_BULK_WHY.get(g["do"], "")
+
+
 def apps_bulk_groups(rep, libs):
     """[{"kind", "do", "label", "libs": [{"lib", "ro", "acts"}], "fp"}]: every Apps fix kind a library's rows have a
     button for, with the libraries that have it, from the fleet report and fleet_acts (the ids come from the report,
@@ -1052,11 +1084,16 @@ def apps_bulk_groups(rep, libs):
                 st_ = recheck_state("fleet", n, a.get("do"), a.get("target"))
                 if st_ and st_.get("state") == "checking":
                     continue             # fixed just now: offered again only if the Apps check still finds it
+                wait = delay_wait(r, f.get("ref") or {}) if a["do"] == "delay-protocol" else None
+                if wait == 0:
+                    continue             # nothing waits: no effect today, so nothing to fix (its row stays a note)
                 k = apps_bulk_kind(a)
                 g = groups.setdefault(k, {"kind": k, "do": a["do"], "label": str(a.get("label") or "").rstrip("…"),
                                           "libs": collections.OrderedDict(), "sev": "info", "prowlarr": False})
                 if a["do"] == "indexer-reject-blocklisted" and (f.get("ref") or {}).get("prowlarr"):
                     g["prowlarr"] = True          # Prowlarr's own switch decides there (PROWLARR_REJECT_WHERE)
+                if wait:
+                    g["wait"] = max(wait, g.get("wait") or 0)
                 # the worst severity among its rows (1.1.2, F5-5): the box orders and colors by it
                 if SEV_ORDER.get(str(f.get("sev")), 3) < SEV_ORDER.get(g["sev"], 3):
                     g["sev"] = str(f.get("sev"))
@@ -1092,10 +1129,28 @@ def after_colon(t):
     return t[:1].lower() + t[1:]
 
 
-def apps_bulk_box(groups, led=None, presses=(), now=None):
+def prowlarr_first_html(g, rep, hit, now=None):
+    """1.1.3 (APPS-8): Prowlarr's sync already put this back once, so the row leads with the step that lasts: where in
+    Prowlarr, and the names its apps have there"""
+    pr = rep.get("prowlarr") if isinstance(rep, dict) and isinstance(rep.get("prowlarr"), dict) else {}
+    ui = str(pr.get("ui") or "")
+    libs = {x["lib"] for x in g["libs"]}
+    apps = [str(r["prowlarr_app"]) for r in pr.get("sync") or [] if isinstance(r, dict) and r.get("prowlarr_app")
+            and str(r.get("arr")) in libs] if isinstance(pr.get("sync"), list) else []
+    where = ext_link(ui.rstrip("/") + "/settings/applications", "Prowlarr → Settings → Apps") if ui else \
+        "Prowlarr → Settings → Apps"
+    return (f"<p class=warn>{_e(set_back_words(hit.get('at'), hit['back'], now))}</p>"
+            f"<p><b>Turn it on in Prowlarr</b>, so it stays: {where} → the app (Show Advanced) → Sync Reject "
+            "Blocklisted Torrent Hashes.</p>"
+            + (f"<p class=mut>{'The app' if len(apps) == 1 else f'The {len(apps)} apps'} there: "
+               f"{_e(', '.join(sorted(apps)))}.</p>" if apps else ""))
+
+
+def apps_bulk_box(groups, led=None, presses=(), now=None, back=None, rep=None):
     """Apps → Same fix in several libraries: one row per kind flagged in 2 or more libraries (not one the owner
     declined on Recommended setup for the same libraries), each library a tick box (all ticked, Read only ones said),
-    and Apply to N libraries…. The last presses with an Undo all. "" when there is nothing to show"""
+    and Apply to N libraries…. The last presses with an Undo all. "" when there is nothing to show. back: {do: the
+    newest fix of it made here that was set back since} (fixes_set_back); rep: the Apps check's report"""
     rows = []
     # 1.1.2 (F5-5): problems first, then warnings, then notes; each group a count with its libraries folded (the
     # tick boxes inside the fold are still sent: a closed fold keeps its form fields), a severity pill, the button
@@ -1113,15 +1168,19 @@ def apps_bulk_box(groups, led=None, presses=(), now=None):
         pill = (state_pill("bad", "problem") if SEV_ORDER.get(sev, 3) < 2 else
                 state_pill("warn", "warning") if SEV_ORDER.get(sev, 3) == 2 else "<span class='pill p-mut'>note</span>")
         ix = (" <a class=nw href='/indexers#ix-health'>Indexers →</a>" if g["do"] == "arr-retest" else "")
+        hit = (back or {}).get(g["do"]) if g.get("prowlarr") else None
+        first = prowlarr_first_html(g, rep, hit, now) if hit and hit.get("back") == SET_BACK_PROWLARR else ""
         rows.append(f"<h3 id='bulk-{_e(g['kind'].replace(':', '-'))}'>{pill} {_e(APPS_BULK_CHECK.get(g['do'], g['do']))}"
                     f"</h3><p class=mut>{_e(g['label'])}{' (a preference)' if g['do'] in APPS_BULK_PREFERENCE else ''}: "
-                    f"{_e(after_colon(APPS_BULK_WHY.get(g['do'], '')))}{ix}</p>"
-                    + (f"<p class=warn>{_e(PROWLARR_REJECT_WARN)}</p>" if g.get("prowlarr") else "") +
+                    f"{_e(after_colon(apps_bulk_why(g)))}{ix}</p>"
+                    + (first + "<details class=hmore><summary>More: turn it on here until Prowlarr's next sync"
+                       "</summary>" if first else
+                       f"<p class=warn>{_e(PROWLARR_REJECT_WARN)}</p>" if g.get("prowlarr") else "") +
                     f"<form method=post action='{APPS_BULK_POST}'><input type=hidden name=kind "
                     f"value='{_e(g['kind'])}'><details class=bulklibs><summary>"
                     f"{_e(plural(len(g['libs']), 'library', 'libraries'))}</summary><div role=group "
                     f"aria-label='Libraries'>{ticks}</div></details>"
-                    f"<div class=acts>{btn}</div></form>")
+                    f"<div class=acts>{btn}</div></form>" + ("</details>" if first else ""))
     undo = []
     for p in presses or []:
         if p.get("undo") and p.get("ok") and p.get("back"):       # every library is at its old value again
@@ -1524,6 +1583,18 @@ def _ms_title(srv):
     return {"plex": "Plex", "jellyfin": "Jellyfin", "emby": "Emby"}.get(srv, str(srv))
 
 
+def fixes_set_back(svc):
+    """{do: the newest Apps fix of it made here that was set back since} (fix_recent's "back")"""
+    back = {}
+    try:
+        for r in svc.fix_recent() or ():
+            if r.get("back"):
+                back.setdefault(r.get("do"), r)
+    except Exception:                    # noqa: BLE001  the rows still show, without that line
+        return {}
+    return back
+
+
 def recommendations(svc):
     """every recommendation the page can make today, from what the jobs already read (no app call here). Each:
     {"id", "group", "title", "reason", "fp", "kind" (apps, indexers, lane, datefix, link), "ticked", "changes"
@@ -1537,13 +1608,7 @@ def recommendations(svc):
         groups = apps_bulk_groups(fleet, svc.libs())
     except Exception:                    # noqa: BLE001  a report that doesn't parse: no row, never a 500
         groups = []
-    back = {}                            # do -> the newest fix of it made here that was set back since
-    try:
-        for r in svc.fix_recent() if groups else ():
-            if r.get("back"):
-                back.setdefault(r.get("do"), r)
-    except Exception:                    # noqa: BLE001  the rows still show, without that line
-        back = {}
+    back = fixes_set_back(svc) if groups else {}
     for g in groups:
         if g["do"] in RECOMMEND_SKIP_DOS:
             continue
@@ -1561,7 +1626,9 @@ def recommendations(svc):
         out.append({"id": f"apps:{g['kind']}", "group": "apps", "kind": "apps", "apps_kind": g["kind"],
                     "libs": names, "fp": g["fp"], "checked": fleet.get("at"),
                     # one set back since isn't ticked for the owner: pressing it again wouldn't hold either
-                    "ticked": g["do"] not in APPS_BULK_PREFERENCE and g["do"] not in back,
+                    # nor a delay profile whose wait the report doesn't say
+                    "ticked": g["do"] not in APPS_BULK_PREFERENCE and g["do"] not in back
+                    and (g["do"] != "delay-protocol" or bool(g.get("wait"))),
                     "note": " ".join(x for x in (
                         set_back_words(back[g["do"]].get("at"), back[g["do"]]["back"],
                                        svc.clock() if hasattr(svc, "clock") else None) if g["do"] in back else "",
@@ -1569,7 +1636,7 @@ def recommendations(svc):
                     "title": APPS_BULK_HEAD[g["do"]].rstrip("?").format(
                         label=g["label"], n=", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4
                                                                     else "")),
-                    "reason": APPS_BULK_WHY.get(g["do"], ""), "changes": ch[:60], "writer": False})
+                    "reason": apps_bulk_why(g), "changes": ch[:60], "writer": False})
     # (b) indexer priorities: Set the suggested priorities… (the Indexers page's button)
     sc = svc.report("scorecard")
     try:
@@ -1584,7 +1651,8 @@ def recommendations(svc):
                     "checked": sc.get("at"),
                     "fp": decision_fp([(n, s) for n, _, s in moves]), "ticked": True, "writer": False,
                     "title": f"Set the suggested priorities for {plural(len(names), 'indexer')} in Prowlarr",
-                    "reason": "Radarr and Sonarr take a release first from the indexers whose grabs most often import.",
+                    "reason": "When two releases score the same, Radarr and Sonarr take the one from the indexer with "
+                              "the lower number. This gives the indexers whose grabs most often import the lower ones.",
                     "changes": [f"{n}: Priority {p} → {s}" for n, p, s in moves]})
     # (c) fix searches: a number a day for each kind that has titles waiting and is off (never one the owner set)
     sw = cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}

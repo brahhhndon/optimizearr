@@ -1335,7 +1335,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 rep, self.service.disk_space(), self.service.libs(), self.service.fix_recent(),
                 self.service.flash.get(q.get("msg", ""), ""), self.service.flash.get(q.get("error", ""), ""),
                 detect=self.service.report("detect"), extra=extra, cfg=self.service.cfg,
-                open_lib=q.get("open"), bulk=self._apps_bulk_box(rep), view=q, recs=self._apps_recs()),
+                open_lib=q.get("open"), bulk=self._apps_bulk_box(rep), view=q, recs=self._apps_recs(),
+                noted=self.service.ignored),
                 "text/html; charset=utf-8")
         if path in ("/wanted", "/api/wanted"):
             return self._wanted_page(q, path == "/api/wanted")
@@ -1368,6 +1369,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                     self.service.queue_marks((rep or {}).get("at") if isinstance(rep, dict) else None),
                                     good_, self.service.client_setup(),
                                     self.service.queue_bulk_off(), self.service.private_trackers_note(),
+                                    cap=self.service.upload_cap_open(),
                                     extra=render_strike_recent(rep, hold_, filt_)
                                     + ("" if gone_ else render_blocklist_report(
                                         bl_, self.service.job_brief("blocklist-report"))
@@ -2475,7 +2477,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             back = hide_back(f.get("back"))         # the area or tab page it was pressed on, its sort and page kept
             if back == "/fix" and area:
                 back = f"/fix?tab={FIX_TAB_OF[area]}"
-            words = ignore_words(f["days"])
+            words = (ignore_words(f["days"]) if not f["id"].startswith(UPLOAD_CAP_ID) else
+                     "Queue mentions the upload cap again while downloads are stalled." if f["days"] == "0" else
+                     "Noted: the upload cap is on purpose. Queue stops mentioning it, unless the cap changes. Nothing "
+                     "changed in qBittorrent. Undo below, or later on Apps → Download clients.")
             review = (f.get("review") in FIX_AREAS or f.get("review") in FIX_REVIEW_TABS) and \
                 re.match(r"^\d{1,5}\Z", f.get("i", ""))
             if self._script() and f["id"] == PHONE_ALERTS_ID:
@@ -2508,7 +2513,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # browser lands (#msg), not at the top of a long page
             undo = ("hide", f["id"], back) if f["days"] != "0" else None
             loc = back_with(back, "msg", self.service.flash_error(words, undo=undo)) + (f"&at={area}" if area else "")
-            return self._send(303, "ok", extra={"Location": loc + "#msg"})
+            return self._send(303, "ok", extra={"Location": loc if "#" in loc else loc + "#msg"})
         self.service.request_stop(by_user=True)
         if self._script() or "text/html" in (self.headers.get("Accept") or ""):
             words = ("Stop requested. The upgrade search starts again after the next nightly config check passes. "
@@ -3302,7 +3307,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             led, _ = decisions_read(svc.state_dir)
             since = iso(svc.clock() - datetime.timedelta(days=7))
             presses = apps_presses_open(svc, since)
-            return apps_bulk_box(apps_bulk_groups(rep, svc.libs()), led, presses, svc.clock())
+            groups = apps_bulk_groups(rep, svc.libs())
+            return apps_bulk_box(groups, led, presses, svc.clock(), fixes_set_back(svc) if groups else {}, rep)
         except Exception as e:                     # noqa: BLE001  the rest of Apps still shows
             svc.log("service").write(f"Apps: the Same fix box failed: {arrtool.redact(repr(e))[:200]}\n")
             return ""

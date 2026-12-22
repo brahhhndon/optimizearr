@@ -8220,7 +8220,8 @@ class Service:
             drift = ""
         with self.lock:
             hidden = [k[len(REC_ID_PREFIX):] for k in self.ignored if str(k).startswith(REC_ID_PREFIX)]
-        return app_recs(self.cfg or {}, libs, self.report("queue"), snaps, seen, drift, hidden)
+        return app_recs(self.cfg or {}, libs, self.report("queue"), snaps, seen, drift, hidden,
+                        self.clock() if callable(getattr(self, "clock", None)) else None)
 
     def rec_hide(self, key, hide):
         """Apps → Recommendations' "This is mine, stop telling me" (hide True) or Show again: the page's own state
@@ -9998,6 +9999,10 @@ class Service:
                                      if c.get("mode") == "tiered" and isinstance(c.get("score_profiles"), list)
                                      else [],
                                      "live": live if isinstance(live, dict) else None, "want": want, "staged": staged,
+                                     # 1.1.3 (CHG-11): what Apps says about a profile's cutoff score
+                                     "cutoffs": {f["ref"].get("profile"): f for f in fi[n].get("findings") or []
+                                                 if f.get("check") == "cutoff-score" and isinstance(f.get("ref"), dict)}
+                                     if isinstance(fi.get(n), dict) else {},
                                      "before_apply": bool(out["before_apply"]),
                                      # 1.1.3 (RANKS-3): the plan's own merges, done before it looks for a cutoff
                                      "merges": profile_merges(pend[n] if pend is not None and
@@ -13853,6 +13858,14 @@ class Service:
                     add("health", n, f"f:{f.get('check')}", ck or "finding", str(f.get("msg") or ""),
                         str(f.get("fix") or ""), link="/apps", means=CHECK_MEANS.get(ck),
                         arr_path=open_path("arr", ck))
+        for r in fleet_client_rows(fl):          # 1.1.3 (APPS-1): a download client's own dangers, as a library's
+            for f in r["findings"]:
+                if f.get("sev") == "danger":
+                    ck = str(f.get("check") or "")
+                    msg = str(f.get("msg") or "")
+                    add("health", None, f"c:{ck}:" + hashlib.sha1(msg.encode("utf-8", "replace")).hexdigest()[:10],
+                        ck or "finding", f"{r.get('client')}: {msg}", str(f.get("fix") or ""), link="/apps#clients",
+                        means=CHECK_MEANS.get(ck))
         mm = self.mismatches() or {}
         remuxl = self.remuxlabel_rows()
         for n, v in sorted((mm.get("instances") or {}).items() if isinstance(mm.get("instances"), dict) else []):
@@ -15806,6 +15819,12 @@ class Service:
             ifor[item_id] = tok
         else:
             ifor.pop(item_id, None)
+
+    def upload_cap_open(self):
+        """1.1.3 (APPS-1): the upload cap (KiB/s) Queue mentions beside stalled torrents: the one the last Apps check
+        found, unless the owner said that very cap is on purpose. None otherwise"""
+        cap = upload_cap(self.report("fleet"))
+        return cap if cap and f"{UPLOAD_CAP_ID}{cap}" not in (self.ignored or {}) else None
 
     def ignore_fix(self, item_id, days):
         """hide one item (writes state only). Broken now rows can't be hidden: they clear when fixed."""
