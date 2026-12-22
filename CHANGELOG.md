@@ -76,6 +76,9 @@ Nothing in an existing config needs changing.
 
 - To fix: lists that are true but need nothing from you are labeled "Good to know, not counted". No number counts
   them, and their buttons stay.
+- Replaced with worse: before a drop is believed, the replaced file is scored by the release it came from, looked up in
+  Radarr's or Sonarr's history. A Tigole file renamed to `…-QxR.mkv` used to count as x265 QxR, so a real upgrade over
+  it was listed as worse. When the history can't say, the row's scores fold does.
 - Replaced with worse: a title whose file is gone, or was scored too early, stops being listed as a problem after the
   next audit.
 - Apps check alert: "fixed" is sent only when nothing is left, new problems are sent while an old one is open, and a
@@ -97,6 +100,8 @@ Nothing in an existing config needs changing.
   change, the page now says the plan is out of date, and Run plan again takes the change in.
 - **Queue's buttons work for every download.** Remove…, Keep, Force import and Grab now refused any download whose id
   has 10 digits, about half of them.
+- **Let the upgrade search replace…** says "Turn this on first", with a link to its switch, while that switch is off. It
+  used to ask its question with no button to answer it. Long release names wrap, so the table fits.
 - **To fix's bar says which ticked rows a button takes.** A button none of the ticked rows can use is off and says
   why. One that only some can use says "2 of the 5 ticked". With script off, the bar prints how many rows each button
   takes.

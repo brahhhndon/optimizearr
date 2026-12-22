@@ -800,6 +800,57 @@ def _profile_gaps(cli):
     return out
 
 
+ORIGIN_READS_MAX = 150        # titles whose own history one library's upgrade report may read, for old_origin
+
+
+def old_origin(evs, imp, old, app, key):
+    """1.1.3: the import event the file `old` (its "deleted: upgrade" record) came from, out of one title's history
+    `evs`: the newest import before `imp` (the import that replaced it), as long as nothing says that file was another
+    one: no delete in between but `old` itself, and the same size when both are known. None when it can't be told"""
+    imp_t = ("downloadFolderImported", 3)
+    del_t = ("movieFileDeleted", 6) if app == "radarr" else ("episodeFileDeleted", 5)
+    idk = "movieId" if app == "radarr" else "episodeId"
+    when = lambda e: str(e.get("date") or "")                                   # noqa: E731
+    mine = [e for e in evs or [] if isinstance(e, dict) and e.get(idk) == key and when(e)]
+    before = [e for e in mine if e.get("eventType") in imp_t and when(e) < when(imp)
+              and (not imp.get("downloadId") or e.get("downloadId") != imp.get("downloadId"))]
+    if not old or not before:
+        return None
+    src = max(before, key=when)
+    if any(e.get("eventType") in del_t and when(src) < when(e) < when(imp) and
+           (when(e), e.get("sourceTitle")) != (when(old), old.get("sourceTitle")) for e in mine):
+        return None
+    a, b = _size(src), _size(old)
+    if a and b and abs(a - b) > max(a, b) * 0.01:
+        return None                      # changed on disk since, or another file
+    return src if str(src.get("sourceTitle") or "").strip() else None
+
+
+def _old_from_release(row, evs, imp, old, app, key, history, ranks, scorer):
+    """1.1.3: a replaced file whose name lost its encoder scores as another group: "(... Tigole) [QxR]" renamed to
+    "...-QxR.mkv" read as x265 QxR, and a real upgrade was called worse. The arr itself judged the file by the release
+    it came from. So before a drop is believed, that release is looked up (this window's events, else the title's own
+    history: history()) and scored by the scorer of the pair. Taken only when it scores lower than the name did: it can
+    clear a false drop, never make one up. Sets old_release, or old_by_name when the history doesn't know the file"""
+    ot = row.get("old") or ""
+    if any(re.search(rf"-{lab}(?:\.\w+)?\Z", ot) for lab in LABEL_GROUPS):
+        return                           # a label the tool set: the name is what the arr goes by
+    src = old_origin(evs, imp, old, app, key) or old_origin(history(), imp, old, app, key)
+    if src is None:
+        row["old_by_name"] = True
+        return
+    rel = str(src["sourceTitle"])
+    got = _arr_score(src, ranks) if row.get("by") == "arr" else scorer(rel, filename=ot, size=row.get("old_size"))
+    if not got or got[0] >= row["old_score"]:
+        return
+    row["old_release"] = rel
+    row["old_score"], row["old_tier"] = got[0], got[1] or "(no rank)"
+    old_f = _arr_formats(src) if row.get("by") == "arr" else None
+    if old_f is not None:
+        row["gained"] = sorted(set(row.get("formats") or []) - set(old_f))[:8]
+        row["lost"] = sorted(set(old_f) - set(row.get("formats") or []))[:8]
+
+
 def chain_fixed(chain):
     """True when a later import put right what a downgrade (or an x265 file replaced by x264) did: the newest import
     is no downgrade itself and scores at least what the file before the first such step scored (1.1.2, 69)"""
@@ -848,6 +899,18 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
         if key(r) is not None:
             by[key(r)].append(r)
     rows, items = [], []
+    title_hist = {}                      # item id -> its own history rows (old_origin), each read once
+
+    def own_history(item):
+        if item not in title_hist:
+            if not _plain_int(item) or len(title_hist) >= ORIGIN_READS_MAX:
+                return []
+            try:
+                h = _title_history_rows(cli, app, item)
+            except Exception:            # noqa: BLE001  the row then says its score is from the file name
+                h = []
+            title_hist[item] = h if isinstance(h, list) else []
+        return title_hist[item]
     for k, evs in by.items():
         imps = [e for e in evs if e.get("eventType") in imp_types]
         if not imps:
@@ -909,6 +972,8 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
             g_sc = grabs.get(str(e.get("downloadId") or "")) if e.get("downloadId") else None
             if isinstance(g_sc, int) and not isinstance(g_sc, bool):
                 row["grab_score"] = g_sc        # what the arr scored the release when it grabbed it (1.1.2, 70)
+            if ot and old and "old_score" in row and row["score"] < row["old_score"]:
+                _old_from_release(row, evs, e, old, app, k, lambda: own_history(row["item"]), ranks, scorer)
             if "old_score" in row:
                 row["change"] = "up" if row["score"] > row["old_score"] else "down" \
                     if row["score"] < row["old_score"] else "same"
@@ -945,8 +1010,9 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
                           "season": None if app == "radarr" else ep.get("seasonNumber"),
                           "chain": [{x: c.get(x) for x in ("date", "release", "score", "tier", "change", "old",
                                                             "old_score", "old_tier", "by", "grab_score", "small_drop",
-                                                            "old_size")
-                                     if x not in ("grab_score", "small_drop", "old_size") or x in c}
+                                                            "old_size", "old_release", "old_by_name")
+                                     if x not in ("grab_score", "small_drop", "old_size", "old_release",
+                                                  "old_by_name") or x in c}
                                     for c in chain]})
     return rows, items
 
@@ -1096,7 +1162,9 @@ def flagged_old_now_score(b, R, cfs, app, chain, res, profile):
         over["size_gib"] = osz / 1024 ** 3
     if not _RES_TAG_RX.search(old):
         over["resolution"] = res          # a name with no resolution tag: the title's file now stands in
-    names = evaluate(cfs, old, app, filename=old if ARR_MEDIA_EXT_RX.search(old) else old + ".mkv", **over)
+    # 1.1.3: the release it came from, when its name alone would score it as another group (_old_from_release)
+    names = evaluate(cfs, str(c.get("old_release") or old), app,
+                     filename=old if ARR_MEDIA_EXT_RX.search(old) else old + ".mkv", **over)
     c["old_now_score"] = _whatif_score(b, R, names, profile)
 
 

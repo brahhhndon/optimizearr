@@ -2496,8 +2496,9 @@ def render_realow_confirm(p):
         if not g:
             return ""
         if x.get("grab_blocked"):
-            return f"<div class=mut>Came from <span class=nw>{_e(g)}</span>, which {_e(arr_word(x.get('library')))} has blocklisted.</div>"
-        return (f"<div class=warn>Came from <span class=nw>{_e(g)}</span>, still allowed: the upgrade search can grab "
+            return f"<div class=mut>Came from {wrap_name(g)}, which {_e(arr_word(x.get('library')))} has blocklisted.</div>"
+        # 1.1.3: a long release name wraps (held on one line it made the table wider than the page, its rows tall)
+        return (f"<div class=warn>Came from {wrap_name(g)}, still allowed: the upgrade search can grab "
                 "this same release again.</div>")
     trs = "".join(f"<tr><td><b>{_e(x.get('title'))}</b><div class=mut>{_e(x.get('name'))}</div>{grab(x)}</td>"
                   f"<td>{_e(x.get('library'))}</td>"
@@ -2541,7 +2542,10 @@ def render_realow_confirm(p):
                    "setting in your media server or player, or MKVToolNix, fixes it with no download. Nothing in the "
                    "scoring looks at the order of audio tracks, and release names rarely say it, so the new copy may "
                    "have it second too.</div>")
-    head = (f"<h2>Let the upgrade search replace {plural(n, 'file')}?</h2>" if n else
+    # 1.1.3: never a question with no button to answer it: the heading says what is to do first
+    head = ("<h2>Apply the plan first</h2>" if n and plan else
+            f"<h2>Turn this on first ({plural(n, 'file')} can be replaced)</h2>" if n and not on else
+            f"<h2>Let the upgrade search replace {plural(n, 'file')}?</h2>" if n else
             "<h2>Apply the plan first</h2>" if plan else "<h2>Nothing here can be given the low score</h2>")
     leads = " or ".join(v["lead"] for k, v in arrtool.REPLABEL_REASON_TABLE.items() if k in have)
     body = (head + alerts
@@ -2565,6 +2569,8 @@ def render_realow_confirm(p):
     return render_confirm(
         "Let the upgrade search replace", body, REALLOW_POST, {},
         f"Give {plural(n, 'file')} the low score" if go else None, back, danger=True,
+        aside=(None if go or not n else ("/changes#plan", "Open Changes to apply") if plan else
+               ("/settings?tab=rules&open=sub_audit#int-sub_audit", "Open its switch on Settings")),
         check=realow_check(n) if go else None, inputs=inputs,
         does=(f"{'The' if one else 'Each'} file's release group in Radarr/Sonarr becomes the low-scoring label "
               f"{label} (the table shows it), and nothing else now. Later, the upgrade search downloads a new copy "

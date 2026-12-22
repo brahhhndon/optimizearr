@@ -557,6 +557,14 @@ class Confirm(unittest.TestCase):
         self.assertIn("/settings?tab=rules&amp;open=sub_audit", h.replace("&open", "&amp;open"))
         self.assertNotIn(S.REALLOW_UNDERSTOOD, h)
         self.assertNotIn("the low score</button>", h)
+        # 1.1.3: no question without a button: the heading says what is first, and a link beside Back opens it
+        self.assertIn("Turn this on first (1 file can be replaced)", h)
+        self.assertNotIn("replace 1 file?", h)
+        self.assertRegex(h, r"dlg-alt' href='/settings\?tab=rules&amp;open=sub_audit#int-sub_audit'>Open its switch on "
+                            "Settings</a>")
+        self.assertNotIn("dlg-alt", S.render_realow_confirm(self.p()))
+        h = S.render_realow_confirm(self.p(switch_on=False, needs_plan=["radarr"]))
+        self.assertIn("href='/changes#plan'>Open Changes to apply</a>", h)
 
     def test_plan_first(self):
         h = S.render_realow_confirm(self.p(needs_plan=["radarr"], rows=[]))
@@ -567,7 +575,8 @@ class Confirm(unittest.TestCase):
         h = S.render_realow_confirm(self.p(rows=[dict(self.ROW, grab="Made.Up.Dub.FRENCH.x265-MadeUpGrp",
                                                       grab_blocked=False)]))
         self.assertIn("The same release can come back", h)
-        self.assertIn("Made.Up.Dub.FRENCH.x265-MadeUpGrp", h)
+        self.assertIn("Made.Up.Dub.FRENCH.x265-MadeUpGrp", h.replace("<wbr>", "").replace("<span class=nwg>", ""))
+        self.assertNotIn("Came from <span class=nw>", h)                  # a long release name wraps (1.1.3)
         self.assertIn("href='/fix?area=loop'", h)
         self.assertIn("Replaced with worse, or back and forth", h)
         h = S.render_realow_confirm(self.p(rows=[dict(self.ROW, grab="X", grab_blocked=True)]))

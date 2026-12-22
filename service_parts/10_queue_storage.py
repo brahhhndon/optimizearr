@@ -1675,6 +1675,9 @@ def loop_chain_pick(r):
             "now_score": _score_int(r.get("now_score")), "now_file": str(r.get("now_file") or "")[:300],
             # R2-E (S07-02): the replaced copy scored by the same rules as now_score (flagged_old_now_score)
             "old_now_score": _score_int(c.get("old_now_score")),
+            # 1.1.3: the release the replaced file came from, when its name alone scored it as another group; or that
+            # the history doesn't know the file, so its score is from its name
+            "old_release": str(c.get("old_release") or "")[:300], "old_by_name": c.get("old_by_name") is True,
             # 1.1.3 (A-01): when a newer audit found no file for this title any more
             "gone_at": str(r.get("gone_at") or "")[:40]}
 
@@ -1955,6 +1958,11 @@ def loop_scores_fold(pick):
     sc = sc if isinstance(sc, int) and not isinstance(sc, bool) else None
     arr = "Radarr/Sonarr"
     lines = []
+    if pick.get("old_release"):
+        lines.append(f"Before is scored by the release that file came from: {pick['old_release']}.")
+    elif pick.get("old_by_name") is True:
+        lines.append("Before is scored by its file name only: the history doesn't show which release it came from, so "
+                     "it may be too high.")
     o, o_now = pick.get("old_score"), pick.get("old_now_score")
     if _is_int(o) and _is_int(o_now) and o != o_now and _is_int(pick.get("now_score")) and by != "tool":
         # core-5: Before shows this tool's score of the replaced copy today; the one recorded at the time is here
