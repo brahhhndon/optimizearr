@@ -54,6 +54,13 @@ class Normal(Demo):
                             r"( \(about \d+ minutes?, from their last runs\))?\. The jobs that change things never run from here\. Not in "
                             r"it: Poster cache \(it checks nothing; it runs on its schedule or from its Run now\)\.")
         self.assertIn("22 jobs on", t)
+        # live re-check system-3: Settings → Schedule says the same total, and what its folds count besides
+        sch = text(self.page("/settings?tab=schedule"))
+        m = re.search(r"(\d+) of (\d+) jobs on\W+as Tasks counts them", sch)
+        self.assertIsNotNone(m, sch[:400])
+        self.assertEqual(m.group(1), "22")
+        self.assertIn(f"All {m.group(2)}", t)
+        self.assertIn("the upgrade search (on; Tasks gives it its own card) and 3 ticked jobs that wait", sch)
         ra = self.demo.svc.run_all_counts()
         self.assertEqual(ra["not_checks"], ["posters"])
         self.assertEqual(ra["checks"] + len(ra["not_checks"]) + len(self.demo.svc.writers_left()), 22)

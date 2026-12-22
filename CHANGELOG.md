@@ -5,6 +5,9 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Settings → Schedule says Tasks' total** (live re-check system-3): one line above the groups, "22 of 46 jobs on, as
+  Tasks counts them", and what the groups count besides (the upgrade search, ticked jobs that wait for an app), so the
+  two job pages never give two totals.
 - **Apps' To look at column has one shape** (live re-check system-6): every row says its worst finding first, then
   "+N more", its Same fix link and details; a row with two Same fix groups names each link by its check instead of
   two "same fix ↑" links that go to different fixes.
