@@ -745,6 +745,9 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
         {str(g).lower() for g in ((getattr(model, "rank_moves", None) or {}).get("moves") or {})}
     overrides = _override_formats(model, n, R)
     sc_cache, delta_cache = {}, {}
+    # 1.1.3 (O-02): each format's conditions made ready once, not per file (the Estimate's matcher, the same answers as
+    # cf_matches): most of the wait for a plan was this check, and Apply makes it again
+    ready = {id(c): g for cfs in (cfs0, cfs1) for c, (_, g) in zip(cfs, prepare_cfs(cfs))}
 
     def scores(p):
         k = id(p)
@@ -778,10 +781,10 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
                                 else -sc0.get(c.get("id"), 0)) for c in cfs0
                                if c.get("id") not in same or sc0.get(c.get("id"), 0) != sc1.get(c.get("id"), 0)] + \
                 [(c, sc1.get(c.get("id"), 0)) for c in fresh]
-        if sum(d for c, d in delta_cache[pk] if d and cf_matches(c, ctx, app)) >= 0:
+        if sum(d for c, d in delta_cache[pk] if d and _prepared_matches(ready[id(c)], ctx, app)) >= 0:
             continue
-        m0 = {c.get("id") for c in cfs0 if cf_matches(c, ctx, app)}
-        m1 = {i for i in m0 if i in same} | {c.get("id") for c in fresh if cf_matches(c, ctx, app)}
+        m0 = {c.get("id") for c in cfs0 if _prepared_matches(ready[id(c)], ctx, app)}
+        m1 = {i for i in m0 if i in same} | {c.get("id") for c in fresh if _prepared_matches(ready[id(c)], ctx, app)}
         s0, s1 = sum(sc0.get(i, 0) for i in m0), sum(sc1.get(i, 0) for i in m1)
         if s1 >= s0:
             continue

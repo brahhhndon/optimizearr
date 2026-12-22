@@ -2,7 +2,8 @@
 under the planned ones, lists the files that would drop into upgrade targets under FILES DEMOTED, and apply refuses
 such a plan (or one whose check couldn't run: no audit yet) without --confirm-demotions. Run from the tool folder:
     python3 -m unittest discover -s tests -v"""
-import json, os, sys, unittest
+import copy, json, os, re, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -257,6 +258,88 @@ class DemotionMath(unittest.TestCase):
         self.assertEqual(self.run_(2125, 2110, ranks=(2200, 1800), step=100)["demoted"], 0)   # still under a step
         self.assertEqual(self.run_(2085, 2045, ranks=(2200, 1800), step=100)["demoted"], 0)   # was a target already
         self.assertEqual(self.run_(2125, 2085, ranks=(2200, 1800))["demoted"], 0)             # no step: as before
+
+
+class DemotionSpeed(unittest.TestCase):
+    """1.1.3 (O-02): the check prepares each library's formats once. Its lists and digests are exactly the ones the
+    plain matcher (cf_matches) gives: the confirm the owner ticks and Apply's own second check both rest on them"""
+    LIBS = ("radarr", "radarr-disney", "sonarr", "sonarr-cartoons")
+
+    def setUp(self):
+        self.model = T.Model(config_path=os.path.join(HERE, "fixtures", "instances.test.json"),
+                             overlay_path=os.path.join(os.path.dirname(HERE), "config", "overlay.example.json"))
+        with open(os.path.join(HERE, "fixtures.json")) as fh:
+            self.fx = json.load(fh)
+
+    def check(self, lib, old, new, d_scores=None):
+        """file_demotions over every fixture title of lib, from Builder result `old` to `new`; d_scores moves scores"""
+        app, R = self.model.inst(lib)["app"], new
+        old_id = {k: i for i, k in enumerate(old["cfs"], 1)}
+        new_id = {k: old_id.get(k, 1000 + i) for i, k in enumerate(new["cfs"])}
+
+        def prof(r, ids, over=None):
+            sc = dict(r["scores"], **(over or {}))
+            return {"id": 1, "name": "P", "upgradeAllowed": True, "minUpgradeFormatScore": 100,
+                    "cutoffFormatScore": 5200, "formatItems": [{"format": i, "score": sc.get(k) or 0}
+                                                               for k, i in ids.items()]}
+        live = {"cfs": [dict(c, id=old_id[k]) for k, c in old["cfs"].items()], "profiles": [prof(old, old_id)],
+                "items": [{"id": n, "qualityProfileId": 1} for n in range(len(self.fx[app]))]}
+        after = [dict(c, id=new_id[k]) for k, c in new["cfs"].items()]
+        files = []
+        for n, case in enumerate(self.fx[app]):
+            m = re.search(r"-([A-Za-z0-9]+)\Z", case["t"])
+            files.append({"item": n, "title": f"Title {n}", "name": case["t"], "file": case["t"] + ".mkv",
+                          "scene": bool(n % 2), "group": (case.get("ctx") or {}).get("group") or (m.group(1) if m else ""),
+                          "size": (1 + n % 12) * 1024 ** 3, "res": (1080, 720, 2160)[n % 3],
+                          "src": ("bluray", "webdl", "webrip", None)[n % 4]})
+        return T.file_demotions(self.model, lib, app, live, after, [prof(new, new_id, d_scores)], {"moves": []}, R,
+                                files)
+
+    def both(self, *a, **k):
+        """(the check as it is, the same with every format matched the plain way)"""
+        fast = self.check(*a, **k)
+        with mock.patch("arrtool.prepare_cfs", lambda cfs: [(c.get("name"), c) for c in cfs]), \
+                mock.patch("arrtool._prepared_matches", T.cf_matches):
+            slow = self.check(*a, **k)
+        return fast, slow
+
+    def test_same_lists_and_digests_as_the_plain_matcher(self):
+        demoted = 0
+        for lib in self.LIBS:
+            if (self.model.inst(lib) or {}).get("mode") != "tiered":
+                continue
+            old = T.Builder(self.model, lib).build()
+            # a plan that moves scores: every x265 rank 900 lower
+            down = {k: v - 900 for k, v in old["scores"].items() if k.startswith("x265") and isinstance(v, int)}
+            # a plan that changes formats: every second format's first condition is another title pattern
+            new = copy.deepcopy(old)
+            for i, c in enumerate(new["cfs"].values()):
+                if i % 2 and c["specifications"]:
+                    c["specifications"][0] = T.spec("moved", "ReleaseTitleSpecification", r"\bzzzneverzzz\b")
+            for what, args in (("scores", (old, old, down)), ("formats", (old, new)), ("nothing", (old, old))):
+                fast, slow = self.both(lib, *args)
+                self.assertEqual(fast, slow, (lib, what))
+                self.assertEqual(json.dumps(fast, sort_keys=True), json.dumps(slow, sort_keys=True))
+                self.assertGreater(fast["files_checked"], 50)
+                demoted += fast["demoted"]
+                if what == "nothing":
+                    self.assertEqual(fast["demoted"], 0)
+        self.assertGreater(demoted, 20)              # demoting plans are among them
+
+    def test_the_formats_are_prepared_once_not_per_file(self):
+        old = T.Builder(self.model, "radarr").build()
+        down = {k: v - 900 for k, v in old["scores"].items() if k.startswith("x265") and isinstance(v, int)}
+        with mock.patch("arrtool.cf_matches", side_effect=AssertionError("the slow matcher ran")), \
+                mock.patch("arrtool.prepare_cfs", side_effect=T.prepare_cfs) as pc:
+            self.assertGreater(self.check("radarr", old, old, down)["demoted"], 0)
+        self.assertEqual(pc.call_count, 2)           # the live formats and the planned ones
+
+    def test_a_pattern_that_does_not_compile_never_matches_joined_or_not(self):
+        cf = {"id": 1, "name": "A", "specifications": [T.spec("a", "ReleaseTitleSpecification", r"foo)|(?:bar"),
+                                                       T.spec("b", "ReleaseTitleSpecification", r"\bbaz\b")]}
+        for t in ("foo", "bar", "baz", "other"):
+            self.assertEqual("A" in T.evaluate(T.prepare_cfs([cf]), t, "radarr"),
+                             T.cf_matches(cf, T._parse_ctx(t), "radarr"), t)
 
 
 class DemotionSource(unittest.TestCase):
