@@ -1733,19 +1733,46 @@ def apply_lib_cells(lib, est):
     lanes = (est or {}).get("lanes") if isinstance((est or {}).get("lanes"), dict) else {}
     x = lanes.get("x264") if isinstance(lanes.get("x264"), dict) else {}
     c = lanes.get("cf_score") if isinstance(lanes.get("cf_score"), dict) else {}
-    up, space = "", ""
-    if _int(x.get("files")):
-        up = f"{_int(x['files']):,} x264 files → x265"
-        saved = est_saved_words(x.get("est_saved_gb"), x.get("size_gb"))
-        space = saved if saved != "unknown" else ""
-    elif _int(c.get("files")):
-        up = f"{_int(c['files']):,} files below their profile's target score"
-    return ", ".join(fm), pr, ", ".join(ot), up, space
+    up = ", ".join([f"{_int(x.get('files')):,} x264 files → x265"] * bool(_int(x.get("files")))
+                   + [f"{_int(c.get('files')):,} files below their profile's target score"] * bool(_int(c.get("files"))))
+    return ", ".join(fm), pr, ", ".join(ot), up, search_space_words([est])
 
 
-def apply_unusual_note(n, est):
-    """a note (not a block) under a Managed library whose name suggests concerts, music or sports"""
-    if not UNUSUAL_LIB_RX.search(str(n)):
+def search_space_words(ests):
+    """1.1.3 (CHG-4): the space the upgrade search may save or add in these libraries, both ways: x264 files that
+    become x265 (mostly smaller) and files that move to a better release (mostly larger). "" when neither is known.
+    Each side sums the numbers its rows show; when both count, the difference comes first"""
+    gb, size, blind = {"x264": 0.0, "cf_score": 0.0}, {"x264": 0.0, "cf_score": 0.0}, False
+    for est in ests:
+        lanes = (est or {}).get("lanes") if isinstance((est or {}).get("lanes"), dict) else {}
+        for k in gb:
+            ln = lanes.get(k) if isinstance(lanes.get(k), dict) else {}
+            if not _int(ln.get("files")):
+                continue
+            g, s = ln.get("est_saved_gb"), ln.get("size_gb")
+            s = s if isinstance(s, (int, float)) and not isinstance(s, bool) else 0
+            w = est_saved_words(g, s or None)
+            blind = blind or (w == "unknown" and k == "cf_score")
+            if w not in ("unknown", "about the same size"):
+                gb[k] += size_shown(g)
+            size[k] += s
+    a, b = [est_saved_words(gb[k], size[k] or None) if gb[k] else "" for k in ("x264", "cf_score")]
+    a, b = [w if w != "about the same size" else "" for w in (a, b)]
+    if a and b:
+        net = est_saved_words(gb["x264"] + gb["cf_score"], sum(size.values()) or None)
+        return f"{net} in all: {a} from x264 files, {b} from better releases for the others"
+    if a and blind:
+        return f"{a} from x264 files (better releases for the others: size not known)"
+    if a or b:
+        return a or f"{b} from better releases"
+    return "about the same size" if any(size.values()) and not blind else ""
+
+
+def apply_unusual_note(n, est, done=()):
+    """a note (not a block) under a Managed library whose name suggests concerts, music or sports. Only until its
+    first full Apply (done: library-setup.json): then the owner has confirmed it is meant to be Managed (1.1.3,
+    CHG-5). A renamed library is a new one, so the note is back"""
+    if not UNUSUAL_LIB_RX.search(str(n)) or n in (done or ()):
         return ""
     x = ((est or {}).get("lanes") or {}).get("x264") if isinstance((est or {}).get("lanes"), dict) else None
     k = _int((x or {}).get("files"))
@@ -2516,7 +2543,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         ups += bool(cells[3])
         rows.append(f"<tr><td><b>{_e(n)}</b></td>" + "".join(
             f"<td>{_e(c)}</td>" if c else "<td class='mut nil'>–</td>" for c in cells) + "</tr>")
-        note = apply_unusual_note(n, est) if lib.get("mode") == "tiered" else ""
+        note = apply_unusual_note(n, est, cs.get("setup_done")) if lib.get("mode") == "tiered" else ""
         if note:
             n_note += 1
             rows.append(f"<tr class=tnote><td colspan=6>{note}</td></tr>")
@@ -2583,8 +2610,9 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
             out.append("<h3 class=applyhead>What Apply changes</h3>" + table)
         if ups:
             out.append("<p class=mut>Apply changes formats, scores and settings only. The upgrades and the space "
-                       "saved in this table come later, a few a day, once the <a href='/search#sweep'>upgrade search</a> is "
-                       "on.</p>")
+                       "in this table are what the <a href='/search#sweep'>upgrade search</a> does later, a few titles a day"
+                       + (" (it is on)" if cs.get("sweep_on") else " (it is off now)" if cs.get("sweep_on") is False
+                          else "") + ".</p>")
         out.append(unstaged_change_note([str(x.get("instance")) for x in libs if _int(x.get("changes"))],
                                         [e for e in cs.get("edits") or [] if isinstance(e, dict)]
                                         if not plan_out_of_date(cs, pl) else None))
@@ -2654,22 +2682,17 @@ def apply_strip_html(cs, pl, pd, ests, n_warn):
     n = sum(_int(x.get("changes")) for x in libs)
     if not n:
         return ""
-    gb = size = 0.0
-    for x in libs:
-        est = (ests or {}).get(str(x.get("instance")))
-        lane = ((est or {}).get("lanes") or {}).get("x264") if isinstance((est or {}).get("lanes"), dict) else None
-        if isinstance(lane, dict) and _int(lane.get("files")) and isinstance(lane.get("est_saved_gb"), (int, float)) \
-                and not isinstance(lane.get("est_saved_gb"), bool):
-            lsize = lane.get("size_gb") if isinstance(lane.get("size_gb"), (int, float)) else 0
-            # the number the library's own row shows (none when it says "about the same size"), so they add up
-            if est_saved_words(lane["est_saved_gb"], lsize or None) not in ("unknown", "about the same size"):
-                gb += size_shown(lane["est_saved_gb"])
-            size += lsize
-    saved = est_saved_words(gb, size) if gb else "unknown"
-    # the count is the answer right above; the strip adds what it comes to and the button
-    words = (f"Afterwards the upgrade search may make {'this library' if len(libs) == 1 else 'these libraries'} "
-             f"<b>{_e(saved)}</b> over time, a few titles a day." if saved not in ("unknown", "about the same size")
-             else "Apply changes formats, scores and settings only. Nothing is downloaded or deleted.")
+    saved = search_space_words([(ests or {}).get(str(x.get("instance"))) for x in libs])
+    these = "this library" if len(libs) == 1 else "these libraries"
+    if saved in ("", "about the same size"):
+        words = "Apply changes formats, scores and settings only. Nothing is downloaded or deleted."
+    elif all(str(x.get("instance")) in (cs.get("setup_done") or ()) for x in libs):
+        # 1.1.3 (CHG-4): libraries already set up: the search does this with or without this plan
+        words = (f"Apply itself changes no file's size. The upgrade search, with or without this plan, may make {these} "
+                 f"<b>{_e(saved)}</b>, over time, a few titles a day" + (
+                     ", once it is on" if cs.get("sweep_on") is False else "") + ".")
+    else:
+        words = (f"Afterwards the upgrade search may make {these} <b>{_e(saved)}</b>, over time, a few titles a day.")
     form = render_apply_form(cs, pl)
     plain = ("<button class=pri>Apply…</button>" in form and not n_warn and not (pd or {}).get("deletes")
              and not plan_demotions(pd) and "name=ack" not in form)
@@ -2716,7 +2739,10 @@ def plan_demotions_of(plan):
                 causes[str(c)] = {"count": _int(v.get("count")),
                                   "examples": [x for x in v.get("examples") or [] if isinstance(x, dict)][:10]}
         out["instances"][str(n)] = {"demoted": _int(r.get("demoted")), "files_checked": _int(r.get("files_checked")),
-                                    "causes": causes}
+                                    "causes": causes,
+                                    # 1.1.3 (CHG-3): how many of them the upgrade search's guards hold, by guard
+                                    "held": {g: _int(k) for g, k in r["held"].items() if g in arrtool.DEMOTION_HELD_WORDS
+                                             and _int(k) > 0} if isinstance(r.get("held"), dict) else {}}
     return out
 
 
@@ -2728,8 +2754,29 @@ def plan_demotions(pd):
 
 
 def demotion_rank_words(name):
-    """a rank format's name without its list of groups: "x265 Tier 6 (Tigole, DarQ, …)" -> "x265 Tier 6" """
-    return re.sub(r"\s*\([^()]*\)\Z", "", str(name or "")) or "?"
+    """a rank format's name without its list of groups: "x265 Tier 6 (Tigole, DarQ, …)" -> "x265 Tier 6" (a score at
+    its end stays: "LQ, blocked (-10,000)")"""
+    return re.sub(r"\s*\((?!-?[\d,]+\)\Z)[^()]*\)\Z", "", str(name or "")) or "?"
+
+
+def demotions_follow_html(dm):
+    """1.1.3 (CHG-3): what may replace the demoted files, by who holds them: the upgrade search leaves a file its guards
+    hold, Radarr's and Sonarr's own RSS has no such guard"""
+    total, by = _int(dm.get("total")), collections.Counter()
+    for r in (dm.get("instances") or {}).values():
+        by.update(r.get("held") or {})
+    held = sum(by.values())
+    arr = "<p>Radarr's or Sonarr's own RSS has no such guard: it may still replace {} with releases the new scores rank higher.</p>"
+    if not held:
+        return "<p>The upgrade search and RSS may replace them with releases the new scores rank higher.</p>"
+    why = " and ".join(f"{plural(k, 'file')} {arrtool.DEMOTION_HELD_WORDS[g]}" for g, k in by.items())
+    see = "<a href='/fix?area=held'>Held by the upgrade search's guards →</a>"
+    if held >= total:
+        it = "it" if total == 1 else "them"
+        return (f"<p><b>The upgrade search leaves {it} alone:</b> {_e(why)}.</p>" + arr.format(it)
+                + f"<p>To let the search replace {it}, allow it there: {see}</p>")
+    return (f"<p><b>The upgrade search leaves {plural(held, 'file')} of these alone:</b> {_e(why)}. {see}</p>"
+            f"<p>It may replace the other {total - held:,}.</p>" + arr.format("any of them"))
 
 
 def demotion_example_words(x):
@@ -2745,11 +2792,11 @@ def render_demotions(dm, short=False):
     """the plan's FILES DEMOTED, before the Apply whose red confirm asks they were read: one row per example (a
     cause's count on its first). short: the confirm page's copy (one example per cause)"""
     total = _int(dm.get("total"))
-    out = [f"<div class=bad id=demoted><p><b>FILES DEMOTED: {plural(total, 'file')}</b>. Read every line before "
-           "applying.</p>" if total else "<div class=bad id=demoted><p><b>FILES DEMOTED: not checked</b>.</p>"]
+    out = [f"<div class=bad id=demoted><p>⚠ <b>FILES DEMOTED: {plural(total, 'file')}</b>. Read every line before "
+           "applying.</p>" if total else "<div class=bad id=demoted><p>⚠ <b>FILES DEMOTED: not checked</b>.</p>"]
     if total:
-        out.append("<p>After Apply these files score lower and become upgrade targets.</p>"
-                   "<p>The upgrade search and RSS may replace them with releases the new scores rank higher.</p>"
+        out.append("<p>After Apply these files score lower, so more releases count as an upgrade for them.</p>"
+                   + demotions_follow_html(dm) +
                    "<p>Not what you want? Don't apply: keep the titles (Keep), change the score or undo the rank move, "
                    "then run plan again.</p>")
     for u in dm.get("unchecked") or []:
@@ -2770,7 +2817,9 @@ def render_demotions(dm, short=False):
                         if first else "<td></td><td></td><td></td>")
                 tail = (f"<td>{_e(demotion_example_words(x))}</td><td>{_e(demotion_rank_words(x.get('from')))} → "
                         f"{_e(demotion_rank_words(x.get('to')))}</td><td>{_e(x.get('profile'))}, until "
-                        f"{_int(x.get('until')):,}</td>" if x else "<td></td><td></td><td></td>")
+                        f"{_int(x.get('until')):,}" + (f"<div class=mut>{_e(arrtool.DEMOTION_HELD_WORDS[x['held']])}</div>"
+                                                       if x.get("held") in arrtool.DEMOTION_HELD_WORDS else "")
+                        + "</td>" if x else "<td></td><td></td><td></td>")
                 rows.append(f"<tr>{head}{tail}</tr>")
     if rows:
         out.append("<table><tr><th>library</th><th>why</th><th>files</th><th>for example</th><th>rank</th>"
@@ -2781,7 +2830,7 @@ def render_demotions(dm, short=False):
 
 def render_format_deletes(dels):
     """the plan's FORMAT DELETES, every line, before the Apply that asks they were read"""
-    out = [f"<div class=bad><b>FORMAT DELETES: {len(dels)}</b>. Read every line before applying.<p>These formats "
+    out = [f"<div class=bad>⚠ <b>FORMAT DELETES: {len(dels)}</b>. Read every line before applying.<p>These formats "
            "are removed from Radarr/Sonarr because this tool's rank formats replace them. <b>Still scored</b> lists the profiles "
            "that lose their points. <a href='/backups'>Undo an apply</a> puts them back.</p>"
            "<table><tr><th>library</th><th>format</th><th>why</th><th>still scored</th></tr>"]

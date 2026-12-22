@@ -2350,7 +2350,7 @@ PROXY_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Fo
 APPLY_POST = "/changes/apply"
 # 1.1.1 A1: Apply's red confirm when the plan demotes files on disk (its FILES DEMOTED); the service and arrtool
 # (--confirm-demotions) both check it
-DEMOTIONS_TICK = "I read the files demoted: the upgrade search and RSS may replace them"
+DEMOTIONS_TICK = "I read the files demoted: the upgrade search or RSS may replace them"
 CONFIG_POST = "/settings/config"
 CONFIG_FORM_MAX = 16384          # bytes: Settings → Libraries with its profile tick boxes and library rows
 SETTINGS_POSTS = ("/settings/password", "/settings/key", "/settings/remove", "/settings/test", CONFIG_POST,

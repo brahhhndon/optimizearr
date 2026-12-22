@@ -708,8 +708,9 @@ Settings' Save buttons are off, with links to review or discard them.
    the upgrade search may upgrade and the space it may save, from the estimate; which profiles get Upgrades
    Allowed); one line under it names the managed libraries where nothing changes. With more than 3 libraries the
    table is folded under **What Apply changes, library by library (N)** (open when it holds a ⚠ note). When nothing
-   changes anywhere there is no table. A Managed library whose name suggests concerts, music or sports gets a ⚠ note under its row,
-   and the estimate's warnings are ⚠ lines. Then **Formats of yours this tool takes over**: formats already in the
+   changes anywhere there is no table. A Managed library whose name suggests concerts, music or sports gets a ⚠ note under its row
+   until its first full Apply, and the estimate's warnings are ⚠ lines. The space counts both ways: x264 files that get
+   smaller and files that move to a better, often larger, release. It is what the upgrade search does, not Apply. Then **Formats of yours this tool takes over**: formats already in the
    library that match one of the tool's own, each as "Yours: X → becomes the tool's Y" with how they differ (only
    the name's capital letters, the same conditions, or which conditions differ) and a recommendation: **Let the tool take it over**
    is recommended (it is what happens if you press nothing). **Keep mine separate** (`keep_formats`) leaves yours as it is and adds the tool's beside it,
@@ -777,7 +778,8 @@ Apply is the page's only config write to the arrs (the other buttons are the sin
 upgrade search runs, and a plan that deletes formats still carrying a score must be applied from the terminal (the
 page never passes `--confirm-deletes`). A plan with a `FILES DEMOTED` list (files on disk the new scores would turn
 into upgrade targets, or a check that couldn't run) shows the list on Changes, and Apply's confirm turns red with a
-tick box; only with it ticked does the page pass `--confirm-demotions`. `apply` itself still refuses a stale plan, a library that changed since the
+tick box. The list says which files the upgrade search leaves (picked by hand, or scoring lower than when grabbed, in its
+last plan); RSS has no such guard, so they still count and still need the tick; only with it ticked does the page pass `--confirm-demotions`. `apply` itself still refuses a stale plan, a library that changed since the
 plan, a plan edited by hand and Read only libraries. Setup's x264 step opens Changes to apply with one card for
 `require_x264_text` ("From Setup: turn on Require x264 in the name", one **Stage it** that lands on step 2), the other
 forms folded under "Other changes you can stage". Apply's confirm page leads with what you staged, names the formats
@@ -858,7 +860,8 @@ backups, where Optimizearr's own settings are kept.
   a settings save): one line names the weekly Format and profile backup job and Settings → Schedule, and the reason
   sits beside the grayed button once for the whole page.
 - Radarr's and Sonarr's own backups are listed too, checked by the weekly `backup-check` job (off until you turn it on), which
-  opens each arr's newest backup and checks its database.
+  opens each arr's newest backup and checks its database. A folder whose name marks it as archived (`_archive-…`) is
+  named under the table, not checked.
 
 ## Library
 
@@ -1149,7 +1152,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
     (never replaced, just above or just below a rank, the default) works the score out from that library's ladder and
     stages a score override on Changes for one library or all Managed libraries, the same override as Changes → Score
     override; **Prefer legacy files over low ranks** lists what it would stage, then stages it (it only raises a
-    score). The result shows in the block. Read only and Language guards only libraries aren't listed. See
+    score). When the counts show no file on those labels, it says so and offers nothing. The result shows in the block. Read only and Language guards only libraries aren't listed. See
     [tiers.md](tiers.md#moving-a-legacy-label-on-ranks).
   - **Ranks in use:** a saved move this version leaves out (a rank it no longer has, or a move that would leave an
     x265 rank with no group, which 1.0.3 still saved) reads **not used:** with the reason, and keeps **Stage: this
@@ -1220,7 +1223,9 @@ back to the page it was opened from and its library (with a **disk use →** lin
     together before a release could rank above one from a better rank (about 20 on Radarr and 40 on Sonarr with
     1.0.9's scores), how many they use and what is left. **What the room is and which formats use it** lists each
     one with a positive score: your config's `custom_formats`, and formats only in the arr that still score in a
-    scored profile (from the last plan; set to 0 with Stop scoring it on Changes, they stop counting). Past the room it says by how much. The
+    scored profile (from the last plan; set to 0 with Stop scoring it on Changes, they stop counting). Past the room it says by how much, and for each format with no choice yet what Changes
+    advises and how many files Stop scoring would drop under the score where upgrades stop. One you chose to keep is a
+    quiet note, and one whose title pattern names only a few of the library's titles isn't in the total. The
     plan file carries the same numbers per library (`ops.own_room`).
 - **Templates** (`/templates`, a Profiles tab): TRaSH's and Dictionarry's quality-profile templates (from the
   `profile-templates` job, which downloads TRaSH's and Dictionarry's lists from GitHub each run and sends nothing about

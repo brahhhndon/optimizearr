@@ -203,7 +203,7 @@ def whatif_pos_word(t):
 
 
 def whatif_totals(r):
-    tot = {"up": 0, "down": 0, "libs_down": [], "f_up": 0, "f_down": 0, "g_up": 0, "g_down": 0}
+    tot = {"up": 0, "down": 0, "libs_down": [], "f_up": 0, "f_down": 0, "g_up": 0, "g_down": 0, "f_held": 0}
     for n, res in (r.get("instances") or {}).items():
         c = res.get("counts") or {} if isinstance(res, dict) else {}
         up, down = _int(c.get("files_up")) + _int(c.get("grabs_up")), _int(c.get("files_down")) + _int(c.get("grabs_down"))
@@ -211,6 +211,7 @@ def whatif_totals(r):
         tot["down"] += down
         for k in ("f_up", "f_down", "g_up", "g_down"):
             tot[k] += _int(c.get(("files_" if k[0] == "f" else "grabs_") + k[2:]))
+        tot["f_held"] += _int(c.get("files_down_held"))
         if down:
             tot["libs_down"].append(n)
     return tot
@@ -229,8 +230,16 @@ def whatif_lead(r, group, tier):
         return " and ".join(x for x in (plural(tot["f_" + d_], "file") if tot["f_" + d_] else "",
                                         plural(tot["g_" + d_], "recent grab") if tot["g_" + d_] else "") if x)
     if tot["down"] and not tot["up"]:
+        # 1.1.3 (CHG-3): a file a guard holds is never the search's to replace; RSS has no such guard
+        k, held = tot["f_down"], tot["f_held"]
+        them = "it" if k == 1 else "them"
+        then = ("" if not k else
+                f". The upgrade search leaves {them} alone (its guards hold {them}), but RSS may still replace {them}"
+                if held >= k else f". The upgrade search and RSS may replace {them}" + (
+                    f" (the search leaves {held:,} of them alone: its guards hold {'it' if held == 1 else 'them'})"
+                    if held else ""))
         return (f"<p class=pans><b>This move makes {what('down')} score "
-                f"lower</b> (in {_e(', '.join(tot['libs_down']))}): the upgrade search would start replacing them. "
+                f"lower</b> (in {_e(', '.join(tot['libs_down']))}){then}. "
                 "Check the rank before you stage it.</p>")
     if tot["up"] and not tot["down"] and whatif_stacked(r):
         return (f"<p class=pans><b>This move makes {what('up')} score higher, but some only because they would match "

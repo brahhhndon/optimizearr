@@ -701,7 +701,11 @@ def _demotion_ctx(f):
 
 
 def _demotion_label(ids, scores, names):
-    """the formats that give a file its points in one profile, highest first (two at most)"""
+    """the formats that give a file its points in one profile, highest first (two at most). A total under 0: the
+    format that pulls it down, since that one says why (1.1.3, CHG-3): "LQ, blocked (-10,000)" """
+    if sum(scores.get(i, 0) for i in ids) < 0:
+        s, nm = min((scores.get(i, 0), str(names.get(i, "?"))) for i in ids)
+        return f"{nm}, blocked ({s:,})" if s <= BLOCK_SCORE else f"{nm} ({s:,})"
     got = sorted(((scores.get(i, 0), names.get(i, "?")) for i in ids if scores.get(i)), key=lambda x: (-x[0], x[1]))
     return " + ".join(nm for _, nm in got[:2]) or "(no score)"
 
@@ -724,7 +728,45 @@ def _override_formats(model, n, R):
     return {k for k, v in (R.get("scores") or {}).items() if (R0.get("scores") or {}).get(k) != v}
 
 
-def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files):
+# the upgrade search's guards that hold a file whatever its new score: how it was picked, or that it scores lower than
+# when it was grabbed (a demotion only widens that). The others (its until score, a block, a compact group) can change
+DEMOTION_HOLDS = ("handpicked", "drift")
+
+
+def demotion_holds(model):
+    """1.1.3 (CHG-3), read-only: {(library, title id, season or ""): (guard, file names or None)} for what the last
+    upgrade-search plan (sweep-preview.json) held by a guard that is on now and doesn't depend on the new score. {}
+    when there is no such plan: nothing is then said to be held"""
+    try:
+        with open(state_path(model, SWEEP_PREVIEW_FILE), encoding="utf-8") as fh:
+            rows = json.load(fh).get("rows")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    on = sweep_guards_on(model.c.get("sweep") if isinstance(model.c.get("sweep"), dict) else {})
+    out = {}
+    for r in rows if isinstance(rows, list) else ():
+        if not isinstance(r, dict) or r.get("allowed"):
+            continue
+        gs = {h[0] for h in r.get("holds") or () if isinstance(h, list) and h and isinstance(h[0], str)}
+        g = next((x for x in DEMOTION_HOLDS if x in gs and on.get(x)), None)
+        if g:
+            names = r.get("files_names") if isinstance(r.get("files_names"), list) else []
+            out[(r.get("instance"), r.get("id"), r.get("season") if isinstance(r.get("season"), int) else "")] = (
+                g, {str(x) for x in names} if names and r.get("files_n") == len(names) else None)
+    return out
+
+
+def demotion_hold(holds, n, f):
+    """the guard that holds one file of the audit's list (demotion_holds), else None. The list names the held files
+    when they are few: another file in their place isn't held"""
+    se = f.get("season") if isinstance(f.get("season"), int) else ""
+    got = (holds or {}).get((n, f.get("item"), se))
+    if not got or got[1] is not None and str(f.get("file") or "")[:200] not in got[1]:
+        return None
+    return got[0]
+
+
+def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files, holds=None):
     """the files of library n (audit snapshot rows) whose score drops so that they become upgrade targets:
     they were at or over their profile's until score and fall under it, or they fall under a rank score they were at
     or over, or to one upgrade step (the profile's minUpgradeFormatScore) under it from less than that (a release of
@@ -817,14 +859,21 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
         keys.append(f"{item}|{f.get('season')}|{f.get('name')}|{s0}|{s1}|{cause}")
         c = out["causes"].setdefault(cause, {"count": 0, "examples": []})
         c["count"] += 1
+        # 1.1.3 (CHG-3): said, never counted out: the red confirm and the digest stay as they were
+        held = demotion_hold(holds, n, f)
+        if held:
+            by = out.setdefault("held", {})
+            by[held] = by.get(held, 0) + 1
         lab0, lab1 = _demotion_label(m0, sc0, names0), _demotion_label(m1, sc1, names1)
-        ek = (cause, item, f.get("season"), lab0, lab1, s0, s1)
+        ek = (cause, item, f.get("season"), lab0, lab1, s0, s1, held)
         if ek in seen:
             seen[ek]["files"] += 1
         elif len(c["examples"]) < DEMOTION_EXAMPLES:
             ex = {"title": str(f.get("title") or "?"), "year": f.get("year"), "season": f.get("season"),
                   "group": str(f.get("group") or ""), "profile": str(p1.get("name") or ""), "until": until1,
                   "from": lab0, "to": lab1, "score_from": s0, "score_to": s1, "files": 1}
+            if held:
+                ex["held"] = held
             c["examples"].append(ex)
             seen[ek] = ex
     out["digest"] = stable_hash(sorted(keys))
@@ -837,6 +886,7 @@ def demotions_report(model, rows, snap=None, snap_err=""):
     whether apply needs --confirm-demotions. digest: what apply compares with its own check"""
     out = {"snapshot_at": (snap or {}).get("at") if isinstance(snap, dict) else None, "instances": {},
            "unchecked": []}
+    holds = demotion_holds(model) if snap is not None else {}
     for n, (app, live, ops, R, cfs1, profs1) in rows.items():
         if not demotion_ops(ops):
             continue
@@ -848,13 +898,16 @@ def demotions_report(model, rows, snap=None, snap_err=""):
             out["unchecked"].append({"instance": n, "why": f"{n} is not in the last audit ({out['snapshot_at']}): "
                                                            "run audit, then plan again"})
             continue
-        out["instances"][n] = file_demotions(model, n, app, live, cfs1, profs1, ops, R, v["files"])
+        out["instances"][n] = file_demotions(model, n, app, live, cfs1, profs1, ops, R, v["files"], holds)
     out["total"] = sum(r["demoted"] for r in out["instances"].values())
     out["checked"] = not out["unchecked"]
     out["needed"] = bool(out["total"] or out["unchecked"])
     out["digest"] = stable_hash({"unchecked": sorted(u["instance"] for u in out["unchecked"]),
                                  "instances": {n: [r["demoted"], r["digest"]] for n, r in out["instances"].items()}})
     return out
+
+
+DEMOTION_HELD_WORDS = {"handpicked": "picked by hand", "drift": "already scored lower than when grabbed"}
 
 
 def describe_demotions(dem):
@@ -871,8 +924,11 @@ def describe_demotions(dem):
     for n, r in dem.get("instances", {}).items():
         if not r["demoted"]:
             continue
-        L.append(f"  !! {n:30} {r['demoted']} of {r['files_checked']} file(s) would score lower and become upgrade "
-                 "targets")
+        L.append(f"  !! {n:30} {r['demoted']} of {r['files_checked']} file(s) would score lower, so more releases "
+                 "count as an upgrade for them")
+        for g, k in (r.get("held") or {}).items():
+            L.append(f"     {k} of them {DEMOTION_HELD_WORDS[g]}: the upgrade search leaves them, RSS may still replace "
+                     "them")
         for cause in DEMOTION_CAUSES:
             c = r["causes"].get(cause)
             if not c:
@@ -891,7 +947,11 @@ def describe_demotions(dem):
     if dem.get("total") or dem.get("unchecked"):
         if dem.get("snapshot_at"):
             L.append(f"  files as the audit of {dem['snapshot_at']} saw them.")
-        L.append("  The upgrade search and RSS would replace these files with releases that score higher under the "
+        held = sum(sum((r.get("held") or {}).values()) for r in dem["instances"].values())
+        who = ("The upgrade search leaves these files (its guards hold them), but RSS may" if dem.get("total") == held
+               else "The upgrade search (but for the held ones) and RSS may" if held else
+               "The upgrade search and RSS may")
+        L.append(f"  {who} replace these files with releases that score higher under the "
                  "new scores. If that is intended, apply with --confirm-demotions. If not, don't apply: keep the "
                  "titles (overlay Keep), change the score with score_overrides, or undo the rank move, and plan again."
                  if dem.get("total") else

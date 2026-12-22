@@ -2536,6 +2536,10 @@ SWEEP_REPAIRS_WORDS = ("Also repairs and renames recent imports it finds mislabe
 SWEEP_REPAIRS_OFF_WORDS = "Doesn't repair recent imports: that is stopped in the config file."
 REPAIR_IMPORTS_SWEEP_WORDS = ("While the upgrade search is on, it does this too for the imports it finds, even with "
                               "this job off.")
+# 1.1.3 (CHG-6): the job doesn't run by itself while the upgrade search is on (Service.job_spec): what Tasks shows in
+# place of "off · turn on", and what Schedule adds
+REPAIRS_BY_SWEEP = {"does": "done by the upgrade search", "waits": "doesn't run while the upgrade search is on"}
+REPAIR_IMPORTS_WAITS_WORDS = "It doesn't run by itself while the upgrade search is on, so it isn't counted as on."
 # the one undo of a Schedule save, said the same on its plain confirm and its danger confirm
 SCHEDULE_UNDO = ("untick a job on Settings → Schedule and save, or <a href='/settings?tab=general#config-backups'>"
                  "Settings → General → Config backups</a> → Roll back… puts the schedule back as it was before this "

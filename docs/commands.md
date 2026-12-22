@@ -40,7 +40,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `verify` | The config check: the arr's parser, the rules, an empty re-plan | Reads | Tasks and logs: Config check |
 | `drift` | Edits made in the arrs since the last apply | Reads | Tasks and logs: Edits in Radarr or Sonarr |
 | `simulate` | Day-one estimate of upgrades and GB saved | Reads (offline) | Changes to apply → Estimate |
-| `ladder-matches --library NAME --out FILE` | Which formats each of one Managed library's files (from the last audit) matches: the page's own run for the Ladder's file counts | Reads (offline) | Ladder (its file counts) |
+| `ladder-matches --library NAME --out FILE [--plan PLAN]` | Which formats each of one Managed library's files (from the last audit) matches: the page's own run for the Ladder's file counts | Reads (offline) | Ladder (its file counts) |
 | `backup` / `restore DIR` | Snapshot each library's settings / put one back (on the page: Format and profile backup) | `restore` writes | Changes to apply → Undo an apply |
 | `backup-check` | Opens each arr's newest backup and checks its database | Reads | Tasks and logs: Radarr and Sonarr backup check |
 | `arr-settings` | Snapshots each arr's settings and lists what changed (on the page: Radarr and Sonarr settings snapshot) | Reads | Tasks and logs: Arr connections snapshot |
@@ -180,7 +180,8 @@ Each one:
 - `restore DIR --apply --understood`: `--understood` says you read the dry run; without it nothing is restored.
 - `plan` ends with a `FILES DEMOTED` block (1.1.1): the files the last `audit` saw, scored under today's formats and
   scores and under the planned ones; a file that would drop into an upgrade target is listed by library and cause
-  with examples. `apply PLAN --confirm-demotions` is needed when it lists any, or says `NOT CHECKED` (no audit yet:
+  with examples. It says how many the upgrade search's guards hold; those still count, since RSS may replace
+  them. `apply PLAN --confirm-demotions` is needed when it lists any, or says `NOT CHECKED` (no audit yet:
   run `audit`, then plan again). `apply` scores them again and refuses a plan whose list differs from what it finds.
   `apply PLAN --confirm-deletes` is needed when `FORMAT DELETES` has a `!!` line.
 

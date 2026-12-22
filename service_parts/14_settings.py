@@ -4040,8 +4040,10 @@ def _render_config_tab(tab, v, auth):
         def tv(key, saved):
             """a field's value: what was typed (a refused save) or the saved one"""
             return str(typed.get(key, "")) if typed else saved
+        sweep_on = (jobs.get("sweep") or {}).get("enabled") is True
         for n in ["sweep"] + [j for j in JOB_ORDER if j in jobs]:
             spec = jobs.get(n) or {}
+            by_sweep = n == "repair-imports" and sweep_on           # 1.1.3 (CHG-6): as Service.job_spec has it
             on = spec.get("enabled") is True if n == "sweep" else spec.get("enabled") is not False
             ticked = (f"en_{n}" in typed) if typed else on
             ferr = (f"<div class='bad errbox ferr' role=alert>{_e(typed.get('_err'))}</div>"
@@ -4126,6 +4128,8 @@ def _render_config_tab(tab, v, auth):
             elif n in PAUSE_JOB_NEEDS and setup.get(n):
                 extra = (f"<div class=mut>{_e(PAUSE_JOB_SET_UP)}</div><details class=hfold><summary>Config file "
                          f"keys</summary><p class=mut><code>{_e(PAUSE_JOB_KEYS[n])}</code></p></details>")
+            if by_sweep:
+                extra += f"<div class=mut>{_e(REPAIR_IMPORTS_WAITS_WORDS)}</div>"
             if n == "repair-imports":
                 # 7.11: the libraries it renames files in, by name (the ones that aren't read only)
                 libs = [x for x, m in sorted((v.get("modes") or {}).items())
@@ -4177,6 +4181,7 @@ def _render_config_tab(tab, v, auth):
                 f"</div>{extra}</td>"
                 "<td class=when>"
                 f"{cell}</td></tr>{pace_row}")
+            on = on and not by_sweep                # from here on only counts: what runs by itself
             rows[grp + "#on"] = rows.get(grp + "#on", 0) + bool(on)
             if not on:
                 offs.setdefault(grp, []).append(n)       # C18 (1.0.8): named in the group's summary line

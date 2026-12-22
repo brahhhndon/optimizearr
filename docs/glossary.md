@@ -256,7 +256,7 @@ A web server in front of another one (Nginx Proxy Manager, Traefik, Caddy) that 
 
 ## Room for your own formats
 
-On Profiles: how many points your own custom formats may add together in a Managed library (about 20 on Radarr and 40 on Sonarr), which formats use it, and a warning when they go past it. Read only.
+On Profiles: how many points your own custom formats may add together in a Managed library (about 20 on Radarr and 40 on Sonarr), which formats use it, and a warning when they go past it. A format you chose to keep is only noted. One made for a few titles isn't counted. Read only.
 
 ## RSS
 

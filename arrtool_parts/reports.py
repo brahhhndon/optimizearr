@@ -1368,6 +1368,7 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
     if not files and not grabs:
         out["notes"].append("no snapshot yet: it is written by audit (files) and groups-report (grabs); run one first")
     names = sorted(set((files or {}).get("instances", {})) | set((grabs or {}).get("instances", {})))
+    holds = demotion_holds(model)
     for n in names:
         cfg = model.inst(n)
         if not cfg or cfg["mode"] != "tiered" or (library is not None and n != library):
@@ -1397,6 +1398,8 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
                 continue
             if sn != so:                  # a tier label that changes at the same score is listed, not counted down
                 res["counts"]["files_up" if sn > so else "files_down"] += 1
+                if sn < so and demotion_hold(holds, n, f):      # 1.1.3 (CHG-3): the upgrade search leaves it
+                    res["counts"]["files_down_held"] = res["counts"].get("files_down_held", 0) + 1
             if isinstance(until, int) and (so < until) != (sn < until):
                 res["counts"]["files_settled" if sn >= until else "files_unsettled"] += 1
             stack = _stacks(mn, Rn) and not _stacks(mo, Ro)

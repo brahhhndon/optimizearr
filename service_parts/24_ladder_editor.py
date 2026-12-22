@@ -776,7 +776,8 @@ def ladder_view(svc, lib=None, count=False):
     try:
         # Ranks' "Prefer legacy files over low ranks" preset, on the Ladder now that Ranks only reads (1.1.2)
         lg = svc.legacy_view(lib)
-        preset = {"rows": [x for x in lg.get("preset") or () if x[0] == lib], "at": lg.get("preset_at")}
+        preset = {"rows": [x for x in lg.get("preset") or () if x[0] == lib], "at": lg.get("preset_at"),
+                  "cfs": {x["key"]: x["name"] for x in lg.get("labels") or ()}}
     except (arrtool.Abort, OSError, ValueError, KeyError, TypeError):
         preset = {}
     return dict(out, **got, files=ladder_files(svc, lib, count), preset=preset)
@@ -1314,6 +1315,12 @@ def _ladder_preset(v):
     if not at or not rows:
         return ""
     lib = v["library"]
+    # 1.1.3 (CHG-10): with every file counted and none on these labels, staging would do nothing: said, not offered
+    fl, cfs = v.get("files") or {}, pre.get("cfs") or {}
+    counted = fl.get("total") and not (fl.get("now_counting") or fl.get("now_stale") or fl.get("count_error"))
+    if counted and all(cfs.get(k) and not (fl.get("labels") or {}).get(cfs[k]) for _, k, _a, _b in rows):
+        return ("<section class=lpreset id='lpreset'><h2>Prefer legacy files over low ranks</h2><p class=mut>No legacy "
+                "files here, so there is nothing to stage.</p></section>")
     lines = "".join(f"<li>{_e(score_key_word(k))} {_e(fmt_n(a))} → {_e(fmt_n(b))}</li>" for _, k, a, b in rows)
     return (f"<section class=lpreset id='lpreset'><h2>Prefer legacy files over low ranks</h2><p class=mut>Keeps "
             f"LEGACY264, LEGACY264HQ and LEGACY265 files against {_e(at)} and every lower rank: each label that scores "

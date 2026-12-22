@@ -834,7 +834,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # 1.1.2 (R20-02, R20-14, R20-15): where a waiting plan is in the queue, and what the last Apps check
             # said about each library (read from its report: no arr call)
             cs = dict(cs, plan_wait=changes_plan_wait(self.service), lib_health=changes_lib_health(
-                self.service.report("fleet"), allowed_versions(self.service.cfg)))
+                self.service.report("fleet"), allowed_versions(self.service.cfg)), sweep_on=self.service.sweep_job_on(),
+                setup_done=self.service.setup_done())      # 1.1.3 (CHG-4, CHG-5)
             pick = q.get("decision") if q.get("decision") in (ch.get("decisions") or ()) else None
             # the applied card names Setup's next step on its button: read only when that card shows (at the top, or
             # in step 3 under a newer plan)

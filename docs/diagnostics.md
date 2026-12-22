@@ -56,8 +56,10 @@ A `room    WARNING:` block (doctor) or the same `warn` lines (verify) appear whe
 more points than the ladder leaves room for (about 20 on Radarr, 40 on Sonarr), and some of them are formats only in
 the arr (a TRaSH or Recyclarr set still scored in a profile this tool scores). It names the library, the room, the
 total and each format, one a line. Neither `doctor` nor `verify` fails for it, and their exit codes don't change.
-Past the room, a release could rank above one from a better rank. To fix it, lower those formats' scores in the
-arr's profile, or choose **Stop scoring it** on Changes (`zero_formats`). **Profiles** shows the same room per
+Past the room, a release could rank above one from a better rank. For each format with no choice yet it gives the
+advice Changes gives (keep it, or **Stop scoring it**, `zero_formats`) and how many files would fall under the score
+where upgrades stop if you stop scoring it. From 1.1.3 a format you chose to keep is a plain note, not a warning, and one
+whose title pattern names only a few of the library's titles isn't in the total. **Profiles** shows the same room per
 library. Your config's own `custom_formats` past the room already fail `plan` and `verify`.
 
 ### The config review (`doctor --config-review`)

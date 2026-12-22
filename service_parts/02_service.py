@@ -14611,6 +14611,15 @@ class Service:
         """is the upgrade search turned on in the schedule"""
         return self.job_spec("sweep").get("enabled") is True
 
+    def setup_done(self):
+        """1.1.3 (CHG-5): the libraries that had their first full Apply (arrtool's library-setup.json)"""
+        try:
+            with open(os.path.join(self.state_dir, arrtool.SETUP_DONE_FILE), encoding="utf-8") as fh:
+                d = json.load(fh).get("done")
+        except (OSError, ValueError, AttributeError):
+            return []
+        return sorted(str(n) for n in d) if isinstance(d, dict) else []
+
     def import_languages(self):
         """the languages the import check wants (import_check.languages), English when none is set"""
         v = ((self.cfg or {}).get("import_check") or {}).get("languages")
@@ -15861,6 +15870,8 @@ class Service:
         """one job as the page shows it (call with self.lock held)"""
         j = dict({"last": None, "rc": None, "duration": None, "summary": None}, **(self.jobs.get(n) or {}))
         j["enabled"] = self.job_spec(n).get("enabled") is not False
+        if n == "repair-imports" and self.sweep_job_on():      # 1.1.3 (CHG-6): why it is off (job_spec)
+            j["by_sweep"] = "does" if sweep_repairs_on(self.cfg) else "waits"
         j["next"] = iso(self.next.get(n))
         j["queued"] = n in self.queue
         j["running"] = self.running == n

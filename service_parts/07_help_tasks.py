@@ -1534,6 +1534,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
         nxt = ("<span class=mut>once the setup wizard is saved</span>" if is_on and kind == "presetup" else
                next_due_cell(j.get("next"), now, kind) if is_on else
                "<span class=mut>on, waiting for its app</span>" if miss and j.get("enabled") else
+               f"<span class=mut>{REPAIRS_BY_SWEEP[j['by_sweep']]}</span>" if j.get("by_sweep") in REPAIRS_BY_SWEEP else
                f"<span class=mut>off</span> <span class=nw>· <a href='{schedule_href(n)}' "
                f"aria-label='Turn {_e(job_label(n)[0])} on: Settings → Schedule'>turn on →</a></span>")
         act = needs_app_html(miss, JOB_NEEDS.get(n) if len(JOB_NEEDS.get(n) or ()) > 1 else False) if miss else (run_now_cell(n, j) if is_on else "")
