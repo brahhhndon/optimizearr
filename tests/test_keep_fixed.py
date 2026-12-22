@@ -190,9 +190,11 @@ class RejectBlocklisted(KFBase):
         rep = self.run_kf()
         self.assertEqual(self.rad.sent, [])                                   # never fought
         rows = rep["switches"]["reject_blocklisted"]["rows"]
-        self.assertTrue(all(r["state"] == "left" and "someone else" in r["why"] for r in rows))
+        self.assertTrue(all(r["state"] == "left" and "Prowlarr's sync set it back" in r["why"] for r in rows))
         self.assertEqual(rep["switches"]["reject_blocklisted"]["stood_down"], ["rad"])
         self.assertIn("KEEP FIXED STOOD DOWN: Reject Blocklisted Torrent Hashes in rad", self.out)
+        self.assertIn("Turn it on in Prowlarr", self.out)                  # not "off and on again": that would fight it
+        self.assertNotIn("off and on again", self.out)
         # a new indexer in a stood-down library: left alone too
         self.rad.records["/indexer/12"] = AB.indexer(12, "New")
         rep = self.run_kf()
@@ -207,6 +209,17 @@ class RejectBlocklisted(KFBase):
         rep = self.run_kf()
         self.assertIs(self.reject(12), True)
         self.assertIs(self.reject(3), False)
+
+    def test_an_indexer_added_by_hand_is_never_blamed_on_prowlarr(self):
+        for i in (3, 4):
+            self.rad.records[f"/indexer/{i}"] = AB.indexer(i, f"Own {i}")
+        self.run_kf()
+        for i in (3, 4):
+            self.rad.records[f"/indexer/{i}"] = AB.indexer(i, f"Own {i}")
+        rows = self.run_kf()["switches"]["reject_blocklisted"]["rows"]
+        self.assertTrue(all("changed by someone else" in r["why"] for r in rows), rows)
+        self.assertNotIn("Prowlarr", self.out)
+        self.assertIn("off and on again", self.out)
 
     def test_one_revert_does_not_stand_down(self):
         self.run_kf()

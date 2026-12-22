@@ -1266,7 +1266,8 @@ button at all.
   with a tick box, when it turns a fix search on), then runs each through its own button's check or a Settings save;
   the result lists each row's outcome. What you leave unticked (or mark **Don't suggest this again**) is recorded as
   declined in `state/decisions.json` and isn't offered again unless what it depends on changes; a value you set
-  yourself is never "corrected". An applied row shows as applied for a day, until the check behind it runs again.
+  yourself is never "corrected". An applied row shows as applied until the check behind it runs again, a day at most;
+  a fix that check still finds is offered again, not ticked, with who set it back.
   **Check my setup again** reads it all again and shows only what's new since. Status links here while anything is
   open, and the Activity log lists the latest decisions.
 - **Apps** reads top-down: a summary strip whose warnings link to their sections, Radarr and Sonarr (the health table,
@@ -1733,7 +1734,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   its dry run under it (what it would change now, what it leaves alone and why). The two file switches (fake 4K
   labels, no audio in your language) fix the files there now too, oldest found first, at most 25 or 50 a run until
   done; their dry run and red confirm say how many ("6 files now, then new ones as they arrive; at most 25 a run").
-  Apps' Turn it on… and Prefer torrent…, Indexers' Set the suggested priorities… and To fix's 4K HDR and Audio
+  Prowlarr sets Reject Blocklisted Torrent Hashes on its own indexers at every sync, so that switch says to turn it
+  on in Prowlarr, and Apps doesn't offer it for those. Apps' Turn it on… and Prefer torrent…, Indexers' Set the suggested priorities… and To fix's 4K HDR and Audio
   language bulk buttons have a **Keep it fixed** link to their switch.
 - **General:** host names, theme (dark by default; Light or Auto follows the browser; its confirm names only what
   changed, "dark (default) → light"), **Connection** (static or local: each library's url and key, or your Unraid
@@ -1854,7 +1856,8 @@ setting now → after (read from the app just then), changes that one field of t
 client compares every other field with what the app has), reads it back, and is journaled without the record (indexer
 and app records carry keys and cookies). The confirm's table names each row's place in the app (**where in the
 app**), and its button repeats the action (**Set Do not Prefer**, **Disable it**). **Changed from this page** lists
-the last 7 days of them with **Undo…**, which writes the old value back the same way.
+the last 7 days of them with **Undo…**, which writes the old value back the same way. When a newer Apps check finds
+the old value again, the row says so (*Prowlarr's sync set it back*, or *something*) and has no Undo.
 
 **Same fix in several libraries** (at the top of Apps): a fix whose button shows in two or more libraries gets one
 row, the libraries each a tick box (all ticked; Read only ones say so), and **Apply to N libraries…**. Its confirm
@@ -1873,7 +1876,7 @@ library's **Undo…** under Changed from this page, or **Undo all from this pres
 | **Set priority to 50 (lowest)…** (Apps and Indexers) | A slow indexer's priority, to 50 |
 | **Set the suggested priorities (N)…** (Indexers) | Each indexer's priority to the scorecard's suggestion (1..50), at most 20 |
 | **Sync now…** | Prowlarr's Sync App Indexers, for an app that lacks indexers |
-| **Turn it on…** | Reject Blocklisted Torrent Hashes on the arr's torrent indexers |
+| **Turn it on…** | Reject Blocklisted Torrent Hashes on the arr's torrent indexers (on Prowlarr's own, until its next sync: turn it on in Prowlarr) |
 | **Prefer torrent…** (or usenet) | A delay profile whose protocol has no client |
 | **Set Do not Prefer…** | Propers and Repacks |
 | **Set Only for Bulk Season Releases…** | Sonarr's Episode Title Required |

@@ -4860,7 +4860,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
         return (f"<details class=fleetlib id='i-{_e(n)}'{' open' if bad_n or n == open_lib else ''}><summary>{summ}"
                 "</summary>"
                 + _findings_table(fleet_rows("arr", n, frows, r.get("ui"), r.get("app"), libs,
-                                             bool(r.get("read_only"))), back=f"/apps#i-{n}"
+                                             bool(r.get("read_only")), recent), back=f"/apps#i-{n}"
                                   if re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", str(n)) else "/apps") + "</details>")
     def state_tr(r):
         """one library's row: one state (its problems and warnings, the numbers its fold and the summary say), what

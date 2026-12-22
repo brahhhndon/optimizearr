@@ -1213,7 +1213,9 @@ the old value (`--value`), accepted only when it is the before of the newest jou
   Prowlarr syncs. No target: Prowlarr's sync covers every app.
 - `indexer-reject-blocklisted`: `PUT /api/v3/indexer/{id}` in one arr, for each torrent indexer the
   indexer-blocklist finding lists (at most 20), the `rejectBlocklistedTorrentHashesWhileGrabbing` entry of `fields`
-  on (Undo: off, one indexer).
+  on (Undo: off, one indexer). Prowlarr writes its own value of this setting into the indexers it syncs, so on those
+  it holds only until the next sync: the row and the confirm say so and name Prowlarr's own switch (Settings → Apps →
+  the app, Show Advanced). This tool never changes that one.
 - `delay-protocol`: `PUT /api/v3/delayprofile/{id}`, `preferredProtocol` to the protocol that has a client.
 - `mm-propers`: `PUT /api/v3/config/mediamanagement/{id}`, `downloadPropersAndRepacks` = `doNotPrefer`.
 - `mm-episode-title` (Sonarr): `PUT /api/v3/config/mediamanagement/{id}`, `episodeTitleRequired` =
@@ -1265,7 +1267,8 @@ and never `indexer-delete`.
   (`APPS_UNDO_ALL_POST`, **Undo all from this press…**, its own confirm page): for each library of the press, the Undo
   that Changed from this page offers (`fix_recent`: the same act with the old value, only where this press's change is
   still the newest), Reject Blocklisted's indexers of one library in one act (at most 20). A setting changed again
-  since is left and said.
+  since is left and said. Once a newer Apps check finds a setting at its old value again, its Undo goes
+  (`mark_set_back`), and a press with none left has no Undo all.
 - After a press with a change, the Apps check (only reads) is queued, so the box catches up.
 
 ### Recommended setup
@@ -1330,7 +1333,7 @@ Every switch reuses the single fix's own gate, never a wider one, and:
 
 | Switch | What it does | Gate it reuses | Cap a run | Undo |
 |---|---|---|---|---|
-| `keep_fixed.reject_blocklisted` | Torrent indexers with Reject Blocklisted Torrent Hashes While Grabbing off (new ones Prowlarr adds) get it on | `indexer-reject-blocklisted`'s field shape (`Client._fix_write`, `PUT /api/v3/indexer/{id}`, that one `fields` entry), journaled as that fix with `via: keep-fixed` | 50 | Apps → Changed from this page |
+| `keep_fixed.reject_blocklisted` | Torrent indexers with Reject Blocklisted Torrent Hashes While Grabbing off get it on. Prowlarr's sync sets its own indexers back: each is then left alone, and the switch says to turn it on in Prowlarr | `indexer-reject-blocklisted`'s field shape (`Client._fix_write`, `PUT /api/v3/indexer/{id}`, that one `fields` entry), journaled as that fix with `via: keep-fixed` | 50 | Apps → Changed from this page |
 | `keep_fixed.prefer_torrent` | Delay profiles preferring Usenet → torrent, only in a library with no Usenet download client at all and a torrent one on (read again before each write) | `delay-protocol`'s field shape (`PUT /api/v3/delayprofile/{id}`, `preferredProtocol`) | 20 | Apps → Changed from this page |
 | `keep_fixed.date_fix_libraries` | A Plex/Jellyfin/Emby library a Radarr/Sonarr library newly feeds (`media_known_libraries`) is added to that server's `sections` list. Only a list the owner already saved; the ones not ticked when the switch was turned on stay the owner's | the service's own config save (`save_config`: model check, the old file in `state/config-backups/`), journaled in `journals/keep-fixed-*.jsonl` | 10 | untick it on the server card's library list (it then stays off), or Config backups → Roll back |
 | `keep_fixed.indexer_priorities` | Weekly, each Prowlarr indexer's priority moves toward the scorecard's suggestion, at most 5 a week (`KEEP_FIXED_STEP`); one changed in Prowlarr since the scorecard, or since this switch set it, stays | `indexer-priority`'s field shape (`PUT /api/v1/indexer/{id}`, `priority`), journaled as that fix with `via: keep-fixed` | 20 | Apps → Changed from this page |

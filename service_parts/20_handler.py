@@ -3287,7 +3287,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             led, _ = decisions_read(svc.state_dir)
             since = iso(svc.clock() - datetime.timedelta(days=7))
-            presses = [p for p in apps_presses(svc) if str(p.get("end") or "") >= since]
+            presses = apps_presses_open(svc, since)
             return apps_bulk_box(apps_bulk_groups(rep, svc.libs()), led, presses, svc.clock())
         except Exception as e:                     # noqa: BLE001  the rest of Apps still shows
             svc.log("service").write(f"Apps: the Same fix box failed: {arrtool.redact(repr(e))[:200]}\n")

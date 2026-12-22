@@ -2402,10 +2402,13 @@ def render_keep_fixed(v):
         dry = []
         if e.get("note"):
             dry.append(f"<p class=mut>{_e(e['note'])}</p>")
+        synced = k == "reject_blocklisted" and any(arrtool.prowlarr_synced(r.get("name")) for r in rows)
+        if synced:
+            dry.append(f"<p class=warn>{_e(arrtool.PROWLARR_REJECT_FIX)}.</p>")
         if e.get("stood_down"):
             dry.append("<p class=warn>Stopped for " + _e(", ".join(str(x) for x in e["stood_down"])) + ": something "
-                       f"changed its fixes back {arrtool.KEEP_FIXED_REVERTS} times. Turn it off and on again to start "
-                       "again.</p>")
+                       f"changed its fixes back {arrtool.KEEP_FIXED_REVERTS} times."
+                       + ("" if synced else " Turn it off and on again to start again.") + "</p>")
         if rows:
             dry.append("<details class='hmore flat'><summary>Dry run: " + _e(said) + "</summary><table><tr><th>where"
                        "</th><th>what</th><th>now → after</th><th>this run</th></tr>"

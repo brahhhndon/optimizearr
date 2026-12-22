@@ -2861,9 +2861,8 @@ def big_fleet_findings(sd):
         insts[n]["findings"].append(T.finding(
             "warn", "indexer-blocklist", f"Reject Blocklisted Torrent Hashes is off on {len(ix_off)} indexers: "
             f"{', '.join(ix_off)} (a removed release can come straight back under another name)",
-            "Turn on Reject Blocklisted Torrent Hashes While Grabbing in each one: Settings → Indexers → edit "
-            "(Show Advanced). Prowlarr keeps it on when it syncs", names=ix_off,
-            ref={"indexers": [k + 1 for k, x in enumerate(BIG_INDEXERS) if x[1] == "torrent" and x[2]][:20]}))
+            T.reject_blocklisted_fix(True, False), names=ix_off,
+            ref={"prowlarr": "all", "indexers": [k + 1 for k, x in enumerate(BIG_INDEXERS) if x[1] == "torrent" and x[2]][:20]}))
     # V17: a Read only library's profile whose cutoff score its formats can never reach: Apps offers the one-setting
     # fix (Set it to what the formats reach…), as arrtool's fleet check words it
     insts["radarr-docs"]["findings"].append(T.finding(

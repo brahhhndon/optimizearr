@@ -4324,7 +4324,10 @@ class Service:
                 why = "nothing to undo" if do != "stop-checking-undo" else "put back"
             out.append({"at": str(r.get("at") or ""), "what": arrtool.redact(str(r.get("what") or do))[:200],
                         "undo": undo, "why": why, "do": do, "instance": str(fx.get("instance") or "")})
-        return out[:60]
+        try:                         # one a newer Apps check found at its old value again has nothing left to undo
+            return mark_set_back(out[:60], self.report("fleet"), self.libs())
+        except Exception:            # noqa: BLE001  a report that doesn't parse: the rows keep their Undo
+            return out[:60]
 
     def config_backups(self):
         d = os.path.join(self.state_dir, "config-backups")
