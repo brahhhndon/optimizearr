@@ -1393,6 +1393,29 @@ def measured_res(mi, label=0):
         else 480
 
 
+EMPTY_MBPS = 0.05                   # Mbit/s over the title's runtime under which a file with no media info is no video
+_CLIP_NAME_RX = re.compile(r"\b(sample|trailer|featurette|teaser|clip|promo|extra|interview|scene)s?\b", re.I)
+
+
+def empty_file(f, expected_min):
+    """1.1.3 (MEDIA-2): what is wrong with a file that can't be video -> str or None. A file of 0 bytes, whatever its
+    name; or one the arr read no media info from that is far too small for its title's runtime (15 minutes or more). A
+    clip by its name (a sample, an extra, a special) is never judged by its size"""
+    size = f.get("size")
+    if not _plain_int(size) or size < 0:
+        return None
+    if size == 0:
+        return "the file is empty (0 bytes): nothing can play it"
+    name = os.path.basename(str(f.get("relativePath") or f.get("path") or ""))
+    if f.get("mediaInfo") or not expected_min or expected_min < 15 or f.get("seasonNumber") == 0 or \
+            _CLIP_NAME_RX.search(name) or SHORT_ON_PURPOSE.search(name):
+        return None
+    if size * 8 / (expected_min * 60) / 1e6 >= EMPTY_MBPS:
+        return None
+    return (f"the file is only {size / 1e6:.1f} MB for {expected_min} min, and no video could be read in it: it can't be "
+            "the whole thing")
+
+
 def file_problems(f, expected_min, app, season_min=None, season_mbps=None):
     """what looks broken about one file from the arr's own mediaInfo -> [str]. season_min / season_mbps: the typical
     runtime and bitrate of the other episodes in its season (season_typical): an episode is cut short only when it is
@@ -1773,9 +1796,22 @@ def cmd_import_check(model, args):
         for it, f in pairs:
             if since and (f.get("dateAdded") or "") < since:
                 continue
-            if app == "sonarr" and f.get("seasonNumber") == 0:
+            broken = empty_file(f, it.get("runtime") or 0)
+            if broken and f.get("size") and app == "sonarr":
+                # a small file: its episode's own runtime decides when Sonarr has one (a short in a long series)
+                if it.get("id") not in eps_of:
+                    eps_of[it.get("id")] = _safe_get(cli, f"/episode?seriesId={it.get('id')}", []) or []
+                broken = empty_file(f, episode_runtime(eps_of[it.get("id")], f) or it.get("runtime") or 0)
+            if app == "sonarr" and f.get("seasonNumber") == 0 and not broken:
                 continue
             checked += 1
+            if broken:
+                rows.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
+                             "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
+                             "item_id": it.get("id"), "file_id": f.get("id"), "problems": [broken],
+                             "orig": str((it.get("originalLanguage") or {}).get("name") or "")[:40],
+                             "group": str(f.get("releaseGroup") or "").strip()[:100]})
+                continue
             if not f.get("mediaInfo"):
                 no_info += 1
                 continue

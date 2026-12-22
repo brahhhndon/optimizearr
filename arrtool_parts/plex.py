@@ -239,10 +239,9 @@ def unmanaged_rows(found, titles):
         while d and d not in titles and d != os.path.dirname(d):
             d = os.path.dirname(d)
         t = titles.get(d)
-        eps = _episodes_named(path)
-        why = "no-title" if t is None else "second" if (
-            t["files"] if it["kind"] == "movie" else eps and any(eps & _episodes_named(p) for p in t["files"])) \
-            else "not-matched"
+        # 1.1.3 (MEDIA-3): "second" by the Storage check's own rule, so the two never disagree about one file
+        why = "no-title" if t is None else "second" if second_copy_of(
+            path, t["files"], it["kind"] == "movie", t.get("title") or it.get("title"), t.get("year")) else "not-matched"
         r = rows.setdefault((it["section"], it["title"], why), {
             "section": it["section"], "section_key": it["section_key"], "title": it["title"], "why": why,
             "year": it["year"] if it["kind"] == "movie" else it.get("show_year"),
@@ -251,6 +250,19 @@ def unmanaged_rows(found, titles):
         if len(r["files"]) < 50:
             r["files"].append(path)
     return list(rows.values())
+
+
+def version_titles(files, own):
+    """1.1.3 (MEDIA-1): the Radarr titles the files of one media server item belong to (own: {path: title}), one per
+    movie (its TMDB id: the same movie in two libraries is one title) -> ([titles], how many files no title has)"""
+    out, loose = collections.OrderedDict(), 0
+    for f in files:
+        t = own.get(f)
+        if t is None:
+            loose += 1
+        else:
+            out.setdefault(t["tmdb"] or (t["instance"], t["id"]), t)
+    return [{k: t[k] for k in ("instance", "id", "title", "year")} for t in out.values()], loose
 
 
 def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
@@ -262,7 +274,12 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
     plex_roots = [r for s_ in secs for r in s_["roots"]]
     rep = {"at": now().isoformat(timespec="seconds"), "sections": secs, "instances": {}, "missing": [], "stale": [], "unmanaged": [],
            "duplicates": [], "unmatched": [], "watched_lost": [], "durations": {}}
-    arr_files, arr_roots, titles = set(), [], {}
+    try:                                     # the server's own id: the page's Open in Plex needs it (no secret)
+        rep["machine"] = str(pc.get("/identity").get("machineIdentifier") or "")[:80] \
+            if isinstance(pc, PlexClient) else ""
+    except RuntimeError:
+        rep["machine"] = ""
+    arr_files, arr_roots, titles, own = set(), [], {}, {}
     for n, (cli, app, ver) in clients.items():
         if app not in ("radarr", "sonarr"):
             continue
@@ -273,12 +290,15 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
         count = miss = 0
         for item in lib:
             if isinstance(item, dict) and item.get("path"):
-                titles.setdefault(str(item["path"]).rstrip("/"), {"instance": n, "id": item.get("id"), "files": []})
+                titles.setdefault(str(item["path"]).rstrip("/"), {"instance": n, "id": item.get("id"), "files": [],
+                                                                  "title": item.get("title"), "year": item.get("year")})
         for item, f in iter_files(cli, app, lib):
             path = f.get("path") or ""
             if not path:
                 continue
             arr_files.add(path)
+            own[path] = {"instance": n, "id": item.get("id"), "title": item.get("title"), "year": item.get("year"),
+                         "tmdb": item.get("tmdbId")}
             t_ = titles.get(str(item.get("path") or "").rstrip("/"))
             if t_ is not None:
                 t_["files"].append(path)
@@ -296,7 +316,7 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
                 miss += 1
                 if len(rep["missing"]) < 500:
                     rep["missing"].append({"instance": n, "title": item.get("title"), "year": item.get("year"),
-                                           "path": path, "id": item.get("id")})
+                                           "path": path, "id": item.get("id"), "size": f.get("size")})
         # roots: the library's root folders, so the media server cards can say which library feeds each server library
         rep["instances"][n] = {"app": app, "files": count, "missing": miss, "in_plex_roots": bool(covered),
                                "roots": [str(r) for r in roots][:20]}
@@ -323,7 +343,8 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
         total["unmatched"] += it["kind"] == "movie" and (it["guid"].startswith("local://") or "agents.none" in it["guid"]
                                                          or not it["external"])
         if it["kind"] == "movie" and it["versions"] > 1 and len(rep["duplicates"]) < 500:
-            rep["duplicates"].append({"section": it["section"], "title": it["title"], "year": it["year"],
+            has, loose = version_titles(it["files"], own)
+            rep["duplicates"].append({"titles": has[:4], "loose": loose, "section": it["section"], "title": it["title"], "year": it["year"],
                                       "versions": it["versions"], "files": it["files"][:4], "rk": it["rk"],
                                       "section_key": it["section_key"]})
         if it["kind"] == "movie" and (it["guid"].startswith("local://") or "agents.none" in it["guid"]
@@ -331,11 +352,19 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
             rep["unmatched"].append({"section": it["section"], "title": it["title"], "year": it["year"],
                                      "files": it["files"][:2], "rk": it["rk"], "section_key": it["section_key"]})
     watched = sorted({i for it in items if it["viewed"] for i in it.get("ids") or [it["id"]]})
-    now_ids = {i: it for it in items for i in it.get("ids") or [it["id"]]}
+    # 1.1.3 (MEDIA-4): one id can be several items (a 1080p and a 4K library): it is lost only when none of the items
+    # that share it is watched, and one item is one row however many ids it has
+    seen_ids, now_ids, lost = set(watched), {}, set()
+    for it in items:
+        for i in it.get("ids") or [it["id"]]:
+            now_ids.setdefault(i, it)
     for i in prev_watched or []:
         it = now_ids.get(i)
-        total["watched_lost"] += it is not None and not it["viewed"]
-        if it is not None and not it["viewed"] and len(rep["watched_lost"]) < 500:
+        if it is None or it["rk"] in lost or seen_ids & set(it.get("ids") or [it["id"]]):
+            continue
+        lost.add(it["rk"])
+        total["watched_lost"] += 1
+        if len(rep["watched_lost"]) < 500:
             rep["watched_lost"].append({"section": it["section"], "title": it["title"], "episode": it["episode"],
                                         "year": it["year"] if it["kind"] == "movie" else it.get("show_year"),
                                         "rk": it["rk"], "section_key": it["section_key"]})

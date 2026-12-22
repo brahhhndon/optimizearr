@@ -979,6 +979,26 @@ def files_fp(files):
     return hashlib.sha256("|".join(keys).encode()).hexdigest()[:16]
 
 
+def false_language_block(files, prof, item):
+    """1.1.3 (MEDIA-7): the blocked files of a held row carry only "Not original language", yet the audio Radarr/Sonarr
+    measured has the title's original language: -> {"orig", "audio", "stored" (the languages the arr has on the file),
+    "file"} of the first, else None (another block format, or audio that isn't known: no claim). The guard stays"""
+    orig = str(((item or {}).get("originalLanguage") or {}).get("name") or "").strip()
+    if orig not in ISO639_2:
+        return None
+    pscore, out = _profile_scores(prof), None
+    for f in files or []:
+        if not _file_blocked(f, prof, pscore):
+            continue
+        langs = audio_info(f.get("mediaInfo"))["languages"]
+        if {nm for nm, _s in _file_blocks(f, pscore)} != {"Not original language"} or not _lang_hit(langs, _lang_set([orig])):
+            return None
+        out = out or {"orig": orig, "audio": "/".join(langs)[:60],
+                      "stored": [str(x.get("name"))[:40] for x in f.get("languages") or [] if isinstance(x, dict) and x.get("name")][:6],
+                      "file": os.path.basename(str(f.get("relativePath") or f.get("path") or "").replace("\\", "/"))[:200]}
+    return out
+
+
 def hold_rows(rows, note, *args):
     """mark each row hold_reasons holds: r["guard"] and r["guard_why"] (the first; plan_skip reads them), r["holds"]
     (every one), and the files it would replace (files_fp, their names without a folder, their count: the allow's
@@ -992,6 +1012,10 @@ def hold_rows(rows, note, *args):
             r["files_n"] = len(season_files)
             r["files_names"] = [os.path.basename(str(f.get("relativePath") or f.get("path") or "").replace("\\", "/"))
                                 [:200] for f in season_files[:SWEEP_ALLOW_NAMES] if isinstance(f, dict)]
+            lang = false_language_block(season_files, prof, (ctx.get("orig") or {}).get(item_id)) \
+                if any(g == "blocked" for g, _w in hs) else None
+            if lang:
+                r["lang"] = lang
             note((f"season {r['season']}: " if r.get("season") not in ("", None) else "") + f"held: {hs[0][1]}")
     return rows
 
@@ -1024,6 +1048,7 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
     until score, block-scored, hand-picked, scored lower than at its grab, a compact collection) carries "guard" and
     "guard_why": it is listed, never searched (plan_skip)"""
     model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
+    ctx = dict(ctx, orig={it.get("id"): it})      # hold_rows: the title's original language
     note = notes.append if notes is not None else (lambda *_: None)
     lanes, min_gain, sw, tier_names = ctx["lanes"], ctx["min_gain"], ctx["sw"], ctx["tier_names"]
     rows, unsafe = [], 0
@@ -1348,7 +1373,8 @@ def wanted_targets(model, clients, sw, lane, prov=None):
             if app == "radarr":
                 movies = {m["id"]: m for m in recs if isinstance(m, dict) and "id" in m}
             else:                                   # the series each record names (includeSeries)
-                movies = {e.get("seriesId"): {"qualityProfileId": (e.get("series") or {}).get("qualityProfileId")}
+                movies = {e.get("seriesId"): {k: (e.get("series") or {}).get(k) for k in ("qualityProfileId",
+                                                                                                "originalLanguage")}
                           for e in recs if isinstance(e, dict)}
             cutoff_guards(model, n, cli, app, sw, rows[first:], plist, prot, (prov or {}).get(n), season_files, movies)
         if tagged:
@@ -1371,7 +1397,7 @@ def cutoff_guards(model, n, cli, app, sw, rows, plist, prot, index, season_files
     if not prot and model.inst(n).get("mode") == "tiered":
         R = Builder(model, n).build()
         names = {R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)}
-    ctx = {"sw": sw, "prov": index, "compact_names": names}
+    ctx = {"sw": sw, "prov": index, "compact_names": names, "orig": movies}
     if app == "radarr":
         try:
             mfile = movie_files(cli, [r["id"] for r in rows])
@@ -2809,6 +2835,8 @@ def _preview_row(r):
                    files_fp=r.get("files_fp"), files_n=r.get("files_n"), files_names=r.get("files_names"))
     if r.get("allowed"):
         out["allowed"] = list(r["allowed"])
+    if isinstance(r.get("lang"), dict):     # a block the file's own audio contradicts (false_language_block)
+        out["lang"] = r["lang"]
     return out
 
 

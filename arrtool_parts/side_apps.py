@@ -1576,12 +1576,36 @@ def seerr_requests(sc, days, now_ts=None):
 SEERR_MAX_PAGES = 200
 
 
+def request_seasons_state(eps, seasons, now_ts):
+    """1.1.3 (MEDIA-5): where a TV request's seasons stand, from Sonarr's own episode records -> {"have", "missing" (aired,
+    no file), "unmonitored" (still to come, and nothing will grab them), "coming", "next" (the first air date still to
+    come, or "")}; None when a requested season has no episode there (no claim)"""
+    out, dates, seen = {"have": 0, "missing": 0, "unmonitored": 0, "coming": 0, "next": ""}, [], set()
+    for e in eps or []:
+        if not isinstance(e, dict) or e.get("seasonNumber") not in seasons:
+            continue
+        seen.add(e["seasonNumber"])
+        air = _iso_ts(e.get("airDateUtc"))
+        if e.get("hasFile"):
+            out["have"] += 1
+        elif air is not None and air <= now_ts:
+            out["missing"] += 1
+        elif not e.get("monitored"):
+            out["unmonitored"] += 1
+        else:
+            out["coming"] += 1
+            if air is not None:
+                dates.append(air)
+    out["next"] = _day(min(dates)) if dates else ""
+    return out if seen == set(seasons) else None
+
+
 def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
     """one blocker per open Seerr request: Seerr itself (approval, failed send), the arr (not added, not monitored),
     the sweep's view (why-not), the queue, or Plex not showing a file the arr has"""
     now_ts = now_ts or time.time()
     reqs = seerr_requests(sc, days, now_ts)
-    lists, out = {}, []
+    lists, out, cli_of = {}, [], {n: c[0] for n, c in clients.items()}
     for n, (cli, app, ver) in sorted(clients.items()):
         try:
             lists[n] = (app, cli.get("/movie" if app == "radarr" else "/series") or [])
@@ -1646,6 +1670,21 @@ def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
                               "Plex on a schedule)")
             continue
         if app == "sonarr" and row["seasons"]:
+            at = request_seasons_state(_safe_get(cli_of[n], f"/episode?seriesId={it.get('id')}", []), row["seasons"], now_ts)
+            if at and at["coming"] and not at["missing"] and not at["unmonitored"]:
+                when = f"the next one airs {at['next']}" if at["next"] else "the next one has no air date yet"
+                if not at["have"]:
+                    # nothing to find yet, as a film that isn't released yet: a note, not a stuck request
+                    row.update(note="unaired", blocker=f"{n}: no episode has aired yet; " + when)
+                    continue
+                if row["media_status"] == "partially available":
+                    row.update(note="airing", blocker=f"{n} has every episode that has aired; {when}")
+                    continue
+            if at and at["unmonitored"] and not at["missing"]:
+                row["blocker"] = (f"{n}: {plural_n(at['unmonitored'], 'episode')} still to come "
+                                  f"{'is' if at['unmonitored'] == 1 else 'are'} not monitored, so nothing will grab "
+                                  f"{'it' if at['unmonitored'] == 1 else 'them'}")
+                continue
             st = {s.get("seasonNumber"): s.get("statistics") or {} for s in it.get("seasons") or []}
             done = [sn for sn in row["seasons"] if (st.get(sn) or {}).get("episodeFileCount") and
                     (st[sn].get("episodeFileCount") or 0) >= (st[sn].get("episodeCount") or 1)]
