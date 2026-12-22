@@ -2106,11 +2106,14 @@ def why_not_file_only_html(t):
     return "<section class=warn>" + "".join(out) + "</section>"
 
 
-def render_search_caps(caps):
+def render_search_caps(caps, day=None):
     """Upgrade search → Caps: the hourly and daily caps with what they counted, and the build-5 settings (season
-    searches for the cutoff lane, the retry window after release, tag excludes per lane). Read-only."""
+    searches for the cutoff lane, the retry window after release, tag excludes per lane). Read-only. day:
+    sweep_day_counts, so "last 24 h" here is Now's number and not the report's older one (1.1.3, C-03)"""
     if not isinstance(caps, dict):
         return ""
+    if isinstance(day, dict) and isinstance(day.get("lanes"), dict):
+        caps = dict(caps, last_24h=_int(day.get("searches")), last_hour=_int(day.get("hour")))
 
     def cap_row(label, key, used, cap, where, none):
         c = _int(cap)
@@ -2280,12 +2283,43 @@ def search_index(parts):
     return section_index([(f"#{i}", lbl, n, False, False) for i, lbl, n in parts if i], "Upgrade search: sections")
 
 
-def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=None, first=""):
+def sweep_plan_view(d):
+    """state/sweep-preview.json as Upgrade search shows it: {"at", "waiting", "lanes": {kind: (waiting, all)}, "first":
+    [the next titles]}, or None without a plan"""
+    if not isinstance(d, dict) or not isinstance(d.get("eligible"), int) or isinstance(d.get("eligible"), bool):
+        return None
+    ln = d.get("lanes") if isinstance(d.get("lanes"), dict) else {}
+    return {"at": d.get("at"), "waiting": d["eligible"],
+            "lanes": {k: (_int(v.get("waiting")), _int(v.get("total"))) for k, v in ln.items() if isinstance(v, dict)},
+            "first": [r for r in d.get("first") or [] if isinstance(r, dict)][:10]
+            if isinstance(d.get("first"), list) else []}
+
+
+def sweep_next_titles(plan, libs):
+    """the next titles of the last plan, in its own order, folded"""
+    if not plan or not plan["first"]:
+        return ""
+    rows = []
+    for r in plan["first"]:
+        sn = r.get("season")
+        sn = sn if isinstance(sn, int) and not isinstance(sn, bool) else None
+        name = title_words(r.get("title"), None if sn is not None else r.get("year"), sn)
+        rows.append(f"<tr><td>{title_link(name, r.get('instance'), r.get('id'), libs)}</td>"
+                    f"<td>{_e(sweep_lane_words(r.get('lane')))}</td>"
+                    f"<td class=mut>{semi_lines(str(r.get('reason') or '')[:300])}</td></tr>")
+    return (f"<details class=hfold><summary>Next in line ({len(rows)} of {plan['waiting']:,})</summary><table><tr>"
+            "<th>title</th><th>kind</th><th>why</th></tr>" + "".join(rows) + "</table></details>")
+
+
+def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=None, first="", plan=None):
     """/search, the upgrade search's one page: what it is doing now (st: Service.status(): state, progress, the last
     searches, Stop), its safety checks, Why not, then the search-report job's last report (lanes, snoozed titles,
     the give-up list, near misses, Prowlarr's query budget) and the last days per library (activity). Read-only,
     apart from Stop and Snooze / Unsnooze (this tool's own sweep state) and Searched first (first: its section,
     search_first_html; a plain confirm, then a save of sweep.library_priority only)."""
+    # 1.1.3 (C-03): searches of the last 24 h come from one place, the search history (sweep_day_counts)
+    day = (st or {}).get("sweep_day") if isinstance(st, dict) else None
+    day = day if isinstance(day, dict) and isinstance(day.get("lanes"), dict) else None
     top = ""
     # R2 S02-R2-11: #sweep (the sidebar foot's link, Status' and Tasks') lands on the lead sentence when there is one
     summ = search_summary_html(st, activity) if rep else ""
@@ -2316,8 +2350,12 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
            "of a missing title.</p><p class=mut><b>Fix</b> "
            "kinds look for a copy without a problem a report found (wrong language, 4K HDR, broken). Both only "
            "search: nothing is deleted.</p>"
-           "<table><tr><th>kind</th><th>what it looks for</th><th title='Titles each kind searched in the 24 h "
-           "before this search report'>titles searched</th><th>daily limit</th></tr>"]
+           "<table><tr><th>kind</th><th>what it looks for</th>"
+           + ("<th title='Titles this kind has still to search, of all it found, in the last plan'>waiting</th>"
+              if plan and plan["lanes"] else "")
+           + ("<th title='Searches in the 24 h before now'>searched, last 24 h</th>" if day else
+              "<th title='Titles each kind searched in the 24 h before this search report'>titles searched</th>")
+           + "<th>daily limit</th></tr>"]
     lanes_ = rep.get("lanes") or {}
     for k in sorted(lanes_, key=lambda x: (x in SWEEP_FIX_LANES, list(SWEEP_LANE_WORDS).index(x)
                                            if x in SWEEP_LANE_WORDS else 99)):
@@ -2327,9 +2365,14 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
         limit = ("no daily limit" if cap is None else (SWEEP_LANE_OFF if fix else "off") if cap == 0 else _e(cap))
         out.append(f"<tr><td><span title='Config file: sweep.lanes.{_e(k)}'>{_e(sweep_lane_words(k))}</span>"
                    f"<br><span class=mut>{'Fix' if fix else 'Upgrade'}</span></td>"
-                   f"<td class=mut>{_e(SWEEP_LANE_WHAT.get(k, ''))}</td><td>{_e(v.get('today'))}</td>"
+                   f"<td class=mut>{_e(SWEEP_LANE_WHAT.get(k, ''))}</td>"
+                   + (f"<td>{plan['lanes'].get(k, (0, 0))[0]:,} of {plan['lanes'].get(k, (0, 0))[1]:,}</td>"
+                      if plan and plan["lanes"] else "")
+                   + f"<td>{_int(day['lanes'].get(k)) if day else _e(v.get('today'))}</td>"
                    f"<td>{limit}</td></tr>")
-    out.append("</table>" + lanes_count_note(rep, lanes_, st) + "<p class=mut>The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;"
+    out.append("</table>" + ("" if day else lanes_count_note(rep, lanes_, st))
+               + (f"<p class=mut>Waiting is as of the last plan ({when_text(plan['at'])}).</p>" if plan else "")
+               + sweep_next_titles(plan, libs) + "<p class=mut>The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;"
                "open=sweep#job-sweep'>Settings → Schedule</a>, on the upgrade search's row. Each starts off. Give "
                "one a few searches a day to turn it on.</p><p class=mut>The upgrade kinds' limits are set in "
                # V7: the key on hover, not in the sentence
@@ -2341,15 +2384,16 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     out[lanes_at:] = [out[lanes_at].split("<section id=lanes>")[0]
                       + search_fold("<section id=lanes>" + out[lanes_at].split("<section id=lanes>", 1)[1]
                                     + "".join(out[lanes_at + 1:]),
-                                    # live review (library-22): what it counts and from when, never "0
-                                    # searched" beside Now's searches of the last 24 h
-                                    "today's plan, from the search report"
-                                    + (f" {age_words(rep.get('at'))} old" if age_words(rep.get("at")) else "")
-                                    + f": {today_n:,} titles queued in {plural(len(lanes_), 'kind')}")]
+                                    # 1.1.3 (C-03): what waits, from the last plan; past searches are never
+                                    # called queued, and say from when when they are the report's
+                                    f"{plural(plan['waiting'], 'title')} waiting" if plan else
+                                    f"{plural(_int(day.get('searches')), 'search', 'searches')} in the last 24 h"
+                                    if day else f"{plural(today_n, 'title')} searched in the 24 h before the search "
+                                    "report")]
     fxl = rep.get("fix_lanes")
     out.append(search_fold(render_fix_lanes(fxl, libs), "per fix kind" if isinstance(fxl, dict) and fxl else ""))
     cp_ = rep.get("caps") if isinstance(rep.get("caps"), dict) else {}
-    out.append(search_fold(render_search_caps(rep.get("caps")),
+    out.append(search_fold(render_search_caps(rep.get("caps"), day),
                            # the cap, not the report's own count: Now above says the searches of the last 24 h
                            (f"up to {_int(cp_.get('per_day')):,} searches a day" if _int(cp_.get("per_day"))
                             else "no daily cap") if cp_ else ""))

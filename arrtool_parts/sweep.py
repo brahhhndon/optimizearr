@@ -2785,7 +2785,10 @@ def write_sweep_preview(model, plan, preview=False, now_ts=None):
     file path"""
     pv = sweep_preview(plan, sweep_priority(model.c.get("sweep")))
     out = {"schema": 1, "at": utc_from_ts(now_ts or time.time()).strftime("%Y-%m-%dT%H:%M:%SZ"),
-           "preview": bool(preview), "eligible": pv["eligible"], "held": pv["held"], "skipped": pv["skipped"],
+           "preview": bool(preview), "eligible": pv["eligible"],
+           # 1.1.3 (C-03): what waits per kind of search, of the kind's whole list
+           "lanes": {lane: {"waiting": sum(not r.get("skip") for r in rs), "total": len(rs)} for lane, rs in plan.items()},
+           "held": pv["held"], "skipped": pv["skipped"],
            "guards": {g: SWEEP_GUARD_WORDS[g] for g in SWEEP_GUARD_ORDER},
            "first": [_preview_row(r) for r in pv["first"][:SWEEP_PREVIEW_FIRST]],
            "rows": [_preview_row(r) for r in pv["rows"][:SWEEP_PREVIEW_ROWS]],

@@ -259,11 +259,11 @@ class SearchPageSaysWhatItCounts(unittest.TestCase):
                       h)
         self.assertNotIn("Read only libraries", S.search_first_html({"instances": {"radarr": {"app": "radarr"}}}))
 
-    def test_the_kinds_fold_says_it_is_the_plan(self):
-        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "service_parts",
-                                "11_apps.py"), encoding="utf-8").read()
-        self.assertIn("today's plan, from the search report", src)
-        self.assertNotIn("titles searched in {plural(len(lanes_)", src)
+    def test_the_kinds_fold_never_calls_past_searches_the_plan(self):
+        # 1.1.3 (C-03): it said "today's plan … 0 titles queued" for the searches already made
+        h = S.render_search({"at": "2026-12-20T10:00:00", "lanes": {"x264": {"per_day": 5, "today": 3}}})
+        self.assertIn("3 titles searched in the 24 h before the search report", h)
+        self.assertNotIn("titles queued", h)
 
 
 class SpaceHogsFitAt1024(unittest.TestCase):

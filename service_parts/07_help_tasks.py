@@ -2818,9 +2818,10 @@ def recent_searches(state_dir, n=RECENT_SEARCHES_MAX, tail=65536):
 
 
 def sweep_day_counts(state_dir, now):
-    """searches and grabs in the 24 h before now, from the tail of sweep-history.jsonl (bounded read)"""
+    """searches and grabs in the 24 h before now, from the tail of sweep-history.jsonl (bounded read). 1.1.3 (C-03): the
+    one place a page takes that count from; "hour": those of the last hour, "lanes": {kind: searches}"""
     t = now if isinstance(now, datetime.datetime) else local_dt(now)
-    out = {"searches": 0, "grabs": 0}
+    out = {"searches": 0, "grabs": 0, "hour": 0, "lanes": {}}
     if not t:
         return out
     cut = t - datetime.timedelta(days=1)
@@ -2830,6 +2831,8 @@ def sweep_day_counts(state_dir, now):
             break                                     # newest first: the rest are older
         out["searches"] += 1
         out["grabs"] += r["result"] == "grabbed"
+        out["hour"] += at >= t - datetime.timedelta(hours=1)
+        out["lanes"][r["lane"]] = out["lanes"].get(r["lane"], 0) + 1
     return out
 
 

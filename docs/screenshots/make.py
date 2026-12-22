@@ -531,8 +531,14 @@ def write_sweep_preview(sd):
     ]
     wj(os.path.join(sd, T.SWEEP_PREVIEW_FILE), {
         "schema": 1, "at": at(0, 4), "preview": False, "eligible": 22,
+        "lanes": {"x264": {"waiting": 12, "total": 17}, "cf_score": {"waiting": 7, "total": 11},
+                  "missing": {"waiting": 3, "total": 4}},
         "held": {"compact": 1, "handpicked": 1, "drift": 1, "blocked": 1}, "skipped": {},
-        "guards": {g: W[g] for g in T.SWEEP_GUARD_ORDER}, "first": [], "rows": rows, "rows_cut": 0})
+        "guards": {g: W[g] for g in T.SWEEP_GUARD_ORDER}, "first": [
+            {"instance": "radarr", "app": "radarr", "id": 22, "title": "Zodiac", "year": 2007, "season": "",
+             "lane": "cf_score", "gain": 4550, "score": 650, "reason": "scores 650, its profile reaches 5,200"},
+            {"instance": "sonarr", "app": "sonarr", "id": 107, "title": "Dark", "year": 2017, "season": 1,
+             "lane": "x264", "gain": 0, "score": 900, "reason": "x264 files, 6.1 GB an hour"}], "rows": rows, "rows_cut": 0})
 
 
 def write_config_review(sd):
