@@ -2467,13 +2467,13 @@ def make_broken(svc):
 OOS_RADARR = ("radarr", "radarr-anime", "radarr-classics", "radarr-kids")          # Managed: out of step
 OOS_RADARR_DOWN = {"radarr-4k": "<urlopen error [Errno 113] No route to host>",       # read-only, not read
                    "radarr-docs": "HTTP 401 Unauthorized"}
-OOS_SONARR = ("sonarr", "sonarr-anime", "sonarr-daily", "sonarr-docs")              # Managed: out of step
+OOS_SONARR = ("sonarr", "sonarr-anime", "sonarr-daily-news-and-talk", "sonarr-docs")              # Managed: out of step
 OOS_CHANGES = {"radarr": 48, "radarr-anime": 17, "radarr-classics": 29, "radarr-kids": 12, "sonarr": 61,
-               "sonarr-anime": 9, "sonarr-daily": 23, "sonarr-docs": 14}
+               "sonarr-anime": 9, "sonarr-daily-news-and-talk": 23, "sonarr-docs": 14}
 OOS_WRITERS = {"radarr": ["x265 Prof", "x265 SEV", "x264 Tier 1", "LQ (release title)", "Large x264 (other group)"],
                "sonarr": ["x265 Prof", "x265 QxR", "x264 Tier 2"]}
 # the job one library's exact error stopped: the arr's own answer, as long as the arr sends it
-OOS_ERROR = ("STOP: sonarr-daily: GET /api/v3/episodefile?seriesId=3007: HTTP 500 Internal Server Error: "
+OOS_ERROR = ("STOP: sonarr-daily-news-and-talk: GET /api/v3/episodefile?seriesId=3007: HTTP 500 Internal Server Error: "
              '{"message":"database disk image is malformed","description":"System.Data.SQLite.SQLiteException '
              "(0x800007EF): database disk image is malformed\\n   at System.Data.SQLite.SQLite3.Reset(SQLiteStatement "
              "stmt)\\n   at System.Data.SQLite.SQLite3.Step(SQLiteStatement stmt)\\n   at "
@@ -2579,10 +2579,11 @@ BASE_JOB_RESULTS = dict(JOB_RESULTS)
 VARIANT = {"unraid": False, "big": False, "state": "staged", "jellyfin": False}
 BASE_UI = dict(UI)                     # the default five (build() puts these back before each build)
 # name: (app, mode, port) for the libraries --big adds; radarr-4k and sonarr-4k turn read-only there too
+# (sonarr-daily-news-and-talk: a name as long as people's own, so the layout check sees what one does to a column)
 BIG_NEW = {"radarr-docs": ("radarr", "protect", 7880), "radarr-kids": ("radarr", "tiered", 7881),
            "radarr-anime": ("radarr", "tiered", 7882), "radarr-classics": ("radarr", "tiered", 7883),
            "sonarr-kids": ("sonarr", "protect", 8992), "sonarr-docs": ("sonarr", "tiered", 8993),
-           "sonarr-daily": ("sonarr", "tiered", 8994)}
+           "sonarr-daily-news-and-talk": ("sonarr", "tiered", 8994)}
 BIG_READ_ONLY = ("radarr-4k", "radarr-docs", "sonarr-4k", "sonarr-kids")
 BIG_MODES = {}                          # library -> mode, for title_info (filled by big_config)
 BIG_INDEX = {}                          # (library, id) -> the generated title (title, year, id, rt, seasons, eps)
@@ -2605,7 +2606,7 @@ WORDS_B = ["Harbor", "Orchard", "Signal", "Meridian", "Lantern", "Garden", "Vall
 BIG_SIZES = {"radarr": (1370, 3000, None), "radarr-docs": (300, 3000, None), "radarr-kids": (350, 3000, None),
              "radarr-anime": (200, 3000, None), "radarr-classics": (300, 3000, None),
              "sonarr": (190, 3000, (3, 9)), "sonarr-kids": (60, 3000, (2, 8)), "sonarr-docs": (40, 3000, (1, 10)),
-             "sonarr-daily": (12, 3000, (1, 25)), "sonarr-anime": (30, 3000, (1, 24))}
+             "sonarr-daily-news-and-talk": (12, 3000, (1, 25)), "sonarr-anime": (30, 3000, (1, 24))}
 BIG_4K_SHARED = 793                     # radarr titles that also have a 4K copy (radarr-4k), and sonarr-4k's share
 BIG_4K_SHARED_TV = 60
 
@@ -2869,7 +2870,7 @@ def big_fleet_findings(sd):
         "warn", "cutoff-score", "profile 'HD-1080p': cutoff score 9000 is above the 6200 its formats can reach "
         "together, so it never stops upgrading", "Lower Upgrade Until Custom Format Score: Settings → Profiles",
         ref={"profile": 4, "cutoff": 9000, "max": 6200}))
-    for n, free in (("radarr", 61), ("sonarr", 61), ("sonarr-daily", 61)):
+    for n, free in (("radarr", 61), ("sonarr", 61), ("sonarr-daily-news-and-talk", 61)):
         insts[n]["findings"].append(T.finding(
             "warn", "root-free", f"root folder /data/media/{n}/ has {free} GB free: below 100 GB Radarr/Sonarr soon refuses "
             f"imports (minimum free space when importing is {T.mb_words(10000)})",

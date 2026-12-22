@@ -2988,11 +2988,37 @@ STEP_PLAN_WORDS = {"current": "current", "applied": "applied", "stale": "out of 
 
 def step_needs_plan(cs, pl, fresh, show_sum, moved):
     """the step to do now is Run plan: no plan, a failed or out-of-date one, or format choices staged after it (never
-    while a plan or an Apply is running or waiting)"""
+    while a plan or an Apply is running or waiting). 1.1.3 (B5): a plan that was just applied needs none, though the
+    changes it held are staged no more; only an Apply with more to do (part 1 of 2, a library still waiting, a config
+    rolled back since) does"""
     ap = cs.get("apply") or {}
     if pl.get("running") or pl.get("queued") or ap.get("running") or ap.get("queued"):
         return False
+    if fresh == "applied":
+        return apply_part1(ap) or apply_outcome(ap) == "waiting" or isinstance(ap.get("rolled_back"), dict)
     return bool(moved) or fresh in ("stale", "none", "failed") or (not show_sum and plan_out_of_date(cs, pl))
+
+
+def changes_plan_state(cs):
+    """1.1.3 (B5): the one reading of where the staged changes stand, for Changes and the Ladder's Staged box:
+    {"fresh": plan_freshness's word, "moved": only format choices were staged since the plan, "show_sum": What Apply
+    changes shows, "step": "applying", "planning", "plan" (Run plan is the next step), "apply" (a plan waits for
+    Apply) or "" (nothing to do), "n": the changes Apply would make}"""
+    pl, pd, ap = cs.get("plan") or {}, cs.get("plan_details") or {}, cs.get("apply") or {}
+    fresh = plan_freshness(cs, pl)[0]
+    busy = bool(pl.get("running") or pl.get("queued"))
+    a_busy = bool(ap.get("running") or ap.get("queued"))
+    libs = [x for x in pd.get("libraries") or [] if isinstance(x, dict)]
+    # format choices staged after the plan (and nothing else): the summary stays, marked out of date, so the owner
+    # decides every format in place and runs plan once. Not once that plan is applied: they are live, not staged
+    moved = fresh != "applied" and plan_moved_by_formats(cs, pl) and not plan_other_config(cs)
+    show_sum = bool(pl.get("at") and pl.get("rc") == 0 and not busy and fresh != "applied"
+                    and (cs.get("apply_command") or moved) and not pd.get("error") and libs)
+    step = ("applying" if a_busy else "planning" if busy else
+            "plan" if step_needs_plan(cs, pl, fresh, show_sum, moved) else
+            "apply" if show_sum and cs.get("apply_command") and not plan_has_nothing(pd, pl) else "")
+    return {"fresh": fresh, "moved": moved, "show_sum": show_sum, "step": step,
+            "n": sum(_int(x.get("changes")) for x in libs)}
 
 
 def strip_read_first(cs, pl):
@@ -3117,12 +3143,8 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
     # What Apply changes: once a plan can be applied (or re-planned), at the top, with the one Apply… button
     pd0 = cs.get("plan_details") or {}
     busy0 = bool(pl0.get("running") or pl0.get("queued"))
-    # format choices staged after the plan (and nothing else): the summary stays, marked out of date, so the owner
-    # decides every format in place and runs plan once
-    moved = plan_moved_by_formats(cs, pl0) and not plan_other_config(cs)
-    show_sum = bool(pl0.get("at") and pl0.get("rc") == 0 and not busy0 and fresh0 != "applied"
-                    and (cs.get("apply_command") or moved)
-                    and not pd0.get("error") and any(isinstance(x, dict) for x in pd0.get("libraries") or []))
+    ps = changes_plan_state(cs)
+    moved, show_sum = ps["moved"], ps["show_sum"]
     fmt_flash = (fmt_at, flash_html(note, msg)) if fmt_at else None
     # any other good plan that can't be applied now (other staged changes since): the format choices still show
     fmt_alone = (not show_sum and pl0.get("at") and pl0.get("rc") == 0 and not busy0 and fresh0 != "applied"

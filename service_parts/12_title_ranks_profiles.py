@@ -3367,6 +3367,7 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
                + f"<div class=howto><div><p><b>What to do:</b> {fix_advice_html(it.get('fix'))}</p>"
                  f"{fix_steps_html(it.get('steps'), flat=True)}{fix_area_cmd(it.get('area'), it.get('fix'))}</div></div>{files}"
                + fix_cmd_html(it.get("area"), it.get("cmd"))
+               + stage_hint_html(it)
                + f"<div class='acts rvacts'>{fix_actions(it, ov, arrs, back, flat=True)}</div>"
                + f"<div class='acts revnav'>{''.join(nav)}</div></section>")
     # M13: one way back (the link above the card); and where a hidden row is found again

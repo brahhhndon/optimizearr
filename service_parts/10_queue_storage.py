@@ -520,7 +520,8 @@ def _storage_hogs(d, q):
            + _storage_select("show", STORAGE_SHOWS.items(), show, "Show")
            + _storage_select("lib", [("", "All libraries")] + [(x, x) for x in libs_all], lib, "Library")
            + _storage_select("by", STORAGE_BY.items(), by, "Rows")
-           + _storage_select("per", [(k, STORAGE_ALL_LABEL if k == "all" else k) for k in STORAGE_PER], per_key, "Per page")
+           # 1.1.3 (B9): Per page is beside the pager (storage_per_links), so Filter stays on its row's line
+           + (f"<input type=hidden name=per value='{_e(per_key)}'>" if keep["per"] else "")
            + "<button>Filter</button>"
            + (f" <a href='{_e(clear_url('/storage', {'view': 'hogs'}))}'>Clear</a>" if fq or lib else "") + "</form>",
            f"<p class=mut>{storage_count_words(rows, sf['files'], by, count_words_ or plural(0, unit), show)}"
@@ -596,7 +597,7 @@ def _storage_hogs(d, q):
     head_tr = ("<tr>" + sort_th("title", "title", sort, dd, href) + "<th>library</th><th>codec</th>"
                "<th>quality</th>" + sort_th("size", "size", sort, dd, href, "num") +
                # E36: the two numbers' units in their headings (run time in hours; GB for each hour of video)
-               sort_th("run time (h)", "hours", sort, dd, href, "num") +
+               sort_th("hours", "hours", sort, dd, href, "num") +
                sort_th("GB per hour", "gbh", sort, dd, href, "num") +
                sort_th("score (points)", "score", sort, dd, href, "num")
                + ("<th class=act><span class=sr>Actions</span></th>" if with_acts else "")
@@ -636,9 +637,21 @@ def _storage_hogs(d, q):
     tbl = fold_rows(("storage", "hogs", p), head_tr, trs, n=STORAGE_OPEN if per_key == "all" else len(trs),
                     what="files" if by == "file" else unit + "s")
     tbl = tbl.replace("<table>", "<table class=hogs>" if "class=foldt" in tbl else "<table class=hogs data-oa=virt>", 1)
-    out.append("<section>" + pager(lambda n: href(sort, dd, n), p, pages) + tbl
+    out.append("<section>" + storage_per_links(per_key, len(rows), lambda k: page_url(
+        "/storage", **dict(keep, per=k if k != str(STORAGE_PAGE) else None, sort=q.get("sort"), dir=q.get("dir"))),
+        pager(lambda n: href(sort, dd, n), p, pages)) + tbl
                + pager(lambda n: href(sort, dd, n), p, pages) + "</section>")
     return "".join(out)
+
+
+def storage_per_links(cur, n, href, pages=""):
+    """1.1.3 (B9): the line over Space hogs' table: its pages and how many rows one shows (a link each). Only the
+    pages when every row fits the shortest one"""
+    if n <= min(STORAGE_PER.values()):
+        return pages
+    links = " ".join(f"<b aria-current=true>{_e(w)}</b>" if k == cur else f"<a href='{_e(href(k))}'>{_e(w)}</a>"
+                     for k, w in ((k, STORAGE_ALL_LABEL if k == "all" else k) for k in STORAGE_PER))
+    return f"<div class=pgline>{pages}<p class='mut perpg'>Per page: {links}</p></div>"
 
 
 STORAGE_OPEN = 10       # Space hogs: the rows open before Show N more (R2-E)

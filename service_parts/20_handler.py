@@ -3875,6 +3875,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 name = dict((k, n) for k, n, _w in WIZ_PRESETS)[f.get("preset")]
                 na_ = (" " + WIZ_NO_ANIME) if f.get("preset") == "originals" and \
                     not wiz_anime_libs(draft, svc.cfg or {}) else ""
+                na_ += "" if wiz_libs_picked(draft, svc.cfg or {}) else " " + WIZ_STILL_READ_ONLY
                 return to(3, f"Filled in from {name}.{na_} Check each choice and press Next; nothing is saved until "
                              "the last step.")
             if go == "back":
@@ -3897,7 +3898,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     draft = wizard_apply_preset(draft, svc.cfg or {}, pk)
                     svc.wizard_store(dict(state, draft=wizard_clean({"draft": draft})["draft"], step=3, typed=None))
                     name = dict((k, n) for k, n, _w in WIZ_PRESETS)[pk]
-                    return to(3, f"Filled in from {name}, the preset you picked. Check each choice and press Next "
+                    ro_ = "" if wiz_libs_picked(draft, svc.cfg or {}) else " " + WIZ_STILL_READ_ONLY
+                    return to(3, f"Filled in from {name}, the preset you picked.{ro_} Check each choice and press Next "
                                  "again; nothing is saved until the last step.")
                 if i == 2 and _wiz_static(svc.cfg):
                     # each address answers /ping (no key) before step 3, or is said once here; Next again goes on
@@ -3914,8 +3916,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   + plural(len(quiet), "address", "addresses") + " (Next again goes on anyway; a name such as "
                                   "radarr works only on Radarr and Sonarr's Docker network, else use the LAN address): "
                                   + ", ".join(u for _n, u in quiet[:6]) + (" …" if len(quiet) > 6 else ""))
+                said3 = None
+                if i == 3 and f.get("preset") == WIZ_PRESET_KEYS[0] and not draft.get("preset") and \
+                        wiz_presets_offered(svc.cfg or {}) and wiz_first_preset_as_is(draft):
+                    # 1.1.3 (B3): libraries picked, the first preset left ticked: it is what the draft starts from too
+                    draft = wizard_apply_preset(draft, svc.cfg or {}, WIZ_PRESET_KEYS[0])
+                    said3 = f"Step 3 is filled in from {WIZ_PRESETS[0][1]}, with your library picks."
                 svc.wizard_store(dict(state, draft=draft, step=i + 1, typed=None))
-                return to(i + 1)
+                return to(i + 1, said3)
             if go == "save":
                 if svc.pending_edits():
                     raise ValueError("a change is staged on Changes: apply or discard it first, then save here")

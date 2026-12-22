@@ -1015,10 +1015,21 @@ def _org_cut_html(c, lib="", counting=False, now_pending=False):
                                                                          now_pending=now_pending)
 
 
-def staged_run_plan_html(back_words="Changes"):
+def staged_run_plan_html(back_words="Changes", state=None):
     """1.1.2 (R02-8, R13-F3): Run plan right where the change was staged: a plain form posting the existing
     /changes/plan (it only reads Radarr and Sonarr and writes a plan file), landing on Changes' plan step. No script
-    needed, no new route"""
+    needed, no new route. 1.1.3 (B5): state (changes_plan_state) says what is next: the plan running, or done and
+    waiting for Apply (a link to Changes, where Apply… has its own confirm); Run plan only when one is needed"""
+    step, n = (state or {}).get("step"), _int((state or {}).get("n"))
+    if step == "planning":
+        return ("<span class=mut role=status><b>Planning…</b> It only reads Radarr and Sonarr. This page shows the next "
+                "step when it is done.</span>")
+    if step == "applying":
+        return "<span class=mut role=status><b>Applying…</b> <a href='/changes'>Changes shows how far it is →</a></span>"
+    if step == "apply":
+        many = f" ({plural(n, 'change')})" if n else ""
+        return (f"<a class='btn pri' href='/changes'>Review and Apply{many} →</a>"
+                " <span class=mut>The plan is done: read it on Changes, then apply it there.</span>")
     return (f"<form class='inline runplan' method=post action='/changes/plan'><button class=pri>Run plan</button>"
             f"</form> <span class=mut>then read it and Apply on <a href='/changes?at=plan#plan'>{_e(back_words)}</a>."
             "</span>")

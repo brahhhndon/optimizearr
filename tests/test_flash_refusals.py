@@ -245,7 +245,8 @@ class RunNow(unittest.TestCase):
         now = S.datetime.datetime(2026, 12, 12, 14, 5)
         s = SimpleNamespace(queue=[], running=None, run_now_at={"fleet": last} if last else {}, manual=set(),
                             lock=S.threading.Lock(), safe_mode=None, clock=lambda: now,
-                            job_spec=lambda n: {"enabled": enabled}, log=lambda n: SimpleNamespace(write=lambda t: 0))
+                            job_spec=lambda n: {"enabled": enabled}, job_waits_setup=lambda n: False,
+                            log=lambda n: SimpleNamespace(write=lambda t: 0))
         return s
 
     def test_refusals_name_the_job_by_its_label(self):
