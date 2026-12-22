@@ -416,7 +416,18 @@ export function afterUnstage(form, a) {
  * that plan too), and the step strip says what Apply waits for. The page loads itself again with the new plan.
  */
 function holdApply() {
-  for (const f of Array.from(document.querySelectorAll("form.applyform"))) {
+  const forms = Array.from(document.querySelectorAll("form.applyform"));
+  if (!forms.length) {
+    return; // no Apply on the page: its words are already about something else
+  }
+  for (const h of Array.from(document.querySelectorAll("h2.answer"))) {
+    setText(h, "Plan is out of date: a change was unstaged after it.");
+    h.className = "answer warn";
+  }
+  for (const s of Array.from(document.querySelectorAll("div.stepstrip a[href='#plan'] span.mut"))) {
+    setText(s, "out of date");
+  }
+  for (const f of forms) {
     const p = document.createElement("p");
     p.className = "mut";
     setText(p, "Apply waits for a new plan.");
