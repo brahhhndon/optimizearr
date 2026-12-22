@@ -68,5 +68,83 @@ class CutLineSaysTheFilesUnderIt(unittest.TestCase):
         self.assertIn("(the Files under it: 4, by rank in every profile)", h)
 
 
+class PreferencesSummarizesTheLadder(unittest.TestCase):
+    """ranks-9: Preferences showed the whole rank table with Edit on Ladder on all 23 rows"""
+
+    def view(self, **kw):
+        rows = [{"name": f"R{i}", "kind": "rank", "key": f"r{i}", "cf": f"R{i}", "score": 5000 - i * 100}
+                for i in range(1, 6)]
+        rows[1]["place"] = "at the top"
+        return dict({"library": "radarr", "until": 4700, "rows": rows, "gap": 300}, **kw)
+
+    def test_a_summary_and_the_table_folded(self):
+        h = S.prefs_ladder_summary(self.view())
+        self.assertIn("<p class=prefsum><span class=ln>5 ranks, best first: R1, R2, R3 …</span> <span class=ln>1 "
+                      "rank has a place, a score or a rank of yours.</span></p>", h)
+        self.assertIn("<details class='hfold prefall'><summary>Every rank, best first <span class=mut>(5)</span>"
+                      "</summary><table class=prefl>", h)
+        self.assertIn("Edit on Ladder →", h)                                # still the way to each row
+        self.assertIn("<details class='hfold prefall' open>", S.prefs_ladder_summary(self.view(), True))
+        v = self.view()
+        v["rows"][0]["staged"] = "score 5,200"
+        self.assertIn("<details class='hfold prefall' open>", S.prefs_ladder_summary(v))
+        v = self.view()
+        v["rows"][1].pop("place")
+        self.assertIn("Every rank has its default place and score.", S.prefs_ladder_summary(v))
+
+    def test_the_page_uses_it(self):
+        h = S.render_preferences(dict(self.view(), libraries=["radarr"], copies=[]))
+        self.assertIn("<p class=prefsum>", h)
+        self.assertLess(h.index("<p class=prefsum>"), h.index("<table class='cards prefl'>"))
+
+
+class StagedPanelNamesTheStepLeft(unittest.TestCase):
+    """ranks-13: the sidebar said Changes to apply ! (the plan out of date) while the Ladder's panel said only
+    Nothing staged yet"""
+
+    def test_the_badge_words_under_nothing_staged(self):
+        h = S._ladder_staged({"library": "radarr", "edits": [],
+                              "pending_step": "1 step to do: the plan is out of date, so run plan and Apply"})
+        self.assertIn("Nothing staged yet.", h)
+        self.assertIn("<p class=lspend><a href='/changes'>Changes to apply</a>: 1 step to do: the plan is out of "
+                      "date, so run plan and Apply.</p>", h)
+        self.assertNotIn("lspend", S._ladder_staged({"library": "radarr", "edits": []}))
+
+
+class StagedPanelFromTheService(C.ServiceBase):
+    def test_ladder_view_reads_the_badge_only_when_nothing_is_staged(self):
+        svc = self.service({"drift": {"enabled": False}, "verify": {"enabled": False},
+                            "audit": {"enabled": False}, "groups-report": {"enabled": False}})
+        svc.changes_badge = lambda: (1, "warn", "1 step to do: the plan is out of date, so run plan and Apply",
+                                     "/changes")
+        v = S.ladder_view(svc, "radarr")
+        self.assertEqual(v["pending_step"], "1 step to do: the plan is out of date, so run plan and Apply")
+        svc.changes_badge = lambda: None
+        self.assertIsNone(S.ladder_view(svc, "radarr")["pending_step"])
+
+
+class OneTimeFormat(unittest.TestCase):
+    """ranks-18: Preferences' More about this showed a raw 2026-12-21T04:05:28"""
+
+    def test_preferences_and_styles_say_the_audit_time_relative(self):
+        v = dict(PreferencesSummarizesTheLadder.view(None), libraries=["radarr"], copies=[],
+                 files_at="2026-12-21T04:05:28")
+        h = S.render_preferences(v)
+        self.assertNotIn("(2026-12-21T04:05:28)", h)
+        self.assertRegex(h, r"last library audit \(<time title='\d{4}-\d\d-\d\d \d\d:\d\d")
+
+
+class RankSelectIsWideEnough(unittest.TestCase):
+    """ranks-19: the picked rank was cut at 200 px: the forms' field width rule outranked the Ladder's"""
+
+    def test_the_rule_outranks_the_field_width(self):
+        css = S.load_css()
+        rule = ".lmove form.frow .ctl label.lmto>select[name=tier]{width:auto;min-width:200px;max-width:min(30em,100%)}"
+        self.assertIn(rule, css)
+        self.assertIn("<label class=lmto><span class=mut>to</span><select name=tier", S._ladder_move({
+            "library": "radarr", "move": {"tier": "", "tiers": [], "now": None, "group": "NAN0", "libs": ["radarr"],
+                                          "one": None, "groups": []}}))
+
+
 if __name__ == "__main__":
     unittest.main()

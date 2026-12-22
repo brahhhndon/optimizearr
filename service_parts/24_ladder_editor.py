@@ -629,6 +629,13 @@ def ladder_view(svc, lib=None, count=False):
            "moves": [(str(e.get("group")), str(e.get("tier"))) for e in edits if isinstance(e, dict)
                      and e.get("kind") == "move" and e.get("instance") in (None, "", lib) and e.get("group")
                      and e.get("tier") and e.get("tier") != arrtool.RANK_SHIPPED]}
+    if not edits:
+        # recheck (ranks-13): the step Changes' badge names when nothing is staged (None: no step)
+        try:
+            badge = svc.changes_badge()
+        except (arrtool.Abort, OSError, ValueError, KeyError, TypeError):   # the panel only loses its note
+            badge = None
+        out["pending_step"] = badge[2] if badge and len(badge) > 2 else None
     # 1.1.2 (the owner's ask of 2026-12-21): the old tiers copy's conversion, staged or not (None: no copy in use)
     out["conversion"] = svc.conversion_view(edits)
     out["conversion_edit"] = next(((i, edit_digest(e)) for i, e in enumerate(edits)
@@ -1224,9 +1231,14 @@ def _ladder_staged(v):
     lib = v.get("library")
     edits = v.get("edits") or []
     if not edits:
+        # recheck (ranks-13): nothing staged, but Changes still has a step (the plan out of date, a plan not applied,
+        # an update's Apply): the sidebar's badge words, so the "!" there is explained here
+        step = v.get("pending_step")
+        more = (f"<p class=lspend><a href='/changes'>Changes to apply</a>: {_e(str(step).rstrip('.'))}.</p>"
+                if step else "")
         return ("<aside class='lstagedp lsempty' aria-label='Staged changes'><h2>Staged</h2><p class=mut>Nothing staged "
                 "yet. Each move or score you set here waits in this list until you plan and Apply it on Changes.</p>"
-                "</aside>")
+                f"{more}</aside>")
     groups = collections.OrderedDict()
     for x in sorted(edits, key=lambda x: (x[1] != lib, x[1] or "~", x[0])):
         # (index, library, words[, digest]): an older view without the digest still unstages by index
