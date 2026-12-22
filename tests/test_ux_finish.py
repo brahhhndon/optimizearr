@@ -17,7 +17,7 @@ class IntegrationWords(unittest.TestCase):
         off = S._integration_card("bazarr", None, None, None)
         rule = S._integration_card("queue_clean", {"stalled_strikes": 3}, None, None, rule_on=True)
         # a rules block with settings but its writer off says so, not "On"
-        self.assertIn("Set, removals off", S._integration_card("queue_clean", {"stalled_strikes": 3}, None, None,
+        self.assertIn("Removals off · custom rules", S._integration_card("queue_clean", {"stalled_strikes": 3}, None, None,
                                                                rule_on=False))
         # Leaving Soon's pill comes from both of its switches (ls_rule_state)
         self.assertIn("On, deleting off", S._integration_card("leaving_soon", {"grace_days": 9}, None, None,
@@ -25,7 +25,7 @@ class IntegrationWords(unittest.TestCase):
         rule_off = S._integration_card("leaving_soon", None, None, None)
         self.assertIn("pill p-ok'>Configured", on)  # set up in the config; Apps says whether it answers
         self.assertIn("pill p-mut'>Not set up", off)
-        self.assertIn("pill p-ok'>On<", rule)
+        self.assertIn("pill p-ok'>Removals on · custom rules<", rule)
         self.assertIn("pill p-mut'>Off<", rule_off)
         self.assertNotRegex(on + off, r"class='pill[^']*'>Set up<")   # Set up is the button's word, never a pill's
         self.assertIn("iact'>Set up</span>", off)
@@ -101,7 +101,8 @@ class SmallPieces(unittest.TestCase):
         self.assertIn("a.gl{", S.CSS)
 
     def test_sticky_bars(self):
-        self.assertIn("class='bulk inline stick'", S.hide_form("/fix?tab=problems", "/fix", False))
+        # 1.1.2 (batch C): the sticky bar is also the one-line phone bulk bar (bmbar)
+        self.assertIn("class='bulk inline stick bmbar'", S.hide_form("/fix?tab=problems", "/fix", False))
         self.assertIn("form.bulk.stick{position:sticky;bottom:0", S.CSS)
         self.assertIn("form .saverow{position:sticky;bottom:0", S.CSS)
 

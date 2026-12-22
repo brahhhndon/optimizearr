@@ -255,6 +255,32 @@ def resume_target(model, blk, client):
     return conf, server_label(blk, conf, len(confs) > 1)
 
 
+def act_queue_keep(args, cli, app, n, label, jpath, out):
+    """Queue's "Remove from the queue, keep the torrent and its files" (the owner's decision 7, 2026-12-21): the arr
+    forgets one torrent's queue record; the torrent, its files and its seeding stay in the client, nothing is
+    blocklisted and no search starts. Torrents only: the record is read here (and again inside the gate, right before
+    the send) and anything not known to be a torrent is refused. --preview only reads (the confirm page's dry run)."""
+    if not _plain_int(args.queue):
+        die("--queue: Radarr/Sonarr's queue id")
+    q = queue_record(cli, args.queue, app, args.item) or {}
+    if q.get("id") != args.queue or q.get(("movieId" if app == "radarr" else "seriesId")) != args.item:
+        die("that queued download is not for this title any more; check the Queue page again")
+    if q.get("protocol") != "torrent":
+        die(QUEUE_KEEP_NOT_TORRENT)
+    path = (f"/queue/{args.queue}?removeFromClient=false&blocklist=false&skipRedownload=false"
+            "&changeCategory=false")
+    title = str(q.get("title") or "?")[:160]
+    if getattr(args, "preview", False):
+        return out(ok=True, preview={"protocol": "torrent", "release": title, "client": str(
+            q.get("downloadClient") or "")[:100], "sends": f"DELETE {path}"})
+    cli.journal = _ActJournal(jpath, f"Remove from queue, keep the torrent: {label}: {title}",
+                              {"downloadId": str(q.get("downloadId"))[:100]} if q.get("downloadId") else None)
+    cli.queue_keep = path
+    cli.delete(path)
+    return out(ok=True, message=f"{n}: took {q.get('title') or 'the download'} off the queue; the torrent and its "
+                                "files stay in the download client and keep seeding")
+
+
 def cmd_act_send(model, args):
     """one safe command from the page (SAFE_ACTIONS), printed as one JSON line. Libraries must be in the config;
     protect mode is allowed (the client then takes only SAFE_COMMAND_SHAPES, a release grab, and the one item a
@@ -271,7 +297,8 @@ def cmd_act_send(model, args):
     bulk_why = bulk_act_refusal(do, getattr(args, "bulk", None))
     if bulk_why or (getattr(args, "bulk", None) is not None and getattr(args, "preview", False)):
         die(bulk_why or "--bulk: not with --preview")
-    if getattr(args, "bulk", None) is not None and not getattr(args, "understood", False):
+    if getattr(args, "bulk", None) is not None and do not in BULK_ACT_NO_TICK and not getattr(args, "understood",
+                                                                                              False):
         die(BULK_ACT_UNTICKED)
     if getattr(args, "bulk", None) is not None and do not in BULK_REPORT_ONLY_OK:
         report_only_gate(f"act --do={do} --bulk")
@@ -494,12 +521,10 @@ def cmd_act_send(model, args):
         q = queue_record(cli, args.queue, app, args.item) or {}
         if q.get("id") != args.queue or q.get(("movieId" if app == "radarr" else "seriesId")) != args.item:
             die("that queued download is not for this title any more; check the Queue page again")
-        torrent = q.get("protocol") == "torrent"
-        bl = bool(args.blocklist) and torrent
         # cross-seeds: a torrent whose files another torrent shares stays in the client and
         # only the arr's queue record goes; so does one whose client can't be read (fail safe)
-        keep = act_cross_seed_keep(model, found, q, n) if torrent else ""
-        from_client = torrent and not keep
+        torrent, keep, from_client = queue_remove_keep(model, found, q, n)
+        bl = bool(args.blocklist) and torrent
         not_bl = ""
         if bl and keep:
             # blocklisting marks it failed, and the arr's Remove Failed would then delete it from the client
@@ -507,6 +532,9 @@ def cmd_act_send(model, args):
             if rf is not False:
                 bl, not_bl = False, ("; not blocklisted (Radarr/Sonarr's Remove Failed would delete it from the client)"
                                      if rf else "; not blocklisted (the client's Remove Failed setting is unknown)")
+        if from_client and not getattr(args, "understood", False):
+            # 8a (2026-12-21): the red confirm's tick box; the service checks it too. Nothing is journaled or sent
+            die(QUEUE_REMOVE_FILES_UNTICKED)
         cli.journal = _ActJournal(jpath, f"Remove from queue{' + blocklist' if bl else ''}"
                                          f"{' (kept in the client: cross-seeded)' if keep else ''}: {label}: "
                                          f"{str(q.get('title') or '?')[:160]}",
@@ -522,6 +550,8 @@ def cmd_act_send(model, args):
                    message=f"{n}: removed {q.get('title') or 'the download'} from the queue" + (
                        ", blocklisted it and searched again" if bl else "" if torrent else
                        " (the Usenet download stays in SABnzbd: remove it there if you want the space back)") + kept)
+    if do == "queue-keep":
+        return act_queue_keep(args, cli, app, n, label, jpath, out)
     if do == "delete-file":
         if not _plain_int(args.file) or args.after not in ("search", "unmonitor"):
             die("--file: Radarr/Sonarr's file id, and --after search or unmonitor")

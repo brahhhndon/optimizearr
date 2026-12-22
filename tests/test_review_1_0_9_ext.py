@@ -70,7 +70,7 @@ class OrganizeFixes(CH.Base):
         self.live_rank()
         v = self.svc.organizer_view("radarr")
         h = S.render_organizer(v)
-        self.assertIn("href='/tiers/organize?lib=radarr&amp;open=Fav#own-fav'>Edit ↓</a>", h)
+        self.assertIn("href='/ladder?lib=radarr&amp;open=Fav#own-fav'>Edit ↓</a>", h)     # 1.1.2: on the Ladder
         self.assertNotIn("Edit…", h)
         self.assertIn("<details class=fold id='own-fav'>", h)
         self.assertIn("<details class=fold id='own-fav' open>", S.render_organizer(dict(v, open="fav")))
@@ -124,9 +124,9 @@ class OrganizePure(unittest.TestCase):
 
     def test_l9_and_m12_counts_name_what_they_count(self):
         row = S._org_cut_row({"arr": 500, "apply": 500, "read": True, "profiles": ["HD"], "files": 1, "below": 1})
-        self.assertIn("1 of 1 file is below this score cutoff now.", row)
+        self.assertIn("1 of 1 file is below the score where upgrades stop (500) now.", row)
         row = S._org_cut_row({"arr": 500, "apply": 500, "read": True, "profiles": ["HD"], "files": 5, "below": 2})
-        self.assertIn("2 of 5 files are below this score cutoff now.", row)
+        self.assertIn("2 of 5 files are below the score where upgrades stop (500) now.", row)
         self.assertEqual(S._org_files_cell({"files": 1}), "1<span class=fwd> file</span>")
         self.assertEqual(S._org_files_cell({"files": 5, "files_after": 1}), "5 → <b>1</b><span class=fwd> file</span>")
         self.assertNotIn("::after{content:' files'}", S.CSS)
@@ -286,7 +286,7 @@ class SmallFixes(unittest.TestCase):
         self.assertNotIn("1 need setup", re.sub(r"<[^>]+>", " ", h))
 
     def test_l11_changes_names_organize_and_instead_links_point(self):
-        self.assertIn("What if, Organize, TRaSH compare or To fix", S.PAGE_INTRO["Changes"][1])
+        self.assertIn("What if, the Ladder, TRaSH compare or To fix", S.PAGE_INTRO["Changes"][1])
         recs = S.app_recs({"service": {"jobs": {"queue-clean": {"apply": True}}}}, {}, None,
                           {"sonarr-a": {"sections": {"notifications": {"0": {"name": "Cleanuparr"}}}}}, None)
         h = S.rec_card_html(recs["shown"][0])

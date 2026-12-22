@@ -30,7 +30,7 @@ WORDS = "a short phrase of one setting or item (a few values), inside its own li
 
 ALLOWED = {
     "Handler._bulk_rename_post": (1, REFUSAL),
-    "Handler._change_post": (4, FLASH),        # 4: the legacy Up/Down flash says what it staged, as Place does
+    "Handler._change_post": (3, FLASH),        # 3: the legacy Up/Down flash says what it staged, as Place does
     "Handler._fix_bulk_act_post": (1, REFUSAL),
     "Handler._settings_post": (6, FLASH),
     "Service._ctier_edit": (1, REFUSAL),
@@ -55,6 +55,7 @@ ALLOWED = {
     "Service.relabel_apply": (1, FLASH),
     "Service.remuxlabel_apply": (1, FLASH),
     "Service.replabel_apply": (1, FLASH),
+    "Service.replabel_argv": (1, FLASH + " (the refusal's rows left out, by library and why)"),
     "Service.reslabel_apply": (1, FLASH),
     "Service.stage_bulk": (1, REFUSAL),
     "Service.stage_import": (1, REFUSAL),
@@ -88,7 +89,6 @@ ALLOWED = {
     "queue_stop_words": (2, ALERT + " (problem_lines)"),
     "recommend_apply": (1, JOURNAL),
     "render_backup_check": (1, CELL),
-    "render_changes": (1, WORDS),
     "render_format_deletes": (1, CELL),
     "render_plan_summary": (1, CELL),
     "render_profiles": (1, CELL),
@@ -166,7 +166,7 @@ def demo_pages():
     ps = sorted(S.NAV_PAGES - {"/explain"})
     ps += ["/fix?area=" + a for a in S.FIX_AREAS] + ["/fix?tab=suggestions", "/fix?tab=problems"]
     ps += ["/settings?tab=" + t for t, _ in S.SETTINGS_TABS]
-    ps += ["/title?lib=radarr&id=5", "/title?lib=sonarr&id=1", "/media?server=plex", "/tiers/organize?lib=radarr",
+    ps += ["/title?lib=radarr&id=5", "/title?lib=sonarr&id=1", "/media?server=plex", "/ladder?lib=radarr",
            "/wizard", "/why-not?title=Severance&season=1", "/system/about", "/system/tasks", "/system/logs",
            # code review 2 (9): live pages only (bare /why-not moved to Upgrade search, /system/activity is /activity)
            "/activity?kind=overnight"]

@@ -51,7 +51,7 @@ class QueueRows(unittest.TestCase):
     def test_e2_the_row_says_it_plainly_and_keeps_the_arrs_words(self):
         h = S.render_queue(qrep([SAMPLE]), "report only", "cmd", libs=LIBS)
         self.assertIn("Radarr thinks this is a sample clip, but at 5.4\u00a0GB it is probably the whole movie", h)
-        self.assertIn("<div class=mut>Radarr says: Sample</div>", h)
+        self.assertIn("<div class='mut qsaid'>Radarr says: Sample</div>", h)
 
     def test_e2_remove_confirm_says_it_is_probably_fine(self):
         self.assertEqual(S.queue_keep_words(SAMPLE, "radarr"),
@@ -119,9 +119,10 @@ PD = {"libraries": [{"instance": "radarr", "changes": 3, "summary": {"created": 
 class FailedApply(unittest.TestCase):
     def test_f3_plain_words_for_a_write_that_failed(self):
         w = S.apply_failed_words(FAILED, "3 h ago")
+        # 1.1.2 (R20-07): an HTTP 5xx is Radarr's own error: its log first
         self.assertEqual(w[0], "The last Apply failed 3 h ago in radarr: Radarr returned an error (HTTP 500) while "
-                               "saving a format. What was changed before the error is still in Radarr. Check Radarr "
-                               "is running (System → Status), then run plan again and Apply, or put Radarr back with "
+                               "saving a format. What was changed before the error is still in Radarr. Read the log "
+                               "in Radarr (System → Logs), then run plan again and Apply, or put Radarr back with "
                                "Restore… on Undo an apply.")
         self.assertEqual(w[1], FAILED["summary"])
         # a refusal that wrote nothing, a check after a good write, a good Apply: nothing to say first
@@ -264,7 +265,7 @@ class Round26Check(unittest.TestCase):
         row = dict(SAMPLE, detail="Sample (the file is 5.4 GB)")
         h = S.render_queue(qrep([row]), "report only", "cmd", libs=LIBS)
         self.assertIn("it is probably the whole movie", h)
-        self.assertIn("<div class=mut>Radarr says: Sample</div>", h)
+        self.assertIn("<div class='mut qsaid'>Radarr says: Sample</div>", h)
         self.assertNotIn("(the file is 5.4 GB)", h)
 
     def test_qc3_apply_table_widths(self):
@@ -323,7 +324,7 @@ class Round26Check(unittest.TestCase):
 
     def test_qc9_a_plan_newer_than_the_failed_apply_says_press_apply(self):
         w = S.apply_failed_words(FAILED, "3 h ago", {"at": "2026-12-08T04:00:00", "rc": 0})
-        self.assertIn("Once Radarr answers again (System → Status), press Apply: the plan is already current.", w[0])
+        self.assertIn("then press Apply again: the plan is already current.", w[0])     # 1.1.2 (R20-07)
         self.assertNotIn("run plan again", w[0])
         old = S.apply_failed_words(FAILED, "3 h ago", {"at": "2026-12-08T02:00:00", "rc": 0})
         self.assertIn("then run plan again and Apply", old[0])

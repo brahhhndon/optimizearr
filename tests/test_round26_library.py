@@ -171,7 +171,11 @@ class Trends(unittest.TestCase):
     def test_tiles_and_one_age(self):
         h = S.render_trends({"radarr": self.lib(), "sonarr": self.lib()}, [], read_only=["radarr-4k"])
         self.assertIn("<b>2</b><small>scored · 1 Read only</small>", h)
-        self.assertEqual(h.count("as of "), 1)                                # once, in the Per library heading
+        # live review (library-8): each headline count says its source and age, so "as of" is beside the Files and
+        # Below your quality tiles and in the source note too; still one age, the same everywhere on the page
+        self.assertEqual(len(set(re.findall(r"as of ([^)<]+)", h))), 1)
+        self.assertRegex(h, r"<span>Files</span><b>60</b><small>[^<]*as of ")
+        self.assertRegex(h, r"<span>Below your quality</span><b>14</b><small>[^<]*as of ")
         self.assertRegex(h, r"<h2>Per library <span class=mut>\([^)]*as of [^)]*\)</span></h2>")
 
     def test_audit_age_from_the_mis_scored_report(self):
@@ -266,7 +270,7 @@ class CheckLibrary(unittest.TestCase):
     def test_g1_no_rank_rows_have_explain_and_a_next_step(self):
         h = self.page()
         rad = self.card(h, "radarr")
-        self.assertIn("href='/explain?title=Heat.1080p.BluRay.x265-SEV&amp;instance=radarr'", rad)
+        self.assertIn("href='/explain?from=mismatches&amp;title=Heat.1080p.BluRay.x265-SEV&amp;instance=radarr'", rad)
         self.assertIn(">Explain</a>", rad)
         self.assertIn("ranked only for another source or resolution matches no rank here: Explain on the row shows "
                       "which.", text(rad))

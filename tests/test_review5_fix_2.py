@@ -218,7 +218,7 @@ class A7AboutNoScript(unittest.TestCase):
         h = page("/system/about")
         self.assertNotIn("<script", h)
         self.assertIn("action='/settings/bundle'", h)          # why: the support bundle form (NO_SCRIPT_RX)
-        self.assertIn("placeholder='Find a title'", h)
+        self.assertIn("placeholder='Jump to a page or title'", h)
         self.assertIn("decision 6", S.render_about.__doc__)
 
 

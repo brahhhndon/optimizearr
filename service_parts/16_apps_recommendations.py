@@ -20,8 +20,8 @@ def rec_line(text, href=None, words="See Apps → Recommendations"):
 
 # the warnings an outside tool can cause, as the page that shows them names them
 REC_WARNINGS = {
-    "marked-failed": ("Queue → Grab loops: “marked failed … by another tool or by hand”", "/queue#q-grab-loops"),
-    "left-queue": ("Queue → Grab loops: “left the queue with no import and no failure recorded”",
+    "marked-failed": ("Queue → Titles in a grab loop: “marked failed … by another tool or by hand”", "/queue#q-grab-loops"),
+    "left-queue": ("Queue → Titles in a grab loop: “left the queue with no import and no failure recorded”",
                    "/queue#q-grab-loops"),
     "double-search": ("Indexers: daily limits run out sooner (two tools search the same titles)", "/indexers"),
     "format-drift": ("To fix → Check for edits: “another tool is probably writing this library”", "/fix?area=drift"),
@@ -692,6 +692,10 @@ def ls_libraries_html(v):
 LS_PAGE_DAY_WORDS = {"wm": "watched, then not played for (days)", "np": "never played and in the library for (days)"}
 
 
+# an Integrations card nothing is set up on: its pill (Not set up, or a folder found that didn't answer)
+INTEGRATION_IDLE_PILL_RX = re.compile(r"<span class='pill p-mut'>(?:Not set up|Folder found, no answer)</span>")
+
+
 def render_integration_forms(v, rules=False):
     """Settings → Integrations (the apps this tool connects to), or with rules=True Settings → Rules (queue cleaning
     and Leaving Soon): one card per config block"""
@@ -733,9 +737,8 @@ def render_integration_forms(v, rules=False):
                                       after=ls_libraries_html(v) if name == "leaving_soon" else "")
                     for name in names) + "</div>"
                 for gi, (gname, names) in enumerate(groups))
-            + "<h3 class=igrp>Keep it fixed</h3><p class='mut igwhat'>Fixes you accepted once, made again by "
-              "themselves when the same problem comes back. Each is off until you turn it on.</p>"
-              "<div class='igrid rgrid'>" + render_keep_fixed(v) + "</div></section>")
+            # live review (system-21): no heading over the one card of the same name (its own line says what it is)
+            + "<div class='igrid rgrid kfgrid'>" + render_keep_fixed(v) + "</div></section>")
     out = ["<section><h2>Integrations</h2>" + help_list(
         [Html("A key, token or password is asked for when you press <b>Save…</b>: paste it on the next page (a "
               "login only if the app asks for one: leave it blank if not). It is "
@@ -751,8 +754,9 @@ def render_integration_forms(v, rules=False):
     for gname, names in groups:
         out.append(f"<h3 class=igrp>{_e(gname)}</h3>" + (f"<p class='mut igwhat'>{_igwhat(gname)}</p>"
                                                          if gname in INTEGRATION_GROUP_WHAT else "") + "<div class=igrid>")
+        idle = []
         for name in names:
-            out.append(_integration_card(name, blocks.get(name), found.get(name), prefill.get(name),
+            card = (_integration_card(name, blocks.get(name), found.get(name), prefill.get(name),
                                          v.get("indexer_names") if name == "queue_clean" else None,
                                          keys=[r for r in v.get("key_rows") or [] if r.get("kind") == name],
                                          public=v.get("public_indexers") if name == "queue_clean" else None,
@@ -763,7 +767,17 @@ def render_integration_forms(v, rules=False):
                                          libs=v.get("ms_libraries"), datefix=v.get("ms_datefix"),
                                          ls_used=ms_ls_used(blocks, name) if name in MS_SECTION_CARDS else None,
                                          folders=v.get("folder_sug"), arr_roots=v.get("arr_roots")))
+            # live review (system-19): the apps you run first, as full cards; the ones not set up (nothing saved,
+            # nothing found on this server) fold into one short "Add another" row under them
+            (idle if INTEGRATION_IDLE_PILL_RX.search(card[:card.find("</summary>") + 1 or 400]) else out).append(card)
         out.append("</div>")
+        if idle:
+            titles = [INTEGRATION_EDITORS[n][0] for n in names
+                      if any(f"id='int-{n}'" in c for c in idle)]
+            asked = any(f"id='int-{v_open_card()}'" in c for c in idle) if v_open_card() else False
+            out.append(f"<details class='hmore flat iadd'{' open' if asked else ''}><summary>Add another: "
+                       + " · ".join(_e(t) for t in titles) + "</summary><div class='igrid iaddg'>" + "".join(idle)
+                       + "</div></details>")
     out.append("</section>")
     return "".join(out)
 

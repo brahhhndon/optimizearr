@@ -149,7 +149,11 @@ class Ours(RV.Base):
         j = T._ActJournal(T.state_path(self.model, "journals", f"actions-{T.now():%Y%m%d}.jsonl"),
                           "Remove from queue + blocklist: sonarr: X", {"downloadId": "DEF"})
         j.write("sonarr", "DELETE", "/queue/2?removeFromClient=true", None, phase="ok")
+        j = T._ActJournal(T.state_path(self.model, "journals", f"actions-{T.now():%Y%m%d}.jsonl"),
+                          "Remove from queue, keep the torrent: sonarr: Y", {"downloadId": "FED"})
+        j.write("sonarr", "DELETE", "/queue/3?removeFromClient=false", None, phase="ok")
         ours = T.loop_our_removals(self.model, 7)
+        self.assertEqual(ours["FED"], "the page's Remove from the queue, keep the torrent…")   # decision 7
         self.assertEqual(ours["ABC"], "queue-clean, stalled (no seeds)")
         self.assertEqual(ours["DEF"], "the page's Remove and blocklist…")
 

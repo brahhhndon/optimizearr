@@ -1,0 +1,80 @@
+/** Optimizearr's stylesheet, part 71: the 2026-12-21 live review of the Library pages (library-N findings). Every
+    rule here works with script off too. */
+
+/** library-1: Upgrades' Latest imports. The Rank cell keeps each chip on one line and takes the width it needs; the
+    release name breaks anywhere instead. Below about 1100 px the before → after pair stacks in the cell */
+div.utitles td.urank{min-width:11rem}
+div.utitles td.urank .tier{white-space:nowrap;overflow-wrap:normal}
+div.utitles td:first-child code.rel{overflow-wrap:anywhere}
+@media (max-width:1100px) and (min-width:761px){div.utitles td.urank .tmove{flex-direction:column;align-items:flex-start;
+  flex-wrap:nowrap}div.utitles td.urank{min-width:9rem}#titles div.utitles td:first-child{min-width:12em}
+  div.utitles th{white-space:normal}}
+
+/** library-23: a Replaced with worse row's button and its Explain link sit the same way on every row: the button,
+    then Explain under it */
+table.uneeds div.uacts{flex-direction:column;align-items:flex-start}
+
+/** library-4: Space hogs between a phone and 1200 px: a library name stays on one line (its whole name in the cell's
+    title), the value bars go, and the row's Stage: Efficient button may wrap its words, so the table fits its card.
+    Re-check: the Quality cell's detail line ("3840x2160 · TrueHD Atmos 7.1") wraps between its parts there (each part
+    stays whole); as one unbreakable line it pushed the table ~30 px past its card */
+@media (min-width:761px) and (max-width:1200px){table.hogs td.lib{white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;overflow-wrap:normal;max-width:8em}table.hogs td.num .vbar{display:none}
+  table.hogs td.act button{white-space:normal;line-height:1.2;max-width:7em}
+  table.hogs td.q div.mut{white-space:normal}}
+
+/** library-19: the disk space line above Space hogs, its table in the fold */
+details.diskstrip{margin:4px 0 12px}details.diskstrip>summary{font-size:14px}details.diskstrip>section{margin-top:8px}
+
+/** library-25: a title that opens its title page looks like a link in every table (a quiet underline) */
+td a.tl{text-decoration:underline;text-decoration-color:var(--line2);text-decoration-thickness:1px;
+  text-underline-offset:3px}td a.tl:hover{text-decoration-color:currentColor}
+
+/** library-10: Wanted. More than five library tabs wrap into two or three rows below 1200 px: the Library picker
+    (the phone's) shows instead. The date column takes only the width its dates need, so titles get the rest */
+@media (min-width:761px) and (max-width:1200px){div.hub.wtabs.wmany{display:none}
+  div.hub.wtabs.wmany+form.wsel{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 14px}
+  div.hub.wtabs.wmany+form.wsel select{max-width:100%;min-width:0;flex:0 1 20em}}
+@media (min-width:761px){section:is(#missing,#cutoff)>table td:nth-child(2){width:11rem}}
+
+/** library-21: Trends' four tiles beside the gauge. Between a phone and 1200 px they are two by two, never three and
+    one alone on a row */
+@media (min-width:761px) and (max-width:1200px){
+  .wtop .wtiles:has(>div:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/** library-20: the chart's lines from the 7th library on: each its own color and dash, so the 8th never reads as the
+    2nd's blue dashed line */
+.tcl.d1.c0{stroke:var(--mut);stroke-dasharray:3 3}.tcl.d1.c1{stroke:var(--tlq)}
+.tcl.d1.c2{stroke:var(--link);stroke-dasharray:10 2 2 2 2 2}.tcl.d1.c3{stroke:var(--x1);stroke-dasharray:2 2}
+.tcl.d1.c4{stroke:var(--t3);stroke-dasharray:16 4}.tcl.d1.c5{stroke:var(--t6);stroke-dasharray:6 2 1 2}
+.tcl.d2{stroke-width:3}
+
+/** library-13: the library filter notice is as wide as the filters under it, on every page */
+p.remlib{max-width:none}
+
+/** library-14: a list of library chips outside a summary card (Mis-scored's "No mis-scored files in these") is one
+    wrapping row, no bullets */
+ul.sc-chips{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:6px 0 10px;padding:0}ul.sc-chips>li{margin:0}
+
+/** library-16: Explain's way back to the Library page it was opened from */
+p.backl{margin:0 0 10px;font-size:14px}
+
+/** library-17: an unmonitored title's searches, after Monitor…: still there, quieter (no box, gray words; the box
+    comes back on hover). As specific as the toolbar's own button rule, which comes earlier, so this one wins */
+.toolbar .tb form.tba.tbquiet>button{color:var(--mut);background:transparent;border-color:transparent}
+.toolbar .tb form.tba.tbquiet>button:hover{color:var(--hi);background:var(--btnh);border-color:var(--btnhb)}
+
+/** library-18: a title's Files table. The group never runs into the score beside it; between a phone and 1100 px the
+    Audio and Subtitles columns fold into the file cell's quiet lines (tfas), so the file name gets the width, and the
+    group column is wide enough for its legacy import pill */
+table.tfiles td.tgrp{white-space:normal;overflow-wrap:anywhere;min-width:0;padding-right:14px}
+/** recheck: a legacy label's "legacy import" pill goes under the group name, inside its own cell, never under the
+    Score pill beside it */
+table.tfiles td.tgrp .lgtag{display:inline-block;margin-top:3px;white-space:nowrap;overflow-wrap:normal}
+div.tfas{display:none}
+@media (min-width:761px) and (max-width:1100px){table.tfiles :is(th,td).tfa{display:none}table.tfiles div.tfas{display:block}
+  table.tfiles tr{grid-template-columns:minmax(0,2.6fr) minmax(0,1.25fr) minmax(0,.9fr) minmax(7.5em,1.3fr) minmax(0,.9fr)}}
+/** the title page's toolbar between a phone and 1100 px: its buttons and links are their icons (each keeps its name
+    for a screen reader and on hover), so the title and its actions share one row */
+@media (min-width:761px) and (max-width:1100px){main:has(section.hero) .toolbar .tb :is(a,form.tba>button){
+  font-size:0;min-width:40px}main:has(section.hero) .toolbar .tb form.tba>button .wt{display:none}}

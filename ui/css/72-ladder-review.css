@@ -1,0 +1,83 @@
+/** Optimizearr's stylesheet, part 71 (1.1.2, the live review of 2026-12-21): the Ladder as the one pane for ranks.
+    Every rule here works with script off too. */
+/** ranks-1, ranks-5: one column; the staged changes sit over the table, so the table gets the whole width */
+.ledit{grid-template-columns:minmax(0,1fr)}
+.lstagedp{position:static;margin:.3em 0 .6em}
+.lstagedp ul{max-height:12em;overflow-y:auto}
+.lstagedp.lsempty{display:flex;flex-wrap:wrap;gap:.2em .7em;align-items:baseline;padding:.3em .8em}
+.lstagedp.lsempty h2,.lstagedp.lsempty p{margin:0}
+/** ranks-3, ranks-6: the profiles, folded to one line; open, a small table of their own */
+details.lband{display:block;margin:0 0 .5em}
+details.lband>summary{cursor:pointer}
+div.lprofw{overflow-x:auto;max-width:100%;margin:.3em 0}
+table.lprof{border-collapse:collapse;font-size:.9em}
+table.lprof th{text-align:left;font-weight:600;font-size:.88em;color:var(--mut);padding:.2em .6em .2em 0;
+  border-bottom:1px solid var(--line2);white-space:nowrap}
+table.lprof td{padding:.15em .6em .15em 0;border-bottom:1px solid var(--line);vertical-align:baseline}
+table.lprof td.num,table.lprof th.num{text-align:right;white-space:nowrap}
+table.lprof .pill{white-space:nowrap}
+details.lband>form.lthq{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;padding:4px 0;border-top:0}
+details.lband>form.lthq>.ctl{flex:0 1 auto;min-width:0;max-width:100%}
+details.lband>form.lthq+p{margin:0;font-size:.9em}
+/** ranks-6: "Every library…" says All… where the row is narrow; the Move controls stay on one line from 721 px */
+table.lgrid .lshort{display:none}
+@container lmain (max-width:1100px){
+  table.lgrid .lfull{display:none}
+  table.lgrid .lshort{display:inline}
+  table.lgrid td.lname{min-width:9em}
+  table.lgrid td.lact select,table.lgrid td.lact form.lplace select{max-width:7.5em}
+}
+@container lmain (min-width:721px){
+  table.lgrid td.lact{white-space:nowrap}
+  table.lgrid td.lact .lwhy{white-space:normal}
+}
+/** ranks-10: a rank's groups open under its name, each a chip that fills in Move a release group */
+details.lgd{display:inline}
+details.lgd>summary{display:inline;list-style:none;cursor:pointer}
+details.lgd>summary::-webkit-details-marker{display:none}
+details.lgd[open]>.lgdl{display:flex;flex-wrap:wrap;gap:.25em;margin:.3em 0 .2em}
+/** ranks-8: a format of yours that adds to a rank, on its row; the line over the table */
+table.lgrid .ladb{font-size:.78em;white-space:nowrap}
+p.laddn{margin:.2em 0 .4em;font-size:.88em}
+/** ranks-7: the files no row counts, under the last row */
+table.lgrid tr.lother>td{border-bottom:0;font-size:.88em}
+/** ranks-19: the suggested ranks folded (their heading is the fold's line); the rank list wide enough for its names */
+details.lsug{margin-top:.8em}
+details.lsug #suggested-ranks>h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.lmove form.frow select{max-width:30em}
+/** re-check: the forms' field rule (form.frow .ctl :is(input…, select){width:200px}) outranked the line above, so a
+    picked rank ("x265 Tier 5 (TAoE, NAN0, SQS, Vialle) · 3,200") was cut at 200 px: the rank list takes its names' width */
+.lmove form.frow .ctl label.lmto>select[name=tier]{width:auto;min-width:200px;max-width:min(30em,100%)}
+label.lmto{display:inline-flex;gap:.4em;align-items:center}
+/** mobile-3: a phone's row is a card: name and score, then where the score comes from and its files, then one line of
+    controls in the same place on every row; the library chips one row that scrolls sideways */
+@container lmain (max-width:720px){
+  table.lgrid tbody tr[data-score]>td{border:0}
+  table.lgrid tr[data-score]>td.lname{display:flex;flex-wrap:wrap;align-items:center;gap:.15em .35em}
+  table.lgrid tr[data-score]>td.lname>:is(a,b){flex:1 1 8em;min-width:0}
+  table.lgrid tr[data-score]>td.lname>:is(.lgrip,input,details,.pill){flex:none}
+  table.lgrid tr[data-score]>td.lname>details[open]{flex:1 1 100%;min-width:0}
+  table.lgrid tr[data-score]>td.lsrc{grid-column:1;grid-row:2}
+  table.lgrid tr[data-score]>td.lfl{grid-column:2;grid-row:2;text-align:right}
+  table.lgrid tr[data-score]>td.lact{display:flex;flex-wrap:wrap;gap:.25em;align-items:center}
+  table.lgrid tr[data-score]>td.lact form{margin:0}
+  table.lgrid tr[data-score]>td.lact form.lplace{flex:1 1 12em;min-width:0}
+  table.lgrid tr[data-score]>td.lact form.lplace select{flex:1 1 auto;max-width:none;min-width:0}
+  table.lgrid tr[data-score]>td.lact:empty{display:none}
+  table.lgrid tr.lother,table.lgrid tr.lother>td{display:block}
+  table.lgrid tr.lother>td:empty{display:none}
+}
+@media (max-width:760px){
+  .lchips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:.2em}
+  label.lmto{display:flex;flex-direction:column;align-items:flex-start;gap:.1em}
+}
+/** ranks-9: Ranks draws the Ladder's "Upgrades stop at" line the Ladder's way (one amber dashed line, dotted after
+    Apply), across the whole row; on a phone too */
+section.ladder table tr.lcut>td{padding:.1em .45em;border-bottom:0;border-top:2px dashed var(--amber);font-size:.86em;
+  white-space:normal}
+section.ladder table tr.lcut.ghost>td{border-top-style:dotted;opacity:.85}
+section.ladder table tr.lcut .lcutl{color:var(--amber)}
+@media (max-width:760px){section.ladder table.cards tr.lcut>td{flex:1 1 100%;min-width:0;max-width:100%;
+  overflow-wrap:anywhere}}
+/** ranks-15: Profiles' score thresholds only read; the link to the Ladder's form under the table */
+div.pfth>p.pthl{margin:.4em 0 .7em}

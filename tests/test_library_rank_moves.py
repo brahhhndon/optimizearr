@@ -332,7 +332,10 @@ class Page(CH.Base):
         html = S.ranks_in_use_html("moves", [], moves=mv)
         self.assertIn(f"{LIB} only", html)
         self.assertIn("Stage: every library&#x27;s rank", html)
-        self.assertIn(f"name='library' value='{LIB}'", html)
+        # 1.1.2: Ranks only reads; the Ladder stages it, the library carried in the link and in the Ladder's form
+        self.assertIn(f"tier=shipped&amp;library={LIB}#lmove", html)
+        self.assertIn(f"name='library' value='{LIB}'", S.ranks_in_use_html("moves", [], moves=mv, ladder=LIB,
+                                                                            short=True))
         form = S.whatif_form(self.svc.whatif_tiers(), "Edge2020", "qxr", libs=self.svc.whatif_libs(), lib=LIB)
         self.assertIn(f"<option value='{LIB}' selected>in {LIB} only</option>", form)
         self.assertIn("in every library", form)
@@ -361,7 +364,7 @@ class PageForms(CH.Pages):
         r = {"files_at": "2026-12-01T00:00:00", "grabs_at": None, "instances": {}, "notes": [], "moves": []}
         staged = S.render_whatif(r, self.svc.whatif_tiers(), "Edge2020", "qxr", lib=LIB,
                                  libs=self.svc.whatif_libs())
-        self.assertIn(f"name='library' value='{LIB}'", staged)                     # Stage carries the library
+        self.assertIn(f"tier=qxr&amp;library={LIB}#lmove", staged)          # the Ladder link carries the library
         self.assertEqual(self.req("GET", "/what-if?group=Edge2020&tier=qxr&lib=radarr-archive")[0], 400)
         code, _, r = self.req("POST", "/changes/move", {"group": "Edge2020", "tier": "qxr", "library": LIB},
                               dict(self.origin, Accept="text/html"))
@@ -369,7 +372,8 @@ class PageForms(CH.Pages):
         self.assertIn("at=staged", r.getheader("Location"))
         body = self.req("GET", "/changes")[1].decode()
         self.assertIn(f"move Edge2020 to {S.tier_word('qxr')}, in {LIB} only", body)
-        self.assertIn(f">in {LIB} only</option>", body)                           # Add a change: Move a group
+        # 1.1.2: Move a group is on the Ladder (Changes links there), with the same library list
+        self.assertIn(f">in {LIB} only</option>", self.req("GET", f"/ladder?lib={LIB}")[1].decode())
         st = json.loads(self.req("GET", "/api/changes")[1])
         self.assertEqual(st["edits"], [{"kind": "move", "group": "Edge2020", "tier": "qxr", "instance": LIB}])
         self.assertEqual(self.radarr_writes(), [])

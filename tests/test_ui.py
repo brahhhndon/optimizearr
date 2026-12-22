@@ -60,7 +60,7 @@ class Layout(unittest.TestCase):
         # Settings: a folding group at the end, one link a tab (1.0.7; the tabs stay on the page too)
         self.assertTrue(menu.endswith("<a href='/settings?tab=import'>Import settings</a></div></details></div></nav>"))
         self.assertIn("<summary class='gp gi-settings'>Settings</summary>", menu)
-        self.assertLessEqual(len(S.NAV), 20)                                # the site map: about 20 links
+        self.assertLessEqual(len(S.NAV), 21)   # 1.1.2 preview: the Ladder makes 21                                # the site map: about 20 links
         for g in ("Library", "Ranks and profiles", "Media server", "System"):
             self.assertIn(f"'>{g}</summary>", menu)
             self.assertIsNotNone(S.ui_icon_svg(S.NAV_GROUP_ICON[g]), g)
@@ -78,7 +78,9 @@ class Layout(unittest.TestCase):
         self.assertNotIn("href='/help'", menu)                              # Help: the header's book only
         self.assertNotIn("/help", S.NAV_HUB)
         self.assertIn("<a href='/' aria-current=page>Status</a>", nav)
-        self.assertEqual(nav.count("aria-current"), 1)
+        # 1.1.2 (decision 14): the phone's bar marks it too; the sidebar's links mark it once
+        self.assertEqual(re.sub(r"<div class=pbar.*?</div>", "", nav).count("aria-current"), 1)
+        self.assertIn("<a class='pb pi-status' href='/' aria-current=page>", nav)
         self.assertIn("To fix <span class='n bad' title='3 problems to fix'><span aria-hidden=true>3</span>", nav)
         self.assertNotIn("class=n", S.nav_html("/", 0))
         self.assertNotIn("class=n", S.nav_html("/", None))
@@ -92,8 +94,9 @@ class Layout(unittest.TestCase):
         nav = S.nav_html("/trash")                                           # a hub tab lights its hub's link
         self.assertEqual(nav.count(" open>"), 1)
         self.assertIn("<details class='grp g1 cur' open><summary class='gp gi-g-profiles'>Ranks and profiles"
-                      "</summary><div class=sub><a href='/preferences'>Preferences</a><a href='/tiers' aria-current=page>Ranks</a>",
-                      nav)                                              # 1.1.1: Preferences heads the group
+                      "</summary><div class=sub><a href='/ladder'>Ladder</a><a href='/preferences'>"
+                      "Preferences</a><a href='/tiers' aria-current=page>Ranks</a>",
+                      nav)                                              # 1.1.2 preview: the Ladder heads the group
         self.assertEqual(nav.count("aria-current"), 1)
         tabs = S.hub_tabs("TRaSH lists")
         self.assertIn("<a href='/trash' aria-current=page>TRaSH compare</a>", tabs)
@@ -320,7 +323,8 @@ class Pages(C.ServiceBase):
                 self.assertEqual(body.count("<html"), 1, u)
                 nav = nav_of(body)
                 self.assertIn(f"<a href='{S.SETTINGS_LANDING_HREF if u == '/settings' else u}' aria-current=page>", nav, u)
-                self.assertEqual(nav.count("aria-current"), 1, u)
+                # 1.1.2 (decision 14): the phone's bar marks its own pages too
+                self.assertEqual(re.sub(r"<div class=pbar.*?</div>", "", nav).count("aria-current"), 1, u)
                 # the queue row: one problem, nothing broken now, as Status counts it (1.0.5: the split badge; one pill alone has only the badge title)
                 self.assertIn("To fix <span class=nsp title='1 problem'><span class=nspi aria-hidden=true>"
                               "<span class='n warn'>1</span></span><span class=sr>1 problem</span></span>", nav, u)
@@ -603,17 +607,20 @@ class WhyNot(C.ServiceBase):
             self.assertEqual(code, 400)
             self.fake(rc=2, out="", err="STOP: why-not: 12 titles match 'a'\n")
             code, body = srv.req("GET", "/why-not?title=a")
-            self.assertEqual(code, 200)
+            self.assertEqual(code, 502)                  # R2 S08-04: a failure is a 502 on the page too
             self.assertIn("why-not: 12 titles match &#x27;a&#x27;", body)
             self.assertNotIn("STOP:", body)
             code, body = srv.req("GET", "/api/why-not?title=a")
             self.assertEqual(code, 502)
             self.svc.explain_lock.acquire()
+            wait, S.LOOKUP_WAIT = S.LOOKUP_WAIT, 0.2     # R2 S08-04: it waits for another lookup a while first
             try:
                 code, body = srv.req("GET", "/why-not?title=a")
                 self.assertEqual(code, 429)
                 self.assertIn("Another title lookup is running", body)
+                self.assertIn(">Try again</a>", body)
             finally:
+                S.LOOKUP_WAIT = wait
                 self.svc.explain_lock.release()
             code, _ = srv.req("HEAD", "/why-not?title=a")
             self.assertEqual(code, 405)                                          # a HEAD never runs it

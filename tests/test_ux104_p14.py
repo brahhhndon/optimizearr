@@ -209,6 +209,10 @@ class TurnedOffIndexers(unittest.TestCase):
         self.assertNotIn("Prowlarr health", t)
         a = text(get(DEMO.port, "/apps")[1])
         self.assertNotIn("Harborline has been failing", a)
+        self.assertNotIn("Indexers have no definition and will not work", a)
+        # 1.1.2 (F5-5): Prowlarr opens on its warnings; the note is under Every finding
+        a = text(get(DEMO.port, "/apps?psev=all")[1])
+        self.assertNotIn("Harborline has been failing", a)
         self.assertIn("DriftNZB: turned off, and Prowlarr no longer has its definition", a)
         self.assertNotIn("Indexers have no definition and will not work", a)
 
@@ -354,7 +358,7 @@ class LidarrAndArchives(unittest.TestCase):
         arrs, _, ro = h.partition("id='readonly-apps'")
         self.assertNotIn("Lidarr 2.1", arrs)
         self.assertIn("Lidarr 2.1", ro)
-        self.assertRegex(re.sub(r"<[^>]+>", "", h), r"Radarr and Sonarr\s*\(?2\)?")
+        self.assertRegex(re.sub(r"<[^>]+>", "", h), r"Radarr and Sonarr libraries\s*\(?2\)?")
 
     def test_archived_other_apps_left_out(self):
         rep = rep_with()
@@ -392,7 +396,7 @@ class LidarrAndArchives(unittest.TestCase):
 
     def test_big_demo(self):
         t = text(get(DEMO.port, "/apps")[1])
-        self.assertIn("Radarr and Sonarr (12)", t)
+        self.assertIn("Radarr and Sonarr libraries (12)", t)
         self.assertIn("Lidarr, Readarr and Whisparr (1)", t)
         arrs = t.split("Lidarr, Readarr and Whisparr", 1)[0]
         self.assertNotIn("lidarr 2.13", arrs)

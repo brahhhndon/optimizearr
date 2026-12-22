@@ -132,12 +132,30 @@ def trends(state_dir, days=90, now=None):
                    "days": [str(r.get("at") or "")[:10] for r in rows],
                    "days_left": forecast_days(pts),
                    "bytes": last.get("bytes")}
-    # several libraries on one share report the same free space: forecast it once
-    shared = collections.defaultdict(list)
-    for n, v in libs.items():
-        if v["free_now"]:
-            shared[v["free_now"]].append(n)
-    return libs, [ns for ns in shared.values() if len(ns) > 1]
+    # several libraries on one share report the same free space (within same_disk_groups' tolerance): forecast it once
+    return libs, [ns for _f, ns in same_disk_groups({n: v["free_now"] for n, v in libs.items()}) if len(ns) > 1]
+
+
+SAME_DISK_BYTES = 10 * 10 ** 9      # free-space readings this close (or SAME_DISK_SHARE of them) are one disk
+SAME_DISK_SHARE = 0.002
+
+
+def same_disk_groups(lib_free):
+    """[(free bytes, [library, ...])] from {library: free bytes}: readings within max(10 GB, 0.2%) of the group's
+    first (largest) one are one disk (R19-01: each audit reads a shared array minutes apart, so the bytes never
+    match exactly). The group's free space is its largest reading; names sorted. Readings that are
+    not positive numbers are left out"""
+    vals = sorted(((f, str(n)) for n, f in (lib_free or {}).items()
+                   if isinstance(f, (int, float)) and not isinstance(f, bool) and f > 0), key=lambda x: (-x[0], x[1]))
+    groups = []
+    for f, n in vals:
+        g = groups[-1] if groups else None
+        if g and g[0] - f <= max(SAME_DISK_BYTES, SAME_DISK_SHARE * g[0]):
+            g[1].append(n)
+        else:
+            groups.append((f, [n]))
+    # in name order, as the rows always were (a group sits where its first name does)
+    return sorted(((f, sorted(ns)) for f, ns in groups), key=lambda g: g[1][0])
 
 
 def _nearest(rows, when, slack_days):
@@ -151,6 +169,69 @@ def _nearest(rows, when, slack_days):
         if gap <= slack_days * 86400 and (best is None or gap < best[0]):
             best = (gap, r)
     return best[1] if best else None
+
+
+def fold_night_runs(night):
+    """R03-12: the Last night list with each job's routine successful runs folded to one row ("Pause torrents for
+    the mover: 7 runs worked · last 00:14"); failures, findings, changes, searches and imports stay rows of their own.
+    night: overnight_events' (entries, start, end); the same shape back"""
+    rows, start, end = night if isinstance(night, tuple) and len(night) == 3 else (night or [], None, None)
+    ok_runs = collections.defaultdict(list)
+    for e in rows:
+        if isinstance(e, dict) and e.get("kind") == "job" and not e.get("bad") and e.get("result") == RUN_DOT_WORDS["ok"]:
+            ok_runs[str(e.get("log") or "")].append(e)
+    folded = {n: es for n, es in ok_runs.items() if len(es) > 1}
+    if not folded:
+        return rows, start, end
+    others = collections.Counter(str(e.get("log") or "") for e in rows if isinstance(e, dict) and
+                                 e.get("kind") == "job" and e not in ok_runs.get(str(e.get("log") or ""), ()))
+    out, done = [], set()
+    for e in rows:
+        n = str(e.get("log") or "") if isinstance(e, dict) and e.get("kind") == "job" else None
+        if n is None or n not in folded or e not in folded[n]:
+            out.append(e)
+            continue
+        if n in done:
+            continue
+        done.add(n)
+        es = folded[n]
+        newest = max(es, key=lambda x: str(local_dt(x.get("at")) or ""))
+        t = local_dt(newest.get("at"))
+        out.append(dict(newest, what=f"{job_label(n)[0]}: {len(es)} runs" + (" worked" if others.get(n) else
+                                                                           ", all worked"),
+                        result=f"last {t:%H:%M}" if t else RUN_DOT_WORDS["ok"], folded=len(es)))
+    return out, start, end
+
+
+def activity_all_events(ev, night):
+    """R19-10: the All entries list holds last night's job runs, searches and imports too (the Last night list's
+    rows that aren't Activity log entries), so All can never count less than Last night"""
+    rows = night[0] if isinstance(night, tuple) and night else []
+    have = {id(e) for e in ev or ()}
+    extra = [e for e in rows if isinstance(e, dict) and id(e) not in have and e.get("kind") in
+             ("job", "import", "upgrade search")]
+    if not extra:
+        return ev
+    every = list(ev or ()) + extra
+    every.sort(key=lambda x: str(local_dt(x.get("at")) or ""), reverse=True)
+    return every
+
+
+def backup_changed_first(bs, details):
+    """R13-F8 (display only): each pre-apply backup with "changed", the libraries its Apply changed (its journal, as
+    the Activity row says them: details is {name: backup_run_detail}), and those libraries listed first. No undo is
+    added: Restore… stays one library at a time"""
+    out = []
+    for x in bs or ():
+        d = (details or {}).get(x.get("name")) if isinstance(x, dict) else None
+        ch = [str(n) for n in (d or {}).get("libraries") or ()] if isinstance(d, dict) and \
+            x.get("label") == "pre-apply" else []
+        if not ch:
+            out.append(x)
+            continue
+        insts = list(x.get("instances") or ())
+        out.append(dict(x, changed=ch, instances=[i for i in insts if i in ch] + [i for i in insts if i not in ch]))
+    return out
 
 
 def weekly_numbers(state_dir, now):
@@ -307,17 +388,33 @@ def render_weekly(d, ago=0):
             ups = _int((d.get("upgrades") or {}).get("up")) if isinstance(d.get("upgrades"), dict) else 0
             # the one tile that isn't this week: its label says its span
             # I22: short enough for one line on a phone tile ("Upgrades, last 30 days" left "days" alone)
+            # R19-04: Status' own split (broken now, more problems, to decide), so both pages say one number
+            sp = d.get("needs_split") if isinstance(d.get("needs_split"), dict) else None
+            if sp:
+                n_b, n_m, n_d = _int(sp.get("broken")), _int(sp.get("problems")), _int(sp.get("decide"))
+                sub = ", ".join(([f"{n_b:,} broken now"] if n_b else []) + (
+                    [plural(n_m, "more problem") if n_b else plural(n_m, "problem")] if n_m or not n_b else [])
+                    + [decide_words(n_d)])
+                need_n = n_b + n_m + n_d
+            else:
+                # R2-E (S10-07): the lists from before the update left out of To decide, as Status does
+                # 1.1.2 (decision 6): each list counts once (a report from before it has no split: its lists)
+                old_ = d.get("old_decide_areas") if isinstance(d.get("old_decide_areas"), list) else ()
+                dec_ = decide_count(d.get("to_fix") if isinstance(d.get("to_fix"), dict) else {}, old_)
+                need_n = ftc["problems"] + dec_
+                sub = f"{plural(ftc['problems'], 'problem')}, {decide_words(dec_)}"
             tiles += [(f"Upgrades, {_int(d.get('upgrades_days')) or 30} days", f"{ups:,}", "better copies imported"),
-                      ("Needs you", str(sum(ftc.values())),
-                       f"{plural(ftc['problems'], 'problem')}, {ftc['suggestions'] + ftc['storage']} to decide")]
+                      ("Needs you", f"{need_n:,}", sub)]
         out.append("<div class='wtop wkly'>" + arc_gauge(share, "x265 share", f"{share}%" if share is not None else None,
                                                   cls="share", under=under)
                    + "<div class=wtiles>" + "".join(
             f"<div><span>{_e(a)}</span><b>{_e(b)}</b><small>{_e(c)}</small></div>" for a, b, c in tiles)
             + "</div></div>")
         # every library on one share: its forecast once, above the table, not the same line on every row
-        frees = {v.get("free") for v in lv.values()}
-        one_share = len(lv) > 1 and len(frees) == 1 and None not in frees
+        # R19-01: readings minutes apart differ by megabytes: same_disk_groups' tolerance, as Storage and Trends
+        disks = same_disk_groups({n: v.get("free") for n, v in lv.items()})
+        one_share = len(lv) > 1 and len(disks) == 1 and all(v.get("free") is not None for v in lv.values())
+        same_as = {n_: ns[0] for _f, ns in disks for n_ in ns[1:]} if not one_share else {}
         first = next(iter(lv.values()))
         # the shared forecast is the Libraries card's own first line, not a line floating between the cards
         disk1 = (f"<p class=mut>Disk full in <b>{_e(_weekly_disk(first))}</b> (one share for every library).</p>"
@@ -335,7 +432,8 @@ def render_weekly(d, ago=0):
             cn = f"{_int(v['cutoff_now']):,}" if isinstance(v.get("cutoff_now"), int) else "-"
             out.append(f"<tr><td>{_e(n)}</td><td>{_e(xs)}</td><td>{_e(x4) if x4 else too_new}</td><td>{_e(cn)}</td>"
                        f"<td>{(_e(c7) + _e(eta)) if c7 else too_new}</td>"
-                       + ("" if one_share else f"<td>{_e(_weekly_disk(v))}</td>") + "</tr>")
+                       + ("" if one_share else f"<td><span class=mut>same disk as {_e(same_as[n])}</span></td>"
+                          if n in same_as else f"<td>{_e(_weekly_disk(v))}</td>") + "</tr>")
         # the libraries the report skips: the card's footer
         out.append("</table>" + (f"<p class=mut>Not checked: {_e(', '.join(str(n) for n in d['not_checked'][:20]))} "
                                  f"(Read only). {RO_NOT_SCORED_HTML}</p>" if d.get("not_checked") else "")
@@ -380,9 +478,27 @@ def render_weekly(d, ago=0):
                "search reports). No app was called."
                + (" Forecasts are straight lines." if fc else " Forecasts appear after about 2 weeks of history.")
                + "</section>")
-    # the title stays "Weekly report" so the Trends tab row shows; the heading and the browser tab name the week
-    return page("Weekly report", "".join(out), h1=f"Week of {week_label(d['week'])}",
-                doc_title=f"Week of {week_label(d['week'])}")
+    # the title stays "Weekly report" so the Trends tab row shows; the heading and the browser tab name the week.
+    # R19-12: the current week says it is still running and how far in, so an hour-old week isn't read as a week
+    h1 = f"Week of {week_label(d['week'])}"
+    so_far = weekly_so_far(d) if not d.get("past") and not ago else ""
+    if so_far:
+        h1 = f"This week so far ({so_far}) · {week_label(d['week'])}"
+    # R2-E (S07-10): the browser tab says what the heading says
+    return page("Weekly report", "".join(out), h1=h1, doc_title=h1)
+
+
+def weekly_so_far(d):
+    """how far into its Monday-to-Sunday week the report's time is: "1 h", "2 days" ("" when unknown or the week
+    is over)"""
+    t = local_dt(d.get("at")) if isinstance(d, dict) else None
+    if t is None:
+        return ""
+    mon = datetime.datetime.combine(t.date() - datetime.timedelta(days=t.weekday()), datetime.time())
+    h = (t.replace(tzinfo=None) - mon).total_seconds() / 3600
+    if h < 0 or h >= 7 * 24:
+        return ""
+    return f"{max(1, int(h))} h" if h < 24 else plural(int(h // 24), "day")
 
 
 def tail_lines(path, limit, max_bytes=1 << 20):
@@ -578,7 +694,7 @@ def codec_bar(codec):
 
 # what "cutoff unmet" means, said once under Trends' table (round 2)
 CUTOFF_UNMET_LINE = ("<p class=mut>Below your quality: files still below the quality cutoff (Cutoff unmet in "
-                     "Radarr and Sonarr). Organize counts something else: files below a score cutoff.</p>")
+                     "Radarr and Sonarr). The Ladder counts something else: files below a score cutoff.</p>")
 
 
 def burn_text(b):
@@ -677,10 +793,16 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
                         cutoff=tot("cutoff_now"))
     top = ("<div class=wtop>" + arc_gauge(share, "x265 share", cls="share") + f"<div class=wtiles{tiles}>"
            f"<div><span>Libraries</span><b>{len(libs)}</b><small>{_e(lib_small)}</small></div>"
-           f"<div><span>Files</span><b>{tot('files'):,}</b><small>in the scored libraries</small></div>"
+           f"<div><span>Files</span><b>{tot('files'):,}</b><small>in the scored libraries, {_e(point)}</small></div>"
            f"<div><span>Mis-scored</span><b>{tot('misscored_now'):,}</b><small>across libraries</small></div>"
-           f"<div><span>Below your quality</span><b>{tot('cutoff_now'):,}</b><small>below the quality cutoff</small></div>"
-           "</div></div>") if share is not None else ""
+           f"<div><span>Below your quality</span><b>{tot('cutoff_now'):,}</b><small>below the quality cutoff, "
+           f"{_e(point)}</small></div>"
+           "</div></div>"
+           # live review (library-8): where these numbers come from, so a count a few off Wanted's or Storage's
+           # reads as what it is
+           f"<p class='mut tsrc'>These are each library's last nightly point ({_e(point)}). Wanted asks Radarr and "
+           "Sonarr when you open it, and Storage reads its weekly storage report, so their counts can differ by the "
+           "files added or replaced since.</p>") if share is not None else ""
     # the tiles and the table are the history's last point: its date once, in this card's heading (never on each
     # sparkline); the audit card above has the audit's own age
     out = [top, audit, f"<section><h2>Per library <span class=mut>({_e(span_head)} · {_e(point)})</span></h2>"]
@@ -693,6 +815,13 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
         out.append("<p><span class=ok>No mis-scored files</span> in any library checked, now or in this history"
                    + (f" <span class=mut>({_e(', '.join(na_))} not in the last audit)</span>" if na_ else "")
                    + ".</p>")
+    # R17-8: the chart across libraries is drawn by the page script from this table; without script, one line says so
+    # (hidden once the script runs: html.js)
+    if len(libs) > 1:
+        out.append("<p class='mut tnojs'>The chart across libraries needs the page script. Each library's trend is "
+                   "the small line in its row below.</p>")
+    # R19-01: a library on a disk another row already shows says so, never a second copy of the same forecast
+    same_as = {n_: ns[0] for ns in ([] if one_share else shared) for n_ in ns[1:] if ns and ns[0] in libs}
     out.append("<table data-oa=trends><tr><th>library</th><th>x265 share</th>" + ("" if no_mis else "<th>mis-scored</th>")
                + "<th>below your quality</th>" + ("" if one_share else "<th>free space</th>") + "</tr>")
     for n, v in libs.items():
@@ -706,7 +835,8 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
                       else f"<td data-stk>{_e(v['misscored_now'])}<br>{spark_svg(v['misscored'], 'mis-scored', days=v.get('days'), key='misscored')}</td>")
                    + f"<td data-stk>{_e(v['cutoff_now'])}<br>{spark_svg(v['cutoff_unmet'], 'below your quality', days=v.get('days'), key='cutoff')}"
                    f"{burn_text(v.get('burn'))}</td>"
-                   + ("" if one_share else f"<td data-stk>{free_html(v)}</td>") + "</tr>")
+                   + ("" if one_share else f"<td data-stk><span class=mut>Same disk as {_e(same_as[n])}</span></td>"
+                      if n in same_as else f"<td data-stk>{free_html(v)}</td>") + "</tr>")
     out.append("</table>")
     for ns in ([] if one_share else shared):
         out.append(f"<p class=mut>Free space is one share for {_e(', '.join(ns))} (a user share's free space is the "
@@ -757,7 +887,12 @@ def journal_undo(name, path):
         return None
     if name.startswith("leaving-soon-"):
         return ["leaving-soon", "--undo", path]
-    if name.startswith(("queue-", "import-as-", "actions-")):     # removals, imports and the page's commands
+    if name.startswith(("queue-", "import-as-", "actions-", "search-undo-")):   # removals, imports, the page's commands
+        return None
+    if SWEEP_RUN_JOURNAL_RX.match(name):
+        # the upgrade search's own journal holds only searches, refreshes and grabs (POSTs with no old value):
+        # undo-labels would find nothing in it, and a search can't be taken back (live review core-19). Its import
+        # repairs (sweep-repairs-…) and quality fixes (sweep-quality-…) keep their undo below
         return None
     if name.startswith("cross-seed-"):          # only webhook calls asking cross-seed to look: nothing to undo
         return None
@@ -787,6 +922,7 @@ def read_json_or_none(path):
 
 
 ADDEDAT_JOURNAL_RX = re.compile(r"^plex-addedat-\d{8}-\d{6}\.jsonl\Z")
+SWEEP_RUN_JOURNAL_RX = re.compile(r"^sweep-\d{8}-\d{6}\.jsonl\Z")     # never sweep-repairs-… or sweep-quality-…
 
 
 def undo_spec(name):
@@ -1006,12 +1142,39 @@ def ls_keep_btn(n, x, libs, ov=None):
                              "no Keep profile" if hold else ""}, "/leaving-soon", "small") + note
 
 
+LS_ID_KEYS = {"tmdbId": "tmdb", "tvdbId": "tvdb"}
+
+
+def ls_staged_keys(edits):
+    """the Leaving Soon rows a staged Keep this copy is for (R14-F10): "library:tmdb:49047" from the edit's own
+    external id (stage() stores id_key and id, never the arr's item id), and "library:<item>" for an edit that
+    carries an item id"""
+    out = set()
+    for e in edits or ():
+        if not (isinstance(e, dict) and e.get("kind") == "overlay" and e.get("variant") == "Keep"):
+            continue
+        n = str(e.get("instance") or "")
+        k = LS_ID_KEYS.get(str(e.get("id_key") or ""))
+        if k and _int(e.get("id")) > 0:
+            out.add(f"{n}:{k}:{_int(e['id'])}")
+        else:
+            kk, _, v = str(e.get("key") or "").partition(":")
+            if LS_ID_KEYS.get(kk) and _int(v) > 0:
+                out.add(f"{n}:{LS_ID_KEYS[kk]}:{_int(v)}")
+        if _int(e.get("item")) > 0:
+            out.add(f"{n}:{_int(e['item'])}")
+    return out
+
+
 def ls_keep_cell(n, x, libs, ov=None, staged=()):
-    """a Leaving Soon row's action: Keep this copy, or, once staged and not applied yet, a chip saying it waits on
-    Changes with the one step left"""
-    if f"{n}:{_int(x.get('id'))}" in staged:
-        return ("<span class='pill p-find' title='Staged on Changes: it stays once you apply the plan'>Keep: waiting "
-                "on Changes</span> <a class=small href='/changes'>Apply on Changes →</a>")
+    """a Leaving Soon row's action: Keep this copy, or, once staged and not applied yet, what is left to do (apply on
+    Changes before the grace period ends) with the button grayed to Staged (R14-F10)"""
+    if f"{n}:{x.get('key')}" in staged or f"{n}:{_int(x.get('id'))}" in staged:
+        dl = x.get("deadline")
+        before = f" before {_date(dl)}" if isinstance(dl, (int, float)) and not isinstance(dl, bool) else ""
+        return (f"<span class='pill p-find lsstaged' title='Staged on Changes: it stays once you apply the plan'>Keep "
+                f"staged</span> <span class=mut>· <a href='/changes'>apply on Changes{_e(before)}</a></span> "
+                "<button type=button class='small lsdone' disabled>Staged</button>")
     return ls_keep_btn(n, x, libs, ov)
 
 
@@ -1857,6 +2020,9 @@ def ls_delete_mutation(f, cfg):
                     if want == "on" else "Leaving Soon: delete OFF")
 
 
+# 8b (2026-12-21): Leaving Soon's Turn delete on…: the red confirm's tick box, checked by the service
+LS_DELETE_UNDERSTOOD = ("I understand Delete ticked… deletes titles' files through Radarr and Sonarr, and where an app "
+                        "has no Recycle Bin they are gone for good")
 QUARANTINE_UNDERSTOOD = "I understand the Quarantine buttons move library files out of Radarr and Sonarr's folders"
 
 

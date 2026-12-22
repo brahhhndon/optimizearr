@@ -189,6 +189,90 @@ class RestorePage(A.PageBase):
         self.assertNotIn("page-write", S.JOB_ORDER)
 
 
+class UndoApplyPicker(RestorePage):
+    """live review core-19, the owner's approval of 2026-12-21: one Undo this Apply… for an Apply of several
+    libraries, a GET page (/undo/apply) to pick the library, whose form is Restore…'s own: the same gate, the same dry run on its
+    danger confirm, the same tick box, one library a run. Nothing widens"""
+    BK = "pre-apply-20261201-010101"
+
+    def ready(self):
+        h = super().ready()
+        # the Apply's journal: it changed three libraries (radarr-4k is protected)
+        with open(os.path.join(self.svc.state_dir, self.BK, "journal.jsonl"), "w") as fh:
+            for inst in ("radarr", "radarr-4k", "sonarr"):
+                fh.write(json.dumps({"at": "2026-12-01T01:01:05", "method": "PUT", "instance": inst,
+                                     "path": "/api/v3/customformat/1", "phase": "ok"}) + "\n")
+        return h
+
+    def pick_form(self, body):
+        import re
+        fs = re.findall(r"<form\b[^>]*action='" + S.RESTORE_POST + r"'[^>]*>.*?</form>", body, re.S)
+        self.assertEqual(len(fs), 1, fs)
+        return fs[0]
+
+    def test_undo_list_has_one_button_that_opens_the_picker(self):
+        h = self.ready()
+        body = self.req("GET", "/undo", h)[1].decode()
+        self.assertEqual(body.count(f"href='/undo/apply?backup={self.BK}'>Undo this Apply…</a>"), 1)
+        self.assertNotIn("Undo this Apply in ", body)
+        self.assertEqual(self.calls, [])                                    # the list reads nothing from an arr
+
+    def test_picker_is_restores_own_form(self):
+        h = self.ready()
+        code, body, hd = self.req("GET", f"/undo/apply?backup={self.BK}", h)
+        body = body.decode()
+        self.assertEqual(code, 200, body)
+        self.assertIn("Undo this Apply</h1>", body)
+        f = self.pick_form(body)
+        self.assertIn("method=post", f)
+        self.assertIn(f"<input type=hidden name=backup value='{self.BK}'>", f)
+        self.assertIn("type=radio name=instance value='radarr' required", f)
+        self.assertIn("type=radio name=instance value='sonarr' required", f)
+        self.assertNotIn("value='radarr-4k'", f)                           # protect mode: never offered
+        self.assertIn("Read only, not put back from the page: radarr-4k.", body)
+        self.assertNotIn("checked", f)                                      # the owner picks: nothing pre-picked
+        for field in ("confirmed", "understood"):                          # a first press only: never a confirm
+            self.assertNotIn(f"name={field}", body)
+        self.assertEqual(self.calls, [])                                    # drawing the picker runs nothing
+        self.assertNotIn("page-write", self.svc.queue)
+        # the form's own fields, posted as a press of it: Restore's dry run on its danger confirm, nothing queued
+        code, body2, _ = self.post(h, instance="radarr")
+        body2 = body2.decode()
+        self.assertEqual(code, 200)
+        self.assertIn("2 scores would go back", body2)
+        self.assertIn("name=understood value=1 required", body2)
+        self.assertEqual(len(self.calls), 1)
+        self.assertNotIn("--apply", self.calls[0])
+        self.assertNotIn("page-write", self.svc.queue)
+        # the confirm's tick box is still the gate: without it nothing is queued
+        self.assertIn("error=", self.post(h, instance="radarr", confirmed="1")[2]["Location"])
+        self.assertNotIn("page-write", self.svc.queue)
+        # one library a run, as before: arrtool gets --only for the one picked
+        self.post(h, instance="radarr", confirmed="1", understood="1")
+        self.assertEqual(self.svc.pw_req["args"][2:], ["--only", "radarr", "--apply", "--understood"])
+
+    def test_picker_refusals(self):
+        h = self.ready()
+        # a protected library typed into the picker's form is refused by Restore's own gate, before any read
+        code, _, hd = self.post(h, instance="radarr-4k")
+        self.assertIn("error=", hd["Location"])
+        self.assertEqual(self.calls, [])
+        # a stale, missing or odd backup name: no form, nothing run
+        for q in ("pre-apply-20990101-010101", "../etc", "", "pre-apply-20261201-010101%27%3E"):
+            code, body, _ = self.req("GET", f"/undo/apply?backup={q}", h)
+            body = body.decode()
+            self.assertEqual(code, 404, q)
+            self.assertIn("That backup isn't listed", body)
+            self.assertNotIn(S.RESTORE_POST, body)
+        self.assertEqual(self.calls, [])
+
+    def test_never_script_a_schedule_or_a_webhook(self):
+        self.assertNotIn(S.RESTORE_POST, S.JS_POSTS)
+        self.assertNotIn(S.UNDO_APPLY_PICK_PATH, S.JS_POSTS)
+        self.assertNotIn("page-write", S.RUN_NOW)
+        self.assertNotIn("page-write", S.WEBHOOK_JOBS)
+
+
 class NamingPage(A.PageBase):
     def ready(self, login=True):
         self.start()

@@ -38,7 +38,7 @@ class ChangesInWords(unittest.TestCase):
         self.assertIn("<ul class=staged>", html)
         self.assertIn("/what-if?group=PixelForge&amp;tier=t1", html)           # what the move does
         self.assertIn("An x264 rank scores only x264 releases", html)          # the codec caveat on Changes too
-        self.assertIn("/tiers?lib=radarr&amp;q=prof", html)
+        self.assertIn(f"/ladder?lib=radarr#{S.ladder_row_id('prof')}'>Ladder →", html)   # 1.1.2 (S12-O7)
         self.assertIn("<button class='small'>Unstage</button>", html)
 
     def test_decision_help_lists_only_the_offered_rules(self):
@@ -69,8 +69,9 @@ class ChangesInWords(unittest.TestCase):
         html = S.render_changes(changes_cs(plan=pl, edits=edits, describe=["move"], plan_details={"libraries": []},
                                            apply_command="arrtool apply p.json"), CHOICES)
         self.assertEqual(html.count("Plan is out of date:"), 1)
-        self.assertIn("<span class='pill p-warn'>out of date</span>", html)
-        self.assertIn("Run plan again", html)
+        # live review core-8: the plan's line says "(now out of date)", the one Run plan again is the stepper card's
+        self.assertIn("<span class=warn>(now out of date)</span>", html)
+        self.assertEqual(html.count(">Run plan again</button>"), 1)
 
     def test_estimate_lanes_in_words(self):
         sim = {"files_at": "2026-12-09T09:06:00", "instances": {"radarr": {
@@ -107,7 +108,8 @@ class ProfilesMarkDifferences(unittest.TestCase):
         html = S.render_profiles({"libraries": [PROF_LIB, QUIET_LIB]})
         self.assertIn("<td class=chg>60 min <span class='pill p-warn'>after Apply</span></td>", html)
         self.assertIn("1 setting differs: the next Apply sets it", html)
-        self.assertIn("<a class=chip href='#lib-radarr'>radarr <span class='pill p-warn'>1 setting</span></a>", html)
+        self.assertIn("<a class='chip on' href='/profiles?lib=radarr#lib-radarr' aria-current=page>radarr "
+                      "<span class='pill p-warn'>1 setting</span></a>", html)
         self.assertIn("href='#lib-radarr-cmp'", html)                           # Managed column links the table
         self.assertEqual(S.profile_differs(PROF_LIB), 1)
 
@@ -123,8 +125,12 @@ class ProfilesMarkDifferences(unittest.TestCase):
 
     def test_library_that_manages_nothing_folds(self):
         html = S.render_profiles({"libraries": [PROF_LIB, QUIET_LIB]})
+        # 1.1.2 (F6-8): a library not picked is one line under Other libraries
+        self.assertNotIn("id='lib-radarr-4k'", html)
+        self.assertIn("<li><a href='/profiles?lib=radarr-4k'>radarr-4k</a>", html)
+        html = S.render_profiles({"libraries": [PROF_LIB, QUIET_LIB], "lib": "radarr-4k"})
         sec = html.split("id='lib-radarr-4k'", 1)[1]
-        self.assertTrue(sec.startswith(" class=fold><details><summary><h2>"))
+        self.assertTrue(sec.startswith(" class=fold><details open><summary><h2>"))      # picked: open
         self.assertIn("1 quality profile, nothing managed", sec.split("</summary>", 1)[0])
 
     def test_datalist_of_live_qualities_and_plain_intro(self):
@@ -173,7 +179,7 @@ class WhatIfAnswers(unittest.TestCase):
     def test_stage_after_the_evidence_and_grabs_button(self):
         files = [wi_row("Fjord Show", 1, "Fjord.Show.S01E01.x265-Fjordrip")]
         html = S.render_whatif(self.result(files), ["prof", "t1"], "Fjordrip", "t1")
-        self.assertGreater(html.index("Stage this move"), html.index("Files on disk"))
+        self.assertGreater(html.rindex("Stage this move"), html.index("Files on disk"))   # ranks-12: the button; a link also tops the page
         self.assertIn("Read recent grabs", html)
         # files are x265 and the rank is x264: the note counts files too
         many = [wi_row("Fjord Show", 1, f"Fjord.Show.S01E{i:02d}.x265-Fjordrip") for i in range(1, 5)]
@@ -360,8 +366,10 @@ class KeysAndWebhooks(unittest.TestCase):
                  {"source": "radarr", "label": "Radarr", "set": False, "ready": True, "count": 0}]
         html = S.render_webhooks(hooks, "password")
         # C22 (1.0.8): no grayed Create that looks like the live one: the step that comes first, as a link
-        self.assertIn("Create needs Tautulli first: <a class=nw href='/settings?tab=integrations&amp;open=tautulli"
-                      "#int-tautulli'>Set up Tautulli →</a>", html)
+        # live review (system-19): a source not set up has no row, only its step under the table
+        self.assertIn("These can send one once they are set up: <a class='whneed nw' "
+                      "href='/settings?tab=integrations&amp;open=tautulli#int-tautulli'>Set up Tautulli →</a>", html)
+        self.assertNotIn("<tr><td>Tautulli</td>", html)
         self.assertEqual(html.count("<button disabled"), 0)
         self.assertEqual(html.count(">Create</button>"), 1)
         self.assertNotIn("docs/integrations.md", html)

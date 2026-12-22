@@ -20,8 +20,15 @@ def frow(area, what="Kxz", **kw):
 
 
 def selected(html, name="tier"):
-    """the value of the selected <option> of the first <select name=...> in html ('' for the blank choice)"""
+    """the value of the selected <option> of the first <select name=...> in html ('' for the blank choice). 1.1.2: a
+    To fix row's rank is picked on the Ladder (the owner's decision of 2026-12-21), so a row's link there, filled in,
+    stands for its picker: its tier= is the rank it starts on ('' with none)"""
     m = re.search(rf"<select name={name}[^>]*>(.*?)</select>", html, re.S)
+    if not m and name == "tier":
+        a = re.search(r"href='/ladder\?([^'#]*)#lmove'", html)
+        assert a, "no picker"
+        t = re.search(r"(?:^|&amp;)tier=([^&]*)", a.group(1))
+        return t.group(1) if t else ""
     assert m, "no picker"
     sel = re.search(r"<option value='([^']*)'[^>]* selected", m.group(1))
     return sel.group(1) if sel else None
@@ -35,8 +42,8 @@ class SuggestionPicker(unittest.TestCase):
         self.assertEqual(st["default"], "lq")
         html = S.fix_actions(frow("newgroups", stage=st))
         self.assertEqual(selected(html), "lq")
-        # the button stages the picked rank, so it is named for the action (round 26, D5)
-        self.assertIn(">Stage this rank</button>", html)
+        # 1.1.2: the rank is picked and staged on the Ladder (the row's link fills it in there)
+        self.assertIn(" on the Ladder →</a>", html)
 
     def test_the_watchers_own_suggestion_wins(self):
         st = S.new_group_pick("Kxz", {"suggest": "t2", "known": ["TRaSH: LQ"]})
@@ -45,9 +52,7 @@ class SuggestionPicker(unittest.TestCase):
     def test_no_suggestion_starts_on_a_blank_choice_the_browser_wont_send(self):
         html = S.fix_actions(frow("newgroups", stage=S.new_group_pick("Kxz", {})))
         self.assertEqual(selected(html), "")
-        self.assertIn("<select name=tier required", html)
-        top = re.search(r"<option value='([^']+)'", html).group(1)
-        self.assertNotIn(f"<option value='{top}' selected", html)
+        self.assertIn("href='/ladder?group=Kxz#lmove'", html)          # no rank filled in: never the top one
 
     def test_the_suggestions_tab_says_stage_only_queues(self):
         st = S.new_group_pick("Kxz", {"known": ["TRaSH: LQ"]})
@@ -57,12 +62,15 @@ class SuggestionPicker(unittest.TestCase):
 
 
 class MoveAGroupPicker(D.HttpBase):
-    """Changes → Add a change → Move a group: the rank starts on a blank choice, never the top rank"""
+    """the Ladder's Move a release group (1.1.2: Changes links there): the rank starts on a blank choice, never the
+    top rank"""
     html = AP.ApplyPage.html
     set_password = AP.ApplyPage.set_password
 
     def test_the_form_starts_on_a_blank_rank_the_browser_wont_send(self):
-        h = S.render_changes(changes_cs(), CHOICES)
+        m = {"tiers": ["prof", "qxr", "t1", "lq", "none"], "by_lib": [], "libs": ["radarr"], "group": "", "tier": "",
+             "one": "", "now": "", "groups": []}
+        h = S._ladder_move({"library": "radarr", "move": m})
         form = re.search(r"<form[^>]*action='/changes/move'>.*?</form>", h, re.S).group(0)
         self.assertEqual(selected(form), "")
         self.assertIn("<select name=tier required", form)

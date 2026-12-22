@@ -1,0 +1,40 @@
+/** Optimizearr's stylesheet, part 51 (round 2, batch A): the Ladder's rows stack where its table would scroll
+    sideways, bigger tap targets, and Organize's counting note. Every rule here works with script off too. */
+/** S03-07: the ladder's column is a container; where it is narrower than the table needs, each row is a card: its
+    name and score on one line, where the score comes from, its copies and files under them, then its controls */
+.lmain{container-type:inline-size;container-name:lmain}
+table.lgrid select.mvto,table.lgrid td.lact form.lplace select{max-width:9em}
+@container lmain (max-width:720px){
+  div.lscroll{overflow-x:visible}
+  table.lgrid,table.lgrid tbody{display:block;width:100%}
+  table.lgrid thead{display:none}
+  table.lgrid tr[data-score]{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.15em .6em;
+    padding:.35em .2em;border-bottom:1px solid var(--line)}
+  table.lgrid tr[data-score]>td{display:block;border-bottom:0;padding:0;min-width:0;max-width:none}
+  table.lgrid tr[data-score]>td.lname{grid-column:1;grid-row:1;min-width:0}
+  table.lgrid tr[data-score]>td.lsc{grid-column:2;grid-row:1;text-align:right}
+  table.lgrid tr[data-score]>td.lsrc,table.lgrid tr[data-score]>td.lcopy,table.lgrid tr[data-score]>td.lfl{
+    grid-column:1/-1;text-align:left;font-size:.86em}
+  table.lgrid tr[data-score]>td.lcopy:empty{display:none}
+  table.lgrid tr[data-score]>td.lsrc[data-label]::before,table.lgrid tr[data-score]>td.lcopy[data-label]::before,
+  table.lgrid tr[data-score]>td.lfl[data-label]::before{content:attr(data-label) ": ";color:var(--mut)}
+  table.lgrid tr[data-score]>td.lact{grid-column:1/-1;white-space:normal}
+  table.lgrid td.lact form{margin:.1em .25em .1em 0}
+  table.lgrid tr.lcut,table.lgrid tr.lcut>td{display:block}
+  table.lgrid tr.lstaged{background:var(--wash)}
+  table.lgrid tr.lstaged>td{background:none}
+}
+/** S03-11: tap targets: at least 24 px with a mouse, 44 px on a touch screen */
+.lgrip{min-width:24px;min-height:24px}
+table.lgrid td.lact button.small,table.lgrid td.lsc button.small{min-height:24px}
+table.lgrid td.lact button.lstep{min-width:24px}
+@media (pointer:coarse){
+  .lgrip{min-width:44px;min-height:44px}
+  table.lgrid td.lact button.small,table.lgrid td.lsc button.small,table.lgrid td.lact button.lstep{min-height:44px;
+    min-width:44px}
+  table.lgrid .lnostep{width:44px}
+  table.lgrid td.lact select,table.lgrid td.lsc input[name=value]{min-height:44px}
+}
+/** Organize and the Ladder while the files are counted */
+p.ocount,p.ladd0{margin:.2em 0 .5em}
+p.lcopyn{margin:.3em 0;font-size:.86em}

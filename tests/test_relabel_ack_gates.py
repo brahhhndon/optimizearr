@@ -392,8 +392,9 @@ class ReusedGates(D.HttpBase):
         code, body, _ = self.req("GET", "/dict")
         body = body.decode()
         self.assertEqual(code, 200)
-        self.assertIn("name='tier' value='lq'", body)
-        self.assertIn("name='tier' value='none'", body)
+        # 1.1.2: each row links to the Ladder's Move a release group, filled in (staged there only)
+        self.assertIn("href='/ladder?group=CleanTree&amp;tier=lq#lmove'", body)
+        self.assertIn("href='/ladder?group=OldTree&amp;tier=none#lmove'", body)
         self.assertIn("href='/dict'", body)                       # a tab of the Profiles hub
         st = [x.get("stage") for x in self.svc.fix_items() if x["area"] == "dict"]
         self.assertEqual(st[0], {"action": "/changes/move", "fields": {"group": "CleanTree", "tier": "lq"},

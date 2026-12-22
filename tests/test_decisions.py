@@ -591,6 +591,15 @@ class PlexCheck(unittest.TestCase):
         self.assertEqual(watched, ["tmdb://1"])                             # ids only
         self.assertNotIn("/library/sections/3/all", plex.calls)             # music is not read
 
+    def test_counts_are_every_one_not_the_500_rows_kept(self):
+        # live re-check system-11: "stale 500" was the row cap; the count is every stale path, 500 rows kept
+        arr = FakeRadarr([self.movie(1, "/data/media/movies/A/a.mkv")])
+        plex = FakePlex([pm(f"Old{i}", [f"/media/movies/O{i}/o.mkv"], rk=10 + i) for i in range(520)])
+        rep, _ = T.plex_check(None, {"radarr": (arr, "radarr", "6")}, plex, self.CONF, [],
+                              now_ts=T.parse_utc("2026-12-05T12:00:00Z"))
+        self.assertEqual(len(rep["stale"]), 500)
+        self.assertEqual(rep["counts"]["stale"], 520)
+
     def test_no_shared_root_means_no_missing_flood(self):
         arr = FakeRadarr([self.movie(1, "/elsewhere/a.mkv")])
         arr.get = lambda p, g=arr.get: [{"path": "/elsewhere"}] if p == "/rootfolder" else g(p)

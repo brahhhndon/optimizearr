@@ -121,7 +121,9 @@ class LatestImports(unittest.TestCase):
     def test_download_line_says_it_holds_the_kept_rows(self):
         rec = [{"title": f"T{i}", "date": "2026-12-03T10:00:00", "release": f"R{i}", "change": "up"}
                for i in range(S.ROW_CAP + 3)]
-        h = S.render_upgrade_titles(report(recent=rec), {}, None)
+        # 1.1.2 (F4-01): the page holds its first 25 rows and one Show all; Show all holds ROW_CAP
+        self.assertIn(f"Show all {S.ROW_CAP} →", S.render_upgrade_titles(report(recent=rec), {}, None))
+        h = S.render_upgrade_titles(report(recent=rec), {"all": "1"}, None)
         self.assertIn(f"This list holds {S.ROW_CAP} of the {S.ROW_CAP + 3} · all {S.ROW_CAP + 3} are in the download", h)
         self.assertIn("not every import in Radarr/Sonarr", h)
         self.assertNotIn("the download has every row", h)
@@ -156,7 +158,7 @@ class Flagged(unittest.TestCase):
         fl = [loop("A", ("up", "down", "same"), item=1)] + \
              [loop(f"D{i}", ("up", "down"), ["score went down"], item=10 + i) for i in range(15)]
         h = S.render_upgrades(report(fl))
-        self.assertIn("Replaced with worse, or back and forth <span class=mut>(16)</span>", h)
+        self.assertIn("<h2>Replaced with worse, or back and forth</h2><p class=ulead><b>16</b> in the report", h)
         self.assertIn("1 going back and forth, 15 replaced with a lower-scoring copy", h)
         self.assertNotIn("keeps going back", h)
         self.assertNotIn("Looping titles <span", h)
@@ -189,10 +191,9 @@ class Flagged(unittest.TestCase):
         self.assertIn("<summary>1 earlier import</summary>", h)                   # 7.F17: one import, no s
         self.assertIn("<summary>2 earlier imports</summary>",
                       S.upgrade_chain_html(loop(kinds=("up", "down", "same", "?", "up")), "radarr"))
-        # the key above the list says what the marks mean, once
+        # 1.1.2 (F4-01): the chain and its key are on To fix's row; Upgrades' row keeps its one Explain
         page = S.render_upgrades(report([loop()]))
-        self.assertEqual(page.count("the old score isn't on record"), 1)
-        self.assertEqual(page.count("Explain all"), 1)
+        self.assertEqual(page.count("Explain the 3 releases") + page.count("Explain the 4 releases"), 1)
 
     def test_one_library_grew_the_library(self):
         sp = {"30": {"sized": 2, "saved": -3_000_000_000, "grew": 1, "grew_bytes": 4e9}}
@@ -223,7 +224,7 @@ class Search(unittest.TestCase):
         self.assertNotIn("id='u-radarr'", h)
         # no filter: the totals and the per-library folds
         h = S.render_upgrades(rep)
-        self.assertIn("Last 30 days: 31 upgrades", h)
+        self.assertIn("Last 30 days: 46 imports, 31 of them upgrades", h)    # overnight review 14
         self.assertIn("id=per-library", h)
 
 
@@ -382,9 +383,13 @@ class BigDemo(unittest.TestCase):
         st, page = get(DEMO.port, "/upgrades")
         self.assertEqual(st, 200)
         t = text(page)
-        self.assertIn("18 titles to look at: 3 going back and forth, 15 replaced with a lower-scoring copy", t)
-        self.assertIn("Replaced with worse, or back and forth (18)", t)
-        self.assertIn("the old score isn't on record", t)                  # 1.F39: the unknown old score
+        # R2-E (S07-03): the lead counts To fix's to-do rows, the resolved one said apart
+        self.assertIn("17 titles to look at (1 more was resolved since the scan): 2 going back and forth, 15 replaced "
+                      "with a lower-scoring copy", t)
+        self.assertIn("All 17 on To fix", t)
+        self.assertIn("17 titles to do under Replaced with worse", t)
+        self.assertIn("Replaced with worse, or back and forth", t)
+        self.assertIn("18 in the report", t)                                # 1.1.2 (F4-05): To fix's number leads
         self.assertIn("other replacements (a lower, the same or an unknown score)", t)   # 1.F38
         self.assertIn("x264 files", t)                                     # 3.4
         self.assertIn("x265 below its best rank", t)

@@ -76,11 +76,14 @@ class StatusTasksTile(unittest.TestCase):
 
 
 class AppsSummary(unittest.TestCase):
-    def test_libraries_named_as_chips(self):
+    def test_libraries_counted_with_a_link_to_the_table(self):
         h = S.apps_summary_html([("i-radarr4k", "radarr4k: 2 warnings"), ("i-sonarr", "sonarr: 1 warning")], {})
         self.assertIn("2 Radarr/Sonarr libraries with something to look at", h)
-        self.assertIn("<ul class=sc-chips><li><span class=chip>radarr4k</span></li>"
-                      "<li><span class=chip>sonarr</span></li></ul>", h)
+        # 1.1.2 (F5-5): the table below names and tags each library, so the summary counts them and links there,
+        # with no bare list of names
+        self.assertIn("<a href='#arrs'>Radarr and Sonarr ↓</a>", h)
+        self.assertNotIn("sc-chips", h)
+        self.assertNotIn("radarr4k", h)
 
 
 class Badges(C.ServiceBase):
@@ -98,14 +101,14 @@ class Badges(C.ServiceBase):
         svc.plan_tool_moved = lambda: False
         svc.after_update = lambda: None
         self.assertEqual(svc.changes_badge(), (3, "warn", "3 changes planned, not applied yet: the plan's summary on "
-                                                         "Changes lists them", "/changes#summary"))
+                                                         "Changes lists them", "/changes"))
 
     def test_changes_badge_one_step_says_so(self):
         svc = self.service(jobs={})
         svc.plan_result = {}
         svc.after_update = lambda: {"plan": True}
         n, _c, words, href = svc.changes_badge()
-        self.assertEqual(href, "/changes#plan")
+        self.assertEqual(href, "/changes")   # 1.1.2 (S02-R2-10)
         self.assertEqual(n, 1)
         self.assertEqual(words, f"1 step to do: updated to {T.VERSION}, so run plan and Apply")
 

@@ -471,7 +471,9 @@ class Render(unittest.TestCase):
         lid = self.section(h, "'i-lid'")
         self.assertNotIn("action='/act'", lid)                            # read-only: never a button
         self.assertIn("http://lid:8686/settings/indexers", lid)
-        pr = self.section(h, "prowlarr")
+        # 1.1.2 (F5-5): Prowlarr opens on its warnings; every finding's buttons are on Every finding
+        pr = self.section(S.render_fleet(S.clean_report("fleet", fleet_rep()), None, self.libs, view={"psev": "all"}),
+                          "prowlarr")
         for do in ("prowlarr-retest", "indexer-delete", "indexer-priority", "indexer-disable", "prowlarr-sync"):
             self.assertIn(f"name='do' value='{do}'", pr)
         self.assertIn("http://pr:9696/settings/applications", pr)
@@ -508,15 +510,18 @@ class Render(unittest.TestCase):
 
     def test_what_it_means_column_order_and_alignment(self):
         h = S.render_fleet(S.clean_report("fleet", fleet_rep()), None, self.libs)
-        heads = re.findall(r"<tr><th><span class=sr>severity</span></th><th>check</th><th>what it means</th><th>finding</th><th>fix</th></tr>", h)
+        # live review 2026-12-21 (system-8): what it means folds under the check, no column of its own
+        heads = re.findall(r"<tr><th><span class=sr>severity</span></th><th>check</th><th>finding</th><th>fix</th></tr>", h)
         self.assertGreaterEqual(len(heads), 3)
-        self.assertEqual(h.count("<col class=c-sev><col class=c-chk><col class=c-mean><col><col class=c-fix>"),
+        self.assertNotIn("what it means</th>", h)
+        self.assertEqual(h.count("<col class=c-sev><col class=c-chk><col><col class=c-fix>"),
                          h.count("<div class=ftab>"))
         self.assertIn(S._e(S.CHECK_MEANS["indexer-blocklist"]), h)
         self.assertIn(S._e(S.CHECK_MEANS["IndexerStatusCheck"]), h)
-        row = re.search(r"<div class=v>mystery</div></td><td data-label='What it means'><div class=v>(.*?)</div>", h)
-        self.assertEqual(row.group(1), "")                                 # unknown check: empty
-        self.assertIn("data-label='What it means'", h)                    # a phone card labels every cell
+        self.assertRegex(h, r"<td data-label='Check'><div class=v>[^<]*(?:<[^>]+>[^<]*)*?<details class=fmean>"
+                            r"<summary>What it means</summary>")
+        row = re.search(r"<div class=v>mystery</div></td><td data-label='Finding'>", h)
+        self.assertTrue(row)                                               # unknown check: nothing under its name
         self.assertIn("data-label='Fix'", h)
         self.assertIn("data-label='Finding'", h)
 
@@ -557,8 +562,10 @@ class Render(unittest.TestCase):
               "stage": {"action": "/changes/move", "fields": {"group": "GRP", "tier": "lq"},
                         "label": "Stage as low quality"}}
         h = S.render_fix([lq], "lqcand")
-        self.assertIn("action='/changes/move'", h)
-        self.assertIn(">Stage as low quality<", h)
+        # 1.1.2: staged on the Ladder only; the row links there with the move filled in
+        self.assertNotIn("action='/changes/move'", h)
+        self.assertIn("href='/ladder?group=GRP&amp;tier=lq#lmove'", h)
+        self.assertIn(">Stage as low quality on the Ladder →<", h)
 
 
 class RecentFromJournal(unittest.TestCase):

@@ -33,12 +33,12 @@ def _path(u):
 
 class Sidebar(unittest.TestCase):
     def test_about_twenty_links_in_the_site_maps_groups(self):
-        self.assertLessEqual(len(S.NAV), 20)
+        self.assertLessEqual(len(S.NAV), 21)   # 1.1.2 preview: the Ladder makes 21
         self.assertEqual([u for u, _ in S.NAV_MAIN], ["/", "/fix", "/queue", "/changes"])
         groups = {g: [u for u, _ in links] for g, links in S.NAV_MORE}
         self.assertEqual(groups, {
             "Library": ["/wanted", "/upgrades", "/mismatches", "/storage", "/trends"],
-            "Ranks and profiles": ["/preferences", "/tiers", "/profiles"],
+            "Ranks and profiles": ["/ladder", "/preferences", "/tiers", "/profiles"],
             "Media server": ["/media", "/leaving-soon"],
             "System": ["/setup", "/apps", "/indexers", "/system/tasks", "/activity"]})
         self.assertEqual(S.NAV_END, (("/settings", "Settings"),))
@@ -49,7 +49,7 @@ class Sidebar(unittest.TestCase):
         self.assertEqual(tabs["/upgrades"], ["/upgrades", "/search"])
         self.assertEqual(tabs["/mismatches"], ["/mismatches", "/naming"])
         self.assertEqual(tabs["/trends"], ["/trends", "/report/weekly"])
-        self.assertEqual(tabs["/tiers"], ["/tiers", "/tiers/organize", "/what-if", "/explain", "/trash", "/dict"])
+        self.assertEqual(tabs["/tiers"], ["/tiers", "/what-if", "/explain", "/trash", "/dict"])
         self.assertEqual(tabs["/profiles"], ["/profiles", "/templates", "/profiles/lidarr"])
         self.assertEqual(tabs["/media"], ["/media?server=plex", "/media?server=jellyfin", "/media?server=emby"])
         self.assertEqual(tabs["/setup"], ["/setup", "/wizard", "/setup/recommended"])
@@ -76,7 +76,9 @@ class Sidebar(unittest.TestCase):
 
 class Summary(unittest.TestCase):
     def test_status_is_a_summary(self):
-        st = {"jobs": {}, "sweep": {"state": "running", "waiting_on": "parity"}, "guards": [], "disk": [
+        # 1.1.2: a real wait (the service clears waiting_on when the search runs again): its reason and its check
+        st = {"jobs": {}, "sweep": {"state": "waiting", "reason": "parity: parity check is running",
+                                    "waiting_on": "parity"}, "guards": [], "disk": [
             {"location": "radarr root folder", "free_bytes": 1e12, "total_bytes": 2e12}]}
         h = S.render(st)
         for gone in ("id=sweep", "id=disk", "id=audit", ">Stop upgrade search</button>"):
@@ -95,9 +97,12 @@ class Summary(unittest.TestCase):
 
     def test_undo_an_apply_and_the_undo_filter(self):
         h = S.render_backups([], arr_backups="<section id=arr-backups></section>")
-        self.assertIn("<h1>Changes to apply</h1>", h)                    # the hub, as every tabbed page
+        # 1.1.2 (R13-F4): the tab's own name, the hub a crumb before it, as every tabbed page
+        self.assertIn("<span class=hubc>Changes to apply<span class=crsep aria-hidden=true> › </span><span class=sr>: "
+                      "</span></span>Undo an apply</h1>", h)
         self.assertIn("id=arr-backups", h)
-        self.assertIn("href='/activity?kind=undo'", h)
+        # 1.1.2 (decision 13): All undos goes to the one Undo list
+        self.assertIn("href='/undo'", h)
         self.assertIn(("undo", "Undo"), S.HISTORY_KINDS)
 
 

@@ -106,9 +106,12 @@ class Lead(unittest.TestCase):
         h = self.page({"lib": "sonarr"})
         t = text(h)
         # one line names the filter, with its show all (never a second "Showing sonarr only" line above it)
-        self.assertIn("Showing 7 of the 11 mis-scored files (sonarr only) · show all", t)
-        self.assertNotIn("Showing sonarr only", t)
-        self.assertNotIn("Not checked", t)
+        # live review (library-13): the shared notice names the filter, the lead the count; the libraries the
+        # audit doesn't check are still named (never the ones filtered out)
+        self.assertIn("Showing sonarr only · Show every library Showing 7 of the 11 mis-scored files .", t)
+        self.assertEqual(t.count("Showing sonarr only"), 1)
+        self.assertIn("not checked: radarr-uhd (Read only), sonarr-new (not in the last audit).", t)
+        self.assertNotIn("radarr (", t.split("not checked:")[1].split(".")[0])
         self.assertIn("href='/mismatches?lib='", h)              # show all clears the remembered library too
 
     def test_a_read_only_library_is_not_checked_and_picked_in_the_menu(self):
@@ -487,7 +490,7 @@ class BigDemoAgrees(unittest.TestCase):
         c = S.mismatch_counts(mm, self.demo.svc.libs())
         n, words = c["files"], S.mismatch_count_words(c)
         self.assertGreater(n, 100)
-        self.assertIn(words, self.get("/")[1])
+        # 1.1.2 (decision 6): Status no longer lists the areas (its verdict links to To fix)
         self.assertIn(words, self.get("/fix?area=misscored")[1])
         self.assertIn(f"{words} score wrong", self.get("/mismatches")[1])
         self.assertIn(f"{n:,} mis-scored files", self.get("/system/tasks")[1])
@@ -502,8 +505,9 @@ class BigDemoAgrees(unittest.TestCase):
             self.assertEqual((self.demo.svc.libs()[n[:-len(" (Read only)")]] or {}).get("mode"), "protect", n)
         self.assertNotIn("not in the last audit", t)
         _, t = self.get("/mismatches?lib=sonarr")
-        self.assertRegex(t, r"Showing [\d,]+ of the [\d,]+ mis-scored files \(sonarr only\) · show all")
-        self.assertNotIn("Not checked", t)
+        # live review (library-13): the shared library notice, and the read-only libraries still named
+        self.assertRegex(t, r"Showing sonarr only · Show every library Showing [\d,]+ of the [\d,]+ mis-scored files")
+        self.assertRegex(t, r"not checked: [^.]*\(Read only\)")
         self.get("/mismatches?lib=")                               # clear the remembered library
 
     def test_naming_step_one_lists_the_libraries(self):

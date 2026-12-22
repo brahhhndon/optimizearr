@@ -306,11 +306,11 @@ class LibraryRefusals(Served):
                 t = self.flash(h)
                 self.assertEqual(str(t), f"Not saved: {lib} has ranks of your own, and only a Managed library can "
                                          "have them. To make it Read only or Language guards only, first remove its "
-                                         "ranks on Ranks → Organize (Remove… on each) and apply that on Changes to "
+                                         "ranks on the Ladder (Your own ranks: Remove… on each) and apply that on Changes to "
                                          "apply, then change its type here. Your other changes weren't saved either: "
                                          "make them again.")
                 self.assertEqual(t.fix, "organize")
-                self.assertEqual(S.FLASH_FIXES[t.fix][0], "/tiers/organize")
+                self.assertEqual(S.FLASH_FIXES[t.fix][0], "/ladder")            # 1.1.2: Organize is the Ladder
                 self.assertNotIn("custom_tiers", str(t))                  # the config word only in the exact line
                 self.assertIn("custom_tiers", t.detail)
                 self.assertEqual(self.raw(), before)
@@ -318,7 +318,7 @@ class LibraryRefusals(Served):
         w = S.config_refusal_words(f"config: instance {lib} has ranks of your own (custom_tiers), which only a "
                                    "Managed (tiered) library can have, not a protect one", mode="file")
         self.assertIn(f"Library {lib} has ranks of your own", w)
-        self.assertIn("Set it back to Managed, remove its ranks on Ranks → Organize", w)
+        self.assertIn("Set it back to Managed, remove its ranks on the Ladder", w)
 
 
 class LockedForms(unittest.TestCase):
@@ -349,7 +349,7 @@ class LockedForms(unittest.TestCase):
 
     def test_queue_cleaning_without_a_block(self):
         h = S._integration_card("queue_clean", None, None, None)
-        self.assertIn("pill p-mut'>Defaults, removals off<", h)
+        self.assertIn("pill p-mut'>Removals off · default rules<", h)
         self.assertIn("Saving any one rule here (Save…) turns the Queue page&#x27;s bulk Remove on", h)
         self.assertNotIn("'>Off<", h)
         self.assertIn("pill p-mut'>Off<", S._integration_card("leaving_soon", None, None, None))
@@ -361,7 +361,7 @@ class LockedForms(unittest.TestCase):
     def test_queue_cleaning_without_a_block_while_the_job_removes(self):
         # the Schedule job's remove tick on: it removes by the defaults, and the card says so
         h = S._integration_card("queue_clean", None, None, None, rule_on=True)
-        self.assertIn("pill p-ok'>Defaults, removals on<", h)
+        self.assertIn("pill p-ok'>Removals on · default rules<", h)
         self.assertNotIn("removals off", h)
         self.assertNotIn("stay off", h)
         self.assertIn("The Queue cleaning job removes by these defaults now (Settings → Schedule).", h)
@@ -497,7 +497,7 @@ class BigDemo(unittest.TestCase):
 
     def test_rules_and_schedule(self):
         st, page = get(DEMO.port, "/settings?tab=rules")
-        self.assertIn("Defaults, removals off", page)
+        self.assertIn("Removals off · default rules", page)
         self.assertIn("Saving here changes nothing in Radarr, Sonarr or any other app.", page)
         st, page = get(DEMO.port, "/settings?tab=schedule")
         summ = dict(re.findall(r"<summary><b>([^<]*)</b> <span class='mut scnt'[^>]*>([^<]*)</span>", page))

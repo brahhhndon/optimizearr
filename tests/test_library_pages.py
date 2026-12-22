@@ -42,22 +42,22 @@ class Upgrades(unittest.TestCase):
 
     def test_needs_a_look_comes_first(self):
         h = self.page()
-        self.assertIn("Replaced with worse, or back and forth <span class=mut>(1)</span>", h)
+        self.assertIn("<h2>Replaced with worse, or back and forth</h2>", h)
         self.assertLess(h.index("id=needs"), h.index("id=titles"))
         self.assertLess(h.index("id=titles"), h.index("id='u-radarr'"))
         self.assertIn("<span class='pill lab'>radarr</span>", h)
-        self.assertIn("<tr id='r-u-radarr-25", h)                                     # one card per title
-        self.assertIn("<div class='fcard f-bad'>", h)
+        self.assertIn("<tr id='r-u-radarr-25", h)                                     # one row per title
+        self.assertIn("class='urow f-bad'", h)
         # with two libraries the per-library numbers start folded
         self.assertIn("<section class='fold' id='u-radarr'><details><summary>", h)
         self.assertNotIn("id=needs", self.page(flagged=False))
 
     def test_chain_releases_link_to_explain(self):
         h = self.page()
-        self.assertIn("href='/explain?title=Glass.Harbor.2019.x264-BBB&amp;instance=radarr'", h)
+        self.assertIn("href='/explain?from=upgrades&amp;title=Glass.Harbor.2019.x264-BBB&amp;instance=radarr'", h)
         self.assertEqual(h.count("Explain both"), 1)                                   # one Explain per title
         self.assertIn("titles=Glass.Harbor.2019.x265-AAA%0AGlass.Harbor.2019.x264-BBB", h)
-        self.assertIn("<span class=wnl>Was</span>", h)
+        self.assertIn("<span class=mut>Before</span>", h)                       # 1.1.2: Before / Now
 
     def test_minus_signs_and_size_color(self):
         h = self.page()
@@ -299,7 +299,7 @@ class TrendsWeekly(unittest.TestCase):
         h = S.render_search(None, activity=sw)
         self.assertIn("href='/upgrades?lib=radarr#u-radarr'", h)      # that library's fold, open
         self.assertIn(">25%<", h)
-        self.assertIn("<a href='/upgrades#per-library'>Upgrades</a> counts the upgrades imported", h)
+        self.assertIn("<a href='/upgrades#per-library'>Upgrades</a> counts the imports within", h)  # library-2 wording
 
     def test_week_names(self):
         self.assertEqual(S.week_label("2026-W50"), "Dec 7–13")
@@ -430,7 +430,8 @@ class Find(unittest.TestCase):
         self.assertIn("/why-not?title=zzz", S.render_find("zzz", [], [], LIBS, ([], 0), audit_at="2026-12-01"))
 
     def test_zero_match_pages_are_one_line(self):
-        h = S.render_find("lantern", [], [("Queue", "/queue", 0), ("Mismatches", "/mismatches", 0)], LIBS, ([], 0))
+        h = S.render_find("lantern", [], [("Queue", "/queue", 0), ("Mismatches", "/mismatches", 0)], LIBS, ([], 0),
+                          audit_at="2026-12-01")
         self.assertIn("needs you: it&#x27;s not in the queue, not mis-scored and nothing on To fix.", h)
 
     def test_says_when_the_hit_is_in_the_details(self):

@@ -93,8 +93,8 @@ class Setup(unittest.TestCase):
 class Header(unittest.TestCase):
     def test_script_off_placeholder_fits_a_phone(self):
         p = S.page("Status", "")
-        self.assertIn("placeholder='Find a title' ", p)
-        self.assertIn("aria-label='Find a title or a release name'", p)
+        self.assertIn("placeholder='Jump to a page or title' ", p)
+        self.assertIn("aria-label='Jump to a page or a title, or find a release name'", p)
 
 
 class Profiles(unittest.TestCase):

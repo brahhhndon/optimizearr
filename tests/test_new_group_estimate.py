@@ -125,16 +125,14 @@ class Page(unittest.TestCase):
         self.assertIn("class='stagehint mut'>Suggested: x265 Tier 7 (based on 3 grabs: x265 WEB-DL, about 3 GB/h)",
                       html)
         self.assertIn("href='/what-if?group=ZZNEW&amp;tier=mid'", html)
-        # still the owner's press, and leaving it unranked stays in the list
-        self.assertIn(">Stage this rank</button>", html)
-        self.assertIn("<option value='none'", html)
+        # still the owner's press, on the Ladder (1.1.2), where leaving it unranked stays in the list
+        self.assertIn("href='/ladder?group=ZZNEW&amp;tier=mid#lmove'", html)
 
     def test_thin_evidence_starts_on_pick_a_rank(self):
         st = self.pick(T.estimate_rank(D, "ZZNEW", x265(2)))
         html = S.fix_actions(frow("newgroups", stage=st))
         self.assertEqual(selected(html), "")
         self.assertIn("not enough to suggest", html)
-        self.assertIn("<option value='none'", html)
 
     def test_conflicting_evidence_starts_on_pick_a_rank(self):
         st = self.pick(T.estimate_rank(D, "ZZNEW", x265(3) + [ev("Film.2024.1080p.BluRay.x264-ZZNEW", 3.0)]),

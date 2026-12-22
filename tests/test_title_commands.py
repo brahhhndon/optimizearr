@@ -621,8 +621,12 @@ class Page(SC.Page):
         self.assertIn("<h1>Confirm</h1>", conf)
         self.assertIn("<title>Remove this download and delete its downloaded files? · Optimizearr</title>", conf)
         self.assertNotIn("<h1>Queue</h1>", conf)
+        self.assertIn(S._e(S.QUEUE_REMOVE_FILES_UNDERSTOOD), conf)       # 8a: a torrent's Remove… has a tick box
+        _, _, h = self.req("POST", "/act", self.html(ck), {"do": "queue-remove", "instance": "kr", "item": "12",
+                                                           "queue": "9", "confirmed": "1", "back": "/queue"})
+        self.assertIn("error=", h["Location"])                               # unticked: refused, nothing ran
         self.req("POST", "/act", self.html(ck), {"do": "queue-remove", "instance": "kr", "item": "12", "queue": "9",
-                                                 "confirmed": "1", "back": "/queue"})
+                                                 "confirmed": "1", "understood": "1", "back": "/queue"})
         self.req("POST", "/act", self.html(ck), {"do": "queue-grab", "instance": "kr", "item": "13", "queue": "10",
                                                  "back": "/queue"})
         page = self.req("GET", "/queue", ck)[1].decode()
@@ -675,8 +679,9 @@ class Render(unittest.TestCase):
         libs = {"tv": {"app": "sonarr", "mode": "protect"}}
         r = {"key": 77, "item": 3, "season": 2, "title": "Show S02E05"}
         acts = S.upgrade_acts("tv", "sonarr", r, libs)
-        self.assertEqual([(a["do"], a["episode"]) for a in acts], [("episode-releases", "77"),
-                                                                   ("episode-search", "77")])
+        # 1.1.2 (68): no loop flag, a one-time drop: the plain search first, then Interactive Search
+        self.assertEqual([(a["do"], a["episode"]) for a in acts], [("episode-search", "77"),
+                                                                   ("episode-releases", "77")])
         self.assertEqual(S.upgrade_snooze("tv", "sonarr", r, libs)["season"], "2")
 
     def test_nzbget_paused_row(self):

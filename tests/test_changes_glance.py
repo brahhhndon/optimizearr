@@ -85,8 +85,10 @@ class OneAnswer(unittest.TestCase):
     def test_at_most_one_line_under_the_answer(self):
         h = top(nothing_page(HELD))
         after = h[h.index("</h2>") + 5:]
-        self.assertTrue(after.startswith("<p class=optline><a href='#formats'>6 optional choices about formats you "
-                                         "didn't build ↓</a></p><div class=heldmoves"), after[:200])
+        # 1.1.2 (S10-13, S01-1): "your own formats (not made by Optimizearr)", with the one Use all N on the line
+        self.assertTrue(after.startswith("<div class=optline><p><a href='/changes?at=formats#formats'>6 of your own "
+                                         "formats (not made by Optimizearr) to keep or stop scoring ↓</a>"), after[:200])
+        self.assertIn("Use all 6 recommendations</button></form></div><div class=heldmoves", after)
         self.assertEqual(h.count("class=optline"), 1)
 
 
@@ -212,7 +214,7 @@ class Steps(unittest.TestCase):
         self.assertIn("<section id=plan class='fold step stepfold st-done'><!--nofold--><details><summary>", h)
         self.assertRegex(h, r"<span class=stepsum>run <time[^>]*>[^<]*</time>, nothing to change</span>")
         self.assertIn("<section id=apply class='fold step stepfold st-done'><details><summary>", h)
-        self.assertRegex(h, r"<span class=stepsum>applied <time[^>]*>[^<]*</time> and checked · Undo on <a "
+        self.assertRegex(h, r"<span class=stepsum>applied <time[^>]*>[^<]*</time> and checked · Undo: <a "
                             r"href='/backups'>Undo an apply</a></span>")
         for sid in ("staged", "plan", "apply"):
             sec = h[h.index(f"<section id={sid}"):]
@@ -252,13 +254,14 @@ class SameForms(unittest.TestCase):
     """the layout moved; what each button posts did not (the per-library Use the recommendations went: the page's
     one bulk button covers every library, and the endpoint still takes an instance, tested in
     test_format_choices_clear)"""
-    BASE = {("/changes/decision", ("enabled", "key")), ("/changes/move", ("group", "tier")),
+    # 1.1.2: a group's rank is staged on the Ladder only (Changes links there), so no /changes/move form here
+    BASE = {("/changes/decision", ("enabled", "key")),
             ("/changes/plan", ()), ("/changes/score", ("instance", "key", "value")), ("/find", ("q",))}
 
     def test_every_form_with_its_fields(self):
         pd = dict(CS.PD, deletes=[{"instance": "binhex-radarr", "name": "Old", "why": "x", "scored": ["HD"]}])
         fc = {("/changes/format-choice", ("all",)), ("/changes/format-choice", ("choice", "instance", "name"))}
-        staged = {("/changes/discard", ()), ("/changes/remove", ("index",))}
+        staged = {("/changes/discard", ()), ("/changes/remove", ("digest", "index"))}   # overnight review 11: + digest
         cases = {
             "ready": (CS.page(), {("/changes/apply", ("plan",))} | fc),
             "six formats": (FC.page(), {("/changes/apply", ("plan",))} | fc),

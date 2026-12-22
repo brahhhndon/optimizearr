@@ -19,7 +19,7 @@ class Chain(unittest.TestCase):
 
     def test_the_pair_names_both_scores_the_change_and_only_the_file_name_escaped(self):
         h = S.loop_pair_html(self.FULL)
-        self.assertIn("<span class=wnl>Was</span>", h)
+        self.assertIn("<span class=wnl>Before</span>", h)                     # 1.1.2 (R04-3): Before / Now everywhere
         self.assertIn("<b class=wnsc>2,000</b>", h)
         self.assertIn("<b class=wnsc>1,950</b>", h)
         self.assertIn(">−50</span>", h)                                       # the change, signed
@@ -76,7 +76,7 @@ class Chain(unittest.TestCase):
 
     def test_one_explain_per_title(self):
         it = {"chain": [{"release": "a"}, {"release": "b"}, {"release": "c"}]}
-        self.assertIn("Explain all 4", S.loop_explain_link(it, {"old": "old.mkv"}, "radarr"))
+        self.assertIn("Explain the 4 releases", S.loop_explain_link(it, {"old": "old.mkv"}, "radarr"))
         self.assertIn("Explain both", S.loop_explain_link({"chain": [{"release": "a"}]}, {"old": "o"}))
         self.assertIn(">Explain</a>", S.loop_explain_link({"chain": [{"release": "a"}]}, {}))
         self.assertEqual(S.loop_explain_link({}, {}), "")
@@ -209,7 +209,7 @@ class ProfilesNote(unittest.TestCase):
                            "plan": {"at": "2026-12-16T02:00:00", "nothing": True}}}
         h = S.changes_profiles_note(cs)
         self.assertIn("id=profiles-vs-plan", h)
-        self.assertIn("lists 5 profile settings in 2 libraries", h)
+        self.assertIn("Profiles match your config (checked by the plan", h)     # R2-D (S10-13): one sentence
 
 
 class NoButton(unittest.TestCase):

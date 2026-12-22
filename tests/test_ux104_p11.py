@@ -101,7 +101,7 @@ class Verdict(unittest.TestCase):
         h = S.title_verdict_html(res)
         self.assertIn("The most its profile can give a release is 5,300", h)
         self.assertIn("<b class=warn>Needs you:</b>", h)
-        self.assertIn("href='/profiles#lib-radarr'>Profiles</a>", h)
+        self.assertIn("href='/profiles?lib=radarr#lib-radarr'>Profiles</a>", h)
         # a reachable target, or one the file already reaches, gives no such warning
         self.assertNotIn("Profiles", S.title_verdict_html(movie(profile_best=5700, profile_top=6000)))
         # the best rank below the target but bonus formats could reach it: a hint, not "Needs you"
@@ -172,7 +172,7 @@ class SeriesRing(unittest.TestCase):
         self.assertIn(">1 of 2</text>", g)
         self.assertIn(">at target</text>", g)
         self.assertIn("1 of 2 episodes are at their target", S.title_verdict_html(res))
-        self.assertEqual(S.title_goal_words(res), "upgrade until WEB 1080p and score 2,200 · 1 of 2 episodes there")
+        self.assertEqual(S.title_goal_words(res), "upgrade until WEB 1080p · score target 2,200 · 1 of 2 episodes there")
         # no file score known: the quality cutoff alone; the ring says "at target" as the verdict beside it does
         self.assertIn(">at target</text>", S.title_ladder_gauge(series([ep(1), ep(2)])))
         self.assertNotIn("quality at cutoff", S.title_ladder_gauge(series([ep(1), ep(2)])))
@@ -373,7 +373,9 @@ class ReviewFixes(unittest.TestCase):
         got = [int(x) for x in re.findall(r"<b class=warn>(\d+) not at target yet</b>", h)]
         self.assertEqual(sorted(got), [1, 2])                  # both seasons, not only the first drawn
         self.assertEqual(sum(got), 3)                          # the hero's 3 not at target
-        self.assertEqual(h.count("class=eps-cut"), 3)
+        # 1.1.2 (R15-4): a closed season is its header only; its rows come when it's opened (&season=N)
+        self.assertEqual(h.count("class=eps-cut"), 2)
+        self.assertEqual(S.render_seasons(res, "/title?lib=sonarr&id=9", season=1).count("class=eps-cut"), 3)
 
     def test_in_cinemas_is_not_announced(self):
         res = movie(files=[], files_total=0, status="inCinemas", available=False, release={"cinemas": "2020-01-01"})
@@ -424,7 +426,7 @@ class ReviewFixes(unittest.TestCase):
         h = S.title_verdict_html(res)
         self.assertIn(f"Its best-ranked group scores {best:,} here, below the target of 5,600: a release reaches it "
                       "only with bonus formats.", h)
-        self.assertIn("Check the target on <a href='/profiles#lib-radarr'>Profiles</a>.", h)
+        self.assertIn("Check the target on <a href='/profiles?lib=radarr#lib-radarr'>Profiles</a>.", h)
         self.assertNotIn("Nothing to do", h)
         # the target within the best rank: no such line
         self.assertNotIn("bonus formats", S.title_verdict_html(movie(profile_best=5700, profile_top=top)))

@@ -254,12 +254,14 @@ def sev_pill_html(sev, checking=False):
 
 def _findings_table(fs, back=None):
     """one table of findings with fixed column widths (div.ftab), so a section's rows, and every section's tables,
-    line up whatever is missing: severity | check | what it means | finding | fix. A row's fix is its text, or a link
+    line up whatever is missing: severity | check (what it means folded under it) | finding | fix. A row's fix is its text, or a link
     when it has href (an arr's own page); then its buttons ("acts", the confirmed fix commands) and "open" (an
     exact Open link) and "note" (escaped here)."""
-    out = ["<div class=ftab><table><colgroup><col class=c-sev><col class=c-chk><col class=c-mean><col>"
-           "<col class=c-fix></colgroup><tr><th><span class=sr>severity</span></th><th>check</th><th>what it means"
-           "</th><th>finding</th><th>fix</th></tr>"]
+    # live review 2026-12-21 (system-8): what it means folds under the check's name, not a column of its own (a
+    # column that held only a fold label on every row left the finding a narrow, very tall cell)
+    out = ["<div class=ftab><table><colgroup><col class=c-sev><col class=c-chk><col>"
+           "<col class=c-fix></colgroup><tr><th><span class=sr>severity</span></th><th>check</th>"
+           "<th>finding</th><th>fix</th></tr>"]
     sec_back = back
     for f in fs:
         sev = str(f.get("sev") or "")
@@ -288,9 +290,11 @@ def _findings_table(fs, back=None):
         link = (f"<a href='{_e(f['link'][0])}'>{_e(f['link'][1])}</a>" if isinstance(f.get("link"), tuple) and
                 str(f["link"][0]).startswith("/") else "")
         # F18 (1.0.8): the severity as the state pill the tables above use (amber warning, gray note, red problem)
+        # 1.1.2 (F5-5): what it means folds (it is the longest cell, and the same text on every library)
+        mean_html = (f"<details class=fmean><summary>What it means</summary>{_e(means)}</details>"
+                     if len(str(means)) > 60 else f"<div class=mut>{_e(means)}</div>" if means else "")
         out.append(f"<tr id='{rid}'><td>{sev_pill_html(sev, checking)}</td>"
-                   f"<td>{check_words_html(f.get('check'))}</td>"
-                   f"<td>{_e(means)}</td>"
+                   f"<td>{check_words_html(f.get('check'))}{mean_html}</td>"
                    f"<td>{finding_msg_html(SECRET_RX.sub('[redacted]', str(f.get('msg') or '')), [SECRET_RX.sub('[redacted]', str(x)) for x in f['names'] if isinstance(x, (str, int))] if isinstance(f.get('names'), list) else None)}"
                    + (f"<ol class=steps>{''.join(f'<li>{_e(x)}</li>' for x in f['steps'])}</ol>"
                       if isinstance(f.get("steps"), list) else "")
@@ -675,7 +679,7 @@ def render_fix_recent(recent):
     stop = any(isinstance(r.get("undo"), dict) and r["undo"].get("form") == "config" for r in rows)
     out.append("</table>" + ("</details>" if len(presses) > FIX_RECENT_OPEN else "")
                + "<p class=mut>Each Undo asks first, shows the setting now and after, and puts the old value back "
-               "back the same way."
+               "the same way."
                + (" Stop checking… (it takes an old library copy out of this tool's config) is undone by putting back "
                   "the config backup it made." if stop else "") + "</p></section>")
     return "".join(out)
@@ -711,7 +715,7 @@ APPS_BULK_WHY = {"indexer-reject-blocklisted": "A release you removed and blockl
                                                "another name.",
                  "delay-protocol": "The library waits for a release it can't download before it takes the other kind.",
                  "mm-propers": "A Repack can replace a better-ranked release. Optimizearr's scores decide instead.",
-                 "mm-episode-title": "A preference: a fresh episode with a TBA title waits up to 12 h for its name.",
+                 "mm-episode-title": "A fresh episode with a TBA title waits up to 12 h for its name.",
                  "arr-retest": "A passing test clears the indexer's failure backoff."}
 # the bulk confirm's heading ({n}: "3 libraries", {label}: the button's words)
 APPS_BULK_HEAD = {"indexer-reject-blocklisted": "Turn on Reject Blocklisted Torrent Hashes in {n}?",
@@ -897,8 +901,15 @@ def apps_bulk_groups(rep, libs):
                     continue             # fixed just now: offered again only if the Apps check still finds it
                 k = apps_bulk_kind(a)
                 g = groups.setdefault(k, {"kind": k, "do": a["do"], "label": str(a.get("label") or "").rstrip("…"),
-                                          "libs": collections.OrderedDict()})
-                lib = g["libs"].setdefault(n, {"lib": n, "ro": n in ro or bool(r.get("protected")), "acts": []})
+                                          "libs": collections.OrderedDict(), "sev": "info"})
+                # the worst severity among its rows (1.1.2, F5-5): the box orders and colors by it
+                if SEV_ORDER.get(str(f.get("sev")), 3) < SEV_ORDER.get(g["sev"], 3):
+                    g["sev"] = str(f.get("sev"))
+                lib = g["libs"].setdefault(n, {"lib": n, "ro": n in ro or bool(r.get("protected")), "acts": [],
+                                               "checks": []})
+                ck = str(f.get("key") or f.get("check") or "")
+                if ck and ck not in lib["checks"]:
+                    lib["checks"].append(ck)          # the rows it covers (Apps' table links them to the group)
                 act = {x: a[x] for x in ("do", "instance", "target", "value") if a.get(x)}
                 if act not in lib["acts"]:
                     lib["acts"].append(act)
@@ -926,7 +937,9 @@ def apps_bulk_box(groups, led=None, presses=(), now=None):
     declined on Recommended setup for the same libraries), each library a tick box (all ticked, Read only ones said),
     and Apply to N libraries…. The last presses with an Undo all. "" when there is nothing to show"""
     rows = []
-    for g in groups or []:
+    # 1.1.2 (F5-5): problems first, then warnings, then notes; each group a count with its libraries folded (the
+    # tick boxes inside the fold are still sent: a closed fold keeps its form fields), a severity pill, the button
+    for g in sorted(groups or [], key=lambda g: SEV_ORDER.get(str(g.get("sev") or "info"), 3)):
         if len(g["libs"]) < 2 or not decision_open(led, f"apps:{g['kind']}", g["fp"]):
             continue
         ticks = "".join(
@@ -936,10 +949,17 @@ def apps_bulk_box(groups, led=None, presses=(), now=None):
         n = min(len(g["libs"]), APPS_BULK_MAX)
         btn = (f"<button class='small'>Apply to {n} libraries…</button>" if PAGE_AUTH_FN() else
                f"<button class=small disabled title='{_e(NOPASS_TIP)}'>Apply to {n} libraries…</button>")
-        rows.append(f"<h3>{_e(APPS_BULK_CHECK.get(g['do'], g['do']))} <span class=mut>({len(g['libs'])})</span></h3>"
-                    f"<p class=mut>{_e(g['label'])}: {_e(after_colon(APPS_BULK_WHY.get(g['do'], '')))}</p>"
+        sev = str(g.get("sev") or "info")
+        pill = (state_pill("bad", "problem") if SEV_ORDER.get(sev, 3) < 2 else
+                state_pill("warn", "warning") if SEV_ORDER.get(sev, 3) == 2 else "<span class='pill p-mut'>note</span>")
+        ix = (" <a class=nw href='/indexers#ix-health'>Indexers →</a>" if g["do"] == "arr-retest" else "")
+        rows.append(f"<h3 id='bulk-{_e(g['kind'].replace(':', '-'))}'>{pill} {_e(APPS_BULK_CHECK.get(g['do'], g['do']))}"
+                    f"</h3><p class=mut>{_e(g['label'])}{' (a preference)' if g['do'] in APPS_BULK_PREFERENCE else ''}: "
+                    f"{_e(after_colon(APPS_BULK_WHY.get(g['do'], '')))}{ix}</p>"
                     f"<form method=post action='{APPS_BULK_POST}'><input type=hidden name=kind "
-                    f"value='{_e(g['kind'])}'><div role=group aria-label='Libraries'>{ticks}</div>"
+                    f"value='{_e(g['kind'])}'><details class=bulklibs><summary>"
+                    f"{_e(plural(len(g['libs']), 'library', 'libraries'))}</summary><div role=group "
+                    f"aria-label='Libraries'>{ticks}</div></details>"
                     f"<div class=acts>{btn}</div></form>")
     undo = []
     for p in presses or []:
@@ -1730,7 +1750,8 @@ JOURNAL_KIND_WORDS = {"leaving-soon": "Leaving Soon sync", "leaving-soon-undo": 
                       "res-label-undo": "Quality label set undo", "replace-label": "Low score for a new copy",
                       "replace-label-undo": "Low score for a new copy undo",
                       "replace-real": "Low score for a new copy (release group)",
-                      "replace-real-undo": "Low score for a new copy (release group) undo", "keep-fixed": "Keep it fixed"}
+                      "replace-real-undo": "Low score for a new copy (release group) undo", "keep-fixed": "Keep it fixed",
+                      "search-undo": "Upgrade search undo"}
 
 
 def journal_words(name):
@@ -2241,15 +2262,45 @@ def lanes_count_note(rep, lanes_, st):
     return "<p class='mut lanesum'>" + "<br>".join(out) + "</p>"
 
 
-def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=None):
+def search_fold(h, summary="", opened=False):
+    """R2 S01-3, S05-11: one of Upgrade search's statistic sections folded to its heading and a one-line count
+    (server-made html in, the same section as a section.fold with its <details>). h unchanged when it isn't one
+    section with an <h2> first"""
+    m = re.match(r"(<section\b[^>]*>)(<h2>)(.*?)(</h2>)(.*)</section>\Z", h or "", re.S)
+    if not m:
+        return h or ""
+    tag = m.group(1).replace("<section", "<section class=fold", 1) if "class=" not in m.group(1) else m.group(1)
+    said = f" <span class=mut>· {_e(summary)}</span>" if summary else ""
+    return (f"{tag}<details{' open' if opened else ''}><summary><h2>{m.group(3)}{said}</h2></summary>{m.group(5)}"
+            "</details></section>")
+
+
+def search_index(parts):
+    """the jump chips over Upgrade search's sections, as To fix's (section_index): [(id, label, count or None)]"""
+    return section_index([(f"#{i}", lbl, n, False, False) for i, lbl, n in parts if i], "Upgrade search: sections")
+
+
+def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=None, first=""):
     """/search, the upgrade search's one page: what it is doing now (st: Service.status(): state, progress, the last
     searches, Stop), its safety checks, Why not, then the search-report job's last report (lanes, snoozed titles,
     the give-up list, near misses, Prowlarr's query budget) and the last days per library (activity). Read-only,
-    apart from Stop and Snooze / Unsnooze (this tool's own sweep state)."""
+    apart from Stop and Snooze / Unsnooze (this tool's own sweep state) and Searched first (first: its section,
+    search_first_html; a plain confirm, then a save of sweep.library_priority only)."""
     top = ""
+    # R2 S02-R2-11: #sweep (the sidebar foot's link, Status' and Tasks') lands on the lead sentence when there is one
+    summ = search_summary_html(st, activity) if rep else ""
+    if summ:
+        summ = summ.replace("<p class=pans", "<p class=pans id=sweep", 1)
     if st:
-        top = render_sweep_block(st, libs, lead_said=bool(rep)) + render_safety(st.get("guards"), st.get("sweep") or {})
+        top = render_sweep_block(st, libs, lead_said=bool(rep), cap=((rep or {}).get("caps") or {}).get("per_day")
+                                 if isinstance((rep or {}).get("caps"), dict) else None, anchor=not summ) \
+            + render_safety(st.get("guards"), st.get("sweep") or {})
     tail_ = render_sweep_activity(activity)
+    act_libs = ((activity or {}).get("libraries") or {}) if isinstance(activity, dict) else {}
+    act_n = sum(_int(v.get("searches")) for v in act_libs.values() if isinstance(v, dict))
+    tail_ = search_fold(tail_, f"{act_n:,} searches, {sum(_int(v.get('grabbed')) for v in act_libs.values() if isinstance(v, dict)):,} grabbed"
+                        if act_libs else "")
+    tail_ = (first or "") + tail_
     if not rep:
         # Schedule's "See the kinds" links to #lanes: the place is there before the first report too
         return page("Search", flash_html(note, err) + top + why_not_form() + empty_state(
@@ -2258,11 +2309,11 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
             "The kinds of search (Upgrade and Fix) and how many of each it runs a day show here after the first "
             "search report.</p></section>" + tail_)
     now_ts = time.time()
-    out = [flash_html(note, err), search_summary_html(st, activity), top, why_not_form(),
+    out = [flash_html(note, err), summ, "", top, why_not_form(),
            f"<p class=mut>Search report as of {when_text(rep.get('at'))}</p><section id=lanes><h2>What it searches "
            "today</h2><p class=mut><b>Upgrade</b> kinds look for a better copy of a file that is fine, or a first copy "
            # review 8 (12): Missing is an upgrade kind with no file yet
-           "of a missing title. <b>Fix</b> "
+           "of a missing title.</p><p class=mut><b>Fix</b> "
            "kinds look for a copy without a problem a report found (wrong language, 4K HDR, broken). Both only "
            "search: nothing is deleted.</p>"
            "<table><tr><th>kind</th><th>what it looks for</th><th title='Titles each kind searched in the 24 h "
@@ -2280,14 +2331,31 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                    f"<td>{limit}</td></tr>")
     out.append("</table>" + lanes_count_note(rep, lanes_, st) + "<p class=mut>The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;"
                "open=sweep#job-sweep'>Settings → Schedule</a>, on the upgrade search's row. Each starts off. Give "
-               "one a few searches a day to turn it on. The upgrade kinds' limits are set in "
+               "one a few searches a day to turn it on.</p><p class=mut>The upgrade kinds' limits are set in "
                # V7: the key on hover, not in the sentence
                "<span title='Config file: sweep.lanes'>the config file</span> (0 turns that kind off).</p>"
                "</section>")
-    out.append(render_fix_lanes(rep.get("fix_lanes"), libs))
-    out.append(render_search_caps(rep.get("caps")))
+    # R2 S01-3, S05-11: Now and Safety checks stay open; the statistic sections fold to a one-line count each
+    lanes_at = next(k for k in range(len(out)) if "<section id=lanes>" in str(out[k]))
+    today_n = sum(_int((v or {}).get("today")) for v in lanes_.values() if isinstance(v, dict))
+    out[lanes_at:] = [out[lanes_at].split("<section id=lanes>")[0]
+                      + search_fold("<section id=lanes>" + out[lanes_at].split("<section id=lanes>", 1)[1]
+                                    + "".join(out[lanes_at + 1:]),
+                                    # live review (library-22): what it counts and from when, never "0
+                                    # searched" beside Now's searches of the last 24 h
+                                    "today's plan, from the search report"
+                                    + (f" {age_words(rep.get('at'))} old" if age_words(rep.get("at")) else "")
+                                    + f": {today_n:,} titles queued in {plural(len(lanes_), 'kind')}")]
+    fxl = rep.get("fix_lanes")
+    out.append(search_fold(render_fix_lanes(fxl, libs), "per fix kind" if isinstance(fxl, dict) and fxl else ""))
+    cp_ = rep.get("caps") if isinstance(rep.get("caps"), dict) else {}
+    out.append(search_fold(render_search_caps(rep.get("caps")),
+                           # the cap, not the report's own count: Now above says the searches of the last 24 h
+                           (f"up to {_int(cp_.get('per_day')):,} searches a day" if _int(cp_.get("per_day"))
+                            else "no daily cap") if cp_ else ""))
     give = rep.get("give_up") or []
-    out.append(f"<section><h2>Titles the search gave up on <span class=mut>({len(give)})</span></h2>")
+    out.append(f"<section id=gave-up class=fold><details><summary><h2>Titles the search gave up on <span class=mut>"
+               f"({len(give)})</span></h2></summary>")
     # its lead always shows, so an empty list still says what would be here
     out.append("<p class=mut>Titles searched again and again with nothing better found. For each: <b>keep the copy "
                "you have</b> (recommended, where its library has a Keep profile), or skip it for 90 days."
@@ -2303,14 +2371,18 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
             top = nr[0][0] if nr and isinstance(nr[0], list) and nr[0] else ""
             inst, item = key_item(r.get("key"))
             rid = row_id("s", r.get("key"))
-            sn = give_up_skip(key_snooze(r.get("key"), libs, _int(r.get("next")) > now_ts), row_back("/search", rid))
+            nx_ = _int(r.get("next"))
+            sn = give_up_skip(key_snooze(r.get("key"), libs, nx_ > now_ts), row_back("/search", rid),
+                              until=_date(nx_) if now_ts < nx_ < arrtool.SNOOZE_FOREVER else
+                              "you press Stop skipping" if nx_ >= arrtool.SNOOZE_FOREVER else "")
             keep = overlay_buttons({inst: ["Keep"]} if "Keep" in ((ov or {}).get(inst) or ()) else None, inst, item)
             out.append(f"<tr id='{rid}'><td>{title_link(search_key_label(r.get('key')), inst, item, libs)}"
                        f"{search_key_note(r.get('key'))}</td><td>{_e(sweep_lane_words(r.get('lane')))}</td><td>{_e(r.get('streak'))}</td>"
                        f"<td class=mut>{_e(str(top)[:120])}</td><td>{keep}{sn}</td></tr>")
         out.append("</table>")
     sz = [r for r in rep.get("snoozed") or [] if isinstance(r, dict)]
-    out.append(f"</section><section><h2>Skipped in upgrade search <span class=mut>({len(sz)})</span></h2>"
+    out.append(f"</details></section><section id=skipped class=fold><details><summary><h2>Skipped in upgrade search "
+               f"<span class=mut>({len(sz)})</span></h2></summary>"
                "<p class=mut>Titles resting after empty searches (a grab or a rank-data change ends that), and ones "
                "you skipped (only Stop skipping ends those). As of the last search report.</p>")
     if sz:
@@ -2325,15 +2397,25 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                        f"<td class=act>{snooze_menu(key_snooze(r.get('key'), libs, True), row_back('/search', rid))}"
                        "</td></tr>")
         out.append("</table>")
-    out.append("</section>")
+    out.append("</details></section>")
     nr = [x for x in rep.get("near_miss_reasons") or [] if isinstance(x, list) and len(x) == 2]
     if nr:
-        out.append("<section><h2>Why releases were rejected</h2><table><tr><th>reason</th><th>count</th></tr>"
-                   + "".join(f"<tr><td>{_e(str(r)[:160])}</td><td>{_e(c)}</td></tr>" for r, c in nr) + "</table></section>")
+        out.append(search_fold("<section id=rejected><h2>Why releases were rejected</h2><table><tr><th>reason</th>"
+                               "<th>count</th></tr>" + "".join(f"<tr><td>{_e(str(r)[:160])}</td><td>{_e(c)}</td></tr>"
+                                                               for r, c in nr) + "</table></section>",
+                               f"{sum(_int(c) for _r, c in nr):,} in {plural(len(nr), 'reason')}"))
     b = rep.get("budget")
     if b:
-        out.append(render_budget(b))
+        out.append(search_fold(render_budget(b), "Prowlarr's queries against each indexer's limit"))
     out.append(tail_)
+    # the jump chips, as To fix's: the open cards first, then each folded section with its count
+    out[2] = search_index([("sweep" if not summ else "sweep-now", "Now", None), ("safety", "Safety checks", None),
+                           ("lanes", "What it searches", None),
+                           ("fix-lanes" if fxl else "", "Fix searches", None),
+                           ("caps" if cp_ else "", "Caps", None), ("gave-up", "Gave up", len(give)),
+                           ("skipped", "Skipped", len(sz)), ("rejected" if nr else "", "Rejected", None),
+                           ("budget" if b else "", "Prowlarr budget", None),
+                           ("searches-30d" if tail_ else "", "Last days", None)])
     return page("Search", "".join(out))
 
 

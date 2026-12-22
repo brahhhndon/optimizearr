@@ -49,7 +49,9 @@ class ConfigChangedSinceCheck(C.ServiceBase):
         self.assertTrue(self.svc.verify_stale())
         html = self.tasks_html()
         self.assertNotIn("may run", html)
-        self.assertIn("settings changed", html)
+        # R2 S05-05: this stamp has no parts (as one from before 1.1.2): it can't say it was the settings
+        self.assertIn("something changed since (an update, the rank data or your settings)", html)
+        self.assertNotIn("settings changed", html)
         self.assertIn("class='pill p-find'", html)
         self.assertIn("Check config again", html)
         st = self.svc.status()

@@ -196,7 +196,8 @@ class OldResultsShown(unittest.TestCase):
         st = {"jobs": {}, "to_fix": {"import": 507, "misscored": 5, "loops": 18}}
         _, probs, _, counts, _ = S.status_lists(st)
         self.assertEqual(counts["one_check"], ("import", 507))
-        self.assertIn("507 of these come from one check: Files that look broken", S.needs_you_html(st))
+        # 1.1.2 (decision 6): Status is one line of counts; the areas (and the one big check) are To fix's
+        self.assertNotIn("come from one check", S.needs_you_html(st))
         self.assertEqual([re.search(r"area=([\w-]+)", p).group(1) for p in probs], ["loops", "misscored", "import"])
         st["to_fix"] = {"import": 5, "misscored": 5}
         self.assertIsNone(S.status_lists(st)[3]["one_check"])
@@ -371,7 +372,6 @@ class ReviewFixes(unittest.TestCase):
         self.assertNotIn("From before the update", h)
         # each item counted once (round 26 C3): the 5 health rows are under Broken now, Problems counts the other 2
         self.assertNotIn("of them under Broken now", h)
-        self.assertIn("Problems <b>2</b>", h)
         self.assertIn("2 more problems", h)
         self.assertEqual(S.old_problem_areas({"health": 5, "problem": 2, "import": 3},
                                              lambda n: {"old": True}), {"import"})

@@ -55,7 +55,9 @@ class DemoPagesAgree(unittest.TestCase):
         self.assertIn("The import check's last report lists", sec)
         # Status says the same number for the broken files
         _, st = get(DEMO.port, "/")
-        m = re.search(r"area=import'>Files that look broken · import check</a> <b class=tn>(\d+)</b>", st)
+        # 1.1.2 (decision 6): Status no longer lists the areas; To fix's chip says the number
+        _, fx = get(DEMO.port, "/fix")
+        m = re.search(r"at=import#import'>Files that look broken · import check <b class=c>(\d+)</b>", fx)
         self.assertTrue(m)
         self.assertEqual(int(m.group(1)), counts["import"])
 
@@ -71,11 +73,11 @@ class DemoPagesAgree(unittest.TestCase):
         self.assertTrue(head.group(1) == str(n) or head.group(1).startswith(f"{n} to do"), head.group(1))
         _, up = get(DEMO.port, "/upgrades")
         sec = up[up.index("id=needs>"):]  # a plain section now: the page folds it like the others
-        listed = int(re.search(r"<span class=mut>\(([\d,]+)\)</span></h2>", sec).group(1).replace(",", ""))
-        # the list holds every row To fix has for these titles, in any state
+        # 1.1.2 (F4-05): To fix's number leads, then where the rest went, then the report's count
+        self.assertIn(f"<p class=ulead><b>{n:,}</b> to do", sec)
+        listed = int(re.search(r"([\d,]+) in the report</p>", sec).group(1).replace(",", ""))
+        # the report's count is every row To fix has for these titles, in any state
         self.assertEqual(listed, tally["rows"])
-        if listed != n:
-            self.assertIn(f"On To fix: <b>{n}</b> to do", sec)
 
     def test_status_problems_equal_the_badge_and_the_tab(self):
         split = DEMO.svc.problem_split_now()
@@ -258,7 +260,8 @@ class OldListsLeftOut(unittest.TestCase):
         with mock.patch.object(S, "JOB_INFO_FN", v.get):
             h = S.render_fix(self.items(), tab="suggestions")
         self.assertIn("Suggestions<span class=sr> </span><span class=c>6</span></a>", h)
-        self.assertEqual(S.status_lists({"jobs": v, "to_fix": {"plex": 5, "hdr": 1}})[3]["decide"], 6)
+        # 1.1.2 (decision 6): two lists, each counted once (their 6 rows are the tab's count)
+        self.assertEqual(S.status_lists({"jobs": v, "to_fix": {"plex": 5, "hdr": 1}})[3]["decide"], 2)
 
 
 class LoopsOneNumber(unittest.TestCase):
@@ -281,11 +284,10 @@ class LoopsOneNumber(unittest.TestCase):
         rep = {"at": "2026-12-16T01:00:00", "days": 30, "instances": {"radarr": dict(r, imports=3, counts={})}}
         n = len(S.upgrade_flagged(r))
         h = S.render_upgrades(rep, loops={"rows": n, "todo": n - 1, "resolved": 1})
-        self.assertIn(f"<span class=mut>({n})</span></h2>", h)
-        self.assertIn(f"On To fix: <b>{n - 1}</b> to do (1 resolved since the scan).", h)
-        # the same count on both: nothing extra said
+        # 1.1.2 (F4-05): To fix's number first, where the rest went, the report's count last
+        self.assertIn(f"<p class=ulead><b>{n - 1}</b> to do · 1 resolved since the scan · {n} in the report</p>", h)
         h = S.render_upgrades(rep, loops={"rows": n, "todo": n})
-        self.assertNotIn("On To fix:", h)
+        self.assertIn(f"<p class=ulead><b>{n}</b> to do · {n} in the report</p>", h)
 
 
 class ApplyLine(unittest.TestCase):

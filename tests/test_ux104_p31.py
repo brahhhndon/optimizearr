@@ -108,7 +108,7 @@ class NeutralStatesAreGray(unittest.TestCase):
     def test_2_2_read_only_and_plain_waits_are_not_amber_on_the_big_demo(self):
         prof = get(DEMO.port, "/profiles")[1]
         self.assertNotRegex(prof, r"pill p-find'[^>]*>[Rr]ead only")
-        self.assertRegex(prof, r"pill p-mut'[^>]*>Read only")             # a status word (E36)
+        # ranks-19 (1.1.2): the per-library "Read only" pill repeated the heading, so it is gone; none is amber
         q = get(DEMO.port, "/queue")[1]
         self.assertNotRegex(q, r"pill p-find'[^>]*>waiting to unpack")
         self.assertRegex(q, r"pill p-find'[^>]*>strike 2 of 3")      # a strike is a warning: it stays amber
@@ -131,7 +131,7 @@ class PhoneLayout(unittest.TestCase):
 
     def test_2_f16_wanted_libraries_fold_into_a_select(self):
         h = get(DEMO.port, "/wanted?lib=radarr")[1]
-        self.assertIn("<div class='hub wtabs'", h)
+        self.assertRegex(h, r"<div class='hub wtabs( wmany)?'")
         self.assertIn("<form class=wsel method=get action='/wanted'>", h)
         self.assertRegex(h, r"<select name=lib>.*<option value=''>All libraries</option>.*<option value='radarr' selected>")
         self.assertIn("div.hub.wtabs{display:none}", S.CSS)

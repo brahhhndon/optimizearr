@@ -459,8 +459,9 @@ class Page(D.HttpBase):
         self.assertLess(a.index("Plex"), a.index("MKVToolNix"))
         self.assertIn("Advanced (below)", a)                       # MKVToolNix stays only as the fold
         self.assertTrue(S.fix_area_cmd("language", a))
-        self.assertNotIn("Let the upgrade search replace", a)      # FLUX: not a legacy label, no button
-        self.assertNotIn("gate", it["language:radarr:t:12:first"])
+        self.assertNotIn("Let the upgrade search replace", a)      # FLUX: not a legacy label, no legacy button
+        # 1.1.2 (74): a real group in a Managed library gets relabel-real's own button instead (tests/test_not_first_real)
+        self.assertEqual(it["language:radarr:t:12:first"]["gate"]["action"], S.REALLOW_POST)
         self.svc.cfg.pop("plex")
         self.svc.cfg["jellyfin"] = {"url": "http://jf"}
         a = self.lang_items()["language:radarr:t:12:first"]["fix"]

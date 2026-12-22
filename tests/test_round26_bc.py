@@ -169,8 +169,7 @@ class StatusBroken(unittest.TestCase):
               "problems": [{"key": "verify failed", "msg": "VERIFY FAILED: x", "since": "2026-12-14T10:00:00"}]}
         h = S.needs_you_html(st)
         self.assertIn("broken now", h)
-        self.assertIn("· </span>11 more problems", h)
-        self.assertIn("Problems <b>11</b> <span class=mut>wrong now</span>", h)
+        self.assertIn("· </span><a class=vlk href='/fix?tab=problems'>11 more problems</a>", h)
         self.assertNotIn("18", re.sub(r"<[^>]+>", "", h))
         self.assertNotIn("of them under Broken now", h)
 
@@ -178,7 +177,7 @@ class StatusBroken(unittest.TestCase):
         st = {"jobs": {}, "to_fix": {"queue": 4, "loops": 1}}
         h = S.needs_you_html(st)
         self.assertIn("<em>5</em> problems", h)
-        self.assertIn("Problems <b>5</b>", h)
+        self.assertNotIn("Problems <b>", h)              # 1.1.2 (decision 6): one line, the areas on To fix
 
     def test_notifications_note_is_one_sentence(self):
         self.assertIn("ol.todo>li.foot{display:block}", S.CSS)

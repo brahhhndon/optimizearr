@@ -607,7 +607,8 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertIn("exists ✓", text(get(APPLIED.port, "/settings?tab=rules")[1]))
         self.assertIn("Set it to what the formats reach…", text(get(APPLIED.port, "/apps")[1]))
         self.assertIn("LQ, blocked is picked for you", text(get(APPLIED.port, "/fix?area=newgroups")[1]))
-        self.assertIn("Passed, but the settings changed since", text(get(APPLIED.port, "/system/tasks")[1]))
+        self.assertIn("Passed, but something changed since (an update, the rank data or your settings)",  # R2 S05-05
+                      text(get(APPLIED.port, "/system/tasks")[1]))
 
     def test_fix_the_label_has_a_dry_run(self):
         # V18: the demo answers repair-quality --page, so Fix the label… shows its confirm, not "nothing to fix"
@@ -667,7 +668,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertEqual((len(rows), sum(1 for r in rows if not r.get("grabs"))), (18, 17))
         kg = _rd("known-groups.json")["groups"]
         self.assertTrue(all(e.get("source") == "Dictionarry" and e.get("list") for v in kg.values() for e in v))
-        self.assertIn("Suggested ranks (18)", text(get(APPLIED.port, "/tiers?sug=all")[1]))
+        self.assertIn("Suggested ranks (18)", text(get(APPLIED.port, "/ladder?sug=all")[1]))   # ranks-19: the Ladder's list
 
     def test_remux_rows_name_their_own_file(self):
         """each Encodes held as Remux row's reasons name its own group and release (arrtool's remux_row)"""
@@ -695,7 +696,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertTrue(all(r["old_size"] > r["size"] for v in up.values() for r in v["recent"]
                             if r.get("old_size") and r["change"] == "up"))
         t = text(get(APPLIED.port, "/upgrades")[1])
-        self.assertIn("2,888 upgrades. Replacements saved 7.16 TB", t)
+        self.assertIn("3,147 imports, 2,888 of them upgrades. Replacements saved 7.16 TB", t)
         self.assertIn("3,147 in 30 days", t)
         # the Downgrades filter lists the downgrades among the kept newest imports
         self.assertIn("Replaced with worse (3)", text(get(APPLIED.port, "/upgrades?show=down")[1]))
@@ -767,7 +768,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertIn("note: OUTBOUND MOVES SUPPRESSED (Efficient/Keep): the overlay has unresolved titles", t)
         self.assertIn("2 overlay titles not found live (deleted or renamed)", t)
         self.assertIn("0 of 6 decided", t)
-        self.assertIn("6 optional choices about formats you didn't build", t)
+        self.assertIn("6 of your own formats (not made by Optimizearr) to keep or stop scoring", t)
         cs = APPLIED.svc.changes_status()
         self.assertTrue(S.plan_has_nothing(cs["plan_details"], cs["plan"]))     # still nothing to apply
         self.assertEqual(sum(len(v) for v in S.fmt_undecided(cs["plan_details"]).values()), 6)
@@ -916,12 +917,14 @@ class HeadlineNumbersAgree(unittest.TestCase):
         self.assertEqual(first_number(status, "{n} problems"), n)
 
     def test_status_decide_count_is_the_to_fix_suggestions_and_storage(self):
-        status, fix = self.page("/"), self.page("/fix")
-        self.assertEqual(first_number(status, "{n} to decide"),
-                         first_number(fix, "Suggestions {n}") + first_number(fix, "Storage ideas {n}"))
+        # 1.1.2 (decision 6): each list counts once; To fix's Suggestions tab says the same number
+        status, sug = self.page("/"), self.page("/fix?tab=suggestions")
+        self.assertEqual(first_number(status, "{n} lists to decide"), first_number(sug, "{n} lists to decide"))
+        self.assertIsNotNone(first_number(status, "{n} lists to decide"))
 
     def test_status_mis_scored_files_are_the_mismatches_page(self):
-        status, mis = self.page("/"), self.page("/mismatches")
+        # 1.1.2 (decision 6): Status no longer lists the areas; To fix's Mis-scored section says the files
+        status, mis = self.page("/fix?area=misscored"), self.page("/mismatches")
         self.assertEqual(first_number(status, "{n} files in"), first_number(mis, "{n} files in"))
         self.assertEqual(first_number(status, "files in {n} groups"), first_number(mis, "files in {n} groups"))
 
@@ -937,8 +940,9 @@ class HeadlineNumbersAgree(unittest.TestCase):
 
     def test_upgrades_headline_is_its_section(self):
         up = self.page("/upgrades")
+        # R2-E (S07-03): the headline counts To fix's to-do rows, as the section's first number does
         self.assertEqual(first_number(up, "{n} titles to look at"),
-                         first_number(up, "Replaced with worse, or back and forth ({n})"))
+                         first_number(up, "{n} to do"))
 
     def test_status_tasks_are_the_tasks_page(self):
         status, tasks = self.page("/"), self.page("/system/tasks")

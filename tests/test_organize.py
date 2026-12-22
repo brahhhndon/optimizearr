@@ -59,7 +59,7 @@ class Shape(unittest.TestCase):
     def test_config_check(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
-        with self.assertRaisesRegex(T.Abort, r"has ranks of your own \(custom_tiers\).*remove them first \(Ranks → Organize"):
+        with self.assertRaisesRegex(T.Abort, r"has ranks of your own \(custom_tiers\).*remove them first \(the Ladder, Your own ranks"):
             model_with(tmp, [OWN], inst="radarr-4k")                   # Read only
         with self.assertRaisesRegex(T.Abort, "custom_tiers: .*score"):
             model_with(tmp, [dict(OWN, score=-5)])
@@ -334,11 +334,13 @@ class Pages(CH.Base):
     origin = CH.Pages.origin
 
     def test_page_and_gate(self):
-        code, body, _ = self.req("GET", "/tiers/organize?lib=radarr")
+        # 1.1.2 (the owner's decision 1 of 2026-12-21): Organize is the Ladder; its address sends you there
+        code, _, r = self.req("GET", "/tiers/organize?lib=radarr")
+        self.assertEqual((code, r.getheader("Location")), (303, "/ladder?lib=radarr"))
+        code, body, _ = self.req("GET", "/ladder?lib=radarr")
         h = body.decode()
         self.assertEqual(code, 200)
         self.assertIn("Your own ranks", h)
-        self.assertIn("href='/tiers/organize'", h)                       # the Ranks hub's tab
         assert_scripts_ok(self, h)
         self.assertIn(S.CTIER_POST, S.CHANGE_POSTS)
         form = {"do": "add", "instance": "radarr", "name": "Fav", "groups": "ZZTOP", "codec": "any",
@@ -352,10 +354,11 @@ class Pages(CH.Base):
         self.assertEqual(self.svc.pending_edits(), [])
         code, _, r = self.req("POST", S.CTIER_POST, dict(form, confirmed="1"), dict(self.origin, Accept="text/html"))
         self.assertEqual(code, 303)
-        self.assertRegex(r.getheader("Location"), r"^/tiers/organize\?lib=radarr&msg=[0-9a-f]{12}")
+        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr&msg=[0-9a-f]{12}")
         self.assertEqual([e["kind"] for e in self.svc.pending_edits()], ["ctier"])
         ch = self.req("GET", "/changes")[1].decode()
-        self.assertIn("radarr: your rank Fav at score 4,100: ZZTOP (instances.json)", ch)
+        self.assertIn("radarr: your rank Fav at score 4,100: ZZTOP", ch)    # 1.1.2 (R05-23): no file name tail
+        self.assertNotIn("ZZTOP (instances.json)", ch)
         # up stages at once (no confirm); a refusal lands back on the page
         code, _, r = self.req("POST", S.CTIER_POST, {"do": "up", "instance": "radarr", "key": "Fav"},
                               dict(self.origin, Accept="text/html"))
@@ -363,7 +366,7 @@ class Pages(CH.Base):
         code, _, r = self.req("POST", S.CTIER_POST, {"do": "add", "instance": "radarr-4k", "name": "X",
                                                      "groups": "Y", "place": "never", "confirmed": "1"},
                               dict(self.origin, Accept="text/html"))
-        self.assertRegex(r.getheader("Location"), r"^/tiers/organize\?lib=radarr-4k&error=")
+        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr-4k&error=")
         # without a browser's Accept, add needs confirmed=1
         self.assertEqual(self.req("POST", S.CTIER_POST, dict(form, name="Other", groups="QQ"), self.origin)[0], 400)
 
@@ -371,8 +374,7 @@ class Pages(CH.Base):
         # final review 1.0.9 L1: Organize's Run the library audit posts back=/tiers/organize?lib=X; it lands there,
         # with the library still picked, not on Tasks (a run refused by the once-a-minute limit too). Anything else past
         # that shape still goes to Tasks.
-        h = self.req("GET", "/tiers/organize?lib=radarr")[1].decode()
-        self.assertIn("name='back' value='/tiers/organize?lib=radarr'", h)
+        # 1.1.2: the address redirects to the Ladder (msg and error kept), so an older form's back still lands well
         for back, want in (("/tiers/organize?lib=radarr", r"^/tiers/organize\?lib=radarr&(?:msg|error)="),
                            ("/tiers/organize", r"^/tiers/organize\?(?:msg|error)="),
                            ("/tiers/organize?lib=radarr&x=1", r"^/system/tasks\?(?:msg|error)="),

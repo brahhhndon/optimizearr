@@ -64,8 +64,8 @@ class Thresholds(unittest.TestCase):
         self.assertIn(("1080p · Efficient", "Upgrade until score", "4,800", "2,200"), S.profile_tool_changes(lb))
 
     def test_profiles_says_what_organize_says(self):
-        org, prof = page("/tiers/organize?lib=radarr"), page("/profiles")
-        self.assertIn("Radarr has 4,800 today. The next Apply sets 2,200.", text(org))
+        org, prof = page("/ladder?lib=radarr"), page("/profiles")      # 1.1.2: Organize is the Ladder
+        self.assertIn("4,800 today → 2,200 after Apply", text(org))       # ranks-3: the Ladder's profile table
         self.assertIn("radarr 1080p · Efficient: upgrade until score 4,800 → 2,200", text(prof))
         self.assertIn("data-label='Upgrade until score' class=num data-count-after='2200'><div class=v>4,800"
                       "<div class=mut>→ 2,200 on Apply</div>", prof)
@@ -87,8 +87,11 @@ class UpgradeSearchHeld(unittest.TestCase):
         h = page("/", True)
         self.assertIn("<i class='dot warn' aria-hidden=true></i>Upgrade search: held</a>", h)
         self.assertNotIn("Upgrade search: error", h)
-        self.assertIn("held Held: the config check failed, so the upgrade search waits until it passes.",
-                      text(page("/system/tasks", True)))
+        # live review (f34072ec): the held search's reason is a row of its own under the state row
+        t = text(page("/system/tasks", True))
+        self.assertRegex(t, r"Upgrade search state .{0,80}\bheld today\b")
+        self.assertIn("Upgrade search · log Held: the config check failed, so the upgrade search waits until it "
+                      "passes.", t)
 
 
 class PhoneFixCount(unittest.TestCase):
@@ -112,13 +115,15 @@ class BrokenNowWhole(unittest.TestCase):
 
     def test_broken_demo(self):
         t = text(page("/fix", True))
-        # 13: Plex's key failure is one row now (its check leads, Leaving Soon's sync under it): 10 rows, all shown
-        self.assertIn("Broken now (10)", t)
+        # 13: Plex's key failure is one row now (its check leads, Leaving Soon's sync under it). 1.1.2 (R04-1):
+        # Status' own list, 9 red rows, all shown; the amber one (stopped itself) in its own section below
+        self.assertIn("Broken now (9)", t)
+        self.assertIn("Stopped itself, nothing removed (1)", t)
         self.assertIn("Config check failed", t)
-        self.assertNotIn("Showing 10 of", t)
-        # more than FIX_PREVIEW rows are never cut: Broken now takes the whole page's cap
+        self.assertNotIn("Showing 9 of", t)
+        # more than FIX_PREVIEW rows are never cut: Broken now is Status' whole list
         with open(os.path.join(ROOT, "service_parts", "06_status_fix.py"), encoding="utf-8") as fh:
-            self.assertIn('cap = FIX_PAGE if area or a == "problem" else FIX_PREVIEW', fh.read())
+            self.assertIn('cap = max(1, len(rows)) if a == "problem" else FIX_PAGE if area else FIX_PREVIEW', fh.read())
 
 
 class JobCounts(unittest.TestCase):
@@ -126,7 +131,7 @@ class JobCounts(unittest.TestCase):
     card, is named where Tasks counts the writers; Status, Tasks and Schedule say one number of jobs on"""
 
     def test_tasks(self):
-        t = text(page("/system/tasks"))
+        t = text(page("/system/tasks?show=all"))          # 1.1.2 (F1-08): every job (no show= is Needs a look)
         self.assertIn("Writers: they change things 8 Off", t)
         self.assertIn("Writers: they change things · 3 jobs on · 5 more off below · the upgrade search has its own card above", t)
         self.assertIn("Writers: they change things · 5 jobs", t)
@@ -164,8 +169,9 @@ class AppsToLookAt(unittest.TestCase):
 
     def test_status_tile(self):
         h = page("/")
-        self.assertIn("data-count-look='2'><span>Apps</span><b>2 to look at</b>", h)
-        self.assertIn("<p data-count-look='2'>", page("/apps"))
+        # 1.1.2 (R04-10): the apps' own number on both (the flagged indexer is said on the tile's line)
+        self.assertIn("data-count-look='1'><span>Apps</span><b>1 to look at</b>", h)
+        self.assertIn("<p data-count-look='1'>", page("/apps"))
 
 
 class PlacedGroups(unittest.TestCase):
@@ -182,7 +188,8 @@ class PlacedGroups(unittest.TestCase):
             st, h = get(d.port, "/")
             # 1.1.1: the demo's monitor review adds 6 Suggestions rows, its held-by-guards rows 4 more, the config
             # review 9 more
-            self.assertIn("36 to decide", text(h))
+            # 1.1.2 (decision 6): each list counts once
+            self.assertIn(S.decide_words(S.decide_count(d.svc.fix_counts())), text(h))
 
 
 class ProfilesAgree(unittest.TestCase):
@@ -214,8 +221,10 @@ class OneRowPerCause(unittest.TestCase):
 
     def test_fix(self):
         t = text(page("/fix", True))
-        self.assertIn("Plex refused its key. Or a proxy in front of it wants its own login. Leaving Soon sync failed "
-                      "because of it too. The exact error: Plex could not be read", t)
+        # 1.1.2 (R04-1): Broken now is Status' own row, its words and its "Failed because of it too" line
+        self.assertRegex(t, r"Plex refused its key ?\. Or a proxy in front of it wants its own login\.")
+        self.assertIn("The exact error: Plex could not be read", t)
+        self.assertIn("Failed because of it too: Leaving Soon sync", t)
         self.assertNotIn("Leaving Soon sync failed Plex refused", t)
 
     def test_unit(self):
@@ -232,9 +241,10 @@ class OrderAndWords(unittest.TestCase):
     """10, 11, 12, 14, 15, 16"""
 
     def test_problem_order(self):
-        # 10: Status' problem tiles in To fix's order
-        h = page("/")
-        names = re.findall(r"<a href='/fix\?area=([a-z-]+)'>[^<]*</a> <b class=tn>", h)
+        # 10: Status' problem tiles in To fix's order (1.1.2, decision 6: Status has none; their order is
+        # status_lists' and To fix's)
+        f0 = page("/fix")
+        names = re.findall(r"at=([a-z-]+)#[a-z-]+'>[^<]*<b class=c>", f0)
         self.assertEqual(names, sorted(names, key=S.problem_rank))
         self.assertEqual(names, ["queue", "loops", "misscored", "import", "language", "effrefuse"])
         # and To fix's Problems chips and sections in that order too
@@ -246,20 +256,20 @@ class OrderAndWords(unittest.TestCase):
     def test_suggestions_headline(self):
         lead = text(S.fix_tab_lead("suggestions", {"hdr": 5, "newgroups": 1, "search": 1, "lqcand": 1},
                                    S.FIX_TABS["suggestions"][1]))
-        self.assertIn("8 suggestions , none of them urgent: new release groups to place (1), 4K HDR (5), searched "
-                      "again and again with nothing found (1) and 1 more.", lead)
+        # live review core-7: the count only; the chips under it name the lists, in fix_area_rank's order
+        self.assertIn("8 suggestions , none of them urgent.", lead)
+        self.assertNotIn("4K HDR", lead)
 
     def test_organize_arrows(self):
-        self.assertIn("No score on this ladder changes, so no row shows an arrow. A moved group's files count on its "
-                      "new rank once you apply it.", text(page("/tiers/organize")))
-        self.assertIn("Below, each staged move shows as its old score → its new score.",
-                      text(page("/tiers/organize?lib=sonarr")))
+        # 1.1.2: Organize is the Ladder; a staged score shows "now N" under it there (test_ladder_editor)
+        self.assertEqual(get(DEMO.port, "/tiers/organize")[0], 303)
 
     def test_empty_fix_says_when(self):
         with big_demo(state=None, unraid=False, big=False, empty=True) as d:
             h = get(d.port, "/fix")[1]
-        self.assertRegex(h, r"<b class=ach>No problems right now\.</b><p><span class=ln>Last checked <time "
-                            r"title='[^']+'>[^<]+</time>\.</span>")
+        # R04-4: the oldest and the newest check, never the newest alone
+        self.assertRegex(h, r"<b class=ach>No problems right now\.</b><p><span class=ln>(Last checked|The checks ran "
+                            r"between <time title='[^']+'>[^<]+</time> and) <time title='[^']+'>[^<]+</time>\.</span>")
 
     def test_empty_fix_with_stale_checks(self):
         old = S.JOB_INFO_FN
@@ -275,12 +285,12 @@ class OrderAndWords(unittest.TestCase):
 
     def test_upgrade_counts_named(self):
         # 14: each count by what it counts
-        self.assertIn("below this score cutoff now", text(page("/tiers/organize")))
-        self.assertNotIn("upgrade candidate", page("/tiers/organize"))
+        self.assertIn("Upgrades stop at", text(page("/ladder")))
+        self.assertNotIn("upgrade candidate", page("/ladder"))
         self.assertIn("Below your quality: files still below the quality cutoff (Cutoff unmet in Radarr and Sonarr). "
-                      "Organize counts something else: files below a score cutoff.", text(page("/trends")))
+                      "The Ladder counts something else: files below a score cutoff.", text(page("/trends")))
         self.assertIn("titles whose file is still below the quality cutoff the profile wants. Radarr/Sonarr keeps looking "
-                      "for an upgrade to them. Organize counts something else: files below a score cutoff.",
+                      "for an upgrade to them. The Ladder counts something else: files below a score cutoff.",
                       text(page("/help")))
         self.assertNotIn("quality (and score) the profile wants", page("/help"))
 

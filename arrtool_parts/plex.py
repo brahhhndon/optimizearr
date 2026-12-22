@@ -229,12 +229,20 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
         # roots: the library's root folders, so the media server cards can say which library feeds each server library
         rep["instances"][n] = {"app": app, "files": count, "missing": miss, "in_plex_roots": bool(covered),
                                "roots": [str(r) for r in roots][:20]}
+    # live re-check system-11: every list keeps its first 500 rows, but its count is all of them ("stale 500" was the
+    # cap, read as the number found)
+    total = collections.Counter()
     for path, it in pfiles.items():
+        if _under(path, arr_roots) and path not in arr_files:
+            total["stale"] += 1
         if _under(path, arr_roots) and path not in arr_files and len(rep["stale"]) < 500:
             rep["stale"].append({"section": it["section"], "title": it["title"], "episode": it["episode"],
                                  "year": it["year"] if it["kind"] == "movie" else it.get("show_year"),
                                  "path": path, "rk": it["rk"], "section_key": it["section_key"]})
     for it in items:
+        total["duplicates"] += it["kind"] == "movie" and it["versions"] > 1
+        total["unmatched"] += it["kind"] == "movie" and (it["guid"].startswith("local://") or "agents.none" in it["guid"]
+                                                         or not it["external"])
         if it["kind"] == "movie" and it["versions"] > 1 and len(rep["duplicates"]) < 500:
             rep["duplicates"].append({"section": it["section"], "title": it["title"], "year": it["year"],
                                       "versions": it["versions"], "files": it["files"][:4], "rk": it["rk"],
@@ -247,11 +255,13 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
     now_ids = {i: it for it in items for i in it.get("ids") or [it["id"]]}
     for i in prev_watched or []:
         it = now_ids.get(i)
+        total["watched_lost"] += it is not None and not it["viewed"]
         if it is not None and not it["viewed"] and len(rep["watched_lost"]) < 500:
             rep["watched_lost"].append({"section": it["section"], "title": it["title"], "episode": it["episode"],
                                         "year": it["year"] if it["kind"] == "movie" else it.get("show_year"),
                                         "rk": it["rk"], "section_key": it["section_key"]})
-    rep["counts"] = {k: len(rep[k]) for k in ("missing", "stale", "duplicates", "unmatched", "watched_lost")}
+    rep["counts"] = {k: max(len(rep[k]), total[k]) for k in ("missing", "stale", "duplicates", "unmatched",
+                                                             "watched_lost")}
     rep["counts"]["missing"] = sum(v["missing"] for v in rep["instances"].values())
     return rep, watched
 

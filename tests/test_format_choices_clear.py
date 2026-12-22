@@ -188,7 +188,7 @@ class Table(unittest.TestCase):
                       "those.</span>", row)
         self.assertLess(row.index("class='small pri rowpri fkrec'"), row.index(">Stop scoring it</button>"))
         # D26 (1.1.0 review): the recommended one says so in its words (a ✓), not by its color alone
-        self.assertLess(row.index(">Keep it scored as it is (recommended)</button>"), row.index(">Stop scoring it</button>"))
+        self.assertLess(row.index(">Keep it scored as it is</button><span class=fkrecb>(recommended)</span>"), row.index(">Stop scoring it</button>"))
         self.assertNotIn("value='later'", row)                     # not choosing is the default: no button
         self.assertIn("<b>Stop scoring it</b>: the plan sets it to 0", h)
         self.assertNotIn("Not sure?", h)
@@ -232,15 +232,20 @@ class Table(unittest.TestCase):
         h = page([{"kind": "move", "group": "X", "tier": "t1"}])
         # the plan is out of date: the answer says so, and the optional choices stay under it
         self.assertIn("<h2 class='answer warn'>Plan is out of date: the staged changes differ from this plan.", h)
-        self.assertIn("<h3>Optional: formats you didn't build</h3>", h)
+        self.assertIn("<h3>Optional: your own formats (not made by Optimizearr)</h3>", h)
         self.assertIn("id='fmt-lib-a-0'", h)
+        # 1.1.2 (S01-1): their rows fold after step 3, the line under the answer points there
+        self.assertLess(h.index("<section id=apply"), h.index("id='fmt-lib-a-0'"))
+        self.assertIn("<div class=optline>", h[:h.index("<section id=staged")])
         self.assertNotIn("What Apply changes</h3>", h)
 
     def test_plan_step_has_one_line_not_the_table(self):
         h = page()
         step2 = h[h.index("<section id=plan"):h.index("<section id=apply")]
-        self.assertIn("<a href='#formats'>6 optional choices about formats you didn't build ↑</a> (leaving them is "
-                      "safe)", step2)
+        # 1.1.2 (S01-1): the line is under the answer at the top, the rows fold after step 3: step 2 has neither
+        self.assertNotIn("formats (not made by Optimizearr)", step2)
+        self.assertIn("6 of your own formats (not made by Optimizearr) to keep or stop scoring ↓",
+                      h[:h.index("<section id=staged")])
         self.assertNotIn("⚠", step2)
         self.assertNotIn("turn the other sync tool off", h)
         self.assertNotIn("<th>library</th><th>format</th><th>scores</th>", step2)
@@ -290,8 +295,11 @@ class NoLadderOnChanges(unittest.TestCase):
         for h in (page(pd=pd), page([keep("lib-a", "MP4")], pd=pd), page([{"kind": "move", "group": "X",
                                                                           "tier": "t1"}], pd=pd),
                   S.render_changes(changes_cs(), CHOICES)):
-            self.assertNotRegex(visible(h), r"(?i)\bladder", re.findall(r".{40}ladder.{20}", visible(h), re.I))
-            self.assertNotRegex(" ".join(re.findall(r"aria-label='([^']*)'", h)), r"(?i)\bladder")
+            # the page's own words: never "ladder" as a word of its own. Since 1.1.2 (the owner's decision 1 of
+            # 2026-12-21) the Ladder is the one rank editor, so Changes may name that page, as "the Ladder"
+            h = re.sub(r"<nav\b.*?</nav>", " ", h, flags=re.S)
+            self.assertNotRegex(visible(h), r"\bladder", re.findall(r".{40}ladder.{20}", visible(h)))
+            self.assertNotRegex(" ".join(re.findall(r"aria-label='([^']*)'", h)), r"\bladder")
 
     def test_the_note_on_ranks_settings_and_setup(self):
         self.assertIn("this tool's ranking of release groups, best first", S.LADDER_NOTE)
@@ -628,8 +636,11 @@ class FromSetup(unittest.TestCase):
     def test_rows_say_they_stand_alone_and_name_themselves(self):
         h = S.render_changes(changes_cs(), CHOICES)
         self.assertIn("Each row stages one kind of change on its own. Use only the one you need.", h)
-        for lab in ("Stage the group move", "Stage the score override", "Stage the decision"):
+        for lab in ("Stage the score override", "Stage the decision"):
             self.assertIn(f"aria-label='{lab}'", h)
+        # 1.1.2: a group move is staged only on the Ladder; Changes' row links there
+        self.assertNotIn("aria-label='Stage the group move'", h)
+        self.assertIn("<p class='frow mvlad'><b>Move a group</b> <a href='/ladder", h)
         self.assertIn(">Stage it on Changes →</a>", S.setup_action("x264 text required", {"jobs": {}}))
 
 
@@ -637,8 +648,11 @@ class FromSetupPost(PR.Base):
     def test_stage_it_lands_on_step_2(self):
         code, _, h = self.post("/changes/decision", {"key": "require_x264_text", "enabled": "on", "then": "plan"})
         self.assertEqual(code, 303)
-        self.assertTrue(h["Location"].endswith("#plan"), h["Location"])
-        self.assertEqual(self.flash(h), "Staged: Require x264 in the name. Next: Run plan.")
+        # 1.1.2 (S02-R2-01): it lands at the top, where the strip says the result
+        self.assertTrue(h["Location"].startswith("/changes?at=plan&msg="), h["Location"])
+        # 1.1.2 (F3-01): the plan runs by itself after a stage press
+        self.assertEqual(self.flash(h), "Staged: Require x264 in the name. Planning now (only reads Radarr and "
+                                        "Sonarr): Changes reloads when it is done, then Apply…")
 
 
 class ApplyConfirm(unittest.TestCase):

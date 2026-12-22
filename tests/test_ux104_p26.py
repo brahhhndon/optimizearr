@@ -148,10 +148,11 @@ class ProblemsAndDecide(unittest.TestCase):
         return S.needs_you_html(st(to_fix=dict(self.TF, **kw)))
 
     def test_problems_has_its_own_color_header_and_rows_match(self):
+        # 1.1.2 (decision 6): Status shows no Problems tiles; status_lists still builds them in To fix's order
         h = self.lists()
-        self.assertIn("<li class='th prob'>Problems", h)
-        self.assertNotIn("<li class='th bad'>Problems", h)
-        self.assertRegex(h, r"<li class='dec prob(?: w\d)*'><span class=tdw><span class=dhd><a href='/fix\?area=queue'>")
+        self.assertNotIn("<li class='th prob'>Problems", h)
+        probs = S.status_lists(st(to_fix=dict(self.TF)))[1]
+        self.assertRegex(probs[0], r"<li class='dec prob(?: w\d)*'><span class=tdw><span class=dhd><a href='/fix\?area=queue'>")
         self.assertIn("ol.todo>li.prob{border-left-color:var(--violet)}", S.CSS)
         self.assertIn("ol.todo>li.th.prob{color:var(--violet)}", S.CSS)
 
@@ -162,20 +163,22 @@ class ProblemsAndDecide(unittest.TestCase):
         broken, *_ = S.status_lists(st(fleet=fleet))
         row = next(r for r in broken if "Prowlarr health" in r)
         self.assertEqual(row.count("<a "), 1)
-        self.assertIn(">Open Apps →<", row)
+        # 1.1.2 (batch G): Prowlarr's indexer health is Indexers' to show, so its one button goes there
+        self.assertIn("<a class='btn small' href='/indexers#ix-health'>Indexers →</a>", row)
 
     def test_to_decide_sub_rows_and_more_are_links(self):
         areas = [a for a in S.FIX_AREAS if S.FIX_TAB_OF.get(a, "suggestions") == "suggestions"]
         self.assertGreater(len(areas), 4, areas)
-        h = S.needs_you_html(st(to_fix={a: 1 for a in areas}))
+        h = "".join(S.status_lists(st(to_fix={a: 1 for a in areas}))[2])      # 1.1.2: built, not on Status
         self.assertRegex(h, r"<span class=dl><a href='/fix\?area=[\w-]+'>[^<]+</a></span> <span class=dn>1</span>")
-        self.assertRegex(h, r"<span class=dl><a href='/fix\?tab=suggestions'>\d+ more</a></span>")
+        self.assertRegex(h, r"<span class=dl><a href='/fix\?tab=suggestions'>\d+ more lists?</a></span>")  # R2 S05-12
 
     def test_counts_stay_with_their_words(self):
         h = self.lists()
         self.assertIn("<span class=nw><em>", h)
-        self.assertRegex(h, r"<b><span class=nw><em>\d+</em> problems?</span></b>")
-        self.assertRegex(h, r"<span class=vsub><span class=nw><span class=vdot>· </span>\d+ to decide</span></span>")
+        self.assertRegex(h, r"<b><a class=vlk [^>]+><span class=nw><em>\d+</em> problems?</span></a></b>")
+        self.assertRegex(h, r"<span class=vsub><span class=nw><span class=vdot>· </span><a class=vlk [^>]+>(?:1 list|(?:[02-9]|\d\d+) lists) to "
+                            r"decide</a></span></span>")   # owner, 2026-12-21: "N lists to decide"
 
     def test_phone_hide_buttons_move_into_more(self):
         html = S.fix_actions({"id": "x1", "area": "misscored", "what": "A title", "acts": [
@@ -262,7 +265,7 @@ class FixLeadAndGear(unittest.TestCase):
     def test_problems_lead_does_not_promise_a_fixing_first_button(self):
         lead = S.fix_tab_lead("problems", {"queue": 2}, ["queue"])
         self.assertNotIn("first button fixes it", lead)
-        self.assertIn("Most rows have a button that fixes it", lead)
+        self.assertIn("Start at the top.", lead)          # 1.1.2 (F1-11): the count only, then where to start
         self.assertIn("for some areas", S.PAGE_INTRO["To fix"][1])
 
     def test_gear_and_sidebar_settings_open_the_same_tab(self):

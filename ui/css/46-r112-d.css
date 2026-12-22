@@ -1,0 +1,49 @@
+/** Optimizearr's stylesheet, part 46 (1.1.2, batch D): Upgrades' short Replaced with worse list, the remembered
+    library line, the score fold under a Before / Now pair, Leaving Soon's staged Keep, Trends' line dashes past the
+    sixth library and the Imports table between a phone and a wide screen. Every rule works with script off. */
+
+/** F4-01: Replaced with worse on Upgrades: a few compact rows, each with its one button (the rest are on To fix) */
+p.ulead{margin:0 0 8px;font-variant-numeric:tabular-nums}
+table.uneeds{width:100%}
+table.uneeds tr.urow>td:first-child{border-left:3px solid var(--line2)}
+table.uneeds tr.urow.f-bad>td:first-child{border-left-color:var(--bad)}
+table.uneeds tr.urow.f-warn>td:first-child{border-left-color:var(--warn)}
+table.uneeds div.uverd{font-size:13px;margin-top:2px}
+table.uneeds span.ubn{display:inline-flex;align-items:center;gap:4px;margin-right:12px;white-space:nowrap;
+  font-variant-numeric:tabular-nums}
+table.uneeds div.uacts{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+
+/** R04-5 / R19-08: a library filter that came from the last pick, said at the top */
+p.remlib{margin:0 0 10px;padding:6px 10px;border:1px solid var(--line);border-left:3px solid var(--link);
+  border-radius:0 6px 6px 0;background:var(--surf)}
+
+/** R04-3 / F3-05: the scores behind a Before / Now pair, folded */
+details.wnfold{margin:4px 0 0;font-size:13px}
+details.wnfold>p{margin:2px 0}
+span.wnat{font-size:12px}
+
+/** R14-F10: a Leaving Soon row whose Keep is staged: the button grayed to Staged */
+button.lsdone[disabled]{opacity:.55;cursor:default}
+
+/** R17-8: the chart across libraries needs the page script: the line saying so is for a page without it */
+html.js p.tnojs{display:none}
+
+/** R17-5: from the 7th library on, a second (and third) dash pattern, so no two lines share color and dash */
+html.js .tchart .tcl.d1.c0{stroke-dasharray:3 3}
+html.js .tchart .tcl.d1.c1{stroke-dasharray:14 3 3 3}
+html.js .tchart .tcl.d1.c2{stroke-dasharray:6 2 1 2}
+html.js .tchart .tcl.d1.c3{stroke-dasharray:1 2}
+html.js .tchart .tcl.d1.c4{stroke-dasharray:16 6}
+html.js .tchart .tcl.d1.c5{stroke-dasharray:4 2 4 6}
+html.js .tchart .tcl.d2{stroke-width:3}
+
+/** F4-01: a fold the page script has opened into its filtered list has no Show fewer left */
+div.foldt>label.morel[hidden]{display:none}
+
+/** R10-9: the Imports table between a phone and a wide screen: the title and its release name keep a readable
+    width, When stays on one line and the size bar is shorter */
+@media (min-width:761px) and (max-width:1279px){
+  #titles td:first-child{min-width:18em}
+  #titles td:nth-child(2){white-space:nowrap}
+  #titles .sbar{width:60px}
+}

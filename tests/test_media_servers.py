@@ -822,7 +822,12 @@ class CrossSeedAct(SC.Act):
         with mock.patch.object(T, "qbit_snapshot", lambda *a, **k: snap), \
                 mock.patch.object(T, "shared_payload_reason", lambda t, s: ""), \
                 mock.patch.object(T, "queue_id_owners", lambda m, c: {"abcdef": {"kr"}}):
-            res = self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3, blocklist=True)
+            with self.assertRaises(T.Abort) as cm:      # 8a: the red confirm's tick box, checked right before
+                self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3, blocklist=True)
+            self.assertIn("--understood", str(cm.exception))
+            self.assertEqual(self.deletes(c), [])
+            res = self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3, blocklist=True,
+                               understood=True)
         self.assertIsNone(res["kept_in_client"])
         self.assertEqual(self.deletes(c), ["/queue/3?removeFromClient=true&blocklist=true&skipRedownload=false"
                                            "&changeCategory=false"])
@@ -935,8 +940,9 @@ class RecentUpgrades(unittest.TestCase):
         self.assertEqual((a["size_delta_gb"], a["score_delta"], a["old_codec"], a["codec"]), (-6.0, 300, "x264", "x265"))
         html = S.render_recent_upgrades(rows, "2026-12-07T12:00:00")
         for s in ("Latest imports", "x264 → x265", "(6\u00a0GB smaller)", "(+300)", "(new)",
-                  "<span class=nw><span class='tier lt-x2'>T2</span><span class=tarr aria-hidden=true>→</span></span>"
-                  "<span class='tier lt-x1'>T1</span>", "<span class='sbar dn' aria-hidden=true><span style='--w:60'>"):
+                  # core-17 (65497cdb, deliberate): the arrow goes with the rank it points to
+                  "<span class=tmove><span class='tier lt-x2'>T2</span><span class=nw><span class=tarr "
+                  "aria-hidden=true>→</span><span class='tier lt-x1'>T1</span></span></span>", "<span class='sbar dn' aria-hidden=true><span style='--w:60'>"):
             self.assertIn(s, html)
         self.assertEqual(S.recent_upgrades_feed(None), [])
         self.assertEqual(S.render_recent_upgrades([]), "")

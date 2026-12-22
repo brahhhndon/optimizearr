@@ -55,9 +55,14 @@ class OneList(unittest.TestCase):
         s = st(jobs={"audit": {"enabled": True, "rc": 2, "fails": 1, "summary": "KeyError: 'x'"}},
                to_fix={"misscored": 3, "newgroups": 1, "hdr": 2, "storage": 1}, pending_changes=2)
         h = S.needs_you_html(s)
-        self.assertIn("<b><span class=nw><em>1</em> broken now</span></b> <span class=vsub><span class=nw><span class=vdot>· </span>3 more problems</span> <span class=nw><span class=vdot>· </span>4 to decide</span> <span class=nw><span class=vdot>· </span>2 changes staged</span></span>", h)
-        self.assertLess(h.index("Broken now"), h.index("To decide"))
-        self.assertLess(h.index("To decide"), h.index("Plan and apply"))
+        # 1.1.2 (decision 6): each count a link; to decide counts lists (newgroups, hdr, storage)
+        self.assertIn("<b><a class=vlk href='/fix?tab=problems#problem'><span class=nw><em>1</em> broken now</span>"
+                      "</a></b> <span class=vsub><span class=nw><span class=vdot>· </span><a class=vlk "
+                      "href='/fix?tab=problems'>3 more problems</a></span> <span class=nw><span class=vdot>· </span>"
+                      "<a class=vlk href='/fix?tab=suggestions#to-decide'>3 lists to decide</a></span> <span class=nw>"
+                      "<span class=vdot>· </span><a class=vlk href='/changes#plan'>2 changes staged</a></span></span>",
+                      h)
+        self.assertLess(h.index("Broken now"), h.index("Plan and apply"))
         self.assertIn("a bug, not a setting", h)
         old, S.JOB_INFO_FN = S.JOB_INFO_FN, lambda n: {"run_now": True}
         try:
@@ -104,7 +109,9 @@ class OneList(unittest.TestCase):
         self.assertIn("action='/changes/plan'><button class='small'>Run plan again</button></form> <a class='btn small' "
                       "href='/changes#plan'>Changes →</a>", broken)
         self.assertIn("cache is 96% full", broken)
-        page = S.render(dict(s, sweep={"waiting_on": "parity", "waiting_since": "2026-12-10T09:00:00"}))
+        # 1.1.2: an upgrade search that is on and waits (one that is off says "off" in its tile, never "waiting")
+        page = S.render(dict(s, sweep={"enabled": True, "state": "waiting", "reason": "parity: parity check is running",
+                                       "waiting_on": "parity", "waiting_since": "2026-12-10T09:00:00"}))
         self.assertIn("The upgrade search is waiting since", page)
         self.assertIn("parity check is running", page)
 
@@ -149,8 +156,8 @@ class Tiles(unittest.TestCase):
         self.assertTrue(bad)
         self.assertEqual(ix, S.indexers_to_look(rep))
         h = S.status_tiles(st(fleet=S.fleet_summary(rep), apps_look=(probs, bad, ix)))
-        # review 6 (F1-7): and the flagged indexer its line names, as System's badge counts it
-        self.assertIn(f"<b>{len(probs) + ix} to look at</b>", h)
+        # 1.1.2 (R04-10): the big number is Apps' own (its heading and sidebar badge); the indexer stays on its line
+        self.assertIn(f"<b>{len(probs)} to look at</b>", h)
         self.assertEqual(S.summary_look(S.fleet_summary(rep))[2], ix)       # the same indexer count without the report
         if ix:
             self.assertIn("1 indexer to look at", h)

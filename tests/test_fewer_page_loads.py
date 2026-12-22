@@ -31,7 +31,7 @@ class Shapes(unittest.TestCase):
     def test_every_route_is_one_the_page_takes(self):
         # Search now and a legacy label's Up / Down take an exact shape only (their own tests below and in
         # test_review4_updown)
-        for p in S.JS_POSTS - {S.SEARCH_NOW_POST, S.LEGACY_STEP_POST}:
+        for p in S.JS_POSTS - {S.SEARCH_NOW_POST, S.LEGACY_STEP_POST, S.RANK_PLACE_POST, S.UNSTAGE_POST}:
             self.assertEqual(S.script_form_refusal(p, {"days": "30", "id": "x", "job": "audit", "do": "up",
                                                        "back": "organize", "group": "g", "tier": "lq",
                                                        "name": "n", "theme": "light"}), "", p)
@@ -39,6 +39,9 @@ class Shapes(unittest.TestCase):
                                                                    "item": "1"}), "")
         self.assertEqual(S.script_form_refusal(S.LEGACY_STEP_POST, {"do": "up", "instance": "radarr",
                                                                     "key": "legacy264"}), "")
+        # 1.1.2 preview: an x265 rank's Up, Down and Place (the Ladder, Organize) take their own fields only
+        self.assertEqual(S.script_form_refusal(S.RANK_PLACE_POST, {"do": "up", "instance": "sonarr",
+                                                                   "key": "megusta"}), "")
         self.assertTrue(S.script_form_refusal("/changes/discard", {}))
         self.assertTrue(S.script_form_refusal(S.ACT_POST, {"do": "search"}))
 
@@ -106,7 +109,7 @@ class Shapes(unittest.TestCase):
         never = (set(S.REPORT_ONLY_POSTS) | set(S.SETTINGS_POSTS) | set(S.OPS_POSTS) | set(S.IMPORT_POSTS) |
                  set(S.BULK_SETUP_POSTS) | set(S.SAFE_MODE_POSTS) |
                  {S.APPLY_POST, S.ACT_POST, S.WIZARD_POST, S.WEBHOOK_POST, S.BUNDLE_POST, S.CONFIG_POST, S.REC_POST,
-                  S.FIX_BULK_ACT_POST, "/changes/plan", "/changes/discard", "/changes/remove",
+                  S.FIX_BULK_ACT_POST, "/changes/plan", "/changes/discard",
                   S.CONVERT_POST, S.TEMPLATE_POST, "/changes/profile", "/login", "/logout"})
         self.assertEqual(S.JS_POSTS & never, set())
         # every one is a route the page takes, and each writes only this tool's state or a staged change, but the one

@@ -30,6 +30,58 @@ function organize(table) {
   /** @type {HTMLTableRowElement[]} */
   const all = Array.from(table.querySelectorAll("tr")).filter((tr) => edgeOf(tr) !== null);
   const movable = all.filter((tr) => tr.hasAttribute("data-move") && tr.querySelector("select[name=place]"));
+  const placeRows = all.filter((tr) => tr.querySelector("form.lgpick select[name=place]"));
+  // B13 (1.1.0 review): a row's place list and its Place button fold into one "Place ▾" button, which opens them
+  // (script off, they show as the server drew them). A drop opens them too, with the place it picked. 1.1.2 (48):
+  // every row with a Place form, this version's x265 ranks too (no drag for those), so the rows share one shape
+  /**
+   * open (or, with open=false, close) a row's place list; the toggle stays where it is, so the same button (or
+   * Escape) folds the list back, and the focus goes back to it (R18-08, 1.1.2)
+   * @param {HTMLTableRowElement} row
+   * @param {boolean} [open]
+   */
+  function openPlace(row, open = true) {
+    const f = row.querySelector("form.lgpick");
+    const t = row.querySelector("button.plopen");
+    if (!f || !t) {
+      return;
+    }
+    f.classList.toggle("folded", !open);
+    t.setAttribute("aria-expanded", open ? "true" : "false");
+    setText(t, open ? "Place ▴" : "Place ▾");
+  }
+  placeRows.forEach((row, i) => {
+    const f = row.querySelector("form.lgpick");
+    if (!(f instanceof HTMLFormElement)) {
+      return;
+    }
+    f.id = f.id || `lgpick${i}`;
+    f.classList.add("folded");
+    const t = document.createElement("button");
+    t.type = "button";
+    t.className = "small plopen";
+    t.setAttribute("aria-expanded", "false");
+    t.setAttribute("aria-controls", f.id);
+    t.setAttribute("aria-label", `Pick a place for ${row.getAttribute("data-name") || "this rank"}`);
+    setText(t, "Place ▾");
+    f.before(t);
+    t.addEventListener("click", () => {
+      const open = f.classList.contains("folded");
+      openPlace(row, open);
+      if (open) {
+        f.querySelector("select")?.focus();
+      }
+    });
+    f.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && !f.classList.contains("folded")) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openPlace(row, false);
+        t.focus();
+      }
+    });
+  });
+
   if (!movable.length) {
     return;
   }
@@ -52,40 +104,6 @@ function organize(table) {
 
   /** @type {{ row: HTMLTableRowElement, slots: HTMLTableRowElement[], at: number, home: number } | null} */
   let drag = null;
-
-  // B13 (1.1.0 review): a row's place list and its Place button fold into one "Place ▾" button, which opens them
-  // (script off, they show as the server drew them). A drop opens them too, with the place it picked
-  /** @param {HTMLTableRowElement} row */
-  function openPlace(row) {
-    const f = row.querySelector("form.lgpick.folded");
-    const t = row.querySelector("button.plopen");
-    if (!f || !t) {
-      return;
-    }
-    f.classList.remove("folded");
-    // the list and Place take its spot, so the button goes (the focus moves to the list or to Place)
-    t.remove();
-  }
-  movable.forEach((row, i) => {
-    const f = row.querySelector("form.lgpick");
-    if (!(f instanceof HTMLFormElement)) {
-      return;
-    }
-    f.id = f.id || `lgpick${i}`;
-    f.classList.add("folded");
-    const t = document.createElement("button");
-    t.type = "button";
-    t.className = "small plopen";
-    t.setAttribute("aria-expanded", "false");
-    t.setAttribute("aria-controls", f.id);
-    t.setAttribute("aria-label", `Pick a place for ${row.getAttribute("data-name") || "this rank"}`);
-    setText(t, "Place ▾");
-    f.before(t);
-    t.addEventListener("click", () => {
-      openPlace(row);
-      f.querySelector("select")?.focus();
-    });
-  });
 
   function clearMarks() {
     for (const tr of all) {

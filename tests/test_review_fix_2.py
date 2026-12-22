@@ -51,11 +51,16 @@ class ThemeSwitch(unittest.TestCase):
         self.assertIn("return `${THEME_SHORT[settingsTheme]} (Settings)`;", mod)
         self.assertIn("setText(short, themeShort(want, settings));", mod)
 
-    def test_the_word_shows_on_a_wide_screen_only(self):
+    def test_the_switch_is_an_icon_at_every_width(self):
+        # live review core-18 (the owner's call 2026-12-21): an icon button with a hover label at every width
         c = css("22-review-features.css")
         self.assertIn("header.top .hl form.thm>button.thm>span.thw{display:none}", c)
-        wide = re.search(r"@media \(min-width:1100px\)\{header\.top \.hl form\.thm.*", c).group(0)
-        self.assertIn("span.thw{display:inline", wide)
+        self.assertNotRegex(S.CSS, r"span\.thw\{[^}]*display:inline")
+        self.assertNotRegex(S.CSS, r"button\.thm\{[^}]*width:auto")
+        h = S.theme_switch_html("settings", "/", "dark")
+        self.assertIn("title='Theme: Settings&#x27; theme. Switch to light (this browser only)'", h)
+        self.assertIn("aria-label='Theme: Settings&#x27; theme. Switch to light (this browser only)'", h)
+        self.assertIn("<form class=thm method=post", h)                    # still a form: works with script off
         # the phone keeps its 40 px icon (the owner's answer): the 760 px rules of 20-header-theme.css still apply
         self.assertIn("header.top .hl form.thm>button.thm{display:flex;width:40px;height:40px;", S.CSS)
 
@@ -88,7 +93,7 @@ class JumpTo(unittest.TestCase):
     """B11: with script the box says it jumps, with a "/" hint; script off keeps the words for what it does then"""
 
     def test_script_off_words_stay(self):
-        self.assertIn("placeholder='Find a title'", S.page("Status", ""))
+        self.assertIn("placeholder='Jump to a page or title'", S.page("Status", ""))
 
     def test_script_words_and_the_key_hint(self):
         mod = js("power-jump.mjs")
@@ -178,11 +183,11 @@ class RecommendedTick(unittest.TestCase):
 
     def test_tick(self):
         h = S.fmtkeep_buttons("radarr", "X", "decide", ["keep", "zero"], first="keep")
-        self.assertIn(">Keep it scored as it is (recommended)</button>", h)
+        self.assertIn(">Keep it scored as it is</button><span class=fkrecb>(recommended)</span>", h)
         self.assertIn(">Stop scoring it</button>", h)
-        self.assertEqual(h.count("(recommended)</button>"), 1)
+        self.assertEqual(h.count("<span class=fkrecb>(recommended)</span>"), 1)
         self.assertNotIn("✓", h)
-        self.assertNotIn("(recommended)</button>", S.fmtkeep_buttons("radarr", "X", "decide", ["keep", "zero"]))
+        self.assertNotIn("fkrecb", S.fmtkeep_buttons("radarr", "X", "decide", ["keep", "zero"]))
 
 
 class LightTheme(unittest.TestCase):

@@ -1,3 +1,16 @@
+SLOW_PAGE_SECS = 2.0         # a request slower than this is written to the service log (1.1.2, 64)
+# round 3: the requests that stay open by design (the log page's Server-Sent Events stream): never logged as slow
+SLOW_LOG_SKIP = frozenset({"/ui/api/log-stream"})
+_SLOW_PATH_RX = re.compile(r"[^A-Za-z0-9/_.~%-]")
+
+
+def slow_page_path(raw):
+    """a request's path for the slow-page log: the path only (no query, no fragment), odd characters as ?, at most
+    120 characters"""
+    p = urllib.parse.urlsplit(str(raw or "")).path or "?"
+    return _SLOW_PATH_RX.sub("?", p)[:120]
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     service = None          # set by make_server
     server_version = "optimizearr"
@@ -43,7 +56,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except OSError:
             pass
 
+    def handle_one_request(self):
+        self._t0 = None
+        try:
+            super().handle_one_request()
+        finally:
+            Service.page_request_end()
+            t0 = getattr(self, "_t0", None)
+            if t0 is not None:
+                self._t0 = None
+                took = time.monotonic() - t0
+                if took > SLOW_PAGE_SECS:
+                    self._log_slow(took)
+
+    def _log_slow(self, took):
+        """1.1.2 (64): a request that took over SLOW_PAGE_SECS -> one line in the service log: its method, its path
+        (never the query, which can hold a title or a search), the seconds, and what the service was running"""
+        try:
+            path = slow_page_path(self.path)
+            if path in SLOW_LOG_SKIP:    # round 3: held open on purpose (a stream), never a slow page
+                return
+            busy = self.service.busy_now() if self.service is not None else []
+            self.service.log("service").write(
+                f"{self.service.clock():%m-%d %H:%M} slow page: {str(self.command or '?')[:8]} {path} {took:.1f} s "
+                f"while: {', '.join(busy) if busy else 'nothing else running'}\n")
+        except Exception:                # noqa: BLE001  the log line is a note: a failure never hurts the reply
+            pass
+
     def parse_request(self):
+        self._t0 = time.monotonic()      # from the request line on: a keep-alive connection's idle wait isn't counted
         ok = super().parse_request()
         timer = getattr(self, "_header_timer", None)
         if timer is not None:
@@ -51,6 +92,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if getattr(self, "_cut", False):          # too slow: the half-read request is dropped, never answered
             self.close_connection = True
             return False
+        if ok and self.command in ("GET", "HEAD"):
+            Service.page_request_begin()          # round 3: one page_state_key for the whole request
         srv = getattr(self, "server", None)
         if ok and srv is not None and id(self.request) in getattr(srv, "reserved", ()) and \
                 urllib.parse.urlsplit(self.path).path != "/healthz":
@@ -350,6 +393,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """the library filter a page last showed, kept per page in a cookie (only a library in the config, by the
         FIX_LIB_RX shape): a lib= in the address sets it (an empty one clears it), none reads it back into q"""
         name = LIB_MEMORY[path]
+        self._lib_remembered = None          # R04-5: set when the cookie, not the address, picked the library
         raw = urllib.parse.urlparse(self.path).query
         libs = self.service.libs()
         if re.search(r"(?:^|&)lib=", raw):
@@ -362,7 +406,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             k, _, v = part.strip().partition("=")
             if k == name and v in libs and FIX_LIB_RX.match(v):
                 q["lib"] = v
+                self._lib_remembered = v
                 return
+
+    def _fix_filter_of(self, back):
+        """1.1.2 (R04-6): the library and text filter a To fix page was shown with, for a Hide's in-place counts: its
+        back's lib= and q= (url_keep writes them there), else the remembered library (_remember_lib's cookie)"""
+        bq = urllib.parse.parse_qs(urllib.parse.urlparse(str(back or "")).query, keep_blank_values=True)
+        libs = self.service.libs()
+        lib = (bq.get("lib") or [""])[0] if "lib" in bq else None
+        if lib is None:
+            for part in (self.headers.get("Cookie") or "").split(";"):
+                k, _, v = part.strip().partition("=")
+                if k == LIB_MEMORY["/fix"]:
+                    lib = v
+        lib = lib if lib and lib in libs and FIX_LIB_RX.match(lib) else None
+        return lib, filter_q((bq.get("q") or [""])[0])
 
     def _confirm_session(self):
         """who a confirm token or What if's limit is for: a digest of the credentials this request came with (the
@@ -633,6 +692,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             return self._login_page(note="Logged out. Every session ended: each browser has to log in again."
                                     if q.get("out") == ["1"] else "", nxt=(q.get("next") or [None])[0])
+        # 1.1.2 (R07-08): the library a Ranks, Ladder or Preferences page shows, for its tab row and sidebar links
+        PAGE_PREFS.lib = request_lib(urllib.parse.urlparse(self.path).query) if path in LIB_KEEP_PATHS else None
         cm = CSS_PATH_RX.match(path)
         if cm or (path.startswith("/ui/site.") and path.endswith(".css")):
             data, h = css_bytes()
@@ -648,6 +709,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if data is None:
                 return self._send(404, "not found")
             return self._send(200, data, JS_TYPE, cache="public, max-age=31536000, immutable")
+        if path == JUMP_PATH:
+            # 1.1.2 (R11-01): the jump box's fixed index (page names, Settings places, ranks and groups: nothing of
+            # this install), a year in the cache under its own hash, a day under any other
+            data, h = jump_bytes()
+            if not data:
+                return self._send(404, "not found")
+            v = (urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("v") or [""])[0]
+            return self._send(200, data, "application/json; charset=utf-8",
+                              cache="public, max-age=31536000, immutable" if v == h else ICON_CACHE)
         if path == "/ui/font.woff2":
             font = font_bytes()
             return (self._send(200, font, "font/woff2", cache="public, max-age=2592000") if font
@@ -656,14 +726,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             svg = ui_icon_svg(path[4:-4])
             return (self._send(200, svg, "image/svg+xml; charset=utf-8", cache="public, max-age=86400") if svg
                     else self._send(404, "not found"))
+        # 1.1.2 (R15-9): the icons and the logo are cached a day like the /ui/*.svg icons, so a page doesn't
+        # revalidate the header's logo on every navigation (they change only with a new image)
         if path in ("/favicon.svg", "/icon.svg"):
-            return self._send(200, _icon_bytes("icon.svg"), "image/svg+xml; charset=utf-8")
+            return self._send(200, _icon_bytes("icon.svg"), "image/svg+xml; charset=utf-8", cache=ICON_CACHE)
         if path == "/logo.svg":
             lg = _icon_bytes("logo.svg")
-            return self._send(200, lg, "image/svg+xml; charset=utf-8") if lg else self._send(404, "not found")
+            return (self._send(200, lg, "image/svg+xml; charset=utf-8", cache=ICON_CACHE) if lg
+                    else self._send(404, "not found"))
         if path in ("/icon.png", "/apple-touch-icon.png", "/favicon.ico"):
             png = _icon_bytes("icon.png")
-            return self._send(200, png, "image/png") if png else self._send(404, "not found")
+            return self._send(200, png, "image/png", cache=ICON_CACHE) if png else self._send(404, "not found")
         role = self._role() if self.service.auth_on() else "admin"
         if role is None and self.service.svc.get("token_for") == "all":
             return self._need_login()
@@ -730,7 +803,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, render_storage(self.service.storage_page(view), q,
                                                   self.service.flash.get(q.get("msg", ""), ""),
                                                   self.service.flash.get(q.get("error", ""), ""),
-                                                  disk=self.service.disk_space()),
+                                                  disk=self.service.disk_space(),
+                                                  remembered=getattr(self, "_lib_remembered", None) or ""),
                               "text/html; charset=utf-8")
         if path in ("/changes", "/api/changes"):
             try:
@@ -739,12 +813,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(500, config_refusal_words(arrtool.redact(e), "file"))
             if path == "/api/changes":
                 return self._send(200, json.dumps(dict(cs, choices=ch), indent=1), "application/json")
+            # 1.1.2 (R20-02, R20-14, R20-15): where a waiting plan is in the queue, and what the last Apps check
+            # said about each library (read from its report: no arr call)
+            cs = dict(cs, plan_wait=changes_plan_wait(self.service), lib_health=changes_lib_health(
+                self.service.report("fleet"), allowed_versions(self.service.cfg)))
             pick = q.get("decision") if q.get("decision") in (ch.get("decisions") or ()) else None
             # the applied card names Setup's next step on its button: read only when that card shows (at the top, or
             # in step 3 under a newer plan)
             nxt = setup_next_step(self.service.status()) if apply_card(cs.get("apply") or {}) else None
+            # 1.1.2: Organize's "your own score…" lands on Score override with the library and format picked
+            ovl, ovk = q.get("ovlib"), q.get("ovkey")
+            ov_pick = (ovl, ovk) if ovl in (ch.get("libraries") or {}) and ovk in (ch["libraries"][ovl] or ()) \
+                else None
             return self._send(200, render_changes(cs, ch, self.service.flash.get(q.get("error", ""), ""), pick,
-                                                  self.service.flash.get(q.get("msg", ""), ""), q.get("at"), nxt),
+                                                  self.service.flash.get(q.get("msg", ""), ""), q.get("at"), nxt,
+                                                  ov_pick),
                               "text/html; charset=utf-8")
         if path == "/api/summary":
             return self._send(200, json.dumps(self.service.summary(), indent=1), "application/json")
@@ -824,6 +907,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception:                # noqa: BLE001  Tasks never fails over its Run all row
                 st["run_all"] = None
             try:
+                st["fleet_note"] = fleet_tasks_note(self.service.report("fleet"), self.service.libs())
+            except Exception:                # noqa: BLE001  only words
+                st["fleet_note"] = ""
+            try:
                 st["run_batch"] = self.service.run_batch_view()
                 st["run_queue"] = self.service.run_queue_view()
             except Exception:                # noqa: BLE001
@@ -867,7 +954,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                               bad_area=q.get("area") if q.get("area") and not area else None,
                                               checked=any(isinstance(j, dict) and j.get("rc") is not None
                                                           for j in (self.service.jobs or {}).values()),
-                                              q=filter_q(q.get("q")), split=self.service.problem_split_now()),
+                                              q=filter_q(q.get("q")), split=self.service.problem_split_now(),
+                                              # 1.1.2 (R04-1): Broken now is Status' own list, counted once
+                                              broken=self.service.broken_now(), row=q.get("row"),
+                                              # R04-4: a section whose check failed names its rows' own run
+                                              report_at=lambda job: (self.service.report(fix_report_kind(job))
+                                                                     or {}).get("at") if fix_report_kind(job) else None,
+                                              lib_remembered=bool(lib) and not re.search(
+                                                  r"(?:^|&)lib=", urllib.parse.urlparse(self.path).query)),
                               "text/html; charset=utf-8")
         if path == "/api/fix":
             items = self.service.fix_items()
@@ -933,7 +1027,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # a bare /settings (Help, /config, an old bookmark) opens the same tab as the gear and the sidebar;
                 # a refusal's /settings?error=…#key-… still opens Keys, where its row is
                 q = {"tab": SETTINGS_LANDING}
-            OPEN_CARD.v = q.get("open") if q.get("open") in INTEGRATION_ORDER + (KEEP_FIXED_CARD,) else None
+            OPEN_CARD.v = q.get("open") if q.get("open") in INTEGRATION_ORDER + (KEEP_FIXED_CARD,) + RULES_PAGE_CARDS \
+                else None
             OPEN_JOB.v = q.get("open") if schedule_job_known(q.get("open")) else None
             svc.reload_if_changed()                     # a hand edit shows (and its forms' stamp matches) at once
             try:
@@ -1031,6 +1126,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path in ("/backups", "/api/backups"):
             svc = self.service
             bs = svc.with_backup_summaries(svc.backups())
+            try:
+                # R13-F8: the libraries each Apply changed, marked and first (the Activity log's cached details)
+                bs = backup_changed_first(bs, {x["name"]: x.get("detail") for x in svc.activity_backups()})
+            except Exception:                    # noqa: BLE001  the marks are a side note: never the page
+                pass
             a, b, inst = q.get("a", ""), q.get("b", "") or "next", q.get("instance", "")
             cmp, err, code, cnote = None, "", 200, ""
             if a or path == "/api/backups" and q.get("instance"):
@@ -1059,6 +1159,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                        svc.job_brief("backup-check")),
                                                    compare_note=cnote, show=q.get("show", "")),
                               "text/html; charset=utf-8")
+        if path == UNDO_LIST_PATH:
+            # 1.1.2 (decision 13): every undo in one list; each row's button is its own gate's (a confirm page first)
+            svc = self.service
+            return self._send(200, render_undo_list(undo_list_rows(svc), now=iso(svc.clock()),
+                                                    kind=str(q.get("type") or "")[:20]),
+                              "text/html; charset=utf-8")
+        if path == SEARCH_UNDO_PATH:
+            # Undo → Undo this search run… (the owner's approval of 2026-12-21): the run's dry run behind Working…,
+            # then its red confirm. Reads only; the confirm's form is the one POST, with the tick box
+            return self._search_undo_get(q)
+        if path == UNDO_APPLY_PICK_PATH:
+            # core-19 (the owner's approval of 2026-12-21): one Apply's libraries, to pick one; reads only. Its form is
+            # Restore…'s own, so the next page is that library's dry run on Restore's danger confirm
+            svc = self.service
+            prot = {n for n, c in ((svc.cfg or {}).get("instances") or {}).items()
+                    if isinstance(c, dict) and c.get("mode") == "protect"}
+            code, h = render_undo_apply_pick(svc.activity_backups(), str(q.get("backup") or "")[:80], prot)
+            return self._send(code, h, "text/html; charset=utf-8")
         if path == "/naming":
             svc = self.service
             return self._send(200, render_naming(svc.naming_state(), svc.flash.get(q.get("error", ""), ""),
@@ -1075,6 +1193,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 jobs = {n: dict(j) for n, j in svc.jobs.items()}
             night = overnight_events(ev, jobs, recent_upgrades_feed(svc.report("upgrades"), 500), svc.clock(),
                                      recent_searches(svc.state_dir, 5000, 524288))
+            # R03-12: a job's routine runs that worked are one row; R19-10: All entries holds Last night's rows too
+            night = fold_night_runs(night)
+            ev = activity_all_events(ev, night)
             return self._send(200, render_history(ev, q.get("kind", ""), _int(q.get("page", 1)) or 1, files,
                                                   svc.cli_line, now=iso(svc.clock()), sort=q.get("sort"),
                                                   d=q.get("dir"), libs=libs, overnight=night, q=q.get("q", ""),
@@ -1106,39 +1227,62 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if isinstance(mm, dict) else 0
                 counts.append(("Mis-scored files", f"/mismatches?q={urllib.parse.quote(text)}", n))
             titles = svc.find_titles(text) if text else None
+            fix = svc.fix_items() if text else []      # R2 (S08-11): To fix's list once a search, for both uses
             others = svc.find_other_titles(text, {(t["lib"], t["item"]) for t in titles[0]} |
-                                           {(t["lib"], find_name_key(t["title"])) for t in titles[0]}) if text else None
-            return self._send(200, render_find(text, svc.fix_items() if text else [], counts, svc.libs(),
-                                               titles, others, svc.audit_at()),
-                              "text/html; charset=utf-8")
+                                           {(t["lib"], find_name_key(t["title"])) for t in titles[0]},
+                                           items=fix) if text else None
+            body = render_find(text, fix, counts, svc.libs(), titles, others, svc.audit_at())
+            # R17-4: a page's own name typed in the box ("queue", "to fix", "settings"): that page first
+            hit = find_page_match(text)
+            if hit:
+                body = body.replace("<div class=content>", "<div class=content><p class='pans findpage'>Did you mean: "
+                                    f"<a href='{_e(hit[0])}'>{_e(hit[1])} →</a></p>", 1)
+            return self._send(200, body, "text/html; charset=utf-8")
         if path in ("/why-not", "/api/why-not"):
             title, season = q.get("title", ""), q.get("season", "")
             if not title.strip():
                 if path == "/api/why-not":
                     return self._send(400, "title: a movie or series name\n")
                 return self._send(301, "moved", extra={"Location": "/search#why-not"})
+            # back from a button on its card (its msg flash): something was sent, so never the answer from before it
+            fresh = q.get("fresh") == "1" or bool(q.get("msg"))
+            age = 0.0
+            # R2 (S08-04): the same title answered from memory for a while (Read again: &fresh=1), another lookup
+            # waited for, a failure a 502 on the page too
+            again = page_url("/why-not", title=title[:WHY_NOT_MAX], season=season or None)
             try:
-                res = self.service.why_not(title, season)
+                res, age = self.service.why_not_cached(title, season, fresh)
             except ValueError as e:
                 if path == "/api/why-not":
                     return self._send(400, f"{arrtool.redact(e)}\n")
                 return self._send(400, render_why_not(None, title[:WHY_NOT_MAX], None, arrtool.redact(e)),
                                   "text/html; charset=utf-8")
+            except WantedDown as e:
+                if path == "/api/why-not":
+                    return self._send(503, f"{arrtool.redact(e)}\n")
+                body = render_why_not(None, title, season, e.title_words().replace("this title", "it"))
+                return self._send(503, self._why_again(body, again + "&fresh=1", "Try anyway"),
+                                  "text/html; charset=utf-8")
             except BlockingIOError as e:
                 if path == "/api/why-not":
                     return self._send(429, f"{arrtool.redact(e)}\n")
-                return self._send(429, render_why_not(None, title, season, arrtool.redact(e)), "text/html; charset=utf-8")
+                return self._send(429, self._try_again(render_why_not(None, title, season, arrtool.redact(e)), q),
+                                  "text/html; charset=utf-8")
             except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
                 why = timeout_words("Radarr/Sonarr") if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
                 if path == "/api/why-not":
                     return self._send(502, "timed out\n" if isinstance(e, subprocess.TimeoutExpired) else f"{why}\n")
-                return self._send(200, render_why_not(None, title, season, why), "text/html; charset=utf-8")
+                return self._send(502, self._try_again(render_why_not(None, title, season, why), q),
+                                  "text/html; charset=utf-8")
             if path == "/api/why-not":
                 return self._send(200, json.dumps(res, indent=1), "application/json")
-            return self._send(200, render_why_not(res, title, season, self.service.flash.get(q.get("error", ""), ""),
-                                                  self.service.safe_overlay_choices(), self.service.libs(),
-                                                  self.service.flash.get(q.get("msg", ""), "")),
-                              "text/html; charset=utf-8")
+            body = render_why_not(res, title, season, self.service.flash.get(q.get("error", ""), ""),
+                                  self.service.safe_overlay_choices(), self.service.libs(),
+                                  self.service.flash.get(q.get("msg", ""), ""))
+            if age >= 1:                       # from memory: how old, and Read again
+                body = body.replace("<div class=content>", "<div class=content><p class='mut wfresh'>Read "
+                                    f"{int(age)} s ago · <a href='{_e(again)}&amp;fresh=1'>Read again</a></p>", 1)
+            return self._send(200, body, "text/html; charset=utf-8")
         if path in ("/search", "/api/search"):
             rep = self.service.report("search")
             if path == "/api/search":
@@ -1147,7 +1291,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                  self.service.flash.get(q.get("msg", ""), ""),
                                                  self.service.flash.get(q.get("error", ""), ""),
                                                  st=self.service.status(),
-                                                 activity=self.service.search_activity()),
+                                                 activity=self.service.search_activity(),
+                                                 first=search_first_html(self.service.cfg)),
                               "text/html; charset=utf-8")
         if path in ("/indexers", "/api/scorecard"):
             rep = self.service.report("scorecard")
@@ -1172,7 +1317,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path in ("/wanted", "/api/wanted"):
             return self._wanted_page(q, path == "/api/wanted")
         if path == "/queue/strikes":
-            return self._send(200, render_queue_strikes(self.service.report("queue"), self.service.queue_apply_hold()),
+            return self._send(200, render_queue_strikes(self.service.report("queue"), self.service.queue_apply_hold(),
+                                                        self.service.libs()),
                               "text/html; charset=utf-8")
         if path in ("/queue", "/upgrades", "/trash", "/api/queue", "/api/upgrades", "/api/trash",
                     "/api/import-check"):
@@ -1180,8 +1326,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             rep = self.service.report(kind)
             if path.startswith("/api/"):
                 return self._send(200, json.dumps(rep, indent=1), "application/json")
+            # R04-5 / R19-08: a library picked by the cookie, not the address, says so at the top
+            rem = remembered_lib_html("/" + kind, getattr(self, "_lib_remembered", None) or "")
             if kind == "queue":
                 rep, bar = filter_queue(rep, q) if isinstance(rep, dict) else (rep, "")
+                bar = rem + bar
                 # each library with its address in the arr (the Apps check's), for a row's Open in Radarr ↗
                 ui_ = self.service.arr_links()
                 libs_ = {n: dict(v, ui=(ui_.get(n) or {}).get("ui") or "") for n, v in self.service.libs().items()}
@@ -1199,13 +1348,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                             self.service.job_brief("removal-regret")))
             elif kind == "upgrades":
                 rep, bar = filter_upgrades(rep, q) if isinstance(rep, dict) else (rep, "")
+                bar = rem + bar
                 body = render_upgrades(rep, bar, self.service.safe_overlay_choices(), self.service.libs(),
                                        self.service.flash.get(q.get("msg", ""), ""),
                                        self.service.flash.get(q.get("error", ""), ""), q, self.service.clock(),
                                        skipped=self.service.sweep_skipped_keys(),
-                                       loops=self.service.fix_area_tally(
-                                           ("loops",), q.get("lib") if FIX_LIB_RX.match(str(q.get("lib") or ""))
-                                           else None).get("loops"))
+                                       loops=upgrades_loops_tally(self.service, q))
             else:
                 body = render_trash(rep, sorted(self.service.trash_ack_choices()[1]),
                                     self.service.flash.get(q.get("msg", ""), ""),
@@ -1242,11 +1390,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             inst = q.get("instance", "") or None
             off = q.get("offline") == "1"
             try:
-                b = self.service.explain_batch(q["titles"].splitlines(), inst, off)
+                b = self.service.explain_batch(q["titles"].splitlines(), inst, off, wait=LOOKUP_WAIT)
             except (ValueError, BlockingIOError) as e:       # the form again, with the names and what's wrong
-                return self._send(400 if isinstance(e, ValueError) else 429, render_explain(
-                    None, "", inst if inst in libs else None, libs, arrtool.redact(e), titles=q["titles"][:20000],
-                    offline=off), "text/html; charset=utf-8")
+                body = render_explain(None, "", inst if inst in libs else None, libs, arrtool.redact(e),
+                                      titles=q["titles"][:20000], offline=off)
+                return self._send(400 if isinstance(e, ValueError) else 429,
+                                  body if isinstance(e, ValueError) else self._try_again(body, q),
+                                  "text/html; charset=utf-8")
             except subprocess.TimeoutExpired:
                 return self._send(200, render_explain(None, "", inst, libs, "timed out: try fewer names, or tick "
                                                       "\"this tool's formats only\"", titles=q["titles"],
@@ -1255,7 +1405,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, render_explain(None, "", inst, libs, arrtool.redact(e), titles=q["titles"], offline=off),
                                   "text/html; charset=utf-8")
             return self._send(200, render_explain(None, "", inst, libs, batch=b, titles=q["titles"], offline=off,
-                                                  dev=q.get("dev") == "1"),
+                                                  dev=q.get("dev") == "1",
+                                                  back=explain_back(self.headers.get("Referer"),
+                                                                    self.headers.get("Host"), q.get("from"))),
                               "text/html; charset=utf-8")
         if path in ("/explain", "/api/explain"):
             libs = sorted((self.service.cfg.get("instances") or {}))
@@ -1264,13 +1416,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not title and path == "/explain":
                 return self._send(200, render_explain(None, "", None, libs), "text/html; charset=utf-8")
             try:
-                res = self.service.explain(title, inst, app)
+                # R15-6: the same release in the same library is answered from memory until the formats change
+                res = self.service.explain_cached(title, inst, app, q.get("fresh") == "1")
             except (ValueError, BlockingIOError) as e:
                 code = 400 if isinstance(e, ValueError) else 429
                 if path == "/api/explain":
                     return self._send(code, arrtool.redact(e))
-                return self._send(code, render_explain(None, title[:300], inst if inst in libs else None, libs,
-                                                       arrtool.redact(e)), "text/html; charset=utf-8")
+                body = render_explain(None, title[:300], inst if inst in libs else None, libs, arrtool.redact(e))
+                return self._send(code, body if code == 400 else self._try_again(body, q), "text/html; charset=utf-8")
             except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError, IndexError) as e:
                 # TimeoutExpired's text is the whole command line: say "timed out" instead
                 why = (timeout_words("Radarr/Sonarr") if isinstance(e, subprocess.TimeoutExpired)
@@ -1288,7 +1441,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                       app=app), "text/html; charset=utf-8")
             if path == "/api/explain":
                 return self._send(200, json.dumps(res, indent=1), "application/json")
-            return self._send(200, render_explain(res, title, inst, libs, app=app), "text/html; charset=utf-8")
+            return self._send(200, render_explain(res, title, inst, libs, app=app,
+                                                  staged=self.service.pending_edits(),
+                                                  back=explain_back(self.headers.get("Referer"),
+                                                                    self.headers.get("Host"), q.get("from"))),
+                              "text/html; charset=utf-8")
         if path in ("/storage/export", "/mismatches/export", "/fix/export", "/upgrades/export"):
             return self._export(path, q)
         if path in ("/mismatches", "/api/mismatches"):
@@ -1297,6 +1454,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(mm, indent=1), "application/json")
             full = mm
             libs_ = self.service.libs()
+            q.pop("_rem", None)
+            if getattr(self, "_lib_remembered", None) and q.get("lib") == self._lib_remembered:
+                q["_rem"] = "1"          # library-13: the shared notice says "(your last pick)"
             mm, bar = filter_mismatches(mm, q, libs_) if isinstance(mm, dict) else (mm, "")
             ap = self.service.apply_result if isinstance(self.service.apply_result, dict) else {}
             lib_ = q.get("lib") if FIX_LIB_RX.match(str(q.get("lib") or "")) else None
@@ -1326,25 +1486,66 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # a press in the Legacy labels block lands back on it, its result in the block
             fl = (getattr(PAGE_FLASH, "v", None) or ("", "")) if q.get("at") == "legacy" else None
             ranks = legacy_labels_html(lv, fl) + \
-                suggested_ranks_html(svc.rank_suggestions(), q.get("sug") == "all", q.get("q", ""),
-                                         (d or {}).get("library") if q.get("lib") else None) + \
+                suggested_ranks_line(svc.rank_suggestions(), q.get("q", ""), (d or {}).get("library")) + \
                 ranks_in_use_html(svc.tiers_source(), svc.tiers_diff(), svc.upstream_commands() if copy else None,
                                   svc.rank_moves_view(), svc.conversion_view())
-            pv = whatif_preview_html(svc.whatif_tiers(), svc.whatif_by_lib(), (d or {}).get("library"),
+            # 1.1.2 (S02-R2-17, S03-18): one list, best first by score with the data's order breaking a tie, the same
+            # builder as Changes' rank picker (tier_option_rows); the page is one library's, so no per-ladder groups
+            pv = whatif_preview_html(rank_order(svc.whatif_tiers()), None, (d or {}).get("library"),
                                      svc.whatif_libs()) if d and d.get("rows") else ""
-            return self._send(200, render_tiers(d, q.get("q", ""), err, app, ranks, pv), "text/html; charset=utf-8")
+            # ranks-9 (1.1.2): where upgrades stop, drawn as the Ladder draws it, from the Ladder's own lines
+            cuts = ladder_cut_lines(svc, d["library"]) if d and d.get("rows") and d.get("library") else []
+            return self._send(200, render_tiers(d, q.get("q", ""), err, app, ranks, pv, cuts=cuts),
+                              "text/html; charset=utf-8")
         if path == ORGANIZE_PATH:
+            # 1.1.2 (the owner's decision 1 of 2026-12-21): Organize is retired; the Ladder is the rank editor. An old
+            # link or bookmark lands there, its library (a checked name), its open rank and its result kept
+            return self._send(303, "moved to the Ladder", extra={"Location": self._url_base() + organize_to_ladder(q)})
+        if path == LADDER_PATH:
+            # 1.1.2 preview: one library's whole ladder on one page (service_parts/24_ladder_editor.py); offline, and
+            # it scores files only on "Count files" (files=1), once per audit snapshot and config
             svc = self.service
-            lib = q.get("lib") or None
+            # 1.1.2 (decisions 2 and 12): a group move's preview (k= ticked ranks, to=), or a row's "Every
+            # library…" (its Move form's fields as a GET: instance, key, place, every=1). Read only
+            lib_ = q.get("lib") or q.get("instance") or q.get("library") or None
+            ticked = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("k") or []
+            if q.get("every") == "1" and q.get("key") and "to" not in q:
+                ticked, to_ = [q["key"]], q.get("place") or ""
+            else:
+                to_ = q.get("to") or ""
             try:
-                v = svc.organizer_view(lib)
+                v = ladder_view(svc, lib_, q.get("files") == "1")
+                if v.get("library") and (ticked or "to" in q or q.get("every") == "1"):
+                    v = dict(v, ticked=ticked[:LADDER_GROUP_MAX],
+                             preview=ladder_preview(svc, v["library"], ticked, to_, q.get("every") == "1"))
+                v = dict(v, open=str(q.get("open") or "")[:40], th_open=q.get("th") == "1")
+                if v.get("library"):
+                    # 1.1.2: Move a release group, the suggested ranks and the rank moves in use (the one place a
+                    # rank change is staged); group=, tier=, library= fill the form in, a GET that stages nothing
+                    v = dict(v, move=ladder_move_view(svc, q, v["library"], v.get("rows")))
             except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
-                return self._send(200, page("Organize ranks", f"<section class=warn><p>Can't build the ladder: "
-                                            f"{_e(arrtool.redact(e))}</p></section>"),
+                return self._send(200, page(LADDER_TITLE, f"<section class=warn><p>Can't build the ladder: "
+                                            f"{_e(arrtool.redact(e))}</p></section>", current=LADDER_PATH),
                                   "text/html; charset=utf-8")
-            v = dict(v, open=str(q.get("open") or "")[:40])
-            return self._send(200, render_organizer(v, svc.flash.get(q.get("msg", ""), ""),
-                                                    svc.flash.get(q.get("error", ""), "")), "text/html; charset=utf-8")
+            return self._send(200, render_ladder(v, svc.flash.get(q.get("msg", ""), ""),
+                                                 svc.flash.get(q.get("error", ""), ""), row=q.get("row"),
+                                                 at=q.get("at")),
+                              "text/html; charset=utf-8")
+        if path == STYLES_PATH:
+            svc = self.service
+            try:
+                v = svc.styles_view(q.get("lib") or None, q.get("style") or None, str(q.get("q") or "")[:100],
+                                    q.get("src") or "", q.get("mostly") or "", q.get("sort") or "",
+                                    _int(q.get("page")) or 1)
+            except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
+                return self._send(200, page("Titles by style", f"<section class=warn><p>Can't list the titles: "
+                                            f"{_e(arrtool.redact(e))}</p></section>", current=STYLES_PATH),
+                                  "text/html; charset=utf-8")
+            return self._send(200, render_styles(v, svc.flash.get(q.get("msg", ""), ""),
+                                                 svc.flash.get(q.get("error", ""), ""),
+                                                 select_all=q.get("select_all") == "1",
+                                                 hide_staged=q.get("staged") == "hide"),
+                              "text/html; charset=utf-8")
         if path == PREFS_PATH:
             svc = self.service
             try:
@@ -1353,6 +1554,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, page("Preferences", f"<section class=warn><p>Can't read your preferences: "
                                             f"{_e(arrtool.redact(e))}</p></section>", current=PREFS_PATH),
                                   "text/html; charset=utf-8")
+            if v.get("library"):
+                # 1.1.2 (R05-03): where upgrades stop today and after the next Apply, per profile (Organize's lines)
+                try:
+                    m_ = svc.load_model()
+                    b_ = arrtool.Builder(m_, v["library"])
+                    fl_ = svc.report("fleet")
+                    v = dict(v, cutoffs=organizer_cutoffs(fl_, v["library"], b_.cfg, b_.build(), b_.d, before_apply=bool(
+                        svc.read_before_apply((fl_ or {}).get("at")))))
+                except (arrtool.Abort, OSError, ValueError, KeyError, TypeError):
+                    pass                         # the plan's one number, as before
             return self._send(200, render_preferences(v, svc.flash.get(q.get("msg", ""), ""),
                                                       svc.flash.get(q.get("error", ""), "")),
                               "text/html; charset=utf-8")
@@ -1376,6 +1587,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(d, indent=1), "application/json")
             # 1.1.0 (22A): which library's quality size form starts filled in; compared with library names only
             d = dict(d, suggest_size=str(q.get("suggest_size") or "")[:120])
+            # 1.1.2 (F1-01): one library at a time; compared with library names only (profiles_pick)
+            d["lib"] = str(q.get("lib") or "")[:120]
+            d["flash_at"] = q.get("at") if q.get("at") in ("cmp", "th") else ""     # a Stage's result, in its card
             return self._send(200, render_profiles(d, self.service.flash.get(q.get("msg", ""), ""),
                                                    self.service.flash.get(q.get("error", ""), "")),
                               "text/html; charset=utf-8")
@@ -1396,14 +1610,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # no rank would be shown for this group (a pattern entry, or the only group in its rank): said at
                 # once, with the empty form for another group, not after Show
                 return self._send(200, page("What if", f"<p class=warn>Can't show this: {_e(why)}.</p>" + whatif_form(
-                    self.service.whatif_tiers(), by_lib=self.service.whatif_by_lib())), "text/html; charset=utf-8")
+                    rank_order(self.service.whatif_tiers()), by_lib=self.service.whatif_by_lib())), "text/html; charset=utf-8")
             lib_ = q.get("lib", "") if q.get("lib", "") in self.service.whatif_libs() else ""
             now = self.service.whatif_now(g_, lib_ or None)
             where = (f"<p>{_e(g_)} is now in: <b>{_e(whatif_now_words(now))}</b>{_e(' in ' + lib_ if lib_ else '')}. Pick another rank to see which "
                      "files would score up or down, before staging anything.</p>" if now else
                      "<p class=mut>Pick a rank for this group to see which files would score up or down, before "
                      "staging anything.</p>")
-            return self._send(200, page("What if", where + whatif_form(self.service.whatif_tiers(), g_, now=now,
+            # ranks-12 (1.1.2): the likely moves at once, each a GET link that answers it (nothing to press first)
+            where += whatif_choices_html(g_, now, rank_order(self.service.whatif_tiers()), lib_)
+            return self._send(200, page("What if", where + whatif_form(rank_order(self.service.whatif_tiers()), g_, now=now,
                                                                       by_lib=self.service.whatif_by_lib(), lib=lib_,
                                                                       libs=self.service.whatif_libs())),
                               "text/html; charset=utf-8")
@@ -1412,7 +1628,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             lib_, libs_ = q.get("lib", "").strip(), self.service.whatif_libs()
             if path == "/what-if" and not group and not tier:       # the sidebar link: the form, nothing asked yet
                 return self._send(200, page("What if", WHATIF_INTRO + whatif_form(
-                    self.service.whatif_tiers(), by_lib=self.service.whatif_by_lib(), libs=libs_)),
+                    rank_order(self.service.whatif_tiers()), by_lib=self.service.whatif_by_lib(), libs=libs_)),
                     "text/html; charset=utf-8")
             who = None
             if path == "/api/what-if":
@@ -1426,7 +1642,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except ValueError as e:
                 if path == "/what-if":            # the form again, with what was typed and what's wrong with it
                     return self._send(400, page("What if", flash_html(err=f"Can't show this: {arrtool.redact(e)}.") +
-                                                whatif_form(self.service.whatif_tiers(), group[:40], tier[:20],
+                                                whatif_form(rank_order(self.service.whatif_tiers()), group[:40], tier[:20],
                                                             by_lib=self.service.whatif_by_lib(),
                                                             lib=lib_ if lib_ in libs_ else "", libs=libs_)),
                                       "text/html; charset=utf-8")
@@ -1438,7 +1654,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.service.whatif_limit.leave(who)
             if path == "/api/what-if":
                 return self._send(200, json.dumps(r, indent=1), "application/json")
-            return self._send(200, render_whatif(r, self.service.whatif_tiers(), group, tier,
+            return self._send(200, render_whatif(r, rank_order(self.service.whatif_tiers()), group, tier,
                                                  now=self.service.whatif_now(group, lib_ or None),
                                                  by_lib=self.service.whatif_by_lib(), lib=lib_, libs=libs_),
                               "text/html; charset=utf-8")
@@ -1451,7 +1667,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self._send(404, "not found")
 
     def _wanted_page(self, q, api=False):
-        """GET /wanted?lib=&page=: one library's Wanted lists and calendar (a read-only arrtool subprocess, cached)"""
+        """GET /wanted?lib=&page=: one library's Wanted lists and calendar (a read-only arrtool subprocess, cached);
+        no library: every library at once from what was read last (one background read gets anything older again)"""
         svc = self.service
         libs = svc.wanted_libs()
         lib = q.get("lib") if q.get("lib") in libs else None
@@ -1461,6 +1678,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if tab in ("calendar", "gaps"):
             p = 1
         d, err, every = None, "", None
+        if api and not lib:
+            # the JSON is one library's: say which names there are, never a 502 with an empty error
+            return self._send(400, json.dumps({"error": "lib: one of " + (", ".join(libs) or "(no Radarr or Sonarr "
+                                                                                       "library in the config)")},
+                                              indent=1), "application/json")
         # no library named: one library opens itself; with more, every library together (the sidebar's link
         # carries the last one opened, so coming back lands where the owner was)
         if not lib and not api and len(libs) == 1:
@@ -1469,59 +1691,106 @@ class Handler(http.server.BaseHTTPRequestHandler):
             svc.wanted_last = lib
         elif not api and q.get("all") == "1":
             svc.wanted_last = None
-        if q.get("fresh") == "1":
+        fresh = q.get("fresh") == "1"
+        if fresh:
             svc.wanted_forget(lib)             # Read again: the next read goes to the arr (a read; nothing changes)
+        elif not lib and q.get("check") in libs:
+            # R2 (S08-08): Check again for one library on the all-libraries view reads it now and stays on every library
+            svc.wanted_check(q["check"])
         if (q.get("all") == "1" or not q.get("lib")) and not lib and not api and len(libs) > 1:
-            every = []                 # every library: page 1 of each, read one after another (cached)
-            for n in libs:
-                try:
-                    every.append((n, svc.wanted(n, 1, sort)))
-                except (ValueError, BlockingIOError, RuntimeError, subprocess.TimeoutExpired,
-                        json.JSONDecodeError) as e:
-                    every.append((n, timeout_words(n) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)))
+            # every library: page 1 of each from the last read, at once (the order is sorted here, never a read)
+            every = svc.wanted_every(fresh)
         if lib:
             try:
-                d = svc.wanted(lib, p, sort)
+                d = svc.wanted(lib, p, sort)    # after Check again (fresh) it reads even a library Apps found down
+                if tab == "gaps" and isinstance(d, dict) and d.get("app") == "radarr":
+                    try:
+                        g = svc.wanted_gaps(lib, fresh)
+                        d = dict(d, collections=g.get("collections"), collections_total=g.get("collections_total"),
+                                 errors=_strs(d.get("errors")) + _strs(g.get("errors")))
+                    except (ValueError, BlockingIOError, RuntimeError, subprocess.TimeoutExpired,
+                            json.JSONDecodeError) as e:
+                        d = dict(d, errors=_strs(d.get("errors")) + ["collections: " + (
+                            timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e))])
+                elif isinstance(d, dict) and d.get("app") == "radarr":
+                    g = svc.wanted_gaps_cached(lib)
+                    if g:                      # read before: its count on the tab, without reading again
+                        d = dict(d, collections=g.get("collections"), collections_total=g.get("collections_total"))
+            except WantedDown as e:
+                err = e
             except (ValueError, BlockingIOError, RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
                 err = timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
         if api:
-            return self._send(200 if d else 502, json.dumps(d if d else {"error": err}, indent=1), "application/json")
+            return self._send(200 if d else 502, json.dumps(d if d else {"error": str(err) or "no answer"}, indent=1),
+                              "application/json")
         return self._send(200, render_wanted(d, lib, libs, svc.libs(), svc.flash.get(q.get("msg", ""), ""),
                                              err or svc.flash.get(q.get("error", ""), ""), tab, every, sort,
                                              svc.wanted_unlisted(),
                                              {n: a.get("ui") for n, a in svc.arr_links().items()}),
                           "text/html; charset=utf-8")
 
+    def _why_again(self, body, href, label):
+        """a Why not refused before any read (R2, S08-04): one link in its message (Try anyway reads it now)"""
+        link = f"<p><a class='btn nav' href='{_e(href)}'>{_e(label)}</a> <a class=btn href='/apps#unreachable'>Apps →</a></p>"
+        i = body.find("id=msg role=alert")
+        j = body.find("</section>", i) if i >= 0 else -1
+        return body[:j] + link + body[j:] if j >= 0 else body
+
+    def _try_again(self, body, q):
+        """a page refused because another lookup was running: a Try again link (the same GET) in its message"""
+        href = urllib.parse.urlparse(self.path).path + "?" + urllib.parse.urlencode(
+            [(k, v) for k, v in q.items() if k not in ("fresh",)])
+        link = f"<p><a class='btn nav' href='{_e(href)}'>Try again</a></p>"
+        i = body.find("id=msg role=alert")
+        j = body.find("</section>", i) if i >= 0 else -1
+        return body[:j] + link + body[j:] if j >= 0 else body
+
     def _title_page(self, q):
-        """GET /title?lib=&id=: one movie or series (title-info, a read-only subprocess, one lookup at a time); &why=1
-        adds Why not for it. Never a write: its buttons post to /act and the staging endpoints as everywhere else"""
+        """GET /title?lib=&id=: one movie or series (title-info, a read-only subprocess, one lookup at a time, its
+        answer reused for TITLE_TTL seconds; &fresh=1 reads it again); &why=1 adds Why not for it; &season=N opens
+        that season. Never a write: its buttons post to /act and the staging endpoints as everywhere else"""
         svc = self.service
         lib, item, why = q.get("lib", ""), q.get("id", ""), q.get("why") == "1"
+        # back from a button on this page (its flash): read the title again, never the answer from before it. R2
+        # (S08-07): only after something was sent (msg); an error flash sent nothing, so the answer still holds
+        fresh = q.get("fresh") == "1" or bool(q.get("msg"))
+        season = int(q["season"]) if re.match(r"^\d{1,4}\Z", q.get("season", "") or "") else None
         note, err = svc.flash.get(q.get("msg", ""), ""), svc.flash.get(q.get("error", ""), "")
         came = title_back(q.get("from"), self.headers.get("Referer"), self.headers.get("Host"), q.get("row"))
         # a button on this page comes back with the same way back and Why not (title_from_q checks each part)
         if came:
             came = (came[0], came[1], title_from_q(q.get("from") or title_from_referer(came[0]), q.get("row"), why))
+        ok_id = bool(re.match(r"^[1-9]\d{0,8}\Z", str(item or ""))) and lib in svc.libs()
+        again = (title_href(lib, int(item)) + (came[2] if came and len(came) > 2 else "&why=1" if why else "")
+                 + (f"&season={season}" if season is not None else "")) if ok_id else ""
 
-        def fail(code, msg):
+        def fail(code, msg, links=""):
             bk = f"<a class=btn href='{_e(came[0])}'>Back to {_e(came[1])}</a> " if came else ""
+            body = msg if isinstance(msg, Html) else error_fix_html(msg, lib=lib if lib in svc.libs() else None)
             return self._send(code, page("Title", f"<section class=warn><h2>Can't show this title</h2><div class=errbox>"
-                                                  f"{error_fix_html(msg, lib=lib if lib in svc.libs() else None)}</div>"
-                                                  f"<p>{bk}<a class=btn href='/find'>Find a title →</a></p></section>"),
+                                                  f"{body}</div>"
+                                                  f"<p>{links}{bk}<a class=btn href='/find'>Find a title →</a></p></section>"),
                               "text/html; charset=utf-8")
         if not re.match(r"^[1-9]\d{0,8}\Z", str(item or "")) or not lib:
             return fail(400, "This link doesn't say which title to show (it needs a library and a title number). "
                              "Find the title by name instead.")
+        age = 0.0
         try:
-            res = svc.title_info(lib, item, why)
+            res, age = svc.title_lookup(lib, item, why, fresh)
         except ValueError as e:
             return fail(400, arrtool.redact(e))
+        except WantedDown as e:
+            # R20-05: the last Apps check couldn't reach the library: said at once, not after a 6 s wait
+            return fail(503, Html(f"<span class=errp>{_e(e.title_words())}</span>"),
+                        f"<a class='btn nav' href='/apps#unreachable'>Check apps again →</a> "
+                        f"<a class=btn href='{_e(again)}&amp;fresh=1'>Try anyway</a> ")
         except BlockingIOError as e:
-            return fail(429, arrtool.redact(e))
+            # R15-5: another lookup held the one slot past the wait: why, and the same address again
+            return fail(429, arrtool.redact(e), f"<a class='btn nav' href='{_e(again)}'>Try again</a> ")
         except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
             if why and not isinstance(e, BlockingIOError):         # the page without Why not, and why it failed
                 try:
-                    res = svc.title_info(lib, item, False)
+                    res, age = svc.title_lookup(lib, item, False)
                 except (ValueError, BlockingIOError, RuntimeError, subprocess.TimeoutExpired,
                         json.JSONDecodeError):
                     res = None
@@ -1532,12 +1801,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         svc.libs(), svc.safe_overlay_choices(), None,
                         "Why not: " + said_mid(timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired)
                                                else arrtool.redact(e)),
-                        note, err, came), "text/html; charset=utf-8")
-            return fail(502, timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e))
+                        note, err, came, read_age=age, season=season), "text/html; charset=utf-8")
+            why_ = timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
+            if re.search(r"\bno (movie|series) with id \d{1,9}\b", str(why_)):
+                # R01-9: the arr answered and has no such title: 404, never "check the URL Base"
+                return fail(404, why_, f"<a class='btn nav' href='{_e(page_url('/find', q=''))}'>Find it by name →</a> ")
+            return fail(502, why_, f"<a class=btn href='{_e(again)}&amp;fresh=1'>Try again</a> ")
         return self._send(200, render_title(res, svc.title_context(lib, res["id"], res.get("title"), res.get("year"), res.get("app"),
                                                           {k: res.get(k) for k in ("tmdbId", "tvdbId")}),
                                             svc.title_links(lib, res), svc.libs(), svc.safe_overlay_choices(),
-                                            res.get("why_not") if why else None, "", note, err, came),
+                                            res.get("why_not") if why else None, "", note, err, came,
+                                            read_age=age, season=season),
                           "text/html; charset=utf-8")
 
     def _export(self, path, q):
@@ -1659,6 +1933,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         "page and press it again.\n")
         return True
 
+    def _recheck_post(self):
+        """Broken now's Check again (1.1.2, 72): one read-only connection test of the client a failed writer job
+        couldn't reach (Service.problem_recheck), then back to the page it was pressed on with the answer"""
+        try:
+            f = self._form()
+        except ValueError as e:
+            return self._refused_page(400, arrtool.redact(e), "/")
+        back = recheck_back(f.get("back"))
+        try:
+            ok, words = self.service.problem_recheck(str(f.get("key", ""))[:200])
+        except ValueError as e:
+            return self._send(303, "refused", extra={"Location": back_with(back, "error", self.service.flash_error(
+                arrtool.redact(e)))})
+        msg = (f"It answers again: {words} The row clears at the job's next run." if ok else
+               f"Still not answering: {words}")
+        return self._send(303, "ok" if ok else "refused", extra={"Location": back_with(
+            back, "msg" if ok else "error", self.service.flash_error(msg))})
+
     def _press_gate(self, path):
         """the "a person pressed this" gate on a confirmed POST (confirmed_form): where the browser sends Fetch Metadata,
         the final POST of a confirm must be a navigation a person started (fetch_metadata_unpressed), so a script on
@@ -1730,6 +2022,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         self._nav_current = None
         self._body_peek = None        # the body _press_gate read ahead of its handler, for this request only
+        self.__dict__.pop("_rank_reply", None)   # round 2: an in-place rank answer is this request's only
         if not self._host_ok() or not self._unbase():     # the host first: a wrong one never learns url_base
             return None
         self.service._setup_progress_at = None            # a POST may answer a Setup step: the sidebar recounts
@@ -1835,8 +2128,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path not in ("/api/stop-sweep", "/fix/ignore", SETUP_HIDE_POST, "/jobs/run", "/login", "/logout", APPLY_POST,
                         ACT_POST, SEARCH_NOW_POST, WIZARD_POST,
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
-                        NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST, RESLABEL_POST,
-                        REPLABEL_POST, REMUX_POST, REALLOW_POST, FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST, REC_POST) + \
+                        NAMING_POST, QUEUE_BULK_POST, UNDO_POST, SEARCH_UNDO_PATH, RELABEL_POST, RESLABEL_POST,
+                        REPLABEL_POST, REMUX_POST, REALLOW_POST, FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST, REC_POST,
+                        PROBLEM_RECHECK_POST, SEARCH_FIRST_POST) + \
                 BULK_SETUP_POSTS + CHANGE_POSTS + \
                 SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS:
             return self._send(404, "not found")
@@ -1850,9 +2144,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._same_origin() and not (path not in ("/login", "/logout", BULK_HIDE_POST, APPLY_POST, ACT_POST, SEARCH_NOW_POST, WEBHOOK_POST,
                                                           BUNDLE_POST, WIZARD_POST, REC_POST,
                                                           CONFIG_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST,
-                                                          NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST,
+                                                          NAMING_POST, QUEUE_BULK_POST, UNDO_POST, SEARCH_UNDO_PATH,
+                                                          RELABEL_POST,
                                                           RESLABEL_POST, REPLABEL_POST, REMUX_POST, REALLOW_POST,
-                                                          FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST) + BULK_SETUP_POSTS
+                                                          FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST,
+                                                          SEARCH_FIRST_POST) + BULK_SETUP_POSTS
                                                          + SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS + CHANGE_POSTS
                                             and self._bearer_ok()):
             return self._send(403, "cross-origin request refused: this button was sent from a page at another "
@@ -1958,8 +2254,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._act_post(search_now=True)
         if path == LS_DELETE_POST:
             return self._ls_delete_post()
+        if path == PROBLEM_RECHECK_POST:
+            return self._recheck_post()
         if path == QUEUE_BULK_POST:
             return self._queue_bulk_post()
+        if path == SEARCH_UNDO_PATH:
+            return self._search_undo_post()
         if path in BULK_SETUP_POSTS:
             return self._bulk_setup_post(path)
         if path == UNDO_POST:
@@ -1976,6 +2276,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._realow_post()
         if path == FIX_BULK_ACT_POST:
             return self._fix_bulk_act_post()
+        if path == SEARCH_FIRST_POST:
+            return self._search_first_post()
         if path == RESTORE_POST:
             return self._restore_post()
         if path == NAMING_POST:
@@ -2037,9 +2339,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                    f["days"] == "forever" else "for 30 days")
                      + ". Show one again from the Hidden link above the list.")
             if self._script():
-                # 1.1.0: Hide selected in place: the same words; the page takes the ticked rows off the list
-                return self._js_reply(True, words, hidden=n)
-            return self._send(303, "ok", extra={"Location": flash_to(back, "msg", self.service.flash_error(words))})
+                # 1.1.0: Hide selected in place: the same words; the page takes the ticked rows off the list. 1.1.2
+                # (R04-6): with the section's and the tabs' new counts, written on the page as text
+                ids_ = [v for k, v in got if k == "id"]
+                ar_ = ids_[0].split(":", 1)[0] if ids_ and ids_[0].split(":", 1)[0] in FIX_AREAS else ""
+                return self._js_reply(True, words, hidden=n,
+                                      counts=self.service.fix_answer_counts(ar_, *self._fix_filter_of(f.get("back")))
+                                      if ar_ else None)
+            # R17-6: with script off the result shows inside the section the rows were hidden from (at=), where
+            # the browser lands (#msg), not at the top of a long page
+            ids_ = [v for k, v in got if k == "id"]
+            ar_ = ids_[0].split(":", 1)[0] if ids_ and ids_[0].split(":", 1)[0] in FIX_AREAS else ""
+            loc = flash_to(back, "msg", self.service.flash_error(words))
+            return self._send(303, "ok", extra={"Location": loc[:-len("#msg")] + (f"&at={ar_}" if ar_ else "")
+                                                + "#msg"})
         if path == BULK_RENAME_POST:
             return self._bulk_rename_post()
         if path == WIZARD_POST:
@@ -2089,7 +2402,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # 1.1.0: Hide / Show again in place: the same words, and the same Undo (Show again) as the page's
                 undo = ({"path": "/fix/ignore", "label": "Undo: show it again",
                          "fields": {"id": f["id"], "days": "0", "back": back}} if f["days"] != "0" else None)
-                return self._js_reply(True, words, hidden=f["days"] != "0", undo=undo)
+                return self._js_reply(True, words, hidden=f["days"] != "0", undo=undo,
+                                      counts=self.service.fix_answer_counts(area, *self._fix_filter_of(back))
+                                      if area else None)
             if f["id"] == PHONE_ALERTS_ID:              # Setup's optional alerts step: "No thanks"
                 return self._send(303, "ok", extra={"Location": back_with("/setup", "msg", self.service.flash_error(
                     PHONE_ALERTS_NOTED))})
@@ -2308,15 +2623,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     act_button_label(f, preview), back,
                     danger=f["do"] in ("delete-file", "queue-remove") + arrtool.DANGER_ACTIONS,
                     tone="warn" if do == "queue-remove" and queue_remove_kind(f, preview) == "usenet" or
-                    do in ("grab", "sweep-allow") else None,
+                    do in ("grab", "sweep-allow", "queue-keep") else None,
                     alt=("Unblock and search", {"after": "search"}) if do == "unblock" else None,
                     check=danger_check(do, bool(isinstance(preview, dict) and preview.get("quarantine")))
                     if do in arrtool.DANGER_ACTIONS else
                     DELETE_FILE_UNDERSTOOD if do == "delete-file" and not delete_file_bin(preview) else
-                    SWEEP_ALLOW_CHECK if do == "sweep-allow" else None,
+                    SWEEP_ALLOW_CHECK if do == "sweep-allow" else
+                    QUEUE_REMOVE_FILES_UNDERSTOOD if queue_remove_needs_tick(f, preview) else None,
                     inputs=delete_file_blocklist_box(preview) if do == "delete-file" else
                     add_title_inputs(preview) if do == "add-title" else "",
-                    current="/queue" if do == "queue-remove" else None,
+                    current="/queue" if do in ("queue-remove", "queue-keep") else None,
                     aside=replace_file_aside(f),
                     **getattr(act_text, "slots", {})),
                     "text/html; charset=utf-8")
@@ -2350,8 +2666,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if f.get("do") in ("releases", "episode-releases"):
             self._readable = True
             return self._send(200, render_releases(res, f, back), "text/html; charset=utf-8")
-        return self._send(303, "ok", extra={"Location": flash_to(back, "msg",
-                                                                 svc.flash_error(str(res.get("message"))))})
+        loc = flash_to(back, "msg", svc.flash_error(str(res.get("message"))))
+        if f.get("do") in ("queue-remove", "queue-keep"):
+            loc = queue_remove_landing(back, loc)     # R2-E (S02-R2-18): back to its group on Queue, open
+        return self._send(303, "ok", extra={"Location": loc})
 
     def _search_now_reply(self, f, back):
         """Search now in place: the same slow-button run as /act's (Service.act_start, so act(): act_args, the rate
@@ -2390,6 +2708,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if job["f"].get("do") == "queue-bulk-preview":
             self._readable = True
             return self._send(200, render_queue_bulk_confirm(res), "text/html; charset=utf-8")
+        if job["f"].get("do") == "search-undo-preview":
+            self._readable = True
+            return self._send(200, render_search_undo_confirm(res), "text/html; charset=utf-8")
         if job["f"].get("do") == "undo-preview" and res.get("nothing"):
             # the dry run found nothing to put back: a note (blue) on the page it came from, not a red error
             return self._send(303, "nothing", extra={"Location": flash_to(back, "note", svc.flash_error(
@@ -2412,7 +2733,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if job["f"].get("do") == "realow-preview":
             self._readable = True
             return self._send(200, render_realow_confirm(res), "text/html; charset=utf-8")
-        if job["f"].get("do") in ("queue-bulk", "undo", "relabel", "reslabel", "replabel", "remuxlabel", "realow",
+        if job["f"].get("do") in ("queue-bulk", "search-undo", "undo", "relabel", "reslabel", "replabel", "remuxlabel", "realow",
                                   "fix-bulk"):
             return self._send(303, "ok", extra={"Location": flash_to(back, "msg" if res.get("ok") else "error",
                                                                      svc.flash_error(str(res.get("message"))))})
@@ -2713,7 +3034,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except ValueError as e:
             return self._send(400, f"{arrtool.redact(e)}\n")
         f = {k: v for k, v in got if k not in ("id", "file")}
-        ids = [v for k, v in got if k == "id"][:BULK_HIDE_MAX]
+        # a group row's one button (or its tick) names the group: its members' ids, from the service's own list
+        # (1.1.2, 74: Audio language's "just not first" group)
+        ids = svc.fix_group_members([v for k, v in got if k == "id"][:BULK_HIDE_MAX])
         shown = [v for k, v in got if k == "file"]
         back = replabel_back(ids)
         try:
@@ -2741,6 +3064,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if html_:
                 return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})
             return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
+
+    def _search_first_post(self):
+        """Upgrade search → Searched first (SEARCH_FIRST_POST): logged in as the owner, same origin only (never a
+        bearer token). A fixed shape: lib (a library the upgrade search searches), do (first / unfirst) and seen (the
+        fingerprint of sweep.library_priority the page showed). Without confirmed=1: the plain confirm page, nothing
+        written; with it: Service.search_first_save, then back to /search#searched-first"""
+        svc = self.service
+        html_ = "text/html" in (self.headers.get("Accept") or "")
+        try:
+            f = self._form(1024)
+            if set(f) - {"lib", "do", "seen", "confirmed"} or f.get("do") not in SEARCH_FIRST_DOS or \
+                    not arrtool.INSTANCE_NAME_RX.match(f.get("lib") or "") or \
+                    not SEARCH_FIRST_SEEN_RX.match(f.get("seen") or ""):
+                raise ValueError(STALE_FORM)
+            lib, do, seen = f["lib"], f["do"], f["seen"]
+            if f.get("confirmed") != "1":
+                if search_first_seen(svc.cfg) != seen:
+                    raise ValueError(SEARCH_FIRST_STALE)
+                page_ = search_first_confirm(svc.cfg, lib, do, seen)
+                if not html_:
+                    new, changed = search_first_new(svc.cfg, lib, do)
+                    return self._send(200, json.dumps({"ok": True, "library_priority": new, "changes": changed}),
+                                      "application/json")
+                self._readable = True
+                return self._send(200, page_, "text/html; charset=utf-8")
+            msg = svc.search_first_save(lib, do, seen)
+            if not html_:
+                return self._send(200, json.dumps({"ok": True, "message": msg}), "application/json")
+            return self._send(303, "saved", extra={"Location": flash_to("/search", "msg", svc.flash_error(msg))
+                                                   + "#searched-first"})
+        except (ValueError, OSError) as e:
+            why = arrtool.redact(e)
+            if html_:
+                return self._send(303, "refused", extra={"Location": flash_to("/search", "error",
+                                                                              svc.flash_error(why)) + "#searched-first"})
+            return self._send(400, f"{why}\n")
 
     def _fix_bulk_act_post(self):
         """To fix → a section's bar → Search the ticked… and its kin (FIX_BULK_ACTS): logged in, same origin, a page
@@ -2778,7 +3137,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._readable = True
                 return self._send(200, render_fix_bulk_confirm(p, back), "text/html; charset=utf-8")
             only = [v for k, v in got if k == "cmd"]
-            if f.get("understood") != "1":
+            ticks = fix_bulk_ticks(kind)
+            if ticks and f.get("understood") != "1":
                 # confirmed=1 alone isn't enough: the confirm page again, as it listed, with one line saying why
                 keys = fix_bulk_only(kind, only, FIX_BULK_UNTICKED)
                 if not html_:
@@ -2790,10 +3150,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, render_fix_bulk_confirm(p, back, error=FIX_BULK_UNTICKED),
                                   "text/html; charset=utf-8")
             job_f = {"do": "fix-bulk", "kind": kind}
-            fn = (lambda: svc.fix_bulk_send(kind, ids, only, back, understood=True))
+            fn = (lambda: svc.fix_bulk_send(kind, ids, only, back, understood=ticks))
             if not html_:
                 return self._send(200, json.dumps(fn()), "application/json")
-            tok, done = svc.act_start(job_f, back, fn)
+            # R2 S02-R2-07: the result comes back inside the section the rows were ticked in, open (at=)
+            tok, done = svc.act_start(job_f, fix_bulk_at(back, ids), fn)
             if not done:
                 return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
             return self._act_result(svc.act_take(tok))
@@ -3009,6 +3370,53 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 e, subprocess.TimeoutExpired) else arrtool.redact(e)
             if html_:
                 return self._send(303, "refused", extra={"Location": flash_to("/queue", "error", svc.flash_error(why))})
+            return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
+
+    def _search_undo_get(self, q):
+        """GET /undo/search-run?journal=NAME: undo-search-run's dry run (sends nothing) behind the Working… page, then
+        the red confirm. The name must be an upgrade-search run's journal our own journals folder lists"""
+        svc = self.service
+        name = str(q.get("journal") or "")[:80]
+        try:
+            name = svc.search_undo_journal(name)
+            tok, done = svc.act_start({"do": "search-undo-preview"}, UNDO_LIST_PATH,
+                                      lambda: svc.search_undo_preview(name))
+        except (ValueError, RuntimeError, BlockingIOError) as e:
+            return self._send(303, "refused", extra={"Location": flash_to(UNDO_LIST_PATH, "error",
+                                                                          svc.flash_error(arrtool.redact(e)))})
+        if not done:
+            return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
+        return self._act_result(svc.act_take(tok))
+
+    def _search_undo_post(self):
+        """Undo this search run…'s confirm: logged in, same origin, a page password set, confirmed=1 and the tick box;
+        then undo-search-run --apply --understood with the confirm's ids, behind the Working… page. A POST without
+        confirmed is refused: the dry run is the page's GET"""
+        svc = self.service
+        html_ = "text/html" in (self.headers.get("Accept") or "")
+        try:
+            got = self._form(SEARCH_UNDO_FORM_MAX, pairs=True)
+        except ValueError as e:
+            return self._send(400, f"{arrtool.redact(e)}\n")
+        f = {k: v for k, v in got if k != "id"}
+        ids = [v for k, v in got if k == "id"]
+        try:
+            if f.get("confirmed") != "1":
+                raise ValueError("open Undo → Undo this search run… first: its confirm page lists what would go")
+            args = svc.search_undo_args(f.get("journal", ""), ids, f)
+            fn = (lambda: svc.search_undo(args))
+            if not html_:
+                return self._send(200, json.dumps(fn()), "application/json")
+            tok, done = svc.act_start({"do": "search-undo"}, UNDO_LIST_PATH, fn)
+            if not done:
+                return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
+            return self._act_result(svc.act_take(tok))
+        except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
+            why = "it took too long; see the Activity log (Upgrade search undo) and Radarr/Sonarr's queue" if \
+                isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
+            if html_:
+                return self._send(303, "refused", extra={"Location": flash_to(UNDO_LIST_PATH, "error",
+                                                                              svc.flash_error(why))})
             return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
 
     def _ls_delete_post(self):
@@ -3615,6 +4023,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("section") == "quarantine_on" and f.get("enabled") == "on" and \
                         f.get("confirmed") == "1" and f.get("understood") != "1":
                     raise ValueError("tick the box on the confirm page to turn quarantine on; nothing was changed")
+                if f.get("section") == "ls_delete" and f.get("enabled") == "on" and \
+                        f.get("confirmed") == "1" and f.get("understood") != "1":
+                    # 8b (2026-12-21): turning Leaving Soon's delete on is a red danger confirm with its tick box
+                    raise ValueError("tick the box on the confirm page to turn deleting on; nothing was changed")
                 if f.get("section") == "report_only" and f.get("enabled") == "off" and \
                         f.get("confirmed") == "1" and f.get("understood") != "1":
                     raise ValueError("tick the box on the confirm page to turn writers back on; nothing was changed")
@@ -3640,6 +4052,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                      "was changed")
                 # a save with a danger tick box (decision 2, 1.1.0): only its confirm page's own form saves it
                 danger = bool((f.get("section") == "quarantine_on" and f.get("enabled") == "on") or
+                              (f.get("section") == "ls_delete" and f.get("enabled") == "on") or
                               (f.get("section") == "report_only" and f.get("enabled") == "off") or
                               sw_on or static_off or ro_adding or guards_off or writers)
                 if danger and f.get("confirmed") == "1" and not self._ctok_take(CONFIG_POST, f, tok):
@@ -3655,13 +4068,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._readable = True
                     back = settings_form_back(f, tab)       # Cancel: back to the card or row it came from (3.F7)
                     if f.get("section") == "ls_delete":
-                        return self._send(200, render_confirm("Confirm", ls_delete_confirm_text(f.get("enabled"), svc.cfg,
-                                                                                            svc.report("fleet")),
-                                                              CONFIG_POST, f, "Turn delete on" if f.get("enabled") ==
-                                                              "on" else "Turn delete off", "/leaving-soon",
-                                                              tone="warn" if f.get("enabled") == "on" else "info",
-                                                              current="/leaving-soon"),
-                                          "text/html; charset=utf-8")
+                        on = f.get("enabled") == "on"
+                        # 8b: on is the red danger confirm (banner, tick box checked above, the confirm's token);
+                        # off is one plain save
+                        return self._send(200, render_confirm(
+                            "Confirm", ls_delete_confirm_text(f.get("enabled"), svc.cfg, svc.report("fleet")),
+                            CONFIG_POST, self._ctok(CONFIG_POST, {k: v for k, v in f.items() if k != "understood"})
+                            if on else f, "Turn delete on" if on else "Turn delete off", "/leaving-soon",
+                            danger=on, tone=None if on else "info", check=LS_DELETE_UNDERSTOOD if on else None,
+                            current="/leaving-soon"), "text/html; charset=utf-8")
                     if f.get("section") == "quarantine_on":
                         on = f.get("enabled") == "on"
                         return self._send(200, render_confirm(
@@ -4084,7 +4499,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if html_ and path == CONFIG_POST and f.get("section") == "schedule" and not efix:
                 # 6.F3: a refused Schedule save comes back as it was typed, the field's group open and its message
                 # beside it (the box at the top says it once too)
-                vals = schedule_typed_values(f, e)
+                # a schedule changed since the page was drawn (SCHEDULE_STALE): the fresh form, never the old values
+                vals = schedule_typed_values(f, e) if SCHEDULE_STALE not in e.args else {}
                 tk = svc.keep_typed("schedule", f, vals) if vals else ""
                 job = vals.get("_job") if vals else None
                 said_ = refusal_text(e) + (" What you typed is kept below." if tk else "")
@@ -4092,14 +4508,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     f"&open={job}" if job else "") + "&error=" + svc.flash_error(said_) + (
                     f"&typed={tk}" if tk else "") + (f"#job-{job}" if job else "")})
             if html_:
+                # 1.1.2 (R18-07): to the message, which is focused and read out
                 return self._send(303, "refused", extra={"Location": f"/settings?tab={tab}&"
-                                                         + "error=" + svc.flash_error(refusal_text(e), efix)})
+                                                         + "error=" + svc.flash_error(refusal_text(e), efix)
+                                                         + "#msg"})
             return self._send(400, f"{arrtool.redact(e)}\n")
         if html_ and path == "/settings/password" and wiz:
             return self._send(303, "ok", extra=dict(extra, Location="/wizard?step=2&msg=" + svc.flash_error(
                 "Password set: this browser stays logged in.")))
         if html_:
-            anchor = extra.pop("_anchor", "")
+            # 1.1.2 (R18-07): a save with no place of its own to come back to lands on its message (id=msg)
+            anchor = extra.pop("_anchor", "") or "#msg"
             return self._send(303, "ok", extra=dict(extra, Location=f"/settings?tab={tab}&"
                                                     + "msg=" + svc.flash_error(msg, fix_key) + open_q + anchor))
         extra.pop("_anchor", None)
@@ -4295,7 +4714,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # a failed last Apply: the amber header, not Apply's green one, over the red line; files demoted: red
                 return self._send(200, render_confirm(
                     "Confirm", apply_confirm_text(f, pl, svc.cfg, plan_other_config(cs_), cs_.get("edits"),
-                                                  failed, (cs_.get("plan") or {}).get("at")),
+                                                  failed, (cs_.get("plan") or {}).get("at"),
+                                                  health=changes_lib_health(svc.report("fleet"),
+                                                                            allowed_versions(svc.cfg)),
+                                                  only=(cs_.get("plan") or {}).get("only")),
                     APPLY_POST, self._ctok(APPLY_POST, fields), apply_confirm_label(pl),
                     "/changes#apply", danger=bool(dmo), tone=None if dmo else "warn" if failed else None,
                     check=DEMOTIONS_TICK if dmo else None), "text/html; charset=utf-8")
@@ -4427,23 +4849,60 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == BULK_POST:
                 got = self._form(BULK_FORM_MAX, pairs=True)
                 f = dict(got)
-                if f.get("back") in BULK_BACKS:
+                if f.get("back") in BULK_BACKS or STYLES_BACK_RX.match(str(f.get("back") or "")):
                     dest = f["back"]
                 n, skipped = svc.stage_bulk(f.get("variant", ""), [v for k, v in got if k == "sel"]
                                             + svc.fix_overlay_picks([v for k, v in got if k == "id"]),
                                             keep_guard=f.get("from_rule") == "1")
-                msg = ((f"{plural(n, 'title')} will stay. One step left: apply them on Changes."
-                        if f.get("variant") == "Keep" else
-                        f"Staged {plural(n, 'title')} as {variant_words(f.get('variant'))} on Changes: plan and Apply to make it "
-                        "real.") + (f" Skipped {len(skipped)}: " + "; ".join(skipped[:3]) if skipped else ""))
+                lib_ = re.match(r"^/styles\?lib=([A-Za-z0-9_.-]{1,100})", str(f.get("back") or ""))
+                if lib_ and STYLES_BACK_RX.match(str(f.get("back") or "")):
+                    # 1.1.2 (R08-7): Titles by style says the move and the library
+                    msg = (f"Staged {plural(n, 'title')} to move to {f.get('variant')} in {lib_.group(1)}. Plan and "
+                           "Apply on Changes.")
+                elif f.get("variant") == "Keep":
+                    msg = f"{plural(n, 'title')} will stay. One step left: apply them on Changes."
+                else:
+                    msg = (f"Staged {plural(n, 'title')} as {variant_words(f.get('variant'))} on Changes: plan and "
+                           "Apply to make it real.")
+                msg += (f" Skipped {len(skipped)}: " + "; ".join(skipped[:3]) if skipped else "")
                 fixkey = "changes_review"
                 f = {}
             elif path == "/changes/profile":
                 f = self._form(PROFILE_FORM_MAX)
-                dest = "/profiles"
+                inst_ = str(f.get("instance") or "")
+                lib_ok = arrtool.INSTANCE_NAME_RX.match(inst_)
+                dest = page_url("/profiles", lib=inst_ if lib_ok else None)
+                if f.get("section") == "thresholds":
+                    # 1.1.2 (owner decision 3): a refusal is said where the form was: the Ladder's profile line,
+                    # or the library's score thresholds on Profiles
+                    dest = page_url(LADDER_PATH, lib=inst_ if lib_ok else None, th="1") + "#lband" \
+                        if f.get("back") == "ladder" \
+                        else (page_url("/profiles", lib=inst_, at="th") + f"#lib-{inst_}-th" if lib_ok else dest)
                 e = profile_form_edit(f)
-                svc.stage(e)
-                msg = "Staged on Changes: plan, read it, then Apply to make it real."
+                # 1.1.2 (R08-1): the form's fields laid over the entry as staged now, so a blank field keeps its
+                # value; (R08-3) back to the library's comparison, the flash naming the change
+                m_ = sorted({str(t).strip().lower() for t in e["match"]}) if isinstance(e.get("match"), list) \
+                    else str(e.get("match") or "").strip()
+                base = svc.profile_entry_staged(inst_, e["section"], m_)
+                live_qp = None
+                if e["section"] == THRESHOLD_SECTION:
+                    live_qp = svc.threshold_defaults(inst_)       # a value the config leaves out: the default
+                if e["section"] == "quality_profiles":
+                    fi_ = ((svc.report("fleet") or {}).get("instances") or {}).get(inst_) or {}
+                    live_qp = next((p for p in ((fi_.get("profiles") or {}).get("quality") or [])
+                                    if isinstance(p, dict) and p.get("name") == m_), None) \
+                        if isinstance(fi_, dict) and isinstance(fi_.get("profiles"), dict) else None
+                words = profile_stage_words(e, base, live_qp)
+                svc.stage(profile_stage_merge(e, base))
+                if e["section"] == THRESHOLD_SECTION:
+                    pass                         # where the form was (above)
+                elif lib_ok:
+                    # 1.1.2 (S02-R2-02): the result is said in that comparison card, where the press lands
+                    dest = page_url("/profiles", lib=inst_, at="cmp") + f"#lib-{inst_}-cmp"
+                # S06-04: the plan queues itself, as on Changes; a Stage that changed nothing queues nothing
+                msg = words + "." if words.startswith("Nothing staged") else \
+                    words + ". " + plan_after_stage(svc, away=True)[1]
+                fixkey = "changes_review"
                 f = {}
             elif path in (TRASH_FORMAT_POST, TRASH_SIZES_POST):
                 f = self._form()
@@ -4453,14 +4912,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     what = svc.stage_trash_formats(f)
                 else:
                     what = svc.stage_trash_sizes(f, svc.live_quality_names(str(f.get("instance") or "")))
-                msg = f"Staged {what} on Changes: plan, read it, then Apply to make it real."
+                msg = f"Staged {what} on Changes. " + plan_after_stage(svc, away=True)[1]     # S06-04
                 f = {}
             elif path == CTIER_POST:
                 # Organize → your own ranks (custom_tiers): add, change and remove go through a confirm page; up,
                 # down and place stage at once. Back to the Organize page, its result there
                 f = self._form()
                 inst = str(f.get("instance") or "")
-                dest = page_url(ORGANIZE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
+                dest = ladder_dest(f) or page_url(LADDER_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst)
+                                                  else None)
                 req = svc.custom_tier_request(f)
                 if req["do"] in CTIER_CONFIRM_DO and f.get("confirmed") != "1":
                     if "text/html" not in (self.headers.get("Accept") or ""):
@@ -4475,8 +4935,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                           **ctier_confirm_text(req).slots),
                                       "text/html; charset=utf-8")
                 done = svc.stage_custom_tier(req)
-                msg = f"Staged on Changes: {done}. Next: Run plan on Changes, read it, then Apply."
+                if not ladder_dest(f) and req["do"] in ("up", "down", "place") and req.get("key"):
+                    dest += "#" + ladder_row_id(req["key"])        # 1.1.2 (F3-16): back at the row it moved
+                # round 2 (S02-R2-03): the plan queues itself (read only), as a stage on Changes does
+                msg = f"Staged: {done}. " + staged_plan_words(svc.queue_plan_staged())
                 fixkey = "changes_review"
+                # round 2 (S04-R2-02): the in-place answer carries the staged count and the row's new score (text)
+                self._rank_reply = rank_inplace_reply(svc, f, req.get("key"), None,
+                                                      (req.get("value") or {}).get("score"))
                 f = {}
             elif path == LEGACY_POST:
                 # Ranks → Legacy labels: a label's place, or the preset, staged as score overrides (stage(), the
@@ -4484,8 +4950,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 f = self._form()
                 inst = str(f.get("instance") or "")
                 dest = page_url("/tiers", lib=inst if inst != "*" else None, at="legacy") + "#legacy"
-                if f.get("back") == "organize":         # Organize's Up, Down and Place: back to that page
-                    dest = page_url(ORGANIZE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
+                if f.get("back") == "organize":         # an old Organize page's press: the Ladder (1.1.2), at the row
+                    dest = page_url(LADDER_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None) + \
+                        ("#" + ladder_row_id(f["key"]) if LEGACY_KEY_RX.match(str(f.get("key") or "")) else "")
+                dest = ladder_dest(f) or dest           # the Ladder's (1.1.2 preview): back there, at its row
                 if f.get("preset") == "low":
                     done = svc.stage_legacy_preset(inst)
                 elif "preset" in f:
@@ -4494,23 +4962,59 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if not f.get("place"):
                         raise ValueError("Pick a place for the label first: nothing was staged")
                     done = svc.stage_legacy(str(f.get("key") or ""), inst, str(f.get("place") or ""))
-                msg = ("Staged on Changes: " + "; ".join(done) + ". Next: Run plan on Changes, read it, then Apply."
-                       if any(not w.endswith("already") for w in done) else "Nothing to stage: " + "; ".join(done) + ".")
-                if msg.startswith("Staged"):
+                if any(not w.endswith("already") for w in done):
+                    # round 2 (S02-R2-03): the plan queues itself (read only), as a stage on Changes does
+                    msg = "Staged: " + "; ".join(done) + ". " + staged_plan_words(svc.queue_plan_staged())
                     fixkey = "changes_review"        # S6: Changes as a link under the message
+                    self._rank_reply = rank_inplace_reply(svc, f, f.get("key"))
+                else:
+                    msg = "Nothing to stage: " + "; ".join(done) + "."
                 f = {}
             elif path == RANK_PLACE_POST:
                 # 1.1.1 (backlog 40): Organize's Up, Down and Place for this version's x265 ranks, in one library.
                 # Its own exact shape (rank_place_refusal); back to Organize
                 f = self._form()
                 inst = str(f.get("instance") or "")
-                dest = page_url(PREFS_PATH if f.get("from") == "preferences" else ORGANIZE_PATH,
-                                lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
+                dest = ladder_dest(f) or page_url(PREFS_PATH if f.get("from") == "preferences" else LADDER_PATH,
+                                                  lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
                 if rank_place_refusal(f):
                     raise ValueError(STALE_FORM)
-                done, was, now = svc.stage_rank_place(str(f["key"]), inst, str(f["do"]), f.get("place"))
-                msg = (f"Moved from {fmt_n(was)} to {fmt_n(now)}. Staged on Changes: {done}. Next: Run plan on "
-                       "Changes, read it (FILES DEMOTED lists any file that would score lower), then Apply.")
+                if not ladder_dest(f):
+                    # 1.1.2 (F3-16, R02-2): without script the press lands back at the row it moved
+                    dest += "#" + (pref_row_id(f["key"]) if f.get("from") == "preferences" else
+                                   ladder_row_id(f["key"]))
+                if f["do"] == "place" and f.get("place") == RANK_PLACE_OWN:
+                    # 1.1.2 (51; F6-2): your own score: the score it has now, staged as an override, its place off;
+                    # then the rank's own score box on the Ladder, to type the number and press Enter
+                    done, now = svc.stage_rank_own(str(f["key"]), inst)
+                    dest = page_url(LADDER_PATH, lib=inst) + "#" + ladder_row_id(str(f["key"]))
+                    msg = (f"Staged: {tier_word(str(f['key']))} keeps {fmt_n(now)} as your own score and is no "
+                           "longer placed. Type the score you want in its box here and press Enter. "
+                           + staged_plan_words(svc.queue_plan_staged()))
+                    fixkey = "changes_review"
+                    self._rank_reply = rank_inplace_reply(svc, f, f["key"], now, now)
+                else:
+                    done, was, now = svc.stage_rank_place(str(f["key"]), inst, str(f["do"]), f.get("place"))
+                    # round 2 (S02-R2-03): the plan queues itself (read only), as a stage on Changes does
+                    msg = rank_place_staged_words(str(f["key"]), inst, was, now, f.get("place"),
+                                                  plan=staged_plan_words(svc.queue_plan_staged()))
+                    self._rank_reply = rank_inplace_reply(svc, f, f["key"], was, now)
+                    fixkey = "changes_review"
+                f = {}
+            elif path == RANK_ORDER_POST:
+                # 1.1.2 (the owner's decisions 2 and 12 of 2026-12-21): the Ladder's group move, or one rank's move
+                # in every Managed library, after its preview. Its own exact shape (rank_order_refusal); back to the
+                # Ladder, at the first rank it moved
+                f = self._form()
+                inst = str(f.get("instance") or "")
+                keys = str(f.get("keys") or "").split(",")
+                dest = page_url(LADDER_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
+                if rank_order_refusal(f):
+                    raise ValueError(STALE_FORM)
+                done = svc.stage_rank_order(inst, keys, str(f["to"]), every=f.get("every") == "1")
+                dest = ladder_dest(f, keys[0]) or dest
+                msg = ("Staged: " + " ".join(d.rstrip(".") + "." for d in done) + " " +
+                       staged_plan_words(svc.queue_plan_staged()) + " The plan lists any file that would score lower.")
                 fixkey = "changes_review"
                 f = {}
             elif path == LEGACY_STEP_POST:
@@ -4518,13 +5022,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # included), worked out by the server. Its own exact shape (legacy_step_refusal); back to Organize
                 f = self._form()
                 inst = str(f.get("instance") or "")
-                dest = page_url(ORGANIZE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
+                dest = ladder_dest(f) or page_url(LADDER_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst)
+                                                  else None)
                 if legacy_step_refusal(f):
                     raise ValueError(STALE_FORM)
                 done, was, now = svc.stage_legacy_step(str(f["key"]), inst, str(f["do"]))
-                msg = (f"Moved {'up' if f['do'] == 'up' else 'down'} one place, from {fmt_n(was)} to {fmt_n(now)}. "
-                       "Staged on Changes: " + "; ".join(done) + ". Next: Run plan on Changes, read it, then Apply.")
+                if not ladder_dest(f):
+                    dest += "#" + ladder_row_id(f["key"])        # 1.1.2 (F3-16): back at the row it moved
+                msg = (f"Staged: {legacy_label_word(tiers_data(), str(f['key'])) or str(f['key'])} goes "
+                       f"{'up' if f['do'] == 'up' else 'down'} one place, from {fmt_n(was)} to {fmt_n(now)}, {inst} "
+                       "only. " + staged_plan_words(svc.queue_plan_staged()))
                 fixkey = "changes_review"
+                self._rank_reply = rank_inplace_reply(svc, f, f["key"], was, now)
                 f = {}
             elif path == TEMPLATE_POST:
                 f = self._form()
@@ -4533,14 +5042,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             str(f.get("back") or "")):
                     dest = f["back"]
                 name = svc.stage_template(f)
-                msg = f"Staged {name} on Changes: plan, read it, then Apply to make it real."
+                msg = f"Staged {name} on Changes. " + plan_after_stage(svc, away=True)[1]       # S06-04
                 f = {}
             else:
                 f = self._form()
             if path in ("/changes/move", "/changes/score", "/changes/decision"):
                 dest = "/changes?at=add#add"     # a refusal comes back to the form it came from
+            # 1.1.2 (S02-R2-05): Ranks' inline What if's Stage this move comes back to Ranks (a fixed shape, \Z)
+            tiers_back = str(f.get("back") or "") if path == "/changes/move" and \
+                TIERS_BACK_RX.match(str(f.get("back") or "")) else None
+            if path == "/changes/move" and f.get("back") == LADDER_BACK:
+                # 1.1.2: the Ladder's Move a release group (and its suggested ranks' and rank moves' Stage): back to
+                # the Ladder's library (a checked name), the result in that section, a refusal there too
+                lb_ = str(f.get("lib") or f.get("library") or "")
+                tiers_back = page_url(LADDER_PATH, lib=lb_ if arrtool.INSTANCE_NAME_RX.match(lb_) else None,
+                                      at="move") + "#" + LADDER_MOVE_ID
+            dest = tiers_back or dest
             built = None
-            if path == "/changes/move":
+            ladder_score = path == "/changes/score" and f.get("back") == LADDER_BACK
+            if ladder_score:
+                # 1.1.2 preview: the Ladder's score typed in place. A rank's place comes off in the same step
+                # (stage_ladder_score); back to the Ladder, at the row, a refusal there too
+                dest = ladder_dest(f)
+                done, was = svc.stage_ladder_score(str(f.get("key") or ""), str(f.get("instance") or ""),
+                                                   str(f.get("value") or ""))
+                msg = f"Staged: {done} (it was {fmt_n(was)}). " + staged_plan_words(svc.queue_plan_staged())
+                fixkey = "changes_review"
+            elif path == "/changes/move":
                 built = {"kind": "move", "group": f.get("group", "").strip(), "tier": f.get("tier", "").lower()}
                 if f.get("library"):                 # a move for that library only; blank: every library
                     built["instance"] = f["library"]
@@ -4549,28 +5077,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
                          "value": f.get("value", "").strip()}
             elif path == "/changes/decision":
                 built = {"kind": "decision", "key": f.get("key"), "enabled": f.get("enabled")}
-            if built is not None:
+            if ladder_score:
+                pass
+            elif built is not None:
                 # the result where it shows: step 1, the staged list. The words name this request's own edit, from
                 # what stage() returned, never the list's last line (a click at the same moment may have added it)
-                edits = svc.stage(built) or []
-                mine = [x for x in edits if svc._edit_key(x) == svc._edit_key(built)]
-                dest = "/changes?at=staged#staged"
-                msg = (f"Staged: {describe_edit(mine[-1]) if mine else 'the change'}. Next: Run plan (step 2) to see "
-                       "what it changes.")
-                if path == "/changes/decision" and f.get("then") == "plan":
-                    # Setup's focused card: straight on to step 2, where Run plan is the one primary button
-                    dest = "/changes?at=plan#plan"
-                    msg = f"Staged: {decision_word(built['key'])}. Next: Run plan."
+                try:
+                    edits = svc.stage_one(built) or []
+                except NothingToStage as e:
+                    # 1.1.2 (R05-01): nothing changes, so nothing is staged: a result, not an error
+                    edits, msg = None, arrtool.redact(e)
+                dest = tiers_back or "/changes?at=staged#staged"
+                if edits is not None:
+                    mine = [x for x in edits if svc._edit_key(x) == svc._edit_key(built)]
+                    note_ = getattr(edits, "note", "")
+                    st_, pw_ = plan_after_stage(svc)      # S06-06: one answer, said as it is
+                    if getattr(edits, "nothing", False):
+                        msg = note_ + " " + pw_
+                    else:
+                        msg = (f"Staged: {describe_edit(mine[-1]) if mine else 'the change'}. " + pw_
+                               + (f"\nCareful: {note_}" if note_ else ""))
+                    if path == "/changes/decision" and f.get("then") == "plan":
+                        # Setup's focused card: straight on to the top of Changes, where the step strip shows the plan
+                        # (or the Apply it waits for) and its next button (S02-R2-01)
+                        dest = "/changes?at=plan"
+                        msg = f"Staged: {decision_word(built['key'])}. " + pw_
             elif path == TRASH_ACK_POST:
                 dest = "/trash"
                 svc.stage({"kind": "ack", "key": f.get("key", ""), "on": f.get("on") == "1"})
-                msg = "Staged on Changes: plan and Apply to make it real (only this tool's config changes)."
+                msg = ("Staged on Changes (only this tool's config changes). "
+                       + plan_after_stage(svc, away=True)[1])                                  # S06-04
             elif path == FMTKEEP_POST:
                 # one format's choice, "all" of a library's foreign formats kept, or the recommended choice for every
                 # undecided one: each staged and checked alone. The press lands back on its own row
                 inst, choice = f.get("instance"), f.get("choice")
                 pd = svc.plan_details() or {}
-                dest = "/changes?at=formats#formats"
+                dest = ladder_dest(f, key="") or "/changes?at=formats#formats"
                 if f.get("all") == "recommended":
                     picks = svc.fmt_recommended_picks(inst if "instance" in f else None)
                     if not picks:
@@ -4579,14 +5121,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     for n_, nm, c_ in picks:
                         svc.stage({"kind": "fmtkeep", "instance": n_, "name": nm, "choice": c_})
                     k_ = sum(c_ == "keep" for _, _, c_ in picks)
+                    pw_ = plan_after_stage(svc, bool(ladder_dest(f, key="")))[1]     # S06-04: once, after the loop
                     msg = (f"Staged the recommendations for {plural(len(picks), 'format')}: {k_} kept scored as "
-                           f"{'it is' if k_ == 1 else 'they are'}, {len(picks) - k_} to stop scoring. Change any row "
-                           "below; when you're done, run plan again once.")
+                           f"{'it is' if k_ == 1 else 'they are'}, {len(picks) - k_} to stop scoring. {pw_}")
                     if self._script():
                         # in place (the owner's answer of 2026-12-18): the count first; the rows show it on reload
                         msg = (f"Staged {plural(len(picks), 'recommendation')}: {k_} kept scored, "
-                               f"{len(picks) - k_} to stop scoring. Reload to see them on each row; run plan again "
-                               "once you're done.")
+                               f"{len(picks) - k_} to stop scoring. {pw_}")
                 elif f.get("all") == "1":
                     if choice != "keep":
                         raise ValueError("choice: Keep all only")
@@ -4599,24 +5140,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                          "its own to keep (Run plan again to look)")
                     for nm in names:
                         svc.stage({"kind": "fmtkeep", "instance": inst, "name": nm, "choice": choice})
-                    msg = (f"Staged: {plural(len(names), 'format choice')} for {inst}. Run plan again once you're "
-                           "done choosing.")
+                    msg = (f"Staged: {plural(len(names), 'format choice')} for {inst}. "
+                           + plan_after_stage(svc, bool(ladder_dest(f, key="")))[1])            # S06-04
                 else:
                     nm = f.get("name", "")
                     a_ = fmt_anchor(pd, inst, nm)
-                    dest = f"/changes?at={a_}#{a_}"
+                    dest = ladder_dest(f, key="") or f"/changes?at={a_}#{a_}"
                     svc.stage({"kind": "fmtkeep", "instance": inst, "name": nm, "choice": choice})
                     own = a_.startswith("own-")
                     said = ({"keep": "keep yours separate (the tool's format is added beside it)",
                              "later": "let the tool's format take it over"} if own else
                             {"keep": "keep it scored as it is", "zero": "stop scoring it",
                              "later": "decide later"}).get(choice, choice)
-                    msg = (f"Staged for {nm} in {inst}: {said}. Nothing changes in Radarr/Sonarr until you run plan again "
-                           "and Apply; you can decide the rest first.")
+                    msg = (f"Staged for {nm} in {inst}: {said}. Nothing changes in Radarr/Sonarr until Apply. "
+                           + plan_after_stage(svc, bool(ladder_dest(f, key="")))[1])            # S06-04
             elif path == "/changes/overlay":
-                svc.stage({"kind": "overlay", "instance": f.get("instance"), "variant": f.get("variant"),
-                           "item": f.get("item"), "title": f.get("title", "")[:300], "year": f.get("year")})
-                if TITLE_BACK_RX.match(str(f.get("back") or "")):
+                try:
+                    ov_ed = svc.stage_one({"kind": "overlay", "instance": f.get("instance"), "variant": f.get("variant"),
+                                           "item": f.get("item"), "title": f.get("title", "")[:300],
+                                           "year": f.get("year")})
+                except NothingToStage as e:
+                    ov_ed, msg = None, arrtool.redact(e)
+                # 1.1.2 (R05-15): from the Upgrade search page, back there with what was staged; else the staged list
+                came = changes_came_from(self.headers.get("Referer"), self.headers.get("Host"), "/search")
+                dest = came or "/changes?at=staged#staged"
+                if ov_ed is not None:
+                    pw = staged_plan_words(svc.queue_plan_staged())
+                    msg = (getattr(ov_ed, "note", "") + " " + pw if getattr(ov_ed, "nothing", False) else
+                           f"Staged: {variant_words(f.get('variant'))} for {str(f.get('title') or 'this title')[:120]} "
+                           f"({str(f.get('instance') or '')[:60]}). Nothing changes until you Apply on Changes. " + pw)
+                    fixkey = "changes_review" if came else fixkey
+                if ov_ed is not None and TITLE_BACK_RX.match(str(f.get("back") or "")):
                     # back to the title page it came from, saying what waits and where (one button: Changes)
                     dest, fixkey = f["back"], "changes_review"
                     n = len(svc.changes_status().get("describe") or [])
@@ -4633,7 +5187,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         "Changes.")
                     fixkey = fixkey or "changes_review"
             elif path == "/changes/remove":
-                svc.unstage(int(f.get("index", -1)))
+                # 1.1.2 (R13-F9, R05-24): back to the staged list, saying what was unstaged and how many are left
+                dest = ladder_dest(f, key="") or "/changes?at=staged#staged"
+                try:
+                    i_ = int(f.get("index", -1))
+                except (TypeError, ValueError):
+                    i_ = -1
+                # 1.1.2 (overnight review 11): the form's digest names the change it showed; a list that changed
+                # since (another tab, a press that rewrote it) is refused, never a different change unstaged. A form
+                # from before the digest (none sent) still unstages by index
+                dg = str(f.get("digest") or "")
+                if dg and not UNSTAGE_DIGEST_RX.match(dg):
+                    raise ValueError(UNSTAGE_MOVED)
+                with getattr(svc, "pending_lock", None) or contextlib.nullcontext():
+                    was = svc.pending_edits()
+                    if dg and not (0 <= i_ < len(was) and edit_digest(was[i_]) == dg):
+                        raise ValueError(UNSTAGE_MOVED)
+                    try:
+                        svc.unstage(i_)
+                    except ValueError as e:
+                        if e.args[:1] == ("no such change",):
+                            raise ValueError("That change was already unstaged (the list changed in another tab). "
+                                             "Reload Changes.")
+                        raise
+                left = len(svc.pending_edits())
+                msg = (f"Unstaged: {describe_edit(was[i_]) if 0 <= i_ < len(was) else 'the change'}. "
+                       + (f"{plural(left, 'change')} left." if left else "Nothing is staged now."))
+                # 1.1.2 (decision 5): in place, the page takes the row off and writes the count (dialog-inplace.mjs
+                # afterUnstage): the index taken off (the rows after it move up one) and how many are left
+                self._unstage_reply = {"unstaged": i_, "staged": left}
             elif path == "/changes/discard":
                 # from a Settings banner or the wizard: back to that tab or step (a fixed shape, never the request's
                 # text otherwise)
@@ -4644,7 +5226,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("confirmed") != "1":
                     staged = svc.changes_status()["describe"]
                     if not staged:
-                        raise ValueError("nothing is staged")
+                        raise ValueError("Nothing is staged, so there is nothing to discard.")
                     if "text/html" not in (self.headers.get("Accept") or ""):
                         raise ValueError("send confirmed=1 to discard every staged change")
                     self._readable = True        # the sidebar's badges and pills, as every other confirm has them
@@ -4652,19 +5234,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         "Discard staged changes", discard_confirm_text(staged), "/changes/discard",
                         {"back": bk} if bk else {}, "Discard staged changes", bk or "/changes", tone="warn"),
                         "text/html; charset=utf-8")
+                n_ = len(svc.pending_edits())
                 svc.discard()
                 if bk:
                     msg = "Staged changes discarded: every save here works again."
+                else:
+                    # 1.1.2 (R16-2): always a result
+                    msg = (f"Discarded {plural(n_, 'staged change')}. Nothing reached Radarr/Sonarr." if n_ else
+                           "Nothing was staged, so nothing was discarded.")
             elif path == "/changes/plan":
-                dest = "/changes?at=plan#plan"   # lands on step 2, where "Plan is running…" shows
+                # 1.1.2 (S02-R2-01): the top of Changes, where the step strip says Planning…, then holds Apply…
+                dest = "/changes?at=plan"
                 if svc.running == "apply" or "apply" in svc.queue:
                     raise ValueError("Apply is running: run plan again once it finishes")
                 svc.queue_plan()
             elif path == CONVERT_POST:
                 dest = "/changes?at=staged#staged"
+                if f.get("back") == LADDER_BACK:
+                    # 1.1.2 (the owner's decision of 2026-12-21): Stage the conversion is on the Ladder; back to its
+                    # library (a checked name), the result in the conversion section, a refusal there too
+                    lb_ = str(f.get("lib") or "")
+                    dest = page_url(LADDER_PATH, lib=lb_ if arrtool.INSTANCE_NAME_RX.match(lb_) else None,
+                                    at=LADDER_CONVERT_ID) + "#" + LADDER_CONVERT_ID
                 n = svc.stage_conversion()
                 msg = (f"Staged the conversion with {plural(n, 'rank move')} from your old copy: read each line, "
-                       "remove any that isn't yours, then Run plan.")
+                       "unstage any that isn't yours, then Run plan on Changes.")
         except (ValueError, arrtool.Abort) as e:
             if self._script():
                 return self._js_reply(False, e)
@@ -4674,7 +5268,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(400, arrtool.redact(e))
         if self._script():
             # 1.1.0: a staging button in place: its words, and Changes, where the staged change waits
-            return self._js_reply(True, msg or "Staged on Changes.", link={"href": "/changes", "label": "Changes"})
+            return self._js_reply(True, msg or "Staged on Changes.", link={"href": "/changes", "label": "Changes"},
+                                  **(self.__dict__.pop("_rank_reply", None) or {}),
+                                  **(self.__dict__.pop("_unstage_reply", None) or {}))
         if "text/html" in (self.headers.get("Accept") or ""):
             return self._send(303, "ok", extra={"Location": back_with(dest, "msg", svc.flash_error(msg, fixkey))
                                                 if msg else dest})

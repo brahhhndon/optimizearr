@@ -2096,9 +2096,10 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
             moves.append({"id": s["id"], "title": label(s), "from": cur["name"], "to": tgt})
     if held_live:
         arr = "Sonarr" if app == "sonarr" else "Radarr"
-        ops["notes"].append(f"{len(held_live)} titles stay in the Keep/Efficient profile {arr} has them in, though "
-                            f"overlay.json doesn't list them: the overlay only adds. To move one back, set its "
-                            f"profile in {arr}, or list it under \"Standard\" in overlay.json.")
+        # 1.1.2 live review (core-21): two whole sentences, no file name, nothing the page splits into a list
+        ops["notes"].append(f"{len(held_live)} titles stay in the Keep/Efficient profile {arr} has them in because "
+                            f"your Keep and Efficient lists only add titles and never move one out. To move one back "
+                            f"change its profile in {arr}.")
     return moves
 
 

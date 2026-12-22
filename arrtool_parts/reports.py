@@ -351,6 +351,9 @@ def cmd_audit(model, args):
                    "noup_profiles": sorted(str(p.get("name")) for p in live["profiles"]
                                            if p.get("upgradeAllowed") is False and p.get("name"))}
         mism[n] = mismatch_report(n, app, mis, files, remux)
+        # the whole count (rows are capped): a later audit --merge adds a library it leaves out from these
+        by_t = {m["title"] for m in mis}
+        mism[n]["misscored"], mism[n]["misscored_titles"] = len(mis), len(by_t)
         rep += _audit_file_only(model, n, cli, app, fonly, live["items"], live["profiles"], all_eps)
         rep += audit_monitor_review(model, n, cli, app, monrev, live["items"], live["profiles"], all_eps)
         rep += audit_efficient_refusals(model, n, cli, app, R, effref, live["items"], live["profiles"], all_eps)
@@ -412,6 +415,10 @@ def cmd_audit(model, args):
                 else:
                     rep.append(f"  - {m['title']} S{m['season']}: NO download-client import event "
                                f"(manual import, disk scan or script) — this is how the name was lost")
+    if getattr(args, "merge", False):
+        n_mis, n_kept_titles = audit_merge_kept(model, args, snap, mism, fonly, monrev, effref, rep, n_mis)
+    else:
+        n_kept_titles = 0
     write_snapshot(model, "snapshot-files.json.gz", snap)
     write_json_atomic(state_path(model, "mismatches.json"),
                       {"at": now().isoformat(timespec="seconds"), "instances": mism}, indent=1)
@@ -426,8 +433,53 @@ def cmd_audit(model, args):
     print("\n".join(rep))
     print(f"\nreport: {path}")
     # the page's one-line summary (Tasks marks a non-zero count as Findings)
-    print(f"AUDIT: {n_mis} mis-scored file(s) in {len(mis_titles)} title(s)")
+    print(f"AUDIT: {n_mis} mis-scored file(s) in {len(mis_titles) + n_kept_titles} title(s)")
     return 0
+
+
+def audit_in_scope(model, args, n):
+    """this audit run reads library n (--only, --exclude, --app): a library it leaves out keeps its last results"""
+    only = getattr(args, "only", None)
+    return not (only and n not in only) and not lib_skipped(model, n)
+
+
+def audit_merge_kept(model, args, snap, mism, fonly, monrev, effref, rep, n_mis):
+    """audit --merge (1.1.2, 61): each library this run leaves out keeps its entry from the last audit's snapshot and
+    reports (only libraries still in the config). A file that can't be read keeps nothing of it: those libraries then
+    show no result until the next full audit, never a made-up one. -> (mis-scored files with the kept ones, kept
+    titles)"""
+    kept = set()
+    conf = set((model.c.get("instances") or {}))
+
+    def keep(old, into):
+        insts = old.get("instances") if isinstance(old, dict) else None
+        for n, v in (insts or {}).items() if isinstance(insts, dict) else ():
+            if n in conf and n not in into and not audit_in_scope(model, args, n):
+                into[n] = v
+                kept.add(n)
+    try:
+        keep(read_snapshot(model.state_dir, "snapshot-files.json.gz"), snap)
+    except SNAPSHOT_READ_ERRORS:
+        pass
+    for fname, into in (("mismatches.json", mism), (FILE_ONLY_FILE, fonly), (MONITOR_REVIEW_FILE, monrev),
+                        (EFFICIENT_REFUSE_FILE, effref)):
+        try:
+            with open(state_path(model, fname), encoding="utf-8") as fh:
+                keep(json.load(fh), into)
+        except (OSError, ValueError):
+            pass
+    titles = 0
+    for n in sorted(kept):
+        m = mism.get(n) if isinstance(mism.get(n), dict) else {}
+        if isinstance(m.get("misscored"), int):
+            n_mis += m["misscored"]
+            titles += m.get("misscored_titles") if isinstance(m.get("misscored_titles"), int) else 0
+        else:                                    # an audit from before 1.1.2: its counts by cause, its rows' titles
+            n_mis += sum(v for v in (m.get("counts") or {}).values() if isinstance(v, int))
+            titles += len({r.get("title") for r in m.get("rows") or [] if isinstance(r, dict)})
+    if kept:
+        rep.append(f"\n(not read this run, kept from the last audit: {', '.join(sorted(kept))})")
+    return n_mis, titles
 
 
 # ================================================================= what-if (read-only, offline)
@@ -526,8 +578,8 @@ def move_refusal(d, g, t):
         cf = d["x265_tiers"][k].get("cf") or k
         return (f"{g} is the only group in {cf}. Moving it out would leave that rank with no group, and a rank with "
                 "no group would match every x265 release, so files would score two ranks at once. Leave this group "
-                f"where it is and change the rank's score instead: on Changes, Add a change, Score override, {cf} "
-                "for a library (-10000 blocks it: its releases are never grabbed)")
+                f"where it is and change the rank's score instead: on the Ladder, type a score in {cf}'s score box "
+                "for that library (-10000 blocks it: its releases are never grabbed)")
     return None
 
 
@@ -957,9 +1009,34 @@ def ladder_file_scores(model, name, files):
     size) is left out"""
     b = Builder(model, name)
     R = b.build()
-    cfs = list(R["cfs"].values())
+    return ladder_file_sums(b, R, ladder_file_matches(model, name, files, built=(b, R)))
+
+
+def ladder_cf_specs(R):
+    """{format name: its definition as text}: what decides whether a file matches it (never its score)"""
+    return {c.get("name"): json.dumps(c.get("specifications"), sort_keys=True, default=str) for c in R["cfs"].values()}
+
+
+def ladder_file_matches(model, name, files, built=None, prior=None):
+    """1.1.2: the slow half of ladder_file_scores, kept apart so a score or a place change is only a sum: which formats
+    each file matches (it depends on the formats' definitions, never their scores). -> {"fp": _formats_fingerprint,
+    "specs": ladder_cf_specs, "sets": [frozenset of format names] (each distinct set once), "files": [(index into
+    sets, profile)]} in ladder_file_scores's file order. prior: an earlier result for the same files (the live
+    formats): only the formats whose definitions differ, or are new, are evaluated again; a format in both with the
+    same definition keeps its answer, which is the same answer (each format matches a file on its own)"""
+    b, R = built or (Builder(model, name), None)
+    R = R if R is not None else b.build()
     app = (model.inst(name) or {}).get("app")
-    out = []
+    specs = ladder_cf_specs(R)
+    if prior and prior.get("app", app) == app and isinstance(prior.get("specs"), dict):
+        same = {n for n, s in specs.items() if prior["specs"].get(n) == s}
+        todo = [c for c in R["cfs"].values() if c.get("name") not in same]
+        old_sets = prior["sets"]
+        old_files = iter(prior["files"])
+    else:
+        same, todo, old_sets, old_files = set(), list(R["cfs"].values()), None, None
+    cfs = prepare_cfs(todo)                          # one file list, many evaluations (1.1.2)
+    sets, index, out = [], {}, []
     for f in (files or [])[:LADDER_FILES_MAX]:
         if not isinstance(f, dict) or not isinstance(f.get("size"), (int, float)) or isinstance(f["size"], bool):
             continue
@@ -967,9 +1044,90 @@ def ladder_file_scores(model, name, files):
         res = f.get("res") if isinstance(f.get("res"), int) and not isinstance(f.get("res"), bool) else 1080
         names = evaluate(cfs, str(f.get("name") or ""), app, filename=stored_file_name(f),
                          group=str(f.get("group") or ""), size_gib=f["size"] / 1024 ** 3, release_type=1,
-                         resolution=res or 1080)
-        out.append((ladder_row_label(names, R), _whatif_score(b, R, names, prof), prof))
+                         resolution=res or 1080) if todo else set()
+        if old_sets is not None:
+            names |= old_sets[next(old_files)[0]] & same
+        k = frozenset(names)
+        i = index.get(k)
+        if i is None:
+            i = index[k] = len(sets)
+            sets.append(k)
+        out.append((i, prof))
+    return {"fp": _formats_fingerprint(R, app), "specs": specs, "sets": sets, "files": out, "app": app}
+
+
+def ladder_file_sums(b, R, matched):
+    """ladder_file_scores from ladder_file_matches: [(row label, score, profile)], the label and the score worked out
+    once for each distinct (format set, profile). b, R: the library's Builder and its built formats, whose
+    definitions must be the ones `matched` was made with (matched["fp"]); only the scores may differ"""
+    memo, out = {}, []
+    sets = matched["sets"]
+    for i, prof in matched["files"]:
+        got = memo.get((i, prof))
+        if got is None:
+            names = sets[i]
+            got = memo[(i, prof)] = (ladder_row_label(names, R), _whatif_score(b, R, names, prof), prof)
+        out.append(got)
     return out
+
+
+def ladder_matches_to_json(m):
+    """ladder_file_matches's answer as JSON can hold it: each format set a sorted list, each file a [set, profile]"""
+    return {"fp": m.get("fp"), "specs": m.get("specs") or {}, "app": m.get("app"),
+            "sets": [sorted(str(n) for n in s) for s in m.get("sets") or []],
+            "files": [[int(i), str(p)] for i, p in m.get("files") or []]}
+
+
+def ladder_matches_from_json(d):
+    """ladder_matches_to_json's shape back to ladder_file_matches's (format sets as frozensets, files as tuples).
+    ValueError on any other shape"""
+    if not isinstance(d, dict) or not isinstance(d.get("sets"), list) or not isinstance(d.get("files"), list) \
+            or not isinstance(d.get("specs"), dict):
+        raise ValueError("the file counts' answer has another shape")
+    sets = [frozenset(str(n) for n in s) for s in d["sets"] if isinstance(s, list)]
+    if len(sets) != len(d["sets"]):
+        raise ValueError("the file counts' answer has another shape")
+    files = []
+    for x in d["files"]:
+        if not (isinstance(x, list) and len(x) == 2 and isinstance(x[0], int) and not isinstance(x[0], bool)
+                and 0 <= x[0] < len(sets) and isinstance(x[1], str)):
+            raise ValueError("the file counts' answer has another shape")
+        files.append((x[0], x[1]))
+    return {"fp": d.get("fp"), "specs": d["specs"], "sets": sets, "files": files, "app": d.get("app")}
+
+
+def cmd_ladder_matches(model, args):
+    """1.1.2 (round 3): which formats each of one Managed library's snapshot files matches (ladder_file_matches), as
+    JSON in --out FILE: the status page's Organize file counts, worked out in this process so the page's own stays
+    free to answer. Offline and read only: it reads the config, the rank data and the last audit's snapshot, calls no
+    app and changes nothing but --out. --prior FILE: an earlier answer for the same snapshot (only the formats whose
+    definitions changed are matched again)"""
+    lib = args.library
+    if (model.inst(lib) or {}).get("mode") != "tiered":
+        die(f"ladder-matches: {lib} is not a Managed library")
+    snap = read_snapshot(args.state_dir or model.state_dir, "snapshot-files.json.gz") or {}
+    inst = (snap.get("instances") or {}) if isinstance(snap, dict) else {}
+    files = (inst.get(lib) or {}).get("files") if isinstance(inst.get(lib), dict) else None
+    files = [f for f in files if isinstance(f, dict)] if isinstance(files, list) else []
+    prior = None
+    if args.prior:
+        try:
+            with open(args.prior, encoding="utf-8") as fh:
+                prior = ladder_matches_from_json(json.load(fh))
+        except (OSError, ValueError):
+            prior = None                 # matched in full instead
+        if prior is not None and len(prior["files"]) != len([f for f in files[:LADDER_FILES_MAX]
+                                                             if isinstance(f.get("size"), (int, float))
+                                                             and not isinstance(f["size"], bool)]):
+            prior = None                 # another snapshot: matched in full
+    t0 = time.monotonic()
+    m = ladder_file_matches(model, lib, files, prior=prior)
+    out = ladder_matches_to_json(m)
+    out["at"] = snap.get("at") if isinstance(snap, dict) else None
+    write_json_atomic(args.out, out)
+    print(f"  file counts written: {len(m['files'])} files of {lib}, {len(m['sets'])} format sets, "
+          f"{time.monotonic() - t0:.1f} s")
+    return 0
 
 
 def what_if_places(model, library, places):
@@ -1065,7 +1223,7 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
             continue
         bo, bn = Builder(model, n), Builder(new, n)
         Ro, Rn = bo.build(), bn.build()
-        co, cn = list(Ro["cfs"].values()), list(Rn["cfs"].values())
+        co, cn = prepare_cfs(Ro["cfs"].values()), prepare_cfs(Rn["cfs"].values())
         app = cfg["app"]
         # *_changed: every row that changed (the lists keep the first `limit`, so the page can say how many more);
         # *_stacked: rows that would match two ranks at once after the move
@@ -1133,13 +1291,13 @@ def parse_moves(items):
 
 
 def parse_places(items):
-    """--place RANK=PLACE (1.1.1): [(rank key, place)], each place top, with:<rank> or default"""
+    """--place RANK=PLACE (1.1.1): [(rank key, place)], each place top, with:<rank>, slot:<rank> or default"""
     out = []
     for m in items or []:
         k, sep, v = m.partition("=")
         k, v = k.strip().lower(), v.strip().lower()
         if not sep or not (RANK_PLACE_RX.match(v) or v == "default"):
-            die(f"what-if: --place takes RANK=top, RANK=with:OTHER or RANK=default, got '{m}'")
+            die(f"what-if: --place takes RANK=top, RANK=with:OTHER, RANK=slot:OTHER or RANK=default, got '{m}'")
         out.append((k, v))
     return out
 
@@ -1180,7 +1338,7 @@ def cmd_what_if(model, args):
             print(f"  WARNING: {c.get('files_stacked', 0)} file(s) and {c.get('grabs_stacked', 0)} grab(s) would match "
                   "two ranks at once (their score is both ranks added together)")
     print("\nwhat-if only: nothing was changed. To make it real, stage the move on the page's What if (it goes live "
-          "through plan and Apply on Changes; a rank's place on Ranks → Organize), or change scores per library "
+          "through plan and Apply on Changes; a rank's place on the Ladder), or change scores per library "
           "with rank_places or score_overrides in config/instances.json. Don't edit data/tiers.json: an update replaces it.")
     return 0
 
@@ -1213,7 +1371,44 @@ def ladder_key(label, files, scores):
     return (0, -sc, -files) if isinstance(sc, int) and label != "(no rank)" else (1, 0, -files)
 
 
-def day_one_estimate(model, state_dir=None, plan_path=None):
+# the formats each file matched in the last Estimate, per library, kept while that library's format definitions are
+# unchanged: a score, a place or a new audit then evaluates only the files it hasn't seen (1.1.2: 104 s to seconds)
+ESTIMATE_CACHE = "estimate-cache.json.gz"
+ESTIMATE_CACHE_VERSION = 2        # round 2 (S12-O2): each format's definition digest kept too ("specs")
+
+
+def _formats_fingerprint(R, app):
+    """what decides which formats a file matches in a library: its formats' definitions (not their scores)"""
+    blob = json.dumps({"app": app, "v": ESTIMATE_CACHE_VERSION,
+                       "cfs": [[c.get("name"), c.get("specifications")] for c in R["cfs"].values()]},
+                      sort_keys=True, default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:24]
+
+
+def _read_estimate_cache(state_dir):
+    path = os.path.join(state_dir, ESTIMATE_CACHE)
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except SNAPSHOT_READ_ERRORS:
+        return {}
+    libs = doc.get("libraries") if isinstance(doc, dict) and doc.get("v") == ESTIMATE_CACHE_VERSION else None
+    return libs if isinstance(libs, dict) else {}
+
+
+def _write_estimate_cache(state_dir, libs):
+    """one write, then a rename: a cut-off file is never read as the cache (a bad one is only a slower next run)"""
+    path = os.path.join(state_dir, ESTIMATE_CACHE)
+    tmp = path + ".tmp"
+    try:
+        with gzip.open(tmp, "wb") as fh:
+            fh.write(json.dumps({"v": ESTIMATE_CACHE_VERSION, "libraries": libs}).encode("utf-8"))
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
     """what the library would look like under the config's scores, before anything is applied: the tier mix of the
     files the last audit saw, the files each upgrade lane would search for, and the space that could save, judged
     from the owner's own files (median size per tier, per library). An estimate: no arr is called, nothing changes,
@@ -1245,6 +1440,8 @@ def day_one_estimate(model, state_dir=None, plan_path=None):
     out = {"label": SIMULATE_LABEL, "files_at": files and files.get("at"),
            "plan": os.path.basename(plan_path) if plan is not None and plan_path else None,
            "notes": notes, "instances": {}}
+    cache = _read_estimate_cache(state_dir) if use_cache and files else {}
+    new_cache = {}
     for n in sorted(((files or {}).get("instances") or {})):
         cfg = model.inst(n)
         if not cfg or cfg["mode"] != "tiered":
@@ -1252,7 +1449,26 @@ def day_one_estimate(model, state_dir=None, plan_path=None):
         app = cfg["app"]
         b = Builder(model, n)
         R = b.build()
-        cfs = list(R["cfs"].values())
+        cfs = None                       # prepared only when a file isn't in the cache
+        fp = _formats_fingerprint(R, app)
+        # round 2 (S12-O2): a digest of each format's definition. Formats changed since the cache (a group move
+        # changes one or two): a cached file keeps its answer for every unchanged format, and only the changed or
+        # new ones are evaluated (as ladder_file_matches(prior=) does); a format gone is dropped
+        specs = {k: hashlib.sha256(str(v).encode("utf-8")).hexdigest()[:16] for k, v in ladder_cf_specs(R).items()}
+        prev = cache.get(n) if isinstance(cache.get(n), dict) else {}
+        pspecs = prev.get("specs") if isinstance(prev.get("specs"), dict) else None
+        same, todo = None, None          # None: every cached answer stands (the same definitions)
+        if prev.get("fp") == fp:
+            had = prev
+        elif pspecs is not None:
+            had = prev
+            same = {k for k, d in specs.items() if pspecs.get(k) == d}
+        else:
+            had = {}
+        table = list(had.get("names") or []) if isinstance(had.get("names"), list) else []
+        seen = had.get("files") if isinstance(had.get("files"), dict) else {}
+        index = {tuple(x): i for i, x in enumerate(table) if isinstance(x, list)}
+        kept = {}
         cutoff = (R.get("thresholds") or {}).get("cutoffFormatScore")
         moves = {m.get("id"): m.get("to") for m in
                  (((plan or {}).get("instances") or {}).get(n) or {}).get("ops", {}).get("moves") or []}
@@ -1269,7 +1485,30 @@ def day_one_estimate(model, state_dir=None, plan_path=None):
             res = f.get("res") if isinstance(f.get("res"), int) and not isinstance(f.get("res"), bool) else 1080
             kw = {"group": str(f.get("group") or ""), "size_gib": f["size"] / 1024 ** 3, "release_type": 1,
                   "resolution": res or 1080, "filename": stored_file_name(f)}
-            names = evaluate(cfs, str(f.get("name") or ""), app, **kw)
+            sig = "\x1f".join((str(f.get("name") or ""), kw["group"], repr(f["size"]), str(kw["resolution"]),
+                                kw["filename"] or ""))
+            got = seen.get(sig)
+            if isinstance(got, int) and 0 <= got < len(table) and isinstance(table[got], list):
+                names = set(table[got])
+                if same is not None:
+                    if todo is None:
+                        todo = prepare_cfs([c for c in R["cfs"].values() if c.get("name") not in same])
+                    names = (names & same) | (evaluate(todo, str(f.get("name") or ""), app, **kw) if todo else set())
+                    key = tuple(sorted(names))
+                    if key not in index:
+                        index[key] = len(table)
+                        table.append(list(key))
+                    got = index[key]
+            else:
+                if cfs is None:
+                    cfs = prepare_cfs(R["cfs"].values())
+                names = evaluate(cfs, str(f.get("name") or ""), app, **kw)
+                key = tuple(sorted(names))
+                if key not in index:
+                    index[key] = len(table)
+                    table.append(list(key))
+                got = index[key]
+            kept[sig] = got
             label = _label(names, R)
             score = _whatif_score(b, R, names, prof)
             mix[label] += 1
@@ -1306,12 +1545,26 @@ def day_one_estimate(model, state_dir=None, plan_path=None):
                      "score": R["scores"].get(t) if isinstance(R["scores"].get(t), int) else None}
                     for t, c in sorted(mix.items(), key=lambda kv: ladder_key(kv[0], kv[1], R["scores"]))],
             "lanes": lanes}
+        # only the name lists this run used, renumbered: the cache never grows past the library's own files
+        used = sorted(set(kept.values()))
+        renum = {old: i for i, old in enumerate(used)}
+        new_cache[n] = {"fp": fp, "specs": specs, "names": [table[i] for i in used],
+                        "files": {k: renum[v] for k, v in kept.items()}}
+    if use_cache and files:
+        _write_estimate_cache(state_dir, new_cache)
     return out
 
 
 def cmd_simulate(model, args):
     banner(model, "simulate")
+    t0 = time.monotonic()
     r = day_one_estimate(model, plan_path=getattr(args, "plan", None))
+    if getattr(args, "out", None):
+        # the page's own run (1.1.2): the estimate in a file it reads, never computed in the page's process
+        write_json_atomic(args.out, r)
+        print(f"  estimate written: {sum(x.get('files') or 0 for x in r['instances'].values())} files in "
+              f"{len(r['instances'])} libraries, {time.monotonic() - t0:.1f} s")
+        return 0
     if getattr(args, "json", False):
         print(json.dumps(r, indent=1))
         return 0
@@ -1908,7 +2161,38 @@ def explain_title(model, n, cli, app, title):
                            "tier": "" if lab == "(no rank)" else lab, "scores": {c: sc.get(c, 0) for c in sorted(exp)}}
         managed = set(R["cfs"])
         out["mismatch"] = sorted(set(got) & managed ^ exp)
+        # 1.1.2 (R06-3): the owner's own formats the arr matched (kept, not this tool's), with their score in the
+        # library's scored profile, so the page can say what they add beside "expects" (read only: one GET, kept)
+        own = [f for f in got if f not in managed]
+        if own:
+            kept = explain_kept_scores(cli, cfg, own)
+            if kept:
+                out["expected"]["kept"] = kept
     return out
+
+
+def explain_kept_scores(cli, cfg, names):
+    """{format: score} of the formats named in the library's first scored profile (score_profiles, else the profile
+    scoring the most formats), non-zero only; {} when the profiles can't be read. The profiles are read once per
+    client (an Explain of many titles reads them once)"""
+    profs = getattr(cli, "_explain_profiles", None)
+    if profs is None:
+        try:
+            profs = cli.get("/qualityprofile") or []
+        except Exception:                                # noqa: BLE001  only an Explain line
+            profs = []
+        profs = [p for p in profs if isinstance(p, dict)] if isinstance(profs, list) else []
+        try:
+            cli._explain_profiles = profs
+        except AttributeError:
+            pass
+    if not profs:
+        return {}
+    want = [x for x in (cfg or {}).get("score_profiles") or [] if isinstance(x, str)]
+    prof = next((p for w in want for p in profs if p.get("name") == w), None) or max(
+        profs, key=lambda p: sum(1 for fi in p.get("formatItems") or [] if isinstance(fi, dict) and fi.get("score")))
+    sc = {fi.get("name"): fi.get("score") for fi in prof.get("formatItems") or [] if isinstance(fi, dict)}
+    return {n: sc[n] for n in names if isinstance(sc.get(n), int) and not isinstance(sc.get(n), bool) and sc[n]}
 
 
 def explain_unscored(r):

@@ -48,7 +48,9 @@ This is the user's guide. The full list of writes, each with its gate in code, i
 - **Bulk deletes are off** until their own switch: quarantine, **Empty expired…**, Leaving Soon's **Delete
   ticked…**, the torrent clients' removals. None of them ever runs on a schedule. The one-item buttons (**Replace file…**
   and **Delete this copy…** for one library file, a queue item's **Remove…**) need only the page login. Each shows a
-  confirm page naming that one file or download, red with a tick box when the arr has no Recycle Bin.
+  confirm page naming that one file or download, red with a tick box when the arr has no Recycle Bin or when a
+  torrent's files leave its client. A queue item's **Remove from the queue, keep the torrent…** takes only the arr's
+  queue record (amber: the torrent and its files stay in the client).
 - **Nothing reaches an app without a page password.** Until you set one, the page can't apply, restore, save the
   config or press a button that writes to an arr, a client or a media server. Anyone who can reach it can still read
   every page, stage changes, run jobs that only read, hide rows and stop the upgrade search, so set a password first and
@@ -90,8 +92,10 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   - Capped per press: 10 searches or unmonitors, 20 rescans or Plex refreshes, 40 skips. The page sends at most 40
     commands in 10 minutes, all buttons together.
   - A blue confirm page lists every command first, and the rows left out and why. It sends nothing.
-  - Its button needs the tick box *I checked the list: search these 3 titles* (the count in the words, and on the
-    button). Without the tick nothing is sent and the confirm shows again; arrtool refuses a bulk command without it.
+  - Unmonitor, Monitor, Skip and Allow upgrades need the tick box *I checked the list: unmonitor these 3 titles* (the
+    count in the words, and on the button). Without the tick nothing is sent and the confirm shows again; arrtool
+    refuses those bulk commands without it. Search, Search subtitles, Rescan and Refresh in Plex delete nothing, so
+    their confirm has no tick box (1.1.2, the owner's decision).
   - A forged list, a command twice, or more than the cap refuses the whole press.
   - Each command is checked again right before it is sent: a row fixed or hidden since is left out.
   - Each is logged in the Activity log, as the single button is. [write-gates.md](write-gates.md) has the details.
@@ -120,9 +124,13 @@ nightly audit; the newest backup of each library is always kept).
 
 ## Every undo
 
+From 1.1.2 the page lists them all in one place: **Undo** (`/undo`, linked from Undo an apply's **All undos** and
+from Activity log → Undo), newest first, each row with what it undoes, when, and its own button (which shows what goes
+back and asks first), or "No undo" and why.
+
 | What changed | Undo |
 |---|---|
-| An apply (formats, scores, profiles, sizes, naming, settings) | **Changes to apply → Undo an apply → Restore…** the pre-apply backup, or `restore DIR` ([below](#backups-and-restore)) |
+| An apply (formats, scores, profiles, sizes, naming, settings) | **Undo this Apply…** on the Apply's card on Changes, or **Changes to apply → Undo an apply → Restore…** the pre-apply backup, or `restore DIR` ([below](#backups-and-restore)) |
 | A restore | **Restore…** the pre-restore backup it took first |
 | A Settings save, an import | **Settings → General → Config backups → Roll back…** (each save keeps the old file; a redacted **Diff** first) |
 | A rank move (applied) | **Settings → General → Config backups → Rank moves copies → Roll back…** puts back the `rank-moves.json` copy an Apply kept (a red confirm lists each group whose rank changes), then plan and Apply so the arrs get the old scores; or **Ranks → Rank ladder → Ranks in use → Stage: this version's rank** (or stage the old rank), then Apply |

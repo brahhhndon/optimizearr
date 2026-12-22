@@ -563,10 +563,10 @@ class ServiceQueue(C.ServiceBase):
                "grab_loops": [{"title": "Lemon", "instance": "r", "grabs": 5, "imported": 0, "releases": ["a"]}],
                "qbit": {"configured": True, "ok": False, "why": "refused"}, "tracker_errors": "junk"}
         page = S.render_queue(rep, "report only", "cmd")
-        self.assertIn("Grab loops", page)
+        self.assertIn("Titles in a grab loop", page)
         self.assertIn("qBittorrent was not read", page)
         self.assertIn("qBittorrent: stalled: nothing is coming in, no seeders", page)
-        self.assertIn("kept in the client: private torrent", page)
+        self.assertIn("kept in the download client: private torrent", page)
         self.assertNotIn("<i>M</i>", page)
 
 

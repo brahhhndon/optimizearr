@@ -42,24 +42,32 @@ class Normal(Demo):
 
     def test_1_problems_headline_names(self):
         h = self.page("/fix")
-        self.assertIn("<p class=pans><b>13 problems need you</b>: downloads that need you (4), replaced with worse or "
-                      "back and forth (1), mis-scored files (3) and 5 more.", h)
+        # 1.1.2 (F1-11): the count only; the section index under it names each area with its number
+        self.assertIn("<p class=pans><b>13 problems need you</b>. Start at the top.</p>", h)
         self.assertNotIn("worse, or back and forth (", h)
 
     def test_3_run_all_checks_names_the_job_left_out(self):
         t = text(self.page("/system/tasks"))
-        self.assertIn("Run all checks runs the 18 jobs that are on and only read, one after another. Not in it: "
-                      "Poster cache. It is on and only reads, but checks nothing. It runs on its schedule or from its "
-                      "Run now.", t)
+        # live review (system-10): the Run all time estimate and "never run from here" joined the first line
+        # live re-check system-10: one paragraph, the estimate in a few words
+        self.assertRegex(t, r"Run all checks runs the 18 jobs that are on and only read, one after another"
+                            r"( \(about \d+ minutes?\))?\. The jobs that change things never run from here\. Not in "
+                            r"it: Poster cache \(it checks nothing\)\.")
         self.assertIn("22 jobs on", t)
+        # live re-check system-3: Settings → Schedule says the same total, and what its folds count besides
+        sch = text(self.page("/settings?tab=schedule"))
+        m = re.search(r"(\d+) of (\d+) jobs on\W+as Tasks counts them", sch)
+        self.assertIsNotNone(m, sch[:400])
+        self.assertEqual(m.group(1), "22")
+        self.assertIn(f"All {m.group(2)}", t)
+        self.assertIn("the upgrade search (on, with its own card on Tasks) and 3 ticked jobs that wait", sch)
         ra = self.demo.svc.run_all_counts()
         self.assertEqual(ra["not_checks"], ["posters"])
         self.assertEqual(ra["checks"] + len(ra["not_checks"]) + len(self.demo.svc.writers_left()), 22)
 
     def test_4_quoted_name_kept_whole(self):
-        h = self.page("/tiers/organize?lib=radarr")
-        self.assertIn("<span class=cutl> · profile “1080p&nbsp;·&nbsp;Efficient”</span>", h)
-        self.assertIn("data-profiles='1080p · Efficient'", h)          # the numbers table reads the plain name
+        h = self.page("/ladder?lib=radarr")                              # 1.1.2: Organize is the Ladder
+        self.assertIn(" · profile “1080p&nbsp;·&nbsp;Efficient”</span>", h)
 
     def test_5_score_pill_has_no_plus(self):
         h = self.page("/storage")
@@ -80,8 +88,9 @@ class Normal(Demo):
     def test_7_lone_dots(self):
         self.assertIn("<span>sonarr-anime: propers and repacks, 1" + NB + "indexer" + NB + "to" + NB + "look" + NB
                       + "at</span>", self.page("/"))
-        self.assertIn("<span class=lchg><span class=nw><span class=ldot>· </span>4 settings</span> change on the next "
-                      "Apply</span>", self.page("/profiles"))
+        # 1.1.2: Profiles shows one library at a time; its heading keeps the shape
+        self.assertRegex(self.page("/profiles"), r"<span class=lchg><span class=nw><span class=ldot>· </span>\d+ "
+                         r"settings</span> (?:change on the next Apply|differed before the last Apply)</span>")
         css = S.CSS
         self.assertIn("section.fold summary h2 .lchg{display:block}", css)
         h = self.page("/tiers")
@@ -136,8 +145,7 @@ class Broken(Demo):
 
     def test_1_broken_headline_names(self):
         h = self.page("/fix")
-        self.assertIn("Broken now comes first, as on <a href='/'>Status</a>. Then downloads that need you (4), replaced "
-                      "with worse or back and forth (1), mis-scored files (3) and 5 more.", h)
+        self.assertIn("Broken now comes first, as on <a href='/'>Status</a>.</p>", h)     # 1.1.2 (F1-11)
         self.assertNotIn("worse, or back and forth (", h)
 
 
@@ -171,7 +179,7 @@ class Empty(Demo):
 class Units(unittest.TestCase):
     def test_lead_split_path(self):
         lead = S.fix_tab_lead("problems", {"loops": 1, "queue": 2}, S.FIX_TABS["problems"][1], split=(0, 3))
-        self.assertIn("replaced with worse or back and forth (1)", lead)
+        self.assertIn("<b>3 problems need you</b>. Start at the top.", lead)        # 1.1.2 (F1-11)
         self.assertNotIn("worse, or", lead)
 
     def test_one_score_words(self):
@@ -186,7 +194,7 @@ class Units(unittest.TestCase):
     def test_run_all_row_names_not_checks(self):
         h = S.run_all_row({"checks": 3, "not_checks": ["posters", "backup"]})
         self.assertIn("Not in it: Poster cache, ", h)
-        self.assertIn("They are on and only read, but check nothing.", h)
+        self.assertIn("(they check nothing).", h)
         self.assertNotIn("Not in it", S.run_all_row({"checks": 3}))
 
 

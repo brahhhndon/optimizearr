@@ -359,8 +359,11 @@ class Round26Check(unittest.TestCase):
                {"date": "2026-12-15T03:00:00", "instance": "sonarr", "title": "Slow Horses", "release": "SH.S04"}]
         night, a, b = S.overnight_events([], {}, ups, now)
         h = S.render_history([], "overnight", now=now, overnight=(night, a, b))
-        self.assertIn("<span class='pill p-ok'>upgraded</span> to Arrival.<wbr>2016.<wbr>BluRay", h)
-        self.assertIn("<span class='pill p-mut'>imported</span> to SH.<wbr>S04", h)
+        # live re-check system-15: the release under the title (breaking at its dots), the Result its pill alone
+        self.assertIn("<div class='mut hchg'>Arrival.<wbr>2016.<wbr>BluRay</div>", h)
+        self.assertIn("<span class='pill p-ok'>upgraded</span></div></td>", h)
+        self.assertIn("<div class='mut hchg'>SH.<wbr>S04</div>", h)
+        self.assertIn("<span class='pill p-mut'>imported</span></div></td>", h)
 
     def test_j11_not_now_is_a_link_and_not_on_a_done_review(self):
         self.assertIn("button.wquiet{background:none;border:0;padding:2px 0;color:var(--link);", S.CSS)

@@ -1809,7 +1809,8 @@ def shared_payload_reason(t, snap):
     if not lp:
         return f"its path is outside {pmn}, so a hardlinked cross-seed can't be ruled out"
     if not os.path.exists(lp):
-        return f"its files aren't readable here ({lp}), so a hardlinked cross-seed can't be ruled out"
+        # R22-04: the reason fills a narrow State cell on Queue: no path in it (a long path made the row 566 px tall)
+        return "its files aren't readable here, so a hardlinked cross-seed can't be ruled out"
     if os.path.islink(lp):
         return f"its payload here is a symlink ({lp}), so what it shares can't be ruled out"
     others = _local_sharers(h, lp, st)
@@ -2085,13 +2086,16 @@ def classify_files(files, rules, app=None):
         base = name.rsplit("/", 1)[-1]
         ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""
         size = f.get("size") or 0
-        if f.get("priority") == 0:
-            continue                                  # not downloaded: qB skips it
+        skipped = f.get("priority") == 0
         if ext in blocked or re.search(DANGEROUS_EXT + r"\s*$", base, re.I) or \
                 malware_pattern_hit(name, rules.get("malware_globs")):
             if not (ext == "jar" and "/BDMV/" in "/" + name):     # Blu-ray menus carry .jar under BDMV/JAR
+                # 2026-12-21 (owner): a blocked file marks the whole release as fake even when the client is set not
+                # to download it (qBittorrent's excluded file names): the rest of such a torrent is bait too
                 bad.append(name)
                 continue
+        if skipped:
+            continue                                  # not downloaded: qB skips it (never junk)
         if ext in video:
             if re.search(r"\bsample\b", base, re.I) and size < rules["sample_mb"] * 1048576:
                 junk.append(name)
@@ -2368,8 +2372,11 @@ def loop_our_removals(model, days):
                             not e.get("downloadId") or str(e.get("at") or "") < cut:
                         continue
                     if str(e.get("what") or "").startswith("Remove from queue"):
+                        w_ = str(e.get("what"))
                         out[str(e["downloadId"]).upper()] = "the page's " + (
-                            "Remove and blocklist…" if "+ blocklist" in str(e.get("what")) else "Remove…")
+                            "Remove and blocklist…" if "+ blocklist" in w_ else
+                            "Remove from the queue, keep the torrent…" if w_.startswith(
+                                "Remove from queue, keep the torrent") else "Remove…")
         except OSError:
             continue
     return out

@@ -108,7 +108,8 @@ class FindApiServed(OX.Base):
 
     def test_no_route_of_its_own(self):
         # PR 8 adds no POST for script: dropping a rank picks a Place the owner presses (PR 7 sends that press in
-        # place, through CTIER_POST / LEGACY_POST, already on JS_POSTS); keys only move the focus or open a link
+        # place, through CTIER_POST / LEGACY_POST, already on JS_POSTS); keys only move the focus or open a link.
+        # The Ladder (1.1.2 preview) is its own module, lib/ladder-edit.mjs: its drop stages (test_ladder_editor)
         self.assertNotIn(S.FIND_API, S.JS_POSTS)
         self.assertIn(S.CTIER_POST, S.JS_POSTS)
         for n in S.JS_FILES:
@@ -140,10 +141,10 @@ class Marks(unittest.TestCase):
     def test_organize(self):
         h = S.render_organizer(self.view())
         self.assertIn("<table class=cards data-oa=organize>", h)        # a phone card table too (cardify)
-        self.assertIn("<tr data-score=6000 data-files=4 data-name='Prof'>", h)
-        self.assertIn("<tr class=own data-score=4000 data-files=5 data-name='Fav' data-move=1>", h)
+        self.assertIn("<tr id='or-prof' data-score=6000 data-files=4 data-name='Prof'>", h)   # 1.1.2: a row anchor
+        self.assertIn("<tr id='or-fav' class=own data-score=4000 data-files=5 data-name='Fav' data-move=1>", h)
         self.assertIn("data-name='Legacy &lt;b&gt;' data-move=1>", h)            # escaped
-        self.assertIn("<tr class=own data-score=2000 data-files=1 data-name='Fixed'>", h)   # fixed: no Place
+        self.assertIn("<tr id='or-fx' class=own data-score=2000 data-files=1 data-name='Fixed'>", h)   # fixed: no Place
         self.assertEqual(h.count("data-move=1"), 2)
         self.assertIn("<tr class=cutrow data-cut=5600 data-below=8 data-profiles='HD'>", h)   # the staged count
         self.assertIn("<option value='above:qxr' data-score=4100>just above QxR · 4,100</option>", h)
@@ -202,8 +203,10 @@ class Marks(unittest.TestCase):
             {"title": f"Made Up {i}", "item": i, "key": f"radarr:{i}", "flags": ["score went down"], "chain": [down]}
             for i in range(1, 40)]}}}
         u = S.render_upgrades(rep, q={})
-        self.assertIn("<div class=fcards data-oa=virt>", u)
-        self.assertIn("class=morel", u)                  # without script the long list still folds, as before
+        # 1.1.2 (F4-01): Upgrades lists a few rows and links to To fix's whole list: nothing long to window
+        sec = u[u.index("id=needs"):u.index("id=titles")]
+        self.assertNotIn("data-oa=virt", sec)
+        self.assertIn("All 39 on To fix →", sec)
         assert_scripts_ok(self, u)
 
     def test_whatif_preview(self):
@@ -246,7 +249,10 @@ class Marks(unittest.TestCase):
         with open(os.path.join(ROOT, "ui", "js", "lib", "power-keys.mjs")) as fh:
             src = fh.read()
         self.assertNotRegex(src, r"\.click\s*\(|\.submit\s*\(|requestSubmit|postForm|getJSON")
-        self.assertNotRegex(re.sub(r"menu\.checked = true;[^\n]*", "", src), r"\.checked\s*=")
+        # 1.1.2 (R18-02): x ticks the row's own box (a tick sends nothing: the bar's button is still the owner's)
+        src_ = re.sub(r"box\.checked = !box\.checked;[^\n]*", "", src)
+        self.assertNotRegex(re.sub(r"menu\.checked = true;[^\n]*", "", src_), r"\.checked\s*=")
+        self.assertIn('cur?.querySelector("input.bsel")', src)
         with open(os.path.join(ROOT, "ui", "js", "lib", "power-rank.mjs")) as fh:
             self.assertNotRegex(fh.read(), r"postForm|\.click\s*\(|\.submit\s*\(")
 

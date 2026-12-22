@@ -3,14 +3,14 @@
     these rules give the squeezed columns their room back. Every rule works with script off too */
 /** Tasks at 1280-1399: Took leaves (as it does under 1280) and Job gives width, so Result holds a job's one-line
     report in three lines or fewer (it had 184 px: four and five lines) */
-@media (min-width:1280px) and (max-width:1399px){table.tasks:not(.toff) :is(th,td):nth-child(4){display:none}
+@media (min-width:1280px) and (max-width:1399px){table.tasks:not(.toff) :is(th,td):nth-child(4){width:0;padding:0;border:0;overflow:hidden;visibility:hidden;font-size:0}
 table.tasks:not(.toff) th:nth-child(1){width:26%}table.tasks:not(.toff) th:nth-child(2){width:34%}}
 /** Tasks' Upgrade search row: Next holds "after the config check passes" on two lines (it had 86 px); the two
     counts' headings take two lines ("searches / (24 h)") so State keeps its width */
 @media (min-width:761px){section#job-sweep th:nth-child(5){width:9.5em}
 section#job-sweep th:is(:nth-child(3),:nth-child(4)){width:6.5em;white-space:normal}}
 /** Apps' findings table: Finding gets the room its sentence needs at 1280 (four lines in 236 px) */
-@media (min-width:761px) and (max-width:1399px){.ftab col.c-mean{width:22%}}
+@media (min-width:761px) and (max-width:1399px){.ftab col.c-chk{width:24%}}
 /** Ranks: the bar's legend is its own line under the scores' one */
 p.ladleg:has(+p.ladbar){margin-bottom:2px}
 /** Queue at 1280-1399: Download and Why ran to four lines (166 and 241 px) while Actions kept 300 px for its widest

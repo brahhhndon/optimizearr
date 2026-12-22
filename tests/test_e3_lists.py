@@ -88,8 +88,9 @@ class FixSort(unittest.TestCase):
     def test_show_all_link_says_how_many_are_shown(self):
         rows = [it("queue", str(k), f"Download {k}") for k in range(S.FIX_PREVIEW + 4)]
         h = S.render_fix(rows, tab="problems", libs=LIBS)
-        self.assertIn(f"Showing {S.FIX_PREVIEW} of {S.FIX_PREVIEW + 4} · <a href='/fix?area=queue'>Show all "
-                      f"{S.FIX_PREVIEW + 4} on its own page →</a>", h)
+        # 1.1.2 (R04-8): in the heading's own unit (to do)
+        self.assertIn(f"Showing {S.FIX_PREVIEW} of {S.FIX_PREVIEW + 4} to do · <a href='/fix?area=queue'>All "
+                      f"{S.FIX_PREVIEW + 4} →</a>", h)
 
 
 class SuggestionsOrder(unittest.TestCase):
@@ -100,9 +101,11 @@ class SuggestionsOrder(unittest.TestCase):
                    it("search", "s", "Searched title"), it("plex", "p", "Plex row")])
         lead = S.fix_tab_lead("suggestions", {"hdr": 9, "size": 30, "newgroups": 1, "trash": 1, "tags": 1,
                                               "search": 1, "plex": 1}, S.FIX_TABS["suggestions"][1])
-        # review 6 (F1-10): the lists waiting on a decision first, as the chips and sections are
-        self.assertLess(lead.index("new release groups"), lead.index("encodes far smaller"))
+        # review 6 (F1-10): the lists waiting on a decision first, as the chips and sections are (live review
+        # core-7: the lead says the count only, the chips name the lists)
+        self.assertIn("44 suggestions", lead)
         h = S.render_fix(rows, tab="suggestions", libs=LIBS)
+        self.assertLess(h.index("at=newgroups#newgroups"), h.index("at=size#size"))
         # the decisions first, and open; the bulk information lists folded
         self.assertLess(h.index("id='newgroups'"), h.index("id='size'"))
         self.assertRegex(h, r"id='newgroups'><details open>")
@@ -181,11 +184,11 @@ class Upgrades(unittest.TestCase):
             "rows": []}}}
         h = S.render_upgrades(rep, libs={"radarr": {"app": "radarr"}}, skipped=set())
         sec = h[h.index("id=needs"):]
-        self.assertLess(sec.index("<b>Key:</b>"), sec.index("Made Up Film"))
-        # Skip in upgrade search sits under More (A23), not as a second tall button
+        # 1.1.2 (F4-01): one compact row a title, its one button; Skip, Keep and Hide are To fix's (one link away)
+        self.assertIn("Made Up Film", sec)
         acts = re.search(r"<div class='acts uacts'>(.*?)</td>", sec, re.S).group(1)
-        self.assertIn(">More</label>", acts)
-        self.assertIn("Skip in upgrade search:", acts)
+        self.assertNotIn("Skip in upgrade search", acts)
+        self.assertIn("/fix?area=loops", sec)
 
     def test_summary_table_puts_downgrades_first_and_quiets_empty_libraries(self):
         insts = {"aaa": {"imports": 0, "counts": {}}, "bbb": {"imports": 5, "counts": {"up": 4, "down": 1}},

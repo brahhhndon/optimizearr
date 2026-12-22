@@ -35,11 +35,12 @@ function init() {
   show();
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    if (btn.disabled) {
+    if (btn.getAttribute("aria-disabled") === "true") {
       return;
     }
     const want = nextWidth(document.body.classList.contains("wide"));
-    btn.disabled = true;
+    // busy, not disabled, so the button keeps the focus (as the theme switch, R18-13)
+    btn.setAttribute("aria-disabled", "true");
     try {
       const r = await postForm(WIDTH_PATH, { width: want });
       if (r.ok) {
@@ -50,7 +51,7 @@ function init() {
     } catch {
       showToast(UNREACHED_WORDS, { tone: "bad" }); // the page stays as it was
     } finally {
-      btn.disabled = false;
+      btn.removeAttribute("aria-disabled");
       show();
     }
   });

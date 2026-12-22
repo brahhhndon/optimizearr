@@ -147,7 +147,7 @@ class Pages(CH.Base):
     origin = CH.Pages.origin
 
     def legacy_row_forms(self):
-        h = self.req("GET", "/tiers/organize?lib=radarr")[1].decode()
+        h = self.req("GET", "/ladder?lib=radarr")[1].decode()         # 1.1.2: Organize is the Ladder
         return h, re.findall(r"<form\b[^>]*action='" + re.escape(S.LEGACY_STEP_POST) + r"'[^>]*>.*?</form>", h, re.S)
 
     def test_buttons_carry_no_place(self):
@@ -156,21 +156,22 @@ class Pages(CH.Base):
         for f in forms:
             self.assertIn("data-inplace", f)                             # script sends it in place
             self.assertNotIn("name='place'", f)
-            self.assertEqual(set(re.findall(r"name='([a-z]+)'", f)), {"do", "instance", "key"})
+            self.assertEqual(set(re.findall(r"name='([a-z]+)'", f)), {"do", "instance", "key", "back"})
         self.assertIn(S._hidden_fields(forms[0]).get("do"), ("up", "down"))
         # Place stays the Rank it like staging, and Up / Down never post to it
         for f in re.findall(r"<form\b[^>]*action='" + re.escape(S.LEGACY_POST) + r"'[^>]*>.*?</form>", h, re.S):
-            self.assertIn("<select", f)
+            if "name='preset'" not in f:                                  # 1.1.2: the preset is one button
+                self.assertIn("<select", f)
 
     def test_up_twice_without_script(self):
         one = Step.nxt(self, 1990, True)
         code, _, r = self.req("POST", S.LEGACY_STEP_POST, OK, dict(self.origin, **HTML))
         self.assertEqual(code, 303)
         loc = r.getheader("Location")
-        self.assertRegex(loc, r"^/tiers/organize\?lib=radarr&msg=[0-9a-f]{12}")
+        self.assertRegex(loc, r"^/ladder\?lib=radarr&msg=[0-9a-f]{12}")
         self.assertEqual(staged(self.svc), one)
         body = self.req("GET", loc)[1].decode()
-        self.assertIn(f"Moved up one place, from 1,990 to {S.fmt_n(one)}.", body)
+        self.assertIn(f"goes up one place, from 1,990 to {S.fmt_n(one)}, radarr only.", body)   # 1.1.2 (R05-09)
         # the same form again (the page's own, unchanged): it moves on from where it sits now
         code, _, _ = self.req("POST", S.LEGACY_STEP_POST, OK, dict(self.origin, **HTML))
         self.assertEqual(code, 303)
@@ -184,11 +185,11 @@ class Pages(CH.Base):
         self.assertEqual(code, 200, body)
         a = json.loads(body)
         self.assertTrue(a["ok"])
-        self.assertIn(f"Moved up one place, from 1,990 to {S.fmt_n(one)}.", a["message"])
+        self.assertIn(f"goes up one place, from 1,990 to {S.fmt_n(one)}, radarr only.", a["message"])
         two = Step.nxt(self, one, True)
         a = json.loads(self.req("POST", S.LEGACY_STEP_POST, OK, dict(self.origin, **JS))[1])
         self.assertTrue(a["ok"])
-        self.assertIn(f"from {S.fmt_n(one)} to {S.fmt_n(two)}.", a["message"])
+        self.assertIn(f"from {S.fmt_n(one)} to {S.fmt_n(two)}, radarr only.", a["message"])
         self.assertEqual(staged(self.svc), two)
 
     def test_top_says_so_and_stages_nothing(self):
@@ -199,7 +200,7 @@ class Pages(CH.Base):
         self.assertFalse(a["ok"])
         self.assertIn("at the top place already: nothing was staged", a["error"])
         code, _, r = self.req("POST", S.LEGACY_STEP_POST, OK, dict(self.origin, **HTML))
-        self.assertRegex(r.getheader("Location"), r"^/tiers/organize\?lib=radarr&error=")
+        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr&error=")
         self.assertEqual(self.svc.pending_edits(), before)
 
     def test_other_shapes_refused(self):
@@ -210,7 +211,7 @@ class Pages(CH.Base):
         # a person's form of another shape: a refusal in words, back to Organize
         code, _, r = self.req("POST", S.LEGACY_STEP_POST, dict(OK, place="never"), dict(self.origin, **HTML))
         self.assertEqual(code, 303)
-        self.assertRegex(r.getheader("Location"), r"^/tiers/organize\?lib=radarr&error=")
+        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr&error=")
         # no Origin: refused like every Changes POST
         self.assertEqual(self.req("POST", S.LEGACY_STEP_POST, OK, {"Origin": "http://evil.example"})[0], 403)
         self.assertEqual(self.svc.pending_edits(), [])

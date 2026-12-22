@@ -33,6 +33,18 @@ const SERIES_TITLE = /** @type {Record<string, string>} */ ({
 });
 const COLORS = 6;
 
+/**
+ * a library's line class: its color, and from the 7th library on a second dash pattern (d1, d2), so no two
+ * libraries share both color and dash (R17-5)
+ * @param {number} i the library's place
+ * @returns {string}
+ */
+function lineClass(i) {
+  const k = Math.max(0, i);
+  const d = Math.min(2, Math.floor(k / COLORS));
+  return `tcl c${k % COLORS}${d ? ` d${d}` : ""}`;
+}
+
 /** @typedef {{ lib: string, series: string, vals: number[], days: string[] }} Line */
 
 /**
@@ -131,7 +143,7 @@ function svgEl(name, attrs) {
  */
 function swatch(i) {
   const sw = svgEl("svg", { viewBox: "0 0 24 8", class: "tcsw", "aria-hidden": "true", focusable: "false" });
-  sw.append(svgEl("line", { x1: "1", y1: "4", x2: "23", y2: "4", class: `tcl c${i % COLORS}` }));
+  sw.append(svgEl("line", { x1: "1", y1: "4", x2: "23", y2: "4", class: lineClass(i) }));
   return sw;
 }
 
@@ -147,7 +159,14 @@ function bigChart(table, lines, pageLibs) {
   if (!kinds.length) {
     return;
   }
+  // live review (library-20): with no mis-scored file in any library today, the chart opens on the series that
+  // moves (below your quality), not on a flat line at 0
+  const latest = (/** @type {string} */ k) =>
+    lines.filter((l) => l.series === k).reduce((a, l) => a + (l.vals[l.vals.length - 1] || 0), 0);
   let kind = kinds[0];
+  if (kind === "misscored" && !latest("misscored") && kinds.includes("cutoff") && latest("cutoff")) {
+    kind = "cutoff";
+  }
   const on = new Set(libs);
   // the drawing's own units: the SVG stretches to the card's width and a fixed height (no inset), its lines keep
   // their width (non-scaling-stroke) and its words are page text around it, so nothing in it is distorted
@@ -227,7 +246,7 @@ function bigChart(table, lines, pageLibs) {
     for (const l of shown) {
       g.append(
         svgEl("polyline", {
-          class: `tcl c${libs.indexOf(l.lib) % COLORS}`,
+          class: lineClass(libs.indexOf(l.lib)),
           points: polyPoints(l.vals, lo, hi, W, H - 2 * PAD, n),
           fill: "none",
         }),

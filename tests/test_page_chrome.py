@@ -172,11 +172,12 @@ class Badges(C.ServiceBase):
         self.assertIn("<details class='grp g3 cur' open>", open_)
         self.assertIn("To fix <span class='n bad' title='2 problems to fix'><span aria-hidden=true>2</span>", nav)   # its own count
         self.assertNotIn("evil", nav)
-        self.assertEqual(nav.count("class='n "), 5)       # To fix, Queue, Changes to apply; System's total + Apps
+        # To fix, Queue, Changes to apply; System's total + Apps (1.1.2: the phone's bar has its own, decision 14)
+        self.assertEqual(re.sub(r"<div class=pbar.*?</div>", "", nav).count("class='n "), 5)
         html = S.nav_fill(S.page("Status", ""), "/", 0, None, "verify")
         # a scheduled job's pill opens its own row on Tasks
-        self.assertIn("<a class='pill p-run runpill rp-job' href='/system/tasks#job-verify' title='Running now: verify' "
-                      "aria-label='Running: verify'>Running: verify</a><div class=hl>", html)
+        self.assertIn("<a class='pill p-run runpill rp-job' href='/system/tasks#job-verify' title='Running now: Config check' "
+                      "aria-label='Running: Config check'>Running: Config check</a><div class=hl>", html)
         self.assertIn("<span class=runbar aria-hidden=true></span>", html)
         self.assertNotIn("Running:", S.nav_fill(S.page("Status", ""), "/", 0))
         self.assertIn("@keyframes runbar", S.CSS)
@@ -218,8 +219,11 @@ class Badges(C.ServiceBase):
         # staged: amber, like To fix's warn count (1.0.7), with its own words
         self.assertEqual({k: v for k, v in ns["badges"].items() if k != "foot"},
                          {"/changes": (1, "warn", "1 change staged, not applied yet: move X to x264 Tier 1",
-                                       "/changes#staged"),
-                          "/apps": (2, "bad", "2 things to look at on Apps: sonarr, radarr", "/apps#look")})
+                                       "/changes"),
+                          "/apps": (2, "bad", "2 things to look at on Apps: sonarr, radarr", "/apps#look"),
+                          # 1.1.2 (F5-3): the arr's own indexer health is counted on Indexers too
+                          "/indexers": ns["badges"]["/indexers"]})
+        self.assertEqual(ns["badges"]["/indexers"][:2], (1, "bad"))
         self.assertEqual(ns["running"], "drift")
         svc.running = None
         svc.sweep["state"] = "running"

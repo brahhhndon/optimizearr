@@ -10,14 +10,15 @@ SETTINGS_TAB_LEAD = {
     "libraries": "Which Radarr/Sonarr libraries Optimizearr reads, and which it may manage. Saving here changes "
                  "nothing in Radarr or Sonarr.",
     # round 4 (D4): one fact a line ("\n" starts a new line)
-    "schedule": "When each job runs.\nJobs that only read are safe to leave on.\nJobs under Writers change things, "
-                "and so do boxes marked changes things (Queue cleaning, and the torrent jobs under Downloads).\n"
-                "Turning one on asks first.",
+    # live review (system-22): one line; what asks first is said once, in the card under it
+    "schedule": "When each job runs. Jobs that only read are safe to leave on.",
     "notifications": "Where alerts go (Discord, ntfy, email and others). Saving changes nothing in your apps.",
     "integrations": "The download clients, media servers and other apps Optimizearr reads. Saving a card changes "
                     "only what is read. Buttons that change an app (a torrent client's, for one) stay off until you "
                     "turn them on, each on its own card.",
-    "rules": "Rules for queue cleaning and Leaving Soon.\nSaving here changes nothing in Radarr, Sonarr or any other "
+    # live review (system-21): every section the tab holds
+    "rules": "Rules for queue cleaning, Leaving Soon, the file checks, Keep it fixed, the torrent jobs and ignored "
+             "downloads.\nSaving here changes nothing in Radarr, Sonarr or any other "
              "app.\nQueue rules sort the Queue page right away.\nRemovals and Leaving Soon act once their job is on.",
     "general": "Choose the theme and how Optimizearr finds your apps.\nQuarantine and config backups are set here too.",
     "import": "Bring settings over from Recyclarr, Decluttarr and others. Nothing changes until you stage and Apply.",
@@ -158,7 +159,7 @@ FIX_AREA_SHORT = {"import": "broken files", "language": "audio language", "missc
                   "subs": "subtitles", "tags": "tags", "torrents": "torrents", "storage": "storage"}
 
 
-def job_findings_link(n, kind, counts=None):
+def job_findings_link(n, kind, counts=None, summary=""):
     """Tasks: a job that found something links to where its findings are fixed (its To fix section). counts: To fix's
     {area: n}; with them the link goes to the first of its areas that has rows and says how many rows To fix holds
     (a report counts files, To fix rows), or to its own page (the scorecard's flagged indexers: Indexers) when
@@ -174,8 +175,15 @@ def job_findings_link(n, kind, counts=None):
             # to the ones To fix shows
             parts = (" <span class=mut>(" + ", ".join(f"{_int(counts.get(a)):,} {_e(FIX_AREA_SHORT.get(a, a))}"
                                                        for a in have) + ")</span>" if len(have) > 1 else "")
+            # live review 2026-12-21 (system-11): a report's own count above To fix's rows says why they differ,
+            # so the rest don't read as lost
+            m = re.match(r"\D{0,40}?(\d[\d,]*)", summary_text(summary) if summary else "")
+            first = _int(m.group(1).replace(",", "")) if m else 0
+            why = (f"<div class=mut title='To fix counts rows: one row can hold several files, and rows you hid or "
+                   f"ignored aren&#x27;t counted'>Not {first:,}: a row can hold several</div>"
+                   if first > total else "")
             return (f"<div><a href='{_e('/fix?area=' + have[0])}'>{plural(total, 'row')} on To fix →</a>{parts}"
-                    "</div>")
+                    f"</div>{why}")
         page_ = FINDINGS_LINK.get(n) or REPORT_COUNT_RX.get(n, (None, ""))[1]
         if page_ in FINDINGS_PAGE_WORDS:
             return f"<div><a href='{_e(page_)}'>See them on {_e(FINDINGS_PAGE_WORDS[page_])}&nbsp;→</a></div>"
@@ -327,11 +335,12 @@ def profiles_plan_note(n, libs_n, read_at, plan):
         return (f"<p class=warn id=profiles-vs-plan>Profiles lists {what} that differ from your config (read "
                 f"{when_text(read_at)}), after the last plan ({when_text(plan['at'])}) found nothing to "
                 "change: run the plan again on <a href='/changes'>Changes</a> to include them.</p>")
-    seen = when_text(read_at) if read_at else "an older one"
-    # nothing to do here (the newer read found them matching): a plain note, one fact a line
-    return (f"<div class=note id=profiles-vs-plan><p>Profiles' last read ({seen}) lists {what} that differ from your "
-            f"config.</p><p>The plan from {when_text(plan['at'])} read Radarr and Sonarr later and found them matching.</p>"
-            "<p>Check again on <a href='/profiles'>Profiles</a> reads them now.</p></div>")
+    seen = f" ({when_text(read_at)})" if read_at else ""
+    # nothing to do here (the newer read found them matching): what holds first, then why Profiles still lists them,
+    # never two sentences that read as a contradiction (1.1.2, S10-13)
+    return (f"<div class=note id=profiles-vs-plan><p>Profiles match your config (checked by the plan "
+            f"{when_text(plan['at'])}). Profiles' own list{seen} is older: Check again on "
+            f"<a href='/profiles'>Profiles</a> to refresh it.</p></div>")
 
 
 def changes_profiles_note(cs):
@@ -359,25 +368,66 @@ def profiles_score_lines(diffs, plan_profiles):
     return out
 
 
+def profiles_unread_line(libs):
+    """1.1.2 (R20-13): the libraries the last Apps check couldn't read (no live profiles), named first: '' when every
+    library was read"""
+    bad = [str(lb.get("instance")) for lb in libs if isinstance(lb, dict) and not lb.get("live")
+           and not lb.get("protected")]
+    if not bad:
+        return ""
+    who = bad[0] if len(bad) == 1 else ", ".join(bad[:-1]) + " and " + bad[-1]
+    return (f"<p class=warn id=profiles-unread><b>{_e(who)} couldn't be read</b> by the last Apps check, so "
+            f"{'its' if len(bad) == 1 else 'their'} profiles aren't shown. Fix {'it' if len(bad) == 1 else 'them'} on "
+            "<a href='/apps'>Apps</a>, then press Check again.</p>")
+
+
+def profiles_stale_line(read_at, before_apply, plan):
+    """1.1.2 (F1-01): one line in place of three when the Apps check read the profiles before the last Apply: when
+    each happened, what the later plan found, and Check again (the toolbar's own read-only job)"""
+    plan = plan if isinstance(plan, dict) else {}
+    ra, pa = parse_iso(read_at), parse_iso(plan.get("at"))
+    later = " The plan " + when_text(plan["at"]) + " found them matching." \
+        if plan.get("nothing") and pa and ra and pa > ra else ""
+    ap = f" ({when_text(before_apply)})" if isinstance(before_apply, str) and before_apply else ""
+    # 1.1.2 (S10-01): the sentence is one span, so the flex row holds two items (it and Check again), never a gap
+    # around each time
+    return (f"<p class='mut pfstale' id=profiles-before-apply><span>Read{' ' + when_text(read_at) if read_at else ''}"
+            f", before the last Apply{ap}.{later}</span> "
+            + post_form("/jobs/run", {"job": "fleet", "back": "/profiles", "via": "toolbar"}, "Check again", "small",
+                        aria="Check again: read the profiles from Radarr and Sonarr now")
+            + "</p>")
+
+
 def profiles_lead(libs, plan=None, read_at=None, plan_profiles=None, before_apply=False):
     """Profiles: the plain answer: how many managed settings the next Apply changes, each in words (now → after),
     and where the scored profiles are chosen. plan: {"at", "nothing"} of the last good plan (profiles_plan_note).
     plan_profiles: {library: quality profiles the plan changes} (profiles_score_lines). before_apply: the profiles
-    were read before the last Apply that passed (1.1.1): the settings that differed then, never "will change on the
-    next Apply" """
+    were read before the last Apply that passed (1.1.1; its time, or True): one line says so (profiles_stale_line),
+    never "will change on the next Apply". 1.1.2 (R20-13): the libraries that couldn't be read come first, and
+    "match" is said only about the ones that were read"""
     diffs = profile_diffs(libs)
+    unread = profiles_unread_line(libs)
     where = (" Which profiles get scored is chosen on <a href='/settings?tab=libraries'>Settings → Libraries</a>.")
-    if not diffs:
+    stale = profiles_stale_line(read_at, before_apply, plan) if before_apply else ""
+    read = [lb for lb in libs if isinstance(lb, dict) and lb.get("live")]
+    if not diffs and not stale:
+        if not read:
+            return unread or ("<p class=pans><b>No library's profiles have been read yet.</b> The Apps check reads "
+                              f"them: press Check again.{where}</p>")
         # "managed" is a library's type too (Read only / Managed): the lead says what it checked instead
         # the upgrades / language clause only where Optimizearr sets one of them in some profile
-        sets = {k for lb in libs if isinstance(lb, dict) and lb.get("live")
-                for p in (lb["live"].get("quality") or []) if isinstance(p, dict)
+        sets = {k for lb in read for p in (lb["live"].get("quality") or []) if isinstance(p, dict)
                 for k, v in profile_tool_sets(lb, p).items() if v and k != "scored"}
         what = " and ".join(w for k, w in (("upgrades", "upgrades"), ("language", "language")) if k in sets)
-        return ("<p class=pans><b>The next Apply changes no profile setting</b>: the settings your config names match"
-                + (f", and the scored profiles already have the {what} Optimizearr sets" if what else "")
-                + f". Their format scores are planned on <a href='/changes'>Changes</a>.{where}</p>")
+        of = "" if len(read) == len([lb for lb in libs if isinstance(lb, dict)]) else \
+            f" in the {plural(len(read), 'library', 'libraries')} read"
+        return unread + ("<p class=pans><b>The next Apply changes no profile setting</b>" + of
+                         + ": the settings your config names match"
+                         + (f", and the scored profiles already have the {what} Optimizearr sets" if what else "")
+                         + f". Their format scores are planned on <a href='/changes'>Changes</a>.{where}</p>")
     libs_n = len({n for n, _ in diffs})
+    if not diffs and stale:
+        return unread + stale
 
     def one(n, x):
         what, label, field, now, after = x
@@ -392,19 +442,21 @@ def profiles_lead(libs, plan=None, read_at=None, plan_profiles=None, before_appl
     cap = 30
     items = "".join(f"<li>{_e(one(n, x))}</li>" for n, x in diffs[:cap]) + (
         f"<li class=mut>and {len(diffs) - cap} more</li>" if len(diffs) > cap else "")
+    if stale:
+        # 1.1.2 (F1-01): read before the last Apply: one line, what differed then folded under it
+        # the counts ride on the line, as on the lead they replace (tools/numbers_table.py reads them there)
+        stale = stale.replace("id=profiles-before-apply>",
+                              f"id=profiles-before-apply{data_counts(settings=len(diffs), libraries=libs_n)}>", 1)
+        return (unread + stale + f"<details class='hfold pchg'><summary>What differed when they were read "
+                f"({len(diffs)})</summary><ul class=help>{items}</ul></details>")
     # round 2: one fact a line, not one chained sentence
-    # 1.1.1: read before the last Apply that passed: what differed then, never "will change on the next Apply"
-    head = (f"{plural(len(diffs), 'setting')} in {plural(libs_n, 'library', 'libraries')} differed from your config "
-            "when they were read, before the last Apply</b>.</span> <span class=ln>The Apps check reads them again a "
-            "few minutes after an Apply.</span> " if before_apply else
-            f"{plural(len(diffs), 'setting')} in {plural(libs_n, 'library', 'libraries')} "
+    head = (f"{plural(len(diffs), 'setting')} in {plural(libs_n, 'library', 'libraries')} "
             f"will change on the next Apply</b> on <a href='/changes'>Changes</a>.</span> "
             "<span class=ln>Everything else already matches.</span> ")
-    return (f"<p class=pans{data_counts(settings=len(diffs), libraries=libs_n)}><span class=ln><b>" + head
+    return (unread + f"<p class=pans{data_counts(settings=len(diffs), libraries=libs_n)}><span class=ln><b>" + head
             + "".join(f"<span class=ln>{_e(x)}</span> " for x in profiles_score_lines(diffs, plan_profiles))
             + f"<span class=ln>{where.strip()}</span></p>" + profiles_plan_note(len(diffs), libs_n, read_at, plan)
-            + f"<details class='hfold pchg'><summary>{'What differed' if before_apply else 'What changes'} "
-            f"({len(diffs)})</summary>"
+            + f"<details class='hfold pchg'><summary>What changes ({len(diffs)})</summary>"
             f"<ul class=help>{items}</ul></details>")
 
 
@@ -514,6 +566,55 @@ def indexers_lead_counts(rep, fleet):
             "pending": len(scorecard_batch_list(rep))}
 
 
+# the arrs' own health checks that are about indexers (1.1.2, F5-3): Indexers says them, not only Apps
+INDEXER_HEALTH_SOURCES = ("IndexerStatusCheck", "IndexerLongTermStatusCheck", "IndexerRssCheck", "IndexerSearchCheck",
+                          "IndexerProxyStatusCheck", "IndexerNoDefinitionCheck", "IndexerVIPCheck",
+                          "IndexerVIPExpiredCheck")
+
+
+def indexer_health_lines(fleet):
+    """the indexer health messages of the last Apps check, each as (who: Prowlarr or the library, the check's source,
+    error or warning, the app's message): Prowlarr's errors (any source) and indexer warnings, and each Radarr's and
+    Sonarr's indexer warnings ("indexers unavailable"). Notes never count; the order is errors first"""
+    if not isinstance(fleet, dict):
+        return []
+    out = []
+    pr = fleet.get("prowlarr") if isinstance(fleet.get("prowlarr"), dict) else {}
+    ih = pr.get("indexer_health") if isinstance(pr.get("indexer_health"), dict) else {}
+    for h in pr.get("health") or [] if isinstance(pr.get("health"), list) else []:
+        if isinstance(h, dict) and h.get("source") == "IndexerNoDefinitionCheck" and ih.get("rows"):
+            continue                 # the lead counts those itself ("2 can't work: their definition is gone")
+        if isinstance(h, dict) and h.get("type") in ("error", "warning") and not health_is_note(h) and (
+                h.get("type") == "error" or str(h.get("source") or "") in INDEXER_HEALTH_SOURCES):
+            out.append(("Prowlarr", str(h.get("source") or ""), h["type"], str(h.get("message") or "")))
+    insts = fleet.get("instances") if isinstance(fleet.get("instances"), dict) else {}
+    for n, v in sorted(insts.items()):
+        for h in (v.get("health") or []) if isinstance(v, dict) and isinstance(v.get("health"), list) else []:
+            if isinstance(h, dict) and h.get("type") in ("error", "warning") and not health_is_note(h) \
+                    and str(h.get("source") or "") in INDEXER_HEALTH_SOURCES:
+                out.append((str(n), str(h.get("source") or ""), h["type"], str(h.get("message") or "")))
+    out.sort(key=lambda x: (x[2] != "error", x[0] != "Prowlarr"))
+    return out
+
+
+def indexer_health_lead(lines):
+    """the Indexers lead's first lines: each indexer health message with the app or library that raised it, the
+    errors red. "" when there is none"""
+    if not lines:
+        return ""
+    out = []
+    for who, src, typ, msg in lines[:6]:
+        said = health_words(src) if src and health_words(src) != src else ""
+        text = msg.rstrip(".") or said or src
+        out.append(f"<span class=ln><b class={'bad' if typ == 'error' else 'warn'}>{_e(who)}</b>: {_e(text)}."
+                   + (f" <span class=mut>({_e(said)})</span>" if said and msg else "") + "</span>")
+    if len(lines) > 6:
+        out.append(f"<span class=ln>And {len(lines) - 6} more: <a href='/apps'>Apps</a> lists them.</span>")
+    return ("<p class='pans ixhealth' id=ix-health><span class=ln><b>"
+            f"{plural(len(lines), 'indexer health message')} from the apps</b> (their own checks, as of the last Apps "
+            "check):</span>" + "".join(out) + "</p>")
+
+
 def indexers_lead_tail(c, named=(), off_said=False):
     """the lead's counts after its first sentence: the turned-off indexers (and how many can't work), the enabled
     indexers whose grabs seldom import that the first sentence didn't name, and the suggested priorities waiting.
@@ -545,8 +646,9 @@ def indexers_lead(rep, fleet):
     hrows = [r for r in ih.get("rows") or [] if isinstance(r, dict)] if isinstance(ih.get("rows"), list) else []
     score = {str(r.get("indexer")): r for r in (rep or {}).get("indexers") or [] if isinstance(r, dict)} \
         if isinstance(rep, dict) and isinstance(rep.get("indexers"), list) else {}
+    hl = indexer_health_lines(fleet)
     if not hrows and not score:
-        return ""
+        return indexer_health_lead(hl)
     c = indexers_lead_counts(rep, fleet)
     bad = c["look"]
     batch_names = scorecard_batch_names(rep)
@@ -569,8 +671,9 @@ def indexers_lead(rep, fleet):
             works = f"<b>{plural(n, en)} {'works' if n == 1 else 'work'} normally</b>"
         else:
             works = f"<b>No {en} works normally</b>"
-        done = ": nothing to do here." if not c["low"] and not c["pending"] and n else "."
-        return f"<p class=pans><span class=ln>{works}{done}</span>" + tail + pend + "</p>"
+        # never "nothing to do here" beside a health message about an indexer (F5-3)
+        done = ": nothing to do here." if not c["low"] and not c["pending"] and n and not hl else "."
+        return indexer_health_lead(hl) + f"<p class=pans><span class=ln>{works}{done}</span>" + tail + pend + "</p>"
     words = {"SLOW": "is slow to answer", "FAILING": "fails many of its searches", "ZERO-YIELD":
              "is searched but nothing is grabbed from it", "DISABLED": "is being backed off by Prowlarr"}
     one, said_batch = [], False
@@ -604,7 +707,7 @@ def indexers_lead(rep, fleet):
     # one fact a line (review 5, C6): the count and the first indexer, each other one, the rest, the others, the tail
     head = f"<b>{plural(len(bad), 'indexer')} need{'s' if len(bad) == 1 else ''} a look</b>: "
     lines = [head + one[0]] + one[1:] + ([f"And {_e(len(bad) - 3)} more."] if len(bad) > 3 else [])
-    return ("<p class=ixlead>" + "".join(f"<span class=ln>{x}</span>" for x in lines) + fine + tail
+    return (indexer_health_lead(hl) + "<p class=ixlead>" + "".join(f"<span class=ln>{x}</span>" for x in lines) + fine + tail
             + ("" if said_batch else pend) + "</p>")
 
 
@@ -719,8 +822,8 @@ def mismatches_lead(mm, libs=None, filt=None, full=None, before=False, at=None):
     filt = filt or {}
     lib = filt.get("lib") if filt.get("lib") and (filt.get("lib") in (libs or {}) or
                                                    filt.get("lib") in allc["libs"]) else None
-    showing = (f"<p class=filt>Showing <b>{_e(lib)}</b> only · <a href='{_e(clear_url('/mismatches'))}'>show all</a>"
-               "</p>" if lib else "")
+    # live review (library-13): the shared library notice (lib_filter_note), as Upgrades, Queue and Storage say it
+    showing = lib_filter_note("/mismatches", lib, last=bool(filt.get("_rem"))) if lib else ""
     if lib and lib in allc["unchecked"]:
         why = allc["unchecked"][lib]
         return showing + (
@@ -731,21 +834,24 @@ def mismatches_lead(mm, libs=None, filt=None, full=None, before=False, at=None):
     total = here["files"]
     if not total and (filt.get("q") or filt.get("kind")):
         return showing + nothing_matches(filt.get("q"), clear_url("/mismatches"), f" in {lib}" if lib else "") + src
+    tail = mismatches_source_line(at, allc["unchecked"])
     if not total and lib:
+        # an empty filtered list never reads as the whole answer: what the other libraries hold is said too
+        others = (f" The other libraries have {plural(allc['files'], 'mis-scored file')}: "
+                  f"<a href='/mismatches?lib='>show every library</a>." if allc["files"] else "")
         return showing + (
             f"<p class=pans><b>No mis-scored files in {_e(lib)}</b> at the last audit, which ran before the last "
-            "Apply.</p>" if before else
-            f"<p class=pans><b>No mis-scored files in {_e(lib)}</b>: every file there scores as its name says.</p>") + src
-    tail = mismatches_source_line(at, allc["unchecked"])
+            f"Apply.{others}</p>" if before else
+            f"<p class=pans><b>No mis-scored files in {_e(lib)}</b>: every file there scores as its name says."
+            f"{others}</p>") + tail
     if not total:
         return (f"<p class=pans{data_counts(files=0, groups=0)}><b>No mis-scored files</b>: every file scores as its "
                 f"name says.</p>{tail}")
     if lib or filt.get("q") or filt.get("kind"):
         # one line names the filter: "Showing 1 of the 3 mis-scored files (radarr only) · show all"
-        head = (f"<b>Showing {total:,} of the {plural(allc['files'], 'mis-scored file')}</b>"
-                + (f" ({_e(lib)} only) · <a href='{_e(clear_url('/mismatches'))}'>show all</a>" if lib else "."))
-        tail = src                       # the other libraries are filtered out, not unchecked
-        showing = ""
+        head = f"<b>Showing {total:,} of the {plural(allc['files'], 'mis-scored file')}</b>."
+        # live review (library-13): the libraries the audit doesn't check are named here too (a filtered-out
+        # library is never among them: allc counts the whole report)
     else:
         head = (f"<b>{_e(mismatch_count_words(allc))} score{'s' if allc['files'] == 1 else ''} wrong</b> "
                 "<span class=mut>(a group is one library and one cause)</span>.")
@@ -860,26 +966,50 @@ def plex_lead(d, jobs, now=None, card=False):
             "<a href='/settings?tab=integrations'>Settings → Integrations</a>.</p>")
 
 
-def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0):
+def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0, failed=(), read=(), split=None):
     """Wanted: its plain answer, how many titles are missing and how many are below the quality goal, and who works
     through them. tab: the list shown; Calendar and Collection gaps get their own answer (n_tab: how many it holds),
-    since their rows have no Search now (1.0.6 M21)"""
+    since their rows have no Search now (1.0.6 M21). failed: libraries that couldn't be read (read: those that were):
+    never "Nothing is wanted" then, but which ones the counts leave out. split: (cutoff in Managed libraries, in
+    Read only ones), said when both have some (Trends counts the first only)"""
     where = f"in {lib}" if lib else f"across {plural(n_libs, 'library', 'libraries')}" if n_libs > 1 else ""
+    where_ = f" {_e(where)}" if where else ""
+    failed = [str(x) for x in failed or ()]
+    if failed and not read and not lib:
+        names = ", ".join(failed[:6]) + (f" and {len(failed) - 6} more" if len(failed) > 6 else "")
+        return (f"<p class=pans><b>No library could be read</b>: {_e(names)}. The reasons are below, each with its "
+                "Check again.</p>")
+    gap = ""
+    if failed:
+        names = ", ".join(failed[:6]) + (f" and {len(failed) - 6} more" if len(failed) > 6 else "")
+        only = ", ".join(str(x) for x in list(read)[:6]) + (f" and {len(read) - 6} more" if len(read) > 6 else "")
+        gap = (f"<span class=ln>{_e(names)} couldn't be read, so this covers only "
+               f"{_e(only) if only else 'the others'}.</span>")
     if tab == "calendar":
         if not n_tab:
-            return f"<p class=pans><b>Nothing monitored comes out</b> in the next {arrtool.CALENDAR_DAYS} days {_e(where)}.</p>"
-        return (f"<p class=pans><b>{plural(n_tab, 'release')}</b> in the next {arrtool.CALENDAR_DAYS} days "
-                f"{_e(where)}. Radarr/Sonarr grab each one on their own once it is out. Until then there is nothing to "
-                "search.</p>")
+            return (f"<p class=pans><b>Nothing monitored comes out</b> in the next {arrtool.CALENDAR_DAYS} days{where_}."
+                    + (f" {gap}" if gap else "") + "</p>")
+        return (f"<p class=pans><b>{plural(n_tab, 'release')}</b> in the next {arrtool.CALENDAR_DAYS} days"
+                f"{where_}. Radarr/Sonarr grab each one on their own once it is out. Until then there is nothing to "
+                "search." + (f" {gap}" if gap else "") + "</p>")
     if tab == "gaps":
-        return (f"<p class=pans><b>{plural(n_tab, 'collection')} with movies you don't have</b> {_e(where)}. This page "
+        return (f"<p class=pans><b>{plural(n_tab, 'collection')} with movies you don't have</b>{where_}. This page "
                 "never adds titles: add one in Radarr if you want it.</p>" if n_tab else
-                f"<p class=pans><b>No collection gaps</b> {_e(where)}.</p>")
+                f"<p class=pans><b>No collection gaps</b>{where_}.</p>")
     if not missing and not cutoff:
-        return f"<p class=pans><b>Nothing is wanted {_e(where)}</b>: every monitored title has a file at its goal.</p>"
+        if gap:
+            return (f"<p class=pans><span class=ln><b>Nothing is wanted in the libraries that were read</b>: every "
+                    f"monitored title there has a file at its goal.</span> {gap}</p>")
+        return f"<p class=pans><b>Nothing is wanted{where_}</b>: every monitored title has a file at its goal.</p>"
+    sc, ro = split if isinstance(split, (tuple, list)) and len(split) == 2 else (0, 0)
+    # live review (library-11, library-8): one name ("below cutoff", Radarr/Sonarr's Cutoff unmet), one
+    # parenthesis-free line, and where the number comes from: Radarr/Sonarr now, where Trends has its last night
+    parts = (f"<span class=ln>Below cutoff: {_int(sc):,} in scored libraries (Trends counts these, as of its last "
+             f"nightly point, so its number can differ by what changed since), {_int(ro):,} in Read only "
+             "ones.</span> " if _int(sc) and _int(ro) else "")
     return (f"<p class=pans{data_counts(missing=missing, cutoff=cutoff)}><span class=ln><b>{missing:,} missing</b> and "
-            f"<b>{cutoff:,} below the quality you set</b> "
-            f"(Cutoff unmet in Radarr and Sonarr) {_e(where)}.</span> "
+            f"<b>{cutoff:,} below cutoff</b>{where_}, as Radarr and Sonarr say now.</span> " + parts
+            + (f"{gap} " if gap else "") +
             "<span class=ln>Radarr, Sonarr and the upgrade search work through these on their own.</span> "
             "<span class=ln>Search now here asks for one title right away.</span></p>")
 
@@ -896,50 +1026,48 @@ FIX_AREA_LEAD_WORDS = {"loops": "replaced with worse or back and forth",
                        "usenet": "Usenet"}
 
 
-def fix_tab_lead(tab, counts, areas, split=None, old=()):
+def fix_tab_lead(tab, counts, areas, split=None, old=(), total=None):
     """To fix: the tab's plain answer, its first line: how many things, of what, and the one next action. split: Status'
     (broken now, more problems) (problem_split): the Problems headline says the same two numbers as Status and the
     sidebar badge (1.0.5); None: the tab's own count. old: the areas from before the update (A9: Suggestions names
-    its three biggest lists of now, never a stale one ahead of them)"""
-    def names(parts):
-        # review 7 (7): a name with a comma of its own ("Replaced with worse, or back and forth") is said without
-        # it here (FIX_AREA_LEAD_WORDS), so the comma list reads as one item per name
-        return ", ".join(f"{lbl[:1].lower() + lbl[1:] if not lbl[:2].isupper() else lbl} ({n:,})"
-                         for n, lbl in parts[:3]) + (f" and {sum(n for n, _ in parts[3:]):,} more" if len(parts) > 3
-                                                     else "")
-    keyed = [(a, counts[a], FIX_AREA_LEAD_WORDS.get(a, FIX_AREAS[a])) for a in areas if counts.get(a)]
+    its three biggest lists of now, never a stale one ahead of them). total: the Problems tab's own number (R2 S05-01),
+    so the lead, the tab and the chips say one number; None: the areas' counts added up"""
+    # R2 S05-12: on Suggestions the lists from before the update are said apart (in the head), never in "and N more"
+    keyed = [(a, counts[a], FIX_AREA_LEAD_WORDS.get(a, FIX_AREAS[a])) for a in areas if counts.get(a)
+             and not (tab == "suggestions" and a in set(old or ()))]
     if tab == "suggestions":
         # A9: the biggest first (Problems keeps its order: most urgent first). Review 6 (F1-10): after the lists that
         # wait on a decision, as the chips and sections below are ordered (one order: fix_area_rank)
         keyed.sort(key=lambda x: fix_area_rank("suggestions", x[0], counts, old or ()))
     parts = [(n, lbl) for _a, n, lbl in keyed]
-    total = sum(n for n, _ in parts)
-    named = names(parts)
+    total = sum(n for n, _ in parts) if total is None or tab != "problems" else _int(total)
+    if tab == "suggestions":
+        total += sum(_int(counts.get(a)) for a in areas if a in set(old or ()))   # the head says them apart
     if tab == "problems":
-        tail = ("Start at the top. Most rows have a button that fixes it. A few only open the place it is "
-                "fixed. A button that changes something asks first.</p>")
+        # 1.1.2 (F5-10): one short line; the chips under it name every area with its count, so the areas aren't
+        # listed again here. split: Status' (broken now, more problems), whose Broken now is this page's (R04-1)
         if split is not None:
             b, m = (_int(x) for x in split)
             if not b and not m:
                 return ""
-            rest = names([(n, lbl) for a, n, lbl in keyed if a not in FIX_BROKEN_AREAS])
             if b:
                 return (f"<p class=pans><b><span class=nw>{b} broken now</span>"
                         + (f" · <span class=nw>{_e(plural(m, 'more problem'))}</span>" if m else "") + "</b>. "
-                        "Broken now comes first, as on <a href='/'>Status</a>"
-                        + (f". Then {_e(rest)}" if rest else "") + ". " + tail)
-            return (f"<p class=pans><b>{_e(plural(m, 'problem'))} need{'s' if m == 1 else ''} you</b>"
-                    + (f": {_e(rest)}" if rest else "") + ". " + tail)
+                        "Broken now comes first, as on <a href='/'>Status</a>.</p>")
+            return (f"<p class=pans><b>{_e(plural(m, 'problem'))} need{'s' if m == 1 else ''} you</b>. Start at "
+                    "the top.</p>")
         if not total:
             return ""
-        return (f"<p class=pans><b>{plural(total, 'thing')} need{'s' if total == 1 else ''} you</b>: {_e(named)}. "
-                + tail)
+        return f"<p class=pans><b>{plural(total, 'thing')} need{'s' if total == 1 else ''} you</b>. Start at the top.</p>"
     if tab == "suggestions":
         # G1 S5: the number the tab and Status show (the lists from before the update said apart)
         old_n = sum(_int(counts.get(a)) for a in areas if a in set(old or ()))
-        head = (f"<b>{plural(total - old_n, 'suggestion')}</b>"
+        # R2 S05-02: span.fxln holds the numbers, which a Hide in place writes anew (fix_lead_text)
+        head = (f"<span class=fxln><b>{plural(total - old_n, 'suggestion')}</b>"
                 + (f" (and {old_n:,} from before the update)" if old_n else "")
-                + f", none of them urgent: {_e(named)}. " if total else "")
+                # live review core-7: the chips under it name every list with its count, so the lists aren't named
+                # again here (as on Problems, F5-10)
+                + ", none of them urgent.</span> " if total else "")
         return (f"<p class=pans>{head}Stage only queues a change: nothing reaches Radarr and Sonarr until you apply it "
                 "on <a href='/changes'>Changes</a>.</p>")
     return ""

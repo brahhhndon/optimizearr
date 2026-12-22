@@ -20,7 +20,9 @@ class Labels(unittest.TestCase):
     def test_one_count_for_problems_everywhere(self):
         tf = {"queue": 4, "misscored": 3, "hdr": 2, "storage": 6}
         h = S.needs_you_html({"to_fix": tf, "jobs": {}})
-        self.assertIn("<b><span class=nw><em>7</em> problems</span></b> <span class=vsub><span class=nw><span class=vdot>· </span>8 to decide</span></span>", h)
+        # 1.1.2 (decision 6): to decide counts lists (hdr, storage), each a link
+        self.assertIn("<em>7</em> problems</span></a></b> <span class=vsub><span class=nw><span class=vdot>· </span>"
+                      "<a class=vlk href='/fix?tab=suggestions#to-decide'>2 lists to decide</a></span></span>", h)
         self.assertEqual(S.tab_counts(tf)["problems"], 7)                       # the sidebar badge's number
         self.assertNotIn("things') to fix", SRC)
         self.assertIn("plural(ftc['problems'], 'problem')", SRC)                 # the weekly report's headline

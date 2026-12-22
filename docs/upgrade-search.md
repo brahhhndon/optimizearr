@@ -158,6 +158,16 @@ Status' tile:
 | stopped by you | you pressed **Stop upgrade search**; it starts again after the next nightly config check | gray |
 | off | it doesn't search until you turn it on on **Settings → Schedule** | gray |
 
+A held search names every reason it waits: the first, then "It is also waiting on: …" for the rest. It never says
+it goes on by itself while something holds it. When it hasn't searched for a day or more while on, the page says how
+long (*No upgrade searches for 3 days*) and what holds it.
+
+The config check stamps each part it checked: the tool, its data, your config, the overlay and your rank moves. When
+one of them changes, the page says which (*the update changed the tool*, *the config changed*) and offers **Check
+config again**. On a stale check the service holds the search with arrtool's own STOP line instead of starting it,
+and after an update (only the tool or its data changed) it queues the config check by itself. arrtool's sweep
+refuses on a stale check before it reads the libraries.
+
 While it is held, stopped, paused or off, or waits on a check that isn't set up or can't be read, the page shows no
 hit rate and no time estimate. An empty Upgrade search log
 says where to turn it on; the first lines appear after its first batch.
@@ -233,6 +243,11 @@ the page picks up an edit within a minute, with no restart):
   install starts with 150 a day (from the example config); a config without the key has no cap.
   **Upgrade search → Caps** shows each beside what it counted.
 - `quiet_hours`: no searches inside this window.
+- `library_priority` (1.1.2): which library goes first in each turn, for example `{"sonarr-bravo": 1}` (0 to 9,
+  higher first; a library not named is 0). The search still takes turns between the lanes and keeps each library's own
+  order; only the order changes, never the caps, a lane's share or a guard. Settings → Schedule's **searched first**
+  picks one library; Upgrade search's **Searched first** section puts a library ahead of the others (one above the
+  highest number) or takes it out, one press and a confirm each.
 - `exclude_tags` / `include_tags` / `lane_exclude_tags`: leave titles out by the arr's own tags, from every lane or one.
 - `release_grace_days`: leave a just-released missing title to RSS for that many days. `recent_release_retry` does
   the opposite: searches a title released in the last day again every few hours.

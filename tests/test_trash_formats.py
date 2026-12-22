@@ -392,7 +392,11 @@ class Suggestions(unittest.TestCase):
         self.assertIn("Suggested ranks", html)
         self.assertIn("<td>x264 Tier 1 (TRaSH)</td>", html)
         self.assertIn("staged: LQ, blocked", html)
-        self.assertEqual(html.count("action='/changes/move'"), S.SUGGEST_SHOWN - 1)
+        # 1.1.2: Ranks only reads (each a link to the Ladder, filled in); the Ladder's own list has the Stage buttons
+        self.assertEqual(html.count("action='/changes/move'"), 0)
+        self.assertEqual(html.count("#lmove'"), S.SUGGEST_SHOWN - 1)
+        self.assertEqual(S.suggested_ranks_html(rows, ladder="radarr").count("action='/changes/move'"),
+                         S.SUGGEST_SHOWN - 1)
         self.assertIn("Show all 29", html)
         self.assertNotIn("Show all", S.suggested_ranks_html(rows, True))
         self.assertEqual(S.suggested_ranks_html([]), "")
@@ -415,7 +419,13 @@ class SuggestionsHttp(P3.Http):
         ck = self.set_password()
         with open(os.path.join(self.svc.state_dir, "known-groups.json"), "w") as fh:
             json.dump({"groups": {"madeupgrp": [{"source": "Dictionarry", "list": "1080p Quality Tier 1"}]}}, fh)
+        # live review (ranks-19): Ranks says how many there are in one line and links the Ladder, the one place
+        # the suggestions are listed and staged
         code, body, _ = self.req("GET", "/tiers", ck)
+        self.assertEqual(code, 200)
+        self.assertIn("<b>Suggested ranks</b>: 1 release group your ranks don&#x27;t place", body.decode())
+        self.assertIn("#suggested-ranks'>See and stage them on the Ladder →</a>", body.decode())
+        code, body, _ = self.req("GET", "/ladder", ck)
         self.assertEqual(code, 200)
         self.assertIn(">x264 Tier 1 (Dictionarry)<", body.decode())
         self.assertNotIn("suggested: x264", body.decode())

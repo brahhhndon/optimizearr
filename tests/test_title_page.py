@@ -236,8 +236,12 @@ class TitleRender(unittest.TestCase):
     def test_series_page_has_seasons(self):
         html = S.render_title(SERIES, {}, [], self.LIBS, {})
         self.assertIn("id=seasons", html)
-        self.assertIn("Interactive Search season 1", html)
+        # 1.1.2 (R15-4): nothing opens by itself, so the newest season is built in full and the other is a link
         self.assertIn("name='season' value='2'", html)
+        self.assertNotIn("Interactive Search season 1", html)
+        self.assertIn("href='/title?lib=sonarr&amp;id=42&amp;season=1#season-1'", html)
+        html = S.render_title(SERIES, {}, [], self.LIBS, {}, season=1)
+        self.assertIn("Interactive Search season 1", html)
         self.assertIn("class='pill lab c265'>x265</span>", html)
         self.assertIn("href='#seasons'", html)
 
@@ -349,11 +353,11 @@ class Tiers(Base):
     def test_page_chips_filter_and_what_if(self):
         d = self.svc.tier_ladder()
         html = S.render_tiers(d, "", "", "radarr")
-        self.assertIn("href='/what-if?group=Tigole'", html)
-        self.assertNotIn("href='/what-if?group=Prof'", html)                # the only group in its rank: no move
+        self.assertIn("href='/what-if?group=Tigole&amp;lib=radarr'", html)  # 1.1.2 (S04-R2-10): this library's
+        self.assertNotIn("href='/what-if?group=Prof", html)                 # the only group in its rank: no move
         self.assertIn(">Lossless</th>", html)                   # radarr's own copy gets a column
         self.assertNotIn(">Efficient</th>", html)                 # one it doesn't use folds below the table
-        self.assertIn("doesn't use: Efficient, Keep</summary>", html)
+        self.assertRegex(html, r"Per-title copies off in [^:<]+: Efficient, Keep</summary>")  # ranks-3
         self.assertIn("/explain?title=", html)                            # a fixture sample
         one = S.render_tiers(d, "prof", "", "radarr")
         self.assertIn("class='chip on'", one)
@@ -395,9 +399,11 @@ class Profiles(Base):
         html = S.render_profiles(d)
         self.assertIn("WEB 1080p</span> <span class=mut>(<span class=nw>WEBDL-1080p</span> + "
                       "<span class=nw>WEBRip-1080p</span>)</span>", html)
-        self.assertIn("1080p &lt;tv&gt;", html)
-        self.assertIn("No upscales", html)
         self.assertIn("action='/changes/profile'", html)
+        son = S.render_profiles(dict(d, lib="sonarr"))          # 1.1.2: one library at a time (?lib=)
+        self.assertIn("1080p &lt;tv&gt;", son)
+        self.assertIn("No upscales", son)
+        html += S.render_profiles(dict(d, lib="radarr-4k"))
         sec = html.split("id='lib-radarr-4k'")[1].split("</section>")[0]
         self.assertNotIn("action='/changes/profile'", sec)                  # protected: read-only
         self.assertIn("Not read yet", sec)
@@ -566,8 +572,10 @@ class Http(D.HttpBase):
         self.svc.explain_runner = lambda args: subprocess.CompletedProcess(
             args, 2, "", "\nSTOP: radarr: no movie with id 5\n")
         code, body, _ = self.req("GET", "/title?lib=radarr&id=5", ck)
-        self.assertEqual(code, 502)
+        self.assertEqual(code, 404)                    # 1.1.2 (R01-9): the arr answered, the title is gone
         self.assertIn("no movie with id 5", body.decode())
+        self.assertIn("is no longer in radarr", body.decode())
+        self.assertNotIn("URL Base", body.decode())
 
     def test_tiers_profiles_and_what_if_group(self):
         self.start()
@@ -585,11 +593,13 @@ class Http(D.HttpBase):
         code, _, h = self.req("POST", "/changes/profile", self.html(ck),
                               {"section": "delay", "instance": "radarr", "tags": "", "torrent_delay": "30"})
         self.assertEqual(code, 303)
-        self.assertTrue(h["Location"].startswith("/profiles?msg="), h["Location"])
+        # 1.1.2 (S02-R2-02): it lands on the compare block, where the result is said
+        self.assertTrue(h["Location"].startswith("/profiles?lib=radarr&at=cmp&msg="), h["Location"])
+        self.assertTrue(h["Location"].endswith("#lib-radarr-cmp"), h["Location"])
         self.assertIn("instances.json", self.svc.pending_files())
         code, _, h = self.req("POST", "/changes/profile", self.html(ck),
                               {"section": "delay", "instance": "radarr-4k", "tags": "", "torrent_delay": "30"})
-        self.assertTrue(h["Location"].startswith("/profiles?error="), h["Location"])
+        self.assertTrue(h["Location"].startswith("/profiles?lib=radarr-4k&error="), h["Location"])
         self.assertEqual(self.req("POST", "/changes/profile", {"Accept": "text/html"},
                                   {"section": "delay", "instance": "radarr"})[0], 403)      # cross-origin
         before = self.svc.pending_files()

@@ -92,8 +92,10 @@ class NewGroupAndFakes(D.HttpBase):
             h = S.fix_actions(row)
         finally:
             S.PAGE_AUTH_FN = lambda: None
-        self.assertIn("action='/changes/move'><input type=hidden name='group' value='QuietTree'><select name=tier", h)
-        self.assertIn("<option value='lq'>", h)
+        # 1.1.2 (the owner's decision of 2026-12-21): the rank is picked and staged on the Ladder, filled in there
+        self.assertNotIn("action='/changes/move'", h)
+        self.assertIn("href='/ladder?group=QuietTree#lmove'", h)
+        self.assertIn("Pick its rank on the Ladder →", h)
 
     def test_fakes_row_no_longer_points_at_indexers_for_staging(self):
         self.start()
@@ -226,7 +228,7 @@ class Filters(unittest.TestCase):
             S.PAGE_AUTH_FN = lambda: None
         self.assertIn("href='/queue?lib=sonarr&amp;open=stalled#q-stalled'", h)
         self.assertIn("id='q-stalled'><details open>", h)
-        self.assertIn("name=back value='/queue?lib=sonarr#r-q-", h)
+        self.assertIn("name=back value='/queue?lib=sonarr&amp;open=stalled#r-q-", h)  # the back URL keeps the open fold too
 
     def test_delay_group_takes_the_search(self):
         rep, _ = S.filter_queue(self.queue(), {"q": "slow tree"})
@@ -299,11 +301,11 @@ class TitlePage(unittest.TestCase):
 
     def test_goal_words_and_gauge(self):
         res = {"app": "radarr", "cutoff": "Bluray-1080p", "cutoff_score": 5600, "files": [{"score": 5200}]}
-        self.assertEqual(S.title_goal_words(res), "upgrade until Bluray-1080p and score 5,600 (this file: 5,200)")
+        self.assertEqual(S.title_goal_words(res), "upgrade until Bluray-1080p · score target 5,600 (this file: 5,200)")
         self.assertEqual(S.title_ladder_gauge(res), "")                  # a movie: the verdict line says it
         ser = {"app": "sonarr", "cutoff": "WEB 1080p", "cutoff_score": 5600,
                "episodes": [{"has_file": True}, {"has_file": True, "cutoff_unmet": True}]}
-        self.assertEqual(S.title_goal_words(ser), "upgrade until WEB 1080p and score 5,600 · 1 of 2 episodes there")
+        self.assertEqual(S.title_goal_words(ser), "upgrade until WEB 1080p · score target 5,600 · 1 of 2 episodes there")
         g = S.title_ladder_gauge(ser)
         self.assertIn("aria-label='50% 1 of 2 at target'", g)   # read as one line (no file scores known)
         self.assertIn(">1 of 2</text>", g)                            # drawn on two: inside the arc, then below it
@@ -395,7 +397,8 @@ class Pages(unittest.TestCase):
 
 class ActLandsOnResult(unittest.TestCase):
     def test_flash_to_drops_the_row_fragment(self):
-        self.assertEqual(S.flash_to("/fix?tab=problems#r-fix-ab", "msg", "k"), "/fix?tab=problems&msg=k#msg")
+        # 1.1.2 (R18-05): the row's id rides along as &row= (the banner's Back to the row, the keys' next row)
+        self.assertEqual(S.flash_to("/fix?tab=problems#r-fix-ab", "msg", "k"), "/fix?tab=problems&row=r-fix-ab&msg=k#msg")
         src = SRC
         act = src.split("    def _act_post(self", 1)[1].split("\n    def _act_wait_page", 1)[0]
         self.assertNotIn('back_with(back, "msg"', act)

@@ -127,7 +127,7 @@ section.empty ul{list-style:none;padding:0;margin:6px 0}
 @media (min-width:761px){.tiles{grid-template-columns:repeat(auto-fit,minmax(136px,1fr))}}
 @media (min-width:761px) and (max-width:1199px){a.tile b{font-size:20px}a.tile>span{letter-spacing:.02em}}
 /* Recent upgrades below 1200 px: no size bar, short cells on one line, a tier tag with its arrow */
-#recent .sbar{margin:0 8px 0 0}@media (max-width:1199px){#recent .sbar{display:none}}.tmove>.nw{display:inline-flex;align-items:center;gap:7px}
+#recent .sbar{margin:0 8px 0 0}@media (max-width:1199px){#recent .sbkey{display:none}}@media (max-width:1199px){#recent .sbar{display:none}}.tmove>.nw{display:inline-flex;align-items:center;gap:7px}
 /* a job's code is one word, on its own line when the name leaves no room */
 td b+code.mut{display:inline-block;white-space:nowrap}
 /* Settings' nine tabs fit one row from 761 to 1100 px */
@@ -319,7 +319,7 @@ ul.lsr{margin:4px 0 10px;padding-left:18px}
 a.chip.on{background:var(--accent);border-color:var(--accent);color:var(--onfill)}
 .sbar.up>span{background:var(--x264)}
 td.sc.diff{color:var(--hi);font-weight:700}
-a.rdot.rd-findings,span.rdot.gone.rd-findings{background:var(--link)}
+a.rdot.rd-findings,span.rdot.gone.rd-findings{background:var(--warn)}
 div.sortp{display:none}form.wsel{display:none}details.hmore>ul.cksum{margin:6px 0;padding-left:18px;color:var(--text);font-size:13px}
 dl.gloss dt:target,dl.gloss dt:target+dd{background:color-mix(in srgb,var(--link) 14%,transparent)}
 dl.gloss dt:target{box-shadow:inset 3px 0 var(--link);padding-left:8px}

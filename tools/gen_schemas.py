@@ -87,13 +87,19 @@ def instances_schema():
                                                                                             T.LANE_ORDER}),
                                                  "skip_file_only": BOOL,
                                                  # 1.1.1: the upgrade search's guards, on unless false
-                                                 **{k: BOOL for k in T.SWEEP_GUARD_KEYS.values()}})
+                                                 **{k: BOOL for k in T.SWEEP_GUARD_KEYS.values()},
+                                                 # 1.1.2: library -> 0..9, higher searched first in each turn
+                                                 "library_priority": {
+                                                     "type": "object", "patternProperties": {"^_": {}},
+                                                     "additionalProperties": {"type": "integer", "minimum": 0,
+                                                                              "maximum": T.SWEEP_PRIORITY_MAX}}})
     props["service"] = closed(S.SERVICE_KEYS, {"port": {"type": "integer"}, "token_for": {"enum": ["post", "all"]},
                                                "ui_theme": {"enum": sorted(S.UI_THEMES)}, "bind": STR,
                                                "allowed_hosts": STRS, "jobs": OBJ, "update_check": {"type": "boolean"},
                                                "secure_cookies": {"type": "boolean"},
                                                "fetch_metadata_gate": {"enum": list(S.FETCH_GATE_MODES)},
                                                "confirm_dialog": {"type": "boolean"},
+                                               "lookup_worker": {"type": "boolean"},
                                                "url_base": {"type": "string",
                                                             "pattern": "^" + S.URL_BASE_RX.pattern.replace("\\Z", "$")}})
     # the confirm dialog only with fetch_metadata_gate enforce (service_config refuses it otherwise)

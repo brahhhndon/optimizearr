@@ -147,8 +147,8 @@ class RecommendedOff(unittest.TestCase):
 
     def test_all_recommended_on_stays_folded(self):
         h = sched({"verify": {}, "drift": {}, "backup": {"enabled": True}})
-        self.assertIn("<details class=sched><summary><b>Core checks</b> <span class='mut scnt' data-count-on='3' data-count-jobs='3'>3 of 3 on · all of them "
-                      "recommended</span>", h)
+        self.assertIn("<details class=sched><summary><b>Core checks</b> <span class='mut scnt' data-count-on='3' data-count-jobs='3'>3 of 3 on · all 3 "
+                      "recommended jobs are on</span>", h)          # live review (system-22): their state, not a count
 
     def test_two_off_is_counted(self):
         self.assertIn("2 recommended jobs off: Config check, Format and profile backup",
@@ -191,7 +191,7 @@ class LastAndNextRun(unittest.TestCase):
                  "sweep": {"quiet_hours": "23:00-07:00"}}
         self.assertEqual(S.schedule_saved_words(before, after),
                          ["Apps check: every 12 hours", "Format and profile backup: on",
-                          "upgrade search: quiet hours or pace"])
+                          "Upgrade search: quiet hours default → 23:00-07:00"])      # 1.1.2 (R12-02): the field
         self.assertEqual(S.schedule_saved_words(after, after), [])
         many = {"service": {"jobs": {n: {"enabled": False} for n in ("verify", "drift", "fleet", "audit", "groups-report",
                                                                       "upgrade-report")}}}
@@ -300,8 +300,9 @@ class Words(unittest.TestCase):
         self.assertNotIn("nightly", S.job_label("backup")[1])
 
     def test_the_intro_covers_the_boxes_under_downloads(self):
-        lead = S.SETTINGS_TAB_LEAD["schedule"]
-        self.assertIn("torrent jobs under Downloads", lead)
+        # live review (system-22): the tab's lead is one line; the card under it names these boxes, once
+        h = sched({}, blocks=TORRENT_BLOCKS)
+        self.assertIn("torrent jobs under Downloads", h)
         h = sched({"qbit-tag": {}, "qbit-category": {}}, blocks=TORRENT_BLOCKS, writer_setup={"qbit-category": True})
         for n in ("qbit-tag", "qbit-category"):
             self.assertIn("Only reads until you tick the box below", row(h, n), n)
@@ -349,8 +350,11 @@ class NoWriterGainsAField(unittest.TestCase):
                                                                        r".*?</form>", h, re.S).group(0)))
         extra = {x for x in names if not S._SCHED_TYPED_RX.match(x)} - {"section"}
         self.assertEqual(extra, set())
+        # 1.1.2 (backlog 46, 50b5c6a4): "searched first" on the upgrade search's row saves sweep.library_priority, the
+        # order of the libraries only (no cap, lane share or guard, never a writer switch); nothing else joins
         self.assertEqual(S.form_config_paths(h), ["service.jobs", "sweep.quiet_hours", "sweep.batch", "sweep.pause",
-                                                  "sweep.max_searches_per_day", "sweep.skip_file_only"])
+                                                  "sweep.max_searches_per_day", "sweep.skip_file_only",
+                                                  "sweep.library_priority"])
 
 
 class BigDemo(unittest.TestCase):

@@ -10,7 +10,7 @@ HOST_GUARD_ROWS = collections.OrderedDict((
                "Download cache pool", "/host/cache")),
     ("mover", ("mover_pid", "Mover", "whether Unraid's mover is running, so the search could grab while files move "
                "to the array", "Host /var/run", "/host/run/mover.pid")),
-    ("parity", ("mdstat", "Parity check", "whether a parity check is running, so the search could slow it down",
+    ("parity", ("mdstat", "Parity check", "whether a parity check, parity sync or disk clear is running, so the search could slow it down",
                 "", "/proc/mdstat")),
 ))
 # cfg_stamp: every Settings form carries it (render_config_tab adds it; the save checks it before this form's own)
@@ -264,13 +264,23 @@ def pool_candidates_html(v, read_ok=False):
     return "<p class='help gsees'>" + " ".join(bits) + "</p>" if bits else ""
 
 
+def sweep_waits_now_html(v):
+    """1.1.2 live review (system-1): one line naming every check the upgrade search waits on now (the words Status,
+    Setup and Upgrade search use), above the rows; "" when none says wait"""
+    w = [str(x) for x in v.get("sweep_waits") or [] if x]
+    if not w:
+        return ""
+    return (f"<p class='help warn'>The upgrade search waits now on: {_e(' · '.join(w))}. "
+            "<a class=nw href='/search#safety'>Safety checks →</a></p>")
+
+
 def render_host_guards_form(v):
     """the cache, mover and parity rows under Connection: read it from a path, or this server has none"""
     method = v.get("method") or "static"
     if method == "static":
         # E35: one fact a line (the arrtool words, split at their sentences), not one long sentence
         lines = [x.rstrip(".") + "." for x in arrtool.STATIC_GUARDS_WORDS.split(". ")]
-        return ("<section id=safety-checks><h2>Safety checks</h2>" + help_list(
+        return ("<section id=safety-checks><h2>Safety checks</h2>" + sweep_waits_now_html(v) + help_list(
             lines + ["The cache, mover and parity checks need the Local method under Connection."]) + "</section>")
     conf = v.get("host_guards") or host_guard_conf({})
     state = v.get("guard_state") or {}
@@ -314,7 +324,8 @@ def render_host_guards_form(v):
                     f"{path_in}</div>"
                     f"<label class=tick><input type=radio name=g_{g} value=none{' checked' if skipped else ''}> <span>"
                     "This server has none (the search won't wait for it)</span></label></fieldset>")
-    return ("<section id=safety-checks><h2>Safety checks</h2><p class=help>The upgrade search waits while the cache pool is "
+    return ("<section id=safety-checks><h2>Safety checks</h2>" + sweep_waits_now_html(v)
+            + "<p class=help>The upgrade search waits while the cache pool is "
             "filling, the mover runs or a parity check runs. A check it can't read makes it wait too, so pick one "
             "for each row. The download queue, disk, indexer and Radarr/Sonarr health checks are always on.</p>"
             "<form method=post action='/settings/config'><input type=hidden name=section value=host_guards>"

@@ -749,21 +749,72 @@ def lane_suggestion(v):
 REPACK_RE = re.compile(r"\b(Repack|Proper|Rerip)\d?\b|\bREAL[ ._-](PROPER|REAL)\b", re.I)
 
 
+UPGRADE_GAP_DEFAULT = 100     # the upgrade step a drop must reach to count as "Replaced with worse" (1.1.2, 68)
+
+
+def _imported_name(ev, release):
+    """the file name an import became (its importedPath's last part), else the release title as an .mkv: a stored file
+    is scored by its file name, as audit scores it (files-only formats need it)"""
+    p = str(((ev or {}).get("data") or {}).get("importedPath") or "").replace("\\", "/")
+    b = os.path.basename(p)
+    if b and ARR_MEDIA_EXT_RX.search(b):
+        return b
+    return release if ARR_MEDIA_EXT_RX.search(release or "") else (release or "") + ".mkv"
+
+
+def _profile_gaps(cli):
+    """{quality profile id: its minUpgradeFormatScore} from the arr (one read), {} when it can't be read"""
+    try:
+        ps = cli.get("/qualityprofile") or []
+    except Exception:                    # noqa: BLE001  only the gap's default is used then
+        return {}
+    out = {}
+    for p in ps if isinstance(ps, list) else []:
+        if isinstance(p, dict) and isinstance(p.get("id"), int) and isinstance(p.get("minUpgradeFormatScore"), int) \
+                and not isinstance(p.get("minUpgradeFormatScore"), bool):
+            out[p["id"]] = max(1, p["minUpgradeFormatScore"])
+    return out
+
+
+def chain_fixed(chain):
+    """True when a later import put right what a downgrade (or an x265 file replaced by x264) did: the newest import
+    is no downgrade itself and scores at least what the file before the first such step scored (1.1.2, 69)"""
+    ch = [c for c in chain or [] if isinstance(c, dict)]
+    bad = next((c for c in ch if c.get("change") == "down" or
+                (c.get("old_codec") == "x265" and c.get("codec") == "x264" and c.get("change") != "up")), None)
+    if bad is None or bad is ch[-1]:
+        return False
+    last, orig = ch[-1], bad.get("old_score")
+    ok = lambda v: isinstance(v, int) and not isinstance(v, bool)    # noqa: E731
+    return last.get("change") != "down" and ok(last.get("score")) and ok(orig) and last["score"] >= orig
+
+
 def upgrade_ledger(model, n, cli, app, days, loop_min=3):
     """imports in the window, each paired with the file it replaced (the arr's "deleted: upgrade" record), scored
-    with this tool's current formats so old and new are compared the same way"""
+    with this tool's current formats so old and new are compared the same way: both as the files they are (file name
+    and size, as audit scores them), never the new one as a bare release name (1.1.2, 70). The grab's own score from
+    the arr's history (its "grabbed" record, by download id) is kept beside it as grab_score"""
     since = (utcnow() - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     inc = "&includeMovie=true" if app == "radarr" else "&includeSeries=true&includeEpisode=true"
-    recs = history_since(cli, since, ["downloadFolderImported",
+    recs = history_since(cli, since, ["grabbed", "downloadFolderImported",
                                       "movieFileDeleted" if app == "radarr" else "episodeFileDeleted"], inc)
+    grabs = {}
+    for r in recs:
+        if r.get("eventType") in ("grabbed", 1) and r.get("downloadId") and r.get("customFormatScore") is not None:
+            grabs[str(r["downloadId"])] = r["customFormatScore"]
+    recs = [r for r in recs if r.get("eventType") not in ("grabbed", 1)]
     scorer = None
+    R = None
     if (model.inst(n) or {}).get("mode") == "tiered":
         R = Builder(model, n).build()
-        cfs = list(R["cfs"].values())
+        cfs = prepare_cfs(R["cfs"].values())
 
-        def scorer(t, filename=None):
-            names = evaluate(cfs, t, app, filename=filename)
+        def scorer(t, filename=None, size=None):
+            kw = {"size_gib": size / 1024 ** 3, "release_type": 1} if size else {}
+            names = evaluate(cfs, t, app, filename=filename, **kw)
             return sum(R["scores"].get(c, 0) for c in names), _label(names, R)
+    gaps = _profile_gaps(cli)
+    th_gap = ((R or {}).get("thresholds") or {}).get("minUpgradeFormatScore")
     key = (lambda r: r.get("movieId")) if app == "radarr" else (lambda r: r.get("episodeId"))
     imp_types = ("downloadFolderImported", 3)
     del_types = ("movieFileDeleted", 6) if app == "radarr" else ("episodeFileDeleted", 5)
@@ -778,6 +829,9 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
             continue
         it = evs[-1].get("movie") or evs[-1].get("series") or {}
         ep = evs[-1].get("episode") or {}
+        pid = it.get("qualityProfileId")
+        gap = gaps.get(pid) if isinstance(pid, int) and pid in gaps else \
+            th_gap if isinstance(th_gap, int) and not isinstance(th_gap, bool) and th_gap > 0 else UPGRADE_GAP_DEFAULT
         name = it.get("title") or f"#{k}"
         if ep:
             name += f" S{ep.get('seasonNumber', 0):02d}E{ep.get('episodeNumber', 0):02d}"
@@ -817,16 +871,24 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
                         row["gained"] = sorted(set(row["formats"]) - set(old_f))[:8]
                         row["lost"] = sorted(set(old_f) - set(row["formats"]))[:8]
             elif scorer:
-                row["score"], row["tier"] = scorer(t)
+                # the new copy as the file it became (its file name and size, as audit scores it): the files-only
+                # formats (Large x264 …) need both, so a bare release name scored it too low (1.1.2, 70)
+                row["score"], row["tier"] = scorer(t, filename=_imported_name(e, t), size=sz)
                 row["by"] = "tool"
                 if ot:
                     # the replaced one was a file on disk: scored with its file name, as every stored file is (the
                     # previous import's release title stands in as an .mkv when the arr kept no delete record)
                     row["old_score"], row["old_tier"] = scorer(
-                        ot, filename=ot if ARR_MEDIA_EXT_RX.search(ot) else ot + ".mkv")
+                        ot, filename=ot if ARR_MEDIA_EXT_RX.search(ot) else ot + ".mkv",
+                        size=osz if old else (chain[-1].get("size") if chain else None))
+            g_sc = grabs.get(str(e.get("downloadId") or "")) if e.get("downloadId") else None
+            if isinstance(g_sc, int) and not isinstance(g_sc, bool):
+                row["grab_score"] = g_sc        # what the arr scored the release when it grabbed it (1.1.2, 70)
             if "old_score" in row:
                 row["change"] = "up" if row["score"] > row["old_score"] else "down" \
                     if row["score"] < row["old_score"] else "same"
+                if row["change"] == "down" and row["old_score"] - row["score"] < gap:
+                    row["small_drop"] = True       # under the upgrade gap: the arr never acts on it (1.1.2, 68)
                 g_new, g_old = _parse_ctx(t).get("group"), _parse_ctx(ot).get("group") if ot else None
                 if row["change"] == "up" and row.get("tier") == row.get("old_tier") and g_new and \
                         (g_new or "").lower() == (g_old or "").lower():
@@ -844,16 +906,22 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
         if len(chain) >= loop_min and any(c.get("change") in ("same", "down", "?") for c in chain[1:]) and \
                 not chain_rising(chain):
             flags.append(f"imported {len(chain)} times in {days:g} days")
-        if any(c.get("change") == "down" for c in chain):
+        # a later import that put it right clears the downgrade (69); a drop under the upgrade gap is no "worse" (68)
+        fixed = chain_fixed(chain)
+        if not fixed and any(c.get("change") == "down" and not c.get("small_drop") for c in chain):
             flags.append("score went down")
-        if any(c["old_codec"] == "x265" and c["codec"] == "x264" and c.get("change") != "up" for c in chain):
+        if not fixed and any(c["old_codec"] == "x265" and c["codec"] == "x264" and c.get("change") != "up"
+                             for c in chain):
             flags.append("x265 replaced by x264")
         rows += chain
         if flags:
             items.append({"instance": n, "key": k, "title": name, "flags": flags, "imports": len(chain),
                           "item": it.get("id"), "year": it.get("year"),
                           "season": None if app == "radarr" else ep.get("seasonNumber"),
-                          "chain": [{x: c.get(x) for x in ("date", "release", "score", "tier", "change", "old", "old_score", "old_tier", "by")}
+                          "chain": [{x: c.get(x) for x in ("date", "release", "score", "tier", "change", "old",
+                                                            "old_score", "old_tier", "by", "grab_score", "small_drop",
+                                                            "old_size")
+                                     if x not in ("grab_score", "small_drop", "old_size") or x in c}
                                     for c in chain]})
     return rows, items
 
@@ -866,6 +934,100 @@ def chain_rising(chain):
         all(isinstance(x, int) and not isinstance(x, bool) for x in sc) and all(b > a for a, b in zip(sc, sc[1:]))
 
 
+_EP_IN_NAME_RX = re.compile(r"(?<![A-Za-z0-9])S(\d{1,3})((?:[ ._-]?E\d{1,4})+)", re.I)
+
+
+def _file_holds_episode(name, season, episode):
+    """does a file name (S03E11, S03E11E12, S03E11-E12) hold this season's episode?"""
+    for m in _EP_IN_NAME_RX.finditer(str(name or "")):
+        if int(m.group(1)) == season and episode in {int(x) for x in re.findall(r"\d+", m.group(2))}:
+            return True
+    return False
+
+
+def flagged_now_scores(model, n, app, items, snap):
+    """R04-3 / F3-05: each flagged title's file as it is on disk now, scored as the audit's file snapshot describes
+    it (file name, group, size, resolution: no arr call), with this tool's formats for its profile, the way every
+    stored file is scored. Sets now_score, now_file and now_at on the items whose file the snapshot holds and whose
+    snapshot is newer than the title's newest import (an older snapshot holds the copy before it). A library that
+    isn't Managed, or no snapshot, sets nothing"""
+    inst = ((snap or {}).get("instances") or {}).get(n) if isinstance(snap, dict) else None
+    files = inst.get("files") if isinstance(inst, dict) else None
+    if not items or not isinstance(files, list) or (model.inst(n) or {}).get("mode") != "tiered":
+        return
+    at = str((snap or {}).get("at") or "")
+    snap_t = _when_aware(at)
+    if snap_t is None:
+        return
+    b = Builder(model, n)
+    R = b.build()
+    cfs = prepare_cfs(R["cfs"].values())
+    by_item = collections.defaultdict(list)
+    for f in files:
+        if isinstance(f, dict) and f.get("item") is not None:
+            by_item[f.get("item")].append(f)
+    for it in items:
+        chain = [c for c in it.get("chain") or [] if isinstance(c, dict)]
+        last_t = _when_aware(chain[-1].get("date")) if chain else None
+        if last_t is None or snap_t <= last_t:
+            continue                     # the snapshot is from before the newest import: not the file now
+        fs = by_item.get(it.get("item")) or []
+        if app != "radarr":
+            m = re.search(r" S(\d+)E(\d+)$", str(it.get("title") or ""))
+            if not m:
+                continue
+            fs = [f for f in fs if _int_or(f.get("season")) == int(m.group(1)) and
+                  _file_holds_episode(stored_file_name(f) or f.get("name"), int(m.group(1)), int(m.group(2)))]
+        if len(fs) != 1 or not isinstance(fs[0].get("size"), (int, float)) or isinstance(fs[0].get("size"), bool):
+            continue                     # none, or not one file: no guess
+        f = fs[0]
+        res = f.get("res") if isinstance(f.get("res"), int) and not isinstance(f.get("res"), bool) else 1080
+        names = evaluate(cfs, str(f.get("name") or ""), app, filename=stored_file_name(f),
+                         group=str(f.get("group") or ""), size_gib=f["size"] / 1024 ** 3, release_type=1,
+                         resolution=res or 1080)
+        it["now_score"] = _whatif_score(b, R, names, str(f.get("profile") or ""))
+        it["now_file"] = os.path.basename(str(stored_file_name(f) or f.get("name") or ""))[:300]
+        it["now_at"] = at[:40]
+        flagged_old_now_score(b, R, cfs, app, chain, res or 1080, str(f.get("profile") or ""))
+
+
+_RES_TAG_RX = re.compile(r"\b(?:2160|1080|720|576|480)p\b", re.I)
+
+
+def flagged_old_now_score(b, R, cfs, app, chain, res, profile):
+    """R2-E (S07-02): the copy the flagged import replaced, scored by the same rules, formats and profile as the file
+    now (its name as a file, .mkv when it has no extension, and its size when the arr kept it), so the page compares
+    one scorer with itself. Sets old_now_score on the chain entry the page picks (the newest import that scored
+    lower, else the newest); a chain entry with no replaced name gets none"""
+    down = [c for c in chain if c.get("change") == "down"]
+    c = (down or chain or [None])[-1]
+    old = os.path.basename(str((c or {}).get("old") or ""))
+    if not old:
+        return
+    over = {"release_type": 1}
+    osz = c.get("old_size")
+    if isinstance(osz, (int, float)) and not isinstance(osz, bool) and osz > 0:
+        over["size_gib"] = osz / 1024 ** 3
+    if not _RES_TAG_RX.search(old):
+        over["resolution"] = res          # a name with no resolution tag: the title's file now stands in
+    names = evaluate(cfs, old, app, filename=old if ARR_MEDIA_EXT_RX.search(old) else old + ".mkv", **over)
+    c["old_now_score"] = _whatif_score(b, R, names, profile)
+
+
+def _when_aware(v):
+    """an ISO time as an aware datetime (a naive one is local, as now() writes it), None when it isn't one"""
+    try:
+        t = datetime.datetime.fromisoformat(str(v or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.astimezone()
+
+
+def _int_or(v, d=-1):
+    """v as an int when it is one (never a bool), else d"""
+    return v if isinstance(v, int) and not isinstance(v, bool) else d
+
+
 UPGRADE_RECENT_KEEP = 50      # the newest imports the upgrade report keeps per library (the page's Latest imports)
 
 
@@ -874,10 +1036,21 @@ def cmd_upgrade_report(model, args):
     clients = connect(model, args.only)
     out = {"at": now().isoformat(timespec="seconds"), "days": args.days, "instances": {}}
     problems = 0
+    snap = False                          # the audit's file snapshot, read once when a library has flagged titles
     for n, (cli, app, ver) in clients.items():
         if model.inst(n) is None:
             continue
         rows, items = upgrade_ledger(model, n, cli, app, args.days, args.loop_min)
+        if items:
+            if snap is False:
+                try:
+                    snap = read_snapshot(model.state_dir, "snapshot-files.json.gz")
+                except SNAPSHOT_READ_ERRORS:
+                    snap = None
+            try:
+                flagged_now_scores(model, n, app, items, snap)
+            except Exception as e:           # noqa: BLE001  the file-now score is a side note: never stops the report
+                print(f"  (the files now could not be scored: {redact(str(e))[:80]})")
         cnt = collections.Counter(r["change"] for r in rows)
         moves = collections.Counter(f"{r['old_tier']} -> {r['tier']}" for r in rows if r.get("old_tier"))
         gain = sum(r["score"] - r["old_score"] for r in rows if "old_score" in r)
@@ -1070,7 +1243,15 @@ ISO639_2 = {"English": {"eng"}, "Japanese": {"jpn"}, "French": {"fre", "fra"}, "
             "Urdu": {"urd"}, "Kannada": {"kan"}, "Marathi": {"mar"}, "Punjabi": {"pan"}, "Slovak": {"slo", "slk"},
             "Slovenian": {"slv"}, "Georgian": {"geo", "kat"}, "Albanian": {"alb", "sqi"}, "Bosnian": {"bos"},
             "Macedonian": {"mac", "mkd"}}
-UNKNOWN_LANG = {"", "und", "unk", "mis", "zxx", "mul", "qaa"}
+class _FoldedCodes(frozenset):
+    """a set of language codes that matches a code in any case, spaces trimmed ("ANY", " Und")"""
+
+    def __contains__(self, x):
+        return frozenset.__contains__(self, str(x if x is not None else "").strip().lower())
+
+
+# codes that name no language: a track tagged "any" is no language either (R04-7: "audio is any" was flagged)
+UNKNOWN_LANG = _FoldedCodes({"", "und", "unk", "mis", "zxx", "mul", "qaa", "any"})
 # two-letter codes (ISO 639-1) for the same languages: some files tag their audio "en" or "en-GB"
 ISO639_1 = {"English": "en", "Japanese": "ja", "French": "fr", "Korean": "ko", "Chinese": "zh", "Cantonese": "zh",
             "Mandarin": "zh", "Spanish": "es", "Italian": "it", "German": "de", "Russian": "ru", "Hindi": "hi",

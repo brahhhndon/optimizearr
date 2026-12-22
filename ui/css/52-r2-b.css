@@ -1,0 +1,9 @@
+/** Optimizearr's stylesheet, part 52: round 2 batch B (Wanted, the title page and Find). Every rule here works with
+    script off too. */
+/** S08-01: a library's read shown with the read that failed since it: one quiet line, its library named first */
+p.wfail{margin:.15rem 0;font-size:13px}
+p.wfail b{color:var(--hi);font-weight:600}
+/** S01-5: a show's one Wanted row names its episodes and days; the days never break inside the span */
+tr.grp td:nth-child(2) time{white-space:nowrap}
+/** S09-09, S12-O8: Find's Why no upgrade? sits on the title's own line, after it */
+.tw .fwhy{font-size:13px;white-space:nowrap}

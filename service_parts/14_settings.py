@@ -54,9 +54,15 @@ def render_ignored_downloads(v):
     """Settings → Rules: the one Ignored downloads list (a plain save: it only makes the tool do less)"""
     ig = v.get("ignored") if isinstance(v.get("ignored"), dict) else {}
     n = sum(len(x) for x in ig.values())
-    return ("<section id=ignored-downloads><h2>Ignored downloads" + (f" <span class='pill p-mut'>{n}</span>" if n else "")
-            + "</h2><p>Downloads nothing here acts on: queue cleaning never removes them, and the torrent buttons and "
-            "the torrent jobs (tags, categories, mover and space pause) leave them out.</p>"
+    # live review (system-21): a summary card with Edit, as the Rules cards above it (its list folds away)
+    pill = (f"<span class='pill p-ok'>{plural(n, 'download')} left alone</span>" if n else
+            "<span class='pill p-mut'>None</span>")
+    open_ = " open" if v_open_card() == "ignored_downloads" else ""
+    return ("<section id=ignored-downloads><h2>Ignored downloads</h2><div class='igrid rgrid'>"
+            f"<details class=icard id=int-ignored_downloads{open_}><summary><span class=iname>Ignored downloads</span>"
+            f"{pill}<span class='btn small iact'>Edit</span>{ICARD_CLOSE}<span class=iwhat>Downloads nothing here acts "
+            "on: queue cleaning never removes them, and the torrent buttons and the torrent jobs (tags, categories, "
+            "mover and space pause) leave them out.</span></summary>"
             "<form method=post action='/settings/config'><input type=hidden name=section value=ignored_downloads>"
             "<label>Downloads to leave alone, one a line<br><textarea name=ignored rows=5 cols=50 spellcheck=false "
             "autocomplete=off>" + _e(ignored_text(ig)) + "</textarea>"
@@ -68,7 +74,8 @@ def render_ignored_downloads(v):
             "host name, its subdomains too) or client (Radarr/Sonarr's download client name, or qbit, transmission, deluge, "
             "rtorrent). Case doesn't matter. Each feature's own exceptions (private trackers, protected libraries, "
             "queue cleaning's ignore lists) still apply as well.</p></details>"
-            + _pw_field() + "<div class=saverow><button>Save ignored downloads…</button></div></form></section>")
+            + _pw_field() + "<div class=saverow><button>Save ignored downloads…</button></div></form></details></div>"
+            "</section>")
 
 
 # ================================================================= Settings → General: Report only
@@ -249,9 +256,11 @@ RULE_SWITCH_WORDS = {
         "off: nothing is picked and nothing is changed in a media server."),
     "sub_audit.low_score_real_groups": (
         "on: on To fix → Dubbed and Foreign-language titles with no subtitle, a file with a real release group gets "
-        "Let the upgrade search replace…, each press behind its own red confirm that lists every file.",
-        "off: those rows offer Interactive Search and Search subtitles only. Their Let the upgrade search replace… "
-        "button explains how to turn this on and changes nothing."),
+        "Let the upgrade search replace…, and on Audio language one whose language you want is in it but not first "
+        "gets Let the upgrade search find a copy with it first…, each press behind its own red confirm that lists "
+        "every file.",
+        "off: those rows offer Interactive Search and Search subtitles only (Audio language's, the media server "
+        "setting). Their button explains how to turn this on and changes nothing."),
     "quarantine.cleanup_enabled": (
         "on: Storage → Quarantine offers Empty expired… for dated folders past the wait, each press behind its own red "
         "confirm.",
@@ -669,6 +678,10 @@ def render_torrent_jobs(v):
                              "schedule (share.cfg)."))
             + "</label>" + _pw_field() + "<div class=saverow><button>Save mover pause…</button></div></form>")
     switches = torrent_switch_list(sw)
+    mp_on = bool(sw.get("qbit_writes.mover_pause.enabled"))
+    mp_pill = ("<span class='pill p-ok'>On</span>" if mp_on else "<span class='pill p-mut'>Off</span>") + (
+        "" if cmap else " <span class='pill p-find'>no cache map yet</span>")
+    mp_open = " open" if v_open_card() == "mover_pause" or (mp_on and not cmap) else ""
     # V11: one card like Ignored downloads below it (header bar, full-width intro); mover pause's settings form
     # first, then the three switches under their own heading, apart from its Save
     # review 2 (19): short lines, not paragraphs: what each job needs, what mover pause does, and the mover script
@@ -678,12 +691,16 @@ def render_torrent_jobs(v):
                          "Each needs its job on Settings → Schedule.",
                          "Each has its own switch at the bottom of this card. Turning one on asks first."],
                         lead="Jobs that stop, start or recategorize torrents on their own.")
-            + "<h3 id=mover-pause>Mover pause</h3>"
+            # live review (system-21): Mover pause's settings are a summary card with Edit, as the Rules cards
+            + "<div class='igrid rgrid'>" + f"<details class=icard id=mover-pause{mp_open}><summary><span class=iname>"
+            "Mover pause</span>" + mp_pill + f"<span class='btn small iact'>Edit</span>{ICARD_CLOSE}<span class=iwhat>"
+            "Stops the torrents Unraid's mover can't move while they seed, just before it runs, and starts them "
+            "after.</span></summary>"
             + help_list(["Unraid's mover can't move a file a torrent is seeding.",
                          "Mover pause stops those torrents just before the mover runs, and starts them after.",
                          "It follows Unraid's mover schedule, or the Mover's schedule field below."],
                         more=MOVER_SCRIPT_LINES)
-            + lead + form + "<h3 id=torrent-job-switches>On or off</h3>" + switches + "</section>")
+            + lead + form + "</details></div><h3 id=torrent-job-switches>On or off</h3>" + switches + "</section>")
 
 
 def torrent_switch_list(sw, auth=True):
@@ -848,21 +865,26 @@ def rule_switch_confirm_text(sw, want, cfg):
         if want != "on":
             return ("<h2>Turn the low score for dubbed and unsubtitled files off?</h2>" + confirm_lines(
                 does="To fix's Dubbed and Foreign-language rows stop offering Let the upgrade search replace… for "
-                     "files with a real release group.",
+                     "files with a real release group, and Audio language's “just not first” rows stop "
+                     "offering Let the upgrade search find a copy with it first…",
                 keeps="Files already given the low score keep it until a new copy replaces them or you undo that run "
                       "(Activity log → Undo).",
                 undo="turn it on again here at any time.", detail=CONFIG_SAVED_DETAIL))
         return ("<h2>Turn the low score for dubbed and unsubtitled files on?</h2><p>On To fix → Dubbed and "
                 "Foreign-language titles with no subtitle in your language, a file with a real release group then "
                 "gets <b>Let the upgrade search replace…</b>: it gives the file the low-scoring label, so the upgrade "
-                "search downloads a new copy that replaces it. Nothing changes by turning this on.</p>" + confirm_lines(
+                "search downloads a new copy that replaces it. On To fix → Audio language, a file with a real release "
+                "group whose language you want is in it, just not first, gets <b>Let the upgrade search find a copy "
+                "with it first…</b> the same way: a whole new download, to get that language first. Nothing changes "
+                "by turning this on.</p>" + confirm_lines(
                     does="Each press lists every file (at most " + str(REALLOW_MAX) + "), with what Radarr/Sonarr's history "
                          "says about the release it came from, and asks on its own red confirm.",
                     keeps="Read only and add-on libraries are refused. It never runs on a schedule, from Run now, a "
                           "webhook or Keep it fixed. Nothing is deleted when you press it: Radarr/Sonarr replaces each file "
                           "only when a better copy is imported.",
                     risk="The new copy is picked by rank: it can be the same release again (To fix → Replaced with worse, or back "
-                         "and forth shows that) or, for a title with no subtitle, another copy without one.",
+                         "and forth shows that), for a title with no subtitle another copy without one, or for a "
+                         "language not first another copy with it second.",
                     undo="turn it off here at any time. Each press has Undo this run… on Activity log → Undo.",
                     detail="<code>sub_audit.low_score_real_groups</code>. " + CONFIG_SAVED_DETAIL))
     if sw == "quarantine.cleanup_enabled":
@@ -1202,16 +1224,56 @@ def stale_report_html(job, at):
             "acting on a row.</p>")
 
 
-def snapshot_row(x):
+def snapshot_row(x, feeds=None):
     """a Media snapshot row: the counts right-aligned with thousands separators, the remembered count marked when it
-    differs from the items now (1.0.8)"""
+    differs from the items now (1.0.8). Live review (system-16): the mark is gray, not amber, with what it means on
+    hover (snapshot_diff_note says it under the table): a difference needs nothing. feeds: {section title: [library]}
+    (the last date fix run's sections), for a "fed by" cell; None leaves the column out"""
     seen, rem = _int(x.get("seen")), _int(x.get("remembered"))
     diff = seen != rem
-    return (f"<tr{' class=snapdiff' if diff else ''}><td>{_e(x['title'])}</td><td>{_e(x['type'])}</td>"
+    n = abs(seen - rem)
+    tip = (f"{n:,} remembered dates for items no longer here: kept in case they come back, nothing to do" if rem > seen
+           else f"{n:,} items added since the snapshot: the next snapshot remembers them, nothing to do")
+    fed = ""
+    if feeds is not None:
+        libs = feeds.get(str(x.get("title"))) or []
+        fed = f"<td>{_e(', '.join(libs))}</td>" if libs else "<td class=mut>-</td>"
+    return (f"<tr{' class=snapdiff' if diff else ''}><td>{_e(x['title'])}</td><td>{_e(x['type'])}</td>{fed}"
             f"<td class=num>{seen:,}</td><td class=num>{rem:,}"
-            + (f" <span class='pill p-warn' title='{abs(seen - rem):,} {'fewer' if rem < seen else 'more'} dates "
-               f"remembered than items now'>{'-' if rem < seen else '+'}{abs(seen - rem):,}</span>" if diff else "")
+            + (f" <span class='pill p-mut' title='{_e(tip)}'>{'-' if rem < seen else '+'}{n:,}</span>" if diff else "")
             + "</td></tr>")
+
+
+def snapshot_diff_note(sections):
+    """the line under a snapshot table whose counts differ (live review, system-16): what + and - mean, so a
+    "+478" doesn't read as an alarm; "" when every count agrees"""
+    xs = [x for x in sections or [] if isinstance(x, dict)]
+    more = any(_int(x.get("remembered")) > _int(x.get("seen")) for x in xs)
+    fewer = any(_int(x.get("remembered")) < _int(x.get("seen")) for x in xs)
+    if not (more or fewer):
+        return ""
+    bits = (["+N: dates kept for items no longer there, in case they come back."] if more else []) + (
+        ["-N: items added since the snapshot; the next one remembers them."] if fewer else [])
+    return "<p class=mut>" + _e(" ".join(bits)) + " Neither needs anything from you.</p>"
+
+
+def snapshot_feeds(lr):
+    """{section title: [libraries]} from the last date fix run's sections (lr["sections"]), or None without them"""
+    secs = (lr or {}).get("sections") if isinstance(lr, dict) else None
+    if not isinstance(secs, list) or not secs:
+        return None
+    return {str(x.get("title")): [str(i) for i in x.get("instances") or [] if isinstance(i, str)]
+            for x in secs if isinstance(x, dict)}
+
+
+def date_fix_count_words(lr):
+    """the last date fix run's count, said once (live review, system-16): "0 changed, 88 skipped (Plex kept its
+    date)" rather than "0 items" beside a table of 88 skipped"""
+    n = len(lr.get("rows") or [])
+    sk = sum(_int(v) for v in (lr.get("skipped") or {}).values()) if isinstance(lr.get("skipped"), dict) else 0
+    if not sk:
+        return f"<b>{n}</b> {'item' if n == 1 else 'items'}"
+    return f"<b>{n}</b> changed, <b>{sk:,}</b> skipped <span class=mut>(why: below)</span>"
 
 
 def snapshot_stale_html(n, j, app):
@@ -1449,7 +1511,7 @@ def render_media(d, note="", err=""):
                    "<th class=num>items now</th><th class=num>remembered</th></tr>")
         for x in sn.get("sections") or []:
             out.append(snapshot_row(x))
-        out.append("</table>")
+        out.append("</table>" + snapshot_diff_note(sn.get("sections")))
         if cls:
             out.append(snapshot_stale_html("media-snapshot", jobs.get("media-snapshot") or {}, kind))
     elif d.get("sections_set") is False:
@@ -1467,7 +1529,7 @@ def render_media(d, note="", err=""):
         out.append(f"<p>{mode} {_e((lr.get('at') or '')[:16].replace('T', ' '))} "
                    f"<span class=mut>({_e(rel_time(lr.get('at'), now))})</span> · looked back "
                    f"{_e(plural(lr['days'], 'day') if lr.get('days') is not None else '? days')} · "
-                   f"<b>{len(lr['rows'])}</b> {'item' if len(lr['rows']) == 1 else 'items'}</p>")
+                   f"{date_fix_count_words(lr)}</p>")
         if lr.get("error"):
             out.append(f"<div class='bad errbox'>{error_fix_html(lr['error'], kind)}</div>")
         if lr["rows"]:
@@ -1607,6 +1669,8 @@ def render_plex(d, cmd=None, note="", err=""):
     jobs_html = "".join(out[jobs_at:])
     del out[jobs_at:]
     sn = d.get("snapshot")
+    # live review (system-16): which libraries feed each section is a column of the snapshot table, not a second list
+    feeds = snapshot_feeds(d.get("last_run")) if sn else None
     mark = len(out)
     out.append("<section><h2>Snapshot</h2>")
     if sn:
@@ -1615,10 +1679,11 @@ def render_plex(d, cmd=None, note="", err=""):
         out.append(f"<p>Taken {_e((sn.get('at') or '')[:16].replace('T', ' '))} "
                    f"<span class='mut {cls}'>({_e(rel_time(sn.get('at'), now) or 'unknown age')})</span>: "
                    f"<b>{_int(sn.get('items')):,}</b> dates remembered</p><table class=snapt><tr><th>section</th><th>type</th>"
-                   "<th class=num>items now</th><th class=num>remembered</th></tr>")
+                   + ("<th>fed by</th>" if feeds is not None else "")
+                   + "<th class=num>items now</th><th class=num>remembered</th></tr>")
         for x in sn.get("sections") or []:
-            out.append(snapshot_row(x))
-        out.append("</table>")
+            out.append(snapshot_row(x, feeds))
+        out.append("</table>" + snapshot_diff_note(sn.get("sections")))
         if cls:
             out.append(snapshot_stale_html("plex-snapshot", jobs.get("plex-snapshot") or {}, "plex"))
     elif d.get("sections_set") is False:
@@ -1636,8 +1701,8 @@ def render_plex(d, cmd=None, note="", err=""):
         out.append(f"<p>{mode} {_e((lr.get('at') or '')[:16].replace('T', ' '))} "
                    f"<span class=mut>({_e(rel_time(lr.get('at'), now))})</span> · looked back "
                    f"{_e(plural(lr['days'], 'day') if lr.get('days') is not None else '? days')} · "
-                   f"<b>{len(lr['rows'])}</b> {'item' if len(lr['rows']) == 1 else 'items'}</p>")
-        if lr.get("sections"):
+                   f"{date_fix_count_words(lr)}</p>")
+        if lr.get("sections") and feeds is None:
             out.append(media_section_map_html(lr["sections"]))
         if lr.get("error"):
             out.append(f"<div class='bad errbox'>{error_fix_html(lr['error'], 'plex')}</div>")
@@ -2180,30 +2245,32 @@ def render_webhooks(hooks, auth):
         return "".join(out)
     # 7.F12: the column says whether its secret URL is made (the URL itself is shown once, when it is made)
     out.append("<table><tr><th>Source</th><th>Secret URL</th><th>Last call</th><th class=num>Calls</th><th><span class=sr>Actions</span></th></tr>")
+    # live review (system-19): a source whose app isn't set up has no row (it can't be made yet): one line under the
+    # table names each, with the step that comes first as a link
+    later = []
     for h in hooks or []:
-        if h["set"]:
-            state = f"<span class=ok>made</span> <span class=mut>({when_text(h.get('created'))})</span>"
-            acts = (post_form(WEBHOOK_POST, {"source": h["source"], "action": "rotate"}, "Rotate…") +
-                    post_form(WEBHOOK_POST, {"source": h["source"], "action": "remove"}, "Remove…", "del"))
-        elif h.get("ready", True):
-            state = "<span class=mut>not made yet</span>"
-            acts = post_form(WEBHOOK_POST, {"source": h["source"], "action": "create"}, "Create")
-        else:
-            state = "<span class=mut>not made yet</span>"
-            # Radarr and Sonarr are libraries (Settings → Libraries); the rest are Integrations cards, opened
+        if not h["set"] and not h.get("ready", True):
             src = h["source"]
             href = "/settings?tab=libraries" if src in ("radarr", "sonarr") else \
                 f"/settings?tab=integrations&open={src}#int-{src}"
             # C22 (1.0.8): no Create that looks like the live ones: the step that comes first, as a link
-            acts = (f"<span class='mut whneed'>Create needs {_e(h['label'])} first: <a class=nw href='{_e(href)}'>"
-                    f"Set up {_e(h['label'])} →</a></span>")
+            later.append(f"<a class='whneed nw' href='{_e(href)}'>Set up {_e(h['label'])} →</a>")
+            continue
+        if h["set"]:
+            state = f"<span class=ok>made</span> <span class=mut>({when_text(h.get('created'))})</span>"
+            acts = (post_form(WEBHOOK_POST, {"source": h["source"], "action": "rotate"}, "Rotate…") +
+                    post_form(WEBHOOK_POST, {"source": h["source"], "action": "remove"}, "Remove…", "del"))
+        else:
+            state = "<span class=mut>not made yet</span>"
+            acts = post_form(WEBHOOK_POST, {"source": h["source"], "action": "create"}, "Create")
         ev = str(h.get("event") or "")
         last = (f"<span class=when>{_when(h['last'])}</span>" +
                 (f" <span class=mut title='{_e(ev)}'>({_e(WEBHOOK_EVENT_NOUNS.get(ev, ev.lower()))})</span>" if ev
                  else "") if h.get("last") else "<span class=mut>never</span>")
         out.append(f"<tr><td>{_e(h['label'])}</td><td>{state}</td><td>{last}</td><td class=num>"
                    f"{_int(h.get('count')):,}</td><td><div class=acts>{acts}</div></td></tr>")
-    out.append("</table><p class=mut>Rotate makes a new URL and the old one stops working at once. Recent calls "
+    out.append("</table>" + (f"<p class=mut>These can send one once they are set up: {' · '.join(later)}</p>"
+                             if later else "") + "<p class=mut>Rotate makes a new URL and the old one stops working at once. Recent calls "
                "are on <a href='/activity?kind=webhook'>Activity</a>. Where to paste the URL in each app shows when you "
                "make it.</p></section>")
     return "".join(out)
@@ -2323,6 +2390,10 @@ FLASH_FIXES.update({f"reload_{k}": (f"/settings?tab={k}", "Reload this tab")
                     for k, _ in SETTINGS_TABS})
 
 
+# live review (system-21): the Rules tab's own cards a link may open (?open=), beside the Integrations ones
+RULES_PAGE_CARDS = ("mover_pause", "ignored_downloads")
+
+
 def settings_form_back(f, tab):
     """where a Settings form came from, as a same-origin address built from fixed names only (3.3, 3.F7, 3.13): its
     card open (an Integrations or Rules card, a writer switch's card, Leaving Soon's libraries), the Remove… row of a
@@ -2332,7 +2403,9 @@ def settings_form_back(f, tab):
     base = f"/settings?tab={tab}"          # always named: the card links below add &open=..., which needs a ?
     sec, blk = f.get("section"), f.get("block")
     if sec == "mover_pause":
-        return f"{base}#mover-pause"
+        return f"{base}&open=mover_pause#mover-pause"
+    if sec == "ignored_downloads":
+        return f"{base}&open=ignored_downloads#ignored-downloads"
     if sec == "cloudflare":
         return f"{base}#cloudflare"
     if sec == "writer_switch" and f.get("switch") == "leaving_soon.enabled" and f.get("from") == "leaving-soon":
@@ -2372,6 +2445,16 @@ def _sched_when_words(spec):
     return f"{'every ' + wd.title() if wd else 'daily'} at {spec.get('at') or '04:00'}"
 
 
+# the upgrade search's pace fields on Schedule, in the order its row shows them, and their names in a saved message
+SCHED_PACE_FIELDS = (("max_searches_per_day", "searches a day"), ("batch", "titles a batch"),
+                    ("pause", "pause between batches (s)"), ("quiet_hours", "quiet hours"))
+
+
+def _pace_val(v):
+    """a pace value in a saved message: "default" when unset"""
+    return "default" if v in (None, "") else str(v)[:40]
+
+
 def schedule_saved_words(before, after, cap=4):
     """5.F3: what a Schedule save changed, in a few words per job ("Format and profile backup: on", "Apps check: every
     12 hours", "upgrade search: pace"); [] when nothing (or it can't be told)"""
@@ -2394,11 +2477,22 @@ def schedule_saved_words(before, after, cap=4):
             bits.append(_sched_when_words(y))
         if bool(x.get("apply")) != bool(y.get("apply")):
             bits.append("changes things" if y.get("apply") else "only reports")
-        out.append(f"{name}: {', '.join(bits) or 'changed'}")
+        if x.get("timeout_min") != y.get("timeout_min"):
+            bits.append(f"time limit {y['timeout_min']} min" if y.get("timeout_min") else "time limit: default")
+        # 1.1.2 (R12-01): a job whose settings only differ in how they are written (a default filled in) is not
+        # named: only the jobs that changed, each with the field
+        if bits:
+            out.append(f"{name}: {', '.join(bits)}")
     sa = (before or {}).get("sweep") if isinstance((before or {}).get("sweep"), dict) else {}
     sb = (after or {}).get("sweep") if isinstance((after or {}).get("sweep"), dict) else {}
-    if any(sa.get(k) != sb.get(k) for k in ("quiet_hours", "batch", "pause", "max_searches_per_day")):
-        out.append("upgrade search: quiet hours or pace")
+    # 1.1.2 (R12-02): the pace field by name, before → after ("searches a day 30 → 40")
+    for k, w in SCHED_PACE_FIELDS:
+        if sa.get(k) != sb.get(k):
+            out.append(f"Upgrade search: {w} {_pace_val(sa.get(k))} → {_pace_val(sb.get(k))}")
+    if arrtool.sweep_priority(sa) != arrtool.sweep_priority(sb):
+        pb = arrtool.sweep_priority(sb)
+        out.append("upgrade search: searched first " + (", ".join(sorted(pb, key=lambda k: (-pb[k], k))) if pb
+                                                         else "none (every library takes turns)"))
     if (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True):
         out.append("upgrade search: skip titles a search can't fix " + ("on" if sb.get("skip_file_only") is True
                                                                        else "off"))
@@ -2422,9 +2516,19 @@ def schedule_changed_job(before, after):
     sa = (before or {}).get("sweep") if isinstance((before or {}).get("sweep"), dict) else {}
     sb = (after or {}).get("sweep") if isinstance((after or {}).get("sweep"), dict) else {}
     if any(sweep_lane_now(sa, L) != sweep_lane_now(sb, L) for L in SWEEP_FIX_LANES) or \
-            (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True):
+            (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True) or \
+            any(sa.get(k) != sb.get(k) for k, _w in SCHED_PACE_FIELDS):
         return "sweep"                     # 1.0.5: a fix lane's field is on the upgrade search's row (and 1.0.10's tick)
-    return next((n for n in ["sweep"] + list(JOB_ORDER) if a.get(n) != b.get(n)), None)
+    # 1.1.2 (R12-01): the first job schedule_saved_words names, not one whose dict only reads differently
+    return next((n for n in ["sweep"] + list(JOB_ORDER) if a.get(n) != b.get(n) and _job_changed(n, a.get(n) or {},
+                                                                                         b.get(n) or {})), None)
+
+
+def _job_changed(n, x, y):
+    """the fields schedule_saved_words names differ for job n (on or off, timing, apply, time limit)"""
+    on = (lambda s_: s_.get("enabled") is True) if n == "sweep" else (lambda s_: s_.get("enabled") is not False)
+    return (on(x) != on(y) or (n != "sweep" and any(x.get(k) != y.get(k) for k in TIMING_KEYS))
+            or bool(x.get("apply")) != bool(y.get("apply")) or x.get("timeout_min") != y.get("timeout_min"))
 
 
 def card_next_step(block, cfg, key_rows=()):
@@ -2793,6 +2897,10 @@ def settings_view(svc):
             "staged": bool(svc.pending_edits()), "staged_n": len(svc.pending_edits() or []),
             "verify_ok": svc.verify_ok() if hasattr(svc, "verify_ok") else True,
             "sweep": cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {},
+            # 1.1.2: the libraries Schedule's "searched first" may pick (sweep.library_priority)
+            "sweep_libs": sweep_first_libraries(cfg),
+            # 1.1.2 (owner's decision 2026-12-21): the Schedule form carries the fingerprint of what it was drawn from
+            "sched_seen": schedule_seen(cfg),
             "cloudflare": cfg.get("cloudflare") if isinstance(cfg.get("cloudflare"), dict) else {},
             "storage": cfg.get("storage"),
             "quarantine": arrtool.quarantine_conf(cfg),
@@ -2805,6 +2913,7 @@ def settings_view(svc):
             "host": (cfg.get("connection") or {}).get("host") or "", "seeded": bool(cfg.get("_seeded_by")),
             "appdata": (cfg.get("connection") or {}).get("appdata") or "",
             "host_guards": host_guard_conf(cfg), "guard_state": settings_guard_state(svc),
+            "sweep_waits": settings_sweep_waits(svc),
             "key_rows": svc.key_rows() if hasattr(svc, "key_rows") else [],
             "client_checks": client_checks(svc),
             "preview": _safe_preview(svc), "live_profiles": live, "target_saved": targets,
@@ -2853,6 +2962,21 @@ def settings_guard_state(svc):
         return {g["guard"]: g for g in rows or [] if isinstance(g, dict) and g.get("guard") in HOST_GUARD_ROWS}
     except Exception:                    # noqa: BLE001  the field still shows; "not read yet"
         return {}
+
+
+def settings_sweep_waits(svc):
+    """1.1.2 live review (system-1): the checks the upgrade search waits on now, whole, as Status' tile, Setup and
+    Upgrade search name them (sweep_wait_list over the same cached readings): [] when none, or it is off"""
+    try:
+        sw = dict(getattr(svc, "sweep", None) or {})
+        if not sw.get("enabled") or sweep_report_only_now(sw):
+            return []
+        got = svc.guards() if hasattr(svc, "guards") else None
+        rows = got[0] if isinstance(got, tuple) else got
+        return [t for _k, t, _s in sweep_wait_list({"sweep": {"state": sw.get("state"), "reason": sw.get("reason")},
+                                                     "guards": rows or []})]
+    except Exception:                    # noqa: BLE001  the form still shows
+        return []
 
 
 # each media server's date fix jobs: (snapshot, date fix, libraries check), and the page that shows their runs
@@ -3516,6 +3640,25 @@ START_JOBS_BANNER = (
     "name=section value=start_jobs><button class=pri>Start the jobs</button></form></section>")
 
 
+def sched_tally_html(t):
+    """live re-check system-3: Settings → Schedule's total, in Tasks' own numbers ("34 jobs on of 46"), and what the
+    folds below hold besides (the upgrade search, a ticked job that waits for an app), so adding up the folds' "N of K"
+    and reading Tasks never give two answers"""
+    if not isinstance(t, dict) or not t.get("jobs"):
+        return ""
+    extra = []
+    if t.get("sweep") is not None:
+        extra.append(f"the upgrade search ({'on' if t['sweep'] else 'off'}, with its own card on Tasks)")
+    if t.get("wait"):
+        extra.append(f"{plural(t['wait'], 'ticked job')} that {'waits' if t['wait'] == 1 else 'wait'} for an app "
+                     "you haven't set up (Tasks counts it as off)" if t["wait"] == 1 else
+                     f"{plural(t['wait'], 'ticked job')} that wait for an app you haven't set up (Tasks counts them "
+                     "as off)")
+    return (f"<p class='mut schtally'><b>{_int(t['on']):,} of "
+            f"{plural(t['jobs'], 'job')} on</b>, as <a href='/system/tasks'>Tasks</a> counts them"
+            + (". The groups below also count " + " and ".join(extra) if extra else "") + ".</p>")
+
+
 # Settings → Schedule's folds, in order: the daily checks first, the jobs that change things together, and the ones
 # waiting on an app at the end. Every fold starts closed; a link to one job (schedule_url, open=) opens its group
 SCHEDULE_WRITERS_GROUP = "Writers: they change things"
@@ -3618,7 +3761,7 @@ def form_config_paths(form):
     sec, blk = got.get("section", ""), got.get("block", "")
     if sec == "schedule":
         return ["service.jobs", "sweep.quiet_hours", "sweep.batch", "sweep.pause", "sweep.max_searches_per_day",
-                "sweep.skip_file_only"]
+                "sweep.skip_file_only", "sweep.library_priority"]
     if sec in ("sweep_on", "job_on"):
         return ["service.jobs"]
     if sec == "quarantine_on":
@@ -3828,15 +3971,24 @@ def _render_config_tab(tab, v, auth):
         out.append(render_cloudflare_card(v))   # 1.0.7: shown with a solver found, or the cache on
         return "".join(out)
     if tab == "rules":
+        # live review (system-21): every section of the tab in one row of chips, as General has
+        out.append(section_index([("#int-queue_clean", "Queue cleaning", None, False, False),
+                                  ("#int-leaving_soon", "Leaving Soon", None, False, False),
+                                  ("#int-quarantine", "Files and checks", None, False, False),
+                                  ("#int-keep_fixed", "Keep it fixed", None, False, False),
+                                  ("#int-torrent_jobs", "Torrent jobs", None, False, False),
+                                  ("#ignored-downloads", "Ignored downloads", None, False, False)]))
         out.append(render_integration_forms(v, rules=True))
         out.append(render_torrent_jobs(v))      # 1.0.7: mover pause and the torrent jobs' switches
         out.append(render_ignored_downloads(v))
         return "".join(out)
     if tab == "schedule":
         # C28 (1.0.8): the words Help explains link to it (dotted, not blue)
+        # live review (system-22): the one place these rules are said (the tab's lead is one line)
         note = (f"<p class=mut>Turning on a job under {gloss_link('Writers', 'writers')}, or a tick marked <span "
-                "class='pill p-warn'>changes things</span>, asks first on a red confirm page. Turning one off "
-                "doesn't. Checks that only read report " + gloss_link("findings", "findings") + ".</p>")
+                "class='pill p-warn'>changes things</span> (Queue cleaning, the torrent jobs under Downloads), asks "
+                "first on a red confirm page. Turning one off doesn't. Checks that only read report "
+                + gloss_link("findings", "findings") + ".</p>")
         jobs = v.get("jobs") or {}
         days = "".join(f"<option value={d}>{d.title()}</option>" for d in WEEKDAYS)
         rows = {}
@@ -3849,6 +4001,7 @@ def _render_config_tab(tab, v, auth):
         runs = v.get("job_runs") if isinstance(v.get("job_runs"), dict) else {}
         rec_off = {}                               # 5.F2: group -> recommended jobs that are off
         offs = {}                                  # C18 (1.0.8): group -> every job in it that is off
+        tally = {"jobs": 0, "on": 0, "wait": 0, "sweep": None}       # sched_tally_html: Tasks' own counts
 
         def tv(key, saved):
             """a field's value: what was typed (a refused save) or the saved one"""
@@ -3864,7 +4017,7 @@ def _render_config_tab(tab, v, auth):
             cell = ("<span class=mut>continuous</span>" if n != "sweep" else
                     "<span class=mut>continuous, paced: <a href='#job-sweep-pace'>pace below ↓</a></span>")
             pace_row = ("" if n != "sweep" else
-                        f"<tr id='job-sweep-pace' class=pacerow><td colspan=2>{sweep_pace_cell(v.get('sweep'), typed, v.get('lanes'))}"
+                        f"<tr id='job-sweep-pace' class=pacerow><td colspan=2>{sweep_pace_cell(v.get('sweep'), typed, v.get('lanes'), v.get('sweep_libs'))}"
                         f"{ferr}</td></tr>")
             if n != "sweep":
                 every = "every_hours" in spec
@@ -3997,7 +4150,18 @@ def _render_config_tab(tab, v, auth):
             rv_ = runs.get(n) or {}
             rows[grp + "#ra"] = rows.get(grp + "#ra", 0) + bool(
                 on and not missing and recheck_ok_job(n) and not rv_.get("queued") and not rv_.get("running"))
+            if on and not missing and not (recheck_ok_job(n) and not rv_.get("queued") and not rv_.get("running")):
+                # live review 2026-12-21 (system-3): an on job Run these now leaves out is named beside its count
+                rows.setdefault(grp + "#raout", []).append(
+                    (n, "already queued or running" if rv_.get("queued") or rv_.get("running") else
+                     "not a check: it runs on its schedule or from Tasks"))
             rows[grp + "#wait"] = rows.get(grp + "#wait", 0) + bool(on and missing)
+            if n == "sweep":
+                tally["sweep"] = bool(on)
+            else:
+                tally["jobs"] += 1
+                tally["on"] += bool(on and not missing)
+                tally["wait"] += bool(on and missing)
             # 1.35: a writer that is on but only reports (its remove or write tick off) changes nothing; 3.5: nor
             # does one whose config block isn't set up
             rows[grp + "#writes"] = rows.get(grp + "#writes", 0) + bool(
@@ -4040,7 +4204,9 @@ def _render_config_tab(tab, v, auth):
                     state += " · also off: " + ", ".join(o_names)
             else:
                 if rec:
-                    state += " · all of them recommended" if len(rec) == k else f" · {len(rec)} of them recommended"
+                    # live review (system-22): the recommended ones' state, not just how many there are
+                    state += (" · its recommended job is on" if len(rec) == 1 else
+                              f" · all {len(rec)} recommended jobs are on")
                 if o_names:
                     state += " · off: " + ", ".join(o_names)
             # the one group a link asked for (?open=<job>, checked against the jobs) opens; without such a link, a
@@ -4048,9 +4214,12 @@ def _render_config_tab(tab, v, auth):
             opened = " open" if (f"<tr id='job-{_e(want)}'>" in "".join(rows[grp]) if want else off) else ""
             ra_n = rows.get(grp + "#ra", 0) if grp in SCHEDULE_GROUPS[:-1] else 0
             # its button submits a form of its own after the Save form (forms can't nest): no JavaScript
+            ra_out = rows.get(grp + "#raout") or []
+            out_w = (". Left out: " + " · ".join(f"{job_label(x)[0]} ({w})" for x, w in ra_out[:4])
+                     + (f" and {len(ra_out) - 4} more" if len(ra_out) > 4 else "")) if ra_out else ""
             ra = (f"<div class='btnrow runall'><button class=small form='ra-{SCHEDULE_GROUPS.index(grp)}'>Run these "
                   f"now ({ra_n})</button> <span class=mut>the checks in this group that are on and only read. Nothing "
-                  "here changes anything</span></div>") if ra_n else ""
+                  f"here changes anything{_e(out_w)}</span></div>") if ra_n else ""
             if ra:
                 ra_forms.append(f"<form id='ra-{SCHEDULE_GROUPS.index(grp)}' class=inline method=post "
                                 f"action='/jobs/run'><input type=hidden name=job value='{RUN_ALL_FOLD}"
@@ -4065,9 +4234,12 @@ def _render_config_tab(tab, v, auth):
         # M30 (1.0.6): the page run by the clock says a UTC clock as Notifications does, the amber card with its
         # steps above the schedule, not a gray line inside it
         # L10b (1.0.6): the tab's one card stays a plain card (class=solo: auto_fold leaves it alone)
-        out.append(zone_card() + "<section class=solo id=schedule-card><h2>Schedule</h2>" + note
+        out.append(zone_card(folded=True) + "<section class=solo id=schedule-card><h2>Schedule</h2>" + note
                    + "<form method=post action='/settings/config'>"
-                   "<input type=hidden name=section value=schedule>" + "".join(folds) +
+                   "<input type=hidden name=section value=schedule>"
+                   + (f"<input type=hidden name=sched_seen value='{_e(v['sched_seen'])}'>"
+                      if SCHEDULE_SEEN_RX.match(str(v.get("sched_seen") or "")) else "") + sched_tally_html(tally)
+                   + "".join(folds) +
                    _pw_field() + "<div class=saverow><button>Save schedule…</button></div></form>"
                    + "".join(ra_forms) + "</section>")
     elif tab == "notifications":
@@ -4226,11 +4398,15 @@ def _render_config_tab(tab, v, auth):
                             f"<td class=laddr>{libraries_address_cell(n, u, v.get('static'), (v.get('found_urls') or {}).get(n))}"
                             "</td></tr>")
             # M33 (1.0.6): what every row would repeat, said once over the table
-            legend = [f"<b>{gloss_link('Language guards', 'language-guards')}</b>: {_e(LG_HINT)}"]
-            if not v.get("static"):
-                legend.append("<b>Found</b>: the address each library answered at, at the last Apps check.")
+            # live review (system-17): the legend keeps only what is about some rows (4K, Read only); what Language
+            # guards are folds under More about this, and Found is said on the Address column's hover
+            legend = []
+            # R2 S10-18: the libraries that share every 4K line get one line, not two that both start with their names
+            by_libs = {}
             for w_, libs_ in fourk.items():
-                legend.append(f"<b>{_e(', '.join(libs_))}</b>: {_e(w_)}")
+                by_libs.setdefault(tuple(libs_), []).append(w_)
+            for libs_, ws_ in by_libs.items():
+                legend.append(f"<b>{_e(', '.join(libs_))}</b>: {_e(' '.join(ws_))}")
             ro_rows = [n for n in insts if ((modes.get(n) or {}).get("staged") or
                                             ((modes.get(n) or {}).get("mode"),))[0] == "protect"]
             if ro_rows:
@@ -4238,7 +4414,9 @@ def _render_config_tab(tab, v, auth):
                 legend.append(f"<b>{gloss_link('Read only', 'read-only-and-managed')}</b> rows: the profiles "
                               "listed are scored only once the library is Managed. Pick another type to change them.")
             # C4 (1.0.8): how saving works and what the types do come before the rows they explain, not under them
-            out.append(help_list(
+            # live review (system-17): one line before the rows; the rest of how saving works, per-title copies and
+            # the profile ticks fold under More about this
+            out.append(help_list([],
                            # 5.14: what saves at once and what waits for Apply, said here only
                            [LIBRARIES_SAVE_WORDS,
                             "Per-title copies: a title staged as Keep is never upgraded away from the copy you "
@@ -4247,15 +4425,17 @@ def _render_config_tab(tab, v, auth):
                             "the first time a title moves into it, and scores it with the profile it is a copy of.",
                             "Quality profiles: tick the ones your titles use (\"formats scored\" counts the formats "
                             "that already carry a score in it). Tick boxes appear once the Apps check has read the "
-                            "library. Before that, type the names, separated by commas."],
-                           [("Address: blank uses the one found on this server. " if not v.get("static") else
+                            "library. Before that, type the names, separated by commas.",
+                            ("Address: blank uses the one found on this server. " if not v.get("static") else
                              "Address: where the library answers. ") +
                             "A key saved on Settings → Keys is tied to the address: after changing it, save the key "
                             "again.",
                             "A fresh Radarr or Sonarr has no profile with format scores, so nothing uses the formats "
-                            "until you name the profiles your titles use."],
-                           lead="How saving works:") + MODE_HELP)
-            out.append("<p class='mut fhelp libleg'>" + "<br>".join(legend) + "</p>")
+                            "until you name the profiles your titles use.",
+                            Html(f"<b>{gloss_link('Language guards', 'language-guards')}</b>: {_e(LG_HINT)}")],
+                           lead=LIBRARIES_SAVE_LEAD) + MODE_HELP)
+            if legend:
+                out.append("<p class='mut fhelp libleg'>" + "<br>".join(legend) + "</p>")
             out.append(f"<table class=libs><tr><th>Library</th><th>Type</th><th>Quality profiles to score"
                        f"</th><th>{_e(which.capitalize())}</th></tr>" + "".join(rows) + "</table>")
         if not (v.get("instances") or {}):

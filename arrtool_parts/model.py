@@ -257,7 +257,9 @@ KNOWN_SWEEP_KEYS = {"skip_guards", "batch", "pause", "max_queue", "max_cache_pct
                     # 1.0.10: skip a title the last audit found scored down by a file-only format (off unless set)
                     "skip_file_only",
                     # 1.1.1: the upgrade search's guards, on unless set to false (turning one off is the owner's)
-                    "respect_handpicked", "respect_score_drift", "respect_compact_collections", "respect_blocked"}
+                    "respect_handpicked", "respect_score_drift", "respect_compact_collections", "respect_blocked",
+                    # 1.1.2: which library goes first in each turn of the upgrade search (the order only)
+                    "library_priority"}
 # "cloudflare": Optimizearr's own keys, plus cfcache.Config's (the cookie cache the container runs when proxy is true)
 CLOUDFLARE_KEYS = {"proxy", "url", "timeout", "fail_closed", "solver_url", "port", "cache_ttl_minutes",
                    "validate_cached", "validate_timeout_seconds", "max_concurrent_solves", "failure_threshold",
@@ -565,7 +567,7 @@ class Model:
                 if cfg["mode"] != "tiered":
                     # fail closed, but say what to do (final review 1.0.9 L4): the page reads this line back
                     die(f"config: instance {inst} has ranks of your own (custom_tiers), which only a Managed (tiered) "
-                        f"library can have, not this {cfg['mode']} one: remove them first (Ranks → Organize, Remove… on "
+                        f"library can have, not this {cfg['mode']} one: remove them first (the Ladder, Your own ranks: Remove… on "
                         "each, then apply on Changes; or take custom_tiers out of the config), then change its type")
                 cte = custom_tier_errors(cfg["custom_tiers"])
                 if cte:

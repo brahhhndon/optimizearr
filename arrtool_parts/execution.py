@@ -29,15 +29,16 @@ def invariants(model, name, R, cfs, profiles, qdefs_before=None, qdefs_after=Non
         fails.append(f"{name}: no quality profile carries format scores. " + (
             f"score_profiles names {', '.join(repr(n) for n in named)}: run plan, then apply, to score "
             f"{'it' if len(named) == 1 else 'them'}" if named else score_profiles_hint(name, profiles)))
-    # a one-rank tier move must be an upgrade: the minimum upgrade step stays below the gap between adjacent levels
-    # (the best score of the lower level -> the worst score of the next). 1.1.1: on the library's effective scores
-    # (its overrides and rank places), MeGusta and the compact ranks included (x265_levels)
+    # a one-rank tier move must be an upgrade: the minimum upgrade step stays at or below the gap between adjacent
+    # levels (the best score of the lower level -> the worst score of the next). The arr upgrades when new - current
+    # >= minUpgradeFormatScore, so a gap exactly the step still upgrades (1.1.2: was refused, off by one).
+    # 1.1.1: on the library's effective scores (its overrides and rank places), MeGusta and the compact ranks included
     mu = (R.get("thresholds") or {}).get("minUpgradeFormatScore")
     gaps = [g for g in x265_level_gaps(x265_levels(model, name, R)) if g["gap"] > 0]
     if isinstance(mu, int) and gaps:
         g = min(gaps, key=lambda x: x["gap"])
-        if mu >= g["gap"]:
-            fails.append(f"{name}: minUpgradeFormatScore {mu} is not below the tier gap {g['gap']} ({g['lower_name']} "
+        if mu > g["gap"]:
+            fails.append(f"{name}: minUpgradeFormatScore {mu} is over the tier gap {g['gap']} ({g['lower_name']} "
                          f"-> {g['upper_name']}): that one-tier move would not upgrade")
     for c in R["cfs"].values():                # Profilarr #1070: a size condition with max 0 never matches
         for sp in c["specifications"]:
@@ -1276,6 +1277,15 @@ def desired_parts(model):
 def desired_hash(model):
     return stable_hash({"data": _desired_data(model), "config": model.c, "overlay": model.o,
                         "tool": sha256_file(TOOL_PATH)})
+
+
+def desired_hash_parts(model):
+    """desired_hash's inputs, each hashed alone, for verified.json: a page can then say which one changed since the
+    check passed (an update or rebuild, the rank data, the owner's rank moves, the settings). Only an explanation:
+    the sweep's gate compares desired_hash itself, as strictly as before"""
+    return {"tool": sha256_file(TOOL_PATH), "data": stable_hash(_desired_data(model)),
+            "moves": stable_hash(getattr(model, "rank_moves", None) or None), "config": stable_hash(model.c),
+            "overlay": stable_hash(model.o)}
 
 
 def banner(model, cmd):

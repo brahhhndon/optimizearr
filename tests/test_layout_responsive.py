@@ -95,10 +95,12 @@ class OnePrimary(unittest.TestCase):
         h = S.render_changes(changes_cs(edits=edits, describe=["x"], plan=pl, apply_command="arrtool apply p"),
                              CHOICES)
         self.assertEqual(len(re.findall(r"<button class='?pri'?>Run plan again", h)), 1)
-        self.assertIn(">Run plan again</button>", h.split("<section id=apply", 1)[1])   # step 3 still offers it
-        # step 3 holds a live warning and buttons: never dimmed as "later"
+        # live review core-8: the page's one Run plan again is the stepper card's; step 3 points up to it
+        self.assertEqual(h.count(">Run plan again</button>"), 1)
+        self.assertNotIn(">Run plan again</button>", h.split("<section id=apply", 1)[1])
+        # step 3 holds a live warning: never dimmed as "later"
         self.assertRegex(h, r"<section id=apply class='step st-open'>")
-        self.assertIn("Apply waits for a new plan:", h.split("<section id=apply", 1)[1])
+        self.assertEqual(h.split("<section id=apply", 1)[1].count("Run plan again, at the top"), 1)
         self.assertEqual(h.count("Plan is out of date:"), 1)                   # said once: the answer at the top
 
     def test_an_empty_apply_step_is_still_dimmed(self):
@@ -202,7 +204,7 @@ class States(unittest.TestCase):
 
     def test_tab_counts_read_apart(self):
         h = S.render_fix([], area=None)
-        self.assertIn("Problems<span class=sr> </span><span class=c>", h)
+        self.assertRegex(h, r"Problems<span class=sr> </span><span class=(c|'c zero')>")   # core-15: 0 in gray
 
     def test_changes_writer_pills_and_waiting_chips_are_amber(self):
         h = S.render_settings([], "password", tab="schedule")

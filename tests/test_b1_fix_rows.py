@@ -263,7 +263,9 @@ class BulkBar(Base):
 
     def test_the_bar_offers_for_good_and_a_hidden_row_says_it(self):
         h = S.hide_form("/fix", "/fix?area=language#language", False, area="language", fid="bh-language")
-        self.assertIn("<button name=days value=30 title='At most 200 rows a press'>Hide selected for 30 days</button>", h)
+        # 1.1.2 (R22-01): the bar's first button; "selected for" folds away on a phone
+        self.assertIn("<button name=days value=30 class=bfirst title='At most 200 rows a press'>Hide<span class=bxl> "
+                      "selected for</span> 30 days</button>", h)
         self.assertIn("<button name=days value=forever ", h)
         self.assertIn("Hide selected for good</button>", h)
         svc = self.service(jobs={})
@@ -315,9 +317,11 @@ class LoopsAndFiled(Base):
                                                      "chain": chain} for k in range(3)]}}})
         items = svc.fix_items()
         h = S.render_fix(items, area="loops")
-        self.assertEqual(h.count("<ul class=steps>"), 1)                  # the help once, above the rows
+        # the help once, above the rows: 1.1.2 (F5-10) its first step, the rest behind one More
+        self.assertEqual(h.count("<ul class=steps>"), 2)
+        self.assertEqual(h.count("<details class=fxmore>"), 1)   # the steps' (the advice is short: whole)
         self.assertEqual(h.count("<div class=wasnow>"), 3)                 # each row: what replaced what
-        self.assertIn("<b class=wnsc>-7,930</b> <span class='bad sdel'", h)
+        self.assertIn("<b class=wnsc>−7,930</b> <span class='bad sdel'", h)   # one minus sign (mobile-7)
         self.assertIn(">−9,930</span>", h)
         self.assertIn("<b class=wnsc>2,000</b>", h)
         self.assertIn("Replaced", h)                                       # the verdict, not the flags

@@ -336,9 +336,10 @@ class Upgrades(RV.Base):
         self.assertEqual(r["counts"], {"up": 2, "down": 1, "new": 1})
         self.assertEqual(self.radarr.writes, [])
 
-    def test_tool_scores_the_replaced_file_as_a_file(self):
+    def test_tool_scores_both_copies_as_files(self):
         # no score recorded by the arr: the replaced one was a file on disk, so it is scored with its file name (a
-        # listed x264 file you own lists 'x264 kept'), not as a release title with its extension stripped
+        # listed x264 file you own lists 'x264 kept'), not as a release title with its extension stripped. 1.1.2 (70):
+        # the new copy is a file on disk too, so it is scored as one: the same release reads "same", never "down"
         mv = {"title": "Fast Five"}
         self.radarr.history = [
             {"eventType": "movieFileDeleted", "movieId": 1, "date": utc(days=-3, minutes=-1), "movie": mv,
@@ -348,9 +349,13 @@ class Upgrades(RV.Base):
         rows, _ = T.upgrade_ledger(self.model, "radarr", self.radarr, "radarr", 30)
         (r,) = rows
         self.assertEqual(r["by"], "tool")
-        kept = T.Builder(self.model, "radarr").build()["scores"][T.FILE_MARKER_KEPT_CF]
-        self.assertEqual(r["old_score"] - r["score"], kept)
-        self.assertEqual(r["change"], "down")
+        R = T.Builder(self.model, "radarr").build()
+        kept = R["scores"][T.FILE_MARKER_KEPT_CF]
+        as_release = sum(R["scores"].get(c, 0) for c in T.evaluate(list(R["cfs"].values()),
+                                                                    "Fast.Five.2011.1080p.BluRay.x264-NTb", "radarr"))
+        self.assertEqual(r["score"] - as_release, kept)
+        self.assertEqual(r["old_score"], r["score"])
+        self.assertEqual(r["change"], "same")
 
     def test_uses_the_arrs_recorded_scores(self):
         # the deleted record names the renamed file; the arr's own score (size formats included) is the truth
@@ -391,7 +396,7 @@ class Upgrades(RV.Base):
         self.assertIn("+Bluray, +DTS-HD MA, −WEB", html)
         # an older report without the lists still says the tier stayed
         feed[0]["gained"] = feed[0]["lost"] = []
-        self.assertIn("(no rank)</a>, same rank", S.render_recent_upgrades(feed))     # linked to Help's ranks (1.28)
+        self.assertIn(">no rank</a>, same rank", S.render_recent_upgrades(feed))     # linked to Help's ranks (1.28)
 
     def test_alerts_once_per_flag(self):
         self.radarr.history = self.hist()
@@ -597,8 +602,9 @@ class Pages(CH.Base):
             {"group": "ZZGOOD", "trash": ["radarr/hd-bluray-tier-02"], "ours": [], "kind": "unknown_tier",
              "note": "n", "new": False}]})
         body = self.req("GET", "/trash")[1]
-        self.assertIn(b"value='lq'", body)
-        self.assertIn(b"value='t2'", body)
+        # 1.1.2: TRaSH only reads; each row links to the Ladder's Move a release group form, its rank filled in
+        self.assertIn(b"group=ZZBAD&amp;tier=lq", body)
+        self.assertIn(b"group=ZZGOOD&amp;tier=t2", body)
         self.write("import-check.json", {"at": "t", "instances": {"radarr": {"checked": 3, "no_mediainfo": 0, "rows": [
             {"title": "Fast Five", "season": None, "file": "f.mkv", "problems": ["no audio track"]}]}}})
         body = self.req("GET", "/mismatches")[1]
@@ -725,8 +731,8 @@ class Pages(CH.Base):
             {"group": "MIX", "trash": ["radarr/hd-bluray-tier-03", "radarr/web-tier-01"], "ours": [],
              "kind": "unknown_tier", "note": "n"}]})
         body = self.req("GET", "/trash")[1]
-        self.assertIn(b"value='t1'", body)
-        self.assertNotIn(b"value='t3'", body)
+        self.assertIn(b"group=MIX&amp;tier=t1", body)              # the Ladder link, the best tier filled in
+        self.assertNotIn(b"tier=t3", body)
 
     def test_explain_single_title_and_head(self):
         one = {"title": "A", "instances": [{"instance": "radarr", "app": "radarr",

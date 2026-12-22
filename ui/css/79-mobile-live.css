@@ -1,0 +1,91 @@
+/** Live review 2026-12-21, phone and tablet (findings-mobile). */
+/** mobile-5: a run-history dot is a fixed 9 px circle wherever its row puts it (a phone's stacked Tasks row stretched
+    the linked dots into 16 x 44 px ovals: the jlog links' 44 px touch rule caught them); its tap area is its ::after */
+.rdots>.rdot{flex:none;align-self:center;aspect-ratio:1;min-height:0;padding:0}
+/** mobile-14: a phone's header took about 240 px of the first screen (the logo row, sticky on top of the bottom bar,
+    the Jump to row, the title, then the page's buttons on two rows). Under 768 px the logo shares one 48 px row with
+    Jump to and the header's buttons, and it scrolls away with the page (the bottom bar is the way around); a short
+    row of page buttons (four or fewer, which wrap rather than scroll: C15) is set tighter so it fits on one row at
+    375 px; the upgrade search's bare green dot is left out (Status'
+    card says the state in words; a paused or held search keeps its own labeled pill) */
+@media (max-width:767px){
+nav{position:static}
+nav a.brand{position:relative;z-index:6;flex:none;height:48px;padding:0 10px 0 14px}nav a.brand .bname{display:none}
+header.top{min-height:48px;margin-top:-48px;padding:4px 14px 8px 54px;align-items:center;pointer-events:none}
+header.top>*{pointer-events:auto}
+header.top a.pill.runpill{display:none}
+}
+@media (max-width:420px){
+.toolbar .tb:not(:has(>:nth-child(5)))>a,.toolbar .tb:not(:has(>:nth-child(5)))>form>button{gap:0}
+.toolbar .tb:not(:has(>:nth-child(5)))>a::before,.toolbar .tb:not(:has(>:nth-child(5)))>form>button::before{display:none}
+}
+/** mobile-6: To fix on a phone. Review one by one is the button under the tabs (p.rvph, outside the closed fold; the
+    fold's own line is the wide screens'), and the fold's label says only what it opens: the tab and its count are
+    the tab right above it (it said "Problems · 72" a third time) */
+p.rvph{display:none}
+@media (max-width:760px){
+p.rvph{display:block;margin:0 0 10px}p.rvph>a.btn{display:flex;justify-content:center;min-height:44px;font-weight:600}
+div.fxtools p.rvall:has(>a.rvall){display:none}
+label.fxttl>span:first-child{display:none}label.fxttl>span.fxttw{margin-left:0}
+}
+/** mobile-17: To fix's tabs wrap to a second row on a phone, so a fourth tab (New, with its count) is always in view,
+    never past the right edge of a sideways strip */
+@media (max-width:760px){
+div.tabs:has(+input.fxtt){flex-wrap:wrap;overflow:visible;padding-right:0;row-gap:2px;-webkit-mask-image:none;
+mask-image:none;animation:none}
+}
+/** mobile-9: Queue's filters behind one line on a phone (input.qflt, no script; open while a filter is on), and a grab
+    loop's latest releases as a list: one release per item, 8 px apart, a name breaking at its dots */
+input.qflt,label.qfltl{display:none}
+@media (max-width:760px){
+input.qflt{display:block;position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+label.qfltl{display:flex;align-items:center;gap:6px;min-height:44px;margin:0 0 10px;padding:8px 12px;
+border:1px solid var(--line2);border-radius:var(--rs);background:var(--surf);color:var(--hi);font-weight:600;cursor:pointer}
+label.qfltl::after{content:'▾';margin-left:auto;color:var(--mut)}
+input.qflt:checked+label.qfltl::after{content:'▴'}
+input.qflt:focus-visible+label.qfltl{outline:2px solid var(--focus);outline-offset:2px}
+input.qflt:not(:checked)~div.qfltw{display:none}
+}
+ul.glrels{margin:0;padding-left:16px}ul.glrels>li+li{margin-top:8px}
+#q-grab-loops ul.glrels>li{overflow-wrap:break-word}
+/** mobile-8: Recent strikes names each download's release under its title, and a count at its limit says why the
+    download is still there */
+section.strikecard td .rel{font-size:12.5px}
+/** mobile-15: Latest imports on a phone draws no size bar, so it doesn't explain one either */
+@media (max-width:760px){#recent:has(table.cards) span.sbkey{display:none}}
+/** mobile-20: on a phone a safety check that isn't holding the search is one short line (its name, its pill, then its
+    reading), not a three-row label/value block as tall as the one that says wait */
+@media (max-width:760px){
+#safety table.cards tr.gok{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding-block:8px}
+#safety table.cards tr.gok>td{display:block;padding:0;border:0}
+#safety table.cards tr.gok>td::before{display:none}
+#safety table.cards tr.gok>td:is([data-label='Waits when'],:last-child){display:none}
+#safety table.cards tr.gok>td[data-label=Detail]{flex-basis:100%;font-size:12.5px;color:var(--mut)}
+}
+/** mobile-6 (second live check): on a phone a To fix section's What to do box and its steps sit behind one "What to
+    do" line (input.wtdt, no script), so the first row is on the first screen; a warning that the list is old
+    (div.hold) stays on show. Wider windows show both as before and hide the switch */
+input.wtdt,label.wtdl{display:none}
+@media (max-width:760px){
+input.wtdt{display:block;position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+label.wtdl{display:flex;align-items:center;gap:6px;min-height:44px;margin:0 0 10px;padding:8px 12px;
+border:1px solid var(--line2);border-radius:var(--rs);background:var(--surf);color:var(--hi);font-weight:600;cursor:pointer}
+label.wtdl::after{content:'▾';margin-left:auto;color:var(--mut)}
+input.wtdt:checked+label.wtdl::after{content:'▴'}
+input.wtdt:focus-visible+label.wtdl{outline:2px solid var(--focus);outline-offset:2px}
+input.wtdt:not(:checked)~div.stepsall,input.wtdt:not(:checked)~div.howto:not(:has(div.hold)),
+input.wtdt:not(:checked)~div.howto>div>:not(div.hold){display:none}
+}
+/** mobile-4 (second live check): on a tablet (the Ladder's column 560 to 720 px, an iPad in portrait) a rank is one
+    row again: handle, tick, name and groups, then its score and Set, then ▲▼, move to, Move and All… at its right;
+    where its score comes from and its files sit small under the name. Narrower (a phone) keeps mobile-3's card */
+@container lmain (min-width:560px) and (max-width:720px){
+  table.lgrid tr[data-score]{grid-template-columns:minmax(0,1fr) auto auto;align-items:center;column-gap:.6em}
+  table.lgrid tr[data-score]>td.lname{grid-column:1;grid-row:1}
+  table.lgrid tr[data-score]>td.lsc{grid-column:2;grid-row:1}
+  table.lgrid tr[data-score]>td.lact{grid-column:3;grid-row:1;flex-wrap:nowrap;justify-content:flex-end}
+  table.lgrid tr[data-score]>td.lact form.lplace{flex:0 1 auto;display:flex;align-items:center;gap:.25em}
+  table.lgrid tr[data-score]>td.lact form.lplace select{flex:0 1 auto;max-width:7.5em}
+  table.lgrid tr[data-score]>td.lsrc{grid-column:1;grid-row:2}
+  table.lgrid tr[data-score]>td.lfl{grid-column:2/-1;grid-row:2}
+}

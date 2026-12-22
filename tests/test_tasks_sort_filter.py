@@ -32,6 +32,8 @@ def view(**q):
 
 
 def html(**q):
+    # 1.1.2 (F1-08): with no show= Tasks opens on Needs a look; these check every job's order: show=all
+    q.setdefault("show", "all")
     return S.render_jobs(JOBS, NOW, log_links=True, view=view(**q))
 
 
@@ -139,11 +141,11 @@ class Filters(unittest.TestCase):
         self.assertIn("No job here matches that filter.", h)
 
     def test_sort_kept_in_chip_links(self):
-        self.assertIn("href='/system/tasks?show=off&amp;sort=took&amp;dir=desc'", html(sort="took", dir="desc"))
+        self.assertIn("href='/system/tasks?show=off&amp;sort=took&amp;dir=desc'", html(sort="took", dir="desc", show=""))
 
     def test_invalid_values_are_the_default_view(self):
-        self.assertEqual(html(sort="x", show="y"), html())
-        self.assertEqual(html(sort="took\n", dir="desc", show="writers\n"), html())
+        self.assertEqual(html(sort="x", show="y"), html(show=""))
+        self.assertEqual(html(sort="took\n", dir="desc", show="writers\n"), html(show=""))
 
 
 class Groups(unittest.TestCase):

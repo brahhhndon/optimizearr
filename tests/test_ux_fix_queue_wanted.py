@@ -110,7 +110,7 @@ class FixRows(C.ServiceBase):
                         "label": "Stage as low quality"})
         html = S.fix_actions(it)
         self.assertLess(html.index("Stage as low quality"), html.index("Open Indexers"))
-        self.assertIn("class='pri rowpri'>Stage as low quality", html)     # one Stage style: outlined (D5)
+        self.assertIn("class='btn' href='/ladder?group=Fakers&amp;tier=lq#lmove'", html)   # 1.1.2: Ladder
 
     def test_hide_goes_under_more_even_as_the_only_extra(self):
         # round 26, D1: Hide beside the row's button took about 600 px and squeezed the item column, so it is under
@@ -193,7 +193,8 @@ class FixPage(unittest.TestCase):
                             tab="problems")
         # review 6 (F1-10): in Status' order (PROBLEM_ORDER): health, queue, misscored open, drift and import folded
         self.assertIn("id='health'><details open>", html)
-        self.assertIn("id='misscored'><details open>", html)
+        # 1.1.2 (F1-03): Problems opens its first section only (the page's first screen shows rows, not folds)
+        self.assertIn("id='misscored'><details>", html)
         self.assertIn("id='drift'><details>", html)
 
     def test_tick_box_column_and_quiet_select(self):
@@ -302,7 +303,9 @@ class Queue(unittest.TestCase):
         self.assertIn("href='/title?lib=radarr&amp;id=7'", h)
         self.assertIn("Interactive Search", h)
         self.assertIn("href='/explain?title=Harbor.Lights.2001.1080p-GRP", h)
-        self.assertIn("Upgrades → Replaced with worse, or back and forth", h)
+        # 1.1.2 live review (core-13): the list is on To fix now
+        self.assertIn("<a href='/fix?area=loops'>To fix → Replaced with worse, or back and forth</a>", h)
+        self.assertIn("Harbor.<wbr>Lights.<wbr>2001.<wbr>1080p-<wbr>GRP", h)                  # core-3
         self.assertIn("After 4 failed grabs (Queue cleaning rules)", h)
         self.assertNotIn("queue_clean.grab_loop_max", h)
 
@@ -322,7 +325,7 @@ class Queue(unittest.TestCase):
         self.assertIn("private trackers list</a>", h)
         clean = S.render_queue(self.rep(rows=[], normal=[qrow(5, "normal")]), "report only", "cmd", libs=LIBS)
         self.assertIn("The queue is clean.", clean)                     # QW32
-        self.assertIn("1 download moving normally", clean)
+        self.assertIn("1 downloading normally", clean)   # the chip's and heading's words (mobile-8)
         self.assertNotIn("Usenet downloads are only", clean)
 
     def test_row_buttons_name_their_row(self):

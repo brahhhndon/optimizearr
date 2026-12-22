@@ -168,7 +168,9 @@ class ReadMore(unittest.TestCase):
     def test_a_long_shared_advice_box_carries_it(self):
         long_ = "First sentence here. Second one follows. Third says more. " * 6
         h = S.render_fix([row("hdr", "A", fix=long_), row("hdr", "B", "radarr-4k", fix=long_)], area="hdr")
-        self.assertRegex(h, r"</p><input type=checkbox class=rmt id=rmo-\d+")
+        # 1.1.2 (F5-10): its first sentence, the rest behind one More (a <details>: no script)
+        self.assertRegex(h, r"<div class=howto><div><div class=fxp><b>What to do:</b> First sentence here\. <details "
+                            r"class=fxmore><summary>More")
 
 
 class Roles(unittest.TestCase):
@@ -221,11 +223,14 @@ class Color(unittest.TestCase):
 class StatusTriage(unittest.TestCase):
     def test_review_button_leads_and_the_gauge_left_the_hero(self):
         h = S.needs_you_html(status(to_fix={"queue": 2, "misscored": 1, "hdr": 3}, strip={"x265_pct": 75.0}))
-        self.assertIn("<p class=hgo><a class='btn go' href='/fix?tab=problems'>Review 3 problems →</a> "
-                      "<a href='/fix?tab=suggestions'>See the 3 to decide →</a></p><ol class=todo>", h)
+        # 1.1.2 (decision 6): the verdict's counts are the links (one line), no button row under them
+        self.assertIn("<a class=vlk href='/fix?tab=problems'><span class=nw><em>3</em> problems</span></a>", h)
+        self.assertIn("<a class=vlk href='/fix?tab=suggestions#to-decide'>1 list to decide</a>", h)
+        self.assertNotIn("class=hgo", h)
         self.assertNotIn("class='gauge", h)
         ideas = S.needs_you_html(status(to_fix={"hdr": 3}))
-        self.assertIn("<p class=hgo> <a href='/fix?tab=suggestions'>See the 3 to decide →</a></p>", ideas)
+        self.assertIn("<a class=vlk href='/fix?tab=suggestions#to-decide'><span class=nw><em>1</em> list to decide</span>",
+                      ideas)
         self.assertNotIn("Review", ideas)
         self.assertNotIn("class=hgo", S.needs_you_html(status()))
 

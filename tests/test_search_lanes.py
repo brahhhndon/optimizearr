@@ -280,11 +280,19 @@ class Invariant(RV.Base):
             fails = T.invariants(self.model, n, R, [], [])
             self.assertFalse([f for f in fails if "minUpgradeFormatScore" in f], fails)
 
-    def test_step_at_or_above_a_tier_gap_fails(self):
+    def test_step_over_a_tier_gap_fails(self):
+        R = T.Builder(self.model, "radarr").build()
+        R["thresholds"] = dict(R["thresholds"], minUpgradeFormatScore=501)
+        fails = T.invariants(self.model, "radarr", R, [], [])
+        self.assertTrue([f for f in fails if "minUpgradeFormatScore 501 is over the tier gap 500" in f], fails)
+
+    def test_step_equal_to_the_tier_gap_passes(self):
+        """1.1.2 (55): the arr upgrades when new - current >= minUpgradeFormatScore, so a one-tier move exactly the
+        step apart still upgrades"""
         R = T.Builder(self.model, "radarr").build()
         R["thresholds"] = dict(R["thresholds"], minUpgradeFormatScore=500)
         fails = T.invariants(self.model, "radarr", R, [], [])
-        self.assertTrue([f for f in fails if "minUpgradeFormatScore 500 is not below the tier gap" in f], fails)
+        self.assertFalse([f for f in fails if "minUpgradeFormatScore" in f], fails)
 
 
 class BonusOnly(RV.Base):

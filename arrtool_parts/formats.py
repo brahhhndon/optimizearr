@@ -310,7 +310,10 @@ X265_TIER_GAP = 500
 # "with:<rank>": the same score as that rank (one level with it). The tool works the score out, so the ladder keeps
 # its spacing and verify's promises; a rank scored by hand is score_overrides, never both
 RANK_PLACE_TOP = "top"
-RANK_PLACE_RX = re.compile(r"^(?:top|with:[a-z0-9_]{1,40})\Z")
+# 1.1.2 (the owner's decision 2 of 2026-12-21): "slot:<rank>": that rank's default score (data/tiers.json), so the
+# Ladder's "just above X", "just below X" and its swaps reorder the ladder's levels without a tie and without a
+# number of the owner's: the levels keep this version's scores, only which rank holds each one changes
+RANK_PLACE_RX = re.compile(r"^(?:top|(?:with|slot):[a-z0-9_]{1,40})\Z")
 
 
 def rank_places_of(cfg):
@@ -329,11 +332,22 @@ def rank_place_words(d, place):
     """a place in words: 'at the top (never replaced)', 'with x265 QxR'"""
     if place == RANK_PLACE_TOP:
         return "at the top (never replaced)"
-    m = re.match(r"^with:([a-z0-9_]{1,40})\Z", str(place or ""))
+    m = re.match(r"^(with|slot):([a-z0-9_]{1,40})\Z", str(place or ""))
     if not m:
         return str(place)
-    t = ((d or {}).get("x265_tiers") or {}).get(m.group(1)) or {}
-    return "with " + str(t.get("cf") or m.group(1))
+    t = ((d or {}).get("x265_tiers") or {}).get(m.group(2)) or {}
+    return ("with " if m.group(1) == "with" else "in the place of ") + str(t.get("cf") or m.group(2))
+
+
+def both_set_words(d, inst, k, place, score):
+    """1.1.2 (53): a rank with a place and a score of the owner's: which is which, and how to keep either one"""
+    cf = str((((d or {}).get("x265_tiers") or {}).get(k) or {}).get("cf") or k)
+    sc = f" ({score})" if isinstance(score, int) and not isinstance(score, bool) else ""
+    return (f"instance {inst} sets {k} in both score_overrides and rank_places: {cf} is placed "
+            f"{rank_place_words(d, place)} and has a score of your own{sc}. Keep one. For your own score, take the "
+            f"place off: on the Ladder pick \"your own score…\" in {cf}'s Move list, or remove "
+            f"rank_places.{k} from instances.{inst} in the config. For the place, take your score off: on the Ladder "
+            f"for {inst}, empty {cf}'s score box and press Set, or remove score_overrides.{k} there")
 
 
 def rank_place_errors(d, inst, cfg, ladder):
@@ -357,17 +371,22 @@ def rank_place_errors(d, inst, cfg, ladder):
                        f"{', '.join(can)})")
             continue
         if not isinstance(v, str) or not RANK_PLACE_RX.match(v):
-            out.append(f'instance {inst} rank_places.{k} must be "top" or "with:<rank>", e.g. "with:qxr"')
+            out.append(f'instance {inst} rank_places.{k} must be "top", "with:<rank>" or "slot:<rank>", e.g. '
+                       '"with:qxr"')
             continue
         if k in ov:
-            out.append(f"instance {inst} sets {k} in both score_overrides and rank_places: keep one (a place, or a "
-                       "score of your own)")
+            out.append(both_set_words(d, inst, k, v, ov[k]))
+        if v.startswith("slot:"):
+            t = v[5:]
+            if t == k or t not in can:
+                out.append(f"instance {inst} rank_places.{k} {v}: name another x265 rank of this library's ladder "
+                           f"({', '.join(x for x in can if x != k)})")
         if v.startswith("with:"):
             t = v[5:]
             if t == k or t not in can:
                 out.append(f"instance {inst} rank_places.{k} {v}: name another x265 rank of this library's ladder "
                            f"({', '.join(x for x in can if x != k)})")
-            elif t in places:
+            elif t in places and not str(places[t]).startswith("slot:"):
                 out.append(f"instance {inst} rank_places.{k} {v}: {t} is placed itself; place {k} with a rank that "
                            "keeps its own score")
     return out
@@ -819,13 +838,18 @@ class Builder:
         return v if isinstance(v, int) and not isinstance(v, bool) else None
 
     def _place_ranks(self, s):
-        """1.1.1: the library's rank places (rank_places) into its scores s, in place. "with:K" takes K's score
+        """1.1.1: the library's rank places (rank_places) into its scores s, in place. "slot:K" (1.1.2) takes K's
+        default score, first, so a rank placed "with" one in another's slot follows it; "with:K" takes K's score
         (K's own override included); "top" goes over every other x265 rank and the owner's own ranks by the tier gap,
         and never under the until score, so a file of it is never replaced"""
         places = rank_places_of(self.cfg)
         if not places:
             return
         lad = placeable_ranks(self.d, self.ladder())
+        dflt = self.d.get("scores") or {}
+        for k, v in places.items():
+            if v.startswith("slot:") and k in lad and v[5:] in lad and isinstance(dflt.get(v[5:]), int):
+                s[k] = dflt[v[5:]]
         for k, v in places.items():
             if v.startswith("with:") and k in lad and v[5:] in s:
                 s[k] = s[v[5:]]
@@ -1671,7 +1695,12 @@ def _rx(v):
 
 
 def spec_matches(s, ctx, app):
-    impl, v = s["implementation"], sval(s)
+    return _spec_ok(s, sval(s), ctx, app)
+
+
+def _spec_ok(s, v, ctx, app):
+    """spec_matches with the condition's value already read (prepare_cfs reads it once per run)"""
+    impl = s["implementation"]
     try:
         if impl == "ReleaseTitleSpecification":
             ok = bool(_rx(v).search(ctx["title"])) or bool(ctx.get("filename") and _rx(v).search(ctx["filename"]))
@@ -1716,6 +1745,72 @@ def cf_matches(cf, ctx, app):
     return True
 
 
+# the condition kinds that are a lookup or a comparison, never a regex: prepare_cfs checks their groups first
+_CHEAP_SPECS = frozenset(("SourceSpecification", "ResolutionSpecification", "QualityModifierSpecification",
+                          "SizeSpecification", "ReleaseTypeSpecification", "LanguageSpecification"))
+
+
+class PreparedCFs(tuple):
+    """formats made ready for many evaluations (prepare_cfs): (name, groups) pairs, each group (required, optional)
+    conditions as (spec, value) pairs. evaluate takes one in place of the format list"""
+
+
+def prepare_cfs(cfs):
+    """the formats `cfs` ready to evaluate thousands of files (the Estimate, FILES DEMOTED, what-if): each format's
+    conditions grouped by kind once, each condition's value read once, the cheap kinds (source, resolution, size...)
+    before the regex ones and smaller groups first, so a format that can't match stops before most of its regexes.
+    The answer is cf_matches's exactly: a format matches when, in every kind, no required condition fails and at
+    least one condition holds; the order only decides how soon a format that fails stops"""
+    out = []
+    for c in cfs:
+        groups = collections.OrderedDict()
+        for sp in c.get("specifications") or ():
+            groups.setdefault(sp["implementation"], []).append(sp)
+        gl = []
+        for impl, specs in groups.items():
+            req = tuple((x, sval(x)) for x in specs if x.get("required"))
+            opt = _joined_optional(impl, [(x, sval(x)) for x in specs if not x.get("required")])
+            gl.append((impl not in _CHEAP_SPECS, len(specs), req, opt))
+        gl.sort(key=lambda g: (g[0], g[1]))
+        out.append((c["name"], tuple((r, o) for _, _, r, o in gl)))
+    return PreparedCFs(out)
+
+
+# a pattern that can't sit inside an alternation unchanged: a back-reference (its number would shift), a named one,
+# or an inline flag group (Python 3.11 refuses a global flag that isn't at the start)
+_NOT_JOINABLE_RX = re.compile(r"\\[1-9]|\(\?P=|\(\?[aiLmsux-]")
+
+
+def _joined_optional(impl, pairs):
+    """a kind's optional conditions for prepare_cfs: the plain title or group patterns (not negated, joinable) as one
+    alternation, since "any of them holds" is one search of (?:a)|(?:b)|...; everything else as it was. A joined
+    pattern that doesn't compile falls back to the conditions one by one (each then fails on its own, as before)"""
+    if impl not in ("ReleaseTitleSpecification", "ReleaseGroupSpecification"):
+        return tuple(pairs)
+    plain = [(x, v) for x, v in pairs if not x.get("negate") and isinstance(v, str) and v
+             and not _NOT_JOINABLE_RX.search(v)]
+    if len(plain) < 2:
+        return tuple(pairs)
+    joined = "|".join(f"(?:{v})" for _, v in plain)
+    try:
+        _rx(joined)
+    except re.error:
+        return tuple(pairs)
+    ids = {id(x) for x, _ in plain}
+    return tuple([({"implementation": impl, "negate": False}, joined)] + [(x, v) for x, v in pairs if id(x) not in ids])
+
+
+def _prepared_matches(groups, ctx, app):
+    for req, opt in groups:
+        for sp, v in req:
+            if not _spec_ok(sp, v, ctx, app):
+                return False
+        # every required condition holds: with one or more, the kind holds; with none, one optional must
+        if not req and not any(_spec_ok(sp, v, ctx, app) for sp, v in opt):
+            return False
+    return True
+
+
 # the arrs' own media extensions (MediaFiles/FileExtensions.cs, plus .par2/.nzb): their parser strips one from the
 # end of a release title before any format sees it (Parser.ParseMovieTitle / ParseTitle -> RemoveFileExtension)
 ARR_MEDIA_EXT_RX = re.compile(
@@ -1742,6 +1837,8 @@ def evaluate(cfs, title, app, filename=None, **over):
     else:
         ctx = _parse_ctx(release_title(title))
     ctx.update(over)
+    if isinstance(cfs, PreparedCFs):
+        return {name for name, groups in cfs if _prepared_matches(groups, ctx, app)}
     return {c["name"] for c in cfs if cf_matches(c, ctx, app)}
 
 

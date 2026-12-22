@@ -121,10 +121,12 @@ class TasksBadge(unittest.TestCase):
     def test_off_jobs_fold_has_its_label(self):
         _, h = get(DEMO.port, "/system/tasks")
         # the on jobs' table, then the off ones in their fold with its label (never a bare second table)
+        # 1.1.2 (batch G): Tasks opens on Needs a look; the jobs that worked fold to one labeled line before the off
+        # jobs' fold. Every table after the first sits in its own labeled fold.
         tables = [m.start() for m in re.finditer(r"<table class='cards tasks'", h)]
-        self.assertEqual(len(tables), 2)
-        between = h[tables[0]:tables[1]]
-        self.assertRegex(between, r"<details[^>]*><summary>\d+ jobs? off")
+        self.assertEqual(len(tables), 3)
+        self.assertRegex(h[tables[0]:tables[1]], r"<details[^>]*><summary>\d+ more jobs? on, nothing to look at")
+        self.assertRegex(h[tables[1]:tables[2]], r"<details[^>]*><summary>\d+ jobs? off")
 
 
 class NumbersAgree(unittest.TestCase):
@@ -143,7 +145,7 @@ class NumbersAgree(unittest.TestCase):
         _, tr = get(DEMO.port, "/trends")
         _, wa = get(DEMO.port, "/wanted")
         t_ = re.search(r"Below your quality ([\d,]+) (?:below the quality cutoff|titles to upgrade|[+\u2212-]\d+ since last week)", text(tr))
-        w_ = re.search(r"and ([\d,]+) below the quality you set", text(wa))
+        w_ = re.search(r"and ([\d,]+) below cutoff", text(wa))
         self.assertTrue(t_ and w_)
         self.assertEqual(t_.group(1), w_.group(1))
 
@@ -175,11 +177,16 @@ class NumbersAgree(unittest.TestCase):
         # the demo: Profiles lists differences, the plan found nothing; both pages say the same note
         _, pr = get(DEMO.port, "/profiles")
         _, ch = get(DEMO.port, "/changes")
-        for h in (pr, ch):
-            self.assertIn("id=profiles-vs-plan", h)
+        self.assertIn("id=profiles-vs-plan", ch)
         n = len(S.profile_diffs(DEMO.svc.profiles_page()["libraries"]))
-        self.assertIn(f"{n} settings in", text(pr))
-        self.assertIn(f"lists {n} profile settings", text(ch))
+        self.assertIn("Profiles match your config (checked by the plan", text(ch))     # R2-D (S10-13): one sentence
+        # 1.1.2 (F1-01): Profiles read before the last Apply says it in one line, with what the later plan found
+        if "id=profiles-before-apply" in pr:
+            self.assertIn("found them matching", text(pr))
+            self.assertIn(f"What differed when they were read ({n})", text(pr))
+        else:
+            self.assertIn("id=profiles-vs-plan", pr)
+            self.assertIn(f"{n} settings in", text(pr))
 
 
 class SmallerFindings(unittest.TestCase):

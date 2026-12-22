@@ -322,10 +322,13 @@ class Render(unittest.TestCase):
         self.assertIn("S01E02", h)
         self.assertIn("1 missing", h)
         self.assertIn("1 not at target yet", h)
-        self.assertIn("not aired yet", h)
+        # 1.1.2 (R15-4): season 2 has no work, so it is closed: its header only, its rows when it is opened
+        self.assertNotIn("not aired yet", h)
+        self.assertIn("not aired yet", S.render_title(dict(P3.SERIES, episodes=eps), {}, [],
+                                                       {"sonarr": {"app": "sonarr", "mode": "tiered"}}, season=2))
         self.assertIn("name='episode' value='102'", h)
         self.assertIn("value='episode-releases'", h)
-        self.assertRegex(h, r"name=back value='/title\?lib=sonarr&amp;id=42#r-ep-sonarr-102-[0-9a-f]{6}'")
+        self.assertRegex(h, r"name=back value='/title\?lib=sonarr&amp;id=42&amp;season=1#r-ep-sonarr-102-[0-9a-f]{6}'")
         # the movie page has no grid, and the title's name is the page heading only (once)
         m = S.render_title(P3.TITLE, {}, [], {"radarr": {"app": "radarr"}})
         self.assertNotIn("class=seasons", m)
@@ -449,7 +452,7 @@ class Render(unittest.TestCase):
         self.assertNotIn("Hacksaw", h)
         assert_scripts_ok(self, h)
         h = S.render_wanted(d, "radarr", ["radarr", "sonarr"], libs, tab="cutoff")
-        self.assertIn("<a href='/wanted?lib=radarr&amp;tab=cutoff' aria-current=page>Cutoff unmet", h)
+        self.assertIn("<a href='/wanted?lib=radarr&amp;tab=cutoff' aria-current=page>Below cutoff", h)
         self.assertEqual(S.act_back("/wanted?lib=radarr&tab=cutoff&page=2"), "/wanted?lib=radarr&tab=cutoff&page=2")
         self.assertEqual(S.act_back("/wanted?all=1"), "/wanted?all=1")
         self.assertEqual(S.act_back("/wanted?lib=radarr&tab=x"), "/fix")
@@ -522,8 +525,9 @@ class Render(unittest.TestCase):
         d = {"libraries": [{"instance": "a", "app": "radarr", "mode": "tiered", "live": None},
                            {"instance": "b", "app": "radarr", "mode": "tiered", "live": None}]}
         h = S.render_profiles(d)
-        # 1.1.0 review 2: how staging works sits inside each library's "Stage a profile setting" fold
-        self.assertEqual(h.count("Each form changes one setting"), 2)
+        # 1.1.0 review 2: how staging works sits inside each library's "Stage a profile setting" fold. 1.1.2: one
+        # library's card a page (the other one is a line under "Other libraries")
+        self.assertEqual(h.count("Each form changes one setting"), 1)
 
 
 # --------------------------------------------------------------------------------------------- service + HTTP

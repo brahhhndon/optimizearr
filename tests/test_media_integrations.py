@@ -250,7 +250,8 @@ class QualitySizeStaging(UX3.Base):
         fleet["instances"]["sonarr"]["profiles"].update(sizes_in_profiles=True, profile_sizes={
             "1080p": [{"quality": "Bluray-1080p", "min": 10, "preferred": 60, "max": 300}]})
         I.wjson(os.path.join(self.sd, "fleet.json"), fleet)
-        html = S.render_profiles(self.svc.profiles_page())
+        d = self.svc.profiles_page()
+        html = S.render_profiles(d) + S.render_profiles(dict(d, lib="sonarr"))     # 1.1.2: one library a page
         self.assertIn("Quality sizes", html)
         self.assertIn("WEBDL-1080p &lt;x&gt;", html)
         self.assertIn("95 <span class=mut>(5.7 GB per hour)</span>", html)
@@ -258,7 +259,7 @@ class QualitySizeStaging(UX3.Base):
         self.assertIn("name=section value=sizes", html)
         self.assertIn("Profile 1080p", html)
         assert_scripts_ok(self, html)
-        sec = html.split("id='lib-radarr-4k'")[1].split("</section>")[0]
+        sec = S.render_profiles(dict(d, lib="radarr-4k")).split("id='lib-radarr-4k'")[1].split("</section>")[0]
         self.assertNotIn("value=sizes", sec)                                     # protected: no form
 
     def test_profiles_view_reads_sizes(self):

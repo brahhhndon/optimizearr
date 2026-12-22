@@ -178,6 +178,11 @@ _C = r"(?:\.[\w-]+)*"
 # A wall is allowed only for fixed help prose (the same words on every server, read on purpose), never for text built
 # from a list of libraries, titles, items or errors: that is broken into lines in service.py instead (1.0.10, 36)
 ALLOWLIST = [
+    # 1.1.2 (owner, 2026-12-21, decision 14): narrow on purpose; each item is an icon and one short word, and the text
+    # measured holds its badge's screen-reader sentence (span.sr, never seen: "2 changes staged, not applied yet")
+    ("squeezed", r".", r"^body > nav(?: > div\.pbar" + _N + r"(?: > (?:a|label)\.pb" + _C + _N + r")?)?\Z",
+     "the phone's bottom bar and the tablet's icon rail: one page each, an icon over a short word, narrow by design; the "
+     "measured text holds each badge's screen-reader sentence"),
     ("wall", r"^/system/tasks", r"details\.jmore > div" + _C + _N + r"\Z",
      "a job's full description behind its More fold on Tasks: help prose the reader opens to read"),
     ("wall", r".", r"details\.hcmd" + _N + r" > p" + _C + _N + r"\Z",
@@ -185,7 +190,8 @@ ALLOWLIST = [
     # --- help folds: prose behind a fold the reader opens to read it
     ("wall", r".", r"details\.fq(?:\.\w+)*" + _N + r" > span\.fhelp" + _N + r"\Z",
      "a setting's help behind its ? fold: fixed prose the reader opens on purpose"),
-    ("wall", r".", r"details\.(?:hfold|hmore|uwhy|lsrules|what|setup)" + _N + r" > (?:p" + _C + r"|dl > dd" + _C
+    # (a help fold may carry a second class of its own: Profiles' "What Optimizearr manages here" is hfold.manhere)
+    ("wall", r".", r"details\.(?:hfold|hmore|uwhy|lsrules|what|setup)" + _C + _N + r" > (?:p" + _C + r"|dl > dd" + _C
      + r"|ul(?:\.\w+)* > li" + _C + r"|form\.frow > span\.hint" + _C + r")" + _N + r"\Z",
      "a help fold (how it works, More, why, what it changes, setup): fixed prose the reader opens on purpose"),
     # a mismatch cause's fold also holds built text (counts and library words, no_release_name_words): only its
@@ -222,13 +228,14 @@ ALLOWLIST = [
      r"\Z",
      "a job's description next to its switch: fixed prose saying what it reads or changes, said once in full here"),
     # --- What to do and What it means: fixed advice for a kind of problem
-    ("wall", r".", r"div\.howto > div" + _N + r" > p" + _C + _N + r"\Z",
+    ("wall", r".", r"div\.howto > div" + _N + r" > (?:p" + _C + r"|div\.fxp)" + _N + r"\Z",
      "a section's What it means / What to do: fixed explanation of that kind of problem"),
     ("wall", r"^/(?:fix|title)", r"> div\.(?:fxone|mut\.fxadv)" + _N + r"\Z",
      "a row's What to do: fixed advice for its kind of problem (advice over 480 characters is shown as steps)"),
     ("wall", r"^/(?:fix|title)", r"> div\.mut\.fxadv" + _N + r" > ul\.fxsteps > li" + _N + r"\Z",
      "one step of a row's What to do (long advice shown as steps): fixed advice, a menu path in a media server"),
-    ("wall", r"^/fix", r"tr\.grp" + _N + r" > td" + _N + r" > div\.v(?: > div\.bgrp > div\.bgtx)?\Z",
+    # (1.1.2: its first sentence shows, the rest are steps behind More, div.fxp: measured with More open)
+    ("wall", r"^/fix", r"tr\.grp" + _N + r" > td" + _N + r" > div\.v(?: > div\.bgrp > div\.bgtx(?: > div\.fxp)?)?\Z",
      "a What to do band over the rows it covers: fixed advice for that kind of problem"),
     ("wall", r"^/apps", r"^tr#r-f-[\w-]+ > td:nth-of-type\(3\) > div\.v\Z",
      "a finding's What it means column: the fixed meaning of that check, the same for every library"),

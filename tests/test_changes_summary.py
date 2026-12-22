@@ -113,7 +113,8 @@ class Summary(unittest.TestCase):
                         h.index("<button class=pri>Apply…</button>"))
         self.assertIn("a confirm page comes next · <a href='#summary' class=nw>what it changes ↑</a>", h)
         self.assertIn("No media file is deleted, moved or downloaded", h)
-        self.assertIn("puts back each library's formats, profiles, size limits, naming and media management", h)
+        self.assertIn("puts back each library's formats, quality, delay and release profiles, size limits, naming and media "
+                      "management", h)    # 1.1.2 (R05-13)
         # a library where nothing changes is not a row: it is named once, under the table
         self.assertNotIn("<b>binhex-radarr-docs</b></div></td>", h)
         self.assertIn("Nothing changes in the other 1 managed library:</p>" + S.sc_chips(["binhex-radarr-docs"]), h)
@@ -129,8 +130,8 @@ class Summary(unittest.TestCase):
 
     def test_details_and_estimate_are_folded_with_plain_words(self):
         h = page()
-        self.assertIn("<details class=planlib><summary><b>binhex-radarr</b> · 7 formats added", h)
-        self.assertNotIn("planlib open", h)
+        # 1.1.2 (R13-F14): with a few libraries changing, their lines are open in the Plan step
+        self.assertIn("<details class=planlib open><summary><b>binhex-radarr</b> · 7 formats added", h)
         self.assertIn("<details class=estimate id=estimate><summary>", h)
         est = h[h.index("id=estimate"):]
         one = est[est.index("<b>binhex-radarr</b>"):est.index("<b>binhex-radarr-music</b>")]
@@ -149,18 +150,22 @@ class Summary(unittest.TestCase):
 
     def test_foreign_formats_get_choices_and_the_recommended_bulk(self):
         h = page()
-        warn = h[h.index("Optional: formats you didn't build"):h.index("<section id=staged")]
+        # 1.1.2 (S01-1): the rows fold after step 3; the one Use all N is on the line under the answer
+        warn = h[h.index("Optional: your own formats (not made by Optimizearr)"):]
+        top = h[:h.index("<section id=staged")]
         self.assertIn("its points still add to or take away from this tool's rank scores", warn)
         for c, label, cls, rec in (("keep", "Keep it scored as it is", "small pri rowpri fkrec", " (recommended)"),
                                    ("zero", "Stop scoring it", "small", "")):
             self.assertIn(f"<input type=hidden name='name' value='PMTP - Example'><input type=hidden name='choice' "
                           f"value='{c}'><button class='{cls}' aria-label='{label}{rec}: PMTP - Example in "
-                          f"binhex-radarr'>{label}{rec}</button>", warn)     # round 2: "(recommended)" in words, no tick
+                          f"binhex-radarr'>{label}</button>" + (f"<span class=fkrecb>{rec.strip()}</span>" if rec else ""),
+                          warn)     # round 2: "(recommended)" in words, no tick; 1.1.2 (R09-4): beside the button
         self.assertNotIn("value='later'", warn)                           # the default needs no button
-        self.assertIn("name='all' value='recommended'", warn)
+        self.assertIn("name='all' value='recommended'", top)
+        self.assertNotIn("name='all' value='recommended'", warn)
         self.assertNotIn("Keep all of these", warn)
         self.assertIn(f"action='{S.FMTKEEP_POST}'", warn)
-        own = h[h.index("Formats of yours this tool takes over"):h.index("What Apply does")]
+        own = h[h.index("Formats of yours this tool takes over"):]
         self.assertIn("Yours: <b>HD Bluray Tier 01</b> → becomes the tool's <b>x264 Tier 1</b>", own)
         self.assertIn(">Keep mine separate</button>", own)
 
@@ -236,7 +241,7 @@ class BeforeAndAfterApply(unittest.TestCase):
         self.assertIn("<span class=stepsum>Nothing staged · Add a change</span></h2></summary>", h)
         step1 = h[h.index("<section id=staged"):h.index("<section id=plan")]
         self.assertIn("<h3>Add a change</h3>", step1)
-        self.assertIn("action='/changes/move'", step1)
+        self.assertIn("<b>Move a group</b> <a href='/ladder#lmove'>on the Ladder →</a>", step1)   # 1.1.2: staged there
         e = {"kind": "move", "group": "CleanTree", "tier": "t1"}
         h = S.render_changes(changes_cs(edits=[e], describe=["x"], apply={"at": "2026-12-10T10:05:00", "rc": 0}),
                              CHOICES)
@@ -286,7 +291,7 @@ class BeforeAndAfterApply(unittest.TestCase):
 
     def test_rule_of_thumb_and_the_delete_table_lead(self):
         h = page()
-        self.assertLess(h.index("<b>Keep it scored as it is</b>: its points"), h.index(">Keep it scored as it is (recommended)</button>"))
+        self.assertLess(h.index("<b>Keep it scored as it is</b>: its points"), h.index(">Keep it scored as it is</button><span class=fkrecb>(recommended)</span>"))
         self.assertIn("<b>Stop scoring it</b>: the plan sets it to 0 in those profiles", h)
         self.assertNotIn("<code>keep_formats</code>", h.replace("<wbr>", ""))   # no config keys in the page's words (round 26)
         d = S.render_format_deletes([{"instance": "r", "name": "Old", "why": "x", "scored": ["HD"]}])

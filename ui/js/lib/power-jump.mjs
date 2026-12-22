@@ -1,14 +1,19 @@
 // @ts-check
-// The header's Find box as a jump-to box: while you type it lists the sidebar's pages that match, your titles (GET
+// The header's Find box as a jump-to box: while you type it lists the pages that match, your titles (GET
 // /ui/api/find, the same title search as the Find page) and, for a pasted release name, Explain. Arrow keys pick,
 // Enter goes there; Enter with nothing picked submits the box as before (Find, or Explain for a release name).
 // Every entry is a link: picking one only opens a page.
+// 1.1.2 (R11-01): the pages come from the server's one fixed index (service.py jump_index: every sidebar page, hub
+// tab, Settings tab and Settings place, each job's Schedule row, the ranks and release groups), read once from GET
+// /ui/api/jump?v=<the hash the header box names> and cached; the sidebar's own links stay as a fallback. When the one
+// match is a page, it is picked, so Enter opens it.
 
 import { setText } from "./dom.mjs";
 import { getJSON, urlBase } from "./net.mjs";
-import { matchPages, oneTimer, selectedFlags, stepPick } from "./power-calc.mjs";
+import { oneTimer, selectedFlags, stepPick, words } from "./power-calc.mjs";
 
-/** @import { PageLink } from "./power-calc.mjs" */
+/** @typedef {{ label: string, href: string, words: string, sub?: string }} JumpEntry */
+/** @typedef {{ p?: [string, string, string][], j?: [string, string][], g?: string, r?: string[] }} JumpIndex */
 /** @typedef {{ title: string, year: number | null, lib: string, href: string }} TitleHit */
 /** @typedef {{ q: string, release: string | null, titles: TitleHit[], total: number }} FindAnswer */
 
@@ -16,7 +21,7 @@ const SAME_SITE = /^\/(?!\/)[^\s\\]*$/;
 const WAIT_MS = 200;
 
 /**
- * the first text of a link (its name, without a badge's number)
+ * the first text of a link (its name, without a badge's number or its "off" word)
  * @param {Element} a
  * @returns {string}
  */
@@ -25,21 +30,158 @@ function linkName(a) {
   return (t && t.nodeType === Node.TEXT_NODE ? t.textContent : a.textContent || "")?.trim() || "";
 }
 
-/** @returns {PageLink[]} the sidebar's links, with the group a link sits in ("Settings → Notifications") */
+/**
+ * A label without the words a sidebar badge adds to it ("Setup 9/11", "Leaving Soon off", "Queue 3").
+ * @param {string} s
+ * @returns {string}
+ */
+export function bareLabel(s) {
+  return String(s || "")
+    .replace(
+      /\s+(?:\d+\/\d+|\+?\d[\d,]*(?:\s+more)?|off|not set up)(?:\s+(?:\+?\d[\d,]*(?:\s+more)?|off|not set up))*$/u,
+      "",
+    )
+    .trim();
+}
+
+/** @returns {JumpEntry[]} the sidebar's links, with the group a link sits in ("Settings → Notifications") */
 function sidebarPages() {
-  /** @type {PageLink[]} */
+  /** @type {JumpEntry[]} */
   const out = [];
+  const base = urlBase();
   for (const a of document.querySelectorAll("nav .links a[href]")) {
-    const href = a.getAttribute("href") || "";
-    const name = linkName(a);
+    const raw = a.getAttribute("href") || "";
+    const href = base && raw.startsWith(`${base}/`) ? raw.slice(base.length) : raw;
+    const name = bareLabel(linkName(a));
     if (!name || !SAME_SITE.test(href)) {
       continue;
     }
     const grp = a.closest("details")?.querySelector("summary");
-    const g = grp ? linkName(grp) : "";
-    out.push({ label: g && g !== name ? `${g} → ${name}` : name, href });
+    const g = grp ? bareLabel(linkName(grp)) : "";
+    out.push({ label: g && g !== name ? `${g} → ${name}` : name, href, words: "" });
   }
   return out;
+}
+
+const SCHEDULE_JOB_RX = /^[a-z][a-z0-9-]{0,40}$/;
+const GROUP_RX = /^[\w.&+-]{1,40}$/u;
+
+/**
+ * The server's index as jump entries: its pages and Settings places, each job's Schedule row, each rank and
+ * release group (Ranks with it typed in). Anything that isn't one of this site's own paths is left out.
+ * @param {JumpIndex | null | undefined} ix
+ * @returns {JumpEntry[]}
+ */
+export function indexEntries(ix) {
+  /** @type {JumpEntry[]} */
+  const out = [];
+  if (!ix || typeof ix !== "object") {
+    return out;
+  }
+  for (const p of Array.isArray(ix.p) ? ix.p : []) {
+    if (Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string" && SAME_SITE.test(p[1])) {
+      out.push({ label: p[0], href: p[1], words: typeof p[2] === "string" ? p[2] : "" });
+    }
+  }
+  for (const j of Array.isArray(ix.j) ? ix.j : []) {
+    if (Array.isArray(j) && SCHEDULE_JOB_RX.test(String(j[0])) && typeof j[1] === "string") {
+      out.push({
+        label: `Settings › Schedule › ${j[1]}`,
+        href: `/settings?tab=schedule&open=${j[0]}#job-${j[0]}`,
+        words: `${j[0]} job when runs`,
+      });
+    }
+  }
+  for (const r of Array.isArray(ix.r) ? ix.r : []) {
+    if (typeof r === "string" && r) {
+      out.push({ label: r, href: `/tiers?q=${encodeURIComponent(r)}`, words: "rank", sub: "rank → Ranks" });
+    }
+  }
+  for (const g of typeof ix.g === "string" ? ix.g.split(" ") : []) {
+    if (GROUP_RX.test(g)) {
+      out.push({ label: g, href: `/tiers?q=${encodeURIComponent(g)}`, words: "group", sub: "release group → Ranks" });
+    }
+  }
+  return out;
+}
+
+/**
+ * The entries that match what is typed, best first, at most max: a label (or its last part, the tab's own name)
+ * that starts with it, then a label with a
+ * word for each typed word, then the same over the label and its keywords ("undo" finds Undo an apply, "cap" the
+ * upgrade search's searches a day), then a label that holds it. The same page once.
+ * @param {JumpEntry[]} entries
+ * @param {string} q
+ * @param {number} max
+ * @returns {JumpEntry[]}
+ */
+export function matchEntries(entries, q, max) {
+  const w = words(q);
+  if (!w.length) {
+    return [];
+  }
+  const joined = w.join(" ");
+  /** @type {[number, number, JumpEntry][]} */
+  const hits = [];
+  entries.forEach((e, i) => {
+    const name = words(e.label);
+    const tail = words(e.label.split("›").pop() || "").join(" ");
+    const all = name.concat(words(e.words));
+    let rank = -1;
+    if (name.join(" ").startsWith(joined) || tail.startsWith(joined)) {
+      rank = 0;
+    } else if (w.every((x) => name.some((n) => n.startsWith(x)))) {
+      rank = 1;
+    } else if (w.every((x) => all.some((n) => n.startsWith(x)))) {
+      rank = 2;
+    } else if (w.every((x) => name.join(" ").includes(x))) {
+      rank = 3;
+    }
+    if (rank >= 0) {
+      hits.push([rank, i, e]);
+    }
+  });
+  // pages before ranks and groups at the same rank
+  hits.sort((a, b) => a[0] - b[0] || Number(Boolean(a[2].sub)) - Number(Boolean(b[2].sub)) || a[1] - b[1]);
+  const seen = new Set();
+  /** @type {JumpEntry[]} */
+  const out = [];
+  for (const [, , e] of hits) {
+    if (!seen.has(e.href) && out.length < max) {
+      seen.add(e.href);
+      out.push(e);
+    }
+  }
+  return out;
+}
+
+/**
+ * Which entry starts picked: the first when the list holds one page and nothing else (Enter opens it), else none
+ * (Enter sends the box as typed). Before Find has answered (settled false) the list may still gain titles, so a
+ * page is picked then only when its name is exactly what was typed (exact): "quiet" never opens Upgrade search's
+ * settings while "The Quiet Archive" is on its way (R2 S12-R4, S08-05).
+ * @param {number} pages
+ * @param {number} others
+ * @param {boolean} [settled] Find has answered, failed, or is not asked (one letter)
+ * @param {boolean} [exact] the one page's name is the typed words
+ * @returns {number}
+ */
+export function firstPick(pages, others, settled = true, exact = false) {
+  if (pages !== 1 || others !== 0) {
+    return -1;
+  }
+  return settled || exact ? 0 : -1;
+}
+
+/**
+ * The entry's name (or its last part, the tab's own name) is exactly the typed words.
+ * @param {JumpEntry} e
+ * @param {string} q
+ * @returns {boolean}
+ */
+export function exactLabel(e, q) {
+  const w = words(q).join(" ");
+  return Boolean(w) && (words(e.label).join(" ") === w || words(e.label.split("›").pop() || "").join(" ") === w);
 }
 
 /**
@@ -47,7 +189,27 @@ function sidebarPages() {
  * @param {HTMLInputElement} box
  */
 function jump(form, box) {
-  const pages = sidebarPages();
+  /** @type {JumpEntry[]} */
+  let pages = sidebarPages();
+  const ixHash = form.dataset.jump || "";
+  /** @type {Promise<void> | null} */
+  let loading = null;
+  /** the server's index, read once (the first time the box is used); the sidebar's links until it is in */
+  function loadIndex() {
+    if (!loading && /^[0-9a-f]{12}$/.test(ixHash)) {
+      loading = getJSON("/ui/api/jump", { v: ixHash })
+        .then((ix) => {
+          const all = indexEntries(/** @type {JumpIndex} */ (ix));
+          if (all.length) {
+            pages = all.concat(pages); // the index first: its labels name the hub ("Ranks › Organize")
+          }
+        })
+        .catch(() => {
+          // the sidebar's links still show
+        });
+    }
+    return loading || Promise.resolve();
+  }
   const list = document.createElement("div");
   list.id = "jumpl";
   list.className = "jumpl";
@@ -97,8 +259,9 @@ function jump(form, box) {
   /**
    * @param {string} head
    * @param {{ text: string, sub?: string, href: string }[]} rows
+   * @param {boolean} [own] the site's own pages (relative to url_base)
    */
-  function group(head, rows) {
+  function group(head, rows, own) {
     if (!rows.length) {
       return;
     }
@@ -110,7 +273,7 @@ function jump(form, box) {
       const a = document.createElement("a");
       a.setAttribute("role", "option");
       a.id = `jumpo${list.querySelectorAll("a").length}`;
-      a.href = r.href;
+      a.href = own ? urlBase() + r.href : r.href;
       a.tabIndex = -1;
       const t = document.createElement("span");
       setText(t, r.text);
@@ -128,26 +291,31 @@ function jump(form, box) {
   /**
    * @param {string} q
    * @param {FindAnswer | null} found
+   * @param {boolean} [settled] no answer from Find is still to come (it answered, failed, or was not asked)
    */
-  function draw(q, found) {
+  function draw(q, found, settled = found !== null) {
     list.replaceChildren();
     const base = urlBase();
     if (found?.release && SAME_SITE.test(found.release)) {
       group("Release name", [{ text: "Explain how it scores", sub: "→ Explain", href: base + found.release }]);
     }
+    const hits = matchEntries(pages, q, 6);
     group(
       "Pages",
-      matchPages(pages, q, 5).map((p) => ({ text: p.label, href: p.href })),
+      hits.map((p) => ({ text: p.label, sub: p.sub, href: p.href })),
+      true,
     );
     const titles = (found?.titles || []).filter((t) => SAME_SITE.test(t.href));
     group(
       found && found.total > titles.length ? `Titles (${titles.length} of ${found.total})` : "Titles",
       titles.map((t) => ({ text: t.year ? `${t.title} (${t.year})` : t.title, sub: t.lib, href: base + t.href })),
     );
-    const any = options().length > 0;
-    list.hidden = !any;
-    box.setAttribute("aria-expanded", any ? "true" : "false");
-    pick(-1); // nothing picked: Enter sends the box as typed
+    const n = options().length;
+    list.hidden = !n;
+    box.setAttribute("aria-expanded", n ? "true" : "false");
+    // one page and nothing else: it is picked, so Enter opens it; else nothing picked: Enter sends the box as typed.
+    // While Find is still answering, only a page named exactly as typed is picked
+    pick(firstPick(hits.length, n - hits.length, settled, hits.length === 1 && exactLabel(hits[0], q)));
   }
 
   async function ask() {
@@ -157,17 +325,24 @@ function jump(form, box) {
       close();
       return;
     }
-    draw(q, null);
+    await loadIndex();
+    if (n !== asked) {
+      return;
+    }
+    draw(q, null, q.length < 2);
     if (q.length < 2) {
       return;
     }
     try {
       const found = /** @type {FindAnswer} */ (await getJSON("/ui/api/find", { q }));
-      if (n === asked && found && Array.isArray(found.titles)) {
-        draw(q, found);
+      if (n === asked) {
+        draw(q, found && Array.isArray(found.titles) ? found : null, true);
       }
     } catch {
-      // the pages still show; Enter still submits the box as before
+      // the pages still show, now with a lone page picked; Enter still submits the box as before
+      if (n === asked) {
+        draw(q, null, true);
+      }
     }
   }
 
@@ -206,6 +381,7 @@ function jump(form, box) {
   });
   box.addEventListener("focus", () => {
     leaving.clear(); // back in the box before the list closed: it stays open
+    loadIndex(); // read once, so the first word typed is answered at once
     if (box.value.trim()) {
       ask();
     }
@@ -214,8 +390,8 @@ function jump(form, box) {
 
 // B11 (1.1.0 review): with script the box also jumps to pages, so it says so; a phone gets the short words that fit
 // beside the running dot and three buttons at 375 px ("Find or jump to" was cut).
-// Without script the server's words stay ("Find a title", short enough for a phone; review 6): that is all the box
-// does then (its label says "Find a title or a release name")
+// Without script the server says the same wide words (live review 2026-12-21, system-20: FIND_BOX_WORDS): Find then
+// offers a page whose name was typed first, so the box jumps there too; the "/" hint needs script
 const JUMP_WORDS = "Jump to a page or title";
 const JUMP_WORDS_SHORT = "Jump to";
 
@@ -235,9 +411,11 @@ function say(box) {
   box.after(hint);
 }
 
-const form = document.querySelector("header.top form.find");
-const box = form?.querySelector("input[name=q]");
-if (form instanceof HTMLFormElement && box instanceof HTMLInputElement) {
-  say(box);
-  jump(form, box);
+if (typeof document !== "undefined") {
+  const form = document.querySelector("header.top form.find");
+  const box = form?.querySelector("input[name=q]");
+  if (form instanceof HTMLFormElement && box instanceof HTMLInputElement) {
+    say(box);
+    jump(form, box);
+  }
 }

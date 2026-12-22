@@ -9,6 +9,42 @@ WANTED_BACK_RX = re.compile(r"^/wanted\?(lib=[A-Za-z0-9%._~-]{1,100}(&tab=(cutof
                             r"(&sort=(oldest|title))?(&page=[1-9]\d{0,3})?|all=1(&tab=(cutoff|calendar))?"
                             r"(&sort=(oldest|title))?)\Z")
 WANTED_TTL = 300               # seconds a library's Wanted lists are reused before arrtool reads them again
+# 1.1.2: past WANTED_TTL a library's page 1 is still shown at once while one background read gets it again
+WANTED_FAIL_TTL = 60           # seconds a failed Wanted read is kept (the every-library view doesn't wait on it again)
+WANTED_GAPS_TTL = 1800         # seconds the Collection gaps tab's own read (the whole movie list) is reused
+WANTED_LOCK_WAIT = 10          # seconds one library's read waits for another read of the apps before it says busy
+WANTED_BG_LOCK_WAIT = 120      # seconds the background read waits for the apps
+WANTED_FIRST_WAIT = 110        # seconds the very first read (nothing to show yet) is waited for
+# 1.1.2: the title page and Explain (one arrtool lookup at a time, for memory)
+TITLE_TTL = 90                 # seconds a title page's title-info answer is reused (Read again reads it now)
+EXPLAIN_TTL = 600              # seconds an Explain answer is reused, until the config, overlay or an Apply changes
+LOOKUP_WAIT = 10               # seconds a lookup waits for another one before it says busy
+LOOKUP_SHARE_WAIT = 130        # seconds a second request for the same lookup waits for the first one's answer
+LOOKUP_CACHE_MAX = 12          # answers kept (a long series' answer is large)
+APPS_DOWN_TRUST = 1800         # seconds the last Apps check's "not answering" is believed (then: read and see)
+
+
+class WantedDown(RuntimeError):
+    """a library the last Apps check couldn't reach: Wanted and the title page don't wait on it. str(): the words
+    ("radarr: not read (not answering at the last Apps check, 2 min ago)"); lib, down ({"at", "why"})"""
+
+    def __init__(self, lib, down=None):
+        self.lib, self.down = lib, down if isinstance(down, dict) else {}
+        at = self.down.get("at")
+        when = f", {rel_time(local_dt(at), datetime.datetime.now())}" if at and local_dt(at) else ""
+        super().__init__(f"{lib}: not read (not answering at the last Apps check{when})")
+
+    def title_words(self):
+        """the title page's answer: the library, when the check found it down, and what to do"""
+        at = self.down.get("at")
+        when = f" ({rel_time(local_dt(at), datetime.datetime.now())})" if at and local_dt(at) else ""
+        return (f"{self.lib} wasn't answering at the last Apps check{when}, so this title can't be read now. Nothing "
+                "was sent.")
+
+
+class WantedBatchStop(str):
+    """the words for a library when the whole Wanted read of every library stopped (a time limit, busy, a STOP for
+    the run): not that library's own failure, so the last Apps check isn't trusted again because of it (R2)"""
 DISCOVER_TTL = 300             # seconds Find libraries reuses the last discovery
 NOW_PLAYING_TTL = 60           # seconds Plex's now-playing answer is reused
 FIND_MAX = 100                 # titles one Find lists
@@ -747,11 +783,34 @@ def render_find_others(rows, libs=None):
             "</table></section>")
 
 
+def find_pages():
+    """every page and tab name the page's own fixed lists hold -> [(href, name)]: the sidebar, its hubs' tabs,
+    Settings' tabs and To fix's tabs. Never a path from a request"""
+    out = [(u, lbl) for u, lbl in NAV]
+    out += [(u, lbl) for _hub, _name, tabs in HUB_TABS for u, lbl in tabs]
+    out += [(f"/settings?tab={k}", lbl) for k, lbl in SETTINGS_TABS]
+    out += [(f"/fix?tab={k}", v[0]) for k, v in FIX_TABS.items()]
+    return out
+
+
+def find_page_match(q):
+    """R17-4: the page whose name is exactly what was typed (case, spaces and a trailing "(preview)" aside) ->
+    (href, name), else None"""
+    t = " ".join(str(q or "").lower().split())
+    if not t or len(t) > 40:
+        return None
+    for href, lbl in find_pages():
+        name = re.sub(r"\s*\(preview\)\Z", "", str(lbl)).lower()
+        if t in (name, str(lbl).lower()):
+            return href, re.sub(r"\s*\(preview\)\Z", "", str(lbl))
+    return None
+
+
 def render_find_titles(q, hits, total, audit_at=None, others=False):
     """Find: every title in the libraries the audit read whose name matches"""
+    if isinstance(audit_at, datetime.datetime):
+        audit_at = audit_at.isoformat(timespec="seconds")
     if not hits:
-        if isinstance(audit_at, datetime.datetime):
-            audit_at = audit_at.isoformat(timespec="seconds")
         when = f" ({when_text(audit_at)})" if audit_at else ""
         if not audit_at:
             return ("<section><h2>Titles <span class=mut>(0)</span></h2><p class=mut>There is no audit yet, so "
@@ -766,20 +825,21 @@ def render_find_titles(q, hits, total, audit_at=None, others=False):
     many = collections.Counter((str(t.get("title") or "").lower(), t.get("year")) for t in hits)
     for t in hits:
         yr = f" ({t['year']})" if t.get("year") else ""
-        extra = f"<div class=mut><a href='{_e(title_href(t['lib'], t['item']))}&amp;why=1#whynot'>Why no upgrade?</a>" + (
+        # R2 (S09-09, S12-O8): on the title's own line, in its text column (one line a row, not two under the poster)
+        extra = f" <span class='mut fwhy'>· <a href='{_e(title_href(t['lib'], t['item']))}&amp;why=1#whynot'>Why no upgrade?</a>" + (
             f" · <a href='{_e(page_url('/storage', view='copies'))}'>side by side →</a>"
-            if many[(str(t.get("title") or "").lower(), t.get("year"))] > 1 else "") + "</div>"
+            if many[(str(t.get("title") or "").lower(), t.get("year"))] > 1 else "") + "</span>"
         link = (f"<a class=tl href='{_e(title_href(t['lib'], t['item']))}'><span class=t>{_e(t['title'] or '(no title)')}</span>"
                 f"{_e(yr)}</a>")
         rows.append(f"<tr id='{row_id('find', t['lib'], t['item'])}'>"
-                    f"<td>{with_poster(t['lib'], t['item'], t['title'], link)}{extra}</td>"
+                    f"<td>{with_poster(t['lib'], t['item'], t['title'], link + extra)}</td>"
                     f"<td>{_e(t['lib'])}</td><td class=num>{_int(t.get('files'))}</td>"
                     f"<td class=num>{size_text(t.get('size'))}</td><td>{codec_pill(t.get('codec'))}</td></tr>")
     more = f"<p class=mut>The first {len(hits)} of {total}: type more of the name.</p>" if total > len(hits) else ""
     return (f"<section><h2>Titles <span class=mut>({total})</span></h2><table><tr><th>title</th><th>library</th>"
             "<th class=num>files (audit)</th><th class=num>size</th><th>codec</th></tr>" + "".join(rows) + "</table>" + more +
-            "<p class=mut>From the last audit's file list (no app was asked). Open a title for its files, episodes "
-            "and buttons.</p></section>")
+            "<p class=mut>From the last audit's file list" + (f", read {when_text(audit_at)}" if audit_at else "")
+            + " (no app was asked). Open a title for its files, episodes and buttons.</p></section>")
 
 
 def episode_state(e, today=None):
@@ -817,11 +877,14 @@ def file_pills(f):
     return "<div class=fp>" + " ".join(x for x in bits if x) + "</div>"
 
 
-def render_seasons(res, back, libs=None, snoozed=()):
+def render_seasons(res, back, libs=None, snoozed=(), season=None):
     """a series' seasons as one accordion, as the arr apps show a series: each season's header carries its counts and
     its buttons (Interactive Search, Search season, Monitor / Unmonitor…, Rename…, Snooze); inside it the episodes
     with their file's quality, codec, size and score inline, and the season's files (MediaInfo, Explain, Replace
-    file…) folded below. Every button is the same safe command as before."""
+    file…) folded below. Every button is the same safe command as before. 1.1.2 (R15-4): only the seasons that open
+    by themselves (and season, asked for with &season=N) are built in full; every other season is its header line
+    as a plain link to the page with that season open (from the remembered answer, no script), so a long series is
+    not megabytes of closed folds"""
     if res.get("app") != "sonarr":
         return ""
     lib, item, app = res["instance"], res["id"], res.get("app")
@@ -863,6 +926,10 @@ def render_seasons(res, back, libs=None, snoozed=()):
               and f"{lib}:{item}:{arrtool.SERIES_SKIP_SEASON}" not in snoozed)
     out = ["<section id=seasons class=seasons><h2>Seasons</h2>"]
     opened = False
+    back_plain = back.replace("&why=1", "")      # a closed season's link: that season open, without Why not
+    # when no season opens by itself (nothing missing or below target) and none is asked for, the newest opens
+    newest = next((k for k in keys if k is not None and k != 0), None)
+    any_open = False
     for sn in keys:
         x, es, fs = seasons.get(sn) or {}, ep_by.get(sn) or [], file_by.get(sn) or []
         states = [episode_state(dict(e, cutoff_unmet=False) if kept and e.get("has_file") else
@@ -898,22 +965,34 @@ def render_seasons(res, back, libs=None, snoozed=()):
             head.append(f"<b class=warn>{low} not at target yet</b>")
         if size:
             head.append(f"<span class=mut>{_e(size_text(size))}</span>")
+        # every season with a missing episode opens (the worse problem), then the first only below cutoff
+        op = len(keys) == 1 or (sn is not None and (bool(miss) or (bool(low) and not opened)))
+        opened = opened or bool(op and low)
+        any_open = any_open or op
+        sid = 'x' if sn is None else sn
+        if not op and sn is not None and sn != season:
+            out.append(f"<a class=ssn-shut id='season-{_e(sid)}' href='{_e(back_plain)}&amp;season={_int(sn)}"
+                       f"#season-{_int(sn)}' title='Open {_e(label)}: its episodes, files and buttons'>"
+                       f"{''.join(head)}</a>")
+            continue
         body = []
+        # R2 (S08-03): this season's buttons come back with this season open
+        sback = back.partition("#")[0] + (f"&season={_int(sn)}" if sn is not None and "&season=" not in back else "")
         if x:
             s_ = str(sn)
             sb = dict(base, season=s_)
             # one per season: the tonal row primary, so a page with several seasons shows no row of filled buttons
-            acts = [act_form(dict(sb, do="search", label=f"Search season {s_}"), back, "pri rowpri"),
-                    act_form(dict(sb, do="releases", label=f"Interactive Search season {s_}"), back)]
+            acts = [act_form(dict(sb, do="search", label=f"Search season {s_}"), sback, "pri rowpri"),
+                    act_form(dict(sb, do="releases", label=f"Interactive Search season {s_}"), sback)]
             more = [act_form(dict(sb, do="unmonitor" if x.get("monitored") else "monitor",
                                   label="Unmonitor…" if x.get("monitored") else "Monitor…",
-                                  aria=f"{'Unmonitor' if x.get('monitored') else 'Monitor'} season {s_}…"), back,
+                                  aria=f"{'Unmonitor' if x.get('monitored') else 'Monitor'} season {s_}…"), sback,
                              "small")]
             if rename_ok(libs, lib) and _int(x.get("files")):
-                more.append(act_form(dict(sb, do="rename", label="Rename…", aria=f"Rename season {s_}…"), back,
+                more.append(act_form(dict(sb, do="rename", label="Rename…", aria=f"Rename season {s_}…"), sback,
                                      "small"))
             more.append(snooze_menu(snooze_target(lib, app, item, s_, name, libs, f"{lib}:{item}:{s_}" in snoozed),
-                                    back))
+                                    sback))
             # 1.0.6 R8: on a phone the season's other buttons fold under "Season N actions" (the two searches stay
             # out); a wide screen shows them in the row as before (CSS, where the browser can style the fold)
             body.append(f"<div class=ssn-acts>{''.join(acts)}<details class=ssn-more><summary>{_e(label)} actions"
@@ -924,7 +1003,7 @@ def render_seasons(res, back, libs=None, snoozed=()):
             mcol = any(not e.get("monitored") for e in es)
             for e, (word, cls) in zip(es, states):
                 rid = row_id("ep", lib, e["id"])
-                b = row_back(back, rid)
+                b = row_back(sback, rid)
                 ep = dict(base, episode=str(_int(e["id"])))
                 # nothing to find before it airs: no search menu (its file cell says not aired yet)
                 acts = "" if word == "not aired yet" else \
@@ -953,14 +1032,13 @@ def render_seasons(res, back, libs=None, snoozed=()):
         if fs:
             body.append(f"<details class=files{'' if es else ' open'}><summary>{plural(len(fs), 'file')} · "
                         f"{_e(size_text(sum(_num(f.get('size')) for f in fs)))}: MediaInfo, Explain, Replace file…"
-                        "</summary>" + title_files_table(res, fs, back, libs) + "</details>")
+                        "</summary>" + title_files_table(res, fs, sback, libs) + "</details>")
         elif not es:
             body.append("<p class=mut>No files on disk.</p>")
-        # every season with a missing episode opens (the worse problem), then the first only below cutoff
-        op = len(keys) == 1 or (sn is not None and (bool(miss) or (bool(low) and not opened)))
-        opened = opened or bool(op and low)
-        out.append(f"<details class=ssn id='season-{_e('x' if sn is None else sn)}'{' open' if op else ''}>"
+        out.append(f"<details class=ssn id='season-{_e(sid)}'{' open' if op or sn == season else ''}>"
                    f"<summary>{''.join(head)}</summary><div class=ssn-b>{''.join(body)}</div></details>")
+    if not any_open and season is None and newest is not None:
+        return render_seasons(res, back, libs, snoozed, newest)   # nothing opened by itself: the newest season
     if len(eps) >= arrtool.TITLE_EPISODES_MAX:
         out.append(f"<p class=mut>The first {arrtool.TITLE_EPISODES_MAX} episodes.</p>")
     if _int(res.get("files_total")) > len(files):
@@ -1176,7 +1254,10 @@ def render_load_report(rep, job=None):
         out.append(f"<tr><td>{_e(n)}</td><td class=num>{_int(v.get('monitored')):,}</td><td>{every}</td>"
                    f"<td class=num>{_int(v.get('rss_indexers'))}</td><td class=num>"
                    f"{'-' if iv == 0 else '~' + format(_int(v.get('rss_calls_per_day')), ',')}</td><td class=num>{_e(int(g)) if g is not None else '?'}</td><td>{todo}</td></tr>")
-    out.append("</table></section>")
+    # live review 2026-12-21 (system-13): why its grab total is higher than Grab results by indexer's on the same page
+    out.append("</table><p class=mut>Grabs in 30 days counts every grab Radarr/Sonarr recorded: Sonarr records a "
+               "season pack once for each episode in it. Grab results by indexer counts each download once, so its "
+               "total is lower.</p></section>")
     return "".join(out)
 
 
@@ -1404,13 +1485,16 @@ def clean_backup_check(rep):
             "instances": inst}
 
 
-WANTED_TABS = collections.OrderedDict([("missing", "Missing"), ("cutoff", "Cutoff unmet"), ("calendar", "Calendar"),
+WANTED_TABS = collections.OrderedDict([("missing", "Missing"), ("cutoff", "Below cutoff"), ("calendar", "Calendar"),
                                        ("gaps", "Collection gaps")])
 
 
 # a library with nothing on the list shown, in words (the every-library view's line under its tabs)
 WANTED_ZERO_WORDS = {"missing": "No missing titles in", "cutoff": "No titles below their quality cutoff in",
                      "calendar": "Nothing coming out in the next two weeks in"}
+
+# the every-library view's library tabs: what their number counts, for the list shown
+WANTED_CHIP_WORDS = {"missing": "missing", "cutoff": "below cutoff", "calendar": "coming"}
 
 WANTED_SORT_LABELS = collections.OrderedDict([("newest", "Newest first"), ("oldest", "Oldest first"),
                                               ("title", "Title A–Z")])
@@ -1466,10 +1550,11 @@ def wanted_acts(app, lib, r, back, libs, future=False):
 
 # a Radarr calendar row's kind, in words
 RELEASE_KIND_WORDS = {"digital": "Digital release", "physical": "Physical release", "cinemas": "In cinemas",
-                      "incinemas": "In cinemas", "inCinemas": "In cinemas"}
+                      "incinemas": "In cinemas", "inCinemas": "In cinemas",
+                      "in cinemas": "In cinemas"}         # library-11: the calendar's own word, capitalized like the rest
 
 
-def wanted_date(x):
+def wanted_date(x, year=False):
     """a Wanted date as every page shows a day: "Sep 20 2002" ("Sep 20" this year; the ISO date on hover); "-" for
     none. x: a Wanted row (its day as the Calendar files it: _cal_day) or a date text. An air time in UTC
     ("2026-12-15T01:00:00Z") is moved to this machine's time first, so Missing and the Calendar date an episode
@@ -1482,7 +1567,10 @@ def wanted_date(x):
         return _e(raw or "-")
     t = local_dt(r.get("date")) if _utc_time(r) else None
     tip = f"{raw} {t:%H:%M} {zone_name()}".strip() if t else raw
-    return f"<time title='{_e(tip)}'>{_e(day_label(raw))}</time>"
+    lbl = day_label(raw)
+    if year and not re.search(r" \d{4}\Z", lbl):
+        lbl += f" {raw[:4]}"            # library-9: a range that crosses a year says the year on both ends
+    return f"<time title='{_e(tip)}'>{_e(lbl)}</time>"
 
 
 def _utc_time(r):
@@ -1525,12 +1613,26 @@ def _wanted_row_html(app, lib, r, back, libs, show_lib=False, show_date=True, fu
 
 def _wanted_ep_row(lib, r, back, libs, future=False):
     """an episode under its show's heading row: the number and title only (the show and poster are above it)"""
+    rid, ep, date, acts = _wanted_ep_parts(lib, r, back, libs, future)
+    return (f"<tr id='{rid}' class=wsub><td>{ep}</td><td>{date}</td><td class='act fx'><div class=acts>{acts}</div>"
+            "</td></tr>")
+
+
+def _wanted_ep_parts(lib, r, back, libs, future=False):
+    """an episode row's id and its three parts (number and title, date, buttons), as Html"""
     rid = row_id("w", lib, r.get("item"), r.get("ep_id") or "")
     num = (f"S{_int(r.get('season')):02d}E{_int(r.get('episode')):02d}"
            if r.get("season") is not None and r.get("episode") is not None else "")
-    return (f"<tr id='{rid}' class=wsub><td><div class=ep>{_e(num)} <span class=mut>{_e(r.get('ep_title') or '')}"
-            f"</span></div></td><td>{wanted_date(r)}</td><td class='act fx'><div class=acts>"
-            f"{wanted_acts('sonarr', lib, r, row_back(back, rid), libs, future)}</div></td></tr>")
+    return (rid, f"<div class=ep>{_e(num)} <span class=mut>{_e(r.get('ep_title') or '')}</span></div>",
+            wanted_date(r), wanted_acts("sonarr", lib, r, row_back(back, rid), libs, future))
+
+
+def _wanted_ep_li(lib, r, back, libs, future=False):
+    """a folded episode (Show N more episodes): the row's parts as a list item, so the list's table holds no table
+    inside it (a phone's cards and the table's roles stay on the whole list)"""
+    rid, ep, date, acts = _wanted_ep_parts(lib, r, back, libs, future)
+    return (f"<li id='{rid}' class=wsub><div class=wgc>{ep}</div><div class=wgc>{date}</div>"
+            f"<div class='wgc act'><div class=acts>{acts}</div></div></li>")
 
 
 def wanted_future(r, today=None):
@@ -1567,11 +1669,46 @@ def _wanted_group_head(lib, rows, back, libs, show_lib=False, future=False):
         act = "".join(act_form({"instance": lib, "item": str(_int(r["item"])), "title": title[:200], "season": str(sn),
                                 "do": "search", "label": f"Search season {sn}"}, row_back(back, rid), "small")
                       for sn in nums[:WANTED_SEASON_BUTTONS])
+    # R2 (S01-5): one row a show: how many, which episodes and which days ("6 episodes · S04E01–E06"; "Dec 14–19")
     cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) +
-                       f" <span class=mut>· {plural(len(rows), 'episode')}</span>" +
+                       f" <span class=mut>· {plural(len(rows), 'episode')}{_wanted_ep_span(rows)}</span>" +
                        (f"<div class=mut>{_e(lib)}</div>" if show_lib else ""))
-    return (f"<tr id='{rid}' class=grp><td>{cell}</td><td></td><td class='act fx'><div class=acts>{act}</div></td>"
-            "</tr>")
+    return (f"<tr id='{rid}' class=grp><td>{cell}</td><td>{_wanted_day_span(rows)}</td><td class='act fx'>"
+            f"<div class=acts>{act}</div></td></tr>")
+
+
+def _wanted_ep_span(rows):
+    """" · S04E01–E06" (one season) or " · S01E03–S02E05": the first and last episode of a show's group, '' when the
+    rows carry no numbers"""
+    eps = sorted((_int(x.get("season")), _int(x.get("episode"))) for x in rows
+                 if x.get("season") is not None and x.get("episode") is not None)
+    if not eps:
+        return ""
+    eps = sorted(set(eps))
+    (s0, e0), (s1, e1) = eps[0], eps[-1]
+    if (s0, e0) == (s1, e1):
+        return f" · S{s0:02d}E{e0:02d}"
+    if s0 == s1 and e1 - e0 + 1 != len(eps):
+        # live review (library-9): episodes with gaps ("2 episodes · S03E01–E06" read as six): each one, or "with
+        # gaps" when there are many
+        if len(eps) <= 4:
+            return f" · S{s0:02d}" + ", ".join(f"E{e:02d}" for _s, e in eps)
+        return f" · S{s0:02d}E{e0:02d}–E{e1:02d}, with gaps"
+    return f" · S{s0:02d}E{e0:02d}–" + (f"E{e1:02d}" if s0 == s1 else f"S{s1:02d}E{e1:02d}")
+
+
+def _wanted_day_span(rows):
+    """a show's group's days as the rows show them: one day, or the first–last ("Dec 14–Dec 19")"""
+    days = sorted({_cal_day(x) for x in rows if _cal_day(x)})
+    if not days:
+        return ""
+    lo = next(x for x in rows if _cal_day(x) == days[0])
+    hi = next(x for x in rows if _cal_day(x) == days[-1])
+    if len(days) == 1:
+        return wanted_date(lo)
+    # live review (library-9): "Jul 30 2025–Jun 24" read backwards: a range across years names both years
+    both = days[0][:4] != days[-1][:4]
+    return f"{wanted_date(lo, both)}–{wanted_date(hi, both)}"
 
 
 def wanted_series_together(items):
@@ -1613,11 +1750,28 @@ def _wanted_rows_html(items, back, libs, show_lib=False, date_head="air date", f
         if j - i > 1:
             grp = [x[2] for x in items[i:j]]
             chunks.append(_wanted_group_head(lib, grp, back, libs, show_lib, future) +
-                          "".join(_wanted_ep_row(lib, x, back, libs, future) for x in grp))
+                          _wanted_group_eps(lib, grp, back, libs, future))
         else:
             chunks.append(_wanted_row_html(app, lib, r, back, libs, show_lib, future=future))
         i = j
     return fold_rows((key, back, future), head, chunks, what="titles")
+
+
+WANTED_GROUP_SHOWN = 0         # a show's episodes listed under its heading before "Show N more episodes" (R2: none)
+
+
+def _wanted_group_eps(lib, grp, back, libs, future=False):
+    """a show's episode rows under its heading: the first WANTED_GROUP_SHOWN, the rest folded in the row after them
+    (a plain <details>, no script), so one long-running show doesn't push every other title down the list. R2
+    (S01-5): every episode folds (the heading row says which and has Search season)"""
+    if len(grp) <= WANTED_GROUP_SHOWN + (1 if WANTED_GROUP_SHOWN else 0):
+        return "".join(_wanted_ep_row(lib, x, back, libs, future) for x in grp)
+    rest = [_wanted_ep_li(lib, x, back, libs, future) for x in grp[WANTED_GROUP_SHOWN:]]
+    word = f"Show {len(rest):,} more episodes" if WANTED_GROUP_SHOWN else f"Show the {len(rest):,} episodes"
+    # a list, not a table inside the table: a nested table keeps the whole list from being a phone's cards
+    return ("".join(_wanted_ep_row(lib, x, back, libs, future) for x in grp[:WANTED_GROUP_SHOWN])
+            + f"<tr class=wgx><td colspan=3><details class=wgm><summary>{word}</summary>"
+            f"<ul class=wgt>{''.join(rest)}</ul></details></td></tr>")
 
 
 def _wanted_list_html(items, back, libs, show_lib=False, date_head="air date", first_head="title", more=""):
@@ -1750,7 +1904,7 @@ def title_mon_pill(mon):
 WANTED_MISSING_WORDS = Html("Monitored, no file yet.<br>Titles not out yet are listed last, without Search now.")
 WANTED_CUTOFF_WORDS = Html("Has a file below the profile's cutoff.<br>Radarr/Sonarr still upgrades it, and this "
                            "tool's <a href='/search'>upgrade search</a> works through these at its own pace.")
-WANTED_ALL_TABS = collections.OrderedDict([("missing", "Missing"), ("cutoff", "Cutoff unmet"),
+WANTED_ALL_TABS = collections.OrderedDict([("missing", "Missing"), ("cutoff", "Below cutoff"),
                                            ("calendar", "Calendar")])
 
 
@@ -1762,14 +1916,45 @@ def _wanted_unlisted_note(n):
             "only read, plus the Search buttons.</p>")
 
 
-def wanted_fresh_html(at, fresh_href, link=True):
+def wanted_fresh_html(at, fresh_href, link=True, reading=False):
     """Wanted's one freshness sentence, the same in one library and in all of them: "Checked 4 min ago (Check again)."
     at: the read's time (all libraries: the oldest read). link False: Check again is in the page's toolbar
-    (wanted_check_again), so the sentence is only the time (1.0.6 M21)"""
+    (wanted_check_again), so the sentence is only the time (1.0.6 M21). reading: the read is older than
+    WANTED_TTL and is being read again in the background ("Read 7 min ago · reading again…")"""
     when = when_text(at) if at and local_dt(at) else f"in the last {WANTED_TTL // 60} minutes"
+    if reading:
+        return (f"<p class='mut wfresh'>Read {when} · reading again… <span class=mut>(this page shows the new "
+                f"read when you open it again{'' if link else ', or press Check again'})</span>"
+                + (f" <a href='{_e(fresh_href)}'>Check again</a>" if link else "") + "</p>")
     if not link:
         return f"<p class=mut>Checked {when}.</p>"
     return f"<p class=mut>Checked {when} (<a href='{_e(fresh_href)}'>Check again</a>).</p>"
+
+
+def wanted_failed_html(lib, x, href):
+    """R2 (S08-01): a library's read shown with the read that failed since it, as a note on its age, never in its
+    place: "radarr: read 14 min ago · the last read failed: <why> · Check again". '' when nothing failed"""
+    if not isinstance(x, dict) or not x.get("failed"):
+        return ""
+    at = x.get("at")
+    when = when_text(at) if at and local_dt(at) else "earlier"
+    tried = f" ({when_text(x['failed_at'])})" if x.get("failed_at") and local_dt(x.get("failed_at")) else ""
+    return (f"<p class='mut wfail'><b>{_e(lib)}</b>: read {when} · the last read failed{tried}: "
+            f"{_e(said_mid(str(x['failed'])[:300]))} · <a href='{_e(href)}'>Check again</a></p>")
+
+
+def wanted_all_check_href(lib, tab=None, sort=None):
+    """R2 (S08-08): Check again for one library on the all-libraries view: reads that library now and comes back to
+    every library (the same read-only GET as its own tab's Check again)"""
+    return page_url("/wanted", all=1, tab=tab if tab in ("cutoff", "calendar") else None,
+                    sort=_wsort(sort) if tab in (None, "missing", "cutoff") else None, check=lib)
+
+
+def wanted_down_html(e, href):
+    """a library Wanted didn't read because the last Apps check couldn't reach it, with Check again (reads it now)"""
+    why = str((getattr(e, "down", None) or {}).get("why") or "")
+    return Html(f"{_e(str(e))}{': ' + _e(why[:160]) if why else ''}. <a href='{_e(href)}'>Check again</a> · "
+                "<a href='/apps#unreachable'>Apps →</a>")
 
 
 def wanted_check_again(fresh_href):
@@ -1785,9 +1970,11 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
     tab = tab if tab in WANTED_ALL_TABS else "missing"
     reads = [(n, x) for n, x in every if isinstance(x, dict)]
     failed = [n for n, x in every if not isinstance(x, dict)]
-    # a library that didn't answer: why, what to check, and its own tab to try again
-    errs = [Html(f"{lib_error_html(n, x)} <a href='{_e(wanted_href(n, None, tab, sort))}'>"
-                 "Try again</a>") for n, x in every if not isinstance(x, dict)]
+    # a library that didn't answer: why, what to check, and its own tab to try again. One the last Apps check
+    # couldn't reach isn't waited on: Check again reads it now
+    errs = [wanted_down_html(x, wanted_all_check_href(n, tab, sort)) if isinstance(x, WantedDown) else
+            Html(f"{lib_error_html(n, x)} <a href='{_e(wanted_href(n, None, tab, sort))}'>Try again</a>")
+            for n, x in every if not isinstance(x, dict)]
 
     def total(x, k):
         return _int((x.get(k) if isinstance(x.get(k), dict) else {}).get("total"))
@@ -1802,10 +1989,16 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
         f"<a href='{_e(wanted_all_href(k, sort))}'{' aria-current=page' if k == tab else ''}>{_e(v)}"
         f"<span class=sr> </span><span class=c>{every_total(k)}</span></a>" for k, v in WANTED_ALL_TABS.items()) +
         "</div>")
+    # R19-06: the cutoff count split by Managed (scored) and Read only libraries, as Trends counts the first only
+    ro = set(readonly_libraries(libs or {}))
+    split = (sum(total(x, "cutoff") for n, x in reads if n not in ro), sum(total(x, "cutoff") for n, x in reads
+                                                                          if n in ro))
     out.append(wanted_lead(every_total("missing"), every_total("cutoff"), len(reads), tab=tab,
-                           n_tab=every_total(tab)))
+                           n_tab=every_total(tab), failed=failed, read=[n for n, _x in reads], split=split))
     out.append(wanted_fresh_html(min((str(x.get("at")) for _n, x in reads if local_dt(x.get("at"))), default=None),
-                                 wanted_all_href(tab, sort) + "&fresh=1", link=False))
+                                 wanted_all_href(tab, sort) + "&fresh=1", link=False,
+                                 reading=any(x.get("reading") for _n, x in reads)))
+    out += [wanted_failed_html(n, x, wanted_all_check_href(n, tab, sort)) for n, x in reads]
     back = wanted_all_href(tab, sort)
     if tab == "calendar":
         items = cal_items
@@ -1828,14 +2021,26 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
     what = (WANTED_MISSING_WORDS if tab == "missing" else WANTED_CUTOFF_WORDS)
     out.append(f"<div class=wctl>{seg}{_wanted_sort_bar(lambda k: wanted_all_href(tab, k), sort)}</div>")
     tot = sum(total(x, tab) for _n, x in reads)
-    shown_n = f"newest {len(items):,} of {tot:,}" if sort == "newest" and len(items) < tot else \
-        f"first {len(items):,} of {tot:,}" if len(items) < tot else f"{tot:,}"
+    # 1.1.2: every library's page 1 is read newest first once and sorted here (Sort is never a new read), so
+    # another order is that of the newest rows each library gave
+    shown_n = f"newest {len(items):,} of {tot:,}" if len(items) < tot else f"{tot:,}"
+    if any(a == "sonarr" for a, _n, _r in items):
+        # live review (library-9): the list shows titles (a show's episodes under one row), so the heading counts
+        # them too, and says the other number counts episodes and movies one by one
+        n_t = len({(n, r.get("item")) if a == "sonarr" and r.get("item") is not None else (n, "r", i)
+                   for i, (a, n, r) in enumerate(items)})
+        shown_n = f"{plural(n_t, 'title')} · {shown_n} episodes and movies"
+    order = ("" if sort == "newest" or len(items) >= tot else
+             f"<p class=mut>Sorted {_e(WANTED_SORT_LABELS.get(sort, sort).lower())} from each library's newest "
+             f"{arrtool.WANTED_PAGE}. Open a library for its whole list in this order.</p>")
     out.append(f"<section id={tab}><h2>{WANTED_ALL_TABS[tab]}, every library <span class=mut>"
                f"({shown_n}{', without ' + _e(', '.join(failed)) if failed else ''})"
                # review 6 (F2 14): "up to": a library's stored list can hold fewer than its total
                # r6 checks: what the list is and how much of it shows, each its own line (one block was 222 chars)
-               f"</span></h2><p class=mut>{_help_h(what)}</p><p class=mut>Shows up to the first "
-               f"{arrtool.WANTED_PAGE} of each library. Open a library for the rest of its list.</p>"
+               # live review (library-10): what the list is, folded, so the first title is on the first screen
+               f"</span></h2><details class='hfold wabout'><summary>About this list</summary><p class=mut>"
+               f"{_help_h(what)}</p><p class=mut>Shows up to the first "
+               f"{arrtool.WANTED_PAGE} of each library. Open a library for the rest of its list.</p></details>" + order
                + wanted_rest_links(reads, tab, sort, items)
                + ((_wanted_list_html if tab == "missing" else _wanted_rows_html)(
                    _wanted_merge(items, sort), back, libs, True, "release or air date") if items else
@@ -1883,8 +2088,12 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
     # list shown (1.0.6 M21: no second row of library names under the list's heading)
     cnt = wanted_lib_counts(every, tab) if every is not None else {}
 
+    # R19-13: what the number counts, said on the tab (the list shown: missing, below cutoff or coming)
+    cword = WANTED_CHIP_WORDS.get(tab if tab in WANTED_CHIP_WORDS else "missing")
+
     def tab_c(n):
-        return f"<span class=sr> </span><span class=c>{cnt[n]:,}</span>" if n in cnt else ""
+        return (f"<span class=sr> </span><span class=c>{cnt[n]:,}</span><span class=cw> {cword}</span>"
+                if n in cnt else "")
     # A19: on the every-library view a library with nothing on the list shown isn't a tab of its own: the libraries
     # with something come first, the empty ones are one quiet line under the tabs (still a link each)
     zero = [n for n in choices if n in cnt and not cnt[n] and n != lib] if len(choices) > 1 else []
@@ -1901,7 +2110,9 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
              if zero else "")
     if len(choices) > 1:
         # a phone: the library tabs fold into one select (a GET form, no script); the empty value is every library
-        tabs = tabs.replace("<div class=hub ", "<div class='hub wtabs' ", 1) + (
+        # live review (library-10): more than five tabs wrap into rows on a laptop; there the picker shows instead
+        many = sum(1 for n in choices if n not in zero) + 1 > 5
+        tabs = tabs.replace("<div class=hub ", f"<div class='hub wtabs{' wmany' if many else ''}' ", 1) + (
             "<form class=wsel method=get action='/wanted'><label>Library <select name=lib>"
             f"<option value=''{' selected' if every is not None else ''}>All libraries</option>" + "".join(
                 f"<option value='{_e(n)}'{' selected' if n == lib else ''}>{_e(n)}"
@@ -1921,8 +2132,15 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
         return page("Wanted", "".join(out), current="/wanted", tools=wanted_check_again(fresh) if fresh else "")
     if not lib:
         out.append("<section class=empty><h2>Pick a library above</h2><p>Each tab reads that library's Wanted lists "
-                   f"and calendar from Radarr/Sonarr (a few seconds, then reused for {WANTED_TTL // 60} minutes).</p></section>")
+                   f"and calendar from Radarr/Sonarr. A read is kept for {WANTED_TTL // 60} minutes. After that the "
+                   "page shows it at once while it reads the library again.</p></section>")
         out.append(_wanted_unlisted_note(unlisted))
+        return page("Wanted", "".join(out), current="/wanted")
+    if not isinstance(d, dict) and isinstance(err, WantedDown):
+        # the last Apps check couldn't reach it: not waited on; Check again reads it now
+        out[1] = flash_html(note)
+        out.append(f"<section class=bad id=msg role=alert><p>{wanted_down_html(err, wanted_href(lib, None, tab, sort) + '&fresh=1')}"
+                   "</p><p class=mut>Nothing was read or changed.</p></section>")
         return page("Wanted", "".join(out), current="/wanted")
     if not isinstance(d, dict):
         # why (in words, with the place to check it), and the same tab again; nothing was changed
@@ -1934,7 +2152,9 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
         return page("Wanted", "".join(out), current="/wanted")
     app, page_n = d.get("app"), _int(d.get("page")) or 1
     cols = d.get("collections")
-    shown = [k for k in WANTED_TABS if k != "gaps" or app == "radarr" and isinstance(cols, list)]
+    # Radarr's Collection gaps: its own read (the whole movie list), only when its tab is opened; until then the tab
+    # says "not counted yet"
+    shown = [k for k in WANTED_TABS if k != "gaps" or app == "radarr"]
     tab = tab if tab in shown else "missing"
     if tab in ("calendar", "gaps"):
         page_n = 1
@@ -1945,15 +2165,18 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
         if k == "calendar":
             return len(cal)
         if k == "gaps":                    # every collection with a gap, not the first 100 the page lists
-            return max(_int(d.get("collections_total")), len(cols)) if isinstance(cols, list) else 0
+            return max(_int(d.get("collections_total")), len(cols)) if isinstance(cols, list) else None
         return _int((d.get(k) if isinstance(d.get(k), dict) else {}).get("total"))
     # review 3 (B11): the headline first, then one row of controls (the list switch, and Sort beside it)
     seg = ("<div class='qf sub' role=navigation aria-label='Wanted lists'>" + "".join(
         f"<a href='{_e(wanted_href(lib, None, k, sort))}'{' aria-current=page' if k == tab else ''}>"
-        f"{_e(WANTED_TABS[k])}<span class=sr> </span><span class=c>{count(k)}</span></a>" for k in shown) + "</div>")
-    out.append(wanted_lead(count("missing"), count("cutoff"), 1, lib, tab=tab, n_tab=count(tab)))
+        f"{_e(WANTED_TABS[k])}<span class=sr> </span>" + (f"<span class=c>{count(k)}</span>" if count(k) is not None
+                                                          else "<span class='c cmut'>not counted yet</span>") + "</a>"
+        for k in shown) + "</div>")
+    out.append(wanted_lead(count("missing"), count("cutoff"), 1, lib, tab=tab, n_tab=count(tab) or 0))
     fresh = wanted_href(lib, page_n, tab, sort) + "&fresh=1"
-    out.append(wanted_fresh_html(d.get("at"), fresh, link=False))
+    out.append(wanted_fresh_html(d.get("at"), fresh, link=False, reading=bool(d.get("reading"))))
+    out.append(wanted_failed_html(lib, d, fresh))
     sort_bar = (_wanted_sort_bar(lambda k: wanted_href(lib, None, tab, k), sort)
                 if tab in ("missing", "cutoff") else "")
     for e in _strs(d.get("errors")):
@@ -1989,6 +2212,7 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
                    "</h2>" + (_calendar_html([(app, lib, r) for r in cal], back, libs) if cal else
                               "<p class='mut emptyl'>Nothing monitored comes out in the next two weeks.</p>") + "</section>")
     else:
+        cols = cols if isinstance(cols, list) else []
         ctot = max(_int(d.get("collections_total")), len(cols))
         cnt = (f"first {len(cols):,} of {ctot:,} collections" if ctot > len(cols) else
                plural(len(cols), "collection"))
@@ -2110,7 +2334,7 @@ FMTKEEP_POST = "/changes/format-choice"
 CHANGE_POSTS = (FMTKEEP_POST, "/changes/move", "/changes/score", "/changes/decision", "/changes/remove", "/changes/discard",
                 "/changes/plan", "/changes/overlay", "/changes/profile", BULK_POST, "/changes/template", TRASH_ACK_POST,
                 "/changes/trash-format", "/changes/trash-sizes", CONVERT_POST, LEGACY_POST, CTIER_POST,
-                LEGACY_STEP_POST, RANK_PLACE_POST)
+                LEGACY_STEP_POST, RANK_PLACE_POST, RANK_ORDER_POST)
 # safe mode (the config was refused at start): the only POSTs it takes. Logging in, the first password (Roll
 # back needs a page login), Roll back… itself, and Discard (a staged change blocks a roll back). Nothing else, so no
 # button, Run now or webhook can start a job or an arrtool write until the service restarts on a config that loads
@@ -2118,6 +2342,7 @@ SAFE_MODE_POSTS = ("/login", "/logout", "/settings/password", ROLLBACK_POST, "/c
 # Report only (Settings → General): the page POSTs that change an app, a torrent or a file, refused while it is on
 # (/act is checked by its action: its reads still work)
 REPORT_ONLY_POSTS = (APPLY_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST, NAMING_POST, QUEUE_BULK_POST, UNDO_POST,
+                     SEARCH_UNDO_PATH,
                      RELABEL_POST, RESLABEL_POST, REPLABEL_POST, REMUX_POST, APPS_BULK_POST, APPS_UNDO_ALL_POST,
                      REALLOW_POST)
 # FIX_BULK_ACT_POST is checked by its kind (_fix_bulk_act_post, fix_bulk_send): only Skip the ticked for 30 days…
@@ -2137,11 +2362,11 @@ BULK_BACKS = frozenset({"/leaving-soon", "/upgrades"}) | FIX_BACKS
 # in later PRs (Hide / Show again, Run now of a RUN_NOW job, Stop upgrade search, Ranks Up/Down, Changes staging,
 # Search now), each with its own review.
 # 1.1.0 PR 7 (fewer page loads) adds, from decision 4: Hide / Show again of one To fix row (/fix/ignore), Run now of a
-# RUN_NOW job (/jobs/run), Stop upgrade search (/api/stop-sweep), Ranks → Organize's Up and Down (CTIER_POST,
+# RUN_NOW job (/jobs/run), Stop upgrade search (/api/stop-sweep), Organize's (now the Ladder's) Up and Down (CTIER_POST,
 # LEGACY_POST) and the Changes staging buttons (/changes/move, FMTKEEP_POST, /changes/overlay). Each is this tool's
 # own state or a staged change (nothing reaches an arr until plan → Apply). A script's request to one of them must
 # also fit script_form_refusal (one row, one read-only job, one place), checked after the login.
-# 1.1.0 in place, part 2 (the owner's answers of 2026-12-18): Ranks → Organize's Place for your own ranks (CTIER_POST
+# 1.1.0 in place, part 2 (the owner's answers of 2026-12-18): Organize's (now the Ladder's) Place for your own ranks (CTIER_POST
 # do=place), To fix's bulk Hide (BULK_HIDE_POST), a review card's Hide, Setup's banner Hide (SETUP_HIDE_POST) and its
 # "No thanks" (phone alerts), Check all again / Run all / Check again (RUN_ALL_RX, RECHECK_APPS: read-only checks
 # only), and the staging buttons Keep all formats, Use the recommendations, /changes/score, /changes/decision and
@@ -2152,9 +2377,16 @@ BULK_BACKS = frozenset({"/leaving-soon", "/upgrades"}) | FIX_BACKS
 # 1.1.0 decision 7 adds the header's theme switch (THEME_POST): a cookie for this browser, like WIDTH_POST
 # review4-updown (the owner's decision of 2026-12-18) adds LEGACY_STEP_POST: Organize's Up and Down for a legacy label,
 # moved from where it sits now (the place worked out by the server). Ranks Up/Down of decision 4, staging only
+# 1.1.2 preview (the Ladder, approved by the owner on 2026-12-21 as a prototype): RANK_PLACE_POST, Up, Down and Place
+# of one x265 rank in one library. It only stages (rank_places in the pending instances.json), like CTIER_POST
+# 1.1.2 (the owner's decision 5 of 2026-12-21): UNSTAGE_POST, Unstage of one staged change in place, always with the
+# digest of the change the page showed (a list that changed since is refused, as for the form). It only takes a change
+# back out of the pending files: nothing reaches an arr, a client or the config
+UNSTAGE_POST = "/changes/remove"
 JS_POSTS = frozenset({WIDTH_POST, THEME_POST, "/fix/ignore", "/jobs/run", "/api/stop-sweep", CTIER_POST, LEGACY_POST,
                       "/changes/move", FMTKEEP_POST, "/changes/overlay", SEARCH_NOW_POST, BULK_HIDE_POST,
-                      SETUP_HIDE_POST, "/changes/score", "/changes/decision", BULK_POST, LEGACY_STEP_POST})
+                      SETUP_HIDE_POST, "/changes/score", "/changes/decision", BULK_POST, LEGACY_STEP_POST,
+                      RANK_PLACE_POST, UNSTAGE_POST})
 # the one JS_POSTS route that sends something to an app (an arr's search); the tests name it as the one exception
 JS_APP_WRITES = frozenset({SEARCH_NOW_POST})
 # the bytes of a script's form _script_shape_gate reads ahead (every JS_POSTS form is small; a longer one is refused);
@@ -2193,6 +2425,23 @@ def search_now_refusal(f):
     return ""
 
 
+def unstage_refusal(f):
+    """why UNSTAGE_POST may not take this form from script ("" when it may): Unstage of one change, the fields its
+    button sends (Changes: index and digest; the Ladder adds back and lib), and always the digest of the change the
+    page showed, so script never unstages by index alone. The handler checks the digest against the list again"""
+    if not set(f) <= {"index", "digest", "back", "lib"}:
+        return "only the fields Unstage sends"
+    if not re.match(r"^\d{1,4}\Z", str(f.get("index") or "")):
+        return "one staged change"
+    if not UNSTAGE_DIGEST_RX.match(str(f.get("digest") or "")):
+        return "only Unstage of the change the page showed (reload the page)"
+    if f.get("back", LADDER_BACK) != LADDER_BACK:
+        return "only Unstage on Changes or the Ladder"
+    if f.get("lib") and not arrtool.INSTANCE_NAME_RX.match(str(f["lib"])):
+        return "one library"
+    return ""
+
+
 def script_form_refusal(path, f):
     """why page script may not send this form to this JS_POSTS route ("" when it may): the narrow shape each in-place
     button has. The same function marks the forms script takes over (inplace_forms), so a form script sends in place
@@ -2223,9 +2472,10 @@ def script_form_refusal(path, f):
     if path == BULK_POST:
         # 1.1.1: or one of the owner's styles, by name (stage_bulk checks the library takes it, title by title)
         v = f.get("variant", "Keep")
-        return "" if v in OVERLAY_VARIANTS or (isinstance(v, str) and arrtool.STYLE_NAME_RX.match(v) and
+        # 1.1.2: or Standard (Titles by style's way out of Keep, Efficient or a style; stage_bulk checks each title)
+        return "" if v in OVERLAY_VARIANTS or v == "Standard" or (isinstance(v, str) and arrtool.STYLE_NAME_RX.match(v) and
                                                v.lower() not in arrtool.STYLE_RESERVED) else \
-            "only Stage selected as Keep, Efficient or one of your styles"
+            "only Stage selected as Keep, Efficient, Standard or one of your styles"
     if path == "/jobs/run":
         # recheck_ok_job: the read-only checks Run all and a re-check queue. Never detect-deletions (it sends Refresh to
         # the arrs) and never a writer; their Run now stays a form a person submits
@@ -2236,8 +2486,15 @@ def script_form_refusal(path, f):
         return "" if f.get("do") in ("up", "down", "place") else "only Up, Down and Place"
     if path == LEGACY_STEP_POST:
         return legacy_step_refusal(f)
+    if path == RANK_PLACE_POST:
+        # the hidden fields Up, Down and Place send (the place is a list, so it may be missing here); the handler
+        # checks the whole form again (rank_place_refusal)
+        if f.get("do") not in RANK_PLACE_DO or not set(f) <= {"do", "instance", "key", "place", "from"}:
+            return "only Up, Down and Place of one rank"
+        return "" if f.get("from", "preferences") in ("preferences", "ladder") else "only Up, Down and Place of one rank"
     if path == LEGACY_POST:
-        return "" if "preset" not in f and f.get("back") == "organize" else "only Up, Down and Place on Organize"
+        return "" if "preset" not in f and f.get("back") in ("organize", "ladder") else \
+            "only Up, Down and Place on Organize or the Ladder"
     if path == "/changes/move":
         return "" if f.get("group") and f.get("tier") else "only a staged move of one group"
     if path == FMTKEEP_POST:
@@ -2250,6 +2507,8 @@ def script_form_refusal(path, f):
         return "" if "all" not in f and f.get("name") else "only one format's choice, Keep all or the recommendations"
     if path == "/changes/decision":
         return "" if "then" not in f else "Setup's card goes on to Run plan: press it on the page"
+    if path == UNSTAGE_POST:
+        return unstage_refusal(f)
     return "not a route page script may post to"
 
 
@@ -2326,6 +2585,8 @@ def inplace_forms(body, dialog=False):
         tag_a, act, tag_b, inner = m.groups()
         if "data-inplace" in tag_a + tag_b or _inplace_refusal(act, inner):
             return m.group(0)
+        if act == UNSTAGE_POST and "back" in _hidden_fields(inner):
+            return m.group(0)            # the Ladder's Unstage: its own script sends it (dialog-inplace.mjs unstageInPlace)
         return f"<form{tag_a}action='{act}'{tag_b} data-inplace>{inner}</form>"
     body = _INPLACE_FORM_RX.sub(one, body)
 
@@ -3082,6 +3343,18 @@ RECHECK_NOT_CHECKS = ("detect-deletions", "backup", "posters", "profile-template
 # and the Apps check, whose profile read Organize's cutoff lines and Profiles show: 1.1.1, so neither says "the next
 # Apply sets" a number the last Apply set)
 AFTER_APPLY_JOBS = ("drift", "audit", "fleet")
+
+
+def _audit_only_args(libs):
+    """the audit after an Apply, of the libraries it changed only: the others keep their last audit's results"""
+    return ["--only"] + [str(x) for x in libs] + ["--merge"]
+
+
+# 1.1.2 (61): the checks after an Apply that read only the libraries it changed (job -> its extra arguments). The audit
+# reads every file (minutes on a big server); drift and the Apps check are quick and report on every library, so they
+# still read them all
+RECHECK_SCOPED = {"audit": _audit_only_args}
+AFTER_ACTIVITY_S = 1800      # Changes names the checks still running after an Apply (or plan) for this long after it
 _FIX_BUTTONS = ("fleet",)
 _INDEXER_BUTTONS = ("fleet", "scorecard")
 _NO_ARR_CALL = "it changes only Optimizearr's own state, which the page reads when it opens"
@@ -3096,6 +3369,7 @@ RECHECK_ACTS = {
     "search": ((), _ASKS_THE_ARR), "episode-search": ((), _ASKS_THE_ARR), "refresh": ((), _ASKS_THE_ARR),
     "releases": ((), "it only lists releases"), "episode-releases": ((), "it only lists releases"),
     "grab": ((), _ASKS_THE_ARR), "queue-grab": ((), _QUEUE_MARKS), "queue-remove": ((), _QUEUE_MARKS),
+    "queue-keep": ((), _QUEUE_MARKS),
     "subs": ((), "it asks Bazarr to search. The subtitle check reads what arrives at its next run"),
     "sab-resume": ((), "the Queue page reads the download client when it opens"),
     "nzbget-resume": ((), "the Queue page reads the download client when it opens"),
@@ -3129,7 +3403,7 @@ RECHECK_ACTS = {
     "undo": (("group-audit", "hdr-audit", "import-check"), ""), "relabel": (("group-audit",), ""),
     "reslabel": (("hdr-audit",), ""), "replabel": (("import-check", "group-audit"), ""),
     "realow-preview": ((), "a dry run"), "realow": (("sub-audit",), ""),
-    "queue-bulk": ((), _QUEUE_MARKS),
+    "queue-bulk": ((), _QUEUE_MARKS), "search-undo-preview": ((), "a dry run"), "search-undo": ((), _QUEUE_MARKS),
     "fix-bulk": ((), "each command it sends is the single button, which queues its own re-check"),
 }
 # a Restore or naming step run from the page (run_page_write's kinds)
@@ -3180,7 +3454,7 @@ RECHECK_POSTS = {
     "/backups/restore": ("page-write", ""), "/naming/act": ("page-write", ""),
     "/relabel/run": ("act", ""), "/fix/res-label": ("act", ""), "/fix/replace-label": ("act", ""), "/fix/replace-real": ("act", ""),
     "/fix/bulk-act": ("act", ""),
-    "/undo/run": ("act", ""), "/queue/remove-flagged": ("act", ""),
+    "/undo/run": ("act", ""), "/queue/remove-flagged": ("act", ""), "/undo/search-run": ("act", ""),
     "/leaving-soon/delete": ((), "Leaving Soon is a writer. Its page re-reads each title before a delete"),
     "/settings/rollback": (("verify",), ""), "/wizard": (("verify",), ""),
     "/settings/key": ((), "a key that tests OK re-runs every check a missing key stopped (after_key_ok)"),
@@ -3194,12 +3468,14 @@ RECHECK_POSTS = {
     "/status/hide-setup": ((), "it hides a banner"), "/login": ((), "the page login"), "/logout": ((), "the page login"),
     "/fix/ignore": ((), _HIDES), "/fix/ignore-bulk": ((), _HIDES), "/apps/recommendation": ((), _HIDES),
     "/jobs/run": ((), "it is a run itself"), "/api/stop-sweep": ((), "it stops the upgrade search"),
+    PROBLEM_RECHECK_POST: ((), "a connection test only reads; the row clears at its job's next run"),
+    SEARCH_FIRST_POST: ((), "it orders the upgrade search; the config save runs the config check by itself"),
 }
 for _p in ("/changes/format-choice", "/changes/move", "/changes/score", "/changes/decision", "/changes/remove",
            "/changes/discard", "/changes/plan", "/changes/overlay", "/changes/profile", "/changes/overlay-bulk",
            "/changes/template", "/changes/ack", "/changes/trash-format", "/changes/trash-sizes",
            "/changes/convert-tiers", "/changes/legacy", "/changes/custom-tier", "/changes/legacy-step",
-           "/changes/rank-place"):
+           "/changes/rank-place", "/changes/rank-order"):
     RECHECK_POSTS[_p] = ((), _STAGES_ONLY)
 RECHECK_FIX_JOBS = {a: n for n, areas in FIX_SOURCES.items() for a in areas}     # To fix area -> its check
 RECHECK_FIX_JOBS["mislabeled-remux"] = "audit"     # the audit's mismatches report lists them (not an alerting area)
@@ -3254,17 +3530,30 @@ def recheck_state(job, scope=None, do=None, item=None, row=None):
     return st if isinstance(st, dict) and st.get("state") in ("checking", "after") else None
 
 
-def recheck_fix_line(st):
-    """the line a row that was just fixed shows: checking (amber-free, neutral) or still found after the fix"""
+# 1.1.2 live review (core-2): a To fix section one job checks along with others names its own check first, so an
+# Audio language row never says only "Broken file check" (import-check checks both)
+RECHECK_AREA_WORDS = {"language": "the audio language check"}
+
+
+def recheck_fix_line(st, area=None):
+    """the line a row that was just fixed shows: checking (amber-free, neutral) or still found after the fix. area: the
+    To fix section the row is in, for its own check's name (RECHECK_AREA_WORDS): "the audio language check (part of
+    the Broken file check)" """
     if not st:
         return ""
-    name = _e(job_label(st.get("job"))[0])
+    job = job_label(st.get("job"))[0]
+    own = RECHECK_AREA_WORDS.get(str(area or ""))
+    name = _e(f"{own}, part of the {job}" if own else job)
     if st["state"] == "checking":
         return (f"<div class=fixnow><span class='pill p-run'>Fixed just now</span> <span class=mut>checking again "
                 f"({name}, within a few minutes)…</span></div>")
     d = local_dt(st.get("ran"))
-    return (f"<div class='fixnow warn'>Still found after the fix: {name} ran again"
-            + (f" at {d:%H:%M}" if d else "") + " and found it again.</div>")
+    # live review core-14: one short line on the row ("Still found after the fix · rechecked 05:15"); which check
+    # ran again, and when, is its hover title (it took three lines at 1024 px)
+    tip = (f"{name}, ran again at {d:%H:%M}" if own and d else f"{name}, ran again" if own else
+           f"{name} ran again" + (f" at {d:%H:%M}" if d else "")) + " and found it again."
+    return (f"<div class='fixnow warn' title='{tip[:1].upper() + tip[1:]}'>Still found after the fix"
+            + (f" <span class=nw>· rechecked {d:%H:%M}</span>" if d else "") + "</div>")
 
 
 # Run all (Tasks, Settings → Schedule's folds, To fix, Status): read-only checks only, no confirm page (nothing here
@@ -3300,17 +3589,20 @@ def run_all_row(ra, back="/system/tasks"):
     allc = run_all_form(RUN_ALL_CHECKS, "Run all checks", back, _int(ra.get("checks")))
     mins = _int(ra.get("minutes"))
     return (f"<section class=runall id=run-all><h2>Run checks now</h2>{named}<div class=btnrow>{old} {allc}</div>"
+            # live review 2026-12-21 (system-10): one line of small print, not four (the job list is what the page
+            # is for)
+            # live re-check system-10: the small print is one paragraph, the estimate in a few words
             + (f"<p class=mut>Run all checks runs the {plural(_int(ra.get('checks')), 'job')} that are on "
-               "and only read, one after another.</p>" if _int(ra.get("checks")) else "")
-            # review 8 (3): a job on that only reads but checks nothing (Posters) is in Tasks' jobs on, not here
-            + (lambda nc: f"<p class=mut>Not in it: {_e(', '.join(job_label(n)[0] for n in nc))}. "
-               + ("It is on and only reads, but checks nothing. It runs on its schedule or from its Run now."
-                  if len(nc) == 1 else
-                  "They are on and only read, but check nothing. They run on their schedule or from their Run now.")
-               + "</p>" if nc else "")([n for n in (ra.get("not_checks") or []) if isinstance(n, str)])
-            + (f"<p class=mut>About {plural(mins, 'minute')} in all. That is an estimate from their last runs.</p>"
-               if mins else "")
-            + "<p class=mut>The jobs that change things never run from here.</p></section>")
+               "and only read, one after another"
+               + (f" (about {plural(mins, 'minute')})" if mins else "")
+               + ". The jobs that change things never run from here."
+               # review 8 (3): a job on that only reads but checks nothing (Posters) is in Tasks' jobs on, not here
+               + (lambda nc: f" Not in it: {_e(', '.join(job_label(n)[0] for n in nc))} ("
+                  + ("it checks nothing)." if len(nc) == 1 else "they check nothing).")
+                  if nc else "")([n for n in (ra.get("not_checks") or []) if isinstance(n, str)])
+               + "</p>" if _int(ra.get("checks")) else "")
+            + ("" if _int(ra.get("checks")) else "<p class=mut>The jobs that change things never run from here.</p>")
+            + "</section>")
 
 
 BATCH_KIND_WORDS = {RUN_ALL_OLD: "Run all out of date", RUN_ALL_CHECKS: "Run all checks",
@@ -3440,7 +3732,13 @@ def run_queue_html(live, rb, back="/system/tasks", section=True):
         body = "<p class=mut>Nothing running or queued.</p>"
     if not section:
         return run_batch_head(rb) + body
-    return (f"<section class=runqueue id=run-queue><h2>Running and queued</h2>{run_batch_head(rb)}{body}"
+    head = run_batch_head(rb)
+    if not rows and not head:
+        # live review 2026-12-21 (system-10): empty, it is one short line (its heading, the words and Refresh); the
+        # page script still finds its heading and last line to draw a queue into
+        return (f"<section class='runqueue rqe' id=run-queue><h2>Running and queued</h2>{body}"
+                f"<p class=mut><a href='{_e(back)}#run-queue'>Refresh</a></p></section>")
+    return (f"<section class=runqueue id=run-queue><h2>Running and queued</h2>{head}{body}"
             "<p class=mut>Every job running or waiting now, whatever started it: its schedule, Run now, a Run all button "
             "or a re-check. <a href='" + _e(back) + "#run-queue'>Refresh</a></p></section>")
 

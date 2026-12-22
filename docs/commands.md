@@ -40,6 +40,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `verify` | The config check: the arr's parser, the rules, an empty re-plan | Reads | Tasks and logs: Config check |
 | `drift` | Edits made in the arrs since the last apply | Reads | Tasks and logs: Edits in Radarr or Sonarr |
 | `simulate` | Day-one estimate of upgrades and GB saved | Reads (offline) | Changes to apply → Estimate |
+| `ladder-matches --library NAME --out FILE` | Which formats each of one Managed library's files (from the last audit) matches: the page's own run for the Ladder's file counts | Reads (offline) | Ladder (its file counts) |
 | `backup` / `restore DIR` | Snapshot each library's settings / put one back (on the page: Format and profile backup) | `restore` writes | Changes to apply → Undo an apply |
 | `backup-check` | Opens each arr's newest backup and checks its database | Reads | Tasks and logs: Radarr and Sonarr backup check |
 | `arr-settings` | Snapshots each arr's settings and lists what changed (on the page: Radarr and Sonarr settings snapshot) | Reads | Tasks and logs: Arr connections snapshot |
@@ -75,6 +76,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `cross-seed-trigger` | What cross-seed would be asked after an upgrade | Reads | Command line only |
 | **Queue and download clients** | | |
 | `queue-clean` | Queue cleaning: stuck, fake and failed downloads | Removes downloads | Queue |
+| `undo-search-run` | The downloads one upgrade search run started that are still in the queue | Removes downloads | Undo → Undo this search run… |
 | `queue-review` | Queue downloads not worth keeping | Removes downloads | Queue |
 | `import-as` | Imports a stuck download as the title you name | Imports | Queue → **Import…** |
 | `blocklist-report` / `removal-regret` | The blocklist by reason; removals you'd regret | Reads | Queue → Blocklist, by reason / Removals you might regret |
@@ -100,9 +102,10 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `sub-audit` | Titles with no subtitle in your language; Bazarr health | Reads | Tasks and logs: Subtitle check |
 | `requests-audit` | Why each open Seerr request isn't there yet | Reads | Tasks and logs: Requests check |
 
-The status page runs ten more, which print one JSON line for it; run by hand they do the same.
-These ten are page-only: the page calls each one itself, and you never need one to set anything up.
-- `title-info`, `wanted`, `discover`, `detect-apps`, `profile-usage` and `posters` only read, for a page or card.
+The status page runs eleven more, which print one JSON line for it; run by hand they do the same.
+These eleven are page-only: the page calls each one itself, and you never need one to set anything up.
+- `title-info`, `wanted`, `discover`, `detect-apps`, `profile-usage`, `posters` and `lookup-worker` only read, for a
+  page or card.
 - `test-key` and `test-client` make one read to check a key or a login.
 - `act` and `ls-delete` run one page button behind its confirm page.
 
@@ -110,6 +113,13 @@ Each one:
 
 - `title-info --instance NAME --item ID [--why-not]` (only reads): one movie or series for `/title`: profile, files,
   MediaInfo and history.
+- `lookup-worker` (only reads; 1.1.2): the page's one long-lived lookup process. It reads one JSON request a line on
+  stdin and answers one JSON line on stdout, for `title-info`, `explain`, `why-not` and `wanted` only, each with fixed,
+  checked fields (any other command, field or shape is refused and never run; nothing in a request is read as a
+  command line). Each request reads the config, the saved keys and the connection afresh, as a run of its own does,
+  and answers with that run's exit code and output. It ends when its stdin closes or after 10 minutes without a
+  request; the page starts a new one after a config, overlay, saved-key or code change and after 500 requests.
+  `service.lookup_worker: false` runs each lookup as a run of its own instead.
 - `wanted --instance NAME [--page N] [--sort newest|oldest|title] [--no-collections]` (only reads): one library's
   missing and cutoff-unmet lists in the arr's own order (Sonarr: air date or series title; Radarr: cinema date or
   title), a 14-day calendar (a movie shows the release date inside it) and Radarr collection gaps, for `/wanted`.
@@ -163,7 +173,7 @@ Each one:
 - Writes are refused on an arr major newer than this tool was tested on (Radarr 7, Sonarr 5, Lidarr 3, Prowlarr 3: the Prowlarr fix buttons were checked against Prowlarr 3.1's source, whose routes and shapes match 2.x) until `decisions.allow_untested_arr_versions` lists it; `doctor` warns. HolyArrs (it answers as Radarr or Sonarr but names itself in `instanceName` / `packageAuthor`) is only read, whatever that list says. A write that gets redirected fails instead of quietly turning into a read.
 - Every write is journaled before it is sent and again with its outcome; a write that got no answer shows as "unknown outcome" in `undo-labels`. The **Activity log** (`/activity`) prints each journal's own undo command (`undo-labels`, or `plex-addedat --undo`; queue removals and imports have none).
 - `simulate [--plan PLAN] [--json]` is the day-one estimate, best read before the first apply: under the config's scores (and the latest plan's profile moves, when that plan was made from the same config) it gives each tiered library's tier mix, the files the x264 and cf_score lanes would search for, and the GB that could save, from your own median file size per tier ("unknown" when either side has fewer than 5 files; missing and cutoff titles aren't in the snapshot, so they show as unknown). It calls no API and changes nothing: it reads the snapshot the last `audit` saved. Every number is an estimate. Changes to apply shows the same thing under **Estimate** once a plan is ready.
-- `what-if --move GROUP=TIER [--library NAME]` shows how your files and recent grabs would score if a group moved rank (`t1`–`t3`, an x265 tier key such as `qxr`, `lq` or `none`). It changes nothing and calls no API: it reads the snapshot the last `audit` and `groups-report` saved. A move into a rank that excludes the group by name (QxR excludes Tigole) takes it off that exclude list; a move that would take the last group out of an x265 rank stops with the reason (a rank with no group would match every x265 release), and a rank-moves.json entry that would do so is left out with a note. Every rank a file matches is listed, and a file that would match two ranks at once is warned about. The status page has the same view under **What if**; staging the move there saves just that move in `/config/rank-moves.json` on Apply, laid over the image's tiers ([tiers.md](tiers.md#changing-the-ranks-on-your-server), [why-not.md](why-not.md#what-if)). With `--library NAME` the move is for that Managed library only and only it is scored ([tiers.md](tiers.md#moving-a-group-in-one-library-only)). `what-if --place RANK=PLACE --library NAME` (1.1.1) places a whole x265 rank in that library instead (`top`, `with:OTHER` or `default`, as `rank_places` and Ranks → Organize take it): the rank's files and grabs are scored, and it says how many files reach the library's until score or fall under it ([tiers.md](tiers.md#placing-this-versions-x265-ranks-in-one-library-111)).
+- `what-if --move GROUP=TIER [--library NAME]` shows how your files and recent grabs would score if a group moved rank (`t1`–`t3`, an x265 tier key such as `qxr`, `lq` or `none`). It changes nothing and calls no API: it reads the snapshot the last `audit` and `groups-report` saved. A move into a rank that excludes the group by name (QxR excludes Tigole) takes it off that exclude list; a move that would take the last group out of an x265 rank stops with the reason (a rank with no group would match every x265 release), and a rank-moves.json entry that would do so is left out with a note. Every rank a file matches is listed, and a file that would match two ranks at once is warned about. The status page has the same view under **What if**; staging the move there saves just that move in `/config/rank-moves.json` on Apply, laid over the image's tiers ([tiers.md](tiers.md#changing-the-ranks-on-your-server), [why-not.md](why-not.md#what-if)). With `--library NAME` the move is for that Managed library only and only it is scored ([tiers.md](tiers.md#moving-a-group-in-one-library-only)). `what-if --place RANK=PLACE --library NAME` (1.1.1) places a whole x265 rank in that library instead (`top`, `with:OTHER`, `slot:OTHER` (1.1.2: OTHER's default score) or `default`, as `rank_places` and the Ladder take it): the rank's files and grabs are scored, and it says how many files reach the library's until score or fall under it ([tiers.md](tiers.md#placing-this-versions-x265-ranks-in-one-library-111)).
 - `rename-apply --every-title --only NAME --apply` renames every title in one library (use it once on a rename-only library). `--pause S` (60) waits that many seconds between titles.
 - `repair-names [--apply] [--overwrite]` sets a scene name for files whose name can't be parsed (a fallback after the naming fix); `--overwrite` also replaces a scene name the arr already stored.
 - `rename-apply --affected --apply` (and `--every-title`) refuses until `--pilot TITLE --apply` renamed a title in that library under the current naming format; check that title in your media server first. A batch (`--affected --limit N --apply`) also needs `--understood`, and N is 10, 25 or 50.
@@ -195,6 +205,7 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
   - `sweep.exclude_tags` / `include_tags` (the arr's tag labels, any case): a title with an excluded tag is never searched; with `include_tags`, only titles with one of them are. If they are set and the arr's tags can't be read, that library isn't searched.
   - `sweep.release_grace_days`: a missing movie released (digital or physical) or an episode aired within that many days is left to RSS. The cutoff lane isn't affected.
   - `sweep.seerr_first: true` (with a `seerr` block): approved, still-open Seerr requests go first in the missing lane. If Seerr can't be read the order is as usual; it never changes what is searched.
+  - `sweep.library_priority` (1.1.2): `{"<library>": N}`, N from 0 to 9. In each turn over the lanes, a library with a higher N is searched first (every other library is 0); its own order is kept. It changes the order only: the daily and hourly caps, each lane's share and every guard stay as they are. Settings → Schedule's **searched first** sets one library to 1; several libraries or other numbers are set in the config file.
   - Add-on libraries (`mode: "addon"`, such as 4K or anime) get the missing and cutoff lanes, under every guard, once verify has covered them. They have no x264 or cf_score lane: there are no tier formats to upgrade towards.
   - `upgrade-report` and the Upgrades page give each lane's searches and the imports that followed them, with a hint for `sweep.lanes` once a lane has 50 searches.
 - The `cf_score` lane ranks x265 files by how far they sit below their profile's best tier, whether or not the arr lists them under Wanted → Cutoff Unmet, and searches the biggest gains first at a few a day.
@@ -225,6 +236,15 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
 - With a `tautulli` block (`TAUTULLI_API_KEY` in the environment), or a `jellyfin` or `emby` block whose watch history is on (plays of the last 365 days; with Tautulli too, the latest play wins), the upgrade search searches titles watched in the last 90 days first and never-watched ones last; each lane keeps its own order within those groups. Only an order: nothing is proposed for deletion, and the watch data stays in a hashed cache on your server.
 
 ### The download queue and clients
+
+### undo-search-run
+
+`undo-search-run --journal=sweep-YYYYmmdd-HHMMSS.jsonl` lists the downloads that upgrade search run started that are
+still in Radarr/Sonarr's queue (a dry run: one JSON line, nothing sent), and what it leaves alone and why (already
+imported, a grab it can't tie to the run, a Read only library). The page's **Undo this search run…** confirm runs it
+with `--apply --understood --only-ids=… --max=N` (at most 25); you don't type that yourself. Each removal is Remove…'s
+own: Usenet only leaves the queue, a cross-seed stays in the client, nothing is blocklisted. Undo: none. The gate is
+in [write-gates.md](write-gates.md), "Undo this search run…".
 
 ### queue-clean
 

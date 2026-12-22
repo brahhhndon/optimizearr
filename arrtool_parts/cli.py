@@ -1,6 +1,8 @@
 # Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
 # every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
-def main(argv=None):
+def cli_parser():
+    """arrtool's whole command line (main parses with it; the lookup worker never does: it builds its few read
+    commands' arguments itself, LOOKUP_WORKER_CMDS)"""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config")
     ap.add_argument("--data")
@@ -32,7 +34,10 @@ def main(argv=None):
                          "or when that check couldn't run (no audit yet)")
     p("verify", description="Check that test releases score as the config expects. It only reads; the upgrade search runs only after it passes.")
     p("drift")
-    p("audit")
+    sp = p("audit")
+    sp.add_argument("--merge", action="store_true",
+                    help="with --only, --exclude or --app: keep the last audit's results for the libraries this run "
+                         "leaves out (the page's audit after an Apply reads only the libraries it changed)")
     sp = p("groups-report"); sp.add_argument("--days", type=float, default=30)
     sp = p("scorecard", help="indexer and release-group scorecard from Radarr and Sonarr's history (only reads)")
     sp.add_argument("--days", type=float, default=30); sp.add_argument("--no-prowlarr", action="store_true")
@@ -40,6 +45,15 @@ def main(argv=None):
     sp.add_argument("--titles-file"); sp.add_argument("--offline", action="store_true",
                                                       help="this tool's formats only; no Radarr/Sonarr call")
     sp.add_argument("--fixtures", action="store_true", help="print tests/fixtures.json entries for the titles")
+    sp = p("undo-search-run", description="Undo this search run…: the downloads one upgrade-search run started "
+           "that are still in Radarr/Sonarr's queue (a dry run), and with --apply --understood their removal")
+    sp.add_argument("--journal", required=True, help="the run's journal name, sweep-YYYYmmdd-HHMMSS.jsonl (never a path)")
+    sp.add_argument("--apply", action="store_true")
+    sp.add_argument("--understood", action="store_true", help="the confirm page's tick box")
+    sp.add_argument("--only-ids", metavar="IDS", default=None,
+                    help="with --apply: the downloads the confirm listed (library|download id|files or queue, comma "
+                         f"separated, at most {SEARCH_UNDO_MAX})")
+    sp.add_argument("--max", type=int, default=None, help="with --only-ids: the number of ids the confirm listed")
     sp = p("queue-clean"); sp.add_argument("--apply", action="store_true")
     sp.add_argument("--preview", action="store_true",
                     help="the run without --apply, it only reads and saves nothing (strikes, report): one JSON line of "
@@ -146,8 +160,11 @@ def main(argv=None):
     sp.add_argument("--why-not", action="store_true", help="also why-not for exactly this title")
     sp = p("wanted", help="only reads: one library's missing and cutoff-unmet lists (one page), 14-day calendar and "
                           "Radarr collection gaps, as one JSON line")
-    sp.add_argument("--instance", required=True); sp.add_argument("--page", type=int, default=1)
+    sp.add_argument("--instance"); sp.add_argument("--page", type=int, default=1)
     sp.add_argument("--no-collections", action="store_true")
+    sp.add_argument("--all", action="store_true", help="page 1 of several libraries in one run (every Radarr/Sonarr, "
+                                                       "or --libs)")
+    sp.add_argument("--libs", help="with --all: the libraries to read, comma-separated")
     sp.add_argument("--sort", choices=WANTED_SORTS, default="newest",
                     help="missing and cutoff-unmet order: newest first (default), oldest first, or title A-Z")
     sp = p("discover", help="only reads: every app the local or SSH discovery finds (app, version, address, "
@@ -222,9 +239,18 @@ def main(argv=None):
     sp.add_argument("--show", type=int, default=25)
     sp.add_argument("--library", metavar="NAME", help="the move for this Managed library only (scores only it)")
     sp.add_argument("--place", action="append", metavar="RANK=PLACE",
-                    help="1.1.1: place a shipped x265 rank in --library only: top, with:OTHER, or default")
+                    help="1.1.1: place a shipped x265 rank in --library only: top, with:OTHER, slot:OTHER (1.1.2: OTHER's default score), or default")
     sp = p("simulate", help="estimate, before apply: tier mix, upgrade candidates and GB saved (offline, only reads)")
     sp.add_argument("--plan", metavar="PLAN"); sp.add_argument("--json", action="store_true")
+    sp.add_argument("--out", metavar="FILE", help="1.1.2: write the estimate as JSON to FILE (the page's own run)")
+    sp = p("ladder-matches", help="only reads (offline): which formats each of one Managed library's snapshot files "
+                                  "matches, for the page's Organize file counts")
+    sp.add_argument("--library", required=True, metavar="NAME"); sp.add_argument("--out", required=True, metavar="FILE")
+    sp.add_argument("--prior", metavar="FILE", help="an earlier answer for the same snapshot")
+    sp.add_argument("--state-dir", dest="state_dir", metavar="DIR", help="where the audit snapshot is (default: the "
+                                                                      "config's state folder)")
+    p("lookup-worker", help="only reads: the page's lookup process (title-info, explain, why-not, wanted), one JSON "
+                            "request a line on stdin; started by the page, not by hand")
     p("backup")
     sp = p("queue-review"); sp.add_argument("--apply", action="store_true")
     sp = p("import-as", help="import a stuck download as the title you name, when its only problem is the match")
@@ -282,11 +308,13 @@ def main(argv=None):
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
     sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's labels (dry run without --apply)")
-    sp = p("relabel-real", help="files with a real release group that are dubbed, or in another language with no "
-                                 "subtitle in yours: the LEGACYREPLACE label, so the upgrade search replaces them "
+    sp = p("relabel-real", help="files with a real release group that are dubbed, in another language with no "
+                                 "subtitle in yours, or with a language you want behind another audio track: the "
+                                 "LEGACYREPLACE label, so the upgrade search replaces them "
                                  "(dry run unless --apply --understood, with sub_audit.low_score_real_groups on)")
     sp.add_argument("--file", action="append", metavar="LIB:FILE:REASON:GROUP",
-                    help="one file as the subtitle check saw it (the page passes these); required")
+                    help="one file as the subtitle check (or, for not-first, the import check) saw it "
+                         "(the page passes these); required")
     sp.add_argument("--max", type=int, default=REALLOW_MAX)
     sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
     sp.add_argument("--apply", action="store_true")
@@ -309,11 +337,24 @@ def main(argv=None):
                          "(with counts; also state/sweep-preview.json); no indexer call, no write to Radarr or Sonarr")
     sp.add_argument("--probe", type=int, metavar="N",
                     help="interactive-search the next N targets (indexer load, never grabs) and report the best")
+    return ap
+
+
+def main(argv=None):
+    ap = cli_parser()
     a = ap.parse_args(argv)
     if a.cmd == "explain" and not (a.title or a.titles_file):
         ap.error("explain needs --title (repeat it for several) or --titles-file")
     if a.cmd == "rename-apply" and not (a.set_format or a.pilot or a.affected or a.every_title):
         ap.error("rename-apply needs --set-format, --pilot TITLE, --affected or --every-title")
+    if a.cmd == "lookup-worker":
+        return lookup_worker(a)              # no Model and no saved key here: each request reads them afresh
+    return run_parsed(a)
+
+
+def run_parsed(a):
+    """run one parsed command (a: main's namespace, or one the lookup worker built) -> its exit code. Every refusal
+    is a STOP line on stderr, as before"""
     try:
         model = Model(a.data, a.config, a.overlay, moves_path=a.rank_moves)
         lib_filter(model, a)
@@ -334,8 +375,8 @@ def main(argv=None):
               "relabel-lo": cmd_relabel_lo, "relabel-hq": cmd_relabel_hq, "repair-imports": cmd_repair_imports, "repair-quality": cmd_repair_quality, "fix-resolution-label": cmd_fix_resolution_label, "relabel-replace": cmd_relabel_replace, "relabel-real": cmd_relabel_real,"relabel-groups": cmd_relabel_groups, "relabel-files": cmd_relabel_files, "label-imports": cmd_label_imports, "label-fragments": cmd_label_fragments,
               "overlay-pin": cmd_overlay_pin, "undo-labels": cmd_undo_labels, "restore": cmd_restore,
               "sweep": cmd_sweep, "groups-report": cmd_groups_report, "scorecard": cmd_scorecard,
-              "what-if": cmd_what_if, "simulate": cmd_simulate, "explain": cmd_explain, "queue-clean": cmd_queue_clean,
-              "mover-pause": cmd_mover_pause, "qbit-tag": cmd_qbit_tag,
+              "what-if": cmd_what_if, "simulate": cmd_simulate, "ladder-matches": cmd_ladder_matches, "explain": cmd_explain, "queue-clean": cmd_queue_clean,
+              "undo-search-run": cmd_undo_search_run, "mover-pause": cmd_mover_pause, "qbit-tag": cmd_qbit_tag,
               "qbit-signals": cmd_qbit_signals, "space-pause": cmd_space_pause, "qbit-category": cmd_qbit_category,
               "upgrade-report": cmd_upgrade_report, "import-check": cmd_import_check,
               "group-audit": cmd_group_audit, "hdr-audit": cmd_hdr_audit, "dict-watch": cmd_dict_watch,
@@ -365,3 +406,159 @@ def main(argv=None):
         return 143
 
 
+
+
+# ================================================================= the page's lookup worker (1.1.2, owner-approved 2026-12-21)
+# One long-lived arrtool process the page starts for its lookups (a title page, Explain, Why not, a Wanted page), so
+# each one no longer pays Python's start, arrtool's import and its compile again. It only reads: it answers ONLY the
+# commands in LOOKUP_WORKER_CMDS, each with fixed, checked fields, and never parses a command line (no request can
+# name another command, an option or a path). Each request builds the Model, the saved keys and the connection
+# afresh, as a one-shot run does, with the environment the worker started with, and its answer is the run's own exit
+# code, stdout and stderr, so the page reads exactly what the one-shot run would have printed. The keys live in this
+# process only (the page's never holds one); it ends when its stdin closes, after LOOKUP_WORKER_IDLE seconds without
+# a request, or when the page stops it (a config, overlay, saved key or code change, or LOOKUP_WORKER_MAX requests).
+LOOKUP_WORKER_IDLE = 600              # seconds without a request before the worker ends by itself
+LOOKUP_WORKER_MAX = 500               # requests the page sends one worker before it starts a new one
+LOOKUP_WORKER_LINE_MAX = 4096         # bytes in one request line (the longest title is 300 characters)
+LOOKUP_TITLE_MAX = {"explain": 300, "why-not": 200}
+LOOKUP_WORKER_CMDS = ("title-info", "explain", "why-not", "wanted")
+# the fields each command takes: (required, optional); "cmd" and "id" are in every request
+LOOKUP_WORKER_FIELDS = {"title-info": ({"instance", "item"}, {"why_not"}),
+                        "explain": ({"title"}, {"instance", "app"}),
+                        "why-not": ({"title"}, {"season"}),
+                        "wanted": ({"instance", "page", "sort"}, {"collections"})}
+
+
+def _lw_int(v, lo, hi):
+    return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
+
+
+def _lw_title(v, most):
+    return isinstance(v, str) and v.strip() == v and 0 < len(v) <= most and not any(ord(c) < 32 for c in v)
+
+
+def lookup_worker_args(req, libraries):
+    """one request (a decoded JSON object) -> the argparse namespace of its read command, built here field by field,
+    or Abort with why it is refused. libraries: the config's Radarr/Sonarr library names. Nothing in a request is
+    ever parsed as a command line"""
+    if not isinstance(req, dict):
+        die("refused: a request is one JSON object")
+    cmd = req.get("cmd")
+    if not isinstance(cmd, str) or cmd not in LOOKUP_WORKER_CMDS:
+        die(f"refused: the lookup worker answers only {', '.join(LOOKUP_WORKER_CMDS)}")
+    need, may = LOOKUP_WORKER_FIELDS[cmd]
+    keys = set(req) - {"cmd", "id"}
+    if need - keys or keys - need - may:
+        die(f"refused: {cmd} takes {', '.join(sorted(need))}" + (f" (and {', '.join(sorted(may))})" if may else ""))
+    if not _lw_int(req.get("id"), 0, 2 ** 53):
+        die("refused: id is a plain number")
+    inst = req.get("instance")
+    if "instance" in req and (not isinstance(inst, str) or inst not in libraries):
+        die("refused: instance is not a Radarr or Sonarr library in the config")
+    base = dict(cmd=cmd, config=None, data=None, overlay=None, rank_moves=None, only=None, exclude=None, app=None)
+    if cmd == "title-info":
+        if not _lw_int(req["item"], 1, 999999999):
+            die("refused: item is Radarr/Sonarr's id for the title")
+        if "why_not" in req and not isinstance(req["why_not"], bool):
+            die("refused: why_not is true or false")
+        return argparse.Namespace(**base, instance=inst, item=req["item"], why_not=req.get("why_not") is True)
+    if cmd == "explain":
+        if not _lw_title(req["title"], LOOKUP_TITLE_MAX["explain"]):
+            die("refused: title is a release name, up to 300 characters")
+        if "instance" in req and "app" in req:
+            die("refused: explain takes instance or app, not both")
+        if "app" in req and req["app"] not in ("radarr", "sonarr"):
+            die("refused: app is radarr or sonarr")
+        return argparse.Namespace(**dict(base, only=[inst] if inst else None, app=req.get("app")),
+                                  title=[req["title"]], json=True, titles_file=None, offline=False, fixtures=False)
+    if cmd == "why-not":
+        if not _lw_title(req["title"], LOOKUP_TITLE_MAX["why-not"]):
+            die("refused: title is a movie or series name, up to 200 characters")
+        if "season" in req and not _lw_int(req["season"], 0, 999):
+            die("refused: season is a number from 0 to 999")
+        return argparse.Namespace(**base, title=req["title"], season=req.get("season"), json=True)
+    if not _lw_int(req["page"], 1, WANTED_PAGES_MAX):
+        die("refused: page is a number, 1 or more")
+    if req["sort"] not in WANTED_SORTS:
+        die("refused: sort is newest, oldest or title")
+    if "collections" in req and not isinstance(req["collections"], bool):
+        die("refused: collections is true or false")
+    return argparse.Namespace(**base, instance=inst, page=req["page"], sort=req["sort"],
+                              no_collections=req.get("collections") is not True, all=False, libs=None)
+
+
+def lookup_worker_libraries(a):
+    """the Radarr/Sonarr libraries of the config as it is now (a fresh read; [] when it can't be read: every request
+    naming one is then refused, and the page runs it one-shot, which says why)"""
+    try:
+        c = load_json(a.config or os.path.join(TOOL_DIR, "config", "instances.json"), "instance config")
+    except (Abort, OSError, ValueError):
+        return set()
+    insts = c.get("instances") if isinstance(c, dict) else None
+    return {n for n, ic in (insts or {}).items() if isinstance(ic, dict) and ic.get("app") in ("radarr", "sonarr")}
+
+
+def lookup_worker_answer(a, req, base_env):
+    """one request -> its answer {"id", "rc", "stdout", "stderr"} (or {"id", "error"} when refused, never run)"""
+    rid = req.get("id") if isinstance(req, dict) and _lw_int(req.get("id"), 0, 2 ** 53) else None
+    try:
+        ns = lookup_worker_args(req, lookup_worker_libraries(a))
+    except Abort as e:
+        return {"id": rid, "error": str(e)[:300]}
+    ns.config, ns.data, ns.overlay, ns.rank_moves = a.config, a.data, a.overlay, a.rank_moves
+    os.environ.clear()                       # the environment a one-shot run starts with: no key a request before
+    os.environ.update(base_env)              # this one put there (apply_saved_keys reads secrets.json again)
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            rc = run_parsed(ns)
+        except SystemExit as e:
+            rc = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+        except Exception:                    # noqa: BLE001  as run_script: a crash is rc 3, never "found something"
+            import traceback
+            print(redact(traceback.format_exc()), file=sys.stderr)
+            print("\nCRASHED: see the traceback above", file=sys.stderr)
+            rc = 3
+    os.environ.clear()                       # and nothing of it left between requests
+    os.environ.update(base_env)
+    return {"id": rid, "rc": rc, "stdout": out.getvalue(), "stderr": err.getvalue()}
+
+
+def lookup_worker(a):
+    """the page's lookup worker (`arrtool.py lookup-worker`): one JSON request a line on stdin, one JSON answer a
+    line on stdout (the real stdout; anything else printed to file descriptor 1 goes to stderr, the service log).
+    Only reads. No Model and no saved key at the start: each request reads them afresh, so nothing is kept from one
+    request to the next but the code"""
+    import select
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)    # the page's stop ends it at once: nothing here to save
+    base_env = dict(os.environ)
+    sys.stdout.flush()
+    proto = os.fdopen(os.dup(1), "w", encoding="utf-8")
+    os.dup2(2, 1)                            # a stray write to fd 1 (a child process) can't break an answer
+    sys.stdout = os.fdopen(1, "w", encoding="utf-8", closefd=False)
+    fd, buf = sys.stdin.fileno(), b""
+    while True:
+        while b"\n" not in buf and len(buf) <= LOOKUP_WORKER_LINE_MAX:
+            try:
+                ready = select.select([fd], [], [], LOOKUP_WORKER_IDLE)[0]
+            except InterruptedError:
+                continue
+            if not ready:
+                return 0                     # idle: the keys are not held for nothing
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                return 0                     # the page closed its end (it stopped, or it stops this worker)
+            buf += chunk
+        line, sep, buf = buf.partition(b"\n")
+        if not sep or len(line) >= LOOKUP_WORKER_LINE_MAX:
+            proto.write(json.dumps({"id": None, "error": "refused: a request line is too long"}) + "\n")
+            proto.flush()
+            return 2                         # the rest of that line can't be read as a request: end here
+        try:
+            req = json.loads(line.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            req = None
+        ans = lookup_worker_answer(a, req, base_env) if isinstance(req, dict) else \
+            {"id": None, "error": "refused: a request is one JSON object"}
+        proto.write(json.dumps(ans) + "\n")
+        proto.flush()

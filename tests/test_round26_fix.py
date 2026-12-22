@@ -112,10 +112,10 @@ class StageButton(unittest.TestCase):
                                                       "pick": ["t1", "t2", "lq"], "default": "lq",
                                                       "label": "Stage: block this group"})
         html = S.fix_actions(it)
-        self.assertIn(">Stage this rank</button>", html)
+        # 1.1.2: the rank is picked on the Ladder, the suggestion filled in there; the link is named for the action
+        self.assertIn(">Pick its rank on the Ladder →</a>", html)
         self.assertNotIn("Stage: block this group", html)
-        self.assertIn("class='pri rowpri' aria-label='Stage the picked rank for Fakers'", html)
-        self.assertIn(">LQ, blocked — suggested</option>", html)
+        self.assertIn("class='btn' href='/ladder?group=Fakers&amp;tier=lq#lmove'", html)
         self.assertNotIn("(suggested)", html)
 
 

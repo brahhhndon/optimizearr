@@ -77,8 +77,9 @@
   alone. A dubbed or unsubtitled file can be given a low score so the upgrade search replaces it (off until you turn
   it on, behind a red confirm). You can also tick rows and run **Search the ticked…**, **Rescan the ticked…**,
   **Skip the ticked for 30 days…** and more from the bar, each behind a confirm page with a cap.
-- **A ladder you can see and arrange.** **Ranks → Organize** shows every rank by score with each profile's cutoff from
-  Radarr and Sonarr, and lets you add ranks of your own (staged until you Apply).
+- **A ladder you can see and arrange.** The **Ladder** shows every rank by score with each profile's cutoff from
+  Radarr and Sonarr, moves one rank or several just above or just below another (in one library or every Managed
+  one), and lets you add ranks of your own (staged until you Apply).
 - **Other tools named for you.** **Apps → Recommendations** finds tools that do one of its jobs (queue cleaners,
   searchers, format syncers) from local data and says how to turn each off. It never changes another app.
 - **See what is running.** **Tasks → Running and queued** lists every job that is running or waiting and what started it.
@@ -322,7 +323,7 @@ night on the maintainer's own Unraid server. What keeps that honest:
   fail if one guard line is removed or loosened.
 - **Fail closed:** when something can't be read or checked, it does nothing and says why.
 - **Config as code:** JSON Schemas, every config save kept for roll back, and
-  84 CLI commands, each with `--only <library>` (and `--json` on explain, import, why-not and simulate)
+  87 CLI commands, each with `--only <library>` (and `--json` on explain, import, why-not and simulate)
   ([commands](docs/commands.md#for-power-users)).
 
 Found something that looks wrong? Open an issue; for anything security-related, use GitHub's private reporting

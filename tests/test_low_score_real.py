@@ -311,7 +311,7 @@ class Command(G.Command):
         self.assertEqual(self.writes(), [])                   # the history read writes nothing
 
     def test_keep_it_fixed_and_the_legacy_gate_never_take_these_reasons(self):
-        self.assertEqual(T.REALLOW_REASONS, ("dubbed", "no-subtitle"))
+        self.assertEqual(T.REALLOW_REASONS, ("dubbed", "no-subtitle", "not-first"))
         for r in T.REALLOW_REASONS:
             self.assertNotIn(r, T.REPLABEL_REASONS)
             self.assertNotIn(r, T.REPLABEL_KEEP_FIXED)

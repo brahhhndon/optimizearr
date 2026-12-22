@@ -34,20 +34,21 @@ class Verdict(unittest.TestCase):
         # Suggestions and Storage ideas, the same counts), then one Plan and apply step
         h = S.needs_you_html(status(to_fix={"queue": 2, "misscored": 1, "newgroups": 2, "hdr": 3}, pending_changes=1))
         self.assertIn("<section class='needs hero warn haslist'>", h)
-        self.assertIn("<b><span class=nw><em>3</em> problems</span></b> <span class=vsub><span class=nw><span class=vdot>· </span>5 to decide</span> <span class=nw><span class=vdot>· </span>1 change staged</span>", h)
+        # 1.1.2 (decision 6): one line of counts, each a link; to decide counts lists (newgroups, hdr)
+        self.assertIn("<b><a class=vlk href='/fix?tab=problems'><span class=nw><em>3</em> problems</span></a></b> "
+                      "<span class=vsub><span class=nw><span class=vdot>· </span><a class=vlk "
+                      "href='/fix?tab=suggestions#to-decide'>2 lists to decide</a></span> <span class=nw><span class=vdot>· "
+                      "</span><a class=vlk href='/changes#plan'>1 change staged</a></span>", h)
         self.assertNotIn("Nothing is broken", h)                     # only when Problems is 0
-        self.assertIn("<a href='/fix?area=queue'>Downloads that need you</a> <b class=tn>2</b>", h)
-        self.assertIn("<a href='/fix?tab=suggestions'>Suggestions</a> <b class=tn>5</b></span> <span class='mut dsub'>"
-                      "<span class=nw><span class=dl><a href='/fix?area=newgroups'>New release groups to place</a></span> <span class=dn>2</span></span><span class=sr>, </span>"
-                      "<span class=nw><span class=dl><a href='/fix?area=hdr'>4K HDR</a></span> <span class=dn>3</span></span>"
-                      "</span>", h)
+        self.assertNotIn("<a href='/fix?area=queue'>Downloads that need you</a>", h)
+        self.assertNotIn("<a href='/fix?tab=suggestions'>Suggestions</a>", h)
         # review 7 (2): To fix's own order (fix_area_rank): the lists that wait on a decision first, then by count
         # problems first, the staged changes last, named for what they do (never "press Apply" for a caretaker)
-        self.assertLess(h.index("Problems"), h.index("To decide"))
-        self.assertLess(h.index("To decide"), h.index("Plan and apply"))
+        self.assertLess(h.index("problems"), h.index("to decide"))
+        self.assertLess(h.index("to decide"), h.index("Plan and apply"))
         ideas = S.needs_you_html(status(to_fix={"hdr": 3}))
-        self.assertIn("<b><span class=nw><em>3</em> to decide</span></b> <span class=vsub>Nothing is broken.", ideas)
-        self.assertIn("<li class=th>After that</li>", h)                  # after the problems, not "last"
+        self.assertIn("<span class=nw><em>1</em> list to decide</span></a></b> <span class=vsub>Nothing is broken.", ideas)
+        self.assertIn("<li class=th>Next step</li>", h)                   # 1.1.2: the problems are To fix's list
         one = S.needs_you_html(status(pending_changes=1))
         self.assertIn("<section class='needs hero info haslist'>", one)
         self.assertIn("<b><span class=nw><em>1 change</em> staged</span></b>", one)
@@ -156,9 +157,11 @@ class Labels(unittest.TestCase):
         self.assertIn("<h1>Changes to apply</h1>", S.page("Changes", ""))
         self.assertIn("<title>Changes to apply · Optimizearr</title>", S.page("Changes", ""))
         self.assertIn("<h1>Mis-scored files</h1>", S.page("Mismatches", ""))
-        self.assertIn("<h1>Ranks</h1>", S.page("TRaSH lists", ""))
-        self.assertIn("<title>TRaSH compare · Optimizearr</title>", S.page("TRaSH lists", ""))
-        self.assertIn("<h1>Upgrades</h1>", S.page("Search", ""))
+        # 1.1.2 (R13-F4): a hub's tab page is headed by the tab's own name, its hub a small crumb before it
+        self.assertIn("<h1><span class=hubc>Ranks<span class=crsep aria-hidden=true> › </span><span class=sr>: </span>"
+                      "</span>TRaSH compare</h1>", S.page("TRaSH lists", ""))
+        self.assertIn("<title>TRaSH compare · Ranks · Optimizearr</title>", S.page("TRaSH lists", ""))
+        self.assertIn("</span>Upgrade search</h1>", S.page("Search", ""))
         self.assertIn(">Weekly report</a>", S.hub_tabs("Trends"))
         self.assertIn("aria-label='Tasks and logs pages'", S.hub_tabs("Tasks"))
         self.assertIn("<a href='/system/tasks'>Tasks and logs</a>", S.nav_html())
@@ -177,7 +180,7 @@ class Labels(unittest.TestCase):
     def test_header_footer_and_toolbars(self):
         p = S.page("Status", "")
         self.assertNotIn("href='/system/tasks' title='Tasks'", p)          # Tasks is in the sidebar
-        self.assertIn("placeholder='Find a title'", p)
+        self.assertIn("placeholder='Jump to a page or title'", p)
         self.assertIn(f"<span class=ver>Optimizearr {S.arrtool.VERSION} · <a href='/system/about'>About</a>", p)
         self.assertIn("href='/activity?kind=overnight'", p)
         self.assertNotIn("Settings", S.PAGE_TOOLS)
@@ -191,14 +194,15 @@ class Labels(unittest.TestCase):
         self.assertNotIn("runbar", h)
         self.assertIn("runbar", S.running_html("verify"))
 
-    def test_to_fix_hides_empty_tabs(self):
+    def test_to_fix_empty_tabs_say_zero_in_gray(self):
+        # 1.1.2 live review core-15: the bar never gains or loses a tab; an empty one says 0 in gray
         h = S.render_fix([])
         self.assertIn("href='/fix?tab=problems'", h)                       # its all-clear
-        self.assertNotIn("href='/fix?tab=storage'", h)
-        self.assertNotIn(f"href='/fix?tab={S.FIX_NEW_TAB}'", h)
+        self.assertIn("Storage ideas<span class=sr> </span><span class='c zero'>0</span>", h)
+        self.assertIn("New<span class=sr> </span><span class='c zero'>0</span>", h)
 
     def test_find_hides_pages_with_nothing(self):
-        h = S.render_find("dune", [], [("Queue", "/queue?q=dune", 0)], {}, ([], 0))
+        h = S.render_find("dune", [], [("Queue", "/queue?q=dune", 0)], {}, ([], 0), audit_at="2026-12-01")
         self.assertNotIn("On other pages", h)
         self.assertNotIn("<h2>To fix", h)
         self.assertIn("Nothing about <b>dune</b> needs you: it&#x27;s not in the queue and nothing on To fix.", h)

@@ -36,6 +36,11 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   `JS_POSTS` (Page security, below), never with `confirmed` or `understood`. A new write never joins `JS_POSTS`.
   The one exception, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (one title, one
   season or one episode; Safe commands, below).
+  Approved by the owner on 2026-12-21 (decision 5), staging only: Unstage of one staged change in place
+  (`UNSTAGE_POST`, `/changes/remove`). Script's form must carry the digest of the change the page showed
+  (`unstage_refusal`); the handler refuses it when the staged list changed since (`UNSTAGE_MOVED`) and the page shows
+  that refusal on the row. It only takes a change out of the pending files: nothing reaches an arr, a client or the
+  config. Without script it is the same form post as before.
 
 ## Formats and profiles: plan → apply → verify
 
@@ -88,8 +93,12 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   - run `arrtool.py apply` as a subprocess, so every refusal in `apply` still runs;
   - record who-and-when in the job log and show apply's output and the verify result on the page.
 - **Staging** writes only files under `/config/pending/`, live only after Run plan → Apply:
-  - Changes to apply: rank moves, score overrides, decisions. A rank move (What if, Suggested ranks, TRaSH compare,
-    Dictionarry, Stage: block this group, all `/changes/move`) stages only the move into the pending `rank-moves.json`
+  - Changes to apply: rank moves, score overrides, decisions. A rank move (`/changes/move`) is staged from the Ladder
+    only (1.1.2, the owner's decision of 2026-12-21): its **Move a release group** form, its Suggested ranks and its
+    Ranks in use Stage buttons, each with `back=ladder` and `lib` (where the press lands, a checked name); What if,
+    Ranks, Changes, To fix (Stage: block this group), TRaSH compare and Dictionarry only link to it with the move
+    filled in by a GET, and `tests/test_1_1_2_ladder_only_staging.py` renders every demo page to prove no other page
+    has a form for it, nor for a rank's place, a legacy label or your own ranks. It stages only the move into the pending `rank-moves.json`
     (group → rank, plus removals; tier `shipped` takes the owner's move out), never a copy of the tier data; Apply
     copies it to `/config/rank-moves.json` (the old file kept in `state/config-backups/`), and arrtool lays it on the
     shipped `data/tiers.json` whenever it loads. A move that would take the last group out of an x265 rank is
@@ -97,7 +106,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     or saved move unused (Remove on Changes runs the same check: taking a staged move away that a later move needs
     is refused, nothing removed); a saved `rank-moves.json` that holds one has it left out, said on Ranks → Ranks in use
     ("not used: why"): a rank with no group would match every x265 release. **Stage the conversion**
-    (`POST /changes/convert-tiers`, no fields)
+    (`POST /changes/convert-tiers`; on the Ladder only since 1.1.2, the owner's decision of 2026-12-21, with
+    `back=ladder` and `lib`, a checked name, which only say where the press lands; Changes and Ranks link to it)
     stages an old full copy `/config/tiers.json` as rank moves, one line per group, worked out from that file and the
     shipped data only; while the copy is in use any staged move brings the conversion with it. On Apply, once
     rank-moves.json is live, the old copy is kept in `state/config-backups/tiers-<date-time>.json` and removed, so it
@@ -112,7 +122,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     is gone or isn't Managed is shown as not active with no Stage button (`/changes/move` refuses a library that isn't
     Managed); it is taken out by making the library Managed again and staging it back, or by Roll back….
     Undo: **Stage: every library's rank** on Ranks in use, or Roll back….
-  - **Your own ranks** (Ranks → Organize, 1.0.9: `POST /changes/custom-tier`, `instance`, `do` = add | edit |
+  - **Your own ranks** (the Ladder's Your own ranks, the old Organize page's until 1.1.2; 1.0.9: `POST /changes/custom-tier`, `instance`, `do` = add | edit |
     remove | up | down | place, `key` (the rank's name, for all but add), `name`, `groups` (space or comma
     separated), `codec` = any | x265 | x264, `place` (a place token of that library's ladder, as Rank it like)) stages
     one entry of that library's `custom_tiers` into the pending `instances.json`, never an arr call. Only a Managed
@@ -131,21 +141,48 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     Remove… doesn't take back the rank moves to `none` that adding the rank staged: its groups stay on "no rank" in
     that library until the owner moves them back (What if, or Stage: every library's rank). The remove confirm page
     says so.
-  - **A shipped rank's place in one library** (Ranks → Organize, 1.1.1: `POST /changes/rank-place`, `do` = up |
-    down | place, `instance`, `key` (an x265 rank key), and `place` only with `do=place`: `top`, `with:<rank>` or
-    `default`; `rank_place_refusal`, each field by a pattern ending in `\Z`, no other field) stages one entry of that
-    library's `rank_places` into the pending `instances.json`, never an arr call. Only a Managed library; a rank the
-    library scores by hand (`score_overrides`) or one another rank is placed with is refused. Up and Down step from
-    where the rank sits now (staged changes included), worked out by the server; Place takes only a token from the
-    rank's own list (`rank_place_options`). The staged config must load (`rank_place_errors`), build and pass the
-    ladder invariants. It stages at once, no confirm page (a place, as Rank it like); not a page-script route (not in
-    `JS_POSTS`). Undo: Unstage on Changes before Apply; after Apply, Place → this version's own place, or Roll back….
-    The plan's FILES DEMOTED gate lists any file a place lowers. Preferences (1.1.1) shows the same Place form on
-    each x265 rank, posting the same fields to the same route; it is the page's only form that posts.
+  - **A shipped rank's place in one library** (the Ladder, the old Organize page until 1.1.2; 1.1.1: `POST
+    /changes/rank-place`, `do` = up | down | place, `instance`, `key` (an x265 rank key), `from` = ladder (or
+    preferences, an older page's form) and `place` only with `do=place`: `top`, `with:<rank>`, `above:<rank>`,
+    `below:<rank>`, `own` or `default`; `rank_place_refusal`, each field by a pattern ending in `\Z`, no other field)
+    stages that library's `rank_places` into the pending `instances.json`, never an arr call. Only a Managed library; a
+    rank the library scores by hand (`score_overrides`) or one another rank is placed with is refused. Place takes only
+    a token from the rank's own list (`rank_place_options`). 1.1.2 (the owner's decision 2 of 2026-12-21): `above:` and
+    `below:` are form tokens, never stored: the server takes the rank out of its level and puts it just above or just
+    below the named rank's level, and every level then takes, best first, the default scores the levels had
+    (`ladder_reorder`), so nothing ties that didn't; each rank whose score moves is staged `slot:<rank>` (that rank's
+    default score, `rank_places`; `rank_place_errors` checks it) or back to its default, all in one write, all or none.
+    Up and Down swap the rank with the level above or below it (the same reorder), drawn only where the swap keeps the
+    ladder's invariants (`ladder_steps`); a rank that shares its level gets no swap. `with:<rank>` (same level, a tie)
+    is only ever the owner's pick from the list. The staged config must load, build and pass the ladder invariants. It
+    stages at once, no confirm page (a place, as Rank it like); a page-script route since 1.1.2 (in `JS_POSTS`,
+    approved by the owner on 2026-12-21, staging only). Undo: Unstage on Changes or the Ladder before Apply; after
+    Apply, Place → its default place (and the ranks it swapped with), or Roll back…. The plan's FILES DEMOTED gate
+    lists any file a place lowers. Preferences only reads its ladder since 1.1.2 (no form posts there).
+  - **The Ladder's group move and "In every Managed library"** (1.1.2, the owner's decisions 2 and 12 of
+    2026-12-21: `POST /changes/rank-order`, `RANK_ORDER_POST`: exactly `instance`, `keys` (one to twelve x265 rank
+    keys, comma-separated), `to` (`above:<rank>` or `below:<rank>`; for one rank also `top`, `with:<rank>` or
+    `default`), `from=ladder`, and `every=1` only when ticked; `rank_order_refusal`, each field by a pattern ending in
+    `\Z`, no other field) stages the same reorder as just above / just below for the ticked ranks, in that library or,
+    with `every=1`, in every Managed library where the ranks are (`ladder_order_libraries`; a Read only, Language
+    guards only or rename-only library is skipped and the preview says so). The owner ticks ranks, picks a place and
+    presses Preview the move (a GET of the Ladder: the new order, the libraries it stages in and the ones it skips,
+    nothing staged); Stage this move on that preview is the only form that posts it. Every library's entries go in one
+    write, all or none, recomputed from the staged config when pressed. Not a page-script route (not in `JS_POSTS`).
+    Never an arr call. Undo: Unstage each line on Changes or the Ladder before Apply; after Apply, move the ranks back
+    or Roll back….
   - **Profiles page**: `POST /changes/profile` stages one `quality_profiles`, `delay_profiles` or
     `release_profiles` entry into `/config/pending/instances.json`. The staged config must load in `arrtool.Model`
     and build; protected libraries are refused; release profiles are Sonarr only; "Stop managing" only takes an
     entry out of the config (never a delete in the arr). No direct profile write from the page.
+  - **Score thresholds** (1.1.2, owner decision 3): the same `POST /changes/profile`, section `thresholds`
+    (`instance`, `min_score`, `until_score`, `min_upgrade`, optional `remove=1`, `back=ladder` from the Ladder's
+    profile line), stages the library's `thresholds` (`minFormatScore`, `cutoffFormatScore`,
+    `minUpgradeFormatScore`, no other key) into the pending `instances.json` (`Service._threshold_edit`): whole
+    numbers in range (step at least 1), the minimum never over the until score, never a protected library or an add-on
+    library without a pack; then the model check and, on a Managed library, the ladder's invariants. `remove=1` takes
+    the three keys out (back to the defaults). No arr call; plan → Apply writes them in every scored profile. Undo:
+    Unstage on Changes before Apply; after Apply, stage the old values (or back to the defaults), or Roll back….
   - **Bulk staging** (`POST /changes/overlay-bulk`): at most 50 ticked titles as Keep, Efficient or (1.1.1) one of
     the library's own styles (`styles`, by name: `STYLE_NAME_RX`, never Standard or another reserved word from page
     script) into the pending `overlay.json`; a ticked title whose library doesn't define that style is skipped with
@@ -157,8 +194,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     Efficient, (1.1.1) one of the library's own styles, or `Standard` (the way back out of them) into the pending
     `overlay.json`, the id resolved from the last audit (`_overlay_edit`); a style the live config doesn't define for
     that library is refused. No arr call; undo: Unstage on Changes.
-  - Stage: block this group on To fix is the usual `/changes/move` staging. The Dictionarry tab of the Ranks hub
-    (`/dict`, from `dict-watch.json`) and To fix's Dictionarry rows stage the same way: a group Dictionarry bans
+  - Stage: block this group on To fix is the usual `/changes/move` staging, pressed on the Ladder (the To fix row links
+    there, filled in). The Dictionarry tab of the Ranks hub (`/dict`, from `dict-watch.json`) and To fix's Dictionarry
+    rows link the same way: a group Dictionarry bans
     that you rank → `lq`; a group it tiers that you list as LQ → `none` (out of LQ). Group and tier pass the usual
     `/changes/move` checks; nothing else is written.
   - **Format choices on Changes** (`POST /changes/format-choice`, `instance`, `name`, `choice` = keep | zero |
@@ -296,6 +334,15 @@ everywhere.
 - **General → Quarantine: Turn quarantine on…** (`quarantine_on`) sets only `quarantine.enabled`: on is a red danger
   confirm (what becomes possible, where files go, the undo) with a tick box (`understood`) the service checks;
   **Turn off…** is a plain confirm. `quarantine.cleanup_enabled` is never set here. Undo: Turn off.
+- **Schedule saves only what changed (1.1.2, the owner's decision of 2026-12-21).** The Schedule form still posts
+  whole (about 475 fields; it works without script, and the server never depends on script sending fewer), but
+  `config_mutation` compares each job's fields (on, when, the apply tick, the time limit, posters a night) with the
+  config as it is, and writes a job's key only when its field differs: a key the file sets to its default value, or
+  any job the owner didn't touch, stays exactly as written. The form carries `sched_seen` (`schedule_seen`: a
+  fingerprint of `service.jobs` and the Schedule's sweep keys, `SCHEDULE_SEEN_RX` ending in `\Z`); a schedule changed
+  since the page was drawn is refused in words (`SCHEDULE_STALE`) at the confirm and again on the file under the
+  save's lock, and the page comes back fresh, never with the old values typed in. A writer turned on keeps its red
+  confirm and tick box (`schedule_turning_on`, `SCHEDULE_UNDERSTOOD`), as before.
 - **Schedule → Upgrade search** also saves `sweep.quiet_hours`, `sweep.batch`, `sweep.pause` and
   `sweep.max_searches_per_day` (`sweep_pace_form`, only the keys that changed; blank puts the default back).
   It saves the three fix lanes too, `sweep.lanes.language`, `sweep.lanes.hdr` and `sweep.lanes.badfile`
@@ -656,6 +703,13 @@ everywhere.
   `test-client nzbget --client=NAME`, the name checked against the config's own server names (`block_confs`) in the
   service and again in arrtool:
   one allowlisted version read through the client's class that only reads. Undo: none needed.
+- **Broken now → Check again** (`POST /problem/check-again`, `key` and `back` only; 1.1.2) is on a failed job's row
+  when that job has no Run again (a writer such as `qbit-signals` or `mover-pause`), its error says its download
+  client couldn't be reached, and the client is one the Test above reads. The client's kind comes from the service's
+  own record of the failure, never from the request; it runs the same `arrtool.py test-client KIND` (one read, the
+  test lock, at most once every 15 seconds a row). It never runs the job and sends nothing else to the client; the
+  row then says the client answers again and clears at the job's next run. Same-origin only (no bearer token).
+  Undo: none needed.
 - **Keys → Remove…** (`POST /settings/remove`, `env` only) deletes one saved key from `secrets.json`, behind its own
   amber confirm (`confirmed=1` and, 1.1.0, that page's own single-use token; the key can be saved again); only a
   name already saved there. Keys also lists the saved keys no setting names
@@ -672,6 +726,28 @@ everywhere.
   connections in the `arr-settings` snapshot, Look for apps' last answer kept in `state/apps-seen.json`, the queue
   report's grab loops and Check for edits' last summary); it never changes another app's settings or logins.
   Undo: Show again.
+
+### Searched first (Upgrade search, 1.1.2)
+
+- **Search this library first… / Stop searching first…** (`POST /search/first`, `SEARCH_FIRST_POST`; the owner's
+  decision of 2026-12-21) on Upgrade search (`/search#searched-first`), one button per library the upgrade search
+  searches (`sweep_first_libraries`: Radarr and Sonarr libraries that aren't Read only, or are listed in
+  `sweep.protected_libraries`). It writes `sweep.library_priority` and nothing else: **first** sets the library one
+  above the highest number set (at most `SWEEP_PRIORITY_MAX`, 9; refused in words past it), **unfirst** takes it out
+  (the key goes when nothing is left). A value the config file set in another shape is refused, never rewritten.
+- **Not a writer switch:** it changes the order of each turn only; the daily and hourly caps, each lane's share and
+  every guard stay as they are. So it has a plain blue confirm (no tick box), like a Settings save, and works while
+  Report only is on.
+- **Shape:** same origin only (never a bearer token), the owner's login, exactly `lib` (`INSTANCE_NAME_RX`), `do`
+  (`first` / `unfirst`), `seen` and `confirmed`; anything else is refused (400) before anything is read. No `back`
+  field: it always comes back to `/search#searched-first`. Not in `JS_POSTS`.
+- **Re-check at save:** `seen` is a fingerprint of `sweep.library_priority` as the page showed it
+  (`search_first_seen`, `SEARCH_FIRST_SEEN_RX`, ending in `\Z`); the confirm and the save refuse a value changed since
+  (`SEARCH_FIRST_STALE`), the save again on the file under its lock.
+- **Save and journal:** `Service.search_first_save` → `save_config` (the model check first, the old file in
+  `state/config-backups/`, refused while a staged change sets the same key); `journals/page-config-YYYYMMDD.jsonl`
+  gets attempt → ok / error with the key, the new and the old value only.
+- Undo: the other button on the same row, or Roll back… under Settings → General → Config backups.
 
 ### Report only (Settings → General)
 
@@ -860,7 +936,29 @@ These may act on any library in the config, protect mode included, unless noted.
   episodes or a missing film, new releases on RSS, the upgrade search) and that a title Leaving Soon unmonitored and
   that is monitored again counts as kept (see Leaving Soon below).
 - remove one queued download: a torrent from its client, optionally blocklisted and searched again; a Usenet download
-  only from the arr's queue, never from SABnzbd and never blocklisted. Cross-seeds: see AGENTS.md.
+  only from the arr's queue, never from SABnzbd and never blocklisted. Cross-seeds: see AGENTS.md. A removal that
+  deletes a torrent's files (anything but a download the last queue report saw as Usenet) is a danger confirm (1.1.2,
+  the owner's decision 8 of 2026-12-21): a red banner and the tick box "I understand the torrent's downloaded files
+  are deleted from the download client" (`QUEUE_REMOVE_FILES_UNDERSTOOD`). The service refuses `queue-remove` without
+  `understood=1` unless the report says Usenet, and passes `--understood`; arrtool reads the live record and refuses a
+  removal with `removeFromClient=true` without `--understood` (`QUEUE_REMOVE_FILES_UNTICKED`), before the journal and
+  the send. A Usenet removal, and a torrent kept in the client (a cross-seed, an unread client), need no tick.
+- **Remove from the queue, keep the torrent…** (`act --do=queue-keep`, 1.1.2, the owner's decision 7 of 2026-12-21),
+  on the Queue page for a torrent row: the arr forgets that one queue record; the torrent, its files and its seeding
+  stay in the client, nothing is blocklisted and no search starts. The one write is
+  `DELETE /queue/<id>?removeFromClient=false&blocklist=false&skipRedownload=false&changeCategory=false`, no body.
+  `skipRedownload` is fixed false: without a blocklist Radarr and Sonarr start no search either way (only their
+  MarkAsFailed reads it), so there is no search choice to offer. Its own gate, `Client._queue_keep_ok`
+  (`QUEUE_KEEP_RX`, that exact shape; the one path `act_queue_keep` binds in `Client.queue_keep`, set by `cmd_act`
+  alone; the record read again inside the gate and sent only when its protocol is `torrent`; an unread record is
+  refused). While `queue_keep` is bound no other queue DELETE gets through, and the Remove… regex is never widened for
+  it. Torrents only: the service refuses a form the last queue report shows as Usenet or with any `blocklist`, and
+  arrtool refuses a record that isn't a torrent (`QUEUE_KEEP_NOT_TORRENT`) before the journal. Protected libraries:
+  as Remove…, allowed (it takes nothing from the client). An amber confirm (no tick box: nothing is deleted) shows
+  the dry run `act --do=queue-keep --preview` (only reads: the live record, its client and the exact DELETE); a
+  refused dry run shows no button. One row a press (no bulk form), never a schedule, Run now or webhook. Journaled
+  first (`_ActJournal` "Remove from queue, keep the torrent: …", the downloadId; attempt → ok / error / unknown).
+  Undo: none: the torrent stays in the client; Radarr/Sonarr may grab it again.
 - **Replace file…** / **Delete this copy…**: one file through the arr (the one file `delete_file` names), then search
   again (Replace file…) or unmonitor the title (Delete this copy…). arrtool reads the arr's Recycle Bin first and refuses without the confirm's tick box when there is none.
   - **Also blocklist the release** (`--blocklist`, Replace file… only): one more tick box on that confirm,
@@ -972,10 +1070,17 @@ selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at lea
   these 3 titles; each may download a new copy*. The confirm carries each listed command's fingerprint (`cmd=`,
   `fix_bulk_key`, `FIX_BULK_ACT_KEY_RX`, ending in `\Z`) and the row ids back.
 - **Tick box (1.0.9, the owner's choice):** a second deliberate step, nothing to type and no password per press. The
-  go button needs *I checked the list: search these 3 titles* (the kind's words and the count, `fix_bulk_check`), and
-  names the count too (**Search 3 titles**). The service refuses `confirmed=1` without `understood=1` and shows the
-  same confirm again with one line (`FIX_BULK_UNTICKED`); nothing is sent. Each command then passes `--understood`
-  with `--bulk`, and `arrtool act` refuses `--bulk` without it (`BULK_ACT_UNTICKED`) before it reads anything.
+  go button needs *I checked the list: unmonitor these 3 titles* (the kind's words and the count, `fix_bulk_check`),
+  and names the count too (**Unmonitor 3 titles**). The service refuses `confirmed=1` without `understood=1` and shows
+  the same confirm again with one line (`FIX_BULK_UNTICKED`); nothing is sent. Each command then passes
+  `--understood` with `--bulk`, and `arrtool act` refuses `--bulk` without it (`BULK_ACT_UNTICKED`) before it reads
+  anything.
+- **No tick box for Search, Search subtitles, Rescan and Refresh in Plex (1.1.2, the owner's decision of
+  2026-12-21):** they delete nothing and change no setting, so their confirm page has no tick box
+  (`fix_bulk_ticks`), `confirmed=1` with the confirm's list sends, and `arrtool act` takes `--bulk` without
+  `--understood` for exactly these commands (`BULK_ACT_NO_TICK`: `search`, `episode-search`, `subs`, `refresh`,
+  `plex-refresh`). The confirm page, the list check, the cap, the rate limits and the journal stay as above. Every
+  other kind (Unmonitor, Monitor, Skip, Allow upgrades) keeps its tick box in the service and in arrtool.
 - **Re-check at send:** the confirmed press plans again from the To fix list as it is now; a command the confirm
   didn't list, or a row fixed or hidden since, is left out; a forged or oversized `cmd` list refuses the whole press.
   Then each command is sent as the single command through `Service.act` (its `act_args` checks, `ACT_EVERY` and
@@ -1199,6 +1304,10 @@ A red banner, `button.danger`, and a required tick box that the service and arrt
 - **Restore…** and the Naming fix's batch rename (below).
 - qBittorrent **Remove with files**, **Quarantine**, **Empty expired…**, **Leaving Soon Delete ticked…** and **Clear in
   Seerr…** (below).
+- Queue's **Remove…** and **Remove and blocklist…** of a torrent (its files leave the client; 1.1.2, above): the
+  service and arrtool both check the tick box.
+- Leaving Soon's **Turn delete on…** (`leaving_soon.delete.enabled` off to on; 1.1.2, the owner's decision 8 of
+  2026-12-21; below).
 - Settings → Integrations / Rules turning qBittorrent's buttons, removing torrents from the client, Empty expired…,
   Replace corrupt file… or a Keep it fixed switch on (`writer_switch`, above).
 - Settings → Libraries adding a Read only library to a protect-mode exception (`ro_exceptions`, above).
@@ -1232,6 +1341,17 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   kept roll back; for any other backup it says the config doesn't change and to roll it back too if it asks for
   something the backup lacks. Undo: the page links **Restore…** for the pre-restore backup that run
   took.
+- **Undo this Apply… → pick the library** (1.1.2, live review core-19, the owner's approval of 2026-12-21): an Apply
+  (or Restore) that changed two libraries or more has one **Undo this Apply…** (on Undo, the Apply's card on Changes
+  and its result), a link to `GET /undo/apply?backup=<name>` (`UNDO_APPLY_PICK_PATH`, `render_undo_apply_pick`). That
+  page only reads: the backup must match `BACKUP_DIR_RX` and be a pre-apply or pre-restore backup the page lists with
+  its run detail (else a 404 that says so, no form); it lists the libraries that run changed, one radio button each,
+  none pre-picked, a protected library named as Read only with no radio. Its one form is Restore…'s own: `POST
+  /backups/restore` with exactly `backup` (hidden) and `instance` (the radio), never `confirmed` or `understood`. So
+  the press opens that library's dry run on Restore's red confirm, with its tick box, its one library a run, its
+  pre-restore backup, journal and refusals, all unchanged; a second library is a second pick and a second confirm. It
+  adds no POST route, no gate and no new shape; not in `JS_POSTS`, never a schedule, Run now or webhook. An Apply of
+  one library keeps its one Restore… button.
 - **Mis-scored files → Naming fix** (`POST /naming/act`):
   - `rename-plan` (only reads; no confirm).
   - **Set the format…**: a confirm page with each library's naming change (example names, the tokens folded; folder
@@ -1290,6 +1410,11 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   `leaving_soon.delete.max_per_batch` (10; the code caps it at 50). Off until the owner sets
   `leaving_soon.delete.enabled`. Never scheduled, never in Run now or a webhook; an agent runs `ls-delete` only with
   `--preview`.
+  - **Turn delete on…** (`section=ls_delete`, `ls_delete_mutation`: only that one value, through the usual config
+    save with its backup and model check) is a red danger confirm (1.1.2): a red banner and the required tick box
+    `LS_DELETE_UNDERSTOOD`, which the service checks (without `understood=1` nothing is saved), and the confirm
+    page's single-use token, as every danger save. arrtool reads the switch on each `ls-delete` and still needs its
+    own `--understood` for every delete. **Turn delete off…** is one plain save. Undo: Turn delete off.
   - arrtool re-checks each title at the confirm page and again right before its delete: the state file and overlay
     read again; still a candidate, past grace, not played since it entered (its last play read again from the media
     server and Tautulli), not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon
@@ -1380,6 +1505,10 @@ an undo (`…-undo-…` journal).
   date once it is upgraded again, or let the Leaving Soon rules pick a title again after a rules change.
 - Other journals on the Activity log (labels, queue removals, imports, the page's commands) keep their command
   folded under **Show the command**; an apply is rolled back with **Restore…** on Undo an apply.
+- From 1.1.2 every one of these buttons is also on **Undo** (`/undo`, below: every undo in one list), the same
+  form with `back=/activity`. An upgrade search run's row has no Undo this run… (its searches can't be taken back);
+  while a download it started is still in the queue it has **Undo this search run…**, its own gate ("Undo this
+  search run…", under Queue removal).
   - The key comes from `api_key_env` (`JELLYFIN_API_KEY` / `EMBY_API_KEY`) or a Settings key slot; Jellyfin's goes
     in `Authorization: MediaBrowser ... Token="..."`, Emby's in `X-Emby-Token`, both redacted.
   - **Now playing**: `now-playing` reads `GET /Sessions` through `MediaServerClient` (GET only) for the
@@ -1741,6 +1870,10 @@ it wrongly.
     Remove Failed is known to be off (`queue_delete_path`): a blocklisted download counts as failed, and Remove Failed
     can be turned back on. A kept torrent (cross-seed, private, below its seed target) is blocklisted only when its
     client's Remove Failed is known to be off.
+  - A torrent still fetching its metadata (`metaDL`/`forcedMetaDL` or no metadata, nothing downloaded, no size:
+    `metadata_only_torrent`) is not kept for its unknown private flag or for the cross-seed file checks: it has no
+    files. Owner-approved 2026-12-21. A private torrent or indexer, an unread Prowlarr, another library's queue or
+    another client holding the same hash still keep it.
   - On a protected library (`queue_clean.protected_libraries`), `Client._rename_write` allows only the one queue
     `DELETE` shape, and the bound post-import category move (`Client._move_category_ok`, below) when
     `queue_clean.change_category` is on, and reads the record's protocol before any `removeFromClient=true` or `blocklist=true`: a torrent
@@ -1811,6 +1944,50 @@ it wrongly.
   the client, the protected-library, unhealthy-client and `max_removals` stops), journaled attempt → ok / error /
   unknown. Anything else is skipped with its reason and the page's banner says how many went, were skipped or
   failed. Both runs go behind the Working… page.
+
+### Undo this search run… (1.1.2)
+
+- **Undo → Undo this search run…** (`SEARCH_UNDO_PATH` = `/undo/search-run`; the owner's approval of 2026-12-21):
+  takes out of Radarr/Sonarr's queue the downloads one upgrade-search run (`sweep-YYYYmmdd-HHMMSS.jsonl`) started.
+  Owner-pressed only: never in `JS_POSTS`, `RUN_NOW`, a schedule or a webhook. Logged in, a page password set; the
+  journal is a name `SWEEP_RUN_JOURNAL_RX` allows that the service's own journals folder lists, never a path. The
+  /undo row shows the button only while the last queue check (`queue-clean.json`'s `queued`) holds a download of a
+  title the run searched, added in its window, or can't tell (a library it doesn't cover, a check older than the
+  run); otherwise "No undo: nothing it started is still downloading". A run more than 14 days old, or one that
+  searched nothing, keeps "No undo" with its reason. Refused while that run is still going.
+  - **Which downloads** (`search_undo_match`): the run's journal gives each search it sent (attempt then ok or
+    unknown: `MoviesSearch`, `EpisodeSearch`, `SeasonSearch`, and its own `/release` grabs by the row's `target`,
+    written from 1.1.2; an older journal's release grab names no title and is listed as not tied). The arr's grab
+    history (`history/since`) gives each grab's title, `downloadId`, time and `releaseSource`. A download is tied
+    only when the same library and title were grabbed after the run's search of it (60 s clock skew allowed) and
+    within 60 minutes (a release grab of the run's own: 5 minutes), by an automatic search (`Search` /
+    `UserInvokedSearch`; `InteractiveSearch` for the run's own release grab), with no other search of that title
+    (another run, the page's buttons) in between. Then: imported (`downloadFolderImported`) → listed "already
+    imported: not touched"; not in the live queue → listed "not in the queue any more"; else a candidate. Anything
+    else (RSS, a hand pick, another app's push, an unknown source, too late) is listed as not tied, with why, and
+    left. A library whose history or queue can't be read, or whose queue is cut off, removes nothing.
+  - **Dry run**: the GET runs `undo-search-run --journal=NAME` (reads only) behind Working… and shows a red confirm
+    (danger banner, does / keeps / risk / undo) listing each candidate (title, release, library, client, what
+    happens to its files), the ones left alone and why, and one tick box (`SEARCH_UNDO_UNDERSTOOD`); nothing else is
+    ticked. At most `SEARCH_UNDO_MAX` (25) are listed; more are counted, for another press.
+  - **The removal**: the confirm's POST (same origin) carries the listed ids (`library|downloadId|files|queue`,
+    `SEARCH_UNDO_ID_RX`) and their count. The service refuses without the tick box, over 25, an id twice or not well
+    formed, a count that doesn't match, or while Report only is on (`REPORT_ONLY_POSTS`), then runs exactly
+    `undo-search-run --journal=NAME --apply --understood --only-ids=<ids> --max=<n>`. arrtool refuses the same before
+    it reads anything, and Report only too. It ties every download to the run again, then for each listed id still
+    tied, re-reads its queue record and decides its files again with Remove…'s own rule (`queue_remove_keep`:
+    Usenet → `removeFromClient=false`; a cross-seed, a torrent sharing files, an unreadable client or a torrent
+    not found → `removeFromClient=false`); one whose decision changed since the confirm is skipped. A Read only
+    library only where `queue_clean.protected_libraries` lists it (`connect(..., queue_clean=True)`).
+  - **Its own gate** (`Client._search_undo_ok`): while bound (`Client.search_undo`) the client sends nothing but
+    one `DELETE /queue/{id}?removeFromClient=true|false&blocklist=false&skipRedownload=false&changeCategory=false`
+    (`SEARCH_UNDO_PATH_RX`), no body, for the one `downloadId` it was bound to right before the send; the gate
+    reads the record again itself and refuses a different download, a gone one, and `removeFromClient=true` for
+    anything not a torrent. Never blocklisted, never a new search, never a category change. The queue_clean,
+    protect, version and Report only gates still apply.
+  - **Journal**: `search-undo-YYYYmmdd-HHMMSS.jsonl`, attempt → ok / error / unknown before each send, with the
+    queue id path, the download id, the run's name and a short what (title and release); never a record.
+  - **Undo**: none. A removed download stays removed; Radarr/Sonarr searches for the title again only if asked.
 
 ## Files on disk
 
@@ -1979,11 +2156,11 @@ pace.
   `undo-labels JOURNAL --apply` reads the same rows. A file already replaced stays replaced (the arr deleted the old
   one on import, into its Recycle Bin if one is set).
 
-### Give a file with a real release group a low score (To fix → Dubbed and Foreign-language, 1.0.8)
+### Give a file with a real release group a low score (To fix → Dubbed, Foreign-language and Audio language, 1.0.8)
 
 A gate of its own beside **Let the upgrade search replace…** above, which stays legacy labels only. It gives a file
 whose stored group is a real release group the same low label, `LEGACYREPLACE` (its format, `Legacy import
-(replace)`, is already built by the plan and scores 100), so the upgrade search replaces it, for two reasons only
+(replace)`, is already built by the plan and scores 100), so the upgrade search replaces it, for three reasons only
 (`REPLABEL_REASON_TABLE`, gate `relabel-real`; never taken by Keep it fixed):
 
 - `dubbed`: To fix → **Dubbed** (`area=dubbed`, from sub-audit): the title's original language is one of the subtitle
@@ -1993,12 +2170,24 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
   warning: the original language isn't wanted, no audio track is, no subtitle in the file is (`nosub_problem`), and
   the Bazarr that serves the library (if any) knows no external one for it. The row's first action stays Bazarr's
   **Search subtitles**; this button comes after it.
+- `not-first` (1.1.2, backlog 74; the owner's call 2026-12-20): To fix → **Audio language**'s *English is in the file,
+  just not first* rows (`area=language`, from import-check, the rows the first-tip group holds): a language you want
+  (`import_check.languages`) is in the file, but the track players start with isn't one
+  (`audio_order_problem`, the same check as relabel-replace's `first-track`, with integrity-scan's default-flagged
+  track when it read the file). Only files with a real release group in a Managed library; a legacy-labeled file
+  keeps relabel-replace's own button, and a Read only (rename-only too) or add-on library's rows have none. The
+  file already holds the language: the fix that downloads nothing (the media server's preferred audio language, the
+  player, MKVToolNix) stays first in the row's advice, and this button downloads a whole new copy only to get that
+  language first. Nothing in the scoring looks at track order, so the confirm warns that the new copy may have it
+  second too. Same switch, confirm, cap, re-check, journal kind and undo as the two reasons above.
 
 | Button | Where | POST | What runs (fixed argv) |
 |---|---|---|---|
 | Let the upgrade search replace the dub… / these N dubs… | To fix → Dubbed (each row with a file whose stored group is a real release group), of a library that isn't Read only or add-on | `/fix/replace-real` `id=` | `relabel-real --page --max=50 --file=LIB:FILE:REASON:GROUP …` (dry run), then `… --apply --understood` |
 | Let the upgrade search try another copy… / other copies of these N… | To fix → Foreign-language titles with no subtitle (the same), after Search subtitles | `/fix/replace-real` `id=` | the same |
 | Let the upgrade search replace the ticked… / try other copies of the ticked… (1.0.9) | the Dubbed and Foreign-language sections' bulk bar, shown when a row of the section has the row button | `/fix/replace-real` `id=` once per ticked row (up to 200 row ids, `REALLOW_FORM_MAX`) | the same, with every ticked row's files: at most 50 files a press |
+| Let the upgrade search find a copy with English first… / copies with English first for these N… (1.1.2) | To fix → Audio language, a *just not first* title with a real-group file in a Managed library, and the first-tip group row when any of its titles has it (the group row's id; the service takes its members from its own To fix list, `fix_group_members`) | `/fix/replace-real` `id=` | the same, reason `not-first` |
+| Let the upgrade search find copies with the language first for the ticked… (1.1.2) | the Audio language section's bulk bar, beside the legacy labels' Let the upgrade search replace the ticked…, shown when a row of the section has the row button | `/fix/replace-real` `id=` once per ticked row | the same, at most 50 files a press |
 
 - **Off by default:** `sub_audit.low_score_real_groups` (a writer switch, `PAGE_SWITCHES`, `WRITER_SWITCH_KEYS`: Settings
   → Rules → Subtitle check → **Turn the low score for these files on…**, a red confirm with its tick box; **Turn
@@ -2009,9 +2198,11 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
 - Owner-pressed only: never a schedule, Run now, webhook, job or Keep it fixed (`relabel-real` takes `--file` only, no
   library scan); refused until a page password is set, cross-origin, for a viewer and while Report only is on
   (`REPORT_ONLY_POSTS`).
-- `id` is a To fix row id (`dubbed:LIB:ID` / `subs:LIB:ID`); the service maps it to the library and each file's id,
-  reason and stored group from the subtitle check's report it read itself (`Service.realow_rows`, the row's
-  `file_rows`; a report from before 1.0.8 has none, and the row says so). Only a stored group `realow_group_ok`
+- `id` is a To fix row id (`dubbed:LIB:ID` / `subs:LIB:ID`, and from 1.1.2 `language:LIB:t:KEY:first` or the
+  first-tip group's `language:-:first-tip:WHO`); the service maps it to the library and each file's id, reason and
+  stored group from the report it read itself (`Service.realow_rows`: the subtitle check's, the row's `file_rows`, a
+  report from before 1.0.8 has none, and the row says so; for `not-first` the import check's rows, grouped as To fix
+  groups them, `language_fix_groups`). Only a stored group `realow_group_ok`
   takes (one name, `REALLOW_GROUP_RX`; never a legacy label, never `LEGACYREPLACE`, never empty). The confirm page
   carries the dry run's files back as hidden `file=` fields (each checked with `REALLOW_FILE_RX`, ending in `\Z`);
   the apply writes only files both on that list and offered by the report now. arrtool checks the same again, and
@@ -2021,7 +2212,9 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
   episode not monitored with the Monitor… next step, a Keep profile, the plan not applied: Apply the plan first,
   changed since, problem gone), plus `already-low` (the file scores at or under the low score already: the upgrade
   search replaces it as it is), `not-real` and `bazarr-unread` (the Bazarr that serves the library couldn't be read,
-  so a subtitle it found since can't be ruled out).
+  so a subtitle it found since can't be ruled out). Pressed on the legacy labels' Let the upgrade search replace the
+  ticked…, a *just not first* row with real-group files in a Managed library is left out with the name of its own
+  button (`FIRST_TIP_OWN_BUTTON`).
 - **The write:** `write_label`'s shape: `PUT /moviefile/<id>` / `/episodefile/<id>`, the arr's own record read right
   before with only `releaseGroup` changed to `LEGACYREPLACE`. No search, no rename, no delete, no blocklist. The
   version gate applies.
@@ -2032,7 +2225,9 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
   nothing is deleted, moved, renamed or searched now. When the history shows the file's own grab and it isn't
   blocklisted, it says the upgrade search can grab that same release again and that To fix → Replaced with worse, or back and forth shows it if so
   (N5: nothing here blocklists it). For `no-subtitle` it says plainly that nothing in the scoring looks for
-  subtitles, so the new copy may arrive without them too (N4). The tick box is *I checked the list and the warnings:
+  subtitles, so the new copy may arrive without them too (N4). For `not-first` it says plainly that this downloads a
+  whole new copy to get the language first, that a media server or player setting or MKVToolNix fixes it with no
+  download, and that the new copy may have it second too. The tick box is *I checked the list and the warnings:
   give these N files the low score, so the upgrade search replaces them* (with the count, `realow_check`; the row and
   the bar's bulk press alike); the service refuses without it, and arrtool refuses `relabel-real --apply` without
   `--understood` before it reads anything.
@@ -2226,7 +2421,7 @@ starting app said it, and the arr may have applied the write.
     page-width cookie), `/ui/theme` (the theme cookie, decision 7), `/fix/ignore` (Hide and Show again), `/fix/ignore-bulk` (Hide selected),
     `/status/hide-setup` (Setup's banner Hide), `/jobs/run` (Run now, Run all, Check again, of the read-only checks
     only: `recheck_ok_job`, never `detect-deletions` or another writer), `/api/stop-sweep`,
-    `/changes/custom-tier`, `/changes/legacy` and `/changes/legacy-step` (Ranks → Organize's Up, Down and Place), the staging buttons
+    `/changes/custom-tier`, `/changes/legacy`, `/changes/legacy-step` and (1.1.2, the owner's approval of 2026-12-21) `/changes/rank-place` (the Ladder's Up, Down and Place), the staging buttons
     `/changes/move`, `/changes/format-choice`, `/changes/overlay`, `/changes/overlay-bulk`, `/changes/score` and
     `/changes/decision` (a staged change in the pending files, nothing sent until plan → Apply), and
     `/act/search-now`. A test checks it never meets Apply, `/act`, a delete, quarantine, queue removal, a Settings
@@ -2312,7 +2507,7 @@ starting app said it, and the arr may have applied the write.
   - `POST /settings/rollback`, `/settings/rollback-moves`, `/settings/notify-mute` (`_ops_post`'s confirm):
     `confirmed=1`; Roll back… a config backup or rank moves, Mute… an alert.
   - `POST /settings/rollback` when the backup turns a writer back on: `confirmed=1` and `understood=1`.
-  - `POST /changes/custom-tier` (Organize → your own ranks: add, change, remove): `confirmed=1`; it only stages.
+  - `POST /changes/custom-tier` (the Ladder → Your own ranks: add, change, remove): `confirmed=1`; it only stages.
   - `POST /changes/discard` (Discard staged changes…): `confirmed=1`; a client without HTML gets 400 until it sends it.
   A browser sends Fetch Metadata on all of them over HTTPS and localhost, so the gate above covers a browser there;
   a non-browser client sends none and is judged only by the login, the Origin check and the endpoint's own checks.
@@ -2350,6 +2545,25 @@ starting app said it, and the arr may have applied the write.
   confirmed single-file `delete-file`, `after=unmonitor`, its usual confirm page) and Empty expired… (above).
 - **Undo an apply** (`/backups`, Changes to apply's second tab) only reads, apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups
   and prints the restore dry run. Never add another restore button or endpoint.
+- **Undo** (`/undo`, `UNDO_LIST_PATH`, 1.1.2, the owner's decision 13 of 2026-12-21) only reads: one list, newest
+  first, of every undo the app offers, each row saying what it undoes and when, with that undo's existing button (its
+  first press opens its own confirm page; nothing on the list confirms): an Apply's or a Restore's **Undo this
+  Apply…** / **Undo this Restore…** (the Restore… form above, one library a button, for the backup it took first),
+  **Undo this run…** of a run journal (`/undo/run`, the journal-undo gate below; a run whose undo runs only on the
+  server shows its command, a run with no undo says "No undo" and why), the Apps fix buttons' **Undo…** (Apps →
+  Changed from this page: the same `/act` or config form, back to `/apps#changed`), To fix's **Undo…** of a torrent
+  client change and **Move back…** of a quarantine move (`qbit-undo`, `quarantine-undo`, back to their To fix area),
+  and each config backup's **Roll back…** (`/settings/rollback`, off while Changes holds staged edits). The page
+  buttons' own day journals (`actions-*`) are listed by press, not as runs. It adds no write, no gate and no back
+  URL. **Undo this Apply…** is also on the Apply's card on Changes (Applied and checked) and on the Apply result in
+  step 3: the same Restore… form for the backup that Apply took first (`apply_undo_line`); an Apply of two libraries
+  or more gets one button that opens the library picker (Restore and rename from the page, above). An upgrade search
+  run (`sweep-YYYYmmdd-HHMMSS.jsonl`, `SWEEP_RUN_JOURNAL_RX`) has no undo, and the list says so with no button and no
+  command (1.1.2, live review core-19): its journal holds only searches, refreshes and grabs, which can't be taken back
+  and which `undo-labels` never reads (it puts back only PUT rows with an old value). The search's import repairs
+  (`sweep-repairs-…`, `undo-labels`) and quality fixes (`sweep-quality-…`, `repair-quality --undo`) keep their
+  undo. The old entry points link here: Undo an apply's **All undos**, Activity log → Undo, and the "Every
+  undo in one list" line (`ALL_UNDOS`) on Leaving Soon and the media server cards.
 - **Support bundle** (`POST /settings/bundle`): a logged-in, same-origin POST that never reads `secrets.json`, never holds a key, token or
   password hash, and leaves library titles out unless the owner ticks the box. Never send a bundle anywhere yourself.
 - **Back URLs**: `act_back` accepts only allowed pages, `/title?lib=..&id=..`, `/fix/review?area=..&i=..` and a
@@ -2361,7 +2575,20 @@ starting app said it, and the arr may have applied the write.
 - Pages that only read and need an arr run arrtool subprocesses: `arrtool.py explain`, `arrtool.py title-info` (the
   Title page `/title?lib=&id=`, with `write_block` set, under the Explain lock; the library a Radarr/Sonarr in the
   config and the id a plain positive integer; it also caches posters), `arrtool.py wanted`, `arrtool.py now-playing`,
-  and the `posters` and `backup-check` jobs. **Ranks** (`/tiers`) and **Review one by one** (`/fix/review`) only
+  and the `posters` and `backup-check` jobs. From 1.1.2 (owner-approved 2026-12-21) explain, title-info, why-not and a
+  library's wanted read go to one long-lived `arrtool.py lookup-worker` subprocess instead (`LookupWorker` in the
+  service, `lookup_worker` in arrtool): a fixed argument list, the service's folder, no shell. It answers only
+  `LOOKUP_WORKER_CMDS` (those four), each request a JSON object of fixed, checked fields (a library in the config, a
+  plain id, a title with no control character, a season, a page, a sort); any other command, field or shape is
+  refused and never run, and nothing in a request is parsed as a command line. Each request builds the Model, the
+  saved keys and the connection afresh, from the environment the worker started with, and answers with that run's
+  exit code, stdout and stderr, which the page reads exactly as the one-shot run's. It writes nothing a one-shot
+  lookup doesn't (title-info's poster cache). The page starts a new one after a change to the config, the overlay,
+  `secrets.json`, the rank moves, the tier data or arrtool's code, after 500 requests and after 10 minutes without one
+  (it also ends by itself then, and when its stdin closes); one lookup uses it at a time (another read runs one-shot).
+  A lookup it can't answer runs one-shot; one past the time limit ends it. Its stderr goes to the service log,
+  redacted. `service.lookup_worker: false` (not a writer switch) runs every lookup one-shot. Never add a command to
+  `LOOKUP_WORKER_CMDS`. **Ranks** (`/tiers`) and **Review one by one** (`/fix/review`) only
   read; their buttons are the existing commands and staging. Now playing keeps titles and a user count only; the backup check reads a temp copy of the backup's
   database (`PRAGMA integrity_check`), never config.xml.
 - The optional Cloudflare cache (`cfcache.py`, port 8191) forwards Prowlarr's solver requests. Don't publish that

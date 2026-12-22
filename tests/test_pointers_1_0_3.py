@@ -67,14 +67,14 @@ class ChangesHeading(unittest.TestCase):
 
     def test_all_decided_has_no_warning_heading(self):
         h = self.render([self.keep("PMTP - Example"), self.keep("MP4")])
-        self.assertIn("<h3>Optional: formats you didn't build</h3>", h)
+        self.assertIn("<h3>Optional: your own formats (not made by Optimizearr)</h3>", h)
         self.assertNotIn("Look at these first", h)
         self.assertNotIn("marked ⚠", h)
-        self.assertNotIn("optional choice", h[:h.index("<h3>Optional")])      # nothing open: no line under the answer
+        self.assertNotIn("to keep or stop scoring", h[:h.index("<h3>Optional")])  # nothing open: no line above
 
     def test_one_undecided_stays_optional_not_a_warning(self):
         h = self.render([self.keep("PMTP - Example")])
-        self.assertIn("<h3>Optional: formats you didn't build</h3>", h)
+        self.assertIn("<h3>Optional: your own formats (not made by Optimizearr)</h3>", h)
         self.assertNotIn("Look at these first", h)
         self.assertNotIn("marked ⚠", h)                   # an optional choice is never counted as a ⚠
         self.assertIn("<div class=fkprog><p>1 of 2 decided</p>", h)        # staged after the plan: the choices lead

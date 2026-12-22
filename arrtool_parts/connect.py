@@ -36,7 +36,7 @@ def discover(model):
             die(missing_keys_words(model, unset))
         return out
     if con.get("method") == "local":
-        return _url_overrides(model, local_discovery(con))
+        return _url_overrides(model, local_discovery(con, only))
     if con.get("method") != "ssh-discovery":
         die("config.connection.method must be ssh-discovery, local or static")
     missing = [k for k in ("ssh", "appdata") if not con.get(k)]
@@ -85,14 +85,43 @@ def _xml_tag(text, tag):
     return m.group(1).strip() if m else ""
 
 
-def local_discovery(con):
+_LOCAL_NAME_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\Z")
+
+
+def _local_config(con, d, rel):
+    """(name, (url, key)) for the config.xml in folder d (rel: its path under appdata), or None"""
+    try:
+        with open(os.path.join(d, "config.xml"), encoding="utf-8", errors="replace") as fh:
+            text = fh.read(200000)
+    except OSError:
+        return None
+    k, p, ub = _xml_tag(text, "ApiKey"), _xml_tag(text, "Port"), _xml_tag(text, "UrlBase").strip("/")
+    if not k or rel == ".":
+        return None
+    return rel.replace(os.sep, "_"), (f"http://{url_host(con['host'])}:{p}" + (f"/{ub}" if ub else "") + "/api/v3", k)
+
+
+def local_discovery(con, only=None):
     """ssh-discovery's search, done on a mounted appdata folder (the container on the server itself): config.xml files
-    up to depth 4, same instance names (path relative to appdata, '/' -> '_'), same URLs. Keys stay in memory only."""
+    up to depth 4, same instance names (path relative to appdata, '/' -> '_'), same URLs. Keys stay in memory only.
+    only: the libraries a run needs (a page lookup: one). Each is read from <appdata>/<name>/config.xml directly, and
+    the whole share (a slow FUSE user share on Unraid) is walked only when one of them isn't there"""
     root = (con.get("appdata") or "").rstrip("/")
     if not root or not os.path.isdir(root):
         die(f"local connection: appdata folder {root or '(not set)'} is missing; mount the host's appdata there")
     if not con.get("host"):
         die("local connection: connection.host (the server's address) is not set")
+    if isinstance(only, (list, tuple, set)) and only and \
+            all(_LOCAL_NAME_RX.match(str(n)) and ".." not in str(n) for n in only):
+        direct = {}
+        for n in only:
+            got = _local_config(con, os.path.join(root, n), n) if os.path.isfile(
+                os.path.join(root, n, "config.xml")) else None
+            if not got or got[0] != n:
+                break
+            direct[n] = got[1]
+        else:
+            return direct
     res = {}
     for d, dirs, files in os.walk(root):
         rel = os.path.relpath(d, root)
@@ -102,16 +131,9 @@ def local_discovery(con):
         dirs.sort()
         if "config.xml" not in files:
             continue
-        try:
-            with open(os.path.join(d, "config.xml"), encoding="utf-8", errors="replace") as fh:
-                text = fh.read(200000)
-        except OSError:
-            continue
-        k, p, ub = _xml_tag(text, "ApiKey"), _xml_tag(text, "Port"), _xml_tag(text, "UrlBase").strip("/")
-        if not k or rel == ".":
-            continue
-        n = rel.replace(os.sep, "_")
-        res[n] = (f"http://{url_host(con['host'])}:{p}" + (f"/{ub}" if ub else "") + "/api/v3", k)
+        got = _local_config(con, d, rel)
+        if got:
+            res[got[0]] = got[1]
     return res
 
 

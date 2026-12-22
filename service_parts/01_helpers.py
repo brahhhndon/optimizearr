@@ -140,6 +140,9 @@ ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (Radarr/Sonarr
                                       "a few seconds"),
                   "queue-bulk-preview": ("Checking the queue again for the downloads that would go", "up to a minute"),
                   "queue-bulk": ("Removing the downloads you confirmed, each checked again first", "up to a minute"),
+                  "search-undo-preview": ("Matching the run's searches to Radarr/Sonarr's grab history and queue (a "
+                                          "dry run)", "up to a minute"),
+                  "search-undo": ("Removing the downloads you confirmed, each checked again first", "up to a minute"),
                   "undo-preview": ("Reading what an undo of this run would put back (a dry run)", "up to a minute"),
                   "undo": ("Putting back what the run changed, each item checked again first", "up to a few minutes"),
                   "relabel-preview": ("Reading which files a relabel would change (a dry run)", "up to a few minutes"),
@@ -225,7 +228,7 @@ def short_key_words(slot):
 # journal; arrtool's sweep_snooze / sweep_snooze_series, never an app), so it still works while Report only is on
 # Hold again (sweep-hold, 1.1.1) too: it only puts the guards back. Its Allow an upgrade… is refused
 ACT_REPORT_ONLY_OK = ("snooze", "unsnooze", "snooze-series", "unsnooze-series", "sweep-hold")
-ACT_READS = ("releases", "episode-releases", "queue-bulk-preview", "undo-preview", "relabel-preview",
+ACT_READS = ("releases", "episode-releases", "queue-bulk-preview", "undo-preview", "search-undo-preview", "relabel-preview",
              "reslabel-preview", "replabel-preview", "remuxlabel-preview", "realow-preview")
 
 # a message in two parts, for a flash or a "Not done" page: the plain sentence, then the exact error after this line
@@ -385,6 +388,10 @@ def stop_line_words(line):
     return None
 
 
+# title-info's own line for an id the arr doesn't have ("radarr: no movie with id 10 (GET /movie/10: HTTP 404)")
+_GONE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): no (movie|series) with id \d{1,9}\b")
+
+
 def stop_words(output, button=None, lib=None, rc=None, cmd=None, wrote=False):
     """the one place a failed arrtool run becomes page words -> a said_with message: its last STOP / BLOCKED line in
     the page's words (stop_line_words; error_words for raw output), else the exit code in words (exit_words). The
@@ -401,7 +408,18 @@ def stop_words(output, button=None, lib=None, rc=None, cmd=None, wrote=False):
         return said_with(f"{lead}{what[:1].upper() if not lead else what[:1]}{what[1:]}.{tail}",
                          f"{cmd}: {rc_}" if cmd else rc_)
     raw = arrtool.redact(re.sub(r"^.*?\bSTOP:\s*", "", line, count=1)).strip()[:ERR_DETAIL_MAX]
-    plain, detail = said_parts(raw, lib)
+    gone = _GONE_RX.match(raw)
+    if gone:
+        # R01-9: the arr answered, it just has no such title: never "the URL Base is missing"
+        plain, detail = (f"This {gone.group(2)} is no longer in {gone.group(1)} (removed or replaced since this link "
+                         "was made). Find it by name instead.", raw)
+    elif re.match(r"^not found / not reachable: ", raw):
+        # R20-06: connect's line in the words Status and Apps use ("radarr took too long to answer: …"), each library
+        # named, never "Not found / not reachable: it …"; the line itself stays the exact error
+        ew = _stop_error_words(raw, lib=lib)
+        plain, detail = (ew.said, ew.detail or raw) if ew is not None and ew.said else said_parts(raw, lib)
+    else:
+        plain, detail = said_parts(raw, lib)
     # a sentence keeps its case (a library's name too); after a lead its first ordinary word goes lower case
     return said_with(lead + (said_mid(plain) if lead else plain), detail)
 
@@ -434,7 +452,8 @@ def busy_words(what, n=None):
 ACT_WAIT_NAMES = {"releases": "Interactive Search", "episode-releases": "Interactive Search", "import": "Import",
                   "search": "Search now", "episode-search": "Search now",
                   "queue-bulk-preview": "Remove the flagged downloads", "queue-bulk": "Remove the flagged downloads",
-                  "undo-preview": "Undo this run", "undo": "Undo this run", "relabel-preview": "Relabel files",
+                  "undo-preview": "Undo this run", "undo": "Undo this run",
+                  "search-undo-preview": "Undo this search run", "search-undo": "Undo this search run", "relabel-preview": "Relabel files",
                   "relabel": "Relabel files", "reslabel-preview": "Set the quality label",
                   "reslabel": "Set the quality label", "replabel-preview": "Let the upgrade search replace",
                   "remuxlabel-preview": "Fix the label", "remuxlabel": "Fix the label",
@@ -463,6 +482,18 @@ UNDO_POST = "/undo/run"
 UNDO_FORM_MAX = 4096
 UNDO_TIMEOUT = 900                 # seconds: an undo reads each item back from the media server before it writes
 UNDO_UNDERSTOOD = arrtool.UNDO_UNDERSTOOD
+# Undo → "Undo this search run…" (1.1.2, the owner's approval of 2026-12-21; docs/write-gates.md, "Undo this search
+# run…"): the downloads one upgrade-search run started that are still in Radarr/Sonarr's queue. A GET of the route
+# runs arrtool's dry run (undo-search-run --journal NAME, only reads) for the red confirm; its POST with the tick box
+# runs undo-search-run --apply --understood with the ids the confirm listed (at most SEARCH_UNDO_MAX, arrtool checks
+# it too). The journal is a name SWEEP_RUN_JOURNAL_RX allows that the service finds in its own journals folder, never
+# a path. Owner-pressed only: never in JS_POSTS, RUN_NOW, a schedule or a webhook
+SEARCH_UNDO_PATH = "/undo/search-run"
+SEARCH_UNDO_MAX = arrtool.SEARCH_UNDO_MAX
+SEARCH_UNDO_FORM_MAX = 16384       # bytes: 25 ids (library|download id|files or queue, percent-encoded) and the rest
+SEARCH_UNDO_TIMEOUT = 600          # seconds: it reads each library's grab history, its queue and the torrent clients
+SEARCH_UNDO_UNDERSTOOD = ("I read the list: these downloads leave the queue now, and a torrent marked so leaves the "
+                          "download client with its files. None of this can be undone here")
 # Queue → "Remove the N flagged downloads…" (docs/write-gates.md, "Queue removal: the page's bulk button"): owner-pressed
 # only (never a schedule, Run now or webhook), a danger confirm listing each download from a fresh read-only run
 # (queue-clean --preview), a tick box the service and arrtool both check, at most QUEUE_BULK_MAX per confirm (arrtool
@@ -593,6 +624,7 @@ JOB_TIMEOUT_MIN = {"fleet": 30, "queue-clean": 30, "trash-watch": 30, "dict-watc
                    "media-addedat": 20, "media-snapshot": 30, "torrent-audit": 60, "integrity-scan": 120,
                    "profile-templates": 15}
 JOB_TIMEOUT_DEFAULT = 180
+SIMULATE_LIMIT_MIN = 20       # the Estimate's own arrtool run (1.1.2): about 35 s cold on 45k files; stopped past this
 # detect-deletions, off until the owner turns it on. It sends only the arr's own
 # RefreshMovie / RefreshSeries (the safe command) for titles that lost files since its last run, at most
 # detect_deletions.max_per_run (20) a run; Run now is allowed once it is on. It never deletes anything.
@@ -697,6 +729,7 @@ SHUTDOWN_WAIT = 60
 SIDE_RETRY = datetime.timedelta(hours=1)        # a tick side task (digest, weekly report...) that failed: try again
 CLOCK_BACK_SLACK = datetime.timedelta(minutes=5)  # the clock read this much earlier than the last tick: it went back
 GUARDS_TTL = 60          # seconds the status page reuses a guard reading
+GUARDS_SIDEBAR_MAX_S = 600      # the sidebar and header use a safety-check reading this young, never a new one
 HEALTH_TICK_MAX = 300    # /healthz fails when the scheduler hasn't ticked for this long (and no job explains it)
 
 class _Redactor:
@@ -725,7 +758,7 @@ GZIP_TYPES = ("text/", "application/json", "image/svg+xml")
 
 SERVICE_KEYS = frozenset({"port", "jobs", "allowed_hosts", "exec_prefix", "retention", "bind", "token_for",
                           "trusted_proxy", "ui_theme", "url_base", "update_check", "secure_cookies",
-                          "fetch_metadata_gate", "confirm_dialog"})   # the "service" block (config/schema reads it too)
+                          "fetch_metadata_gate", "confirm_dialog", "lookup_worker"})   # the "service" block (config/schema reads it too)
 # service.fetch_metadata_gate: what a confirmed POST that a browser says no person pressed gets (fetch_metadata_unpressed).
 # "report" (the default until the three-browser check): a line in the service log, the POST goes on as today.
 # "enforce": refused with a 403. A request with no Fetch Metadata at all (plain HTTP on the LAN, curl) is never touched
@@ -947,6 +980,11 @@ def _service_config(cfg):
     if out["confirm_dialog"] and out["fetch_metadata_gate"] != "enforce":
         raise ValueError('service.confirm_dialog needs service.fetch_metadata_gate "enforce": the confirm box on the '
                          'page is allowed only when a confirm no person pressed is refused')
+    # 1.1.2: the page's lookups go to one long-lived read-only arrtool process (LookupWorker); false: each lookup is an
+    # arrtool run of its own, as before. Not a writer switch: the worker only reads
+    out["lookup_worker"] = sv.get("lookup_worker", True)
+    if not isinstance(out["lookup_worker"], bool):
+        raise ValueError("service.lookup_worker must be true or false")
     out["trusted_proxy"] = trusted_proxy_config(sv.get("trusted_proxy"))
     # a reverse proxy that serves the page under a path (https://host/optimizearr/), as the arrs' URL Base: the
     # proxy passes the path on unchanged; the page strips it from requests and adds it to its links
@@ -2039,9 +2077,10 @@ FIX_TABS = collections.OrderedDict([
                                "usenet", "decode", "safety"))),
     ("suggestions", ("Suggestions", ("hdr", "group", "size", "fileonly", "unmonitored", "at-quality", "newgroups",
                                      "trash", "dict", "search", "held", "lqcand", "plex",
-                                     "requests", "dubbed", "subs", "subscore", "tags", "seasons", "settings", "setup",
+                                     # live review core-16: protecting a copy you watch is a suggestion, not storage
+                                     "keep", "requests", "dubbed", "subs", "subscore", "tags", "seasons", "settings", "setup",
                                      "config"))),
-    ("storage", ("Storage ideas", ("storage", "watch", "keep", "torrents", "lists"))),
+    ("storage", ("Storage ideas", ("storage", "watch", "torrents", "lists"))),
 ])
 FIX_TAB_OF = {a: t for t, (_, areas) in FIX_TABS.items() for a in areas}
 
@@ -2611,6 +2650,25 @@ def only_unreachable(summary):
     return bool(items) and all("not reachable" in x for x in items)
 
 
+_VERIFY_DOWN_RX = re.compile(r"^\s*FAIL\s+([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): configured but not reachable\s*\Z")
+
+
+def verify_unreachable_only(rc, lines):
+    """1.1.2 (65): the libraries a failed config check couldn't reach, when that is its only failure (every FAIL line
+    is "<library>: configured but not reachable", none inconclusive, its own summary printed); else []. A check that
+    failed for anything else, or whose output can't be told, is a failure as it always was"""
+    if rc in (0, None):
+        return []
+    lines = [str(x) for x in lines or []]
+    if not any("VERIFY FAILED" in x for x in lines) or any(x.lstrip().startswith("??") for x in lines):
+        return []
+    fails = [x for x in lines if re.match(r"^\s*FAIL\s", x)]
+    down = [m.group(1) for m in (_VERIFY_DOWN_RX.match(x) for x in fails) if m]
+    if not fails or len(down) != len(fails):
+        return []
+    return sorted(set(down))[:20]
+
+
 # drift's line of each Managed library's result (arrtool DRIFT_BY_LIBRARY), as queue-clean's --not-upgrade-libs words
 DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "not reachable": "down", "key refused": "key"}
 DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|not reachable|key refused)\Z")
@@ -2767,6 +2825,184 @@ class Runner:
     def spawn(self, args, log, on_line):
         log.write(f"\n===== {datetime.datetime.now():%Y-%m-%d %H:%M:%S} arrtool {' '.join(args)}\n")
         return Proc(self.base + args, log, on_line)
+
+
+# ================================================================= the lookup worker (1.1.2, owner-approved 2026-12-21)
+# The page's lookups (a title page, Explain, Why not, a Wanted page) go to ONE long-lived `arrtool.py lookup-worker`
+# process instead of a new arrtool run each, so each no longer pays Python's start and arrtool's import. The keys
+# stay in arrtool: the worker is a child process like every other, with a fixed argument list, the service's cwd and
+# no shell, and it answers only its fixed read list (arrtool's LOOKUP_WORKER_CMDS); this process sends it checked
+# fields, never a command line. It is started on the first lookup, used by one lookup at a time (busy: that lookup
+# runs one-shot, as before), stopped and started again when the config, the overlay, the saved keys, the rank moves,
+# the tier data or arrtool's code change, after LOOKUP_WORKER_MAX requests and after LOOKUP_WORKER_IDLE seconds
+# without one (it also ends by itself then). A lookup it can't answer (it didn't start, its answer is not one JSON
+# line for that request, it refused the request) runs one-shot; one it doesn't answer in time is ended, as a one-shot
+# run's time limit ends that run. service.lookup_worker: false runs every lookup one-shot.
+LOOKUP_WORKER_IDLE = arrtool.LOOKUP_WORKER_IDLE
+LOOKUP_WORKER_MAX = arrtool.LOOKUP_WORKER_MAX
+LOOKUP_TIMEOUT = 120             # seconds one lookup may take: the one-shot run's time limit, and the worker's
+LOOKUP_WORKER_RETRY = 60          # seconds before a worker that failed to start for the same files is tried again
+LOOKUP_WORKER_LOG_MAX = 500       # characters of one worker stderr line kept in the service log
+
+
+def lookup_worker_files(config_path, overlay_path, moves_path, data_path):
+    """the files whose change starts a new worker: the config, the overlay, secrets.json (a key saved on Settings), the
+    rank moves, the tier data, and arrtool's code (arrtool.py, its launcher, statedb.py and every part)"""
+    cdir = os.path.dirname(os.path.abspath(config_path))
+    return [config_path, overlay_path, os.path.join(cdir, arrtool.SECRETS_FILE), moves_path,
+            data_path or os.path.join(HERE, "data", "tiers.json"), ARRTOOL, ARRTOOL_MAIN,
+            os.path.join(HERE, "statedb.py")] + list(arrtool.PART_FILES)
+
+
+def lookup_worker_stamp(flags, files):
+    """what a worker was started for: its argument list and each file's (mtime, size), None when missing"""
+    out = []
+    for f in files:
+        try:
+            st = os.stat(f)
+            out.append((f, st.st_mtime_ns, st.st_size))
+        except (OSError, TypeError, ValueError):
+            out.append((f, None))
+    return (tuple(flags), tuple(out))
+
+
+class LookupWorker:
+    """one `arrtool.py lookup-worker` child, used by one lookup at a time. run() -> the CompletedProcess the one-shot
+    run would have given, None when the caller should run it one-shot, or subprocess.TimeoutExpired"""
+
+    def __init__(self, log_line=None, popen=None):
+        self.lock = threading.Lock()
+        self.p = None
+        self.stamp = None
+        self.count = 0                # requests sent to this worker
+        self.last = 0.0               # monotonic time of its last answer (or start)
+        self.spawns = 0               # workers started (the tests count them)
+        self.failed = None            # (stamp, monotonic time) of a worker that didn't start or answer
+        self.answers = None
+        self.next_id = 0
+        self.log_line = log_line or (lambda line: None)
+        self.popen = popen or subprocess.Popen
+
+    def alive(self):
+        return self.p is not None and self.p.poll() is None
+
+    def stop(self):
+        """end the worker: its stdin closed (it ends by itself), then SIGKILL if it doesn't within 2 s"""
+        p, self.p, self.stamp, self.count = self.p, None, None, 0
+        if p is None:
+            return
+        try:
+            p.stdin.close()
+        except (OSError, ValueError):
+            pass
+        try:
+            p.wait(2)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            try:
+                p.wait(5)
+            except subprocess.TimeoutExpired:
+                pass
+
+    def _pump_out(self, p, answers):
+        try:
+            for line in p.stdout:
+                answers.put(line)
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                p.stdout.close()
+            except (OSError, ValueError):
+                pass
+        answers.put(None)             # its end: a lookup waiting for an answer reads it as a protocol error
+        try:
+            p.wait(5)                 # reaped: no zombie left after it ends by itself
+        except subprocess.TimeoutExpired:
+            pass
+
+    def _pump_err(self, p):
+        try:
+            for line in p.stderr:
+                line = line.rstrip("\n")
+                if line.strip():
+                    try:
+                        self.log_line(SECRET_RX.sub("[redacted]", line)[:LOOKUP_WORKER_LOG_MAX])
+                    except Exception:     # noqa: BLE001  a log that can't be written never stops the drain
+                        pass
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                p.stderr.close()
+            except (OSError, ValueError):
+                pass
+
+    def _start(self, flags, stamp):
+        import queue
+        args = [sys.executable, ARRTOOL] + list(flags) + ["lookup-worker"]
+        env = dict(os.environ, ARRTOOL_NO_NOTIFY="1", **{arrtool.INTERACTIVE_ENV: "1"})
+        self.p = self.popen(launch_argv(args), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, encoding="utf-8", errors="replace", bufsize=1, cwd=HERE, env=env)
+        self.spawns += 1
+        self.stamp, self.count, self.last = stamp, 0, time.monotonic()
+        self.answers = queue.Queue()
+        threading.Thread(target=self._pump_out, args=(self.p, self.answers), name="lookup-worker-out",
+                         daemon=True).start()
+        threading.Thread(target=self._pump_err, args=(self.p,), name="lookup-worker-err", daemon=True).start()
+
+    def run(self, req, args, flags, stamp, timeout):
+        """send one request (req: its checked fields, never a command line); args: the one-shot argument list, for
+        the CompletedProcess and its TimeoutExpired"""
+        import queue
+        if not self.lock.acquire(blocking=False):
+            return None               # another read has it: this one runs one-shot, as before
+        try:
+            now = time.monotonic()
+            if self.failed and self.failed[0] == stamp and now - self.failed[1] < LOOKUP_WORKER_RETRY:
+                return None
+            if self.p is not None and (not self.alive() or self.stamp != stamp or self.count >= LOOKUP_WORKER_MAX
+                                       or now - self.last >= LOOKUP_WORKER_IDLE - 30):
+                self.stop()           # changed files or code, worn out, or about to end by itself: a new one
+            try:
+                if self.p is None:
+                    self._start(flags, stamp)
+                self.next_id += 1
+                rid = self.next_id
+                self.count += 1
+                self.p.stdin.write(json.dumps(dict(req, id=rid)) + "\n")
+                self.p.stdin.flush()
+            except (OSError, ValueError):
+                self._broken(stamp)
+                return None
+            try:
+                line = self.answers.get(timeout=timeout)
+            except queue.Empty:
+                self.stop()           # as a one-shot run past its time limit: ended
+                raise subprocess.TimeoutExpired(args, timeout) from None
+            try:
+                ans = json.loads(line) if line is not None else None
+            except ValueError:
+                ans = None
+            if not isinstance(ans, dict) or ans.get("id") != rid:
+                self._broken(stamp)
+                return None
+            self.last = time.monotonic()
+            self.failed = None
+            if "error" in ans:
+                return None           # refused (never run): the one-shot run gives the page its own answer
+            rc, out, err = ans.get("rc"), ans.get("stdout"), ans.get("stderr")
+            if not isinstance(rc, int) or isinstance(rc, bool) or not isinstance(out, str) or not isinstance(err, str):
+                self._broken(stamp)
+                return None
+            return subprocess.CompletedProcess(list(args), rc, out, err)
+        finally:
+            self.lock.release()
+
+    def _broken(self, stamp):
+        """no usable answer: the worker is ended and not tried again for the same files for a while"""
+        self.failed = (stamp, time.monotonic())
+        self.stop()
 
 
 # ================================================================= safe mode

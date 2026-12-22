@@ -182,7 +182,7 @@ class Integration(unittest.TestCase):
         self.assertEqual(smoves.get("Example Sitcom"), "1080p" + T.SEP + "Efficient")
         # 1.1.1: Silo sits in Efficient in Sonarr and the overlay doesn't list it: the overlay only adds, so it stays
         self.assertNotIn("Silo", smoves)
-        self.assertIn("the overlay only adds", out)
+        self.assertIn("your Keep and Efficient lists only add titles", out)
         rc, out = self.run_cmd(T.cmd_apply, planfile=plan_file)
         self.assertEqual(rc, 0, out)
         self.assertIn("APPLY OK", out)

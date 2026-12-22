@@ -128,8 +128,8 @@ test("bulk bar: caps, sizes and the count line", () => {
   assert.equal(sizeWords(1.05e12), "1.05 TB");
   assert.equal(sizeWords(850e6), "850 MB");
   assert.equal(sizeWords(0), "0 GB");
-  assert.equal(countWords(3, 12.4e9, 200), "3 selected · 12.4 GB · cap 200");
-  assert.equal(countWords(1, null, null), "1 selected");
+  assert.equal(countWords(3, 12.4e9), "3 selected · 12.4 GB");
+  assert.equal(countWords(1, null), "1 selected");
   assert.deepEqual(rangeOf(7, 2), [2, 7]);
   assert.deepEqual(rangeOf(2, 7), [2, 7]);
 });

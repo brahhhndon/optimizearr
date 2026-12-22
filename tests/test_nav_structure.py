@@ -41,7 +41,7 @@ class Sidebar(unittest.TestCase):
         self.assertIn("<a href='/search' aria-current=page>", S.hub_tabs("Why not"))   # a Why not answer: its tab
         # Explain a release is a tab of Ranks, with the Rank ladder, What if and TRaSH compare
         self.assertEqual(re.findall(r"href='([^']+)'", S.hub_tabs("Explain a release")),
-                         ["/tiers", "/tiers/organize", "/what-if", "/explain", "/trash", "/dict"])
+                         ["/tiers", "/what-if", "/explain", "/trash", "/dict"])
         self.assertIn("<a href='/tiers'>Ranks</a>", S.nav_html())
 
     def test_setup_badge(self):
@@ -198,7 +198,7 @@ class Pages(AB.PageBase):
         ck = self.set_password()
         body = self.req("GET", "/", self.html(ck))[1].decode()
         self.assertIn("<section class='needs hero ", body)
-        self.assertIn("<p class=verdict>", body)
+        self.assertIn("<p class=verdict", body)
         self.assertIn("<b>Next step:</b>", body)
         self.assertIn(f"action='{S.SETUP_HIDE_POST}'", body)
         code, _, h = self.req("POST", S.SETUP_HIDE_POST, self.html(ck), {})

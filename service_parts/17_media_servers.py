@@ -269,6 +269,30 @@ def ms_datefix_html(name, cur, keys, df, now=None):
             f"{len(parts)} done</span></h4>" + datefix_parts_html(parts) + "</div>")
 
 
+def card_reach_pill(keys, now=None):
+    """live review (system-19): a set-up card the Apps check doesn't read (Plex, Tautulli, Seerr, Bazarr) says whether
+    it answered lately too, as a download client's card does: from its saved keys, the latest of a job that read one
+    (key_last_read) or a Test that passed -> "Answered 2 h ago"; a last test that failed and nothing read since ->
+    "Last check failed"; nothing known -> "Not checked yet". Nothing is read here"""
+    best = None                                     # (at, ok)
+    for r in keys or []:
+        if not isinstance(r, dict):
+            continue
+        rd = r.get("read") if isinstance(r.get("read"), dict) else None
+        t = r.get("test") if isinstance(r.get("test"), dict) else None
+        for at, ok in ((rd or {}).get("at"), True), ((t or {}).get("at"), (t or {}).get("ok")):
+            if at and ok in (True, False) and local_dt(at) and (best is None or str(at) > str(best[0])):
+                best = (at, ok)
+    if best is None:
+        return ("<span class='pill p-mut' title='No job has read it and no Test has run since its key was saved'>"
+                "Not checked yet</span>")
+    if not best[1]:
+        return "<span class='pill p-bad' title='Its last Test failed, and no job has read it since'>Last check failed</span>"
+    ago = rel_time(best[0], now or datetime.datetime.now())
+    return ("<span class='pill p-ok' title='Its last Test, or the last job that read it'>Answered"
+            + (f" {_e(ago)}" if ago else "") + "</span>")
+
+
 def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None, rule_on=None, typed=None,
                       local=False, known=None, after="", check=None, public=None, arr_libs=None, checks=None,
                       libs=None, datefix=None, ls_used=None, folders=None, arr_roots=None):
@@ -453,17 +477,20 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
         else:
             pill = f"<span class='pill {LS_RULE_PILL[st][0]}'>{_e(LS_RULE_PILL[st][1])}</span>"
     elif rule and cur:
-        pill = ("<span class='pill p-ok'>On</span>" if rule_on else
-                "<span class='pill p-mut'>Set, removals off</span>") if rule_on is not None else \
-            "<span class='pill p-ok'>Set</span>"
+        # live review (system-21): two pill families on Rules: on / off first for a card that acts (queue cleaning's
+        # removals, Leaving Soon, Keep it fixed), Default / Custom for a card of limits
+        pill = ("<span class='pill p-ok'>Removals on · custom rules</span>" if rule_on else
+                "<span class='pill p-mut'>Removals off · custom rules</span>") if rule_on is not None else \
+            "<span class='pill p-ok'>Custom</span>"
     elif on and name in MS_SECTION_CARDS and not arrtool.plex_sections_conf(cur):
         # an address and no library picked: its date fix and snapshot save nothing yet (amber: a step to do)
         # "Connected" only when the last Apps check didn't fail (the address alone is no connection)
         bad = isinstance(check, dict) and not check.get("ok")
         pill = (f"<span class='pill p-find'>{'Set up' if bad else 'Connected'} · libraries not picked</span>"
-                + client_check_pill(check))
+                + (client_check_pill(check) if isinstance(check, dict) else card_reach_pill(keys)))
     elif on:
-        pill = "<span class='pill p-ok'>Configured</span>" + client_check_pill(check)
+        pill = "<span class='pill p-ok'>Configured</span>" + (client_check_pill(check) if isinstance(check, dict)
+                                                              else card_reach_pill(keys))
     elif name == "prowlarr" and local:
         pill = "<span class='pill p-ok'>Read from appdata</span>"
     elif cur and not rule:
@@ -475,12 +502,12 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
         pill = "<span class='pill p-mut'>Folder found, no answer</span>"
     elif rule and name in RULE_DEFAULT_CARDS and name != "queue_clean":
         # 1.0.5 (D105): nothing saved yet: the defaults the fields show are what the job uses
-        pill = "<span class='pill p-mut'>Defaults</span>"
+        pill = "<span class='pill p-mut'>Default</span>"
     elif name == "queue_clean":
         # 1.F65: no block is not "Off": its default rules sort the Queue page; only removals are off
         # the Schedule job's remove tick reads the defaults too (arrtool falls back to them): say so when it is on
-        pill = ("<span class='pill p-ok'>Defaults, removals on</span>" if rule_on else
-                "<span class='pill p-mut'>Defaults, removals off</span>")
+        pill = ("<span class='pill p-ok'>Removals on · default rules</span>" if rule_on else
+                "<span class='pill p-mut'>Removals off · default rules</span>")
         rows.insert(0, help_line("No rules are saved yet, so the defaults shown here are used: they already sort the "
                                  "Queue page. Saving any one rule here (Save…) turns the Queue page's bulk Remove on"
                                  # §9.3 (1.0.6): "removals stay off" is the card's lead already, not said twice
@@ -2510,7 +2537,7 @@ def schedule_danger_text(on, notes=(), changes=(), repairs=True, raw=None):
 
 
 _SCHED_TYPED_RX = re.compile(r"^(?:(?:en|kind|at|wd|every|unit|cron|ap|apshown|to)_[a-z0-9-]{1,40}|qc_apply|sw_shown|sw_quiet|"
-                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_fo_shown|sw_skip_file_only|"
+                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_fo_shown|sw_skip_file_only|sw_first|sw_first_shown|"
                              r"po_shown|po_per_night|ln_shown|"
                              r"ln_(?:language|hdr|badfile))\Z")
 
@@ -2627,6 +2654,7 @@ def sweep_pace_form(f, cfg):
     that change. Nothing for fields the form doesn't have (an older form)"""
     sw = (cfg or {}).get("sweep") if isinstance((cfg or {}).get("sweep"), dict) else {}
     out = _skip_file_only_form(f, sw)
+    out.update(_sweep_first_form(f, sw, cfg))
     if "sw_shown" not in f:
         return out
     qh = f.get("sw_quiet", "").strip()
@@ -2659,6 +2687,189 @@ def sweep_pace_form(f, cfg):
         if sec != sw.get("pause") and raw != _minutes(sw.get("pause")):
             out["pause"] = sec
     return out
+
+
+# 1.1.2 (backlog 46): "searched first" on the upgrade search's row: sweep.library_priority {library: 1} for the one
+# library picked (or taken out). The order of each turn only: the daily cap, the lanes' shares and every guard stay
+# as they are. Not a writer switch, and the owner picks it (an agent never sets it for them)
+SWEEP_FIRST_FILE = "_file"
+SWEEP_FIRST_WORDS = ("Searched first: in each turn of the upgrade search, this library's titles go before the "
+                     "others'. It changes the order only: the searches a day, each kind's share and every guard stay "
+                     "as they are. Blank: every library takes turns.")
+
+
+def sweep_first_libraries(cfg):
+    """the Radarr and Sonarr libraries the upgrade search may search: not Read only, or listed in
+    sweep.protected_libraries (its missing and cutoff kinds)"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    sw = cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}
+    prot = sw.get("protected_libraries") if isinstance(sw.get("protected_libraries"), list) else []
+    return [n for n, i in sorted((cfg.get("instances") or {}).items()) if isinstance(i, dict)
+            and i.get("app") in ("radarr", "sonarr") and (i.get("mode") != "protect" or n in prot)
+            and not str(n).startswith("_")]
+
+
+def _sweep_first_now(sw):
+    """the field's value for the saved sweep.library_priority: "" (none), the one library at 1, or SWEEP_FIRST_FILE
+    (a shape the field can't show: several libraries, or another number, set in the config file)"""
+    p = arrtool.sweep_priority(sw)
+    if not p:
+        return ""
+    if len(p) == 1 and list(p.values()) == [1]:
+        return next(iter(p))
+    return SWEEP_FIRST_FILE
+
+
+def _sweep_first_form(f, sw, cfg):
+    """the "searched first" field -> {"library_priority": {lib: 1} or None} when it changes, else {}. As the config
+    file sets it (several libraries or numbers) is kept as it is"""
+    if f.get("sw_first_shown") != "1":
+        return {}
+    want = str(f.get("sw_first") or "").strip()
+    now_ = _sweep_first_now(sw)
+    if want == now_ or want == SWEEP_FIRST_FILE:
+        return {}
+    if not want:
+        return {"library_priority": None}
+    if want not in sweep_first_libraries(cfg):
+        raise ScheduleFieldError("Searched first: pick one of your libraries the upgrade search searches, or leave "
+                                 "it blank.", "sweep")
+    return {"library_priority": {want: 1}}
+
+
+def sweep_first_field(sw, libs, typed=None):
+    """the upgrade search row's "searched first" pick (sweep.library_priority), with what it does"""
+    libs = [str(x) for x in libs or ()]
+    if not libs:
+        return ""
+    now_ = _sweep_first_now(sw)
+    cur = str(typed.get("sw_first", "")) if typed else now_
+    opts = [("", "none: every library takes turns")] + [(n, n) for n in libs]
+    if now_ == SWEEP_FIRST_FILE:
+        p = arrtool.sweep_priority(sw)
+        opts.append((SWEEP_FIRST_FILE, "as the config file sets it: " + ", ".join(
+            f"{k} {v}" for k, v in sorted(p.items(), key=lambda x: (-x[1], x[0])))))
+    return ("<input type=hidden name=sw_first_shown value=1><label><select name=sw_first class=pace "
+            "aria-label='library searched first'>" + "".join(
+                f"<option value='{_e(v)}'{' selected' if v == cur else ''}>{_e(w)}</option>" for v, w in opts)
+            + "</select> searched first</label>" + field_help(SWEEP_FIRST_WORDS, block=True))
+
+
+# 1.1.2 (the owner's decision of 2026-12-21, item 10): Upgrade search (/search) → Searched first: a button per library
+# that saves sweep.library_priority, and only that key. "first" puts the library ahead of every other (one more than
+# the highest number set, at most arrtool.SWEEP_PRIORITY_MAX); "unfirst" takes it out. A config save as Settings'
+# (a plain confirm page, the backup in state/config-backups, the model check first, a journal line before and after),
+# never a writer switch: it changes the order of each turn only (no cap, share or guard)
+SEARCH_FIRST_POST = "/search/first"
+SEARCH_FIRST_DOS = ("first", "unfirst")
+SEARCH_FIRST_BACK = "/search#searched-first"
+SEARCH_FIRST_SEEN_RX = re.compile(r"^[0-9a-f]{16}\Z")
+SEARCH_FIRST_STALE = ("The searched-first order changed since this page was drawn (another tab, Settings → Schedule or "
+                      "the config file). Nothing was saved: look at the order again and press the button again.")
+
+
+def search_first_seen(cfg):
+    """the fingerprint of sweep.library_priority as the page showed it (the confirm carries it; a save over a value
+    changed since is refused, SEARCH_FIRST_STALE)"""
+    sw = (cfg or {}).get("sweep") if isinstance((cfg or {}).get("sweep"), dict) else {}
+    raw = json.dumps(sw.get("library_priority"), sort_keys=True, default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def search_first_new(cfg, lib, do):
+    """-> (the new sweep.library_priority, or None for no key; changed) for one press. ValueError (in words) for a
+    library the upgrade search doesn't search, a value the config file set in another shape, or no room above 9"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    if do not in SEARCH_FIRST_DOS:
+        raise ValueError(STALE_FORM)
+    if lib not in sweep_first_libraries(cfg):
+        raise ValueError("Searched first: that isn't one of your libraries the upgrade search searches. Nothing was "
+                         "saved.")
+    sw = cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}
+    raw = sw.get("library_priority")
+    if raw is not None and not isinstance(raw, dict):
+        raise ValueError("Searched first: sweep.library_priority in the config file isn't a list of libraries and "
+                         "numbers. Fix it by hand; nothing was saved.")
+    cur = dict(raw or {})
+    p = arrtool.sweep_priority(sw)
+    if do == "unfirst":
+        if lib not in cur:
+            return (cur or None), False
+        cur.pop(lib)
+        return (cur or None), True
+    others = [v for k, v in p.items() if k != lib]
+    top = max(others, default=0)
+    if p.get(lib, 0) > top:
+        return (cur or None), False                    # already ahead of every other library
+    if top + 1 > arrtool.SWEEP_PRIORITY_MAX:
+        raise ValueError(f"Searched first: another library is already at {arrtool.SWEEP_PRIORITY_MAX}, the highest. "
+                         "Take one out first, or set the numbers in the config file. Nothing was saved.")
+    cur[lib] = top + 1
+    return cur, True
+
+
+def search_first_order_words(prio):
+    """the searched-first order in words: "radarr-4k, then sonarr" or "every library takes turns" """
+    p = arrtool.sweep_priority({"library_priority": prio}) if isinstance(prio, dict) else {}
+    if not p:
+        return "every library takes turns"
+    return ", then ".join(k for k, _v in sorted(p.items(), key=lambda x: (-x[1], x[0]))) + \
+        (", then every other library" if p else "")
+
+
+def search_first_html(cfg):
+    """Upgrade search's Searched first section: each library the upgrade search searches, whether it goes first, and
+    its button (a plain confirm, then the save)"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    libs = sweep_first_libraries(cfg)
+    if not libs:
+        return ""
+    sw = cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}
+    p = arrtool.sweep_priority(sw)
+    seen = search_first_seen(cfg)
+    rows = []
+    for n in libs:
+        on = n in p
+        state = (f"<span class='pill p-ok'>searched first ({_int(p[n])})</span>" if on else
+                 "<span class=mut>takes turns</span>")
+        label, do = ("Stop searching first…", "unfirst") if on else ("Search this library first…", "first")
+        btn = post_form(SEARCH_FIRST_POST, {"lib": n, "do": do, "seen": seen}, label, "small",
+                        aria=f"{label.rstrip('…')}: {n}")
+        rows.append(f"<tr><td>{_e(n)}</td><td>{state}</td><td>{btn}</td></tr>")
+    # live review (library-22): the libraries left out are named, so a short list never looks like a bug
+    left = [n for n, i in sorted((cfg.get("instances") or {}).items()) if isinstance(i, dict)
+            and i.get("app") in ("radarr", "sonarr") and n not in libs and not str(n).startswith("_")]
+    left_p = (f"<p class=mut>Read only libraries aren't searched by the upgrade search, so they aren't listed: "
+              f"{_e(', '.join(left))}.</p>" if left else "")
+    return ("<section id=searched-first><h2>Searched first</h2><p class=mut>A library searched first goes before "
+            "the others in each turn. Only the order changes: the limits and safety checks stay.</p><p>Now: "
+            f"{_e(search_first_order_words(sw.get('library_priority')))}.</p><table><tr><th>library</th>"
+            f"<th>order</th><th></th></tr>{''.join(rows)}</table>{left_p}</section>")
+
+
+def search_first_confirm(cfg, lib, do, seen):
+    """the plain confirm page of one Searched first press: the order now and after, nothing sent to an app"""
+    new, changed = search_first_new(cfg, lib, do)
+    sw = (cfg or {}).get("sweep") if isinstance((cfg or {}).get("sweep"), dict) else {}
+    before = search_first_order_words(sw.get("library_priority"))
+    after = search_first_order_words(new)
+    head = f"Search {lib} first?" if do == "first" else f"Stop searching {lib} first?"
+    if not changed:
+        body = (f"<h2>{_e(head)}</h2><p class=mut>Nothing changes: the order is already "
+                f"{_e(before)}.</p>")
+        return render_confirm("Nothing to save", body, SEARCH_FIRST_POST, {}, None, SEARCH_FIRST_BACK, tone="info")
+    body = (f"<h2>{_e(head)}</h2><p>The order of each turn: {_e(before)} → <b>{_e(after)}</b>.</p>")
+    return render_confirm(
+        "Confirm", body, SEARCH_FIRST_POST, {"lib": lib, "do": do, "seen": seen},
+        "Search it first" if do == "first" else "Stop searching it first", SEARCH_FIRST_BACK, tone="info",
+        does="Optimizearr's config gets the new order (sweep.library_priority), and only that. The upgrade search "
+             "uses it from its next turn.",
+        keeps="The searches a day, each kind's share, every safety check and every other setting. Nothing is sent "
+              "to Radarr or Sonarr.",
+        undo=_e("Press " + ("Stop searching first…" if do == "first" else "Search this library first…") +
+                " on this page, or roll back the config under Settings → General → Config backups."),
+        detail="<p class=mut>Config key: sweep.library_priority. The old file is kept in state/config-backups, and "
+               "the save is logged in the Activity log first.</p>")
 
 
 def schedule_save_tone(f, cfg):
@@ -2896,7 +3107,7 @@ def _minutes(sec):
     return format(round(sec / 60, 2), "g") if isinstance(sec, (int, float)) and not isinstance(sec, bool) else ""
 
 
-def sweep_pace_cell(sw, typed=None, lanes=None):
+def sweep_pace_cell(sw, typed=None, lanes=None, libs=None):
     """Schedule's upgrade-search row: its quiet hours and pace, in the normal schedule save. typed: a refused save's
     values (6.F3), shown instead of the saved ones. Every field one width (class pace), the field first, so they line
     up on a phone too (6.F12)"""
@@ -2923,7 +3134,8 @@ def sweep_pace_cell(sw, typed=None, lanes=None):
             "<div class='mut fhelp'>Quiet hours: two times like 23:00-07:00. Blank: no quiet hours.<br>"
             f"Searches a day is a ceiling on top of the pace: the pace above allows up to {sweep_day_ceiling(sw)} "
             "searches a day.<br>Set a lower number when your indexers have a daily API limit (each title searches "
-            "every indexer of its library).</div>" + sweep_skip_file_only_field(sw, typed) + "</div><div class=pacecol>"
+            "every indexer of its library).</div>" + sweep_skip_file_only_field(sw, typed)
+            + sweep_first_field(sw, libs, typed) + "</div><div class=pacecol>"
             + sweep_lanes_cell(sw, typed, lanes) + "</div></div>")
 
 
@@ -2991,9 +3203,11 @@ def set_library_mode(c, n, mode, lad, pack=None):
     elif (mode, pack) in (("tiered", None), ("addon", None)) and (was, prev_pack) != (mode, pack):
         # an anime library turned Managed or Language guards only: dual audio and Hi10P (x264 10-bit) are what
         # anime releases are (anime_features, the rule the first start and the wizard use)
+        # 1.1.2 (R12-04): only when the features block is made here (the library's first time Managed). A block
+        # kept from before (Managed → Read only → Managed) holds the owner's own choice: never reset
         if _wiz_anime(n) and "features" not in i:
             i["features"] = collections.OrderedDict()
-        anime_features(n, i.get("features"))
+            anime_features(n, i["features"])
 
 
 # the per-title copies a Managed library may take, as Settings → Libraries ticks them (Lossless is the wizard's)
@@ -3034,6 +3248,9 @@ def variant_boxes(n, m):
     # the profiles list has a choice it belongs to
     ll = ("<span class='mut fhelp'>Lossless copy: on (set in the setup wizard's What you want step).</span>"
           if "Lossless" in have else "")
-    return (f"<div><input type=hidden name='vkshown~{_e(n)}' value=1>Per-title copies: {boxes}{ll}</div>")
+    # 1.1.2 (backlog 45): which titles sit in each copy, and moving them, is on Titles by style
+    which = (f" <a class=nw href='{_e(page_url(STYLES_PATH, lib=n))}'>Which titles are in each</a>"
+             if have else "")
+    return (f"<div><input type=hidden name='vkshown~{_e(n)}' value=1>Per-title copies: {boxes}{ll}{which}</div>")
 
 

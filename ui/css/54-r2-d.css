@@ -1,0 +1,21 @@
+/** ---- batch R2-D (1.1.2): Changes and Profiles */
+/** S06-07: the Apply step in the strip says what to read first in amber, never a plain "ready" over a failure */
+div.stepstrip>ol>li.warn>a .mut{color:var(--warn)}
+/** S02-R2-01: Run plan's result is said in the strip, where the press lands: a row of its own */
+div.stepstrip div.stepflash{flex-basis:100%;min-width:0}
+div.stepstrip div.stepflash>section{margin:0}
+/** S01-1, S10-13: the one line about your own formats under the answer, with Use all N recommendations beside it */
+div.optline{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0 0 4px;font-size:14px}
+div.optline>p{margin:0}
+div.optline form.inline{margin:0}
+/** S01-1, S06-03: the formats of yours, one closed line after step 3 */
+section.fmtsec{margin:18px 0 6px}
+details.fmtall>summary{cursor:pointer;font-weight:600}
+details.fmtall[open]>summary{margin-bottom:8px}
+details.fmtall>div.fmtblock{margin-top:6px}
+/** S09-07: "(recommended)" sits under its button, so the second button starts at the same x on every row */
+td.act.fx .acts:has(span.fkrecb){align-items:flex-start}
+td.act.fx .acts>form:has(>span.fkrecb){display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px}
+td.act.fx .acts>form>span.fkrecb{align-self:flex-start;line-height:1.2}
+/** S02-R2-05: Ranks' What if: Stage this move under its answer */
+.wistage{margin:8px 0 0}

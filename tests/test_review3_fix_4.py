@@ -79,7 +79,7 @@ class D5D6Words(Base):
     def test_trends_says_below_your_quality(self):
         # review 6 (F1-14): the quality cutoff by name, and Organize's score-cutoff count said apart
         self.assertIn("files still below the quality cutoff (Cutoff unmet in Radarr and Sonarr)", S.CUTOFF_UNMET_LINE)
-        self.assertIn("Organize counts something else: files below a score cutoff.", S.CUTOFF_UNMET_LINE)
+        self.assertIn("The Ladder counts something else: files below a score cutoff.", S.CUTOFF_UNMET_LINE)
 
     def test_job_label_and_help_words(self):
         self.assertEqual(S.job_label("arr-settings")[0], "Radarr and Sonarr settings snapshot")
@@ -103,9 +103,13 @@ class D7LongText(Base):
     def test_schedule_intro_is_two_sentences(self):
         i = S.SETTINGS_TAB_LEAD["schedule"]
         self.assertIn("Jobs that only read are safe to leave on.", i)
-        self.assertIn("torrent jobs under Downloads", i)              # which jobs change things stays said
-        self.assertIn("Turning one on asks first.", i)
         self.assertNotIn("; ", i)
+        # live review (system-22): which jobs change things and that turning one on asks first is said once, in the
+        # card under the one-line lead, never twice
+        self.assertNotIn("asks first", i)
+        h = S.render_config_tab("schedule", {"jobs": {}, "blocks": {}}, True)
+        self.assertIn("torrent jobs under Downloads", h)
+        self.assertEqual(h.count("asks first"), 1)
 
 
 class D8D9(Base):

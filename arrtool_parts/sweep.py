@@ -293,7 +293,7 @@ def ssh_guards(model, sw):
     dfc = f"df -P {shlex.quote(pool)} | tail -1; " if pool else ""
     out = ssh_run(model, f"{dfc}if pgrep -f '/usr/local/sbin/[m]over' >/dev/null; "
                          f"then echo MOVER=1; else echo MOVER=0; fi; "
-                         f"/usr/local/sbin/mdcmd status 2>/dev/null | grep -E '^mdResync(Pos|Dt)?='; echo GUARDS-END")
+                         f"/usr/local/sbin/mdcmd status 2>/dev/null | grep -E '^mdResync(Pos|Dt|Action)?='; echo GUARDS-END")
     if out is None or "GUARDS-END" not in out:
         why = "cannot reach the server over SSH for the cache/mover/parity guard"
         return [{"guard": g, "state": "wait", "detail": why} for g in ("cache", "mover", "parity")]
@@ -323,7 +323,7 @@ def ssh_guards(model, sw):
         parity = {"state": "wait", "detail": "cannot read parity state (no mdResyncPos from mdcmd status)"}
     else:
         ps = parity_state(out)
-        parity = ({"state": "wait", "detail": "parity check is running"} if ps == "running"
+        parity = ({"state": "wait", "detail": resync_running_words(out)} if ps == "running"
                   else {"state": "ok", "detail": ps})
     return [dict(guard="cache", **cache), dict(guard="mover", **mover), dict(guard="parity", **parity)]
 
@@ -430,11 +430,29 @@ def local_guards(con, sw):
             raise OSError("no mdResyncPos line (not Unraid's md driver?)")
         ps = parity_state(text)
         out.append({"guard": "parity", "state": "wait" if ps == "running" else "ok",
-                    "detail": "parity check is running" if ps == "running" else ps})
+                    "detail": resync_running_words(text) if ps == "running" else ps})
     except OSError as e:
         out.append({"guard": "parity", "state": "wait",
                     "detail": f"cannot read parity state ({md or 'no path set'}): {e}"})
     return out
+
+
+# what Unraid's md driver says it is doing (mdResyncAction's first word), as the parity guard names it: a new disk
+# being cleared is not a parity check (live review 2026-12-21, system-23). Words only: the guard waits the same way
+RESYNC_ACTION_WORDS = {"check": "parity check is running", "recon": "parity sync or disk rebuild is running",
+                       "clear": "disk clear is running (a new disk is being cleared)"}
+
+
+def resync_running_words(mdcmd_out):
+    """the parity guard's detail while the md driver works: what mdResyncAction says it is doing ("check P" a parity
+    check, "recon P" a parity sync, "recon D5" a disk rebuild, "clear" a new disk being cleared); "parity check is
+    running" when the line is missing or new"""
+    m = re.search(r"^mdResyncAction=(\S+)(?:[ \t]+(\S+))?[ \t]*$", mdcmd_out or "", re.M)
+    act, tgt = (m.group(1).lower(), (m.group(2) or "")) if m else ("", "")
+    if act == "recon":
+        return ("disk rebuild is running" if re.match(r"D\d", tgt) else "parity sync is running" if tgt[:1] in ("P", "Q")
+                else RESYNC_ACTION_WORDS["recon"])
+    return RESYNC_ACTION_WORDS.get(act, RESYNC_ACTION_WORDS["check"])
 
 
 def parity_state(mdcmd_out):
@@ -2658,9 +2676,12 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
     return plan
 
 
-def interleave(plan):
-    """round-robin over the lanes, eligible targets only"""
+def interleave(plan, priority=None):
+    """round-robin over the lanes, eligible targets only. priority (sweep_priority: {library: N}): within each lane a
+    library with a higher N comes first, its own order kept (a stable sort); the order only, never more searches"""
     queues = [[r for r in rs if not r["skip"]] for rs in plan.values()]
+    if priority:
+        queues = [sorted(q, key=lambda r: -priority.get(r.get("instance"), 0)) for q in queues]
     out = []
     while any(queues):
         for q in queues:
@@ -2738,10 +2759,11 @@ def _preview_row(r):
     return out
 
 
-def sweep_preview(plan):
+def sweep_preview(plan, priority=None):
     """what the upgrade search would search first and, for every row it skips, the class that holds it, with counts.
-    -> {"first": [rows, search order], "eligible": n, "held": {guard: n}, "skipped": {class: n}, "rows": [held rows]}"""
-    first = interleave(plan)
+    -> {"first": [rows, search order], "eligible": n, "held": {guard: n}, "skipped": {class: n}, "rows": [held rows]}.
+    priority: sweep.library_priority (sweep_priority), the order the search itself uses"""
+    first = interleave(plan, priority)
     held, skipped, rows = collections.Counter(), collections.Counter(), []
     for rs in plan.values():
         for r in rs:
@@ -2761,7 +2783,7 @@ def write_sweep_preview(model, plan, preview=False, now_ts=None):
     """state/sweep-preview.json: the plan's search order and what the guards hold (the page reads it). Read-only on
     the arrs; titles and ids, and a held row's file names without their folder (the allow's confirm names them), no
     file path"""
-    pv = sweep_preview(plan)
+    pv = sweep_preview(plan, sweep_priority(model.c.get("sweep")))
     out = {"schema": 1, "at": utc_from_ts(now_ts or time.time()).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "preview": bool(preview), "eligible": pv["eligible"], "held": pv["held"], "skipped": pv["skipped"],
            "guards": {g: SWEEP_GUARD_WORDS[g] for g in SWEEP_GUARD_ORDER},
@@ -2777,9 +2799,9 @@ def write_sweep_preview(model, plan, preview=False, now_ts=None):
     return path
 
 
-def print_guard_summary(plan, show):
+def print_guard_summary(plan, show, priority=None):
     """the preview's first-to-search list and what the guards hold, by class"""
-    pv = sweep_preview(plan)
+    pv = sweep_preview(plan, priority)
     print(f"\n  == searched first: {pv['eligible']} eligible in all")
     for r in pv["first"][:show]:
         sn = f" S{r['season']:02d}" if isinstance(r.get("season"), int) else ""
@@ -2807,7 +2829,7 @@ def print_guard_summary(plan, show):
     return pv
 
 
-def print_preview(plan, lanes, show, why, listed=None, flagged=None, fo_skipped=None):
+def print_preview(plan, lanes, show, why, listed=None, flagged=None, fo_skipped=None, priority=None):
     print(f"\n  guards now: {why or 'all clear'}")
     for lane, rs in plan.items():
         ok = [r for r in rs if not r["skip"]]
@@ -2844,7 +2866,7 @@ def print_preview(plan, lanes, show, why, listed=None, flagged=None, fo_skipped=
         for x in listed[:show * 3]:
             sn = f" S{x['season']:02d}" if isinstance(x.get("season"), int) else ""
             print(f"    [{x['lane']}] {x['instance']} {x['title']}{sn}: {x['reason']}")
-    print_guard_summary(plan, show)
+    print_guard_summary(plan, show, priority)
 
 
 # ---------------------------------------------------------------- sweep history
@@ -2931,6 +2953,12 @@ def _cmd_sweep(model, args):
     if rested:
         print(f"  {len(rested)} looping title(s) rest {LOOP_REST_DAYS} days (each looped {LOOP_REST_AFTER}+ times): "
               + ", ".join(rested[:10]) + (" …" if len(rested) > 10 else ""))
+    if args.apply and not getattr(args, "probe", None) and not prot_sweep:
+        # no library is searched as a protected one, so every target needs the passing check: refuse before the
+        # target list is built (minutes of reads for nothing). The same comparison runs again below, unchanged
+        ver0 = load_json(state_path(model, "verified.json"), "verified state (run verify after the last apply)")
+        if ver0.get("desired_hash") != desired_hash(model):
+            die("verify passed for a different tool/data/config. Run plan/apply/verify first.")
     lanes = sweep_lanes(sw)
     hist_failed = set()
     recent = recent_grabs(clients, sw.get("skip_recent_grab_days", 3), hist_failed)
@@ -2965,11 +2993,12 @@ def _cmd_sweep(model, args):
         near = {}
     if getattr(args, "preview", None) is not None:
         why = sweep_guards(model, clients, sw, state)
-        print_preview(plan, lanes, args.preview or 10, why, fix_listed, file_only_flagged(model), fo_skipped)
+        print_preview(plan, lanes, args.preview or 10, why, fix_listed, file_only_flagged(model), fo_skipped,
+                      sweep_priority(sw))
         return 0
     if getattr(args, "probe", None):
         k = 0
-        for r in interleave(plan)[:args.probe]:
+        for r in interleave(plan, sweep_priority(sw))[:args.probe]:
             cli, app, _ = clients[r["instance"]]
             res = probe_target(model, cli, app, r, near)
             k += 1
@@ -3013,7 +3042,10 @@ def _cmd_sweep(model, args):
     stop = state_path(model, "sweep.stop")
     prune_sweep_history(model)
     last_wait = None
-    todo = interleave(plan)
+    todo = interleave(plan, sweep_priority(sw))
+    if sweep_priority(sw):
+        print("  searched first in each turn (sweep.library_priority): " + ", ".join(
+            f"{k} {v}" for k, v in sorted(sweep_priority(sw).items(), key=lambda x: (-x[1], x[0]))), flush=True)
     n_held = sum(1 for rs in plan.values() for r in rs if r.get("guard"))
     print(f"  {sum(1 for rs in plan.values() for r in rs if r['skip']) - n_held} target(s) skipped for now (recently "
           f"searched, snoozed, recently grabbed), {n_held} held by the guards (sweep --preview lists them); "
@@ -3151,6 +3183,7 @@ def _cmd_sweep(model, args):
                         print(f"  {now():%m-%d %H:%M} file gone, refreshed instead: {r['instance']} {r['title']}",
                               flush=True)
                         continue
+                sweep_journal.target = key              # each row names its target (Undo this search run…)
                 try:
                     if r.get("pack_first"):           # sweep.skip_file_only's pack first: re-checked before each send
                         note, grabbed, pending = search_target(
@@ -3166,6 +3199,8 @@ def _cmd_sweep(model, args):
                 except Exception as e:
                     print(f"  search failed for {r['title']} {r['season']}: {e}")
                     continue
+                finally:
+                    sweep_journal.target = None
                 t = time.time()
                 state[key] = t
                 if r.get("pack_first_episodes_sent"):  # the episode search after the pack search: a second search

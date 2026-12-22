@@ -163,8 +163,9 @@ class Rows(C.ServiceBase):
         son = [i for i in keep if i["library"] == "sonarr"][0]
         self.assertEqual(son["id"], "watch:sonarr:keep:99")             # the id it always had: a Hide stays
         self.assertEqual(S.FIX_AREAS["keep"], "Often-watched titles to protect")
-        h = S.render_fix(svc.fix_items(), tab="storage")
-        self.assertIn("1 idea.", plain(h))                               # the folded row isn't an idea to count
+        # 1.1.2 live review core-16: the list is on Suggestions now (protecting a copy isn't a storage idea)
+        h = S.render_fix(svc.fix_items(), tab="suggestions")
+        self.assertIn("1 suggestion , none", plain(h))                    # the folded row isn't one to count
         self.assertIn("30 titles", plain(h))
 
     def test_import_kinds_listed_worst_first(self):
@@ -258,7 +259,9 @@ class Rows(C.ServiceBase):
         r = self.area(svc, "loops")[0]
         self.assertEqual(r["fix"], S.LOOP_FIX)
         two = S.render_fix([dict(r, ignored=False), dict(r, id=r["id"] + "x", ignored=False)], area="loops")
-        self.assertEqual(two.count("<ul class=steps>"), 1)                 # the same steps said once
+        # the same steps said once: 1.1.2 (F5-10) the first one, the rest behind one More
+        self.assertEqual(two.count("<ul class=steps>"), 2)
+        self.assertEqual(two.count("<details class=fxmore>"), 1)   # the steps' (the advice is short: whole)
         self.assertEqual("/upgrades?lib=radarr&q=Film%20L#needs", r["link"])
         h = S.fix_steps_html(r["steps"])
         self.assertIn("<a href='/settings?tab=libraries#lib-radarr'>Settings → Libraries</a>", h)  # no Keep there
@@ -502,11 +505,17 @@ class BigDemo(unittest.TestCase):
     def test_storage_ideas_fold_keep_and_status_leaves_it_out(self):
         t = text(get(DEMO.port, "/fix?tab=storage")[1])
         self.assertIn("10 ideas", t)
+        self.assertNotIn("Often-watched titles to protect", t)         # core-16: on Suggestions now
+        t = text(get(DEMO.port, "/fix?tab=suggestions")[1])
         self.assertIn("Often-watched titles to protect 2 notes", t)     # an area of notes is still listed
         h = get(DEMO.port, "/fix?area=keep")[1]
         self.assertEqual(len(re.findall(r"id='r-fix-keep-[a-z-]*-keep-off-", h)), 2)                  # one row per library
         self.assertIn("145 often-watched titles could get Keep", text(h))
-        self.assertIn("Storage ideas 10", text(get(DEMO.port, "/")[1]))
+        # 1.1.2 (decision 6): Status counts lists; the notes-only list (Keep) is not one of them
+        st_ = get(DEMO.port, "/")[1]
+        dec = re.search(r"data-count-decide='(\d+)'", st_).group(1)
+        self.assertIn(f"data-count-decide='{dec}'><b>{S.decide_words(dec)}</b>", get(DEMO.port, "/fix?tab=storage")[1])
+        self.assertIn("2 lists on Storage ideas", get(DEMO.port, "/fix?tab=storage")[1])
 
     def test_size_rows_and_dubbed_row(self):
         t = text(get(DEMO.port, "/fix?area=size")[1])
@@ -519,7 +528,8 @@ class BigDemo(unittest.TestCase):
 
     def test_import_kinds_and_requests_fold(self):
         t = text(get(DEMO.port, "/fix?area=import")[1])
-        self.assertIn("3 kinds here, worst first: Unreadable 1 · Low bitrate 50", t)
+        # 1.1.2 (R04-8): the rows to do, as the heading counts them (a resolved one is not a kind to do)
+        self.assertIn("3 kinds here, worst first: Unreadable 1 · Low bitrate 49", t)
         t = text(get(DEMO.port, "/fix?area=requests")[1])
         self.assertIn("24 requests aren't released yet", t)
         self.assertNotIn("not a sweep target", t)

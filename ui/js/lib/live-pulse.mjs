@@ -35,18 +35,31 @@ export const STATE_KEY = "oaLive"; // this page's own entry in history.state (th
 
 /**
  * @typedef {{n: number, c: string, w: string}} Count
- * @typedef {{n?: number, c?: string, w?: string, split?: number[], ring?: number[]}} Badge
+ * @typedef {{n?: number | string, c?: string, w?: string, pg?: string, split?: number[], ring?: number[]}} Badge
  * @typedef {{h: string, d: string, t: string, ron?: boolean}} FootRow
  * @typedef {{t: string, h: string, c: string, title: string, bar: boolean, k?: string, a?: string}} RunPill
  * @typedef {{pos: string, job: string, label: string, chip: boolean, state: string, src: string, time: string,
  *   log: boolean, since: string|null, started: number|null, age?: number|null}} QueueRow
  * @typedef {{v: number, gen: string, state: string, running: RunPill|null,
- *   nav: {links: Record<string, Badge>, groups: (Count|null)[], mfix: Count|null},
+ *   nav: {links: Record<string, Badge>, groups: (Count|null)[], mfix: Count|null, more?: Count|null},
  *   foot: FootRow[], queue: QueueRow[], batch: string[]|null, act?: {done: boolean, started: number}|null}} Pulse
  */
 
 /** @type {((p: Pulse) => void)[]} */
 const listeners = [];
+
+/** @type {((reload: boolean) => void) | null} start() sets it: ask for a pulse now */
+let kick = null;
+
+/**
+ * Ask for a pulse now, not at the next poll (1.1.2, item 54: a change staged in place shows in the sidebar's count at
+ * once). reload: this page shows what changed too (Changes' staged list), so it loads itself again as soon as nothing
+ * holds it (the toast, a field the owner changed), as it does when the pulse's state moves.
+ * @param {boolean} [reload]
+ */
+export function pollNow(reload = false) {
+  kick?.(reload);
+}
 
 /**
  * Call fn with each new pulse (once per change of its "gen").
@@ -149,16 +162,49 @@ const TYPING =
   "input[type=text], input[type=search], input[type=number], input[type=email], input[type=url], " +
   "input[type=password], input[type=date], input[type=time], input[type=tel]";
 /** Open things a reload would close: a dialog, a row's More menu, the phone menu, a pop-up, a busy button, a toast */
-const OPEN =
-  "dialog[open], input.rmr:checked, input.mtog:checked, .toolbar details.intro[open], [aria-busy=true], " +
-  "#oa-toasts > *";
+const OPEN_BUT_TOASTS =
+  "dialog[open], input.rmr:checked, input.mtog:checked, .toolbar details.intro[open], [aria-busy=true]";
+const OPEN = `${OPEN_BUT_TOASTS}, #oa-toasts > *`;
+/** 1.1.2 (S12-O10): a reload this page asked for itself (a change staged in place on Changes) waits only for a toast
+ * that offers something to press (its Undo), not for a plain one that only says what was staged */
+const OPEN_ASKED = `${OPEN_BUT_TOASTS}, #oa-toasts > :has(button)`;
+
+/**
+ * The jobs the server drew this page with as running or waiting (its data-busy attribute: "plan apply"), [] when
+ * none: only job-like words, never anything else from the attribute.
+ * @param {string|null|undefined} attr
+ * @returns {string[]}
+ */
+export function busyJobs(attr) {
+  return String(attr || "")
+    .split(/\s+/)
+    .filter((j) => /^[a-z][a-z0-9-]{0,40}$/.test(j));
+}
+
+/**
+ * 1.1.2 (S02-R2-04): the page shows a job running or waiting that the pulse no longer lists (it ended while the page
+ * was drawn, so the pulse's state never moved after load): true when the page should load itself again.
+ * @param {string[]} jobs busyJobs of the page
+ * @param {{queue: {job: string}[]}} p the pulse
+ * @returns {boolean}
+ */
+export function busyOver(jobs, p) {
+  return jobs.length > 0 && Array.isArray(p?.queue) && !p.queue.some((r) => jobs.includes(r?.job));
+}
 
 /**
  * Why the page shouldn't reload now ("" when it may): the owner's input or something open that a reload would lose.
+ * @param {boolean} [asked] the page asked for this reload itself (pollNow(true))
  * @returns {string}
  */
-export function holdReason() {
-  if (document.querySelector(OPEN)) {
+export function holdReason(asked = false) {
+  let open = null;
+  try {
+    open = document.querySelector(asked ? OPEN_ASKED : OPEN);
+  } catch {
+    open = document.querySelector(OPEN); // a browser without :has() waits for every toast, as before
+  }
+  if (open) {
     return "open";
   }
   const act = document.activeElement;
@@ -331,6 +377,9 @@ function start() {
   // the fallback below loads the page as its meta refresh would: a page a POST answered is asked for again by GET
   const again = () => (asGet || wait ? location.reload() : location.replace(location.pathname + location.search));
   const loaded = Date.now();
+  // the jobs this page was drawn with as running or waiting (Changes' plan or Apply): reload once the pulse lists none
+  const busy = busyJobs(document.querySelector("main [data-busy]")?.getAttribute("data-busy"));
+  let asked = false; // the page asked for the reload itself (pollNow(true))
   let pending = false; // the state moved and the page hasn't reloaded for it yet
   let reloading = false;
   let gen = "";
@@ -348,7 +397,7 @@ function start() {
     if (reloading) {
       return true;
     }
-    if (!mayReload || holdReason()) {
+    if (!mayReload || holdReason(asked)) {
       if (spot) {
         showUpdated(spot);
         showUpdatedNearWait();
@@ -394,6 +443,9 @@ function start() {
         baseline = p.state; // one reload per change
         pending = true;
       }
+      if (busyOver(busy, p)) {
+        pending = true; // the job the page shows ended: its result is one reload away
+      }
       if (pending && tryReload()) {
         return; // the page is going: no more polls, no more drawing
       }
@@ -424,6 +476,16 @@ function start() {
     schedule();
   }
 
+  kick = (reload) => {
+    if (reload) {
+      pending = true;
+      asked = true;
+    }
+    if (!loggedOut && !reloading) {
+      clearTimeout(timer);
+      void poll();
+    }
+  };
   for (const d of folds()) {
     foldsAtLoad.set(d, d.open); // as the page came (before restore): a fold the reload put back is still moved
   }

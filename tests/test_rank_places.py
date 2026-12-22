@@ -75,6 +75,24 @@ class Scores(Base):
         self.assertTrue(any("is not below" in f for f in fails), fails)
 
 
+class GapBoundary(Base):
+    """1.1.2 (55): an owner score one upgrade step under a rank passes; one point closer fails. Sonarr and Radarr
+    upgrade when new - current >= minUpgradeFormatScore (Bravo: MeGusta 3600 under QxR 3700, step 100, was refused)"""
+    def fails(self, megusta):
+        m = self.model(score_overrides={"megusta": megusta})
+        R = T.Builder(m, "sonarr").build()
+        self.assertEqual(R["thresholds"]["minUpgradeFormatScore"], 100)
+        self.assertEqual(R["scores"]["x265 QxR"], 3700)
+        return [f for f in T.invariants(m, "sonarr", R, [], []) if "minUpgradeFormatScore" in f]
+
+    def test_exactly_one_step_under_passes(self):
+        self.assertEqual(self.fails(3600), [])
+
+    def test_less_than_one_step_under_fails(self):
+        f = self.fails(3601)
+        self.assertTrue(any("minUpgradeFormatScore 100 is over the tier gap 99" in x for x in f), f)
+
+
 class ConfigCheck(Base):
     def refused(self, lib="sonarr", **kw):
         with self.assertRaises(T.Abort) as cm:
@@ -93,6 +111,14 @@ class ConfigCheck(Base):
                       self.refused(rank_places={"megusta": "top"}, score_overrides={"megusta": 900}))
         self.assertIn("must be {", self.refused(rank_places=["megusta"]))
         self.assertIn("Managed (tiered)", self.refused("radarr-4k", rank_places={"megusta": "top"}))
+
+    def test_both_set_says_how_to_fix_it(self):
+        """1.1.2 (53): which two settings clash, and where on the page (or in the config) to take either one off"""
+        w = self.refused(rank_places={"megusta": "with:qxr"}, score_overrides={"megusta": 3600})
+        for part in ("x265 MeGusta is placed with x265 QxR", "a score of your own (3600)", "on the Ladder",
+                     "your own score…", "rank_places.megusta", "score box and press Set", "empty x265 MeGusta's score box",
+                     "score_overrides.megusta"):
+            self.assertIn(part, w)
 
     def test_a_note_key_is_allowed(self):
         m = self.model(rank_places={"_why": "a library keeps its MeGusta copies", "megusta": "top"})
@@ -165,9 +191,11 @@ class Shape(unittest.TestCase):
                     dict(self.OK, key="MeGusta"), dict(self.OK, instance="../x"), dict(self.OK, do="UP")):
             self.assertTrue(S.rank_place_refusal(bad), bad)
 
-    def test_a_staging_route_script_never_sends(self):
+    def test_a_staging_route_script_may_send(self):
+        # 1.1.2 preview (the Ladder's drag and in-place Up and Down): it joins JS_POSTS as staging only
         self.assertIn(S.RANK_PLACE_POST, S.CHANGE_POSTS)
-        self.assertNotIn(S.RANK_PLACE_POST, S.JS_POSTS)
+        self.assertIn(S.RANK_PLACE_POST, S.JS_POSTS)
+        self.assertNotIn(S.RANK_PLACE_POST, S.JS_APP_WRITES)
         self.assertEqual(S.RECHECK_POSTS[S.RANK_PLACE_POST], ((), S._STAGES_ONLY))
 
 
@@ -189,16 +217,16 @@ class Stage(CH.Base):
         self.assertEqual(self.runner.calls, [])
 
     def test_up_and_down_step_from_where_it_sits(self):
-        _, was, now = self.svc.stage_rank_place("megusta", "sonarr", "up")
-        self.assertEqual((was, now), (650, 2200))
-        self.assertEqual(staged_place(self.svc), "with:mid")
-        _, was, now = self.svc.stage_rank_place("megusta", "sonarr", "up")
-        self.assertEqual((was, now), (2200, 2700))
-        _, was, now = self.svc.stage_rank_place("megusta", "sonarr", "down")
-        self.assertEqual(now, 2200)
-        _, was, now = self.svc.stage_rank_place("megusta", "sonarr", "down")
-        self.assertEqual(now, 650)
-        self.assertIn(staged_place(self.svc), (None, "none"))  # back to this version's own place: nothing left
+        # 1.1.2 (the owner's decision 2 of 2026-12-21): Up and Down swap with the rank above or below, never a tie
+        _, was, now = self.svc.stage_rank_place("taoe", "sonarr", "up")
+        self.assertEqual((was, now), (3200, 3700))
+        _, was, now = self.svc.stage_rank_place("taoe", "sonarr", "up")
+        self.assertEqual((was, now), (3700, 4200))
+        _, was, now = self.svc.stage_rank_place("taoe", "sonarr", "down")
+        self.assertEqual(now, 3700)
+        _, was, now = self.svc.stage_rank_place("taoe", "sonarr", "down")
+        self.assertEqual(now, 3200)
+        self.assertEqual(self.svc.pending_edits(), [])          # back to this version's own places: nothing left
 
     def test_refusals(self):
         for args, rx in ((("fallback", "sonarr", "up"), "can't be placed"),
@@ -214,8 +242,64 @@ class Stage(CH.Base):
 
     def test_a_score_override_keeps_its_rank_unplaceable(self):
         self.svc.stage({"kind": "score", "instance": "sonarr-kids", "key": "compact", "value": "2200"})
-        with self.assertRaisesRegex(ValueError, "score override"):
+        with self.assertRaisesRegex(ValueError, "Your own score \\(2,200\\), so it has no place to move"):  # R05-06
             self.svc.stage_rank_place("compact", "sonarr-kids", "up")
+
+
+class OwnScore(CH.Base):
+    """1.1.2 (51): Place's "your own score…": the score the rank has now becomes a score override and its place
+    comes off, in one step; (52) the Score override list shows the library's score now and where it comes from"""
+    def instances(self):
+        with open(self.svc.pending_files()["instances.json"]) as fh:
+            return json.load(fh)["instances"]["sonarr"]
+
+    def test_a_staged_place_becomes_your_own_score(self):
+        self.svc.stage_rank_place("megusta", "sonarr", "place", "with:qxr")
+        done, now = self.svc.stage_rank_own("megusta", "sonarr")
+        self.assertEqual(now, 3700)
+        self.assertEqual(staged_place(self.svc), "none")
+        ic = self.instances()
+        self.assertNotIn("megusta", ic.get("rank_places") or {})
+        self.assertEqual(ic["score_overrides"]["megusta"], 3700)
+        # the owner's number one step under QxR now stages (the gap rule allows exactly the step, 55)
+        self.svc.stage({"kind": "score", "instance": "sonarr", "key": "megusta", "value": "3600"})
+        self.assertEqual(self.instances()["score_overrides"]["megusta"], 3600)
+        self.assertEqual(self.runner.calls, [])
+
+    def test_a_live_place_comes_off_in_the_same_step(self):
+        c = self.live_cfg()
+        c["instances"]["sonarr"]["rank_places"] = {"megusta": "with:qxr"}
+        with open(self.cpath, "w") as fh:
+            json.dump(c, fh)
+        _, now = self.svc.stage_rank_own("megusta", "sonarr")
+        self.assertEqual(now, 3700)
+        self.assertEqual(staged_place(self.svc), None)          # a staged removal of the live place
+        ic = self.instances()
+        self.assertNotIn("megusta", ic.get("rank_places") or {})
+        self.assertEqual(ic["score_overrides"]["megusta"], 3700)
+
+    def test_refused_where_a_score_of_yours_is_set_already(self):
+        self.svc.stage({"kind": "score", "instance": "sonarr", "key": "megusta", "value": "900"})
+        before = self.svc.pending_edits()
+        with self.assertRaisesRegex(ValueError, "has a score of yours already"):
+            self.svc.stage_rank_own("megusta", "sonarr")
+        self.assertEqual(self.svc.pending_edits(), before)
+
+    def test_the_list_shows_the_score_now_and_where_it_comes_from(self):
+        c = self.live_cfg()
+        c["instances"]["sonarr"]["rank_places"] = {"megusta": "with:qxr"}
+        with open(self.cpath, "w") as fh:
+            json.dump(c, fh)
+        ch = self.svc.change_choices()
+        self.assertEqual(ch["current"]["sonarr"]["megusta"], (3700, "placed with x265 QxR"))
+        h = S.render_changes(self.svc.changes_status(), ch)
+        self.assertIn("<br>sonarr: x265 MeGusta = 3,700 now (placed with x265 QxR)", h)
+        one = S.score_key_options(["megusta"], {"megusta": (3700, "placed with x265 QxR")}, "megusta")
+        self.assertIn("<option value='megusta' selected>x265 MeGusta · 3,700 now (placed with x265 QxR) · default 650"
+                      "</option>", one)
+        self.assertIn("· varies by library · default 650",
+                      S.score_key_options(["megusta"], {"megusta": (None, "varies by library")}))
+        self.assertIn("<option value='megusta'>x265 MeGusta · 650</option>", S.score_key_options(["megusta"]))
 
 
 class Pages(CH.Base):
@@ -234,20 +318,48 @@ class Pages(CH.Base):
     origin = CH.Pages.origin
 
     def test_rank_rows_get_up_down_and_place_without_script(self):
-        h = self.req("GET", "/tiers/organize?lib=sonarr")[1].decode()
+        h = self.req("GET", "/ladder?lib=sonarr")[1].decode()     # 1.1.2: Organize is the Ladder
         forms = re.findall(r"<form\b[^>]*action='" + re.escape(S.RANK_PLACE_POST) + r"'[^>]*>.*?</form>", h, re.S)
         self.assertTrue(forms)
         self.assertTrue(any("value='top'" in f for f in forms))
         for f in forms:
-            self.assertNotIn("data-inplace", f)
+            self.assertIn("data-inplace", f)          # 1.1.2 preview: sent in place with script; a plain form without
         code, _, r = self.req("POST", S.RANK_PLACE_POST, {"do": "place", "instance": "sonarr", "key": "megusta",
                                                           "place": "top"}, dict(self.origin, **HTML))
         self.assertEqual(code, 303)
         loc = r.getheader("Location")
-        self.assertTrue(loc.startswith("/tiers/organize?lib=sonarr"), loc)
+        self.assertTrue(loc.startswith("/ladder?lib=sonarr"), loc)
         body = self.req("GET", loc)[1].decode()
-        self.assertIn("Moved from 650 to 5,700.", body)
+        self.assertIn("Staged: x265 MeGusta goes from 650 to 5,700 (at the top), sonarr only.", body)   # 1.1.2 (R05-09)
+        self.assertIn("#lr-megusta", loc)                         # back at the row it moved
         self.assertEqual(staged_place(self.svc), "top")
+
+    def test_your_own_score_lands_on_score_override_with_it_picked(self):
+        h = self.req("GET", "/ladder?lib=sonarr")[1].decode()
+        self.assertIn("<option value='own' data-score=650>your own score… · 650</option>", h)
+        self.assertEqual(S.rank_place_refusal({"do": "place", "instance": "sonarr", "key": "megusta",
+                                               "place": "own"}), "")
+        code, _, r = self.req("POST", S.RANK_PLACE_POST, {"do": "place", "instance": "sonarr", "key": "megusta",
+                                                          "place": "own"}, dict(self.origin, **HTML))
+        self.assertEqual(code, 303)
+        loc = r.getheader("Location")
+        # 1.1.2 (F6-2): on to the rank's own score box on the Ladder, to type the number and press Enter
+        self.assertTrue(loc.startswith("/ladder?lib=sonarr&msg="), loc)
+        self.assertTrue(loc.endswith("#lr-megusta"), loc)
+        body = self.req("GET", loc)[1].decode()
+        self.assertIn("keeps 650 as your own score and is no longer placed", body)
+        self.assertIn("Type the score you want in its box here and press Enter.", body)
+        self.assertIn("id='lr-megusta'", body)
+        # 1.1.2 (the owner's decision of 2026-12-21): a rank's score is set on the Ladder only, so Changes' Score
+        # override neither lists nor picks it, even from a link (?ovlib=&ovkey=); the library is still picked
+        body = self.req("GET", "/changes?at=add&ovlib=sonarr&ovkey=megusta")[1].decode()
+        form = body[body.index("action='/changes/score'"):]
+        form = form[:form.index("</form>")]
+        self.assertIn("<option selected>sonarr</option>", form)
+        self.assertNotIn("value='megusta'", form)
+        # a library or a format not in the lists is never picked
+        body = self.req("GET", "/changes?ovlib=nope&ovkey=megusta")[1].decode()
+        self.assertNotIn("' selected>x265 MeGusta", body)
 
     def test_a_form_of_another_shape_stages_nothing(self):
         self.req("POST", S.RANK_PLACE_POST, {"do": "place", "instance": "sonarr", "key": "megusta", "place": "top",

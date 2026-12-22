@@ -49,7 +49,7 @@ class TasksHeading(unittest.TestCase):
     """1: Tasks' group heading counted the jobs on while the same group's off jobs sat below without a word"""
 
     def test_demo(self):
-        h = page("/system/tasks")
+        h = page("/system/tasks?show=all")                 # 1.1.2 (F1-08): every job
         self.assertIn("jobs on · 5 more off below", h)
 
 
@@ -65,7 +65,7 @@ class OneProblemOrder(unittest.TestCase):
                                                                                          "queue": 99})))
 
     def test_status_uses_it(self):
-        self.assertIn("fix_area_rank(t, x[0], dict(areas))", source("service_parts/07_help_tasks.py"))
+        self.assertIn("fix_area_rank(t, x[0], dict(areas), old_dec)", source("service_parts/07_help_tasks.py"))
         self.assertNotIn("key=lambda x: -x[1]", source("service_parts/22_report_words.py"))
 
 
@@ -73,10 +73,12 @@ class LeadNames(unittest.TestCase):
     """7: To fix's headline listed "replaced with worse, or back and forth (1)", which read as two items"""
 
     def test_no_comma_inside_a_name(self):
-        lead = S.fix_tab_lead("problems", {"loops": 1}, S.FIX_TABS["problems"][1])
-        self.assertIn("replaced with worse or back and forth (1)", lead)
+        # 1.1.2 (F1-11): the Problems lead says the count only (the section index names the areas)
+        self.assertNotIn("worse, or back and forth (", S.fix_tab_lead("problems", {"loops": 1}, S.FIX_TABS["problems"][1]))
+        # live review core-7: the Suggestions lead says the count only too (the chips name the lists)
         lead = S.fix_tab_lead("suggestions", {"search": 2, "setup": 3}, S.FIX_TABS["suggestions"][1])
-        self.assertIn("library setup (3), searched again and again with nothing found (2)", lead)
+        self.assertIn("<b>5 suggestions</b>, none of them urgent.</span>", lead)
+        self.assertNotIn("searched again", lead)
         for a, words in S.FIX_AREA_LEAD_WORDS.items():
             self.assertIn(",", S.FIX_AREAS[a])
             self.assertNotIn(",", words)
@@ -109,13 +111,16 @@ class OrganizeProfiles(unittest.TestCase):
         self.assertEqual(S._org_who({"profiles": []}), "every profile this library scores")
 
     def test_demo(self):
-        h = page("/tiers/organize?lib=radarr")
+        # 1.1.2 (the owner's decision 1 of 2026-12-21): Organize is the Ladder, whose cutoff lines say the same
+        h = page("/ladder?lib=radarr")
         # review 8 (4): the name's own " · " held to its words (no line break inside the quotes)
         self.assertIn(" · profile “1080p&nbsp;·&nbsp;Efficient”", h)
-        self.assertIn("Radarr has 4,800 today. The next Apply sets 2,200.", h)
+        # ranks-3 (1.1.2): the profiles' table: the name in quotes, the copy in its own column
+        self.assertIn("<tr><td>“1080p · Efficient”</td><td><span class='pill p-mut'>Efficient copy</span></td><td "
+                      "class=num data-label='upgrades stop at'><b>4,800</b> today → <b>2,200</b> after Apply</td>", h)
         self.assertNotIn("Radarr/Sonarr has", h)
-        self.assertIn("Plan and apply on Changes →", h)
-        self.assertNotIn("Plan and Apply on Changes", h)
+        # 1.1.2 (R02-8): Run plan right in the staged box
+        self.assertIn("action='/changes/plan'><button class=pri>Run plan</button>", h)
 
 
 class SameScoreWords(unittest.TestCase):
@@ -141,8 +146,10 @@ class ErrorTail(unittest.TestCase):
     """6: a named library's down row repeated its name ("sonarr-4k · sonarr-4k may want …")"""
 
     def test_broken_fix(self):
-        self.assertIn("<span class=t>sonarr-4k refused its key</span><div class=mut>sonarr-4k · A proxy in front of "
-                      "it may want its own login.</div>", page("/fix", "broken"))
+        # 1.1.2 (R04-1): To fix's Broken now is Status' own row: the name said once
+        h = page("/fix", "broken")
+        self.assertIn("<b>sonarr-4k refused its key</b>. Or a proxy in front of it wants its own login.", h)
+        self.assertNotIn("sonarr-4k · sonarr-4k", h)
         self.assertEqual(set(S.ERROR_TAIL_ALONE), {"key", "login"})
 
 
@@ -152,8 +159,9 @@ class TimedOut(unittest.TestCase):
     def test_broken_fix(self):
         h = page("/fix", "broken")
         self.assertIn("TRaSH compare took longer than 30 minutes and was stopped. Its log shows how far it got.", h)
-        self.assertIn("<div class=fxone>Raise its time limit in the job&#x27;s Change fold on "
-                      "<a href='/settings?tab=schedule", h)
+        # 1.1.2 (R04-1): Status' own row, the same advice
+        self.assertIn("A large library may need a longer time limit: set it in the job&#x27;s Change fold on "
+                      "Settings → Schedule.", h)
 
 
 class Mismatches(unittest.TestCase):
@@ -258,7 +266,7 @@ class DemoStory(unittest.TestCase):
 
     def test_wanted_lists_every_missing_one(self):
         h = page("/wanted")
-        self.assertIn("Missing, every library <span class=mut>(11)</span>", h)
+        self.assertIn("Missing, every library <span class=mut>(4 titles · 11 episodes and movies)</span>", h)
         self.assertNotIn("newest 2 of 11", text(h))
         self.assertNotIn("Spirited Away", h[h.find("id=missing"):h.find("</section>", h.find("id=missing"))])
 

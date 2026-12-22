@@ -30,6 +30,33 @@ export function placeBetween(places, above, below) {
 }
 
 /**
+ * The Ladder (1.1.2 preview): the place a row dropped between two rows takes, from its own Place list. A place
+ * between the two scores wins; else one level with a neighbor (an x265 rank's "with" place). It never goes past the
+ * drop: moving up, the lowest that fits; moving down, the highest. Its own score now is never a move.
+ * @param {Place[]} places
+ * @param {number | null} above the score of the row above the drop, null at the top
+ * @param {number | null} below the score of the row below it, null at the bottom
+ * @param {number} current the row's score now
+ * @returns {Place | null} null when no place fits there
+ */
+export function ladderPick(places, above, below, current) {
+  const up = above === null || current < above;
+  const fits = places.filter(
+    (p) =>
+      Number.isFinite(p.score) &&
+      p.score !== current &&
+      (above === null || p.score <= above) &&
+      (below === null || p.score >= below),
+  );
+  const inside = fits.filter((p) => (above === null || p.score < above) && (below === null || p.score > below));
+  const pool = inside.length ? inside : fits;
+  if (!pool.length) {
+    return null;
+  }
+  return pool.reduce((best, p) => ((up ? p.score < best.score : p.score > best.score) ? p : best));
+}
+
+/**
  * The files under each cutoff line once a rank's files move from one score to another.
  * @param {Cut[]} cuts
  * @param {number} from the rank's score now

@@ -3,6 +3,9 @@
 // and answers it in place from GET /api/what-if (read only: the last audit's files and the last release-group
 // report's grabs, scored with the group moved; nothing is staged or sent). A group chip fills in its group. The
 // full What if page is a link away, and with script off the chips open it as before.
+// 1.1.2: under an answer, a link to the Ladder's Move a release group (the server's hidden link in the section): its
+// group and rank are set from the box as URL parameters and it shows. It stages nothing: the Ladder is the one place a
+// rank change is staged (the owner's decision of 2026-12-21), and the owner presses Stage move there.
 
 import { setText } from "./dom.mjs";
 import { getJSON, urlBase } from "./net.mjs";
@@ -15,7 +18,9 @@ const WAIT_MS = 400;
 
 /** @param {HTMLElement} sec */
 function preview(sec) {
-  const f = sec.querySelector("form");
+  const f = sec.querySelector("form.whatif") ?? sec.querySelector("form");
+  const st = sec.querySelector("[data-oa=wistage]");
+  const stLink = st?.querySelector("a[href]");
   const o = sec.querySelector(".wipo");
   const g = f?.querySelector("input[name=group]");
   const t = f?.querySelector("select[name=tier]");
@@ -41,10 +46,37 @@ function preview(sec) {
   let timer;
 
   /**
+   * The link to the Ladder's Move a release group for the group and rank just answered (URL parameters), or hidden
+   * again.
+   * @param {Record<string, string> | null} asked
+   */
+  function stageFor(asked) {
+    if (!(st instanceof HTMLElement) || !(stLink instanceof HTMLAnchorElement)) {
+      return;
+    }
+    if (!asked) {
+      st.hidden = true;
+      return;
+    }
+    const u = new URL(stLink.href, location.href);
+    u.searchParams.set("group", asked.group);
+    u.searchParams.set("tier", asked.tier);
+    // the box's library: the move for that library only (blank: every library)
+    if (asked.lib) {
+      u.searchParams.set("library", asked.lib);
+    } else {
+      u.searchParams.delete("library");
+    }
+    stLink.href = u.toString();
+    st.hidden = false;
+  }
+
+  /**
    * @param {string[]} lines
    * @param {string} [link]
    */
   function say(lines, link) {
+    stageFor(null);
     out.replaceChildren();
     if (!lines.length && !link) {
       out.append(...example);
@@ -111,6 +143,7 @@ function preview(sec) {
         lines.length ? [...lines, ...notes] : ["No file or grab of this group would score differently.", ...notes],
         `${urlBase()}/what-if?${new URLSearchParams(params)}`,
       );
+      stageFor(params);
     } catch (e) {
       if (n === asked && !again) {
         say([whatIfFailWords(e)], `${urlBase()}/what-if?${new URLSearchParams(params)}`);

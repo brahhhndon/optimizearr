@@ -185,7 +185,7 @@ class RulesCards(Base):
         self.assertIn("<h3 class=igrp>Files and checks</h3>", h)
         for blk in self.NEW:
             self.assertIn(f"id='int-{blk}'", h)
-        self.assertIn("Defaults</span>", h)
+        self.assertIn(">Default</span>", h)   # live review (system-21): Default / Custom, was "Defaults"
         self.assertNotIn("id='int-quarantine'", S.render_integration_forms({"blocks": {}}))
 
 

@@ -228,17 +228,15 @@ class Staging(CH.Base):
 class Block(CH.Base):
     def test_block_words(self):
         h = S.legacy_labels_html(self.svc.legacy_view("radarr"))
-        self.assertIn("<section id=legacy class=legacy><h2>Legacy labels</h2>", h)
+        self.assertIn("<section id=legacy class='legacy fold'><details><summary><h2>Legacy labels <span class=mut>", h)  # 1.1.2
         self.assertIn("<b>Legacy import x265</b> <span class=mut>(LEGACY265)</span>", h)
         # where it sits, what replaces it, what doesn't: a line each (1.0.10)
         self.assertIn("<span class=ln>sits above x264 Tier 1:</span><span class=ln>a release ranked x265 Tier 7 (all "
                       "three rows) or higher replaces it</span>", h)
-        self.assertIn("<option value='above:mid'>just above x265 Tier 7 (all three rows) · 2,350</option>", h)
-        self.assertIn("<option value='below:mid'>just below x265 Tier 7 (all three rows) · 2,100</option>", h)
-        self.assertIn("<option value='never'>never replaced · 3,700</option>", h)
-        self.assertIn("<option value=default>the default · 1,990</option>", h)
-        self.assertIn("<option value='*'>all Managed libraries</option>", h)
-        self.assertIn(f"action='{S.LEGACY_POST}'", h)
+        # 1.1.2 (the owner's decision 1 of 2026-12-21): Ranks only reads; a label is placed and the preset staged
+        # on the Ladder
+        self.assertNotIn("<form", h)
+        self.assertIn("<li><a href='/ladder?lib=radarr#lpreset'>for radarr</a></li>", h)
         self.assertIn("radarr-disney 1,550 <span class=mut>your override</span>", h)
         self.assertIn("Not listed: radarr-4k, radarr-archive, sonarr-4k, sonarr-cartoons", h)
         self.assertIn("Prefer legacy files over low ranks", h)
@@ -289,12 +287,12 @@ class Pages(CH.Base):
         self.assertRegex(loc, r"^/tiers\?lib=radarr&at=legacy&msg=[0-9a-f]{12}#legacy\Z")
         body = self.req("GET", loc.split("#")[0])[1].decode()
         blk = body[body.index("<section id=legacy"):]
-        self.assertIn("Staged on Changes: radarr: Legacy import x264 (LEGACY264) ranks just above x265 Tier 7 (dkore, GRiMM, TimeDistortion) "
+        self.assertIn("Staged: radarr: Legacy import x264 (LEGACY264) ranks just above x265 Tier 7 (dkore, GRiMM, TimeDistortion) "
                       "(score 2,350).", blk)
         self.assertEqual(body.count("id=msg"), 1)
         ch = self.req("GET", "/changes")[1].decode()
         self.assertIn("radarr: Legacy import x264 (LEGACY264) ranks just above x265 Tier 7 (dkore, GRiMM, TimeDistortion) (score 2,350) "
-                      "<a class=small href='/tiers?lib=radarr#legacy'>Ranks →</a>", ch)
+                      "<a class=small href='/ladder?lib=radarr#lr-legacy264'>Ladder →</a>", ch)
         # the preset button and a refusal (a read-only library) land back on the block
         code, _, r = self.req("POST", S.LEGACY_POST, {"preset": "low", "instance": "radarr-4k"},
                               dict(self.origin, Accept="text/html"))
@@ -307,10 +305,12 @@ class Pages(CH.Base):
         h = self.req("GET", "/changes")[1].decode()
         sc = h[h.index("action='/changes/score'"):]
         sc = sc[:sc.index("</form>")]
-        self.assertIn("<optgroup label='Legacy labels (older files)'><option value='legacy264'>Legacy import x264 "
-                      "(LEGACY264) · 1,990</option>", sc)
-        self.assertIn("<option value='legacy264lo'>Legacy import x264 (low bitrate, LEGACY264LO) · 1,050</option>", sc)
-        self.assertIn("<a href='/tiers#legacy'>Ranks → Legacy labels</a>", sc)
+        # 1.1.2 (the owner's decision of 2026-12-21): a rank's or a legacy label's score is set on the Ladder only, so
+        # Score override leaves them out and says where they are
+        self.assertNotIn("value='legacy264'", sc)
+        self.assertNotIn("value='legacy264lo'", sc)
+        self.assertIn("label</span>'s (the label a file with no release group gets) are set on the "
+                      "<a href='/ladder'>Ladder</a>, the one place a rank change is staged.", sc)
 
 
 if __name__ == "__main__":

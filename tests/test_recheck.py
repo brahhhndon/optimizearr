@@ -376,7 +376,7 @@ class RunAll(Base):
         self.assertIn("Run all out of date (2)", row)
         self.assertIn(f"Run all checks ({c['checks']})", row)
         # E34: the time is an estimate, and the button's number is said in words
-        self.assertIn("About 6 minutes in all. That is an estimate from their last runs.", row)
+        self.assertIn("(about 6 minutes)", row)
         self.assertIn(f"runs the {c['checks']} jobs that are on and only read", row)
         # checks that never ran (an update added them): the update bar's button, set and words, as on Status
         self.assertEqual(c["new"], self.svc.new_jobs())
@@ -425,7 +425,7 @@ class Pages(Base):
         nav = S.nav_html("/", badges={"/changes": b})
         # 1.0.10 (16): it names the change it counts, and opens the staged list
         self.assertIn("class='n warn' title='1 change staged, not applied yet: Turn on: Require x264 in the name'", nav)
-        self.assertIn("<a href='/changes#staged'>Changes to apply", nav)
+        self.assertIn("<a href='/changes'>Changes to apply", nav)
 
     def test_status_notice_is_escaped_and_placed(self):
         st = self.svc.status()

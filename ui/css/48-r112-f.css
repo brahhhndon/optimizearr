@@ -1,0 +1,48 @@
+/** Optimizearr's stylesheet, part 48: Changes (1.1.2 fix batch F). The three steps at the top with the one next
+    button, the folded format choices, the score override rows, the quiet plan lines. Works without script. */
+div.stepstrip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 14px;padding:10px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--surf2)}
+div.stepstrip>ol{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0;padding:0;list-style:none}
+div.stepstrip>ol>li{margin:0}
+div.stepstrip>ol>li>a{color:var(--text);text-decoration:none}
+div.stepstrip>ol>li>a:hover b{text-decoration:underline}
+div.stepstrip>ol>li.cur>a b{color:var(--accent)}
+div.stepstrip>ol>li .mut{font-size:13px}
+div.stepstrip div.stepact{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-left:auto}
+div.stepstrip div.stepact form.inline{margin:0}
+@media (max-width:640px){div.stepstrip>ol{flex-direction:column;gap:4px}div.stepstrip div.stepact{margin-left:0;width:100%}}
+/** the formats block when every format is decided: one line, open for review */
+div.fmtblock.fmtdone{padding-top:10px}
+details.fmtfold>summary{cursor:pointer;font-weight:600}
+details.fmtfold[open]>summary{margin-bottom:8px}
+/** the recommended button's word sits beside it, outside the button */
+span.fkrecb{font-size:12.5px;color:var(--mut);align-self:center}
+/** score overrides: each one a row with Change… and Remove */
+div.ovrows{margin:10px 0 0}
+div.ovrows>p{margin:0 0 4px}
+ul.ovlist{margin:0;padding:0;list-style:none}
+ul.ovlist>li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:5px 0;border-top:1px solid var(--line)}
+ul.ovlist>li>span:first-child{overflow-wrap:anywhere;min-width:0}
+span.ovacts{display:flex;flex-wrap:wrap;gap:6px}
+span.ovacts form.inline{margin:0}
+/** libraries with nothing to change: one line of names */
+div.planquiet{margin:6px 0}
+div.planquiet p{margin:0}
+/** a plan out of date: the words and the button on one line */
+div.pline.stale{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+div.pline.stale>p{margin:0}
+/** R22-02: the format table's Library column wraps on a narrow screen instead of pushing the table wide */
+@media (max-width:768px){table.fmttab td:nth-child(2){min-width:0;overflow-wrap:anywhere;word-break:break-word}}
+/** grab loops: fixed columns so a long title or reason wraps */
+#q-grab-loops table{table-layout:fixed;width:100%}
+#q-grab-loops th.gl-t{width:26%}
+#q-grab-loops th.gl-w{width:40%}
+#q-grab-loops th.gl-r{width:34%}
+#q-grab-loops td{overflow-wrap:anywhere}
+#q-grab-loops table:has(th.gl-a) th.gl-w{width:30%}
+#q-grab-loops table:has(th.gl-a) th.gl-r{width:24%}
+#q-grab-loops th.gl-a{width:20%}
+/** 1.1.2 live review (core-3): a release name breaks at its dots and dashes, never inside a word, and the action's
+    button wraps inside its own cell instead of running over the release names beside it */
+#q-grab-loops td.glrel{overflow-wrap:break-word}
+#q-grab-loops td.act .acts{min-width:0;max-width:100%}
+#q-grab-loops td.act button{white-space:normal;max-width:100%;text-align:left}

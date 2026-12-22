@@ -1,0 +1,150 @@
+"""A small fake Radarr and Sonarr on 127.0.0.1 for tests that run a real arrtool process (the lookup worker's tests,
+tests/test_lookup_worker.py): GETs only, fixed answers, every other method refused. It counts the requests it gets,
+so a test can say a run read the app. Not a test module."""
+import http.server
+import json
+import os
+import re
+import tempfile
+import threading
+import time
+import urllib.parse
+
+KEY = "fakearr-test-key-0123456789abcdef"
+
+MOVIE = {"id": 7, "title": "Fake Movie", "year": 2011, "monitored": True, "status": "released", "path": "/m/Fake Movie",
+         "sizeOnDisk": 4000000000, "titleSlug": "fake-movie", "tmdbId": 100, "imdbId": "tt0000100",
+         "qualityProfileId": 1, "hasFile": True, "isAvailable": True, "inCinemas": "2011-01-01T00:00:00Z",
+         "movieFile": {"id": 70, "relativePath": "Fake.Movie.2011.1080p.BluRay.x265-GRP.mkv", "size": 4000000000,
+                       "quality": {"quality": {"name": "Bluray-1080p", "resolution": 1080}}, "customFormatScore": 10}}
+SERIES = {"id": 9, "title": "Fake Show", "year": 2015, "monitored": True, "status": "continuing", "path": "/t/Fake Show",
+          "titleSlug": "fake-show", "tvdbId": 900, "imdbId": "tt0000900", "qualityProfileId": 1,
+          "statistics": {"sizeOnDisk": 2000000000, "episodeFileCount": 1, "episodeCount": 2},
+          "seasons": [{"seasonNumber": 1, "monitored": True,
+                       "statistics": {"episodeFileCount": 1, "episodeCount": 2, "sizeOnDisk": 2000000000}}]}
+PROFILES = [{"id": 1, "name": "HD", "upgradeAllowed": True, "cutoff": 7, "cutoffFormatScore": 0, "minFormatScore": 0,
+             "formatItems": [], "items": [{"quality": {"id": 7, "name": "Bluray-1080p"}, "allowed": True}]}]
+
+
+def _answer(app, path, q):
+    """the JSON an app gives for one GET path (no /api/v3), or None for 404"""
+    if path == "/system/status":
+        return {"appName": app.capitalize(), "version": "5.2.0.0" if app == "radarr" else "4.0.0.0",
+                "instanceName": app.capitalize()}
+    if path == "/qualityprofile":
+        return PROFILES
+    if path == "/customformat":
+        return []
+    if path == "/parse":
+        t = (q.get("title") or [""])[0]
+        return {"title": t, "customFormats": [], "customFormatScore": 0,
+                "parsedMovieInfo" if app == "radarr" else "parsedEpisodeInfo": {"releaseGroup": "GRP",
+                                                                                "quality": {"quality": {"name": "Bluray-1080p"}}}}
+    if app == "radarr":
+        if path == "/movie":
+            return [MOVIE]
+        if path == "/movie/7":
+            return MOVIE
+        if re.match(r"^/movie/\d+\Z", path):
+            return None
+        if path == "/moviefile":
+            return [MOVIE["movieFile"]]
+        if path == "/history/movie":
+            return [{"date": "2026-01-01T00:00:00Z", "eventType": "grabbed", "sourceTitle": "Fake.Movie.2011.1080p-GRP",
+                     "quality": {"quality": {"name": "Bluray-1080p"}}, "customFormatScore": 10, "data": {}}]
+        if path == "/collection":
+            return []
+    else:
+        if path == "/series":
+            return [SERIES]
+        if path == "/series/9":
+            return SERIES
+        if re.match(r"^/series/\d+\Z", path):
+            return None
+        if path == "/episodefile":
+            return [{"id": 90, "seasonNumber": 1, "relativePath": "Season 01/Fake.Show.S01E01.1080p.WEB.x265-GRP.mkv",
+                     "size": 2000000000, "quality": {"quality": {"name": "WEBDL-1080p"}}, "customFormatScore": 5}]
+        if path == "/episode":
+            return [{"id": 91, "seasonNumber": 1, "episodeNumber": 1, "title": "One", "airDateUtc": "2015-01-01T00:00:00Z",
+                     "monitored": True, "hasFile": True, "episodeFileId": 90},
+                    {"id": 92, "seasonNumber": 1, "episodeNumber": 2, "title": "Two", "airDateUtc": "2015-01-08T00:00:00Z",
+                     "monitored": True, "hasFile": False, "episodeFileId": 0}]
+        if path == "/history/series":
+            return []
+    if path.startswith("/wanted/"):
+        return {"page": int((q.get("page") or ["1"])[0]), "pageSize": 50, "totalRecords": 0, "records": []}
+    if path in ("/calendar", "/queue", "/history", "/blocklist", "/tag", "/health", "/config/naming",
+                "/config/mediamanagement", "/indexer", "/downloadclient"):
+        return {"records": [], "totalRecords": 0} if path in ("/queue", "/history", "/blocklist") else []
+    return None
+
+
+class FakeArr:
+    """one fake app: .url (no /api/v3), .hits (GET paths it answered), .delay ({path: seconds} before an answer),
+    .stop()"""
+
+    def __init__(self, app):
+        self.app, self.hits, self.delay = app, [], {}
+        me = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _refuse(self):
+                self.send_response(405)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            do_POST = do_PUT = do_DELETE = _refuse
+
+            def do_GET(self):
+                u = urllib.parse.urlsplit(self.path)
+                path = re.sub(r"^/api/v\d+", "", u.path)
+                if self.headers.get("X-Api-Key") != KEY:
+                    self.send_response(401)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                me.hits.append(path)
+                if me.delay.get(path):
+                    time.sleep(me.delay[path])
+                body = _answer(me.app, path, urllib.parse.parse_qs(u.query))
+                data = json.dumps(body).encode() if body is not None else b'{"message": "NotFound"}'
+                self.send_response(200 if body is not None else 404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.srv.daemon_threads = True
+        self.t = threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        self.t.start()
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def stop(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
+def static_config(root, radarr_url, sonarr_url, extra=None):
+    """a static config for both fake apps in root (instances.json, an empty overlay.json, a state folder) -> path"""
+    state = os.path.join(root, "state")
+    os.makedirs(state, exist_ok=True)
+    cfg = {"schema": 1, "connection": {"method": "static"}, "state_dir": state,
+           "instances": {"radarr": {"app": "radarr", "url": radarr_url, "api_key_env": "FAKEARR_RADARR_API_KEY",
+                                    "mode": "protect"},
+                         "sonarr": {"app": "sonarr", "url": sonarr_url, "api_key_env": "FAKEARR_SONARR_API_KEY",
+                                    "mode": "protect"}}}
+    cfg.update(extra or {})
+    path = os.path.join(root, "instances.json")
+    with open(path, "w") as fh:
+        json.dump(cfg, fh)
+    with open(os.path.join(root, "overlay.json"), "w") as fh:
+        json.dump({}, fh)
+    return path
+
+
+def tempdir():
+    return tempfile.mkdtemp(prefix="fakearr-")

@@ -36,8 +36,9 @@ class AppsCounts(unittest.TestCase):
         self.assertIn("<a class=warn href='/indexers#health'>1 indexer to look at</a>", h)
         self.assertEqual(len(re.findall(r"<tr><td><a href='[^']+'>[^<]+</a></td><td class=", h)), 3)
         st = {"fleet": S.fleet_summary(rep), "apps_look": (probs, bad, ix), "jobs": {}, "strip": {}}
-        # review 6 (F1-7): the tile counts what its line lists, the flagged indexer too, as System's badge does
-        self.assertIn("<b>4 to look at</b>", S.status_tiles(st))
+        # 1.1.2 (R04-10): the tile's number is Apps' own (3), the flagged indexer stays on its line
+        self.assertIn("<b>3 to look at</b>", S.status_tiles(st))
+        self.assertIn("1 indexer to look at", S.status_tiles(st))
 
     def test_an_answered_error_is_not_called_unreachable(self):
         h = S.fleet_summary_table(S.apps_look(fleet_rep(), {})[0], fleet_rep())

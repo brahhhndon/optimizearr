@@ -184,7 +184,9 @@ class ServiceMoves(CH.Base):
         self.assertIn("ZZNEW", self.svc.load_model().d["x265_tiers"]["qxr"]["names"])
         html = S.ranks_in_use_html(self.svc.tiers_source(), self.svc.tiers_diff(), None, self.svc.rank_moves_view())
         self.assertIn("ZZNEW", html)
-        self.assertIn("name='tier' value='shipped'", html)
+        self.assertIn("tier=shipped#lmove", html)                  # 1.1.2: staged on the Ladder
+        self.assertIn("name='tier' value='shipped'", S.ranks_in_use_html(
+            "moves", None, None, self.svc.rank_moves_view(), ladder="radarr", short=True))
         self.assertIn("with your rank moves on top", html)
         # Undo: back to this version's rank takes the move out of rank-moves.json
         self.svc.stage({"kind": "move", "group": "zznew", "tier": "shipped"})
@@ -236,7 +238,9 @@ class Migration(CH.Base):
         self.assertEqual([o[0] for o in cv["other"]], ["WEBONLY"])
         html = S.render_changes(cs, self.svc.change_choices())
         self.assertIn("Your rank moves are in an old full copy", html)
-        self.assertIn("action='/changes/convert-tiers'", html)
+        # 1.1.2: the Ladder is the only place a rank change is staged: Changes links to its Stage the conversion
+        self.assertNotIn("action='/changes/convert-tiers'", html)
+        self.assertIn("<a class=btn href='/ladder#convert'>Stage the conversion on the Ladder →</a>", html)
         self.assertIn("WEBONLY", html)
         self.assertIn("every difference is one of your moves", html)
 

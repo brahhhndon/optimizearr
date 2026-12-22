@@ -126,14 +126,14 @@ class PageMemo(C.ServiceBase):
         self.svc.page_changed()                                                          # a POST
         self.svc.fix_items()
         self.assertEqual(self.build.n, 5)
-        self.clock.advance(minutes=1)                                                    # "5 min ago" words
+        self.clock.advance(minutes=1)        # 1.1.2 (F2-6): not the minute; PAGE_CACHE_MAX_AGE bounds "5 min ago"
         self.svc.fix_items()
-        self.assertEqual(self.build.n, 6)
+        self.assertEqual(self.build.n, 5)
         self.svc.cfg = dict(self.svc.cfg)                                                # a reload
         self.svc.fix_items()
-        self.assertEqual(self.build.n, 7)
+        self.assertEqual(self.build.n, 6)
         self.svc.fix_items()
-        self.assertEqual(self.build.n, 7)
+        self.assertEqual(self.build.n, 6)
 
     def test_trusted_for_at_most_max_age(self):
         self.svc.page_cache = True
@@ -223,6 +223,13 @@ class EarlyEtag(C.ServiceBase):
         self.svc = self.service()
         self.svc.page_cache = True
         self.sd = self.cfg["state_dir"]
+        # as the service's start does (service_parts/23_main.py, drop_old_snapshots on the main thread): the state
+        # database opened from a thread that lives as long as the page. Without it every connection is a request
+        # thread's, and on Linux SQLite folds its -wal into the file and deletes it when the last one closes, which
+        # the ETag key (a state-folder listing) sees as a change between two asks (macOS's SQLite keeps the -wal)
+        st_ = S.statedb.get(self.sd)
+        if st_ is not None:
+            self.addCleanup(st_.close)
         self.srv = S.make_server(self.svc, 0, "127.0.0.1")
         self.port = self.srv.server_address[1]
         self.host = f"127.0.0.1:{self.port}"

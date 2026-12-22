@@ -10,7 +10,7 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 
 | Category | What it means | On by default | Removed |
 |---|---|:---:|---|
-| malware | an executable inside the download (the arr's own warning, or a file name from the pinned malware list) | yes | at once |
+| malware | an executable inside the download (the arr's own warning, or a file name from the pinned malware list), even one the torrent client is set to skip | yes | at once |
 | fake | grabbed before the episode or film was out, or far too small | yes | after strikes |
 | not an upgrade | the arr refuses to import it because it isn't better than the file you have | yes | at once |
 | failed import | a sample, no video, an archive the arr can't open | yes | after strikes |
