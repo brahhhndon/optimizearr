@@ -4604,6 +4604,18 @@ def keep_off_html(lib, title=""):
             f"profile yet. <a href='{_e(anchor)}'>Tick one on Settings → Libraries →</a></span></div>")
 
 
+def stage_hint_html(i):
+    """a suggested rank's words (a new group's estimate, 1.0.8) with its What if link. 1.1.3 (B4): under the group's
+    name in the row (and over the buttons of Review one by one), never among the buttons, where it had the width they
+    left and ran to twenty lines"""
+    st = i.get("stage") if isinstance(i.get("stage"), dict) else {}
+    if not isinstance(st.get("hint"), str) or not st["hint"]:
+        return ""
+    wi = st.get("whatif") if isinstance(st.get("whatif"), str) and st["whatif"].startswith("/what-if?") else ""
+    return (f"<div class='stagehint mut'>{_e(st['hint'])}"
+            + (f" · <a class=nw href='{_e(wi)}'>Open What if →</a>" if wi else "") + "</div>")
+
+
 def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
     """a To fix row's buttons: the first one (the row's way to fix it), then its More menu (row_menu), grouped: what
     to look at (the page that shows it, Open in the arr), what to change (the other safe commands, Stage as
@@ -4638,16 +4650,11 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
         # Move a release group, the group and the suggested rank filled in (a GET: nothing is staged here)
         grp = str(st["fields"].get("group", ""))
         t_ = st["fields"].get("tier") or (st.get("default") if st.get("default") in (st.get("pick") or ()) else "")
-        hint = ""
-        if isinstance(st.get("hint"), str) and st["hint"]:
-            wi = st.get("whatif") if isinstance(st.get("whatif"), str) and st["whatif"].startswith("/what-if?") else ""
-            hint = (f"<span class='stagehint mut'>{_e(st['hint'])}" +
-                    (f" · <a href='{_e(wi)}'>Open What if →</a>" if wi else "") + "</span> ")
         # a row with a rank to pick is named for the action, never the suggestion (the owner may pick another there)
         lbl = (st.get("label") if t_ and not st.get("pick") and st.get("label") else "Pick its rank")
         # core-6 (live review): outlined like every other Stage and link on To fix; it opens the Ladder, nothing is
         # staged by the press, so it is never the green main button
-        out.append(f"{hint}<a class='btn{' small' if out or i.get('area') == 'problem' else ''}' "
+        out.append(f"<a class='btn{' small' if out or i.get('area') == 'problem' else ''}' "
                    f"href='{_e(ladder_move_href(grp, t_ or None))}' aria-label='{_e(lbl)} for {_e(grp)} on the "
                    f"Ladder'>{_e(lbl)} on the Ladder →</a>")
         st = None
@@ -4661,13 +4668,7 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
         # the button stages whatever rank is picked (the page has no script to follow the select), so it is named
         # for the action, not the suggestion; green outline like Import… and Rename… (round 26, D5)
         grp = str(st["fields"].get("group", ""))
-        # a suggested rank's words (a new group's estimate, 1.0.8) on a line of their own above the list, with What if
-        hint = ""
-        if isinstance(st.get("hint"), str) and st["hint"]:
-            wi = st.get("whatif") if isinstance(st.get("whatif"), str) and st["whatif"].startswith("/what-if?") else ""
-            hint = (f"<span class='stagehint mut'>{_e(st['hint'])}" +
-                    (f" · <a href='{_e(wi)}'>Open What if →</a>" if wi else "") + "</span>")
-        out.append(f"<form class='inline stagepick' method=post action='{_e(st['action'])}'>{hidden}{hint}"
+        out.append(f"<form class='inline stagepick' method=post action='{_e(st['action'])}'>{hidden}"
                    "<select name=tier required "
                    f"aria-label='rank for {_e(grp)}'>{opts}</select> "
                    f"<button class='{'small' if out else 'pri rowpri'}' aria-label='Stage the picked rank for "
@@ -6056,7 +6057,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                     f"{mon_icon(i.get('monitored'))}<span class=t>{what}</span>{kind}{new}<div class=mut>{_e(i['library'] or '')}"
                     f"{' · ' if i['library'] and det_plain and not lines else ''}"
                     f"{'' if lines else semi_lines(det_plain)}"
-                    f"{' · ' if ttl and (i['library'] or det_plain) else ''}{ttl}</div>{lines}{det_exact}{means}"
+                    f"{' · ' if ttl and (i['library'] or det_plain) else ''}{ttl}</div>{lines}{det_exact}{stage_hint_html(i)}{means}"
                     f"{path}{advice}"
                     f"{files}{fix_cmd_html(a, i['cmd']) if i.get('cmd') and not one_cmd else ''}</td>"
                     f"<td class='act fx'><div class=acts>{acts}{see}{ign}</div></td></tr>")

@@ -1,0 +1,47 @@
+/** 1.1.3 (B1): Status' one next step is its one green button: the Plan and apply step's (.pri), or while setup has
+    steps left, setup's own link in the Next step line. Under 1024 px it spans the step, so a thumb finds it */
+section.needs.hero p.nextstep>b+a{display:inline-flex;align-items:center;margin:0 4px;padding:5px 12px;
+border:1px solid var(--accent);border-radius:var(--rs);background:var(--pri);color:var(--onfill);font-size:14px;
+line-height:1.35;text-decoration:none}
+section.needs.hero p.nextstep>b+a:hover{background:var(--prih);border-color:var(--prih)}
+ol.todo>li.step>.tda>a.btn.pri{height:auto;min-height:36px;padding:6px 16px;font-size:14px;font-weight:600;
+white-space:nowrap}
+@media (min-width:1024px){ol.todo>li.step{align-items:center}ol.todo>li.step>.tda{justify-content:flex-end}}
+@media (max-width:760px){ol.todo>li.step>.tda{flex:1 1 100%}ol.todo>li.step>.tda>a.btn.pri{flex:1 1 100%;
+justify-content:center;min-height:44px}section.needs.hero p.nextstep>b+a{min-height:40px}}
+/** the update note is one line: its words and its link */
+section.afterup>p>a.btn{margin-left:8px;vertical-align:middle}
+/** A9: What Apply changes: a long library name wraps inside its own column, never over the Formats beside it */
+table.applytab td:first-child,table.applytab td:first-child :is(b,a,div,span:not(.pill)){white-space:normal;
+overflow-wrap:anywhere}
+@media (min-width:1100px) and (max-width:1279px){table.applytab :is(th,td:nth-child(6)){white-space:normal}}
+/** B4: a new group's suggested rank is a line under its name; the joined closed lists really touch (a summary's
+    margins fell outside a card with no padding: an 8 px gap between two square edges) */
+div.stagehint{margin:3px 0;max-width:90ch;overflow-wrap:anywhere}
+div.sidx~section.fold:has(>details:not([open])){display:flow-root}
+/** B7: with no row ticked a section's bar on a narrow window is only Select all N (and Set all N where it has one):
+    More opened a hole there, its buttons hidden but keeping their room. The first tick brings the bar */
+@media (max-width:1024px){
+section.fold:not(:has(input.bsel:checked)) form.bulk.stick.bmbar>:not(span.bmx),
+section.fold:not(:has(input.bsel:checked)) form.bulk.stick.bmbar>span.bmx>:not(span.bsall,button.whole){display:none!important}
+section.fold:not(:has(input.bsel:checked)) form.bulk.stick.bmbar>span.bmx{display:flex!important;flex-wrap:wrap;
+align-items:center;gap:6px 12px;max-height:none}
+form.bulk.bmbar>label.bmtl{gap:4px}}
+/** Shift-click is a keyboard's: no hint on a phone or a touch screen */
+@media (max-width:760px),(hover:none) and (pointer:coarse){form.bulk span.qk-hint{display:none!important}}
+/** B9: Tasks' Run checks now: its heading is a word on the row, not a card's heading band */
+section.runall:not(.dlg):not(.empty)>h2:first-child{margin:0;padding:0;border:0;background:none}
+/** B9: Storage: Space hogs' Quality has the room for a 1080p file's picture and sound on one line (a 4K file's longer
+    one too from 1440 px; narrower it breaks between its parts, or the table ran past its card); Per page sits with
+    the pages, and Filter ends its row */
+@media (min-width:1200px){table.hogs td.q{width:206px}table.hogs td[data-label=Quality].q div.mut{font-size:12px}}
+@media (min-width:1440px){table.hogs td[data-label=Quality].q div.mut{white-space:nowrap}}
+@media (min-width:1024px){form.filters.hogf{flex-wrap:nowrap}form.filters.hogf>input[type=search]{flex:1 1 140px;min-width:0}
+form.filters.hogf>label{min-width:0}form.filters.hogf>label>select{width:100%;min-width:0}
+form.filters.hogf>:is(button,a){flex:none}}
+div.pgline{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;margin:0 0 6px}
+div.pgline>div.pager{margin:0}p.perpg{margin:0 0 0 auto;font-size:13px}
+p.perpg :is(a,b){display:inline-block;padding:4px 7px}p.perpg>b{color:var(--hi)}
+@media (max-width:760px){p.perpg{margin:0 auto}p.perpg :is(a,b){padding:10px}}
+/** B5: the Ladder's Staged box: its next step stands clear of the last staged row's line */
+div.lrun{margin-top:10px}
