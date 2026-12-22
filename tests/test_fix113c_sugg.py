@@ -211,6 +211,12 @@ class Guides(B1.Base):
         self.assertEqual(set(order[:2]), {"BothTop", "BothLow"})
         self.assertEqual(set(order[-2:]), {"AgreeLow", "AgreeRank"})
 
+    def test_notes_come_last_with_nothing_to_select(self):
+        h = S.render_fix(self.items(self.svc_(), "trash"), area="trash")
+        self.assertLess(h.index("OnlyTrashLow"), h.index("BothTop"))
+        self.assertNotIn("Select these", h)
+        self.assertIn("Select these 4", S.render_fix(self.items(self.svc_(), "dict"), area="dict"))
+
     def test_two_guides_that_disagree_push_no_button(self):
         v = S.guide_verdicts({"specs": {"radarr/lq": cond("Split")}}, {"cfs": {"1080p Quality Tier 1": ["Split"]}})
         r = S.guide_view("trash", {"kind": "new_lq", "group": "Split", "trash": ["radarr/lq"], "ours": []}, v)

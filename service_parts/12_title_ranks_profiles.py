@@ -3442,12 +3442,13 @@ if set(FIX_REVIEW_TABS) & set(FIX_AREAS) or set(FIX_REVIEW_TABS.values()) != set
 def fix_advice_order(rows):
     """a section's rows in suggested order: rows that share their advice first, each group under its one band (in
     the order the advice first appears), then the rows with advice of their own (V5: a shared band never sits
-    between a lone row and the next)"""
+    between a lone row and the next). Advice only notes and staged rows share comes last (1.1.3)"""
     if any(i.get("igroup") for i in rows):
         return list(rows)                 # import check: its kinds stay worst first (each kind has its own band)
     order = list(dict.fromkeys(i["fix"] for i in rows))
     n = collections.Counter(i["fix"] for i in rows)
-    return sorted(rows, key=lambda i: (n[i["fix"]] < 2, order.index(i["fix"])))
+    asks = {i["fix"] for i in rows if not i.get("info") and not i.get("staged")}
+    return sorted(rows, key=lambda i: (i["fix"] not in asks, n[i["fix"]] < 2, order.index(i["fix"])))
 
 
 FIX_GROUP_MIN = 2                 # a group of one stays a normal row

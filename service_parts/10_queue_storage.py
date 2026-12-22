@@ -2980,8 +2980,8 @@ def render_dict(rep, note="", err="", view=None):
         views = {id(r): (view(r) if view else guide_view("dict", r, guide_verdicts(None, rep))) for r in sel}
         todo = sum(1 for r in sel if not views[id(r)]["note"] and not views[id(r)]["staged"])
         out.append(f"<section><h2>{_e(label)} · {len(sel)}</h2>" +
-                   (f"<p class=mut>{todo or 'None'} to decide. The rest are staged, or the guides don't agree against "
-                    "you.</p>" if todo < len(sel) else "") +
+                   (f"<p class=mut>{todo or 'None'} to decide. The rest are staged, moved since the check, or a guide "
+                    "backs you.</p>" if todo < len(sel) else "") +
                    "<table><tr><th>group</th><th>difference</th><th>stage</th></tr>")
         for r in guide_order(sel, views)[:300]:
             vw = views[id(r)]
