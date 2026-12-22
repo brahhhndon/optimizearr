@@ -101,6 +101,8 @@ class ForceImportSonarr(BT.ForceImport):
 
 class ReplaceCorruptSonarr(BR.ReplaceCorrupt):
     """the Radarr fixture of test_replace_corrupt, turned into a Sonarr library with series 12, episode file 7"""
+    EPS = [{"id": 71, "seriesId": 12, "episodeFileId": 7, "seasonNumber": 2, "episodeNumber": 4, "monitored": False},
+           {"id": 70, "seriesId": 12, "episodeFileId": 7, "seasonNumber": 2, "episodeNumber": 3, "monitored": False}]
 
     def setUp(self):
         super().setUp()
@@ -110,6 +112,7 @@ class ReplaceCorruptSonarr(BR.ReplaceCorrupt):
                                         "path": "/data/movies/CleanTree (2020)/CleanTree.mkv",
                                         "relativePath": "CleanTree.mkv", "size": 1000},
                      "/series/12": {"id": 12, "title": "CleanTree", "path": "/data/movies/CleanTree (2020)"},
+                     "/episode?episodeFileId=7": self.EPS,
                      "/config/mediamanagement": {"recycleBin": ""}}
 
     def lp_sonarr(self):
@@ -142,14 +145,34 @@ class ReplaceCorruptSonarr(BR.ReplaceCorrupt):
     test_arr_file_must_be_the_probed_one = None
     test_gate_allows_the_one_delete_then_the_one_search = None
 
-    def test_deletes_episode_file_then_searches_its_season(self):
+    def test_deletes_episode_file_then_searches_its_episodes(self):
+        c = BR.fake_client("sonarr", self.recs)
+        pv = self.run_act(c, preview=True)["preview"]
+        self.assertEqual((pv["search"], pv["episodes"], pv["unmonitored"]), ("episodes", ["S02E03", "S02E04"], "episode"))
+        self.assertEqual(self.writes(c), [])
+        res = self.run_act(c)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(self.writes(c), [("DELETE", "/episodefile/7", None),
+                                          ("POST", "/command", {"name": "EpisodeSearch", "episodeIds": [70, 71]})])
+        self.assertIn("a new copy of S02E03 and S02E04", res["message"])
+
+    def test_episodes_not_read_and_the_season_could_skip_one_refused(self):
+        self.recs["/episode?episodeFileId=7"] = []
+        self.refused("skips episodes that aren't monitored")
+        self.refused("skips episodes that aren't monitored", preview=True)
+
+    def test_episodes_not_read_searches_the_season_when_all_of_it_is_monitored(self):
+        self.recs.update({"/episode?episodeFileId=7": [], "/config/mediamanagement": {
+            "recycleBin": "", "autoUnmonitorPreviouslyDownloadedEpisodes": False},
+            "/episode?seriesId=12&seasonNumber=2": [dict(e, monitored=True) for e in self.EPS]})
+        self.recs["/series/12"]["monitored"] = True
         c = BR.fake_client("sonarr", self.recs)
         res = self.run_act(c)
         self.assertTrue(res["ok"], res)
         self.assertEqual(self.writes(c), [("DELETE", "/episodefile/7", None),
                                           ("POST", "/command", {"name": "SeasonSearch", "seriesId": 12,
                                                                 "seasonNumber": 2})])
-        self.assertIn("of season 2", res["message"])
+        self.assertIn("in all of season 2", res["message"])
         self.assertIn("gone for good", res["message"])
 
     def test_no_season_refused_before_any_write(self):

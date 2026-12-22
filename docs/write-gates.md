@@ -894,7 +894,7 @@ change only on the one title `monitor_target` names, compared field by field, ex
 season's flag a true/false; the one file `delete_file` names; the one `POST /history/failed/<id>`, no body, that
 `history_failed` names; only the one queue removal `queue_remove` holds, which
 also checks the protocol; the one blocklist entry `unblock` names; the one `RenameFiles` body `rename_cmd` holds, set
-only where `rename_ok`; the one add body `add_title` holds, through `Client._add_title_write`), `Client._grab_write` (the one `queue_grab` path), `side_action`'s fixed calls,
+only where `rename_ok`; the one add body `add_title` holds, through `Client._add_title_write`), `Client._grab_write` (the one `queue_grab` path), `Client._file_search_write` (the one `EpisodeSearch` of a deleted file's own episodes, `file_search`), `side_action`'s fixed calls,
 `PlexClient.put`'s two exact shapes, `MediaServerClient.write_refusal`, `Client._fix_write`, and in service `PAGE_ACTS`,
 `CONFIRM_ACTS` and `Service.act_args`. A client with `safe_actions` set refuses every other write, on any library.
 `release_grab`, `monitor_target`, `queue_remove`, `delete_file`, `history_failed`, `unblock`, `rename_cmd`,
@@ -988,9 +988,22 @@ These may act on any library in the config, protect mode included, unless noted.
   Undo: none: the torrent stays in the client; Radarr/Sonarr may grab it again.
 - **Replace file…** / **Delete this copy…**: one file through the arr (the one file `delete_file` names), then search
   again (Replace file…) or unmonitor the title (Delete this copy…). The search is the movie's (`MoviesSearch`) or,
-  since 1.1.3, the file's one episode's (`EpisodeSearch` with that one id, as **episode search** above; its episode is
-  read before the delete). A file of several episodes, or one whose episode can't be read, searches its season
-  (`SeasonSearch`) as before. The confirm page says when the title isn't monitored, or won't be once its file is gone:
+  since 1.1.3, the file's own episodes' (`EpisodeSearch`), read from Sonarr before the delete and each checked to be
+  that series' and that file's (`file_search_plan`); the ids never come from the request. One episode goes as
+  **episode search** above.
+  - **A file of several episodes** (approved by the owner on 2026-12-22): one `EpisodeSearch` with exactly the ids that
+    file held, 2 to `FILE_SEARCH_MAX` (10). Its own gate, `Client._file_search_write`: the one body `bind_file_search`
+    bound, whole ids above 0 and none twice, once, and only after the arr answered that same file's
+    `DELETE /episodefile/<id>`. Every other `EpisodeSearch` a page button sends stays one id. By id because Sonarr's
+    `EpisodeSearch` looks for an episode monitored or not (also after "Unmonitor Deleted Episodes" turned it off),
+    while its `SeasonSearch` skips unmonitored ones.
+  - **When the ids can't be read, or there are more than 10**, the file's season is searched (`SeasonSearch`), only when
+    that can't skip one of its episodes: the series and those episodes (all of the season's, when the file's aren't
+    known) are monitored and Unmonitor Deleted Episodes is off, each read plainly. Otherwise nothing is deleted, and the
+    page says so instead of showing the confirm.
+
+  The confirm page names the episodes or the season that is searched. It says when the title or some of its episodes
+  aren't monitored, or won't be once the file is gone:
   nothing looks for it after that one search, and it isn't on Wanted. arrtool reads the arr's Recycle Bin first and refuses without the confirm's tick box when there is none.
   - **Also blocklist the release** (`--blocklist`, Replace file… only): one more tick box on that confirm,
     shown only when `blocklist_release_check` (it only reads, run for the confirm page) finds in the arr's history the
@@ -2087,8 +2100,8 @@ it wrongly.
 - **Replace file…** as one confirmed action (off until
   `integrity_scan.replace_corrupt`). On a To fix "Files that won't play · integrity scan" row, in place
   of the two-step Replace file… (`delete-file`, then search): `act --do=replace-corrupt`
-  (`act_replace_corrupt`) deletes that one file through the arr, then searches for its movie or its season, as one
-  confirmed action. A danger confirm (`--preview` only reads: the file, the scan's finding, the Recycle Bin, the space
+  (`act_replace_corrupt`) deletes that one file through the arr, then searches for its movie or the episodes it
+  held (`file_search_plan`, as **Replace file…** under the page's safe commands), as one confirmed action. A danger confirm (`--preview` only reads: the file, the scan's finding, the Recycle Bin, the space
   freed) with the tick box "I understand the file is deleted, then a new copy is searched for", which the service
   (`act`) and arrtool (`--understood`) both require; one file a confirm (`REPLACE_CORRUPT_MAX`); never scheduled,
   never in `RUN_NOW`, `JOB_ARGS` or `WEBHOOK_JOBS`.
@@ -2098,8 +2111,9 @@ it wrongly.
     path, and its size matches. Refused on a protected library and for a file in a Usenet folder (any `usenet`
     component, `sab`/`nzbget` `path_map`, the real path too).
   - `Client._replace_corrupt_write` allows only `DELETE /moviefile/<id>` or `/episodefile/<id>` (the one path,
-    no body, once), then the one search body it built (`MoviesSearch` for the movie, `SeasonSearch` for the file's
-    season), once, in that order.
+    no body, once), then the one search body it built (`MoviesSearch` for the movie, `EpisodeSearch` for the
+    file's one episode, or for exactly its 2 to 10 through `_file_search_write`; `SeasonSearch` only where it can't skip
+    one of them), once, in that order.
   - Journaled as two steps ("step 1 of 2 (delete the file)", "step 2 of 2 (search)"), attempt then ok / error.
     Undo: move the file back from the arr's Recycle Bin and Refresh; with no Recycle Bin, none (the confirm says so in
     red). The search can't be taken back.

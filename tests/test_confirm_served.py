@@ -62,6 +62,34 @@ class Served(PR.Base):
         self.assert_three_lines(html, "delete-file")
         self.assertIn("class=dlg-undo", html)
 
+    def test_a_replace_that_would_miss_an_episode_shows_no_confirm(self):
+        self.svc.delete_file_preview = lambda f: {"recycle": "/bin", "refused": "Sonarr didn't say which episodes."}
+        form = {"do": "delete-file", "instance": "radarr", "title": "Heat", "item": "7", "path": "/m/h.mkv", "file": "3"}
+        code, body, h = self.post(S.ACT_POST, dict(form, after="search"))
+        said = self.flash(h) if code == 303 else body.decode()
+        self.assertNotIn("name=confirmed", said)
+        self.assertIn("say which episodes", said)
+        self.assertIn("Nothing was deleted", said)
+        self.served(S.ACT_POST, dict(form, after="unmonitor"))        # it searches for nothing: not held back
+
+    def test_a_queue_button_takes_every_id_the_arrs_give(self):
+        """A1: a queue id is any number under 2^31 (10 digits are normal)"""
+        self.svc.queue_row_context = lambda i, q: {}
+        self.svc.queue_protocol = lambda i, q: "torrent"
+        for do in ("queue-remove", "queue-keep", "force-import", "queue-grab"):
+            form = {"do": do, "instance": "radarr", "title": "Heat", "item": "7"}
+            for q in ("1", "171788160", "1572910402", "2147483647"):
+                with self.subTest(do, q=q):
+                    args, _ = self.svc.act_args(dict(form, queue=q))
+                    self.assertIn(f"--queue={q}", args)
+            for q in ("2147483648", "9999999999", "12345678901", "", "-1", "1x", "1\n", "\u0662", "1572910402 "):
+                with self.subTest(do, q=q), self.assertRaises(ValueError) as cm:
+                    self.svc.act_args(dict(form, queue=q))
+                self.assertEqual(str(cm.exception), "This download's id can't be read. Reload Queue and try again.")
+        html = self.served(S.ACT_POST, {"do": "queue-remove", "instance": "radarr", "title": "Heat", "item": "7",
+                                        "release": "Heat.1995", "queue": "1572910402"})
+        self.assertIn("1572910402", html)
+
     def test_a_torrent_client_confirm_has_its_three_lines(self):
         for do, target in (("qbit-remove-done", H1), ("qbit-remove-unreg-files", H1), ("qbit-recheck", H1),
                            ("qbit-skip-files", H1), ("qbit-tag-obsolete", H1), ("qbit-mover-resume", "mover"),

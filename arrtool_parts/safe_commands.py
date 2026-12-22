@@ -84,6 +84,7 @@ QUEUE_REMOVE_FILES_UNTICKED = ("queue-remove needs --understood (the confirm pag
                                "downloaded files are deleted from the download client); nothing was sent")
 QUEUE_REMOVE_KEPT_AS_SAID = "the confirm page said it stays"
 SAFE_GUID_MAX = 2000
+FILE_SEARCH_MAX = 10             # episodes one replaced file may hold and still be searched by id (Client._file_search_write)
 SAFE_RELEASES_MAX = 150
 SAFE_RENAME_MAX = 200            # files in one Rename (a series: one season at a time past this)
 SNOOZE_DAYS = ("7", "30", "90", "forever")

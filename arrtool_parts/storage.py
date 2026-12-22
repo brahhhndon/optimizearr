@@ -2196,7 +2196,7 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
 
 # ---------------------------------------------------------------- Replace corrupt file… (Checkrr's loop, one file)
 # From a To fix "Files that won't play" row: delete that one file through the arr, then search for its title (a
-# movie) or its season (a series), as one confirmed action. Off until integrity_scan.replace_corrupt; a danger
+# movie) or the episodes it held (a series; file_search_plan), as one confirmed action. Off until integrity_scan.replace_corrupt; a danger
 # confirm (the service and this code both check its tick box); one file a confirm; the finding, the file and the arr's
 # record checked again right before the delete; refused for a protected library and anything in a Usenet folder;
 # journaled step by step (the delete, then the search). Undo: the arr's Recycle Bin when one is set, else none.
@@ -2235,7 +2235,7 @@ def replace_corrupt_finding(model, n, item, file_id):
 
 def act_replace_corrupt(model, args, jpath, out):
     """Replace corrupt file…: --preview reads only (the confirm page); without it, the one file is deleted through
-    the arr and a search for its title (its season, Sonarr) is sent. Both are journaled, each its own row."""
+    the arr and a search for its movie or its episodes (file_search_plan) is sent. Both are journaled, each its own row."""
     n = args.instance
     cfg = model.inst(n) if n else None
     preview = bool(getattr(args, "preview", False))
@@ -2289,35 +2289,39 @@ def act_replace_corrupt(model, args, jpath, out):
     if app == "sonarr" and not _plain_int(season):
         die("that file has no season number in Radarr/Sonarr, so the search after it can't be one season: nothing was "
             "deleted")
-    search = safe_command_body(app, "search", args.item, season)
     mm = cli.get("/config/mediamanagement") or {}
+    plan = file_search_plan(cli, app, args.item, args.file, f, mm)       # before the delete: afterwards it can't be told
+    if plan["refused"]:
+        die(f"{plan['refused']} Nothing was deleted")
     recycle = str(mm.get("recycleBin") or "").strip() if isinstance(mm, dict) else ""
     name = os.path.basename(str(f.get("relativePath") or ap))[:200]
     label = (getattr(args, "title", None) or str(it.get("title") or "") or f"#{args.item}")[:120]
     if preview:
         pv = {"file": name, "path": lp, "kind": str(finding.get("kind") or ""),
               "error": str(finding.get("error") or "")[:300], "size": st.st_size, "recycle": recycle[:300],
-              "cap": REPLACE_CORRUPT_MAX, "season": season}
+              "cap": REPLACE_CORRUPT_MAX, "season": season, "search": plan["search"], "episodes": plan["episodes"],
+              "unmonitored": file_unmonitored(cli, app, args.item, plan["rows"], mm)}
         if isinstance(mm, dict) and _plain_int(mm.get("recycleBinCleanupDays")):
             pv["recycle_days"] = mm["recycleBinCleanupDays"]
         pv["freed"] = space_freed(model, [ap])
         pv["freed_words"] = space_freed_words(pv["freed"], recycle or None)
         return out(ok=True, preview=pv)
-    cli.replace_corrupt = {"delete": fpath, "search": search, "step": 0}
+    bind_file_search(cli, args.file, plan)
+    cli.replace_corrupt = {"delete": fpath, "search": plan["body"], "step": 0}
     cli.journal = _ActJournal(jpath, f"Replace corrupt file, step 1 of 2 (delete the file): {label}: {name}",
                               {"replace": "delete", "kind": str(finding.get("kind") or "")[:40]})
     cli.delete(fpath)
     cli.journal = _ActJournal(jpath, f"Replace corrupt file, step 2 of 2 (search): {label}" +
-                              (f" season {season}" if season is not None else ""), {"replace": "search"})
+                              (f" season {season}" if plan["search"] == "season" else
+                               f" {', '.join(plan['episodes'])}" if plan["episodes"] else ""), {"replace": "search"})
     try:
-        cli.post("/command", search)
+        cli.post("/command", plan["body"])
     except (RuntimeError, OSError) as e:
         return out(ok=False, message=f"{n}: deleted the corrupt file of {label}, but the search was not sent "
                                      f"({redact(str(e))[:120]}): search for it from its page")
     return out(ok=True, message=f"{n}: deleted the corrupt file of {label} ("
                                 + ("Radarr/Sonarr's Recycle Bin keeps it" if recycle else "no Recycle Bin: gone for good")
-                                + ") and searched for a new copy"
-                                + (f" of season {season}" if season is not None else "")
+                                + f") and searched for {file_search_words(plan)}"
                                 + ". The next integrity scan checks the new copy first.")
 
 

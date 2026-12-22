@@ -360,6 +360,29 @@ class Client:
                 self.release_grab is not None and body == self.release_grab
         return False
 
+    # set by bind_file_search alone (Replace file…, Replace corrupt file…): {"file": the one file's id, "body": the
+    # EpisodeSearch of exactly the episodes Sonarr named for that file before its delete}. Taken by the one send
+    file_search = None
+
+    def _file_search_write(self, method, path, body):
+        """the search after Replace file… of a file that holds several episodes (1.1.3, approved by the owner on
+        2026-12-22): exactly the one bound EpisodeSearch, 2 to FILE_SEARCH_MAX episode ids and none twice, once, and
+        only after this client sent that file's own delete. Every other EpisodeSearch stays one id (_safe_write)."""
+        fs = self.file_search
+        if not self.safe_actions or self.app != "sonarr" or not isinstance(fs, dict) or method != "POST" or \
+                path != "/command" or not isinstance(body, dict) or set(body) != {"name", "episodeIds"}:
+            return False
+        ids = body["episodeIds"]
+        if body["name"] != "EpisodeSearch" or not isinstance(ids, list) or not 2 <= len(ids) <= FILE_SEARCH_MAX or \
+                not all(_plain_int(x) and x > 0 for x in ids) or len(set(ids)) != len(ids) or body != fs.get("body"):
+            return False
+        if not _plain_int(fs.get("file")) or self.file_deleted != f"/episodefile/{fs['file']}":
+            return False
+        self.file_search = None
+        return True
+
+    file_deleted = None        # set by _note_deleted alone: the "/episodefile/7" whose delete the arr just answered
+
     release_grab = None        # set by cmd_act alone: the one {"guid", "indexerId"} a Grab may post to /release
     queue_remove = None        # set by cmd_act alone: the one "/queue/<id>?..." path a confirmed Remove… may delete
     queue_keep = None          # set by cmd_act alone: the one QUEUE_KEEP_RX path a confirmed "keep the torrent" sends
@@ -529,8 +552,8 @@ class Client:
 
     def _replace_corrupt_write(self, method, path, body):
         """Replace corrupt file: the one file act_replace_corrupt checked against integrity-scan's finding (DELETE
-        /moviefile/<id> or /episodefile/<id>, no body), then the one search for its title or season (the body it
-        built), in that order, each once. Nothing else."""
+        /moviefile/<id> or /episodefile/<id>, no body), then the one search for its movie, its episodes or its season
+        (the body it built), in that order, each once. Nothing else."""
         rc = self.replace_corrupt
         if not self.safe_actions or self.protect or not isinstance(rc, dict):
             return False
@@ -540,7 +563,8 @@ class Client:
             rc["step"] = 1
             return True
         if rc.get("step") == 1 and method == "POST" and path == "/command" and isinstance(body, dict) and \
-                body == rc.get("search") and self._safe_write(method, path, body):
+                body == rc.get("search") and (self._safe_write(method, path, body) or
+                                              self._file_search_write(method, path, body)):
             rc["step"] = 2
             return True
         return False
@@ -619,7 +643,8 @@ class Client:
                                                           self._confirmed_write(method, path, body) or
                                                           self._fix_write(method, path, body) or
                                                           self._ls_delete_write(method, path, body) or
-                                                          self._replace_corrupt_write(method, path, body)):
+                                                          self._replace_corrupt_write(method, path, body) or
+                                                          self._file_search_write(method, path, body)):
             die(f"BLOCKED: {method} {path} on {self.name}: not one of the page's safe commands")
         if method != "GET" and self.protect and not self.safe_actions and not self._rename_write(method, path, body) \
                 and not self._sweep_search_write(method, path, body):
@@ -629,8 +654,12 @@ class Client:
         if method != "GET" and urllib.parse.urlparse(path).path in self.blocked_paths:
             die(f"BLOCKED: {method} {path} on {self.name}: {self.blocked_paths[urllib.parse.urlparse(path).path]}")
         data = json.dumps(body).encode() if body is not None else None
-        if method == "GET" or not self.journal:
+        if method == "GET":
             return self._send(method, path, data)
+        if not self.journal:
+            out = self._send(method, path, data)
+            self._note_deleted(method, path)
+            return out
         # journal before sending: a PUT the arr applied whose response then timed out still leaves a line
         self.journal.write(self.name, method, path, body, phase="attempt")
         try:
@@ -645,7 +674,13 @@ class Client:
                                error=f"{type(e).__name__}: {e}"[:300])
             raise
         self.journal.write(self.name, method, path, None, phase="ok")
+        self._note_deleted(method, path)
         return out
+
+    def _note_deleted(self, method, path):
+        """the arr answered this file's delete: only now may its bound search follow (_file_search_write)"""
+        if method == "DELETE" and re.match(r"^/episodefile/\d+\Z", path):
+            self.file_deleted = path
 
     def _send(self, method, path, data):
         for attempt, wait in enumerate(self.retry_waits + [None]):

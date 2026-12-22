@@ -1798,18 +1798,18 @@ def replace_corrupt_confirm_text(f, p):
         gone = ("<div class='banner bad' role=alert><b>The file is gone for good.</b> this app has no Recycle Bin "
                 "(Settings → Media Management).</div>")
         undo = "none: with no Recycle Bin the file can't be brought back, and the search can't be taken back."
-    season = p.get("season")
-    then = (f"searches for season {_int(season)} again" if season is not None else "searches for the movie again")
+    unmon = replace_unmonitored_html(p)
     kind = str(p.get("kind") or "").replace("_", " ")
     freed = p.get("freed_words")
     return confirm_text(
         f"<h2>Replace the corrupt file of {what}?</h2><p class=dlg-lead>In <b>{lib}</b>: <code>{_e(p.get('file') or '')}</code>"
         f" <span class=mut>({_e(size_text(p.get('size')))})</span></p>"
-        "<p>The file check couldn't play this file through, so it is probably damaged.</p>" + gone
+        "<p>The file check couldn't play this file through, so it is probably damaged.</p>"
+        + (f"<p>{unmon}</p>" if unmon else "") + gone
         + "<p>One file at a time. The file, the scan's finding and Radarr/Sonarr's record are checked again right before "
           "the delete, and both steps are recorded in the Activity log.</p>"
         + (f"<p>{_e(freed)}</p>" if isinstance(freed, str) and freed else ""),
-        does=f"Radarr/Sonarr deletes this file, then {then}.",
+        does=f"Radarr/Sonarr deletes this file, then {replace_search_words(p)}.",
         keeps="The title and its other files.",
         undo=undo,
         detail=f"Found: {_e(kind or 'failing to decode')}" + (f": <code>{_e(p.get('error'))}</code>"
@@ -2718,8 +2718,39 @@ def act_button_label(f, preview):
 # Replace file…'s confirm, when nothing looks for the title after the one search (arrtool's file_unmonitored)
 REPLACE_UNMONITORED = {"movie": "This movie isn't monitored.", "series": "This series isn't monitored.",
                        "episode": "This episode isn't monitored.",
+                       "episodes": "These episodes aren't monitored.",
+                       "some": "Not every episode in this file is monitored.",
                        "setting": "This app stops monitoring a title when its file is deleted (Settings → Media "
                                   "Management → Unmonitor Deleted Movies or Episodes)."}
+
+
+def replace_search_words(p):
+    """what a file's delete is followed by, from arrtool's file_search_plan in the confirm's preview: "searches for a new
+    copy of this one episode", "… of the 2 episodes in it: S01E01 and S01E02", "searches all of season 2 for a new
+    copy"; plain "searches for a new copy" when the preview couldn't be had. HTML-safe"""
+    p = p if isinstance(p, dict) else {}
+    eps = [str(x) for x in p.get("episodes") or [] if isinstance(x, str)] if isinstance(p.get("episodes"), list) else []
+    if p.get("search") == "season":
+        return f"searches all of season {_int(p.get('season'))} for a new copy"
+    if len(eps) > 1:
+        return f"searches for a new copy of the {len(eps)} episodes in it: {_e(', '.join(eps[:-1]))} and {_e(eps[-1])}"
+    return "searches for a new copy" + (" of this one episode" if len(eps) == 1 or p.get("one_episode") is True else "")
+
+
+def replace_unmonitored_html(p):
+    """Replace file…'s warning when nothing looks for the title (or some of its episodes) after the one search, or ''"""
+    p = p if isinstance(p, dict) else {}
+    why, many = p.get("unmonitored"), isinstance(p.get("episodes"), list) and len(p["episodes"]) > 1
+    words = REPLACE_UNMONITORED.get("episodes" if why == "episode" and many else why)
+    if not words:
+        return ""
+    if why == "some":
+        return (f"<b>{words}</b> If this one search finds nothing, nothing looks again for the ones that aren't, and "
+                "they aren't on Wanted: they stay missing until you search for them or monitor them.")
+    it = "them" if many else "it"
+    return (f"<b>{words}</b> If this one search finds nothing, nothing looks for {it} again and "
+            f"{'they aren' if many else 'it isn'}'t on Wanted: {'they stay' if many else 'it stays'} missing until you "
+            f"search for {it} or monitor {it}.")
 
 
 def replace_file_aside(f):
@@ -3021,9 +3052,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                       "a torrent). Journaled in the Activity log.") if pv.get("sends") else None)
     if do == "delete-file":
         search = f.get("after") == "search"
-        one_ep = search and isinstance(preview, dict) and preview.get("one_episode") is True
-        does = ("Radarr/Sonarr deletes this file, then searches for a new copy" + (
-                " of this one episode." if one_ep else ".") if search else
+        does = (f"Radarr/Sonarr deletes this file, then {replace_search_words(preview)}." if search else
                 "Radarr/Sonarr deletes this file, then stops watching the title in this library (unmonitors it), so it "
                 "isn't downloaded again.")
         keeps = ("The title itself and its other files." if search else
@@ -3064,10 +3093,9 @@ def act_confirm_text(f, preview=None, naming_todo=None):
         gap = ""
         if search:
             # what the owner loses meanwhile, and the gentler way to try first
-            unmon = REPLACE_UNMONITORED.get((preview or {}).get("unmonitored") if isinstance(preview, dict) else None)
+            unmon = replace_unmonitored_html(preview)
             gap = ("<p><b>Until a new copy downloads, it is gone from your media server.</b> " + (
-                       f"<b>{unmon}</b> If this one search finds nothing, nothing looks for it again and it isn't on "
-                       "Wanted: it stays missing until you search for it or monitor it." if unmon else
+                       unmon or
                        "If nothing is found, it stays missing (it shows on Wanted) until a copy turns up.") +
                    (f" This file scores {_e(signed(sc) if sc < 0 else f'{sc:,}')} now." if isinstance(sc, int) and not isinstance(sc, bool)
                     else "") +
