@@ -1471,8 +1471,13 @@ def render_backup_check(rep, job=None):
                        + ("" if ok else "<div class=mut>Make a new backup in Radarr/Sonarr (System → Backup), then Check "
                           "again.</div>") + "</td></tr>")
         out.append("</table>")
-    elif not rep.get("note"):
+    elif not rep.get("note") and not rep.get("archived"):
         out.append("<p class=mut>No app backup folder found under the appdata mount.</p>")
+    if rep.get("archived"):
+        k = len(rep["archived"])
+        out.append(f"<p class=mut>Not checked: {plural(k, 'archived copy', 'archived copies')} "
+                   f"({_e(', '.join(rep['archived'][:10]))}{' …' if k > 10 else ''}). No app runs there to make a new "
+                   "backup.</p>")
     if job:
         out.append(f"<div>{run_now_cell('backup-check', job, '/backups', 'Check again')}</div>")
     out.append("</section>")
@@ -1497,15 +1502,20 @@ def clean_backup_check(rep):
     if not isinstance(rep, dict):
         return None
     inst = {}
+    # 1.1.3 (CHG-7): archived copies are named under the table. A report from before that has them among its rows
+    arch = [str(x)[:100] for x in rep["archived"] if isinstance(x, str)] if isinstance(rep.get("archived"), list) else None
     for n, r in (rep.get("instances") or {}).items() if isinstance(rep.get("instances"), dict) else []:
         if isinstance(r, dict):
+            if "archived" not in rep and arrtool._archived_folder(n):
+                arch = (arch or []) + [str(n)[:100]]
+                continue
             inst[str(n)[:100]] = {"backup": str(r.get("backup") or "")[:200] or None, "ok": r.get("ok") is True,
                                   "made": str(r.get("made") or "")[:25], "result": _strs(r.get("result"))[:5],
                                   "size": r.get("size") if isinstance(r.get("size"), int) else None,
                                   "age_days": r.get("age_days") if isinstance(r.get("age_days"), (int, float)) and
                                   not isinstance(r.get("age_days"), bool) else None}
     return {"at": str(rep.get("at") or "")[:25] or None, "note": str(rep["note"])[:300] if rep.get("note") else None,
-            "instances": inst}
+            "instances": inst, "archived": arch or []}
 
 
 WANTED_TABS = collections.OrderedDict([("missing", "Missing"), ("cutoff", "Below cutoff"), ("calendar", "Calendar"),

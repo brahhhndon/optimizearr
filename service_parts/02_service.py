@@ -6847,6 +6847,13 @@ class Service:
                     for n, inst in insts.items()]
             foreign = [dict(f, instance=n) for n, inst in insts.items()
                        for f in inst["ops"].get("foreign_scored") or [] if isinstance(f, dict)]
+            # 1.1.3 (CHG-1): the files each one holds at the score where upgrades stop, from this plan's Estimate
+            est = (self.simulate() or {}).get("instances") if foreign else None
+            for f in foreign:
+                h = (est or {}).get(f["instance"], {}).get("own_holds")
+                h = h.get(f.get("name")) if isinstance(h, dict) else None
+                if isinstance(h, int) and not isinstance(h, bool):
+                    f["holds"] = h
             dem = plan_demotions_of(plan)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             return {"error": f"cannot read the plan file: {e}", "deletes": [], "libraries": [], "foreign": []}
@@ -9193,7 +9200,7 @@ class Service:
         edits = self.pending_edits()
         snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
         snap_t = os.path.getmtime(snap) if os.path.exists(snap) else 0
-        now_stamp = (snap_t,) + self._model_stamp(model)
+        now_stamp = self._organize_stamp(model, snap_t)
         # round 2 (S12-O1): never matched in the request. Not cached yet: the file-count worker matches the files, and
         # the page shows the ladder at once (the last counts made for this library, else none) and says so
         live = self._view_peek("organize-now", lib, now_stamp)
@@ -9259,7 +9266,18 @@ class Service:
         model = self.load_model()
         snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
         snap_t = os.path.getmtime(snap) if os.path.exists(snap) else 0
-        return self._view_peek("organize-now", lib, (snap_t,) + self._model_stamp(model)) is not None
+        return self._view_peek("organize-now", lib, self._organize_stamp(model, snap_t)) is not None
+
+    def _organize_stamp(self, model, snap_t):
+        """what the live file counts are made from: the snapshot, the files the Model reads and (1.1.3, CHG-2) the
+        last good plan, which lists the owner's formats that are only in Radarr/Sonarr"""
+        pr = getattr(self, "plan_result", None) or {}
+        return (snap_t,) + self._model_stamp(model) + ((pr.get("file"),) if pr.get("rc") == 0 else (None,))
+
+    def _plan_foreign(self, lib):
+        """the last good plan's formats only in the arr for one library (own_scored reads them)"""
+        return [f for f in (self.plan_details() or {}).get("foreign") or []
+                if isinstance(f, dict) and str(f.get("instance")) == lib]
 
     def _organizer_now_later(self, model, lib, snap_t, now_stamp):
         """round 2 (S12-O1): Organize's live half when it isn't cached: (live, None) once worked out (a fake runner
@@ -9275,7 +9293,7 @@ class Service:
         side = self._organizer_side(model, lib)
         last = self._view_last("organize-match", lib)
         matched = last[1] if last and isinstance(last[1], dict) and last[1].get("files") else None
-        counts = self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["R"], matched) if matched else [])
+        counts = self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["Rf"], matched) if matched else [])
         live = dict(side, matched=matched or {"files": [], "sets": []}, counts=counts, files_at=None,
                     has_files=matched is not None)
         return live, {"stale": matched is not None, "error": self.ladder_bg_failed_why(key)}
@@ -9288,10 +9306,12 @@ class Service:
         rows = organizer_rows(model.d_for(lib), R, b.cfg, L)
         opts = {r["key"]: rank_place_options(model, lib, r["key"]) for r in rows
                 if r.get("kind") == "rank" and isinstance(r.get("key"), str)}
-        return {"b": b, "R": R, "L": L, "rows": rows, "opts": opts,
+        # 1.1.3 (CHG-2): Rf, only for scoring files: R with the owner's formats only in the arr
+        Rf, own_missing = arrtool.own_scored(model, lib, R, self._plan_foreign(lib))
+        return {"b": b, "R": R, "L": L, "rows": rows, "opts": opts, "Rf": Rf, "own_missing": own_missing,
                 "why": {k: rank_place_why(model, lib, k) for k, o in opts.items() if not o},
                 "own": organizer_own(R, b.custom_tiers()),
-                "fp": arrtool._formats_fingerprint(R, (model.inst(lib) or {}).get("app"))}
+                "fp": arrtool._formats_fingerprint(Rf, (model.inst(lib) or {}).get("app"))}
 
     @staticmethod
     def _organizer_counts(scored):
@@ -9310,15 +9330,15 @@ class Service:
         if self._ladder_by_arrtool():
             matched = self._view_cached("organize-match", lib, (snap_t, side["fp"]),
                                         lambda: self._ladder_matches_run(lib, side["fp"], prior))
-            counts = self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["R"], matched)
+            counts = self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["Rf"], matched)
                                             if matched["n"] else [])
             return dict(side, matched=matched, counts=counts, files_at=matched.get("at"), has_files=bool(matched["n"]))
         snapf = self._files_snapshot() or {}
         files = ((snapf.get("instances") or {}).get(lib) or {}).get("files") or []
         matched = self._view_cached("organize-match", lib, (snap_t, side["fp"]),
                                     lambda: arrtool.ladder_file_matches(model, lib, files,
-                                                                        built=(side["b"], side["R"]), prior=prior))
-        counts = self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["R"], matched) if files else [])
+                                                                        built=(side["b"], side["Rf"]), prior=prior))
+        counts = self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["Rf"], matched) if files else [])
         return dict(side, matched=matched, counts=counts, files_at=snapf.get("at"), has_files=bool(files))
 
     def _ladder_by_arrtool(self):
@@ -9354,6 +9374,9 @@ class Service:
                 flags = self.flags(cpath, IMAGE_TIERS, opath, mpath)
             out = os.path.join(tmp, "matches.json")
             args = flags + ["ladder-matches", f"--library={lib}", f"--out={out}", f"--state-dir={self.state_dir}"]
+            pr = self.plan_result or {}
+            if pr.get("file") and pr.get("rc") == 0:
+                args.append(f"--plan={pr['file']}")
             if prior and isinstance(prior.get("sets"), list):
                 pfile = os.path.join(tmp, "prior.json")
                 self._write_json(pfile, arrtool.ladder_matches_to_json(prior))
@@ -9398,7 +9421,7 @@ class Service:
         stamp = (now_stamp, sk)
         if side["fp"] == live["fp"]:
             return self._view_cached("organize-files-after", lib, stamp, lambda: self._organizer_counts(
-                arrtool.ladder_file_sums(side["b"], side["R"], live["matched"]) if live["matched"]["files"] else []))
+                arrtool.ladder_file_sums(side["b"], side["Rf"], live["matched"]) if live["matched"]["files"] else []))
         got = self._view_peek("organize-files-after", lib, stamp)
         if got is not None:
             return got
@@ -9412,15 +9435,15 @@ class Service:
                     snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
                     same = os.path.exists(snap) and os.path.getmtime(snap) == now_stamp[0]
                     m = self._ladder_matches_run(lib, side["fp"], live["matched"] if same else None, edits=edits)
-                    return self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["R"], m) if m["n"] else [])
+                    return self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["Rf"], m) if m["n"] else [])
                 snapf = self._files_snapshot() or {}
                 files = ((snapf.get("instances") or {}).get(lib) or {}).get("files") or []
                 snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
                 # the live matches were made from this same snapshot: only the changed formats are matched again
                 same = os.path.exists(snap) and os.path.getmtime(snap) == now_stamp[0]
-                m = arrtool.ladder_file_matches(side["model"], lib, files, built=(side["b"], side["R"]),
+                m = arrtool.ladder_file_matches(side["model"], lib, files, built=(side["b"], side["Rf"]),
                                                 prior=live["matched"] if same else None)
-                return self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["R"], m) if files else [])
+                return self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["Rf"], m) if files else [])
             self._view_cached("organize-files-after", lib, stamp, count)
         self._ladder_bg(("organize", lib, stamp), work)
         return self._view_peek("organize-files-after", lib, stamp)
@@ -9498,6 +9521,7 @@ class Service:
                 "rank_why": {k: s_["why"].get(k) for k, o in rank_opts.items() if not o},
                 "levels": L_["levels"], "files_total": now["total"], "files_at": live.get("files_at"),
                 "fleet_at": (fl_ or {}).get("at"), "staged": side is not None,
+                "own_missing": live.get("own_missing") or [],
                 "own": copy.deepcopy(s_["own"])}
 
     # -- Preferences (1.1.1, backlog 44): the owner's taste in one place, read only; its buttons are existing staging
@@ -10068,8 +10092,13 @@ class Service:
         pd = self.plan_details() or {}
         have_plan = bool(pd.get("libraries"))
         foreign = collections.defaultdict(list)
+        # 1.1.3 (CHG-1): a choice staged on Changes counts as made, as Changes shows it
+        staged = fmtkeep_state({"edits": self.pending_edits()}) if pd.get("foreign") and hasattr(self, "pending_dir") else {}
         for f in pd.get("foreign") or []:
             if isinstance(f, dict):
+                c = staged.get((str(f.get("instance")), str(f.get("name"))))
+                if c:
+                    f = dict(f, kept=c == "keep", zeroed=c == "zero")
                 foreign[str(f.get("instance"))].append(f)
         out = {}
         stamp = self._model_stamp(m)
@@ -12806,7 +12835,7 @@ class Service:
         model = self.load_model()
         snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
         snap_t = os.path.getmtime(snap) if os.path.exists(snap) else 0
-        now_stamp = (snap_t,) + self._model_stamp(model)
+        now_stamp = self._organize_stamp(model, snap_t)
         self._view_cached("organize-now", lib, now_stamp, lambda: self._organizer_now(model, lib, snap_t))
         self.organizer_view(lib)
 

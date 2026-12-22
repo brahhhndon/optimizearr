@@ -95,7 +95,7 @@ class OnProfiles(unittest.TestCase):
                              "formats": [{"name": "PMTP", "score": 2800, "from": "arr"}]})
         self.assertIn("2,780 points over", h)
         self.assertIn("could rank above one from a better rank", h)
-        self.assertIn("href='/changes#formats'", h)
+        self.assertIn("href='/changes?at=formats#formats'", h)
 
     def test_no_formats_and_no_plan(self):
         h = S.own_room_html({"room": 40, "used": 0, "left": 40, "formats": [], "plan": False})
@@ -167,7 +167,8 @@ class Warnings(unittest.TestCase):
         self.assertIn("radarr: your own formats add up to 2830 points (2810 over)", w)
         self.assertIn("radarr: 'PMTP - Example' adds 2800 (only in Radarr/Sonarr)", w)
         self.assertIn("radarr: 'Mine A' adds 30 (in the config)", w)
-        self.assertTrue(any("lower those formats' scores" in x and "stop scoring them" in x for x in w), w)
+        self.assertTrue(any("decide 'PMTP - Example'" in x and "stop scoring it" in x and "lower its score" in x for x in w), w)
+        self.assertTrue(any("how many isn't known" in x for x in w), w)            # 1.1.3 (CHG-1): no file list here
         self.assertFalse([x for x in w if "; " in x], w)
 
     def test_quiet_when_it_fits_or_only_config_formats_are_over(self):

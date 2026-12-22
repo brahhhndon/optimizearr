@@ -256,6 +256,8 @@ def cli_parser():
                                   "matches, for the page's Organize file counts")
     sp.add_argument("--library", required=True, metavar="NAME"); sp.add_argument("--out", required=True, metavar="FILE")
     sp.add_argument("--prior", metavar="FILE", help="an earlier answer for the same snapshot")
+    sp.add_argument("--plan", metavar="PLAN", help="1.1.3: the plan file that lists your formats only in Radarr/Sonarr, "
+                                                   "counted too")
     sp.add_argument("--state-dir", dest="state_dir", metavar="DIR", help="where the audit snapshot is (default: the "
                                                                       "config's state folder)")
     p("lookup-worker", help="only reads: the page's lookup process (title-info, explain, why-not, wanted), one JSON "

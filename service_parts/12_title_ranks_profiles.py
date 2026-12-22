@@ -2880,25 +2880,42 @@ def managed_here_html(lb):
 def own_room_html(r):
     """1.1.0 (backlog 29), Profiles: a Managed library's room for the owner's own formats, one fact a line, and the
     formats that use it in a fold. Calm while they fit. Past the room, one plain line says what can happen: a file
-    could rank above a better one (a config format past it is refused by plan; one only in the arr nothing holds)"""
+    could rank above a better one (a config format past it is refused by plan; one only in the arr nothing holds).
+    1.1.3 (CHG-1): arrtool.own_room_verdict decides, as for doctor and verify: a format he keeps is a quiet note, one
+    for a few titles isn't in the sum, and Stop scoring says how many files it would drop first"""
     if not isinstance(r, dict) or not isinstance(r.get("room"), int):
         return ""
     room, left = r["room"], _int(r.get("left"))
     fs = [f for f in r.get("formats") or [] if isinstance(f, dict) and f.get("name")]
     # round 4 (D4): past the room the verdict is the first line, then the facts under it, one a line
+    v = arrtool.own_room_verdict(r)
+    cfg_over = left < 0 and fs and not v["kept"] and not v["open"]       # the config's own alone: plan refuses it
+    loud = v["warn"] or cfg_over
+    counted = [f for f in fs if f not in v["few"]]
     lines = [f"<b><span class='pill p-warn'>{_e(pts(-left))} over</span> the room for your own formats.</b>"] \
-        if left < 0 and fs else []
+        if loud else []
     lines.append(f"<b>Room for your own formats:</b> {_e(plural(room, 'point'))} together." if room > 0 else
                  "<b>Room for your own formats:</b> none. A positive score doesn't fit here.")
-    if fs:
-        lines.append(f"Used: {_e(pts(_int(r.get('used'))))}, by {_e(plural(len(fs), 'format'))}.")
+    if counted:
+        lines.append(f"Used: {_e(pts(_int(r.get('used'))))}, by {_e(plural(len(counted), 'format'))}.")
         lines.append(f"Left: {_e(pts(left))}." if left >= 0 else "Left: none.")
-    else:
+    elif not fs:
         lines.append("None of your own formats adds points here.")
-    if left < 0:
+    for f in v["kept"][:6]:
+        lines.append(f"You keep {_e(f['name'])} (+{_e(fmt_n(_int(f.get('score'))))}): your choice, nothing to do.")
+    for f in v["few"][:6]:
+        lines.append(f"{_e(f['name'])} (+{_e(fmt_n(_int(f.get('score'))))}) isn't counted: it only adds points for the "
+                     "titles it names.")
+    if loud:
         lines.append("A release your formats match could rank above one from a better rank.")
-        lines.append("Lower their scores, or stop scoring the ones only in Radarr/Sonarr on "
-                     "<a href='/changes#formats'>Changes</a>.")
+        for f in v["open"][:6]:
+            rec = arrtool.OWN_CHOICE_WORDS.get(f.get("rec"))
+            lines.append(f"Decide {_e(f['name'])} on <a href='/changes?at=formats#formats'>Changes</a>: keep it, stop "
+                         "scoring it, or lower its score in Radarr/Sonarr" + (f" (recommended: {_e(rec)})" if rec else "") + ".")
+            w = arrtool.own_stop_words(f)
+            lines.append(f"{_e(w[:1].upper() + w[1:])}.")
+        if cfg_over:
+            lines.append("Lower their scores in your config.")
     if not r.get("plan"):
         lines.append("<span class=mut>Formats only in Radarr/Sonarr are counted once a plan has read them.</span>")
     # one fact a list item: as a <p> with <br>s it read as one block of text (the layout check's wall)

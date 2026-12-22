@@ -650,7 +650,8 @@ def ladder_files(svc, lib, count=False):
                           for c in ov.get("cutoffs") or () if isinstance(c, dict)],
             "total": ov.get("files_total") or 0, "at": ov.get("files_at"), "staged": bool(ov.get("staged")),
             "counting": bool(ov.get("counting")), "now_counting": bool(ov.get("now_counting")),
-            "now_stale": bool(ov.get("now_stale")), "count_error": ov.get("count_error")}
+            "now_stale": bool(ov.get("now_stale")), "count_error": ov.get("count_error"),
+            "own_missing": [str(x[0]) for x in ov.get("own_missing") or ()]}
 
 
 def ladder_preview(svc, lib, keys, to, every=False):
@@ -1000,6 +1001,13 @@ LADDER_CUT_COUNT_WORDS = ("Files in the profiles this line names whose whole sco
                           "below it. The Files column counts every profile, by rank.")
 
 
+def own_missing_words(names):
+    """the owner's formats a file count leaves out: "the points of your format 1080" """
+    names = [str(x) for x in names]
+    return ("the points of your format" + ("" if len(names) == 1 else "s") + " " + ", ".join(names[:3])
+            + (f" and {len(names) - 3} more" if len(names) > 3 else ""))
+
+
 def _ladder_cut_counts(c, fl):
     """(files below the line today, with the staged changes) for one Ladder line: Organize's lines at its score whose
     profiles it names, added up (ranks-4: one Ladder line can join several). A profile only the config names has no
@@ -1040,6 +1048,9 @@ def _ladder_cut_row(c, v, cols, under=None):
             one = len(c.get("profiles") or ()) == 1
             below = (f" · <span title='{_e(LADDER_CUT_COUNT_WORDS)}'>{_e(plural(n, 'file'))} in "
                      f"{'this profile' if one else 'these profiles'} score below it today</span>")
+            if fl.get("own_missing"):
+                # 1.1.3 (CHG-2): a format the count can't include is said, never left to look counted
+                below += f" <span class='mut lcutu'>(without {_e(own_missing_words(fl['own_missing']))})</span>"
             if isinstance(under, int) and under != n:
                 below += (f" <span class='mut lcutu'>(the Files under it: {_e(fmt_n(under))}, by rank in every "
                           "profile)</span>")
@@ -1491,8 +1502,7 @@ def render_ladder(v, note="", err="", row=None, at=None):
         "back in its place.",
         "Score from: default, placed at the top or level with another rank, your score, or your own "
         "rank. = same score marks a row with the same score as the one above it: neither replaces the other.",
-        "The until score, minimum and step come from your config's thresholds and are set in the config file for "
-        "now.",
+        "The until score, minimum and step are staged under Profiles at the top.",
         "Your own ranks are added, changed and removed under Your own ranks, below the table.",
         "Move a release group gives one group a new rank (every library, or one library only). A rank's group count "
         "opens its groups. Suggested ranks and Ranks in use stage from here too: the Ladder is the one place a rank "

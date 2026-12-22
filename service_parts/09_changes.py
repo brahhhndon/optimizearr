@@ -1618,6 +1618,11 @@ def render_simulate(sim, first=False, nothing=False):
                 if nx and x264.get("est_saved_gb") is not None else f" · {xw}" if nx else "")
         out.append(f"<details class=planlib><summary><b>{_e(n)}</b>{_e(head)}</summary>")
         rows = sim_mix_rows(res.get("mix"))
+        # 1.1.3 (CHG-2): points this estimate couldn't count (an estimate from before 1.1.3 counted none of them)
+        if res.get("own_missing") or "own_missing" not in res and _int((dict(lanes).get("cf_score") or {}).get("files")):
+            nm = [x[0] for x in res.get("own_missing") or [] if isinstance(x, list) and x]
+            out.append("<p class=mut>Scored without " + (_e(own_missing_words(nm)) if nm else
+                       "your formats that are only in Radarr/Sonarr") + ".</p>")
         gl = []
         if rows:
             def rk(m):
@@ -1795,11 +1800,6 @@ def fmtkeep_buttons(n, name, now, allowed, labels=None, first=None, arias=None):
         "</button></form>", 1) for c in order)
 
 
-# names of TRaSH formats that rank release groups or codecs: what a plan from before 1.0.4 (no conditions in it) is
-# judged by
-FMT_LADDER_RX = re.compile(r"\btier\b|x26[45]|h\.?26[45]|hevc|\bhq\b", re.I)
-
-
 def int_text(v):
     """a whole number as the pages write it, with thousands separators (4,860; -1,200); anything else as it is"""
     if isinstance(v, int) and not isinstance(v, bool):
@@ -1833,20 +1833,7 @@ def plan_profile_totals(pd):
     return out
 
 
-def _fmt_conds(f):
-    return [str(c) for c in f.get("conds") or [] if isinstance(c, str)][:4] if isinstance(f.get("conds"), list) else []
-
-
-FMT_PATTERN_RX = re.compile(r"[\\(\[{|^$*+?]")      # a title match written as a regex, not a plain name
-
-
-def fmt_blocks_x265(f):
-    """1.1.3 (U4-02): does this format stop x265 releases (TRaSH's "x265 (HD)" at -10000)? The plan works it out
-    (arrtool.x265_blocked). A plan from before 1.1.3 has no word on it: then an unscoped x265 format at -5000 or lower"""
-    if isinstance(f.get("x265"), dict):
-        return True
-    return f.get("kind") == "codec" and any(c.startswith("codec x265") for c in _fmt_conds(f)) and any(
-        isinstance(p, list) and len(p) == 2 and isinstance(p[1], int) and p[1] <= -5000 for p in f.get("profiles") or [])
+_fmt_conds, fmt_blocks_x265 = arrtool.fmt_conds, arrtool.fmt_blocks_x265
 
 
 def fmt_x265_left(pd, staged=None):
@@ -1864,39 +1851,9 @@ def fmt_safe_words(pd, staged=None):
 
 
 def fmt_recommend(f):
-    """one format this tool didn't build -> (the recommended choice, keep | zero; why, in a few words). Read from
-    what it matches (the plan's kind and conds); a plan without them is judged from the name, and says so"""
-    scores = [p[1] for p in f.get("profiles") or [] if isinstance(p, list) and len(p) == 2
-              and isinstance(p[1], int) and not isinstance(p[1], bool)]
-    if scores and fmt_blocks_x265(f):
-        x = f.get("x265") if isinstance(f.get("x265"), dict) else {}
-        some = _int(x.get("refused")) if _int(x.get("refused")) < _int(x.get("of")) else 0
-        return "zero", (("it takes away the points of most x265 ranks, so they no longer count"
-                         if x and not _int(x.get("refused")) else
-                         f"it refuses the x265 releases of {some} of {_int(x.get('of'))} x265 ranks" if some else
-                         "it refuses x265, so no x265 release is ever grabbed")
-                        + "; this tool ranks x265 first, so the two work against each other")
-    if scores and all(s < 0 for s in scores):
-        return "keep", "it pushes these releases down, and this tool's rankings don't block them"
-    kind = f.get("kind")
-    conds = _fmt_conds(f)
-    plain = [re.sub(r" \(required\)\Z", "", c) for c in conds if not c.startswith("not ")]
-    if kind == "scoped":
-        titles = [c[len("title matches "):] for c in plain if c.startswith("title matches ")][:2]
-        # 1.1.2 (F4-04): a pattern (a regex) stays under the row's Details, never in its sentence
-        titles = [t for t in titles if not FMT_PATTERN_RX.search(t)]
-        return "keep", (f"it only applies to titles matching {' and '.join(titles)}: your own pick for those" if titles
-                        else "it only applies to some titles (its pattern is under Details): your own pick for those")
-    if kind in ("groups", "codec"):
-        what = "release groups" if kind == "groups" else "codecs"
-        return "zero", f"it ranks {what}, which this tool's rank formats already do, so a match is counted twice"
-    if kind == "other":
-        return "keep", ("it adds points for something this tool doesn't rank"
-                        + (f" ({', '.join(plain[:2])})" if plain else ""))
-    if FMT_LADDER_RX.search(str(f.get("name") or "")):
-        return "zero", ("judged from its name only: names like this usually rank codecs or groups, which this "
-                        "tool's rank formats already do")
-    return "keep", "judged from its name only: it doesn't look like a codec or group ranking"
+    """one format this tool didn't build -> (the recommended choice, keep | zero; why): arrtool's, so Profiles, doctor
+    and verify advise the same (1.1.3, CHG-1)"""
+    return arrtool.own_format_recommend(f)
 
 
 def fmt_now(f, staged, n):
@@ -1971,6 +1928,16 @@ def fmt_row_sentence(why):
     return (t[:1].upper() + t[1:] + ".") if t else ""
 
 
+def fmt_holds_html(f, choice):
+    """1.1.3 (CHG-1): what Stop scoring does to the files on disk, said before the button is pressed: how many it drops
+    under the score where upgrades stop, or that this isn't known when stopping is the advice"""
+    if not any(isinstance(p, list) and len(p) == 2 and isinstance(p[1], int) and p[1] > 0
+               for p in f.get("profiles") or []) or not (_int(f.get("holds")) or choice == "zero"):
+        return ""
+    w = arrtool.own_stop_words(f)
+    return f"<span class='mut fkrec'>{_e(w[:1].upper() + w[1:])}.</span>"
+
+
 def fmtkeep_table(pd, staged=None, flash=None, plan_moved=False):
     """the formats this tool didn't build that still carry a score -> (one table, a row per format: its name and one
     sentence of what it does, its library, its score, and its buttons in one order, the recommended one marked; what it
@@ -2026,6 +1993,7 @@ def fmtkeep_table(pd, staged=None, flash=None, plan_moved=False):
                    + ln_html([f"We recommend <b>{_e(rec_w)}</b>."]) + "</div></details>")
             rows.append(f"<tr id='{_e(rid)}'><td><b>{_e(name)}</b>"
                         f"<span class=fkrec>{_e(fmt_row_sentence(why))}</span>"
+                        + fmt_holds_html(f, rec if now == "later" else now)
                         + (f"<span class=fkstate>{_e(word)}</span>" if word else "") + det + "</td>"
                         f"<td>{_e(n)}</td><td class=mut title='{_e(full)}'>{_e(short)}</td>"
                         f"<td class='act fx'><div class=acts>{acts}</div></td></tr>")

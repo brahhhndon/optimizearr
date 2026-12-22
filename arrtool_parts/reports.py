@@ -1004,7 +1004,116 @@ def _whatif_score(builder, R, names, profile):
     v = variant_of(profile or "")
     if v and v in (R.get("variants") or []):
         sc.update(builder.variant_scores(R, v)[0])
-    return sum(sc.get(c, 0) for c in names)
+    # the owner's formats only in the arr (own_scored): their score in this very profile
+    own = R.get("own_scores") or {}
+    return sum(own[c].get(profile, 0) if c in own else sc.get(c, 0) for c in names)
+
+
+# 1.1.3 (CHG-2): the conditions a file's snapshot row can answer offline (a language, an indexer flag or an edition
+# it can't)
+OWN_OFFLINE_SPECS = ("ReleaseTitleSpecification", "ReleaseGroupSpecification", "ResolutionSpecification",
+                     "SizeSpecification")
+
+
+def own_scored(model, name, R, foreign):
+    """1.1.3 (CHG-2): R with the owner's formats that are only in Radarr/Sonarr (the plan's foreign_scored rows: what
+    each matches, its score per profile), so a file on disk is scored offline as the arr scores it. Only for scoring
+    files: nothing plans or shows this R. One the config or the plan stops scoring (zero_formats) counts 0.
+    -> (that R, R itself when there are none; [(format, why)] the ones that can't be counted here: "plan": the plan
+    kept no conditions (an older plan), "conditions": a condition the file list can't answer)"""
+    cfg = model.inst(name) or {}
+    zero = cfg.get("zero_formats") if isinstance(cfg.get("zero_formats"), list) else []
+    src = SRC_NAME.get(cfg.get("app"), {})
+    cfs, own, missing = collections.OrderedDict(R["cfs"]), {}, []
+    for f in foreign or ():
+        if not isinstance(f, dict) or not f.get("name") or f.get("zeroed") or f["name"] in zero or f["name"] in cfs:
+            continue
+        nm = str(f["name"])
+        ps = {str(p[0]): p[1] for p in f.get("profiles") or () if isinstance(p, (list, tuple)) and len(p) == 2
+              and isinstance(p[1], int) and not isinstance(p[1], bool) and p[1]}
+        if not ps:
+            continue
+        specs = f.get("specifications")
+        if not isinstance(specs, list) or not all(isinstance(s, dict) for s in specs):
+            missing.append((nm, "plan"))
+        elif not all(s.get("implementation") in OWN_OFFLINE_SPECS
+                     or s.get("implementation") == "SourceSpecification" and sval(s) in src
+                     or s.get("implementation") == "QualityModifierSpecification" and sval(s) == 5 for s in specs):
+            missing.append((nm, "conditions"))
+        else:
+            cfs[nm] = {"name": nm, "specifications": specs}
+            own[nm] = ps
+    return (dict(R, cfs=cfs, own_scores=own) if own else R), missing
+
+
+def plan_foreign(plan, name):
+    """a plan file's foreign_scored rows of one library ([] when it has none)"""
+    try:
+        rows = plan["instances"][name]["ops"].get("foreign_scored")
+    except (KeyError, TypeError, AttributeError):
+        return []
+    return [f for f in rows if isinstance(f, dict)] if isinstance(rows, list) else []
+
+
+def upgrades_stop_at(b, R, prof):
+    """the score where upgrades stop in one scored profile (a copy's or a style's own), None when it never upgrades
+    (a Keep copy)"""
+    v = variant_of(prof or "")
+    if v == "Keep":
+        return None
+    u = (R.get("thresholds") or {}).get("cutoffFormatScore")
+    if v:
+        u = (b.variant_scores(R, v)[1] or {}).get("cutoffFormatScore", u)
+    return u if isinstance(u, int) else None
+
+
+def own_holds_count(b, R, scored, noup=()):
+    """1.1.3 (CHG-1): {format: files} for each positive format of own_scored's R: the files that would fall under
+    the score where upgrades stop without its points. scored: [(the formats a file matches, profile, score)]; noup:
+    profiles that never upgrade"""
+    own, stop = R.get("own_scores") or {}, {}
+    out = {n: 0 for n, ps in own.items() if max(ps.values()) > 0}
+    for names, prof, score in scored:
+        mine = [n for n in names if n in out and own[n].get(prof, 0) > 0]
+        if not mine or prof in noup:
+            continue
+        if prof not in stop:
+            stop[prof] = upgrades_stop_at(b, R, prof)
+        if stop[prof] is None or score < stop[prof]:
+            continue
+        for n in mine:
+            out[n] += score - own[n][prof] < stop[prof]
+    return out
+
+
+def own_room_count(model, n, R, ops):
+    """doctor and verify: when own_room_verdict warns, how many files each undecided format holds at the score where
+    upgrades stop (own_holds_count), put on ops["own_room"]'s rows. Offline: the last audit's file list. Left unsaid
+    when that list is missing or a format can't be scored from it"""
+    v = own_room_verdict((ops or {}).get("own_room"))
+    if not v["warn"]:
+        return
+    try:
+        snap = read_snapshot(model.state_dir, "snapshot-files.json.gz")
+        lib = snap["instances"][n]
+        files = [f for f in lib["files"] if isinstance(f, dict)]
+        b = Builder(model, n)
+        Rm, missing = own_scored(model, n, R, ops.get("foreign_scored"))
+        if missing or len(files) > LADDER_FILES_MAX:
+            return
+        # only the files one of the formats matches can change: the rest are never scored
+        ready = {f["name"]: prepare_cfs([Rm["cfs"][f["name"]]]) for f in v["open"] if f["name"] in Rm["cfs"]}
+        few = [f for f in files if isinstance(f.get("size"), (int, float)) and any(evaluate(
+            c, str(f.get("name") or ""), lib.get("app"), filename=stored_file_name(f), group=str(f.get("group") or ""),
+            size_gib=f["size"] / 1024 ** 3, release_type=1, resolution=f.get("res") or 1080) for c in ready.values())]
+        m = ladder_file_matches(model, n, few, built=(b, Rm))
+        got = own_holds_count(b, Rm, [(m["sets"][i], p, _whatif_score(b, Rm, m["sets"][i], p)) for i, p in m["files"]],
+                              set(lib.get("noup_profiles") or ()))
+    except SNAPSHOT_READ_ERRORS + (KeyError, TypeError, AttributeError, Abort):
+        return
+    for f in v["open"]:
+        if f["name"] in got:
+            f["holds"] = got[f["name"]]
 
 
 def ladder_row_label(names, R):
@@ -1082,7 +1191,9 @@ def ladder_file_sums(b, R, matched):
         got = memo.get((i, prof))
         if got is None:
             names = sets[i]
-            got = memo[(i, prof)] = (ladder_row_label(names, R), _whatif_score(b, R, names, prof), prof)
+            own = R.get("own_scores")             # they add points, never a rank
+            got = memo[(i, prof)] = (ladder_row_label(names - set(own) if own else names, R),
+                                         _whatif_score(b, R, names, prof), prof)
         out.append(got)
     return out
 
@@ -1136,8 +1247,16 @@ def cmd_ladder_matches(model, args):
                                                              if isinstance(f.get("size"), (int, float))
                                                              and not isinstance(f["size"], bool)]):
             prior = None                 # another snapshot: matched in full
+    b = Builder(model, lib)
+    R = b.build()
+    if getattr(args, "plan", None):
+        try:
+            with open(args.plan, encoding="utf-8") as fh:
+                R = own_scored(model, lib, R, plan_foreign(json.load(fh), lib))[0]
+        except (OSError, ValueError):
+            pass                         # the page's own fingerprint then differs, and it says the count failed
     t0 = time.monotonic()
-    m = ladder_file_matches(model, lib, files, prior=prior)
+    m = ladder_file_matches(model, lib, files, built=(b, R), prior=prior)
     out = ladder_matches_to_json(m)
     out["at"] = snap.get("at") if isinstance(snap, dict) else None
     write_json_atomic(args.out, out)
@@ -1488,6 +1607,9 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
         app = cfg["app"]
         b = Builder(model, n)
         R = b.build()
+        # 1.1.3 (CHG-2): the owner's formats only in the arr score a file too (as the last plan read them)
+        R, own_missing = own_scored(model, n, R, plan_foreign(plan, n))
+        own, own_rows = set(R.get("own_scores") or ()), []
         cfs = None                       # prepared only when a file isn't in the cache
         fp = _formats_fingerprint(R, app)
         # round 2 (S12-O2): a digest of each format's definition. Formats changed since the cache (a group move
@@ -1548,8 +1670,10 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
                     table.append(list(key))
                 got = index[key]
             kept[sig] = got
-            label = _label(names, R)
+            label = _label(names - own if own else names, R)
             score = _whatif_score(b, R, names, prof)
+            if own & names:
+                own_rows.append((names, prof, score))
             mix[label] += 1
             # a profile with upgrades off that this plan doesn't turn on: nothing on it can upgrade
             stuck = prof in noup and not plan_turns_upgrades_on(R, prof)
@@ -1579,6 +1703,11 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
             "files": len(rows), "cutoff": cutoff, "moves": len(moves),
             # what the GB estimate measures from (x265 files at a ranked tier) and what it leaves out
             "ranked_x265": len(x265_sizes), "noup_files": noup_files,
+            # files each of the owner's formats holds at the score where upgrades stop (None: can't be told), and
+            # the formats no score here counts
+            "own_holds": None if own_missing or plan is None else own_holds_count(
+                b, R, own_rows, {p for p in noup if not plan_turns_upgrades_on(R, p)}),
+            "own_missing": [list(x) for x in own_missing],
             # in ladder order (the rank's own score, best first), "(no rank)" last; its score is kept for the page
             "mix": [{"tier": t, "files": c, "median_gb": round(_median(by_tier[t]) / 1e9, 2),
                      "score": R["scores"].get(t) if isinstance(R["scores"].get(t), int) else None}

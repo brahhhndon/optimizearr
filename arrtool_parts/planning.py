@@ -1205,6 +1205,38 @@ def cf_conditions(cf, app=None):
     return kind, words[:4], max(0, len(words) - 4)
 
 
+OWN_FEW_TITLES = 10             # a format whose title pattern names at most this many of the library's titles is "for those"
+
+
+def cf_few_titles(cf, items):
+    """1.1.3 (CHG-1): do this format's required title patterns name a few of the library's own titles (a show and its
+    spin-offs)? Then it can't lift any other title's release. Checked against the library: a required pattern that
+    names no title of it (a group's or a service's name) says nothing about which titles it is for -> False"""
+    rx = [sval(s) for s in (cf or {}).get("specifications") or [] if isinstance(s, dict) and s.get("required")
+          and not s.get("negate") and s.get("implementation") == "ReleaseTitleSpecification"
+          and cf_title_kind(sval(s)) == "title"]
+    names = [str(it.get("title") or "") for it in items or () if isinstance(it, dict) and it.get("title")]
+    for v in rx:
+        try:
+            r = _rx(v)
+        except (re.error, TypeError):
+            continue
+        k = sum(1 for t in names if r.search(t) or r.search(re.sub(r"[^A-Za-z0-9]+", ".", t)))
+        if 1 <= k <= OWN_FEW_TITLES:
+            return True
+    return False
+
+
+def cf_plain_specs(cf):
+    """a live format's conditions with only what decides a match (kind, required, negate, values): what the plan keeps
+    so a file can be scored with it later without asking the arr"""
+    return [{"name": str(s.get("name") or ""), "implementation": s.get("implementation"),
+             "negate": bool(s.get("negate")), "required": bool(s.get("required")),
+             "fields": [{"name": f.get("name"), "value": f.get("value")} for f in s.get("fields") or ()
+                        if isinstance(f, dict)]}
+            for s in (cf or {}).get("specifications") or [] if isinstance(s, dict)]
+
+
 def cf_spec_diff(mine, ladder, app=None):
     """your format's conditions against the ladder's -> ("same" | "differs", up to 3 short lines of what differs)"""
     a = collections.Counter(norm_spec(s) for s in mine if isinstance(s, dict))
@@ -1833,6 +1865,9 @@ def plan_instance(model, name, app, live, rollout_check=None):
             row["kind"], row["conds"], more = cf_conditions(by_name[n], app)
             if more:
                 row["more"] = more
+            # 1.1.3 (CHG-1, CHG-2): what it matches, for the file counts, and whether it is only for a few titles
+            row["specifications"] = cf_plain_specs(by_name[n])
+            row["few_titles"] = cf_few_titles(by_name[n], live.get("items"))
             # 1.1.3 (U4-02): it cancels the x265 ranks (TRaSH's "x265 (HD)" at -10000): said, never changed
             neg = min(s for _p, s in v)
             if neg < 0 and not row["zeroed"]:

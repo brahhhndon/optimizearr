@@ -1338,12 +1338,16 @@ def cmd_backup_check(model, args):
         print("BACKUP CHECK: not run (" + out["note"] + ")")
         return 0
     dirs = backup_dirs_local(con)
+    # 1.1.3 (CHG-7): a folder the owner archived (_archived_folder, as discovery skips it) runs no app that could make
+    # a new backup: named, not checked. One the config names as a library is checked like any other
+    out["archived"] = sorted(n for n in dirs if _archived_folder(n) and n not in (model.c.get("instances") or {})
+                             and os.path.isdir(os.path.join(dirs[n], "Backups")))
     bad = 0
     os.makedirs(model.state_dir, exist_ok=True)
     work = tempfile.mkdtemp(prefix="backup-check-", dir=model.state_dir)
     try:
         for name, d in sorted(dirs.items()):
-            if not os.path.isdir(os.path.join(d, "Backups")):
+            if name in out["archived"] or not os.path.isdir(os.path.join(d, "Backups")):
                 continue
             zips = [p for sub in ("scheduled", "manual") for p in _glob.glob(os.path.join(d, "Backups", sub, "*.zip"))]
             rec = {"app": other_arr_app(name) or next((a for a in ("radarr", "sonarr", "prowlarr")
@@ -1371,6 +1375,8 @@ def cmd_backup_check(model, args):
     for name, r in out["instances"].items():
         state = "ok" if r.get("ok") else "PROBLEM: " + "; ".join(r.get("result") or [])
         print(f"  {name}: {r.get('backup') or '-'} {state}")
+    for name in out["archived"]:
+        print(f"  {name}: an archived copy, not checked")
     print(f"BACKUP CHECK: {len(out['instances'])} arr backup(s) checked, {bad} with a problem")
     return 1 if bad else 0
 

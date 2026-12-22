@@ -504,8 +504,11 @@ def cmd_doctor(model, args):
             print(f"  plan    {n:30} {count_ops(ops)} change(s) pending{rollout_words(ops)}; desired-state invariants "
                   f"{'FAIL' if f else 'ok'}")
             # 1.1.0 (decision 4b): own formats past the room, formats only in the arr among them: a warning only
+            own_room_count(model, n, R, ops)
             for w in own_room_warnings(n, ops.get("own_room")):
                 print(f"  room    WARNING: {w}")
+            for w in own_room_notes(n, ops.get("own_room")):
+                print(f"  room    note: {w}")
             for w in (x265_blocked_words(r, app) for r in ops.get("foreign_scored") or []):
                 if w:
                     print(f"  x265    WARNING: {n}: {w}")
@@ -1475,7 +1478,10 @@ def cmd_verify(model, args):
         if wait:                     # no format to test a release name against yet
             continue
         # 1.1.0 (decision 4b): own formats past the room, formats only in the arr among them (never a failure)
+        own_room_count(model, n, R, ops)
         warns += own_room_warnings(n, ops.get("own_room"))
+        for w in own_room_notes(n, ops.get("own_room")):
+            print(f"  note  {w}")
         # 1.1.3 (U4-02): a format of the owner's that stops every x265 grab: a warning, never a failure
         warns += [f"{n}: {w}" for w in (x265_blocked_words(r, app) for r in ops.get("foreign_scored") or []) if w]
         sp = model.inst(n).get("score_profiles")
