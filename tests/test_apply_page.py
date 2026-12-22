@@ -659,6 +659,41 @@ class ApplyPage(D.HttpBase):
         self.assertNotIn("apply", self.svc.queue)
         self.assertIn("_note", self.read(self.svc.moves_path))
 
+    def test_a_move_staged_by_an_older_version_applies(self):
+        # 1.1.3: "written_by" in the staged rank-moves.json read as a hand edit after an update: Apply was refused, and
+        # a new plan copied the same file, so it could never go through
+        self.start()
+        ck = self.set_password()
+        self.svc.stage({"kind": "move", "group": "ZZNEW", "tier": "qxr"})
+        path = self.svc.pending_files()["rank-moves.json"]
+        doc = json.loads(self.read(path))
+        doc["written_by"] = "1.1.2"
+        with open(path, "w") as fh:
+            json.dump(doc, fh)
+        pid = self.make_plan(stage=False)
+        self.assertEqual(json.loads(self.read(self.svc.plan_result["moves"]))["written_by"], "1.1.2")
+        self.assertIsNone(self.svc.apply_refusal())
+        self.apply(ck, pid)
+        self.assertIn("apply", self.svc.queue)
+        self.svc.tick()
+        self.assertIn("rank-moves.json", self.svc.apply_result["promoted"])
+
+    def test_running_the_plan_again_clears_a_changed_file(self):
+        self.start()
+        self.set_password()
+        self.make_plan()
+        with open(self.svc.moves_path, "w") as fh:
+            json.dump({"schema": 1, "moves": {}, "_note": "edited by hand after the plan"}, fh)
+        self.assertIn("rank-moves.json changed since the plan", self.svc.apply_refusal())
+        cs = self.svc.changes_status()
+        self.assertEqual(S.plan_freshness(cs, cs["plan"])[0], "stale")      # never "current", "ready" beside a refusal
+        self.assertEqual(S.changes_plan_state(cs)["step"], "plan")
+        self.make_plan(stage=False)
+        self.assertIsNone(self.svc.apply_refusal())
+        planned = json.loads(self.read(self.svc.plan_result["moves"]))
+        self.assertEqual(planned["_note"], "edited by hand after the plan")  # the hand edit is kept, not overwritten
+        self.assertIn("ZZNEW", planned["moves"])
+
     def test_apply_has_a_time_limit(self):
         self.start()
         ck = self.set_password()

@@ -92,6 +92,9 @@ Nothing in an existing config needs changing.
 
 **Buttons and confirms**
 
+- **A change staged before an update can be applied after it.** Apply said "a settings file changed after this plan was
+  made" with no way on: the only difference was the version that wrote the file. When a settings file really did
+  change, the page now says the plan is out of date, and Run plan again takes the change in.
 - **Queue's buttons work for every download.** Remove…, Keep, Force import and Grab now refused any download whose id
   has 10 digits, about half of them.
 - **To fix's bar says which ticked rows a button takes.** A button none of the ticked rows can use is off and says

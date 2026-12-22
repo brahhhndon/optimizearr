@@ -47,7 +47,8 @@ p.perpg :is(a,b){display:inline-block;padding:4px 7px}p.perpg>b{color:var(--hi)}
 div.lrun{margin-top:10px}
 /** Status' lists from before the update, folded into one line once there are more than two */
 ol.todo>li.oldfold{display:block}
-li.oldfold>details>summary{min-height:28px;cursor:pointer}
+li.oldfold>details>summary{cursor:pointer}
+@media (min-width:761px){li.oldfold>details>summary{padding-top:4px;padding-bottom:4px}}
 li.oldfold>details>summary>span.mut{margin-left:6px}
 li.oldfold>details>ol.todo{margin:8px 0 0}
 /** Upgrade search's 30-day table: its long column headings wrap, so it fits its card at 1280 px */

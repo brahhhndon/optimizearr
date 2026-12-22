@@ -5913,6 +5913,8 @@ class Service:
                                     "could not be made again: Discard all on Changes and stage them again"}
                 self.save()
                 return 2
+            self._refresh_pending(edits)
+            edits = self.pending_edits()             # none left when the live files hold them already
             if self.pending_files():
                 snap = os.path.join(self.state_dir, "planned", f"{start:%Y%m%d-%H%M%S}")
                 os.makedirs(snap, exist_ok=True)
@@ -6148,19 +6150,41 @@ class Service:
         if not promote:
             return None
         try:
-            edits = pr.get("edits") or []
-            cfg = self.materialize(edits)[1]
-            mv = self.materialize_moves(edits)
-            want = {arrtool.RANK_MOVES_FILE: None if mv is None else arrtool.rank_moves_to_save(mv), "instances.json": cfg,
-                    "overlay.json": self.materialize_overlay(edits)}
             src = self.plan_sources(pr)
-            for n in promote:
-                if n not in want or want[n] is None or \
-                        json.loads(json.dumps(self._read_json(src[n]))) != json.loads(json.dumps(want[n])):
-                    return n
+            return self._staged_file_behind(pr.get("edits") or [], {n: src[n] for n in promote})
         except Exception:                    # anything that can't be compared is a change: fail closed
             return "the live config files"
+
+    def _staged_file_behind(self, edits, files):
+        """-> the first of these staged files ({name: path}) that isn't what the staged edits make of the live files
+        now, or None. 1.1.3: which version wrote rank-moves.json ("written_by") is no change: a move staged before an
+        update read as a hand edit after it, and Apply was refused after every new plan"""
+        cfg = self.materialize(edits)[1]
+        mv = self.materialize_moves(edits)
+        want = {arrtool.RANK_MOVES_FILE: None if mv is None else arrtool.rank_moves_to_save(mv), "instances.json": cfg,
+                "overlay.json": self.materialize_overlay(edits)}
+
+        def plain(n, doc):
+            doc = json.loads(json.dumps(doc))
+            if n == arrtool.RANK_MOVES_FILE and isinstance(doc, dict):
+                doc.pop("written_by", None)
+            return doc
+        for n in files:
+            if n not in want or want[n] is None or plain(n, self._read_json(files[n])) != plain(n, want[n]):
+                return n
         return None
+
+    def _refresh_pending(self, edits):
+        """1.1.3: before a plan: a live file changed since the staged files were written (a hand edit, a restore), so
+        they are made again from the same staged edits and the live files as they are now. The plan copied the old ones
+        before, and "run plan again" could never clear the refusal it was the answer to. The plan then shows what
+        Apply would do. When they can't be made again they stay as they are, and Apply refuses as before"""
+        try:
+            if edits and self._staged_file_behind(edits, self.pending_files()):
+                self._write_pending(edits)
+        except Exception as e:
+            self.log("service").write(f"{self.clock():%m-%d %H:%M} the staged files couldn't be made again before the "
+                                      f"plan: {arrtool.redact(str(e))[:300]}\n")
 
     def apply_refusal(self, plan_id=None, at_run=False):
         """-> why the shown plan can't be applied from the page now, or None. Checked when the button is pressed and
@@ -6202,7 +6226,7 @@ class Service:
         stale = self._promote_stale(pr)
         if stale:
             # one sentence, no guess at why it changed
-            return said_with("a settings file changed after this plan was made: run plan again, then Apply",
+            return said_with(f"{PLAN_FILE_MOVED}: run plan again, then Apply",
                              f"{stale} changed since the plan")
         return None
 

@@ -250,6 +250,10 @@ class OldListsFold(unittest.TestCase):
         self.assertIn("<summary>14 lists from the older version", h)
         self.assertEqual(h.count("Check again"), 14)
 
+    def test_its_line_is_centered(self):
+        # a min-height taller than the text left the words at the top of the box: even padding instead
+        self.assertNotRegex(css("86-fix113-look.css"), r"oldfold>details>summary\{[^}]*min-height")
+
     def test_the_next_step_comes_first(self):
         jobs = {n: {"rc": 0, "old": True, "summary": "x", "enabled": True, "run_now": True}
                 for n in ("import-check", "audit", "upgrade-report", "hdr-audit", "group-audit")}

@@ -506,6 +506,9 @@ def check_after_apply_words(cs):
     return f"Applied {_when(ap['at'])}. " + _e(st[1])
 
 
+PLAN_FILE_MOVED = "a settings file changed after this plan was made"          # apply_refusal's words for it
+
+
 def plan_freshness(cs, pl):
     """("current" | "applied" | "stale" | "failed" | "none", headline, one line) for the Changes page: does the last
     plan hold every staged change? "applied": the page applied it, until the next plan"""
@@ -545,6 +548,10 @@ def plan_freshness(cs, pl):
         return ("stale", "Plan is out of date:",
                 (", ".join(bits) or "the staged changes differ from this plan") +
                 ". Run plan again. Apply waits for a plan that holds them.")
+    if str(cs.get("apply_block") or "") and PLAN_FILE_MOVED in str(cs["apply_block"]):
+        # 1.1.3: Apply refuses this plan because a settings file isn't what it was: never "current" and "ready" beside it
+        return ("stale", "Plan is out of date:", "a settings file changed after this plan was made. Run plan again "
+                "before you apply.")
     notes = (cs.get("simulate") or {}).get("notes") if isinstance(cs.get("simulate"), dict) else None
     if any("made from another config" in str(n) for n in notes or []):
         # the estimate saw the live config change after the plan: never call that plan current
