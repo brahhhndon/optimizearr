@@ -391,9 +391,10 @@ def no_rank_link(h):
 def tier_move(old, new):
     """'from → to' for an upgrade: two tier chips (one when they are the same)"""
     if old and new and old != new:
-        # the old chip keeps its arrow on its line
-        return (f"<span class=tmove><span class=nw>{tier_chip(old)}<span class=tarr aria-hidden=true>→</span></span>"
-                f"{tier_chip(new)}</span>")
+        # live re-check core-17: the arrow goes with the chip it points to, so a wrap starts the second line with
+        # "→ new", never leaves "→" alone at the first line's end
+        return (f"<span class=tmove>{tier_chip(old)}<span class=nw><span class=tarr aria-hidden=true>→</span>"
+                f"{tier_chip(new)}</span></span>")
     return tier_chip(new or old) if (new or old) else ""
 
 

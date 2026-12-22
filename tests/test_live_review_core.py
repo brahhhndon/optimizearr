@@ -163,6 +163,21 @@ class OldPlanNote(unittest.TestCase):
         self.assertIn("To move one back change its profile in Sonarr.", h)
 
 
+class LatestImports(unittest.TestCase):
+    def test_arrow_starts_the_target_line_and_the_legend_is_one_line(self):
+        # live re-check core-17
+        h = S.tier_move("x264 Tier 2", "x265 Tier 1")
+        self.assertRegex(h, r"^<span class=tmove><span class='?[^>]*>.*?</span><span class=nw><span class=tarr "
+                            r"aria-hidden=true>→</span>")
+        self.assertTrue(h.endswith("</span></span></span>"))
+        rows = [{"title": "T", "instance": "r", "date": "2026-12-21T03:00:00", "size_gb": 1.2, "size_delta_gb": -2.0,
+                 "codec": "x265", "score": 1840, "score_delta": 90}]
+        r = S.render_recent_upgrades(rows)
+        key = r[r.index("<span class=sbkey>"):]
+        key = key[:key.index("</span></span>") + 14]
+        self.assertEqual(key.count("<span class=ln>"), 1)
+
+
 class SidebarAndHeader(C.ServiceBase):
     def test_foot_and_pill_follow_the_last_reading(self):
         svc = self.service({"sweep": {"enabled": True}})

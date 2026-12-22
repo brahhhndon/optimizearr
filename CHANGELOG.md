@@ -5,6 +5,8 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Latest imports** (live re-check core-17): the size bar's legend is one line, and a rank change that wraps starts
+  its second line with "→ new rank" instead of leaving the arrow alone at the end of the first.
 - **Settings → Libraries rows are shorter** (live re-check system-17): an address found by itself is one closed line
   ("Found · use a different address", the address on hover and inside) instead of two lines on every row.
 - **Activity log** (live re-check system-14, system-15): a run says its span ("Upgrade search, Dec 21 11:53 to
