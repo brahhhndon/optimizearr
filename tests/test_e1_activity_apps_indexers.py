@@ -168,8 +168,9 @@ class AppsPage(unittest.TestCase):
         h = S.render_fleet(apps_rep())
         self.assertNotIn("Optimizearr's checks", h)
         self.assertNotIn("<th>app's own health</th>", h)               # every row is clear
-        self.assertIn(f"<a href='{S.fleet_lib_href('radarr-a')}'>{S.check_words('indexer-blocklist')}</a> "
-                      "<span class=mut>+1 more</span>", h)
+        # live re-check system-6: one shape on every row, the finding's title then its links (details ↓)
+        self.assertIn(f"{S.check_words('indexer-blocklist')} <span class=mut>+1 more</span> <span class=nw>· "
+                      f"<a href='{S.fleet_lib_href('radarr-a')}'>details ↓</a></span>", h)
         self.assertIn("2 Radarr/Sonarr libraries with something to look at: <a href='#arrs'>Radarr and Sonarr ↓</a>", h)
         self.assertNotIn("<td><a href='/apps?open=radarr-a", h.split("id='arrs'")[0])
 

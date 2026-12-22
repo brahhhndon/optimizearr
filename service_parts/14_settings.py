@@ -3648,7 +3648,7 @@ def sched_tally_html(t):
         return ""
     extra = []
     if t.get("sweep") is not None:
-        extra.append(f"the upgrade search ({'on' if t['sweep'] else 'off'}; Tasks gives it its own card)")
+        extra.append(f"the upgrade search ({'on' if t['sweep'] else 'off'}, with its own card on Tasks)")
     if t.get("wait"):
         extra.append(f"{plural(t['wait'], 'ticked job')} that {'waits' if t['wait'] == 1 else 'wait'} for an app "
                      "you haven't set up (Tasks counts it as off)" if t["wait"] == 1 else

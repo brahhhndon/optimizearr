@@ -202,5 +202,36 @@ class TasksTop(unittest.TestCase):
         self.assertIn("(about 25 minutes, from their last runs).", h)
 
 
+class ActivityRows(unittest.TestCase):
+    NOW = "2026-12-21T09:00:00"
+
+    def test_a_run_says_its_span(self):
+        # live re-check system-14: named by its start, listed by its last change: both said
+        es = [{"at": "2026-12-21T14:00:10", "journal": "sweep-20261221-115300.jsonl"},
+              {"at": "2026-12-21T12:10:00", "journal": "sweep-20261221-115300.jsonl"}]
+        self.assertTrue(S.run_span_words("sweep-20261221-115300.jsonl", es).endswith("Dec 21 11:53 to 14:00"))
+        one = [{"at": "2026-12-21T11:53:20"}]
+        self.assertTrue(S.run_span_words("sweep-20261221-115300.jsonl", one).endswith("Dec 21 11:53"))
+        self.assertEqual(S.run_span_words("odd-name", es), "odd-name")
+
+    def test_overnight_rows_put_the_release_under_the_title_and_pill_results(self):
+        # live re-check system-14/15
+        ups = [{"date": "2026-12-21T02:00:00", "instance": "sonarr", "title": "The Hawk S01E02", "change": "up",
+                "release": "The.Hawk.S01E02.1080p.WEB-DL-GRP"}]
+        jobs = {"groups-report": {"summary": "GROUPS REPORT: 2 new group(s): A, B", "last": "2026-12-21T03:00:00",
+                                  "runs": [{"at": "2026-12-21T03:00:00", "kind": "findings", "rc": 1}]}}
+        rows, _a, _b = S.overnight_events([], jobs, ups, self.NOW)
+        imp = next(r for r in rows if r["kind"] == "import")
+        self.assertEqual(imp["result"], "upgraded")
+        self.assertEqual(imp["change"], "The.Hawk.S01E02.1080p.WEB-DL-GRP")
+        h = S.history_row_html(imp, self.NOW, {})
+        self.assertIn("<div class='mut hchg'>The.<wbr>Hawk.<wbr>S01E02.<wbr>1080p.<wbr>WEB-<wbr>DL-<wbr>GRP</div>", h)
+        self.assertIn("<span class='pill p-ok'>upgraded</span></td>", h)
+        job = next(r for r in rows if r["kind"] == "job")
+        hj = S.history_row_html(job, self.NOW, {})
+        self.assertIn("<span class='pill p-run'>found something</span>", hj)
+        self.assertIn("2 new groups", hj)                       # its own result, not only "found something"
+
+
 if __name__ == "__main__":
     unittest.main()

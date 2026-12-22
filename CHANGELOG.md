@@ -5,6 +5,9 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Activity log** (live re-check system-14, system-15): a run says its span ("Upgrade search, Dec 21 11:53 to
+  14:00"), a run whose undo is a server command says "No undo from the page" plainly, a job's result is a pill with
+  its own findings under its name, and an import's release name sits under its title, the Result its pill alone.
 - **Settings → Schedule says Tasks' total** (live re-check system-3): one line above the groups, "22 of 46 jobs on, as
   Tasks counts them", and what the groups count besides (the upgrade search, ticked jobs that wait for an app), so the
   two job pages never give two totals.

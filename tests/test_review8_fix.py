@@ -52,7 +52,7 @@ class Normal(Demo):
         # live re-check system-10: one paragraph, the estimate in a few words
         self.assertRegex(t, r"Run all checks runs the 18 jobs that are on and only read, one after another"
                             r"( \(about \d+ minutes?, from their last runs\))?\. The jobs that change things never run from here\. Not in "
-                            r"it: Poster cache \(it checks nothing; it runs on its schedule or from its Run now\)\.")
+                            r"it: Poster cache \(it checks nothing, and runs on its schedule or from its Run now\)\.")
         self.assertIn("22 jobs on", t)
         # live re-check system-3: Settings → Schedule says the same total, and what its folds count besides
         sch = text(self.page("/settings?tab=schedule"))
@@ -60,7 +60,7 @@ class Normal(Demo):
         self.assertIsNotNone(m, sch[:400])
         self.assertEqual(m.group(1), "22")
         self.assertIn(f"All {m.group(2)}", t)
-        self.assertIn("the upgrade search (on; Tasks gives it its own card) and 3 ticked jobs that wait", sch)
+        self.assertIn("the upgrade search (on, with its own card on Tasks) and 3 ticked jobs that wait", sch)
         ra = self.demo.svc.run_all_counts()
         self.assertEqual(ra["not_checks"], ["posters"])
         self.assertEqual(ra["checks"] + len(ra["not_checks"]) + len(self.demo.svc.writers_left()), 22)
@@ -194,7 +194,7 @@ class Units(unittest.TestCase):
     def test_run_all_row_names_not_checks(self):
         h = S.run_all_row({"checks": 3, "not_checks": ["posters", "backup"]})
         self.assertIn("Not in it: Poster cache, ", h)
-        self.assertIn("(they check nothing; they run on their schedule or from their Run now).", h)
+        self.assertIn("(they check nothing, and run on their schedule or from their Run now).", h)
         self.assertNotIn("Not in it", S.run_all_row({"checks": 3}))
 
 

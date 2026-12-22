@@ -3596,8 +3596,8 @@ def run_all_row(ra, back="/system/tasks"):
                + ". The jobs that change things never run from here."
                # review 8 (3): a job on that only reads but checks nothing (Posters) is in Tasks' jobs on, not here
                + (lambda nc: f" Not in it: {_e(', '.join(job_label(n)[0] for n in nc))} ("
-                  + ("it checks nothing; it runs on its schedule or from its Run now)." if len(nc) == 1 else
-                     "they check nothing; they run on their schedule or from their Run now).")
+                  + ("it checks nothing, and runs on its schedule or from its Run now)." if len(nc) == 1 else
+                     "they check nothing, and run on their schedule or from their Run now).")
                   if nc else "")([n for n in (ra.get("not_checks") or []) if isinstance(n, str)])
                + "</p>" if _int(ra.get("checks")) else "")
             + ("" if _int(ra.get("checks")) else "<p class=mut>The jobs that change things never run from here.</p>")
