@@ -229,7 +229,7 @@ class Weekly(C.ServiceBase):
         svc = self.service(jobs={})
         now = svc.clock()
         self.write_history(now, [(n, b, x, c, 5e12 - b * 1e10) for n in ("radarr", "sonarr")
-                                 for b, x, c in ((30, 40, 200), (27, 50, 180), (8, 60, 150), (0, 70, 148))])
+                                 for b, x, c in ((30, 40, 200), (27, 50, 180), (13, 55, 165), (8, 60, 150), (0, 70, 148))])
         with open(os.path.join(self.state, "upgrades.json"), "w") as fh:
             json.dump({"days": 30, "instances": {"radarr": {"counts": {"up": 2870}}}}, fh)
         w = svc.weekly_data()

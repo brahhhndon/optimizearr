@@ -757,7 +757,7 @@ def sweep_hold_words(h):
     library ("guard" is then only its name) the reason after it: "radarr: 4 of 7 indexers unavailable after failures".
     A row without that reason says it was a check on the library"""
     g, w = str(h.get("guard") or ""), str(h.get("wait") or "")
-    if " " in g or g in ("cloudflare", "ssh"):
+    if " " in g or g in GUARD_WAIT_NAMES:
         return g
     why = w[len(g) + 1:].strip() if w.startswith(g + ":") else ""
     why = why.split(" (")[0]                          # not the names in brackets after it

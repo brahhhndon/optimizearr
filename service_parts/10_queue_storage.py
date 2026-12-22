@@ -85,7 +85,7 @@ def strike_restart_words(r):
 def strike_restart_html(r):
     w = strike_restart_words(r)
     return (f"<div class='mut qnote'>{_e(w[:1].upper() + w[1:])}. To ignore small moves, set <a href='"
-            f"{_e(SCHEDULE_LINKS['qrules'])}'>Progress that resets strikes</a> to 1%.</div>") if w else ""
+            f"{_e(SCHEDULE_LINKS['qrules'])}'>Progress to reset strikes</a> to 1%.</div>") if w else ""
 
 
 def _strike_time(ts, now=None):

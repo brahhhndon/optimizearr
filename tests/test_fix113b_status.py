@@ -280,7 +280,7 @@ class LogsAgreeWithTasks(R.Base):
         view = self.svc.job_runs()
         self.assertEqual(S.job_pill("media-check", view["media-check"])[0], "old")
         self.assertIn("out of date</span>", S.render_logs(self.cfg["state_dir"], jobs=view))
-        self.assertIn("jobs=self.service.job_runs()", _testenv.getsource(S.Handler))
+        self.assertIn("jobs=self.service.mark_counted(self.service.job_runs())", _testenv.getsource(S.Handler))
 
 
 class ProwlarrNotes(unittest.TestCase):

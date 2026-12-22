@@ -308,7 +308,7 @@ class Weekly(C.ServiceBase):
         now = svc.clock()
         d = os.path.join(self.state, "history")
         os.makedirs(d, exist_ok=True)
-        for back, x265, cut in ((30, 40, 200), (27, 50, 180), (8, 60, 150), (0, 70, 120)):
+        for back, x265, cut in ((30, 40, 200), (27, 50, 180), (13, 55, 165), (8, 60, 150), (0, 70, 120)):
             at = now - datetime.timedelta(days=back)
             with open(os.path.join(d, f"{at:%Y-%m}.jsonl"), "a") as fh:
                 fh.write(json.dumps(hist_line("radarr", at.isoformat(timespec="seconds"), x265, 100 - x265, 3, cut,

@@ -4642,7 +4642,7 @@ INTEGRATION_EDITORS = {
         ("max_removals", "int", "Most removals a run", (1, 500)),
         ("keep_in_client_indexers", "list", "Keep these seeding", 50),
         ("reset_on_progress", "bool", "Progress resets strikes", None),
-        ("min_progress_reset_pct", "int", "Progress that resets strikes (%)", (0, 100)),
+        ("min_progress_reset_pct", "int", "Progress to reset strikes (%)", (0, 100)),
         ("slow_days", "int", "Slow: time left over (days)", (0, 365)),
         ("stall_min_days", "int", "Stalled: idle for (days)", (0, 365)),
         ("ignore_above_gb", "int", "Leave alone over (GB)", (0, 100000)),

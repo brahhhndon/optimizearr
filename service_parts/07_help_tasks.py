@@ -1374,7 +1374,7 @@ def tasks_filter_ok(show, x, is_on, configured=None, now=None):
     if show == "rest":
         return is_on and not tasks_needs_look(x)
     if show == "findings":
-        return x[4] == "findings"
+        return is_on and x[4] == "findings"          # the tally's own count: an off job's old result is under Off
     if show == "failed":
         return x[4] in ("failed", "setup")
     if show == "ood":

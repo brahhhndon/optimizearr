@@ -4502,7 +4502,7 @@ def qb_left_words(x):
 
 QB_ONLY_LEFT = ("Optimizearr took these off an app's queue and they are still in qBittorrent, unfinished. "
                 "Radarr/Sonarr no longer waits for them. Remove one in qBittorrent if you don't want it")
-QB_ONLY_LOST = ("Unfinished, in an app category, but in no app queue, and Optimizearr didn't take them off: something "
+QB_ONLY_LOST = ("Unfinished, in an app category, but in no app queue, and Optimizearr has no record of taking them off: something "
                 "else did, or Radarr/Sonarr lost track. When one finishes, import it from the title's page, or remove "
                 "it in qBittorrent")
 QB_ONLY_OLD = ("Unfinished, in an app category, but in no app queue. This check is from before Optimizearr noted what took "

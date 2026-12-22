@@ -157,7 +157,7 @@ class QueueCounts(unittest.TestCase):
     def test_queue(self):
         h = page("/queue")
         self.assertIn("Titles in a grab loop <b>1</b>", h)          # review 7 (16)
-        self.assertIn("Titles grabbed 3 or more times in the last days without an import. These are not downloads "
+        self.assertIn("Titles grabbed 3 or more times in the last 7 days without an import. These are not downloads "
                       "in the queue now, so the count at the top leaves them out.", text(h))
         self.assertIn("8 downloads:", text(h))
         self.assertIn("Queue OK (8 of 25)", text(page("/search")))
