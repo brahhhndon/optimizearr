@@ -3160,6 +3160,10 @@ def fix_group_row(gid, ms, cfg=None):
     if kind == "first-tip":
         who = str(gs.get("who") or "")
         g["what"] = f"{plural(n, 'title')}: {who} is in the file, just not first"
+        # 1.1.3 (G-05): how many of them wait for the upgrade search already
+        done = sum(1 for m in ms if isinstance(m.get("marked"), list) and m["marked"][0] >= m["marked"][1])
+        if done:
+            g["detail"] = f"{done} of them already marked for replacement: waiting for the upgrade search"
         g["fix"] = LANG_NOT_FIRST_FIX.format(who=who, how=lang_server_how(cfg or {}, who))
         g["members_noun"] = "title"
     elif kind == "first-legacy":

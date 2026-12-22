@@ -3177,6 +3177,11 @@ def replace_gate(row_id, k):
             "label": "Let the upgrade search replace it…" if k == 1 else f"Let the upgrade search replace these {k}…"}
 
 
+# 1.1.3 (G-05): every file of the row carries the low label already (an earlier Let the upgrade search replace…)
+LANG_MARKED_FIX = "Marked for replacement: {it} got a low score from an earlier press. {waits}"
+LANG_MARKED_WAITS = "Waiting for the upgrade search, which looks for a new copy at its normal pace. Nothing to do here."
+LANG_MARKED_OFF = ("Waiting for the upgrade search, which is off: nothing replaces it until you turn it on (Settings → "
+                   "Schedule).")
 # V5: the two "just not first" blocks of Audio language say first how they differ
 LANG_FIRST_LEGACY_LEAD = ("Legacy-labeled files: their label scores them so high that no search replaces them "
                           "(these rows have Let the upgrade search replace…). ")

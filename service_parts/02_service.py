@@ -10683,7 +10683,7 @@ class Service:
                     continue
                 picks.append(f"--file={r['library']}:{fid}:{to}")
         if not picks:
-            raise ValueError("No rows ticked that this can fix. Tick a row with Fix the label…, then press it again.")
+            raise ValueError(left_out_refusal("remuxlabel", self._left_out("remuxlabel", ids, rows)))
         return ["repair-quality", "--page", f"--max={REMUX_LABEL_MAX}"] + picks, left, over
 
     def remuxlabel_preview(self, ids):
@@ -10696,7 +10696,7 @@ class Service:
             raise ValueError("nothing to fix: a fresh read finds none of these files as the audit saw them; press "
                              "Check again")
         return {"ids": [str(i)[:600] for i in ids][:BULK_HIDE_MAX], "rows": rows, "refused": refused,
-                "left": left, "more": over + _int(res.get("more")),
+                "left": left, "left_why": self._left_why("remuxlabel", ids) if left else [], "more": over + _int(res.get("more")),
                 "summary": [str(x) for x in res.get("summary") or []][:4]}
 
     def remuxlabel_apply(self, ids, f):
@@ -10795,8 +10795,7 @@ class Service:
                 # "--x=value": a value can never be read as an option
                 picks.append(f"--file={r['library']}:{fid}:{qid}:{video}")
         if not picks:
-            raise ValueError("No rows ticked that this can fix. Tick a row with Set to 1080p… (or 720p…), then press "
-                             "it again.")
+            raise ValueError(left_out_refusal("reslabel", self._left_out("reslabel", ids, rows)))
         return ["fix-resolution-label", "--page", f"--max={RESLABEL_MAX}"] + picks, left, over
 
     def reslabel_preview(self, ids):
@@ -10809,7 +10808,7 @@ class Service:
             raise ValueError("nothing to set: a fresh read finds none of these files as the 4K HDR check saw them; "
                              "press Check again")
         return {"ids": [str(i)[:600] for i in ids][:BULK_HIDE_MAX], "rows": rows, "refused": refused,
-                "left": left, "more": over + _int(res.get("more")),
+                "left": left, "left_why": self._left_why("reslabel", ids) if left else [], "more": over + _int(res.get("more")),
                 "summary": [str(x) for x in res.get("summary") or []][:4]}
 
     def reslabel_apply(self, ids, f):
@@ -10932,45 +10931,43 @@ class Service:
             raise ValueError("None of the files the confirm page listed can still be given the low score as listed: "
                              "nothing was changed. Press the button again for a fresh list.")
         if not picks:
-            # 1.1.2 (74): which ticked rows have no such button, and why (an "English is in the file, just not first"
-            # tip's files score like any other copy: nothing to download)
-            by = collections.OrderedDict()
-            for lib, why in self.replabel_left_why(ids):
-                by[(lib, why)] = by.get((lib, why), 0) + 1
-            said = "; ".join((f"{plural(c, 'row')} of {lib}: {why}" if lib else f"{plural(c, 'row')}: {why}")
-                             for (lib, why), c in list(by.items())[:6])
-            raise ValueError("No rows ticked that this can act on" + (f". {said}." if said else ". ")
-                             + " Tick a row with Let the upgrade search replace…, then press it again.")
+            # 1.1.2 (74), one refusal for every such button since 1.1.3 (G-04): which ticked rows, and why each
+            raise ValueError(left_out_refusal("replabel", self._left_out("replabel", ids, rows)))
         return ["relabel-replace", "--page", f"--max={REPLABEL_MAX}"] + picks, left, over
 
-    def replabel_left_why(self, ids):
-        """[(library, why)] for each pressed row Let the upgrade search replace… leaves out: a read-only or add-on
-        library's own reason (replabel_rows "why"), else that the row has no legacy-labeled file in the reports, or
-        that the row is no longer on the page"""
-        rows, out, known, tips, realow = self.replabel_rows(), [], None, None, None
+    def _left_out(self, kind, ids, rows):
+        """[(library, title, why)] for each pressed row a gate's button (FIX_GATE_KINDS) leaves out. rows: the gate's
+        own table, which decides; why: the table's own reason, else what the row says on To fix (its "refuses", the
+        same words its section's bar shows). A row's library and title come from this service's own lists, never from
+        the posted id (N2); an id that is no row says so"""
+        out, by = [], None
         for i in ids or []:
             i = str(i or "")[:600]
             r = rows.get(i)
             if r and r["ok"]:
                 continue
-            # a To fix row with no legacy file names its library from this service's own list; an id that is no row
-            # at all says so, never with a library name taken from the posted id (N2)
-            known = known if known is not None else self._fix_row_libraries()
-            tips = tips if tips is not None else self._first_tip_ids()
-            if r:
-                out.append((str(r["library"])[:100], r["why"]))
-            elif i in tips:
-                # 1.1.2 (74): a Managed library's real-group files have a button of their own (relabel-real)
-                realow = realow if realow is not None else self.realow_rows()
-                rr = realow.get(i)
-                out.append((str(known.get(i) or "")[:100],
-                            FIRST_TIP_OWN_BUTTON if rr and rr["ok"] else FIRST_TIP_NO_REPLACE))
-            elif i in known:
-                out.append((str(known[i] or "")[:100],
-                            "no legacy-labeled file in it, as the last check saw it (Check again to refresh)"))
+            if by is None:
+                try:
+                    by = {x["id"]: x for x in self.fix_items() if isinstance(x, dict) and x.get("id")}
+                except Exception:        # noqa: BLE001  an odd report: the table's reason alone
+                    by = {}
+            it = by.get(i)
+            if it:
+                why = fix_row_refuses(it, kind) or (r or {}).get("why") or ROW_GONE_WORDS
             else:
-                out.append(("", ROW_GONE_WORDS))
-        return out[:50]
+                why = (gate_refusal({"id": i}, kind, {kind: rows}) if r else ROW_GONE_WORDS)
+            out.append((str((r or it or {}).get("library") or "")[:100], str((it or {}).get("what") or "")[:200], why))
+        return out[:BULK_HIDE_MAX]
+
+    def _left_why(self, kind, ids):
+        """[(library, why)] of _left_out, for a confirm page's list"""
+        rows = {"replabel": self.replabel_rows, "realow": self.realow_rows, "remuxlabel": self.remuxlabel_rows,
+                "reslabel": self.reslabel_rows}[kind]()
+        return [(lib, why) for lib, _t, why in self._left_out(kind, ids, rows)]
+
+    def replabel_left_why(self, ids):
+        """[(library, why)] for each pressed row Let the upgrade search replace… leaves out (_left_out)"""
+        return self._left_why("replabel", ids)
 
     def replabel_preview(self, ids):
         """the confirm page's list: relabel-replace --page without --apply (reads only, writes nothing)"""
@@ -11020,31 +11017,6 @@ class Service:
             msg += (" Undo: Undo this run… on Activity log → Undo (Runs you can undo) puts the old labels back on the "
                     "files not replaced yet, after its own confirm.")
         return {"ok": bool(res.get("ok")), "message": msg[:900]}
-
-    def _first_tip_ids(self):
-        """the To fix ids of the "English is in the file, just not first" tip group and its titles (1.1.2, 74)"""
-        try:
-            items = self.fix_items()
-        except Exception:                # noqa: BLE001  the words fall back to the plain reason
-            return set()
-        out = set()
-        for i in items:
-            gs = i.get("gspec") if isinstance(i, dict) else None
-            if isinstance(gs, dict) and gs.get("kind") == "first-tip":
-                out.add(i.get("id"))
-                out.add(gs.get("id"))
-            if isinstance(i, dict) and ":first-tip:" in str(i.get("id") or ""):
-                out.add(i["id"])
-                out.update(str(m) for m in i.get("members") or [])
-        out.discard(None)
-        return out
-
-    def _fix_row_libraries(self):
-        """{To fix row id: its library} from this service's own To fix list ({} when it can't be built)"""
-        try:
-            return {i["id"]: i.get("library") for i in self.fix_items() if isinstance(i, dict) and i.get("id")}
-        except Exception:
-            return {}
 
     def search_activity(self):
         """/search's last days per library (sweep_activity), with the libraries the upgrade report lists (only those
@@ -11097,9 +11069,11 @@ class Service:
                 ents = sub_row_files(r)
                 if ents is None:
                     continue
-                files, other = [], 0
+                files, other, marked, legacy = [], 0, 0, 0
                 for fid, g, _sn in ents:
                     g = str(g or "").strip()
+                    marked += g.upper() in TOOL_LABELS
+                    legacy += g in arrtool.REPLABEL_FROM
                     if realow_group_ok(g):
                         files.append((fid, reason, g))
                     else:
@@ -11110,6 +11084,7 @@ class Service:
                     # which lists the files an earlier press relabeled last)
                     out[f"{area}:{n}:{_int(r.get('id'))}"] = {"library": n, "files": files, "ok": ok and bool(files),
                                                               "why": why, "other": other, "lib_ok": ok,
+                                                              "legacy": legacy, "all_marked": marked == len(ents),
                                                               "more": max(0, _int(r.get("files_more")))}
         # 1.1.2 (74): Audio language's "just not first" rows (the same rows and ids as To fix's, language_fix_groups):
         # each file whose first (or default) track isn't a language you want while one is in the file, with a real
@@ -11166,28 +11141,12 @@ class Service:
             raise ValueError("None of the files the confirm page listed can still be given the low score as listed: "
                              "nothing was changed. Press the button again for a fresh list.")
         if not picks:
-            raise ValueError("Nothing here this button can act on (no file with a real release group, or a library "
-                             "this page doesn't change). Check again to refresh the list.")
+            raise ValueError(left_out_refusal("realow", self._left_out("realow", ids, rows)))
         return ["relabel-real", "--page", f"--max={REALLOW_MAX}"] + picks, left, over
 
     def realow_left_why(self, ids):
-        """[(library, why)] for each pressed row the button leaves out"""
-        rows, out, known = self.realow_rows(), [], None
-        for i in ids or []:
-            i = str(i or "")[:600]
-            r = rows.get(i)
-            if r and r["ok"]:
-                continue
-            # a To fix row this button doesn't act on names its library from this service's own list; an id that is
-            # no row at all says so, never with a library name taken from the posted id (N2)
-            if not r:
-                known = known if known is not None else self._fix_row_libraries()
-            lib = r["library"] if r else (known.get(i) or "")
-            why = r["why"] if r and r["why"] else (
-                "no file with a real release group in it (a legacy label has its own button on Audio language)"
-                if r or i in known else ROW_GONE_WORDS)
-            out.append((str(lib)[:100], why))
-        return out[:50]
+        """[(library, why)] for each pressed row the button leaves out (_left_out)"""
+        return self._left_why("realow", ids)
 
     def realow_preview(self, ids):
         """the confirm page's list: relabel-real --page without --apply (reads only, writes nothing)"""
@@ -13618,7 +13577,8 @@ class Service:
                     kw["gspec"] = {"id": "language:-:" + f"first-tip:{who}"[:80], "kind": "first-tip", "who": who}
         for _, kw in sorted(lang_rows, key=lambda x: x[0]):
             ref = kw.pop("ref", None)
-            extra_ = {k_: kw.pop(k_) for k_ in ("was", "gspec", "replabel_n", "realow_n") if k_ in kw}
+            extra_ = {k_: kw.pop(k_) for k_ in ("was", "gspec", "replabel_n", "realow_n", "lkind", "marked")
+                      if k_ in kw}
             add(**kw)
             items[-1].update({k_: v_ for k_, v_ in extra_.items() if v_})
             if ref:
@@ -13989,6 +13949,11 @@ class Service:
                 if report_at[src] and imports[ref] > report_at[src]:
                     it["resolved"] = iso(imports[ref])
         self._fold_dubbed_into_language(items)
+        # 1.1.3 (G-01): why each row takes no such bar button ("" when it takes it), from the tables the presses use
+        tables = {"replabel": audio_relabel, "realow": audio_realow, "remuxlabel": remuxl, "reslabel": reslabel}
+        for it in items:
+            if it["area"] in FIX_AREA_GATES:
+                it["refuses"] = {k: gate_refusal(it, k, tables) for k in FIX_AREA_GATES[it["area"]]}
         items = fix_group_rows(items, self.cfg, lambda it: self._fix_row_state(it, now, seen_))
         for it in items:
             it["gkey"] = fix_group_key(it)
@@ -14166,6 +14131,10 @@ class Service:
         return [dict(base, season=str(x), label="Interactive Search: Specials" if x == 0 else
                      f"Interactive Search season {x}") for x in seasons]
 
+    def sweep_job_on(self):
+        """is the upgrade search turned on in the schedule"""
+        return self.job_spec("sweep").get("enabled") is True
+
     def import_languages(self):
         """the languages the import check wants (import_check.languages), English when none is set"""
         v = ((self.cfg or {}).get("import_check") or {}).get("languages")
@@ -14185,6 +14154,8 @@ class Service:
         seas = sorted({x.get("season") for x, _, _, _ in grp if isinstance(x.get("season"), int)})
         name = _title(r)
         ident, gate = language_row_ident(key, kind, grp, has_missing), None
+        # 1.1.3 (G-05): its files that already carry the low label (an earlier Let the upgrade search replace…)
+        marked = sum(1 for x, _, _, _ in grp if str(x.get("group") or "").strip().upper() in TOOL_LABELS)
         if kind == "tag":
             acts = [{"do": "refresh", "instance": n, "item": str(item), "title": name[:200], "label": "Rescan files"}] \
                 if self._act_ok(n) and item > 0 else []
@@ -14208,6 +14179,9 @@ class Service:
                     "radarr": "movie", "sonarr": "show"}.get(app, "movie or show"))
             fix = drop_applied_first(fix, self._plan_waits())
             gate = replace_gate(f"language:{n}:{ident}", len(al["files"]))
+        elif marked == len(grp) and kind != "tag":
+            fix = LANG_MARKED_FIX.format(it="its file" if marked == 1 else "its files",
+                                         waits=LANG_MARKED_WAITS if self.sweep_job_on() else LANG_MARKED_OFF)
         elif kind == "first":
             fix = LANG_FIRST_PLAIN_LEAD + fix       # V5: says how it differs from the legacy block's
         rw = (realow or {}).get(f"language:{n}:{ident}") if kind == "first" and not gate else None
@@ -14233,7 +14207,8 @@ class Service:
             x, ws, fid, _ = grp[0]
             return dict(area="language", lib=n, ident=ident, what=name, detail="; ".join(ws), fix=fix, link=link,
                         acts=acts, gate=gate, why=[f"File: {x.get('file')}"] if x.get("file") else None, ref=ref,
-                        filed=filed, was=was, replabel_n=files_n, realow_n=realow_n)
+                        filed=filed, was=was, replabel_n=files_n, realow_n=realow_n, lkind=kind,
+                        marked=[marked, 1] if marked else None)
         notes = list(dict.fromkeys(w for _, ws, _, _ in grp for w in ws))
         files = [str(x.get("file") or "") for x, _, _, _ in grp if x.get("file")]
         # 1.1.1: "9 files" beside "replace these 8…": the row says why the counts differ (a why line, so the advice
@@ -14241,8 +14216,13 @@ class Service:
         why_ = [f"Let the upgrade search replace… takes {files_n} of these {len(grp)} files and leaves the other "
                 f"{len(grp) - files_n} as {'it is' if len(grp) - files_n == 1 else 'they are'}: its confirm page "
                 "says why."] if gate and 0 < files_n < len(grp) else None
+        if 0 < marked < len(grp):
+            why_ = (why_ or []) + [f"{marked} of these {len(grp)} files {'is' if marked == 1 else 'are'} already "
+                                   "marked for replacement and wait for the upgrade search."
+                                   .replace("is already marked for replacement and wait ",
+                                            "is already marked for replacement and waits ")]
         return dict(area="language", lib=n, ident=ident, gate=gate, filed=filed, was=was, replabel_n=files_n, why=why_,
-                    realow_n=realow_n,
+                    realow_n=realow_n, lkind=kind, marked=[marked, len(grp)] if marked else None,
                     what=f"{title_words(r.get('title'), None if seas else r.get('year'))} · {len(grp)} "
                          f"{'episodes' if seas else 'files'}" + (f" ({season_list_words(seas)})" if seas else ""),
                     detail="; ".join(notes[:3]) + (f"; +{len(notes) - 3} more" if len(notes) > 3 else ""),
@@ -15198,19 +15178,22 @@ class Service:
         self.save()
         return new
 
-    def fix_overlay_picks(self, ids):
-        """To fix rows ticked for Stage selected, by their To fix id -> each row's "library|arr id" from this service's
-        own To fix list (never from the request); a row that takes no Keep or Efficient is left out"""
+    def fix_overlay_picks(self, ids, variant):
+        """To fix rows ticked for Stage selected: <variant>, by their To fix id -> (each row's "library|arr id" from
+        this service's own To fix list, never from the request; [(library, title, why)] for each row left out)"""
         ids = list(dict.fromkeys(str(i) for i in ids if i))[:BULK_HIDE_MAX]
         if not ids:
-            return []
+            return [], []
         by = {i.get("id"): i for i in self.fix_items() if isinstance(i, dict)}
-        out = []
+        ov, libs, out, left = self.safe_overlay_choices(), self.libs(), [], []
         for i in ids:
-            o = (by.get(i) or {}).get("overlay")
-            if isinstance(o, dict) and o.get("instance") and re.match(r"^[1-9]\d{0,8}\Z", str(o.get("item"))):
-                out.append(f"{o['instance']}|{int(o['item'])}")
-        return out
+            row = by.get(i)
+            why = fix_row_refuses(row, "stage:" + str(variant), ov, libs) if row else ROW_GONE_WORDS
+            if why:
+                left.append((str((row or {}).get("library") or "")[:100], str((row or {}).get("what") or "")[:200], why))
+            else:
+                out.append(f"{row['overlay']['instance']}|{int(row['overlay']['item'])}")
+        return out, left
 
     def fix_group_members(self, ids):
         """the To fix row ids a press names, with each group row's id (fix_group_rows) replaced by its members' ids
@@ -15287,13 +15270,7 @@ class Service:
             title = str(row.get("what") or "")[:200]
             fs = fix_row_bulk_fs(row, kind)
             if not fs:
-                loop_ = row.get("area") == "loops" and spec["verb"] == "Search" and \
-                    loop_row_kind(row) == "loop"
-                left.append((title, "a back-and-forth loop: a plain search would grab the same copies again, so it "
-                                    "has Interactive Search only (on its row)" if loop_ else
-                             "this row has no " + spec["verb"] + " button" +
-                             (" (hidden rows and Broken now rows are left out)" if row.get("ignored") or
-                              row.get("area") == "problem" else "")))
+                left.append((title, fix_row_refuses(row, kind)))
                 continue
             for f in fs:
                 k = fix_bulk_key(f)

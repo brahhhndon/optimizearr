@@ -1055,7 +1055,12 @@ fixes, Stop skipping and the Apps fix buttons.
 Each To fix section has one bulk bar (`bulk_bar`: the form its tick boxes belong to, sticky while a row is ticked, "N
 ticked" counted by CSS, Select all N in this section and Select these N). Beside Hide selected and Stage
 selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at least one row of the section offers
-(`FIX_BULK_BUTTONS`: one line a list). Each is the bulk form of a single command above, and nothing else:
+(`FIX_BULK_BUTTONS`: one line a list). Which rows a button takes, and why not, has one answer (1.1.3,
+`fix_row_refuses`; for the buttons with a gate of their own it comes from that gate's own table): the tick boxes carry
+it (`data-no`), so with script a button none of the ticked rows takes is off with its reason and one some of them take
+says "2 of the 5 ticked"; without script the bar prints the counts. It opens nothing: the press looks each row up
+again and is refused with each row's reason when it takes none. Each button is the bulk form of a single command
+above, and nothing else:
 
 | Button | The single command | Cap a press (`arrtool.BULK_ACT_MAX`) | Undo |
 |---|---|---|---|

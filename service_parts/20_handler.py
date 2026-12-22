@@ -3136,8 +3136,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         FIX_BULK_NONE))})
                 p = svc.fix_bulk_plan(kind, ids)
                 if not p["cmds"]:
-                    raise ValueError("nothing to send: " + ("; ".join(
-                        (f"{t}: {w}" if t else w) for t, w in p["left"][:3]) or "no ticked row offers it"))
+                    raise ValueError("nothing to send: " + (left_out_words([("", t, w) for t, w in p["left"]])
+                                                            or "no ticked row offers it"))
                 if not html_:
                     return self._send(200, json.dumps({"ok": True, "commands": [
                         dict(f_, row=r) for r, _t, _l, f_ in p["cmds"]], "left": p["left"], "over": p["over"]}),
@@ -4860,9 +4860,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 f = dict(got)
                 if f.get("back") in BULK_BACKS or STYLES_BACK_RX.match(str(f.get("back") or "")):
                     dest = f["back"]
-                n, skipped = svc.stage_bulk(f.get("variant", ""), [v for k, v in got if k == "sel"]
-                                            + svc.fix_overlay_picks([v for k, v in got if k == "id"]),
-                                            keep_guard=f.get("from_rule") == "1")
+                picks, left = svc.fix_overlay_picks([v for k, v in got if k == "id"], f.get("variant", ""))
+                picks = [v for k, v in got if k == "sel"] + picks
+                if left and not picks:
+                    # 1.1.3 (G-02): rows were ticked, none can be staged like this: which, and why
+                    raise ValueError(f"nothing staged: {left_out_words(left)}.")
+                n, skipped = svc.stage_bulk(f.get("variant", ""), picks, keep_guard=f.get("from_rule") == "1")
                 lib_ = re.match(r"^/styles\?lib=([A-Za-z0-9_.-]{1,100})", str(f.get("back") or ""))
                 if lib_ and STYLES_BACK_RX.match(str(f.get("back") or "")):
                     # 1.1.2 (R08-7): Titles by style says the move and the library
@@ -4873,7 +4876,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     msg = (f"Staged {plural(n, 'title')} as {variant_words(f.get('variant'))} on Changes: plan and "
                            "Apply to make it real.")
-                msg += (f" Skipped {len(skipped)}: " + "; ".join(skipped[:3]) if skipped else "")
+                msg += (f" Skipped {len(skipped)}: " + "; ".join(skipped[:3]) + "." if skipped else "")
+                msg += (f" Left out: {left_out_words(left)}." if left else "")
                 fixkey = "changes_review"
                 f = {}
             elif path == "/changes/profile":

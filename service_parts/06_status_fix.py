@@ -1011,19 +1011,19 @@ BULK_HIDE_DAYS = ("30", "forever")  # the bar's Hide selected for 30 days / for 
 BULK_HIDE_FORM_MAX = 96 * 1024   # bytes: up to BULK_HIDE_MAX row ids (each at most 400 characters)
 
 
-def hide_cb(item_id, checked=False, title=None, stage=False, fid="bhide"):
+def hide_cb(item_id, checked=False, title=None, stage=False, fid="bhide", no=""):
     """a To fix row's one tick box (its section's form fid, at the end of the section), named after its row for a
     screen reader: for Hide selected, and for Stage selected too when stage (the page finds the row's title from its
-    id)"""
+    id). no: the bar's buttons this row takes nothing from (BarTakes.box)"""
     what = "Hide or Stage selected" if stage else "Hide selected"
     name = f" aria-label='Select {_e(str(title)[:120])} for {what}'" if title else ""
     return (f"<label class='mut pick' title='Select for {what}'><input type=checkbox form={_e(fid)} name=id "
-            f"value='{_e(item_id)}' class=bsel{name}{' checked' if checked else ''}><span class=sr>Select</span>"
+            f"value='{_e(item_id)}' class=bsel{name}{no}{' checked' if checked else ''}><span class=sr>Select</span>"
             "</label> ")
 
 
 def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="bhide", area=None, extra="",
-              caps=(), stage_note=True, n=0, only=None, part=False):
+              caps=(), stage_note=True, n=0, only=None, part=False, takes=None):
     """one To fix section's bar, the form its tick boxes belong to: Hide selected (this service's own state, like
     Hide) and, where a ticked library takes them, Stage selected as Keep / Efficient (the pending overlay.json, as on
     Upgrades). The POST shape is the same as ever (the ticked ids); a press sends only this section's ticks. caps:
@@ -1031,7 +1031,8 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
     changes nothing until Apply (off on the Suggestions tab, whose top line says it already: review 4, B10). n: how
     many rows of the section have a tick box here (review 4, B1: "Select all N in this section" counts what it
     ticks, as a group's "Select these N" does). part: the section shows only some of its rows here (a page of them,
-    or a tab's first few): "Select all N on this page", never a whole section's word for a part of it (R2 S05-10)"""
+    or a tab's first few): "Select all N on this page", never a whole section's word for a part of it (R2 S05-10). takes: the section's
+    BarTakes, once every tick box was asked (which rows each button takes)"""
     vs = stage_variants(ov, stageable, only)
     stage = "".join(stage_button(v, BULK_POST) for v in vs)
     sep = "&" if "?" in sel_url.split("#")[0] else "?"
@@ -1058,13 +1059,15 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
             + ("Staging changes nothing in Radarr and Sonarr until you Apply on Changes. " if vs and stage_note else "")
             + "</span>"
             + bulk_caps_line(([("to hide", BULK_HIDE_MAX)] if hide else []) + ([("to stage", BULK_MAX)] if vs else [])
-                             + list(caps or ())) + f"<span class=bsall>{sel}</span>")
+                             + list(caps or ())) + (takes.line(vs) if takes else "")
+            + f"<span class=bsall>{sel}</span>")
     if not hide30:
         # no Hide here: the first Stage button is the one on the phone's line
         first, _sp, rest = stage.partition("</button> ")
         hide30, stage = (first + "</button> ", rest) if _sp else ("", stage)
         hide30 = hide30.replace("<button", "<button class=bfirst", 1)
-    return bulk_bar(fid, BULK_HIDE_POST, back, [hide30], note, more=[hides, stage, extra])
+    return bulk_bar(fid, BULK_HIDE_POST, back, [hide30], note, more=[hides, stage, extra],
+                    attrs=takes.attrs() if takes else "")
 
 
 # R05-17: a section whose rows a new import brings back (Replaced with worse, back and forth: _tie_hide) says so on its
@@ -1088,7 +1091,7 @@ def stage_button(v, formaction=None):
     """a bulk bar's Stage selected: Keep this copy / Efficient, its cap in its tip"""
     fa = f" formaction='{formaction}'" if formaction else ""
     return (f"<button{fa} name=variant value='{_e(v)}' title='At most {BULK_MAX} titles a press; nothing changes in Radarr "
-            f"or Sonarr until you plan and Apply on Changes'>Stage selected: {_e(variant_words(v))}</button> ")
+            f"or Sonarr until you plan and Apply on Changes' data-kind='{_e('stage:' + str(v).replace(' ', '%20'))}'>Stage selected: {_e(variant_words(v))}</button> ")
 
 
 def bulk_caps_line(caps):
@@ -1107,16 +1110,17 @@ def bulk_caps_line(caps):
     return f"<span class='mut caps'>Per press, at most: {_e(' · '.join(parts))}</span>" if parts else ""
 
 
-def bulk_bar(fid, action, back, buttons, note="", lead="Selected in this section:", stick=True, more=None):
+def bulk_bar(fid, action, back, buttons, note="", lead="Selected in this section:", stick=True, more=None,
+             attrs=""):
     """the one bulk bar (1.0.9 item 15): the form a list's tick boxes belong to (their form=fid; no script, no nested
     forms), sticky at the window's foot while its section is on screen and a row is ticked, "N ticked:" counted by
     CSS (a counter over the section's ticked boxes), the list's buttons (each its own formaction and cap), then the
     note (the caps, Select all in this section). A list adds a bulk action by adding one button to its list.
     more (1.1.2, R22-01): the bar's other buttons; on a phone they, the note and the caps line sit behind "More
     actions" (a switch and its label, no script, like the filter's fold), so the ticked bar is one line there. On a
-    wide screen they show in place, in the same order as before"""
+    wide screen they show in place, in the same order as before. attrs: more attributes of the form, already escaped"""
     head = (f"<form id={_e(fid)} class='bulk inline{' stick' if stick else ''}{' bmbar' if more is not None else ''}' "
-            f"method=post action='{_e(action)}'><input type=hidden name=back value='{_e(back)}'><span class=tkn></span>"
+            f"method=post action='{_e(action)}'{attrs}><input type=hidden name=back value='{_e(back)}'><span class=tkn></span>"
             f"<span class='mut tksel'>{_e(lead)}</span> " + "".join(b for b in buttons if b))
     if more is None:
         return head + note + "</form>"
@@ -2149,8 +2153,7 @@ def render_remuxlabel_confirm(p):
             + (f"<p class=mut>{_int(p['more'])} more are not listed here: press again for them after this.</p>"
                if p.get("more") else "")
             + (f"<p><b>Left as they are:</b></p><ul>{rtr}</ul>" if rtr else "")
-            + (f"<p class=mut>{plural(_int(p['left']), 'ticked row')} can't be fixed here (a library that doesn't "
-               "take it, or an older audit).</p>" if _int(p.get("left")) else ""))
+            + left_out_html(p.get("left"), p.get("left_why"), "can't be fixed here"))
     inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or [])
     return render_confirm(
         "Fix the label", body, REMUX_POST, {}, f"Fix the label of {plural(n, 'file')}" if n else None,
@@ -2193,8 +2196,7 @@ def render_reslabel_confirm(p):
             + (f"<p class=mut>{_int(p['more'])} more are not listed here: press again for them after this.</p>"
                if p.get("more") else "")
             + (f"<p><b>Left as they are:</b></p><ul>{rtr}</ul>" if rtr else "")
-            + (f"<p class=mut>{plural(_int(p['left']), 'ticked row')} can't be set here (not a 2160p label on a "
-               "smaller video, or a library that doesn't take it).</p>" if _int(p.get("left")) else ""))
+            + left_out_html(p.get("left"), p.get("left_why"), "can't be set here"))
     inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or [])
     return render_confirm(
         "Set the quality label", body, RESLABEL_POST, {}, f"Set the label of {plural(n, 'file')}" if n else None,
@@ -2302,19 +2304,10 @@ def replabel_left_html(p):
     k = _int(p.get("left"))
     if not k:
         return ""
-    whys = [w for w in p.get("left_why") or [] if isinstance(w, (list, tuple)) and len(w) == 2]
-    if not whys:
+    if not p.get("left_why"):
         return (f"<p class=mut>{plural(k, 'ticked row')} can't be given the low score here (no legacy-labeled file, "
                 "or a library this page doesn't change).</p>")
-    by = collections.OrderedDict()
-    for lib, why in whys:
-        by.setdefault((str(lib), str(why)), 0)
-        by[(str(lib), str(why))] += 1
-    return (f"<p class=mut>{plural(k, 'ticked row')} can't be given the low score here:</p><ul class=mut>"
-            + "".join((f"<li>{plural(c, 'row')} of <b>{_e(lib)}</b>: {_e(why)}</li>" if lib else
-                       f"<li>{plural(c, 'row')}: {_e(why)}</li>")
-                      for (lib, why), c in list(by.items())[:10])
-            + "</ul>")
+    return left_out_html(k, p["left_why"], "can't be given the low score here")
 
 
 def render_replabel_confirm(p):
@@ -3692,7 +3685,7 @@ def remuxlabel_bulk_button(items):
     if not PAGE_AUTH_FN():
         return f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Fix the ticked labels…</button> "
     return (f"<button formaction='{REMUX_POST}' title='Sets the quality of the ticked files Radarr/Sonarr holds as Remux "
-            f"and renames them; lists them and asks first (at most {REMUX_LABEL_MAX} files a press)'>Fix the ticked "
+            f"and renames them; lists them and asks first (at most {REMUX_LABEL_MAX} files a press)' data-kind=remuxlabel>Fix the ticked "
             "labels…</button> ")
 
 
@@ -3707,7 +3700,7 @@ def reslabel_bulk_button(items, whole=True):
         if not PAGE_AUTH_FN():
             return f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Set the ticked to their real size…</button> "
         return (f"<button formaction='{RESLABEL_POST}' title='Sets the quality label of the ticked files labeled 2160p "
-                f"whose video is smaller; lists them and asks first (at most {RESLABEL_MAX} files a press)'>Set the "
+                f"whose video is smaller; lists them and asks first (at most {RESLABEL_MAX} files a press)' data-kind=reslabel>Set the "
                 "ticked to their real size…</button> ")
     by = collections.Counter()
     rows_by = collections.Counter()
@@ -3724,7 +3717,7 @@ def reslabel_bulk_button(items, whole=True):
                 + "".join(f"<button class=whole disabled title='{_e(NOPASS_TIP_ONE)}'>Set all {n} to {r}p…</button> "
                           for r, n in alls))
     return (f"<button formaction='{RESLABEL_POST}' title='Sets the quality label of the ticked files labeled 2160p "
-            f"whose video is smaller; lists them and asks first (at most {RESLABEL_MAX} files a press)'>Set the "
+            f"whose video is smaller; lists them and asks first (at most {RESLABEL_MAX} files a press)' data-kind=reslabel>Set the "
             "ticked to their real size…</button> "
             + "".join(f"<button class=whole formaction='{RESLABEL_POST}' name=all value={r} title='Every file of this list whose "
                       f"video is {r}p; lists them and asks first (at most {RESLABEL_MAX} a press)'>Set all {n} to "
@@ -3754,7 +3747,8 @@ def replabel_bulk_button(items):
     if not PAGE_AUTH_FN():
         return f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Let the upgrade search replace the ticked…</button> "
     return (f"<button formaction='{REPLABEL_POST}' title='Gives the ticked legacy-labeled files a low score, so the "
-            f"upgrade search replaces them; lists them and asks first (at most {REPLABEL_MAX} files a press)'>Let the "
+            f"upgrade search replaces them; lists them and asks first (at most {REPLABEL_MAX} files a press)' "
+            "data-kind=replabel>Let the "
             "upgrade search replace the ticked…</button> ")
 
 
@@ -3779,7 +3773,7 @@ def realow_bulk_button(items):
     if not PAGE_AUTH_FN():
         return f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>{_e(label)}</button> "
     return (f"<button formaction='{REALLOW_POST}' title='Gives the files of the ticked rows a low score, so the upgrade "
-            f"search replaces them; lists them and asks first (at most {REALLOW_MAX} files a press)'>{_e(label)}"
+            f"search replaces them; lists them and asks first (at most {REALLOW_MAX} files a press)' data-kind=realow>{_e(label)}"
             "</button> ")
 
 
@@ -3957,7 +3951,7 @@ def fix_bulk_act_buttons(items):
         if not PAGE_AUTH_FN():
             out.append(f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>{_e(spec['button'])}</button> ")
             continue
-        out.append(f"<button formaction='{FIX_BULK_ACT_POST}' name=kind value='{_e(kind)}' title='{_e(tip)}'>"
+        out.append(f"<button formaction='{FIX_BULK_ACT_POST}' name=kind value='{_e(kind)}' title='{_e(tip)}' data-kind='{_e(kind)}'>"
                    f"{_e(spec['button'])}</button> ")
     return "".join(out)
 
@@ -3993,6 +3987,205 @@ def fix_bulk_caps(area, rows):
     shows"""
     return [c for areas, fn, caps in FIX_BULK_BUTTONS if areas is None or area in areas if fn(rows)
             for c in caps(rows)]
+
+
+# ---- 1.1.3 (G-01): what a row's button, its section's bar and the server's press accept, from one place -------------
+# the bar buttons that act through a gate of their own: the kind -> its POST. Service.fix_items asks each gate's own
+# table (replabel_rows, realow_rows, remuxlabel_rows, reslabel_rows) and keeps the answer on the row ("refuses")
+FIX_GATE_KINDS = collections.OrderedDict((("replabel", REPLABEL_POST), ("realow", REALLOW_POST),
+                                          ("remuxlabel", REMUX_POST), ("reslabel", RESLABEL_POST)))
+FIX_AREA_GATES = {"language": ("replabel", "realow"), "size": ("replabel",), "dubbed": ("realow",),
+                  "subs": ("realow",), "mislabeled-remux": ("remuxlabel",), "hdr": ("reslabel",)}
+# the buttons' words in "Tick a row with …" and the count line
+FIX_GATE_WORDS = {"replabel": ("Let the upgrade search replace…", "to replace"),
+                  "realow": ("Let the upgrade search find or replace…", "for another copy"),
+                  "remuxlabel": ("Fix the label…", "to fix"), "reslabel": ("Set to 1080p… (or 720p…)", "to set")}
+MARKED_WHY = "already marked for replacement: it waits for the upgrade search"
+NO_BUTTON = "this row has no "          # a reason that says no more than that (the bar joins those in one line)
+
+
+def gate_refusal(it, kind, tables):
+    """why a To fix row takes no `kind` button (FIX_GATE_KINDS), "" when it takes it: the answer of the gate's own
+    table (tables: {kind: its *_rows()}), and where the table has no such row, why, from the row's own facts"""
+    t = (tables.get(kind) or {}).get(it.get("id"))
+    if t and t.get("ok"):
+        return ""
+    if t and t.get("why") and t.get("lib_ok") is not True:
+        return str(t["why"])
+    area, m = it.get("area"), it.get("marked")
+    if (isinstance(m, (list, tuple)) and len(m) == 2 and 0 < _int(m[1]) <= _int(m[0])) or (t and t.get("all_marked")):
+        return MARKED_WHY
+    lkind = it.get("lkind")
+
+    def takes(k):
+        return bool(((tables.get(k) or {}).get(it.get("id")) or {}).get("ok"))
+    if kind == "replabel":
+        if area == "size":
+            return "it has a real release group, not a legacy label: its button is Replace file… on the row"
+        if lkind == "tag":
+            return "only its language label is wrong, not its sound: fix the label, then Rescan files"
+        if lkind == "first":
+            return FIRST_TIP_OWN_BUTTON if takes("realow") else FIRST_TIP_NO_REPLACE
+        return ("no legacy-labeled file in it, as the last check saw it, so a plain search can replace it: use Search "
+                "on the row")
+    if kind == "realow":
+        if lkind == "tag":
+            return "only its language label is wrong, not its sound: fix the label, then Rescan files"
+        if lkind == "missing":
+            return "no track in a language you want, so there is nothing to put first: use its own button on the row"
+        if lkind == "first":
+            return ("a legacy label: Let the upgrade search replace the ticked… is its button" if takes("replabel")
+                    else "no file with a real release group in it: use Interactive Search on the title page"
+                    if (it.get("gspec") or {}).get("who") else
+                    "the track that isn't first is its original language, not one you asked for: pick it in the player")
+        if t:
+            return ("no file with a real release group in it: use Interactive Search on the row" +
+                    (" (a legacy label has its own button on Audio language)" if t.get("legacy") else ""))
+        if area == "subs" and not it.get("acts"):
+            return "it is about Bazarr, not about a title's file"
+        return ("the subtitle check that listed it named no files (it ran on an older version, or doesn't know the "
+                "original language): press Check again")
+    if kind == "remuxlabel":
+        return "the audit that found it gave no file id: press Check again first"
+    return "its finding isn't a wrong 2160p label, so there is no size to set: open the title"
+
+
+def fix_row_refuses(i, kind, ov=None, libs=None):
+    """why one To fix row takes nothing from a bar button, "" when it takes it. The one answer the row's tick box, the
+    bar and the press on the server share (1.1.3, G-01). kind: a FIX_BULK_ACTS kind, a FIX_GATE_KINDS kind, or
+    "stage:<Keep, Efficient or a style>" (ov: overlay_choices). A group row is asked through its titles
+    (fix_rows_refuse)"""
+    if kind.startswith("stage:"):
+        return stage_refusal(i, kind[6:], ov, libs)
+    if kind in FIX_GATE_KINDS:
+        r = i.get("refuses")
+        if isinstance(r, dict) and kind in r:
+            return str(r[kind] or "")
+        g = i.get("gate")
+        return "" if isinstance(g, dict) and g.get("action") == FIX_GATE_KINDS[kind] else \
+            f"{NO_BUTTON}{FIX_GATE_WORDS[kind][0]} button"
+    if fix_row_bulk_fs(i, kind):
+        return ""
+    verb = (FIX_BULK_ACTS.get(kind) or {}).get("verb") or "such"
+    if i.get("ignored") or i.get("area") == "problem":
+        return f"{NO_BUTTON}{verb} button (hidden rows and Broken now rows are left out)"
+    if i.get("area") == "loops" and kind == "search" and loop_row_kind(i) == "loop":
+        return ("a back-and-forth loop: a plain search would grab the same copies again, so it has Interactive Search "
+                "only (on its row)")
+    if kind == "search" and i.get("lkind") == "first":
+        return "a language you want is already in the file, just not first: nothing to search for"
+    if kind == "snooze" and isinstance(i.get("snooze"), dict) and i["snooze"].get("snoozed"):
+        return "the upgrade search skips it already"
+    if kind == "sweep-allow" and any(isinstance(a, dict) and a.get("do") == "sweep-allow" for a in i.get("acts") or ()):
+        return "the last look at the upgrade search didn't read its files: use Allow an upgrade… on the row"
+    return f"{NO_BUTTON}{verb} button"
+
+
+def stage_refusal(i, v, ov, libs=None):
+    """why a To fix row can't be staged as v, "" when it can: it names one title, its library takes v
+    (overlay_choices), and v is what the row suggests where it suggests one"""
+    o = i.get("overlay")
+    words = variant_words(v)
+    if not isinstance(o, dict) or not o.get("instance") or not re.match(r"^[1-9]\d{0,8}\Z", str(o.get("item"))):
+        return (f"no {words} suggestion (a guard holds it for another reason): use Allow upgrades…, or open the title"
+                if i.get("area") == "held" else f"{NO_BUTTON}Stage button")
+    n = str(o["instance"])
+    if v not in ((ov or {}).get(n) or ()):
+        u = variant_unavailable(n, v, libs, ov)
+        return (u[3] if u else f"{n} has no {words}")
+    only = o.get("only")
+    only = (only,) if isinstance(only, str) else tuple(only or ())
+    if only and v not in only:
+        return f"only {' or '.join(variant_words(x) for x in only)} is suggested for it: open the title to pick {words}"
+    return ""
+
+
+def fix_rows_refuse(rows, kind, ov=None, libs=None):
+    """fix_row_refuses for a group row's titles (or [the one row]): "" when any of them takes it, else the reason most
+    of them give"""
+    whys = [fix_row_refuses(r, kind, ov, libs) for r in rows]
+    if not whys or "" in whys:
+        return "" if whys else f"{NO_BUTTON}such button"
+    return collections.Counter(whys).most_common(1)[0][0]
+
+
+def left_out_words(left, rows_max=6):
+    """the rows a press leaves out, in words, each reason once with its rows: "2 rows of radarr (Alien, Heat): why".
+    left: [(library, title, why)]. Every reason is said (up to rows_max of them, the rest counted)"""
+    by = collections.OrderedDict()
+    for lib, title, why in left or ():
+        by.setdefault((str(lib or ""), str(why)), []).append(str(title or ""))
+    out = []
+    for (lib, why), ts in list(by.items())[:rows_max]:
+        names = [t[:80] for t in dict.fromkeys(ts) if t]
+        said = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+        out.append(plural(len(ts), "row") + (f" of {lib}" if lib else "") + (f" ({said})" if said else "")
+                   + f": {why.rstrip('.')}")
+    more = len(by) - rows_max
+    return "; ".join(out) + (f"; and {plural(more, 'other reason')}" if more > 0 else "")
+
+
+def left_out_refusal(kind, left):
+    """the one refusal of a gate's bulk press with nothing to act on: which ticked rows, and why each"""
+    said = left_out_words(left)
+    return ("No rows ticked that this can act on. " + (said + ". " if said else "")
+            + f"Tick a row with {FIX_GATE_WORDS[kind][0]}, then press it again.")
+
+
+def left_out_html(k, whys, lead):
+    """a confirm page's list of the ticked rows it leaves out, each reason with its count (whys: [(library, why)])"""
+    by = collections.Counter((str(w[0]), str(w[1])) for w in whys or () if isinstance(w, (list, tuple)) and len(w) == 2)
+    if not _int(k):
+        return ""
+    if not by:
+        return f"<p class=mut>{plural(k, 'ticked row')} {lead}.</p>"
+    return (f"<p class=mut>{plural(k, 'ticked row')} {lead}:</p><ul class=mut>" + "".join(
+        f"<li>{plural(c, 'row')}{f' of <b>{_e(lib)}</b>' if lib else ''}: {_e(why)}</li>"
+        for (lib, why), c in list(by.items())[:10]) + "</ul>")
+
+
+class BarTakes:
+    """one To fix section's bar: which of its buttons each ticked row takes (fix_row_refuses). rows: the rows with a
+    tick box in the bar's section. The tick boxes carry what they refuse (box), the bar the reasons (attrs) and, for a
+    page without script, how many rows each button takes (line)"""
+
+    def __init__(self, area, rows, ov=None, libs=None, only=None, stage=True):
+        self.ov, self.libs, self.whys = ov, libs, [""]
+        vs = stage_variants(ov, {str(i["overlay"].get("instance")) for i in rows if isinstance(i.get("overlay"), dict)},
+                            only) if stage and ov else []
+        self.kinds = ["stage:" + v for v in vs] + [k for k in FIX_AREA_GATES.get(area, ()) if any(
+            isinstance(i.get("gate"), dict) and i["gate"].get("action") == FIX_GATE_KINDS[k] for i in rows)] + \
+            fix_bulk_act_kinds(rows)
+        self.takes, self.n = collections.Counter(), 0
+
+    def box(self, i, members=()):
+        """a row's data-no for its tick box: " data-no='search:0 stage:Keep:2'", "" when it takes every button"""
+        self.n += 1
+        no = []
+        for k in self.kinds:
+            why = fix_rows_refuse([i] if k.startswith("stage:") or not members else members, k, self.ov, self.libs)
+            if not why:
+                self.takes[k] += 1
+                continue
+            why = "" if why.startswith(NO_BUTTON) else why
+            if why not in self.whys:
+                self.whys.append(why)
+            no.append(f"{k.replace(' ', '%20')}:{self.whys.index(why)}")
+        return f" data-no='{_e(' '.join(no))}'" if no else ""
+
+    def attrs(self):
+        return f" data-whys='{_e(json.dumps(self.whys, ensure_ascii=False))}'" if len(self.whys) > 1 or any(
+            self.takes[k] < self.n for k in self.kinds) else ""
+
+    def line(self, staged=()):
+        """"Of these 111 rows: 2 to search · 34 to replace": the buttons that don't take every row here. staged: the
+        styles the bar has a Stage button for"""
+        def words(k):
+            return (f"for {variant_words(k[6:])}" if k.startswith("stage:") else FIX_GATE_WORDS[k][1]
+                    if k in FIX_GATE_WORDS else "to " + FIX_BULK_ACTS[k]["cap"])
+        some = [f"{self.takes[k]:,} {words(k)}" for k in self.kinds if self.takes[k] < self.n and
+                (not k.startswith("stage:") or k[6:] in staged)]
+        return f"<span class='mut caps btk'>Of these {plural(self.n, 'row')}: {_e(' · '.join(some))}</span>" if some else ""
 
 
 def fix_bulk_what(f):
@@ -5487,6 +5680,10 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         stageable = set()                # libraries of this section's rows with a Stage-as tick box
         hideable = False                 # a row of this section with a "Hide selected" tick box
         ticks_n = 0                      # rows of this section with a tick box (its bar's "Select all N")
+        # the rows with a tick box: a note (counted elsewhere) or a hidden row has none, so no button is there for it
+        bar_rows = [i for i in rows if not i["ignored"] and (
+            not i.get("info") or (isinstance(i.get("overlay"), dict) and i["overlay"].get("instance") in (ov or {})))]
+        takes = BarTakes(a, bar_rows, ov, libs, only=FIX_STAGE_ONLY.get(a))      # 1.1.3 (G-01): who takes which button
         fid = "bh-" + re.sub(r"[^a-z0-9_-]", "", a.lower())       # this section's own bulk form
         sa = select_all in (True, "1") or select_all == a
         cls = " class='fold bad'" if a == "problem" else " class=fold"
@@ -5629,6 +5826,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         def row_html(i, advice, member=False, group=None, a=a, back=back, hide_url=hide_url, fid=fid, xcls=""):
             """one row of the section's table (a group row's members too, in its fold)"""
             nonlocal hideable, ticks_n
+            src_ = i                         # as fix_items lists it: what the bar's buttons are asked about
             # item 10: a Replaced with worse row says its verdict and its Was / Now pair (the finding card's), not its flags
             lkind = loop_row_kind(i) if a == "loops" else ""        # before loop_row_item empties the flags
             i, loop_card = loop_row_item(i) if a == "loops" else (i, "")
@@ -5695,7 +5893,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 pass
             elif a != "problem" and not i["ignored"] and len(i["id"]) <= 400:
                 hideable = True
-                pick, cb = hide_cb(i["id"], sa_row, i["what"], stage=bool(cb), fid=fid), ""
+                pick, cb = hide_cb(i["id"], sa_row, i["what"], stage=bool(cb), fid=fid,
+                                   no=takes.box(src_, group or ())), ""
             elif cb:
                 cb = f"<label class='mut pick'>{cb}<span class=sr>Select</span></label> "
             means = f"<div class=means>What it means: {_e(i['means'])}</div>" if i.get("means") and not one_means else ""
@@ -5838,8 +6037,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                                page=str(pg) if pg and pg > 1 else "") + f"#{a}"
             out.append(hide_form(fback, sel_url, sa, ov, stageable, hide=hideable, fid=fid, area=a, n=ticks_n,
                                  only=FIX_STAGE_ONLY.get(a), part=len(shown) < len(rows),
-                                 extra=fix_bulk_extra(a, rows, whole=not whole_), caps=fix_bulk_caps(a, rows),
-                                 stage_note=bool(area) or tab != "suggestions"))
+                                 extra=fix_bulk_extra(a, bar_rows, whole=not whole_), caps=fix_bulk_caps(a, bar_rows),
+                                 stage_note=bool(area) or tab != "suggestions", takes=takes))
         # A4: the bar sits right under the rows it acts on; the pager and Filed as fine come after it
         out.append(pager_)
         out.append(fold_)

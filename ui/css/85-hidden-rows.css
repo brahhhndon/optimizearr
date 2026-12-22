@@ -2,3 +2,7 @@
     screen at every width. The phone card rules give a table row a display of its own, which beats the browser's
     [hidden] rule and 16-js-quick.css's */
 html.js tr.qk-off,tr[hidden],li[hidden]{display:none!important}
+/* 1.1.3 (G-01): why a bar button is off for the ticked rows, a line each */
+form.bulk span.qk-none{flex-basis:100%;font-size:12.5px}form.bulk span.qk-none:empty{display:none}form.bulk span.qk-none>span{display:block}
+/* the counts line is for a page without script: with it, each button says how many of the ticked rows it takes */
+html.js form.bulk span.btk{display:none}

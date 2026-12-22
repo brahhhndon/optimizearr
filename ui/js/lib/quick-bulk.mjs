@@ -6,6 +6,9 @@
 // 1.1.2 (R14-F3, R14-F4): a paused button offers "Keep the first N ticked" (it unticks the rest, in the page's order),
 // "Select all N in this section" ticks the boxes in place (the link still works with script off), and the bar says
 // that Shift-click ticks a run of rows.
+// 1.1.3 (G-01): each tick box says which of the bar's buttons its row takes nothing from (data-no, written by the
+// server from the same answer its press gives). A button none of the ticked rows takes is off, with the reason; one
+// only some of them take says "2 of the 5 ticked". The server checks each row again.
 
 /**
  * A bar button's cap: its data-cap, else the "at most N" its tip says. null when it has none.
@@ -102,6 +105,71 @@ export function rangeBoxes(now, last, box) {
   return now.slice(lo, hi + 1);
 }
 
+/**
+ * What a row's tick box refuses: "search:0 stage:Keep:2" -> { search: 0, "stage:Keep": 2 } (the number is the reason's
+ * place in the bar's data-whys; 0 is "this row has no such button").
+ * @param {string | null} text
+ * @returns {Map<string, number>}
+ */
+export function refusals(text) {
+  const out = new Map();
+  for (const part of String(text ?? "").split(" ")) {
+    const at = part.lastIndexOf(":");
+    const n = Number(part.slice(at + 1));
+    if (at > 0 && Number.isInteger(n) && n >= 0) {
+      out.set(part.slice(0, at), n);
+    }
+  }
+  return out;
+}
+
+/**
+ * How many of the ticked rows a button takes, and the reasons of the others, most given first.
+ * @param {string | undefined} kind the button's data-kind; none: it takes every row
+ * @param {(string | null)[]} ticked each ticked box's data-no
+ * @returns {{ takes: number, whys: number[] }}
+ */
+export function takesOf(kind, ticked) {
+  if (!kind) {
+    return { takes: ticked.length, whys: [] };
+  }
+  /** @type {Map<number, number>} */
+  const by = new Map();
+  let takes = 0;
+  for (const t of ticked) {
+    const n = refusals(t).get(kind);
+    if (n === undefined) {
+      takes += 1;
+    } else {
+      by.set(n, (by.get(n) ?? 0) + 1);
+    }
+  }
+  return { takes, whys: [...by].sort((a, b) => b[1] - a[1]).map(([n]) => n) };
+}
+
+/**
+ * The lines under the bar's buttons for the ones that are off: a reason once, with the buttons it is for.
+ * @param {{ name: string, whys: number[] }[]} off
+ * @param {string[]} words the bar's data-whys
+ * @returns {string[]}
+ */
+export function offLines(off, words) {
+  /** @type {Map<string, string[]>} */
+  const by = new Map();
+  for (const { name, whys } of off) {
+    const said = whys.map((n) => words[n] || "").filter(Boolean);
+    const why = said.length ? said.slice(0, 2).join(", or ") : "";
+    by.set(why, [...(by.get(why) ?? []), name.replace(/…$/, "")]);
+  }
+  return [...by].map(([why, names]) => {
+    if (!why) {
+      return `Not for the ticked rows: ${names.join(", ")}.`;
+    }
+    const off = names.map((n) => `“${n}”`).join(", ");
+    return `${off} ${names.length === 1 ? "is" : "are"} off: ${why.replace(/\.$/, "")}.`;
+  });
+}
+
 // ------------------------------------------------------------------------------------------------ the page
 
 /** @param {HTMLFormElement} form */
@@ -128,7 +196,49 @@ function buttonCap(b) {
 
 /** @param {HTMLButtonElement} b */
 function buttonName(b) {
-  return (b.dataset.qkWords ?? b.textContent ?? "").replace(/\s+/g, " ").trim();
+  const own = Array.from(b.childNodes)
+    .filter((n) => !(n instanceof HTMLElement && n.classList.contains("qk-part")))
+    .map((n) => n.textContent ?? "")
+    .join("");
+  return (b.dataset.qkWords ?? own).replace(/\s+/g, " ").trim();
+}
+
+/**
+ * "2 of the 5 ticked" on a button only some of the ticked rows take ("" takes it off again).
+ * @param {HTMLButtonElement} b
+ * @param {string} words
+ */
+function partWords(b, words) {
+  const had = b.querySelector("span.qk-part");
+  const flat = / \(\d+ of the \d+ ticked\)$/;
+  if (!had && b.dataset.qkWords === undefined && flat.test(b.textContent ?? "")) {
+    // the words came back as plain text after a press (quick-forms.mjs, dialog-toast.mjs)
+    b.textContent = (b.textContent ?? "").replace(flat, "");
+  }
+  if (!words) {
+    had?.remove();
+    return;
+  }
+  const p = had ?? document.createElement("span");
+  p.className = "qk-part";
+  p.textContent = ` (${words})`;
+  if (!had) {
+    b.append(p);
+  }
+}
+
+/**
+ * The bar's reasons (data-whys, a JSON list the server wrote).
+ * @param {HTMLFormElement} form
+ * @returns {string[]}
+ */
+function whysOf(form) {
+  try {
+    const v = JSON.parse(form.dataset.whys ?? "[]");
+    return Array.isArray(v) ? v.map(String) : [];
+  } catch {
+    return [];
+  }
 }
 
 /** The event a bar gets when script changed its tick boxes (dialog-inplace.mjs after an in-place press). */
@@ -173,6 +283,9 @@ function initBar(form) {
   over.className = "qk-over";
   form.prepend(line);
   form.append(over);
+  const none = document.createElement("span");
+  none.className = "mut qk-none";
+  const whys = whysOf(form);
   /** @type {HTMLInputElement | null} */
   let last = null;
 
@@ -183,39 +296,60 @@ function initBar(form) {
     line.textContent = ticked.length || off ? `${countWords(ticked.length, bytes, off)}:` : "";
     barRoom(form, ticked.length > 0);
     over.replaceChildren();
+    const no = ticked.map((b) => b.getAttribute("data-no"));
+    /** @type {{ name: string, whys: number[] }[]} */
+    const offs = [];
     for (const b of buttons(form)) {
       const cap = buttonCap(b);
-      const past = cap !== null && ticked.length > cap;
-      if (past && !b.disabled) {
+      const kind = b.dataset.kind;
+      const t = takesOf(kind, no);
+      const past = cap !== null && t.takes > cap;
+      const dead = ticked.length > 0 && t.takes === 0;
+      partWords(b, t.takes > 0 && t.takes < ticked.length ? `${t.takes} of the ${ticked.length} ticked` : "");
+      if (dead) {
+        offs.push({ name: buttonName(b), whys: t.whys });
+      }
+      if ((past || dead) && !b.disabled) {
         b.disabled = true;
         b.dataset.qkCap = "1";
-      } else if (!past && b.dataset.qkCap === "1") {
+      } else if (!past && !dead && b.dataset.qkCap === "1") {
         b.disabled = false;
         delete b.dataset.qkCap;
       }
       if (past && cap !== null) {
         const p = document.createElement("span");
-        p.textContent = `${buttonName(b)}: at most ${cap} a press. Untick ${ticked.length - cap}, or `;
+        p.textContent = `${buttonName(b)}: at most ${cap} a press. Untick ${t.takes - cap}, or `;
         const keep = document.createElement("button");
         keep.type = "button"; // no submit: it only unticks boxes on this page
         keep.className = "small qk-keep";
         keep.textContent = `Keep the first ${cap} ticked`;
         keep.addEventListener("click", () => {
-          keepFirst(cap);
+          keepFirst(cap, kind);
         });
         p.append(keep);
         over.append(p);
       }
     }
+    none.replaceChildren(
+      ...offLines(offs, whys).map((words) => {
+        const p = document.createElement("span");
+        p.textContent = words;
+        return p;
+      }),
+    );
   };
 
   /**
-   * untick every ticked box after the first n (on show, in the page's order); a tick is no write
+   * untick every ticked box after the first n the button takes (on show, in the page's order); a tick is no write
    * @param {number} n
+   * @param {string | undefined} kind
    */
-  const keepFirst = (n) => {
-    for (const b of shownTicked(boxes(form), rowHidden).slice(n)) {
-      b.checked = false;
+  const keepFirst = (n, kind) => {
+    let kept = 0;
+    for (const b of shownTicked(boxes(form), rowHidden)) {
+      const takes = !kind || !refusals(b.getAttribute("data-no")).has(kind);
+      kept += takes ? 1 : 0;
+      b.checked = takes && kept <= n;
     }
     update();
   };
@@ -241,7 +375,11 @@ function initBar(form) {
   const hint = document.createElement("span");
   hint.className = "mut qk-hint";
   hint.textContent = "Shift-click ticks a run of rows.";
-  (form.querySelector("span.bmx") ?? form).append(hint);
+  const room = form.querySelector("span.bmx") ?? form;
+  // the reasons right under the buttons, above the caps and the notes (a phone's bar scrolls)
+  const note = Array.from(room.children).find((el) => el.matches("span.mut"));
+  room.insertBefore(none, note ?? null);
+  room.append(hint);
 
   /** @param {string} words */
   const tell = (words) => {
