@@ -98,7 +98,7 @@ class BulkBar(unittest.TestCase):
         h = S.render_fix([row("hdr", "A"), row("hdr", "B", "radarr-4k")], area="hdr")
         # the count is read out too (no aria-hidden): "N ticked:" is the bar's first words once a row is ticked
         self.assertIn("<span class=tkn></span><span class='mut tksel'>Selected in this section:</span>", h)
-        self.assertIn("<span class=tkoff>Tick rows first. </span>", h)
+        self.assertIn("<span class='mut tkoff'>Tick rows first. </span>", h)
         css = b2_css()
         self.assertIn("section:has(form.bulk){counter-reset:tk}section:has(form.bulk) input.bsel:checked"
                       "{counter-increment:tk}", css)

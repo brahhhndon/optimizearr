@@ -57,3 +57,6 @@ section#searches-30d th{white-space:normal}
 /** The selection bar's parts behind its phone More (span.bmx, display:contents on a computer) are the bar's own row there,
     but form.bulk>* never reached them: their words sat at the top of the row, 4 px over the buttons' */
 form.bulk.bmbar>span.bmx>*{align-self:center}form.bulk.bmbar>span.bmx>span.mut:not(#_){margin-left:0}
+/** Queue at 1280-1399: with a scrollbar that takes room (a mouse on a Mac, Windows) Why ran to four small lines; State
+    and Library give it 16 px */
+@media (min-width:1280px) and (max-width:1399px){col.qc-st{width:12.5em}col.qc-lib{width:8.6em}}
