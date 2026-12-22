@@ -177,8 +177,8 @@ class ProblemsAndDecide(unittest.TestCase):
         h = self.lists()
         self.assertIn("<span class=nw><em>", h)
         self.assertRegex(h, r"<b><a class=vlk [^>]+><span class=nw><em>\d+</em> problems?</span></a></b>")
-        self.assertRegex(h, r"<span class=vsub><span class=nw><span class=vdot>· </span><a class=vlk [^>]+>\d+ to "
-                            r"decide</a></span></span>")
+        self.assertRegex(h, r"<span class=vsub><span class=nw><span class=vdot>· </span><a class=vlk [^>]+>(?:1 list|(?:[02-9]|\d\d+) lists) to "
+                            r"decide</a></span></span>")   # owner, 2026-12-21: "N lists to decide"
 
     def test_phone_hide_buttons_move_into_more(self):
         html = S.fix_actions({"id": "x1", "area": "misscored", "what": "A title", "acts": [

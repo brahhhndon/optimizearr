@@ -10501,10 +10501,10 @@ class Service:
                                   f"{len(done)} removed, {len(skipped)} skipped, {len(errs)} failed\n")
         msg = f"Removed {plural(len(done), 'download')} of the {n} you confirmed from the queue."
         if skipped:
-            msg += f" Skipped {len(skipped)} (checked again first): " + "; ".join(
+            msg += f" Skipped {len(skipped)} (checked again first): " + " · ".join(
                 str(x.get("why") or "")[:80] for x in skipped[:3]) + ("…" if len(skipped) > 3 else "") + "."
         if errs:
-            msg += f" Failed {len(errs)}: " + "; ".join(str(x.get("error") or "")[:80] for x in errs[:2]) + "."
+            msg += f" Failed {len(errs)}: " + " · ".join(str(x.get("error") or "")[:80] for x in errs[:2]) + "."
         return {"ok": not errs, "message": msg + " Each removal is in the Activity log (Upgrade search undo)."}
 
     def relabel_rows(self):

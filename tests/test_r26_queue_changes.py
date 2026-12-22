@@ -51,7 +51,7 @@ class QueueRows(unittest.TestCase):
     def test_e2_the_row_says_it_plainly_and_keeps_the_arrs_words(self):
         h = S.render_queue(qrep([SAMPLE]), "report only", "cmd", libs=LIBS)
         self.assertIn("Radarr thinks this is a sample clip, but at 5.4\u00a0GB it is probably the whole movie", h)
-        self.assertIn("<div class=mut>Radarr says: Sample</div>", h)
+        self.assertIn("<div class='mut qsaid'>Radarr says: Sample</div>", h)
 
     def test_e2_remove_confirm_says_it_is_probably_fine(self):
         self.assertEqual(S.queue_keep_words(SAMPLE, "radarr"),
@@ -265,7 +265,7 @@ class Round26Check(unittest.TestCase):
         row = dict(SAMPLE, detail="Sample (the file is 5.4 GB)")
         h = S.render_queue(qrep([row]), "report only", "cmd", libs=LIBS)
         self.assertIn("it is probably the whole movie", h)
-        self.assertIn("<div class=mut>Radarr says: Sample</div>", h)
+        self.assertIn("<div class='mut qsaid'>Radarr says: Sample</div>", h)
         self.assertNotIn("(the file is 5.4 GB)", h)
 
     def test_qc3_apply_table_widths(self):

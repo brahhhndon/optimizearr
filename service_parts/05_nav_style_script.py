@@ -2227,7 +2227,7 @@ PAGE_TOOLS = {
                                            "settings"), ("/system/logs?job=queue-clean", "Logs", "logs")),
     "Changes": (("/what-if", "What if", "what-if"), ("/activity", "Activity log", "activity")),
     "Undo an apply": (("/undo", "All undos", "activity"),),
-    # core-19: the Backups page (its tab is "Undo an apply") said as what it is, so it reads as another page
+    # core-19: the Undo an apply page (/backups) said as what it is, so it reads as another page
     "Undo": (("/backups", "Radarr/Sonarr backups", "changes"), ("/activity", "Activity log", "activity")),
     "What if": (("/changes", "Changes", "changes"),),
     "TRaSH lists": (("/changes", "Changes", "changes"),),

@@ -1097,7 +1097,7 @@ def ladder_add_short(name):
 
 def ladder_add_badges(d, own_add):
     """ranks-8 (1.1.2): {x265 rank key: [(format name, points)]}: a format of the owner's that adds points and names
-    one of the rank's groups as a word of its name ("x265 (MeGusta) - Survivor" on x265 MeGusta)"""
+    one of the rank's groups as a word of its name ("x265 (MeGusta) - Shelf" on x265 MeGusta)"""
     out = {}
     for r in own_add or ():
         if not isinstance(r, dict) or not r.get("name"):

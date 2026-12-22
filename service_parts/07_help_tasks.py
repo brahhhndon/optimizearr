@@ -697,8 +697,8 @@ OOD_WORDS = {"update": "from before the update", "apply": "from before the last 
 OLD_RESULT_WORDS = {"update": "from before the update", "apply": "from before the last Apply or settings change"}
 OLD_RESULT_WHY = {"update": "An older version of Optimizearr made it, with older rules: its findings may not hold any "
                             "more.",
-                  "apply": "It ran before the last Apply, a config check that passed since or a settings change, so "
-                           "it can't say what Radarr and Sonarr hold now: Changes says what matches."}
+                  "apply": "It ran before the last Apply, a passing config check or a settings change. Changes says "
+                           "what Radarr and Sonarr hold now."}
 
 
 def old_result_kind(name, j):

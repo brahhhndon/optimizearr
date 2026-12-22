@@ -4848,7 +4848,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                 # the plain words already give the size: the arr's own text without the appended "(the file is …)"
                 said = re.sub(r"\s{2,}", " ", _QR_SIZE.sub("", said)).strip()
             # 1.0.6 L5: the Why cell starts with a capital, as every other row's (x265 keeps its small x)
-            why_html = (f"{_e(plain_)}<div class=mut>{_e(arr_word(r.get('instance')))} says: "
+            why_html = (f"{_e(plain_)}<div class='mut qsaid'>{_e(arr_word(r.get('instance')))} says: "
                         f"{_e(said)}</div>" if plain_ and said else _e(why_case(r.get("detail") or "")))
             rid = queue_row_id(r)
             trs.append(f"<tr id='{rid}'><td>{queue_title_cell(r, libs)}</td>"

@@ -5,8 +5,13 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+Version 1.1.2 is not published yet.
+
 - The version is 1.1.2 (arrtool, cfcache, the Helm chart, the Kubernetes image, the install docs and the Profilarr
   export). This heading gets its date when 1.1.2 is published.
+- Merge follow-ups: Queue quotes Radarr/Sonarr's own words under a Needs you row's plain why in 12px at 1280 px
+  and up, so they keep to three lines in the Why column; To fix's warning on an old Edits in Radarr or Sonarr list is
+  two short sentences; Undo this search run's message separates its skips and failures with " · ".
 - A tabbed page's heading no longer draws the hub before the tab ("Upgrades ›"): the tab bar under it already shows
   both. A screen reader still reads it.
 - **Undo this search run…** (new write, the owner's approval of 2026-12-21): on Undo, an upgrade search run whose

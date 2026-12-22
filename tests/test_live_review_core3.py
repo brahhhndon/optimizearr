@@ -186,5 +186,28 @@ class MismatchesActions(unittest.TestCase):
         self.assertIn("@media (min-width:761px) and (max-width:1279px){table:has(>colgroup.mmcols) col.mm-act{width:132px}}", CSS3)
 
 
+
+class MergeFollowUps(unittest.TestCase):
+    """after the 1.1.2 merges: the Queue quotes an arr's own words in 12px at 1280 and up, so they fit Why's three
+    lines; To fix's old-list warning on Edits in Radarr or Sonarr is short (it sits in div.hold, out of the shared
+    advice's allowance); Undo this search run's flash lists its skips and failures with " · ", not "; " """
+
+    def test_queue_arr_quote_fits_three_lines_at_1280(self):
+        self.assertIn("@media (min-width:1280px){table:has(>colgroup.qcols) td div.qsaid{font-size:12px}}", CSS3)
+
+    def test_old_drift_list_warning_is_two_short_sentences(self):
+        why = S.OLD_RESULT_WHY["apply"]
+        self.assertEqual(why.count(". "), 1)
+        p = f"{S.OLD_RESULT_WORDS['apply']}: {why} Check again makes it anew."
+        self.assertLessEqual(len(p), 200, p)            # the layout check's wall is 220 characters
+        self.assertIn("It ran before the last Apply", why)
+
+    def test_search_undo_flash_has_no_semicolon_list(self):
+        import inspect
+        src = inspect.getsource(S.Service.search_undo)
+        self.assertNotIn('"; ".join', src)
+        self.assertEqual(src.count('" · ".join'), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

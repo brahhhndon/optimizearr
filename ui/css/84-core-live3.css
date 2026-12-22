@@ -16,3 +16,8 @@ div.sidx summary.spms:hover{border-color:var(--link);color:var(--hi)}
     button, "Open the title →" (130 px with the cell's padding), so the button never runs into the next column */
 @media (min-width:761px) and (max-width:1279px){table:has(>colgroup.mmcols) col.mm-act{width:132px}}
 div.sidx details.spm:not([open]) span.spmf,div.sidx details.spm[open] span.spmo{display:none}
+/** Queue at 1280 px and up (layout check): a Needs you row's quote of Radarr/Sonarr's own words, under the plain why,
+    is 12px. core-11 widened Library from 9% (88 px) to 7.2em (101 px) for "documentaries", which took Why to 254 px,
+    and "Found matching movie via grab history…" ran to four lines; the other columns are already as narrow as their
+    widest content (Download's release name, State's "held by the delay profile", Actions' one row of buttons) */
+@media (min-width:1280px){table:has(>colgroup.qcols) td div.qsaid{font-size:12px}}

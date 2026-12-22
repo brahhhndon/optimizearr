@@ -114,13 +114,13 @@ class Rows(CH.Base):
         self.assertEqual(S._ladder_other_row(v, 5, []), "")
 
     def test_your_formats_note_and_badge(self):
-        own = [{"name": "x265 (MeGusta) - Survivor", "profiles": [["1080p", 2000]]},
+        own = [{"name": "x265 (MeGusta) - Shelf", "profiles": [["1080p", 2000]]},
                {"name": "Penalty", "profiles": [["1080p", -50]]}]
         self.assertIn("1 format of yours adds points", S._ladder_adds_note({"own_add": own}))
         self.assertIn("up to +2,000", S._ladder_adds_note({"own_add": own}))
         d = {"x265_tiers": {"megusta": {"names": ["MeGusta"]}, "qxr": {"names": ["QxR"]}}}
-        self.assertEqual(S.ladder_add_badges(d, own), {"megusta": [("x265 (MeGusta) - Survivor", 2000)]})
-        self.assertEqual(S.ladder_add_short("x265 (MeGusta) - Survivor"), "Survivor")
+        self.assertEqual(S.ladder_add_badges(d, own), {"megusta": [("x265 (MeGusta) - Shelf", 2000)]})
+        self.assertEqual(S.ladder_add_short("x265 (MeGusta) - Shelf"), "Shelf")
 
     def test_groups_open_under_the_name(self):
         v = S.ladder_view(self.svc, "sonarr")
