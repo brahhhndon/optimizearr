@@ -79,7 +79,7 @@ class StatusPage(C.ServiceBase):
                                               "warn_msgs": ["Propers and Repacks is 'preferAndUpgrade'"]}],
                                     "unreachable": []}}
         h = S.status_tiles(st)
-        self.assertIn("href='/apps#i-radarr'", h)
+        self.assertIn("href='/apps?open=radarr#i-radarr'", h)
         self.assertIn("<b>1 to look at</b>", h)
         self.assertIn("radarr: Propers and Repacks", h)
         self.assertNotIn("all healthy", h)

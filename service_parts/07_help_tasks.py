@@ -816,7 +816,53 @@ def run_now_wait_html(wait, label="Run now"):
 
 
 JOB_RUNS_KEPT = 7                   # runs a job keeps for Tasks' history dots (in the jobs state: bounded)
+NIGHTS_KEPT = 2                     # the night Last night shows, and the one that starts at 20:00 while it still does
+NIGHT_FAILED_KEPT = 24              # failed runs kept one by one a night (newest); the rest are only counted
 RUN_DOT_WORDS = {"ok": "worked", "findings": "found something", "failed": "failed", "setup": "needs setup"}
+
+
+def night_of(at):
+    """the night a run belongs to, as the date its evening is on (overnight_window's hours: 20:00 to 08:00), or None for
+    a run by day"""
+    t = local_dt(at)
+    if t is None:
+        return None
+    if t.hour >= OVERNIGHT_FROM:
+        return t.date().isoformat()
+    return (t.date() - datetime.timedelta(days=1)).isoformat() \
+        if t.time() <= datetime.time(OVERNIGHT_TO) else None
+
+
+def _night_count(rec, run):
+    kind = run.get("kind") if run.get("kind") in RUN_DOT_WORDS else "ok"
+    n = rec["n"].get(kind) or [0, None]
+    rec["n"][kind] = [_int(n[0]) + 1, str(run["at"])]
+    if kind == "failed":
+        rec["failed"] = (rec["failed"] + [{"at": str(run["at"]), "rc": run.get("rc")}])[-NIGHT_FAILED_KEPT:]
+
+
+def night_ok(rec):
+    """rec is a night's record as night_add writes it (the state file may hold anything)"""
+    return isinstance(rec, dict) and isinstance(rec.get("n"), dict) and isinstance(rec.get("failed"), list) and all(
+        isinstance(v, list) and len(v) == 2 for v in rec["n"].values()) and all(
+        isinstance(r, dict) for r in rec["failed"])
+
+
+def night_add(nights, run, before=()):
+    """1.1.3 (STATUS-2): a job's nights with this run added. The dots keep JOB_RUNS_KEPT runs, which a job that runs every
+    15 minutes fills in under two hours, so Last night has its own small record: {night: {"n": {kind: [how many, the
+    last one's time]}, "failed": [{"at", "rc"}]}}, the last NIGHTS_KEPT nights, every failure by itself up to
+    NIGHT_FAILED_KEPT. before: the runs kept so far, counted in when the night has no record yet"""
+    out = {k: json.loads(json.dumps(v)) for k, v in nights.items() if night_ok(v)} if isinstance(nights, dict) else {}
+    key = night_of(run.get("at"))
+    if key:
+        if key not in out:
+            out[key] = {"n": {}, "failed": []}
+            for r in before or ():
+                if night_of(r.get("at")) == key:
+                    _night_count(out[key], r)
+        _night_count(out[key], run)
+    return {k: out[k] for k in sorted(out)[-NIGHTS_KEPT:]}
 
 
 def run_anchor(at):
@@ -1519,7 +1565,10 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     ood_line = ""
     if n_old:
         names = [job_label(n)[0] for n, j in jobs.items() if j.get("ood")]
-        ood_line = (f"<p class=mut>{_e(n_old)} out of date" + (f": {_e(', '.join(names))}" if names else "") + ".</p>")
+        # 1.1.3 (STATUS-6): a long list is named once on the page, in Run checks now's fold: here a link to its rows
+        ood_line = (f"<p class=mut>{_e(n_old)} out of date" + (
+            f": <a href='{_e(page_url('/system/tasks', show='ood'))}#jobs'>show them</a>"
+            if len(names) > UPDATE_LINES_OPEN else f": {_e(', '.join(names))}" if names else "") + ".</p>")
     # the dots' legend only when a row has dots (log_links: the Tasks page; runs: a job that ran since they were kept)
     dots = log_links and any(x[3].get("runs") for x in on + off)
     # E34: what the counts are (jobs on, All, Writers, Off, the Run all button's number), one fact a line
@@ -2167,11 +2216,12 @@ def status_lists(st):
                     if a == "misscored" and _int(mc.get("files")) else ""))
              for a, n in shown]
     probs = todo_row_widths(probs)
-    olds = []
+    olds, soon = [], 0
     for a, n in sorted(((a, _int(n)) for a, n in tf.items() if (a in old or a in old_dec) and _int(n)),
                        key=lambda x: (x[0] in old_dec, problem_rank(x[0]))):
         job = fix_check_job(a, jobs.get)
         j = jobs.get(job) or {}
+        soon += bool(j.get("due_again") or j.get("queued") or j.get("running"))
         btn = run_now_cell(job, j, "/", "Check again", "small") or (
             f"<span class=mut>runs again {when_text(j.get('next'), future=True)}</span>" if j.get("next") else
             # its check is off: where it is turned on, never a row with no way to make it current (A7)
@@ -2206,6 +2256,7 @@ def status_lists(st):
     counts = {"problems": tc["problems"] - sum(_int(tf.get(a)) for a in old), "decide": decide_count(tf, old_dec), "decide_items": tc_dec["suggestions"] + tc_dec["storage"],
               "decide_href": decide_href(tf, old_dec),
               "said_above": _int(tf.get("problem")) + _int(tf.get("health")), "old": olds,
+              "old_soon": soon,
               # one check that holds more than half of the problems is said in the heading (it can swamp the rest)
               "one_check": next(((a, n) for a, n in shown if len(shown) > 1 and n * 2 > sum(x for _, x in shown)
                                  and n >= PROBLEM_ONE_CHECK_MIN), None)}
@@ -2414,17 +2465,21 @@ def step_update_words(st):
 OLD_ROWS_SHOWN = 2
 
 
-def old_lists_html(rows):
+def old_lists_html(rows, soon=None):
     """Status' lists from before the update, as list items: their rows, or with more than OLD_ROWS_SHOWN one line that
-    opens to them (each keeps its Check again)"""
+    opens to them (each keeps its Check again). soon: how many of their checks are running, queued or due by themselves"""
     rows = list(rows or [])
     if not rows:
         return []
     head = "<li class=th>From before the update <span class=mut>not counted above</span></li>"
     if len(rows) <= OLD_ROWS_SHOWN:
         return [head + "".join(rows)]
+    # 1.1.3 (STATUS-1): "by themselves" only while the service has them queued
+    how = ("checked again by themselves, then counted" if _int(soon) >= len(rows) else
+           f"{_int(soon)} checked again by themselves, the others when their check next runs" if _int(soon) else
+           "counted once their checks run again")
     return [head + f"<li class='old oldfold'><details><summary>{plural(len(rows), 'list')} from the older version "
-            "<span class=mut>checked again by themselves, then counted</span></summary>"
+            f"<span class=mut>{how}</span></summary>"
             f"<ol class=todo>{''.join(rows)}</ol></details></li>"]
 
 
@@ -2521,7 +2576,7 @@ def needs_you_html(st, hide=False):
         # the amber rows (a stop that worked) keep their own buttons here; counted with the problems in the verdict
         items.append(f"<li class='th prob'>{_e(fix_stops_label(amber))} <b>{len(amber)}</b></li>" + "".join(amber))
     if len(counts.get("old") or []) <= OLD_ROWS_SHOWN:
-        items += old_lists_html(counts.get("old"))
+        items += old_lists_html(counts.get("old"), counts.get("old_soon"))
     if waiting and not staged:
         # the wizard's first plan (or any plan made and not applied) is the step the About text names
         items.append(f"<li class=th>{'After that' if items or lead else 'Next step'}</li><li class=step><span class=tdw>"
@@ -2538,7 +2593,7 @@ def needs_you_html(st, hide=False):
     if len(counts.get("old") or []) > OLD_ROWS_SHOWN:
         # after the next step: right after an update nearly every list is one of these, and a wall of the same row
         # hid the page's one green button
-        items += old_lists_html(counts["old"])
+        items += old_lists_html(counts["old"], counts.get("old_soon"))
     if broken and st.get("problems"):
         items.append("<li class='foot mut'>" + (
             "Each open problem was pushed once (reminders after 24 h and 72 h). A resolved message follows when its "
@@ -2787,7 +2842,13 @@ def status_tiles(st):
             # 1.1.2 (R04-10, R19-16): the big number is Apps' own (its heading and the sidebar's Apps badge count
             # the same), the flagged indexers stay on the line under it
             n_look = look_count(probs, fl.get("unreachable"))
-            tile(_e(a0 if a0.startswith("/") else "/apps#" + urllib.parse.quote(a0, safe="-_.")), "Apps",
+            # 1.1.3 (STATUS-7): several things: Apps' list of them, where this number is (unless the one named isn't in
+            # it); one library: its row, opened
+            href_ = (a0 if a0.startswith("/") else
+                     "/apps#look" if n_look > 1 and any(str(a) == a0 for a, _ in probs) else
+                     fleet_lib_href(a0[2:]) if a0.startswith("i-") else
+                     "/apps#" + urllib.parse.quote(a0, safe="-_."))
+            tile(_e(href_), "Apps",
                  f"{n_look} to look at",
                  # review 8 (7): a comma between the phrases: " · " left its dot alone at a line's end (or start)
                  fit_names("", [apps_tile_words(worst, one, fl)] + ([ixs] if ixs else []), sep=", "),
@@ -2840,8 +2901,8 @@ def status_tiles(st):
         line = sched if not jobs else "all jobs off"
     whole = ("Failing: " if failing else "Need setup: " if setup else "With findings: ") + ", ".join(named)
     plain_ = line.replace("\u00a0", " ")        # the line as words, its no-break spaces (fit_names) as spaces
-    tile(f"/system/tasks#job-{_e(one_)}" if one_ else "/system/tasks?show=failed" if failing or setup
-         else "/system/tasks?show=findings" if found else "/system/tasks", "Tasks",
+    tile(f"/system/tasks#job-{_e(one_)}" if one_ else "/system/tasks?show=failed#jobs" if failing or setup
+         else "/system/tasks?show=findings#jobs" if found else "/system/tasks", "Tasks",
          f"{len(failing)} failing" if failing else
          f"{len(setup)} need{'s' if len(setup) == 1 else ''} setup" if setup else
          f"{len(found)} with findings" if found else "all OK" if ran else "not run yet",

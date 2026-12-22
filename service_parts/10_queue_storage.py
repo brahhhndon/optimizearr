@@ -2910,6 +2910,12 @@ def health_is_note(h):
     return isinstance(h, dict) and str(h.get("source") or "") in NOTE_HEALTH and h.get("type") != "error"
 
 
+def update_waits(h):
+    """an UpdateCheck message that only says a new version is out (the apps raise that as a warning, in the app's own
+    language): a note (1.1.3, STATUS-8). An update that can't be installed is raised as an error, and stays one"""
+    return isinstance(h, dict) and h.get("source") == "UpdateCheck" and h.get("type") != "error"
+
+
 def prowlarr_indexers_on(pr):
     """{indexer name: turned on?} as far as the fleet report knows: the definition findings' refs, then Prowlarr's
     indexer list, then the indexer health rows (which carry a page press made since the check, ix_acted_over)"""

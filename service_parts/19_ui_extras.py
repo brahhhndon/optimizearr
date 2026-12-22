@@ -3597,14 +3597,14 @@ def run_all_row(ra, back="/system/tasks"):
         return ""
     olds = [x for x in (ra.get("old_jobs") or []) if isinstance(x, (list, tuple)) and len(x) == 2]
     new = [n for n in (ra.get("new") or []) if isinstance(n, str)]
-    named = update_job_lines(new, olds)
     if new:          # after an update: the same button, set of jobs and words as Status' update bar
         old = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, len(set(new) | {n for n, _ in olds}), "small pri")
     else:
         old = run_all_form(RUN_ALL_OLD, "Run all out of date", back, _int(ra.get("old")), "small pri")
     allc = run_all_form(RUN_ALL_CHECKS, "Run all checks", back, _int(ra.get("checks")))
     mins = _int(ra.get("minutes"))
-    return (f"<section class=runall id=run-all><h2>Run checks now</h2>{named}<div class=btnrow>{old} {allc}</div>"
+    return (f"<section class=runall id=run-all><h2>Run checks now</h2><div class=btnrow>{old} {allc}</div>"
+            + update_jobs_html(new, olds)
             # live review 2026-12-21 (system-10): one line of small print, not four (the job list is what the page
             # is for)
             # live re-check system-10: the small print is one paragraph, the estimate in a few words
@@ -3801,6 +3801,34 @@ def update_job_lines(new, olds):
     return f"<ul class='oodlist'>{''.join(lines)}</ul>" if lines else ""
 
 
+def update_jobs_html(new, olds):
+    """update_job_lines as Status and Tasks show it: more than UPDATE_LINES_OPEN checks are one closed fold (1.1.3,
+    STATUS-6: 23 names stood above Tasks' first row). A reason they all share is said once, on the fold's line"""
+    lines = update_job_lines(new, olds)
+    total = len(set(new) | {n for n, _ in olds})
+    if total <= UPDATE_LINES_OPEN or not lines:
+        return lines
+    why = {r for n, r in olds if n not in new}
+    if new or len(why) != 1:
+        return f"<details><summary>The {total} checks</summary>{lines}</details>"
+    r = why.pop()
+    names = "".join(f"<li><b>{_e(job_label(n)[0])}</b></li>" for n, _ in olds)
+    return (f"<details><summary>The {total} checks <span class=mut>out of date: {_e(OOD_WORDS.get(r, r))}</span>"
+            f"</summary><ul class='oodlist'>{names}</ul></details>")
+
+
+def update_when_words(total, due):
+    """when the listed checks run without a press (1.1.3, STATUS-1): "by themselves" only for the ones the service has
+    queued to run in the next minutes (due); the others at their next time on Tasks"""
+    if due >= total:
+        return "It runs again by itself." if total == 1 else "They run again by themselves, a minute apart."
+    if due:
+        return (f"{due} of the {total} {'runs' if due == 1 else 'run'} again by {'itself' if due == 1 else 'themselves'} "
+                "in the next minutes, " + ("the other at its" if total - due == 1 else "the others at their")
+                + " next time on Tasks.")
+    return f"{'It runs' if total == 1 else 'Each one runs'} at its next time on Tasks."
+
+
 def after_update_html(au, back="/", planned=False, main=True):
     """Status' notice after an update (Service.after_update): what to do, until the next Apply passes; and the
     Run all out of date button beside it. Review 6 (F2 2): titled by its cause. "Updated to <version>" only while the
@@ -3822,12 +3850,11 @@ def after_update_html(au, back="/", planned=False, main=True):
         total = len(set(new) | {n for n, _ in olds}) if olds else len(new) + _int(au.get("old"))
         btn = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, total,
                            "small pri" if main and not plan else "small")
-        lines = update_job_lines(new, olds)
-        if total > UPDATE_LINES_OPEN and lines:
-            lines = f"<details><summary>The {total} checks</summary>{lines}</details>"
-        out.append("<p class=mut>These checks only read.</p><p class=mut>Each one is new or out of date: its line "
-                   "says why.</p><p class=mut>They run again by themselves, a minute apart. Or now, one after "
-                   f"another:</p>{lines}<div class=btnrow>{btn}</div>")
+        lines = update_jobs_html(new, olds)
+        out.append("<p class=mut>These checks only read.</p><p class=mut>Each one is new or out of date"
+                   + (": its line says why" if lines else "") + ".</p><p class=mut>"
+                   + update_when_words(total, len(au.get("due") or [])) + " Or now"
+                   + (", one after another" if total > 1 else "") + f":</p>{lines}<div class=btnrow>{btn}</div>")
     wr = [n for n in (au.get("writers") or []) if isinstance(n, str)]
     if wr:
         # review 6 (F2 2): never a to-do. These run on their own schedule, the button leaves them out

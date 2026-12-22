@@ -286,7 +286,8 @@ A few things work the same on every page:
   place: Broken now and the problems to To fix's Problems tab, *to decide* to the to-decide line on Suggestions (or
   Storage ideas), the staged changes to Changes' plan. Downloads waiting for an import count among the
   problems. **To decide** counts lists, each Suggestions or Storage list once however many rows it has (one title can
-  sit in several lists); To fix's Suggestions and Storage tabs say the same number, and how it splits between them.
+  sit in several lists); To fix's Suggestions and Storage tabs say the same number, how it splits between them, and
+  name the lists (up to four a tab), each a link that opens its section.
   Until Setup is done, the first line of the headline is *Next step: ...* (the step on the way to turning the
   upgrade search on), with **Hide** at its right (it comes back when a step is done or undone). A Setup banner under
   the tiles shows only when it says more than that line: the upgrade search's warning, or a library that is gone or
@@ -303,7 +304,8 @@ A few things work the same on every page:
   or back and forth, mis-scored files, then the rest). A check whose last result an older version made is listed apart, gray, under
   **From before the update** with **Check again**, and is not counted until it runs again with this version's rules
   (only after an update that changed a check's rules; a plain update leaves the numbers alone). The sidebar's To fix
-  badge and To fix's Problems tab leave it out the same way. When such lists are all
+  badge and To fix's Problems tab leave it out the same way. On every To fix tab these lists come after the ones that
+  count, closed. The weekly report says *from before the update, not counted* beside each. When such lists are all
   that is left, the verdict is a neutral *Nothing new*, never *All good*. Alerts and arr health stay under Broken now,
   and are counted there only: with something broken, Problems counts the rest (the cards under it) and the verdict
   says *9 broken now · 11 more problems*. The sidebar's To fix badge and To fix's headline say the same two numbers
@@ -321,7 +323,8 @@ A few things work the same on every page:
   library that fills first, with Trends' forecast of the weeks left, amber under about six months) and space saved,
   each linking to its page (the → at a tile's top right). A tile's value is colored only when something isn't fine; a
   long line under it is cut at a word, whole on hover. The Apps tile names the row that made it red (a library that
-  isn't read, Prowlarr's or a client's error; a Lidarr that is only read after the rest) and links to it; it is amber when
+  isn't read, Prowlarr's or a client's error; a Lidarr that is only read after the rest). It links to Apps' list of things
+  to look at, or with one thing to that library's row, opened; it is amber when
   only warnings are left. The upgrade search tile's value is one word (*waiting*, *held*), what it waits on on the
   line under it (*on the mover check: not set up*).
 - **A safety check that isn't set up** (the mover on Unraid, say) gets its own card while the upgrade search is on:
@@ -335,7 +338,9 @@ A few things work the same on every page:
   When reports on Tasks are from before the update or the last Apply it names them (each with its reason), with
   **Run new and out of date checks (N)** beside it: the checks that are new (never run) or out of date, one
   after another. Jobs that change things are listed as "run by you from their own page", with a link; no button here
-  runs them. The checks also run again by themselves, a minute apart, after the update. Tasks' **Run checks now**
+  runs them. At its first start with new check rules the service also queues the old reports itself, a minute apart, once
+  for those rules (a job that is off stays off). The notice says *by themselves* only for the checks that are queued; the
+  others run at their next time on Tasks. More than five checks are one closed fold. Tasks' **Run checks now**
   card shows the same list, the same button and the same count.
 - **Latest imports** (the name Upgrades gives the same list; a first download is marked *(new)*): the
   newest five from the last upgrade report (size, codec and score change), each linked to its title page (a downgrade
@@ -988,7 +993,7 @@ backups, where Optimizearr's own settings are kept.
 - **Trends:** x265 share with the codec mix, mis-scored files, cutoff-unmet titles with a burn-down ("412 → 371 in
   14 days, about 19 weeks at this pace"), free space per library over 7/30/90 days with a disk forecast, and an
   upgrade search section (searches per library, titles left, and the days a safety check held it). **Weekly report**
-  is the week on one page (x265 share against 4 weeks ago, the backlog and its trend, what needs you, what the jobs
+  is the week on one page (x265 share against 4 weeks ago, the backlog against the end of last week, what needs you, what the jobs
   did), with ‹ the week before / the week after › links; it is also pushed on Sundays. The guide: [trends.md](trends.md).
 
 Queue, Upgrades and Mis-scored files have a filter bar (text, library, category or cause) you can bookmark; each list
@@ -1301,7 +1306,8 @@ button at all.
   libraries once, as one line linking to the table; the table's **to look at** column names each library's worst check
   and how many more ("Blocklisted torrents come back +1 more"), linked to its fold, and **app's own health** shows
   only when an app's own health isn't clear. The table sorts by library, version or state (problems first) and filters
-  by state and by app; Prowlarr's findings list warnings before notes and filter by severity. Every finding's severity
+  by state and by app; Prowlarr's findings list warnings before notes and filter by severity (it
+  opens on the warnings, and says how many notes that hides). Every finding's severity
   is a pill, its fix buttons come first in the Fix cell, and a **Delete…** on a note is the outline button (red only
   on its confirm page); the summary's "N more" fold says the worst it holds. The arrs' **Allowed Hosts** health
   message (recent versions raise it on every default install) is an optional note, said once under the summary for
@@ -1408,7 +1414,8 @@ button at all.
   and config save in one list, in words with title links, with a type filter (**All entries**, **Done by jobs** for
   what the jobs wrote, and the rest; a type with nothing in it is a link in one line under the tabs), pages and an
   **Last night** filter
-  (20:00–08:00, with job runs and imports, so it can count more than All entries). Each **Apply** (and
+  (20:00–08:00, with job runs and imports, so it can count more than All entries). It keeps its own record of the last two
+  nights: every failed run (the newest 24 a job), and how many runs worked or found something, with the last one's time. Each **Apply** (and
   Restore) is one row read from the journal its backup folder keeps: when, how many changes in which libraries
   (counted as Undo an apply's heading counts them: apply.log's moved titles and unmonitors first), and how many of its
   writes failed, linking to its backup and Restore… on Undo an apply; the backup itself reads "Backup taken before the
@@ -1444,9 +1451,9 @@ The jobs in detail:
   first sentence; the lead-in "Only reads." is its badge), Schedule links beside it, and on a phone a short card.
   Both choices are in the address, so a sorted or filtered list can be linked to; anything else in the address is
   ignored.
-- **Run checks now** (a card above the jobs) lists the checks that are new or out of date, each with its reason on
-  one line. After an update it has the update bar's button, **Run new and out of date checks (N)**, with the same
-  checks and count as Status; otherwise **Run all out of date (N)**. **Run all checks (N)** sits beside
+- **Run checks now** (a card above the jobs) lists the checks that are new or out of date under its buttons, each with
+  its reason on one line; more than five are a closed fold, and a reason they all share is said once. After an update it has
+  the update bar's button, **Run new and out of date checks (N)**, with the same checks and count as Status; otherwise **Run all out of date (N)**. **Run all checks (N)** sits beside
   it. Run all out of date queues every check that only reads whose result is from before the update or the last Apply, or
   stopped on a setting saved since; Run all checks queues every check that only reads and is on, with a rough
   time from their last runs. No confirm page (nothing changes),

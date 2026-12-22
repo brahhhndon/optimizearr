@@ -267,7 +267,7 @@ class OldListsFold(unittest.TestCase):
 
     def test_the_update_note_folds_a_long_list(self):
         au = {"version": "1.1.3", "old": 9, "old_jobs": [[n, "update"] for n in S.JOB_ORDER[:9]]}
-        self.assertIn("<details><summary>The 9 checks</summary>", S.after_update_html(au))
+        self.assertIn("<details><summary>The 9 checks ", S.after_update_html(au))
         au = {"version": "1.1.3", "old": 2, "old_jobs": [[n, "update"] for n in S.JOB_ORDER[:2]]}
         self.assertNotIn("<details>", S.after_update_html(au))
 

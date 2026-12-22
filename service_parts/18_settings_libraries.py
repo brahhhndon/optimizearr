@@ -2489,6 +2489,36 @@ def overnight_window(now):
     return start, end
 
 
+def night_job_rows(n, j, rec):
+    """1.1.3 (STATUS-2): one job's Last night rows from its night record (night_add): each failed run, then one row for
+    the runs that worked, one for those that found something and one for those that need a setting, with how many and
+    the last one's time"""
+    label, last = job_label(n)[0], str((j or {}).get("last") or "")
+    base = {"kind": "job", "pill_whole": True, "log": n, "change": ""}
+    out = [dict(base, at=str(r.get("at")), what=f"{label} ran", bad=True, pill="", run_at=r.get("at"),
+                result=f"{RUN_DOT_WORDS['failed']} (exit {r.get('rc')})")
+           for r in rec["failed"] if local_dt(r.get("at"))]
+    more = _int((rec["n"].get("failed") or [0])[0]) - len(rec["failed"])
+    if more > 0 and out:
+        out[0]["what"] += f", and {plural(more, 'earlier run')} failed too"
+    kinds = [k for k in ("ok", "findings", "setup") if _int((rec["n"].get(k) or [0])[0])]
+    for k in kinds:
+        cnt, at = _int(rec["n"][k][0]), str(rec["n"][k][1])
+        t = local_dt(at)
+        if t is None:
+            continue
+        # its last run says what it found in its own words, as long as it is that run's summary
+        said = summary_text((j or {}).get("summary") or "")[:160] if k == "findings" and at == last else ""
+        alone = len(kinds) == 1 and not rec["failed"]
+        words = {"ok": "all worked" if alone else "worked", "findings": "found something", "setup": "need a setting"}[k]
+        out.append(dict(base, at=at, run_at=at, bad=False, change=said,
+                        pill={"ok": "p-ok", "findings": "p-run", "setup": "p-warn"}[k],
+                        **({"what": f"{label} ran", "result": RUN_DOT_WORDS[k]} if cnt == 1 else
+                           {"what": f"{label}: {cnt} runs" + (f", {words}" if alone and k == "ok" else f" {words}"),
+                            "result": f"last {t:%H:%M}", "folded": cnt})))
+    return out
+
+
 def overnight_events(ev, jobs, upgrades, now, searches=None):
     """Overnight: the Activity log's entries in the last night, merged with each job's runs (Tasks' history), the
     imports the upgrade report saw and the upgrade search's night (searches: recent_searches, newest first: one
@@ -2513,7 +2543,14 @@ def overnight_events(ev, jobs, upgrades, now, searches=None):
                         "what": f"{r.get('instance')}: {r.get('title')}" + season_suffix(r.get("season")),
                         "result": "grabbed" + (f" {r['release']}" if r.get("release") else ""), "pill": "p-run",
                         "lib": r.get("instance"), "item": r.get("item"), "title": str(r.get("title") or "")})
+    night_key = start.date().isoformat()
     for n, j in (jobs or {}).items():
+        nights = (j or {}).get("night")
+        rec = nights.get(night_key) if isinstance(nights, dict) else None
+        if night_ok(rec):
+            out += night_job_rows(n, j, rec)
+            continue
+        # no record of that night (its runs are from before 1.1.3 kept one): the runs Tasks' dots hold
         for r in (j or {}).get("runs") or []:
             if isinstance(r, dict) and inside(r.get("at")):
                 kind = r.get("kind") if r.get("kind") in RUN_DOT_WORDS else "ok"
@@ -4321,6 +4358,8 @@ def prowlarr_display_rows(pr):
                 continue                                        # its indexers have a row each below
             if nodef_all_off(h, on):
                 h = dict(h, type="info")
+        elif update_waits(h):
+            h = dict(h, type="info")
         he.append(h)
     rows = _health_rows(he, pr.get("ui"), "prowlarr") + _tags_group_rows(rows_f)
     rows.sort(key=lambda f: SEV_ORDER.get(f.get("sev"), 9) if isinstance(f.get("sev"), str) else 9)
@@ -5005,6 +5044,12 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
                     view = dict(view, psev="warn", psev_default=True)
                 shown_p = apps_prowlarr_rows(prows, view)
                 body.append(apps_prowlarr_filters(view, prows))
+                left_ = len(prows) - len(shown_p)
+                if view.get("psev_default") and left_:
+                    # 1.1.3 (APPS-7): the filter it opens on says what it leaves out
+                    body.append(f"<p class=mut>{plural(left_, 'note')} hidden: <a href='"
+                                f"{_e(apps_href(view, psev=APPS_PSEV_ALL))}#prowlarr'>show {'it' if left_ == 1 else 'them'}"
+                                "</a></p>")
                 body.append(_findings_table(fleet_rows("prowlarr", "prowlarr", shown_p, pr.get("ui"), "prowlarr",
                                                        libs), back="/apps#prowlarr") if shown_p else
                             f"<p class=mut>No {_e(APPS_PSEV[view['psev']].lower())} from Prowlarr. "

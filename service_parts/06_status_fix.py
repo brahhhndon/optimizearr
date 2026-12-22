@@ -5427,17 +5427,17 @@ def fix_tools_open(opened, tab, area, shown_n):
 def fix_area_rank(tab, a, counts, old_areas=()):
     """the place of an area in its To fix tab's order, for To fix's sections and chips and Status' tiles both.
     Problems: most important first (problem_rank, review 6 F1-10). Suggestions (A9): the areas that wait on a decision
-    first, then the rest by how many rows each has, the lists from before the update last. Storage ideas: the tab's own
-    order. Review 7 (2): Status' To decide tiles sorted by count alone, so the two pages listed one tab two ways"""
+    first, then the rest by how many rows each has. Storage ideas: the tab's own order. In every tab the lists from
+    before the update come after the ones that count (1.1.3, STATUS-5). Review 7 (2): Status' To decide tiles sorted by count alone, so the two pages listed one tab two ways"""
     if tab == "problems":
-        return (problem_rank(a),)
+        return (a in old_areas, problem_rank(a))
     own = FIX_TABS[tab][1]
     i = own.index(a) if a in own else len(own)
     if tab == "suggestions":
         # 1.1.3: the lists that need nothing from you come last, after everything that counts
-        return (a in FIX_FACT_AREAS and not _int(counts.get(a, 0)), a not in FIX_DECISION_AREAS, a in old_areas,
+        return (a in FIX_FACT_AREAS and not _int(counts.get(a, 0)), a in old_areas, a not in FIX_DECISION_AREAS,
                 -_int(counts.get(a, 0)), i)
-    return (i,)
+    return (a in old_areas, i)
 
 
 def fix_answer_counts(items, area, broken=None, lib=None, q=""):
@@ -5524,20 +5524,30 @@ def fix_broken_section(red, amber):
     return out
 
 
+FIX_DECIDE_NAMED = 4          # lists a tab names in the to decide line; the chips under it name every one
+
+
 def fix_decide_line(counts, old=(), filtered=False):
     """1.1.2 (owner, 2026-12-21, decision 6): To fix's Suggestions and Storage tabs say Status' "N to decide" (each list
     once, decide_count) and how it splits between the two tabs, so the link from Status lands on its own number.
+    1.1.3 (STATUS-5): each tab's lists by name, in the page's order, each a link that opens its section.
     filtered (a library or text filter): the lists shown here, said as such (Status counts every library)"""
     by = decide_by_tab(counts, old)
     n = by["suggestions"] + by["storage"]
     if not n:
         return ""
-    split_ = " and ".join(x for x in ((f"{plural(by['suggestions'], 'list')} on Suggestions" if by["suggestions"]
-                                       else ""), (f"{plural(by['storage'], 'list')} on Storage ideas"
-                                                  if by["storage"] else "")) if x)
+    def named(t, where):
+        mine = sorted((a for a in decide_areas(counts, old) if FIX_TAB_OF.get(a, "suggestions") == t),
+                      key=lambda a: fix_area_rank(t, a, counts, old))
+        links = [f"<a href='{_e(page_url('/fix', tab=t, at=a))}#{_e(a)}'>{_e(FIX_AREAS.get(a, a))}</a>"
+                 for a in mine[:FIX_DECIDE_NAMED]]
+        left = len(mine) - len(links)
+        return f"{plural(by[t], 'list')} on {where} ({', '.join(links)}{f' and {left} more' if left else ''})"
+    split_ = " and ".join(named(t, w) for t, w in (("suggestions", "Suggestions"), ("storage", "Storage ideas"))
+                          if by[t])
     return (f"<p class='mut fxdec' id=to-decide{data_counts(decide=n)}><b>{_e(decide_words(n))}</b>"
             + (" in what this filter shows" if filtered else "")
-            + f": {_e(split_)}. Each list counts once, however many rows it has.</p>")
+            + f": {split_}. Each list counts once, however many rows it has.</p>")
 
 
 def fix_pre_wizard_html(broken):
@@ -5569,9 +5579,11 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
     elif tab not in FIX_TABS and tab != FIX_NEW_TAB:
         tab = next((t for t in FIX_TABS if tabs[t]), "problems")
     areas = tuple(FIX_AREAS) if tab == FIX_NEW_TAB else FIX_TABS[tab][1]
+    # the lists from before the update, the ones holding only notes too (old_areas has the ones with a count)
+    old_secs = set(old_areas) | old_fix_areas({i["area"]: 1 for i in items if not i["ignored"]}, JOB_INFO_FN)
     if tab in FIX_TABS and not area:
         # one order per tab, shared with Status' tiles (fix_area_rank): its sections and jump chips both follow it
-        areas = tuple(sorted(areas, key=lambda a_: fix_area_rank(tab, a_, counts, old_areas)))
+        areas = tuple(sorted(areas, key=lambda a_: fix_area_rank(tab, a_, counts, old_secs)))
     hidden = sum(1 for i in items if i["ignored"] and i["area"] == area) if area else \
         0 if tab == FIX_NEW_TAB else hidden_by_tab[tab]
     # an area holding only notes (rows shown, not counted) is listed too, with its notes said apart; a tab holding only
@@ -5794,7 +5806,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         elif not (g_ and g_ in grp_hidden):
             in_tab_.append(i)
     in_tab = in_tab_
-    n_sections = sum(1 for a in areas if any(i["area"] == a for i in in_tab))
+    n_sections = sum(1 for a in areas if a not in old_secs and any(i["area"] == a for i in in_tab))
     sec_no = 0
     fact_said = False
     first_open = None                    # 1.1.2 (F1-11): the Problems tab opens Broken now and its first area only
@@ -5821,7 +5833,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         sec_no += 1
         # a tab with many sections opens the first three; the rest fold to their heading and count. A9: Suggestions
         # opens the sections that wait on a decision instead (the bulk information lists start folded)
-        dec_ = tab == "suggestions" and any(any(i["area"] == x for i in in_tab) for x in FIX_DECISION_AREAS)
+        dec_ = tab == "suggestions" and any(any(i["area"] == x for i in in_tab) for x in FIX_DECISION_AREAS
+                                            if x not in old_secs)
         fact_sec = a in FIX_FACT_AREAS and not any(fix_row_live(i) for i in rows)
         if fact_sec and not area and not fact_said:
             # 1.1.3: one plain line before the lists that need nothing from you
@@ -5829,11 +5842,12 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             out.append(f"<p class='mut fxfacts' id=not-counted><b>{_e(FIX_FACT_LABEL)}.</b> True of your library, and "
                        "nothing to do. The buttons work if you want to change one.</p>")
         if tab == "problems" and not area:
-            if first_open is None and a != "problem":
+            if first_open is None and a != "problem" and a not in old_secs:
                 first_open = a
             open_ = a in ("problem", first_open, at)
         else:
-            open_ = bool(area) or a == at or not fact_sec and n_sections <= 4 or not fact_sec and (
+            # 1.1.3 (STATUS-5): a list from before the update starts closed: it isn't counted, and may not hold any more
+            open_ = bool(area) or a == at or a not in old_secs and not fact_sec and n_sections <= 4 or a not in old_secs and not fact_sec and (
                 a in FIX_DECISION_AREAS if dec_ and not area else sec_no <= 3)
         stageable = set()                # libraries of this section's rows with a Stage-as tick box
         hideable = False                 # a row of this section with a "Hide selected" tick box

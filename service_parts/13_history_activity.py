@@ -235,7 +235,9 @@ def backup_changed_first(bs, details):
 
 
 def weekly_numbers(state_dir, now):
-    """per library, now vs 7 and 28 days ago, from the audit history alone"""
+    """per library, now vs the end of the week before (its last audit, the number that week's own page shows: 1.1.3,
+    STATUS-3) and vs 28 days ago, from the audit history alone"""
+    monday = datetime.datetime.combine(now.date() - datetime.timedelta(days=now.weekday()), datetime.time())
     by = collections.OrderedDict()
     for r in load_history(state_dir, 35, now):
         t = parse_iso(r.get("at"))
@@ -248,13 +250,17 @@ def weekly_numbers(state_dir, now):
         last = rows[-1]
         w1 = _nearest(rows, now - datetime.timedelta(days=7), 3)
         w4 = _nearest(rows, now - datetime.timedelta(days=28), 7)
+        closed = [r for r in rows if monday - datetime.timedelta(days=7) <= (parse_iso(r.get("at")) or monday) < monday]
+        closing = closed[-1].get("cutoff_unmet") if closed else None
         cut_now, cut_then = last.get("cutoff_unmet"), (w1 or {}).get("cutoff_unmet")
         eta = None
-        if isinstance(cut_now, int) and isinstance(cut_then, int) and cut_then > cut_now and w1 is not last:
+        # the pace is the last 7 days'; said only when the week itself went down too, never beside a "+3"
+        if isinstance(cut_now, int) and isinstance(cut_then, int) and cut_then > cut_now and w1 is not last \
+                and isinstance(closing, int) and closing > cut_now:
             days = max(1.0, (parse_iso(last["at"]) - parse_iso(w1["at"])).total_seconds() / 86400)
             eta = round(cut_now / ((cut_then - cut_now) / days))
         out[n] = {"x265_now": x265_share(last), "x265_4w": x265_share(w4) if w4 is not None and w4 is not last else None,
-                  "cutoff_now": cut_now, "cutoff_7d": cut_then if w1 is not last else None, "cutoff_eta_days": eta,
+                  "cutoff_now": cut_now, "cutoff_7d": closing, "cutoff_eta_days": eta,
                   "misscored": last.get("misscored"), "files": last.get("files"),
                   "days_left": (libs.get(n) or {}).get("days_left"), "free": last.get("free_bytes"),
                   # forecast_days' own bar, over the rows it reads (a free-space number): 3 nights over 2 days at least
@@ -384,7 +390,9 @@ def render_weekly(d, ago=0):
                   else "titles to upgrade")]
         if not d.get("past"):
             # things, not areas (the headline counts things too); Robots counted lines of text, so it goes
-            ftc = tab_counts(d.get("to_fix") if isinstance(d.get("to_fix"), dict) else {})
+            oldp = set(d.get("old_problem_areas") or ())             # from before the update: not counted
+            ftc = tab_counts({a: n for a, n in d["to_fix"].items() if a not in oldp}
+                             if isinstance(d.get("to_fix"), dict) else {})
             ups = _int((d.get("upgrades") or {}).get("up")) if isinstance(d.get("upgrades"), dict) else 0
             # the one tile that isn't this week: its label says its span
             # I22: short enough for one line on a phone tile ("Upgrades, last 30 days" left "days" alone)
