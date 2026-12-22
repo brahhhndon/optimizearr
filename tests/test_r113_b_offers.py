@@ -139,7 +139,7 @@ class LanguageRows(B1.Base, Offers):
         by = {i["id"]: i for i in svc.fix_items()}
         for k in ("language:radarr:t:3:first", "language:radarr:t:6:audio"):
             self.assertIn("Marked for replacement", by[k]["fix"])
-            self.assertIn("Waiting for the upgrade search, which is off", by[k]["fix"])
+            self.assertIn("Turn the upgrade search on", by[k]["fix"])
             self.assertNotIn("score normally", by[k]["fix"])
             self.assertEqual(set(by[k]["refuses"].values()), {S.MARKED_WHY})
         with mock.patch.object(type(svc), "sweep_job_on", lambda self: True):

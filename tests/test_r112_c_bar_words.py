@@ -51,7 +51,7 @@ class Words(unittest.TestCase):
         self.assertIn("Hide this downgrade:", S.fix_hide_row("loops:radarr:1", "", "Made Up", tied=True))
 
     def test_keep_off_says_where(self):
-        h = S.keep_off_html("radarr", "Made Up")
+        h = S.keep_off_html("radarr", "Made Up", S.keep_off_words("radarr", {"app": "radarr", "mode": "tiered"}))
         self.assertIn("disabled", h)
         self.assertIn("Keep this copy…", h)
         self.assertIn("/settings?tab=libraries#lib-radarr", h)

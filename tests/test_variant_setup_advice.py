@@ -32,20 +32,20 @@ class Advice(unittest.TestCase):
     def test_each_kind_of_library_gets_its_own_sentence(self):
         self.assertIsNone(S.variant_unavailable("sonarr", "Keep", LIBS, OV))
         uhd = S.variant_unavailable("radarr-uhd", "Efficient", LIBS, OV)
-        self.assertIn("is a 4K library: it gets no Efficient or Keep copy", uhd[0])
+        self.assertIn("is a 4K library, which gets no Efficient or Keep copy", uhd[0])
         self.assertEqual(uhd[1], "")                           # nothing to do: no link
         lg = S.variant_unavailable("sonarr-lg", "Keep", LIBS, OV)
         self.assertIn("sonarr-lg is Language guards only", lg[0])
-        self.assertIn("/settings?tab=libraries#lib-sonarr-lg", lg[1])
+        self.assertEqual(lg[1], "")                            # 1.1.3 (FIX-3): no switch there, so no link
         man = S.variant_unavailable("radarr", "Efficient", LIBS, OV)
-        self.assertIn("Efficient isn't turned on for radarr. Tick Efficient for it on Settings → Libraries", man[0])
+        self.assertIn("Tick Efficient for radarr on Settings → Libraries", man[0])
         self.assertEqual((man[1], man[2]), ("/settings?tab=libraries#lib-radarr", "Tick Efficient on Settings"))
         # Managed with its own ladder: no tick box for that type, so the config file (its path is on About)
         own = S.variant_unavailable("c", "Keep", {"c": {"app": "sonarr", "mode": "ladder", "tiers": ["x"]}}, {})
         self.assertIn("features → variants", own[0])
         self.assertEqual(own[1], "/system/about")
         # per variant: Keep only is not Efficient
-        self.assertIn("Efficient isn't turned on for sonarr", S.variant_unavailable("sonarr", "Efficient", LIBS, OV)[0])
+        self.assertIn("Tick Efficient for sonarr", S.variant_unavailable("sonarr", "Efficient", LIBS, OV)[0])
         anime = S.variant_unavailable("a", "Keep", {"a": {"app": "sonarr", "mode": "addon", "pack": "anime"}}, {})
         self.assertIn("a is Managed (anime)", anime[0])
 
@@ -53,11 +53,11 @@ class Advice(unittest.TestCase):
         files = [hog("radarr", 1), hog("radarr-uhd", 2), hog("sonarr-lg", 3), hog("sonarr", 4)]
         h = S._storage_hogs({"files": {"at": "2026-12-01T00:00:00", "files": files}, "libs": LIBS, "ov": OV},
                             {"per": "all"})
-        self.assertIn("<li><b>radarr</b>: Efficient isn&#x27;t turned on for radarr", h)
+        self.assertIn("<li><b>radarr</b>: Tick Efficient for radarr on Settings", h)
         self.assertIn("radarr-uhd is a 4K library", h)
         self.assertIn("sonarr-lg is Language guards only", h)
         # Keep only: the row has its Keep button, and the note says Efficient isn't on
-        self.assertIn("Efficient isn&#x27;t turned on for sonarr", h)
+        self.assertIn("Tick Efficient for sonarr", h)
         self.assertIn("Stage: Keep this copy", h)
         self.assertIn("href='/settings?tab=libraries#lib-radarr'>Tick Efficient on Settings →</a>", h)
         self.assertNotIn("top of the ladder", h)
@@ -82,7 +82,7 @@ class WatchRows(C.ServiceBase):
         svc = self.service(jobs={})
         by = self.rows(svc)
         r = by["radarr:efficient"]
-        self.assertIn("Efficient isn't turned on for radarr", r["fix"])
+        self.assertIn("Tick Efficient for radarr", r["fix"])
         acts = S.fix_actions(r, OV, {}, "/fix")
         self.assertIn("href='/settings?tab=libraries#lib-radarr'>Tick Efficient on Settings →</a>", acts)
         r = by["radarr-uhd:efficient"]
@@ -90,7 +90,7 @@ class WatchRows(C.ServiceBase):
         self.assertNotIn("Tick", S.fix_actions(r, OV, {}, "/fix"))
         r = by["sonarr-lg:efficient"]
         self.assertIn("Language guards only", r["fix"])
-        self.assertIn("/settings?tab=libraries#lib-sonarr-lg", S.fix_actions(r, OV, {}, "/fix"))
+        self.assertNotIn("/settings?tab=libraries#lib-sonarr-lg", S.fix_actions(r, OV, {}, "/fix"))
         # Keep only: the Efficient row gets no Keep button, the Keep row gets it
         acts = S.fix_actions(by["sonarr:efficient"], OV, {}, "/fix")
         self.assertNotIn("Stage: Keep this copy", acts)

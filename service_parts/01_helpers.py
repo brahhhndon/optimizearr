@@ -2228,26 +2228,31 @@ FIX_TAB_OF = {a: t for t, (_, areas) in FIX_TABS.items() for a in areas}
 # (a row that does need the owner says "needs_you" and counts, such as a held file scored as blocked)
 FIX_FACT_AREAS = frozenset({"at-quality", "held", "unmonitored", "fileonly"})
 # 1.1.3 (J-02): a path a media server has and no app does, by what the disk says of it
-MS_STALE_GONE = {True: "The file is gone: usually an old name after a rename. Scan the library and empty its trash in {s}.",
-                 False: "The file is gone: usually an old name after a rename. Scan the library in {s}; the old item goes "
-                        "with it (there is nothing else to empty)."}
-MS_STALE_UNSURE = ("Either an old name after a rename (scan the library in {s}), or a file that is still there and no "
-                   "Radarr/Sonarr manages. Which one was not checked: that needs the media folder (Settings → General → "
-                   "Folders), then the next check.")
+# 1.1.3 (FIX-7): the action first, one a library of the server ({lib}), then what the row's button does ({btn})
+MS_STALE_GONE = {True: "In {s}, scan {lib} (⋯ → Scan Library Files), then empty its trash (⋯ → Manage Library → Empty "
+                       "Trash). One scan covers every row of that library, and they go at the next check. The files are "
+                       "gone: usually old names after a rename.{btn}",
+                 False: "In {s}, scan {lib}: the old items go with it (there is nothing else to empty). One scan covers "
+                        "every row of that library, and they go at the next check. The files are gone: usually old names "
+                        "after a rename.{btn}"}
+MS_STALE_UNSURE = ("In {s}, scan {lib}: that clears the old names a rename left, at the next check. A row still "
+                   "here after that is a file no Radarr/Sonarr manages. Which one was not checked: that needs the "
+                   "media folder (Settings → General → Folders).{btn}")
+MS_REFRESH_NOTE = " Refresh in {s} on a row reads that one item again, not the library."
 # why a file {s} plays is in no Radarr/Sonarr: (what the row says, what to do). Nothing on these is stale: no Refresh
 UNMANAGED_WHY = {
     "no-title": ("no Radarr/Sonarr title has this folder", "Add the title in Radarr or Sonarr if you want it upgraded "
                  "and renamed with the rest. Or keep it as it is and Hide this for good."),
     "not-matched": ("the title is in Radarr/Sonarr, but these files aren't matched to it",
-                    "Often a special, or episodes numbered another way. In Radarr/Sonarr: Manual Import, then pick the "
-                    "episodes. Or keep them as they are and Hide this for good."),
+                    "In Radarr/Sonarr, use Manual Import and pick the episodes: these are often specials, or episodes "
+                    "numbered another way. Or keep them as they are and Hide this for good."),
     "second": ("maybe a second copy: Radarr/Sonarr has another file for it",
                "Compare the two files first. Radarr/Sonarr manages only its own; the other one takes space and is "
                "never upgraded. Nothing is deleted from here."),
 }
 SUBS_UNCHECKED = "subtitle files beside the video were not checked"
-SUBS_UNCHECKED_FIX = ("No Bazarr covers this library and its media folder can't be read here, so this title may have a "
-                      "subtitle file already: look in its folder first. To have them checked, set Folders on Settings → "
+SUBS_UNCHECKED_FIX = ("Look in its folder first: it may have a subtitle file already. No Bazarr covers this library and its media "
+                      "folder can't be read here. To have them checked, set Folders on Settings → "
                       "General, or name the libraries your Bazarr serves (\"instances\" of its block in the config file).")
 FIX_FACT_LABEL = "Good to know, not counted"
 
@@ -2546,11 +2551,11 @@ def request_blocker_words(text, lib=None):
 
 # To fix → Replaced with worse, or back and forth: the advice; its steps, with links, are under it wherever the row
 # is shown (the list, Review one by one, the title page)
-LOOP_FIX = ("It was replaced with a worse copy, or swapped back and forth. Pick a release yourself, keep the copy you "
-            "have, or let the upgrade search skip it for a while.")
-LOOP_FIX_SKIPPING = ("It was replaced with a worse copy, or swapped back and forth. The upgrade search is skipping it "
-                     "now. Pick one release with Interactive Search, keep the copy you have, or press Stop skipping to "
-                     "let the search try again.")
+LOOP_FIX = ("Pick a release yourself, keep the copy you have, or let the upgrade search skip it for a while. It was replaced "
+            "with a worse copy, or swapped back and forth.")
+LOOP_FIX_SKIPPING = ("Pick one release with Interactive Search, keep the copy you have, or press Stop skipping to let the "
+                     "search try again. It was replaced with a worse copy, or swapped back and forth, and the upgrade "
+                     "search is skipping it now.")
 
 
 # 1.0.8 building block 7: a sub-audit row from a report before 1.0.8 names no files, so a per-file button (a later
@@ -2577,8 +2582,8 @@ def sub_row_files(r):
     return out
 
 
-SUBS_OLD_REPORT = ("This list is from an older Subtitle check that couldn't tell a dub from a foreign original. "
-                   "Check again to sort them.")
+SUBS_OLD_REPORT = ("Press Check again to sort these: the list is from an older Subtitle check that couldn't tell a dub from a "
+                   "foreign original.")
 
 
 # a title that already ends in its year ("Invasion (2021)", as Sonarr names a remake): the year is never added again
@@ -2699,11 +2704,11 @@ def hdr_fix(problems, blocked=None):
         res = arrtool.measured_res({"resolution": m.group(1)}) if m else 0
         to = f"{res}p" if res in (1080, 720, 480) else "its real size"
         if blocked:
-            return (f"Radarr/Sonarr counts this smaller video as 4K. Set to {to}… isn't offered here: {blocked}. For a real "
-                    "4K copy, use Interactive Search and grab one anyway: Radarr/Sonarr may mark them as no upgrade.")
+            return ("Use Interactive Search for a real 4K copy and grab one anyway: Radarr/Sonarr may mark them as no "
+                    f"upgrade. It counts this smaller video as 4K, and Set to {to}… isn't offered here: {blocked}.")
         # V5: the same words whatever the size (the row's button names it), so one What to do covers the rows
-        return ("Radarr/Sonarr counts this smaller video as 4K. The row's Set to button corrects the label to the size the "
-                "video really is, and asks first. Or, for a real 4K copy, use Interactive "
+        return ("Press the row's Set to button: it corrects the label to the size the video really is, and asks first. "
+                "Radarr/Sonarr counts this smaller video as 4K. Or, for a real 4K copy, use Interactive "
                 "Search and grab one anyway. Radarr/Sonarr may mark them as no upgrade.")
     if "no HDR10 fallback" in p:
         return "Search for a release with an HDR10 base layer (DV+HDR10). It plays everywhere. DV-only does not."

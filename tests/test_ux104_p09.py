@@ -117,18 +117,18 @@ class Rows(C.ServiceBase):
                  "problems": ["audio is ita; wanted English"]}]}}})
         rows = {i["what"]: i for i in self.area(svc, "language")}
         a, b, c = rows["Film A (2001)"], rows["Film B (2002)"], rows["Show C S01"]
-        self.assertTrue(a["fix"].startswith(S.LANG_FIRST_PLAIN_LEAD + "English is in the file, just not first"))
+        self.assertTrue(a["fix"].startswith(S.LANG_SERVER_HOW_ANY.format(who="English")))
         self.assertFalse(a.get("acts"))                                  # nothing to search for
         self.assertEqual(a.get("ref"), ("radarr", 5))
         self.assertIn("Spanish", a["detail"])
-        self.assertTrue(b["fix"].startswith("No track in English"))
+        self.assertTrue(b["fix"].startswith("Press Search on the row: it looks for a copy with English audio"))
         self.assertIn("If the movie was made", b["fix"])
         self.assertIn("If the show was made", c["fix"])
         self.assertEqual(b["detail"], "audio is Russian ×2, Ukrainian: no English track")
         self.assertIn("Search now", [x["label"] for x in b["acts"]])
         h = S.render_fix(svc.fix_items(), area="language")
         t = plain(h)
-        self.assertNotIn("Advanced: the right track", t.split("No track in English")[1].split("Select")[0])
+        self.assertNotIn("Advanced: the right track", t.split("no track in English")[1].split("Select")[0])
         self.assertIn("Advanced: the right track is in the file", t)        # under the "just not first" group
 
     def test_a_file_in_language_and_dubbed_is_marked_and_counted_once(self):
@@ -244,7 +244,7 @@ class Rows(C.ServiceBase):
                        "why": ["the release name doesn't say Remux: Film.R.1080p.BluRay.x265-GRP",
                                "GRP is an x265 encoder (tier 2)"]}]}}})
         r = self.area(svc, "mislabeled-remux")[0]
-        self.assertTrue(r["fix"].startswith("These files are labeled Remux by mistake. Safe to leave"))
+        self.assertTrue(r["fix"].startswith("Press Fix the label… to set each file's quality"))
         self.assertNotIn("--apply", r["fix"])
         self.assertIn("File now: Film.R.Remux.mkv", r["why"])
         self.assertIn("Grabbed as: Film.R.1080p.BluRay.x265-GRP", r["why"])
@@ -366,7 +366,7 @@ class ReviewTitleAndLinks(C.ServiceBase):
             {"title": "Film B", "year": 2002, "item_id": 6, "file_id": 60, "file": "Film.B.mkv",
              "problems": ["audio is rus; wanted English"]}]}}})
         t = plain(self.review(svc, "language"))
-        self.assertIn("No track in English", t)
+        self.assertIn("no track in English", t)
         self.assertNotIn("Advanced: the right track", t)
         self.assertIn("File: Film.B.mkv", t)
 
@@ -453,7 +453,7 @@ class ReviewTitleAndLinks(C.ServiceBase):
             {"title": "Film O", "year": 2003, "item_id": 8, "file_id": 80, "file": "Film.O.mkv",
              "problems": ["first audio track is rus (rus/jpn); players start with it"]}]}}})
         r = self.area(svc, "language")[0]
-        self.assertTrue(r["fix"].startswith(S.LANG_FIRST_PLAIN_LEAD + "The original language is in the file, just not first"),
+        self.assertTrue(r["fix"].startswith("Pick the original language in your player's audio menu"),
                         r["fix"])
         self.assertNotIn("isn't needed", r["fix"])
 
@@ -494,9 +494,9 @@ class BigDemo(unittest.TestCase):
 
     def test_language_rows_split_twelve_and_twelve(self):
         t = text(get(DEMO.port, "/fix?area=language")[1])
-        self.assertIn("What to do: No track in English", t)          # no count in the band (R9)
+        self.assertIn("What to do: Press Let the upgrade search replace…", t)          # no count in the band (R9)
         self.assertIn("English is in the file, just not first", t)
-        self.assertIn("Legacy-labeled files", t)                # 1.0.6 V5: each band says which rows
+        self.assertIn("Change one player setting", t)              # 1.0.6 V5: each band says which rows
         # 1.0.8 B1: the tip's 3 titles are rows of its group's fold (each with its detail), no longer filed as fine
         self.assertEqual(t.count("the first audio track is"), 12)
         self.assertIn("audio is French, German, Italian, +9 more: no English track", t)

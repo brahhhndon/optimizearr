@@ -172,7 +172,7 @@ class FixRows(D.HttpBase):
             {"key": f"{lib}:25:", "next": int(time.time()) + 86400, "manual": True}]})
         row = next(r for r in self.svc.fix_items() if r["area"] == "loops")
         self.assertTrue(row["snooze"]["snoozed"])
-        self.assertIn("The upgrade search is skipping it now", row["fix"])
+        self.assertIn("the upgrade search is skipping it now", row["fix"])
         self.assertIn("Stop skipping", [s[0] for s in row["steps"]])
 
 

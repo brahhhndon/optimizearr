@@ -274,7 +274,7 @@ class StorageWatch(Hub):
         svc.cfg = {"instances": {"sonarr": {"app": "sonarr", "mode": "tiered"}}}
         # 1.0.4 (4.11): a library with no Keep gets one line for all its Keep ideas, shown and not counted
         row = next(i for i in svc.fix_items() if i["area"] == "keep")
-        self.assertIn("Keep isn't turned on for sonarr. Tick Keep for it on Settings → Libraries", row["fix"])
+        self.assertIn("Tick Keep for sonarr on Settings → Libraries", row["fix"])
         self.assertTrue(row["info"])
         acts = S.fix_actions(row, {}, None, "/fix")
         self.assertIn("href='/settings?tab=libraries#lib-sonarr'>Tick Keep on Settings →</a>", acts)

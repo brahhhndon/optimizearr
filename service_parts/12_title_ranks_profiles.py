@@ -3234,6 +3234,11 @@ def fix_group_row(gid, ms, cfg=None):
         ref = fix_ref(ms[0])
         if ref:
             g["ref"] = ref
+        if any(isinstance(x, dict) and x.get("do") == "delete-file" for m in ms for x in m.get("acts") or ()):
+            # 1.1.3 (FIX-4): Replace file… acts on one file, so a season's row has none: where it is, said
+            g["fix_each"] = g["fix"]
+            g["fix"] += (" This row is a whole season: Replace file… is on each episode. Press See the episodes, or open "
+                         "the title.")
     elif kind == "libraries":
         g["what"] = f"{ms[0].get('what')} · in {plural(n, 'library', 'libraries')}"
         g["detail"] = details[0] if details else ""

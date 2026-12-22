@@ -75,7 +75,7 @@ class Page(C.ServiceBase):
     def test_each_row_says_what_is_known(self):
         its = self.items()
         gone, *unsure = [i for i in its if i["area"] == "plex"]
-        self.assertIn("The file is gone", gone["fix"])
+        self.assertIn("The files are gone", gone["fix"])
         self.assertEqual(len(unsure), 2)
         for i in unsure:                             # not looked at, and a report from an older version
             self.assertIn("Which one was not checked", i["fix"])

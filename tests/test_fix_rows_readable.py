@@ -66,8 +66,8 @@ class TorrentRowsWithButtonsOff(C.ServiceBase):
         tor = [i for i in items if i["area"] == "torrents"]
         sig = next(i for i in tor if i["id"].endswith("signal:dead"))
         # 1.1.2 live review (core-16): no sum to work out
-        self.assertIn("1 still being counted: it is tagged once seen 3 runs in a row", sig["detail"])
-        self.assertTrue(sig["fix"].startswith('The "Tag dead and unlinked torrents" job tags these once it is on'))
+        self.assertIn("1 still being counted: it would be tagged once seen 3 runs in a row", sig["detail"])
+        self.assertTrue(sig["fix"].startswith('Turn on "Tag dead and unlinked torrents"'))
         self.assertNotIn("(Turn", sig["fix"])
         self.assertNotIn("0 ready", sig["detail"])
         self.assertEqual(sig["link"], "/settings?tab=schedule&open=qbit-signals#job-qbit-signals")

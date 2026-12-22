@@ -1838,10 +1838,10 @@ def file_only_words(app, row):
     return [f"This file is scored down by {file_only_formats_words(row)}, which only a stored file can carry.",
             f"A release scores {row.get('gap')} higher, so it looks like an upgrade, but the copy it brings would "
             "carry the same penalty.",
+            f"Change that format's score, or remove it, in "
+            f"{ {'radarr': 'Radarr', 'sonarr': 'Sonarr'}.get(app, 'Radarr/Sonarr')} if you don't mind what it marks.",
             "Searching can't fix it.",
-            f"If you don't mind what that format marks, change its score or remove it in "
-            f"{ {'radarr': 'Radarr', 'sonarr': 'Sonarr'}.get(app, 'Radarr/Sonarr')}. "
-            "That is your call."]
+            "That is your call: the file can stay as it is."]
 
 
 def file_only_audit_lines(n, res):

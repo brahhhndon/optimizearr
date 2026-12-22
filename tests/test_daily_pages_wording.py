@@ -211,7 +211,7 @@ class HogsPlural(unittest.TestCase):
         d = {"files": {"at": "x", "files": [hog(1, "radarr"), hog(2, "radarr-b")]}, "libs": libs, "ov": {}}
         h = S._storage_hogs(d, {})
         # each library its own sentence (folded under one muted line), with its own Settings → Libraries row
-        self.assertIn("<li><b>radarr</b>: Efficient isn&#x27;t turned on for radarr", h)
+        self.assertIn("<li><b>radarr</b>: Tick Efficient for radarr on Settings", h)
         self.assertIn("<a href='/settings?tab=libraries#lib-radarr-b'>Tick Efficient on Settings →</a>", h)
         self.assertNotIn("libraries has", h)
 

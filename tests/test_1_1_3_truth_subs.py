@@ -144,7 +144,7 @@ class Page(C.ServiceBase):
         for kw in ({}, {"side_unchecked": 3}):                      # an older report, and this version's
             svc, (it,) = self.rows(**kw)
             self.assertIn("subtitle files beside the video were not checked", it["detail"])
-            self.assertIn("look in its folder first", it["fix"])
+            self.assertIn("Look in its folder first", it["fix"])
             self.assertEqual(svc.fix_counts().get("subs", 0), 0)
 
     def test_the_weekly_report_and_to_fix_ask_the_same(self):

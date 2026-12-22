@@ -61,13 +61,28 @@ REVIEW_GUARDS = collections.OrderedDict([
 REVIEW_SCHEDULE_PACE = "/settings?tab=schedule#job-sweep-pace"
 
 
-def review_finding(fid, severity, what, why, where, key=None, link=None, library=None):
-    return {"id": str(fid)[:200], "severity": severity, "library": library, "what": what, "why": why,
-            "where": where, "key": key, "link": link}
+def review_finding(fid, severity, what, why, where, key=None, link=None, library=None, harmless=False):
+    """harmless (1.1.3): leaving it as it is costs nothing, so To fix shows it as a note and doesn't count it"""
+    return dict({"id": str(fid)[:200], "severity": severity, "library": library, "what": what, "why": why,
+                 "where": where, "key": key, "link": link}, **({"harmless": True} if harmless else {}))
 
 
 def _rv_lib_link(n):
     return f"/settings?tab=libraries#lib-{n}" if INSTANCE_NAME_RX.match(str(n)) else "/settings?tab=libraries"
+
+
+def _rv_file_where(key):
+    """a change Settings has no switch for: its key and the file (1.1.3, FIX-6)"""
+    return f"{key} in config/instances.json"
+
+
+def _rv_copy_place(n, i, vs):
+    """where variants vs of library n are turned on -> (where, link): Settings → Libraries has a tick box for Keep and
+    Efficient on a Managed library that isn't 4K, and for nothing else (1.1.3, FIX-3 and FIX-6)"""
+    if i.get("mode") == "tiered" and not is_4k_conf(n, i) and isinstance(i.get("features", {}), dict) and \
+            not [v for v in vs if v not in ("Keep", "Efficient")]:
+        return f"Settings → Libraries → {n} (Per-title copies), or instances.{n}.features.variants", _rv_lib_link(n)
+    return _rv_file_where(f"instances.{n}.features.variants"), None
 
 
 def _rv_insts(c):
@@ -112,7 +127,6 @@ def review_variants(ctx):
         feats = i.get("features") if isinstance(i.get("features"), dict) else {}
         vs = _rv_list(feats.get("variants"))
         sp = _rv_list(i.get("score_profiles"))
-        where = f"Settings → Libraries → {n} (Variants), or instances.{n}.features.variants"
         # a copy the config names, or a live copy of a named profile, of a variant the library doesn't list
         named = collections.OrderedDict()
         for p in sp:
@@ -127,6 +141,7 @@ def review_variants(ctx):
                     isinstance(p.get("titles"), int) and p["titles"] > 0:
                 named.setdefault(v, []).append(pn)
         for v, ps in named.items():
+            where, link = _rv_copy_place(n, i, [v])
             out.append(review_finding(
                 f"variant-unlisted:{n}:{v}", "look",
                 f"{n}: {_rv_and(repr(x) for x in ps)} {'is a' if len(ps) == 1 else 'are'} {v} cop"
@@ -134,11 +149,12 @@ def review_variants(ctx):
                 f"The plan scores a {v} copy as {v} by its name, but with {v} not listed it never moves a title into "
                 f"or out of it, the page doesn't offer {v} for this library's titles, and overlay.json's {v} list "
                 f"for it is skipped. If you use it, add {v} to the variants. If not, nothing breaks.",
-                where, key=f"instances.{n}.features.variants", link=_rv_lib_link(n), library=n))
+                where, key=f"instances.{n}.features.variants", link=link, library=n))
         # per-title choices in overlay.json for a variant the library doesn't list: the plan skips every one
         ovv = (ov.get(n) or {}).get("variants") if isinstance(ov.get(n), dict) else None
         for v, rows in (ovv.items() if isinstance(ovv, dict) else []):
             if v in REVIEW_VARIANTS and v not in vs and isinstance(rows, list) and rows:
+                where, link = _rv_copy_place(n, i, [v])
                 out.append(review_finding(
                     f"overlay-variant-unlisted:{n}:{v}", "problem",
                     f"{n}: overlay.json lists {_rv_n(len(rows), 'title')} under {v}, which this library's variants "
@@ -146,20 +162,21 @@ def review_variants(ctx):
                     f"The plan skips every one of them, so they stay in whatever profile Radarr/Sonarr has them in: "
                     f"your {v} choices for these titles are not used. Add {v} to the variants (then plan and Apply), "
                     "or take the list out of overlay.json.",
-                    where, key=f"instances.{n}.features.variants", link=_rv_lib_link(n), library=n))
+                    where, key=f"instances.{n}.features.variants", link=link, library=n))
         # a listed variant with no copy in the arr yet: said, not a problem (the plan makes one when a title moves in)
         if prof and sp:
             live_names = {p.get("name") for p in prof if isinstance(p, dict)}
             bases = [p for p in sp if not variant_of(p) and p in live_names]
             none = [v for v in vs if v in REVIEW_VARIANTS and bases and not any(b + SEP + v in live_names for b in bases)]
             if none:
+                where, link = _rv_copy_place(n, i, [v for v in none if v != "Lossless"] or none)
                 out.append(review_finding(
                     f"variant-no-copy:{n}", "look",
                     f"{n}: no {_rv_and(none).replace(' and ', ' or ')} copy of {_rv_and(repr(b) for b in bases[:4])} exists yet",
                     " ".join(f"{v} is {REVIEW_VARIANT_WORDS[v]}." for v in none) + " The plan makes a copy the first "
                     "time a title moves into it (a pick on the page, overlay.json, or for Lossless a file with "
                     "lossless audio). Nothing to do unless you expected one.",
-                    where, key=f"instances.{n}.features.variants", link=_rv_lib_link(n), library=n))
+                    where, key=f"instances.{n}.features.variants", link=link, library=n, harmless=True))
     return out
 
 
@@ -173,8 +190,8 @@ def review_protect_variants(ctx):
                 f"protect-variants:{n}", "look", f"{n} is Read only but lists variants",
                 "This tool writes no profile to a Read only library, so features.variants does nothing there. "
                 "Leave it if you plan to make the library Managed. Otherwise it can go.",
-                f"instances.{n}.features.variants in config/instances.json", key=f"instances.{n}.features.variants",
-                link=_rv_lib_link(n), library=n))
+                _rv_file_where(f"instances.{n}.features.variants"), key=f"instances.{n}.features.variants",
+                library=n, harmless=True))
     return out
 
 
@@ -203,7 +220,7 @@ def review_examples(ctx):
            f"{'is' if len(done) == 1 else 'are'} set, so {'its template is' if len(done) == 1 else 'their templates are'} "
            "left over. " if done else "")
         + "You can delete them, or rename one (drop the leading _ and the _example) to use it.",
-        "config/instances.json (by hand: Settings shows only the real blocks)", key=None, link=None)
+        "config/instances.json (by hand: Settings shows only the real blocks)", key=None, link=None, harmless=True)
     f["items"], f["items_noun"] = [k for k, _r, _h in rows][:100], "key"
     return [f]
 
@@ -355,8 +372,8 @@ def review_guards_off(ctx):
 def _rv_opt_variants(ctx):
     libs = []
     for n, i in _rv_insts(ctx["c"]):
-        if not _rv_managed(i) or i.get("mode") != "tiered":
-            continue
+        if not _rv_managed(i) or i.get("mode") != "tiered" or is_4k_conf(n, i):
+            continue                          # a 4K library gets no copies
         vs = _rv_list((i.get("features") or {}).get("variants") if isinstance(i.get("features"), dict) else None)
         if [v for v in ("Keep", "Efficient") if v not in vs]:
             libs.append(n)
@@ -366,7 +383,7 @@ def _rv_opt_variants(ctx):
         "new:variants", "new", "Per-title Keep and Efficient copies" + (f" in {libs[0]}" if len(libs) == 1 else ""),
         " ".join(f"{v}: {REVIEW_VARIANT_WORDS[v]}." for v in ("Keep", "Efficient")) + " Listed in a library's "
         "variants, the page offers them on each of its titles, and the plan moves only the titles you pick.",
-        "Settings → Libraries (each library's Variants)", key="instances.<library>.features.variants",
+        "Settings → Libraries (each library's Per-title copies)", key="instances.<library>.features.variants",
         link=_rv_lib_link(libs[0]) if len(libs) == 1 else "/settings?tab=libraries",
         library=libs[0] if len(libs) == 1 else None)
     if len(libs) > 1:
@@ -374,7 +391,7 @@ def _rv_opt_variants(ctx):
     return [f]
 
 
-def _rv_opt(key, what, why, where, link):
+def _rv_opt(key, what, why, where, link, harmless=False):
     """a switch that is off unless set: offered while it is not set at all (never once the owner chose)"""
     def fn(ctx):
         blk = ctx["c"]
@@ -385,7 +402,7 @@ def _rv_opt(key, what, why, where, link):
             return []
         if isinstance(blk, dict) and parts[-1] in blk:
             return []
-        return [review_finding(f"new:{key}", "new", what, why, where, key=key, link=link)]
+        return [review_finding(f"new:{key}", "new", what, why, where, key=key, link=link, harmless=harmless)]
     return fn
 
 
@@ -404,14 +421,20 @@ def _rv_opt_require_x264(ctx):
 def _rv_opt_fix_lanes(ctx):
     sw = ctx["c"].get("sweep") if isinstance(ctx["c"].get("sweep"), dict) else {}
     lanes = sw.get("lanes") if isinstance(sw.get("lanes"), dict) else {}
-    off = [L for L in ("language", "hdr", "badfile") if L not in lanes]
+    # the hdr lane searches Managed 4K libraries only (the page's managed_4k rule): not offered without one
+    uhd = any(not i.get("archived") and i.get("mode") in ("tiered", "addon") and (
+        i.get("uhd") is True or i.get("pack") == "uhd") for _n, i in _rv_insts(ctx["c"]))
+    off = [L for L in ("language", "hdr", "badfile") if L not in lanes and (uhd or L != "hdr")]
     if not off:
         return []
     return [review_finding(
         "new:sweep.lanes.fix", "new", f"The upgrade search's fix lane{'s' if len(off) > 1 else ''}: {_rv_and(off)}",
-        "Off until you give them searches a day: language searches again for a file whose name marks a wrong audio "
-        "language, hdr for a 4K file with poor HDR, badfile for a file the import check found broken. They only "
-        "search.", "Settings → Schedule → Upgrade search (lanes)", key="sweep.lanes", link=REVIEW_SCHEDULE_PACE)]
+        "Off until you give " + ("them" if len(off) > 1 else "it") + " searches a day: " + _rv_and([
+            {"language": "language searches again for a file whose name marks a wrong audio language",
+             "hdr": "hdr for a 4K file with poor HDR" if len(off) > 1 else "hdr searches again for a 4K file with poor HDR",
+             "badfile": "badfile for a file the import check found broken" if len(off) > 1 else
+             "badfile searches again for a file the import check found broken"}[L] for L in off]) + ". " + (
+            "They only search." if len(off) > 1 else "It only searches."), "Settings → Schedule → Upgrade search (lanes)", key="sweep.lanes", link=REVIEW_SCHEDULE_PACE)]
 
 
 # 7. options that are off unless set, offered while the config doesn't set them (a choice made either way is never
@@ -426,7 +449,7 @@ REVIEW_NEW_OPTIONS = (
             "Settings → Schedule → Upgrade search", REVIEW_SCHEDULE_PACE),
     _rv_opt("sweep.repair_quality", "Fix the quality label of what the upgrade search imported",
             "After each batch the upgrade search checks what it just imported and sets a wrong quality label "
-            "right (as repair-quality does).", "sweep.repair_quality in config/instances.json", None),
+            "right (as repair-quality does).", _rv_file_where("sweep.repair_quality"), None, harmless=True),
 )
 
 
