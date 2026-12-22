@@ -2693,6 +2693,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 elif do == "delete-file":
                     f.pop("blocklist", None)                 # only the confirm page's own tick box sets it
                     preview = svc.delete_file_preview(f)
+                    if isinstance(preview, dict) and preview.get("refused") and f.get("after") == "search":
+                        # the search after it could miss an episode in this file: arrtool refuses it, so no button
+                        raise ValueError(f"{str(preview['refused'])[:400]} Nothing was deleted.")
                 self._readable = True
                 act_text = with_playing_warning(act_confirm_text(
                     f, preview, getattr(svc, "naming_format_todo", lambda n: None)(f.get("instance"))
@@ -3284,7 +3287,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             led, _ = decisions_read(svc.state_dir)
             since = iso(svc.clock() - datetime.timedelta(days=7))
-            presses = [p for p in apps_presses(svc) if str(p.get("end") or "") >= since]
+            presses = apps_presses_open(svc, since)
             return apps_bulk_box(apps_bulk_groups(rep, svc.libs()), led, presses, svc.clock())
         except Exception as e:                     # noqa: BLE001  the rest of Apps still shows
             svc.log("service").write(f"Apps: the Same fix box failed: {arrtool.redact(repr(e))[:200]}\n")

@@ -363,7 +363,7 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
         return [dict(base, do="arr-retest", label="Retest indexers…")]
     if key == "indexer-blocklist":
         ids = [x for x in ref.get("indexers") or [] if isinstance(x, int) and not isinstance(x, bool) and x > 0]
-        if ids:
+        if ids:            # Prowlarr's own indexers too: it holds until the next sync, and the row and confirm say so
             return [dict(base, do="indexer-reject-blocklisted", target=",".join(str(x) for x in
                                                                                ids[:arrtool.FIX_TARGETS_MAX]),
                          label="Turn it on…")]
@@ -389,8 +389,65 @@ def cutoff_button_ok(lib):
         "cutoffFormatScore" not in (lib.get("thresholds") if isinstance(lib.get("thresholds"), dict) else {})
 
 
-def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False):
-    """findings rows plus their buttons, exact Open link and, for cutoff-score, why it isn't a button"""
+# 1.1.3 (A6): the Apps fixes whose finding names the value the setting has now, so a newer Apps check tells whether a
+# change made here was put back: do -> (that value from the finding's ref)
+FIX_NOW_VALUE = {"indexer-reject-blocklisted": lambda ref: False, "delay-protocol": lambda ref: ref.get("protocol"),
+                 "mm-propers": lambda ref: ref.get("value"), "mm-episode-title": lambda ref: ref.get("value")}
+SET_BACK_PROWLARR = "Prowlarr's sync"
+SET_BACK_OTHER = "something"
+
+
+def fixes_found_again(rep, libs):
+    """what the last Apps check found that a fix button here changes: {(library, do, target): (the value now, who can
+    have set it: SET_BACK_*)}. Prowlarr is named only where every indexer of that row comes from it"""
+    out = {}
+    insts = rep.get("instances") if isinstance(rep, dict) and isinstance(rep.get("instances"), dict) else {}
+    for n, r in insts.items():
+        for f in (r.get("findings") or []) if isinstance(r, dict) and isinstance(r.get("findings"), list) else ():
+            if not isinstance(f, dict):
+                continue
+            ref = f.get("ref") if isinstance(f.get("ref"), dict) else {}
+            for a in fleet_acts("arr", n, f, libs, False):
+                now_ = FIX_NOW_VALUE.get(a.get("do"))
+                if now_ is None:
+                    continue
+                who = (SET_BACK_PROWLARR if a["do"] == "indexer-reject-blocklisted" and ref.get("prowlarr") == "all"
+                       else SET_BACK_OTHER)
+                for t in str(a.get("target") or "").split(","):
+                    out[(n, a["do"], t)] = (now_(ref), who)
+    return out
+
+
+def mark_set_back(rows, rep, libs):
+    """fix_recent's rows, each fix a newer Apps check found at its old value again marked with "back" (who can have
+    set it) and its Undo taken away: there is nothing left to put back. An Undo's own row is never marked"""
+    ran = local_dt(rep.get("at")) if isinstance(rep, dict) else None
+    found = fixes_found_again(rep, libs) if ran and rows else {}
+    for r in rows if found else ():
+        u, at = r.get("undo"), local_dt(r.get("at"))
+        if not isinstance(u, dict) or not at or at >= ran:
+            continue
+        hit = found.get((str(u.get("instance") or ""), u.get("do"), str(u.get("target") or "")))
+        if hit and fix_undo_value(hit[0]) == u.get("value"):
+            r.update(undo=None, back=hit[1], back_key=(u["instance"], u["do"], str(u.get("target") or "")),
+                     why=f"nothing to undo: {hit[1]} set it back")
+    return rows
+
+
+def set_back_words(at, who, now=None):
+    """the Apps row's and Recommended setup's line for a fix that didn't hold"""
+    d = local_dt(at)
+    ago = rel_time(d, now or datetime.datetime.now()) if d else ""
+    return f"Changed from this page{' ' + ago if ago else ''}. {who[:1].upper() + who[1:]} set it back."
+
+
+def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False, recent=()):
+    """findings rows plus their buttons, exact Open link and, for cutoff-score, why it isn't a button. recent:
+    fix_recent's rows, for a fix made here that was set back since (mark_set_back)"""
+    back = {}
+    for r in recent or ():
+        if isinstance(r, dict) and r.get("back_key"):
+            back.setdefault(tuple(r["back_key"]), r)          # newest first
     out = []
     for f in rows:
         f = dict(f)
@@ -406,7 +463,16 @@ def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False):
             if st_:
                 f["fixed"] = st_
                 break
+        hit = next((back[k] for a_ in f["acts"] or [] for k in
+                    ((n, a_.get("do"), t) for t in str(a_.get("target") or "").split(",")) if k in back), None)
+        if hit and (f.get("fixed") or {}).get("state") != "checking":
+            f.pop("fixed", None)
+            f["note"] = set_back_words(hit.get("at"), hit["back"])
         kf = KEEP_FIXED_LINK_FOR.get(key) if kind == "arr" else None
+        if ((libs or {}).get(n) or {}).get("mode") == "protect":
+            kf = None                    # Keep it fixed never changes a Read only library
+        if key == "indexer-blocklist" and (f.get("ref") or {}).get("prowlarr"):
+            kf = None                    # Prowlarr's next sync undoes it: the fix is in Prowlarr, as the row says
         if kf and f["acts"] and "link" not in f:
             f["link"] = keep_fixed_href(kf), "Keep it fixed"
         if kind == "arr" and key == "cutoff-score" and not read_only:
@@ -607,6 +673,9 @@ def fix_confirm_text(f, p):
                    f"{_e(shown['priority'])}, from the scorecard {_when(shown.get('at'))}).</p>")
     if p.get("note"):
         out.append(f"<p>{_e(p['note'])}</p>")
+    if do == "indexer-reject-blocklisted" and not fix_is_undo(f, p) and \
+            any(arrtool.prowlarr_synced(r.get("name")) for r in rows):
+        out.append(f"<p class=warn>{_e(PROWLARR_REJECT_WARN)}</p>")
     detail = f"The app's own wording: {_e(p.get('title') or do)}"
     if do in arrtool.FIX_COMPUTED_ACTIONS:
         _app, field_, words_ = arrtool.FIX_COMPUTED_ACTIONS[do]
@@ -767,6 +836,9 @@ APPS_BULK_WHY = {"indexer-reject-blocklisted": "A release you removed and blockl
                  "mm-propers": "A Repack can replace a better-ranked release. Optimizearr's scores decide instead.",
                  "mm-episode-title": "A fresh episode with a TBA title waits up to 12 h for its name.",
                  "arr-retest": "A passing test clears the indexer's failure backoff."}
+# 1.1.3 (A6): said wherever that fix is offered for indexers Prowlarr keeps in step
+PROWLARR_REJECT_WARN = ("On indexers from Prowlarr this lasts until Prowlarr's next sync, unless it is on there too: in "
+                        f"Prowlarr, {arrtool.PROWLARR_REJECT_WHERE}.")
 # the bulk confirm's heading ({n}: "3 libraries", {label}: the button's words)
 APPS_BULK_HEAD = {"indexer-reject-blocklisted": "Turn on Reject Blocklisted Torrent Hashes in {n}?",
                   "delay-protocol": "{label} in the delay profiles of {n}?",
@@ -904,14 +976,19 @@ def decision_open(led, rid, fp):
 DECISION_PENDING_H = 24          # hours an accepted row waits for the checks to catch up before it is offered again
 
 
-def decision_pending(led, rid, fp, now=None):
+def decision_pending(led, rid, fp, now=None, checked=None):
     """accepted for the same inputs within DECISION_PENDING_H hours: the change was sent and the report that would
-    drop the row hasn't run since. Shown as applied, never offered twice. -> when it was accepted, or None"""
+    drop the row hasn't run since. Shown as applied, never offered twice. checked: when the report that still finds
+    it started; one newer than the Apply has checked it, so the row is offered again. -> when it was accepted, or
+    None"""
     it = ((led or {}).get("items") or {}).get(rid)
     if not (isinstance(it, dict) and it.get("state") in ("accepted", "auto") and it.get("fp") == fp):
         return None
     d = local_dt(it.get("at"))
     now = now or datetime.datetime.now()
+    ran = local_dt(checked)
+    if d and ran and ran > d:
+        return None
     return it.get("at") if d and (now - d).total_seconds() < DECISION_PENDING_H * 3600 else None
 
 
@@ -951,7 +1028,9 @@ def apps_bulk_groups(rep, libs):
                     continue             # fixed just now: offered again only if the Apps check still finds it
                 k = apps_bulk_kind(a)
                 g = groups.setdefault(k, {"kind": k, "do": a["do"], "label": str(a.get("label") or "").rstrip("…"),
-                                          "libs": collections.OrderedDict(), "sev": "info"})
+                                          "libs": collections.OrderedDict(), "sev": "info", "prowlarr": False})
+                if a["do"] == "indexer-reject-blocklisted" and (f.get("ref") or {}).get("prowlarr"):
+                    g["prowlarr"] = True          # Prowlarr's own switch decides there (PROWLARR_REJECT_WHERE)
                 # the worst severity among its rows (1.1.2, F5-5): the box orders and colors by it
                 if SEV_ORDER.get(str(f.get("sev")), 3) < SEV_ORDER.get(g["sev"], 3):
                     g["sev"] = str(f.get("sev"))
@@ -1006,6 +1085,7 @@ def apps_bulk_box(groups, led=None, presses=(), now=None):
         rows.append(f"<h3 id='bulk-{_e(g['kind'].replace(':', '-'))}'>{pill} {_e(APPS_BULK_CHECK.get(g['do'], g['do']))}"
                     f"</h3><p class=mut>{_e(g['label'])}{' (a preference)' if g['do'] in APPS_BULK_PREFERENCE else ''}: "
                     f"{_e(after_colon(APPS_BULK_WHY.get(g['do'], '')))}{ix}</p>"
+                    + (f"<p class=warn>{_e(PROWLARR_REJECT_WARN)}</p>" if g.get("prowlarr") else "") +
                     f"<form method=post action='{APPS_BULK_POST}'><input type=hidden name=kind "
                     f"value='{_e(g['kind'])}'><details class=bulklibs><summary>"
                     f"{_e(plural(len(g['libs']), 'library', 'libraries'))}</summary><div role=group "
@@ -1013,7 +1093,11 @@ def apps_bulk_box(groups, led=None, presses=(), now=None):
                     f"<div class=acts>{btn}</div></form>")
     undo = []
     for p in presses or []:
-        if p.get("undo") and p.get("ok"):
+        if p.get("undo") and p.get("ok") and p.get("back"):       # every library is at its old value again
+            undo.append(f"<li>{when_text(p.get('end'), now)}: {_e(p.get('label') or p.get('kind'))} in "
+                        f"{_e(', '.join(p['ok'][:8]))}. <span class=mut>Nothing to undo: {_e(p['back'])} set it back."
+                        "</span></li>")
+        elif p.get("undo") and p.get("ok"):
             undo.append(f"<li>{when_text(p.get('end'), now)}: {_e(p.get('label') or p.get('kind'))} in "
                         f"{_e(', '.join(p['ok'][:8]))} "
                         + post_form(APPS_UNDO_ALL_POST, {"press": p["id"]}, APPS_BULK_UNDO_ALL, "small") + "</li>")
@@ -1112,7 +1196,9 @@ def apps_bulk_confirm(p):
     body = (f"<h2>{head}</h2><p class=dlg-lead>{_e(words)} in each library below. Untick any you want to leave as "
             "it is.</p><table><tr><th>library</th><th>" + ("indexers it tests" if do == "arr-retest" else
                                                            f"{_e(spec[4] if spec else 'setting')}: now → after")
-            + "</th></tr>" + "".join(trs) + "</table>")
+            + "</th></tr>" + "".join(trs) + "</table>"
+            + (f"<p class=warn>{_e(PROWLARR_REJECT_WARN)}</p>" if do == "indexer-reject-blocklisted" and any(
+                arrtool.prowlarr_synced(r.get("name")) for x in todo for r in x["rows"]) else ""))
     if spec:
         does, keeps = FIX_WHAT[do]
         does = ("Each ticked library in turn, through its own fix button's check: " + does[0].lower() + does[1:])
@@ -1207,7 +1293,25 @@ def apps_press_save(svc, press):
         arrtool.write_json_atomic(os.path.join(svc.state_dir, APPS_PRESSES_FILE), keep[:APPS_PRESSES_KEEP])
 
 
-def apps_undo_plan(svc, pid):
+def apps_presses_open(svc, since):
+    """the presses since then that the box lists: with something left to undo, or with "back" (who set it back) when
+    every value is the old one again; one undone or changed since is not listed (its Undo all would be refused)"""
+    presses = [p for p in apps_presses(svc) if str(p.get("end") or "") >= since and p.get("undo") and p.get("ok")]
+    recent = (svc.fix_recent(days=7) or []) if presses else []
+    out = []
+    for p in presses:
+        if apps_undo_plan(svc, p["id"], recent)[1]:
+            out.append(p)
+            continue
+        who = next((r["back"] for r in recent if r.get("back") and r.get("do") == p.get("do") and
+                    r.get("instance") in p["ok"] and
+                    str(p.get("start") or "") <= str(r.get("at") or "") <= str(p.get("end") or "") + "~"), "")
+        if who:
+            out.append(dict(p, back=who))
+    return out
+
+
+def apps_undo_plan(svc, pid, recent=None):
     """Undo all from this press: each library's Undo as Apps → Changed from this page has it (fix_recent: the same
     action with the old value, only where this press's change is still the latest), grouped per library (Reject
     Blocklisted Torrent Hashes: its indexers in one act, at most FIX_TARGETS_MAX). -> (press, [undo acts], [left
@@ -1221,7 +1325,7 @@ def apps_undo_plan(svc, pid):
     libs = set(press.get("ok") or [])
     start, end = str(press.get("start") or ""), str(press.get("end") or "")
     acts, left = collections.OrderedDict(), []
-    for r in svc.fix_recent(days=7) or []:
+    for r in (svc.fix_recent(days=7) if recent is None else recent) or []:
         u = r.get("undo") if isinstance(r, dict) else None
         at = str(r.get("at") or "")
         if not (start <= at <= end + "~"):
@@ -1397,10 +1501,18 @@ def recommendations(svc):
     out = []
     cfg = svc.cfg or {}
     # (a) Apps fixes, one row per kind (every library that has it)
+    fleet = svc.report("fleet")
     try:
-        groups = apps_bulk_groups(svc.report("fleet"), svc.libs())
+        groups = apps_bulk_groups(fleet, svc.libs())
     except Exception:                    # noqa: BLE001  a report that doesn't parse: no row, never a 500
         groups = []
+    back = {}                            # do -> the newest fix of it made here that was set back since
+    try:
+        for r in svc.fix_recent() if groups else ():
+            if r.get("back"):
+                back.setdefault(r.get("do"), r)
+    except Exception:                    # noqa: BLE001  the rows still show, without that line
+        back = {}
     for g in groups:
         if g["do"] in RECOMMEND_SKIP_DOS:
             continue
@@ -1416,7 +1528,13 @@ def recommendations(svc):
                           if g["do"] == "delay-protocol" else
                           f"{lib_}: {spec[4]} → {_fix_words(spec[2])}")
         out.append({"id": f"apps:{g['kind']}", "group": "apps", "kind": "apps", "apps_kind": g["kind"],
-                    "libs": names, "fp": g["fp"], "ticked": g["do"] not in APPS_BULK_PREFERENCE,
+                    "libs": names, "fp": g["fp"], "checked": fleet.get("at"),
+                    # one set back since isn't ticked for the owner: pressing it again wouldn't hold either
+                    "ticked": g["do"] not in APPS_BULK_PREFERENCE and g["do"] not in back,
+                    "note": " ".join(x for x in (
+                        set_back_words(back[g["do"]].get("at"), back[g["do"]]["back"],
+                                       svc.clock() if hasattr(svc, "clock") else None) if g["do"] in back else "",
+                        PROWLARR_REJECT_WARN if g.get("prowlarr") else "") if x),
                     "title": APPS_BULK_HEAD[g["do"]].rstrip("?").format(
                         label=g["label"], n=", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4
                                                                     else "")),
@@ -1432,6 +1550,7 @@ def recommendations(svc):
         by = {str(r.get("indexer")): r for r in sc.get("indexers") or [] if isinstance(r, dict)}
         moves = [(n, by.get(n, {}).get("priority"), by.get(n, {}).get("suggest")) for n in names]
         out.append({"id": "indexers:suggested", "group": "indexers", "kind": "indexers", "stamp": stamp,
+                    "checked": sc.get("at"),
                     "fp": decision_fp([(n, s) for n, _, s in moves]), "ticked": True, "writer": False,
                     "title": f"Set the suggested priorities for {plural(len(names), 'indexer')} in Prowlarr",
                     "reason": "Radarr and Sonarr take a release first from the indexers whose grabs most often import.",
@@ -1518,7 +1637,7 @@ def recommend_open(svc, recs=None, led=None):
     recs = recommendations(svc) if recs is None else recs
     now = svc.clock() if hasattr(svc, "clock") else None
     return [r for r in recs if not r.get("custom") and decision_open(led, r["id"], r["fp"])
-            and not decision_pending(led, r["id"], r["fp"], now)]
+            and not decision_pending(led, r["id"], r["fp"], now, r.get("checked"))]
 
 
 def recommend_count(svc):
@@ -1535,7 +1654,7 @@ def render_recommended(recs, led, new_only=False, note="", err="", now=None):
     ticked… (its confirm lists every change) and Check my setup again"""
     seen = (led or {}).get("seen") or {}
     open_ = [r for r in recs if not r.get("custom") and decision_open(led, r["id"], r["fp"])]
-    pend = {r["id"]: decision_pending(led, r["id"], r["fp"], now) for r in open_}
+    pend = {r["id"]: decision_pending(led, r["id"], r["fp"], now, r.get("checked")) for r in open_}
     if new_only:
         open_ = [r for r in open_ if seen.get(r["id"]) != r["fp"] and not pend.get(r["id"])]
     out = [flash_html(note, err)]
@@ -1572,11 +1691,13 @@ def render_recommended(recs, led, new_only=False, note="", err="", now=None):
                             f"{_e(r['reason'])}</div><label class='tick mut'><input type=checkbox form=recf "
                             f"name=quiet value='{_e(r['id'])}'> Don't suggest this again</label>")
                 else:
-                    pref = "" if r["ticked"] else " <span class=mut>(a preference: not ticked for you)</span>"
+                    pref = "" if r["ticked"] or r.get("note") else \
+                        " <span class=mut>(a preference: not ticked for you)</span>"
                     wr = " <span class=warn>starts searching on its own</span>" if r["writer"] else ""
                     cell = (f"<label class=tick><input type=checkbox form=recf name=rec value='{_e(r['id'])}'"
                             f"{' checked' if r['ticked'] else ''}> <b>{_e(r['title'])}</b></label>{new}{pref}{wr}"
-                            f"<div class=mut>{_e(r['reason'])}</div>{shown}")
+                            f"<div class=mut>{_e(r['reason'])}</div>"
+                            + (f"<div class=warn>{_e(r['note'])}</div>" if r.get("note") else "") + shown)
                     if len(r["changes"]) > 1:
                         cell += (f"<details class=hmore><summary>{plural(len(r['changes']), 'change')}</summary>"
                                  "<ul class=alist>" + "".join(f"<li>{_e(c)}</li>" for c in r["changes"][:60])
@@ -1628,7 +1749,7 @@ def recommend_confirm(tick, dec, left):
         if rows:
             parts.append(f"<h3>{_e(gname)}</h3><ul class=alist>" + "".join(
                 f"<li><b>{_e(r['title'])}</b><ul>" + "".join(f"<li>{_e(c)}</li>" for c in r["changes"][:60])
-                + "</ul></li>" for r in rows) + "</ul>")
+                + "</ul>" + (f"<div class=warn>{_e(r['note'])}</div>" if r.get("note") else "") + "</li>" for r in rows) + "</ul>")
     if dec:
         parts.append("<h3>Declined: not offered again unless what they depend on changes</h3><ul class=alist>"
                      + "".join(f"<li>{_e(r['title'])}</li>" for r in dec) + "</ul>")

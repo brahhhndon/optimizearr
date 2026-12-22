@@ -1375,22 +1375,24 @@ def lint_instance(model, n, app, cli, now_ts=None):
     if lvl and "delete" in str(lvl).lower() and lists:
         F.append(finding("danger", "import-list-sync", f"import list sync level '{lvl}': a title dropped from a list "
                          "is removed with its files", "Set Clean Library Level to Log only: Settings → Import Lists"))
-    off, off_ids = [], []
+    off, off_ids, synced = [], [], []
     for ix in _safe_get(cli, "/indexer", []) or []:
         fl = {f.get("name"): f.get("value") for f in ix.get("fields") or []
               if f.get("name") == REJECT_BLOCKLISTED_FIELD}
         if fl.get(REJECT_BLOCKLISTED_FIELD) is False and ix.get("protocol") == "torrent" \
                 and ix.get("enableRss"):
             off.append(str(ix.get("name") or "?").replace(" (Prowlarr)", ""))
+            synced.append(prowlarr_synced(ix.get("name")))
             if _plain_int(ix.get("id")):
                 off_ids.append(ix["id"])
     if off:
         F.append(finding("warn", "indexer-blocklist", f"Reject Blocklisted Torrent Hashes is off on {len(off)} "
                          f"indexer{'' if len(off) == 1 else 's'}: {', '.join(off)} (a removed release can come "
                          "straight back under another name)",
-                         "Turn on Reject Blocklisted Torrent Hashes While Grabbing in each one: Settings → Indexers → edit "
-                         "(Show Advanced). Prowlarr keeps it on when it syncs",
-                         ref={"indexers": off_ids[:FIX_TARGETS_MAX]} if off_ids else None, names=off))
+                         reject_blocklisted_fix(any(synced), not all(synced)),
+                         ref=dict({"indexers": off_ids[:FIX_TARGETS_MAX]} if off_ids else {},
+                                  **({"prowlarr": "all" if all(synced) else "some"} if any(synced) else {})),
+                         names=off))
     for p in _safe_get(cli, "/qualityprofile", []) or []:
         pos = sum(max(0, fi.get("score") or 0) for fi in p.get("formatItems") or [])
         cut = p.get("cutoffFormatScore")

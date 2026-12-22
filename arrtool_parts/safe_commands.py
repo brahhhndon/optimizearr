@@ -26,6 +26,26 @@ SAFE_ACTIONS = ("search", "refresh", "releases", "grab", "subs", "sab-resume", "
 # the old value back through the same action. indexer-delete is the one delete: an indexer with no definition, enabled or
 # not, behind a danger confirm with a required tick box; it has no undo.
 REJECT_BLOCKLISTED_FIELD = "rejectBlocklistedTorrentHashesWhileGrabbing"
+# 1.1.3 (A6): Prowlarr has its own value of this setting for each app and writes it into every indexer it keeps there on
+# every sync (Prowlarr's Sonarr and Radarr applications, SyncRejectBlocklistedTorrentHashesWhileGrabbing, off unless
+# turned on), so on those indexers only Prowlarr's own switch lasts. This tool doesn't change that one: it says where
+PROWLARR_REJECT_WHERE = "Settings → Apps → the app (Show Advanced) → Sync Reject Blocklisted Torrent Hashes While Grabbing"
+PROWLARR_REJECT_FIX = "Prowlarr sets this on every sync. Turn it on in Prowlarr: " + PROWLARR_REJECT_WHERE
+
+
+def prowlarr_synced(name):
+    """whether an arr's indexer is one Prowlarr keeps in step: Prowlarr names those "<name> (Prowlarr)" """
+    return str(name or "").rstrip().endswith("(Prowlarr)")
+
+
+def reject_blocklisted_fix(prowlarr, own):
+    """the Apps finding's fix: in Prowlarr for the indexers it syncs, in the app for the ones added there"""
+    here = "Settings → Indexers → edit (Show Advanced)"
+    if not prowlarr:
+        return "Turn on Reject Blocklisted Torrent Hashes While Grabbing in each one: " + here
+    return PROWLARR_REJECT_FIX + (". For an indexer that isn't from Prowlarr: " + here if own else "")
+
+
 INDEXER_LOW_PRIORITY = 50           # Prowlarr's lowest priority (1..50, 25 is its default)
 FIX_FIELD_ACTIONS = {               # do -> (app, field, the button's value, allowed values (an Undo's too), words)
     "indexer-disable": ("prowlarr", "enable", False, (True, False), "Enabled"),
@@ -84,6 +104,7 @@ QUEUE_REMOVE_FILES_UNTICKED = ("queue-remove needs --understood (the confirm pag
                                "downloaded files are deleted from the download client); nothing was sent")
 QUEUE_REMOVE_KEPT_AS_SAID = "the confirm page said it stays"
 SAFE_GUID_MAX = 2000
+FILE_SEARCH_MAX = 10             # episodes one replaced file may hold and still be searched by id (Client._file_search_write)
 SAFE_RELEASES_MAX = 150
 SAFE_RENAME_MAX = 200            # files in one Rename (a series: one season at a time past this)
 SNOOZE_DAYS = ("7", "30", "90", "forever")
@@ -1733,7 +1754,9 @@ def kf_reject_blocklisted(model, clients, sst, t, jdir):
                 continue
             row = _kf_row("reject_blocklisted", n, x["id"], _fix_name(x, x["id"]), v, True)
             if kf_changed(sst, n, ikey, v, t):
-                row.update(state="left", why="changed by someone else since this switch set it: left alone")
+                row.update(state="left", why="Prowlarr's sync set it back since this switch set it: left alone. Turn it "
+                                             "on in Prowlarr" if prowlarr_synced(x.get("name")) else
+                           "changed by someone else since this switch set it: left alone")
             elif kf_undone_from_page(jdir, "indexer-reject-blocklisted", n, x["id"], True):
                 row.update(state="left", why="turned off from Apps → Changed from this page: left alone")
             rows.append(row)
@@ -2028,7 +2051,10 @@ def cmd_keep_fixed(model, args):
         for lib in sorted(sst.get("_new_reverts") or ()) if on else ():
             if int(sst["reverts"].get(lib) or 0) >= KEEP_FIXED_REVERTS and lib not in sst["stood_down"]:
                 sst["stood_down"][lib] = t.isoformat(timespec="seconds")
-                stood.append(f"{KEEP_FIXED_WORDS[sw]} in {lib}")
+                # turning the switch off and on would only have Prowlarr undo it again
+                by_p = sw == "reject_blocklisted" and any(r["library"] == lib and prowlarr_synced(r["name"]) for r in rows)
+                stood.append((f"{KEEP_FIXED_WORDS[sw]} in {lib}", PROWLARR_REJECT_FIX if by_p else
+                              "Turn the switch off and on again on Settings → Rules → Keep it fixed to start again"))
         for r in rows:
             if r["state"] == "would" and r["library"] in sst["stood_down"]:
                 r.update(state="left", why="this switch stopped for this library: something else changed its fixes "
@@ -2069,9 +2095,9 @@ def cmd_keep_fixed(model, args):
             notes.append(w)
     kf_save(model, st)
     write_json_atomic(state_path(model, KEEP_FIXED_REPORT), rep, default=str)
-    for s in stood:
+    for s, todo_ in stood:
         print(f"KEEP FIXED STOOD DOWN: {s}: something else changed its fixes back {KEEP_FIXED_REVERTS} times, so it "
-              "stopped there. Turn the switch off and on again on Settings → Rules → Keep it fixed to start again.")
+              f"stopped there. {todo_}.")
     if notes:
         print("KEEP FIXED DONE: " + "; ".join(notes))
     on_n = sum(1 for e in rep["switches"].values() if e.get("on"))

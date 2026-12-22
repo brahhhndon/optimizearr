@@ -589,10 +589,12 @@ def cmd_act_send(model, args):
                 ap = _arr_file_path(it, f)
             if args.after == "search":
                 # 1.1.3: nothing looks for an unmonitored title after the one search, and Wanted doesn't list it;
-                # the confirm page also says whether the search is for the episode or its season
-                eps = file_episode_ids(cli, args.item, args.file) if app == "sonarr" else None
-                pv["one_episode"] = bool(eps and len(eps) == 1)
-                pv["unmonitored"] = file_unmonitored(cli, app, args.item, args.file, mm0)
+                # the confirm page also says exactly what is searched, or that nothing is deleted because the search
+                # couldn't reach every episode in the file
+                plan = file_search_plan(cli, app, args.item, args.file, f, mm0)
+                pv.update(search=plan["search"], episodes=plan["episodes"], season=plan["season"],
+                          refused=plan["refused"], one_episode=len(plan["episodes"]) == 1,
+                          unmonitored=file_unmonitored(cli, app, args.item, plan["rows"], mm0))
             pv["freed"] = space_freed(model, [ap]) if ap else {"unknown": "Radarr/Sonarr gave no path for it"}
             pv["freed_words"] = space_freed_words(pv["freed"], pv.get("recycle"))
             return out(ok=True, preview=pv)
@@ -611,9 +613,12 @@ def cmd_act_send(model, args):
         if not str(mm.get("recycleBin") or "").strip() and not getattr(args, "understood", False):
             die(f"{n} has no Recycle Bin set, so the file would be gone for good: tick the box on the confirm page "
                 "(or set a Recycle Bin in Radarr/Sonarr's Settings → Media Management). Nothing was deleted.")
-        # read before the delete: afterwards no episode names the file. One episode: search for it alone, a file of
-        # several: its season
-        eps = file_episode_ids(cli, args.item, args.file) if args.after == "search" and app == "sonarr" else None
+        # read before the delete: afterwards no episode names the file
+        plan = file_search_plan(cli, app, args.item, args.file, f, mm) if args.after == "search" else None
+        if plan and plan["refused"]:
+            die(f"{plan['refused']} Nothing was deleted")
+        if plan:
+            bind_file_search(cli, args.file, plan)
         cli.delete_file = fpath
         cli.journal = _ActJournal(jpath, f"Delete file{', blocklist its release' if grab else ''}, then {args.after}: "
                                          f"{label}: "
@@ -627,9 +632,8 @@ def cmd_act_send(model, args):
             cli.post(cli.history_failed, None)
             blocked = f"; blocklisted {grab['release'][:120] or 'its release'}"
         if args.after == "search":
-            cli.post("/command", {"name": "EpisodeSearch", "episodeIds": eps} if eps and len(eps) == 1 else
-                     safe_command_body(app, "search", args.item, f.get("seasonNumber") if app == "sonarr" else None))
-            then = "searching for a new one"
+            cli.post("/command", plan["body"])
+            then = f"searching for {file_search_words(plan)}"
         else:
             cli.monitor_target = f"/{'movie' if app == 'radarr' else 'series'}/{args.item}"
             set_monitored(cli, app, args.item, False, None, n, label)
@@ -647,26 +651,79 @@ def cmd_act_send(model, args):
 
 
 def _file_episodes(cli, item, file_id):
-    """Sonarr's episodes in one file, each checked to be this series' and to name this file; [] when it can't be told"""
+    """Sonarr's episodes in one file, each checked to be this series' and to name this file, in order; [] when it can't
+    be told"""
     try:
         eps = cli.get(f"/episode?episodeFileId={file_id}")
-    except Exception:                        # noqa: BLE001  a side question: the caller falls back to the season
+    except Exception:                        # noqa: BLE001  file_search_plan decides what that means
         return []
     if not isinstance(eps, list) or not eps or not all(
             isinstance(e, dict) and _plain_int(e.get("id")) and e.get("seriesId") == item and
             e.get("episodeFileId") == file_id for e in eps):
         return []
-    return eps
+    return sorted({e["id"]: e for e in eps}.values(), key=lambda e: (_int0(e.get("seasonNumber")),
+                                                                     _int0(e.get("episodeNumber")), e["id"]))
 
 
-def file_episode_ids(cli, item, file_id):
-    """the episode ids one file holds, or [] when Sonarr doesn't say plainly"""
-    return sorted({e["id"] for e in _file_episodes(cli, item, file_id)})
+def _season_search_reaches_all(cli, item, season, mm, rows):
+    """would Sonarr's SeasonSearch look for every episode of this file? It takes monitored episodes only, and "Unmonitor
+    Deleted Episodes" may turn them off before it starts. rows: the file's episodes, or [] (not known: then every
+    episode of the season must be monitored). True only when Sonarr says all of it plainly"""
+    if not isinstance(mm, dict) or mm.get("autoUnmonitorPreviouslyDownloadedEpisodes") is not False:
+        return False
+    try:
+        it = cli.get(f"/series/{item}")
+        if not rows:
+            rows = [e for e in cli.get(f"/episode?seriesId={item}&seasonNumber={season}")
+                    if e["seriesId"] == item and e["seasonNumber"] == season]
+        return it["monitored"] is True and bool(rows) and all(e["monitored"] is True for e in rows)
+    except Exception:                        # noqa: BLE001  not told plainly: no
+        return False
 
 
-def file_unmonitored(cli, app, item, file_id, mm):
-    """why nothing would look for this file's title once its one search after a delete is over -> "series", "episode",
-    "movie" (not monitored now), "setting" (the arr stops monitoring it when its file is deleted: Media Management's
+def file_search_plan(cli, app, item, file_id, f, mm):
+    """what Replace file… searches for once this file (f: its record) is gone, read before its delete (afterwards no episode names it) ->
+    {"body": the one /command, "search": "movie" | "episodes" | "season", "episodes": ["S01E02", ...], "season",
+    "rows": Sonarr's episodes in the file, "refused": why nothing may be deleted, or None}.
+    Episodes: one EpisodeSearch with exactly the ids the file holds. Sonarr looks for each of those monitored or not
+    (EpisodeSearchService → EpisodeSearch with monitoredOnly false), while its SeasonSearch skips unmonitored ones. So
+    the season only stands in, when the ids can't be read or are too many, where it can't skip one of them"""
+    if app != "sonarr":
+        return {"body": safe_command_body(app, "search", item), "search": "movie", "episodes": [], "season": None,
+                "rows": [], "refused": None}
+    season, rows = f.get("seasonNumber"), _file_episodes(cli, item, file_id)
+    out = {"season": season, "rows": rows, "refused": None, "search": "episodes",
+           "episodes": [f"S{_int0(e.get('seasonNumber')):02d}E{_int0(e.get('episodeNumber')):02d}" for e in rows]}
+    if 1 <= len(rows) <= FILE_SEARCH_MAX:
+        return dict(out, body={"name": "EpisodeSearch", "episodeIds": [e["id"] for e in rows]})
+    out.update(search="season", body=safe_command_body(app, "search", item, season))
+    if not _plain_int(season) or not _season_search_reaches_all(cli, item, season, mm, rows):
+        why = (f"this file holds {len(rows)} episodes, more than the {FILE_SEARCH_MAX} this can search for by "
+               "episode" if rows else "Sonarr didn't say which episodes this file holds")
+        out["refused"] = (f"{why[0].upper()}{why[1:]}, and a search of the whole season skips episodes that aren't "
+                          "monitored, so a new copy might never be looked for. Use Interactive Search on the title's "
+                          "page instead, or delete the file in Sonarr.")
+    return out
+
+
+def bind_file_search(cli, file_id, plan):
+    """let the client send this file's EpisodeSearch of several episodes, once, after its delete (_file_search_write);
+    any other search needs no binding (one id, a season, a movie: the page's own search shapes)"""
+    several = plan["search"] == "episodes" and len(plan["rows"]) > 1
+    cli.file_search = {"file": file_id, "body": plan["body"]} if several else None
+
+
+def file_search_words(plan):
+    """what the search after a file's delete looks for: "a new copy of S01E01 and S01E02" """
+    if plan["search"] == "season":
+        return f"a new copy in all of season {plan['season']}"
+    eps = plan["episodes"]
+    return "a new copy" + (" of " + " and ".join(x for x in (", ".join(eps[:-1]), eps[-1]) if x) if eps else "")
+
+
+def file_unmonitored(cli, app, item, rows, mm):
+    """why nothing would look for this file's title once its one search after a delete is over -> "series", "episode"
+    (none of the file's episodes, rows, is monitored), "some" (not all of them), "movie" (not monitored now), "setting" (the arr stops monitoring it when its file is deleted: Media Management's
     Unmonitor Deleted Episodes / Movies), or None (it is monitored, or that can't be read)"""
     try:
         it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{item}") or {}
@@ -674,8 +731,9 @@ def file_unmonitored(cli, app, item, file_id, mm):
         it = {}
     if isinstance(it, dict) and it.get("monitored") is False:
         return "movie" if app == "radarr" else "series"
-    if app == "sonarr" and any(e.get("monitored") is False for e in _file_episodes(cli, item, file_id)):
-        return "episode"
+    off = [e for e in rows if e.get("monitored") is False]
+    if off:
+        return "episode" if len(off) == len(rows) else "some"
     key = "autoUnmonitorPreviouslyDownloaded" + ("Movies" if app == "radarr" else "Episodes")
     return "setting" if isinstance(mm, dict) and mm.get(key) is True else None
 

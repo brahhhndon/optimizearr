@@ -515,8 +515,9 @@ def title_state(res, ctx=None):
         else:
             key = "unknown"                # Sonarr gave no episode list: the page can't tell
             words.append("Sonarr didn't list its episodes, so the page can't tell where it stands.")
-    needs = bool([i for i in ctx.get("fix") or [] if not (isinstance(i, dict) and fix_row_fact(i))]
-                 or ctx.get("mismatch")) or key == "unreachable"
+    # 1.1.3: a report row that no longer holds asks for nothing
+    needs = bool([i for i, _note in title_fix_split(res, ctx)[0] if not fix_row_fact(i)]
+                 or title_mis_live(res, ctx)) or key == "unreachable"
     base = key
     label = label or TITLE_STATES[key]
     if needs and key != "unreachable":
@@ -795,6 +796,45 @@ def title_verdict_stale(res, i):
     return ""
 
 
+# rows a title, season or episode that isn't monitored any more puts out of date; every other row is about a file, which
+# is still there and still wrong when nobody watches it
+STALE_WHEN_UNMONITORED = ("at-quality", "search")
+
+
+def title_fix_split(res, ctx):
+    """1.1.3: a title's To fix rows against the read of the title -> ([(row, note)] that still need a look, [(row, why)]
+    out of date). An out of date one asks nothing of the owner: it isn't counted, and Needs you doesn't go by it"""
+    ctx = ctx or {}
+    rat = ctx.get("report_at") if isinstance(ctx.get("report_at"), dict) else {}
+    live, old = [], []
+    for i in ctx.get("fix") or []:
+        if not isinstance(i, dict):
+            continue
+        area = i.get("area")
+        why = title_row_stale(res, (i.get("what"), i.get("detail")), None, None, title_fix_at(rat).get(area))
+        if why and why.endswith("monitored now") and area not in STALE_WHEN_UNMONITORED:
+            live.append((i, "" if area == "unmonitored" else why))
+        elif why or title_verdict_stale(res, i):
+            old.append((i, why or title_verdict_stale(res, i)))
+        else:
+            live.append((i, ""))
+    return live, old
+
+
+def title_fix_at(rat):
+    """{To fix area: when the report its rows come from was made} for a title's report times"""
+    return {"loops": rat.get("upgrades"), "search": rat.get("search"), "misscored": rat.get("audit")}
+
+
+def title_mis_live(res, ctx):
+    """a title's Scores wrong rows (the audit's) whose file is still the one on disk"""
+    ctx = ctx or {}
+    rat = ctx.get("report_at") if isinstance(ctx.get("report_at"), dict) else {}
+    # R2 (S08-06): with the audit's time, so a copy imported since grays its row too
+    return [x for x in ctx.get("mismatch") or [] if isinstance(x, dict) and
+            not title_row_stale(res, (x.get("title"),), x.get("name"), x.get("season"), rat.get("audit"))]
+
+
 def stale_note_html(why, at=None):
     """the line under a report row the page found out of date (title_row_stale)"""
     age = age_words(at) if at else ""
@@ -937,9 +977,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     rat = ctx.get("report_at") if isinstance(ctx.get("report_at"), dict) else {}
     d = []
     mis_all = [x for x in ctx.get("mismatch") or [] if isinstance(x, dict)]
-    # R2 (S08-06): with the audit's time, so a copy imported since grays its row too
-    mis = [x for x in mis_all if not title_row_stale(res, (x.get("title"),), x.get("name"), x.get("season"),
-                                                     rat.get("audit"))]
+    mis = title_mis_live(res, ctx)
     if mis_all and not mis:
         why_ = title_row_stale(res, (mis_all[0].get("title"),), mis_all[0].get("name"), mis_all[0].get("season"),
                                rat.get("audit"))
@@ -959,13 +997,12 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
                  f"<a href='{_e(page_url('/mismatches', lib=lib, q=name))}'>On Mis-scored files →</a> · "
                  "<a href='/naming'>Naming fix →</a></p></div>")
     fx = ctx.get("fix") or []
-    if fx:
-        fx_at = {"loops": rat.get("upgrades"), "search": rat.get("search"), "misscored": rat.get("audit")}
-        stale_ = [title_row_stale(res, (i.get("what"), i.get("detail")), None, None, fx_at.get(i.get("area")))
-                  or title_verdict_stale(res, i) for i in fx[:TITLE_FIX_SHOWN]]
-        age_ = report_age_words([fx_at[a] for a in {i.get("area") for i in fx} if fx_at.get(a)] or
+    fx_live, fx_old = title_fix_split(res, ctx)
+    fx_at = title_fix_at(rat)
+    if fx_live:
+        age_ = report_age_words([fx_at[a] for a in {i.get("area") for i, _w in fx_live} if fx_at.get(a)] or
                                 [rat.get("upgrades"), rat.get("search")])
-        d.append(f"<h3>To fix <span class=mut>({len(fx)}){' · ' + _e(age_) if age_ else ''}</span></h3>"
+        d.append(f"<h3>To fix <span class=mut>({len(fx_live)}){' · ' + _e(age_) if age_ else ''}</span></h3>"
                  "<table><tr><th>what</th><th>area</th>"
                  "<th class=act><span class=sr>Actions</span></th></tr>" + "".join(
                      f"<tr{' class=stale' if st_ else ''}><td>{_e(i['what'])}"
@@ -984,8 +1021,19 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
                                                                                                  REALLOW_POST)
                         and isinstance(i["gate"].get("fields"), dict) else "")
                      + f"<a href='{_e(fix_row_href(i))}'>Open on To fix →</a></td></tr>"
-                     for i, st_ in zip(fx[:TITLE_FIX_SHOWN], stale_))
+                     for i, st_ in fx_live[:TITLE_FIX_SHOWN])
                  + "</table>")
+    if fx_old:
+        # 1.1.3: what the reports listed that no longer holds: why, and no advice; the next report drops it
+        more_ = len(fx_old) - TITLE_FIX_SHOWN
+        d.append(f"<details class=hfold><summary>Out of date ({len(fx_old)}): nothing to do</summary>"
+                 "<p class=mut>The last reports listed these, and what was just read from "
+                 f"{_e(APP_NAMES.get(app, 'Radarr/Sonarr'))} says they no longer hold. The next report drops them.</p>"
+                 "<table><tr><th>what</th><th>area</th></tr>" + "".join(
+                     f"<tr class=stale><td>{_e(i.get('what'))}{stale_note_html(why_, fx_at.get(i.get('area')))}</td>"
+                     f"<td>{_e(FIX_AREAS.get(i.get('area'), i.get('area')))}</td></tr>"
+                     for i, why_ in fx_old[:TITLE_FIX_SHOWN]) + "</table>"
+                 + (f"<p class=mut>And {more_} more.</p>" if more_ > 0 else "") + "</details>")
     qs = ctx.get("queue") or []
     if qs:
         marks = ctx.get("queue_marks") or {}
@@ -1041,7 +1089,8 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
                                  (("upgrades",) if up else ()) if rat.get(k)])
         d.append(f"<h3>Upgrade search{' <span class=mut>· ' + _e(age_) + '</span>' if age_ else ''}</h3>" + (
             "<table><tr><th>target</th><th>lane</th><th>state</th></tr>" + "".join(rows) + "</table>" if rows else
-            "<p class=mut>The looping grabs are under To fix above.</p>"))
+            "<p class=mut>The looping grabs are under "
+            f"{'To fix' if any(i.get('area') == 'loops' for i, _w in fx_live) else 'Out of date'} above.</p>"))
     ls = ctx.get("leaving") or []
     if ls:
         d.append("<h3>Leaving Soon</h3><ul>" + "".join(

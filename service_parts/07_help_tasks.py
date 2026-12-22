@@ -468,7 +468,7 @@ def job_found_something(name, j):
 # the version whose checks last changed their rules (what a check finds, or how it words a row): results an older
 # version made are "from before the update" after an update. Bump it only in a release that changes a check's rules,
 # not on every release, so a plain update leaves Status' numbers alone
-RESULTS_CHANGED_IN = "1.0.4"
+RESULTS_CHANGED_IN = "1.1.3"
 
 
 def result_is_old(j, changed_at=None):

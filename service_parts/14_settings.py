@@ -211,8 +211,9 @@ KEEP_FIXED_WHERE = "/settings?tab=rules&open=keep_fixed"
 KEEP_FIXED_INFO = {
     "reject_blocklisted": (
         "Reject Blocklisted Torrent Hashes on new indexers",
-        "turns on Reject Blocklisted Torrent Hashes While Grabbing for torrent indexers that have it off (new ones "
-        "Prowlarr adds), at each run",
+        "turns on Reject Blocklisted Torrent Hashes While Grabbing for torrent indexers that have it off, at each run. "
+        "On indexers from Prowlarr it doesn't last: Prowlarr sets it back on its next sync, and this switch then "
+        "leaves them alone",
         "Apps → Turn it on…", "Apps → Changed from this page"),
     "prefer_torrent": (
         "Prefer torrent while there is no Usenet client",
