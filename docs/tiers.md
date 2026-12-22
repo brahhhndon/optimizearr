@@ -225,7 +225,9 @@ included):
 - **just above a rank**: 100 (the upgrade step) under the rank above it, so that rank's releases don't replace the
   file and the rank above's do (over the cutoff, from QxR up, the file is never replaced either way; the place still
   says which ranks it outranks). On the default ladder: above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100, Tier 5
-  3600, Tier 6 3100, Large x264 2600, Tier 7 2350, the x264 tiers 2100, Tier 8 1600. The three x264 tiers are 50 apart, less than the upgrade step, so they count as one step on this list.
+  3600, Tier 6 3100, Large x264 2600, Tier 7 2350, x264 Tier 1 2100, x264 Tier 2 1700, x264 Tier 3 1650, Tier 8 1600. The three x264 tiers are 50 apart, less than
+  the upgrade step, so the places among them score under the tier they are about. The list names those by where they
+  land: 1700 is *level with x264 Tier 3*, 1650 *just below x264 Tier 3*, and a release of it doesn't replace the file.
 - **just below a rank**: 100 under that rank, so its releases replace the file and the rank under it doesn't (the
   same number as just above the rank under it; below Tier 8: 500).
 - **the default**: your override comes out.

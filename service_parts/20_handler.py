@@ -1495,7 +1495,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                      svc.whatif_libs()) if d and d.get("rows") else ""
             # ranks-9 (1.1.2): where upgrades stop, drawn as the Ladder draws it, from the Ladder's own lines
             cuts = ladder_cut_lines(svc, d["library"]) if d and d.get("rows") and d.get("library") else []
-            return self._send(200, render_tiers(d, q.get("q", ""), err, app, ranks, pv, cuts=cuts),
+            return self._send(200, render_tiers(d, q.get("q", ""), err, app, ranks, pv, cuts=cuts,
+                                                packs=None if d and d.get("rows") else pack_ladders(svc)),
                               "text/html; charset=utf-8")
         if path == ORGANIZE_PATH:
             # 1.1.2 (the owner's decision 1 of 2026-12-21): Organize is retired; the Ladder is the rank editor. An old
@@ -1527,6 +1528,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, page(LADDER_TITLE, f"<section class=warn><p>Can't build the ladder: "
                                             f"{_e(arrtool.redact(e))}</p></section>", current=LADDER_PATH),
                                   "text/html; charset=utf-8")
+            if not v.get("library"):
+                v = dict(v, packs=pack_ladders(svc))
             return self._send(200, render_ladder(v, svc.flash.get(q.get("msg", ""), ""),
                                                  svc.flash.get(q.get("error", ""), ""), row=q.get("row"),
                                                  at=q.get("at")),
@@ -1541,6 +1544,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, page("Titles by style", f"<section class=warn><p>Can't list the titles: "
                                             f"{_e(arrtool.redact(e))}</p></section>", current=STYLES_PATH),
                                   "text/html; charset=utf-8")
+            if v.get("library") is None:
+                v = dict(v, packs=pack_ladders(svc))
             return self._send(200, render_styles(v, svc.flash.get(q.get("msg", ""), ""),
                                                  svc.flash.get(q.get("error", ""), ""),
                                                  select_all=q.get("select_all") == "1",
@@ -1564,6 +1569,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         svc.read_before_apply((fl_ or {}).get("at")))))
                 except (arrtool.Abort, OSError, ValueError, KeyError, TypeError):
                     pass                         # the plan's one number, as before
+            else:
+                v = dict(v, packs=pack_ladders(svc))
             return self._send(200, render_preferences(v, svc.flash.get(q.get("msg", ""), ""),
                                                       svc.flash.get(q.get("error", ""), "")),
                               "text/html; charset=utf-8")

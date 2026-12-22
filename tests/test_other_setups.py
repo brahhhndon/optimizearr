@@ -1,7 +1,7 @@
 """1.1.3 (the owner's decisions of 2026-12-22): a Managed library in somebody else's setup. A 4K profile nobody picked
 is left alone (plan, apply, verify, the page), a picked one says what it costs, one an earlier version scored is not
 put back; an unticked profile that is still scored says so. Offline. Run: python3 -m unittest discover -s tests -v"""
-import copy, os, sys, unittest
+import copy, json, os, re, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -10,6 +10,8 @@ import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
+import test_changes as CH  # noqa: E402
+import test_integration as I  # noqa: E402
 import test_setup_wizard as W  # noqa: E402
 
 HDR = "HDR/DV (block)"
@@ -325,6 +327,106 @@ class TakenOver(RV.Base):
 def self_row(score, name="x265 (HD)", specs=X265):
     kind, conds, _more = T.cf_conditions({"specifications": specs}, "radarr")
     return {"name": name, "profiles": [["HD", score]], "kind": kind, "conds": conds}
+
+
+class PackOnly(CH.Base):
+    """U6-04: the rank pages when the only libraries this tool ranks are Managed (anime) or (4K)"""
+    def only(self, **inst):
+        c = self.live_cfg()
+        for n, i in c["instances"].items():
+            if isinstance(i, dict) and i.get("mode"):
+                i.update(mode="protect")
+                i.pop("pack", None)
+        for n, up in inst.items():
+            c["instances"][n].update(up)
+        with open(self.cpath, "w") as fh:
+            json.dump(c, fh)
+
+    def pages(self):
+        packs = S.pack_ladders(self.svc)
+        none = {"library": None, "libraries": [], "edits": []}
+        return packs, (S.render_ladder(dict(none, packs=packs)), S.render_tiers(None, packs=packs),
+                       S.render_organizer(dict(none, packs=packs)), S.render_styles(dict(none, packs=packs)),
+                       S.render_preferences(dict(self.svc.preferences_view(None), packs=packs)))
+
+    def test_anime_says_its_type_and_lists_its_scores(self):
+        self.only(sonarr={"mode": "addon", "pack": "anime"})
+        packs, pages = self.pages()
+        self.assertEqual([(p["library"], p["kind"]) for p in packs], [("sonarr", "anime")])
+        rows = {r[0]: r[1] for r in packs[0]["rows"]}
+        self.assertEqual(rows["Anime BD Tier 01"], 1400)
+        self.assertEqual([r[1] for r in packs[0]["rows"]], sorted(rows.values(), reverse=True))
+        for h in pages:
+            self.assertNotIn("Make one Managed", h)
+            self.assertNotIn("No Managed library yet", h)
+            self.assertIn("<b>sonarr</b> is Managed (anime)", h)
+            self.assertRegex(h, r">Anime Web Tier 06<.*?>100<")
+
+    def test_4k(self):
+        self.only(**{"radarr-4k": {"mode": "addon", "pack": "uhd"}})
+        packs, pages = self.pages()
+        self.assertEqual([p["library"] for p in packs], ["radarr-4k"])
+        for h in pages:
+            self.assertNotIn("Make one Managed", h)
+            self.assertIn("<b>radarr-4k</b> is Managed (4K)", h)
+            self.assertIn("UHD Bluray Tier 01", h)
+
+    def test_none_at_all_still_says_make_one_managed(self):
+        self.only()
+        packs, pages = self.pages()
+        self.assertEqual(packs, [])
+        for h in pages:
+            self.assertIn("No Managed library yet", h)
+            self.assertIn("Make one Managed on", h)
+
+
+class SlotNames(unittest.TestCase):
+    """D-02: every place the Ladder offers sorts where its words say"""
+    def check(self, L):
+        by = {}
+        for lv in L["levels"]:
+            by[lv["name"]] = lv
+        for _t, words, sc in S.organizer_places(L):
+            m = re.match(r"between (.+) and (.+)\Z", words)
+            if m and m.group(1) in by and m.group(2) in by:
+                self.assertGreater(by[m.group(1)]["lo"], sc, words)
+                self.assertLess(by[m.group(2)]["hi"], sc, words)
+                continue
+            m = re.match(r"(just above|just below|level with) (.+?)(: its releases don't replace it)?\Z", words)
+            if not m:
+                self.assertTrue(words.startswith("at the cutoff"), words)
+                continue
+            lv = by[m.group(2)]
+            if m.group(1) == "just above":
+                self.assertLess(lv["hi"], sc, words)
+            elif m.group(1) == "just below":
+                self.assertGreater(lv["lo"], sc, words)
+            else:
+                self.assertTrue(lv["lo"] <= sc <= lv["hi"], words)
+            if m.group(3):
+                self.assertLess(lv["hi"] - sc, L["gap"], words)
+
+    def test_the_default_ladders(self):
+        m = T.Model(config_path=I.CONFIG)
+        for n in ("radarr", "sonarr"):
+            self.check(S.legacy_ladder(m, n))
+        words = [w for _t, w, _s in S.organizer_places(S.legacy_ladder(m, "radarr"))]
+        self.assertIn("just below x264 Tier 3: its releases don't replace it", words)
+        self.assertIn("level with x264 Tier 3: its releases don't replace it", words)
+
+    def test_ranks_one_step_apart(self):
+        L = {"cutoff": 3700, "gap": 100, "levels": [
+            {"keys": [k], "name": n, "hi": s, "lo": s} for k, n, s in (
+                ("a", "A", 3400), ("b", "B", 3300), ("c", "C", 3200), ("d", "D", 1000))]}
+        self.check(L)
+        self.assertIn("level with B: its releases don't replace it", [w for _t, w, _s in S.organizer_places(L)])
+
+    def test_the_staged_line_is_true_for_the_x264_tiers(self):
+        d = S.tiers_data()
+        self.assertNotIn("just above", S.legacy_place_words(d, "above:t3"))
+        self.assertIn("x264 Tier 3 doesn't replace it", S.legacy_place_words(d, "above:t3"))
+        self.assertIn("x264 Tier 1 replaces it", S.legacy_place_words(d, "below:t1"))
+        self.assertIn("ranks just above", S.legacy_place_words(d, "above:mid"))
 
 
 if __name__ == "__main__":

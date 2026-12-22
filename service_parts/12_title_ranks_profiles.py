@@ -1462,7 +1462,7 @@ def whatif_stage_into(preview, lib, libs):
     return preview[:-len("</section>")] + link + "</section>"
 
 
-def render_tiers(d, q="", err="", app=None, ranks="", preview="", cuts=None):
+def render_tiers(d, q="", err="", app=None, ranks="", preview="", cuts=None, packs=None):
     """/tiers: the Tier Ladder, offline. Every tier the library uses, highest score first, its groups as chips (each
     opens What if for that group) and its format's score in each variant profile. ranks: ranks_in_use_html.
     preview: whatif_preview_html (shown by the page script only). cuts (ranks-9): the Ladder's cutoff lines
@@ -1477,9 +1477,8 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview="", cuts=None):
            + (f"<select name=lib aria-label=library>{opts}</select>" if opts else "") + "<button>Filter</button>"
             + (" <a href='/tiers'>Clear</a>" if q else "") + "</form>", LADDER_NOTE_HERE]
     if not d or not d.get("rows"):
-        out.append("<section class=empty><h2>No Managed library yet</h2><p>The ladder is built for a Managed "
-                   "library. None is Managed yet. Make one Managed on <a href='/settings?tab=libraries'>Settings → "
-                   "Libraries</a> (or <a href='/wizard?step=3'>wizard step 3</a>).</p></section>" + ranks)
+        out.append(no_managed_html(packs, "The ladder is built for a Managed library.",
+                                   " (or <a href='/wizard?step=3'>wizard step 3</a>)") + ranks)
         return page("Rank ladder", "".join(out), current="/tiers")
     allv = list(d.get("variants") or [])
     # only the library's own copies get a column (Per-title copies on Settings → Libraries); the rest fold below

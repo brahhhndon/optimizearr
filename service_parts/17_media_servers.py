@@ -644,6 +644,51 @@ def mode_words(mode, ladder=None, pack=None):
     return f"{w} ({ladder} ladder)" if mode == "tiered" and ladder and ladder not in LADDER_WORDS else w
 
 
+# 1.1.3 (U6-04): the rank pages (Ladder, Ranks, Preferences, Titles by style) when the only libraries this tool ranks
+# are Managed (4K) or Managed (anime): those ranks shown, read only, never "Make one Managed"
+PACK_RANK_ROLES = {"tier": "Release groups", "hdr": "HDR and Dolby Vision", "edition": "Editions", "audio": "Audio",
+                   "repack": "Repacks", "version": "Versions", "bonus": "Small bonuses", "penalty": "Lowered",
+                   "block": "Refused or pushed down"}
+
+
+def pack_ladders(svc):
+    """[{"library", "kind", "until", "rows": [(format, score, group)]}] for each Managed (4K) or (anime) library, best
+    first, from the config alone (its score overrides included); [] when the config doesn't build"""
+    out = []
+    try:
+        model = svc.load_model()
+        for n, c in model.c["instances"].items():
+            if not isinstance(c, dict) or c.get("mode") != "addon" or c.get("pack") not in KIND_WORDS:
+                continue
+            R = svc._built(model, n)[1]
+            role = {f.get("name"): f.get("role") for f in (((model.d.get("packs") or {}).get(c["pack"]) or {})
+                                                           .get("formats") or []) if isinstance(f, dict)}
+            rows = [(k, s, PACK_RANK_ROLES.get(role.get(k), "Language guards")) for k, s in R["scores"].items()
+                    if isinstance(s, int) and s]
+            out.append({"library": n, "kind": c["pack"], "until": R["thresholds"].get("cutoffFormatScore"),
+                        "rows": sorted(rows, key=lambda r: -r[1])})
+    except (arrtool.Abort, OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+    return out
+
+
+def no_managed_html(packs, shows, more=""):
+    """a rank page with no Managed library to show -> html. shows: what the page is for; packs: pack_ladders"""
+    if not packs:
+        return (f"<section class=empty><h2>No Managed library yet</h2><p>{shows} None is Managed yet. Make one Managed on "
+                f"<a href='/settings?tab=libraries'>Settings → Libraries</a>{more}.</p></section>")
+    out = [f"<section class=info><p>{shows} "
+           + " ".join(f"<b>{_e(p['library'])}</b> is {_e(KIND_WORDS[p['kind']])}: it uses TRaSH's "
+                      f"{'4K' if p['kind'] == 'uhd' else 'anime'} formats, which can't be reordered here." for p in packs)
+           + " Leave the type as it is: plain Managed is for 1080p films and series.</p></section>"]
+    for p in packs:
+        out.append(f"<section><h2>{_e(p['library'])}: what its formats score</h2><p class=mut>Read only. A release's score "
+                   "is the sum of the formats it matches.</p><table><tr><th>Format</th><th>Score</th><th>Kind</th></tr>"
+                   + "".join(f"<tr><td>{_e(k)}</td><td>{s:,}</td><td class=mut>{_e(g)}</td></tr>" for k, s, g in p["rows"])
+                   + "</table></section>")
+    return "".join(out)
+
+
 def inst_mode_words(i):
     """mode_words of a library's config block"""
     i = i if isinstance(i, dict) else {}

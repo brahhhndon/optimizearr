@@ -8557,10 +8557,12 @@ class Service:
             rows.append({"key": k, "name": cf, "tag": tag, "default": shipped.get(k), "libs": per, "fixed": fixed,
                          "where": where})
         L = lads[lib]
-        opts = [(f"above:{lv['keys'][0]}", f"just above {lv['name']}",
-                 legacy_place_score(L["levels"], f"above:{lv['keys'][0]}", L["cutoff"], L["gap"])) for lv in L["levels"]]
-        opts += [(f"below:{lv['keys'][0]}", f"just below {lv['name']}",
-                  legacy_place_score(L["levels"], f"below:{lv['keys'][0]}", L["cutoff"], L["gap"])) for lv in L["levels"]]
+        opts = []
+        for side, end in (("above", "under"), ("below", "over")):
+            for lv in L["levels"]:
+                t = f"{side}:{lv['keys'][0]}"
+                sc = legacy_place_score(L["levels"], t, L["cutoff"], L["gap"])
+                opts.append((t, slot_words(L["levels"], sc, f"just {side} {lv['name']}", **{end: lv["name"]}), sc))
         other = [n for n, c in model.c["instances"].items() if c.get("app") in ("radarr", "sonarr") and n not in lads]
         return {"library": lib, "libraries": list(lads), "labels": rows, "options": opts, "cutoff": L["cutoff"],
                 "gap": L["gap"], "large": L["large"], "preset": self._legacy_preset(model, lads, staged),

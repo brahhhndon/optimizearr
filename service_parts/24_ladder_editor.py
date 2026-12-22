@@ -1314,8 +1314,7 @@ def render_ladder(v, note="", err="", row=None, at=None):
     if at_row:
         v = dict(v, flash_row=(rid, flash_html(note, err)))
     if not lib:
-        out.append("<section class=empty><h2>No Managed library yet</h2><p>The ladder shows one Managed library. Make "
-                   "one Managed on <a href='/settings?tab=libraries'>Settings → Libraries</a>.</p></section>")
+        out.append(no_managed_html((v or {}).get("packs"), "The ladder shows one Managed library."))
         out.append(conv)
         return page(LADDER_TITLE, "".join(out), current=LADDER_PATH)
     out.append(f"<p class=llead><b>{_e(lib)}</b>'s ranks, best first. Move a row (drag, ▲▼ or move to…), tick "

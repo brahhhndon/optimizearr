@@ -355,7 +355,13 @@ def legacy_place_words(d, place):
     m = re.match(r"^(above|below):([a-z0-9_]{1,40})\Z", str(place or ""))
     if not m:
         return None
-    return f"ranks just {m.group(1)} {rank_level_name(d, m.group(2))}"
+    name = rank_level_name(d, m.group(2))
+    if (m.group(1), m.group(2)) in (("above", "t2"), ("above", "t3")):
+        # 1.1.3 (D-02): the x264 tiers sit closer than the upgrade step, so this place scores under the tier it names
+        return f"ranks where {name} doesn't replace it and the rank above does"
+    if (m.group(1), m.group(2)) in (("below", "t1"), ("below", "t2")):
+        return f"ranks where {name} replaces it and the rank below doesn't"
+    return f"ranks just {m.group(1)} {name}"
 
 
 def legacy_ladder(model, lib):
@@ -494,6 +500,24 @@ def materialize_ctier(ic, e):
         ic.pop("custom_tiers", None)
 
 
+def slot_words(levels, score, said, over=None, under=None):
+    """1.1.3 (D-02): a place named by where its score really lands. said: the usual words ("just above X", "between X
+    and Y"), kept while the score sits under every level the words put over it (over: a level name) and over the one they
+    put under it (under). Levels closer than the upgrade step (the x264 tiers, 50 apart) or ranks set close together
+    break that: then the words say what it is level with, or what it sits just below, and that a release of it doesn't
+    replace the file"""
+    if not all(isinstance(lv.get(k), int) for lv in levels for k in ("hi", "lo")) or not isinstance(score, int):
+        return said
+    tie = next((lv for lv in levels if lv["lo"] <= score <= lv["hi"]), None)
+    if tie:
+        return f"level with {tie['name']}: its releases don't replace it"
+    up = [lv for lv in levels if lv["lo"] > score]
+    down = [lv for lv in levels if lv["hi"] < score]
+    if (over is None or up and up[-1]["name"] == over) and (under is None or down and down[0]["name"] == under):
+        return said
+    return f"just below {up[-1]['name']}: its releases don't replace it" if up else said
+
+
 def organizer_places(L):
     """[(place token, words, score)] one library's ladder offers a row of the owner's (legacy_place_score's places):
     the cutoff, just above and just below each rank, best first (the order the ladder reads in)"""
@@ -510,10 +534,12 @@ def organizer_places(L):
         if sc == L["cutoff"]:
             continue                         # the cutoff's own entry says it
         if "above" in sides and "below" in sides:
-            out.append((sides["above"][0], f"between {sides['below'][1]} and {sides['above'][1]}", sc))
+            a_, b_ = sides["below"][1], sides["above"][1]
+            out.append((sides["above"][0], slot_words(L["levels"], sc, f"between {a_} and {b_}", a_, b_), sc))
         else:
             side, (t, name) = next(iter(sides.items()))
-            out.append((t, f"just {side} {name}", sc))
+            out.append((t, slot_words(L["levels"], sc, f"just {side} {name}", **{"under" if side == "above" else "over":
+                                                                                name}), sc))
     out.sort(key=lambda x: -x[2] if isinstance(x[2], int) else 0)
     return out
 
@@ -1048,9 +1074,7 @@ def render_organizer(v, note="", err=""):
     out = [flash_html(note, err)]
     lib = (v or {}).get("library")
     if not lib:
-        out.append("<section class=empty><h2>No Managed library yet</h2><p>Organize shows one Managed library's "
-                   "ladder. None is Managed yet. Make one Managed on <a href='/settings?tab=libraries'>Settings → "
-                   "Libraries</a>.</p></section>")
+        out.append(no_managed_html((v or {}).get("packs"), "Organize shows one Managed library's ladder."))
         return page("Organize ranks", "".join(out))
     libs = v.get("libraries") or []
     if len(libs) > 1:
@@ -1330,9 +1354,8 @@ def render_preferences(v, note="", err=""):
         out.append(f"<form class=filters method=get action='{PREFS_PATH}'><select name=lib aria-label=library>"
                    f"{opts}</select><button>Show</button></form>")
     if lib is None:
-        out.append("<section class=empty><h2>No Managed library yet</h2><p>Preferences shows a Managed library's "
-                   "taste. Make one Managed on <a href='/settings?tab=libraries'>Settings → Libraries</a>, or start "
-                   "with the <a href='/wizard'>Setup wizard</a>.</p></section>")
+        out.append(no_managed_html(v.get("packs"), "Preferences shows a Managed library's taste.",
+                                   ", or start with the <a href='/wizard'>Setup wizard</a>"))
     else:
         until = v.get("until")
         out.append(f"<section id=ladder><h2>{_e(lib)}: what wins</h2>"
@@ -1407,9 +1430,8 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
     lib = v.get("library")
     out = [flash_html(note, err)]
     if lib is None:
-        out.append("<section class=empty><h2>No Managed library yet</h2><p>Titles by style lists a Managed library's "
-                   "titles by Keep, Efficient and your styles. Make one Managed on <a href='/settings?tab=libraries'>"
-                   "Settings → Libraries</a>.</p></section>")
+        out.append(no_managed_html(v.get("packs"), "Titles by style lists a Managed library's titles by Keep, Efficient "
+                                                   "and your styles."))
         return page("Titles by style", "".join(out), current=STYLES_PATH)
     app, style = v.get("app"), v.get("style") or "Standard"
     arr = APP_NAMES.get(app, "Radarr/Sonarr")
