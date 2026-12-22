@@ -1207,6 +1207,22 @@ def what_if(model, moves, state_dir=None, limit=200, library=None, places=None):
     return _what_if_rows(model, new, files, grabs, limit, library, [g for g, _ in moves], out)
 
 
+def _what_if_matcher(Ro, Rn):
+    """1.1.3 (N-01): match(title, app, **what evaluate takes) -> (the formats that match before the move, after it).
+    A format the move leaves as it is (most of them) is matched once for both, and the name is read once"""
+    was, now = Ro["cfs"], Rn["cfs"]
+    same = {k for k, c in was.items() if now.get(k) == c}
+    ready = PreparedCFs(
+        [(("=", n), g) for n, g in prepare_cfs(c for k, c in was.items() if k in same)] +
+        [(("<", n), g) for n, g in prepare_cfs(c for k, c in was.items() if k not in same)] +
+        [((">", n), g) for n, g in prepare_cfs(c for k, c in now.items() if k not in same)])
+
+    def match(title, app, **over):
+        got = evaluate(ready, title, app, **over)
+        return {n for side, n in got if side != ">"}, {n for side, n in got if side != "<"}
+    return match
+
+
 def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
     """what_if's rows: the files and grabs that name one of `groups` (or their alias regex), scored as `model` and
     as `new` build them; only changed rows are kept. out: the head of the answer, filled in"""
@@ -1223,7 +1239,7 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
             continue
         bo, bn = Builder(model, n), Builder(new, n)
         Ro, Rn = bo.build(), bn.build()
-        co, cn = prepare_cfs(Ro["cfs"].values()), prepare_cfs(Rn["cfs"].values())
+        match = _what_if_matcher(Ro, Rn)
         app = cfg["app"]
         # *_changed: every row that changed (the lists keep the first `limit`, so the page can say how many more);
         # *_stacked: rows that would match two ranks at once after the move
@@ -1240,7 +1256,7 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
             res["counts"]["files_checked"] += 1
             kw = {"group": f["group"], "size_gib": f["size"] / 1024 ** 3, "release_type": 1, "resolution": f["res"],
                   "filename": stored_file_name(f)}
-            mo, mn = evaluate(co, f["name"], app, **kw), evaluate(cn, f["name"], app, **kw)
+            mo, mn = match(f["name"], app, **kw)
             so, sn = _whatif_score(bo, Ro, mo, f["profile"]), _whatif_score(bn, Rn, mn, f["profile"])
             if so == sn and _label(mo, Ro) == _label(mn, Rn):
                 continue
@@ -1259,7 +1275,7 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
             if not (hit.search(r["title"]) or hit.fullmatch(r["group"] or "")):
                 continue
             res["counts"]["grabs_checked"] += 1
-            mo, mn = evaluate(co, r["title"], app), evaluate(cn, r["title"], app)
+            mo, mn = match(r["title"], app)
             so, sn = _whatif_score(bo, Ro, mo, ""), _whatif_score(bn, Rn, mn, "")
             if so == sn and _label(mo, Ro) == _label(mn, Rn):
                 continue
@@ -1311,6 +1327,13 @@ def cmd_what_if(model, args):
     lib = getattr(args, "library", None)
     if lib is not None and not model.inst(lib):
         die(f"what-if: there is no library named {lib} in the config")
+    out = getattr(args, "out", None)
+    if out:
+        # 1.1.3 (N-01): the page's own run, so the page's process stays free to answer: the whole answer as JSON
+        write_json_atomic(out, what_if(model, moves, getattr(args, "state_dir", None), limit=args.limit, library=lib,
+                                       places=places))
+        print("  what-if written")
+        return 0
     r = what_if(model, moves, library=lib, places=places)
     if lib:
         print(f"  for {lib} only (its own rank {'place' if places else 'move'}: every other library keeps its ranks)")

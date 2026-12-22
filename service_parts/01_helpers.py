@@ -926,6 +926,16 @@ class FirstPress:
 # meets the limit (ui/js/lib/power-whatif.mjs)
 WHATIF_PER_MINUTE = 30
 WHATIF_BUSY = "busy: one What if at a time, and about 30 a minute. Try again in a moment"
+# 1.1.3 (N-01): What if runs as an arrtool process of its own (it held every page for its seconds): at most
+# WHATIF_AT_ONCE of them for the whole page, a request waits WHATIF_WAIT_S for its turn, a run is stopped after
+# WHATIF_LIMIT_S
+WHATIF_AT_ONCE = 1
+WHATIF_WAIT_S = 30
+WHATIF_LIMIT_S = 120
+
+
+class WhatIfBusy(RuntimeError):
+    """another What if ran for all of WHATIF_WAIT_S: nothing was worked out"""
 
 
 class SessionLimit:

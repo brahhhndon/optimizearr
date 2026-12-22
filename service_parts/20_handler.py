@@ -1650,6 +1650,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(400, arrtool.redact(e))
             except arrtool.Abort as e:
                 return self._send(500, config_refusal_words(arrtool.redact(e), "file"))
+            except RuntimeError as e:             # 1.1.3: its arrtool run failed, or no turn came up for it
+                if path == "/api/what-if":
+                    if isinstance(e, WhatIfBusy):
+                        return self._send(429, json.dumps({"ok": False, "busy": True, "error": WHATIF_BUSY}),
+                                          "application/json", extra={"Retry-After": "2"})
+                    return self._send(502, arrtool.redact(e))
+                return self._send(503 if isinstance(e, WhatIfBusy) else 502, page("What if", flash_html(
+                    err=f"Can't show this now: {arrtool.redact(e)}.") + whatif_form(
+                        rank_order(self.service.whatif_tiers()), group[:40], tier[:20],
+                        by_lib=self.service.whatif_by_lib(), lib=lib_ if lib_ in libs_ else "", libs=libs_)),
+                    "text/html; charset=utf-8")
             finally:
                 if who:
                     self.service.whatif_limit.leave(who)

@@ -2525,7 +2525,10 @@ starting app said it, and the arr may have applied the write.
   time and `WHATIF_PER_MINUTE` (30) in any minute for each login session (`SessionLimit`, in memory, keyed as the
   confirm tokens are); past it a 429 with a small JSON body (`{"ok": false, "busy": true, "error": …}`) and
   `Retry-After`. The preview sends one at a time, at most one every 2.5 s, and says "Busy, try again in a moment."
-  if it meets the limit anyway (two tabs). The What if page itself (`/what-if`, no script) has no limit.
+  if it meets the limit anyway (two tabs). The What if page itself (`/what-if`, no script) has no limit of its own.
+  Both run at most `WHATIF_AT_ONCE` (1) for the whole page (1.1.3): each answer comes from one `arrtool what-if --out`
+  process (offline, only reads, a fixed argument list, stopped after `WHATIF_LIMIT_S`; never the lookup worker), a
+  request waits `WHATIF_WAIT_S` for its turn, and past that it says it is busy (a 503 page, or the 429).
 - **Connection limits** (service; never raise them to get a slow client through): `MAX_CONNECTIONS = 64`
   requests at once (past it a quick 503), `PER_ADDRESS = 16` of them from one address, `HEALTH_RESERVE = 4` extra
   slots that answer only `/healthz`, and a client gets `HEADER_DEADLINE = 20` seconds for its request line and headers

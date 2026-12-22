@@ -55,6 +55,8 @@ class Service:
         self.confirm_tokens = ConfirmTokens()
         self.first_press = FirstPress()
         self.whatif_limit = SessionLimit(WHATIF_PER_MINUTE)
+        self.whatif_slots = threading.BoundedSemaphore(WHATIF_AT_ONCE)
+        self.whatif_running = False                  # for busy_now
         global PAGE_AUTH_FN, NAV_OFF_FN, JOB_INFO_FN, KEY_ENV_FN, VERIFY_STALE_FN
         PAGE_AUTH_FN = self.auth_kind          # read per page: deleting the password takes effect at once
         VERIFY_STALE_FN = self.verify_stale
@@ -175,7 +177,6 @@ class Service:
         # 1.1.2: the estimate runs in a thread of its own (compute_simulate_later): one at a time, once more if asked
         self.simulate_state_lock = threading.Lock()
         self.simulate_running = self.simulate_again = False
-        self.whatif_run_lock = threading.Lock()     # what_if: one computation at a time (its cache: view_lru)
         # 1.1.2: the ladder pages' caches (_view_cached): {view kind: OrderedDict {(kind, library): (stamp, value)}},
         # least recently used out first, one entry a library and kind (a new stamp replaces it); the keys being worked
         # out now ({key: Event}: a second request waits for the first); the file-count worker's queue
@@ -1196,6 +1197,8 @@ class Service:
             out.append("estimate")
         if getattr(self, "ladder_bg_running", None):
             out.append("Organize file counts")       # 1.1.2: the file-count worker (_ladder_bg)
+        if getattr(self, "whatif_running", False):
+            out.append("What if")
         sl = getattr(self, "act_slots", None)
         left = getattr(sl, "_value", None)
         if isinstance(left, int) and 0 <= left < ACT_AT_ONCE:
@@ -12605,8 +12608,9 @@ class Service:
 
     def what_if(self, group, tier, library=None):
         """offline tier-move simulation over the last audit / groups-report snapshots (no arr calls). Cached until
-        a snapshot, the tier data or the config changes; one computation at a time. library: the move for that
-        Managed library only (scored there only)"""
+        a snapshot, the tier data or the config changes; WHATIF_AT_ONCE computations at a time. library: the move for
+        that Managed library only (scored there only). ValueError: what was asked can't be shown; WhatIfBusy: no turn
+        came up; RuntimeError: the run failed"""
         if not re.match(r"^[A-Za-z0-9._+-]{1,40}\Z", group or ""):
             raise ValueError("What if moves one release group by its name: letters, digits and . _ + - only, up to "
                              "40 characters. A rank entry that is a pattern (like de[42]) can't be moved here")
@@ -12625,11 +12629,46 @@ class Service:
                        os.path.join(self.state_dir, "snapshot-grabs.json.gz"), model.data_path, self.config_path,
                        self.overlay_path, self.moves_path))
         def run():
-            # 1.1.2: one computation at a time under a lock of its own, never whatif_lock (every ladder page's
-            # cache lookup takes that one)
-            with self.__dict__.setdefault("whatif_run_lock", threading.Lock()):
+            # 1.1.2: under slots of its own, never whatif_lock (every ladder page's cache lookup takes that one)
+            if not self.whatif_slots.acquire(timeout=WHATIF_WAIT_S):
+                raise WhatIfBusy(WHATIF_BUSY)
+            try:
+                self.whatif_running = True
+                if type(self.runner) is Runner:
+                    return self._what_if_by_arrtool(group, tier, library)
+                # a test's or demo's fake runner: the same function, in this process
                 return arrtool.what_if(model, [(group, tier)], self.state_dir, limit=100, library=library)
+            finally:
+                self.whatif_running = False
+                self.whatif_slots.release()
         return self._view_cached("whatif", (group.lower(), tier, library), stamp, run)
+
+    def _what_if_by_arrtool(self, group, tier, library=None):
+        """1.1.3 (N-01): what_if's answer from one `arrtool what-if --out` run (offline, only reads, a fixed argument
+        list; what_if has checked the group, the rank and the library), so the scoring never holds this process's lock
+        (Python's GIL) and other pages stay quick. Not the lookup worker. RuntimeError with the words the page shows"""
+        tmp = tempfile.mkdtemp(prefix="optimizearr-whatif-")
+        try:
+            out = os.path.join(tmp, "whatif.json")
+            args = self.flags() + ["what-if", f"--move={group}={tier}", f"--out={out}", "--limit=100",
+                                   f"--state-dir={self.state_dir}"] + ([f"--library={library}"] if library else [])
+            t0 = self.mono()
+            rc, lines = self.runner.run("what-if", args, _NullLog(),
+                                        should_abort=lambda: self.shutdown_at is not None or
+                                        self.mono() - t0 > WHATIF_LIMIT_S)
+            if rc != 0:
+                last = next((x.strip() for x in reversed(lines or []) if x.strip()), "")
+                raise RuntimeError(arrtool.redact(f"the What if run stopped (exit {rc}): {last}")[:200])
+            try:
+                with open(out, encoding="utf-8") as fh:
+                    got = json.load(fh)
+            except (OSError, ValueError) as e:
+                raise RuntimeError(f"the What if run's answer can't be read: {arrtool.redact(e)}"[:200])
+            if not isinstance(got, dict) or not isinstance(got.get("instances"), dict):
+                raise RuntimeError("the What if run's answer can't be read")
+            return got
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def config_unedited(self):
         """the config is still what first start wrote (seeded, or the shipped example): its jobs fail, and that is

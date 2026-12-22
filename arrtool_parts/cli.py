@@ -240,6 +240,10 @@ def cli_parser():
     sp.add_argument("--library", metavar="NAME", help="the move for this Managed library only (scores only it)")
     sp.add_argument("--place", action="append", metavar="RANK=PLACE",
                     help="1.1.1: place a shipped x265 rank in --library only: top, with:OTHER, slot:OTHER (1.1.2: OTHER's default score), or default")
+    sp.add_argument("--out", metavar="FILE", help="1.1.3: write the answer as JSON to FILE (the page's own run)")
+    sp.add_argument("--limit", type=int, default=200, help="with --out: the most files, and grabs, listed a library")
+    sp.add_argument("--state-dir", dest="state_dir", metavar="DIR", help="with --out: where the snapshots are "
+                                                                      "(default: the config's state folder)")
     sp = p("simulate", help="estimate, before apply: tier mix, upgrade candidates and GB saved (offline, only reads)")
     sp.add_argument("--plan", metavar="PLAN"); sp.add_argument("--json", action="store_true")
     sp.add_argument("--out", metavar="FILE", help="1.1.2: write the estimate as JSON to FILE (the page's own run)")

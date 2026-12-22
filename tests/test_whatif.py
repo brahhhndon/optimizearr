@@ -1,6 +1,6 @@
 """The what-if view. A tier move is simulated offline over the snapshots audit and groups-report save; nothing
 is written anywhere but the state folder. Run from the tool folder:  python3 -m unittest discover -s tests -v"""
-import copy, http.client, json, os, sys, unittest
+import copy, http.client, json, os, sys, unittest, unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -145,6 +145,15 @@ class WhatIfPage(C.ServiceBase):
         self.srv.shutdown()
         self.srv.server_close()
         super().tearDown()
+
+    def test_a_busy_or_failed_run_is_said_with_the_form(self):
+        """1.1.3 (N-01): What if's own arrtool run can fail, or its turn never come: never a 500"""
+        for err, code, api in ((S.WhatIfBusy(S.WHATIF_BUSY), 503, 429), (RuntimeError("it stopped (exit 2)"), 502, 502)):
+            with unittest.mock.patch.object(self.svc, "what_if", side_effect=err):
+                st, body = self.req("GET", "/what-if?group=NTb&tier=t3")[:2]
+                self.assertEqual(st, code)
+                self.assertIn("Can&#x27;t show this now: " + str(err), body if isinstance(body, str) else body.decode())
+                self.assertEqual(self.req("GET", "/api/what-if?group=NTb&tier=t3")[0], api)
 
     def req(self, method, path, headers=None):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
