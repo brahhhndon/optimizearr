@@ -49,7 +49,7 @@ class Evidence(unittest.TestCase):
 
     def test_seen_words(self):
         self.assertEqual(S.rec_seen_words("marked-failed", {"b": 3, "a": 5}),
-                         "seen now: 5 grabs in a, 3 in b (last 7 days)")
+                         "in the last 7 days: 5 grabs in a, 3 in b")          # no date known: no "now" (1.1.3)
         self.assertEqual(S.rec_seen_words("format-drift", {"a": 1}), "seen now in a")
 
 
@@ -119,7 +119,7 @@ class Pick(unittest.TestCase):
         self.assertEqual(r["quiet"], ["Rangarr", "Notifiarr"])
         cu = r["shown"][0]
         self.assertIn(("marked-failed", S.REC_WARNINGS["marked-failed"][0], "/queue#q-grab-loops",
-                       "seen now: 5 grabs in sonarr-a (last 7 days)"), cu["warns"])
+                       "in the last 7 days: 5 grabs in sonarr-a"), cu["warns"])
         # the part the warning is seen for overlaps, as its "Or keep it" link says
         self.assertEqual(cu["parts"], ["queue cleaning"])
         # the other way round offers turning off only what is on (1.0.10, 32): queue cleaning, the part the warning
@@ -192,7 +192,7 @@ class Page(unittest.TestCase):
         h = S.render_app_recs(self.recs())
         self.assertIn("<section class='fold' id='recommendations'><details open><summary><h2>Recommendations", h)
         self.assertIn("<details class=icard id='rec-cleanuparr' open>", h)
-        self.assertIn("<span class='pill p-warn'>seen now</span>", h)
+        self.assertIn("<span class='pill p-warn'>seen lately</span>", h)
         self.assertIn("Clean&lt;er&gt;", h)
         self.assertNotIn("Clean<er>", h)
         self.assertIn("<b>Overlaps here:</b> Optimizearr's queue cleaning", h)
@@ -204,7 +204,7 @@ class Page(unittest.TestCase):
         self.assertIn("never changes another app's settings or logins", h)
         self.assertIn(f"action='{S.REC_POST}'", h)
         self.assertIn("This is mine, stop telling me", h)
-        self.assertIn("<div class=warn>seen now: 5 grabs in sonarr-a (last 7 days)</div>", h)
+        self.assertIn("<div class=warn>in the last 7 days: 5 grabs in sonarr-a</div>", h)
         # Found by: one way a line when there are several
         c = dict(self.recs()["shown"][0], found=["a connection named X in sonarr", "a folder named x in appdata"])
         self.assertIn("<p><b class=ln>Found by:</b><span class=ln>a connection named X in sonarr.</span>"

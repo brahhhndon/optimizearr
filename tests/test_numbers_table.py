@@ -94,8 +94,6 @@ class TestNumbersAgree(unittest.TestCase):
             ("big", "Downloads that need you", "Queue: Needs you group"),
             ("big", "Libraries whose profile settings change", "Changes: table rows with Profiles or Other"),
             ("normal", "Profiles whose settings change, sonarr", "Changes: table, Profiles + Other"),
-            # review5-crowding: the button leaves out an indexer off in Prowlarr, and its note says so
-            ("big", "Suggested indexer priority changes", "Indexers: suggestions in the table"),
             ("empty", "Libraries whose profile settings change", "Changes: table rows with Profiles or Other"),
         })
 

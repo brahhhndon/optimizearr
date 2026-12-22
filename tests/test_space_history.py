@@ -178,7 +178,7 @@ class Scorecard(unittest.TestCase):
 
     def test_priorities_and_lq_candidates(self):
         ix = [{"indexer": n, "resolved": res, "success": ok, "median_h": 1.0}
-              for n, res, ok in (("A", 50, 80), ("B", 50, 60), ("C", 50, 30), ("D", 3, 99))]
+              for n, res, ok in (("A", 150, 85), ("B", 150, 60), ("C", 150, 30), ("D", 3, 99))]
         self.assertEqual(T.suggest_priorities(ix), {"A": 10, "B": 25, "C": 40})        # D: too few to rank
         self.assertEqual(T.suggest_priorities(ix[:1]), {})
         grp = [{"group": "Spam", "resolved": 6, "failed": 0, "removed_by": {"fake": 4}, "instances": ["r"]},

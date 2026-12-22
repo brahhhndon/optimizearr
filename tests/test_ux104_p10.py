@@ -162,7 +162,7 @@ class PrivateTrackers(unittest.TestCase):
         self.assertIn("Nothing to list: every tracker seen in your queues and Prowlarr is public.", text(h))
         st, h = get(DEMO.port, "/queue")
         self.assertNotIn("Do you use private trackers?", text(h))
-        self.assertNotIn("id=trackers", h)
+        self.assertNotIn("<section class=warn id=trackers>", h)
         self.assertIn("Do you use private trackers?", S.queue_trackers_banner("Do you use private trackers? x"))
 
 

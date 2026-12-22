@@ -182,7 +182,7 @@ td.when label:has(>input[type=radio]:not(:checked)){opacity:1;color:var(--mut)}
 /* a placeholder (a field's default) in the muted ink, not the browser's gray */
 input::placeholder,textarea::placeholder{color:var(--mut);opacity:1}
 /* a notice card is as tall as its lines */
-section.notices{padding-bottom:12px}section.notices details:last-child,section.notices li:last-child>details{margin-bottom:0}
+section.notices{padding-bottom:12px}section.notices details:last-child,section.notices li:last-child>:is(details,.btnrow){margin-bottom:0}
 section.notices details.hfold>summary{padding-bottom:0}
 /* Add a change sits in step 1's card */
 div.addc{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}div.addc>h3{margin:0 0 8px}

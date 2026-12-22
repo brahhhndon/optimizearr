@@ -887,6 +887,9 @@ def write_queue(sd):
     loops = [{"instance": "sonarr", "key": "112:9001", "title": "Slow Horses", "grabs": 4, "imported": 0,
               "failed": 4, "app_name": "Sonarr",
               "why": [["marked failed through Sonarr's API by another tool or by hand (blocklisted, searched again)", 4]],
+              # 1.1.3 (APPS-5): when the last one happened
+              "last": {"marked failed through Sonarr's API by another tool or by hand (blocklisted, searched again)":
+                       utc(2, 5)},
               "said": [], "hint": T.GRAB_LOOP_OTHER_TOOL.replace("{App}", "Sonarr"),
               "releases": ["Slow.Horses.S04E02.1080p.WEB.h264-ETHEL", "Slow.Horses.S04E02.1080p.WEB.x265-MeGusta"]}]
     wj(os.path.join(sd, T.ARR_SETTINGS_DIR, "sonarr.json"), {"version": "4.0.11", "at": ts(0), "host": {},
@@ -2897,6 +2900,9 @@ def big_fleet_findings(sd):
     for n in insts:
         insts[n]["findings"].sort(key=lambda x: T.SEV_ORDER.get(x["sev"], 3))
     fl["drift"] = T.sibling_drift(insts)
+    # 1.1.3 (APPS-1): what the Apps check says about qBittorrent's own settings
+    fl["qbit"] = {"version": "v5.1.2", "connection_status": "connected", "findings": T.qbit_lint(
+        {"excluded_file_names_enabled": True, "auto_tmm_enabled": True}, {}, {"up_limit": 20 * 1024}, {})}
     fl["download_clients"] = [
         {"kind": "qbit", "client": "qBittorrent", "version": "v5.1.2", "ok": True, "connection": "connected",
          "queue": 37, "downloading": 9, "stalled": 4, "free_gb": 1123.0},
@@ -3111,16 +3117,16 @@ def big_reports(svc, sd):
 
 def big_scorecard(svc, sd):
     """the scorecard as its run 19 hours ago left it: it disagrees with the newer Apps check (other query counts, a
-    "slow" and a "backed off" flag with a time already past), an enabled indexer whose grabs import 32% of the time
-    (Orbit NZB), eight suggested
-    priorities of which two are for indexers now off or without a definition, release groups with no result yet and
+    "slow" and a "backed off" flag with a time already past), an enabled indexer whose grabs import 28% of the time
+    (Orbit NZB) and that Prowlarr still tries before better ones, so five get a suggested priority (the others have too
+    few finished grabs), release groups with no result yet and
     groups that are only a piece of a name. 8.3 for 4.x (Indexers)"""
     br = random.Random(23)
     t0 = NOW - datetime.timedelta(hours=19)
     rows = []
     # (indexer, grabs, imported share, failed share) -> one row per grab, as score_grabs makes them
     plan = [("UsenetPrime", 214, 0.94, 0.03), ("NZBVault", 167, 0.9, 0.05), ("TorrentHub", 121, 0.78, 0.04),
-            ("Orbit NZB", 58, 0.35, 0.5), ("Pinewood NZB", 77, 0.88, 0.06), ("Lumen Torrents", 41, 0.7, 0.1),
+            ("Orbit NZB", 58, 0.35, 0.62), ("Pinewood NZB", 77, 0.88, 0.06), ("Lumen Torrents", 41, 0.7, 0.1),
             ("Harborline", 14, 0.5, 0.36), ("DriftNZB", 9, 0.67, 0.22)]
     # groups as grabs carry them (never one of Optimizearr's own LEGACY labels: those are given to files after import)
     groups = ["Prof", "SEV", "QxR", "TAoE", "FLUX", "NTb", "CtrlHD", "NTG", "DDP5", "H", "x265", "AAC2"]
@@ -3148,14 +3154,16 @@ def big_scorecard(svc, sd):
                      "hours": 1.5})
     ix = T.scorecard_table(rows, "indexer")
     grp = T.scorecard_table(rows, "group")
-    pri = T.suggest_priorities(ix)
     # Prowlarr's numbers as the scorecard read them then (not the Apps check's, run since)
     old = {x[0]: x for x in BIG_INDEXERS}
     for r in ix:
         o = old.get(r["indexer"])
-        r["priority"], r["suggest"] = (o[3] if o else None), pri.get(r["indexer"])
+        r["priority"] = o[3] if o else None
         r["prowlarr"] = {"queries": int(o[4] * 0.97), "grabs": o[7], "failed_queries": o[6], "avg_ms": o[8]} \
             if o else None
+    pri = T.suggest_priorities(ix)
+    for r in ix:
+        r["suggest"] = pri.get(r["indexer"])
     flags = {"Orbit NZB": ["SLOW", "FAILING"], "Harborline": ["DISABLED", "FAILING"]}
     ih = {"days": 30, "slow_ms": 3000, "fail_share": 0.2, "cloudflare_unmatched": [], "rows": [
         {"name": n, "id": i + 1, "enable": on or n == BIG_FAILING, "privacy": None, "protocol": p, "priority": pr,

@@ -141,7 +141,7 @@ CHECK_MEANS = {
                      "sees another app's.",
     "qbit-share-limit": "A torrent that reaches this limit is deleted with its files, also one Radarr or Sonarr "
                         "hasn't imported yet.",
-    "qbit-excluded-files": "A fake release can carry a program. With this on, qBittorrent never writes such files.",
+    "qbit-excluded-files": "A fake release can carry a program. With this on, qBittorrent skips such files.",
     "qbit-tmm": "Downloads then land in the default folder, not in their category's.",
     "qbit-connection": "Other peers can't reach it, so downloads are slow or stall.",
 }

@@ -649,6 +649,9 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   won't import it by itself after removal, and its undo waits for the unpacking to finish.
 - **Empty queue:** one card, "Nothing is downloading. Checked … ago; problems show here.", with no filters. When
   the report still lists grab loops, the card ends with a link to them ("1 grab loop is listed below.").
+  While torrents are stalled and the last Apps check found a low upload cap in qBittorrent, one notice says the cap
+  (1.1.3). **It's on purpose** hides it for that cap; Apps → Download clients shows it again. Nothing changes in
+  qBittorrent.
 - **Filters:** they narrow every list on the page, the healthy downloads too. A list a filter can't narrow is hidden
   while that filter is on. The Category menu also has **Waiting on a delay profile**. qBittorrent's states are said in words
   ("stalled: nothing is coming in, 3 seeds", not `stalledDL`; "no seeders" only when there are none).
@@ -1348,7 +1351,14 @@ button at all.
   indexer with no definition is one row: an error while it is on, a note ("it can be deleted", with **Delete…** behind
   its red confirm) while it is off, and then neither Status nor the Apps check's alert counts it as broken (an older
   report that doesn't say whether it is on keeps Prowlarr's own severity); an indexer that is turned off is never
-  "failing"; the same indexer-tags cause is one row with numbered steps and the indexers folded. Download clients show
+  "failing"; the same indexer-tags cause (the same apps without a tag) is one row with numbered steps and the indexers
+  folded. An indexer an app has lacked for a day or more says since when, and where to look in Prowlarr, in place of
+  **Sync now…** (1.1.3). A cutoff score out of reach on a profile no monitored title uses is a note, and a delay profile
+  that prefers a kind no client handles says how long releases wait: with no delay set it is a note, in no Same fix
+  group and not on Recommended setup. Once Prowlarr's sync has set Reject Blocklisted Torrent Hashes back, its Same fix
+  row leads with the step in Prowlarr, and **Apply to N libraries…** folds under **More**. Download clients show
+  what the check found in a client's own settings (1.1.3: a share limit that removes files, a shared category, a low
+  upload cap); its problems and warnings count as one thing to look at per client, and a problem is on To fix too. They show
   the connection, what the client is doing, and **stalled** (amber, linking Queue) apart from **unpacking**; under
   them one line a client says whether this tool's buttons for it are on or off (a Usenet client is only read), links
   its card on Settings → Integrations, and has **Open qBittorrent ↗** (or the client's name) when its address is in
@@ -1377,7 +1387,9 @@ button at all.
   flags, none backed off, nothing removed) is left out and said once above its table; indexers turned off in Prowlarr
   come after a **Turned off in Prowlarr (N)** line; the sort headings are underlined links with an arrow. The lead
   counts what was checked: how many enabled indexers work normally, how many are turned off in Prowlarr (and how many
-  of those can't work because their definition is gone, linking Apps), indexers with at least 5 finished grabs that
+  of those can't work because their definition is gone, linking Apps), indexers with at least 5 finished grabs (a suggested
+  priority asks for 50, and for a difference that is more than chance; an indexer whose Prowlarr count is over 5 times
+  the grabs the arrs recorded gets none, and the page says so) that
   import less than 40% of the time (called enabled only when the Apps check says so), and suggested priorities waiting
   (linking the button); it says "nothing to do here" only when none of these is left. Each table names where its
   numbers come from and when: the health table is the Apps check's (failed queries as a count and a share, queries
