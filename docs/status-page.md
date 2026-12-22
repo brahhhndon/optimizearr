@@ -851,7 +851,8 @@ backups, where Optimizearr's own settings are kept.
   in the toolbar reads them again. The lead answers for the list shown (Calendar: the releases coming; Collection
   gaps: the collections with gaps), and on All libraries each library's tab carries its count for that list.
   Each library has Missing, Cutoff unmet, Calendar (grouped by day, today highlighted; its time zone said once
-  above the table, and "None of these is out yet" once when nothing is) and, for Radarr,
+  above the table, and "None of these is out yet" once when nothing is; one already on disk reads **have it**, a link
+  to its title, with no Search now) and, for Radarr,
   Collection gaps, each paged on its own, with Search now and Interactive Search. Missing and Cutoff unmet sort
   newest first, oldest first or by title, in the order of the date each row shows; a show's episodes sit under one
   heading row (with Search season when they are one season), and a long list folds by title (**Show N more
@@ -1014,7 +1015,11 @@ back to the page it was opened from and its library (with a **disk use →** lin
   isn't monitored says nothing looks for it; a series with no aired episode says so; a file whose score isn't known,
   and a profile with no upgrade-until score, each get a sentence. A recent import reads **Upgraded** only for the
   same movie or the same episode scoring higher; otherwise *New episode S03E02 added*, *Replaced by a lower-scoring
-  copy*, *Replaced by another copy* (same score) or *Imported a new copy* (scores not known). A chain where every
+  copy*, *Replaced by another copy* (same score) or *Imported a new copy* (scores not known). From 1.1.3 a replaced
+  file that scored high only by its file name counts by the release it came from, when the history knows it. When a
+  copy at least one rank step (500) better was there in the last 30 days, the page says so (*A better copy was here
+  until 7 days ago*), and so does its row on Upgrades, first in the list. A title that rests because it went back and
+  forth says until when; one in a Read only library says this tool does not search there. A chain where every
   import scored higher than the one before is never flagged as a loop.
 - An announced film reads **Not out yet: expected <date>**, with no upgrade facts, no Rescan files and **Why isn't it
   downloaded?** instead of Why no upgrade?. A film Radarr holds back that is already in cinemas, with no home date,
@@ -1026,11 +1031,13 @@ back to the page it was opened from and its library (with a **disk use →** lin
   press moves on (a skipped season, a Read only library). A skipped title or season has a small **Stop skipping**
   beside its pill. A movie with no file leads with *No file on disk*.
 - The title's profile and variant, its files (codec once, size, group, audio and subtitles in words, the first three
-  then *+N more*, **score now**, with Explain one click away), recent history (**score then**; a rename or delete
+  then *+N more*, **score now**, with Explain one click away), recent history (**score then**: the score Radarr or Sonarr wrote
+  down at the time, with today's under it when it differs; a rename or delete
   has no score or Explain, shows the file name with its path on hover, and the old file an upgrade replaced reads
   *Replaced by an upgrade* in a neutral tone) and everything the reports say about it (To fix rows, each with **Open
-  on To fix →** filtered to it, queue, upgrade flags, searches, Leaving Soon), with links to Radarr or Sonarr and
-  Bazarr. Diagnostics draws its Upgrade search table only when it has rows. Since 1.1.1 it also lists each target
+  on To fix →** filtered to it, with how old its own check is; a row whose file is newer than its check is under **Out
+  of date**, and one To fix files as fine is under **Filed as fine**, neither counted; queue, upgrade flags,
+  searches, Leaving Soon), with links to Radarr or Sonarr and Bazarr. Diagnostics draws its Upgrade search table only when it has rows. Since 1.1.1 it also lists each target
   the upgrade search's guards hold (the last plan) with the reason, and **Allow an upgrade…** or
   **Hold again**; the one answer then says the upgrade search holds it.
 - Toolbar buttons: Rescan files, Search, Interactive Search (per season for a series), Monitor… / Unmonitor…, Skip in

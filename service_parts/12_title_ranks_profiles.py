@@ -570,8 +570,9 @@ def title_state(res, ctx=None):
             key = "unknown"                # Sonarr gave no episode list: the page can't tell
             words.append("Sonarr didn't list its episodes, so the page can't tell where it stands.")
     # 1.1.3: a report row that no longer holds asks for nothing
-    # LIB-7: counted by To fix's own rule (fix_row_live): a row filed as fine, resolved or staged asks for nothing
-    needs = bool([i for i, _note in title_fix_split(res, ctx)[0] if fix_row_live(i)]
+    # LIB-7: counted by To fix's own rule (fix_row_live): a row filed as fine, resolved or staged asks for nothing.
+    # A row counted in its season's group row there counts by itself here (the page lists no group rows)
+    needs = bool([i for i, _note in title_fix_split(res, ctx)[0] if fix_row_live(dict(i, info=False) if i.get("grouped") else i)]
                  or title_mis_live(res, ctx)) or key == "unreachable"
     base = key
     label = label or TITLE_STATES[key]
