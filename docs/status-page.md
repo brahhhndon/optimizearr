@@ -485,7 +485,7 @@ find anything.
   `integrity_scan.replace_corrupt: true` (off by default) an integrity-scan row uses a single danger confirm instead,
   which checks the scan's finding again right before the delete and is refused on a Read only library and for a file
   in a Usenet folder. Details: [write-gates.md](write-gates.md).
-- **Duplicates and disk used twice** (Storage ideas): an untracked title folder under a Radarr or Sonarr root folder
+- **Duplicates, disk used twice and files in no app** (Storage ideas): an untracked folder that no title has, under a Radarr or Sonarr root folder,
   gets **Add to** *library*… (the arr's lookup of the folder's name, then the match, quality profile and monitored
   you pick on the confirm page; nothing is searched, and the undo is removing it in the arr without ticking Delete
   files). A file stored twice says why it isn't hardlinked: library and download on different file systems or mounts,
@@ -597,10 +597,12 @@ find anything.
   (`state/sweep-preview.json`, written by the upgrade search and `sweep --preview`; only read here), at most 300.
   Each row says what holds it and why (hand-picked, scored lower than when it was grabbed, a compact collection, a
   block-scored file, grab history not read), every other guard on it, and the file names a search could replace. A
-  file at its profile's until score is done, not held, so it isn't listed. A row held only by guards the owner may
+  file at its profile's until score is done, not held, so it isn't listed. One line at the top says how many are held
+  because the scores changed after the grab, with a link to just those. A row held only by guards the owner may
   lift offers **Allow an upgrade…** (an amber confirm that names the files and the guards; its undo,
   **Hold again**, is on the title page and Why not), and the bar **Allow upgrades for the ticked…** (25 a
-  press, amber). A block-scored file is never let through from here. A row that looks intentional (hand-picked, or a
+  press, amber). A block-scored file is never let through from here; when the block is *Not original language* and the
+  file's audio has that language, the row says it is a false match and how to set the file's Languages in the arr. A row that looks intentional (hand-picked, or a
   compact collection) also says so and offers one **Stage:** a home that settles it: **Keep this copy** for a
   hand-picked file; for a compact collection a style of your own built from Efficient, else **Efficient**, else Keep.
   The section's bar has **Stage selected:** with Keep, Efficient and each of your styles. Only the pending
@@ -1253,7 +1255,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
   plex-snapshot's snapshot is, whether plex-addedat is on, its last complete run and how many items an undo is holding
   back, the last run's table (each title's old and new date added, where the date came from, the result; a date put
   back after a rename is marked *(renamed)*), **Undo this run…** for the newest journal, and plex-check's counts (in
-  To fix's words: "several versions in Plex", not "duplicates"). A library no Plex library covers was never compared:
+  To fix's words: "several versions in Plex", not "duplicates"; the files Plex plays that no app has are said apart,
+  with their own link). A library no Plex library covers was never compared:
   its "not in Plex" cell is "–" (not checked), and when most libraries share that it is said once above the table.
   With no library picked on Plex's card, the answer and the snapshot say so and link the card. The Jobs fold names
   only what is still off, each with its Schedule row; the date fix's link goes to its own row once the snapshot is

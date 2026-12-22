@@ -364,6 +364,87 @@ def storage_space(app, files, profs, items):
             "by_variant": gb(by_var)}
 
 
+_PART_IN_NAME_RX = re.compile(r"(?<![a-z0-9])(?:cd|dis[ck]|part|pt)[ ._-]?(?:\d{1,2}|[ivx]{1,4})(?![a-z0-9])", re.I)
+_EP_RANGE_RX = re.compile(r"E\d{1,4}-\d{1,4}(?![\dp])", re.I)             # S01E01-03: more episodes than the name spells out
+_EP_TITLE_RX = re.compile(r"(?i)S\d{1,4}(?:[ ._-]?E\d{1,4})+ - (.+?)(?: ?\[|\.\w{2,5}\Z)")
+
+
+def _name_key(x):
+    return re.sub(r"[\W_]+", "", str(x or "").casefold())
+
+
+def second_copy_of(path, kept, movie, title="", year=None):
+    """1.1.3 (MEDIA-3): the file of kept (paths Radarr/Sonarr has for the same title) that makes path a second copy, or
+    None when that isn't proven: the owner may delete a second copy, so a doubt is a None. A movie's file: named as the
+    movie, not from another year, not one part of it. An episode's: every episode it holds is in a kept file, with the
+    same episode title where both names give one (a special always needs it: specials are numbered in many ways)"""
+    name = os.path.basename(str(path or ""))
+    kept = [k for k in kept if k and k != path]
+    if not kept:
+        return None
+    if movie:
+        bare = _name_key(re.sub(r"\s*\(\d{4}\)", "", str(title or "")))
+        if not bare or bare not in _name_key(name):
+            return None
+        rest = re.sub(re.escape(re.sub(r"\s*\(\d{4}\)", "", str(title))), " ", name, flags=re.I)
+        years = [int(y) for y in re.findall(r"(?<!\d)((?:19|20)\d\d)(?![\dpi])", rest)]
+        if _plain_int(year) and year and years and not any(abs(y - year) <= 1 for y in years):
+            return None
+        return None if _PART_IN_NAME_RX.search(rest) else kept[0]
+    eps = _episodes_named(path)
+    if not eps or _EP_RANGE_RX.search(name):
+        return None
+    mine, hit = _EP_TITLE_RX.search(name), None
+    for e in sorted(eps):
+        k = next((x for x in kept if e in _episodes_named(x)), None)
+        if k is None:
+            return None
+        theirs = _EP_TITLE_RX.search(os.path.basename(k))
+        if mine and theirs:
+            if _name_key(mine.group(1)) != _name_key(theirs.group(1)):
+                return None
+        elif e[0] == 0:
+            return None
+        hit = hit or k
+    return hit
+
+
+def storage_untracked_why(rows, stats, per, tracked, lib_stat, pm):
+    """1.1.3 (MEDIA-3): say of each untracked file whether Radarr/Sonarr keeps another copy, on the row: "why" is
+    "second" (it does: "kept" names that file, seen on the disk and no stub), "not-matched" (a title has this folder, and
+    no other copy was found) or "no-title" (no title has it); "owner" and "owner_id" name that title. "linked": the file
+    has another hardlink, so removing it frees nothing"""
+    titles, kept = {}, {}
+    for n, d in sorted(per.items()):
+        for it in d["items"]:
+            lp = _map_path(str(it.get("path") or "").rstrip("/"), pm) if isinstance(it, dict) and it.get("path") else None
+            if lp:
+                titles.setdefault(os.path.normpath(lp), []).append((n, it))
+    for p, (n, it, _f) in tracked.items():
+        if p in lib_stat and isinstance(it, dict):
+            kept.setdefault((n, it.get("id")), []).append(p)
+    for r in rows:
+        p = os.path.normpath(r["path"])
+        d = os.path.dirname(p)
+        while d not in titles and d != os.path.dirname(d):
+            d = os.path.dirname(d)
+        own = titles.get(d)
+        r["why"] = "not-matched" if own else "no-title"
+        if stats[r["path"]].st_nlink > 1:
+            r["linked"] = True
+        if not own:
+            continue
+        r["owner"], r["owner_id"] = own[0][0], own[0][1].get("id")
+        for n, it in own:
+            # a kept file far smaller than this one is a stub or a sample: no copy to rely on
+            ks = [k for k in kept.get((n, it.get("id"))) or [] if lib_stat[k].st_size * 20 >= stats[r["path"]].st_size
+                  and lib_stat[k].st_size > 0]
+            hit = second_copy_of(p, sorted(ks), per[n]["app"] == "radarr", it.get("title"), it.get("year"))
+            if hit:
+                r.update(why="second", kept=os.path.basename(hit), owner=n, owner_id=it.get("id"))
+                break
+
+
 def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untracked_share=0.5, walker=None):
     """the file-system half: untracked video files under the root folders, library files with one link while a
     torrent file of the same name and size exists, and the recycle bins.
@@ -407,7 +488,7 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
     rep["roots"] = walk_roots
     skip = lambda name: name.lower() in STORAGE_SKIP_DIRS or name.lower() in _USENET_DIR_NAMES or \
         name in QUARANTINE_DIRS                       # files already quarantined are not "untracked" again
-    lib_stat = {}
+    lib_stat, loose = {}, {}
     for lr in walk_roots:
         owners = sorted({n for r, ns in roots.items() if r == lr or r.startswith(lr + os.sep) for n in ns})
         found, n_video = [], 0
@@ -421,6 +502,7 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
                 continue
             if st.st_size < STORAGE_MIN_BYTES or _STORAGE_EXTRA_NAME.search(os.path.splitext(os.path.basename(p))[0]):
                 continue
+            loose[p] = st
             found.append({"path": p, "instances": owners, "gb": round(st.st_size / 1e9, 2),
                           "age_days": round((now_ts - st.st_mtime) / 86400)})
         if len(found) > 10 and len(found) / max(n_video, 1) > max_untracked_share:
@@ -429,6 +511,7 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
             continue
         if not unread:
             rep["untracked"].extend(found)
+    storage_untracked_why(rep["untracked"], loose, per, tracked, lib_stat, pm)
     # not hardlinked: a library file with one link, and a torrent file with one link of the same name and size
     cands = {}
     for p, st in lib_stat.items():
@@ -862,7 +945,12 @@ def cmd_storage_audit(model, args):
     else:
         print()
         for x in f["untracked"][:40]:
-            print(f"  UNTRACKED   {x['gb']:7.2f} GB {x['age_days']:5} d  {x['path']}")
+            print(f"  UNTRACKED   {x['gb']:7.2f} GB {x['age_days']:5} d  {x['path']}"
+                  + (f"  (second copy: {x['kept']} is kept)" if x.get("why") == "second" else "  (maybe the only copy)"))
+        if f["untracked"]:
+            two = [x for x in f["untracked"] if x.get("why") == "second"]
+            print(f"  of the untracked files: {len(two)} second cop{'y' if len(two) == 1 else 'ies'} "
+                  f"({sum(x['gb'] for x in two):.1f} GB), {len(f['untracked']) - len(two)} maybe the only copy")
         for x in f["not_linked"][:40]:
             print(f"  NO HARDLINK {x['gb']:7.2f} GB  {x['path']}  (torrent copy: {x['torrent']})")
             if x.get("why"):
@@ -1093,10 +1181,24 @@ ADD_TITLE_MATCHES = 10
 ADD_TITLE_UNDO = "remove it in Radarr/Sonarr (the title → Delete), and don't tick Delete files"
 
 
+# "{Series} Season 4", "{Series} Specials": a season's folder too, when {Series} is the parent folder's own name
+_NAMED_SEASON_DIR_RX = re.compile(r"^(.*\S)[ ._-]+(?:season[ ._-]?\d+|specials)\Z", re.I)
+
+
+def season_dir(name, parent):
+    """is a folder of this name, inside the folder parent, a season's: "Season 4", "Specials", or "Show Season 4" in
+    "Show (2001)" (never "Open Season 2006" in "Movies")"""
+    if _TITLE_SEASON_DIR_RX.match(name):
+        return True
+    m = _NAMED_SEASON_DIR_RX.match(name)
+    bare = lambda x: _name_key(re.sub(r"[\[({][^\])}]*[\])}]", "", str(x)))  # noqa: E731
+    return bool(m and bare(m.group(1)) and bare(m.group(1)) == bare(parent))
+
+
 def title_folder(path):
     """the folder a file belongs to as a title: /tv/Show/Season 1/x.mkv -> /tv/Show (the page's title_folder)"""
     d = os.path.dirname(str(path).rstrip("/"))
-    while _TITLE_SEASON_DIR_RX.match(os.path.basename(d)) and os.path.dirname(d) not in ("", "/"):
+    while os.path.dirname(d) not in ("", "/") and season_dir(os.path.basename(d), os.path.basename(os.path.dirname(d))):
         d = os.path.dirname(d)
     return d
 

@@ -1313,7 +1313,7 @@ def media_lead(d, jobs, now=None, failed=False, card=False):
     bits = []
 
     def found_words(pc):
-        found = sum(_int(v) for v in (pc.get("counts") or {}).values())
+        found = ms_disagree_n(pc)
         return ("they agree" if not found else f"they disagree on {plural(found, 'item')}"), found
 
     if failed:
@@ -1324,6 +1324,7 @@ def media_lead(d, jobs, now=None, failed=False, card=False):
             when = rel_time(pc.get("at"), now)
             bits.append(f"The last good check{_e(' (' + when + ')' if when else '')} found {_e(words)}"
                         + (": <a href='/fix?area=plex'>see them on To fix</a>." if found else "."))
+            bits += [x for x in (ms_unmanaged_line(pc, sv),) if x]
     elif isinstance(pc, dict) and pc.get("error"):
         bits.append(f"<b>{_e(sv)} was not read</b> in the last check: the reason is under {_e(sv)} check below.")
     elif isinstance(pc, dict) and ms_none_compared(pc) and not found_words(pc)[1]:
@@ -1335,6 +1336,7 @@ def media_lead(d, jobs, now=None, failed=False, card=False):
         bits.append(f"<b>{_e(sv)}, Radarr and Sonarr agree</b>{_e(when)}." if not found else
                     f"<b>{_e(sv)}, Radarr and Sonarr disagree on {plural(found, 'item')}</b>{_e(when)}: "
                     "<a href='/fix?area=plex'>see them on To fix</a>.")
+        bits += [x for x in (ms_unmanaged_line(pc, sv),) if x]
     else:
         bits.append("<b>Not checked yet</b>: the " + _e((ms_cadence(jobs, "media-check", "weekly") + f" {sv} check")
                                                         .strip()) + f" compares {_e(sv)} with Radarr and Sonarr.")
@@ -1369,6 +1371,26 @@ MS_CHECK_COUNT_WORDS = {"missing": "not in {s}", "stale": "in {s} at a path no a
                         "unmanaged": "played by {s}, in no Radarr/Sonarr",
                         "duplicates": "several versions in {s}", "watched_lost": "watched before, unwatched now",
                         "shared_ids": "sharing one id in {s}"}
+
+
+def ms_disagree_n(pc):
+    """1.1.3 (MEDIA-14): a check's rows to look at (To fix → Media server out of step): every count but the files the
+    server plays that no app has, which are space, not a disagreement"""
+    return sum(_int(v) for k, v in ((pc or {}).get("counts") or {}).items() if k != "unmanaged")
+
+
+def ms_unmanaged_line(pc, sv):
+    """the files a media server plays that no app has, as a sentence with its own link ('' for none)"""
+    n = _int(((pc or {}).get("counts") or {}).get("unmanaged"))
+    return (f"{plural(n, 'file')} {_e(sv)} plays {'is' if n == 1 else 'are'} in no app: "
+            "<a href='/fix?tab=storage'>see Storage ideas</a>.") if n else ""
+
+
+def ms_counts_line(found, sv):
+    """a check's counts, each part with the list that holds it"""
+    rest, un = {k: v for k, v in found.items() if k != "unmanaged"}, ms_unmanaged_line({"counts": found}, sv)
+    return (f"<p>{ms_counts_html(rest, sv)} · <a href='/fix?area=plex'>see them on To fix</a></p>" if rest else "") + (
+        f"<p>{un}</p>" if un else "")
 
 
 def ms_counts_html(found, sv):
@@ -1598,7 +1620,7 @@ def render_media(d, note="", err=""):
         out.append("<p class=mut>Nothing was compared: see the libraries below.</p>" if not found and
                    ms_none_compared(pc) else
                    f"<p class=ok>Clean: {_e(sv)}, Radarr and Sonarr agree.</p>" if not found else
-                   "<p>" + ms_counts_html(found, sv) + " · <a href='/fix?area=plex'>see them on To fix</a></p>")
+                   ms_counts_line(found, sv))
     else:
         out.append(f"<p class=mut>No {_e(sv)} check report yet: the "
                    + _e((ms_cadence(jobs, "media-check", "weekly") + f" {sv} check").strip())
@@ -1769,7 +1791,7 @@ def render_plex(d, cmd=None, note="", err=""):
         out.append("<p class=mut>Nothing was compared: see the libraries below.</p>" if not found and
                    ms_none_compared(pc) else
                    "<p class=ok>Clean: Plex, Radarr and Sonarr agree.</p>" if not found else
-                   "<p>" + ms_counts_html(found, "Plex") + " · <a href='/fix?area=plex'>see them on To fix</a></p>")
+                   ms_counts_line(found, "Plex"))
         if pc.get("instances"):
             out.append(ms_check_table(pc["instances"], "Plex", "plex"))
     else:

@@ -253,7 +253,7 @@ JOB_WORDS = {
     "storage-audit": "Only reads. Finds titles kept in two libraries and the space each codec uses. With "
                      "[[folders|Settings → General → Folders]] filled in, it also walks your folders for files no app "
                      "knows and downloads kept beside their library copy. Results: [[storage|Storage]] and "
-                     "[[fix:storage|To fix → Duplicates and disk used twice]]. It never deletes, moves or renames "
+                     "[[fix:storage|To fix → Duplicates, disk used twice and files in no app]]. It never deletes, moves or renames "
                      "anything.",
     "watch-audit": "Only reads. Uses what people watched (from Tautulli, or Jellyfin's or Emby's own play data) to "
                    "suggest Keep this copy, Efficient and 4K changes. They wait under [[fix:watch|To fix → Storage "

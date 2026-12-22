@@ -931,11 +931,12 @@ def plex_lead(d, jobs, now=None, card=False):
         bits.append("<b>Nothing compared yet</b>: no Plex library covers your libraries' folders, so the Plex check "
                     "had nothing to compare (Plex check below).")
     elif isinstance(pc, dict):
-        found = sum(_int(v) for v in (pc.get("counts") or {}).values())
+        found = ms_disagree_n(pc)
         when = f" (checked {rel_time(pc.get('at'), now)})" if pc.get("at") and rel_time(pc.get("at"), now) else ""
         bits.append(f"<b>Plex, Radarr and Sonarr agree</b>{_e(when)}." if not found else
                     f"<b>Plex, Radarr and Sonarr disagree on {plural(found, 'item')}</b>{_e(when)}: "
                     "<a href='/fix?area=plex'>see them on To fix</a>.")
+        bits += [x for x in (ms_unmanaged_line(pc, "Plex"),) if x]
     else:
         bits.append("<b>Not checked yet</b>: the " + _e((ms_cadence(jobs, "plex-check", "weekly") + " Plex check").strip())
                     + " compares Plex with Radarr and Sonarr.")

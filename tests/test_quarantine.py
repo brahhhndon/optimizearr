@@ -269,7 +269,8 @@ class Page(SC.Page):
         f = touch(os.path.join(root, "movies", "Old", "old.mkv"))
         os.makedirs(self.svc.state_dir, exist_ok=True)
         I.wjson(os.path.join(self.svc.state_dir, "storage-audit.json"),
-                {"fs": {"untracked": [{"path": f, "gb": 2.0, "instances": ["kr"], "age_days": 9}]}})
+                {"fs": {"untracked": [{"path": f, "gb": 2.0, "instances": ["kr"], "age_days": 9,
+                                       "why": "second", "kept": "new.mkv"}]}})
         items = [i for i in self.svc.fix_items() if i["area"] == "storage"]
         self.assertFalse(any(i.get("acts") for i in items))             # off: no button
         self.svc.cfg["quarantine"] = {"enabled": True, "roots": [root]}

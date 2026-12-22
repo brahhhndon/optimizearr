@@ -1859,8 +1859,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             why_ = timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
             if re.search(r"\bno (movie|series) with id \d{1,9}\b", str(why_)):
                 # R01-9: the arr answered and has no such title: 404, never "check the URL Base"
+                svc.title_gone(lib, item)
                 return fail(404, why_, f"<a class='btn nav' href='{_e(page_url('/find', q=''))}'>Find it by name →</a> ")
             return fail(502, why_, f"<a class=btn href='{_e(again)}&amp;fresh=1'>Try again</a> ")
+        svc.title_gone(lib, item, False)
         return self._send(200, render_title(res, svc.title_context(lib, res["id"], res.get("title"), res.get("year"), res.get("app"),
                                                           {k: res.get(k) for k in ("tmdbId", "tvdbId")}),
                                             svc.title_links(lib, res), svc.libs(), svc.safe_overlay_choices(),

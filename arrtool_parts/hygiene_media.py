@@ -34,8 +34,9 @@ def _item_size(app, it):
 
 def season_monitor_rows(series, stats=None):
     """Sonarr: continuing series whose next season won't be grabbed. Either new seasons aren't monitored
-    (monitorNewItems "none"), or the latest season is unmonitored while an earlier one is monitored (a new season
-    added unmonitored). Ended series and unmonitored series are left out. Ranked by plays when there is play data.
+    (monitorNewItems "none"), or the latest season is unmonitored and still lacks episodes while an earlier one is
+    monitored (a new season added unmonitored). 1.1.3 (MEDIA-6): a latest season whose every episode is on disk is done,
+    not missed; "lacks" says how many a row's season lacks (None: Sonarr gave no numbers). Ended series and unmonitored series are left out. Ranked by plays when there is play data.
     Read-only."""
     rows = []
     for it in series or []:
@@ -45,17 +46,25 @@ def season_monitor_rows(series, stats=None):
                    and x["seasonNumber"] > 0]
         if not seasons:
             continue
-        why = None
+        why = lacks = None
         latest = max(seasons, key=lambda x: x["seasonNumber"])
         if str(it.get("monitorNewItems") or "").lower() == "none":
             why = "new seasons aren't monitored (Monitor New Seasons: None)"
         elif not latest.get("monitored") and any(x.get("monitored") for x in seasons if x is not latest):
-            why = f"season {latest['seasonNumber']}, the latest, isn't monitored while earlier seasons are"
+            st = latest.get("statistics") if isinstance(latest.get("statistics"), dict) else {}
+            tot, have = st.get("totalEpisodeCount"), st.get("episodeFileCount")
+            known = _plain_int(tot) and _plain_int(have)
+            if known and tot > 0 and have >= tot:
+                continue
+            lacks = tot - have if known and tot > 0 else None
+            why = f"season {latest['seasonNumber']}, the latest, isn't monitored while earlier seasons are" + (
+                f", and lacks {lacks} of its {tot} episodes" if lacks else "")
         if not why:
             continue
         w = _watch_lookup(stats, "sonarr", it.get("title"), it.get("year")) if stats is not None else None
         rows.append({"id": it.get("id"), "title": str(it.get("title") or "?")[:200], "year": it.get("year"),
-                     "why": why, "season": latest["seasonNumber"], "slug": str(it.get("titleSlug") or "")[:200],
+                     "why": why, "season": latest["seasonNumber"], "lacks": lacks,
+                     "new_off": str(it.get("monitorNewItems") or "").lower() == "none", "slug": str(it.get("titleSlug") or "")[:200],
                      "plays": int((w or {}).get("plays") or 0) if stats is not None else None,
                      "last": int((w or {}).get("last") or 0) or None if stats is not None else None})
     rows.sort(key=lambda r: (-(r["plays"] or 0), -(r["last"] or 0), r["title"].lower()))

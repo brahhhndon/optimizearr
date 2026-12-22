@@ -31,6 +31,11 @@ def num_text(x, digits=1):
     return t.rstrip("0").rstrip(".") if "." in t else t
 
 
+def small_size_text(b):
+    """bytes of a few small files: "3.4 MB" under a GB, else size_text"""
+    return f"{b / 1e6:.1f} MB" if 0 <= b < 1e9 else size_text(b)
+
+
 def size_text(b):
     """bytes as GB (one decimal under 100 GB) or TB (from 1,000 GB), with no trailing '.0'"""
     if not isinstance(b, (int, float)) or isinstance(b, bool):
@@ -3466,7 +3471,8 @@ def fix_advice_order(rows):
         return list(rows)                 # import check: its kinds stay worst first (each kind has its own band)
     order = list(dict.fromkeys(i["fix"] for i in rows))
     n = collections.Counter(i["fix"] for i in rows)
-    asks = {i["fix"] for i in rows if not i.get("info") and not i.get("staged")}
+    # a group with a row to act on comes first (MEDIA-7: also in a list that otherwise needs nothing from the owner)
+    asks = {i["fix"] for i in rows if not i.get("info") and not i.get("staged") and not fix_row_fact(i)}
     return sorted(rows, key=lambda i: (i["fix"] not in asks, n[i["fix"]] < 2, order.index(i["fix"])))
 
 
@@ -3747,7 +3753,7 @@ def kind_tag(it):
     boxed like code (round 26, D13); another kind (a rule's name) as its tag"""
     if not it.get("kind"):
         return ""
-    if it["kind"] in STORAGE_KINDS.values():
+    if it["kind"] in (*STORAGE_KINDS.values(), *UNTRACKED_KIND.values()):
         return f"<span class='pill p-note'>{_e(it['kind'])}</span>"
     if it.get("area") == "config" and it["kind"] in CONFIG_REVIEW_PILLS:
         # 1.1.1: the config review's severity, as a pill (amber problem, blue worth a look, new option)

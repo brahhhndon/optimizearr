@@ -278,7 +278,8 @@ class Page(SC.Page):
                                      "radarr": {"app": "radarr", "mode": "tiered"}}
         os.makedirs(self.svc.state_dir, exist_ok=True)
         with open(os.path.join(self.svc.state_dir, "storage-audit.json"), "w") as fh:
-            json.dump({"fs": {"untracked": [{"path": self.f, "gb": 2.0, "instances": ["kr", "radarr"]}]}}, fh)
+            json.dump({"fs": {"untracked": [{"path": self.f, "gb": 2.0, "instances": ["kr", "radarr"],
+                                             "why": "no-title"}]}}, fh)
 
     def test_button_confirm_page_and_the_command(self):
         self.start()
