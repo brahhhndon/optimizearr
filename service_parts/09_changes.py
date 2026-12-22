@@ -1137,6 +1137,14 @@ def repr_names(text):
     return names, cut
 
 
+# a plan made before 1.1.2 kept the overlay's old words for the titles it leaves in Keep/Efficient ("…, though overlay.json
+# doesn't list them: the overlay only adds. To move one back, set …, or list it under …"), which the page split into
+# three list items: said as the plan says it now (live re-check core-21: the owner's plan was 20 h old)
+_OLD_HELD_LIVE_RX = re.compile(r"(\d+) titles stay in the Keep/Efficient profile (Radarr|Sonarr) has them in, though "
+                               r"overlay\.json doesn't list them: the overlay only adds\. To move one back, set its "
+                               r"profile in \2, or list it under \"Standard\" in overlay\.json\.?\Z")
+
+
 def plan_note_items(notes):
     """a library's plan `note:` lines -> [(kind, sentence)]: "held" (something the plan holds back: moves out of
     Keep / Efficient, formats not deleted, a size floor not raised), "warn" (something to fix before it helps) or
@@ -1147,6 +1155,12 @@ def plan_note_items(notes):
     out = []
     for x in notes:
         if x.startswith("Read only:") or _OVERLAY_GONE_RX.match(x):
+            continue
+        m = _OLD_HELD_LIVE_RX.match(x)
+        if m:
+            out.append(("info", f"{m.group(1)} titles stay in the Keep/Efficient profile {m.group(2)} has them in "
+                                "because your Keep and Efficient lists only add titles and never move one out. To move "
+                                f"one back change its profile in {m.group(2)}."))
             continue
         m = _HELD_MOVES_RX.search(x)
         if m:
@@ -4900,6 +4914,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     if rep["grab_loops"]:
         mx = _int(((rep.get("settings") or {}).get("grab_loop_max"))) or 3
         trs, any_act = [], False
+        hints_ = collections.Counter(str(x.get("hint")) for x in rep["grab_loops"][:100] if x.get("hint"))
+        common = next((h for h, c in hints_.most_common(1) if c >= 2), "")
+        common_html = ""
         for x in rep["grab_loops"][:100]:
             n = str(x.get("instance") or "")
             item = str(x.get("key") or "").split(":")[0]
@@ -4912,6 +4929,10 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             outside = any("by another tool or by hand" in w or w.startswith("left the queue with no import")
                           for w in whys) or "queue cleaner" in str(x.get("hint") or "")
             hint = rec_line(x.get("hint"), REC_APPS_HREF if outside else None) if x.get("hint") else ""
+            if common and str(x.get("hint")) == common:
+                common_html = common_html or hint.replace("<b>Recommendation:</b>",
+                                                          "<b>Recommendation</b> (for the rows below):", 1)
+                hint = ""
             # live review mobile-9: one release per list item, apart and marked, its name breaking at its dots (a
             # wrapped name read as two releases, and the stacked links were 4 px apart)
             rels = "".join(f"<li><a href='{_e(page_url('/explain', title=str(r)[:300], instance=n))}' "
@@ -4928,13 +4949,16 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                         f"{plural(_int(x.get('grabs')), 'grab')}, {_int(x.get('imported'))} imported</div></td>"
                         f"<td>{why or '<span class=mut>unknown</span>'}{said}{hint}</td><td class='mut glrel'>{rels}</td>",
                         "<td class='act fx'><div class=acts>"
-                        + (acts or "<span class=mut title='Interactive Search is offered for movies only'>-</span>")
+                        + (acts or "<span class=mut title='Interactive Search is offered for movies only'>a series: "
+                                   "search it on its title page</span>")
                         + "</div></td>"))
         trs = [a_ + (b_ if any_act else "") + "</tr>" for a_, b_ in trs]
         # the column widths on the header cells (fold_rows may put the header in a tbody, where no colgroup goes)
         loop_head = ("<tr class=glhead><th class=gl-t>title</th><th class=gl-w>why</th><th class=gl-r>latest "
                      "releases</th>" + ("<th class='act gl-a'>Actions</th>" if any_act else "") + "</tr>")
-        out.append(fold_section("q-grab-loops", "Grab loops", help_list(
+        # live re-check core-13: one name for the section and its chip; the Recommendation the rows share is said
+        # once above the table (common_hint), a row keeps only one of its own
+        out.append(fold_section("q-grab-loops", "Titles in a grab loop", help_list(
             [Html("<b>Why</b> says what took each grab out of the queue, and what Radarr/Sonarr said while it waited."),
              f"After {mx} failed grabs (Queue cleaning rules), a removal no longer searches again.",
              "A title imported since (a season pack too) is left out.",
@@ -4942,7 +4966,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
              Html(f"Titles that import and then keep being replaced are on <a href='/fix?area=loops'>To fix → "
                   f"{_e(LOOPS_NAME)}</a>.")],
             lead="Titles grabbed 3 or more times in the last days without an import. These are not downloads in "
-                 "the queue now, so the count at the top leaves them out.") + fold_rows(
+                 "the queue now, so the count at the top leaves them out.") + common_html + fold_rows(
             ("queue", "loops"), loop_head, trs) + more_rows(len(rep["grab_loops"]), 100), count=len(rep["grab_loops"])))
     for k, title, what in (("tracker_errors", "Tracker errors", "Every tracker of the torrent reports an error. If it "
                                                                 "says unregistered, the tracker deleted it: remove it "

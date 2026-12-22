@@ -3640,6 +3640,25 @@ START_JOBS_BANNER = (
     "name=section value=start_jobs><button class=pri>Start the jobs</button></form></section>")
 
 
+def sched_tally_html(t):
+    """live re-check system-3: Settings → Schedule's total, in Tasks' own numbers ("34 jobs on of 46"), and what the
+    folds below hold besides (the upgrade search, a ticked job that waits for an app), so adding up the folds' "N of K"
+    and reading Tasks never give two answers"""
+    if not isinstance(t, dict) or not t.get("jobs"):
+        return ""
+    extra = []
+    if t.get("sweep") is not None:
+        extra.append(f"the upgrade search ({'on' if t['sweep'] else 'off'}, with its own card on Tasks)")
+    if t.get("wait"):
+        extra.append(f"{plural(t['wait'], 'ticked job')} that {'waits' if t['wait'] == 1 else 'wait'} for an app "
+                     "you haven't set up (Tasks counts it as off)" if t["wait"] == 1 else
+                     f"{plural(t['wait'], 'ticked job')} that wait for an app you haven't set up (Tasks counts them "
+                     "as off)")
+    return (f"<p class='mut schtally'><b>{_int(t['on']):,} of "
+            f"{plural(t['jobs'], 'job')} on</b>, as <a href='/system/tasks'>Tasks</a> counts them"
+            + (". The groups below also count " + " and ".join(extra) if extra else "") + ".</p>")
+
+
 # Settings → Schedule's folds, in order: the daily checks first, the jobs that change things together, and the ones
 # waiting on an app at the end. Every fold starts closed; a link to one job (schedule_url, open=) opens its group
 SCHEDULE_WRITERS_GROUP = "Writers: they change things"
@@ -3982,6 +4001,7 @@ def _render_config_tab(tab, v, auth):
         runs = v.get("job_runs") if isinstance(v.get("job_runs"), dict) else {}
         rec_off = {}                               # 5.F2: group -> recommended jobs that are off
         offs = {}                                  # C18 (1.0.8): group -> every job in it that is off
+        tally = {"jobs": 0, "on": 0, "wait": 0, "sweep": None}       # sched_tally_html: Tasks' own counts
 
         def tv(key, saved):
             """a field's value: what was typed (a refused save) or the saved one"""
@@ -4136,6 +4156,12 @@ def _render_config_tab(tab, v, auth):
                     (n, "already queued or running" if rv_.get("queued") or rv_.get("running") else
                      "not a check: it runs on its schedule or from Tasks"))
             rows[grp + "#wait"] = rows.get(grp + "#wait", 0) + bool(on and missing)
+            if n == "sweep":
+                tally["sweep"] = bool(on)
+            else:
+                tally["jobs"] += 1
+                tally["on"] += bool(on and not missing)
+                tally["wait"] += bool(on and missing)
             # 1.35: a writer that is on but only reports (its remove or write tick off) changes nothing; 3.5: nor
             # does one whose config block isn't set up
             rows[grp + "#writes"] = rows.get(grp + "#writes", 0) + bool(
@@ -4212,7 +4238,8 @@ def _render_config_tab(tab, v, auth):
                    + "<form method=post action='/settings/config'>"
                    "<input type=hidden name=section value=schedule>"
                    + (f"<input type=hidden name=sched_seen value='{_e(v['sched_seen'])}'>"
-                      if SCHEDULE_SEEN_RX.match(str(v.get("sched_seen") or "")) else "") + "".join(folds) +
+                      if SCHEDULE_SEEN_RX.match(str(v.get("sched_seen") or "")) else "") + sched_tally_html(tally)
+                   + "".join(folds) +
                    _pw_field() + "<div class=saverow><button>Save schedule…</button></div></form>"
                    + "".join(ra_forms) + "</section>")
     elif tab == "notifications":

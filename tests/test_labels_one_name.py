@@ -22,7 +22,7 @@ class Labels(unittest.TestCase):
         h = S.needs_you_html({"to_fix": tf, "jobs": {}})
         # 1.1.2 (decision 6): to decide counts lists (hdr, storage), each a link
         self.assertIn("<em>7</em> problems</span></a></b> <span class=vsub><span class=nw><span class=vdot>· </span>"
-                      "<a class=vlk href='/fix?tab=suggestions#to-decide'>2 to decide</a></span></span>", h)
+                      "<a class=vlk href='/fix?tab=suggestions#to-decide'>2 lists to decide</a></span></span>", h)
         self.assertEqual(S.tab_counts(tf)["problems"], 7)                       # the sidebar badge's number
         self.assertNotIn("things') to fix", SRC)
         self.assertIn("plural(ftc['problems'], 'problem')", SRC)                 # the weekly report's headline

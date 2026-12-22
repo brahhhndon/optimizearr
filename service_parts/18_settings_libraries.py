@@ -162,6 +162,12 @@ def libraries_address_cell(n, u, static, found):
         said = "Not read yet: see <a href='/apps'>Apps</a>"
     if u:
         said = f"Uses: <code>{_e(u)}</code> <span class=mut>(your address)</span>"
+    elif found.startswith(("http://", "https://")):
+        # live re-check system-17: an address found by itself is one closed line (the address on hover and inside),
+        # not two lines on every library's row
+        return (f"<details class=hfold><summary title='Found: {_e(found)}'>Found · use a different address</summary>"
+                f"<div class=fhelp>{said}</div>{field}<span class='mut fhelp'>Blank uses the one found.</span>"
+                "</details>")
     return (f"<div class=fhelp>{said}</div><details class=hfold{' open' if u else ''}><summary>Use a different "
             f"address</summary>{field}<span class='mut fhelp'>Blank uses the one found.</span></details>")
 
@@ -2167,7 +2173,8 @@ def history_units(rows):
 def history_row_html(e, now, libs):
     """one Activity entry as a table row: when, type, what (its title linked, the library, what changed), result"""
     change = str(e.get("change") or "")
-    sub = (f"<div class='mut hchg'>{_e(change)}</div>" if change else
+    # an import's release name breaks after its dots on a phone (rel_wbr escapes it), never inside a word
+    sub = (f"<div class='mut hchg'>{rel_wbr(change) if e.get('kind') == 'import' else _e(change)}</div>" if change else
            f"<div class='mut hchg'>{_e(e['doing'])}</div>" if e.get("kind") == "write" and e.get("title")
            and e.get("doing") else "")
     return (f"<tr{_call_title(e)}><td>{when_text(e['at'], now)}</td><td>{_e(HISTORY_TYPE_WORDS.get(e['kind'], e['kind']))}</td><td>"
@@ -2207,11 +2214,27 @@ def history_unit_html(u, now, libs, runs=()):
         + " · " + (OK_PILL if e["result"] == "ok" else f"<span class={'bad' if e.get('bad') else 'mut'}>"
                    f"{history_result_html(e)}</span>") + "</li>" for e in es)
     # review 2 (19): the run's result sits in the Result column, as a single entry's does, never inside What
+    # live re-check system-14: the run is named by its start and listed by its last change, so its words say both
+    # ("Upgrade search, Dec 21 11:53 to 14:00"), never "2 h ago" beside 11:53 alone
     return (f"<tr class=hrun><td>{when_text(es[0]['at'], now)}</td><td>change</td><td>"
-            f"<details class=hrun{' open' if bad else ''}><summary><b>{_e(journal_words(j))}</b> · "
+            f"<details class=hrun{' open' if bad else ''}><summary><b>{_e(run_span_words(j, es))}</b> · "
             f"{plural(len(es), 'change')}{_e(where)}</summary><ul class='alist hrows'>{inner}</ul></details>"
             + (f"<div class=mut><a href='#{run_row_id(j)}'>Its undo ↑</a></div>" if j in runs else "")
             + f"</td><td class=hres>{history_run_result(es)}</td></tr>")
+
+
+def run_span_words(journal, es):
+    """a run's words with its span: journal_words ("Upgrade search, Dec 21 11:53") and, when its last change came
+    later, " to 14:00" (" to Dec 22 01:10" on another day)"""
+    words = journal_words(journal)
+    start = local_dt(_stamp_iso(str(journal or "")))
+    ts = [t for t in (local_dt(e.get("at")) for e in es or () if isinstance(e, dict)) if t]
+    if not start or not ts or words == str(journal or ""):
+        return words
+    end = max(ts)
+    if end.replace(tzinfo=None) - start.replace(tzinfo=None) < datetime.timedelta(minutes=1):
+        return words
+    return words + (f" to {end:%H:%M}" if end.date() == start.date() else f" to {end:%b} {end.day} {end:%H:%M}")
 
 
 def _stamp_iso(name):
@@ -2423,15 +2446,22 @@ def overnight_events(ev, jobs, upgrades, now, searches=None):
         for r in (j or {}).get("runs") or []:
             if isinstance(r, dict) and inside(r.get("at")):
                 kind = r.get("kind") if r.get("kind") in RUN_DOT_WORDS else "ok"
+                # live re-check system-14/15: a run's result is the pill every row has; its last run says what it
+                # found in its own words under the name, not "found something"
+                said = (summary_text((j or {}).get("summary") or "")
+                        if kind == "findings" and str(r.get("at")) == str((j or {}).get("last") or "") else "")
                 out.append({"at": str(r["at"]), "kind": "job", "what": f"{job_label(n)[0]} ran", "bad": kind == "failed",
                             "result": RUN_DOT_WORDS[kind] + (f" (exit {r.get('rc')})" if kind == "failed" else ""),
-                            "log": n, "run_at": r["at"]})
+                            "pill": {"ok": "p-ok", "findings": "p-run", "setup": "p-warn"}.get(kind, ""),
+                            "pill_whole": True,
+                            "change": said[:160], "log": n, "run_at": r["at"]})
     for u in upgrades or []:
         if inside(u.get("date")):
             word = {"up": "upgraded", "down": "downgraded"}.get(u.get("change"), "imported")
             # the word as a pill as the search's rows have it (upgraded green, downgraded amber, imported gray)
+            # live re-check system-15: the release goes under the title (muted), the Result is the word's pill alone
             out.append({"at": str(u["date"]), "kind": "import", "what": f"{u.get('instance')}: {u.get('title')}",
-                        "result": word + (f" to {u['release']}" if u.get("release") else ""),
+                        "result": word, "change": str(u.get("release") or "")[:200],
                         "pill": {"upgraded": "p-ok", "downgraded": "p-warn"}.get(word, "p-mut"),
                         "bad": u.get("change") == "down", "lib": u.get("instance"), "item": u.get("item"),
                         "title": str(u.get("title") or "")})
@@ -2451,6 +2481,8 @@ HISTORY_PILLS = {"p-run", "p-mut", "p-ok", "p-warn"}
 def history_result_html(e):
     """an Activity row's result: its first word as a pill where the row asks for one (e["pill"]), else plain text"""
     r = str(e.get("result") or "")
+    if e.get("pill") in HISTORY_PILLS and r and e.get("pill_whole"):
+        return f"<span class='pill {e['pill']}'>{_e(r)}</span>"            # "found something": one pill, never split
     if e.get("pill") in HISTORY_PILLS and r:
         word, _, rest = r.partition(" ")
         # a release name breaks after its dots on a phone, never inside a word ("BluR" / "ay")
@@ -2968,8 +3000,10 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
             if btn:
                 cell = btn + (show if btn.startswith("<form") else "")
             elif undo:
-                cell = ("<span class=mut>Undo for this one runs on the server (or roll an apply back with Restore… on "
-                        "<a class=nw href='/backups'>Changes → Undo an apply</a>).</span>" + show)
+                # live re-check system-14: plain words, as a row with no undo says "No undo: …"
+                cell = ("<span class=mut>No undo from the page: copy the command below, a dry run first (or roll an "
+                        "apply back with Restore… on <a class=nw href='/backups'>Changes → Undo an apply</a>).</span>"
+                        + show)
             else:
                 cell = f"<span class=mut>{_e(journal_undo_words(f['journal'], by_journal.get(f['journal'])))}</span>"
             runs.append(f"<tr id={run_row_id(f['journal'])}><td>{journal_html(f['journal'])}{warn}</td>"
@@ -4337,16 +4371,18 @@ def apps_tally_words(t):
 
 
 def fleet_tasks_note(rep, libs):
-    """Tasks' Apps check row: the line under its result that says how Apps counts the same report (live review
-    2026-12-21, system-2: "19 warnings across 13 libraries" beside an Apps badge of 11 read as lost findings)"""
+    """Tasks' Apps check row: its result in Apps' own count (live review 2026-12-21, system-2: "19 warnings across 13
+    libraries" beside an Apps badge of 11 read as lost findings; the re-check: "19 warnings across 13 apps read" beside
+    Apps' "20 warnings … 3 warnings" still did). render_jobs shows this line in place of the check's own count line,
+    which goes in its hover title"""
     if not rep:
         return ""
     probs = _fleet_problems(rep, libs)
     if not probs:
         return ""
     tw = apps_tally_words(apps_tally(rep, libs))
-    return ("<div class=mut title='The count above is every warning in every app read: Read only libraries, old "
-            "copies and Prowlarr&#x27;s indexer checks included. Apps counts each app once.'>On Apps: "
+    return ("<div class=mut title='{raw}Apps counts each app once, and inside them the warnings of its Radarr/Sonarr "
+            "libraries and Prowlarr.'>On Apps: "
             f"<a href='/apps#look'>{plural(look_count(probs, rep.get('unreachable')), 'thing')} to look at</a>"
             + (f" ({_e(tw)})" if tw else "") + "</div>")
 
@@ -4583,24 +4619,26 @@ def apps_look_words(frows, href, covered=None):
     covered = covered or {}
     allf = sorted((f for f in frows if isinstance(f, dict) and str(f.get("sev")) != "info"),
                   key=lambda f: SEV_ORDER.get(str(f.get("sev")), 9))
-    fs = [f for f in allf if str(f.get("key") or f.get("check") or "") not in covered]
-    grp = list(dict.fromkeys(covered[str(f.get("key") or f.get("check") or "")] for f in allf
-                             if str(f.get("key") or f.get("check") or "") in covered))
-    same = (" " if fs else "") + " ".join(f"<a class=nw href='#{_e(a)}'>same fix ↑</a>" for a in grp[:2]) \
-        if grp else ""
-    if not fs and grp:
-        # live review 2026-12-21 (system-6): the finding's short title first, as every other row, then the links
-        first = check_words(allf[0].get("check")) or str(allf[0].get("msg") or "")[:80]
-        more = f" <span class=mut>+{len(allf) - 1} more</span>" if len(allf) > 1 else ""
-        return (f"{_e(first)}{more} " + same.strip()
-                + (f" <span class=nw>· <a href='{_e(href)}'>details ↓</a></span>" if href else ""))
-    if not fs:
+    if not allf:
         notes = sum(1 for f in frows if isinstance(f, dict))
         return (f"<a href='{_e(href)}'>{plural(notes, 'note')} ↓</a>" if notes and href else
                 "<span class=mut>-</span>")
-    first = check_words(fs[0].get("check")) or str(fs[0].get("msg") or "")[:80]
-    more = f" <span class=mut>+{len(fs) - 1} more</span>" if len(fs) > 1 else ""
-    return (f"<a href='{_e(href)}'>{_e(first)}</a>" if href else _e(first)) + more + same
+    # live re-check system-6: one shape on every row, the worst finding's short title first, "+N more", then a "same
+    # fix ↑" link per Same fix group (named by its check when there are two, never two links reading the same), then
+    # "details ↓"
+    grp = {}
+    for f in allf:
+        k = str(f.get("key") or f.get("check") or "")
+        if k in covered:
+            grp.setdefault(covered[k], check_words(f.get("check")) or k)
+    grp = list(grp.items())[:2]
+    first = check_words(allf[0].get("check")) or str(allf[0].get("msg") or "")[:80]
+    more = f" <span class=mut>+{len(allf) - 1} more</span>" if len(allf) > 1 else ""
+    same = "".join(f" <a class=nw href='#{_e(a)}'>"
+                   + (f"same fix: {_e(w[:1].lower() + w[1:])} ↑" if len(grp) > 1 else "same fix ↑") + "</a>"
+                   for a, w in grp)
+    return (f"{_e(first)}{more}{same}"
+            + (f" <span class=nw>· <a href='{_e(href)}'>details ↓</a></span>" if href else ""))
 
 
 def apps_summary_html(probs, rep):

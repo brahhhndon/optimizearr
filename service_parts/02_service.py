@@ -13106,7 +13106,7 @@ class Service:
                 "x265 not checked (every library is Read only)" if ro and not managed else "no audit history yet")
         head += (f" · {plural(cnt.get('up', 0), 'upgrade')} in {up_days} days"
                  + (f" · {split_words((broken, more))}" if broken or more else " · no problems")
-                 + f" · {decide} to decide")
+                 + f" · {decide_words(decide)}")
         return {"week": f"{y}-W{w:02d}", "at": iso(now), "headline": head, "x265_pct": share, "x265_pct_4w": then,
                 "libraries": libs, "not_checked": ro, "needs_you": needs, "needs_areas": needs_areas, "to_fix": fixc,
                 "needs_split": {"broken": broken, "problems": more, "decide": decide},
@@ -16256,9 +16256,9 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
     # "10 more ·" kept whole, so a phone never starts a line with a lone dot (L4)
     # B27: what the small bar beside a size shows, said once under the table
     # live review mobile-15: in one span a phone hides with the bars (it drew no bar, but explained one)
-    key_ = ("<span class=sbkey><span class=ln>The bar beside a size: left (green) means the new file is smaller than "
-            "the one it replaced.</span><span class=ln>Right (amber) means bigger.</span><span class=ln>Half the bar "
-            "is 10 GB.</span></span>" if any(isinstance(r.get("size_delta_gb"), (int, float)) and
+    # live re-check core-17: one line, not three, for a table of five rows
+    key_ = ("<span class=sbkey><span class=ln>The bar beside a size: green to the left is smaller than the file it "
+            "replaced, amber to the right bigger, half the bar 10 GB.</span></span>" if any(isinstance(r.get("size_delta_gb"), (int, float)) and
                                                     not isinstance(r.get("size_delta_gb"), bool) for r in rows) else "")
     out.append(f"</table><p class=mut><span class=ln>{_e(said_from)}</span>{key_} " +
                (f"<span class=nw>{more} more ·</span> " if more else "") +
@@ -16293,8 +16293,20 @@ def container_name(hostname=None):
     return "optimizearr"
 
 
+# the parity guard's readings while Unraid's md driver works (arrtool's resync_running_words): "disk clear is running"
+# and "disk rebuild is running" are the parity check's, never the free disk space check's (live re-check 2026-12-21:
+# Tasks named free disk space while Status named parity, and Setup said the reason twice)
+_PARITY_READING_RX = re.compile(r"(?:disk (?:clear|rebuild)|parity (?:check|sync)(?: or disk rebuild)?) is running\b")
+_GUARD_KEY_LEAD_RX = re.compile(r"(cache|mover|parity|queue|disk): ")
+
+
 def guard_of(reason):
-    r = reason.lower()
+    r = reason.lower().strip()
+    m = _GUARD_KEY_LEAD_RX.match(r)
+    if m:                                      # "parity: …": the check that wrote it says so
+        return m.group(1)
+    if _PARITY_READING_RX.match(r):
+        return "parity"
     if r.startswith(("disk ", "cannot read disk ")):
         return "disk"
     if "cloudflare" in r:                      # before "cache": its reasons mention the Cloudflare cache

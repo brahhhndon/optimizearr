@@ -514,7 +514,7 @@ class BigDemo(unittest.TestCase):
         # 1.1.2 (decision 6): Status counts lists; the notes-only list (Keep) is not one of them
         st_ = get(DEMO.port, "/")[1]
         dec = re.search(r"data-count-decide='(\d+)'", st_).group(1)
-        self.assertIn(f"data-count-decide='{dec}'><b>{dec} to decide</b>", get(DEMO.port, "/fix?tab=storage")[1])
+        self.assertIn(f"data-count-decide='{dec}'><b>{S.decide_words(dec)}</b>", get(DEMO.port, "/fix?tab=storage")[1])
         self.assertIn("2 lists on Storage ideas", get(DEMO.port, "/fix?tab=storage")[1])
 
     def test_size_rows_and_dubbed_row(self):

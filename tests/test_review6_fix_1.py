@@ -189,7 +189,7 @@ class PlacedGroups(unittest.TestCase):
             # 1.1.1: the demo's monitor review adds 6 Suggestions rows, its held-by-guards rows 4 more, the config
             # review 9 more
             # 1.1.2 (decision 6): each list counts once
-            self.assertIn(f"{S.decide_count(d.svc.fix_counts())} to decide", text(h))
+            self.assertIn(S.decide_words(S.decide_count(d.svc.fix_counts())), text(h))
 
 
 class ProfilesAgree(unittest.TestCase):

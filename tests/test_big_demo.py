@@ -919,7 +919,8 @@ class HeadlineNumbersAgree(unittest.TestCase):
     def test_status_decide_count_is_the_to_fix_suggestions_and_storage(self):
         # 1.1.2 (decision 6): each list counts once; To fix's Suggestions tab says the same number
         status, sug = self.page("/"), self.page("/fix?tab=suggestions")
-        self.assertEqual(first_number(status, "{n} to decide"), first_number(sug, "{n} to decide"))
+        self.assertEqual(first_number(status, "{n} lists to decide"), first_number(sug, "{n} lists to decide"))
+        self.assertIsNotNone(first_number(status, "{n} lists to decide"))
 
     def test_status_mis_scored_files_are_the_mismatches_page(self):
         # 1.1.2 (decision 6): Status no longer lists the areas; To fix's Mis-scored section says the files

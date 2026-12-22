@@ -15,6 +15,34 @@ minor, and 2.0.0 is kept for a major update.
   server command that put nothing back. Config saves read "Schedule settings saved (1 change)", a Low score run says
   what it did, each run shows the time of its last change (as the Activity log does), and the header link reads
   Radarr/Sonarr backups.
+- **Latest imports** (live re-check core-17): the size bar's legend is one line, and a rank change that wraps starts
+  its second line with "→ new rank" instead of leaving the arrow alone at the end of the first.
+- **Settings → Libraries rows are shorter** (live re-check system-17): an address found by itself is one closed line
+  ("Found · use a different address", the address on hover and inside) instead of two lines on every row.
+- **Activity log** (live re-check system-14, system-15): a run says its span ("Upgrade search, Dec 21 11:53 to
+  14:00"), a run whose undo is a server command says "No undo from the page" plainly, a job's result is a pill with
+  its own findings under its name, and an import's release name sits under its title, the Result its pill alone.
+- **Settings → Schedule says Tasks' total** (live re-check system-3): one line above the groups, "22 of 46 jobs on, as
+  Tasks counts them", and what the groups count besides (the upgrade search, ticked jobs that wait for an app), so the
+  two job pages never give two totals.
+- **Apps' To look at column has one shape** (live re-check system-6): every row says its worst finding first, then
+  "+N more", its Same fix link and details; a row with two Same fix groups names each link by its check instead of
+  two "same fix ↑" links that go to different fixes.
+- **Media server check counts** (live re-check system-11): "stale 500" was the 500 rows kept, not the number found;
+  the Plex, Jellyfin and Emby checks now count every stale path, duplicate, unmatched item and lost watched state.
+- **Tasks** (live re-check system-2, system-10): the Apps check row says Apps' own count (the check's own count line
+  is its hover title), an empty Running and queued is hidden (it shows when a job runs), and Run checks now's small
+  print is one paragraph.
+- **Queue and Changes words** (live re-check core-13, core-21): the grab loop section and its chip share one name
+  ("Titles in a grab loop"), a Recommendation the rows share is said once above the table, a series row says where to
+  search it instead of a bare "-"; a plan made before the fix shows the overlay note as one paragraph, without the
+  file name.
+- **"17 lists to decide"** (live review core-18, the owner's call): Status' headline, To fix, Weekly and the weekly
+  report say the to decide number counts lists, so it no longer reads as 17 things beside "72 problems"; the header's
+  theme switch is its icon at every width, its words a hover label.
+- **Each safety check names its own reason** (live re-check): Unraid's "disk clear is running" and "disk rebuild is
+  running" are the parity check's readings, not the free disk space check's, so Tasks, Status, Setup and a library's
+  Upgrade search all name parity, and Setup says each reason once.
 - **Phone and tablet menu** (live review): More no longer repeats the bar's four pages, dims the page behind it (a
   tap there closes it), sits flush on the bar and never moves the page when it opens; its badge is a dot (the count is
   on the section inside), its chevrons line up, and More lights on a page that isn't in the bar.

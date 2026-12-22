@@ -20,8 +20,8 @@ def rec_line(text, href=None, words="See Apps → Recommendations"):
 
 # the warnings an outside tool can cause, as the page that shows them names them
 REC_WARNINGS = {
-    "marked-failed": ("Queue → Grab loops: “marked failed … by another tool or by hand”", "/queue#q-grab-loops"),
-    "left-queue": ("Queue → Grab loops: “left the queue with no import and no failure recorded”",
+    "marked-failed": ("Queue → Titles in a grab loop: “marked failed … by another tool or by hand”", "/queue#q-grab-loops"),
+    "left-queue": ("Queue → Titles in a grab loop: “left the queue with no import and no failure recorded”",
                    "/queue#q-grab-loops"),
     "double-search": ("Indexers: daily limits run out sooner (two tools search the same titles)", "/indexers"),
     "format-drift": ("To fix → Check for edits: “another tool is probably writing this library”", "/fix?area=drift"),

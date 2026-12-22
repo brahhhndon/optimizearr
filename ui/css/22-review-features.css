@@ -1,8 +1,8 @@
 /** Optimizearr's stylesheet, part 22: the 1.1.0 screenshot review's fixes to the new features (B8-B13, D26, D28).
     Rules for what only script makes sit under html.js; the rest works with script off too. */
-/** B8: the theme switch's short word beside its icon on a wide screen (a phone keeps the 40 px icon alone) */
+/** B8, live review core-18 (the owner's call 2026-12-21): the theme switch is its 40 px icon at every width, a minor
+    control beside the status; its words are its hover title and aria-label (the short word stays for script only) */
 header.top .hl form.thm>button.thm>span.thw{display:none}
-@media (min-width:1100px){header.top .hl form.thm>button.thm{width:auto;gap:6px;padding:0 10px 0 9px}header.top .hl form.thm>button.thm>span.thw{display:inline;font-size:13px;font-weight:500;line-height:1}}
 /** B11: Jump to's "/" key hint at the right end of the header box: a wide screen, while the box is empty and not
     focused (power-jump.mjs adds it after the box) */
 html.js header.top form.find kbd.jumpk{display:none}

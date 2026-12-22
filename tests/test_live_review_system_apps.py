@@ -46,8 +46,17 @@ class AppsCounts(unittest.TestCase):
         h = S.fleet_tasks_note(rep(), {})
         self.assertIn("On Apps: <a href='/apps#look'>3 things to look at</a>", h)
         self.assertIn("4 warnings in 2 libraries, 1 warning in Prowlarr", h)
-        self.assertIn("title='The count above is every warning in every app read", h)
+        self.assertIn("title='{raw}Apps counts each app once", h)
         self.assertEqual(S.fleet_tasks_note({}, {}), "")
+        # live re-check system-2: Tasks' row says Apps' count only; the check's own count line is in its title
+        jobs = {"fleet": {"enabled": True, "rc": 0, "summary": "FLEET: 0 danger, 19 warning(s), 0 health error(s) "
+                                                               "on 13 instance(s), 0 new", "at": "2026-12-21T05:00:00"}}
+        t = S.render_jobs(jobs, None, notes={"fleet": h})
+        vis = re.sub(r"title='[^']*'", "", t)
+        self.assertIn("On Apps: <a href='/apps#look'>3 things to look at</a>", vis)
+        self.assertNotIn("19 warnings", vis)
+        self.assertIn("title='The check&#x27;s own line: 19 warnings across 13 apps read", t)
+        self.assertNotIn("{raw}", t)
         self.assertIn("across 14 apps read", S.summary_text(
             "FLEET: 0 danger, 22 warning(s), 1 health error(s) on 14 instance(s), 0 new"))
 
@@ -85,6 +94,20 @@ class AppsTable(unittest.TestCase):
         self.assertIn("same fix ↑", w)
         self.assertIn("details ↓", w)
 
+    def test_one_shape_and_two_fixes_read_apart(self):
+        # live re-check system-6: a row whose finding has no Same fix group reads like the others (title, then
+        # details ↓); two groups are two different links, each named by its check
+        w = S.apps_look_words([{"sev": "warn", "check": "propers", "key": "propers"}], "#i-a")
+        self.assertEqual(w, f"{S._e(S.check_words('propers'))} <span class=nw>· <a href='#i-a'>details ↓</a></span>")
+        frows = [{"sev": "warn", "check": "indexer-failing", "key": "indexer-failing"},
+                 {"sev": "warn", "check": "indexer-blocklist", "key": "indexer-blocklist"}]
+        w = S.apps_look_words(frows, "#i-x", {"indexer-failing": "bulk-arr-retest",
+                                              "indexer-blocklist": "bulk-indexer-reject-blocklisted"})
+        self.assertEqual(w.count("same fix"), 2)
+        self.assertNotIn("same fix ↑", w)
+        self.assertIn("href='#bulk-arr-retest'>same fix: ", w)
+        self.assertIn("href='#bulk-indexer-reject-blocklisted'>same fix: ", w)
+
 
 class AppsWords(unittest.TestCase):
     def test_no_doubled_words(self):
@@ -117,7 +140,7 @@ class TasksPage(unittest.TestCase):
     def test_run_all_small_print_is_one_line(self):
         row = S.run_all_row({"old": 1, "checks": 27, "minutes": 25})
         self.assertEqual(row.count("<p class=mut>"), 1)
-        self.assertIn("(about 25 minutes in all, an estimate from their last runs). The jobs that change things", row)
+        self.assertIn("(about 25 minutes). The jobs that change things", row)
 
     def test_result_lines(self):
         self.assertEqual(S.plural_fix("158 2160p file(s)"), "158 2160p files")
@@ -167,6 +190,47 @@ class Schedule(unittest.TestCase):
         src = _testenv.service_source()
         self.assertIn('rows.setdefault(grp + "#raout", [])', src)
         self.assertIn("left out: ", src)
+
+
+class TasksTop(unittest.TestCase):
+    def test_empty_queue_is_hidden_and_run_all_is_one_paragraph(self):
+        # live re-check system-10: an empty Running and queued shows nothing (script fills it when a job starts)
+        self.assertIn("section.runqueue.rqe:not(:has(table,.rbhead)){display:none}", S.CSS)
+        self.assertIn("class='runqueue rqe'", S.run_queue_html([], None))
+        h = S.run_all_row({"checks": 3, "minutes": 25, "not_checks": ["posters"]})
+        self.assertEqual(h.count("<p class=mut>"), 1)
+        self.assertIn("(about 25 minutes).", h)
+
+
+class ActivityRows(unittest.TestCase):
+    NOW = "2026-12-21T09:00:00"
+
+    def test_a_run_says_its_span(self):
+        # live re-check system-14: named by its start, listed by its last change: both said
+        es = [{"at": "2026-12-21T14:00:10", "journal": "sweep-20261221-115300.jsonl"},
+              {"at": "2026-12-21T12:10:00", "journal": "sweep-20261221-115300.jsonl"}]
+        self.assertTrue(S.run_span_words("sweep-20261221-115300.jsonl", es).endswith("Dec 21 11:53 to 14:00"))
+        one = [{"at": "2026-12-21T11:53:20"}]
+        self.assertTrue(S.run_span_words("sweep-20261221-115300.jsonl", one).endswith("Dec 21 11:53"))
+        self.assertEqual(S.run_span_words("odd-name", es), "odd-name")
+
+    def test_overnight_rows_put_the_release_under_the_title_and_pill_results(self):
+        # live re-check system-14/15
+        ups = [{"date": "2026-12-21T02:00:00", "instance": "sonarr", "title": "The Hawk S01E02", "change": "up",
+                "release": "The.Hawk.S01E02.1080p.WEB-DL-GRP"}]
+        jobs = {"groups-report": {"summary": "GROUPS REPORT: 2 new group(s): A, B", "last": "2026-12-21T03:00:00",
+                                  "runs": [{"at": "2026-12-21T03:00:00", "kind": "findings", "rc": 1}]}}
+        rows, _a, _b = S.overnight_events([], jobs, ups, self.NOW)
+        imp = next(r for r in rows if r["kind"] == "import")
+        self.assertEqual(imp["result"], "upgraded")
+        self.assertEqual(imp["change"], "The.Hawk.S01E02.1080p.WEB-DL-GRP")
+        h = S.history_row_html(imp, self.NOW, {})
+        self.assertIn("<div class='mut hchg'>The.<wbr>Hawk.<wbr>S01E02.<wbr>1080p.<wbr>WEB-<wbr>DL-<wbr>GRP</div>", h)
+        self.assertIn("<span class='pill p-ok'>upgraded</span></td>", h)
+        job = next(r for r in rows if r["kind"] == "job")
+        hj = S.history_row_html(job, self.NOW, {})
+        self.assertIn("<span class='pill p-run'>found something</span>", hj)
+        self.assertIn("2 new groups", hj)                       # its own result, not only "found something"
 
 
 if __name__ == "__main__":

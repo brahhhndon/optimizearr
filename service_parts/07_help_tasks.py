@@ -1485,8 +1485,16 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                    "can be started from this page'>schedule only</span>")
         result = ("" if kind == "waiting" and miss else job_failed_html(n, j) if kind in ('failed', 'setup', 'fixed')
                   else "" if verify_changed(n, j) else job_result_html(j.get('summary')))
+        nt = (notes or {}).get(n, '') if result else ''
+        if nt and "{raw}" in nt and kind not in ('failed', 'setup', 'fixed'):
+            # live re-check system-2: one count on the row, Apps' own; the check's own count line on hover only
+            raw_ = summary_text(j.get("summary") or "")
+            result, nt = nt.replace("{raw}", _e(f"The check's own line: {raw_} (every app it read, every warning "
+                                                 "in them). ") if raw_ else "", 1), ""
+        elif nt:
+            nt = nt.replace("{raw}", "", 1)
         return (f"<tr id='job-{_e(n)}'{' class=failing' if kind == 'failed' else ''}><td>{task_name_html(n, tail, j) if view is not None else job_name_html(n, tail=tail, short=log_links)}{log}</td>"
-                f"<td>{pill}{result}{(notes or {}).get(n, '') if result else ''}"
+                f"<td>{pill}{result}{nt}"
                 f"{job_findings_link(n, kind, fix_counts, j.get('summary') or '')}{report_todo_note(n, kind, j, fix_counts)}"
                 f"{old_result_html(n, j) if kind == 'old' else ood_row_html(n, j, kind)}"
                 + verify_changed_html(n, j)
@@ -1886,6 +1894,17 @@ def decide_areas(counts, old=()):
 def decide_count(counts, old=()):
     """how many lists wait on a decision (decide_areas), the one "to decide" number"""
     return len(decide_areas(counts, old))
+
+
+def decide_noun(n):
+    """the words after the "to decide" number: it counts lists, never rows (live review core-18, the owner's call
+    2026-12-21: "17 to decide" beside "72 problems" read as 17 things)"""
+    return f"{'list' if _int(n) == 1 else 'lists'} to decide"
+
+
+def decide_words(n):
+    """"1 list to decide", "17 lists to decide": every place that says the to decide number"""
+    return f"{_int(n):,} {decide_noun(n)}"
 
 
 def decide_by_tab(counts, old=()):
@@ -2363,7 +2382,7 @@ def needs_you_html(st, hide=False):
     dec_href = counts.get("decide_href") or "/fix?tab=suggestions#to-decide"
     parts = ([(f"{len(red)} broken now", STATUS_HREF_BROKEN)] if red else []) + (
         [(plural(n_more, "more problem") if red else plural(n_more, "problem"), STATUS_HREF_PROBLEMS)]
-        if n_more else []) + ([(f"{n_dec} to decide", dec_href)] if n_dec else []) + (
+        if n_more else []) + ([(decide_words(n_dec), dec_href)] if n_dec else []) + (
         [(f"{plural(staged, 'change')} staged", STATUS_HREF_STAGED)] if staged else [])
     if red:
         cls = "bad"
@@ -2377,7 +2396,7 @@ def needs_you_html(st, hide=False):
                    (f" <span class=vsub>{_nw_join_links(parts[1:])}</span>" if parts[1:] else ""))
     elif n_dec:
         cls = "warn"
-        verdict = (f"<b>{_vlink(dec_href, f'<span class=nw><em>{n_dec}</em> to decide</span>')}</b> <span class=vsub>"
+        verdict = (f"<b>{_vlink(dec_href, f'<span class=nw><em>{n_dec:,}</em> {decide_noun(n_dec)}</span>')}</b> <span class=vsub>"
                    "Nothing is broken."
                    + (f" · <span class=nw>{_vlink(STATUS_HREF_STAGED, _e(plural(staged, 'change')) + ' staged')}</span>"
                       if staged else "") + "</span>")
@@ -3131,8 +3150,9 @@ def setup_wait_words(st, guards):
     said = [t for _k, t, _s in wl]
     for g in guards or []:
         k = (str(g.get("guard") or "").split() or [""])[0].lower() if isinstance(g, dict) else ""
-        if k and k not in keys and g.get("state") not in ("ok", "n/a"):
-            said.append(str(g.get("detail") or g.get("guard")).rstrip("."))
+        t = str(g.get("detail") or g.get("guard")).rstrip(".") if isinstance(g, dict) else ""
+        if k and k not in keys and g.get("state") not in ("ok", "n/a") and t not in said:
+            said.append(t)                  # one reason once, whichever check's list it came from
             keys.add(k)
     return said or ["a safety check"]
 

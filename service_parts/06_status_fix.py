@@ -5152,7 +5152,7 @@ def fix_decide_line(counts, old=(), filtered=False):
     split_ = " and ".join(x for x in ((f"{plural(by['suggestions'], 'list')} on Suggestions" if by["suggestions"]
                                        else ""), (f"{plural(by['storage'], 'list')} on Storage ideas"
                                                   if by["storage"] else "")) if x)
-    return (f"<p class='mut fxdec' id=to-decide{data_counts(decide=n)}><b>{n} to decide</b>"
+    return (f"<p class='mut fxdec' id=to-decide{data_counts(decide=n)}><b>{_e(decide_words(n))}</b>"
             + (" in what this filter shows" if filtered else "")
             + f": {_e(split_)}. Each list counts once, however many rows it has.</p>")
 
