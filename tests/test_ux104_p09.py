@@ -128,7 +128,7 @@ class Rows(C.ServiceBase):
         self.assertIn("Search now", [x["label"] for x in b["acts"]])
         h = S.render_fix(svc.fix_items(), area="language")
         t = plain(h)
-        self.assertNotIn("Advanced: the right track", t.split("No track in English")[1].split("Select")[0])
+        self.assertNotIn("Advanced: the right track", t.split("no track in English")[1].split("Select")[0])
         self.assertIn("Advanced: the right track is in the file", t)        # under the "just not first" group
 
     def test_a_file_in_language_and_dubbed_is_marked_and_counted_once(self):

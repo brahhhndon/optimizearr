@@ -2236,7 +2236,7 @@ MS_STALE_GONE = {True: "In {s}, scan {lib} (⋯ → Scan Library Files), then em
                         "every row of that library, and they go at the next check. The files are gone: usually old names "
                         "after a rename.{btn}"}
 MS_STALE_UNSURE = ("In {s}, scan {lib}: that clears the old names a rename left, at the next check. A row still "
-                   "here after that is a file no Radarr/Sonarr manages. Which one it is was not checked: that needs the "
+                   "here after that is a file no Radarr/Sonarr manages. Which one was not checked: that needs the "
                    "media folder (Settings → General → Folders).{btn}")
 MS_REFRESH_NOTE = " Refresh in {s} on a row reads that one item again, not the library."
 # why a file {s} plays is in no Radarr/Sonarr: (what the row says, what to do). Nothing on these is stale: no Refresh

@@ -503,7 +503,7 @@ class Service:
             out.append("Fix the config file first: changes are paused while it has an error.")
         if not arrtool.qbit_writes_conf(self.cfg or {})["any"]:
             off = torrent_off_words(self.cfg)
-            out.append(f"{sentence(off[0])}: turn them on at {off[1]}.")
+            out.append(f"{sentence(off[0])}: turn them on at {off[1].split(' (Turn ')[0]}.")
         return [" ".join(out)] if out else []
 
     def _torrent_job_fix_items(self, add):
