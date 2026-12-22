@@ -2533,7 +2533,8 @@ def settings_ours_words(ours):
 
 
 # a request the arr counts as not out yet (requests-audit's blocker): folded into one line per library
-REQUEST_UNRELEASED_RX = re.compile(r"not released yet|not yet released|not available yet", re.I)
+REQUEST_UNRELEASED_RX = re.compile(r"not released yet|not yet released|not available yet|not aired yet|"
+                                   r"no episode has aired yet", re.I)
 # a request waiting for approval in Seerr: what to do about it (A29)
 REQUEST_APPROVAL_FIX = ("Approve it or decline it in Seerr (Requests). Once it is approved, Seerr sends it to Radarr/Sonarr. "
                         "Nothing here changes it.")
@@ -2664,11 +2665,36 @@ def short_path(p):
 
 def title_folder(path):
     """the folder a file belongs to as a title: /tv/Show/Season 1/x.mkv -> /tv/Show; /movies/Film (2020)/f.mkv ->
-    /movies/Film (2020)"""
+    /movies/Film (2020). 1.1.3 (MEDIA-9): arrtool's own rule ("Show Season 4" and "Show Specials" in "Show" too)"""
+    return arrtool.title_folder(path)
+
+
+def title_folder_before(path):
+    """title_folder as it was before 1.1.3: a row's earlier id, so a Hide carries over ("was")"""
     d = os.path.dirname(path.rstrip("/"))
     while _SEASON_DIR_RX.match(os.path.basename(d)) and os.path.dirname(d) not in ("", "/"):
         d = os.path.dirname(d)
     return d
+
+
+# 1.1.3 (MEDIA-3): what is known of a file no app has, and the one advice for each. Only "second" is ever something to
+# remove; every other answer is "may be your only copy"
+UNTRACKED_WHY = {
+    "second": ("Radarr/Sonarr keeps another copy of {it}",
+               "{Second} files here take space for nothing: Radarr/Sonarr keeps another file for the same movie or episode. "
+               "Play the kept file first. Then remove these: {how}."),
+    "not-matched": ("the title is in Radarr/Sonarr, but no other copy of {it} was found: may be your only copy",
+                    "Don't delete these: no other copy was found. In Radarr/Sonarr, use Manual Import and pick the movie or "
+                    "the episodes (they are often specials, or numbered another way). Or keep them as they are and Hide "
+                    "this for good."),
+    "no-title": ("no Radarr/Sonarr title has this folder: may be your only copy",
+                 "Don't delete these: no app has another copy. Add the title in Radarr or Sonarr if you want it upgraded "
+                 "and renamed with the rest. Or keep it as it is and Hide this for good."),
+    "": ("not checked yet if an app keeps another copy: may be your only copy",
+         "Don't delete these yet: this check is from an older version, which didn't look for another copy. Press Check "
+         "again, and the next check says it for each file."),
+}
+UNTRACKED_KIND = {"second": "second copy", "not-matched": "not matched", "no-title": "not in any app", "": "not in any app"}
 
 
 def hdr_fix_groups(hd):

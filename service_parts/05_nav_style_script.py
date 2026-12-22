@@ -4751,6 +4751,8 @@ MISMATCH_CAUSE_SHORT = {"scores_as_x264": "name lacks x265/HEVC", "no_release_na
 # line)
 # To fix → broken imports: the advice for each kind of problem (the first one a file has decides its group)
 IMPORT_PROBLEM_FIX = (
+    (re.compile(r"^the file is (empty|only [\d.]+ MB for)"), "Press Replace file…: it deletes this file and searches for a "
+                                                              "new copy (asks first). What is there can't be played."),
     (re.compile(r"^no runtime"), "Play it: Radarr/Sonarr couldn't read how long it runs. If it doesn't play, "
                                  "Replace file… deletes it and searches for a new copy (asks first)."),
     (re.compile(r"^no audio track"), "Play it: Radarr/Sonarr found no audio track. If it is silent, Replace "
@@ -4769,12 +4771,12 @@ IMPORT_FIX_DEFAULT = "Play it. If it is broken, Replace file… deletes it and s
 
 
 # each IMPORT_PROBLEM_FIX entry's short name and how bad it is (0 worst): the import check's groups, worst first
-IMPORT_PROBLEM_KINDS = ((0, "Unreadable"), (1, "No sound"), (4, "Shorter than expected"), (3, "Low bitrate"),
+IMPORT_PROBLEM_KINDS = ((-1, "Empty or far too small"), (0, "Unreadable"), (1, "No sound"), (4, "Shorter than expected"), (3, "Low bitrate"),
                         (2, "Smaller video than its label"))
 IMPORT_KIND_OTHER = (2, "Looks broken another way")
 IMPORT_KIND_RANK = {k: r for r, k in IMPORT_PROBLEM_KINDS + (IMPORT_KIND_OTHER,)}
 # a kind's fixed code in a group row's id (fix_group_rows): never its words, which may be reworded (N8)
-IMPORT_KIND_CODE = {"Unreadable": "unreadable", "No sound": "nosound", "Shorter than expected": "short",
+IMPORT_KIND_CODE = {"Empty or far too small": "empty", "Unreadable": "unreadable", "No sound": "nosound", "Shorter than expected": "short",
                     "Low bitrate": "lowrate", "Smaller video than its label": "smallvideo",
                     "Looks broken another way": "other"}
 

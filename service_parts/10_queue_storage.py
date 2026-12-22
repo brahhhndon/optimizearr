@@ -524,7 +524,7 @@ def _storage_hogs(d, q):
     elif ro and storage_read_only(libs):
         ro_note = f" · <a href='{_e(page_url('/storage', **dict(keep, ro=None)))}'>hide Read only libraries</a>"
     replaced = d.get("replaced") or {}
-    out = [storage_hogs_summary(sf["files"], libs, d.get("search_saved")),
+    out = [storage_hogs_summary(sf["files"], libs, d.get("search_saved"), d.get("all_saved")),
            "<form method=get action='/storage' class='filters hogf'><input type=hidden name=view value=hogs>"
            + ("<input type=hidden name=ro value=1>" if ro else "")
            + q_input(fq, "filter by title, path or codec") + " "
@@ -704,7 +704,15 @@ def upgrade_search_saved(rep):
     return (got, _int(rep.get("days")) or 30) if got > 0 else None
 
 
-def storage_hogs_summary(files, libs=None, saved=None):
+def upgrades_all_saved(rep):
+    """1.1.3 (MEDIA-13): the bytes every upgrade of the last 30 days saved (Status' Space saved: the same field), or None"""
+    insts = rep.get("instances") if isinstance(rep, dict) else None
+    got = [_int(v["space"]["30"].get("saved")) for v in (insts.values() if isinstance(insts, dict) else ())
+           if isinstance(v, dict) and isinstance(v.get("space"), dict) and isinstance(v["space"].get("30"), dict)]
+    return sum(got) if got else None
+
+
+def storage_hogs_summary(files, libs=None, saved=None, all_saved=None):
     """Space hogs' plain answer: how much the library files take, how much of it is x264 in libraries the upgrade
     search covers (their size, never a promise of what comes back: A10), what its searches saved so far (saved:
     upgrade_search_saved), and where to free space now"""
@@ -735,7 +743,11 @@ def storage_hogs_summary(files, libs=None, saved=None):
     ro = (f" ({plural(ro_n, 'file')} in Read only libraries, which Trends doesn't count)" if ro_n else "")
     # review 3 (B8): one fact a line: the total (and what Trends leaves out), the x264 share, then where to free space
     shrink = shrink[2:] + ".<br>" if shrink.startswith("; ") else ""
-    if saved and mine:
+    if saved and mine and saved[1] == 30 and all_saved and all_saved >= saved[0]:
+        # 1.1.3 (MEDIA-13): Status' number and this one, in one sentence
+        shrink += (f"All upgrades saved {_e(size_text(all_saved))} in 30 days; {_e(size_text(saved[0]))} of it came from "
+                   "this app's own searches.<br>")
+    elif saved and mine:
         shrink += f"The upgrades after its searches saved {_e(size_text(saved[0]))} in {plural(saved[1], 'day')}.<br>"
     return (f"<p class=pans><b>{_e(size_text(total))} in {plural(len(rs), 'file')}</b>{ro}.<br>{shrink}To free space "
             "now, see <a href='/fix?tab=storage'>Storage ideas →</a></p>")

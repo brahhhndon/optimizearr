@@ -10293,7 +10293,8 @@ class Service:
         # blocked ones (the owner's own action) come first, never cut in file order without a word
         eligible = [r for r in rows if isinstance(r, dict) and r.get("guard") not in (None, "until")
                     and self._act_ok(str(r.get("instance"))) and _int(r.get("id")) > 0]
-        eligible.sort(key=lambda r: 0 if r.get("guard") == "blocked" else 1)
+        # 1.1.3 (MEDIA-8): then the ones held for their scores alone, so the line that counts them counts them all
+        eligible.sort(key=lambda r: 0 if r.get("guard") == "blocked" else 1 if HELD_MOVED in str(r.get("why") or "") else 2)
         made = []
         for r in eligible:
             kw = held_fix_row(str(r["instance"]), libs, r, ov, sfrom)
@@ -10302,7 +10303,10 @@ class Service:
         cut = held_cut_note(min(len(made), HELD_FIX_MAX), len(made))
         for n, kw in made[:HELD_FIX_MAX]:
             no_ = kw.pop("allow_no", None)
+            item_ = _int(str(kw["ident"]).split(":")[0])
             it_ = add("held", n, kw.pop("ident"), kw.pop("what"), **kw)
+            if isinstance(it_, dict):
+                it_["ref"] = (n, item_)       # 1.1.3 (MEDIA-7): a blocked row has no button to name its title by
             if no_ and isinstance(it_, dict):
                 it_["allow_no"] = no_         # 1.1.3 (FIX-8): why it takes no Allow an upgrade…
             if cut and isinstance(it_, dict):
@@ -10402,6 +10406,7 @@ class Service:
             out["replaced"] = {f"{lib}|{item}": iso(t) for (lib, item), t in self.import_times().items()
                                if at and t > at and apps.get(lib) == "radarr"}
             out["search_saved"] = upgrade_search_saved(self.report("upgrades"))
+            out["all_saved"] = upgrades_all_saved(self.report("upgrades"))
         if view == "integrity":
             out["integrity"] = self.report("integrity")
             sf = self.storage_files()
@@ -14168,6 +14173,7 @@ class Service:
                 if len(ins_) == 1 and sc_.get("title"):
                     sec_lib[(src, str(sc_["title"]))] = ins_[0]
         ids_by = {}
+        stray = self._storage_strays()
 
         def title_ids(lib, title, year):
             """the arr id of a title by its library, name and year (the audit's file list), or None"""
@@ -14183,14 +14189,14 @@ class Service:
             if not isinstance(px, dict):
                 continue
             plex = src == "plex"
-            web = ms_web_item_url(src, ((self.cfg or {}).get(src) or {}).get("url")) if not plex else None
+            url_ = ((self.cfg or {}).get(src) or {}).get("url")
+            web = plex_web_item_url(url_, px.get("machine")) if plex else ms_web_item_url(src, url_)
             for k, what, fix in (
                     ("missing", "in {i}, not in {s}", "In {s}, scan {lib}, or check {k}.path_map if many are listed."),
                     ("stale", "in {s} at a path no app has", MS_STALE_UNSURE),
                     ("unmatched", "unmatched in {s}", "{s} → the item → ⋯ → Fix Match." if plex else
                      "{s} → the item → ⋯ → Identify."),
-                    ("duplicates", "several versions in {s}", "Check which file Radarr/Sonarr keeps, then delete the other in "
-                                                              "Radarr/Sonarr, not in {s}."),
+                    ("duplicates", "", ""),         # ms_versions_words: by whose files they are
                     ("watched_lost", "watched before, unwatched now", "Mark it watched in {s}, or check the rename pilot: "
                                                                       "a rename may have made {s} create a new item.")):
                 for r in px.get(k) or [] if isinstance(px.get(k), list) else []:
@@ -14223,15 +14229,25 @@ class Service:
                               f"its library ({' or '.join(secs_[:4])})" if secs_ else "its library")
                     racts = (plex_refresh_acts(r.get("rk"), name) if src == "plex" and (self.cfg or {}).get("plex")
                              else ms_refresh_acts(src, r.get("rk"), name) if (self.cfg or {}).get(src) else None)
+                    what_, fix_ = what, fix
+                    if k in ("unmatched", "duplicates"):
+                        racts = None         # 1.1.3 (MEDIA-12): a Refresh neither matches nor splits an item
+                    if k == "duplicates":
+                        what_, fix_ = (x.replace("{", "{{").replace("}", "}}") for x in ms_versions_words(r, sv, plex))
+                    elif k == "missing" and r.get("size") == 0 and not isinstance(r.get("size"), bool):
+                        # 1.1.3 (MEDIA-2): a scan never brings in an empty file
+                        what_, racts = "in {i}, not in {s}: the file is empty (0 bytes), so {s} skips it", None
+                        fix_ = ("Replace the file: press Replace file… on its row under Files that look broken, or on its "
+                                "title page (asks first). A scan in {s} can't help.")
                     it = add("plex", lib, hashlib.sha1(ident.encode()).hexdigest()[:16], name,
-                        what.format(i=r.get("instance") or "an app", s=sv) +
-                        (f": {r['path']}" if r.get("path") else "") + sect, fix.format(s=sv, k=src, lib=where_, btn=MS_REFRESH_NOTE.format(s=sv) if racts else ""),
+                        what_.format(i=r.get("instance") or "an app", s=sv) +
+                        (f": {r['path']}" if r.get("path") else "") + sect, fix_.format(s=sv, k=src, lib=where_, btn=MS_REFRESH_NOTE.format(s=sv) if racts else ""),
                         why=[f"File: {x}" for x in fl[:2]] if fl and len(fl) <= 2 else None,
                         files=fl if len(fl) > 2 else None,
                         acts=racts,
                         link=title_href(lib, item_) if item_ else "/media" if src != "plex" else None,
                         go="Open the title" if item_ else None,
-                        ext=[(f"Open in {sv}", web(r["rk"]))] if web and k == "unmatched" and
+                        ext=[(f"Open in {sv}", web(r["rk"]))] if web and k in ("unmatched", "duplicates") and
                         arrtool.MS_ID_RX.match(str(r.get("rk") or "")) else None)
                     if isinstance(it, dict):
                         it["id"] = f"plex:{old_lib or '-'}:{hashlib.sha1(ident.encode()).hexdigest()[:16]}"
@@ -14240,6 +14256,13 @@ class Service:
             for r in px.get("unmanaged") or [] if isinstance(px.get("unmanaged"), list) else []:
                 if not isinstance(r, dict) or r.get("why") not in UNMANAGED_WHY:
                     continue
+                # 1.1.3 (MEDIA-3): a file the Storage check lists is one row there, with one advice, never two
+                listed = [str(x) for x in r.get("files") or [] if isinstance(x, str)]
+                left = [x for x in listed if self._local_media_path(x) not in stray]
+                if listed and not left:
+                    continue
+                if len(left) < len(listed):
+                    r = dict(r, files=left, count=max(len(left), _int(r.get("count")) - (len(listed) - len(left))))
                 lib, item_ = r.get("instance"), _int(r.get("id"))
                 said, fix = UNMANAGED_WHY[r["why"]]
                 n_ = max(1, _int(r.get("count")))
@@ -14338,6 +14361,7 @@ class Service:
         self.fix_row_carry(items)
         self.fix_row_hide_for(items)
         seen_ = set(self.fix_seen.get("ids") or [])
+        self._mark_gone_titles(items)
         for it in items:
             # 8.3: a row about a file Optimizearr labeled LEGACY264/265/HQ/LO gets the legacy import tag
             if LEGACY_RX.search(" ".join(str(it.get(k) or "") for k in ("what", "detail", "path"))
@@ -14805,9 +14829,13 @@ class Service:
             for x in v.get("seasons") or [] if isinstance(v.get("seasons"), list) else []:
                 if not isinstance(x, dict):
                     continue
+                # 1.1.3 (MEDIA-6): the one step this series needs (a report from before says neither: both are named)
+                step = ("set Monitor New Seasons to All" if x.get("new_off") else f"monitor season {_int(x.get('season'))}"
+                        if x.get("new_off") is False else "set Monitor New Seasons to All (or monitor the latest season)")
                 add("seasons", n, f"season:{_int(x.get('id'))}", _title(dict(x, season=None)), str(x.get("why") or ""),
-                    "If you still watch it, set Monitor New Seasons to All (or monitor the latest season) on the series "
-                    "in Sonarr. It won't grab the next season of this continuing series by itself"
+                    f"If you still watch it, {step} on the series in Sonarr. "
+                    + ("It won't grab the next season of this continuing series by itself" if x.get("new_off") is not False
+                       else "It won't grab the rest of that season by itself")
                     + (f". {plural(_int(x.get('plays')), 'play')} so far." if _int(x.get("plays")) else "."),
                     arr_path=f"/series/{x['slug']}" if re.match(r"^[a-z0-9-]{1,200}\Z", str(x.get("slug") or ""))
                     else None)
@@ -15019,6 +15047,7 @@ class Service:
                         f"{pv.get('status')}" + (f" (retry {pv.get('retry')})" if pv.get("retry") else ""),
                         "Nothing to do yet: it usually clears itself. If it stays, check the provider's account in Bazarr.")
         rq = self.report("requests") or {}
+        airing = collections.OrderedDict()         # 1.1.3 (MEDIA-5): library -> shows with every aired episode on disk
         unreleased = collections.OrderedDict()     # library -> the requests not out yet: one line, nothing to do
         for r in rq.get("requests") or [] if isinstance(rq.get("requests"), list) else []:
             if not isinstance(r, dict):
@@ -15029,6 +15058,9 @@ class Service:
             blocker = request_blocker_words(r.get("blocker"), ins[0] if ins else None)
             if REQUEST_UNRELEASED_RX.search(str(r.get("blocker") or "")):
                 unreleased.setdefault(ins[0] if ins else "", []).append(name)
+                continue
+            if r.get("note") == "airing":
+                airing.setdefault(ins[0] if ins else "", []).append(f"{name}: {blocker}")
                 continue
             # A29: a request waiting for approval is decided in Seerr: the row says so and opens Seerr's requests
             approval = "approval in Seerr" in str(r.get("blocker") or "")
@@ -15043,6 +15075,14 @@ class Service:
                 link="/why-not?title=" + urllib.parse.quote(title) if ins and not approval else None,
                 ext=[("Open in Seerr", seerr_url.rstrip("/") + "/requests")]
                 if approval and seerr_url.startswith(("http://", "https://")) else None)
+        for lib, names in airing.items():
+            it = add("requests", lib or None, "airing",
+                     f"{plural(len(names), 'request')} {'is' if len(names) == 1 else 'are'} up to date, with more "
+                     "episodes to come", "Nothing to do: every episode that has aired is here, and Sonarr grabs each new "
+                     "one by itself.", "Nothing to do until the next episode airs.", files=names[:200])
+            if isinstance(it, dict):
+                it["info"] = True             # shown, not counted, as the ones that aren't released yet
+                it["files_noun"] = "title"
         for lib, names in unreleased.items():
             it = add("requests", lib or None, "unreleased",
                      f"{plural(len(names), 'request')} {'is' if len(names) == 1 else 'are'}n't released yet",
@@ -15145,9 +15185,7 @@ class Service:
                  "Keep one copy: delete the other in its app (the title → Delete, with its files)."), acts=acts)
         fs = st.get("fs") if isinstance(st.get("fs"), dict) else {}
         for k, what, fix in (
-                ("untracked", "no app this tool reads owns this file",
-                 "Check first: it may belong to a library this tool doesn't read. If not, it is a leftover from a failed "
-                 "move or rename: import it with Radarr/Sonarr's Manual Import, or delete it by hand."),
+                ("untracked", "", ""),                 # UNTRACKED_WHY: by what the check found of each file
                 ("not_linked", "library file and torrent copy are separate files (disk used twice)",
                  "Once the torrent stops seeding, " + REMOVE_ASKS + " Normal for an import made before hardlinks "
                  "worked.")):
@@ -15155,9 +15193,12 @@ class Service:
                 if isinstance(fs.get(k), list) else []
             # files in one title's folder are one row: 30 stray episodes of a show are one decision, not 30
             by = collections.OrderedDict()
+            hint = self._plex_stray_why() if k == "untracked" and any("why" not in r for r in rows) else {}
             for r in rows:
-                by.setdefault(title_folder(str(r["path"])), []).append(r)
-            for folder, rs in by.items():
+                # 1.1.3 (MEDIA-3): a proven second copy and a file that may be the only one are never one row
+                w = str(r.get("why") or hint.get(os.path.normpath(str(r["path"]))) or "") if k == "untracked" else ""
+                by.setdefault((title_folder(str(r["path"])), w if w in UNTRACKED_WHY else ""), []).append(r)
+            for (folder, why_), rs in by.items():
                 libs = sorted({str(x) for r in rs for x in ([r["instance"]] if r.get("instance") else
                                                             _strs(r.get("instances")))})
                 lib = ", ".join(libs) or None
@@ -15170,8 +15211,18 @@ class Service:
                     if len(rs) == 1 else []
                 acts, link, nobtn = None, None, ""
                 if k == "untracked":
-                    acts = (self._quarantine_acts([str(r["path"]) for r in rs]) or []) + \
-                        self._add_title_acts(folder, libs)
+                    # the folder's own id stays with its row to be careful with (a Hide set before this split too)
+                    kinds_ = [w for w in UNTRACKED_WHY if w != "second" and (folder, w) in by]
+                    if why_ == "second" or why_ != kinds_[0]:
+                        if not kinds_:
+                            was_.append(f"storage:{lib or '-'}:{ident}")
+                        ident = f"{k}-{why_ or 'unknown'}:" + ident.split(":")[1]
+                    old_ = {title_folder_before(str(r["path"])) for r in rs}
+                    if len(old_) == 1 and old_ != {folder}:
+                        was_.append(f"storage:{lib or '-'}:{k}-dir:" + hashlib.sha1(old_.pop().encode()).hexdigest()[:16])
+                    # Quarantine… only for a second copy, Add to… only where no title has the folder (MEDIA-9)
+                    acts = (self._quarantine_acts([str(r["path"]) for r in rs]) or []) if why_ == "second" else \
+                        self._add_title_acts(folder, libs) if why_ == "no-title" else []
                 else:
                     acts = self._stored_twice_acts(rs)
                     # never a link to an empty torrents area; the row says why it has no button
@@ -15182,7 +15233,7 @@ class Service:
                                  " No Remove… yet: its torrent is still seeding (seed goal not met), so there is "
                                  "nothing to do until it finishes.")
                 # why there is no Quarantine… button: it is off (the owner turns it on in the config)
-                qoff = STORAGE_QOFF if k == "untracked" and \
+                qoff = STORAGE_QOFF if why_ == "second" and \
                     not arrtool.quarantine_conf(self.cfg or {})["enabled"] else ""
                 row_fix = fix
                 if k == "not_linked":
@@ -15192,18 +15243,47 @@ class Service:
                         row_fix = "Once the torrent stops seeding, " + REMOVE_ASKS
                     row_fix += hardlink_why_text(rs)
                 # a file in a library's root folder that the library doesn't list says so by name (round 26, D8)
-                what_ = what
-                if k == "untracked" and libs:
-                    what_ = (f"in {libs[0]}'s root folder, but {libs[0]} doesn't list it" if len(libs) == 1 else
-                             f"in the root folders of {', '.join(libs)}, but none of them lists it")
+                what_, kind_, free_, notes_, own_ = what, STORAGE_KINDS[k], None, None, None
+                if k == "untracked":
+                    it_w = "this file" if len(rs) == 1 else "these files"
+                    said, row_fix = UNTRACKED_WHY[why_]
+                    what_ = said.format(it=it_w) if why_ != "second" else "second " + (
+                        "copy" if len(rs) == 1 else "copies") + ": " + said.format(it="it" if len(rs) == 1 else "each")
+                    if libs and why_ in ("", "no-title"):     # the library whose root folder holds it, by name (round 26, D8)
+                        what_ += (f" · in {libs[0]}'s root folder, but {libs[0]} doesn't list "
+                                  f"{'it' if len(rs) == 1 else 'them'}" if len(libs) == 1 else
+                                  f" · in the root folders of {', '.join(libs)}, but none of them lists "
+                                  f"{'it' if len(rs) == 1 else 'them'}")
+                    linked = [r for r in rs if r.get("linked")]
+                    free_ = round(sum(_num(r.get("gb")) for r in rs if not r.get("linked")), 1) if why_ == "second" else 0
+                    if why_ == "second":
+                        row_fix = row_fix.format(Second="The", how="Quarantine… moves them out first (asks first)" if acts
+                                                 else "by hand, one title at a time")
+                        kept = list(dict.fromkeys(str(r.get("kept")) for r in rs if r.get("kept")))
+                        notes_ = [f"Kept: {x}" for x in kept[:3]] + ([f"And {len(kept) - 3} more kept files."]
+                                                                    if len(kept) > 3 else [])
+                        if linked:
+                            notes_.append(f"{plural(len(linked), 'file')} here "
+                                          f"{'has' if len(linked) == 1 else 'have'} another hardlink (a torrent, for "
+                                          "example), so removing it frees nothing.")
+                    kind_ = UNTRACKED_KIND[why_]
+                    owners = {(str(r.get("owner")), _int(r.get("owner_id"))) for r in rs}
+                    own_ = next(iter(owners)) if len(owners) == 1 and next(iter(owners))[1] > 0 and \
+                        next(iter(owners))[0] in ((self.cfg or {}).get("instances") or {}) else None
+                    link = title_href(*own_) if own_ else None
                 it_ = add("storage", lib, ident, f"{os.path.basename(folder) or folder}",
                           f"{plural(len(rs), 'file')}, {gb} GB · {what_}{qoff}", row_fix + nobtn,
-                          kind=STORAGE_KINDS[k], path=short_path(folder),
+                          kind=kind_, path=short_path(folder), why=notes_ or None,
+                          go="Open the title" if own_ else None,
                           files=[f"{os.path.relpath(str(r['path']), folder)}"
                                  + (f" ({r['gb']} GB)" if isinstance(r.get("gb"), (int, float)) else "") for r in rs],
                           acts=acts or None, link=link)
                 if was_ and isinstance(it_, dict):
                     it_["was"] = was_
+                if k == "untracked" and isinstance(it_, dict):
+                    it_["free_gb"] = free_
+                    if own_:
+                        it_["ref"] = own_
         wa = self.report("watch") or {}
         choices = self.safe_overlay_choices()
         keep_off = collections.OrderedDict()     # library -> (why no Keep button, its rows): one row per library
@@ -15270,6 +15350,73 @@ class Service:
             if isinstance(it, dict):
                 it["info"] = True             # nothing to do on this page yet: shown, not counted
                 it["files_noun"] = "title"
+
+    def _local_media_path(self, path):
+        """a path as Radarr/Sonarr and the media server write it -> where it is here (storage.path_map), or as it is"""
+        sc = (self.cfg or {}).get("storage")
+        pm = {k: v for k, v in sc["path_map"].items() if not k.startswith("_") and isinstance(v, str)} \
+            if isinstance(sc, dict) and isinstance(sc.get("path_map"), dict) else {}
+        return os.path.normpath(arrtool._map_path(str(path), pm) or str(path))
+
+    def _storage_strays(self):
+        """the files the Storage check lists as in no app (their paths here)"""
+        fs = (self.report("storage") or {}).get("fs")
+        rows = fs.get("untracked") if isinstance(fs, dict) else None
+        return {os.path.normpath(str(r["path"])) for r in rows if isinstance(r, dict) and r.get("path")} \
+            if isinstance(rows, list) else set()
+
+    def _plex_stray_why(self):
+        """for a storage report from before 1.1.3 (it says nothing of other copies): what the media servers' checks know of
+        its files {path here: "no-title" or "not-matched"}. Their "second" is left out: it was not proven"""
+        mc = read_json_or_none(os.path.join(self.state_dir, arrtool.MS_CHECK_REPORT))
+        servers = mc.get("servers") if isinstance(mc, dict) and isinstance(mc.get("servers"), dict) else {}
+        out = {}
+        for px in [self.report("plex")] + list(servers.values()):
+            for r in (px.get("unmanaged") if isinstance(px, dict) and isinstance(px.get("unmanaged"), list) else []):
+                if isinstance(r, dict) and r.get("why") in ("no-title", "not-matched"):
+                    for x in r.get("files") if isinstance(r.get("files"), list) else []:
+                        out[self._local_media_path(x)] = r["why"]
+        return out
+
+    def title_gone(self, lib, item, gone=True):
+        """1.1.3 (MEDIA-10): a title page heard from Radarr/Sonarr that it has no such title (or has it again): To fix's
+        rows about it from before now say so. In memory only: nothing is written"""
+        d = self.__dict__.setdefault("_gone_titles", {})
+        with self.lock:
+            was = (lib, _int(item)) in d
+            if not gone:
+                d.pop((lib, _int(item)), None)
+            elif _int(item) > 0:
+                if len(d) > 500:
+                    d.clear()
+                d[(lib, _int(item))] = self.clock()
+        if was != bool(gone):
+            self.page_changed()              # To fix is cached: its rows about this title read otherwise now
+
+    def _mark_gone_titles(self, items):
+        """1.1.3 (MEDIA-10): rows about a title its app no longer has, from a report made before that was seen: no dead
+        link or button, and what to do now. A row about files on the disk stays counted; the others ask for nothing"""
+        with self.lock:
+            gone = dict(self.__dict__.get("_gone_titles") or {})
+        for it in items if gone else ():
+            ref = fix_ref(it)
+            if ref not in gone:
+                continue
+            reps = [self.report(fix_report_kind(j)) for j in FIX_CHECK_ALL.get(it["area"]) or (FIX_CHECK.get(it["area"]),)
+                    if j and fix_report_kind(j)]
+            ats = [local_dt(r.get("at")) for r in reps if isinstance(r, dict)]
+            if ats and all(a and a > gone[ref] for a in ats):
+                continue                     # every check behind these rows ran since: they are as the app is now
+            for k in ("acts", "go", "overlay", "gate", "stage", "snooze", "needs_you"):
+                it.pop(k, None)
+            it["link"], it["ref"] = None, None
+            files = it["area"] in ("storage", "unmanaged")
+            it["detail"] = f"Out of date: {ref[0]} no longer has this title. {it.get('detail') or ''}".strip()
+            it["fix"] = (f"Press Check again: {ref[0]} no longer has this title, so this row is out of date. " + (
+                "Its files may be your only copy: don't delete them. Add the title back in Radarr/Sonarr if you still want it "
+                "managed." if files else "Add the title back there if you still want it."))
+            if not files:
+                it["info"] = True
 
     def _quarantine_acts(self, paths):
         """Quarantine… for files of the last storage-audit or torrent-audit (by id: the page never sends a path), while
@@ -15411,7 +15558,14 @@ class Service:
                  "qbit-unlimit-seed", "Seed without limit:")):
             rs = rows(k)
             if rs:
-                add("torrents", None, k, f"{plural(len(rs), 'torrent')} {what}", f"{gb(rs)} GB", fix + off + offc(rs),
+                # 1.1.3 (MEDIA-11): the size of what the button changes: the skipped files', never the whole torrents';
+                # a tag or a seeding limit frees nothing, so it names no size
+                skips = [r.get("skip_size") for r in rs]
+                size_ = (f"{gb(rs)} GB" if k == "obsolete" else "" if k != "skip_files" else
+                         f"The files to skip are {small_size_text(sum(skips))} in all"
+                         if all(isinstance(x, int) and not isinstance(x, bool) for x in skips) else
+                         "Only the small extra files, not the torrents' own size")
+                add("torrents", None, k, f"{plural(len(rs), 'torrent')} {what}", size_, fix + off + offc(rs),
                     acts=[bulk(do, rs, label)] if mine(rs) else None,
                     files=[f"{n}" + (f" · {', '.join(str(x) for x in r.get('files')[:3])}" if isinstance(
                         r.get("files"), list) else "") for n, r in zip(names(rs), rs)])
