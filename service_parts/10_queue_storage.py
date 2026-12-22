@@ -1520,6 +1520,65 @@ def rank_words(t):
     return "no rank" if t in ("(no rank)", "(no tier)") else t
 
 
+# an upgrade report from before 1.1.3 named a bonus ("x265 Bluray source") as an import's rank. Which rank it was is
+# not in the report when the import's own format list isn't
+RANK_NOT_KEPT = "x265 rank not recorded"
+_OLD_RANK_RX = re.compile(r"\bQxR\b|x265 ")
+
+
+def real_ranks_only(rep):
+    """an upgrade report with each import's real rank (A4): a label that is no rank format is worked out again from the
+    import's own formats, or says the rank wasn't recorded. A report made since has nothing to change"""
+    ranks = arrtool.rank_format_names(tiers_data())
+
+    def wrong(t):
+        t = str(t or "")
+        return bool(_OLD_RANK_RX.search(t)) and t != RANK_NOT_KEPT and not arrtool.rank_of_formats([t], ranks)
+
+    def names(v):
+        return [str(x) for x in v] if isinstance(v, list) else None
+
+    def fixed(r):
+        if not (wrong(r.get("tier")) or wrong(r.get("old_tier"))):
+            return r
+        r, new = dict(r), names(r.get("formats"))
+        if wrong(r.get("tier")):
+            r["tier"] = RANK_NOT_KEPT if new is None else arrtool.rank_of_formats(new, ranks) or "(no rank)"
+        if wrong(r.get("old_tier")):
+            # what the replaced file matched: the new one's formats, less the gained, plus the lost
+            was = None if new is None or names(r.get("lost")) is None else \
+                [x for x in new if x not in (names(r.get("gained")) or [])] + names(r["lost"])
+            r["old_tier"] = RANK_NOT_KEPT if was is None else arrtool.rank_of_formats(was, ranks) or "(no rank)"
+        return r
+
+    for v in rep["instances"].values():
+        rows = {}
+        for k in ("recent", "recent_more"):
+            if isinstance(v.get(k), list):
+                v[k] = [fixed(r) if isinstance(r, dict) else r for r in v[k]]
+                rows.update({(r.get("key"), r.get("date")): r for r in v[k] if isinstance(r, dict) and r.get("date")})
+
+        def chained(c, key):
+            """a flagged title's import keeps no formats: its row in the list above has them"""
+            if not isinstance(c, dict) or not (wrong(c.get("tier")) or wrong(c.get("old_tier"))):
+                return c
+            r = rows.get((key, c.get("date"))) or {}
+            return dict(c, **{k: (r.get(k) or RANK_NOT_KEPT) for k in ("tier", "old_tier") if wrong(c.get(k))})
+        v["flagged"] = [dict(it, chain=[chained(c, it.get("key")) for c in it["chain"]])
+                        if isinstance(it.get("chain"), list) else it for it in v["flagged"]]
+        halves = [[x.strip() for x in re.split(r"->|→", str(m[0]), maxsplit=1)] for m in v["moves"]]
+        if any(wrong(x) for h in halves for x in h):
+            if len(rows) == _int(v.get("imports")):
+                # every import is listed: count the moves again from them
+                n = collections.Counter(f"{r['old_tier']} -> {r['tier']}" for r in rows.values() if r.get("old_tier"))
+            else:
+                n = collections.Counter()
+                for h, m in zip(halves, v["moves"]):
+                    n[" -> ".join(RANK_NOT_KEPT if wrong(x) else x for x in h)] += _int(m[1])
+            v["moves"] = [list(x) for x in n.most_common(15)]
+    return rep
+
+
 def score_change_html(c):
     """an import's score against the file it replaced, as one colored signed number: "+500" (green), "−1,900"
     (red), "±0"; "new" for a title's first copy, "?" when the old score isn't on record (UPGRADE_CHAIN_KEY)"""
@@ -2294,7 +2353,10 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                 mrows.append(f"<tr><td>{mv}</td><td class=num>{_int(m[1]):,}</td></tr>")
             has_moves = True
             sec.append("<details><summary>Rank moves (old → new)</summary><table><tr><th>move</th>"
-                       "<th class=num>imports</th></tr>" + "".join(mrows) + "</table></details>")
+                       "<th class=num>imports</th></tr>" + "".join(mrows) + "</table>"
+                       + (f"<p class=mut>“{RANK_NOT_KEPT}”: this report is from before 1.1.3 and kept a Bluray bonus in "
+                          "the rank's place. The next Upgrade report names the rank.</p>"
+                          if any(RANK_NOT_KEPT in str(m[0]) for m in r["moves"]) else "") + "</details>")
         # R2-E (S07-03): the library's titles still to do there, the number the section counts
         n_lib = sum(1 for it in upgrade_flagged(r) if live_ids is None or upgrade_loop_fix_id(n, it) in live_ids)
         if n_lib and needs:

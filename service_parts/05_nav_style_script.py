@@ -1742,6 +1742,10 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
             acts = upgrade_title_acts(r, libs, back)
             fix = (f"<div class=acts>{acts}</div>" if acts else "") + \
                 f"<div class=mut><a href='#needs'>{_e(UPGRADE_LOOP_HEAD)} ↑</a></div>"
+        # the same rank on both sides: the formats that came and went are the reason for the score change, as Status
+        # says it (1.1.3, A4: "+x265 Bluray source", a bonus, never a rank)
+        why_same = "" if not r.get("old_tier") or r["old_tier"] != r.get("tier") else ", ".join(
+            ["+" + x for x in r.get("gained") or []] + ["−" + x for x in r.get("lost") or []])
         # a file that grew is a fact, not something that needs you: its words in the bar's slate (1.0.6)
         sdc = "ok" if sd is not None and sd < 0 else "sgrow" if sd is not None and sd > 0 else "mut"
         trs.append(
@@ -1750,7 +1754,8 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
             f"<td{sort_at(r['date'])}>{_e(rel_time(r['date'], now if now is not None else datetime.datetime.now()) or when_plain(r['date']))}</td>"
             # R2-E (S07-09): "no rank", as Replaced with worse and To fix say it, never "(no rank)"
             # live review (library-1): the rank cell keeps its chips whole (urank, 71-live-library.css)
-            f"<td class=urank>{tier_move(rank_words(r.get('old_tier')), rank_words(r.get('tier'))) or '-'}</td>"
+            f"<td class=urank>{tier_move(rank_words(r.get('old_tier')), rank_words(r.get('tier'))) or '-'}"
+            + (f"<div class=mut>{_e(why_same)}</div>" if why_same else "") + "</td>"
             f"<td class=num>" + (f"<span class={'bad' if down else 'ok' if scd else 'mut'}>{_e(signed(scd))}</span>"
                                  if scd is not None else "<span class=mut>new</span>" if r.get("change") == "new"
                                  else "-") + "</td>"

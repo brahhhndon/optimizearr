@@ -16486,8 +16486,8 @@ def recent_upgrades_feed(rep, n=RECENT_FEED_MAX, more=False):
                          "size_gb": round(size / 1e9, 2) if size else None,
                          "size_delta_gb": round((size - old) / 1e9, 2) if size and old else None,
                          "score": score, "score_delta": score - old_score if score is not None and old_score is not None
-                         else None, "tier": str(r.get("tier") or "")[:40] or None,
-                         "old_tier": str(r.get("old_tier") or "")[:40] or None,
+                         else None, "tier": str(r.get("tier") or "")[:60] or None,
+                         "old_tier": str(r.get("old_tier") or "")[:60] or None,
                          "gained": [str(x)[:60] for x in r.get("gained") or [] if isinstance(x, str)][:8]
                          if isinstance(r.get("gained"), list) else [],
                          "lost": [str(x)[:60] for x in r.get("lost") or [] if isinstance(x, str)][:8]

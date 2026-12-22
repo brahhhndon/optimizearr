@@ -641,13 +641,37 @@ def _codec_of(title, model):
         "x264" if re.search(model.rx("x264"), title or "", re.I) else "?"
 
 
-def _arr_score(ev):
-    """(score, tier label) the arr recorded on a history event, or None when it recorded none"""
+# a rank by its own word in the name: the arr's other rank formats (TRaSH's "WEB Tier 01", an older "x265 Tier 6 (…)")
+_RANK_WORD_RX = re.compile(r"\bTier\b|\bLQ\b")
+
+
+def rank_format_names(d):
+    """the names of the real rank formats in the tier data d, best first: x265 (each one's older names too), then
+    x264. A bonus ("x265 Bluray source") is never one of them (1.1.3, A4)"""
+    d = d if isinstance(d, dict) else {}
+    out = []
+    for blk in ("x265_tiers", "cartoon_tiers"):
+        for v in (d.get(blk) or {}).values():
+            if isinstance(v, dict) and v.get("cf"):
+                out += [v["cf"]] + list(v.get("adopt") or [])
+    return list(dict.fromkeys(out + ["HEVC WEB-DL (untouched)"] + list((d.get("x264_tier_cf") or {}).values())))
+
+
+def rank_of_formats(names, ranks):
+    """the one rank among a release's format names, or None: a format of ranks (rank_format_names, best first), a rank
+    of the owner's own, else a name that says Tier or LQ (never a Large x264 size rule)"""
+    names = [str(x) for x in names or []]
+    hit = [c for c in ranks if c in names] or [c for c in names if c.startswith(CUSTOM_TIER_PREFIX)] or \
+        [c for c in names if _RANK_WORD_RX.search(c) and not c.startswith("Large")]
+    return hit[0] if hit else None
+
+
+def _arr_score(ev, ranks):
+    """(score, rank) the arr recorded on a history event, or None when it recorded none. ranks: rank_format_names"""
     if not ev or ev.get("customFormatScore") is None:
         return None
-    names = [c.get("name") for c in ev.get("customFormats") or [] if c.get("name")]
-    tiers = [c for c in names if re.search(r"\bTier\b|\bQxR\b|\bLQ\b|x265 ", c) and not c.startswith("Large")]
-    return ev["customFormatScore"], (tiers or [None])[0]
+    return ev["customFormatScore"], rank_of_formats(
+        [c.get("name") for c in ev.get("customFormats") or [] if isinstance(c, dict) and c.get("name")], ranks)
 
 
 def _arr_formats(ev):
@@ -813,6 +837,7 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
             kw = {"size_gib": size / 1024 ** 3, "release_type": 1} if size else {}
             names = evaluate(cfs, t, app, filename=filename, **kw)
             return sum(R["scores"].get(c, 0) for c in names), _label(names, R)
+    ranks = rank_format_names(model.d)
     gaps = _profile_gaps(cli)
     th_gap = ((R or {}).get("thresholds") or {}).get("minUpgradeFormatScore")
     key = (lambda r: r.get("movieId")) if app == "radarr" else (lambda r: r.get("episodeId"))
@@ -858,7 +883,7 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
                 row["old_size"] = osz
             # the arr records its own score on each event, size-based formats included, and for the deleted file
             # that is its score at the moment it was replaced; a renamed file path rescored here would not be
-            arr_new, arr_old = _arr_score(e), _arr_score(old) if old else (
+            arr_new, arr_old = _arr_score(e, ranks), _arr_score(old, ranks) if old else (
                 (chain[-1].get("score"), chain[-1].get("tier")) if chain and chain[-1].get("by") == "arr" else None)
             if arr_new and (arr_old or not ot):
                 row["score"], row["tier"], row["by"] = arr_new[0], arr_new[1] or "(no rank)", "arr"
