@@ -772,7 +772,7 @@ def render_integration_forms(v, rules=False):
                                          check=(v.get("client_checks") or {}).get(name),
                                          arr_libs=v.get("arr_libs"), checks=v.get("client_checks"),
                                          libs=v.get("ms_libraries"), datefix=v.get("ms_datefix"),
-                                         ls_used=ms_ls_used(blocks, name) if name in MS_SECTION_CARDS else None,
+                                         ls_used=ms_ls_used(blocks, name, leave_out=v.get("ls_stray") or ()) if name in MS_SECTION_CARDS else None,
                                          folders=v.get("folder_sug"), arr_roots=v.get("arr_roots")))
             # live review (system-19): the apps you run first, as full cards; the ones not set up (nothing saved,
             # nothing found on this server) fold into one short "Add another" row under them

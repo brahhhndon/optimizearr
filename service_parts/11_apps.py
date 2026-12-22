@@ -1759,7 +1759,7 @@ def render_recommend_declined(recs, led, now=None):
             f"<tr><td><b>{_e(v.get('what') or k)}</b><div class=mut>Declined {when_text(v.get('at'), now)}."
             + ("" if k in cur else " Nothing to change for it at the moment.") + "</div>"
             f"<form method=post action='{RECOMMEND_POST}'><input type=hidden name=op value=offer>"
-            f"<input type=hidden name=id value='{_e(k)}'><button class=small>Offer it again</button></form></td></tr>"
+            f"<input type=hidden name=id value='{_e(k)}'><button class='small sec'>Offer it again</button></form></td></tr>"
             for k, v in rows) + "</table>"), count=len(rows), open_=False)
 
 

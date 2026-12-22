@@ -345,7 +345,9 @@ class LeavingSoonBlocked(unittest.TestCase):
             self.assertIn(repr(n), errs)
 
     def test_the_plex_card_leaves_them_out(self):
-        self.assertEqual(S.ms_ls_used(self.CFG, "plex")["films"], ["movies"])
+        self.assertEqual(
+            S.ms_ls_used(self.CFG, "plex", leave_out=S.ls_stray_libraries(self.CFG))["films"], ["movies"])
+        self.assertIn("old<b>", S.ms_ls_used(self.CFG, "plex")["films"])           # a save's check still counts it
 
 
 if __name__ == "__main__":
