@@ -209,9 +209,19 @@ class SideAudits(Hub):
         svc = self.service(jobs={})
         self.side_reports()
         robots = " | ".join(svc.weekly_data()["robots"])
-        for s in ("files with no subtitle in your language: 5", "open Seerr requests not in your media server yet: 2",
+        # this older report has no Bazarr for a library, so nothing looked beside the videos: To fix counts none either
+        for s in ("files with no subtitle in your language: 0", "open Seerr requests not in your media server yet: 2",
                   "Usenet download client findings: 2"):
             self.assertIn(s, robots)
+        p = os.path.join(self.state, "sub-audit.json")
+        with open(p, encoding="utf-8") as fh:
+            d = json.load(fh)
+        for v in d["instances"].values():
+            for r in v["missing"]:
+                r["side_unchecked"] = 0
+        wj(self.state, "sub-audit.json", d)
+        self.assertIn("files with no subtitle in your language: 5",
+                      " | ".join(self.service(jobs={}).weekly_data()["robots"]))
 
     def test_jobs_are_read_only_and_listed(self):
         for j in ("sub-audit", "requests-audit", "usenet-audit"):

@@ -4516,7 +4516,9 @@ def inline_icons(text):
 
 
 def serve(svc, port):
-    return http.server.ThreadingHTTPServer(("127.0.0.1", port), type("Bound", (DemoHandler,), {"service": svc}))
+    # the listen queue of the real page server (PageServer): with the default 5, a busy machine drops page scripts
+    server = type("DemoServer", (http.server.ThreadingHTTPServer,), {"request_queue_size": 64})
+    return server(("127.0.0.1", port), type("Bound", (DemoHandler,), {"service": svc}))
 
 
 # the Ladder row the README's drag shot holds: the page script gives it its grip

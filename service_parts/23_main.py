@@ -1,11 +1,11 @@
-def loop_wait(svc, errors, sleep=time.sleep):
+def loop_wait(svc, errors, sleep=None):
     """the main loop's wait between two ticks: IDLE_WAIT seconds, or until about 1 s after a job can start (1.1.3,
     O-01: a press, or the next one waiting, was up to 20 s away). After a tick that failed the whole wait, whatever is
     queued: a repeating error must not spin"""
     for _ in range(IDLE_WAIT):
         if svc.shutdown_at is not None or svc.signaled or svc.restart_wanted:
             return
-        sleep(1)
+        (sleep or time.sleep)(1)
         if not errors and svc.job_ready():
             return
 
