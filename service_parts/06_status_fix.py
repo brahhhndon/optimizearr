@@ -6036,9 +6036,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                                sort=sort or "", dir="desc" if d == "desc" else "",
                                page=str(pg) if pg and pg > 1 else "") + f"#{a}"
             out.append(hide_form(fback, sel_url, sa, ov, stageable, hide=hideable, fid=fid, area=a, n=ticks_n,
-                                 only=FIX_STAGE_ONLY.get(a), part=len(shown) < len(rows),
+                                 only=FIX_STAGE_ONLY.get(a), part=len(shown) < len(rows), takes=takes,
                                  extra=fix_bulk_extra(a, bar_rows, whole=not whole_), caps=fix_bulk_caps(a, bar_rows),
-                                 stage_note=bool(area) or tab != "suggestions", takes=takes))
+                                 stage_note=bool(area) or tab != "suggestions"))
         # A4: the bar sits right under the rows it acts on; the pager and Filed as fine come after it
         out.append(pager_)
         out.append(fold_)
