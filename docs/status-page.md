@@ -476,6 +476,11 @@ find anything.
   the arr set to copy, a Usenet download, a file rewritten after import, no import in the arr's history, or another
   download imported it. With that torrent client's buttons on, a row whose torrent copy belongs to a torrent that met its seed
   goal gets that torrent's **Remove…** and **Remove with files…**.
+- **Played by your media server but in no Radarr or Sonarr** (Storage ideas, 1.1.3, from plex-check and
+  media-check): files Plex, Jellyfin or Emby plays that are on the disk and in no Radarr or Sonarr, a row per title: no
+  title has the folder, the files aren't matched to their title, or maybe a second copy of one you have. *Media server
+  out of step* then lists only paths whose file is gone, or that couldn't be looked at (no **Folders** on Settings →
+  General, or the folder can't be read), which its row says.
 - **Storage ideas from watch history** (Storage ideas) and **Often-watched titles to protect** (Suggestions: protecting a
   copy you watch isn't a storage idea): an Efficient row carries **Stage:
   Efficient (prefer smaller)**, a Keep row **Stage: Keep this copy**; in a library without Efficient the row says why

@@ -2062,6 +2062,7 @@ FIX_AREAS = collections.OrderedDict([
     ("subs", "Foreign-language titles with no subtitle in your language"),
     ("subscore", "Subtitle scores and Bazarr language profiles"),
     ("usenet", "Usenet · SABnzbd, NZBGet"), ("storage", "Duplicates and disk used twice"),
+    ("unmanaged", "Played by your media server but in no Radarr or Sonarr"),
     ("watch", "Storage ideas from watch history"), ("keep", "Often-watched titles to protect"),
     ("decode", "Files that won't play · integrity scan"), ("torrents", "Torrent clients: torrents to tidy"),
     ("tags", "Tags nothing uses"), ("lists", "Import lists: what they add and what gets watched"),
@@ -2083,7 +2084,7 @@ FIX_TABS = collections.OrderedDict([
                                      # live review core-16: protecting a copy you watch is a suggestion, not storage
                                      "keep", "requests", "dubbed", "subs", "subscore", "tags", "seasons", "settings", "setup",
                                      "config"))),
-    ("storage", ("Storage ideas", ("storage", "watch", "torrents", "lists"))),
+    ("storage", ("Storage ideas", ("storage", "unmanaged", "watch", "torrents", "lists"))),
 ])
 FIX_TAB_OF = {a: t for t, (_, areas) in FIX_TABS.items() for a in areas}
 # 1.1.3 (the owner, 2026-12-22): lists of things that are true of the library and need nothing from the owner. They
@@ -2091,6 +2092,24 @@ FIX_TAB_OF = {a: t for t, (_, areas) in FIX_TABS.items() for a in areas}
 # the weekly report, a new-row alert, a title page's "needs you". The one place that says which: fix_row_fact reads it
 # (a row that does need the owner says "needs_you" and counts, such as a held file scored as blocked)
 FIX_FACT_AREAS = frozenset({"at-quality", "held", "unmonitored", "fileonly"})
+# 1.1.3 (J-02): a path a media server has and no app does, by what the disk says of it
+MS_STALE_GONE = {True: "The file is gone: usually an old name after a rename. Scan the library and empty its trash in {s}.",
+                 False: "The file is gone: usually an old name after a rename. Scan the library in {s}; the old item goes "
+                        "with it (there is nothing else to empty)."}
+MS_STALE_UNSURE = ("Either an old name after a rename (scan the library in {s}), or a file that is still there and no "
+                   "Radarr/Sonarr manages. Which one was not checked: that needs the media folder (Settings → General → "
+                   "Folders), then the next check.")
+# why a file {s} plays is in no Radarr/Sonarr: (what the row says, what to do). Nothing on these is stale: no Refresh
+UNMANAGED_WHY = {
+    "no-title": ("no Radarr/Sonarr title has this folder", "Add the title in Radarr or Sonarr if you want it upgraded "
+                 "and renamed with the rest. Or keep it as it is and Hide this for good."),
+    "not-matched": ("the title is in Radarr/Sonarr, but these files aren't matched to it",
+                    "Often a special, or episodes numbered another way. In Radarr/Sonarr: Manual Import, then pick the "
+                    "episodes. Or keep them as they are and Hide this for good."),
+    "second": ("maybe a second copy: Radarr/Sonarr has another file for it",
+               "Compare the two files first. Radarr/Sonarr manages only its own; the other one takes space and is "
+               "never upgraded. Nothing is deleted from here."),
+}
 SUBS_UNCHECKED = "subtitle files beside the video were not checked"
 SUBS_UNCHECKED_FIX = ("No Bazarr covers this library and its media folder can't be read here, so this title may have a "
                       "subtitle file already: look in its folder first. To have them checked, set Folders on Settings → "
@@ -2113,10 +2132,10 @@ FIX_ALERTED = {"problem", "drift", "health", "loops", "newgroups", "trash", "dic
 FIX_SOURCES = {"import-check": ("import", "language"), "hdr-audit": ("hdr",), "group-audit": ("group", "size"),
                "audit": ("misscored", "fileonly", "unmonitored", "at-quality", "effrefuse"), "queue-clean": ("queue",),
                "search-report": ("search",),
-               "scorecard": ("lqcand",), "plex-check": ("plex",), "sub-audit": ("subs", "dubbed", "subscore"),
+               "scorecard": ("lqcand",), "plex-check": ("plex", "unmanaged"), "sub-audit": ("subs", "dubbed", "subscore"),
                "hygiene-audit": ("tags", "lists", "seasons", "setup"), "arr-settings": ("settings", "safety"),
                "requests-audit": ("requests",), "usenet-audit": ("usenet",),
-               "storage-audit": ("storage",), "watch-audit": ("watch", "keep"), "media-check": ("plex",),
+               "storage-audit": ("storage",), "watch-audit": ("watch", "keep"), "media-check": ("plex", "unmanaged"),
                "torrent-audit": ("torrents",), "integrity-scan": ("decode",)}
 LANG_RX = re.compile(r"^(audio is |first audio track is |default audio track is )")   # language_problem() wording
 FIX_SETTINGS_PATH = {"Download client": "/settings/downloadclients", "Indexer": "/settings/indexers",

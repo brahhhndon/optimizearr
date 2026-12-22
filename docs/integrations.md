@@ -78,7 +78,7 @@ Plex). Set that variable on the container, or save the key on Settings → Keys:
 
 **The card.** Plex's card on Settings → Integrations (Jellyfin's and Emby's are the same) says first what it is
 for: the **libraries check** (Plex sees the same files as Radarr and Sonarr: titles Plex is missing, old paths
-after a rename, lost watched marks; weekly, only reads) and the **date fix** (an upgrade or a re-import makes a title
+after a rename, files Plex plays that no Radarr/Sonarr manages, lost watched marks; weekly, only reads) and the **date fix** (an upgrade or a re-import makes a title
 jump to the top of Recently Added; the date fix puts its original date added back). Then come its connection
 (Address, Folders, the check's wait), **How does it log in?** and the date fix.
 

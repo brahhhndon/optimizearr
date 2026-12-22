@@ -13855,10 +13855,7 @@ class Service:
             for k, what, fix in (
                     ("missing", "in {i}, not in {s}", "Scan that {s} library, or check {k}.path_map if many are "
                                                       "listed."),
-                    ("stale", "in {s} at a path no app has",
-                     "Usually an old name after a rename: scan the library and empty its trash in {s}." if plex else
-                     "Usually an old name after a rename: scan the library in {s}. The old item goes once its file "
-                     "is gone (there is nothing else to empty)."),
+                    ("stale", "in {s} at a path no app has", MS_STALE_UNSURE),
                     ("unmatched", "unmatched in {s}", "{s} → the item → ⋯ → Fix Match." if plex else
                      "{s} → the item → ⋯ → Identify."),
                     ("duplicates", "several versions in {s}", "Check which file Radarr/Sonarr keeps. Delete the other in "
@@ -13872,6 +13869,10 @@ class Service:
                     # the library column holds a library (the Library filter picks it): the row's own, or the one
                     # library its media-server library maps to; else none, and the section is named in the row
                     lib = r.get("instance") or sec_lib.get((src, str(r.get("section") or ""))) or None
+                    if k == "stale" and not r.get("on_disk", None) is False:
+                        fix = MS_STALE_UNSURE      # 1.1.3 (J-02): the disk wasn't looked at: both causes are said
+                    elif k == "stale":
+                        fix = MS_STALE_GONE[plex]
                     ident = f"{k}:{r.get('path') or ''}:{r.get('title')}:{r.get('episode') or ''}"
                     if src != "plex":
                         ident = f"{src}:{ident}"
@@ -13900,6 +13901,21 @@ class Service:
                         it["id"] = f"plex:{old_lib or '-'}:{hashlib.sha1(ident.encode()).hexdigest()[:16]}"
                         if item_:
                             it["ref"] = (lib, item_)
+            for r in px.get("unmanaged") or [] if isinstance(px.get("unmanaged"), list) else []:
+                if not isinstance(r, dict) or r.get("why") not in UNMANAGED_WHY:
+                    continue
+                lib, item_ = r.get("instance"), _int(r.get("id"))
+                said, fix = UNMANAGED_WHY[r["why"]]
+                n_ = max(1, _int(r.get("count")))
+                it = add("unmanaged", lib, hashlib.sha1(
+                    f"{src}:{r.get('section')}:{r.get('title')}:{r['why']}".encode()).hexdigest()[:16],
+                    title_words(r.get("title") or "?", r.get("year")),
+                    f"{plural(n_, 'file')}: {said} · {sv} library {r.get('section') or '?'}", fix,
+                    files=[str(x) for x in r.get("files") or [] if isinstance(x, str)],
+                    link=title_href(lib, item_) if lib and item_ > 0 else None,
+                    go="Open the title" if lib and item_ > 0 else None)
+                if isinstance(it, dict) and lib and item_ > 0:
+                    it["ref"] = (lib, item_)
         # 1.0.7: a library an arr feeds that the date fix's saved list leaves out: offered, never ticked for the owner
         for srv, title, feeds in datefix_unticked(self.cfg, media_known_libraries(getattr(self, "state_dir", None))):
             sv_ = INTEGRATION_EDITORS[srv][0]

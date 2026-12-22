@@ -1365,6 +1365,7 @@ def media_lead(d, jobs, now=None, failed=False, card=False):
 
 # a media server check's counts in the words To fix uses for the same rows (one name for each kind of row)
 MS_CHECK_COUNT_WORDS = {"missing": "not in {s}", "stale": "in {s} at a path no app has", "unmatched": "unmatched in {s}",
+                        "unmanaged": "played by {s}, in no Radarr/Sonarr",
                         "duplicates": "several versions in {s}", "watched_lost": "watched before, unwatched now",
                         "shared_ids": "sharing one id in {s}"}
 
