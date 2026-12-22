@@ -14115,7 +14115,8 @@ class Service:
                           link=grabs,
                           # 1.1.3 (A-01): no Search and no Stage for a title whose file is gone
                           acts=None if r.get("gone_at") else
-                          list(held_ or []) + upgrade_acts(n, v.get("app"), r, self.libs()), snooze=sn,
+                          list(held_ or []) + [a for a in upgrade_acts(n, v.get("app"), r, self.libs())
+                                               if not gl_ or a["do"] not in ("search", "episode-search")], snooze=sn,
                           overlay={"instance": n, "item": r.get("item"), "title": tname, "year": r.get("year")}
                           if r.get("item") is not None and not r.get("gone_at") else None)
                 it_["steps"] = steps
@@ -14515,7 +14516,8 @@ class Service:
             acts += sweep_allow_target(lib, app, item, int(sn) if sn.isdigit() else "", title, holds[k], False,
                                        self.libs())
         why = held_words(holds[hit[0]][0][1] or arrtool.SWEEP_GUARD_WORDS.get(holds[hit[0]][0][0], "a guard holds it"))
-        return LANG_MARKED_HELD.format(why=sentence(why).rstrip(".") + ".", how=LANG_MARKED_ALLOW if acts else LANG_MARKED_CHECK), False, acts
+        return LANG_MARKED_HELD.format(why=why.rstrip(".") + ".",
+                                       how=LANG_MARKED_ALLOW if acts else LANG_MARKED_CHECK), False, acts
 
     def search_holds(self):
         """{sweep key: [[guard, words], ...]}: what the upgrade search's guards held in its last plan

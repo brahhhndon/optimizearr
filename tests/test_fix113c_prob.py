@@ -313,6 +313,7 @@ class LoopRows(B1.Base):
         _s, r = self.rows(bad, queue=[{"instance": "radarr", "key": "7", "grabs": 23, "imported": 0, "hint": "Look first."}])
         h = text(S.render_fix(r, area="loops"))
         self.assertIn("23 grabs in the last days, none imported", h)
+        self.assertEqual([a["do"] for a in r[0]["acts"]], ["releases"])
         self.assertNotIn("rowpri", S.render_fix(r, area="loops").split("none imported")[1].split("</li>")[0])
         _s, r = self.rows(bad, queue=[{"instance": "radarr", "key": "8", "grabs": 23, "imported": 0}])
         self.assertNotIn("none imported", S.render_fix(r, area="loops"))                    # another title's
@@ -322,7 +323,9 @@ class LoopRows(B1.Base):
         self.assertTrue(self.rows(it)[1][0].get("filed"))
         held = self.rows(it, holds=("handpicked",))[1][0]
         self.assertFalse(held.get("filed"))
-        self.assertIn("picked by hand", text(S.render_fix([held], area="loops")).lower())
+        h = text(S.render_fix([held], area="loops"))
+        self.assertIn("won't replace it yet: picked by hand", h.replace("&#x27;", "'"))
+        self.assertNotIn("at its normal pace", h)
         self.assertFalse(self.rows(it, on=False)[1][0].get("filed"))
 
 

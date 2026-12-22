@@ -1962,6 +1962,8 @@ def _loop_verdict_line(flags, pick):
         return "Probably fine: the file it replaced scored only from a legacy label"
     if k == "fine":
         return _e(loop_fine_words(pick))
+    if k == "marked" and pick.get("marked_held"):
+        return "Its file has the low score from Let the upgrade search replace…"     # why it stays: the line under it
     if k in LOOP_STANDING_WORDS:
         return _e(loop_standing_words(k, pick))
     if k == "loop":
