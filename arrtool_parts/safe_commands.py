@@ -665,7 +665,7 @@ def rename_preview(cli, app, item, season):
     return rows
 
 
-def act_cross_seed_keep(model, clients, q, instance=None):
+def act_cross_seed_keep(model, clients, q, instance=None, partial=True):
     """why the page's Remove from queue keeps this torrent in its client ("" = it may go): another torrent shares its
     files (same content path, save path + name, one inside the other, another client, hardlinked or symlinked
     files), another library's queue still has it, it is in another qBittorrent than the one the arr's download client
@@ -684,19 +684,22 @@ def act_cross_seed_keep(model, clients, q, instance=None):
     if t is None:
         return f"not found in {snap.get('label') or 'qBittorrent'}, so a cross-seed can't be ruled out"
     # several qBittorrents: only the server the arr's download client points at may lose it
-    why = wrong_client_reason(snap, t, instance, q.get("downloadClient")) or removal_shared_reason(t, snap)
+    why = wrong_client_reason(snap, t, instance, q.get("downloadClient")) or \
+        (removal_shared_reason if partial else shared_payload_reason)(t, snap)
     if why:
         return why
     return other_queue_reason({"queue_owners": queue_id_owners(model, clients)}, t.get("hash"), instance)
 
 
-def queue_remove_keep(model, clients, q, instance=None):
+def queue_remove_keep(model, clients, q, instance=None, partial=True):
     """Remove…'s choice for one queued download (cmd_act's queue-remove, and Undo this search run… the same way):
     (torrent, keep, from_client). A Usenet download (anything not known to be a torrent) only leaves the arr's queue,
     never its client; a torrent leaves its client with its files unless act_cross_seed_keep keeps it there (a
-    cross-seed, shared files, another library's queue, another qBittorrent, a client that can't be read). Reads only"""
+    cross-seed, shared files, another library's queue, another qBittorrent, a client that can't be read). partial=False:
+    an unfinished torrent with only its .!qB file on disk stays too (the owner's yes of 2026-12-22 names Remove… and
+    queue cleaning, not the Undo). Reads only"""
     torrent = (q or {}).get("protocol") == "torrent"
-    keep = act_cross_seed_keep(model, clients, q, instance) if torrent else ""
+    keep = act_cross_seed_keep(model, clients, q, instance, partial=partial) if torrent else ""
     return torrent, keep, bool(torrent and not keep)
 
 

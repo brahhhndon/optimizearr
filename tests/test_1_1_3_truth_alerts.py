@@ -125,6 +125,7 @@ class FleetReport(FG.Fleet):
             rc, out, _ = self.run_down(err)
             self.assertEqual(rc, 0, out)
             self.assertNotIn("LOOK AGAIN", out)
+            self.assertEqual(S.fleet_open_count(out.splitlines()[-1]), 0)      # so an open alert can still clear
 
     def test_errors_of_a_library_that_was_down_are_not_new_when_it_is_back(self):
         self.radarr.health = [FG.DL_DOWN]

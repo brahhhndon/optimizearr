@@ -2016,7 +2016,7 @@ def cmd_fleet(model, args):
     print(f"\nFLEET: {cnt['danger']} danger, {cnt['warn']} warning(s), {cnt['health_error']} health error(s) on "
           f"{len(out['instances'])} instance(s), {len(new)} new" + (f": {new[0].split('|', 1)[0]} "
                                                                    f"{new[0].split('|')[1]}" if new else "")
-          + (f"; {len(out['unreachable'])} not reachable" if out["unreachable"] else ""))
+          + (f"; {len(out['unreachable_since'])} not reachable" if out["unreachable_since"] else ""))
     return 1 if new else 0
 
 

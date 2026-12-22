@@ -1476,6 +1476,7 @@ def file_marker_checks(model, name, cli, app, live, R, parts="abcdef"):
                               have is not None and norm(dict(have, **probe)) == norm(have)))
         bad = [p.get("name") for p in live.get("profiles") or []
                if any(fi.get("score") for fi in p.get("formatItems") or [])
+               and not left_out_4k(model.inst(name), p)       # plan and Apply leave it alone, so this does too
                and next((fi.get("score") for fi in p.get("formatItems") or [] if fi.get("name") == FILE_MARKER_CF),
                         None) != 0]
         out["checks"].append((f"'{FILE_MARKER_CF}' scores 0 in every scored profile" +

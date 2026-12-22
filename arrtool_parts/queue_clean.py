@@ -2114,7 +2114,7 @@ def cmd_undo_search_run(model, args):
     rows = []
     for n, (cli, app, tied) in plans.items():
         for t in tied:
-            torrent, keep, from_client = queue_remove_keep(model, clients, t["queue"][0], n)
+            torrent, keep, from_client = queue_remove_keep(model, clients, t["queue"][0], n, partial=False)
             rows.append((n, cli, app, t, search_undo_preview_row(n, app, t, torrent, keep, from_client)))
     if ids is None:
         res["remove"] = [r[4] for r in rows[:SEARCH_UNDO_MAX]]
@@ -2144,7 +2144,7 @@ def cmd_undo_search_run(model, args):
         if not q or str(q.get("downloadId") or "").lower() != t["downloadId"]:
             skipped.append({"id": i, "why": "no longer in the queue"})
             continue
-        torrent, keep, from_client = queue_remove_keep(model, clients, q, n)        # again, right before the send
+        torrent, keep, from_client = queue_remove_keep(model, clients, q, n, partial=False)        # again, right before the send
         if ("files" if from_client else "queue") != i.rsplit("|", 1)[1]:
             skipped.append({"id": i, "why": "what happens to its files changed since the confirm: look again"})
             continue

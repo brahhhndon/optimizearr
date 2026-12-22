@@ -74,7 +74,8 @@ class Words(unittest.TestCase):
         src = read("service_parts", "02_service.py")
         self.assertIn('kind_ = loop_kind(r.get("flags"), loop_chain_pick(r))', src)
         self.assertNotIn('" (More): the copy you have stops being replaced."', src)
-        self.assertIn("a back-and-forth loop: a plain search would grab the same copies again", src)
+        self.assertIn("a back-and-forth loop: a plain search would grab the same copies again",
+                      read("service_parts", "06_status_fix.py"))          # 1.1.3: fix_row_refuses says it
         self.assertEqual(S.LOOP_STEP_ORDER[:2], ("Search", "Interactive Search"))
 
 

@@ -6426,6 +6426,7 @@ class Service:
             self.resolve("apply from the page failed", "the next Apply made its changes")
         else:
             self.resolve("apply from the page failed", "the next Apply passed")
+        if came not in (None, "write"):         # the changes are in, whatever the check after them said
             if apply_part1(res):
                 # 1.1.3 (U3-02): part 2's plan runs by itself (it only reads). Its Apply is the owner's press, always
                 self.queue_plan()
@@ -7198,7 +7199,8 @@ class Service:
             fail = fails.get((lib, item))
             flying = ("title", lib, item, False) in (getattr(self, "_lookup_flying", None) or {})
         reads = hit[1].get("reads") if hit and isinstance(hit[1], dict) else None
-        took = max([v for v in reads.values() if isinstance(v, (int, float))], default=0) \
+        # "wait" is another lookup's time in the one slot, not this title's
+        took = max([v for k, v in reads.items() if k != "wait" and isinstance(v, (int, float))], default=0) \
             if isinstance(reads, dict) else 0
         if took < TITLE_SLOW_SECS or now - hit[0] > TITLE_STALE_MAX:
             return None
@@ -13354,7 +13356,8 @@ class Service:
                           f"more space upgrades used in 7 days: {arrtool.fmt_bytes_signed(-sum(wsaved))}")
             links.insert(1, "/upgrades")
         sa, rq, us = self.report("subs") or {}, self.report("requests") or {}, self.report("usenet") or {}
-        nosub = sum(max(0, _int(x.get("files")) - _int(x.get("side_unchecked"))) for v in (sa.get("instances") or {}).values() if isinstance(v, dict)
+        nosub = sum(max(0, _int(x.get("files")) - subs_unchecked(v, x))
+                    for v in (sa.get("instances") or {}).values() if isinstance(v, dict)
                     for x in v.get("missing") or [] if isinstance(x, dict)) if isinstance(sa.get("instances"), dict) else 0
         if sa:
             robots.append(f"files with no subtitle in your language: {nosub}")
@@ -14747,8 +14750,7 @@ class Service:
                                 (f"/movies/{r.get('id')}" if movie else f"/series/{r.get('id')}")])
                 # 1.1.3 (J-01): "no subtitle" is said, and counted, only when the files beside the video were looked at
                 # (by Bazarr or on the disk). A report from before then with no Bazarr hadn't looked
-                un = _int(r.get("side_unchecked")) if "side_unchecked" in r else \
-                    0 if v.get("bazarr") else max(1, _int(r.get("files")))
+                un = subs_unchecked(v, r)
                 blind = un >= max(1, _int(r.get("files")))
                 it = add("subs", n, f"{r.get('id')}", name,
                     (orig + "; " if orig else "") + f"audio {audio_w}{files}; subtitles in the file: "
@@ -16368,7 +16370,7 @@ class Service:
         """1.1.3 (U3-02): between the first Apply's two parts: {"part2": True, "planning", "ready"} until part 2 is
         applied, else None"""
         v = self.jobs.get("verify") or {}
-        ap = self.apply_result or {}
+        ap = dict(self.apply_result or {}, verify_job=v)
         if setup_waiting(v.get("summary")) != "part2" and not (apply_part1(ap) and apply_outcome(ap) in ("ok",
                                                                                                          "waiting")):
             return None

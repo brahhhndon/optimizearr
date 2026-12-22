@@ -16,6 +16,96 @@ minor, and 2.0.0 is kept for a major update.
   format match by its exact inputs (docs/screenshots/make.py), so a process builds it in a fraction of the time after
   the first, with the same scores; the tests check the same things.
 
+**New setups**
+
+- The first Apply says "Part 1 of 2 done" instead of failing, and the plan for part 2 runs by itself. You still press
+  Apply.
+- Staged changes plan and apply with keys saved on the page. Before, they stopped with "no key".
+- Only Radarr or only Sonarr? Remove… now takes the other one out, and a missing key says which library it is for.
+- The setup wizard reads each library's profiles on its own, so one missing key no longer hides the rest.
+- Setup no longer reopens because a parity check or the mover is running.
+- An Apply that worked is no longer called failed when only the config check after it couldn't reach an app.
+
+**Scoring and profiles**
+
+- A 4K quality profile in a Managed library is left alone unless you tick it: Managed's ranks are for 1080p and refuse
+  HDR and Dolby Vision. The plan says why it was left out, and warns when you tick one. A 4K profile an earlier
+  version already scored keeps its scores; the plan and the config check say how to take HDR again.
+- Settings → Libraries, its confirm and the setup wizard say when a profile you didn't tick is still scored, and what
+  Apply sets in it.
+- A format of yours that cancels the x265 ranks (TRaSH's `x265 (HD)` at -10,000) is now recommended at 0. The plan
+  marks it, and the config check passes with a warning while it stays.
+- The plan and Changes name each of your formats a first Apply replaces, rewrites or deletes. "Delete formats this
+  tool didn't build" now says it only covers formats the tool has no use for. When Apply is held for a scored delete,
+  the page names both ways on.
+- Ladder, Ranks, Preferences and Titles by style show a Managed (anime) or Managed (4K) library's formats and scores
+  instead of asking you to make one Managed.
+- Places on the Ladder are named by where the score lands, so "just above x264 Tier 3" no longer sits under it.
+
+**Fewer false warnings**
+
+- To fix: lists that are true but need nothing from you are labeled "Good to know, not counted". No number counts
+  them, and their buttons stay.
+- Replaced with worse: a title whose file is gone, or was scored too early, stops being listed as a problem after the
+  next audit.
+- Apps check alert: "fixed" is sent only when nothing is left, new problems are sent while an old one is open, and a
+  library still down after a second look is named.
+- Upgrades in 7 days counts every upgrade of the week.
+- Storage: a check put off by a parity check keeps the last lists and says the folders were not checked.
+- Subtitles: a subtitle file beside the video counts, with or without a Bazarr.
+- Media server check: files that are still on disk but in no Radarr or Sonarr have their own list on Storage ideas.
+  Only paths whose file is gone are called old names.
+- Import check: no more false language warnings for commentary tracks, a release that names its language, a subtitle
+  file beside the video, or a mistyped `cpe`. It reads which track plays first, or says it wasn't checked.
+- Upgrade search: shows how many titles wait per kind and which are next. Searches already made are no longer called
+  queued.
+
+**Buttons and confirms**
+
+- **To fix's bar says which ticked rows a button takes.** A button none of the ticked rows can use is off and says
+  why. One that only some can use says "2 of the 5 ticked". With script off, the bar prints how many rows each button
+  takes.
+- **A refused bulk press names the rows and why.** This replaces "Nothing here this button can act on" and "tick at
+  least one title first". The Fix the label… and Set to 1080p… confirms list the reasons too.
+- **Files already marked for replacement say so** on Audio language, and say they are waiting for the upgrade search.
+- **Queue's Remove… confirm says what will really happen.** A torrent that must stay (cross-seeded, or can't be
+  checked) gets an amber confirm with the reason, and stays.
+- **Remove… and queue cleaning can delete an unfinished single-file torrent** and its partial (.!qB) file, after the
+  same checks as a finished one.
+- **Leaving Soon rules for a library you no longer have** can be taken out on Settings.
+- **The Undo of an Apps fix says what the undo does.**
+- **A hidden or filtered row leaves the screen on phones and tablets.**
+
+**Speed**
+
+- **Plan and Apply are quicker on a big library**: the check for files a plan would demote prepares each library's
+  formats once. In a test with 10,000 files a library it took about a quarter of the time, with the same lists.
+- **The next queued job starts a second after the one before it**, not up to 20 seconds later, and a button starts its
+  job at once. The config check after an Apply shows its own run time.
+- **What if no longer slows the other pages**: it runs on its own, one at a time. If one is still running after 30
+  seconds, the page says so and keeps what you typed.
+- **A confirm pressed twice** opens the first press's result page instead of an error. Nothing runs twice.
+- **Storage's Space hogs** shows at most 500 rows a page with Per page on all. The page numbers go through the rest,
+  and the CSV has every row.
+- **A move on the Ladder is one staged change**: Unstage puts back every rank it shifted (it used to put back one of
+  the two and leave a tie).
+- **Every open tab follows what you stage or unstage.** An arrow pressed on an old Ladder page is refused with a
+  request to reload, instead of moving the rank two places.
+- With every staged change taken back, the menu and the Ladder no longer count the old plan's changes.
+
+**Long series, saving and CI**
+
+- **A long series shows every season's files.** The title page kept only the 400 oldest files, so the newest seasons
+  looked empty. It now reads up to 3,000, newest first, and much faster.
+- **A slow title page shows its last read at once**, with its age, and reads again behind it. The slow-page log line
+  names the app read that was slow.
+- **Replace file… searches only the episode it deleted**, not the whole season, when the file holds one episode. The
+  confirm says when a title isn't monitored, so nothing looks for it later.
+- **"Can't save its own state" goes away once the disk is fine again**, and an old failed save is no longer blamed for
+  a new problem.
+- **For contributors:** main skips the test shards when the pull request already passed on exactly the same files, and
+  lint runs before the tests. A release check compares the published Unraid template with this repo's.
+
 ## Version 1.1.2 (2026-12-21)
 
 Fewer clicks and clearer pages, from a month of live use. The Ladder is now the one place to change ranks, scores

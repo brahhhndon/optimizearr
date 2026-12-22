@@ -621,9 +621,9 @@ class CallSites(unittest.TestCase):
         T.write_snapshot(self.model, "snapshot-grabs.json.gz", {"radarr": {"app": "radarr", "grabs": [
             {"title": "Grab.2024.1080p.WEB-DL.H.264-NTb.mkv", "group": "NTb", "date": "2026-12-01T10:00:00Z"}]}})
         _, names = self.filenames(lambda: T.what_if(self.model, [("NTb", "t3")]))
-        self.assertEqual(names.count("NTb Film (2020).mkv"), 2)              # old and new data
-        self.assertEqual(names.count(self.old["name"] + ".mkv"), 2)
-        self.assertEqual(names.count(None), 2)                               # the grab, both sides
+        self.assertEqual(names.count("NTb Film (2020).mkv"), 1)              # read once for both sides (1.1.3)
+        self.assertEqual(names.count(self.old["name"] + ".mkv"), 1)
+        self.assertEqual(names.count(None), 1)                               # the grab
 
     def test_explain_scores_a_title_as_a_release(self):
         mem = T.MemArr("radarr", [], [], [])

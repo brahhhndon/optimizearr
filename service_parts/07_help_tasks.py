@@ -3741,7 +3741,8 @@ def render_safety(guards, sw):
                 rows += (f"<tr><td>{_e(k if k == 'indexers' else short)}</td><td>{guard_pill('wait')}</td>"
                          f"<td class=mut>{_e(SWEEP_WAITS_WHEN.get(k, 'it says no'))}</td>"
                          f"<td>{_e(text)}</td><td></td></tr>")
-        on_ = own[0][2] if own else sweep_reason_words("waiting", sw.get("reason"))[0]
+        unset = sweep_wait_unset(sw.get("reason"))      # not set up or not readable: its row above says so
+        on_ = own[0][2] if own else f"the {GUARD_WAIT_NAMES[unset]} check" if unset else "a safety check"
         rows += (f"<tr><td colspan=5 class=warn>upgrade search waiting on {_e(on_)} since "
                  f"{when_text(sw['waiting_since'])}</td></tr>")
     at = next((str(g.get("checked")) for g in guards if isinstance(g, dict) and g.get("checked")), "")

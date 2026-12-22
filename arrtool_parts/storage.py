@@ -185,7 +185,8 @@ def _profile_resolutions(p):
     """the resolutions a quality profile allows, from the arr's own record (its items) or the Apps check's row (its
     "allowed" list) -> set; empty when none can be read"""
     if isinstance(p.get("allowed"), list):
-        names = [q for a in p["allowed"] if isinstance(a, (list, tuple)) and len(a) == 2 for q in (a[1] or [a[0]])]
+        names = [q for a in p["allowed"] if isinstance(a, (list, tuple)) and len(a) == 2 
+                 for q in (a[1] if isinstance(a[1], (list, tuple)) and a[1] else [a[0]])]
         return {quality_res(q) for q in names} - {0}
     out = set()
     for it in p.get("items") or []:

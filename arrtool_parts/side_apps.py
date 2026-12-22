@@ -841,6 +841,8 @@ def side_sub_reader(model):
                 tags = root.split(".")[1:]
             else:
                 continue
+            if {"forced", "foreign"} & set(tags):
+                continue            # only signs and foreign lines: not a subtitle for the whole film
             out |= set([t for t in tags if t and t not in SIDE_SUB_FLAGS and not t.isdigit()][-1:])
         return out
     return langs

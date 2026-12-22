@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -189,6 +190,18 @@ class UnfinishedSingleFile(DC._Folders):
         s = self.snap()
         self.assertIn("aren't readable here", T.shared_payload_reason(self.torrents["p1"], s))   # category change
         self.assertFalse(T.qbit_files_ok(self.torrents["p1"], s)[0])                             # Remove with files
+
+    def test_undo_this_search_run_still_keeps_it(self):
+        """the owner's yes named Remove… and queue cleaning only"""
+        self.part()
+        q = {"protocol": "torrent", "downloadId": "P1", "downloadClient": "qBittorrent"}
+        with mock.patch.object(T, "qbit_snapshot", lambda *a, **k: self.snap()), \
+                mock.patch.object(T, "wrong_client_reason", lambda *a, **k: ""), \
+                mock.patch.object(T, "queue_id_owners", lambda *a: {}):
+            self.assertEqual(T.queue_remove_keep(None, {}, q, "I"), (True, "", True))
+            torrent, keep, go = T.queue_remove_keep(None, {}, q, "I", partial=False)
+        self.assertTrue(torrent and keep)
+        self.assertFalse(go)
 
     def test_shared_files_stay(self):
         fp = self.part()

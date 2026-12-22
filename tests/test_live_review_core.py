@@ -68,6 +68,12 @@ class OneSearchState(unittest.TestCase):
         self.assertIn("upgrade search waiting on radarr-kids&#x27;s indexers since", table)
         self.assertNotIn("indexers un ", table)
 
+    def test_a_check_not_set_up_is_named_once(self):
+        h = S.render_safety([], {"waiting_on": True, "waiting_since": "2026-12-20T10:00:00", "reason":
+                                 "mover: cannot check the mover (no path set): connection.mover_pid is not set"})
+        self.assertIn("upgrade search waiting on the mover check since", h)
+        self.assertNotIn("waiting on waiting", h)
+
     def test_never_searching_while_a_check_says_wait(self):
         s = st(sweep={"enabled": True, "state": "running", "reason": ""}, guards=[PARITY],
                sweep_day={"searches": 49})

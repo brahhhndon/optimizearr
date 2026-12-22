@@ -1482,10 +1482,30 @@ def setup_waiting_said(summary):
     return f"{PART1_DONE}. {PART1_NEXT}" if w == "part2" else NOT_APPLIED_YET if w else ""
 
 
-def apply_part1(ap):
-    """this Apply wrote part 1 of 2 only (the file marker): part 2 is a plan and an Apply of its own"""
+def subs_unchecked(v, r):
+    """how many files of one Subtitles row weren't checked for a subtitle file beside the video, for To fix and the
+    weekly report. v: its library's block. A report from before 1.1.3 with no Bazarr hadn't looked at any"""
+    return _int(r.get("side_unchecked")) if "side_unchecked" in r else \
+        0 if v.get("bazarr") else max(1, _int(r.get("files")))
+
+
+def apply_wait_over(ap):
+    """an Apply that left something waiting (part 1 of 2, or a library not applied yet) waits no more: the config was
+    rolled back after it, or a later config check passed (part 2 was applied with the printed command). A part 1 whose
+    own check passed (a library set up long ago) says nothing by passing again"""
     ap = ap if isinstance(ap, dict) else {}
-    return ap.get("rc") == 0 and str(ap.get("summary") or "").startswith("APPLY OK (part 1 of 2")
+    if isinstance(ap.get("rolled_back"), dict):
+        return True
+    vj = ap.get("verify_job") if isinstance(ap.get("verify_job"), dict) else {}
+    passed, at = local_dt(vj.get("passed")), local_dt(ap.get("at"))
+    return ap.get("verify_rc") not in (0, None) and passed is not None and at is not None and passed > at
+
+
+def apply_part1(ap):
+    """this Apply wrote part 1 of 2 only (the file marker): part 2 is a plan and an Apply of its own. Not once
+    apply_wait_over"""
+    ap = ap if isinstance(ap, dict) else {}
+    return not apply_wait_over(ap) and ap.get("rc") == 0 and str(ap.get("summary") or "").startswith("APPLY OK (part 1 of 2")
 
 
 def apply_outcome(ap):
@@ -1501,7 +1521,7 @@ def apply_outcome(ap):
     if ap.get("verify_rc") in (0, None):
         return "ok"
     if setup_waiting(ap.get("verify_summary")):
-        return "waiting"
+        return "ok" if apply_wait_over(ap) else "waiting"
     return "down" if ap.get("verify_down") else "check"
 
 

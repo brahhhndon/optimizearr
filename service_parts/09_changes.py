@@ -300,7 +300,7 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
                 "<p class=sc-quiet>To put an app back as it was, <a href='/backups'>Undo an apply</a> has Restore…</p>"
                 + apply_undo_line(ap, libs) + "</div>" + (f"<details><summary>What Apply printed, line by line (last 60)</summary><pre>"
                             f"{_e(chr(10).join(run))}</pre></details>" if run else "") + earlier_apply_fold(earlier))
-    if apply_outcome(ap) in ("ok", "waiting") and (apply_part1(ap) or setup_waiting(ap.get("verify_summary"))):
+    if apply_outcome(ap) == "waiting" or apply_outcome(ap) == "ok" and apply_part1(ap):
         return apply_part1_html(ap, libs)
     ok = ap.get("rc") == 0 and ap.get("verify_rc") in (0, None) and not ap.get("promote_error")
     # the writes landed and a check after them found something: amber "applied, check found…", not red "failed"
@@ -314,7 +314,9 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
     down = [str(x) for x in ap.get("verify_down") or [] if isinstance(x, str)] if written else []
     # failed: the plain words after the red word (not "failed Apply failed: …"); the exact line is in the fold below
     fw = None if ok or landed or written else apply_failed_words(ap)
-    said = fw[2] + "." if fw else re.sub(r"^Apply failed:\s*", "", apply_words(ap.get("summary")), flags=re.I)
+    # part 1 of 2, or one library of two, and nothing waits any more (apply_wait_over): never "press Apply" again
+    was_waiting = written and bool(setup_waiting(ap.get("verify_summary")))
+    said = fw[2] + "." if fw else "Its changes were made and read back." if was_waiting else re.sub(r"^Apply failed:\s*", "", apply_words(ap.get("summary")), flags=re.I)
     # B18: each state a pill (its word, never color alone), then whole sentences: never "change.; the config
     # check" run on after a sentence that has already ended
     def stop(t):
@@ -337,7 +339,7 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
         facts.append(f"The config check <span class='pill p-ok'>passed</span> when it ran again {_when(vj['passed'])}.")
     elif down:
         facts.append(f"<span class='pill p-warn'>check not finished</span> {html.escape(applied_down_words(down), quote=False)}.")
-    elif ap.get("verify_rc") is not None:
+    elif ap.get("verify_rc") is not None and not was_waiting:
         why = verify_why(ap.get("verify_summary")) if ap["verify_rc"] != 0 else ""
         facts.append(f"The config check <span class='pill {'p-ok' if ap['verify_rc'] == 0 else 'p-bad'}'>"
                      f"{'passed' if ap['verify_rc'] == 0 else 'failed'}</span>"
@@ -350,13 +352,13 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
     # read next, the Undo line, the button
     rest = ""
     rb = ap.get("rolled_back") if isinstance(ap.get("rolled_back"), dict) else None
-    if ok and rb:
+    if (ok or was_waiting) and rb:
         # the config was rolled back after this Apply, so "live and checked" no longer holds
         rest += (f"<div class=sc-warn><p>The config changed after this Apply (rolled back to {_e(rb.get('name'))} "
                  f"{_when(rb.get('at'))}).</p><p>Run plan to see where Radarr and Sonarr and the config differ.</p></div>")
     undo = ("<p class=sc-quiet>To put an app back as it was, <a href='/backups'>Undo an apply</a> has Restore…</p>"
             + apply_undo_line(ap, libs))
-    if written and not rechecked:
+    if written and not rechecked and not was_waiting:
         if down:
             app_ = " and ".join(dict.fromkeys(arr_word(n) for n in down))
             rest += (f"<div class=sc-warn><p>The changes are in {_e(app_)}. The upgrade search waits until the "
@@ -521,7 +523,7 @@ def plan_freshness(cs, pl):
         return "stale", "", chk[1]
     if plan_applied(cs, pl):
         ap_ = (cs or {}).get("apply") or {}
-        if apply_part1(ap_) or setup_waiting(ap_.get("verify_summary")):
+        if apply_part1(ap_) or apply_outcome(ap_) == "waiting":
             return ("applied", "Applied:", (f"{PART1_DONE}. {PART1_NEXT}" if apply_part1(ap_) else
                                             setup_waiting_said(ap_.get("verify_summary"))) + " Run plan to go on.")
         vrc = ((cs or {}).get("apply") or {}).get("verify_rc")
@@ -4064,7 +4066,7 @@ def fix_export_rows(items, tab=None, area=None):
         t = FIX_TAB_OF.get(it.get("area"), "suggestions")
         if area and it.get("area") != area:
             continue
-        if tab == FIX_NEW_TAB and not (it.get("new") and not it.get("resolved")):
+        if tab == FIX_NEW_TAB and (not it.get("new") or it.get("resolved") or fix_row_fact(it)):
             continue
         if tab and tab != FIX_NEW_TAB and t != tab:
             continue

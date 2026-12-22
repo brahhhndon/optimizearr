@@ -2,6 +2,7 @@
 Radarr on 127.0.0.1 (an in-memory one behind HTTP) and real arrtool processes started by a real Service.
 Run: PYTHONPATH=tests python3 -m unittest test_new_user -v"""
 import copy
+import datetime
 import json
 import os
 import shutil
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -217,6 +219,31 @@ class TwoParts(NewUser):
         self.radarr.mem.cfs = []
         self.svc.run_job("verify")
         self.assertIn("verify failed", self.svc.problems)
+
+    def test_part_two_applied_elsewhere_or_a_rollback_ends_the_wait(self):
+        ap = self.part_one()
+        later = S.iso(S.local_dt(ap["at"]) + datetime.timedelta(hours=1))
+        self.svc.jobs["verify"] = {"rc": 0, "summary": "VERIFY PASSED", "last": later, "passed": later}
+        self.assertIsNone(self.svc.apply_waiting())
+        html = S.render_changes(self.svc.changes_status(), {})
+        self.assertNotIn("art 1 of 2 done", html)
+        self.assertNotIn("p-bad", S.render_apply_state(self.svc.changes_status()["apply"]))
+        self.assertIn("when it ran again", S.render_apply_state(self.svc.changes_status()["apply"]))
+        rb = dict(ap, rolled_back={"name": "a.json", "at": later})
+        self.assertFalse(S.apply_part1(rb))
+        h = S.render_apply_state(rb)
+        self.assertIn("The config changed after this Apply", h)
+        self.assertNotIn("art 1 of 2 done", h)
+        # a library set up long ago: part 1's own check passed, so a later pass says nothing about part 2
+        self.assertTrue(S.apply_part1(dict(ap, verify_rc=0, verify_job={"passed": later})))
+
+    def test_part_two_is_planned_when_another_app_is_down_at_the_check(self):
+        self.plan()
+        with mock.patch.object(S, "verify_unreachable_only", lambda *a: ["sonarr"]), \
+                mock.patch.object(S, "setup_waiting", lambda *a: ""):
+            ap = self.apply()
+            self.assertEqual(S.apply_outcome(ap), "down")
+        self.assertIn("plan", self.svc.queue)
 
     def test_a_real_failure_between_the_parts_is_red(self):
         self.part_one()

@@ -88,6 +88,12 @@ class Disk(unittest.TestCase):
         self.assertIsNone(look({}, {"movieId": 1, "path": "/data/usenet/complete/F.mkv"}))
         self.assertEqual(look({}, {"movieId": 1, "path": "/data/m/Two/A.mkv"}), set())
 
+    def test_a_forced_only_file_is_no_subtitle_for_the_whole_film(self):
+        self.put("tv/Harbor/S01E01.mkv", "tv/Harbor/S01E01.en.forced.srt", "tv/Harbor/S01E02.mkv",
+                 "tv/Harbor/S01E02.en.forced.srt", "tv/Harbor/S01E02.en.srt")
+        r = self.run_sonarr(2, storage={"path_map": {"/data": self.tmp}})
+        self.assertEqual([x["file_rows"][0]["file_id"] for x in r["missing"]], [51])
+
     def test_the_low_score_button_sees_them_too(self):
         self.put("m/A.mkv", "m/A.en.srt")
         m = model(self.tmp, storage={"path_map": {"/data": self.tmp}})
@@ -140,6 +146,11 @@ class Page(C.ServiceBase):
             self.assertIn("subtitle files beside the video were not checked", it["detail"])
             self.assertIn("look in its folder first", it["fix"])
             self.assertEqual(svc.fix_counts().get("subs", 0), 0)
+
+    def test_the_weekly_report_and_to_fix_ask_the_same(self):
+        self.assertEqual(S.subs_unchecked({}, {"files": 4}), 4)                       # a 1.1.2 report, no Bazarr
+        self.assertEqual(S.subs_unchecked({"bazarr": "bazarr"}, {"files": 4}), 0)
+        self.assertEqual(S.subs_unchecked({}, {"files": 4, "side_unchecked": 1}), 1)
 
     def test_checked_and_none_there_counts(self):
         svc, (it,) = self.rows(side_unchecked=0)

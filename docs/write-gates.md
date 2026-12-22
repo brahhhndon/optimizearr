@@ -2018,7 +2018,8 @@ it wrongly.
     formed, a count that doesn't match, or while Report only is on (`REPORT_ONLY_POSTS`), then runs exactly
     `undo-search-run --journal=NAME --apply --understood --only-ids=<ids> --max=<n>`. arrtool refuses the same before
     it reads anything, and Report only too. It ties every download to the run again, then for each listed id still
-    tied, re-reads its queue record and decides its files again with Remove…'s own rule (`queue_remove_keep`:
+    tied, re-reads its queue record and decides its files again with Remove…'s own rule (`queue_remove_keep`, but an
+    unfinished torrent with only its `.!qB` file on disk stays in the client, `partial=False`:
     Usenet → `removeFromClient=false`; a cross-seed, a torrent sharing files, an unreadable client or a torrent
     not found → `removeFromClient=false`); one whose decision changed since the confirm is skipped. A Read only
     library only where `queue_clean.protected_libraries` lists it (`connect(..., queue_clean=True)`).

@@ -300,13 +300,11 @@ class FullDisk(C.ServiceBase):
         self.assertEqual([f for d, _s, fs in os.walk(self.tmp) for f in fs if f == S.STATE_PROBE_NAME], [])
 
     def test_a_file_only_its_own_permissions_block_stays(self):
-        if os.geteuid() == 0:
-            self.skipTest("root writes anything")
         p = os.path.join(self.tmp, "ro.json")
         with open(p, "w") as fh:
             fh.write("{}")
         os.chmod(p, 0o400)
-        self.assertFalse(S.can_save_again(p))
+        self.assertEqual(S.can_save_again(p), os.geteuid() == 0)      # root writes anything
         os.chmod(p, 0o600)
         self.assertTrue(S.can_save_again(p))
         self.assertEqual(_testenv.read(p), "{}")

@@ -93,8 +93,7 @@ class PlanLeaves4kAlone(RV.Base):
         path, _p, _o = self.plan()
         self.run_cmd(T.cmd_apply, planfile=path)                       # the library as the tool leaves it
         base = next(p for p in self.radarr.profiles if p["name"] == "1080p")
-        if not any(fi["name"] == HDR for fi in base["formatItems"]):
-            self.skipTest("the fixture has no HDR block")
+        self.assertIn(HDR, [fi["name"] for fi in base["formatItems"]])
         # an earlier version scored the 4K profile too
         self.add({fi["name"]: fi["score"] for fi in base["formatItems"]})
         before = copy.deepcopy(self.radarr.profiles[-1])
@@ -107,6 +106,12 @@ class PlanLeaves4kAlone(RV.Base):
         rc, out = self.run_cmd(T.cmd_verify)
         self.assertEqual(rc, 0, out)
         self.assertRegex(out, r"warn +radarr: 'Ultra-HD' is a 4K profile that this tool scored before")
+        # a file marker score set there by hand: plan and Apply leave the profile alone, so the check does too
+        for fi in self.radarr.profiles[-1]["formatItems"]:
+            if fi["name"] == T.FILE_MARKER_CF:
+                fi["score"] = 7
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 0, out)
 
     def test_config_review_never_asks_to_score_it(self):
         rows = [{"name": "Ultra-HD", "titles": 500, "scored": False, "uhd": True},
