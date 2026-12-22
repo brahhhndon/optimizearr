@@ -984,7 +984,7 @@ def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_n
     qBittorrent was read and says it is not private, Prowlarr was read and doesn't list its indexer as private, and
     a finished torrent has met the indexer's seed target, no other library's queue still has it (ctx["queue_owners"]
     from queue_id_owners: an HD and a 4K library can grab the same torrent), and its payload is known not to be
-    shared with another torrent (cross-seeds: shared_payload_reason). seed_targets: a callable -> {indexer: (ratio,
+    shared with another torrent (cross-seeds: removal_shared_reason). seed_targets: a callable -> {indexer: (ratio,
     minutes)}. Any torrent client works (qbit_snapshot reads them all). Several qBittorrents: the torrent must be in
     the one the arr's download client (dc_name, the queue record's downloadClient) points at, else it stays
     (wrong_client_reason)."""
@@ -1018,7 +1018,7 @@ def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_n
         if t.get("also_in"):
             return "also in " + ", ".join(snap_label(snap, k) for k in t["also_in"])
         return other_queue_reason(ctx, t.get("hash"), instance)
-    return shared_payload_reason(t, snap) or other_queue_reason(ctx, t.get("hash"), instance)
+    return removal_shared_reason(t, snap) or other_queue_reason(ctx, t.get("hash"), instance)
 
 
 def metadata_only_torrent(t):

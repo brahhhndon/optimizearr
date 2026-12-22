@@ -18,6 +18,7 @@ import arrtool as T  # noqa: E402
 import layout_check as L  # noqa: E402
 import make as M  # noqa: E402
 import service as S  # noqa: E402
+import test_dl_clients as DC  # noqa: E402
 
 
 class HiddenRows(unittest.TestCase):
@@ -155,6 +156,118 @@ class StrayLeavingSoonLibraries(unittest.TestCase):
         t = S.config_refusal_words(errs[0])
         self.assertIn("there is no library called radarr", t)
         self.assertIn("Settings → Rules → Leaving Soon → Libraries", t)
+
+
+class UnfinishedSingleFile(DC._Folders):
+    """P-02 (the owner's yes of 2026-12-22): only the .!qB file is on disk"""
+
+    def part(self, h="p1", rel="movies/Film.mkv", write=True, **kw):
+        d = os.path.join(self.root, "t", os.path.dirname(rel))
+        os.makedirs(d, exist_ok=True)
+        fp = os.path.join(self.root, "t", rel) + ".!qB"
+        if write:
+            with open(fp, "w") as fh:
+                fh.write(h)
+        self.torrents[h] = dict(DC.P2.torrent(h, private=False, progress=0.4, save_path="/data/" + os.path.dirname(rel),
+                                              content_path="/data/" + rel, name=os.path.basename(rel)), **kw)
+        return fp
+
+    def why(self, h="p1", **snap):
+        s = dict(self.snap(), **snap)
+        why = T.removal_shared_reason(self.torrents[h], s)
+        # queue cleaning's own check says the same
+        self.assertEqual(T.torrent_keep_reason("I", self.torrents[h], dict(self.snap(), **snap),
+                                               {"private_indexers": {}, "queue_owners": {}}, dict), why)
+        return why
+
+    def test_alone_it_may_go(self):
+        self.part()
+        self.assertEqual(self.why(), "")
+
+    def test_nothing_else_is_widened(self):
+        self.part()
+        s = self.snap()
+        self.assertIn("aren't readable here", T.shared_payload_reason(self.torrents["p1"], s))   # category change
+        self.assertFalse(T.qbit_files_ok(self.torrents["p1"], s)[0])                             # Remove with files
+
+    def test_shared_files_stay(self):
+        fp = self.part()
+        x = os.path.join(self.root, "t", "xseed")
+        os.makedirs(x)
+        os.link(fp, os.path.join(x, "Film.mkv"))
+        self.torrents["b1"] = dict(DC.P2.torrent("b1", save_path="/data/xseed", content_path="/data/xseed/Film.mkv",
+                                                 name="Film.mkv"))
+        self.assertIn("cross-seeded: hardlinked with", self.why())
+        os.remove(os.path.join(x, "Film.mkv"))
+        del self.torrents["b1"]
+        os.link(fp, os.path.join(self.lib, "elsewhere.mkv"))           # a link no torrent folder shows
+        self.assertIn("second hardlink", self.why())
+
+    def test_a_torrent_with_either_name_keeps_it(self):
+        self.part()
+        for path in ("/data/movies/Film.mkv", "/data/movies/Film.mkv.!qB", "/data/movies"):
+            with self.subTest(path=path):
+                self.torrents["b1"] = dict(DC.P2.torrent("b1", save_path="/data/other", content_path=path, name="x"))
+                self.assertIn("cross-seeded", self.why())
+
+    def test_symlinks_keep_it(self):
+        fp = self.part()
+        x = os.path.join(self.root, "t", "movies", "links")
+        os.makedirs(x)
+        for target in (fp, fp[:-4]):                                    # to the unfinished file, or the name it gets
+            os.symlink(target, os.path.join(x, "l"))
+            self.assertIn("symlinked from", self.why())
+            os.remove(os.path.join(x, "l"))
+        os.rename(fp, os.path.join(self.lib, "real"))
+        os.symlink(os.path.join(self.lib, "real"), fp)                  # the .!qB itself is a link
+        self.assertIn("aren't readable here", self.why())
+        os.remove(fp)
+        self.part(rel="movies/Film.mkv")
+        os.symlink(os.path.join(self.lib, "gone"), fp[:-4])             # the finished name is a broken link
+        self.assertNotEqual(self.why(), "")
+
+    def test_never_in_a_usenet_folder(self):
+        for rel in ("usenet/complete/Film.mkv", "Usenet/incomplete/Film.mkv"):
+            with self.subTest(rel=rel):
+                self.torrents.clear()
+                self.part(rel=rel)
+                self.assertIn("Usenet folder", self.why())
+        self.torrents.clear()
+        self.part(rel="nzb/Film.mkv")
+        self.assertIn("Usenet folder", self.why(usenet_roots=[os.path.join(self.root, "t", "nzb")]))
+        # the Usenet client's path_map is the same mount as the torrents': no folder of its own
+        self.assertEqual(self.why(usenet_roots=[os.path.join(self.root, "t")]), "")
+
+    def test_a_folder_that_is_a_symlink_into_usenet(self):
+        u = os.path.join(self.root, "usenet", "complete")
+        os.makedirs(u)
+        os.makedirs(os.path.join(self.root, "t"), exist_ok=True)
+        os.symlink(u, os.path.join(self.root, "t", "movies"))
+        self.part()
+        self.assertIn("Usenet folder", self.why())
+
+    def test_outside_the_torrent_folders_it_stays(self):
+        self.part(rel="temp/Film.mkv")
+        self.torrents["p1"]["save_path"] = "/data/movies"               # written in a temp folder nobody named
+        self.assertIn("isn't in a known torrent download folder", self.why())
+        self.assertEqual(self.why(torrent_roots=[os.path.join(self.root, "t")]), "")
+
+    def test_not_known_to_be_unfinished_stays(self):
+        for kw in ({"progress": 1}, {"progress": None}, {"client_kind": "deluge"}):
+            with self.subTest(kw=kw):
+                self.part(**kw)
+                s = dict(self.snap(), path_maps={k: {"/data": os.path.join(self.root, "t")}
+                                                 for k in ("qbit", "deluge")})
+                self.assertIn("aren't readable here", T.removal_shared_reason(self.torrents["p1"], s))
+        self.part(write=False)
+        os.remove(os.path.join(self.root, "t", "movies", "Film.mkv.!qB"))
+        self.assertIn("aren't readable here", self.why())
+
+    def test_an_unread_folder_keeps_it(self):
+        self.part()
+        s = self.snap()
+        T._xseed_state(s)["index"] = (None, "/x could not be read")
+        self.assertIn("incomplete", T.removal_shared_reason(self.torrents["p1"], s))
 
 
 if __name__ == "__main__":

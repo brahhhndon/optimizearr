@@ -683,7 +683,7 @@ def act_cross_seed_keep(model, clients, q, instance=None):
     if t is None:
         return f"not found in {snap.get('label') or 'qBittorrent'}, so a cross-seed can't be ruled out"
     # several qBittorrents: only the server the arr's download client points at may lose it
-    why = wrong_client_reason(snap, t, instance, q.get("downloadClient")) or shared_payload_reason(t, snap)
+    why = wrong_client_reason(snap, t, instance, q.get("downloadClient")) or removal_shared_reason(t, snap)
     if why:
         return why
     return other_queue_reason({"queue_owners": queue_id_owners(model, clients)}, t.get("hash"), instance)

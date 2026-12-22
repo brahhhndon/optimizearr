@@ -274,7 +274,7 @@ def qbit_snapshot(model, clients, qb=None, readers=None):
     snap = {"configured": bool(ids), "ok": False, "why": "", "version": None,
             "connection_status": None, "torrents": {}, "arr_clients": dcs, "client": None, "clients": {},
             "label": " + ".join(client_label(i, many) for i in ids) or "qBittorrent", "path_maps": {},
-            "torrent_roots": [], "copies": {}}
+            "torrent_roots": [], "copies": {}, "usenet_roots": usenet_client_dirs(model.c)}
     if many:
         snap["many_qbit"], snap["ids"] = True, list(ids)
     if not snap["configured"]:

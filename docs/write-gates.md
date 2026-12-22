@@ -1875,6 +1875,13 @@ it wrongly.
     Remove Failed is known to be off (`queue_delete_path`): a blocklisted download counts as failed, and Remove Failed
     can be turned back on. A kept torrent (cross-seed, private, below its seed target) is blocklisted only when its
     client's Remove Failed is known to be off.
+  - A single-file torrent qBittorrent is still downloading may have only its unfinished file on disk, named with
+    `.!qB` at the end. Remove… and queue cleaning then check that file (`removal_shared_reason`, 1.1.3, the owner's
+    yes of 2026-12-22) with every check of a finished one: another torrent with either name, hard links, symlinks to
+    either name, two clients, a torrent outside the path_map, an unread folder. It must also be a regular file inside a
+    known torrent folder and outside every Usenet folder, symlinks resolved. A second hard link anywhere keeps it.
+    Then the torrent and its partial file may go, through the same queue DELETE. Only for a qBittorrent torrent known
+    to be unfinished; the category change and the torrent buttons (`qbit_files_ok`) still refuse it.
   - A torrent still fetching its metadata (`metaDL`/`forcedMetaDL` or no metadata, nothing downloaded, no size:
     `metadata_only_torrent`) is not kept for its unknown private flag or for the cross-seed file checks: it has no
     files. Owner-approved 2026-12-21. A private torrent or indexer, an unread Prowlarr, another library's queue or
