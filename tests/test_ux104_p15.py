@@ -196,8 +196,8 @@ class Rows(unittest.TestCase):
         t = text(page)
         self.assertIn("1 of 13 indexers shown", t)
         self.assertIn("1 of 8 indexers shown.", t)
-        self.assertIn("Set the suggested priorities (7)", t)
-        self.assertIn("sets all 7 suggestions, also the ones the filter hides", t)
+        self.assertIn("Set the suggested priorities (4)", t)
+        self.assertIn("sets all 4 suggestions, also the ones the filter hides", t)
         self.assertNotIn("filter hides", text(get(DEMO.port, "/indexers")[1]))
 
 

@@ -973,6 +973,8 @@ def suggested_priority_moves(model):
         if not isinstance(r, dict):
             continue
         sug, pr, nm = r.get("suggest"), r.get("priority"), r.get("indexer")
+        if priority_no_guide(r):                   # a report from before 1.1.3 suggested on these too
+            continue
         if not (_plain_int(sug) and _plain_int(pr) and 1 <= sug <= 50 and sug != pr):
             continue
         if len(ids.get(nm) or []) != 1:            # no id, or two indexers by that name: never a guess

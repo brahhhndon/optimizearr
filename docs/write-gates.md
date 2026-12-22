@@ -864,7 +864,8 @@ everywhere.
   up to 200 ticked rows at `/fix/ignore-bulk`, `days` only `30` or `forever`, never a Broken now row, from each To fix
   section's own bar: only the service's own state; Hidden on the page lists them and Show again brings one back; a
   group row's Hide also stores its titles' ids, from the service's own To fix list, so they stay hidden if the group
-  breaks up, and its Show again brings them back too) and
+  breaks up, and its Show again brings them back too), note that qBittorrent's upload cap is on purpose (the same
+  `/fix/ignore`, an id with the cap in it: Queue then stops mentioning it) and
   queue a `plan`.
 - **Webhooks** (`/api/webhooks/<source>/<secret>`, for Radarr, Sonarr, Tautulli, Seerr, Jellyfin and
   Emby). The secret in the path
