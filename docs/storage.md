@@ -38,8 +38,8 @@ already makes.
 
 - **Space hogs:** every library file, sortable: largest first, most GB per hour of run time, or files not in x265
   yet, by library, with CSV and JSON. The headline says how much of the x264 is in libraries the upgrade search covers
-  (Managed ones), how much is in libraries it doesn't search, and what its searches saved so far, once they saved
-  something. **Rows: Each season** adds up a
+  (Managed ones), how much is in libraries it doesn't search, and what all upgrades saved in 30 days and how much
+  of it came from its own searches, once they saved something. **Rows: Each season** adds up a
   series' files per season and lists a movie as one row (counted as movies, not seasons); a season or title whose
   files have more than one codec shows **mixed**. A text box filters by title, path, library, codec or quality, and the score
   column sorts too. Each row links to its title page and offers **Stage: Efficient (prefer smaller)** where that
@@ -73,10 +73,21 @@ already makes.
   no reading yet named, and the colors (green under 80% used, amber from 80%, red above 90%). The trend and the day
   each disk fills are on [Trends](trends.md#disk-forecast).
 
-The rest of the audit's findings land on **To fix → Storage ideas**: files stored twice, untracked files (each untracked title folder with **Add to** *library*…, the arr's own lookup
-to add it, nothing searched; not on Read only libraries), recent
+The rest of the audit's findings land on **To fix → Storage ideas**: files stored twice, untracked files, recent
 quarantine moves (with Move back…), and, with Tautulli (or Jellyfin's or Emby's watch history) connected, big titles
 nobody has watched in two years (`watch-audit`), with about how many GB each would give back as Efficient.
+
+An untracked file is in a library folder, but in no Radarr or Sonarr. Each row says what the Storage check found:
+
+- **Second copy:** Radarr or Sonarr keeps another file for the same movie or episode, and that file is on the disk. The
+  row names it. Only these count as space to free, and only these get **Quarantine…**.
+- **Not matched:** the title is in Radarr or Sonarr, but no other copy of the file was found. It may be your only copy.
+  Often a special, or an episode numbered another way: use Manual Import.
+- **Not in any app:** no title has that folder, so it may be your only copy. **Add to** *library*… looks it up in the
+  arr and adds it (nothing is searched; not on Read only libraries).
+
+A file the check can't judge is never called a second copy. The files a media server plays that are listed here are not
+listed again under *Played by your media server but in no Radarr or Sonarr*.
 
 ## Files stored twice
 

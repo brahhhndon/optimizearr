@@ -916,7 +916,10 @@ def write_storage(sd, files):
             c["gb"] = round(f["size"] / GB, 1)
     wj(os.path.join(sd, "storage-audit.json"), {"at": at(1, 3), "duplicates": [dup], "fs": {
         "untracked": [{"path": "/data/media/movies/Heat (1995)/Heat.1995.1080p.BluRay.x264-old.mkv",
-                       "gb": 14.2, "instance": "radarr"}],
+                       "gb": 14.2, "instance": "radarr", "why": "second",
+                       "kept": "Heat.1995.1080p.BluRay.x265-SEV.mkv"},
+                      {"path": "/data/media/movies/Night Harbor (1998)/Night.Harbor.1998.576p.DVDRip.mkv",
+                       "gb": 2.1, "instance": "radarr", "why": "no-title"}],
         "not_linked": [{"path": "/data/media/tv/Dark (2017)/Season 03/Dark.S03E0%d.1080p.BluRay.x265-SEV.mkv" % e,
                         "gb": 0.9, "instance": "sonarr", "why_code": "mounts",
                         "why": T.HARDLINK_WHY["mounts"].format(dropped="/downloads", imported="/tv")}
@@ -1250,7 +1253,7 @@ JOB_RESULTS = {      # name: (hours ago, rc, seconds, summary)
     "search-report": (5, 0, 14, "SEARCH REPORT: 768 searches, 119 grabs"),
     "hdr-audit": (26, 0, 88, "HDR AUDIT: no problems"), "group-audit": (26, 0, 140, "GROUP AUDIT: no problems"),
     "scorecard": (5, 0, 31, "SCORECARD: 560 grabs, 4 indexers"), "plex-check": (4, 0, 47, "PLEX CHECK: clean"),
-    "storage-audit": (27, 1, 655, "STORAGE AUDIT: 1 duplicate, 1 untracked folder"),
+    "storage-audit": (27, 1, 655, "STORAGE AUDIT: 1 duplicate, 2 untracked files"),
     "leaving-soon": (8, 0, 21, "LEAVING SOON: 5 in the collection, 1 added"),
     "plex-snapshot": (6, 0, 30, "done"), "watch-audit": (28, 0, 44, "WATCH AUDIT: no ideas"),
     "posters": (14, 0, 25, "done"),
