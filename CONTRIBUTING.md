@@ -185,7 +185,8 @@ python3 docs/screenshots/make.py --shoot docs/screenshots # write the PNGs with 
 
 It uses `$CHROME`, else Chrome or Chromium on the PATH, else the macOS app. A shot in `SHOTS` with steps (scroll
 to a section, type, press a key, drag, rest the pointer) is taken with the page script on, over the layout
-check's DevTools driver (`drive()` in `make.py`); the rest use Chrome's own `--screenshot`. Never put real titles from your own
+check's DevTools driver (`drive()` in `make.py`). A page that moved or went away needs its shot changed too: a test
+fails when a shot's address redirects or a step's element is gone. Never put real titles from your own
 library, host names or IP addresses in a screenshot.
 
 For reviews, two flags make the demo look like a real-sized install (not for the README):
@@ -334,6 +335,15 @@ Bump the version in the PR that should ship it, and head its `CHANGELOG.md` entr
 A push to `main` with a version that isn't published yet tags the image `:vX.Y.Z` and makes the GitHub release.
 A fork kept private builds only `:latest` and the short-sha tag; it publishes versions once public.
 Changes merged without a bump ship in the next version.
+
+**The Unraid template is published by hand.** Unraid installs the copy in the `unraid-templates` repository, not
+`unraid/optimizearr.xml` here. At every release, run:
+
+```bash
+python3 tools/check_unraid_template.py   # only reads; exit 1 and a list when the two differ
+```
+
+When they differ, the maintainer copies `unraid/optimizearr.xml` over that repository's `templates/optimizearr.xml`.
 
 ## Security problems
 
