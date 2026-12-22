@@ -5,6 +5,10 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- The version is 1.1.2 (arrtool, cfcache, the Helm chart, the Kubernetes image, the install docs and the Profilarr
+  export). This heading gets its date when 1.1.2 is published.
+- A tabbed page's heading no longer draws the hub before the tab ("Upgrades ›"): the tab bar under it already shows
+  both. A screen reader still reads it.
 - **Undo this search run…** (new write, the owner's approval of 2026-12-21): on Undo, an upgrade search run whose
   downloads are still in the queue offers to take them out. A dry run matches the run's searches to Radarr/Sonarr's
   grab history and queue and lists each download on a red confirm (what happens to its files, at most 25), with what
