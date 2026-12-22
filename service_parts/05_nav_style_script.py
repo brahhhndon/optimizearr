@@ -3576,6 +3576,7 @@ SUMMARY_PREFIXES = (
     (re.compile(r"SAFETY STOP(?: \([^)]*\))?:\s*"), "Stopped itself, nothing removed: "),
     (re.compile(r"QUEUE CLEAN \(the page's (\d+)\): (\d+) removed, (\d+) skipped, (\d+) failed"),
      _queue_clean_page_words),
+    (re.compile(r"APPLY OK \(part 1 of 2\b.*", re.S), f"{PART1_DONE}. {PART1_NEXT}"),
     (re.compile(r"APPLY OK\b.*", re.S), "Applied: every change is in place and nothing is left to apply."),
     (re.compile(r"POST-APPLY CHECKS FAILED:?\s*"), "After Apply, a check failed: "),
     (re.compile(r"INVARIANTS FAIL on the planned state[^:]*:?\s*"),
@@ -3627,9 +3628,13 @@ def summary_text(text, semis=True):
     if mw:
         head = "Config check after Apply failed" if mw.group(1) else "Config check failed"
         t = mw.group(2).strip()
+        if setup_waiting(t):
+            return setup_waiting_said(t)
         if not t.startswith("VERIFY"):
             why = "it stopped on an error (exit %s)" % t[5:] if re.fullmatch(r"exit \d+", t) else summary_text(t)
             return plural_fix(f"{head}: the upgrade search waits. Why: {why}")
+    if setup_waiting(t):
+        return setup_waiting_said(t)
     # arrtool's two verify lines ("VERIFY PASSED - sweep unlocked ...", "VERIFY FAILED - the sweep is locked. Why: ...")
     # are the Config check's result here
     mv = re.match(r"VERIFY (PASSED|FAILED)\b(?:\s*-\s*)?", t)

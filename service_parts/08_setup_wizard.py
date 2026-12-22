@@ -2945,6 +2945,10 @@ def wizard_verify_section(st, state):
         else:
             nxt = f"The upgrade search is off: turn it on in {sched} when you want it."
         return f"<section class=ok id=wiz-verify><h2>Config check passed</h2><p>{nxt}</p></section>", False
+    if setup_waiting(v.get("summary")):
+        return (f"<section class=info id=wiz-verify><h2>The config check waits for Apply</h2>"
+                f"<p>{_e(setup_waiting_said(v['summary']))} The check runs again by itself after Apply. The upgrade "
+                "search waits until it passes.</p></section>", False)
     return ("<section class=warn id=wiz-verify><h2>The config check didn't pass yet</h2><p>That is usual before the "
             "plan is applied: after Apply on Changes it runs again by itself, and every night. The upgrade search "
             "waits until it passes. <a href='/system/logs?job=verify'>Config check log</a></p></section>", False)

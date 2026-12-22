@@ -284,6 +284,14 @@ everywhere.
   (`applied.json` `rollout_held`, the plan fingerprint), and verify **fails** (sweep locked) while live differs from
   it, or when there is no record (round 1 applied by an older build): plan and Apply round 2, whose plan shows every
   change. `drift` exits 1 ("changes pending", rollout round 2 pending): never "done".
+- **A library's first Apply (1.1.3).** Before it, and between its two rounds, a library has none of the ladder's
+  formats, so `verify` can't pass. It then says `VERIFY WAITING - the sweep is locked until setup is applied: <library>
+  (not applied yet | part 1 of 2 applied)` and `drift` says `DRIFT WAITING`; both still exit 1, no `verified.json` is
+  written and the sweep stays locked exactly as after a failure. It is only said for a library that has no rank format
+  and no full Apply or passing verify on record (`library-setup.json` in the state folder), and between the rounds
+  only while live is what round 1 left. A hand edit, a failed marker check (X9), a score that breaks a rank rule or an
+  app that doesn't answer is still `VERIFY FAILED`. After round 1 the page queues the second **plan** by itself (a
+  plan only reads); the second Apply is the owner's button, as every Apply is.
 - **verify X9** (every tiered library with `file_marker` on): a. `File on disk` exists with the exact condition at 0 in
   every scored profile; b. up to 3 stored files list it; c. one listed-group x264 1080p file lists `x264 kept (listed
   group)` (a note if none); d. `/parse` of the synthetic unknown Bluray title, with and without `.mkv`, lists none

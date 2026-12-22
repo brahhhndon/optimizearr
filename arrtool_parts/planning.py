@@ -1365,6 +1365,47 @@ def rollout_words(ops):
     return " (rollout round 1 of 2 pending)" if ro.get("stage") == "P0" else " (rollout round 2 of 2 pending)"
 
 
+# 1.1.3: the libraries that had their first full Apply ({"done": {library: time}}), so a new library's checks can say
+# "part 1 of 2 done" or "not applied yet" instead of a failure, and an established one never can
+SETUP_DONE_FILE = "library-setup.json"
+SETUP_WAITING_WORDS = {"first": "not applied yet", "part2": "part 1 of 2 applied"}
+
+
+def setup_done_libraries(model):
+    d = read_json_quiet(state_path(model, SETUP_DONE_FILE))
+    d = d.get("done") if isinstance(d, dict) else None
+    return d if isinstance(d, dict) else {}
+
+
+def setup_done_mark(model, names):
+    """these libraries carry the whole desired state now (a full Apply, or a passing verify): kept for good"""
+    old = setup_done_libraries(model)
+    new = {n: now().isoformat() for n in names if n not in old}
+    if new:
+        write_json_atomic(state_path(model, SETUP_DONE_FILE), {"done": dict(old, **new)})
+
+
+def setup_waiting(model, name, R, live, ops):
+    """why a Managed library can't match its desired state yet, by design: "first" (nothing applied yet) or "part2"
+    (the file marker's round 1 is applied, round 2 isn't), else None. Fail closed: only a library with no full Apply on
+    record (setup_done_mark) and none of this tool's rank formats (one set up before the record has them); and between
+    the rounds only while live is exactly what round 1's Apply left (rollout_held_changes)"""
+    ro = ops.get("rollout") or {}
+    if name in setup_done_libraries(model) or not (count_ops(ops) or ro.get("held")):
+        return None
+    want = set((R.get("tier_cf") or {}).values()) or set(R.get("cfs") or {})
+    if want & {c.get("name") for c in live.get("cfs") or [] if isinstance(c, dict)}:
+        return None
+    if ro.get("stage") == "P1":
+        return "part2" if not ro.get("update") and rollout_held_changes(model, name, live, R) is None else None
+    return "first"
+
+
+def setup_waiting_line(waiting):
+    """"radarr (part 1 of 2 applied), sonarr (not applied yet)": the service reads it back (setup_waiting_libs)"""
+    return ", ".join(f"{n} ({SETUP_WAITING_WORDS[w]})" for n, w in sorted(waiting.items(), key=lambda x: (x[1] == "first", x[0])))
+
+
 def held_invariant_filter(model, name, R, live, ops, fails):
     """a held round is not the desired state by design (its scores are the old ones, a new library has none yet):
     on it only the failures that the live state does not already have count, plus every failure of the desired

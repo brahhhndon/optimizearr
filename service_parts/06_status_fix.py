@@ -394,6 +394,13 @@ def problem_job(key):
     return job if job in RUN_NOW else None
 
 
+def applied_alert_title(key, msg):
+    """1.1.3 (H-03): the row title of a config check that failed right after an Apply that worked, else "" """
+    t = str(msg or "") if key == "verify failed" else ""
+    return ("Config check not finished" if t.startswith(APPLIED_DOWN_LEAD) else
+            "Applied, but the config check failed" if t.startswith(APPLIED_CHECK_LEAD) else "")
+
+
 def problem_words(key, msg):
     """an open problem's message as ErrorWords (error_words), the same on Status and To fix
     (Broken now): a failed config check as verify_reason's words; a job's error with its app's links; a bug says so"""
@@ -407,8 +414,15 @@ def problem_words(key, msg):
             # the row is headed "Apps check failed": its count in words, the FLEET line itself as the exact error
             said = re.sub(r"^Apps check: ", "", fleet_alert_words(text))
             return ErrorWords("said", said[:1].upper() + said[1:], "", "", text.strip())
+    if k == "verify failed" and text.startswith(APPLIED_DOWN_LEAD):
+        # the changes are in: only the check is left, so its button is Check config again, never Run plan again
+        said, _, wait = text.partition(" (not responding). ")
+        return ErrorWords("said", said, ". " + wait, "Check that it is running and answering, then check config "
+                                                    "again.", "")
+    if k == "verify failed" and text.startswith(APPLIED_CHECK_LEAD):
+        text = text[len(APPLIED_CHECK_LEAD):].lstrip(": ")      # the row's title says it was applied
     if k == "verify failed":
-        text = plain_error(msg)
+        text = plain_error(text)
         text = re.sub(r"^(?:Nightly verify|Verify after Apply from the page|Config check(?: after Apply)?) failed: ",
                       "", text)
         text = re.sub(r"\.?\s*The upgrade search (?:stays stopped|waits until it passes)\.?$", "", text)
@@ -5125,6 +5139,12 @@ FIX_STOPS_LABEL = "Stopped itself, nothing removed"     # Broken now's amber row
 FIX_PRE_WIZARD_STEPS = ("page password", "config edited", "every library reachable")  # before these, no check can run
 
 
+def fix_stops_label(amber):
+    """the amber rows' heading: a config check that couldn't finish after an Apply that worked stopped nothing"""
+    return ("Worth a look, nothing is broken" if any("Config check not finished" in str(r) for r in amber or [])
+            else FIX_STOPS_LABEL)
+
+
 def fix_broken_section(red, amber):
     """1.1.2 (R04-1): To fix's Broken now, Status' own rows (Service.broken_now; server-made html), every one shown:
     the red ones counted in its heading, the amber ones (a stop that worked, nothing broken) a section of their own
@@ -5136,7 +5156,7 @@ def fix_broken_section(red, amber):
                 "passes. These are the rows <a href='/'>Status</a> lists.</p><ol class='todo fxbk'>"
                 + "".join(red) + "</ol></details></section>")
     if amber:
-        out += (f"<section class=fold id=stops><details open><summary><h2>{_e(FIX_STOPS_LABEL)} "
+        out += (f"<section class=fold id=stops><details open><summary><h2>{_e(fix_stops_label(amber))} "
                 f"<span class=mut>({len(amber)})</span></h2></summary><ol class='todo fxbk'>" + "".join(amber)
                 + "</ol></details></section>")
     return out
@@ -5235,7 +5255,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
              for a in areas if (counts[a] or notes_n[a] or a == area) and (tab != FIX_NEW_TAB)]
     if bk_amber and not area:
         at_ = next((k + 1 for k, l_ in enumerate(links) if l_[1] == FIX_AREAS["problem"]), 0)
-        links.insert(at_, (page_url('/fix', tab=tab) + "#stops", FIX_STOPS_LABEL, len(bk_amber), False, True))
+        links.insert(at_, (page_url('/fix', tab=tab) + "#stops", fix_stops_label(bk_amber), len(bk_amber), False, True))
     more = []
     if hidden:
         here_ = {"area": area} if area else {"tab": tab}

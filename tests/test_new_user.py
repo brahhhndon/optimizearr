@@ -150,5 +150,170 @@ class KeysSavedOnThePage(NewUser):
         self.assertIsNone(T.secrets_file_arg(None))
 
 
+class TwoParts(NewUser):
+    """U3-02, U3-04: the first Apply takes two parts; between them nothing is red, nothing is pushed, the second plan
+    runs by itself, and the upgrade search stays locked"""
+
+    def verified(self):
+        return os.path.exists(os.path.join(self.tmp, "state", "verified.json"))
+
+    def rows(self):
+        st = self.svc.status()
+        red, _amber = S.broken_red_amber(S.status_lists(st)[0])
+        return st, red
+
+    def part_one(self):
+        self.plan()
+        ap = self.apply()
+        self.assertEqual(ap["rc"], 0, self.log("apply")[-3000:])
+        return ap
+
+    def test_from_nothing_to_passed(self):
+        self.svc.run_job("verify")                       # the wizard's own check, before any Apply
+        self.svc.run_job("drift")
+        self.assertEqual(S.setup_waiting(self.svc.jobs["verify"]["summary"]), "first", self.log("verify")[-2000:])
+        self.assertEqual((self.sent, self.svc.problems), ([], {}))
+        ap = self.part_one()
+        self.assertTrue(S.apply_part1(ap))
+        self.assertEqual(S.apply_outcome(ap), "waiting")
+        self.assertEqual((self.sent, self.svc.problems), ([], {}))
+        # the plan is queued, never the Apply; the search is locked
+        self.assertIn("plan", self.svc.queue)
+        self.assertNotIn("apply", self.svc.queue)
+        self.assertFalse(self.verified())
+        self.assertTrue(self.svc.sweep["blocked"])
+        self.svc.run_job("drift")
+        self.assertEqual((self.sent, self.svc.problems), ([], {}))
+        st, red = self.rows()
+        self.assertEqual(red, [])
+        self.assertIsNone(st["apply_failed"])
+        self.assertIn("Part 1 of 2 done", S.setup_next_line(st))
+        self.assertIn("running now", S.setup_next_line(st))
+        for n in ("verify", "drift"):
+            self.assertEqual(S.job_pill(n, st["jobs"][n])[0], "waiting")
+        self.assertFalse([i for i in self.svc.fix_items() if i["area"] in ("problem", "drift")])
+        step = next(x for x in st["checklist"] if x[0] == "VERIFY PASSED")
+        self.assertFalse(step[1])
+        self.assertIn("Part 1 of 2 done", step[2])
+        html = S.render_changes(self.svc.changes_status(), {})
+        self.assertIn("part 1 of 2 done", html)
+        self.assertNotIn("nothing left to change", html)
+        self.assertNotIn("Applied and checked", html)
+        # part 2: the queued plan, then the owner's Apply
+        self.svc.queue.remove("plan")
+        self.plan()
+        ap = self.apply()
+        self.assertEqual((ap["rc"], ap["verify_rc"]), (0, 0), self.log("verify")[-3000:])
+        self.assertFalse(S.apply_part1(ap))
+        self.assertNotIn("plan", self.svc.queue)
+        self.assertTrue(self.verified())
+        self.assertIsNone(self.svc.sweep["blocked"])
+        self.assertEqual(self.sent, [])
+        self.assertIsNone(self.svc.status()["apply_waiting"])
+        # a format edited from here on is a failure again
+        self.radarr.mem.cfs = []
+        self.svc.run_job("verify")
+        self.assertIn("verify failed", self.svc.problems)
+
+    def test_a_real_failure_between_the_parts_is_red(self):
+        self.part_one()
+        self.radarr.mem.profiles[0]["minFormatScore"] = 7         # a hand edit part 1 didn't make
+        self.svc.run_job("verify")
+        self.assertIn("VERIFY FAILED", self.svc.jobs["verify"]["summary"])
+        self.assertIn("verify failed", self.svc.problems)
+        self.assertTrue(self.rows()[1])
+
+    def test_a_radarr_that_is_down_between_the_parts_is_red(self):
+        self.part_one()
+        self.radarr.down = True
+        self.svc.run_job("verify")
+        self.assertIn("verify failed", self.svc.problems)
+
+    def test_the_words_of_a_locked_search(self):
+        self.part_one()
+        word, plain, _d = S.sweep_reason_words("error", self.svc.sweep["blocked"])
+        self.assertEqual(word, "held")
+        self.assertIn("Part 1 of 2 done", plain)
+        self.assertNotIn("failed", plain)
+        self.assertEqual(S.held_cause(self.svc.sweep["blocked"]), "setup")
+
+
+class AfterAnApplyThatWorked(unittest.TestCase):
+    """H-03: written, then only the config check after it failed: one row, one wording, one push"""
+
+    DOWN = {"at": "2026-12-10T09:00:00", "rc": 0, "summary": "APPLY OK: invariants hold", "verify_rc": 1,
+            "verify_summary": "VERIFY FAILED - the sweep is locked. Why: radarr: configured but not reachable",
+            "verify_down": ["radarr"]}
+    LINES = ["  FAIL  radarr: configured but not reachable", "",
+             "VERIFY FAILED - the sweep is locked. Why: radarr: configured but not reachable"]
+    WRONG = ["  FAIL  radarr: Made.Up.Movie.2011.1080p", "",
+             "VERIFY FAILED - the sweep is locked. Why: radarr: Made.Up.Movie.2011.1080p"]
+
+    def test_outcomes(self):
+        o = S.apply_outcome
+        self.assertEqual(o(self.DOWN), "down")
+        self.assertEqual(o(dict(self.DOWN, verify_down=None)), "check")
+        self.assertEqual(o(dict(self.DOWN, rc=1)), "write")
+        self.assertEqual(o(dict(self.DOWN, promote_error="disk full")), "write")
+        self.assertEqual(o(dict(self.DOWN, verify_rc=0)), "ok")
+        self.assertIsNone(o({"rc": None}))
+
+    def service(self, lines, ap):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        path = os.path.join(tmp, "instances.json")
+        I.wjson(path, {"state_dir": os.path.join(tmp, "state"), "connection": {"method": "static"}, "instances": {
+            "radarr": NewUser.lib("radarr", "http://radarr:7878")}, "service": {"jobs": {}}})
+        self.sent = []
+        svc = S.Service(path, notifier=lambda title, msg: self.sent.append(msg))
+        svc.apply_result = ap
+        svc._record_verify(svc.clock(), 1, lines)
+        return svc
+
+    def test_one_amber_row_with_check_config_again(self):
+        svc = self.service(self.LINES, self.DOWN)
+        st = svc.status()
+        self.assertIsNone(st["apply_failed"])
+        rows = S.status_lists(st)[0]
+        said = [r for r in rows if "check" in r and "radarr" in r]
+        self.assertEqual(len(said), 1, rows)
+        self.assertIn("class='warn", said[0])
+        self.assertIn("Applied; the config check couldn&#x27;t reach radarr", said[0])
+        self.assertIn("Check config again", said[0])
+        self.assertNotIn("Some changes may have gone through", "".join(rows))
+        self.assertNotIn("Run plan again", said[0])
+        items = [i for i in svc.fix_items() if i["area"] == "problem"]
+        self.assertEqual(len(items), 1, items)
+        self.assertIn("couldn't reach radarr", items[0]["detail"])
+        self.assertEqual(items[0]["run"], "verify")
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("Applied; the config check couldn't reach radarr", self.sent[0])
+        self.assertIn("Applied; the config check couldn't reach radarr", S.render_apply_state(self.DOWN))
+
+    def test_a_check_that_found_a_wrong_score_stays_red(self):
+        svc = self.service(self.WRONG, dict(self.DOWN, verify_down=None, verify_summary=self.WRONG[-1]))
+        rows = S.status_lists(svc.status())[0]
+        self.assertIn("class='bad", "".join(r for r in rows if "Applied, but the config check failed" in r))
+        self.assertNotIn("Some changes may have gone through", "".join(rows))
+
+
+class SetupStaysDone(NewUser):
+    """H-02"""
+
+    def step(self, detail):
+        st = self.svc.status()
+        st["guards"] = [{"guard": "cache", "state": "ok", "detail": "40% used"},
+                        {"guard": "parity", "state": "wait", "detail": detail}]
+        return next(x for x in self.svc.checklist(st) if x[0] == "guards working")
+
+    def test_a_busy_check_works(self):
+        self.assertTrue(self.step("disk clear is running")[1])
+
+    def test_a_check_that_cannot_be_read_does_not(self):
+        s = self.step("cannot read /proc/mdstat")
+        self.assertFalse(s[1])
+        self.assertIn("parity", s[2])
+
+
 if __name__ == "__main__":
     unittest.main()
