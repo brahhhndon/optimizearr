@@ -140,6 +140,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         super().finish()
 
     def _send(self, code, body, ctype="text/plain; charset=utf-8", extra=None, cache=None):
+        self._press_landed((extra or {}).get("Location") if code == 303 else None)
         framed_away = False
         if self.command == "POST" and code != 304 and self._framed_confirm() and not (
                 isinstance(body, str) and ctype.startswith("text/html") and CONFIRM_PAGE_RX.search(body)):
@@ -2008,6 +2009,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                 "page again and press its button.", self._referer_back("/"))
         return True
 
+    def _pressed_again(self, path):
+        """1.1.3 (U5-02): a confirmed form with a single-use token, sent again by the same login (a double click: the
+        browser shows the second answer): the first press's result page, never a second run and never "nothing was applied" over an Apply
+        that runs. Only a browser's own form; a first press that answered with a page of its own (a secret shown once,
+        its confirm again) or takes too long goes on to the handler, whose own checks refuse it as before.
+        True when it has answered the request"""
+        store = getattr(self.service, "first_press", None)
+        if store is None or path == IMPORT_POST or self.headers.get("Transfer-Encoding") or \
+                "text/html" not in (self.headers.get("Accept") or "") or script_sent(self.headers):
+            return False
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 0 < n <= FETCH_PEEK_MAX:
+                return False
+            if self._body_peek is None:
+                self._body_peek = self._read_body(n)
+        except ValueError:
+            return False                           # _form says why
+        if not confirmed_form(self._body_peek) or (CONFIRM_TOKEN_FIELD + "=").encode() not in self._body_peek:
+            return False                           # no token: the same form may be a press of its own
+        mine, first = store.press(self._confirm_session(), path, self._body_peek)
+        if mine is not None:
+            self._press_rec = mine
+            return False
+        first["done"].wait(PRESS_WAIT)
+        if not first["to"]:
+            return False
+        self._send(303, "pressed already", extra={"Location": first["to"]})
+        return True
+
+    def _press_landed(self, to):
+        """this request's answer, for _pressed_again: where a confirmed form's first press sent the browser"""
+        rec = self.__dict__.pop("_press_rec", None)
+        if rec is not None:
+            self.service.first_press.land(rec, to)
+
     def _same_origin(self):
         """writes need an Origin header naming this page (browsers send it on every POST) and, where the browser
         sends Sec-Fetch-Site, "same-origin". The Host check has already run, so a rebinding page fails earlier."""
@@ -2022,6 +2059,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         self._nav_current = None
         self._body_peek = None        # the body _press_gate read ahead of its handler, for this request only
+        self.__dict__.pop("_press_rec", None)
         self.__dict__.pop("_rank_reply", None)   # round 2: an in-place rank answer is this request's only
         if not self._host_ok() or not self._unbase():     # the host first: a wrong one never learns url_base
             return None
@@ -2049,6 +2087,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception:
                 return None
         finally:
+            self._press_landed(None)                      # answered without _send: nothing to send a second press to
             _page_changed(self.service)                   # what the press changed, for the page it goes back to
 
     def _flash_of(self, q):
@@ -2205,7 +2244,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # Report only: every page button that changes an app, a torrent or a file is refused here (arrtool's
             # report_only_gate refuses the write too)
             return self._refused_page(409, REPORT_ONLY_REFUSAL, back="/settings?tab=general#report-only")
-        if self._press_gate(path) or self._script_shape_gate(path):
+        if self._press_gate(path) or self._script_shape_gate(path) or self._pressed_again(path):
             return None
         if path == "/logout":
             if "text/html" in (self.headers.get("Accept") or ""):

@@ -2497,6 +2497,11 @@ starting app said it, and the arr may have applied the write.
   - without a good one, a browser (`Accept: text/html`) gets the confirm page again, with a new token, and nothing is
     changed; any other client gets a 403 (`CONFIRM_TOKEN_REFUSAL`). A client that sends no `confirmed` is told to open
     the confirm page first (`CONFIRM_PAGE_FIRST`, 400), never "add confirmed=1".
+  - the same form again from the same browser login (a double click: `Handler._pressed_again`, `FirstPress`, 1.1.3)
+    goes to the page its first press went to. It never reaches the handler, so nothing runs twice; the token stays
+    good for one press. Only where the first press sent the browser is kept, in memory, under a keyed digest; an
+    answer that was a page of its own (a secret shown once) is never kept, and a refusal counts for `PRESS_AGAIN`
+    (5 seconds) only.
   Every other check is unchanged and runs as before, the danger tick box first. A person pressing the buttons sees no
   difference. Never accept `confirmed=1` alone on these again, never write a token anywhere, and never widen what a
   token is good for.

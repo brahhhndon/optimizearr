@@ -86,6 +86,40 @@ class Tokens(unittest.TestCase):
             self.assertNotIn(word, src)
 
 
+class TheSamePress(unittest.TestCase):
+    """1.1.3 (U5-02), FirstPress on its own: what the first press answered, for the same form sent again"""
+
+    def setUp(self):
+        self.clock = Clock()
+        self.fp = S.FirstPress(self.clock)
+
+    def test_same_login_route_and_form_only(self):
+        mine, first = self.fp.press("s1", "/x", b"a=1&ctok=t&confirmed=1")
+        self.assertIsNone(first)
+        for other in (("s2", "/x", b"a=1&ctok=t&confirmed=1"), ("s1", "/y", b"a=1&ctok=t&confirmed=1"),
+                      ("s1", "/x", b"a=2&ctok=t&confirmed=1"), ("s1", "/x", b"a=1&ctok=t&confirmed=1&understood=1")):
+            self.assertIsNone(self.fp.press(*other)[1], other)
+        self.fp.land(mine, "/x?msg=1")
+        self.assertEqual(self.fp.press("s1", "/x", b"a=1&ctok=t&confirmed=1")[1]["to"], "/x?msg=1")
+
+    def test_how_long_it_counts_as_the_same_press(self):
+        for body, to, keep in ((b"ctok=t", "/x#apply", S.CONFIRM_TOKEN_TTL), (b"ctok=u", "/x?error=1", S.PRESS_AGAIN),
+                               (b"ctok=v", None, 0)):
+            self.fp.land(self.fp.press("s", "/x", body)[0], to)
+            self.clock.t += keep
+            self.assertIsNotNone(self.fp.press("s", "/x", body)[1], body)
+            self.clock.t += 1
+            self.assertIsNotNone(self.fp.press("s", "/x", body)[0], body)      # a press of its own again
+
+    def test_nothing_of_the_form_is_kept(self):
+        self.fp.press("sess", "/x", b"ctok=SECRETTOKEN&new=hunter2")
+        self.assertNotIn("SECRETTOKEN", repr(self.fp.seen))
+        self.assertNotIn("hunter2", repr(self.fp.seen))
+        for i in range(S.CONFIRM_TOKEN_KEEP + 5):
+            self.fp.press("s", "/x", b"%d" % i)
+        self.assertLessEqual(len(self.fp.seen), S.CONFIRM_TOKEN_KEEP)
+
+
 class Limit(unittest.TestCase):
     def test_one_running_and_per_minute(self):
         clock = Clock()
@@ -156,6 +190,26 @@ class Http(D.HttpBase):
         self.assertEqual(code, 403)
         self.assertIn(b"confirm page", body)
         self.assertEqual(dict(self.svc._store()["webhooks"]), secret)
+
+    def test_a_used_token_in_a_browser_goes_to_the_first_result_and_runs_nothing(self):
+        """1.1.3 (U5-02): the double click on Remove: one removal, and both answers name the same page"""
+        self.start()
+        ck = dict(self.login(), **HTML)
+        self.svc.save_key("RADARR_API_KEY", "a" * 32)
+        tok = _testenv.ctok(self.req("POST", "/settings/remove", ck, {"env": "RADARR_API_KEY"})[1])
+        form = {"env": "RADARR_API_KEY", "confirmed": "1", "ctok": tok}
+        with mock.patch.object(self.svc, "remove_key", side_effect=self.svc.remove_key) as rm:
+            one = self.req("POST", "/settings/remove", ck, form)
+            two = self.req("POST", "/settings/remove", ck, form)
+            self.assertEqual((one[0], two[0]), (303, 303))
+            self.assertEqual(one[2]["Location"], two[2]["Location"])
+            self.assertNotIn("error=", two[2]["Location"])
+            self.assertEqual(rm.call_count, 1)
+            # another login with the same token gets nothing from it
+            other = dict(self.second_login(), **HTML)
+            self.assertNotEqual(self.req("POST", "/settings/remove", other, form)[2].get("Location"),
+                                one[2]["Location"])
+            self.assertEqual(rm.call_count, 1)
 
     def test_confirmed_alone_is_not_enough(self):
         self.start()
