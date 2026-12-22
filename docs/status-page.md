@@ -1739,8 +1739,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   labels, no audio in your language) fix the files there now too, oldest found first, at most 25 or 50 a run until
   done; their dry run and red confirm say how many ("6 files now, then new ones as they arrive; at most 25 a run").
   Prowlarr sets Reject Blocklisted Torrent Hashes on its own indexers at every sync, so that switch says to turn it
-  on in Prowlarr, and Apps doesn't offer it for those. Apps' Turn it on… and Prefer torrent…, Indexers' Set the suggested priorities… and To fix's 4K HDR and Audio
-  language bulk buttons have a **Keep it fixed** link to their switch.
+  on in Prowlarr, and Apps doesn't offer it for those. Apps' Turn it on… and Prefer torrent…, Indexers' Set the
+  suggested priorities… and To fix's 4K HDR and Audio language bulk buttons have a **Keep it fixed** link to their switch.
 - **General:** host names, theme (dark by default; Light or Auto follows the browser; its confirm names only what
   changed, "dark (default) → light"), **Connection** (static or local: each library's url and key, or your Unraid
   server's IP and the appdata folder, which show only under Local; one help line per option, linking Libraries and

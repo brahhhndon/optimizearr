@@ -29,7 +29,8 @@ REJECT_BLOCKLISTED_FIELD = "rejectBlocklistedTorrentHashesWhileGrabbing"
 # 1.1.3 (A6): Prowlarr has its own value of this setting for each app and writes it into every indexer it keeps there on
 # every sync (Prowlarr's Sonarr and Radarr applications, SyncRejectBlocklistedTorrentHashesWhileGrabbing, off unless
 # turned on), so on those indexers only Prowlarr's own switch lasts. This tool doesn't change that one: it says where
-PROWLARR_REJECT_WHERE = "Settings → Apps → the app (Show Advanced) → Sync Reject Blocklisted Torrent Hashes While Grabbing"
+# (the setting's own name ends in "While Grabbing": left off, Apps' narrow column ran to four lines)
+PROWLARR_REJECT_WHERE = "Settings → Apps → the app (Show Advanced) → Sync Reject Blocklisted Torrent Hashes"
 PROWLARR_REJECT_FIX = "Prowlarr sets this on every sync. Turn it on in Prowlarr: " + PROWLARR_REJECT_WHERE
 
 

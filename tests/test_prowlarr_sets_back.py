@@ -74,7 +74,7 @@ class Finding(RV.Base):
         self.assertEqual(f["ref"], {"indexers": [1, 2], "prowlarr": "all"})
         self.assertIn("Prowlarr sets this on every sync", f["fix"])
         self.assertIn("Settings → Apps → the app (Show Advanced)", f["fix"])
-        self.assertIn("Sync Reject Blocklisted Torrent Hashes While Grabbing", f["fix"])
+        self.assertIn("Sync Reject Blocklisted Torrent Hashes", f["fix"])
         self.assertNotIn("keeps it on", f["fix"])
 
     def test_only_for_indexers_from_prowlarr(self):

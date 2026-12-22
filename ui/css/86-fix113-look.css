@@ -50,3 +50,6 @@ ol.todo>li.oldfold{display:block}
 li.oldfold>details>summary{min-height:28px;cursor:pointer}
 li.oldfold>details>summary>span.mut{margin-left:6px}
 li.oldfold>details>ol.todo{margin:8px 0 0}
+/** Upgrade search's 30-day table: its long column headings wrap, so it fits its card at 1280 px */
+section#searches-30d th{white-space:normal}
+@media (min-width:761px){section#searches-30d th.num{max-width:170px}}
