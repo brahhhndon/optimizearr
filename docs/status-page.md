@@ -710,7 +710,8 @@ Settings' Save buttons are off, with links to review or discard them.
    table is folded under **What Apply changes, library by library (N)** (open when it holds a ⚠ note). When nothing
    changes anywhere there is no table. A Managed library whose name suggests concerts, music or sports gets a ⚠ note under its row
    until its first full Apply, and the estimate's warnings are ⚠ lines. The space counts both ways: x264 files that get
-   smaller and files that move to a better, often larger, release. It is what the upgrade search does, not Apply. Then **Formats of yours this tool takes over**: formats already in the
+   smaller and files that move to a better, often larger, release. It is what the upgrade search does, not Apply.
+   Then **Formats of yours this tool takes over**: formats already in the
    library that match one of the tool's own, each as "Yours: X → becomes the tool's Y" with how they differ (only
    the name's capital letters, the same conditions, or which conditions differ) and a recommendation: **Let the tool take it over**
    is recommended (it is what happens if you press nothing). **Keep mine separate** (`keep_formats`) leaves yours as it is and adds the tool's beside it,
@@ -779,7 +780,8 @@ upgrade search runs, and a plan that deletes formats still carrying a score must
 page never passes `--confirm-deletes`). A plan with a `FILES DEMOTED` list (files on disk the new scores would turn
 into upgrade targets, or a check that couldn't run) shows the list on Changes, and Apply's confirm turns red with a
 tick box. The list says which files the upgrade search leaves (picked by hand, or scoring lower than when grabbed, in its
-last plan); RSS has no such guard, so they still count and still need the tick; only with it ticked does the page pass `--confirm-demotions`. `apply` itself still refuses a stale plan, a library that changed since the
+last plan); RSS has no such guard, so they still count and still need the tick.
+Only with it ticked does the page pass `--confirm-demotions`. `apply` itself still refuses a stale plan, a library that changed since the
 plan, a plan edited by hand and Read only libraries. Setup's x264 step opens Changes to apply with one card for
 `require_x264_text` ("From Setup: turn on Require x264 in the name", one **Stage it** that lands on step 2), the other
 forms folded under "Other changes you can stage". Apply's confirm page leads with what you staged, names the formats

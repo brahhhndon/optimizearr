@@ -6482,7 +6482,7 @@ GLOSSARY = (
      "the ladder adds and which profiles get Upgrades Allowed. Each row links to the control that changes it."),
     ("Room for your own formats", "On Profiles: how many points your own custom formats may add together in a "
      "Managed library (about 20 on Radarr and 40 on Sonarr), which formats use it, and a warning when they go past "
-     "it. Read only."),
+     "it. A format you chose to keep is only noted. One made for a few titles isn't counted. Read only."),
     ("Wanted", "Radarr and Sonarr's missing and cutoff-unmet lists and the coming 14 days, read on request."),
     ("Naming fix", "A library's file names must carry the codec and the release group, or this tool can't tell what "
      "a file is and scores it wrong. The Naming fix (on Mis-scored files) sets Radarr/Sonarr's naming format, renames one "
