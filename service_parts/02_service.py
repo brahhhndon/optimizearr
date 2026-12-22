@@ -12740,8 +12740,10 @@ class Service:
         st["gone_libs"] = gone
         guards = st.get("guards") or []
         # "n/a": a static connection (no Unraid cache, mover or parity to read) or a guard turned off in
-        # sweep.skip_guards. Nothing to wait for, so the step is done; only a guard that can't be read waits.
-        waiting = [g.get("guard") for g in guards if g.get("state") not in ("ok", "n/a")]
+        # sweep.skip_guards. Nothing to wait for, so the step is done; only a guard that can't be read waits. 1.1.3
+        # (H-02): one that says wait because the server is busy (a parity check, the mover) was read, so it works
+        waiting = [g.get("guard") for g in guards if g.get("state") not in ("ok", "n/a") and
+                   (g.get("state") != "wait" or guard_not_set_up(g))]
         static = str(((self.cfg or {}).get("connection") or {}).get("method") or "static") == "static"
         jobs = st.get("jobs") or {}
         sp = self.score_profiles_hint()
