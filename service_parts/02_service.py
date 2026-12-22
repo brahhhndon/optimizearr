@@ -13738,9 +13738,10 @@ class Service:
                           filed=FILED_LOOP_REST.format(until=_date(rest_until)) if rest_until else
                           loop_filed_words(r),
                           link=grabs,
-                          acts=upgrade_acts(n, v.get("app"), r, self.libs()), snooze=sn,
-                          overlay={"instance": n, "item": r.get("item"), "title": tname,
-                                   "year": r.get("year")} if r.get("item") is not None else None)
+                          # 1.1.3 (A-01): no Search and no Stage for a title whose file is gone
+                          acts=None if r.get("gone_at") else upgrade_acts(n, v.get("app"), r, self.libs()), snooze=sn,
+                          overlay={"instance": n, "item": r.get("item"), "title": tname, "year": r.get("year")}
+                          if r.get("item") is not None and not r.get("gone_at") else None)
                 it_["steps"] = steps
                 # 1.1.2 (67): its Hide is for the copy it is about now (the newest import), not the title for good
                 tok = loop_hide_token(r)

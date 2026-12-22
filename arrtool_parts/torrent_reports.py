@@ -950,12 +950,20 @@ def flagged_now_scores(model, n, app, items, snap):
     it (file name, group, size, resolution: no arr call), with this tool's formats for its profile, the way every
     stored file is scored. Sets now_score, now_file and now_at on the items whose file the snapshot holds and whose
     snapshot is newer than the title's newest import (an older snapshot holds the copy before it). A library that
-    isn't Managed, or no snapshot, sets nothing"""
+    isn't Managed, or no snapshot, sets nothing.
+    1.1.3: a title with no file any more gets gone_at (when that library was read) instead: only from a snapshot that
+    knows its library's own read time and read it after the import (file_gone)"""
     inst = ((snap or {}).get("instances") or {}).get(n) if isinstance(snap, dict) else None
     files = inst.get("files") if isinstance(inst, dict) else None
     if not items or not isinstance(files, list) or (model.inst(n) or {}).get("mode") != "tiered":
         return
-    at = str((snap or {}).get("at") or "")
+    for it in items:                     # judged before on an older snapshot: start clean
+        for k in ("now_score", "now_file", "now_at", "gone_at"):
+            it.pop(k, None)
+        for c in it.get("chain") or []:
+            if isinstance(c, dict):
+                c.pop("old_now_score", None)
+    at = str(inst.get("read_at") or inst.get("kept_at") or (snap or {}).get("at") or "")
     snap_t = _when_aware(at)
     if snap_t is None:
         return
@@ -972,6 +980,9 @@ def flagged_now_scores(model, n, app, items, snap):
         if last_t is None or snap_t <= last_t:
             continue                     # the snapshot is from before the newest import: not the file now
         fs = by_item.get(it.get("item")) or []
+        if file_gone(inst, app, it, fs):
+            it["gone_at"] = at[:40]
+            continue
         if app != "radarr":
             m = re.search(r" S(\d+)E(\d+)$", str(it.get("title") or ""))
             if not m:
@@ -991,6 +1002,56 @@ def flagged_now_scores(model, n, app, items, snap):
         flagged_old_now_score(b, R, cfs, app, chain, res or 1080, str(f.get("profile") or ""))
 
 
+def file_gone(inst, app, it, fs):
+    """1.1.3 (A-01): the audit's read of this library holds no file for a flagged title (fs: the title's files in it).
+    True only on a full read that says so: the library's own read time is known, the read listed files, and the app
+    didn't say the title has one (unsure). An episode is gone when its season has no file, or when every file of the
+    season names its episodes and none is this one; a name that can't be read leaves it unknown (False)"""
+    item = it.get("item")
+    if not inst.get("read_at") or not inst.get("files") or not _plain_int(item) or \
+            not isinstance(inst.get("unsure"), list) or item in inst["unsure"]:
+        return False
+    if app == "radarr":
+        return not fs
+    m = re.search(r" S(\d+)E(\d+)$", str(it.get("title") or ""))
+    if not m:
+        return False
+    sn, ep = int(m.group(1)), int(m.group(2))
+    for f in fs:
+        if not _plain_int(f.get("season")):
+            return False                 # a file of no known season could be this episode
+        if f["season"] != sn:
+            continue
+        name = stored_file_name(f) or f.get("name")
+        if not any(int(x.group(1)) == sn for x in _EP_IN_NAME_RX.finditer(str(name or ""))) or \
+                _EP_RANGE_RX.search(str(name)) or _file_holds_episode(name, sn, ep):
+            return False
+    return True
+
+
+def rejudge_upgrades(model, snap):
+    """after an audit (1.1.3, A-01, A-03): the last upgrade report's flagged titles judged again with the file list the
+    audit just read, so a file that was removed, or scored 0 only while it was imported, stops being a problem now and
+    not at the next upgrade report. Rewrites upgrades.json's flagged rows alone; no arr call"""
+    path = state_path(model, "upgrades.json")
+    rep = read_json_quiet(path)
+    insts = rep.get("instances") if isinstance(rep, dict) else None
+    changed = False
+    for n, v in (insts or {}).items() if isinstance(insts, dict) else ():
+        old = v.get("flagged") if isinstance(v, dict) else None
+        if n not in ((snap or {}).get("instances") or {}) or not isinstance(old, list) or not old or \
+                not all(isinstance(x, dict) for x in old):
+            continue
+        items = copy.deepcopy(old)
+        flagged_now_scores(model, n, v.get("app"), items, snap)
+        if items != old:
+            v["flagged"], changed = items, True
+    if changed:
+        write_json_atomic(path, rep)
+
+
+# "S01E01-E05" and "S01E01-05": a range names only its ends
+_EP_RANGE_RX = re.compile(r"E\d{1,4}(?:-E?|\s+-\s+E)\d{1,4}(?!\d*p\b)", re.I)
 _RES_TAG_RX = re.compile(r"\b(?:2160|1080|720|576|480)p\b", re.I)
 
 
@@ -1068,6 +1129,9 @@ def cmd_upgrade_report(model, args):
                                "repack_other_group": len(rog), "repack_examples": [r["release"] for r in rog[:10]],
                                "moves": moves.most_common(15), "flagged": items[:200],
                                "recent": sorted(rows, key=lambda r: r["date"] or "", reverse=True)[:UPGRADE_RECENT_KEEP]}
+        # a title whose file is gone is no problem to act on: kept in the report (To fix files it as settled), never
+        # counted or alerted
+        items = [it for it in items if not it.get("gone_at")]
         problems += len(items)
         print(f"\n===== {n}: {len(rows)} import(s) in {args.days:g} days: {cnt.get('up', 0)} up, "
               f"{cnt.get('down', 0)} down, {cnt.get('same', 0)} same, {cnt.get('new', 0)} new"
@@ -1112,7 +1176,7 @@ def cmd_upgrade_report(model, args):
     except (OSError, ValueError):
         seen = {}
     keys = {f"{n}:{it['key']}:{fl.split(' ')[0]}" for n, v in out["instances"].items() for it in v["flagged"]
-            for fl in it["flags"]}
+            if not it.get("gone_at") for fl in it["flags"]}
     new = sorted(keys - set(seen))
     stamp = now().isoformat(timespec="seconds")
     kept = {k: v for k, v in seen.items()

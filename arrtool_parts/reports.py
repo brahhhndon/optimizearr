@@ -336,6 +336,7 @@ def cmd_audit(model, args):
             # the single Monitor… / Unmonitor… act on a protected library too, so its rows are listed as well
             rep += audit_monitor_review(model, n, cli, app, monrev)
             continue
+        read_at = now().isoformat(timespec="seconds")     # before the first read: what is imported later is newer
         live = read_live(cli, app)
         ops, R = plan_instance(model, n, app, live)
         f = invariants(model, n, R, live["cfs"], live["profiles"])
@@ -347,7 +348,7 @@ def cmd_audit(model, args):
                               profiles={p["id"]: p["name"] for p in live["profiles"]}, episode_files=ep_files,
                               remux=remux, file_lists=all_eps)
         # the profiles with Upgrades Allowed off, so the estimate leaves out files no upgrade can replace
-        snap[n] = {"app": app, "files": files,
+        snap[n] = {"app": app, "files": files, "read_at": read_at, "unsure": files_unsure(app, live["items"], files),
                    "noup_profiles": sorted(str(p.get("name")) for p in live["profiles"]
                                            if p.get("upgradeAllowed") is False and p.get("name"))}
         mism[n] = mismatch_report(n, app, mis, files, remux)
@@ -420,6 +421,10 @@ def cmd_audit(model, args):
     else:
         n_kept_titles = 0
     write_snapshot(model, "snapshot-files.json.gz", snap)
+    try:
+        rejudge_upgrades(model, {"at": now().isoformat(timespec="seconds"), "instances": snap})
+    except Exception as e:                       # the upgrade report's side of it: never stops the audit
+        rep.append(f"- replaced with worse not judged again: {redact(str(e))[:100]}")
     write_json_atomic(state_path(model, "mismatches.json"),
                       {"at": now().isoformat(timespec="seconds"), "instances": mism}, indent=1)
     write_json_atomic(state_path(model, FILE_ONLY_FILE),
@@ -435,6 +440,15 @@ def cmd_audit(model, args):
     # the page's one-line summary (Tasks marks a non-zero count as Findings)
     print(f"AUDIT: {n_mis} mis-scored file(s) in {len(mis_titles) + n_kept_titles} title(s)")
     return 0
+
+
+def files_unsure(app, items, files):
+    """the ids of the titles the app says have a file while this read listed none (a race with an import, an odd
+    answer): their files are "not known", never gone"""
+    have = {f.get("item") for f in files}
+    return sorted(it["id"] for it in items or [] if isinstance(it, dict) and _plain_int(it.get("id"))
+                  and it["id"] not in have and (it.get("hasFile") if app == "radarr" else
+                                                (it.get("statistics") or {}).get("episodeFileCount")))
 
 
 def audit_in_scope(model, args, n):
@@ -455,6 +469,8 @@ def audit_merge_kept(model, args, snap, mism, fonly, monrev, effref, rep, n_mis)
         insts = old.get("instances") if isinstance(old, dict) else None
         for n, v in (insts or {}).items() if isinstance(insts, dict) else ():
             if n in conf and n not in into and not audit_in_scope(model, args, n):
+                if into is snap and isinstance(v, dict) and not v.get("read_at"):
+                    v = dict(v, kept_at=str(old.get("at") or ""))      # its own time, never this run's
                 into[n] = v
                 kept.add(n)
     try:
