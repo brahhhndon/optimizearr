@@ -9,6 +9,12 @@ minor, and 2.0.0 is kept for a major update.
   wraps inside its own box and the switch says More under 480 px); a section's What to do and its steps sit behind one
   "What to do" line on a phone, so the first row is on the first screen (a warning that the list is old stays on
   show); on a tablet each Ladder rank is one row again; the load report's per-library RSS calls have a comma.
+- **Undo page** (live review core-19): an Apply of several libraries has one **Undo this Apply…**, which opens a page
+  to pick the library; the pick opens that library's own Restore dry run and red confirm, as before (one library a
+  run, nothing widened). An upgrade search run now says "No undo: a search can't be taken back" instead of offering a
+  server command that put nothing back. Config saves read "Schedule settings saved (1 change)", a Low score run says
+  what it did, each run shows the time of its last change (as the Activity log does), and the header link reads
+  Radarr/Sonarr backups.
 - **Phone and tablet menu** (live review): More no longer repeats the bar's four pages, dims the page behind it (a
   tap there closes it), sits flush on the bar and never moves the page when it opens; its badge is a dot (the count is
   on the section inside), its chevrons line up, and More lights on a page that isn't in the bar.

@@ -165,12 +165,15 @@ class UndoList(unittest.TestCase):
         # anything else shows every row
         self.assertIn("Settings saved", S.render_undo_list(self.ROWS, kind="x'><script>"))
 
-    def test_one_apply_button_with_its_libraries_in_a_fold(self):
+    def test_one_apply_button_that_opens_the_library_picker(self):
+        # the owner's approval of 2026-12-21: one Undo this Apply… a row; the library is picked on /undo/apply
         h = S.undo_apply_buttons("pre-apply-20261218-030000", ["radarr", "sonarr", "radarr-kids"])
-        self.assertTrue(h.startswith("<details class='hmore undolibs'><summary>Undo this Apply… "), h[:120])
-        self.assertEqual(h.count("Undo this Apply in "), 3)
-        two = S.undo_apply_buttons("pre-apply-20261218-030000", ["radarr", "sonarr"])
-        self.assertNotIn("<details", two)
+        self.assertTrue(h.startswith("<a class='btn sm undopick' href='/undo/apply?backup=pre-apply-20261218-030000'>"
+                                     "Undo this Apply…</a>"), h[:160])
+        self.assertEqual(h.count("Undo this Apply"), 1)
+        self.assertNotIn("<form", h)
+        one = S.undo_apply_buttons("pre-apply-20261218-030000", ["radarr"])
+        self.assertIn(f"action='{S.RESTORE_POST}'", one)
 
 
 class OneBarAndBanner(unittest.TestCase):

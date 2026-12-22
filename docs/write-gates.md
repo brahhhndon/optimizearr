@@ -1341,6 +1341,17 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   kept roll back; for any other backup it says the config doesn't change and to roll it back too if it asks for
   something the backup lacks. Undo: the page links **Restore…** for the pre-restore backup that run
   took.
+- **Undo this Apply… → pick the library** (1.1.2, live review core-19, the owner's approval of 2026-12-21): an Apply
+  (or Restore) that changed two libraries or more has one **Undo this Apply…** (on Undo, the Apply's card on Changes
+  and its result), a link to `GET /undo/apply?backup=<name>` (`UNDO_APPLY_PICK_PATH`, `render_undo_apply_pick`). That
+  page only reads: the backup must match `BACKUP_DIR_RX` and be a pre-apply or pre-restore backup the page lists with
+  its run detail (else a 404 that says so, no form); it lists the libraries that run changed, one radio button each,
+  none pre-picked, a protected library named as Read only with no radio. Its one form is Restore…'s own: `POST
+  /backups/restore` with exactly `backup` (hidden) and `instance` (the radio), never `confirmed` or `understood`. So
+  the press opens that library's dry run on Restore's red confirm, with its tick box, its one library a run, its
+  pre-restore backup, journal and refusals, all unchanged; a second library is a second pick and a second confirm. It
+  adds no POST route, no gate and no new shape; not in `JS_POSTS`, never a schedule, Run now or webhook. An Apply of
+  one library keeps its one Restore… button.
 - **Mis-scored files → Naming fix** (`POST /naming/act`):
   - `rename-plan` (only reads; no confirm).
   - **Set the format…**: a confirm page with each library's naming change (example names, the tokens folded; folder
@@ -2499,8 +2510,13 @@ starting app said it, and the arr may have applied the write.
   and each config backup's **Roll back…** (`/settings/rollback`, off while Changes holds staged edits). The page
   buttons' own day journals (`actions-*`) are listed by press, not as runs. It adds no write, no gate and no back
   URL. **Undo this Apply…** is also on the Apply's card on Changes (Applied and checked) and on the Apply result in
-  step 3: the same Restore… form for the backup that Apply took first (`apply_undo_line`), one button a library the
-  plan changed. The old entry points link here: Undo an apply's **All undos**, Activity log → Undo, and the "Every
+  step 3: the same Restore… form for the backup that Apply took first (`apply_undo_line`); an Apply of two libraries
+  or more gets one button that opens the library picker (Restore and rename from the page, above). An upgrade search
+  run (`sweep-YYYYmmdd-HHMMSS.jsonl`, `SWEEP_RUN_JOURNAL_RX`) has no undo, and the list says so with no button and no
+  command (1.1.2, live review core-19): its journal holds only searches, refreshes and grabs, which can't be taken back
+  and which `undo-labels` never reads (it puts back only PUT rows with an old value). The search's import repairs
+  (`sweep-repairs-…`, `undo-labels`) and quality fixes (`sweep-quality-…`, `repair-quality --undo`) keep their
+  undo. The old entry points link here: Undo an apply's **All undos**, Activity log → Undo, and the "Every
   undo in one list" line (`ALL_UNDOS`) on Leaving Soon and the media server cards.
 - **Support bundle** (`POST /settings/bundle`): a logged-in, same-origin POST that never reads `secrets.json`, never holds a key, token or
   password hash, and leaves library titles out unless the owner ticks the box. Never send a bundle anywhere yourself.

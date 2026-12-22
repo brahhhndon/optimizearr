@@ -1165,6 +1165,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, render_undo_list(undo_list_rows(svc), now=iso(svc.clock()),
                                                     kind=str(q.get("type") or "")[:20]),
                               "text/html; charset=utf-8")
+        if path == UNDO_APPLY_PICK_PATH:
+            # core-19 (the owner's approval of 2026-12-21): one Apply's libraries, to pick one; reads only. Its form is
+            # Restore…'s own, so the next page is that library's dry run on Restore's danger confirm
+            svc = self.service
+            prot = {n for n, c in ((svc.cfg or {}).get("instances") or {}).items()
+                    if isinstance(c, dict) and c.get("mode") == "protect"}
+            code, h = render_undo_apply_pick(svc.activity_backups(), str(q.get("backup") or "")[:80], prot)
+            return self._send(code, h, "text/html; charset=utf-8")
         if path == "/naming":
             svc = self.service
             return self._send(200, render_naming(svc.naming_state(), svc.flash.get(q.get("error", ""), ""),

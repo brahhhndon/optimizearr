@@ -52,3 +52,7 @@ div.filed p.fsum a.fclose::before{content:'';transform:rotate(45deg)}
   form.bulk.bmbar>span.qk-sel:not(:empty){flex:1 1 0;min-width:min-content;overflow:hidden;white-space:normal;
     line-height:1.25;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}}
 @media (max-width:480px){form.bulk.bmbar>label.bmtl span.bmw{display:none}}
+/* core-19: Undo this Apply's library picker (/undo/apply), one library a line; a run's plain words under its name */
+fieldset.upicks{border:0;padding:0;margin:0 0 10px;display:flex;flex-direction:column;gap:8px}
+label.upick{display:flex;gap:8px;align-items:center;font-weight:600}
+span.uhint{display:block;margin-top:2px;font-size:.9em}

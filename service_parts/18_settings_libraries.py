@@ -2771,6 +2771,8 @@ UNDO_JOURNAL_WORDS = {
     "import-as": "None by button: the file is in the library now. If it was the wrong one, delete it in Radarr/Sonarr and "
                  "search again.",
     "cross-seed": "Nothing to undo: it only asked cross-seed to look for matches.",
+    # live review core-19: an upgrade search run's journal holds searches and grabs only
+    "sweep": "None: a search can't be taken back. A download it started shows on Queue, where Remove… takes it out.",
 }
 API_PREFIX_RX = re.compile(r"^/?(?:api/(?:v\d{1,2}/)?)?")
 
