@@ -92,9 +92,10 @@ class StaleBySize(unittest.TestCase):
 
     def test_a_new_file_puts_the_size_row_out_of_date(self):
         ctx = self.ctx(size=ago(hours=39))
-        self.assertFalse(S.title_state(self.res(ago(hours=24)), ctx)["needs"])
+        # 1.1.3 (SUGG-7): a Suggestions row is "a suggestion below", never "Needs you"
+        self.assertFalse(S.title_state(self.res(ago(hours=24)), ctx)["suggests"])
         self.assertEqual(len(S.title_fix_split(self.res(ago(hours=24)), ctx)[1]), 1)
-        self.assertTrue(S.title_state(self.res(ago(hours=50)), ctx)["needs"])
+        self.assertTrue(S.title_state(self.res(ago(hours=50)), ctx)["suggests"])
         h = S.render_title(self.res(ago(hours=50)), ctx, [], LIBS, {})
         self.assertIn("from a report 39 h old", h)
 
@@ -108,7 +109,7 @@ class StaleBySize(unittest.TestCase):
     def test_a_row_that_is_not_about_the_file_stays(self):
         res = movie(files=[{"id": 1, "score": 1, "added": ago(hours=1)}])
         ctx = {"report_at": {"areas": {"plex": ago(hours=9)}}, "fix": [{"area": "plex", "what": "Oak Tree", "id": "p"}]}
-        self.assertTrue(S.title_state(res, ctx)["needs"])
+        self.assertTrue(S.title_state(res, ctx)["suggests"])
 
 
 class Context(C.ServiceBase):

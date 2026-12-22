@@ -6061,6 +6061,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             n_ = band_n[i["fix"]]
             if n_ < 2:
                 return ""                       # a band over one row: nothing to select all of
+            if all(r.get("info") and not r.get("overlay") for r in shown if r["fix"] == i["fix"]):
+                return ""                       # 1.1.3: a band of notes has no tick boxes (A29)
             if select_all == f"{a}:{gk}":
                 return (f"<a class=bsel-g href='{_e(sel_base + '#' + a)}' aria-label='Clear the ticks: "
                         f"{_e(FIX_AREAS.get(a, a))}'>Clear the ticks</a>")

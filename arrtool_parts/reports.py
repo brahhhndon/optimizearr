@@ -1869,15 +1869,32 @@ def file_only_formats_words(row):
                         (x for x in row.get("formats") or [] if isinstance(x, (list, tuple)) and len(x) == 2))
 
 
+FILE_ONLY_LANG_RX = re.compile(r"language|dub|original|audio track", re.I)
+FILE_ONLY_BOX_RX = re.compile(r"(?<![A-Za-z0-9])(?:mp4|m4v|avi|wmv|container)(?![A-Za-z0-9])", re.I)
+FILE_ONLY_LQ_RX = re.compile(r"(?<![A-Za-z0-9])LQ(?![A-Za-z0-9])|low.quality", re.I)
+
+
 def file_only_words(app, row):
     """the plain lines why-not and the page say about one flagged file, one point per line"""
-    return [f"This file is scored down by {file_only_formats_words(row)}, which only a stored file can carry.",
-            f"A release scores {row.get('gap')} higher, so it looks like an upgrade, but the copy it brings would "
-            "carry the same penalty.",
-            f"Change that format's score, or remove it, in "
-            f"{ {'radarr': 'Radarr', 'sonarr': 'Sonarr'}.get(app, 'Radarr/Sonarr')} if you don't mind what it marks.",
-            "Searching can't fix it.",
-            "That is your call: the file can stay as it is."]
+    arr = {"radarr": "Radarr", "sonarr": "Sonarr"}.get(app, "Radarr/Sonarr")
+    names = " ".join(str(x[0]) for x in row.get("formats") or [] if isinstance(x, (list, tuple)) and x)
+    out = [f"This file is scored down by {file_only_formats_words(row)}, which its release name doesn't show.",
+           f"Its own release scores {row.get('gap')} higher, so it looks like an upgrade, but grabbing the same release "
+           "again would carry the same penalty."]
+    if FILE_ONLY_LANG_RX.search(names):
+        # never "change the score": that format is what keeps dubs out of the whole library
+        return out + [f"Check the file's audio in {arr} or a player first: the penalty is about its language.",
+                      "If the audio is right, the file can stay as it is. Leave the format's score alone: it keeps "
+                      "wrong-language releases out of the whole library."]
+    if FILE_ONLY_BOX_RX.search(names):
+        out.append("An MKV from another group would not carry it: Interactive Search shows what there is.")
+    elif FILE_ONLY_LQ_RX.search(names):
+        out.append("A release from a group that isn't on that list would not carry it: Interactive Search shows what "
+                   "there is.")
+    else:
+        out.append("A different release may not carry it: Interactive Search shows what there is.")
+    return out + [f"Or change that format's score, or remove it, in {arr} if you don't mind what it marks.",
+                  "That is your call: the file can stay as it is."]
 
 
 def file_only_audit_lines(n, res):
@@ -1889,7 +1906,7 @@ def file_only_audit_lines(n, res):
         for r in res["rows"]:
             by.setdefault(r["title"], r)
         out = [f"- {FILE_ONLY_SECTION.lower()}: {len(res['rows'])} file(s) in {len(by)} title(s). A release scores "
-               "higher, but the copy it brings would carry the same penalty, so searching can't fix these "
+               "higher, but the same release again would carry the same penalty (a different one may not) "
                "(why-not --title explains one)"]
         out += [f"  - {t}: {file_only_formats_words(r)}, a release scores {r['gap']} higher"
                 for t, r in list(by.items())[:FILE_ONLY_TOP]]

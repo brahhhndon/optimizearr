@@ -2144,8 +2144,8 @@ named per file in the confirm, the journal and the undo):
 - `no-language`: To fix → **Audio language**, no track in a wanted language ("audio is hin; wanted English"): only what
   import-check's language check reports, its exclusions unchanged.
 - `small`: To fix → **Encodes far smaller** (`area=size`, group-audit's `size_outliers`), a `LEGACY265` file under 0.4 ×
-  the median GB/h of the library's other `LEGACY265` files at that resolution and codec (at least 5): group-audit's
-  own rule, which since 1.0.6 gives `LEGACY265` a band of its own (the other legacy labels stay out; small x264 is
+  the usual GB/h of `LEGACY265` files like it at that resolution and codec (at least 5; its own show's, or titles of the
+  same kind: docs/commands.md, `group-audit`): group-audit's own rule, which since 1.0.6 gives `LEGACY265` a band of its own (the other legacy labels stay out; small x264 is
   `relabel-lo`'s). Its rows have a cap of their own (300 a library), after the real groups' rows, which keep their
   cap of 300 as before. A legacy-labeled row there gets only this button, never the red **Replace file…** the
   real groups' rows have.

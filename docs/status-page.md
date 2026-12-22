@@ -1196,9 +1196,12 @@ back to the page it was opened from and its library (with a **disk use →** lin
   `trash_watch.acknowledged`, so it stops being listed once you plan and Apply. The **Acknowledged** list at the
   bottom has **Un-acknowledge** for each entry.
 - **Dictionarry** (`/dict`): where Dictionarry's group lists differ from yours (dict-watch): a group it bans that you
-  rank → **Stage: block this group**; a group it ranks that you list as Low quality (LQ) → **Stage: no rank (0 points)**,
-  which takes the group out of every list, its x264 ranks too. Each row has **Open What if →** to see the move first,
-  and **yours:** names your ranks as the Rank ladder does.
+  rank → **Stage: block this group**; a group it ranks that you list as Low quality (LQ) → the x264 rank it gives, or **Stage: no rank (0 points)**
+  when it gives none, which takes the group out of every list, its x264 ranks too. Each row says what TRaSH says as well
+  (and the TRaSH rows what Dictionarry says). When one of the two agrees with you, or they disagree with each other, the row
+  is a note: no button, not counted. A group both rate differently from you comes first. A staged group says **Staged** and
+  isn't counted. Each row has **Open What if →** to see the move first,
+  and **yours:** names the rank in effect as the Rank ladder does.
 - **Profiles** (`/profiles`): each library's live quality, delay and (Sonarr) release profiles, from the last Apps
   check, next to what the config sets and what is staged, with the raw JSON folded below; each quality's min /
   preferred / max size (per profile on Sonarr 5). A form per profile stages `quality_profiles`, `delay_profiles`,

@@ -1004,7 +1004,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                               "text/html; charset=utf-8")
         if path == "/dict":
             return self._send(200, render_dict(self.service.report("dict"), self.service.flash.get(q.get("msg", ""), ""),
-                                               self.service.flash.get(q.get("error", ""), "")),
+                                               self.service.flash.get(q.get("error", ""), ""),
+                                               lambda r, v=self.service.guide_views(): v("dict", r)),
                               "text/html; charset=utf-8")
         if path in ("/leaving-soon", "/api/leaving-soon"):
             d = self.service.leaving_soon_page()
@@ -1384,7 +1385,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 body = render_trash(rep, sorted(self.service.trash_ack_choices()[1]),
                                     self.service.flash.get(q.get("msg", ""), ""),
-                                    self.service.flash.get(q.get("error", ""), ""), q.get("open"))
+                                    self.service.flash.get(q.get("error", ""), ""), q.get("open"),
+                                    lambda r, v=self.service.guide_views(): v("trash", r))
             return self._send(200, body, "text/html; charset=utf-8")
         if path == "/explain" and q.get("sandbox") == "1":
             libs = sorted((self.service.cfg.get("instances") or {}))

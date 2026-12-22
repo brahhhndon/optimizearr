@@ -11185,6 +11185,8 @@ class Service:
                         not good_id(r.get("file_id")):
                     continue
                 ok, why = lib_ok(n)
+                if ok and r.get("left"):              # 1.1.3: relabel-replace would leave this very file as it is
+                    ok, why = False, str(r.get("left_why") or "it would leave this file as it is").rstrip(".")
                 out[f"size:{n}:{size_row_ident(r)}"] = {
                     "library": n, "files": [(r["file_id"], str(r["group_name"]), "small")], "ok": ok, "why": why}
         return out
@@ -13292,6 +13294,23 @@ class Service:
             if isinstance(rep.get("groups"), list) else []
         return rep
 
+    def guide_views(self, tr=None, dw=None):
+        """guide_view over the last TRaSH and Dictionarry reports, the staged moves and the ranks in use ->
+        f("trash" or "dict", row)"""
+        tr = (self.report("trash") or {}) if tr is None else tr
+        dw = (self.report("dict") or {}) if dw is None else dw
+        # a move for one library only leaves the others as they are: the row still asks
+        moves = {str(e.get("group") or "").lower(): e.get("tier") for e in self.pending_edits()
+                 if isinstance(e, dict) and e.get("kind") == "move" and not e.get("instance")}
+        try:
+            now_ = self.live_tier_data()
+        except (arrtool.Abort, OSError, ValueError, TypeError, AttributeError, KeyError):
+            now_ = None
+        verdicts, placed = guide_verdicts(tr, dw), self.placed_groups()
+        live = {str(r.get("group") or "").lower() for r in (dw.get("rows") if isinstance(dw.get("rows"), list) else [])
+                if isinstance(r, dict) and not guide_view("dict", r, verdicts, moves, now=now_, placed=placed)["note"]}
+        return lambda src, r: guide_view(src, r, verdicts, moves, live, now_, placed)
+
     def rank_suggestions(self):
         """arrtool.unplaced_suggestions over the last groups-report, trash-watch and dict-watch (known-groups.json)
         reports and the tier data in use, each row marked with a staged move of its group; [] when the config
@@ -13966,14 +13985,16 @@ class Service:
             rl = reslabel.get(f"hdr:{n}:{hid}")
             # a row the library rule (or an older report) leaves out says why instead of the button
             fix = hdr_fix(_strs(r.get("problems")), rl["why"] if rl and not rl["ok"] else None)
-            add("hdr", n, hid, _title(r) + (f" ({c} files)" if c > 1 else ""),
+            it_ = add("hdr", n, hid, _title(r) + (f" ({c} files)" if c > 1 else ""),
                 # L6: the release group named as one ("group NTb"), never a bare code
-                f"{rng}{('group ' + str(r['group'])) if r.get('group') else 'no group'} · {pr}", fix,
+                f"{rng}{('group ' + str(r['group'])) if r.get('group') else 'no group'} · {hdr_words(pr)}", fix,
                 acts=self._interactive(n, r.get("item_id"), _title(r), [sn] if isinstance(sn, int) else ()),
                 link=title_href(n, r["item_id"]) if _int(r.get("item_id")) > 0 else None,
                 go="Open the title" if "not a 4K file" in pr else None,
                 gate={"action": RESLABEL_POST, "fields": {"id": f"hdr:{n}:{hid}"}, "label": f"Set to {rl['res']}p…",
                       "cls": "pri"} if rl and rl["ok"] else None)
+            if not hdr_counts(_strs(r.get("problems"))):
+                it_["info"] = True
             if rl and rl["ok"]:
                 items[-1]["reslabel"] = [rl["res"], len(rl["files"])]   # the section's Set all N to 1080p…
         ga = self.report("group-audit") or {}
@@ -14019,8 +14040,7 @@ class Service:
                     # the gate only for the very file this row is about (its file id among the gate's files)
                     rl = rl if rl and rl["ok"] and any(f[0] == r.get("file_id") for f in rl["files"]) else None
                     add("size", n, size_row_ident(r), name,
-                        f"{r.get('gbh')} GB/h; {gname} is usually {r.get('median')} GB/h "
-                        f"({r.get('res')}p {r.get('codec')}, {r.get('n')} files)",
+                        size_row_words(r, gname),
                         ("Compare it in your player." + drop_applied_first(SIZE_RELABEL_FIX, self._plan_waits()))
                         if legacy and rl else
                         ("Compare it in your player." + nob if legacy else
@@ -14286,41 +14306,43 @@ class Service:
                 link=f"/settings?tab=integrations&open={srv}#int-{srv}-libs", go=f"{sv_}'s libraries")
         tr = self.report("trash") or {}
         dw = self.report("dict") or {}
-        # A13: a group listed under both TRaSH and Dictionarry says so on each row
-        in_dict = {str(r.get("group")).lower() for r in dw.get("rows") or [] if isinstance(r, dict)} \
-            if isinstance(dw.get("rows"), list) else set()
-        in_trash = {str(r.get("group")).lower() for r in tr.get("rows") or [] if isinstance(r, dict) and
-                    r.get("kind") not in TRASH_NOTHING_TO_DO and not r.get("ack")} \
-            if isinstance(tr.get("rows"), list) else set()
-        for r in tr.get("rows") or []:
+        view = self.guide_views(tr, dw)
+        trows = [r for r in tr.get("rows") or [] if isinstance(r, dict)] if isinstance(tr.get("rows"), list) else []
+        views = {id(r): view("trash", r) for r in trows}
+        for r in guide_order(trows, views):
             # a change TRaSH made to a condition reaches you with this tool's next release: the TRaSH page says
             # "nothing to do", so To fix doesn't list it
-            if not isinstance(r, dict) or r.get("kind") in TRASH_NOTHING_TO_DO:
+            if r.get("kind") in TRASH_NOTHING_TO_DO:
                 continue
             if not r.get("ack"):
+                vw = views[id(r)]
                 key = f"{r.get('kind')}:{str(r.get('group')).lower()}"
                 kind_ = str(r.get("kind") or "")
                 lbl_ = TRASH_KIND_LABELS.get(kind_)
                 it_ = add("trash", None, key, str(r.get("group")),
                           (f"{lbl_}: " if lbl_ else "") + rank_named_note(r, kind_ if not lbl_ else ""),
+                          GUIDE_STAGED_FIX if vw["staged"] else GUIDE_NOTE_FIX if vw["note"] else
                           "Open it on the TRaSH page: it shows TRaSH's tier beside yours and, for a rank, links "
                           "to the Ladder with the move filled in. Or, if you disagree on purpose, stage I disagree "
                           "on purpose: it stops being listed.",
-                          link=(page_url("/trash", open=f"t-{kind_}") + f"#t-{kind_}") if kind_ in TRASH_KIND_LABELS
-                          else "/trash", go="Open on the TRaSH page",
+                          link="/changes" if vw["staged"] else
+                          (page_url("/trash", open=f"t-{kind_}") + f"#t-{kind_}") if kind_ in TRASH_KIND_LABELS
+                          else "/trash", go=None if vw["staged"] else "Open on the TRaSH page",
                           stage={"action": TRASH_ACK_POST, "fields": {"key": key, "on": "1"},
-                                 "label": "I disagree on purpose"} if TRASH_ACK_RX.match(key) else None,
-                          why=["Also listed under Differences from Dictionarry."]
-                          if str(r.get("group")).lower() in in_dict else None)
+                                 "label": "I disagree on purpose"}
+                          if TRASH_ACK_RX.match(key) and not vw["staged"] else None)
                 # the TRaSH page is where the change is staged: its link is the row's first button (A13)
                 it_["link_first"] = True
-        for r in dw.get("rows") or [] if isinstance(dw.get("rows"), list) else []:
-            if isinstance(r, dict):
-                add("dict", None, f"{r.get('kind')}:{str(r.get('group')).lower()}", str(r.get("group")),
-                    rank_named_note(r), "Stage the move on the Ladder (the button fills it in; then plan "
-                    "and apply it on Changes), or Hide it here.", link="/dict", stage=dict_stage(r),
-                    why=["Also listed under Differences from TRaSH."] if str(r.get("group")).lower() in in_trash
-                    else None)
+                guide_mark(it_, vw)
+        drows = [r for r in dw.get("rows") or [] if isinstance(r, dict)] if isinstance(dw.get("rows"), list) else []
+        views = {id(r): view("dict", r) for r in drows}
+        for r in guide_order(drows, views):
+            vw = views[id(r)]
+            guide_mark(add("dict", None, f"{r.get('kind')}:{str(r.get('group')).lower()}", str(r.get("group")),
+                           rank_named_note(r), GUIDE_STAGED_FIX if vw["staged"] else GUIDE_NOTE_FIX if vw["note"] else
+                           "Stage the move on the Ladder (the button fills it in; then plan "
+                           "and apply it on Changes), or Hide it here.",
+                           link="/changes" if vw["staged"] else "/dict", stage=guide_stage(r, vw)), vw)
         sr = self.report("search") or {}
         names = None
         for r in sr.get("give_up") or []:
@@ -15335,10 +15357,19 @@ class Service:
                     it_["was"] = was_
         wa = self.report("watch") or {}
         choices = self.safe_overlay_choices()
+        # 1.1.3: a watch report from before 1.1.3 lists titles the audit found at their target, whole
+        mrv = read_json_or_none(os.path.join(self.state_dir, arrtool.MONITOR_REVIEW_FILE))
+        mrv = mrv.get("instances") if isinstance(mrv, dict) and isinstance(mrv.get("instances"), dict) else {}
+        at_target = {(n_, x.get("item")) for n_, v_ in mrv.items() if isinstance(v_, dict)
+                     for x in (v_.get("done") if isinstance(v_.get("done"), list) else [])
+                     if isinstance(x, dict) and (x.get("whole") or x.get("season") is None)}
         keep_off = collections.OrderedDict()     # library -> (why no Keep button, its rows): one row per library
         for r in wa.get("rows") or [] if isinstance(wa.get("rows"), list) else []:
             if not isinstance(r, dict) or r.get("kind") not in ("efficient", "keep", "transcoded_4k", "rule"):
                 continue
+            if r["kind"] == "keep" and (arrtool.variant_of(r.get("profile")) == "Efficient" or
+                                        (r.get("instance"), r.get("id")) in at_target):
+                continue                             # his small-files choice, or a copy nothing would replace
             # core-16: the app's own time words ("8 months ago"), never an ISO date
             lw = rel_time(r["last_watched"], self.clock()) if r.get("last_watched") else ""
             seen = (f"last watched {lw or r['last_watched']}" if r.get("last_watched") else
@@ -15361,7 +15392,8 @@ class Service:
                              "Stage it as Efficient if nobody will miss the bigger copy.")
             elif r["kind"] == "keep":
                 what, fix = (f"played {r.get('plays')} times; {seen}",
-                             "Stage it as Keep so upgrades never replace the copy you watch.")
+                             "Stage it as Keep so upgrades never replace the copy you watch." +
+                             (" New episodes keep their first copy too." if r.get("app") == "sonarr" else ""))
             else:
                 what, fix = (f"4K only, transcoded {plural(r.get('transcodes'), 'time')}" +
                              (f"; add it to {r['suggest_in']}" if r.get("suggest_in") else ""),

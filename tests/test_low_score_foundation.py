@@ -29,7 +29,7 @@ LABEL = "LEGACYREPLACE"
 
 
 def old_replace_reason_problem(reason, f, item, wanted, default_lang, small):
-    """the 1.0.7 function, verbatim: the registry must answer the same"""
+    """the 1.0.7 function: the registry must answer the same (1.1.3: "your …", what it was measured against)"""
     if reason == "first-track":
         return T.audio_order_problem(f, item, wanted, default_lang)
     if reason == "no-language":
@@ -37,7 +37,7 @@ def old_replace_reason_problem(reason, f, item, wanted, default_lang, small):
     if reason == "small":
         r = (small or {}).get(f.get("id"))
         if r and (f.get("releaseGroup") or "").strip() in ("LEGACY265",):
-            return (f"{r['gbh']} GB/h; LEGACY265 files at {r['res']}p are usually {r['median']} GB/h "
+            return (f"{r['gbh']} GB/h; your LEGACY265 files at {r['res']}p are usually {r['median']} GB/h "
                     f"({r['n']} files)")
     return None
 
