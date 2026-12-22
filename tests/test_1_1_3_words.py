@@ -91,5 +91,206 @@ class RankIsARank(unittest.TestCase):
         self.assertIn("The next Upgrade report names the rank.", w)
 
 
+class LosslessCopy(unittest.TestCase):
+    """A3: a few top x265 ranks still score in a Lossless copy, so the words never say x265 can't replace the file"""
+
+    def test_the_ranks_named_are_the_ones_the_data_scores(self):
+        d = S.tiers_data()
+        zero = d["variants"]["Lossless"]["zero_tiers"]
+        top = [v["cf"][len("x265 "):] for k, v in d["x265_tiers"].items() if k not in zero]
+        self.assertTrue(top)
+        said = f"the top x265 ranks ({', '.join(top)})"
+        self.assertEqual(S.lossless_top_words(), said)
+        texts = [S.prefs_copy_words({"name": "Lossless"}), " ".join(S.WIZ_LOSSLESS), " ".join(S.WIZ_FILES_KEEP)] + [
+            " ".join(lines) for k, _n, lines in S.WIZ_PRESETS if k in ("small", "keep")]
+        for t in texts:
+            self.assertIn(said, t)
+            self.assertNotIn("x265 never replaces", t)
+            self.assertNotIn("{top}", t)
+            self.assertNotIn("won't swap", t)
+        self.assertIn("Lower x265 ranks score 0.", texts[0])
+        self.assertNotIn("score nothing, so lossy", texts[0])
+
+
+class QueueRun(unittest.TestCase):
+    """A7: what the last queue check did, counted from its own rows"""
+
+    def test_counts_not_the_switch(self):
+        rows = [{"waiting": True, "removed": False}] * 23
+        n = S.queue_run_counts(rows)
+        self.assertEqual(S.queue_run_words(True, n), "That run removed none. 23 are waiting.")
+        rows += [{"removed": True}, {"removed": True}, {"error": "no answer"}]
+        self.assertEqual(S.queue_run_words(True, S.queue_run_counts(rows)),
+                         "That run removed 2 downloads. 1 couldn't be removed. 23 are waiting.")
+        self.assertEqual(S.queue_run_words(True, S.queue_run_counts([])), "That run removed none.")
+        self.assertEqual(S.queue_run_words(False, n), "That run removed nothing.")
+
+    def test_a_filter_does_not_change_the_count(self):
+        row = {"instance": "radarr", "id": 1, "title": "Film.2020.1080p.x265-GRP", "reason": "stalled", "waiting": True,
+               "removed": False}
+        rep = {"at": AT, "applied": True, "rows": [row, dict(row, id=2, instance="sonarr")], "unreachable": []}
+        got = S.filter_queue(rep, {"lib": "radarr"})[0]
+        self.assertEqual(len(got["rows"]), 1)
+        w = words(S.render_queue(got, None, "cmd"))
+        self.assertIn("That run removed none. 2 are waiting.", w)
+        self.assertNotIn("That run removed downloads", w)
+
+    def test_the_older_reports_say_their_date(self):
+        self.assertEqual(S.when_date("2026-12-20T21:05:00"), "Dec 20 21:05")
+        self.assertEqual(S.when_date(None), "this read")
+
+
+class SecretUrl(unittest.TestCase):
+    """A8: the sentences a find-and-replace broke"""
+
+    def test_no_broken_sentence_left(self):
+        src = _testenv.service_source()
+        self.assertNotIn("never changed anything in the settings", src)
+        self.assertNotIn("settings file is created once", src)
+        self.assertNotIn("config file is created once", src)
+        self.assertIn("so it is never written in the settings file", src)
+        self.assertIn("saved in one go", S.WIZ_SAVE_STEPS)
+
+
+class StorageHeadline(unittest.TestCase):
+    """A10: the x264 in libraries the search covers is a size, never a promise"""
+    F = [{"lib": "a", "app": "radarr", "size": int(30e9), "codec": "x264"},
+         {"lib": "b", "app": "radarr", "size": int(10e9), "codec": "x264"},
+         {"lib": "b", "app": "radarr", "size": int(5e9), "codec": "x265"}]
+
+    @staticmethod
+    def libs(a, b):
+        return {"a": {"mode": a}, "b": {"mode": b}}
+
+    def test_every_mix(self):
+        w = words(S.storage_hogs_summary(self.F, self.libs("tiered", "protect"), (int(2e9), 30)))
+        self.assertIn("40 GB of it is x264: 30 GB in libraries the upgrade search covers, and 10 GB in libraries "
+                      "it doesn't search", w)
+        self.assertIn("The upgrades after its searches saved 2 GB in 30 days.", w)
+        for libs in (self.libs("tiered", "tiered"), self.libs("protect", "protect"), None, {}):
+            self.assertNotIn("shrink", words(S.storage_hogs_summary(self.F, libs)))
+        self.assertIn("x264, in libraries the upgrade search covers", words(
+            S.storage_hogs_summary(self.F, self.libs("tiered", "tiered"))))
+        # no library is searched: nothing about the search's savings
+        self.assertNotIn("saved", words(S.storage_hogs_summary(self.F, self.libs("protect", "protect"), (5, 30))))
+
+    def test_saved_only_when_something_was(self):
+        self.assertIsNone(S.upgrade_search_saved(None))
+        rep = {"days": 30, "instances": {"a": {"sweep": {"saved": -5}}, "b": {"sweep": None}}}
+        self.assertIsNone(S.upgrade_search_saved(rep))
+        rep["instances"]["b"]["sweep"] = {"saved": 9}
+        self.assertEqual(S.upgrade_search_saved(rep), (4, 30))
+
+
+class GrabsThatCantBeKnown(unittest.TestCase):
+    """A11: Radarr/Sonarr's own search grabs later, so the log can't say "0 grabbed" """
+    NOW = datetime.datetime(2026, 12, 20, 12, 0, 0)
+
+    def state(self, results):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "sweep-history.jsonl"), "w") as fh:
+            for i, r in enumerate(results):
+                fh.write(json.dumps({"at": f"2026-12-20T10:{i:02d}:00", "instance": "radarr", "id": i, "title": f"F{i}",
+                                     "result": r, "lane": "x264"}) + "\n")
+        return d
+
+    def act(self, results, imported=None):
+        a = S.sweep_activity(self.state(results), now=self.NOW)
+        if imported is not None:
+            a["imported"] = {"radarr": {"upgrades": imported, "searches": len(results), "yield_days": 3, "days": 33}}
+        return a
+
+    def test_known_or_not(self):
+        self.assertIsNone(S.known_grabs(["searched", "nothing"]))
+        self.assertEqual(S.known_grabs(["nothing"]), 0)
+        self.assertEqual(S.known_grabs(["searched", "grabbed"]), 1)
+        self.assertEqual(S.known_grabs([]), 0)
+
+    def test_upgrade_search(self):
+        a = self.act(["searched"] * 4, 3)
+        self.assertEqual(S.search_totals_words(a), "4 searches, 3 upgrades imported after them")
+        h = words(S.render_sweep_activity(a))
+        self.assertNotIn("grabbed", h)
+        self.assertIn("radarr 4 3 -", h)
+        self.assertEqual(S.search_totals_words(self.act(["searched"] * 4)), "4 searches")
+        self.assertEqual(S.search_totals_words(self.act(["searched"] * 4, 0)),
+                         "4 searches, no upgrade imported after them yet")
+        self.assertEqual(S.search_totals_words(self.act(["nothing", "grabbed"])), "2 searches, 1 grabbed")
+        st = {"sweep": {"state": "running", "enabled": True}}
+        self.assertNotIn("no better copy", S.search_summary_html(st, self.act(["searched"] * 4)))
+
+    def test_tasks_and_last_night(self):
+        for results, known in ((["searched"] * 3, False), (["nothing"] * 3, True)):
+            day = S.sweep_day_counts(self.state(results), self.NOW)
+            self.assertEqual((day["searches"], day["grabs"]), (3, 0 if known else None))
+            h = S.render_sweep_task({"sweep": {"state": "waiting", "enabled": True, "reason": "parity check is running",
+                                               "waiting_on": "parity"}, "sweep_day": day, "jobs": {}})
+            self.assertEqual("grabs <span" in h, known)
+            self.assertIn(f"<td colspan={6 if known else 5} class=mut>", h)
+            self.assertEqual(h.count("<th"), 6 if known else 5)
+        night = [{"at": "2026-12-20T03:00:00", "instance": "radarr", "title": "F", "result": "searched"}]
+        ev_ = S.overnight_events([], {}, [], self.NOW, night)[0]
+        self.assertEqual([e["what"] for e in ev_ if e["kind"] == "upgrade search"], ["Upgrade search: 1 title searched"])
+
+
+class SizeBarAndOverride(unittest.TestCase):
+    """A12 and B6"""
+
+    def test_the_bar_is_gray(self):
+        src = _testenv.service_source()
+        self.assertNotIn("amber to the right", src)
+        self.assertIn("gray to the right bigger", src)
+        with open(os.path.join(os.path.dirname(S.__file__), "ui", "css", "13-settings-1.0.6.css")) as fh:
+            self.assertIn(".sgrow{color:var(--x264)}", fh.read())     # the gray the words name
+
+    def test_score_override_is_two_sentences(self):
+        src = _testenv.service_source()
+        self.assertNotIn("Other scores that differ from the default", src)
+        self.assertIn("Leave it blank to remove your", src)
+
+
+class CloudflareDown(unittest.TestCase):
+    """B10: a cache that doesn't answer is down, never "a check that isn't set up" """
+    RAW = "cannot read the Cloudflare cache's stats at http://cache:8191 (<urlopen error [Errno 61] refused>)"
+    G = {"guard": "cloudflare", "state": "wait", "detail": RAW}
+
+    def st(self, *more):
+        return {"guards": [self.G, *more], "jobs": {}, "sweep": {
+            "enabled": True, "state": "waiting", "reason": self.RAW, "waiting_on": "cloudflare", "waiting_since": AT}}
+
+    def test_the_card(self):
+        h = S.guard_gaps_card([self.G])
+        self.assertIn("The upgrade search is waiting: the Cloudflare cache doesn't answer</h2>", unescape(h))
+        self.assertNotIn("set up", h)
+        self.assertNotIn("/settings", h)
+        open_, fold = h.split("<details", 1)
+        self.assertNotIn("urlopen", open_)
+        self.assertIn("&lt;urlopen error", fold)                         # the exact error, folded and escaped
+        odd = dict(self.G, detail=self.RAW.replace("<urlopen error [Errno 61] refused>", "HTTP Error 404: Not Found"))
+        self.assertIn("answers, but its numbers can't be read", unescape(S.guard_gaps_card([odd])))
+        both = unescape(S.guard_gaps_card([{"guard": "mover"}, self.G]))
+        self.assertIn("waiting for the mover check, and the Cloudflare cache doesn't answer</h2>", both)
+        self.assertIn("can't be read</h2>", unescape(S.guard_gaps_card(
+            [{"guard": "queue", "state": "wait", "detail": "cannot read radarr queue (timed out)"}])))
+        self.assertNotIn("set up", S.guard_gaps_card([self.G], report_only=True))
+
+    def test_every_page_says_it_plainly(self):
+        st = self.st()
+        self.assertEqual(S.sweep_wait_list(st)[0][:2], ("cloudflare", S.CF_DOWN))
+        self.assertEqual(S.sweep_reason_words("waiting", self.RAW)[2], self.RAW)     # the exact line is kept
+        for h in (S.sweep_status_line(st), " ".join(S.sweep_now(st)["reasons"]), " ".join(S.setup_wait_words(st, [self.G]))):
+            self.assertNotIn("urlopen", h)
+            self.assertIn("the Cloudflare cache doesn't answer", unescape(h))
+        t = S.render_safety([self.G], st["sweep"])
+        self.assertIn("the cache is down, or a site is backing off", t)
+        self.assertNotIn("it says no", t)
+        self.assertNotIn("urlopen", words(t))
+        self.assertIn("urlopen", t)                                      # on hover
+
+    def test_a_backed_off_site_keeps_its_words(self):
+        d = "the Cloudflare cache is backing off example.org (12 min left)"
+        self.assertEqual(S.guard_plain(d), d)
+
+
 if __name__ == "__main__":
     unittest.main()

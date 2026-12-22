@@ -1278,6 +1278,12 @@ def _reason_words(r):
     return r
 
 
+def when_date(at):
+    """a report's own date for "As of …": "Dec 20 21:05", escaped ("this read" when it has none)"""
+    d = local_dt(at)
+    return _e(f"{d:%b} {d.day} {d:%H:%M}") if d else "this read"
+
+
 def render_blocklist_report(rep, job=None):
     """Queue → Blocklist by reason (the blocklist-report job's last report): each library's blocklist counted by why it
     was blocked (queue cleaning's own reason when it removed it), entries from indexers no longer set up, and good
@@ -1304,7 +1310,7 @@ def render_blocklist_report(rep, job=None):
     mine = any(str((x or [""])[0]).startswith("queue-clean: ") for v in inst.values()
                for x in v.get("by_reason") or [] if isinstance(x, list))
     if not mine:
-        out.append("<p class=mut>None of these were blocked by queue cleaning (it has no removals on record), so "
+        out.append(f"<p class=mut>None of these were blocked by queue cleaning as of {when_date(rep.get('at'))}, so "
                    "each reason is Radarr/Sonarr's own message.</p>")
     stalls = sum(len(v.get("stalled_good_tier") or []) for v in inst.values() if isinstance(v.get("stalled_good_tier"), list))
     if stalls:
@@ -1362,8 +1368,9 @@ def render_removal_regret(rep, job=None):
     out = [f"<p class=mut>Read {when_text(rep.get('at'))}. A regret is a download queue cleaning removed that "
            "scored higher than the copy the title imported later. This list changes nothing.</p>"]
     if not _int(rep.get("removals")):
-        out.append("<p class=mut>Queue cleaning has removed nothing yet, so there is nothing to compare. This fills "
-                   "in after its removals are on (<a href='" + schedule_href("queue-clean") + "'>Settings → "
+        out.append(f"<p class=mut>Queue cleaning had removed nothing as of {when_date(rep.get('at'))}, so there was nothing "
+                   "to compare. This fills in after its removals are on (<a href='" + schedule_href("queue-clean")
+                   + "'>Settings → "
                    "Schedule</a>, Queue cleaning) and it has removed something.</p>")
         return fold_section("q-regret", title, "".join(out), count=0, open_=False)
     inst = {str(k): v for k, v in (rep.get("instances") or {}).items() if isinstance(v, dict)} \

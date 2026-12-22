@@ -2381,9 +2381,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
             + render_safety(st.get("guards"), st.get("sweep") or {})
     tail_ = render_sweep_activity(activity)
     act_libs = ((activity or {}).get("libraries") or {}) if isinstance(activity, dict) else {}
-    act_n = sum(_int(v.get("searches")) for v in act_libs.values() if isinstance(v, dict))
-    tail_ = search_fold(tail_, f"{act_n:,} searches, {sum(_int(v.get('grabbed')) for v in act_libs.values() if isinstance(v, dict)):,} grabbed"
-                        if act_libs else "")
+    tail_ = search_fold(tail_, search_totals_words(activity) if act_libs else "")
     tail_ = (first or "") + tail_
     if not rep:
         # Schedule's "See the kinds" links to #lanes: the place is there before the first report too

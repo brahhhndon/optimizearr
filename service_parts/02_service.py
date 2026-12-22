@@ -10272,6 +10272,7 @@ class Service:
             apps = {n: v.get("app") for n, v in out["libs"].items()}
             out["replaced"] = {f"{lib}|{item}": iso(t) for (lib, item), t in self.import_times().items()
                                if at and t > at and apps.get(lib) == "radarr"}
+            out["search_saved"] = upgrade_search_saved(self.report("upgrades"))
         if view == "integrity":
             out["integrity"] = self.report("integrity")
             sf = self.storage_files()
@@ -16642,7 +16643,7 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
     # live review mobile-15: in one span a phone hides with the bars (it drew no bar, but explained one)
     # live re-check core-17: one line, not three, for a table of five rows
     key_ = ("<span class=sbkey><span class=ln>The bar beside a size: green to the left is smaller than the file it "
-            "replaced, amber to the right bigger, half the bar 10 GB.</span></span>" if any(isinstance(r.get("size_delta_gb"), (int, float)) and
+            "replaced, gray to the right bigger, half the bar 10 GB.</span></span>" if any(isinstance(r.get("size_delta_gb"), (int, float)) and
                                                     not isinstance(r.get("size_delta_gb"), bool) for r in rows) else "")
     out.append(f"</table><p class=mut><span class=ln>{_e(said_from)}</span>{key_} " +
                (f"<span class=nw>{more} more ·</span> " if more else "") +
@@ -16651,7 +16652,7 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
 
 
 def size_delta_cls(sd):
-    """a size change's color: smaller green (ok), bigger amber (sgrow), "same size" gray whichever way it rounded"""
+    """a size change's color: smaller green (ok), bigger gray (sgrow), "same size" gray whichever way it rounded"""
     if "same" in size_delta(sd * 1e9):
         return "mut"
     return "ok" if sd < 0 else "sgrow" if sd > 0 else "mut"

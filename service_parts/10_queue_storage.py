@@ -513,7 +513,7 @@ def _storage_hogs(d, q):
     elif ro and storage_read_only(libs):
         ro_note = f" · <a href='{_e(page_url('/storage', **dict(keep, ro=None)))}'>hide Read only libraries</a>"
     replaced = d.get("replaced") or {}
-    out = [storage_hogs_summary(sf["files"], libs),
+    out = [storage_hogs_summary(sf["files"], libs, d.get("search_saved")),
            "<form method=get action='/storage' class='filters hogf'><input type=hidden name=view value=hogs>"
            + ("<input type=hidden name=ro value=1>" if ro else "")
            + q_input(fq, "filter by title, path or codec") + " "
@@ -671,16 +671,26 @@ def storage_count_words(rows, files, by, count_words_, show="largest"):
     return f"{count_words_}{tail}, {size}"
 
 
-def storage_hogs_summary(files, libs=None):
-    """Space hogs' plain answer: how much the library files take, how much of it is x264 the upgrade search shrinks
-    over time, and where to free space now"""
+def upgrade_search_saved(rep):
+    """the bytes the imports after the upgrade search's searches saved, over the libraries of the upgrade report, and
+    its days: (bytes, days), or None with no report or nothing saved (A10)"""
+    insts = rep.get("instances") if isinstance(rep, dict) else None
+    got = sum(_int((v.get("sweep") or {}).get("saved")) for v in insts.values()
+              if isinstance(v, dict) and isinstance(v.get("sweep"), dict)) if isinstance(insts, dict) else 0
+    return (got, _int(rep.get("days")) or 30) if got > 0 else None
+
+
+def storage_hogs_summary(files, libs=None, saved=None):
+    """Space hogs' plain answer: how much the library files take, how much of it is x264 in libraries the upgrade
+    search covers (their size, never a promise of what comes back: A10), what its searches saved so far (saved:
+    upgrade_search_saved), and where to free space now"""
     rs = [r for r in files or [] if isinstance(r, dict) and isinstance(r.get("size"), (int, float))
           and not isinstance(r.get("size"), bool)]
     if not rs:
         return ""
     total = sum(r["size"] for r in rs)
     x264 = sum(r["size"] for r in rs if r.get("codec") == "x264")
-    shrink = ""
+    shrink, mine = "", 0
     if x264 and libs is None:
         shrink = f"; {_e(size_text(x264))} of it is x264"
     elif x264:
@@ -689,11 +699,10 @@ def storage_hogs_summary(files, libs=None):
         mine = sum(r["size"] for r in rs if r.get("codec") == "x264" and storage_search_covers(libs, r.get("lib")))
         rest = x264 - mine
         if mine and rest:
-            shrink = (f"; {_e(size_text(x264))} of it is x264: the upgrade search shrinks {_e(size_text(mine))} of "
-                      f"that over time, and {_e(size_text(rest))} is in libraries it doesn't search (Read only or "
-                      "not Managed)")
+            shrink = (f"; {_e(size_text(x264))} of it is x264: {_e(size_text(mine))} in libraries the upgrade search "
+                      f"covers, and {_e(size_text(rest))} in libraries it doesn't search (Read only or not Managed)")
         elif mine:
-            shrink = f"; {_e(size_text(x264))} of it is x264, which the upgrade search shrinks over time"
+            shrink = f"; {_e(size_text(x264))} of it is x264, in libraries the upgrade search covers"
         else:
             shrink = (f"; {_e(size_text(x264))} of it is x264, in libraries the upgrade search doesn't search "
                       "(Read only or not Managed)")
@@ -702,6 +711,8 @@ def storage_hogs_summary(files, libs=None):
     ro = (f" ({plural(ro_n, 'file')} in Read only libraries, which Trends doesn't count)" if ro_n else "")
     # review 3 (B8): one fact a line: the total (and what Trends leaves out), the x264 share, then where to free space
     shrink = shrink[2:] + ".<br>" if shrink.startswith("; ") else ""
+    if saved and mine:
+        shrink += f"The upgrades after its searches saved {_e(size_text(saved[0]))} in {plural(saved[1], 'day')}.<br>"
     return (f"<p class=pans><b>{_e(size_text(total))} in {plural(len(rs), 'file')}</b>{ro}.<br>{shrink}To free space "
             "now, see <a href='/fix?tab=storage'>Storage ideas →</a></p>")
 
@@ -2408,7 +2419,7 @@ def upgrades_legend_html(yields=(), lane_tip=False, moves=False):
     if yields:
         out.append(f"<p class='mut ukey'>Upgrades imported: an import counts for the upgrade search when it arrived "
                    f"{within} of one of its searches. <a href='/search#searches-30d'>Upgrade search</a> counts better "
-                   "copies grabbed instead (sent to the download client), so its number differs: a grab can fail, or "
+                   "copies grabbed instead (sent to the download client), where a search grabs them itself, so its number differs: a grab can fail, or "
                    "be replaced before it imports.</p>")
     if moves:
         out.append("<p class='mut ukey'>Rank moves: the rank of the file that was replaced → the rank of the file "

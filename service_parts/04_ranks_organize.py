@@ -1193,8 +1193,9 @@ PREFS_COPY_WORDS = {
     "Standard": "The library's own ladder. Every title is here unless you put it in another list.",
     "Keep": "Keep this copy: upgrades off, the file you have stays.",
     "Efficient": "Prefers smaller files: a compact x265 encode settles a title.",
-    "Lossless": "Movies whose x264 file has lossless audio: x265 ranks score nothing, so lossy audio never replaces "
-                "it. It goes by the file, not by a list.",
+    # {top}: lossless_top_words, from the tier data itself (1.1.3, A3: it said x265 never replaces such a file)
+    "Lossless": "Movies whose x264 file has lossless audio. Only {top} can replace it. Lower x265 ranks score 0. It "
+                "goes by the file, not by a list.",
 }
 
 
@@ -1204,6 +1205,16 @@ PREFS_GUARD_WORDS = {
     "drift": "A file that scores lower than when it was grabbed waits until you look at it",
     "compact": "A title that is mostly one compact group on the library's own ladder is kept",
 }
+
+
+def lossless_top_words():
+    """the x265 ranks a Lossless copy still scores, so they can replace a lossless x264 file: "the top x265 ranks
+    (Prof, SEV, Sartre, QxR)", read from the tier data (its variants.Lossless.zero_tiers names the ones at 0)"""
+    d = tiers_data()
+    zero = (((d.get("variants") or {}).get("Lossless") or {}).get("zero_tiers")) or []
+    top = [str(v.get("cf") or k).replace("x265 ", "", 1) for k, v in (d.get("x265_tiers") or {}).items()
+           if k not in zero and isinstance(v, dict)]
+    return "the top x265 ranks" + (f" ({', '.join(top)})" if top else "")
 
 
 def prefs_copy_words(c):
@@ -1219,7 +1230,7 @@ def prefs_copy_words(c):
                 c.get("scored") else
                 "Another quality profile in this library. It isn't in the profiles this library scores, so its "
                 "titles keep their own settings.")
-    w = PREFS_COPY_WORDS.get(c.get("name"), "")
+    w = PREFS_COPY_WORDS.get(c.get("name"), "").replace("{top}", lossless_top_words())
     if c.get("unlisted"):
         w += (" Not in this library's per-title copies (Settings → Libraries): the plan scores this copy by name but "
               "moves no title in or out of it.")

@@ -69,7 +69,8 @@ its confirm page are) and a smaller **Discard staged changes…** beside it.
    better comes, and one particular file is kept with **Keep this copy** on Upgrades once its library is Managed),
    **Keep lossless audio where you have it** (ticked: in Managed Radarr libraries, not 4K, a movie whose file is x264
    with a TrueHD, DTS-HD MA, DTS:X, FLAC or PCM track moves to a Lossless copy of its profile, where most x265 groups
-   score nothing, so the upgrade search won't swap it for a smaller file with lossy audio; unticked, those movies are
+   score nothing: only the top x265 ranks (Prof, SEV, Sartre, QxR) can still replace it with a smaller file and lossy
+   audio; unticked, those movies are
    upgraded like the rest), the languages
    (**Mostly English**, recommended: a film in another language is still grabbed in its original language, while
    dubbed releases are refused and dual-audio ones score far lower; or **I want dubs or dual-audio**, which turns the
@@ -325,7 +326,8 @@ A few things work the same on every page:
   line under it (*on the mover check: not set up*).
 - **A safety check that isn't set up** (the mover on Unraid, say) gets its own card while the upgrade search is on:
   *The upgrade search is waiting for the mover check*, its two ways out as two short steps, and one button to
-  Settings → General → Safety checks. While it shows, the Setup banner stays hidden (the card is its next step),
+  Settings → General → Safety checks. A Cloudflare cache that is down says that instead (*The upgrade search is
+  waiting: the Cloudflare cache doesn't answer*), with the exact error folded under it. While the card shows, the Setup banner stays hidden (the card is its next step),
   unless the banner has a warning of its own.
 - **After an update:** a notice under the headline headed *Updated to 1.0.7*, then *Run plan and Apply so the new
   formats reach your arrs*, with a link to Changes to apply. It is amber when it is the only warning on Status, and a
@@ -653,7 +655,8 @@ Queue shows the latest few under **Recent strikes**.
   blocked only for stalling; then each queue-cleaning removal against what the title imported later, listing the
   ones that scored higher (with the reason they were removed and a link to Queue cleaning rules) and the typical
   hours from grab to removal per indexer. Before a first run each says so with **Run now** or **Turn on and run
-  now…**; with no removals yet, "Queue cleaning has removed nothing yet, so there is nothing to compare".
+  now…**; with no removals by then, "Queue cleaning had removed nothing as of Dec 20 21:05, so there was nothing to
+  compare".
 - *Downloading normally* (done, size, time left) is folded. After Remove, Import or Grab now the row says so at once.
 
 ## Changes to apply
@@ -889,7 +892,8 @@ backups, where Optimizearr's own settings are kept.
   filter on too, it says how many of those the list below shows. With a library picked, Imports still says how many of
   that library's imports are kept; a library the report doesn't hold says "No upgrade report for it yet". On a phone
   the summary table is left out (the lead has the totals). **Upgrade search** counts *better copies grabbed* (sent to
-  the download client), Upgrades counts imports, so the two numbers differ.
+  the download client) only where a search grabs them itself, and says nothing about grabs where the arr grabs later
+  on its own. Upgrades counts imports, so the two numbers differ.
 - **Upgrade search** (`/search`, Upgrades' second tab) is the upgrade search's one page; how to turn it on is in
   [upgrade-search.md](upgrade-search.md).
   - Its state, progress and last searches, with **Stop upgrade search**: it ends after the current batch and stays

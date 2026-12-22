@@ -37,8 +37,9 @@ the quarantine is a separate button, off by default, never sooner than 7 days.
 already makes.
 
 - **Space hogs:** every library file, sortable: largest first, most GB per hour of run time, or files not in x265
-  yet, by library, with CSV and JSON. The headline promises the upgrade search shrinks only the x264 in libraries it
-  searches (Managed ones) and says how much sits in libraries it doesn't search. **Rows: Each season** adds up a
+  yet, by library, with CSV and JSON. The headline says how much of the x264 is in libraries the upgrade search covers
+  (Managed ones), how much is in libraries it doesn't search, and what its searches saved so far, once they saved
+  something. **Rows: Each season** adds up a
   series' files per season and lists a movie as one row (counted as movies, not seasons); a season or title whose
   files have more than one codec shows **mixed**. A text box filters by title, path, library, codec or quality, and the score
   column sorts too. Each row links to its title page and offers **Stage: Efficient (prefer smaller)** where that

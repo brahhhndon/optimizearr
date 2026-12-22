@@ -1761,11 +1761,28 @@ def guard_gap_words(g):
     checks are named plainly (arrtool's detail names config keys; the Upgrade search's table keeps it)"""
     name = str(g.get("guard") or "")
     head = (f"The {GUARD_NAMES[name]} check can't be read" if name in GUARD_NAMES else
-            str(friendly_error(g.get("detail")) or name).rstrip("."))
+            str(friendly_error(guard_plain(g.get("detail"))) or name).rstrip("."))
+    head = head[:1].upper() + head[1:]
     return f"{head}. {GUARD_SETUP_WORDS.get(name, '')}".strip()
 
 
 GUARD_NAMES = {"cache": "cache pool", "mover": "mover", "parity": "parity"}
+
+
+# arrtool's cloudflare_check line when the cache's stats can't be read: its address, then the exact error
+_CF_UNREAD_RX = re.compile(r"cannot read the Cloudflare cache's stats at \S+ ?(.*)\Z", re.S)
+CF_DOWN = "the Cloudflare cache doesn't answer"
+CF_ODD = "the Cloudflare cache answers, but its numbers can't be read"
+
+
+def guard_plain(detail):
+    """a safety check's line in plain words (B10): a Cloudflare cache that is down is said so, never its address and a
+    urlopen error; every other line as it is"""
+    m = _CF_UNREAD_RX.match(str(detail or "").strip())
+    if not m:
+        return str(detail or "")
+    # it answered, but not with its stats: an HTTP error, or no JSON
+    return CF_ODD if re.search(r"HTTP Error|no counters|Expecting|decode", m.group(1)) else CF_DOWN
 
 
 def guard_not_set_up(g):
@@ -2849,9 +2866,9 @@ def recent_searches(state_dir, n=RECENT_SEARCHES_MAX, tail=65536):
 
 def sweep_day_counts(state_dir, now):
     """searches and grabs in the 24 h before now, from the tail of sweep-history.jsonl (bounded read). 1.1.3 (C-03): the
-    one place a page takes that count from; "hour": those of the last hour, "lanes": {kind: searches}"""
+    one place a page takes that count from; "grabs": None when a grab can't be known (known_grabs); "hour": those of the last hour, "lanes": {kind: searches}"""
     t = now if isinstance(now, datetime.datetime) else local_dt(now)
-    out = {"searches": 0, "grabs": 0, "hour": 0, "lanes": {}}
+    out, results = {"searches": 0, "grabs": 0, "hour": 0, "lanes": {}}, []
     if not t:
         return out
     cut = t - datetime.timedelta(days=1)
@@ -2860,9 +2877,10 @@ def sweep_day_counts(state_dir, now):
         if not at or at < cut:
             break                                     # newest first: the rest are older
         out["searches"] += 1
-        out["grabs"] += r["result"] == "grabbed"
+        results.append(r["result"])
         out["hour"] += at >= t - datetime.timedelta(hours=1)
         out["lanes"][r["lane"]] = out["lanes"].get(r["lane"], 0) + 1
+    out["grabs"] = known_grabs(results)
     return out
 
 
@@ -2917,24 +2935,29 @@ def render_sweep_task(st):
     word, plain = sn["word"], " ".join(sn["reasons"])
     ro = sweep_report_only_now(sw)
     nxt = sweep_next_words(st, sn, "/system/tasks#job-sweep")
+    # A11: no grabs column when the log can't know of one
+    known = day.get("grabs") is not None
     said_ = (sw.get("reason") or sw.get("blocked") or ro or sn["wait_list"]) and not sn["stalled"]
     return ("<section id=job-sweep><h2>Upgrade search</h2>"
             + (f"<p class='warn swstall'>{sweep_lead_html(sn)}</p>" if sn["stalled"] else "") +
             "<table><tr><th>state</th><th>last search</th>"
-            "<th class=num>searches <span class=nw>(24 h)</span></th><th class=num>grabs <span class=nw>(24 h)</span></th><th>next</th><th><span class=sr>Actions</span></th></tr>"
+            "<th class=num>searches <span class=nw>(24 h)</span></th>"
+            + ("<th class=num>grabs <span class=nw>(24 h)</span></th>" if known else "")
+            + "<th>next</th><th><span class=sr>Actions</span></th></tr>"
             f"<tr><td><b class='{sweep_cls(state, sn['shown'])}'>{_e(sn['shown'])}</b></td>"
             f"<td>{when_cell(rs[0]['at'], now) if rs else '<span class=mut>none yet</span>'}</td>"
-            f"<td class=num>{_int(day.get('searches'))}</td><td class=num>{_int(day.get('grabs'))}</td>"
+            f"<td class=num>{_int(day.get('searches'))}</td>"
+            + (f"<td class=num>{_int(day['grabs'])}</td>" if known else "") +
             f"<td>{nxt}</td><td class=nw><a href='/search#sweep'>Upgrade search</a> · <a href='/system/logs?job=sweep'>log</a></td></tr>"
             # live review 2026-12-21 (system-9): why, on its own line across the table (in the state cell it wrapped
             # into a tall narrow column), from its cause: never the state's own words again. The stall line above
             # the table says the reasons when it shows; the row doesn't say them twice (1.1.2 layout check)
             + sweep_why_row(sn, plain if said_ else '',
-                            word == "held" or sn["check_config"])
+                            word == "held" or sn["check_config"], 6 if known else 5)
             + "</table></section>")
 
 
-def sweep_why_row(sn, plain, config_link=False):
+def sweep_why_row(sn, plain, config_link=False, cols=6):
     """Tasks' upgrade search: the reason it waits as one full-width row under its row, starting with the cause (the
     state's own words, "Waiting on a safety check:", taken off the front); "" when there is nothing to say"""
     why = str(plain or "").strip()
@@ -2945,7 +2968,7 @@ def sweep_why_row(sn, plain, config_link=False):
     link = " <a class=nw href='#job-verify'>See Config check ↓</a>" if config_link else ""
     if not why and not link:
         return ""
-    return f"<tr class=swwhy><td colspan=6 class=mut>{_e(why)}{link}</td></tr>"
+    return f"<tr class=swwhy><td colspan={cols} class=mut>{_e(why)}{link}</td></tr>"
 
 
 SEARCH_RESULT_WORDS = {"searched": "asked Radarr/Sonarr to search", "grabbed": "grabbed a better copy",
@@ -3038,6 +3061,8 @@ def sweep_reason_words(state, reason):
             return "paused", _SWEEP_PAUSE_REASONS[raw], ""
         return ("paused", "Paused: the settings file has an error, so the upgrade search waits until it reads "
                 "again." if raw else "Paused.", raw)
+    if st == "waiting" and guard_plain(raw) != raw:
+        return sweep_reason_words(st, guard_plain(raw))[:2] + (raw,)       # the exact line is the detail (B10)
     if st == "waiting":
         m = re.fullmatch(r"restarts at (\d{1,2}:\d{2})", raw)
         if m:
@@ -3136,7 +3161,8 @@ def sweep_guard_waits(st):
 
 
 # the "waits when" words of a check the search waits on that has no row of its own in the Safety checks table
-SWEEP_WAITS_WHEN = {"indexers": "most of a library's indexers are failing"}
+SWEEP_WAITS_WHEN = {"indexers": "most of a library's indexers are failing",
+                    "cloudflare": "the cache is down, or a site is backing off"}
 # "binhex-radarr-disney: 3 of 5 indexers unavailable after failures (…)": arrtool's indexer guard, for its short name
 _INDEXER_WAIT_RX = re.compile(r"(\S+): \d+ of \d+ indexers (?:unavailable|backing off)")
 
@@ -3162,7 +3188,7 @@ def sweep_wait_list(st):
     raw = str(sw.get("reason") or "").strip()
     if str(sw.get("state") or "") == "waiting" and raw and not sweep_wait_unset(raw) \
             and sweep_reason_words("waiting", raw)[0] == "waiting on a safety check":
-        raw_ = _GUARD_LEAD_RX.sub("", raw)
+        raw_ = guard_plain(_GUARD_LEAD_RX.sub("", raw))
         out.append((guard_of(raw), _source_case(summary_text(raw_), raw_).rstrip("."), ""))
     elif str(sw.get("state") or "") == "waiting" and not raw and sw.get("waiting_on") in GUARD_WAIT_NAMES:
         # a wait known only by its check (no line kept): the check's name
@@ -3172,7 +3198,7 @@ def sweep_wait_list(st):
                 or str(g.get("guard") or "").startswith(("cache", "disk")):
             continue
         key = (str(g.get("guard") or "").split() or [""])[0].lower()
-        text = str(g.get("detail") or g.get("guard")).rstrip(".")
+        text = guard_plain(g.get("detail") or g.get("guard")).rstrip(".")
         if any(k == key or t == text for k, t, _ in out):
             continue
         out.append((key, text, ""))
@@ -3187,7 +3213,7 @@ def setup_wait_words(st, guards):
     said = [t for _k, t, _s in wl]
     for g in guards or []:
         k = (str(g.get("guard") or "").split() or [""])[0].lower() if isinstance(g, dict) else ""
-        t = str(g.get("detail") or g.get("guard")).rstrip(".") if isinstance(g, dict) else ""
+        t = guard_plain(g.get("detail") or g.get("guard")).rstrip(".") if isinstance(g, dict) else ""
         if k and k not in keys and g.get("state") not in ("ok", "n/a") and t not in said:
             said.append(t)                  # one reason once, whichever check's list it came from
             keys.add(k)
@@ -3555,21 +3581,25 @@ def render_sweep_activity(sw):
     if not (sw.get("libraries") or sw.get("held")):
         return ""
     imp = sw.get("imported") if isinstance(sw.get("imported"), dict) else {}
+    # A11: the grabs columns only when some library's log can know of a grab
+    known = any(v.get("grabbed") is not None and _int(v.get("searches")) for v in (sw.get("libraries") or {}).values())
     out = [f"<section id=searches-30d><h2>Last {_e(sw.get('days'))} days</h2><table><tr>"
-           "<th>library</th><th class=num>searches</th><th class=num>better copies grabbed (search log)</th>"
-           "<th class=num>grabbed per search</th>"
+           "<th>library</th><th class=num>searches</th>"
+           + ("<th class=num>better copies grabbed (search log)</th><th class=num>grabbed per search</th>"
+              if known else "")
            + ("<th class=num>upgrades imported after a search (Upgrades)</th>" if imp else "")
            + "<th class=num>titles left</th></tr>"]
     for n, v in sorted((sw.get("libraries") or {}).items()):
         s_, g_ = _int(v.get("searches")), _int(v.get("grabbed"))
-        rate = f"{g_ * 100 / s_:.0f}%" if s_ else "-"
+        seen = v.get("grabbed") is not None
+        rate = f"{g_ * 100 / s_:.0f}%" if s_ and seen else "-"
         ul_ = sw.get("upgrade_libs")
         # a library's fold on Upgrades exists only when the upgrade report lists it: no link to a missing place
         name_ = (f"<a href='{_e(upgrade_lib_href(n))}'>{_e(n)}</a>" if not isinstance(ul_, (list, set, tuple))
                  or n in ul_ else _e(n))
         out.append(f"<tr><td>{name_}</td>"
-                   f"<td class=num>{_e(v.get('searches'))}</td><td class=num>{_e(v.get('grabbed'))}</td>"
-                   f"<td class=num>{rate}</td>"
+                   f"<td class=num>{_e(v.get('searches'))}</td>"
+                   + (f"<td class=num>{g_ if seen else '-'}</td><td class=num>{rate}</td>" if known else "")
                    + (f"<td class=num>{_int((imp.get(n) or {}).get('upgrades')):,}</td>" if imp and n in imp else
                       "<td class=num>-</td>" if imp else "")
                    + f"<td class=num>{_e(v['remaining'] if v.get('remaining') is not None else '-')}</td></tr>")
@@ -3584,9 +3614,12 @@ def render_sweep_activity(sw):
             head = f"Paused by the {_e(guard)} check on {_e(plural(len(days), 'day'))}"
             out.append(f"<p>{head} ({_e(', '.join(days))})</p>" if len(days) <= 5 else
                        f"<details class=hfold><summary>{head}</summary><p class=mut>{_e(', '.join(days))}</p></details>")
-    out.append("<p class=mut>The search log sees only grabs made at once (a minimum-rank search). Radarr/Sonarr "
-               "grabs the rest later. <a href='/upgrades#per-library'>Upgrades</a> counts the imports within a few "
-               "days of a search, so its number differs.</p></section>")
+    out.append(("<p class=mut>The search log sees only grabs made at once (a minimum-rank search). Radarr/Sonarr "
+                "grabs the rest later. <a href='/upgrades#per-library'>Upgrades</a> counts the imports within a few "
+                "days of a search, so its number differs.</p>" if known else
+                "<p class=mut>Each search asks Radarr/Sonarr to look, and it grabs later on its own, so the search log "
+                "can't count grabs. <a href='/upgrades#per-library'>Upgrades</a> counts the imports within a few days "
+                "of a search.</p>") + "</section>")
     return "".join(out)
 
 
@@ -3604,6 +3637,29 @@ def give_up_skip(t, back, until=""):
                          aria=f"Skip in upgrade search for 90 days: {str(t.get('title') or '')[:200]}"), back, "small")
 
 
+def search_totals(activity):
+    """(searches, grabs, upgrades) over the libraries of the upgrade search's last days: grabs None when no library's
+    log can know of one, upgrades (imported after a search) None with no upgrade report to count them (A11)"""
+    act = activity if isinstance(activity, dict) else {}
+    libs = [v for v in (act.get("libraries") or {}).values() if isinstance(v, dict) and _int(v.get("searches"))]
+    grabs = [_int(v.get("grabbed")) for v in libs if v.get("grabbed") is not None]
+    if not sum(grabs) and len(grabs) < len(libs):
+        grabs = []                        # some library's grabs can't be known: no "0"
+    imp = act.get("imported") if isinstance(act.get("imported"), dict) else {}
+    ups = [_int(v.get("upgrades")) for v in imp.values() if isinstance(v, dict)]
+    return sum(_int(v.get("searches")) for v in libs), sum(grabs) if grabs else None, sum(ups) if ups else None
+
+
+def search_totals_words(activity):
+    """the Last days fold's own summary: "467 searches, 152 upgrades imported after them" (A11)"""
+    s_, g_, u_ = search_totals(activity)
+    out = plural(s_, "search", "searches")
+    if s_ and u_ is not None:
+        out += (f", {plural(u_, 'upgrade')} imported after {'it' if s_ == 1 else 'them'}" if u_ else
+                ", no upgrade imported after them yet")
+    return out + (f", {g_:,} grabbed" if s_ and g_ is not None else "")
+
+
 def search_summary_html(st, activity):
     """Upgrade search's plain answer: the state's own sentence (sweep_reason_words: the pill's word, said once), then,
     only while it goes on by itself, how often a search finds a better copy (with "that's normal"), titles left and
@@ -3617,12 +3673,7 @@ def search_summary_html(st, activity):
     head = plain.rstrip(".")
     if word == "searching":
         head = "Searching now"
-    libs_ = ((activity or {}).get("libraries") or {}) if isinstance(activity, dict) else {}
-    s_ = sum(_int(v.get("searches")) for v in libs_.values() if isinstance(v, dict))
-    g_ = sum(_int(v.get("grabbed")) for v in libs_.values() if isinstance(v, dict))
-    imp = (activity or {}).get("imported") if isinstance(activity, dict) else None
-    imp = imp if isinstance(imp, dict) else {}
-    u_ = sum(_int(v.get("upgrades")) for v in imp.values() if isinstance(v, dict))
+    s_, g_, u_ = search_totals(activity)
     bits = []
     # a check that isn't set up holds it until the owner acts: no pace or estimate either
     if not stopped_now(word) and not sweep_wait_unset(sw.get("reason") if state == "waiting" else ""):
@@ -3636,7 +3687,9 @@ def search_summary_html(st, activity):
             bits.append(f"{u_:,} upgrade{'' if u_ == 1 else 's'} imported within a few days of its searches "
                         "(Upgrades' count)")
         elif s_:
-            bits.append(f"{s_:,} searches in {_int((activity or {}).get('days')) or 30} days, no better copy found yet")
+            bits.append(f"{s_:,} searches in {_int((activity or {}).get('days')) or 30} days"
+                        + (", no better copy found yet" if g_ is not None else
+                           ", no upgrade imported after them yet" if u_ is not None else ""))
         left = _int(sw.get("remaining"))
         if sw.get("targets") is not None:
             per_h = _int(((st or {}).get("sweep_day") or {}).get("searches")) / 24
@@ -3687,7 +3740,8 @@ def render_safety(guards, sw):
     guards = guards or []
     static = any(str(g.get("detail") or "").startswith("static connection") for g in guards)
     waits = {"cache": "the cache is filling up", "mover": "the mover is running", "parity": "a parity check, sync or disk clear runs",
-             "queue": "the download queue is busy", "disk": "a watched disk is too full"}
+             "queue": "the download queue is busy", "disk": "a watched disk is too full",
+             "cloudflare": SWEEP_WAITS_WHEN["cloudflare"]}
 
     def detail(g):
         # a static connection's "can't run here" is said once, under the table, not on every row; a check with no
@@ -3701,7 +3755,7 @@ def render_safety(guards, sw):
             return GUARD_UNSET_WORDS
         if guard_unreadable(g):
             return GUARD_UNREAD_WORDS
-        return re.sub(r" \(None\)", "", str(friendly_error(d) or ""))
+        return re.sub(r" \(None\)", "", str(friendly_error(guard_plain(d)) or ""))
 
     def fix(g):
         # a check it can't read (no path set, or unreadable): straight to that check's choices
@@ -3890,12 +3944,17 @@ def guard_gaps_card(gaps, report_only=False, first=""):
     its own (R2 S10-14): every reason it is held, then the steps"""
     named = [GUARD_NAMES[str(g.get("guard"))] for g in gaps if str(g.get("guard")) in GUARD_NAMES]
     title = ("The upgrade search is waiting for the " + " and ".join(named)
-             + (" checks" if len(named) > 1 else " check") if named else
-             "The upgrade search waits on a check that isn't set up")
+             + (" checks" if len(named) > 1 else " check") if named else "The upgrade search is waiting")
+    # B10: a check with no setting to make (the Cloudflare cache is down, a queue can't be read) says what is wrong
+    others = [g for g in gaps if str(g.get("guard")) not in GUARD_NAMES]
+    cf = next((guard_plain(g.get("detail")) for g in others if guard_plain(g.get("detail")) in (CF_DOWN, CF_ODD)), "")
+    if others:
+        what = cf or "a safety check can't be read"
+        title += f", and {what}" if named else f": {what}"
     body = []
     if report_only:
         title = ("Not set up: the " + " and ".join(named) + (" checks" if len(named) > 1 else " check") if named
-                 else "A safety check isn't set up")
+                 else (cf[:1].upper() + cf[1:]) if cf else "A safety check can't be read")
         body.append("<p>The upgrade search is paused first by Report only (Settings → General). Once writers are "
                     "back on, it waits for this too:</p>")
     for g in gaps:
@@ -3903,10 +3962,20 @@ def guard_gaps_card(gaps, report_only=False, first=""):
         lead = f"<p><b>{_e(GUARD_NAMES[name].capitalize())} check</b></p>" if len(gaps) > 1 and name in GUARD_NAMES \
             else ""
         steps = GUARD_CARD_STEPS.get(name)
+        if steps is None and guard_plain(g.get("detail")) in (CF_DOWN, CF_ODD):
+            down = guard_plain(g["detail"]) == CF_DOWN
+            body.append(("<p>Is it running? " if down else "<p>Is its address right? ")
+                        + ("" if first else "The upgrade search goes on by itself once it can read the cache. ")
+                        + "<a class=nw href='/apps#other-apps'>Apps → Other apps</a></p><details class=hfold><summary>"
+                        f"The exact error</summary><p class=mut>{_e(arrtool.redact(str(g['detail'])))}</p></details>")
+            continue
         body.append(lead + ("<ol class=gsteps>" + "".join(f"<li>{x}</li>" for x in steps) + "</ol>" if steps else
                             f"<p>{_e(guard_gap_words(g))}</p>"))
     if first:
         body.insert(0, first)
+    if not named:                    # nothing to set there: the checks' own table
+        return (f"<section class='warn gaps'{' id=swnow' if first else ''}><h2>{_e(title)}</h2>{''.join(body)}"
+                "<p><a class='btn small' href='/search#safety'>Open Safety checks →</a></p></section>")
     return (f"<section class='warn gaps'{' id=swnow' if first else ''}><h2>{_e(title)}</h2>{''.join(body)}"
             "<p><a class='btn small' "
             f"href='{GUARD_SETUP_HREF}' title='Settings → General → Safety checks'>Open Safety checks →</a></p></section>")
@@ -4092,8 +4161,9 @@ def sweep_status_line(st, back="/"):
     named = (f": {_e(said[0])}." if len(said) == 1 else ":</p><ul class=alist>" + "".join(
         f"<li>{_e(x)}</li>" for x in said) + "</ul><p>")
     lead = f"{_e(sn['lead'].split('. ')[0])}. " if sn["stalled"] else ""
+    done = "once it can read the cache" if said[0] in (CF_DOWN, CF_ODD) and len(said) == 1 else "when that is done"
     return (f"<section class='warn swnow' id=swnow><p>{lead}The upgrade search is waiting{since}{named} It goes on "
-            "by itself when that is done. <a class=nw href='/search#safety'>Safety checks →</a></p></section>")
+            f"by itself {done}. <a class=nw href='/search#safety'>Safety checks →</a></p></section>")
 
 
 # the first-run steps (Service.checklist keys) as a person reads them, why each matters, and what does it
@@ -4241,6 +4311,8 @@ def setup_action(key, st):
             return (f"<span class=stacts><a class=btn href='{guard_fix_href(gaps[0])}'>Fix the "
                     f"{_e(GUARD_NAMES[gaps[0]])} check →</a> <a href='/search#safety'>See them on Upgrade search</a>"
                     "</span>")
+        if not gaps:                 # nothing to set: the Cloudflare cache is down, a queue can't be read (B10)
+            return "<a class=btn href='/search#safety'>See the safety checks →</a>"
         return (f"<span class=stacts><a class=btn href='{GUARD_SETUP_HREF}'>Set them up →</a> "
                 "<a href='/search#safety'>See them on Upgrade search</a></span>")
     if key == "private trackers":

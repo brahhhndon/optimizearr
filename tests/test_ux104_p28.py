@@ -158,7 +158,7 @@ class ServedConfirms(SCF.Base):
         self.assertNotIn("{&#x27;", body)                                # no Python dict
         self.assertNotIn("&#x27;type&#x27;: &#x27;discord&#x27;, &#x27;min_level", body.split("Details")[0])
         self.assertIn("press Remove… on its row", w)
-        self.assertIn("never changed anything in the settings", w)
+        self.assertIn("Its URL is a secret, so it is never written in the settings file.", w)
 
     def test_add_then_the_flash_says_next_and_links_keys(self):
         code, _, h = self.save({"section": "notify_add", "type": "discord", "url_env": "DISCORD_URL",

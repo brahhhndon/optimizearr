@@ -3253,7 +3253,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         keys = sorted({k for v in libs.values() for k in v} - rank_keys)
         ov_key = None if ov_key in rank_keys else ov_key
         # 1.1.2 (52): each format's score in the library now (a place or an override), not only the default. With
-        # one library its own; with several, a score they share, else "varies by library" and the list under it
+        # one library its own; with several, a score they share, else "varies by library"
         cur = choices.get("current") or {}
         cur_libs = [cur.get(n) or {} for n in libs]
         now = {}
@@ -3263,23 +3263,15 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         key_opts = ("<option value=''" + ("" if ov_key else " selected") + " disabled>pick a format…</option>"
                     + score_key_options(keys, now, ov_key))
         ovs = choices.get("overrides") or {}
-        # the scores that differ from the default and aren't overrides (a rank placed on Organize), per library
-        # one library a line, never a run-on list (tests/test_no_semicolon_walls.py)
-        placed = "".join(f"<br>{_e(n)}: " + _e(", ".join(f"{score_key_word(k)} = {score_now_words(x)}"
-                                                         for k, x in sorted(c.items()) if k not in (ovs.get(n) or {})))
-                         for n, c in cur.items() if n in libs and any(k not in (ovs.get(n) or {}) for k in c))
         out.append("<form class=frow method=post action='/changes/score'><b>Score override</b><span class=ctl>"
                    f"<select name=instance aria-label=library>{lib_opts}</select><select name=key required "
                    f"aria-label=format>{key_opts}</select><span class=mut>=</span><input name=value inputmode=numeric "
                    "placeholder='score' aria-label=score class=w140" + (" autofocus" if ov_key else "")
                    + "></span><button aria-label='Stage the score override'>Stage score"
-                   "</button><span class=hint>Sets one format's score in one library. The list shows each score "
-                   "now. Leave the score blank to remove the override."
-                   + (f" Other scores that differ from the default:{placed}" if placed else "") +
-                   # the legacy labels: placed against the ranks on the Ladder, where the number is worked out
-                   (" A rank's score and a <span title='LEGACY264, LEGACY265, LEGACY264HQ, LEGACY264LO'>legacy "
-                    "label</span>'s (the label a file with no release group gets) are set on the "
-                    f"<a href='{LADDER_PATH}'>Ladder</a>, the one place a rank change is staged.") +
+                   "</button><span class=hint>Sets one format's score in one library. Leave it blank to remove your "
+                   "override.</span><span class=hint>Ranks and <span title='LEGACY264, LEGACY265, LEGACY264HQ, "
+                   "LEGACY264LO: the label a file with no release group gets'>legacy labels</span> are set on the "
+                   f"<a href='{LADDER_PATH}'>Ladder</a>."
                    "</span></form>")
         out.append(override_rows_html(ovs, cs.get("edits"), libs))
     if choices.get("decisions"):
@@ -4706,6 +4698,27 @@ def not_upgrade_whys(rep):
     return []
 
 
+def queue_run_counts(rows):
+    """what a queue check did, from its report's rows: {"removed", "failed", "waiting"} (A7)"""
+    rows = [r for r in rows or [] if isinstance(r, dict)]
+    return {"removed": sum(1 for r in rows if r.get("removed") is True),
+            "failed": sum(1 for r in rows if r.get("error") and not r.get("removed")),
+            "waiting": sum(1 for r in rows if r.get("waiting"))}
+
+
+def queue_run_words(applied, n):
+    """"That run removed none. 23 are waiting." from queue_run_counts: a run that was allowed to remove may well have
+    removed nothing"""
+    if not applied:
+        return "That run removed nothing."
+    out = "That run removed " + (plural(n["removed"], "download") if n["removed"] else "none") + "."
+    if n["failed"]:
+        out += f" {n['failed']:,} couldn't be removed."
+    if n["waiting"]:
+        out += f" {n['waiting']:,} {'is' if n['waiting'] == 1 else 'are'} waiting."
+    return out
+
+
 def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", err="", q=None, marks=None,
                  blocked=None, setup="", bulk_off="off", trackers="", extra=""):
     """hold: None when the service removes downloads, else why it doesn't (queue_apply_hold). import_cmd(instance,
@@ -4744,7 +4757,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         stale_report_html("queue-clean", rep.get("at")), ""]
     about.append(
         f"<p class=mut>Checked {when_text(rep.get('at'))}. " +
-           ("That run removed downloads." if applied else "That run removed nothing.") +
+           queue_run_words(applied, rep.get("run_counts") or queue_run_counts(rep["rows"])) +
            (f" Next runs: removals are on ({sched})." if hold is None else
             " Next runs: removals are paused (why is below)." if paused else
             # the answer above already says it only reports: here only where removals turn on

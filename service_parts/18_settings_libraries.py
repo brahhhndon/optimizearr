@@ -387,8 +387,8 @@ SAVE_CONFIRM_DOES = {
     "integration_many": "This saves the {title} card of Settings → Integrations in Optimizearr's own settings.",
     "general": "This saves {what} in Optimizearr's own settings.",
     # 6.12 / 7.F9: one plain sentence each (the URL is a secret on Keys, never in the settings)
-    "notify_add": "Optimizearr will send to {what}. Its URL is never changed anything in the settings: paste it below, "
-                  "and it is kept in Optimizearr's saved keys.",
+    "notify_add": "Optimizearr will send to {what}. Its URL is a secret, so it is never written in the settings file. Paste "
+                  "it below, and it is kept in Optimizearr's saved keys.",
     "notify_remove": "Optimizearr stops sending to {what}. What was saved for it on Settings → Keys (its URL or "
                      "token) stays there: if you add the same kind of target again (with the same name, if you gave it one of your own), the saved value is used. Remove it there if you don't "
                      "want it kept. The service itself "
@@ -2503,8 +2503,10 @@ def overnight_events(ev, jobs, upgrades, now, searches=None):
     night = [r for r in searches or [] if isinstance(r, dict) and inside(r.get("at"))]
     if night:
         grabs = [r for r in night if r.get("result") == "grabbed"]
+        known = known_grabs(r.get("result") for r in night)      # None: the log can't know of a grab (A11)
         out.append({"at": str(night[0]["at"]), "kind": "upgrade search", "href": "/search#searches",
-                    "what": f"Upgrade search: {plural(len(night), 'title')} searched, {len(grabs)} grabbed",
+                    "what": f"Upgrade search: {plural(len(night), 'title')} searched"
+                            + (f", {known} grabbed" if known is not None else ""),
                     "result": "searched", "pill": "p-mut"})
         for r in grabs:
             out.append({"at": str(r["at"]), "kind": "upgrade search",

@@ -637,6 +637,14 @@ def prom_label(v):
     return str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
 
 
+def known_grabs(results):
+    """how many of these searches grabbed a release, or None when that can't be known (A11): Radarr/Sonarr's own search
+    ("searched") grabs later and the log never hears of it, so with one of those no grab seen is not "0 grabbed" """
+    results = list(results)
+    n = sum(1 for r in results if r == "grabbed")
+    return n if n or "searched" not in results else None
+
+
 def sweep_activity(state_dir, days=30, now=None, recheck_days=30):
     """from state/sweep-history.jsonl and sweep-targets.csv: per library searches and grabs in `days` and
     targets still to search; and the days a guard held the upgrade search, with which guards"""
@@ -644,14 +652,17 @@ def sweep_activity(state_dir, days=30, now=None, recheck_days=30):
         else (now or datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None))                     # the history is in UTC
     hist = arrtool.load_sweep_history(os.path.join(state_dir, "sweep-history.jsonl"), days, at)
     libs = collections.defaultdict(lambda: {"searches": 0, "grabbed": 0, "remaining": None})
+    results = collections.defaultdict(list)
     held = collections.defaultdict(set)
     for h in hist:
         if h.get("instance"):
             v = libs[str(h["instance"])]
             v["searches"] += 1
-            v["grabbed"] += h.get("result") == "grabbed"
+            results[str(h["instance"])].append(h.get("result"))
         elif h.get("guard"):
             held[str(h.get("at") or "")[:10]].add(str(h["guard"]))
+    for n, got in results.items():
+        libs[n]["grabbed"] = known_grabs(got)
     try:   # searched within recheck_days counts as done, as on sweep_progress's "remaining"
         with open(os.path.join(state_dir, "sweep-state.json")) as fh:
             st = json.load(fh)

@@ -908,7 +908,7 @@ def wizard_groups_summary(g):
     return out
 
 
-WIZ_SAVE_STEPS = ("<ol class=help><li>Optimizearr's own config file is created once. The old one is kept (<a "
+WIZ_SAVE_STEPS = ("<ol class=help><li>Optimizearr's own settings are saved in one go. The old file is kept (<a "
                   "href='/settings?tab=general#config-backups'>Settings → General → Config backups</a> rolls it "
                   "back).</li><li>Then it reads your libraries (the Apps check, the library audit and Upgrades) and "
                   "makes a plan. Nothing is sent to an app until you press Apply on Changes.</li></ol>")
@@ -1711,8 +1711,8 @@ WIZ_FILES_LEAD = ("Smallest good files.", "The best encoders' x265 files win. A 
 WIZ_LOSSLESS = ("Keep lossless audio where you have it",
                 "Movies whose file is x264 with a lossless audio track (TrueHD, DTS-HD MA, DTS:X, FLAC or PCM: "
                 "usually from a Blu-ray) move to a copy of their quality profile, e.g. '1080p · Lossless', where most "
-                "x265 groups score nothing, so the upgrade search won't swap them for a smaller file with "
-                "lossy audio. A title moves back when its file no longer has such a track. Unticked, they're upgraded "
+                "x265 groups score nothing: only " + lossless_top_words() + " can still replace them with a smaller "
+                "file and lossy audio. A title moves back when its file no longer has such a track. Unticked, they're upgraded "
                 "like everything else. Managed Radarr libraries only, not 4K. The plan lists every title it moves.")
 # step 3's Languages choice: (label, what it means). What the language guards refuse is a dub (a release tagged with a
 # language that isn't the title's original, or a Russian / Ukrainian / MULTi one) and a dual-audio release; a film
@@ -1741,10 +1741,12 @@ WIZ_PRESETS = (
     ("small", "Smallest good files", (
         "The best encoders' x265 files win. Upgrades stop at x265 QxR (3,700 points): a file there or above is never "
         "replaced.",
-        "Movies whose x264 file has lossless audio keep it (their Lossless copy).",
+        "Movies whose x264 file has lossless audio keep it until one of " + lossless_top_words() + " turns up (their "
+        "Lossless copy).",
         "Language guards on: a title's own language first, dubbed releases refused.")),
     ("keep", "Keep big x264 / lossless", (
-        "Movies whose x264 file has lossless audio keep it: x265 never replaces it (their Lossless copy).",
+        "Movies whose x264 file has lossless audio keep it until one of " + lossless_top_words() + " turns up: lower "
+        "x265 ranks never replace it (their Lossless copy).",
         "Other x264 files, big ones too, are still replaced by x265 QxR or better, unless you press Keep this copy on "
         "the title: it is offered on every Managed library, and a title you keep is never replaced.",
         "New grabs still follow the ladder (x265 first, until x265 QxR). Language guards on.")),
@@ -1755,9 +1757,9 @@ WIZ_PRESETS = (
         "language.")),
 )
 WIZ_PRESET_KEYS = tuple(k for k, _n, _w in WIZ_PRESETS)
-WIZ_FILES_KEEP = ("Keep big x264 and lossless audio.", "Lossless audio stays in its Lossless copy. Any other x264 file "
-                  "is replaced by x265 QxR or better unless you keep it: Keep this copy is offered on every Managed "
-                  "library for any title you want to keep as it is.")
+WIZ_FILES_KEEP = ("Keep big x264 and lossless audio.", "Lossless audio stays until one of " + lossless_top_words()
+                  + " turns up (its Lossless copy). Any other x264 file is replaced by x265 QxR or better unless you "
+                  "keep it: Keep this copy is offered on every Managed library for any title you want to keep as it is.")
 
 
 def wiz_presets_offered(cfg):
@@ -2789,7 +2791,7 @@ def wizard_confirm_body(draft, cfg, noted=False, saved_envs=(), usage=None, aske
     lines = wizard_groups_summary(wizard_groups(draft, cfg, noted, saved_envs, usage, asked)) if words else []
     return ("<h2>Save the setup?</h2>" + warn + "<ul class=wwords>" + "".join(f"<li>{_e(w)}</li>" for w in lines)
             + "</ul>" + confirm_lines(
-                does="Optimizearr's own settings file is created once. Then it reads your libraries (the Apps check, "
+                does="Optimizearr's own settings are saved in one go. Then it reads your libraries (the Apps check, "
                      "the library audit and Upgrades) and makes a plan.",
                 keeps="Nothing is sent to Radarr or Sonarr until you press Apply on Changes.",
                 undo="the old settings are kept: <a href='/settings?tab=general#config-backups'>Settings → General → "

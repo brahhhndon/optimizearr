@@ -6309,7 +6309,7 @@ GLOSSARY = (
     ("Overlay", "This tool's list of per-title exceptions (Keep this copy, Efficient). Staged changes are added to it. "
      "Radarr and Sonarr never see it directly."),
     ("Variants (Standard, Efficient, Lossless, Keep)", "Copies of each quality profile with different taste: Efficient "
-     "prefers smaller files, Lossless keeps big audio tracks, the Keep profile never replaces what you have."),
+     "prefers smaller files, Lossless keeps big audio tracks until a top x265 rank turns up, the Keep profile never replaces what you have."),
     ("Lossless audio", "TrueHD, DTS-HD MA and FLAC tracks: the studio's audio, bit for bit, and large. The Lossless "
      "variant keeps them. The default ranks prefer smaller files."),
     ("TRaSH Guides", "A popular community set of custom formats and scores. TRaSH compare (Ranks) compares its lists with "

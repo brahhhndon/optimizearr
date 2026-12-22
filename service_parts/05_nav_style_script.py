@@ -473,7 +473,7 @@ def release_name(name, tier=None):
 
 
 def size_bar(delta_gb, scale_gb=10.0, tip=True):
-    """a diverging size bar: smaller (a saving) grows left in emerald, bigger grows right in amber, from a center
+    """a diverging size bar: smaller (a saving) grows left in emerald, bigger grows right in gray, from a center
     line; its width is |delta| against scale_gb, at most 100%. tip False: no hover of its own (the caller's wrapper
     has the one title)"""
     if isinstance(delta_gb, bool) or not isinstance(delta_gb, (int, float)) or not scale_gb:
@@ -1582,7 +1582,8 @@ def filter_queue(rep, q):
           (not q.get("proto") or r.get("protocol") == q["proto"]) and
           _match(q.get("q"), r.get("title"), r.get("release"), r.get("downloadId"))] \
         if isinstance(rep.get("delayed"), list) else rep.get("delayed")
-    return dict(rep, rows=keep, delayed=dl), queue_filter_fold(
+    # the run's own counts, of every row: a filter hides rows, it doesn't change what the run did (1.1.3, A7)
+    return dict(rep, rows=keep, delayed=dl, run_counts=queue_run_counts(rows)), queue_filter_fold(
         q, pills + filter_bar("/queue", q, libs, kinds, "category", {"proto": proto}))
 
 
@@ -1756,7 +1757,7 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
             # live review (library-1): the rank cell keeps its chips whole (urank, 71-live-library.css)
             f"<td class=urank>{tier_move(rank_words(r.get('old_tier')), rank_words(r.get('tier'))) or '-'}"
             + (f"<div class=mut>{_e(why_same)}</div>" if why_same else "") + "</td>"
-            f"<td class=num>" + (f"<span class={'bad' if down else 'ok' if scd else 'mut'}>{_e(signed(scd))}</span>"
+            "<td class=num>" + (f"<span class={'bad' if down else 'ok' if scd else 'mut'}>{_e(signed(scd))}</span>"
                                  if scd is not None else "<span class=mut>new</span>" if r.get("change") == "new"
                                  else "-") + "</td>"
             "<td class=num>" + (f"<span class={sdc}>{_e(gb_signed(sd))}</span>{size_bar(sd)}" if sd is not None

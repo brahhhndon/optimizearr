@@ -308,7 +308,7 @@ Searching: it is searching now. Between runs: the last round finished and it sta
 
 ## Variants (Standard, Efficient, Lossless, Keep)
 
-Copies of each quality profile with different taste: Efficient prefers smaller files, Lossless keeps big audio tracks, the Keep profile never replaces what you have.
+Copies of each quality profile with different taste: Efficient prefers smaller files, Lossless keeps big audio tracks until a top x265 rank turns up, the Keep profile never replaces what you have.
 
 ## Wanted
 

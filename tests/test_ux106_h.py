@@ -309,8 +309,7 @@ class Pages(CH.Base):
         # Score override leaves them out and says where they are
         self.assertNotIn("value='legacy264'", sc)
         self.assertNotIn("value='legacy264lo'", sc)
-        self.assertIn("label</span>'s (the label a file with no release group gets) are set on the "
-                      "<a href='/ladder'>Ladder</a>, the one place a rank change is staged.", sc)
+        self.assertIn("legacy labels</span> are set on the <a href='/ladder'>Ladder</a>.", sc)
 
 
 if __name__ == "__main__":
