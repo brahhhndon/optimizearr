@@ -4500,8 +4500,8 @@ def serve(svc, port):
     return http.server.ThreadingHTTPServer(("127.0.0.1", port), type("Bound", (DemoHandler,), {"service": svc}))
 
 
-# the Organize row the README's drag shot holds: a rank of the owner's own (it has a grip with script on)
-ORGANIZE_DRAG = "table[data-oa=organize] tr[data-move] .grip"
+# the Ladder row the README's drag shot holds: the page script gives it its grip
+LADDER_DRAG = "table[data-oa=ladder] tr#lr-sartre .lgrip"
 
 # (file, path, window height, theme, width, steps...): every shot is taken over the DevTools protocol (Chrome driven
 # as tools/layout_check.py drives it) with the page script on: the page loads, each step runs (drive()), then the
@@ -4538,17 +4538,17 @@ SHOTS = [("status.png", "/", 1160, "dark", 1440),
          ("settings-import.png", "/settings?tab=import", 1515, "dark", 1440),
          ("templates-formats.png", "/templates?show=formats&cat=HDR", 1270, "dark", 1440),
          ("trends.png", "/trends", 1270, "dark", 1440),
-         # 1.0.9: Organize (your own ranks and the cutoff lines on one ladder) and Apps' Recommendations card
-         ("organize.png", "/tiers/organize", 1150, "dark", 1440),
+         # 1.1.2: the Ladder (every rank and the cutoff lines on one table); 1.0.9: Apps' Recommendations card
+         ("ladder.png", "/ladder", 1150, "dark", 1440),
          ("apps-recommendations.png", "/apps", 830, "dark", 1440, ("at", "#recommendations")),
-         # 1.1.0's page script at work: the Jump to box with what it found for a typed word, an Organize row held
+         # 1.1.0's page script at work: the Jump to box with what it found for a typed word, a Ladder row held
          # mid-drag with the cutoff lines' live note, and Trends' chart with the pointer on a day
          ("jump-to.png", "/", 620, "dark", 1100, ("type", "header.top form.find input[name=q]", "in"),
           ("wait", 1.0), ("key", "header.top form.find input[name=q]", "ArrowDown", 2)),
-         # each from its card's top edge (review 3, C20): the Organize card, and the Per library card the chart is
+         # each from its card's top edge (review 3, C20): the live line over the Ladder's table, and the Per library card the chart is
          # in (from the chart itself the shot began with half a line of that card's words under the head)
-         ("organize-drag.png", "/tiers/organize", 900, "dark", 1100, ("at", "section.ladder.organize"),
-          ("drag", ORGANIZE_DRAG, 4)),
+         ("ladder-drag.png", "/ladder", 900, "dark", 1100, ("at", "p.lstatus"),
+          ("drag", LADDER_DRAG, 4)),
          ("trends-chart.png", "/trends", 760, "dark", 1100, ("at", "section:has(> section.tchart)"),
           ("hover", "svg.tcsvg", 0.62))]
 
@@ -4561,7 +4561,7 @@ SOURCES = [("upgrades-tall.png", "/upgrades", 1600, "dark", 1100)]
 # (file, the shot it is cut from, (x, y, width, height) in that shot's pixels): the README hero, the Upgrades page
 # from the Replaced with worse card through Latest imports' Arrival row, without the sidebar, so the first screen
 # shows the point
-CROPS = [("upgrades-hero.png", "upgrades-tall.png", (418, 905, 1782, 1640))]
+CROPS = [("upgrades-hero.png", "upgrades-tall.png", (418, 1000, 1782, 1322))]
 
 
 def crop(svc, port, outdir, only=None):

@@ -75,10 +75,19 @@ def _reads(node, name):
 
 
 class OneBindingPerName(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # each module parsed once for both tests (service.py's source is 5 MB); let go when the class is done
+        cls.seen = {mod: module_bindings(module_source(mod)) for mod in MODULES}
+
+    @classmethod
+    def tearDownClass(cls):
+        del cls.seen
+
     def test_no_module_level_name_is_bound_twice(self):
         bad = []
         for mod in MODULES:
-            seen = module_bindings(module_source(mod))
+            seen = self.seen[mod]
             for name, where in seen.items():
                 if len(where) < 2:
                     continue
@@ -98,7 +107,7 @@ class OneBindingPerName(unittest.TestCase):
 
     def test_every_allowed_name_is_still_bound_twice(self):
         for mod, name in ALLOW:
-            self.assertGreater(len(module_bindings(module_source(mod)).get(name, [])), 1, f"{mod}: {name}: drop it")
+            self.assertGreater(len(self.seen[mod].get(name, [])), 1, f"{mod}: {name}: drop it")
 
 
 class TitleYear(unittest.TestCase):

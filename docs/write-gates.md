@@ -966,7 +966,11 @@ These may act on any library in the config, protect mode included, unless noted.
   first (`_ActJournal` "Remove from queue, keep the torrent: …", the downloadId; attempt → ok / error / unknown).
   Undo: none: the torrent stays in the client; Radarr/Sonarr may grab it again.
 - **Replace file…** / **Delete this copy…**: one file through the arr (the one file `delete_file` names), then search
-  again (Replace file…) or unmonitor the title (Delete this copy…). arrtool reads the arr's Recycle Bin first and refuses without the confirm's tick box when there is none.
+  again (Replace file…) or unmonitor the title (Delete this copy…). The search is the movie's (`MoviesSearch`) or,
+  since 1.1.3, the file's one episode's (`EpisodeSearch` with that one id, as **episode search** above; its episode is
+  read before the delete). A file of several episodes, or one whose episode can't be read, searches its season
+  (`SeasonSearch`) as before. The confirm page says when the title isn't monitored, or won't be once its file is gone:
+  nothing looks for it after that one search, and it isn't on Wanted. arrtool reads the arr's Recycle Bin first and refuses without the confirm's tick box when there is none.
   - **Also blocklist the release** (`--blocklist`, Replace file… only): one more tick box on that confirm,
     shown only when `blocklist_release_check` (it only reads, run for the confirm page) finds in the arr's history the
     import of this file and the grab with the same download id, and that grab was a torrent. Refused in code, and

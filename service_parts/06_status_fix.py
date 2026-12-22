@@ -2621,6 +2621,13 @@ def act_button_label(f, preview):
     return ACT_BUTTON_LABEL.get(do, "Confirm")
 
 
+# Replace file…'s confirm, when nothing looks for the title after the one search (arrtool's file_unmonitored)
+REPLACE_UNMONITORED = {"movie": "This movie isn't monitored.", "series": "This series isn't monitored.",
+                       "episode": "This episode isn't monitored.",
+                       "setting": "This app stops monitoring a title when its file is deleted (Settings → Media "
+                                  "Management → Unmonitor Deleted Movies or Episodes)."}
+
+
 def replace_file_aside(f):
     """Replace file…'s gentler way, beside Cancel: the title page, where its Interactive Search lists releases and
     grabs only the one picked (a link, never a write). None for any other confirm"""
@@ -2896,7 +2903,9 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                       "a torrent). Journaled in the Activity log.") if pv.get("sends") else None)
     if do == "delete-file":
         search = f.get("after") == "search"
-        does = ("Radarr/Sonarr deletes this file, then searches for a new copy." if search else
+        one_ep = search and isinstance(preview, dict) and preview.get("one_episode") is True
+        does = ("Radarr/Sonarr deletes this file, then searches for a new copy" + (
+                " of this one episode." if one_ep else ".") if search else
                 "Radarr/Sonarr deletes this file, then stops watching the title in this library (unmonitors it), so it "
                 "isn't downloaded again.")
         keeps = ("The title itself and its other files." if search else
@@ -2937,8 +2946,11 @@ def act_confirm_text(f, preview=None, naming_todo=None):
         gap = ""
         if search:
             # what the owner loses meanwhile, and the gentler way to try first
-            gap = ("<p><b>Until a new copy downloads, it is gone from your media server.</b> If nothing is found, it "
-                   "stays missing (it shows on Wanted) until a copy turns up." +
+            unmon = REPLACE_UNMONITORED.get((preview or {}).get("unmonitored") if isinstance(preview, dict) else None)
+            gap = ("<p><b>Until a new copy downloads, it is gone from your media server.</b> " + (
+                       f"<b>{unmon}</b> If this one search finds nothing, nothing looks for it again and it isn't on "
+                       "Wanted: it stays missing until you search for it or monitor it." if unmon else
+                       "If nothing is found, it stays missing (it shows on Wanted) until a copy turns up.") +
                    (f" This file scores {_e(signed(sc) if sc < 0 else f'{sc:,}')} now." if isinstance(sc, int) and not isinstance(sc, bool)
                     else "") +
                    " To see what is out there first, use <b>Interactive Search instead</b>: it lists "

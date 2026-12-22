@@ -11,6 +11,19 @@ def slow_page_path(raw):
     return _SLOW_PATH_RX.sub("?", p)[:120]
 
 
+APP_READ_WORDS = {"wait": "waiting for another lookup", "connect": "connecting", "title": "title",
+                  "profiles": "profiles", "files": "files", "episodes": "episodes", "history": "history",
+                  "why": "why no upgrade", "poster": "poster"}
+
+
+def app_reads_words(reads):
+    """title-info's own timings ({name: seconds}) for the slow-page log -> "; app reads: files 8.1 s, history 2.0 s",
+    slowest first (they run together, so they don't add up), or "" when there are none"""
+    rows = [(v, APP_READ_WORDS[k]) for k, v in reads.items() if k in APP_READ_WORDS and isinstance(v, (int, float))
+            and not isinstance(v, bool) and v >= 0.1] if isinstance(reads, dict) else []
+    return "; app reads: " + ", ".join(f"{w} {v:.1f} s" for v, w in sorted(rows, reverse=True)) if rows else ""
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     service = None          # set by make_server
     server_version = "optimizearr"
@@ -57,7 +70,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             pass
 
     def handle_one_request(self):
-        self._t0 = None
+        self._t0 = self._app_reads = None
         try:
             super().handle_one_request()
         finally:
@@ -71,7 +84,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _log_slow(self, took):
         """1.1.2 (64): a request that took over SLOW_PAGE_SECS -> one line in the service log: its method, its path
-        (never the query, which can hold a title or a search), the seconds, and what the service was running"""
+        (never the query, which can hold a title or a search), the seconds, what the service was running, and
+        on a title page which of Radarr/Sonarr's reads took the time (1.1.3; fixed names, never a title or a host)"""
         try:
             path = slow_page_path(self.path)
             if path in SLOW_LOG_SKIP:    # round 3: held open on purpose (a stream), never a slow page
@@ -79,7 +93,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             busy = self.service.busy_now() if self.service is not None else []
             self.service.log("service").write(
                 f"{self.service.clock():%m-%d %H:%M} slow page: {str(self.command or '?')[:8]} {path} {took:.1f} s "
-                f"while: {', '.join(busy) if busy else 'nothing else running'}\n")
+                f"while: {', '.join(busy) if busy else 'nothing else running'}"
+                f"{app_reads_words(getattr(self, '_app_reads', None))}\n")
         except Exception:                # noqa: BLE001  the log line is a note: a failure never hurts the reply
             pass
 
@@ -1784,6 +1799,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         age = 0.0
         try:
             res, age = svc.title_lookup(lib, item, why, fresh)
+            self._app_reads = res.get("reads") if age == 0.0 else None      # read for this page: for _log_slow
         except ValueError as e:
             return fail(400, arrtool.redact(e))
         except WantedDown as e:

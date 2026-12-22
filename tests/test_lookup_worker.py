@@ -26,6 +26,18 @@ import test_container as C  # noqa: E402
 ENVS = ("FAKEARR_RADARR_API_KEY", "FAKEARR_SONARR_API_KEY")
 
 
+def untimed(x):
+    """an answer without title-info's own timings ("reads": 1.1.3, for the slow-page log): two runs never take the
+    same time, everything else must be the same"""
+    if isinstance(x, tuple):
+        return x[0], untimed(x[1])
+    if isinstance(x, dict):
+        return {k: v for k, v in x.items() if k != "reads"}
+    if isinstance(x, str) and '"reads": {' in x:
+        return "\n".join(json.dumps(untimed(json.loads(li))) if li.startswith("{") else li for li in x.splitlines())
+    return x
+
+
 def sub_commands():
     """every command name arrtool's command line knows"""
     ap = T.cli_parser()
@@ -249,6 +261,7 @@ class SameAnswers(Live):
         outs = [one.stdout, got.stdout]
         if mask_at:
             outs = [json.dumps(dict(json.loads(o.strip().splitlines()[-1]), at=None)) for o in outs]
+        outs = [untimed(o) for o in outs]
         self.assertEqual((one.returncode, one.stderr), (got.returncode, got.stderr), args)
         self.assertEqual(outs[0], outs[1], args)
         self.assertEqual(got.args, args)
@@ -312,11 +325,11 @@ class Service(Live):
             except Exception as e:                        # noqa: BLE001
                 return (type(e).__name__, str(e))
         self.svc._lookup_cache = None
-        got = call()
+        got = untimed(call())
         self.svc.svc["lookup_worker"] = False
         try:
             self.svc._lookup_cache = None
-            one = call()
+            one = untimed(call())
         finally:
             self.svc.svc["lookup_worker"] = True
         return got, one

@@ -139,18 +139,18 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("fail-fast: false", self.test_job)
 
     def test_the_final_check_needs_every_shard_and_runs_even_when_one_fails(self):
-        self.assertIn("    needs: [test]\n", self.all_job)
+        self.assertIn("    needs: [plan, test]\n", self.all_job)
         self.assertIn("    if: always()\n", self.all_job)
         self.assertIn("python3 tools/test_shards.py --of 4 --check", self.all_job)
         self.assertIn("RESULT: ${{ needs.test.result }}", self.all_job)
-        self.assertIn('test "${RESULT}" = "success"', self.all_job)
+        self.assertIn('test "${RESULT}" = "success" || ', self.all_job)    # or the proof: tests/test_ci_tree_proof.py
         self.assertIn("timeout-minutes:", self.all_job)
         image = self.wf.split("\n  image:\n")[1]
         needs = re.search(r"(?m)^    needs: \[([^\]]*)\]", image).group(1).replace(" ", "").split(",")
         self.assertIn("test", needs)
         self.assertIn("test-all", needs)
-        # the publish condition is unchanged: main only, never a pull request
-        self.assertIn("    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'\n", image)
+        # main only, never a pull request (tests/test_ci_tree_proof.py works the whole condition out)
+        self.assertIn("github.event_name != 'pull_request' && github.ref == 'refs/heads/main'\n", image)
 
     def test_stale_runs_are_cancelled_but_never_on_main(self):
         top = self.wf.split("\njobs:\n")[0]

@@ -183,6 +183,9 @@ def garble(x, rnd, rate):
     return x
 
 
+WRONG_TYPED_PARTS = 6
+
+
 class WrongTypedReports(Demo):
     def pages_ok(self, why):
         for p in PAGES:
@@ -220,13 +223,16 @@ class WrongTypedReports(Demo):
         st, _, _ = self.get("/report/weekly")
         self.assertEqual(st, 200)
 
-    def test_each_report_with_wrong_typed_values(self):
+    def wrong_typed(self, part):
+        """one of WRONG_TYPED_PARTS shares of the reports, garbled three ways each. In parts because one test for all
+        of them took up to 241 s in CI, near the watchdog's limit, and grew with every new report"""
+        self.svc.page_cache = True      # as the running service has it; every garbled file is a new state, built anew
         sd = self.svc.state_dir
         names = sorted(os.path.relpath(f, sd) for f in glob.glob(os.path.join(sd, "**", "*.json"), recursive=True)
                        if os.path.basename(f) not in ("service.json", "secrets.json"))
         self.assertGreater(len(names), 8)
         keep = {n: _testenv.read(os.path.join(sd, n), encoding="utf-8") for n in names}
-        for n in names:
+        for n in names[part::WRONG_TYPED_PARTS]:
             for seed in (1, 2, 3):
                 d = json.loads(keep[n])
                 with open(os.path.join(sd, n), "w", encoding="utf-8") as fh:
@@ -234,6 +240,11 @@ class WrongTypedReports(Demo):
                 self.pages_ok(f"{n} garbled (seed {seed})")
             with open(os.path.join(sd, n), "w", encoding="utf-8") as fh:
                 fh.write(keep[n])
+
+
+for _part in range(WRONG_TYPED_PARTS):
+    setattr(WrongTypedReports, f"test_each_report_with_wrong_typed_values_{_part + 1}",
+            lambda self, part=_part: self.wrong_typed(part))
 
 
 if __name__ == "__main__":

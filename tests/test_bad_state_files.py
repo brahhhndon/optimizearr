@@ -71,6 +71,7 @@ class Demo(unittest.TestCase, Pages):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.svc = M.build(self.tmp)
+        self.svc.page_cache = True      # as the running service has it (main())
         srv = M.serve(self.svc, 0)
         _testenv.serve(srv)
         self.addCleanup(srv.server_close)

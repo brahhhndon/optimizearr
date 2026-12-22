@@ -34,9 +34,9 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/status.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/status-light.png">
-    <img src="docs/screenshots/status.png" alt="The status page: problems, setup, upgrade search, apps, space saved and last night's upgrades" width="900">
+    <img src="docs/screenshots/status.png" alt="The status page: the next step, problems, config check, upgrade search, apps, space saved and the latest imports" width="900">
   </picture><br>
-  <sub>Sample data. <b>Status</b>: everything that needs you, worst first, and what the jobs did overnight. Light,
+  <sub>Sample data. <b>Status</b>: everything that needs you, the next step first, and the latest imports. Light,
   dark or auto, with&nbsp;a&nbsp;phone&nbsp;layout.</sub>
 </p>
 
@@ -50,9 +50,9 @@
   cleaner, qbit_manage, a Leaving Soon tool and a Cloudflare cookie cache.
 
 <p align="center">
-  <img src="docs/screenshots/upgrades-hero.png" alt="Upgrades: Edge of Tomorrow going back and forth between x265 and x264, with its imports and Explain all 3; below, Arrival moved to a top x265 encode, 6.40 GB smaller" width="720"><br>
+  <img src="docs/screenshots/upgrades-hero.png" alt="Upgrades: Edge of Tomorrow going back and forth between x265 and x264, with its imports and Explain the 3 releases; below, Arrival moved to a very good x265 encode, 5.4 GB smaller" width="720"><br>
   <sub>Sample data. <b>Upgrades</b> catches the first one: an "upgrade" that was really a downgrade, explained.<br>
-  Below it, Arrival moved from x264 to a top x265 encode and got 6.4&nbsp;GB&nbsp;smaller.</sub>
+  Below it, Arrival moved from x264 to a very good x265 encode and got 5.4&nbsp;GB&nbsp;smaller.</sub>
 </p>
 
 ## What you get
@@ -261,7 +261,7 @@ Made-up sample data; the posters are original artwork made for the demo.
 <summary><b>21 more screenshots</b></summary>
 
 <table>
-  <tr><td width="50%"><img src="docs/screenshots/jump-to.png" alt="Jump to"><br><sub><b>Jump to</b>: pages and titles as you type</sub></td><td width="50%"><img src="docs/screenshots/organize-drag.png" alt="Organize, a row mid-drag"><br><sub><b>Organize</b>: drag a rank, its new score shown live</sub></td></tr>
+  <tr><td width="50%"><img src="docs/screenshots/jump-to.png" alt="Jump to"><br><sub><b>Jump to</b>: pages and titles as you type</sub></td><td width="50%"><img src="docs/screenshots/ladder-drag.png" alt="Ladder, a row mid-drag"><br><sub><b>Ladder</b>: drag a rank, its new score shown live</sub></td></tr>
   <tr><td colspan="2"><img src="docs/screenshots/trends-chart.png" alt="Trends chart" width="540"><br><sub><b>Trends chart</b>: each library's value on the day under the pointer</sub></td></tr>
   <tr><td width="50%"><img src="docs/screenshots/upgrades.png" alt="Upgrades"><br><sub><b>Upgrades</b>, the whole page</sub></td><td width="50%"><img src="docs/screenshots/title-movie.png" alt="Movie title page"><br><sub><b>Title page</b> with Explain and history</sub></td></tr>
   <tr><td><img src="docs/screenshots/storage-copies.png" alt="Copies side by side"><br><sub><b>Copies</b> of one title side by side</sub></td><td><img src="docs/screenshots/fix-storage.png" alt="Storage ideas"><br><sub><b>Storage ideas</b>: why a file isn't hardlinked</sub></td></tr>
@@ -270,7 +270,7 @@ Made-up sample data; the posters are original artwork made for the demo.
   <tr><td><img src="docs/screenshots/tiers-suggested.png" alt="Suggested ranks"><br><sub><b>Suggested ranks</b> from TRaSH or Dictionarry</sub></td><td><img src="docs/screenshots/leaving-soon-rules.png" alt="Leaving Soon rules"><br><sub><b>Leaving Soon rules</b> per library</sub></td></tr>
   <tr><td><img src="docs/screenshots/apps.png" alt="Apps"><br><sub><b>Apps</b>: health, risky settings, fixes</sub></td><td><img src="docs/screenshots/indexers.png" alt="Indexers"><br><sub><b>Indexers</b>: grabs followed to import</sub></td></tr>
   <tr><td><img src="docs/screenshots/settings.png" alt="Settings, Keys"><br><sub><b>Settings</b>: keys, saved and tested</sub></td><td><img src="docs/screenshots/settings-import.png" alt="Import settings"><br><sub><b>Import settings</b>: another tool's file, mapped</sub></td></tr>
-  <tr><td><img src="docs/screenshots/organize.png" alt="Organize"><br><sub><b>Organize</b>: your own ranks and the cutoff on one ladder</sub></td><td><img src="docs/screenshots/apps-recommendations.png" alt="Recommendations"><br><sub><b>Recommendations</b>: another tool doing the same job</sub></td></tr>
+  <tr><td><img src="docs/screenshots/ladder.png" alt="Ladder"><br><sub><b>Ladder</b>: every rank, its score and where upgrades stop</sub></td><td><img src="docs/screenshots/apps-recommendations.png" alt="Recommendations"><br><sub><b>Recommendations</b>: another tool doing the same job</sub></td></tr>
   <tr><td colspan="2"><img src="docs/screenshots/mobile.png" alt="Phone layout" width="240"> <img src="docs/screenshots/title-movie-light.png" alt="Light theme" width="300"><br><sub><b>Phone layout</b> and the <b>light theme</b></sub></td></tr>
 </table>
 </details>

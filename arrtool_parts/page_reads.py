@@ -521,8 +521,11 @@ def cmd_why_not(model, args):
 
 
 # ================================================================= title-info (read-only: the page's /title)
-TITLE_FILES_MAX = 400
+TITLE_FILES_MAX = 3000          # as TITLE_EPISODES_MAX: past it the newest seasons' files are the ones sent
 TITLE_HISTORY_MAX = 15
+TITLE_CHUNK_OVER = 200          # a series with more files is read in TITLE_CHUNKS parts at once, by file id
+TITLE_CHUNKS = 4
+TITLE_CHUNK_IDS = 250           # file ids one read may name (about 5 KB of address; the arr's limit is 8 KB)
 
 
 def _mi_list(v):
@@ -575,22 +578,118 @@ def title_profile_best(model, n, prof):
     return best, best + extra
 
 
+class _ReadOnce:
+    """an arr client whose GETs are each sent once: Why not, run with title-info, asks for the same files again.
+    get keeps the answers; everything else is the client's own (its write_block included)"""
+
+    def __init__(self, cli):
+        self._cli, self._got = cli, {}
+
+    def __getattr__(self, name):
+        return getattr(self._cli, name)
+
+    def keep(self, path, value):
+        self._got[path] = value
+
+    def get(self, path):
+        if path not in self._got:
+            self._got[path] = self._cli.get(path)
+        return self._got[path]
+
+
+def _title_history_rows(cli, app, item_id):
+    """the arr's history rows for one title. A series: only its newest TITLE_HISTORY_MAX rows, one page of /history
+    with its id. Sonarr works out the custom formats of every row it sends, and a long series has thousands. A
+    Sonarr that doesn't know seriesIds answers other series' rows: then its whole history is read, as before"""
+    if app == "radarr":
+        h = cli.get(f"/history/movie?movieId={item_id}")
+    else:
+        try:
+            h = cli.get(f"/history?page=1&pageSize={TITLE_HISTORY_MAX}&sortKey=date&sortDirection=descending"
+                        f"&seriesIds={item_id}")
+        except RuntimeError:                 # an error answer (not known here): the old way. No answer: raised
+            h = None
+        rows = h.get("records") if isinstance(h, dict) else None
+        if isinstance(rows, list) and rows and all(isinstance(x, dict) and x.get("seriesId") == item_id for x in rows):
+            return rows
+        h = cli.get(f"/history/series?seriesId={item_id}")
+    return h.get("records") if isinstance(h, dict) else h
+
+
+def _title_files_raw(cli, app, item_id, count, episodes):
+    """one title's file records. A series with more than TITLE_CHUNK_OVER files is read in TITLE_CHUNKS parts at once,
+    by the file ids its episodes name: Sonarr works out every file's custom formats on each read, so one read of a
+    very long series takes many seconds. Any part that fails or doesn't answer exactly the files asked for: the one
+    whole read, as for every other title"""
+    whole = f"/moviefile?movieId={item_id}" if app == "radarr" else f"/episodefile?seriesId={item_id}"
+    if app == "sonarr" and count > TITLE_CHUNK_OVER:
+        try:
+            ids = sorted({e["episodeFileId"] for e in episodes() or [] if isinstance(e, dict)
+                          and _plain_int(e.get("episodeFileId")) and e["episodeFileId"] > 0})
+            size = min(TITLE_CHUNK_IDS, -(-len(ids) // TITLE_CHUNKS))
+            parts = [ids[i:i + size] for i in range(0, len(ids), size)] if len(ids) > TITLE_CHUNK_OVER else []
+            if parts:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=TITLE_CHUNKS) as ex:
+                    got = [f for part in ex.map(lambda p: cli.get(
+                        "/episodefile?" + "&".join(f"episodeFileIds={i}" for i in p)) or [], parts) for f in part]
+                if all(isinstance(f, dict) and f.get("seriesId") == item_id for f in got) and \
+                        sorted(f.get("id") for f in got) == ids:
+                    return got
+        except RuntimeError:                 # an error answer: the whole read below. No answer at all: raised
+            pass
+    return cli.get(whole) or []
+
+
+def _title_reads(cli, app, item_id, secs):
+    """everything a title's page needs from the arr, read together -> {"title", "profiles", "files", "history"
+    (, "episodes"): a function that gives the answer or raises what its read raised}. secs: gets how long each took
+    ({name: seconds}; for the slow-page log)"""
+    kind = "movie" if app == "radarr" else "series"
+    futs = {}
+
+    def timed(name, fn):
+        def run():
+            t = time.monotonic()
+            try:
+                return fn()
+            finally:
+                secs[name] = round(time.monotonic() - t, 2)
+        return run
+
+    def files():
+        it = futs["title"].result()          # an id the arr doesn't have: nothing more to read
+        st = it.get("statistics") if isinstance(it, dict) and isinstance(it.get("statistics"), dict) else {}
+        return timed("files", lambda: _title_files_raw(cli, app, item_id, _int0(st.get("episodeFileCount")),
+                                                       lambda: futs["episodes"].result()))()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex:
+        futs["title"] = ex.submit(timed("title", lambda: cli.get(f"/{kind}/{item_id}")))
+        futs["profiles"] = ex.submit(timed("profiles", lambda: cli.get("/qualityprofile")))
+        if app == "sonarr":
+            futs["episodes"] = ex.submit(timed("episodes", lambda: cli.get(f"/episode?seriesId={int(item_id)}")))
+        futs["history"] = ex.submit(timed("history", lambda: _title_history_rows(cli, app, item_id)))
+        futs["files"] = ex.submit(files)
+    return {k: f.result for k, f in futs.items()}
+
+
 def title_info(model, n, cli, app, item_id, why=False, ver=None):
     """one movie or series for the page's /title: the title, its profile, files with MediaInfo, seasons and the arr's
     recent history. Read-only (GETs only). why: also the why-not result for exactly this title"""
     kind = "movie" if app == "radarr" else "series"
+    secs, cli = {}, _ReadOnce(cli)
+    reads = _title_reads(cli, app, item_id, secs)
     try:
-        it = cli.get(f"/{kind}/{item_id}")
+        it = reads["title"]()
     except Exception as e:                   # the arr answers 404 for an id it doesn't have
         die(f"{n}: no {kind} with id {item_id} ({str(e)[:120]})")
     if not isinstance(it, dict) or it.get("id") != item_id:
         die(f"{n}: no {kind} with id {item_id}")
-    profs = {p.get("id"): p for p in cli.get("/qualityprofile") or [] if isinstance(p, dict)}
+    profs = {p.get("id"): p for p in reads["profiles"]() or [] if isinstance(p, dict)}
     prof = profs.get(it.get("qualityProfileId")) or {}
-    raw = cli.get(f"/moviefile?movieId={item_id}" if app == "radarr" else f"/episodefile?seriesId={item_id}") or []
-    raw = [f for f in raw if isinstance(f, dict)]
+    raw = [f for f in reads["files"]() if isinstance(f, dict)]
+    if app == "sonarr":
+        cli.keep(f"/episodefile?seriesId={item_id}", list(raw))      # read in parts: Why not doesn't read it again
     raw.sort(key=lambda f: (_int0(f.get("seasonNumber")), str(f.get("relativePath") or f.get("path") or "")))
-    files = [title_file_row(f) for f in raw[:TITLE_FILES_MAX]]
+    files = [title_file_row(f) for f in raw[-TITLE_FILES_MAX:]]
     st = it.get("statistics") if isinstance(it.get("statistics"), dict) else {}
     size = it.get("sizeOnDisk") if app == "radarr" else st.get("sizeOnDisk")
     if not isinstance(size, (int, float)) or isinstance(size, bool):
@@ -605,8 +704,7 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
                             "size": ss.get("sizeOnDisk") if isinstance(ss.get("sizeOnDisk"), (int, float)) else None})
     hist = []
     try:
-        h = cli.get(f"/history/movie?movieId={item_id}" if app == "radarr" else f"/history/series?seriesId={item_id}")
-        h = h.get("records") if isinstance(h, dict) else h
+        h = reads["history"]()
         for r in sorted([x for x in h or [] if isinstance(x, dict)], key=lambda x: str(x.get("date") or ""),
                         reverse=True)[:TITLE_HISTORY_MAX]:
             q = ((r.get("quality") or {}).get("quality") or {}) if isinstance(r.get("quality"), dict) else {}
@@ -660,7 +758,10 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
     if why:
         if app == "radarr" and not it.get("movieFile") and raw:
             it = dict(it, movieFile=raw[0], hasFile=True)
+        t = time.monotonic()
         out["why_not"] = why_not(model, {n: (cli, app, ver)}, "", picks=[(n, it)])
+        secs["why"] = round(time.monotonic() - t, 2)
+    out["reads"] = secs                      # seconds each read took, for the page's slow-page log
     return out
 
 
@@ -671,15 +772,19 @@ def cmd_title_info(model, args):
         die(f"{n}: not a library in the config")
     if not _plain_int(args.item) or args.item <= 0:
         die("--item: Radarr/Sonarr's id for the title")
+    t = time.monotonic()
     found = connect(model, only=[n])
     if n not in found:
         die(f"{n}: not reachable")
+    con = round(time.monotonic() - t, 2)
     cli, app, ver = found[n][0], found[n][1], found[n][2] if len(found[n]) > 2 else None
     if app not in ("radarr", "sonarr"):
         die(f"{n}: not a Radarr or Sonarr")
     cli.write_block = "title-info only reads"         # nothing here may write, whatever the library's mode
     res = title_info(model, n, cli, app, args.item, getattr(args, "why_not", False), ver)
+    t = time.monotonic()
     res["poster"] = cache_poster(model, n, cli, args.item)
+    res["reads"] = dict(res.get("reads") or {}, connect=con, poster=round(time.monotonic() - t, 2))
     print(json.dumps(res), flush=True)
     return 0
 
@@ -743,7 +848,7 @@ def title_episodes(cli, item_id, raw_files):
                     "air": str(e.get("airDateUtc") or e.get("airDate") or "")[:25],
                     "monitored": bool(e.get("monitored")), "has_file": has,
                     "cutoff_unmet": bool(has and fid is not None and cut.get(fid)),
-                    "score": score.get(fid) if has and fid is not None else None})
+                    "score": score.get(fid) if has and fid is not None else None, "file": fid})
     out.sort(key=lambda x: (x["season"], x["episode"] if x["episode"] is not None else 10 ** 6, x["id"]))
     return out[:TITLE_EPISODES_MAX]
 
