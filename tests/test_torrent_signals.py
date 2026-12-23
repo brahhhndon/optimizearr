@@ -94,6 +94,23 @@ class SpacePause(unittest.TestCase):
         rc, out = self.run_(10)                                    # still low, but off: start them
         self.assertEqual({p for p, _, _ in self.fake.posts}, {"torrents/start"})
 
+    def test_one_in_error_stays_held_and_a_finished_one_goes(self):
+        self.run_(10)
+        self.fake.torrents[H1]["state"] = "error"
+        self.fake.torrents[H2].update(state="stoppedUP", progress=1)
+        rc, out = self.run_(150)
+        with open(os.path.join(self.tmp, T.SPACE_PAUSE_STATE)) as fh:
+            self.assertEqual(list(json.load(fh)["paused"]), [H1])
+        self.assertIn("can't be started yet", out)
+        # the button leaves it held too, and says so
+        got = {}
+        T.act_space_resume(self.m, type("A", (), {"target": "space", "preview": False})(), os.path.join(self.tmp, "j.jsonl"),
+                           lambda **k: got.update(k), qb=QW.qb_client(self.fake))
+        self.assertIn("1 can't be started yet", got["message"])
+        self.fake.torrents[H1]["state"] = "stoppedDL"
+        self.run_(150)
+        self.assertEqual(self.fake.posts[-1][:2], ("torrents/start", {"hashes": H1}))
+
     def test_writes_off_holds_with_an_alert(self):
         self.run_(10)
         self.c["qbit_writes"]["enabled"] = False

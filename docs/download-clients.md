@@ -188,11 +188,13 @@ mover really runs, and stop the script's own torrent pausing so the two don't fi
   limits; Deluge's stop-at-ratio settings. rTorrent's goal comes from seed settings the arr keeps to itself, so a
   finished rTorrent torrent always counts as "can't tell". A torrent at its goal, or one that can't be told, stays
   seeding unless every arr this tool finds is known to have Remove Completed off on its download clients of that
-  kind. The run says how many it left seeding.
+  kind. The run says how many it left seeding. qBittorrent's inactive-seeding limit goes on counting while a torrent is
+  stopped: one that would reach it before the mover is done isn't stopped, and a held one is started again before it does.
 - `cache_map` applies to every client's paths. A client none of whose seeding torrents falls under a `cache_map`
   folder gets a line in the run saying so; add its path (as that client shows it) to `cache_map`.
 - After the mover's start, once the mover is idle (or after `max_pause_hours` whatever the mover says), it starts
-  only those torrents, and only while their client still shows them as stopped. A failed start is a high alert.
+  only those torrents, and only while their client still shows them as stopped. One being checked or in error stays on
+  its list until it shows as stopped. A failed start, or one it can't start for `max_pause_hours`, is a high alert.
 - `python3 arrtool.py mover-pause` (no `--apply`) prints what it would do. To fix → Storage ideas → Torrent clients: torrents to
   tidy → **Start the torrents paused for the mover…** starts everything it holds now.
 

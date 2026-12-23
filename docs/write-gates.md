@@ -1975,11 +1975,15 @@ it wrongly.
     arrs' own rule, `qb_seed_limit_reached`: ratio, seeding time, inactive seeding time, each its own or the global
     one) or whose goal can't be read stays seeding unless every Radarr, Sonarr, Readarr and Lidarr found is known
     to have Remove Completed off on its qBittorrent clients (`arrs_remove_completed`, only reads): an arr removes a stopped
-    torrent past its goal, files and all. The run says how many it left seeding. Each hash is written to
+    torrent past its goal, files and all. The goal is judged for the first look after the mover's start, since the
+    inactive seeding time goes on counting while a torrent is stopped; a held one that would reach it before the next
+    run is started early. The run says how many it left seeding. Each hash is written to
     `state/mover-pause.json` before the send and journaled (attempt → ok / error / unknown). Once the mover is idle
     after that start (or after `max_pause_hours`, whatever the mover says), every run starts the recorded hashes
-    qBittorrent still shows as stopped, and only those; one started by hand or gone is dropped. A start that fails, or
-    is held because its client's switch went off, is a high alert. Without `--apply` it prints what it would do.
+    qBittorrent still shows as stopped, and only those; one started by hand or gone is dropped. One being checked,
+    moved or in error stays held until it shows as stopped, and so does one a stop or start got no answer for (a
+    gateway's 502, 503 or 504 included). A start that fails, one held because its client's switch went off, or one that
+    can't be started after `max_pause_hours`, is a high alert. Without `--apply` it prints what it would do.
     Never in `RUN_NOW`, `WEBHOOK_JOBS` or Turn on and run now. Undo: To fix → Storage ideas → Torrent clients: torrents
     to tidy → **Start the torrents paused for the mover…** (`qbit-mover-resume`, a confirm page) starts every torrent it holds
     now.

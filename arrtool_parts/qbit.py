@@ -617,9 +617,11 @@ class QbitWriter(QbitClient):
             with self._open(path, body) as r:
                 r.read(4096)
         except urllib.error.HTTPError as e:
-            self.journal.write("qbittorrent", "POST", path, dict(params), phase="error", error=f"HTTP {e.code}",
-                               qbit=summary)
-            raise QbitError(f"qBittorrent {path}: HTTP {e.code}")
+            # a gateway's 502/503/504 may come after qBittorrent did it (gateway_answer): no answer, never a refusal
+            lost = e.code in (502, 503, 504)
+            self.journal.write("qbittorrent", "POST", path, dict(params), phase="unknown" if lost else "error",
+                               error=f"HTTP {e.code}", qbit=summary)
+            raise QbitError(f"qBittorrent {path}: " + (f"no answer (HTTP {e.code})" if lost else f"HTTP {e.code}"))
         except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
             self.journal.write("qbittorrent", "POST", path, dict(params), phase="unknown", error=type(e).__name__,
                                qbit=summary)
@@ -1762,6 +1764,11 @@ MOVER_PAUSE_STATE = "mover-pause.json"
 MOVER_PAUSE_GRACE_MIN = 5            # minutes after the scheduled start before an idle mover counts as done
 MOVER_PAUSE_SEEDING = ("uploading", "stalledUP")
 MOVER_PAUSE_STOPPED = ("pausedUP", "stoppedUP")
+MOVER_PAUSE_RUN_MIN = 15             # the job's own schedule: how long a stopped torrent waits for the next look
+# states that show a held torrent runs again (someone started it). Anything else (checking, missing files, an error,
+# moving) says nothing about that: it stays held
+HELD_RUNNING = ("uploading", "stalledUP", "forcedUP", "downloading", "stalledDL", "forcedDL", "metaDL", "forcedMetaDL",
+                "queuedDL")
 MOVER_PAUSE_CHUNK = 50               # hashes in one stop or start request
 _CRON_RANGES = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
 MOVER_SCHEDULE_RX = re.compile(r'^shareMoverSchedule="([^"\n]{1,100})"[ \t]*$', re.M)
@@ -2072,9 +2079,44 @@ def unread_words(n, unread, job):
             "them there)")
 
 
-def _pause_send(cls, paths, kinds_on, journal, role, which, hashes, label, rows, batch, held=None):
+def held_split(held, rows, stuck, stopped, finished=()):
+    """the held torrents, by what their client says now -> (go, dropped, waiting): go are stopped and can be started;
+    dropped are gone, run again (HELD_RUNNING) or finished (a state in finished); waiting are being checked, moved or in
+    error: they stay held and are started once they show as stopped. stuck: their client can't be read (in none)"""
+    go, dropped, waiting = [], [], []
+    for h in sorted(set(held) - set(stuck)):
+        t = _held_row(rows, held, h)
+        s = str((t or {}).get("state"))
+        (dropped if t is None or s in HELD_RUNNING + tuple(finished) else go if s in stopped else waiting).append(h)
+    return go, dropped, waiting
+
+
+def held_overdue(held, when, hours):
+    """the oldest of these was stopped at least `hours` ago (an unreadable time counts as overdue)"""
+    oldest = min((str(v.get("at") or "") for v in held.values()), default="")
+    try:
+        return bool(oldest) and (when - datetime.datetime.fromisoformat(oldest)).total_seconds() >= hours * 3600
+    except ValueError:
+        return True
+
+
+def waiting_words(waiting, rows, held, when, hours, job):
+    """(line, alert) for held torrents that can't be started now: a high alert once held for `hours`. One queued to
+    seed isn't stopped: nothing to do for it"""
+    states = sorted({str((rows.get(h) or {}).get("state")) for h in waiting} - {"queuedUP"})
+    if not states:
+        return "", False
+    ws = [h for h in waiting if str((rows.get(h) or {}).get("state")) != "queuedUP"]
+    what = f"{plural_n(len(ws), 'torrent')} this job stopped can't be started yet ({', '.join(states)[:120]})"
+    if held_overdue({h: held[h] for h in ws}, when, hours):
+        return (f"{job} RESUME HELD: {what}: look in {pause_clients_words(ws, rows, held)}. Once it shows as stopped, "
+                "the next run starts it"), True
+    return f"  {what}; the next run looks again", False
+
+
+def _pause_send(cls, paths, kinds_on, journal, role, which, hashes, label, rows, batch, held=None, unsure=None):
     """stop (which 0) or start (1) hashes, each in its own client -> (sent, failed, off): off are those whose client's
-    writes are off (nothing sent for them)"""
+    writes are off (nothing sent for them). unsure: a list that gets the ones no answer came for (else in sent)"""
     by = collections.defaultdict(list)
     for h in hashes:
         by[_row_or_held_id(rows, held, h)].append(h)
@@ -2085,7 +2127,7 @@ def _pause_send(cls, paths, kinds_on, journal, role, which, hashes, label, rows,
             off += hs
             continue
         w = torrent_writer(kind, cls[kind], journal, QBIT_WRITES_HARD_MAX, pause_ok=role)
-        s_, f_ = _mover_send(w, paths[kind][which], hs, label, rows, batch, client=kind)
+        s_, f_ = _mover_send(w, paths[kind][which], hs, label, rows, batch, client=kind, unsure=unsure)
         sent += s_
         failed += f_
     return sent, failed, off
@@ -2263,9 +2305,10 @@ def arrs_remove_completed(model, kinds=("qbit",)):
     return None if unknown else False
 
 
-def _mover_send(w, path, hashes, label, rows, batch, client=None):
+def _mover_send(w, path, hashes, label, rows, batch, client=None, unsure=None):
     """stop or start `hashes` in chunks -> (sent, failed): sent counts a send whose answer was lost (it may have
-    happened), failed one qBittorrent refused. client: the id they are in (journaled unless "qbit")"""
+    happened; into unsure instead when that list is given), failed one qBittorrent refused. client: the id they are in
+    (journaled unless "qbit")"""
     sent, failed = [], []
     for i in range(0, len(hashes), MOVER_PAUSE_CHUNK):
         part = hashes[i:i + MOVER_PAUSE_CHUNK]
@@ -2281,7 +2324,7 @@ def _mover_send(w, path, hashes, label, rows, batch, client=None):
             failed += [h for h in part if h.lower() not in e.hashes]
         except QbitError as e:
             if "no answer" in str(e):
-                sent += part                     # it may have gone through: kept, and started again later
+                (sent if unsure is None else unsure).extend(part)       # it may have gone through: kept, looked at again
             else:
                 failed += part
     return sent, failed
@@ -2295,34 +2338,65 @@ def _held_row(rows, held, h):
     return t
 
 
-def mover_pause_resume(model, st, rows, cls, paths, jpath, batch, why, unread=None):
-    """start the held torrents their client still shows as stopped -> (started, failed, dropped, off). A held
-    torrent that is gone, or that runs again (someone started it), is dropped from the list; one in another state
-    stays; one whose client's writes are off (off) stays held, and so does one whose client can't be read now
-    (unread: neither started nor dropped)."""
+def mover_pause_resume(model, st, rows, cls, paths, jpath, batch, why, unread=None, only=None, unsure=None):
+    """start the held torrents (only: just these) their client still shows as stopped -> (started, failed, dropped,
+    off). A held torrent that is gone, or that runs again (someone started it), is dropped from the list; one in
+    another state stays (held_split); one whose client's writes are off (off) stays held, and so does one whose client
+    can't be read now (unread: neither started nor dropped) or that gave no answer (unsure, a list to fill)."""
     held = st.get("paused") or {}
-    go, dropped = [], []
-    stuck = held_unread(held, unread)
-    for h in sorted(held):
-        if h in stuck:
-            continue
-        t = _held_row(rows, held, h)
-        if t is None or str(t.get("state")) not in MOVER_PAUSE_STOPPED + ("checkingUP", "moving", "queuedUP"):
-            dropped.append(h)
-        elif str(t.get("state")) in MOVER_PAUSE_STOPPED:
-            go.append(h)
+    go, dropped, _waiting = held_split(held, rows, held_unread(held, unread), MOVER_PAUSE_STOPPED)
+    if only is not None:
+        go, dropped = [h for h in go if h in only], []
     if not go:
         for h in dropped:
             held.pop(h, None)
         return [], [], dropped, []
     sent, failed, off = _pause_send(cls, paths, qbit_writes_conf(model)["kinds"],
                                     _ActJournal(jpath, f"Mover pause: start {plural_n(len(go), 'torrent')} again "
-                                                       f"({why})"), True, 1, go, "mover-resume", rows, batch, held)
+                                                       f"({why})"), True, 1, go, "mover-resume", rows, batch, held,
+                                    unsure if unsure is not None else [])
     for h in dropped:
         held.pop(h, None)
     for h in sent:
         held.pop(h, None)
     return sent, failed, dropped, off
+
+
+def _when_ts(when):
+    return when.timestamp() if when.tzinfo else time.mktime(when.timetuple())
+
+
+def _seed_prefs(cls):
+    """{client id: its seeding preferences, or None when not read}. {}: not read (qBittorrent always sends these keys);
+    Deluge's torrents never ask the daemon's"""
+    prefs = {}
+    for k, cl in cls.items():
+        try:
+            p = cl.seed_prefs()
+            prefs[k] = p if (p or k == "deluge") else None
+        except (QbitError, PermissionError, AttributeError):
+            prefs[k] = None
+    return prefs
+
+
+def mover_pause_idle_soon(rows, held, cls, now_ts):
+    """the held qBittorrent torrents whose inactive seeding time limit runs out before the next run looks: it goes on
+    counting while a torrent is stopped, and an arr removes a stopped torrent past its goal, files and all"""
+    go, _d, _w = held_split(held, rows, (), MOVER_PAUSE_STOPPED)
+    go = [h for h in go if (rows[h].get("client_kind") or "qbit") == "qbit"]
+    if not go:
+        return []
+    prefs = _seed_prefs({k: v for k, v in cls.items() if k in {tid(rows[h]) for h in go}})
+    later = now_ts + (MOVER_PAUSE_RUN_MIN + 5) * 60
+    return [h for h in go if qb_seed_limit_reached(rows[h], prefs.get(tid(rows[h])), later) is not False]
+
+
+def _removed_when_done(model, hashes, rows, remove_completed):
+    """arrs_remove_completed's answer for the clients these torrents are in (False: no arr removes a finished one)"""
+    if remove_completed:
+        return remove_completed(model)
+    return arrs_remove_completed(model, kinds=tuple(sorted(
+        {rows[h].get("client_kind") or "qbit" for h in hashes}, key=TORRENT_CLIENT_KINDS.index)))
 
 
 def cmd_mover_pause(model, args):
@@ -2365,11 +2439,6 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
     batch = f"mp{now():%Y%m%d%H%M%S}{os.urandom(2).hex()}"
     # 1. start what it holds: the mover is done (idle, past its window), or the hold is past max_pause_hours
     if held:
-        oldest = min((str(v.get("at") or "") for v in held.values()), default="")
-        try:
-            age_h = (when - datetime.datetime.fromisoformat(oldest)).total_seconds() / 3600 if oldest else 0
-        except ValueError:
-            age_h = conf["max_pause_hours"]               # an unreadable time: treat it as overdue
         window = st.get("window")
         try:
             wstart = datetime.datetime.fromisoformat(window) if window else None
@@ -2377,9 +2446,22 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
             wstart = None
         done = mstate == "idle" and (wstart is None or when >= wstart + datetime.timedelta(
             minutes=MOVER_PAUSE_GRACE_MIN)) and not (in_lead and nxt != wstart)
-        overdue = age_h >= conf["max_pause_hours"]
+        overdue = held_overdue(held, when, conf["max_pause_hours"])
+        early = [] if done or overdue else mover_pause_idle_soon(rows, held, cls, _when_ts(when))
+        if early and _removed_when_done(model, early, rows, remove_completed) is not False:
+            why = "their idle seeding limit runs on while they are stopped"
+            if not apply:
+                lines.append(f"would start {plural_n(len(early), 'torrent')} early ({why})")
+            elif qw["any"]:
+                sent, failed, _d, _o = mover_pause_resume(model, st, rows, cls, paths, jpath, batch, why, unread, early)
+                if sent:
+                    lines.append(f"MOVER PAUSE: started {plural_n(len(sent), 'torrent')} early ({why})")
+                if failed:
+                    lines.append(f"MOVER PAUSE RESUME FAILED: {pause_clients_words(failed, rows, held)} refused to start "
+                                 f"{plural_n(len(failed), 'torrent')} this job stopped, and {why}; start them there")
+                    rc = 1
         if done or overdue:
-            why = "the mover is done" if done else f"held {age_h:.0f} h, past max_pause_hours"
+            why = "the mover is done" if done else f"held for more than max_pause_hours, {conf['max_pause_hours']:g} h"
             if not apply:
                 lines.append(f"would start {plural_n(len(held), 'torrent')} again ({why})")
             elif not qw["any"]:
@@ -2388,8 +2470,16 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
                              "this job stopped stay stopped: turn their client's on, or start them there")
                 rc = 1
             else:
+                unsure = []
                 sent, failed, dropped, off = mover_pause_resume(model, st, rows, cls, paths, jpath, batch, why,
-                                                                unread)
+                                                                unread, unsure=unsure)
+                if unsure:
+                    lines.append(f"  no answer to starting {plural_n(len(unsure), 'torrent')}: the next run looks again")
+                line, alert = waiting_words(held_split(held, rows, stuck, MOVER_PAUSE_STOPPED)[2], rows, held, when,
+                                            conf["max_pause_hours"], "MOVER PAUSE")
+                if line:
+                    lines.append(line)
+                    rc = 1 if alert else rc
                 if stuck:
                     lines.append(unread_words(len(stuck), unread, "MOVER PAUSE"))
                     rc = 1
@@ -2447,27 +2537,20 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
             go = [h for h, cp in cand if cp in found]
             # a stopped torrent past its seed goal is one the arr may remove, files and all (Remove Completed):
             # kept seeding unless every arr is known to have Remove Completed off (fail closed)
-            prefs = {}
-            for k, cl in cls.items():
-                try:
-                    p = cl.seed_prefs()
-                    # {}: not read (qBittorrent always sends these keys); Deluge's torrents never ask the daemon's
-                    prefs[k] = p if (p or k == "deluge") else None
-                except (QbitError, PermissionError, AttributeError):
-                    prefs[k] = None
-            now_ts = (when.timestamp() if when.tzinfo else time.mktime(when.timetuple()))
+            prefs = _seed_prefs(cls)
+            # judged at the first look after the mover's start: a time limit may run out while it is stopped
+            then_ts = _when_ts(nxt) + MOVER_PAUSE_RUN_MIN * 60
             risky = [h for h in go if arr_seed_limit_reached(
-                rows[h], prefs.get(tid(rows[h])), now_ts) is not False]
+                rows[h], prefs.get(tid(rows[h])), then_ts) is not False]
             seed_kept, seed_note = [], None
             if risky:
-                rk = tuple(sorted({rows[h].get("client_kind") or "qbit" for h in risky}, key=TORRENT_CLIENT_KINDS.index))
-                rc_on = remove_completed(model) if remove_completed else arrs_remove_completed(model, kinds=rk)
+                rc_on = _removed_when_done(model, risky, rows, remove_completed)
                 if rc_on is not False:
                     seed_kept = risky
                     go = [h for h in go if h not in set(risky)]
                     seed_note = (f"  {plural_n(len(seed_kept), 'torrent')} left seeding: "
-                                 f"{'past its seed goal' if len(seed_kept) == 1 else 'past their seed goals'} (or "
-                                 "unreadable), and " + ("an app has Remove Completed on" if rc_on else
+                                 f"{'past its seed goal' if len(seed_kept) == 1 else 'past their seed goals'} (now or "
+                                 "before the mover is done, or unreadable), and " + ("an app has Remove Completed on" if rc_on else
                                                          "Remove Completed can't be read on every app") +
                                  ", so a stopped one could be removed with its files")
             over = max(0, len(go) - conf["max_per_run"])
@@ -2489,8 +2572,10 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
                         held[h]["client"] = tid(rows[h])
                 st["window"] = nxt.isoformat(timespec="minutes")
                 mover_pause_save(model, st)
-                sent, failed, off = _pause_send(cls, paths, qw["kinds"], j, True, 0, go, "mover-pause", rows, batch)
-                failed += off
+                unsure = []
+                sent, failed, off = _pause_send(cls, paths, qw["kinds"], j, True, 0, go, "mover-pause", rows, batch,
+                                                unsure=unsure)
+                failed += off                   # no answer (unsure): it may be stopped, so it stays held
                 for h in failed:
                     held.pop(h, None)
                 for h in sent:
@@ -2498,6 +2583,7 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
                 lines.append(f"MOVER PAUSE: stopped {plural_n(len(sent), 'seeding torrent')} on the cache before "
                              f"the mover at {nxt:%H:%M}" + (f"; {pause_clients_words(failed, rows)} refused "
                                                              f"{len(failed)}" if failed else "") +
+                             (f"; no answer for {len(unsure)}, which the next run looks at" if unsure else "") +
                              (f"; {over} more past max_per_run left seeding" if over else ""))
             else:
                 lines.append(f"MOVER PAUSE: no seeding torrent on the cache before the mover at {nxt:%H:%M}")
@@ -2507,7 +2593,7 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
             st["window"] = nxt.isoformat(timespec="minutes") if apply else st.get("window")
     if not lines:
         lines.append(f"MOVER PAUSE: nothing to do; {plural_n(len(held), 'torrent')} held")
-    st["last"] = {"at": when.isoformat(timespec="seconds"), "message": lines[0][:300], "mover": mstate,
+    st["last"] = {"at": when.isoformat(timespec="seconds"), "message": lines[0].strip()[:300], "mover": mstate,
                   "next": nxt.isoformat(timespec="minutes") if nxt else None, "schedule_why": swhy[:200] or None}
     if apply:
         mover_pause_save(model, st)
@@ -2533,15 +2619,18 @@ def act_mover_resume(model, args, jpath, out, qb=None):
             return out(ok=True, preview={"do": "qbit-mover-resume",
                                          "rows": _resume_preview(held, rows, stuck, unread, MOVER_PAUSE_STOPPED)})
         batch = f"mp{now():%Y%m%d%H%M%S}{os.urandom(2).hex()}"
+        unsure = []
         sent, failed, dropped, off = mover_pause_resume(model, st, rows, cls, paths, jpath, batch,
-                                                        "Start the torrents paused for the mover… on To fix", unread)
+                                                        "Start the torrents paused for the mover… on To fix", unread,
+                                                        unsure=unsure)
+        waiting = held_split(held, rows, stuck, MOVER_PAUSE_STOPPED)[2]
         if not held:
             st["window"] = None
         mover_pause_save(model, st)
     msg = f"started {plural_n(len(sent), 'torrent')} mover-pause had stopped"
     if dropped:
         msg += f"; {len(dropped)} no longer held (gone, or started by hand)"
-    return out(ok=True, message=msg + _resume_left_words(rows, held, failed, off, stuck, unread))
+    return out(ok=True, message=msg + _resume_left_words(rows, held, failed, off, stuck, unread, waiting, unsure))
 
 
 # ================================================================= qbit-signals (tags only: dead, noHL, tracker error)
@@ -2828,6 +2917,8 @@ SPACE_PAUSE_DEFAULTS = {"enabled": False, "pause_below_gb": 50, "resume_above_gb
 SPACE_PAUSE_STATE = "space-pause.json"
 SPACE_PAUSE_DOWNLOADING = ("downloading", "stalledDL", "metaDL", "queuedDL")
 SPACE_PAUSE_STOPPED = ("pausedDL", "stoppedDL")
+SPACE_PAUSE_FINISHED = ("pausedUP", "stoppedUP", "queuedUP", "checkingUP")      # done downloading: no longer its own
+SPACE_PAUSE_WAIT_H = 8               # hours a held torrent may be checking, moving or in error before it is an alert
 
 
 def space_pause_conf_errors(sp):
@@ -2946,13 +3037,7 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
     # 1. start what it holds: space is back, or the owner turned it off
     if held and (not conf["enabled"] or (gb is not None and gb >= hi)):
         why = "space-pause is off" if not conf["enabled"] else f"{gb:.0f} GB free again"
-        go, dropped = [], []
-        for h in sorted(set(held) - stuck):
-            t = _held_row(rows, held, h)
-            if t is None or str(t.get("state")) not in SPACE_PAUSE_STOPPED + ("checkingDL", "moving"):
-                dropped.append(h)
-            elif str(t.get("state")) in SPACE_PAUSE_STOPPED:
-                go.append(h)
+        go, dropped, waiting = held_split(held, rows, stuck, SPACE_PAUSE_STOPPED, SPACE_PAUSE_FINISHED)
         if not apply:
             lines.append(f"would start {plural_n(len(go), 'torrent')} again ({why})")
         elif not qw["any"]:
@@ -2963,13 +3048,19 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
         else:
             for h in dropped:
                 held.pop(h, None)
-            sent, failed, off = [], [], []
+            sent, failed, off, unsure = [], [], [], []
             if go:
                 sent, failed, off = _pause_send(cls, paths, qw["kinds"], _ActJournal(
                     jpath, f"Space pause: start {plural_n(len(go), 'torrent')} again ({why})"), "space", 1, go,
-                    "space-resume", rows, batch, held)
+                    "space-resume", rows, batch, held, unsure)
             for h in sent:
                 held.pop(h, None)
+            if unsure:
+                lines.append(f"  no answer to starting {plural_n(len(unsure), 'torrent')}: the next run looks again")
+            line, alert = waiting_words(waiting, rows, held, when, SPACE_PAUSE_WAIT_H, "SPACE PAUSE")
+            if line:
+                lines.append(line)
+                rc = 1 if alert else rc
             if stuck:
                 lines.append(unread_words(len(stuck), unread, "SPACE PAUSE"))
                 rc = 1
@@ -3022,8 +3113,10 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
             write_json_atomic(state_path(model, SPACE_PAUSE_STATE), st, indent=1)
             j = _ActJournal(jpath, f"Space pause: stop {plural_n(len(go), 'downloading torrent')} "
                                    f"({gb:.1f} GB free, below {lo:g} GB)")
-            sent, failed, off = _pause_send(cls, paths, qw["kinds"], j, "space", 0, go, "space-pause", rows, batch)
-            failed += off
+            unsure = []
+            sent, failed, off = _pause_send(cls, paths, qw["kinds"], j, "space", 0, go, "space-pause", rows, batch,
+                                            unsure=unsure)
+            failed += off                       # no answer (unsure): it may be stopped, so it stays held
             for h in failed:
                 held.pop(h, None)
             for h in sent:
@@ -3031,10 +3124,11 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
             lines.append(f"SPACE PAUSE: stopped {plural_n(len(sent), 'downloading torrent')}: {gb:.1f} GB free, "
                          f"below {lo:g} GB" + (f"; {pause_clients_words(failed, rows)} refused {len(failed)}"
                                                if failed else "") +
+                         (f"; no answer for {len(unsure)}, which the next run looks at" if unsure else "") +
                          (f"; {over} more past max_per_run" if over else ""))
     if not lines:
         lines.append(f"SPACE PAUSE: nothing to do; {plural_n(len(held), 'torrent')} held")
-    st["last"] = {"at": when.isoformat(timespec="seconds"), "message": lines[0][:300],
+    st["last"] = {"at": when.isoformat(timespec="seconds"), "message": lines[0].strip()[:300],
                   "free_gb": round(gb, 1) if gb is not None else None}
     if apply:
         write_json_atomic(state_path(model, SPACE_PAUSE_STATE), st, indent=1)
@@ -3060,19 +3154,13 @@ def act_space_resume(model, args, jpath, out, qb=None):
         if getattr(args, "preview", False):
             return out(ok=True, preview={"do": "qbit-space-resume",
                                          "rows": _resume_preview(held, rows, stuck, unread, SPACE_PAUSE_STOPPED)})
-        go, dropped = [], []
-        for h in sorted(set(held) - stuck):
-            t = _held_row(rows, held, h)
-            if t is None or str(t.get("state")) not in SPACE_PAUSE_STOPPED + ("checkingDL", "moving"):
-                dropped.append(h)
-            elif str(t.get("state")) in SPACE_PAUSE_STOPPED:
-                go.append(h)
-        sent, failed, off = [], [], []
+        go, dropped, waiting = held_split(held, rows, stuck, SPACE_PAUSE_STOPPED, SPACE_PAUSE_FINISHED)
+        sent, failed, off, unsure = [], [], [], []
         if go:
             batch = f"sp{now():%Y%m%d%H%M%S}{os.urandom(2).hex()}"
             sent, failed, off = _pause_send(cls, paths, qbit_writes_conf(model)["kinds"], _ActJournal(
                 jpath, f"Space pause: start {plural_n(len(go), 'torrent')} again (Start the torrents paused for low space… on "
-                       "To fix)"), "space", 1, go, "space-resume", rows, batch, held)
+                       "To fix)"), "space", 1, go, "space-resume", rows, batch, held, unsure)
         for h in dropped:
             held.pop(h, None)
         for h in sent:
@@ -3081,7 +3169,7 @@ def act_space_resume(model, args, jpath, out, qb=None):
     msg = f"started {plural_n(len(sent), 'torrent')} space-pause had stopped"
     if dropped:
         msg += f"; {len(dropped)} no longer held (gone, finished or started by hand)"
-    return out(ok=True, message=msg + _resume_left_words(rows, held, failed, off, stuck, unread))
+    return out(ok=True, message=msg + _resume_left_words(rows, held, failed, off, stuck, unread, waiting, unsure))
 
 
 def _resume_preview(held, rows, stuck, unread, stopped):
@@ -3099,8 +3187,9 @@ def _resume_preview(held, rows, stuck, unread, stopped):
     return prow
 
 
-def _resume_left_words(rows, held, failed, off, stuck, unread):
-    """what Start them now left stopped, naming each client (its refusal, its writes off, or it can't be read)"""
+def _resume_left_words(rows, held, failed, off, stuck, unread, waiting=(), unsure=()):
+    """what Start them now left stopped, naming each client (its refusal, its writes off, or it can't be read), and
+    what can't be started yet or gave no answer"""
     msg = ""
 
     def by(hs):
@@ -3111,6 +3200,10 @@ def _resume_left_words(rows, held, failed, off, stuck, unread):
         msg += f"; {len(off)} left stopped: {by(off)}'s writes are off (turn them on, or start them there)"
     if stuck:
         msg += f"; {len(stuck)} left held: " + "; ".join(sorted(unread.values()))[:200]
+    if waiting:
+        msg += f"; {len(waiting)} can't be started yet (being checked or moved, or in error): look in {by(waiting)}"
+    if unsure:
+        msg += f"; no answer from {by(unsure)} for {len(unsure)}: left held, look there"
     return msg
 
 
