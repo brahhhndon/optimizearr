@@ -5248,6 +5248,10 @@ def integration_mutation(f, cfg):
             raw = "\n".join([str(raw or "")] + picks)
         v = _edit_value(kind, raw, label, lim)
         if _edit_get(new, key) != v:
+            bad = arrtool.unknown_languages(v or []) if (name, key) == ("sub_audit", "languages") else []
+            if bad:
+                raise ValueError(f"{label}: {', '.join(bad)[:200]} isn't a language this check knows. Write it as Radarr "
+                                 "does (Portuguese, Spanish), or its three-letter code")
             _edit_set(new, key, v)
             changed.append(key)
     filled = False

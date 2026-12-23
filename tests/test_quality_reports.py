@@ -1,6 +1,7 @@
 """Quality data (extras block, edition traps, versioned repacks), and the read-only
 quality reports. Offline. Run: python3 -m unittest discover -s tests -v"""
 import copy, io, json, os, sys, tarfile, unittest, urllib.error
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -420,6 +421,22 @@ class AnotherWriter(unittest.TestCase):
         import service as S
         self.assertEqual(S.DRIFT_WRITER_RX.search(line).group(1), "sonarr-b")   # the page still finds the library
         self.assertIn("by hand in Radarr", T.writer_suspect_line("r", "radarr", ["x"], 3))
+        # a Language guards only library: its tool stays, and gets the guards' names
+        line = T.writer_suspect_line("r", "radarr", ["x"], 3, ["AI dub (block)", "Foreign dub (RU/UA)"])
+        self.assertEqual(S.DRIFT_WRITER_RX.search(line).group(1), "r")
+        self.assertIn("Keep that tool", line)
+        self.assertIn("AI dub (block), Foreign dub (RU/UA)", line)
+        self.assertNotIn("stop its schedule", line)
+
+    def test_a_value_change_stays_until_the_update_that_brings_it(self):
+        row = {"kind": "regex_changed", "group": "radarr/lq: X", "trash": ["radarr/lq"], "ours": [], "note": "a -> b"}
+        first = T.trash_value_kept([dict(row)], None)
+        again = T.trash_value_kept([], first)
+        self.assertEqual([(r["group"], r["at"], r["kept"]) for r in again], [(row["group"], first[0]["at"], True)])
+        self.assertEqual(len(T.trash_value_kept([dict(row, note="b -> c")], again)), 1)      # the newer change only
+        with mock.patch.object(T, "VERSION", "99.0.0"):
+            self.assertEqual(T.trash_value_kept([], again), [])
+        self.assertIn("TRaSH changed this", S.render_trash({"at": "2026-12-20T10:00:00", "rows": again, "notes": []}))
 
     def test_keys(self):
         ops = {"cf_update": [{"old_name": "LQ", "body": {"name": "LQ"}}], "cf_create": [], "profile_update": [

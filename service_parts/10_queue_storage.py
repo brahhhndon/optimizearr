@@ -3341,7 +3341,8 @@ def render_trash(rep, ack_list=None, note="", err="", open_kind=None, view=None)
             key = f"{kind}:{r['group'].lower()}"
             btn += trash_ack_form(key, True) if TRASH_ACK_RX.match(key) else ""
             body.append(f"<tr><td>{'<b>new</b> ' if r.get('new') else ''}{_e(r['group'])}</td>"
-                        f"<td>{_e(r.get('note') or '')}<div class=mut>TRaSH: {_e(', '.join(_strs(r.get('trash'))))}" +
+                        f"<td>{'TRaSH changed this ' + when_text(r['at']) + ': ' if kind in TRASH_NOTHING_TO_DO and r.get('at') else ''}"
+                        f"{_e(r.get('note') or '')}<div class=mut>TRaSH: {_e(', '.join(_strs(r.get('trash'))))}" +
                         # R19-11: the ranks in words, as the Dictionarry rows say them ("x264 Tier 3", not a list key)
                         (f" · yours: {_e(', '.join(dict.fromkeys(rank_pos_words([x]) for x in rank_in_effect(r.get('ours')))))}"
                          if r.get("ours") else "") +

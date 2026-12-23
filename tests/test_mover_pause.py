@@ -345,6 +345,21 @@ class Blocklist(SC.Act):
         phases = [(r["path"], r["phase"]) for r in self.journal()]
         self.assertIn(("/history/failed/41", "attempt"), phases)        # journaled first
 
+    def test_a_failed_blocklist_after_the_delete_says_nothing_was_searched(self):
+        c = self.arr([GRAB_T, IMP_T])
+        send = c._send
+
+        def fails(m, p, d):
+            if p.startswith("/history/failed"):
+                raise RuntimeError(f"POST {p}: HTTP 500 Internal Server Error")
+            return send(m, p, d)
+        c._send = fails
+        with self.assertRaises(T.Abort) as cm:
+            self.run_act({"kr": (c, "radarr", "5.0")}, do="delete-file", file=7, after="search", blocklist=True)
+        self.assertEqual(self.writes(c), [("DELETE", "/moviefile/7")])       # no search: it could bring the release back
+        self.assertIn("nothing was searched", str(cm.exception))
+        self.assertIn("nothing was searched", S.act_said_parts(str(cm.exception))[0])
+
     def refused(self, hist, why, **kw):
         c = self.arr(hist)
         with self.assertRaises(T.Abort) as cm:

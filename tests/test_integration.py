@@ -178,10 +178,10 @@ class Integration(unittest.TestCase):
         self.assertNotIn("radarr-archive", plan["instances"])        # protected: never planned
         ops_s = plan["instances"]["sonarr"]["ops"]
         smoves = {m["title"]: m["to"] for m in ops_s["moves"]}
-        self.assertEqual(smoves.get("Example Keep Show"), "1080p" + T.SEP + "Keep")
-        self.assertEqual(smoves.get("Example Sitcom"), "1080p" + T.SEP + "Efficient")
+        self.assertEqual(smoves.get("Example Keep Show (2002)"), "1080p" + T.SEP + "Keep")
+        self.assertEqual(smoves.get("Example Sitcom (1999)"), "1080p" + T.SEP + "Efficient")
         # 1.1.1: Silo sits in Efficient in Sonarr and the overlay doesn't list it: the overlay only adds, so it stays
-        self.assertNotIn("Silo", smoves)
+        self.assertNotIn("Silo (2023)", smoves)
         self.assertIn("your Keep and Efficient lists only add titles", out)
         rc, out = self.run_cmd(T.cmd_apply, planfile=plan_file)
         self.assertEqual(rc, 0, out)

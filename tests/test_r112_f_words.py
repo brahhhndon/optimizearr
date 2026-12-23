@@ -41,6 +41,15 @@ class FailedApply(unittest.TestCase):
         self.assertIn("may or may not have gone through", w)
         self.assertIn("Run plan again: it shows what is still different.", w)
 
+    def test_an_apply_stopped_part_way_names_no_library_and_leaves_no_hole(self):
+        ap = {"at": "2026-12-20T03:00:00", "rc": 143, "summary":
+              "STOP: ended by SIGTERM part-way through the apply: plan and apply again, or restore with: python3 x"}
+        w = S.apply_failed_words(ap, when="3 h ago")[0]
+        self.assertIn("What was changed before the error is still in Radarr/Sonarr. Run plan again", w)
+        self.assertNotIn("python3", w)
+        self.assertIsNone(S.apply_failed_words(dict(ap, summary="STOP: ended by SIGTERM before anything was written. "
+                                                                "Nothing was applied.")))
+
     def test_a_5xx_points_to_the_apps_log(self):
         ap = {"at": "2026-12-20T03:00:00", "rc": 1,
               "summary": "APPLY FAILED: sonarr: PUT /qualityprofile/1: HTTP 502"}

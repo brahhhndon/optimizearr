@@ -48,7 +48,7 @@ A custom format is a rule in Radarr/Sonarr that matches release names (a group, 
 
 ## Cutoff
 
-The quality (and score) at which Radarr/Sonarr stops upgrading a title. Below it, the title is on Radarr/Sonarr's Cutoff unmet list.
+The quality at which Radarr/Sonarr stops upgrading a title for its quality. Below it, the title is on Radarr/Sonarr's Cutoff unmet list. That list looks at the quality only: a file with a low score isn't on it.
 
 ## Decision
 

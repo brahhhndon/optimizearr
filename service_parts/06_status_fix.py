@@ -6551,8 +6551,8 @@ GLOSSARY = (
     ("Custom format and score", "A custom format is a rule in Radarr/Sonarr that matches release names (a group, a "
      "codec, a language). Each one adds points to a profile's score. Radarr/Sonarr grabs and upgrades to the release with "
      "the higher score."),
-    ("Cutoff", "The quality (and score) at which Radarr/Sonarr stops upgrading a title. Below it, the title is on Radarr/Sonarr's "
-     "Cutoff unmet list."),
+    ("Cutoff", "The quality at which Radarr/Sonarr stops upgrading a title for its quality. Below it, the title is on "
+     "Radarr/Sonarr's Cutoff unmet list. That list looks at the quality only: a file with a low score isn't on it."),
     # review 6 (F1-14): the quality cutoff only; Organize's count is the score cutoff, said there by name
     ("Below your quality", "What Trends calls Radarr/Sonarr's Cutoff unmet: titles whose file is still below the quality "
      "cutoff the profile wants. Radarr/Sonarr keeps looking for an upgrade to them. The Ladder counts something else: "

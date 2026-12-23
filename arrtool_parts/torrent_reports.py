@@ -1639,7 +1639,9 @@ ISO639_2 = {"English": {"eng"}, "Japanese": {"jpn"}, "French": {"fre", "fra"}, "
             "Bulgarian": {"bul"}, "Estonian": {"est"}, "Latvian": {"lav"}, "Lithuanian": {"lit"}, "Malay": {"may", "msa"},
             "Urdu": {"urd"}, "Kannada": {"kan"}, "Marathi": {"mar"}, "Punjabi": {"pan"}, "Slovak": {"slo", "slk"},
             "Slovenian": {"slv"}, "Georgian": {"geo", "kat"}, "Albanian": {"alb", "sqi"}, "Bosnian": {"bos"},
-            "Macedonian": {"mac", "mkd"}}
+            "Macedonian": {"mac", "mkd"},
+            # Radarr's and Sonarr's own names for two variants: the files carry the plain code
+            "Portuguese (Brazil)": {"por", "pob"}, "Spanish (Latino)": {"spa"}}
 class _FoldedCodes(frozenset):
     """a set of language codes that matches a code in any case, spaces trimmed ("ANY", " Und")"""
 
@@ -1659,7 +1661,8 @@ ISO639_1 = {"English": "en", "Japanese": "ja", "French": "fr", "Korean": "ko", "
             "Romanian": "ro", "Tagalog": "tl", "Filipino": "tl", "Catalan": "ca", "Serbian": "sr", "Croatian": "hr",
             "Bulgarian": "bg", "Estonian": "et", "Latvian": "lv", "Lithuanian": "lt", "Malay": "ms", "Urdu": "ur",
             "Kannada": "kn", "Marathi": "mr", "Punjabi": "pa", "Slovak": "sk", "Slovenian": "sl", "Georgian": "ka",
-            "Albanian": "sq", "Bosnian": "bs", "Macedonian": "mk"}
+            "Albanian": "sq", "Bosnian": "bs", "Macedonian": "mk",
+            "Portuguese (Brazil)": "pt", "Spanish (Latino)": "es"}
 
 
 # a creole's code on a track is a mistyped language ("cpe", the first code after "eng" in some tools' lists), never a dub
@@ -1832,7 +1835,7 @@ def title_language_tag(f, known):
     name = os.path.basename(f.get("relativePath") or f.get("path") or "")
     name = re.sub(r"\[[^\]]*\]|\.[A-Za-z0-9]{2,4}\Z", " ", name)          # the title part, not [tags] or .mkv
     for lang, cs in ISO639_2.items():
-        if codes <= (cs | {ISO639_1.get(lang, "")}) and re.search(rf"\b{lang}\b", name, re.I):
+        if codes <= (cs | {ISO639_1.get(lang, "")}) and re.search(rf"\b{re.escape(lang)}\b", name, re.I):
             return sorted(codes)[0], lang
     return None
 

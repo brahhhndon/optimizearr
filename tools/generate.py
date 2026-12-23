@@ -7,7 +7,7 @@
 Output (dist/):
   docs/json/radarr/cf/<slug>.json, docs/json/sonarr/cf/<slug>.json    TRaSH guide layout
   configarr/radarr.yml, configarr/sonarr.yml     customFormatDefinitions + score assignment
-  recyclarr/radarr.yml, recyclarr/sonarr.yml     score assignment by trash_id (needs this repo as a custom guide source)
+  recyclarr/radarr.yml, recyclarr/sonarr.yml     score assignment by trash_id (needs dist/docs/json/<app>/cf as a local format folder)
   scores.md                                      every format and its score in each score set
   NOTICE.md                                      the TRaSH attribution, for anyone who copies these files on their own
   packs/<pack>/docs/json/<app>/cf/<slug>.json    the opt-in preset packs (data/tiers.json "packs", drafts)
@@ -549,9 +549,11 @@ def main(argv=None):
         os.makedirs(os.path.join(a.out, "configarr"), exist_ok=True)
         with open(os.path.join(a.out, "configarr", f"{app}.yml"), "w") as fh:
             fh.write("\n".join(cy) + "\n")
-        # Recyclarr: score assignment by trash_id; the definitions must come from this repo as a custom guide source
-        ry = [f"# Recyclarr snippet for {app}. Recyclarr reads custom-format definitions from a guide repository;",
-              "# add this repo's dist/ as a custom guide source (see docs/FAQ.md), then merge this under",
+        # Recyclarr: score assignment by trash_id; the definitions come from a local copy of dist/docs/json/<app>/cf
+        ry = [f"# Recyclarr snippet for {app}. Recyclarr reads the formats' definitions from a folder: copy this repo's",
+              f"# dist/docs/json/{app}/cf to Recyclarr's machine and add these lines to its settings.yml (docs/FAQ.md):",
+              "#   resource_providers:", f"#     - name: optimizearr-{app}", "#       type: custom-formats",
+              f"#       service: {app}", f"#       path: /config/optimizearr/{app}/cf", "# Then merge this under",
               f"# {app}.<instance>. Scores are written explicitly, so no score set name is needed."] + \
              ["# " + n for n in ROLLOUT_NOTE] + ["custom_formats:"]
         for t, n, sc in assign:

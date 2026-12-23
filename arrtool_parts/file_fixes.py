@@ -2633,13 +2633,14 @@ def dub_problem(f, item, wanted):
 
 def nosub_problem(f, item, wanted):
     """the "no-subtitle" reason's check: the title was first made in a language that isn't wanted, no audio track is
-    a wanted one, and no subtitle in the file is (an external one, Bazarr's, is checked by relabel-real itself)"""
+    a wanted one, and no subtitle in the file is (a forced one counts here, so such a file is left as it is; an
+    external one, Bazarr's, is checked by relabel-real itself)"""
     orig = _orig_lang(item)
     ok = _lang_set(list(wanted))
     if not orig or _lang_hit([orig.lower()], ok):
         return None
     aud = needs_subs(f, item, wanted)
-    if not aud or _lang_hit(subtitle_langs((f or {}).get("mediaInfo")), ok):
+    if not aud or _lang_hit(subtitle_langs((f or {}).get("mediaInfo"), forced=True), ok):
         return None
     return f"original {orig}; audio {aud}; no subtitle in {'/'.join(wanted)} in the file"
 

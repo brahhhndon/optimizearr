@@ -6,6 +6,7 @@ these through the pending config). Fixtures in tests/fixtures/import hold made-u
 Run: python3 -m unittest discover -s tests -v"""
 import argparse, collections, contextlib, http.client, io, json, os, random, sqlite3, string, sys, tempfile, unittest
 import urllib.parse
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -221,14 +222,44 @@ class Importers(unittest.TestCase):
         self.assertIn("Made Up Template Copy", r["quality_profiles"])      # a TRaSH trash_id, vendored
         self.assertIn("Bluray-1080p", r["quality_sizes"])                  # quality_definition type: movie
         s = out["proposal"]["instances"]["sonarr"]["quality_sizes"]
-        self.assertEqual(s["Bluray-1080p"], {"min": 4, "max": None})
+        self.assertEqual((s["Bluray-1080p"]["min"], s["Bluray-1080p"]["max"]), (4, None))
+        self.assertIn("preferred", s["Bluray-1080p"])                      # what the file leaves out: the type's own
         self.assertIn("radarr.movies.api_key", out["dropped"])
         self.assertTrue(any("reset_unmatched_scores" in w for w in out["warnings"]))
+        self.assertTrue(any("Repack/Proper" in w and "by name" in w for w in out["warnings"]))
         self.assertTrue(any("delete_old_custom_formats" in w for w in out["warnings"]))
         why = " ".join(u["from"] + u["why"] for u in out["unmapped"])
         for word in ("media_naming", "custom_format_groups", "not in the vendored", "score thresholds"):
             self.assertIn(word, why)
         self.assertEqual(out["proposal"]["blocks"], {})
+
+    TWO = ("radarr:\n  movies:\n    quality_definition: {type: x, qualities: [{name: HDTV-1080p, max: 100}]}\n"
+           "  %s:\n    quality_definition: {type: x, qualities: [{name: HDTV-1080p, max: 400}]}\n")
+
+    def test_two_instances_for_one_library_are_never_merged(self):
+        for name, opts, want in (("movies-4k", {}, None), ("movies-4k", {"radarr_library": "radarr"}, None),
+                                 ("radarr", {}, 400)):                 # the one with the library's name is it
+            out = run("recyclarr", data=(self.TWO % name).encode(), **opts)
+            got = out["proposal"]["instances"].get("radarr")
+            self.assertEqual(got and got["quality_sizes"]["HDTV-1080p"]["max"], want, name)
+            self.assertTrue(any("movies" in u["from"] and "would all go to radarr" in u["why"] for u in out["unmapped"]))
+            self.assertEqual(any("importing a copy" in w for w in out["warnings"]), want is None)
+
+    def test_an_instance_or_app_that_is_off_is_skipped(self):
+        for text in ("radarr:\n  a:\n    enabled: false\n    quality_definition: {type: movie}\n",
+                     "radarrEnabled: false\nradarr:\n  a:\n    quality_definition: {type: movie}\n"):
+            out = run("configarr", data=text.encode())
+            self.assertEqual(out["proposal"]["instances"], {}, text)
+            self.assertTrue(any("skipped" in u["why"] for u in out["unmapped"]), text)
+
+    def test_size_overrides_are_laid_over_the_types_sizes(self):
+        base = run("recyclarr", data=b"radarr:\n  a:\n    quality_definition: {type: movie}\n")
+        base = base["proposal"]["instances"]["radarr"]["quality_sizes"]
+        out = run("recyclarr", data=b"radarr:\n  a:\n    quality_definition:\n      type: movie\n      qualities:\n"
+                  b"        - {name: Bluray-1080p, max: 2O0, min: 7}\n")
+        got = out["proposal"]["instances"]["radarr"]["quality_sizes"]
+        self.assertEqual(got, dict(base, **{"Bluray-1080p": dict(base["Bluray-1080p"], min=7)}))
+        self.assertTrue(any(u["from"].endswith("Bluray-1080p.max") for u in out["unmapped"]))    # not "no limit"
 
     def test_recyclarr_keep_formats_and_protected(self):
         m = model()
@@ -360,6 +391,35 @@ class Importers(unittest.TestCase):
         self.assertEqual(b["queue_clean"]["strikes"], {"slow": 5})
         self.assertEqual(b["qbit_writes"], {"obsolete_tag": "Old"})
         self.assertEqual(b["queue_clean"]["ignore_clients"], ["emulerr"])
+
+    def test_a_decluttarr_job_is_off_as_decluttarr_reads_it(self):
+        text = (b"jobs:\n  remove_stalled: no\n  remove_slow: off\n  remove_orphans: 3\n  remove_unmonitored:\n"
+                b"    enabled: no\n  remove_missing_files:\n  remove_metadata_missing: true\n  search_unmet_cutoff: false\n"
+                b"job_defaults:\n  min_days_between_searches: 2\n")
+        out = run("decluttarr", data=text)
+        self.assertEqual(out["proposal"]["blocks"]["queue_clean"]["categories"], {
+            "stalled": False, "slow": False, "orphan": False, "unmonitored": False, "missing_files": True,
+            "metadata_stuck": True})
+        self.assertNotIn("sweep", out["proposal"]["blocks"])
+        self.assertTrue(any("remove_bad_files" in u["why"] for u in out["unmapped"]))        # left out: off there
+
+    def test_decluttarrs_default_protected_tag_is_not_lost(self):
+        out = run("decluttarr", "decluttarr.yaml")                    # its example names none
+        self.assertEqual(out["proposal"]["blocks"]["queue_clean"]["ignore"], {"tags": ["Keep"]})
+        self.assertTrue(any("Decluttarr's own default" in m["note"] for m in out["mapped"]))
+
+    def test_a_block_that_is_not_a_map_is_named(self):
+        for src, text, block in (("decluttarr", "general: [a]\n", "general"), ("decluttarr", "jobs:\n  - a\n", "jobs"),
+                                 ("decluttarr", "job_defaults: 3\n", "job_defaults"),
+                                 ("qbit_manage", "settings: [a]\n", "settings"), ("qbit_manage", "commands: 1\n", "commands")):
+            with self.assertRaisesRegex(T.Abort, f"^{block}: is not a map"):
+                run(src, data=text.encode())
+
+    def test_a_lane_stays_inside_what_the_config_takes(self):
+        out = run("huntarr", data=json.dumps({"radarr": {"hunt_missing_movies": 60, "hunt_upgrade_movies": 1,
+                                                         "sleep_duration": 900}}).encode())
+        self.assertEqual(out["proposal"]["blocks"]["sweep"]["lanes"], {"missing": T.SWEEP_LANE_MAX, "cutoff": 96})
+        self.assertTrue(any(str(T.SWEEP_LANE_MAX) in m["note"] for m in out["mapped"] if m["to"] == "sweep.lanes"))
 
     def test_qbit_manage(self):
         out = run("qbit_manage", "qbit_manage.yml")
@@ -794,6 +854,37 @@ class Databases(unittest.TestCase):
         with open(p, "rb") as fh:
             data = fh.read()
         self.check_cleanuparr(T.import_run(model(), "cleanuparr", data, None, argparse.Namespace()).as_json())
+
+    def test_a_database_in_wal_mode(self):
+        p = os.path.join(self.tmp, "wal.db")
+        cleanuparr_db(p)
+        con = sqlite3.connect(p)
+        self.addCleanup(con.close)
+        self.assertEqual(con.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
+        con.execute("PRAGMA user_version = 7")                         # a change that waits in the -wal file
+        con.commit()
+        data = slurp(p, True)
+        self.assertEqual(data[18:20], b"\x02\x02")
+        self.assertIn("Stop the app first", T.import_db_wal(data, None))
+        out = T.import_run(model(), "cleanuparr", None, p, argparse.Namespace()).as_json()
+        self.assertTrue(any("Stop the app first" in w for w in out["warnings"]))
+        self.assertIsNone(T.import_db_wal(None, os.path.join(self.tmp, "none.db")))
+        if hasattr(con, "deserialize"):                               # Python 3.11+: the page's upload opens too
+            self.check_cleanuparr(T.import_run(model(), "cleanuparr", data, None, argparse.Namespace()).as_json())
+        else:                                                         # else: the bytes it would be given
+            seen = []
+
+            class Mem:
+                def deserialize(self, b):
+                    seen.append(b)
+                    raise sqlite3.DatabaseError("stop here")
+
+                def close(self):
+                    pass
+            with mock.patch.object(sqlite3, "connect", lambda *a, **k: Mem()):
+                with self.assertRaises(T.Abort):
+                    T.import_read_db(data, None, {})
+            self.assertEqual((seen[0][18:20], seen[0][:18], seen[0][20:]), (b"\x01\x01", data[:18], data[20:]))
 
     def test_sqlite_opened_read_only(self):
         p = os.path.join(self.tmp, "cleanuparr.db")

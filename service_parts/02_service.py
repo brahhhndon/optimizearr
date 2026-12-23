@@ -1937,7 +1937,7 @@ class Service:
         tmp = path + ".tmp"
         try:
             with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(data, fh, indent=1, ensure_ascii=False)
+                json.dump(data, fh, indent=2, ensure_ascii=False)       # as save_config writes it: Apply copies this file live
                 fh.write("\n")
                 fh.flush()
                 os.fsync(fh.fileno())
@@ -4018,6 +4018,7 @@ class Service:
             with self.config_write_lock:
                 if expect_stamp is not None and self.file_stamp() != expect_stamp:
                     raise ValueError(STALE_SETTINGS)
+                live = live_target(self.config_path)
                 with open(self.config_path, "rb") as fh:
                     raw = fh.read()
                 try:
@@ -4058,17 +4059,17 @@ class Service:
                 # push a good backup out of CONFIG_BACKUPS_KEEP
                 backup = self.last_config_backup = self._keep_config_copy(
                     raw, "corrupt-instances" if corrupt else "instances", now)
-                tmp = self.config_path + ".page-tmp"
+                tmp = live + ".page-tmp"
                 try:
                     with open(tmp, "w", encoding="utf-8") as fh:
                         fh.write(text)
                         fh.flush()
                         os.fsync(fh.fileno())
                     try:
-                        os.chmod(tmp, stat.S_IMODE(os.stat(self.config_path).st_mode))
+                        os.chmod(tmp, stat.S_IMODE(os.stat(live).st_mode))
                     except OSError:
                         pass
-                    os.replace(tmp, self.config_path)
+                    os.replace(tmp, live)
                 except BaseException:
                     try:
                         os.remove(tmp)
@@ -5224,7 +5225,8 @@ class Service:
                     self.moves_model_check(doc)
                     if raw is not None:
                         saved = self._keep_config_copy(raw, "rank-moves", self.clock())
-                    tmp = self.moves_path + ".page-tmp"
+                    live = live_target(self.moves_path)
+                    tmp = live + ".page-tmp"
                     try:
                         with open(tmp, "w", encoding="utf-8") as fh:
                             fh.write(text)              # the copy as Apply kept it, byte for byte
@@ -5235,7 +5237,7 @@ class Service:
                                 os.chmod(tmp, stat.S_IMODE(os.stat(self.moves_path).st_mode))
                             except OSError:
                                 pass
-                        os.replace(tmp, self.moves_path)
+                        os.replace(tmp, live)
                     except BaseException:
                         try:
                             os.remove(tmp)
@@ -6294,6 +6296,11 @@ class Service:
             busy = None
         if busy or "plan" in self.queue:
             return f"{PLAN_APPLY_WORDS[busy or 'plan']} is running: wait for it to finish, then apply"
+        try:
+            for n in pr.get("promote") or []:
+                live_target(self.live_files()[n])          # before anything is sent: Apply copies these at its end
+        except ValueError as e:
+            return str(e)
         stale = self._promote_stale(pr)
         if stale:
             # one sentence, no guess at why it changed
@@ -6391,6 +6398,10 @@ class Service:
     def _replace_file(src, dst):
         """copy src over dst atomically: a temp file next to dst, then a rename. A crash or a full disk leaves the
         old file whole, never half of the new one (and _maybe_reload never reads a half-written config)"""
+        try:
+            dst = live_target(dst)
+        except ValueError as e:
+            raise OSError(str(e)) from None
         tmp = f"{dst}.tmp-apply"
         try:
             shutil.copyfile(src, tmp)
@@ -8243,7 +8254,19 @@ class Service:
         with self.lock:
             hidden = [k[len(REC_ID_PREFIX):] for k in self.ignored if str(k).startswith(REC_ID_PREFIX)]
         return app_recs(self.cfg or {}, libs, self.report("queue"), snaps, seen, drift, hidden,
-                        self.clock() if callable(getattr(self, "clock", None)) else None)
+                        self.clock() if callable(getattr(self, "clock", None)) else None, self.guard_formats(libs))
+
+    def guard_formats(self, libs):
+        """{a Language guards only library: the names of the formats Optimizearr writes there}; {} when it can't build"""
+        out = {}
+        mine = [n for n, c in (libs or {}).items() if lib_kind(c) == "addon" and not is_archived(n, libs)]
+        try:
+            m = self.load_model() if mine else None
+            for n in mine:
+                out[n] = sorted(arrtool.Builder(m, n).build()["cfs"])
+        except Exception:                    # noqa: BLE001  the card then says it without the names
+            pass
+        return out
 
     def rec_hide(self, key, hide):
         """Apps → Recommendations' "This is mine, stop telling me" (hide True) or Show again: the page's own state
@@ -15497,18 +15520,22 @@ class Service:
                 airing.setdefault(ins[0] if ins else "", []).append(f"{name}: {blocker}")
                 continue
             # A29: a request waiting for approval is decided in Seerr: the row says so and opens Seerr's requests
+            unread = r.get("note") == "unread"
             approval = "approval in Seerr" in str(r.get("blocker") or "")
             seerr_url = str(((self.cfg or {}).get("seerr") or {}).get("url") or "") \
                 if isinstance((self.cfg or {}).get("seerr"), dict) else ""
-            add("requests", ins[0] if ins else None, f"{r.get('id')}", name,
+            it = add("requests", ins[0] if ins else None, f"{r.get('id')}", name,
                 blocker + f" · requested {r.get('created') or '?'}"
                 + (f" by {r['requested_by']}" if r.get("requested_by") else ""),
                 REQUEST_APPROVAL_FIX if approval else
+                "Nothing to do yet: check again once that library answers." if unread else
                 ("Press Why not for the upgrade search's detail, then act on the reason shown." if ins else
                  "Act on the reason shown in Seerr: no app here has this title."),
                 link="/why-not?title=" + urllib.parse.quote(title) if ins and not approval else None,
                 ext=[("Open in Seerr", seerr_url.rstrip("/") + "/requests")]
                 if approval and seerr_url.startswith(("http://", "https://")) else None)
+            if unread and isinstance(it, dict):
+                it["info"] = True             # not known to be missing: shown, not counted
         for lib, names in airing.items():
             it = add("requests", lib or None, "airing",
                      f"{plural(len(names), 'request')} {'is' if len(names) == 1 else 'are'} up to date, with more "
@@ -15527,6 +15554,18 @@ class Service:
                 it["info"] = True             # shown, not counted: there is nothing to do yet
                 it["files_noun"] = "title"
         us = self.report("usenet") or {}
+        # a library that didn't answer the check: said on the area, shown and not counted (To fix counts what it knows)
+        for area, rep_, what in (("subs", sa, "Its rows here are from its last good check."),
+                                 ("requests", rq, "A request it may have isn't called missing."),
+                                 ("usenet", us, "Finished downloads that no app imported aren't listed until it "
+                                                "answers.")):
+            why = rep_.get("unread") if isinstance(rep_.get("unread"), dict) else {}
+            for n in _strs(rep_.get("not_read")):
+                it = add(area, n, "unread", f"{n} wasn't read in the last check",
+                         f"{str(why.get(n) or 'not reachable')[:200]}. {what}",
+                         "Look at it on Apps, then press Check again.", link="/apps")
+                if isinstance(it, dict):
+                    it["info"] = True
         fixes = {"paused": "Resume SABnzbd once there is room (it pauses itself when its disk is low).",
                  "failed": "Check the server/provider in SABnzbd; Radarr/Sonarr will try another release.",
                  "not_imported": "Open Radarr/Sonarr's Activity → Queue or import it by hand (Manual Import).",

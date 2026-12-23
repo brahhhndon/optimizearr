@@ -1604,6 +1604,23 @@ def config_stamp(path):
     return (st.st_mtime_ns, st.st_ino, st.st_size)
 
 
+def live_target(path):
+    """the file a config save replaces: path, or what it links to (a config kept in a Git folder), so a save never
+    turns the link into a file of its own. A link to anything but a regular file of this app's user is refused"""
+    if not os.path.islink(path):
+        return path
+    real = os.path.realpath(path)
+    try:
+        st = os.lstat(real)
+        fine = stat.S_ISREG(st.st_mode) and os.geteuid() in (0, st.st_uid)
+    except OSError:
+        fine = False
+    if not fine:
+        raise ValueError(f"{os.path.basename(path)} is a link to {real}, which isn't a file this app's user owns: change "
+                         "that file yourself, or put a plain file in the link's place. Nothing was changed")
+    return real
+
+
 # a Settings form drawn from an older config or an older set of staged changes than the file and Changes hold now
 STALE_SETTINGS = ("Something else changed these settings since you opened this page. Your changes weren't saved: "
                   "make them again.")
