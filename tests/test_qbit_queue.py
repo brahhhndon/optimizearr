@@ -550,6 +550,21 @@ class TorrentAudit(unittest.TestCase):
         self.assertEqual(T.torrent_audit(self.snap, self.pm)["not_linked"], [])
         self.assertFalse(any("usenet" in o["path"] for o in rep["orphans"] + rep["bait"]))
 
+    def test_a_folder_a_torrents_files_are_in_is_not_left_behind(self):
+        # qBittorrent's "Create subfolder": the torrent's own path is the file, its folder is named nowhere
+        d = os.path.join(self.root, "Made.Up.2020.1080p-GRP")
+        os.makedirs(d)
+        old = time.time() - 30 * 86400
+        with open(os.path.join(d, "made.up.mkv"), "wb") as fh:
+            fh.write(b"x" * 60)
+        for p in (os.path.join(d, "made.up.mkv"), d):
+            os.utime(p, (old, old))
+        self.snap["torrents"]["s"] = torrent(
+            "s", progress=1, save_path="/data/complete/movies", name="made.up.mkv",
+            content_path="/data/complete/movies/Made.Up.2020.1080p-GRP/made.up.mkv")
+        rep = T.torrent_audit(self.snap, self.pm)
+        self.assertEqual([os.path.basename(o["path"]) for o in rep["orphans"]], ["Bait S01E01.exe", "Leftover"])
+
     def test_safety_stop_on_a_wrong_path_map(self):
         snap = dict(self.snap, torrents={})
         rep = T.torrent_audit(snap, self.pm, roots=[self.root])
@@ -592,6 +607,35 @@ class Removals(F.QueueClean):
                                 "sourceTitle": "Later.x264-G", "data": {"customFormatScore": "200"}}]
         rc, out = self.run_cmd(T.cmd_removal_regret)
         self.assertIn("REMOVAL REGRET: 1 of 1", out)
+
+
+class RegretByEpisode(unittest.TestCase):
+    def imp(self, s, e, title="x"):
+        return {"sourceTitle": title, "episode": {"seasonNumber": s, "episodeNumber": e}}
+
+    def test_only_an_import_of_the_same_episode_counts(self):
+        for rel, s, e, want in (("Show.S02E03.1080p.WEB-G", 2, 3, True), ("Show.S02E03.1080p.WEB-G", 2, 4, False),
+                                ("Show.S02E03.1080p.WEB-G", 5, 1, False), ("Show.S02.1080p.WEB-G", 2, 9, True),
+                                ("Show.S02.1080p.WEB-G", 3, 1, False), ("Show.2026.10.01.1080p-G", 2, 3, False)):
+            with self.subTest(rel=rel, s=s, e=e):
+                self.assertIs(T.same_episode(rel, self.imp(s, e)), want)
+        self.assertTrue(T.same_episode("Show.S02E03E04.1080p-G", {"sourceTitle": "Show.S02E04.720p-G"}))
+
+    def test_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            m = T.Model(config_path=I.CONFIG, need_overlay=False)
+            m.state_dir = tmp
+            rows = [dict(self.imp(s, e, f"Show.S0{s}E0{e}.720p-G"), eventType="downloadFolderImported", seriesId=7,
+                         date=F.utc(hours=1), data={"customFormatScore": "100"}) for s, e in ((2, 4), (2, 3))]
+            rem = {"instance": "sonarr", "app": "sonarr", "release": "Show.S02E03.1080p.WEB-G", "seriesId": 7, "title": "Show",
+                   "score": 900, "category": "stalled", "at": F.utc(hours=-1)}
+            for hist, want in ((rows[:1], 0), (rows, 1)):
+                arr = T.MemArr("sonarr", history=hist)
+                with mock.patch.object(T, "connect", lambda *a, **k: {"sonarr": (arr, "sonarr", "4.0")}), \
+                        mock.patch.object(T, "queue_clean_removals", lambda *a, **k: [rem]), \
+                        redirect_stdout(io.StringIO()) as buf:
+                    T.cmd_removal_regret(m, type("A", (), {"only": None})())
+                self.assertIn(f"REMOVAL REGRET: {want} of 1", buf.getvalue())
 
 
 class JournalTimeIsLocal(unittest.TestCase):

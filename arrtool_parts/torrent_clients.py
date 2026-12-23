@@ -1591,6 +1591,7 @@ def nzbget_snapshot(ng, days=7, now_ts=None):
         snap["history"].append({"name": x.get("Name") or x.get("NZBName"), "status": status,
                                 "fail_message": s if status == "Failed" else "", "category": x.get("Category"),
                                 "nzo_id": _nzbget_id(x), "completed": ts,
+                                "bytes": (_num_or_none(x.get("FileSizeMB")) or 0) * 1024 * 1024,
                                 "storage": x.get("FinalDir") or x.get("DestDir")})
     snap["history"] += busy
     return snap

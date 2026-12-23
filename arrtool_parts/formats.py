@@ -1732,6 +1732,20 @@ def _spec_ok(s, v, ctx, app):
     return ok != bool(s.get("negate"))
 
 
+def regex_unreadable(specs):
+    """True when a format's title or group condition is a regex Radarr and Sonarr (.NET) read and Python doesn't (a
+    look-behind of varying length, as some TRaSH formats have). Such a condition never matches here, so a file's score
+    can't be worked out with it: the format is said to be left out, never counted as one that
+    doesn't match"""
+    for s in specs or ():
+        if s.get("implementation") in ("ReleaseTitleSpecification", "ReleaseGroupSpecification"):
+            try:
+                _rx(sval(s))
+            except (re.error, TypeError):
+                return True
+    return False
+
+
 def cf_matches(cf, ctx, app):
     groups = collections.defaultdict(list)
     for s in cf["specifications"]:

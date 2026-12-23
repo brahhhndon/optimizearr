@@ -428,7 +428,7 @@ class ChoicesServed(C.ServiceBase):
 class NewGroups(unittest.TestCase):
     """4.15 (rendering); the served list is checked on the big demo below"""
     def test_tags_are_not_groups(self):
-        for g in ("AC3", "BR", "x265", "HEVC", "GERMAN", "DDP5", "AAC2", "ENG", "DDP5.1", "1080p"):
+        for g in ("AC3", "BR", "x265", "HEVC", "GERMAN", "DDP5", "AAC2", "ENG", "DDP5.1", "1080p", "eztv", "EZTVx.to", "TGx"):
             self.assertTrue(T.not_a_group(g), g)
         for g in ("NTb", "FLUX", "PixelForge", "EVO", "Tigole", "OPUS", "PL", "Hybrid", "INTERNAL", "COMPLETE"):
             self.assertFalse(T.not_a_group(g), g)

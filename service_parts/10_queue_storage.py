@@ -2383,16 +2383,17 @@ def per_search_words(imports, searches):
 
 def lane_suggest_words(v):
     """a lane's suggestion in words (the report's own words name a config key): "" when there are too few searches
-    to say, or the lane is neither poor nor good"""
-    if not (isinstance(v, dict) and v.get("suggest")):
+    to say, or the lane is neither poor nor good. It goes by the searches that led to an import ("worked"), never by
+    the episodes they brought: a report from before those were counted says nothing"""
+    if not (isinstance(v, dict) and v.get("suggest") and "worked" in v):
         return ""
     rate = v.get("rate")
     if not isinstance(rate, (int, float)) or isinstance(rate, bool):
         return ""
     if rate < 0.02:
-        return "Under 1 import in 50 searches: give this kind fewer searches a day, and the rest to one that imports."
+        return "Under 1 search in 50 led to an import: give this kind fewer searches a day, and the rest to one that imports."
     if rate >= 0.2:
-        return "1 import in 5 searches or better: this kind earns its searches. It can take more if your indexers allow."
+        return "1 search in 5 or more led to an import: this kind earns its searches. It can take more if your indexers allow."
     return ""
 
 
@@ -2586,7 +2587,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                                             "30 days, and how much better each new file scored.", "upgrade-report",
                                             "/upgrades"))
     out = [flash_html(note, err), stale_report_html("upgrade-report", rep.get("at")),
-           "", bar]
+           "", not_read_note(rep, (q or {}).get("lib")), bar]
     insts = rep["instances"]
     qq = q or {}
     searching = bool(qq.get("q"))
@@ -2728,17 +2729,16 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             lrows = [(k, v) for k, v in lanes.items() if isinstance(v, dict) and _int(v.get("searches"))]
             if lrows:
                 lane_tip = lane_tip or any(lane_suggest_words(v) for _, v in lrows)
-                # live review (library-7): imports per search is a ratio (a season search imports many episodes),
-                # never a percentage over 100
-                sec.append("<table><tr><th>kind of search</th><th class=num>searches</th><th class=num>imports</th>"
-                           "<th class=num>imports per search</th><th>suggestion</th></tr>" + "".join(
+                # the searches that led to an import, and the imports beside them: a season search imports many
+                # episodes, so the imports alone say nothing about how often a search works
+                sec.append("<table><tr><th>kind of search</th><th class=num>searches</th>"
+                           "<th class=num>led to an import</th><th class=num>imports</th><th>suggestion</th></tr>" + "".join(
                                f"<tr><td>{_e(SWEEP_LANE_WORDS.get(k) or LANE_WORDS.get(k) or ('not recorded' if k == '?' else k))}"
                                f"</td><td class=num>{_int(v.get('searches')):,}</td>"
-                               f"<td class=num>{_int(v.get('earned')):,}</td><td class=num>"
-                               + (_e(f"{v['rate']:,.2f}".rstrip("0").rstrip(".") if v["rate"] else "0")
-                                  if isinstance(v.get("rate"), (int, float)) and not isinstance(v.get("rate"), bool)
-                                  else "")
-                               + f"</td><td>{_e(lane_suggest_words(v))}</td></tr>" for k, v in lrows) + "</table>"
+                               "<td class=num>" + (f"{_int(v['worked']):,} "
+                                                   f"({_int(v['worked']) * 100 / _int(v['searches']):.0f}%)"
+                                                   if "worked" in v else "?")
+                               + f"</td><td class=num>{_int(v.get('earned')):,}</td><td>{_e(lane_suggest_words(v))}</td></tr>" for k, v in lrows) + "</table>"
                            + ("<p class=mut>One season search can import a whole season, so a kind can import more "
                               "episodes than it made searches.</p>" if r.get("app") == "sonarr" or any(
                                   _int(v.get("earned")) > _int(v.get("searches")) for _, v in lrows) else ""))

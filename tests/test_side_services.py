@@ -147,7 +147,7 @@ class SubAudit(Base):
         self.assertEqual((rc, rep["not_read"], rep["unread"]), (1, ["sonarr"], {"sonarr": "HTTP 401"}))
         self.assertEqual(rep["instances"]["sonarr"]["kept_at"], old["at"])
         self.assertEqual(rep["instances"]["sonarr"]["missing"][0]["title"], "Old Show")
-        self.assertIn("Not read: sonarr", out.strip().splitlines()[-1])
+        self.assertIn("1 library not read (sonarr)", out.strip().splitlines()[-1])
         # still down at the next run: the date stays the one of the last good read
         self.run_cmd(T.cmd_sub_audit, show=40)
         with open(p) as fh:
@@ -427,6 +427,13 @@ class UsenetAudit(unittest.TestCase):
         found = T.usenet_findings(self.snap(history=h), [], {"SABnzbd_nzo_b"}, pm, now_ts=NOW,
                                   exists=lambda p: p == "/mnt/usenet/complete/tv/A")
         self.assertIn("still in complete/", found[0]["text"])
+
+    def test_not_imported_says_its_size_and_who_took_it_off_the_queue(self):
+        h = [{"status": "Completed", "nzo_id": f"SABnzbd_nzo_{k}", "name": k, "category": "tv", "bytes": 14e9,
+              "completed": NOW - 10 * 3600} for k in ("A", "B")]
+        a, b = T.usenet_findings(self.snap(history=h), [], set(), now_ts=NOW, removed={"sabnzbd_nzo_a": "not_upgrade"})
+        self.assertEqual((a.get("removed"), b.get("removed")), ("not_upgrade", None))
+        self.assertIn("14.0 GB", b["text"])
 
     def test_arr_rows_stuck_on_import(self):
         rows = [{"instance": "sonarr", "title": "Show.S01", "protocol": "usenet", "trackedDownloadState": "importBlocked",

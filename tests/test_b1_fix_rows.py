@@ -82,6 +82,46 @@ class StableIds(Base):
         old = hashlib.sha1(b"paused|SABnzbd is paused").hexdigest()[:16]
         self.assertEqual(self.items(svc, "usenet")[0]["id"], f"usenet:-:{old}")
 
+    def test_a_download_queue_cleaning_took_off_is_not_sent_to_manual_import(self):
+        svc = self.service(jobs={})
+        f = {"kind": "not_imported", "key": "SABnzbd_nzo_1", "client": "sab", "text": "completed 9 h ago: a.b.c [tv]"}
+        wj(self.state, "usenet-audit.json", {"findings": [f, dict(f, key="SABnzbd_nzo_2", removed="not_upgrade")]})
+        plain, off = [i["fix"] for i in self.items(svc, "usenet")]
+        self.assertIn("Manual Import", plain)
+        self.assertNotIn("Manual Import", off)
+        self.assertIn("Queue cleaning took it off", off)
+
+    def test_a_bazarr_with_no_library_is_told_to_tick_them(self):
+        row = {"id": 21, "title": "Made Up", "year": 2019, "audio": "kor", "original": "Korean", "dub": False,
+               "files": 1, "seasons": [], "subs": "none"}
+        for bz, want, no in (({"url": "http://b:6767", "api_key_env": "BZ"}, "names no library", "add a Bazarr"),
+                             (None, "No Bazarr covers", "names no library")):
+            self.cfg.pop("bazarr", None)
+            if bz:
+                self.cfg["bazarr"] = bz
+            svc = self.service(jobs={})
+            wj(self.state, "sub-audit.json", {"instances": {"radarr": {"app": "radarr", "missing": [row]}}})
+            fix = self.items(svc, "subs")[0]["fix"]
+            self.assertIn(want, fix)
+            self.assertNotIn(no, fix)
+
+    def test_a_row_of_a_library_the_check_couldnt_read(self):
+        svc = self.service(jobs={})
+        r = lrow(501, 50, "Made Up One", HIN)
+        wj(self.state, "import-check.json", {"at": "2026-12-15T10:00:00", "instances": {
+            "radarr": {"kept_at": "2026-12-14T10:00:00", "not_read": True, "rows": [r]}}})
+        (it,) = self.items(svc, "language")
+        self.assertTrue(any("radarr didn't answer the last one" in w for w in it["why"]), it["why"])
+        rep = svc.report("import-check")
+        self.assertEqual(S.report_lib_at(rep, "radarr"), "2026-12-14T10:00:00")
+        self.assertEqual(S.report_lib_at(rep, "sonarr"), "2026-12-15T10:00:00")
+        self.assertIn("radarr", S.not_read_note(rep))
+        self.assertEqual(S.not_read_note(rep, "sonarr"), "")
+        up = {"at": "2026-12-15T10:00:00", "days": 30, "instances": {"radarr": {
+            "kept_at": "2026-12-14T10:00:00", "not_read": True, "counts": {"up": 1}, "imports": 1}}}
+        self.assertIn("Not read by the last check", S.render_upgrades(up))
+        self.assertNotIn("Not read by the last check", S.render_upgrades(up, q={"lib": "sonarr"}))
+
     def test_arrtool_usenet_findings_carry_a_key(self):
         snap = {"queue": {"paused": True, "slots": []}, "history": [
             {"status": "Completed", "category": "tv", "nzo_id": "SABnzbd_nzo_9", "name": "a.b.c", "completed": 1}],

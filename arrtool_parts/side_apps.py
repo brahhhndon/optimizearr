@@ -1532,11 +1532,6 @@ def sub_audit_keep(model, rep, old):
     rep.update(not_read=sorted(unread), unread=unread)
 
 
-def not_read_words(rep):
-    """" Not read: radarr." for a report's last line, or \"\""""
-    return f" Not read: {', '.join(rep['not_read'])}." if rep.get("not_read") else ""
-
-
 def cmd_sub_audit(model, args):
     banner(model, "sub-audit")
     clients = connect(model, args.only)
@@ -1599,7 +1594,9 @@ def cmd_sub_audit(model, args):
             bad += 1
             print(f"  note: {e}")
     print(f"\nSUB AUDIT: {lacking} file(s) with no subtitle in a wanted language; "
-          + (f"{unknown} not checked for a subtitle file; " if unknown else "") + f"{bad} Bazarr finding(s).{not_read_words(rep)} It only reads.")
+          + (f"{unknown} not checked for a subtitle file; " if unknown else "") + f"{bad} Bazarr finding(s)"
+          + not_read_words(rep["not_read"], [n for n in rep["not_read"] if (rep["instances"].get(n) or {}).get("kept_at")])
+          + ". It only reads.")
     return 1 if lacking or bad or rep["not_read"] else 0
 
 
@@ -1809,8 +1806,8 @@ def cmd_requests_audit(model, args):
         print(f"     WHY  {r['blocker']}")
         for d in r["detail"][:3]:
             print(f"          {d}")
-    print(f"\nREQUESTS AUDIT: {len(rep['requests'])} open request(s) from the last {rep['days']:g} days."
-          f"{not_read_words(rep)} It only reads.")
+    print(f"\nREQUESTS AUDIT: {len(rep['requests'])} open request(s) from the last {rep['days']:g} days"
+          f"{not_read_words(rep['not_read'])}. It only reads.")
     return 1 if rep["requests"] or rep["not_read"] else 0
 
 
@@ -1861,9 +1858,11 @@ def sab_snapshot(sab, days=7):
     return snap
 
 
-def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6, now_ts=None, exists=os.path.exists, all_read=True):
+def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6, now_ts=None, exists=os.path.exists,
+                    all_read=True, removed=None):
     """-> [{"kind", "text"}] from a SABnzbd snapshot plus the arrs' usenet queue rows and imported download ids.
-    all_read False (a library couldn't be read, it may have imported it): nothing is called "no app imported it\""""
+    all_read False (a library couldn't be read, it may have imported it): nothing is called "no app imported it".
+    removed: {download id in lower case: why queue cleaning took it off the arr's queue}: no app will import those"""
     now_ts = now_ts or time.time()
     out = []
     q = snap.get("queue") or {}
@@ -1895,10 +1894,13 @@ def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6,
             there = exists(loc) if loc else None
             if there is False:
                 continue                       # gone from complete/: imported by another route or cleaned by hand
+            size = _num_or_none(h.get("bytes"))
+            why = (removed or {}).get(str(h.get("nzo_id") or "").lower())
             out.append({"kind": "not_imported", "key": str(h.get("nzo_id") or h.get("name") or "")[:200],
                         "text": f"completed {int((now_ts - h['completed']) / 3600)} h ago "
                         f"and no app imported it: {h.get('name')} [{h.get('category')}]" +
-                        (" (still in complete/)" if there else "")})
+                        (f", {size / 1e9:.1f} GB" if size else "") + (" (still in complete/)" if there else ""),
+                        **({"removed": why} if why else {})})
     for msg, c in fails.most_common(8):
         out.append({"kind": "failed", "key": msg, "text": f"{c} failed download(s): {msg}"})
     if busy:
@@ -2085,11 +2087,13 @@ def cmd_usenet_audit(model, args):
         write_json_atomic(pp, new_prog)
     except OSError:
         pass
+    removed = {str(r["downloadId"]).lower(): str(r.get("category") or "a rule")
+               for r in queue_clean_removals(model) if r.get("downloadId")}
     for i, (label, c, s) in enumerate(snaps):
         pm = {k: v for k, v in (c.get("path_map") or {}).items() if not k.startswith("_")}
         # the arrs' stuck rows belong to no one client: listed once
         for f in usenet_findings(s, arr_q if i == 0 else [], imported, pm, c.get("stuck_hours") or 6,
-                                 all_read=not unread):
+                                 all_read=not unread, removed=removed):
             if label != "SABnzbd" and f["kind"] != "arr_stuck":
                 f["text"] = (f["text"].replace("SABnzbd", label) if "SABnzbd" in f["text"] else
                              f"{label}: {f['text']}")
@@ -2109,7 +2113,7 @@ def cmd_usenet_audit(model, args):
               f"{len(s['history'])} in the last {cdays[label]:g} days' history; {_sab_mb(sq.get('diskspace1')):.1f} GB free")
     for f in found:
         print(f"  {f['kind'].upper():16} {f['text']}")
-    print(f"\nUSENET AUDIT: {len(found)} finding(s).{not_read_words(rep)} It only reads: nothing in {' or '.join(x[0] for x in snaps)} or the "
+    print(f"\nUSENET AUDIT: {len(found)} finding(s){not_read_words(rep['not_read'])}. It only reads: nothing in {' or '.join(x[0] for x in snaps)} or the "
           "usenet folders was changed.")
     return 1 if found or unread else 0
 

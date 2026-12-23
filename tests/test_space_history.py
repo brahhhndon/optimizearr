@@ -34,6 +34,36 @@ class SpaceAndYield(unittest.TestCase):
         self.assertEqual(T._size({"data": {"size": "123"}}), 123)
         self.assertIsNone(T._size({"data": {"size": "0"}}))
 
+    def test_a_file_with_two_episodes_counts_once(self):
+        def ledger(eps, path="/tv/S/S01E01-E02.mkv"):
+            return [(up(e, 2, 8e9, 5e9, item=1, season=1), path, "/tv/S/old.mkv") for e in eps]
+        files = ledger((1, 2))
+        T.mark_shared_files(files)
+        rows = [f[0] for f in files]
+        self.assertEqual({k: T.space_saved(rows, [7])["7"][k] for k in ("saved", "sized")}, {"saved": 3e9, "sized": 1})
+        hist = [{"instance": "radarr", "id": 1, "season": 1, "at": utc(days=-3), "result": "searched"}]
+        self.assertEqual(T.sweep_yield(rows, hist, 3)["saved"], 3e9)
+        # two single files replaced by one double: both old ones count, the new one once
+        files = [(up(1, 2, 4e9, 5e9), "/tv/S/new.mkv", "/tv/S/e1.mkv"), (up(2, 2, 3e9, 5e9), "/tv/S/new.mkv", "/tv/S/e2.mkv")]
+        T.mark_shared_files(files)
+        self.assertEqual(T.space_saved([f[0] for f in files], [7])["7"]["saved"], 2e9)
+        # the same episode twice is two copies, and two files of one size are two files
+        files = ledger((1,)) + ledger((1,))
+        T.mark_shared_files(files)
+        self.assertEqual(T.space_saved([f[0] for f in files], [7])["7"]["saved"], 6e9)
+
+    def test_the_ledger_marks_them(self):
+        def pair(e):
+            c = {"seriesId": 1, "episodeId": e, "series": {"title": "Show"}, "episode": {"seasonNumber": 1, "episodeNumber": e}}
+            return [dict(c, eventType="episodeFileDeleted", date=utc(days=-2, minutes=-1), sourceTitle="/tv/S/old.mkv",
+                         data={"reason": "Upgrade", "size": str(int(8e9))}),
+                    dict(c, eventType="downloadFolderImported", date=utc(days=-2), sourceTitle="Show.S01E01E02.1080p.x265-G",
+                         data={"importedPath": "/tv/S/new.mkv", "size": str(int(5e9))})]
+        m = T.Model(config_path=F.I.CONFIG, need_overlay=False)
+        rows, _ = T.upgrade_ledger(m, "sonarr", T.MemArr("sonarr", history=pair(1) + pair(2)), "sonarr", 30)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(T.space_saved(rows, [7])["7"]["saved"], 3e9)
+
     def test_yield_matches_searches_before_the_import(self):
         rows = [up(1, 1, 10e9, 4e9), up(2, 1, 5e9, 6e9), up(3, 1, 1, 1, change="new"),
                 dict(up(9, 1, 1, 1), change="down")]

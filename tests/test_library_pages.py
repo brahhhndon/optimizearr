@@ -91,7 +91,7 @@ class Upgrades(unittest.TestCase):
 
     def test_tiles_and_lanes(self):
         h = self.page(sweep={"searches": 400, "upgrades": 20, "saved": 5_000_000_000,
-                             "lanes": {"cutoff": {"searches": 300, "earned": 3, "rate": 0.01, "suggest": "slow it down"}}})
+                             "lanes": {"cutoff": {"searches": 300, "earned": 3, "worked": 3, "rate": 0.01, "suggest": "slow it down"}}})
         self.assertIn("per upgrade", h)
         self.assertNotIn("total score gained", h)
         self.assertIn("title='re-imported at the same score: a repack or proper'", h)

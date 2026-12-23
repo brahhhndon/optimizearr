@@ -174,6 +174,107 @@ class AuditMerge(RV.Base):
         self.assertIn('"--merge"', read("arrtool_parts/cli.py"))
 
 
+class LibraryDown(RV.Base):
+    """a library that doesn't answer a report's run: its last results stay, dated, and the last line names it"""
+    REPORTS = (("cmd_audit", "mismatches.json", {}), ("cmd_import_check", "import-check.json", {"days": 0}),
+               ("cmd_group_audit", "group-audit.json", {}), ("cmd_hdr_audit", "hdr-audit.json", {}),
+               ("cmd_upgrade_report", "upgrades.json", {"days": 30, "loop_min": 3}),
+               ("cmd_blocklist_report", "blocklist-report.json", {"days": 30}))
+
+    def rep(self, fname):
+        with open(os.path.join(self.model.state_dir, fname)) as fh:
+            return json.load(fh)
+
+    def down(self, *names):
+        """the arr stops answering: connect() leaves it out and names it, as the real one does"""
+        real = T.connect
+        for n in names:
+            self.clients.pop(n)
+
+        def connect(model, only=None, **kw):
+            out = real(model, only, **kw)
+            model.unreachable = [n for n in names if not only or n in only]
+            return out
+        T.connect = connect
+
+    def test_the_last_results_stay_with_their_own_time(self):
+        for cmd, fname, kw in self.REPORTS:
+            self.run_cmd(getattr(T, cmd), **kw)
+        was = {f: self.rep(f) for _, f, _ in self.REPORTS}
+        self.down("radarr")
+        for again in (1, 2):                     # a second night down keeps the first time
+            for cmd, fname, kw in self.REPORTS:
+                with self.subTest(cmd=cmd, again=again):
+                    _, out = self.run_cmd(getattr(T, cmd), **kw)
+                    self.assertIn("1 library not read (radarr)", out.strip().splitlines()[-1])
+                    got = self.rep(fname)["instances"]
+                    if cmd == "cmd_hdr_audit":           # no 2160p file in these libraries: nothing to keep
+                        self.assertEqual((got, was[fname]["instances"]), ({}, {}))
+                        continue
+                    self.assertEqual({k: v for k, v in got["radarr"].items() if k not in ("kept_at", "not_read")},
+                                     was[fname]["instances"]["radarr"])
+                    self.assertEqual(got["radarr"]["kept_at"], was[fname]["at"])
+                    self.assertTrue(got["radarr"]["not_read"])
+                    self.assertNotIn("not_read", got["sonarr"])
+
+    def test_the_audits_file_list_stays_too(self):
+        self.run_cmd(T.cmd_audit)
+        with gzip.open(os.path.join(self.model.state_dir, "snapshot-files.json.gz"), "rt") as fh:
+            was = json.load(fh)["instances"]["radarr"]["files"]
+        self.assertTrue(was)
+        self.down("radarr")
+        self.run_cmd(T.cmd_audit)
+        with gzip.open(os.path.join(self.model.state_dir, "snapshot-files.json.gz"), "rt") as fh:
+            self.assertEqual(json.load(fh)["instances"]["radarr"]["files"], was)
+
+    def test_groups_report_keeps_the_grabs_and_the_groups(self):
+        t = T.datetime.datetime.utcnow() - T.datetime.timedelta(days=1)
+        self.radarr.history = [{"eventType": "grabbed", "movieId": 1, "date": t.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                "sourceTitle": "Fast.Five.2011.1080p.BluRay.x265-MADEUPGRP",
+                                "data": {"releaseGroup": "MADEUPGRP"}, "movie": {"title": "Fast Five"}}]
+        self.run_cmd(T.cmd_groups_report, days=30)
+        was = self.rep("groups-report.json")["groups"]
+        self.assertEqual([g["group"] for g in was], ["MADEUPGRP"])
+        self.down("radarr")
+        _, out = self.run_cmd(T.cmd_groups_report, days=30)
+        self.assertIn("1 library not read (radarr)", out.strip().splitlines()[-1])
+        self.assertEqual([g["group"] for g in self.rep("groups-report.json")["groups"]], ["MADEUPGRP"])
+        with gzip.open(os.path.join(self.model.state_dir, "snapshot-grabs.json.gz"), "rt") as fh:
+            self.assertTrue(json.load(fh)["instances"]["radarr"]["grabs"])
+
+    def test_no_library_answers(self):
+        for cmd, fname, kw in self.REPORTS:
+            self.run_cmd(getattr(T, cmd), **kw)
+        was = {f: self.rep(f) for _, f, _ in self.REPORTS}
+        self.down("radarr", "sonarr", "radarr-archive")
+        for cmd, fname, kw in self.REPORTS:
+            with self.subTest(cmd=cmd):
+                with self.assertRaisesRegex(T.Abort, "no library answered"):
+                    self.run_cmd(getattr(T, cmd), **kw)
+                self.assertEqual(self.rep(fname), was[fname])
+
+    def test_titles_already_reported_are_not_new_when_it_is_back(self):
+        h = []
+        for i, sc in enumerate((900, 500)):
+            t = T.datetime.datetime.utcnow() - T.datetime.timedelta(days=3 - i)
+            h.append({"eventType": "movieFileDeleted", "movieId": 1, "sourceTitle": f"/m/a{i}.mkv", "movie": {"title": "A"},
+                      "date": (t - T.datetime.timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                      "customFormatScore": sc + 300, "data": {"reason": "Upgrade"}})
+            h.append({"eventType": "downloadFolderImported", "movieId": 1, "sourceTitle": f"A.2011.1080p.x265-G{i}",
+                      "date": t.strftime("%Y-%m-%dT%H:%M:%SZ"), "customFormatScore": sc, "movie": {"title": "A"}})
+        self.radarr.history = h
+        kw = {"days": 30, "loop_min": 3}
+        self.run_cmd(T.cmd_upgrade_report, **kw)
+        self.assertGreater(self.rep("upgrades.json")["new_flags"], 0)
+        keep = dict(self.clients)
+        self.down("radarr")
+        self.run_cmd(T.cmd_upgrade_report, **kw)
+        self.clients.update(keep)
+        self.down()
+        self.run_cmd(T.cmd_upgrade_report, **kw)
+        self.assertEqual(self.rep("upgrades.json")["new_flags"], 0)
+
+
 # ---------------------------------------------------------------- 65: a check that couldn't reach a library
 DOWN = ["  [ok  ] Some.Title.2020.1080p.BluRay.x265-QxR", "", "12 parser checks, 1 failures, 0 inconclusive",
         "  FAIL  radarr: configured but not reachable",

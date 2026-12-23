@@ -328,7 +328,10 @@ class PlanNotes(unittest.TestCase):
                                      {"codec": "x264", "name": "Heat (1995) Bluray-1080p.mkv"},
                                      {"codec": "x265", "name": "Heat (1995).mkv"}]},
                 "radarr-4k": {"files": [{"codec": "x264", "name": "x.mkv"}]}}       # Read only: not counted
-        self.assertEqual(T.x264_text_losses(m, snap), {"radarr": 1})
+        m.state_dir = tempfile.mkdtemp()                 # as the audit leaves it on disk
+        self.addCleanup(shutil.rmtree, m.state_dir, True)
+        T.write_snapshot(m, "snapshot-files.json.gz", snap)
+        self.assertEqual(T.x264_text_losses(m), {"radarr": 1})
         self.assertIn("1 x264 file with no x264, h264 or AVC in the name (radarr)", S.x264_loss_words({"radarr": 1}))
         self.assertEqual(S.x264_loss_words({}), "")
 
