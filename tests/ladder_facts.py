@@ -24,6 +24,11 @@ def squash(words):
     return re.sub(r"\s+", " ", words).strip()
 
 
+def lacks(words, *things):
+    """which of these names and numbers the words leave out: what a sentence must tell, in whatever words it does"""
+    return [str(x) for x in things if (f"{x:,}" if isinstance(x, int) else str(x)) not in words]
+
+
 def number(v):
     return int(v) if re.fullmatch(r"-?\d+", v or "") else None
 
@@ -303,6 +308,30 @@ class Ladder(Node):
         return bool(self.all(id=sid) or self.all(data_ladder=sid))
 
     @property
+    def main(self):
+        """the page without its head, its header and its side menu"""
+        return self.all("main")[0]
+
+    @property
+    def library(self):
+        """the library whose ladder it is, from its own forms"""
+        got = {f.hidden["instance"] for r in self.rows for f in r.forms if "instance" in f.hidden}
+        if len(got) != 1:
+            raise AssertionError(f"the rows' forms are for {sorted(got)}, not one library")
+        return got.pop()
+
+    @property
+    def profiles(self):
+        """the profiles it scores: {name: {until, until-now, min, step (numbers), copy, never, staged}}, from their
+        hooks"""
+        out = {}
+        for n in self.all(data_profile=True):
+            out[n.get("data-profile")] = dict(
+                {k: number(n.get("data-" + k)) for k in ("until", "until-now", "min", "step")}, copy=n.get("data-copy"),
+                never="data-never" in n, staged="data-staged" in n)
+        return out
+
+    @property
     def libraries(self):
         """the library switch: {library's link: whether it is the one shown}"""
         navs = self.all(role="navigation", aria_label="Library")
@@ -325,6 +354,12 @@ class Ladder(Node):
     @property
     def staged_list(self):
         """the Staged list: [(library or "", the change in words, its Unstage form)]"""
-        return [(li.up.get("data-lib", ""), li.kids[0].text if isinstance(li.kids[0], Node) else li.text, Form(f))
-                for f in self.section("staged").all("form", action="/changes/remove")
-                for li in [next(x for x in f.over() if "data-change" in x)]]
+        out = []
+        for n in self.section("staged").all(data_change=True):
+            f = n.form("/changes/remove")
+            words = n.text
+            for b in f.node.all("button"):                     # the change's words, without its button's
+                words = words.replace(b.text, "", 1) if words.startswith(b.text) else words[::-1].replace(
+                    b.text[::-1], "", 1)[::-1]
+            out.append((n.get("data-change"), squash(words), f))
+        return out
