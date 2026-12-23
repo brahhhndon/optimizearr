@@ -73,7 +73,8 @@ profile) shows **Hold out (this run only)** instead, which keeps the title off t
 A title is picked when **a rule matches**:
 
 - `watched_more_than_days`: its last play (Tautulli or Plex; on Jellyfin or Emby, each user's played state) is
-  longer ago than this, or
+  longer ago than this. On Jellyfin or Emby a title someone started and nobody finished counts as played, so it isn't
+  "never played" and `exclude_played_within_days` protects it, but not as watched, so this rule leaves it alone, or
 - `never_played_added_more_than_days`: no play in the watch history read (the longest rule window, at least
   `tautulli.days`), and it has been in the library longer than this, or
 - `tag_schedules` (below): it carries an arr tag with its own schedule and has been in the library longer than it,
@@ -207,7 +208,7 @@ Per library, each optional, and it only reads:
   Tautulli, Jellyfin or Emby shows them. The title stays out until each of them has played it. Plex: a finished play
   in Tautulli, and a play older than the window counts as unknown, so the title stays out (needs the `tautulli`
   block). Jellyfin and Emby: each user's own last play of the title (the server keeps no log, so a play counts
-  whenever it was; a play with no date doesn't count). The names are compared hashed, in memory, and never written.
+  whenever it was; a play with no date, or one stopped halfway, doesn't count). The names are compared hashed, in memory, and never written.
 - `sonarr_status`: `ended`, `continuing` or `any` (default). A series whose status Sonarr doesn't give stays out.
 - `keep_franchise_watched_days` (Radarr): a movie stays out while another movie of its Radarr collection (the same
   `collection.tmdbId`) was played in the last N days.
