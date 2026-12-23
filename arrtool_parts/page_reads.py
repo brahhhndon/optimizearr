@@ -617,6 +617,12 @@ def _title_history_rows(cli, app, item_id):
     return h.get("records") if isinstance(h, dict) else h
 
 
+def _episode_history_rows(cli, ep_id):
+    """Sonarr's newest history rows of one episode (a series' newest TITLE_HISTORY_MAX rows are soon other episodes')"""
+    h = cli.get(f"/history?page=1&pageSize=50&sortKey=date&sortDirection=descending&episodeId={ep_id}")
+    return h.get("records") if isinstance(h, dict) else h
+
+
 def _title_files_raw(cli, app, item_id, count, episodes):
     """one title's file records. A series with more than TITLE_CHUNK_OVER files is read in TITLE_CHUNKS parts at once,
     by the file ids its episodes name: Sonarr works out every file's custom formats on each read, so one read of a
@@ -2194,6 +2200,7 @@ def cmd_restore(model, args):
         journal = SummaryJournal(os.path.join(bdir, "journal.jsonl"))    # every restore write, as apply journals its own
         for s in snaps:
             clients[s["instance"]][0].journal = journal
+    left = 0
     for s in snaps:
         n = s["instance"]
         cli, app, ver = clients[n]
@@ -2214,12 +2221,18 @@ def cmd_restore(model, args):
             print("  " + restore_titles_line(cli, app, s))
             continue
         try:
-            restore_instance(cli, app, s, acts, ver)
+            stuck = restore_instance(cli, app, s, acts, ver) or []
         except Exception as e:
             print(f"  {n}: RESTORE STOPPED: {str(e)[:200]}\n  the pre-restore backup printed above holds the state "
                   f"before this run")
             return 1
-        print(f"  {n}: restored")
+        left += len(stuck)
+        if stuck:
+            print("  not back in the profile they had then: " + ", ".join(stuck))
+        print(f"  {n}: restored" + (f", except the profile of {len(stuck)} title(s): run the restore again"
+                                    if stuck else ""))
+    if left:
+        return 1
     if not args.apply:
         print("\ndry run (add --apply). Variant profiles created after the backup are left in place, unused.")
     return 0
@@ -2331,7 +2344,8 @@ def restore_snapshot_problem(s):
 def restore_instance(cli, app, s, acts, ver=None):
     """write one instance's backup back: formats, profiles (re-created if deleted), floors, naming, settings, and
     which profile each title was in. Sonarr 5 (ver): sizes go back inside the profiles, never through
-    /qualitydefinition/update (which would overwrite every profile's sizes there)."""
+    /qualitydefinition/update (which would overwrite every profile's sizes there). -> the names of the titles the
+    arr refused to put back in their profile"""
     ver = ver if ver is not None else getattr(cli, "version", None)
     to5, from5 = sizes_in_profiles(app, ver), sizes_in_profiles(app, s.get("version"))
     for a, c in acts:
@@ -2371,7 +2385,8 @@ def restore_instance(cli, app, s, acts, ver=None):
     restore_extra_profiles(cli, app, s)
     pm = s.get("profile_map") or {}
     # a title deleted since the backup made the editor refuse its whole batch of 200: only live ids are sent
-    live_ids = {it.get("id") for it in cli.get("/movie" if app == "radarr" else "/series") or []}
+    live_ids = {it.get("id"): it.get("title") for it in cli.get("/movie" if app == "radarr" else "/series") or []}
+    stuck = []
     gone = sorted(int(i) for i in pm if int(i) not in live_ids)
     if gone:
         print(f"  {len(gone)} title(s) in the backup no longer exist; their profile is not restored: {gone[:10]}")
@@ -2387,5 +2402,7 @@ def restore_instance(cli, app, s, acts, ver=None):
                                                                                   "qualityProfileId": pid})
             except RuntimeError as e:
                 print(f"  could not restore profile assignment batch: {str(e)[:120]}")
+                stuck += [str(live_ids[x] or f"#{x}") for x in iids[i:i + 200]]
+    return stuck
 
 
