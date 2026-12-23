@@ -620,6 +620,11 @@ class RegretByEpisode(unittest.TestCase):
             with self.subTest(rel=rel, s=s, e=e):
                 self.assertIs(T.same_episode(rel, self.imp(s, e)), want)
         self.assertTrue(T.same_episode("Show.S02E03E04.1080p-G", {"sourceTitle": "Show.S02E04.720p-G"}))
+        for rel, e, want in (("Show.S02E03-E05.1080p-G", 4, True), ("Show.S02E03-05.1080p-G", 4, True),
+                             ("Show.S02E03-05.1080p-G", 6, False), ("Show.S02E03-720p-G", 4, False),
+                             ("Show.S02E03-10bit-G", 4, False), ("Show.S02E03E05.1080p-G", 4, False)):
+            with self.subTest(rel=rel, e=e):
+                self.assertIs(T.same_episode(rel, self.imp(2, e)), want)
 
     def test_report(self):
         with tempfile.TemporaryDirectory() as tmp:
