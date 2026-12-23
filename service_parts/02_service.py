@@ -15497,18 +15497,22 @@ class Service:
                 airing.setdefault(ins[0] if ins else "", []).append(f"{name}: {blocker}")
                 continue
             # A29: a request waiting for approval is decided in Seerr: the row says so and opens Seerr's requests
+            unread = r.get("note") == "unread"
             approval = "approval in Seerr" in str(r.get("blocker") or "")
             seerr_url = str(((self.cfg or {}).get("seerr") or {}).get("url") or "") \
                 if isinstance((self.cfg or {}).get("seerr"), dict) else ""
-            add("requests", ins[0] if ins else None, f"{r.get('id')}", name,
+            it = add("requests", ins[0] if ins else None, f"{r.get('id')}", name,
                 blocker + f" · requested {r.get('created') or '?'}"
                 + (f" by {r['requested_by']}" if r.get("requested_by") else ""),
                 REQUEST_APPROVAL_FIX if approval else
+                "Nothing to do yet: check again once that library answers." if unread else
                 ("Press Why not for the upgrade search's detail, then act on the reason shown." if ins else
                  "Act on the reason shown in Seerr: no app here has this title."),
                 link="/why-not?title=" + urllib.parse.quote(title) if ins and not approval else None,
                 ext=[("Open in Seerr", seerr_url.rstrip("/") + "/requests")]
                 if approval and seerr_url.startswith(("http://", "https://")) else None)
+            if unread and isinstance(it, dict):
+                it["info"] = True             # not known to be missing: shown, not counted
         for lib, names in airing.items():
             it = add("requests", lib or None, "airing",
                      f"{plural(len(names), 'request')} {'is' if len(names) == 1 else 'are'} up to date, with more "
@@ -15527,6 +15531,18 @@ class Service:
                 it["info"] = True             # shown, not counted: there is nothing to do yet
                 it["files_noun"] = "title"
         us = self.report("usenet") or {}
+        # a library that didn't answer the check: said on the area, shown and not counted (To fix counts what it knows)
+        for area, rep_, what in (("subs", sa, "Its rows here are from its last good check."),
+                                 ("requests", rq, "A request it may have isn't called missing."),
+                                 ("usenet", us, "Finished downloads that no app imported aren't listed until it "
+                                                "answers.")):
+            why = rep_.get("unread") if isinstance(rep_.get("unread"), dict) else {}
+            for n in _strs(rep_.get("not_read")):
+                it = add(area, n, "unread", f"{n} wasn't read in the last check",
+                         f"{str(why.get(n) or 'not reachable')[:200]}. {what}",
+                         "Look at it on Apps, then press Check again.", link="/apps")
+                if isinstance(it, dict):
+                    it["info"] = True
         fixes = {"paused": "Resume SABnzbd once there is room (it pauses itself when its disk is low).",
                  "failed": "Check the server/provider in SABnzbd; Radarr/Sonarr will try another release.",
                  "not_imported": "Open Radarr/Sonarr's Activity → Queue or import it by hand (Manual Import).",

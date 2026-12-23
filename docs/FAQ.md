@@ -344,7 +344,8 @@ the title's original, so Korean audio on a Korean film scores fine (the setup wi
 What they refuse is dubs; dual-audio releases are refused or score far lower. Set
 `"features": {"language_guards": false}` on that library to turn them off: the next plan stops building them and scores
 any copy already in the arr 0 (kept, not deleted). The wizard's **I want dubs or dual-audio** choice does the same
-for its Managed libraries. `Audio description` and the other blocks stay, and so do `Polish voice-over (block)`,
+for its Managed libraries. That allows dubs, it doesn't prefer them: they get no extra points, so an upgrade can replace
+one with a better-scored English copy. Use *Keep this copy* on a title whose dub you want to keep. `Audio description` and the other blocks stay, and so do `Polish voice-over (block)`,
 `Language code tag (not original)` and `AI dub (block)` while `language_blocks` is on.
 
 ### Sonarr v5?

@@ -152,6 +152,24 @@ class Page(C.ServiceBase):
         self.assertEqual(S.subs_unchecked({"bazarr": "bazarr"}, {"files": 4}), 0)
         self.assertEqual(S.subs_unchecked({}, {"files": 4, "side_unchecked": 1}), 1)
 
+    def test_a_library_the_checks_could_not_read_is_named_not_counted(self):
+        svc = self.service(jobs={})
+        down = {"at": "x", "not_read": ["radarr"], "unread": {"radarr": "HTTP 401"}}
+        wj(svc.state_dir, "sub-audit.json", dict(down, instances={}))
+        wj(svc.state_dir, "usenet-audit.json", dict(down, findings=[]))
+        wj(svc.state_dir, "requests-audit.json", dict(down, requests=[
+            {"id": 4, "title": "Harbor Street", "instances": [], "note": "unread", "blocker": "not known: radarr "
+             "couldn't be read, and no other Radarr has it"}]))
+        its = svc.fix_items()
+        for area in ("subs", "requests", "usenet"):
+            self.assertTrue([i for i in its if i["area"] == area and "radarr wasn't read" in i["what"]], area)
+            self.assertEqual(svc.fix_counts().get(area, 0), 0, area)
+
+    def test_an_unknown_language_is_refused_on_save(self):
+        S.integration_mutation({"block": "sub_audit", "languages": "Portuguese (Brazil)"}, {})
+        with self.assertRaisesRegex(ValueError, "Klingonish"):
+            S.integration_mutation({"block": "sub_audit", "languages": "English\nKlingonish"}, {})
+
     def test_checked_and_none_there_counts(self):
         svc, (it,) = self.rows(side_unchecked=0)
         self.assertIn("no subtitle file beside the video", it["detail"])

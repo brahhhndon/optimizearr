@@ -73,8 +73,8 @@ its confirm page are) and a smaller **Discard staged changes…** beside it.
    audio; unticked, those movies are
    upgraded like the rest), the languages
    (**Mostly English**, recommended: a film in another language is still grabbed in its original language, while
-   dubbed releases are refused and dual-audio ones score far lower; or **I want dubs or dual-audio**, which turns the
-   language guards off),
+   dubbed releases are refused and dual-audio ones score far lower; or **I want dubs or dual-audio**, which allows
+   them, without extra points (a better-scored English copy can replace one), and turns the language guards off),
    and a type per library: **Read only**, **Language guards only**, **Managed**, and **Managed (4K)** (on a 4K
    library) or **Managed (anime)** (on any other), Read only picked and recommended. Each column says when to pick it
    (**What do these types do?** below says what each does), and a **Suggested** pill marks a choice per library from

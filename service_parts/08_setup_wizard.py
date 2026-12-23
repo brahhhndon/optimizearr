@@ -1725,7 +1725,8 @@ WIZ_LANG_NO = ("Mostly English (recommended)",
                "refused or score far lower, so one without the extra track wins. A Managed (anime) library keeps them "
                "allowed: the anime pack sets its own. The library's name never decides it.")
 WIZ_LANG_YES = ("I want dubs or dual-audio (anime, K\u2011drama…)",     # \u2011: a hyphen that never breaks the line
-                "Dubbed and dual-audio releases can be grabbed: the language guards are off, but two blocks stay "
+                "Dubbed and dual-audio releases are allowed, not preferred: they get no extra points, so a better-"
+                "scored English copy can replace one. The language guards are off, but two blocks stay "
                 "(Polish voice-overs, and releases tagged with another language's code). Use this when most of "
                 "what you watch isn't in English, or you want an English dub.",
                 "Polish voice-overs and releases tagged "

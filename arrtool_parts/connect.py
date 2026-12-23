@@ -255,6 +255,16 @@ def connect(model, only=None, journal=None, need_all_listed=False, undo=False, q
     return found
 
 
+def unread_libraries(model):
+    """{a Radarr/Sonarr of the config this run's connect() couldn't read: why}: a report names each, and never says
+    "no app has it" while one is missing"""
+    errs = getattr(model, "connect_errors", None) or {}
+    insts = (getattr(model, "c", None) or {}).get("instances") or {}
+    down = [*(getattr(model, "unreachable", None) or []), *(getattr(model, "unreachable_ro", None) or []), *errs]
+    return {n: redact(str(errs.get(n) or "not reachable"))[:200] for n in sorted(set(down))
+            if isinstance(insts.get(n), dict) and insts[n].get("app") in ("radarr", "sonarr")}
+
+
 def other_arr_app(name):
     """"lidarr" / "readarr" / "whisparr" when discovery named the instance after one of them, else None"""
     low = str(name).lower()

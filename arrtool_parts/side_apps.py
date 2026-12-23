@@ -201,13 +201,16 @@ def arr_message(text):
 def cmd_act(model, args):
     """cmd_act_send, with an app's refusal said as a STOP line: "{library} refused it: {its message} (POST
     /command: HTTP 400)" instead of a crash, so the page shows the app's own words. Anything else is raised as it was."""
-    _ActJournal.sent_ok = []
+    _ActJournal.sent_ok, _ActJournal.part = [], ""
     try:
         return cmd_act_send(model, args)
     except RuntimeError as e:
         t = str(e)
         code = re.search(r"\b(?:HTTP|status) ([45]\d\d)\b", t)
+        part = f"Part of it went through: {_ActJournal.part}; then " if _ActJournal.part else ""
         if isinstance(e, Abort) or not code:
+            if part and not isinstance(e, Abort):          # no answer at all: said in the exact error under the words
+                raise RuntimeError(part + t) from e
             raise
         who_m = _ACT_WHO_RX.match(t)
         who = args.instance or (who_m.group(1) if who_m else "The app")
@@ -217,7 +220,7 @@ def cmd_act(model, args):
         # a button that sends more than one write (Unblock and search: the unblock, then the search) may fail after an
         # earlier one went through: say so, never "refused it" alone, which reads as if nothing changed
         done = _ActJournal.sent_ok
-        first = (f"Part of it went through: {plural_n(len(done), 'change')} {'was' if len(done) == 1 else 'were'} "
+        first = part or (f"Part of it went through: {plural_n(len(done), 'change')} {'was' if len(done) == 1 else 'were'} "
                  f"made first (the Activity log lists {'it' if len(done) == 1 else 'them'}); then " if done else "")
         if code.group(1) in ("502", "503", "504"):
             # a gateway's answer (a proxy, or the app starting up): the write may have been applied all the same
@@ -625,6 +628,8 @@ def cmd_act_send(model, args):
                                          f"{os.path.basename(str(f.get('relativePath') or f.get('path') or ''))[:160]}")
         cli.delete(fpath)
         blocked = ""
+        if args.after == "search":
+            _ActJournal.part = "the file was deleted, but nothing was searched for (press Search now for a new copy)"
         if grab:
             # marks that one grab failed: the arr blocklists the release. Radarr's and Sonarr's MarkAsFailed(id)
             # publish the failure with no tracked download, so the download client and its files are not touched
@@ -810,14 +815,22 @@ def _lang_set(names):
     return out
 
 
-def subtitle_langs(mi):
-    """the embedded subtitle languages, lowercase: Radarr 7 / Sonarr 5 subtitleStreams[] first, then the flat
-    "subtitles" text ("eng/kor")"""
+def unknown_languages(names):
+    """the names of a wanted-languages list that mean no language here: every file would look wrong. A name as the
+    arrs write it, or a two- or three-letter code, is fine"""
+    return [str(x) for x in names if str(x).strip().title() not in ISO639_2
+            and not re.fullmatch(r"[A-Za-z]{2,3}", str(x).strip())]
+
+
+def subtitle_langs(mi, tracks=None, forced=False):
+    """the embedded subtitle languages, lowercase: Radarr 7 / Sonarr 5 subtitleStreams[] first, then the file check's
+    own read of the tracks (probed_tracks), then the flat "subtitles" text ("eng/kor"). A forced track has only the
+    signs and foreign lines, so it isn't a subtitle for the whole film and is left out (forced True: kept)"""
     mi = mi or {}
-    st = mi.get("subtitleStreams")
-    if isinstance(st, list) and st:
-        return [str(x.get("language") or "").strip().lower() for x in st
-                if isinstance(x, dict) and str(x.get("language") or "").strip()]
+    for st, k in ((mi.get("subtitleStreams"), "language"), ((tracks or {}).get("subs"), "lang")):
+        if isinstance(st, list) and st:
+            return [str(x.get(k) or "").strip().lower() for x in st if isinstance(x, dict)
+                    and (forced or not x.get("forced")) and str(x.get(k) or "").strip()]
     return [x.strip().lower() for x in re.split(r"[/,]", str(mi.get("subtitles") or "")) if x.strip()]
 
 
@@ -1119,12 +1132,12 @@ def _bazarr_paged(bc, path, **params):
 
 
 def _sidecars(rows, id_key):
-    """{arr id: {lowercase codes and names of the external subtitles Bazarr knows}} (embedded ones have no path)"""
+    """{arr id: {lowercase codes and names of the external, not forced subtitles Bazarr knows}} (embedded ones have no path)"""
     out = {}
     for r in rows:
         s = out.setdefault(r.get(id_key), set())
         for sub in r.get("subtitles") or []:
-            if isinstance(sub, dict) and sub.get("path"):
+            if isinstance(sub, dict) and sub.get("path") and not sub.get("forced"):    # forced: signs only
                 s |= {str(sub.get(k) or "").lower() for k in ("code2", "code3", "name") if sub.get(k)}
     return out
 
@@ -1330,6 +1343,7 @@ def sub_audit(model, clients, make_bazarr=None):
     make_bazarr = make_bazarr or (lambda conf: SideClient("Bazarr", conf, header="X-API-KEY"))
     skip = set((model.c.get("sub_audit") or {}).get("skip_instances") or [])
     baz, served, guessed, side_of = {}, {}, set(), side_sub_reader(model)
+    tracks_of = probed_tracks(model)
     for conf in bazarr_confs(model):
         try:
             baz[conf["name"]] = {"client": make_bazarr(conf), "conf": conf}
@@ -1397,7 +1411,7 @@ def sub_audit(model, clients, make_bazarr=None):
                         if not aud:
                             continue
                         res["need"] += 1
-                        if _lang_hit(subtitle_langs(f.get("mediaInfo")), ok):
+                        if _lang_hit(subtitle_langs(f.get("mediaInfo"), tracks_of(it, f)), ok):
                             res["embedded"] += 1
                         elif _lang_hit(side.get(it.get("id"), set()), ok):
                             res["sidecar"] += 1
@@ -1412,7 +1426,8 @@ def sub_audit(model, clients, make_bazarr=None):
                             res["missing"].append(dict({"title": it.get("title"), "year": it.get("year"),
                                                         "id": it.get("id"), "audio": aud, "files": 1, "seasons": [],
                                                         "side_unchecked": un,
-                                                        "subs": "/".join(subtitle_langs(f.get("mediaInfo"))) or "none",
+                                                        "subs": "/".join(subtitle_langs(f.get("mediaInfo"),
+                                                                                         tracks_of(it, f))) or "none",
                                                         "file_rows": ents, "files_more": more},
                                                        **sub_row_extra(it, ok)))
                 res["missing"].sort(key=lambda r: (-r["files"], str(r["title"])))
@@ -1430,7 +1445,7 @@ def sub_audit(model, clients, make_bazarr=None):
                     if not aud:
                         continue
                     res["need"] += 1
-                    if _lang_hit(subtitle_langs(f.get("mediaInfo")), ok):
+                    if _lang_hit(subtitle_langs(f.get("mediaInfo"), tracks_of(it, f)), ok):
                         res["embedded"] += 1
                     else:
                         lack.append((f, aud))
@@ -1468,21 +1483,45 @@ def sub_audit(model, clients, make_bazarr=None):
                                            "seasons": sorted({f.get("seasonNumber") for f, _ in lack
                                                               if f.get("seasonNumber") is not None}),
                                            "subs": "/".join(sorted({x for f, _ in lack
-                                                                    for x in subtitle_langs(f.get("mediaInfo"))}))
+                                                                    for x in subtitle_langs(f.get("mediaInfo"), tracks_of(it, f))}))
                                            or "none"})
         except Exception as e:                  # one library that can't be read mustn't stop the audit
             res["note"] = f"not read ({redact(str(e))[:100]}): its files were not checked"
+            res["unread"] = redact(str(e))[:200]
             continue
         res["missing"].sort(key=lambda r: (-r["files"], str(r["title"])))
     return rep
+
+
+def sub_audit_keep(model, rep, old):
+    """a library this run couldn't read keeps its last results, with their own date (kept_at), and is named: it never
+    looks as if every file had a subtitle"""
+    skip = set((model.c.get("sub_audit") or {}).get("skip_instances") or [])
+    unread = {n: why for n, why in unread_libraries(model).items() if n not in skip}
+    unread.update({n: r.pop("unread") for n, r in rep["instances"].items() if "unread" in r})
+    was = old.get("instances") if isinstance(old, dict) and isinstance(old.get("instances"), dict) else {}
+    for n in unread:
+        r = was.get(n)
+        if isinstance(r, dict) and isinstance(r.get("missing"), list) and isinstance(r.get("languages"), list):
+            rep["instances"][n] = dict(r, kept_at=str(r.get("kept_at") or old.get("at") or ""))
+    rep.update(not_read=sorted(unread), unread=unread)
+
+
+def not_read_words(rep):
+    """" Not read: radarr." for a report's last line, or \"\""""
+    return f" Not read: {', '.join(rep['not_read'])}." if rep.get("not_read") else ""
 
 
 def cmd_sub_audit(model, args):
     banner(model, "sub-audit")
     clients = connect(model, args.only)
     rep = sub_audit(model, clients)
+    sub_audit_keep(model, rep, read_json_quiet(state_path(model, "sub-audit.json")))
     write_json_atomic(state_path(model, "sub-audit.json"), rep)
     lacking = unknown = 0
+    for n, why in rep["unread"].items():
+        print(f"\n## {n}: NOT READ: {why}" + (f"; its results from {rep['instances'][n]['kept_at'][:10]} are kept"
+                                             if (rep["instances"].get(n) or {}).get("kept_at") else ""))
     for n, r in rep["instances"].items():
         un = r.get("side_unchecked") or 0
         miss = sum(x["files"] for x in r["missing"]) - un
@@ -1535,8 +1574,8 @@ def cmd_sub_audit(model, args):
             bad += 1
             print(f"  note: {e}")
     print(f"\nSUB AUDIT: {lacking} file(s) with no subtitle in a wanted language; "
-          + (f"{unknown} not checked for a subtitle file; " if unknown else "") + f"{bad} Bazarr finding(s). It only reads.")
-    return 1 if lacking or bad else 0
+          + (f"{unknown} not checked for a subtitle file; " if unknown else "") + f"{bad} Bazarr finding(s).{not_read_words(rep)} It only reads.")
+    return 1 if lacking or bad or rep["not_read"] else 0
 
 
 # ---------------------------------------------------------------- requests-audit (Seerr / Overseerr / Jellyseerr)
@@ -1606,12 +1645,17 @@ def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
     now_ts = now_ts or time.time()
     reqs = seerr_requests(sc, days, now_ts)
     lists, out, cli_of = {}, [], {n: c[0] for n, c in clients.items()}
+    unread = unread_libraries(model)
     for n, (cli, app, ver) in sorted(clients.items()):
         try:
             lists[n] = (app, cli.get("/movie" if app == "radarr" else "/series") or [])
         except Exception as e:
             lists[n] = (app, None)
-            print(f"  note: {n} not read ({redact(str(e))[:80]}); its requests may show as not added")
+            unread[n] = redact(str(e))[:200]
+    for n, why in sorted(unread.items()):
+        print(f"  note: {n} not read ({why[:80]}); a request it may have is not called missing")
+    down = {a: [n for n in sorted(unread) if (lists.get(n) or (model.c["instances"][n].get("app"),))[0] == a]
+            for a in ("radarr", "sonarr")}
     lookups = 0
     for r in reqs:
         media = r.get("media") or {}
@@ -1651,6 +1695,10 @@ def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
         if r.get("status") == 4:
             row["blocker"] = "Seerr could not send it to Radarr/Sonarr (request failed): retry it in Seerr"
             continue
+        if not hits and down[app]:
+            row.update(note="unread", blocker=f"not known: {', '.join(down[app])} couldn't be read, and no other "
+                                              f"{'Radarr' if app == 'radarr' else 'Sonarr'} has it")
+            continue
         if not hits:
             row["blocker"] = (f"approved, but no {'Radarr' if app == 'radarr' else 'Sonarr'} has it: Seerr's send "
                               "failed or the title was removed from Radarr/Sonarr")
@@ -1661,8 +1709,11 @@ def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
             picks = k4 or hits
         else:
             picks = [h for h in hits if not is_4k(h[0], model)] or hits
-        n, it = picks[0]
-        if not it.get("monitored"):
+        # the library that has the file, then one that looks for it: a spare copy elsewhere is not what's missing
+        n, it = max(picks, key=lambda h: (bool(h[1].get("hasFile") if app == "radarr" else
+                                               (h[1].get("statistics") or {}).get("episodeFileCount")),
+                                          bool(h[1].get("monitored"))))
+        if not it.get("monitored") and not (app == "radarr" and it.get("hasFile")):
             row["blocker"] = f"{n} has it but it isn't monitored"
             continue
         if app == "radarr" and it.get("hasFile"):
@@ -1704,7 +1755,8 @@ def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
             if nm.get("reasons"):
                 row["detail"].append((f"S{x['season']} " if x["season"] != "" else "") +
                                      f"releases rejected for: {nm['reasons'][0][0][:90]}")
-    return {"at": now().isoformat(timespec="seconds"), "days": days, "requests": out}
+    return {"at": now().isoformat(timespec="seconds"), "days": days, "requests": out,
+            "not_read": sorted(unread), "unread": unread}
 
 
 def cmd_requests_audit(model, args):
@@ -1730,8 +1782,9 @@ def cmd_requests_audit(model, args):
         print(f"     WHY  {r['blocker']}")
         for d in r["detail"][:3]:
             print(f"          {d}")
-    print(f"\nREQUESTS AUDIT: {len(rep['requests'])} open request(s) from the last {rep['days']:g} days. It only reads.")
-    return 1 if rep["requests"] else 0
+    print(f"\nREQUESTS AUDIT: {len(rep['requests'])} open request(s) from the last {rep['days']:g} days."
+          f"{not_read_words(rep)} It only reads.")
+    return 1 if rep["requests"] or rep["not_read"] else 0
 
 
 # ---------------------------------------------------------------- usenet-audit (SABnzbd)
@@ -1781,8 +1834,9 @@ def sab_snapshot(sab, days=7):
     return snap
 
 
-def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6, now_ts=None, exists=os.path.exists):
-    """-> [{"kind", "text"}] from a SABnzbd snapshot plus the arrs' usenet queue rows and imported download ids"""
+def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6, now_ts=None, exists=os.path.exists, all_read=True):
+    """-> [{"kind", "text"}] from a SABnzbd snapshot plus the arrs' usenet queue rows and imported download ids.
+    all_read False (a library couldn't be read, it may have imported it): nothing is called "no app imported it\""""
     now_ts = now_ts or time.time()
     out = []
     q = snap.get("queue") or {}
@@ -1807,7 +1861,7 @@ def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6,
             fails[msg] += 1
         elif st in SAB_BUSY:
             busy.append(h)
-        elif st == "Completed" and h.get("category") not in (None, "", "*", "Default") and \
+        elif all_read and st == "Completed" and h.get("category") not in (None, "", "*", "Default") and \
                 h.get("nzo_id") not in imported and str(h.get("nzo_id") or "").lower() not in imported and (now_ts - (h.get("completed") or now_ts)) > stuck_hours * 3600:
             path = h.get("storage") or ""
             loc = _map_path(path, path_map) if path_map and path else None
@@ -1975,7 +2029,7 @@ def cmd_usenet_audit(model, args):
     conf, snap = snaps[0][1], snaps[0][2]
     clients = connect(model, args.only)
     since = utc_from_ts(time.time() - (days + 1) * 86400).strftime("%Y-%m-%dT%H:%M:%SZ")
-    arr_q, imported = [], set()
+    arr_q, imported, unread = [], set(), unread_libraries(model)
     for n, (cli, app, ver) in sorted(clients.items()):
         try:
             for r in queue_read(cli, app).get("records") or []:
@@ -1986,7 +2040,9 @@ def cmd_usenet_audit(model, args):
                     imported.add(r["downloadId"])
                     imported.add(str(r["downloadId"]).lower())
         except Exception as e:
-            print(f"  note: {n} not read ({str(e)[:80]}); its imports are not counted")
+            unread[n] = redact(str(e))[:200]
+    for n, why in sorted(unread.items()):
+        print(f"  note: {n} not read ({why[:80]}); finished downloads no app imported are not listed this time")
     found = []
     pp = state_path(model, USENET_PROGRESS)
     prog = read_json_quiet(pp)
@@ -2005,7 +2061,8 @@ def cmd_usenet_audit(model, args):
     for i, (label, c, s) in enumerate(snaps):
         pm = {k: v for k, v in (c.get("path_map") or {}).items() if not k.startswith("_")}
         # the arrs' stuck rows belong to no one client: listed once
-        for f in usenet_findings(s, arr_q if i == 0 else [], imported, pm, c.get("stuck_hours") or 6):
+        for f in usenet_findings(s, arr_q if i == 0 else [], imported, pm, c.get("stuck_hours") or 6,
+                                 all_read=not unread):
             if label != "SABnzbd" and f["kind"] != "arr_stuck":
                 f["text"] = (f["text"].replace("SABnzbd", label) if "SABnzbd" in f["text"] else
                              f"{label}: {f['text']}")
@@ -2015,7 +2072,7 @@ def cmd_usenet_audit(model, args):
     q = snap["queue"]
     rep = {"at": now().isoformat(timespec="seconds"), "version": snap["version"], "status": q.get("status"),
            "queue": len(q.get("slots") or []), "history": len(snap["history"]), "settings": snap["settings"],
-           "findings": found, "clients": [{"client": label, "version": s["version"], "status": s["queue"].get("status"),
+           "findings": found, "not_read": sorted(unread), "unread": unread, "clients": [{"client": label, "version": s["version"], "status": s["queue"].get("status"),
                                            "queue": len(s["queue"].get("slots") or []), "history": len(s["history"])}
                                           for label, c, s in snaps]}
     write_json_atomic(state_path(model, "usenet-audit.json"), rep)
@@ -2025,8 +2082,8 @@ def cmd_usenet_audit(model, args):
               f"{len(s['history'])} in the last {cdays[label]:g} days' history; {_sab_mb(sq.get('diskspace1')):.1f} GB free")
     for f in found:
         print(f"  {f['kind'].upper():16} {f['text']}")
-    print(f"\nUSENET AUDIT: {len(found)} finding(s). It only reads: nothing in {' or '.join(x[0] for x in snaps)} or the "
+    print(f"\nUSENET AUDIT: {len(found)} finding(s).{not_read_words(rep)} It only reads: nothing in {' or '.join(x[0] for x in snaps)} or the "
           "usenet folders was changed.")
-    return 1 if found else 0
+    return 1 if found or unread else 0
 
 

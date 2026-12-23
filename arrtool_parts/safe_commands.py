@@ -213,6 +213,8 @@ class _ActJournal(Journal):
     current_item = None
     sent_ok = []        # this process's writes the app accepted ("METHOD path"): cmd_act names them if a later one fails
 
+    part = ""           # what was done and what wasn't, in words, when a later write of this button fails
+
     def __init__(self, path, what, extra=None):
         super().__init__(path)
         self.what = what
