@@ -641,8 +641,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         broken = "" if self.service.token else self.service.store_problem()
         if broken:
             # the right password would fail too: never "that isn't right"
-            error, note, code, lost_open = ("No password can be checked: Optimizearr can't read secrets.json, the file "
-                                            f"your password and saved keys are in: {broken}."), "", code or (401 if self.command == "POST" else 200), True
+            error, note, code = ("No password can be checked now. secrets.json, the file your password and saved keys are "
+                                 f"in, can't be read: {broken}. Fix that and your password works again."), "", \
+                code or (401 if self.command == "POST" else 200)
+            lost_open = False         # its steps make a new password: not what is wrong here
         if self.service.token:
             lost = token_lost_html()
         else:
