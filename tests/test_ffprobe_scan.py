@@ -152,6 +152,15 @@ class Scan(SA.StorageBase):
         self.assertEqual(self.calls(), [])
 
 
+class Page(unittest.TestCase):
+    def test_a_folder_that_was_not_there_is_said(self):
+        rep = {"at": "2026-12-08T05:40:00", "files": 9, "failures": [], "per_library": {
+            "radarr": {"files": 9, "checked": 4, "unreadable": 9}, "sonarr": {"files": 3, "checked": 3}}}
+        html = S._storage_integrity({"integrity": rep}, {})
+        self.assertIn("radarr (9 of 9 files not there)", html)
+        self.assertNotIn("sonarr (", html)
+
+
 class Probe(unittest.TestCase):
     def fake(self, rc=0, out="", err=""):
         return lambda args, **kw: subprocess.CompletedProcess(args, rc, out, err)

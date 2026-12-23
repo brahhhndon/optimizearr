@@ -2924,8 +2924,8 @@ def copies_kept_html(f, freed_said=False, live=None):
         bits.append(f"Frees <b>{_e(size_text(k['frees']))}</b>.")
     keeps = [x for x in live or [] if isinstance(x, (list, tuple)) and len(x) == 3]
     if live is None:
-        bits.append("Which other library still has a copy couldn't be read just now. It is read again right before the "
-                    "delete, which stops if none has one.")
+        bits.append("The other libraries couldn't be read just now. They are read again right before the delete, which "
+                    "stops when none of them has a copy.")
     if keeps:
         # B7: the quality ("Bluray-1080p") and the size never break at their hyphen or space on a phone
         bits.append("Keeps: " + "; ".join(f"<b>{_e(n)}</b>" + (f", <span class=nw>{_e(q)}</span>" if q else "")
