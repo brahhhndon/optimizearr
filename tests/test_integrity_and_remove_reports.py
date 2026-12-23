@@ -92,6 +92,39 @@ class IntegrityOrder(Base):
         self.assertEqual(waiting2, {})
         self.assertEqual([x["result"] for x in done2], ["fails too"])
 
+    def test_only_the_same_episode_added_since_counts_as_the_replacement(self):
+        d = os.path.join(self.tmp, "m")
+        bad = os.path.join(d, "Show.S01E01.mkv")
+        old = {bad: {"ok": False, "kind": "zero_duration", "at": 1000,
+                     "ref": {"instance": "s", "item": 7, "season": 1, "title": "Show"}}}
+
+        def follow(name, added, at=3000):
+            new = {os.path.join(d, name): {"ok": True, "at": at}}
+            return T.integrity_followups(old, new, {os.path.join(d, name): ("s|7|1", added)}, {"s"}, {}, 2000)
+        # another episode of the season, and one that was there all along, say nothing about it
+        self.assertEqual(follow("Show.S01E08.mkv", 1500)[1], [])
+        self.assertEqual(follow("Episode eight.mkv", 500)[1], [])
+        self.assertEqual([x["result"] for x in follow("Show.S01E01.REPACK.mkv", 1500)[1]], ["ok"])
+        self.assertEqual([x["result"] for x in follow("Show.S01E01E02.mkv", 1500)[1]], ["ok"])
+
+    def test_a_folder_that_is_not_there_loses_nothing(self):
+        d = os.path.join(self.tmp, "m")
+        per = {"r": {"app": "radarr", "files": []}}
+        for i in range(4):
+            touch(os.path.join(d, f"m{i}.mkv"))
+            per["r"]["files"].append(({"id": i + 1, "title": f"M{i}"}, {"id": i + 1, "path": f"/d/m{i}.mkv"}))
+
+        def run(args, **kw):
+            return subprocess.CompletedProcess(args, 0, '{"format": {"duration": "%s"}}' % (0 if "m1" in args[-1] else 9), "")
+        rep, cache = T.integrity_scan(per, {"/d": d}, {}, "ffprobe", dict(T.INTEGRITY_DEFAULTS), run)
+        self.assertEqual(len(rep["failures"]), 1)
+        os.rename(d, d + "-away")
+        idx = {}
+        rep2, cache2 = T.integrity_scan(per, {"/d": d}, cache, "ffprobe", dict(T.INTEGRITY_DEFAULTS), run, index=idx)
+        self.assertEqual((sorted(cache2), len(rep2["failures"]), rep2["scanned"]), (sorted(cache), 1, 0))
+        self.assertIn("folder not readable", " ".join(rep2["notes"]))
+        self.assertEqual(T.integrity_followups(cache, cache2, idx, {"r"}, {}, time.time()), ({}, []))
+
     def test_a_follow_up_with_no_replacement_ends(self):
         prev = {"r|7|": {"instance": "r", "item": 7, "since": int(time.time()) - 40 * 86400, "title": "Film"}}
         waiting, done = T.integrity_followups({}, {}, {}, {"r"}, prev, time.time())

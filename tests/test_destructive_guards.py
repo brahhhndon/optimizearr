@@ -191,10 +191,13 @@ class Integrity(unittest.TestCase):
 
     def test_saved_as_it_goes_and_stops_before_the_deadline(self):
         ok = lambda args, **kw: subprocess.CompletedProcess(args, 0, '{"format": {"duration": "9"}}', "")  # noqa
-        saves = []
+        # the cache is written once a minute, not every few files (each write is the whole cache)
+        saves, secs = [], iter(range(0, 10000, 10))
         rep, cache = T.integrity_scan(self.per(self.tmp, 45), {"/m": self.tmp}, {}, "ffprobe",
-                                      dict(T.INTEGRITY_DEFAULTS), ok, save=lambda c: saves.append(len(c)))
-        self.assertEqual(saves, [20, 40])
+                                      dict(T.INTEGRITY_DEFAULTS), ok, save=lambda c: saves.append(len(c)),
+                                      clock=lambda: next(secs))
+        self.assertTrue(2 <= len(saves) <= 8 and saves[0] < 20, saves)
+        self.assertEqual(saves, sorted(set(saves)))
         ticks = iter(range(100))
         rep, cache = T.integrity_scan(self.per(self.tmp, 10), {"/m": self.tmp}, {}, "ffprobe",
                                       dict(T.INTEGRITY_DEFAULTS), ok, deadline=3, clock=lambda: next(ticks))

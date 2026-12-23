@@ -16149,7 +16149,9 @@ class Service:
                              path=short_path(str(r.get("path") or ""))[:400], label="Replace file…"),
                         dict(base, do="refresh", label="Rescan files")]
             add("decode", n or None, f"{_int(r.get('file'))}:{hashlib.sha1(str(r.get('path')).encode()).hexdigest()[:8]}",
-                _title(r), f"{str(r.get('kind') or 'fails').replace('_', ' ')}: {r.get('error') or ''}",
+                _title(r), f"{str(r.get('kind') or 'fails').replace('_', ' ')}: {r.get('error') or ''}"
+                + (f" (found {datetime.datetime.fromtimestamp(r['at']):%Y-%m-%d}; its library wasn't read last time)"
+                   if r.get("not_read") and _int(r.get("at")) > 0 else ""),
                 ("Play it to check, or press Replace file… to delete it and search for another copy (asks first)." if acts
                  else "Play it to check, or replace it in its app.")
                 + " ffprobe can't read it cleanly: it is likely corrupt or cut short. The next scan checks the new file first.",

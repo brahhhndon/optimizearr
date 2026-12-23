@@ -1427,6 +1427,11 @@ def _storage_integrity(d, q):
         out.append(f"<section class={cls}><p>{head}{body}</p></section>")
         if not checked_any:
             return "".join(out)
+    gone = [f"{_e(n)} ({_int(v.get('unreadable'))} of {plural(v.get('files'), 'file')} not there)"
+            for n, v in sorted(per.items()) if isinstance(v, dict) and _int(v.get("unreadable"))]
+    if gone:
+        out.append(f"<section class=warn><p>The last run couldn't read the folder of {', '.join(gone)}. Is it mounted? "
+                   "What earlier runs found is kept.</p></section>")
 
     def bar(done, total):
         pct = int(100 * done / total) if total else 0

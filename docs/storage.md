@@ -77,7 +77,7 @@ already makes.
 
 The rest of the audit's findings land on **To fix → Storage ideas**: files stored twice, untracked files, recent
 quarantine moves (with Move back…), and, with Tautulli (or Jellyfin's or Emby's watch history) connected, big titles
-nobody has watched in two years (`watch-audit`), with about how many GB each would give back as Efficient.
+nobody has watched in two years (`watch-audit`; none when the watch history is younger than that), with about how many GB each would give back as Efficient.
 
 An untracked file is in a library folder, but in no Radarr or Sonarr. Each row says what the Storage check found:
 
@@ -156,6 +156,7 @@ scheduled. Move back… can't bring these back.
 `integrity-scan` (off by default; Run now works) runs `ffprobe` on library files, newest imports first,
 `integrity_scan.files_per_run` (200) a run, remembering each file it checked. Files that won't open, have no
 duration or report decode errors go to To fix → *Files that won't play*, with **Replace file…** (delete it through
-the arr, then search; the Recycle Bin is the undo). Details: [commands.md](commands.md#files-and-storage).
+the arr, then search; the Recycle Bin is the undo). A library that is down, or whose folder isn't mounted, keeps what
+earlier runs found. Details: [commands.md](commands.md#files-and-storage).
 
 What each write here does, its gate and its undo: [safety.md](safety.md) and [write-gates.md](write-gates.md#files-on-disk).

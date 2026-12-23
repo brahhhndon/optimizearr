@@ -1,7 +1,7 @@
 """watch-audit: Keep/Efficient and transcoded-4K suggestions from Tautulli watch history. Read-only, offline: Tautulli
 is a patched urlopen, the arrs are MemArr fakes from the review fixture.
 Run from the tool folder:  python3 -m unittest discover -s tests -v"""
-import copy, json, os, re, sys, time, unittest
+import copy, json, os, re, shutil, sys, time, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -170,6 +170,35 @@ class Suggestions(Base):
         big["added"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 1000 * DAY))
         _, _, rep = self.audit()
         self.assertIn(("sonarr", "Big Show"), self.by_kind(rep)["efficient"])
+
+    def test_no_unwatched_ideas_while_the_history_is_younger(self):
+        # the oldest play is 100 days old: "not watched in 730 days" can't be known
+        next(s for s in self.sonarr.items if s["title"] == "Big Show")["added"] = "2015-01-01T00:00:00Z"
+        for rows in ([movie("Hacksaw Ridge", 2016, 100)], []):
+            shutil.rmtree(self.model.state_dir, ignore_errors=True)
+            self.model.c["watch_audit"] = {"variant_rules": [
+                {"name": "old", "when": {"unwatched_days": 700}, "stage": "efficient"},
+                {"name": "short", "when": {"unwatched_days": 60, "min_gbh": 4}, "stage": "efficient"}]}
+            self.pages[0] = {"response": {"result": "success", "data": {"recordsFiltered": 0, "data": rows}}}
+            _, out, rep = self.audit()
+            self.assertNotIn("efficient", self.by_kind(rep))
+            self.assertEqual({r["rule"] for r in rep["rows"] if r["kind"] == "rule"}, {"short"} if rows else set())
+            self.assertIn("watch history starts", " ".join(rep["skipped"]))
+            self.assertIn("Efficient ideas", out)
+
+    def test_no_efficient_idea_for_a_file_efficient_keeps(self):
+        # at Efficient's own upgrade-until score nothing would replace the file
+        self.sonarr.profiles = [p for p in self.sonarr.profiles if T.variant_of(p["name"]) != "Efficient"]
+        self.sonarr.profiles.append({
+            "id": 9, "name": "1080p" + T.SEP + "Efficient", "cutoffFormatScore": 2200, "cutoff": 7, "upgradeAllowed": True,
+            "items": [{"quality": {"id": 7, "name": "Bluray-1080p"}, "allowed": True}],
+            "formatItems": [{"format": 1, "name": "Good", "score": 2500}, {"format": 2, "name": "Low", "score": 100}]})
+        for name, listed in (("Good", False), ("Low", True)):
+            for f in self.sonarr.files:
+                if f["seriesId"] == 4:
+                    f.update(customFormats=[{"id": 1, "name": name}], quality={"quality": {"id": 7}})
+            _, _, rep = self.audit()
+            self.assertEqual(("sonarr", "Big Show") in self.by_kind(rep)["efficient"], listed, name)
 
     def test_non_latin_titles_get_their_own_keys(self):
         self.assertNotEqual(T._watch_key("show", "무빙"), T._watch_key("show", "鬼滅の刃"))

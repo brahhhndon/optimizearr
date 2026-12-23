@@ -390,6 +390,25 @@ class HardlinkWhy(unittest.TestCase):
         self.assertEqual(self.why(None), "no_history")
         self.assertEqual(self.why(imp), "unknown")
 
+    def test_an_import_is_found_after_a_rename(self):
+        # imported under its release name, renamed since: the reason is the import's, not "no history"
+        def rec(n, **data):
+            return {"movieId": n, "date": "1970-01-01T00:16:40Z",
+                    "data": dict({"droppedPath": "/data/torrents/Other/rel.mkv",
+                                  "importedPath": f"/data/movies/M/rel-{n}.mkv"}, **data)}
+
+        def why(recs, f):
+            cli = mock.Mock(get=lambda p: {"records": recs} if p.startswith("/history") else {"copyUsingHardlinks": True})
+            rows = [{"instance": "radarr", "path": "/lib/M/m.mkv", "torrent": "/dl/torrents/M/m.mkv"}]
+            it = {"id": 7, "path": "/movies/M"}
+            per = {"radarr": {"app": "radarr", "files": [(it, dict(f, id=70, path="/movies/M/m.mkv"))]}}
+            T.hardlink_reasons(rows, per, {"radarr": (cli,)}, {"/movies": "/lib"}, lst=lambda p: self.st())
+            return rows[0]["why_code"]
+        self.assertEqual(why([rec(8, fileId="70")], {}), "other_download")
+        self.assertEqual(why([rec(8)], {"originalFilePath": "Rel/rel.mkv"}), "other_download")
+        self.assertEqual(why([rec(7)], {}), "other_download")
+        self.assertEqual(why([rec(8)], {}), "no_history")
+
     def test_page_shows_the_reason_escaped(self):
         rs = [{"why": "<b>x</b>"}, {"why": "<b>x</b>"}, {"why": "other"}]
         txt = S.hardlink_why_text(rs)
