@@ -1998,7 +1998,8 @@ def file_only_for_item(model, n, cli, app, it, files):
 
 def file_only_formats_words(row):
     return " and ".join(f"{a} ({b:+})" if _cf_int(b) else str(a) for a, b in
-                        (x for x in row.get("formats") or [] if isinstance(x, (list, tuple)) and len(x) == 2))
+                        (x for x in (row["formats"] if isinstance(row.get("formats"), list) else []) if isinstance(x, (list, tuple))
+                         and len(x) == 2))
 
 
 FILE_ONLY_LANG_RX = re.compile(r"language|dub|original|audio track", re.I)
@@ -2009,7 +2010,8 @@ FILE_ONLY_LQ_RX = re.compile(r"(?<![A-Za-z0-9])LQ(?![A-Za-z0-9])|low.quality", r
 def file_only_words(app, row):
     """the plain lines why-not and the page say about one flagged file, one point per line"""
     arr = {"radarr": "Radarr", "sonarr": "Sonarr"}.get(app, "Radarr/Sonarr")
-    names = " ".join(str(x[0]) for x in row.get("formats") or [] if isinstance(x, (list, tuple)) and x)
+    fmts = row.get("formats") if isinstance(row.get("formats"), list) else []
+    names = " ".join(str(x[0]) for x in fmts if isinstance(x, (list, tuple)) and x)
     out = [f"This file is scored down by {file_only_formats_words(row)}, which its release name doesn't show.",
            f"Its own release scores {row.get('gap')} higher, so it looks like an upgrade, but grabbing the same release "
            "again would carry the same penalty."]

@@ -3991,7 +3991,7 @@ def render_matrix(rep, libs=None, cfg=None):
 def render_coverage(rep, libs=None):
     """Apps → 4K and 1080p coverage: per 4K/1080p pair, the titles only one side has"""
     out = []
-    cov = [c for c in rep.get("coverage") or [] if isinstance(c, dict)]
+    cov = [c for c in _lst(rep.get("coverage")) if isinstance(c, dict)]
     # a pair with a library this check couldn't read has no counts of its own now: a gray line, not old numbers
     down = {str(n) for n in rep.get("unreachable") or [] if isinstance(n, str)}
     gone = [c for c in cov if str(c.get("uhd")) in down or str(c.get("hd")) in down]
@@ -4073,7 +4073,7 @@ def coverage_elsewhere_html(c, libs=None):
     """Apps → 4K and 1080p coverage: titles whose other copy is there under another entry (coverage()'s elsewhere):
     not counted as missing, listed with both entries and how they were matched. One of the two is probably the wrong
     movie or series in its arr"""
-    rows = [e for e in c.get("elsewhere_titles") or [] if isinstance(e, dict)]
+    rows = [e for e in _lst(c.get("elsewhere_titles")) if isinstance(e, dict)]
     if not rows:
         return ""
     n = max(_int(c.get("elsewhere")), len(rows))
@@ -5821,6 +5821,16 @@ def _num(x):
 def _num_txt(x):
     """a number from a report as short text (92.5, 80), '?' for anything else"""
     return f"{x:g}" if isinstance(x, (int, float)) and not isinstance(x, bool) else "?"
+
+
+def _lst(x):
+    """a report's list, or an empty one for any other value (a damaged or hand-edited file never takes a page down)"""
+    return x if isinstance(x, list) else []
+
+
+def _key(x):
+    """a report's value to look up in a dict or a set: itself, or None for one that can't be a key (a list, an object)"""
+    return x if isinstance(x, (str, int, float, tuple)) else None
 
 
 def _strs(x):

@@ -1653,7 +1653,7 @@ def prowlarr_nodef(health):
     nodef = set()
     for h in health or []:
         if isinstance(h, dict) and h.get("source") == "IndexerNoDefinitionCheck":
-            m = re.search(r":\s*(.+?)\.\s", (h.get("message") or "") + " ")
+            m = re.search(r":\s*(.+?)\.\s", str(h.get("message") or "") + " ")
             nodef |= {x.strip() for x in (m.group(1) if m else "").split(",") if x.strip()}
     return nodef
 

@@ -4595,7 +4595,7 @@ def monitor_low_row(lib, app, r):
                        "automatic search or RSS.")
         else:
             why.append("No grab in Radarr/Sonarr's history: imported or added by hand.")
-    also = [str(_int(x)) for x in r.get("also_on") or [] if _int(x) > 0]
+    also = [str(_int(x)) for x in _lst(r.get("also_on")) if _int(x) > 0]
     if r.get("series_on") is False and also:
         why.append(f"Monitoring the series also turns on season{'s' if len(also) > 1 else ''} {', '.join(also)} "
                    "(their own monitor flag is on).")
@@ -4673,7 +4673,7 @@ def effrefuse_row(lib, app, r, how):
     if r.get("file"):
         more = _int(r.get("files")) - 1
         why.append(f"File: {str(r['file'])[:200]}" + (f" (and {plural(more, 'more file')})" if more > 0 else ""))
-    seasons = [str(_int(x)) for x in r.get("seasons") or [] if _int(x) > 0]
+    seasons = [str(_int(x)) for x in _lst(r.get("seasons")) if _int(x) > 0]
     if seasons:
         why.append(f"Season{'s' if len(seasons) > 1 else ''} {', '.join(seasons[:12])}.")
     why.append(f"Profile: {str(r.get('profile') or '?')[:100]}. "

@@ -375,7 +375,7 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
     if key in ("IndexerStatusCheck", "IndexerLongTermStatusCheck"):
         return [dict(base, do="arr-retest", label="Retest indexers…")]
     if key == "indexer-blocklist":
-        ids = [x for x in ref.get("indexers") or [] if isinstance(x, int) and not isinstance(x, bool) and x > 0]
+        ids = [x for x in _lst(ref.get("indexers")) if isinstance(x, int) and not isinstance(x, bool) and x > 0]
         if ids:            # Prowlarr's own indexers too: it holds until the next sync, and the row and confirm say so
             return [dict(base, do="indexer-reject-blocklisted", target=",".join(str(x) for x in
                                                                                ids[:arrtool.FIX_TARGETS_MAX]),

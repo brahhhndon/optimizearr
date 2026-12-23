@@ -2722,7 +2722,7 @@ def hdr_fix_groups(hd):
         for r in (v.get("rows") or []) if isinstance(v, dict) and isinstance(v.get("rows"), list) else []:
             if not isinstance(r, dict) or r.get("sdr"):    # 1.1.3: an upscale or an SDR release, as it was picked
                 continue
-            k = (r.get("title"), r.get("season") if isinstance(r.get("season"), int) else None,
+            k = (_key(r.get("title")), r.get("season") if isinstance(r.get("season"), int) else None,
                  "; ".join(_strs(r.get("problems"))))
             seen.setdefault(k, []).append(r)
         ids = set()

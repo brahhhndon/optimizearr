@@ -873,6 +873,7 @@ def variant_unavailable(n, want, libs, ov):
     """why library n offers no Stage: <want> (Keep or Efficient) button, by what the library is -> (sentence, link,
     link words, a few words for a row), or None when it offers one. The variants are set in the config file only
     (features → variants): there is no tick box for them on the page, so no advice promises one."""
+    n = _key(n)
     if want in ((ov or {}).get(n) or ()):
         return None
     inst = (libs or {}).get(n)
@@ -2193,7 +2194,8 @@ def loop_score_sources(pick):
     if same is not None:
         # live review (library-5): the bold Before is the score the change is counted from (this tool's, today),
         # and Radarr/Sonarr's score from the time is the quiet note beside it, so Before, Now and the change add up
-        at = (f"Radarr/Sonarr scored it {old:,} at the time" if pick.get("by") == "arr" else f"{old:,} as recorded")
+        at = "" if not _is_int(old) else (f"Radarr/Sonarr scored it {old:,} at the time" if pick.get("by") == "arr" else
+                                          f"{old:,} as recorded")
         before = ["by this tool today"] + ([at] if _is_int(old) else [])
         return {"before": before, "now": now_, "base": same, "shown": same}
     return {"before": [who], "now": now_, "base": None, "shown": old}
@@ -2920,11 +2922,11 @@ def new_group_detail(d):
         return ""
     bits = []
     if _int(d.get("grabs")):
-        libs_ = [str(x) for x in d.get("instances") or [] if isinstance(x, str)]
+        libs_ = [str(x) for x in _lst(d.get("instances")) if isinstance(x, str)]
         bits.append(plural(_int(d["grabs"]), "grab") + (f" in {', '.join(libs_)}" if libs_ else ""))
     if d.get("example"):
         bits.append(f"e.g. {str(d['example'])[:160]}")
-    known = [known_ref_words(x) for x in d.get("known") or [] if isinstance(x, str)]
+    known = [known_ref_words(x) for x in _lst(d.get("known")) if isinstance(x, str)]
     if known:
         bits.append("listed by " + "; ".join(known[:3]))
     sug = suggestion_words(d.get("suggest"), d.get("suggest_from"), d.get("suggest_second"))
@@ -2935,7 +2937,7 @@ def new_group_detail(d):
 
 def suggestion_words(tier, source, second=None):
     """'suggested: x264 Tier 2 (TRaSH)' (and Dictionarry's second opinion), or '' without a known source"""
-    if tier not in arrtool.SUGGEST_LABELS or source not in ("TRaSH", "Dictionarry"):
+    if _key(tier) not in arrtool.SUGGEST_LABELS or source not in ("TRaSH", "Dictionarry"):
         return ""
     return (f"suggested: {arrtool.SUGGEST_LABELS[tier]} ({source})" +
             (f"; {second}" if isinstance(second, str) and second else ""))
