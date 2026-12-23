@@ -13,7 +13,7 @@
    "max_per_batch": 10,
    "allow_protected": false,
    "add_import_exclusion": false,
-   "_why": "enabled: shows the tick boxes and Delete ticked... under 'Past the grace period' (Settings can turn it on or off). max_per_batch: titles per confirm (at most 50). allow_protected: also offer titles on a protected library. add_import_exclusion: Radarr's addImportExclusion / Sonarr's addImportListExclusion on the delete, so a list doesn't add the title back."
+   "_why": "enabled: shows the tick boxes and Delete ticked... under 'Past the grace period' (Settings can turn it on or off). max_per_batch: titles per confirm (at most 50). allow_protected: has no effect (a Read only library can't be in Leaving Soon at all). add_import_exclusion: Radarr's addImportExclusion / Sonarr's addImportListExclusion on the delete, so a list doesn't add the title back."
   },
   "libraries": {
    "radarr": {

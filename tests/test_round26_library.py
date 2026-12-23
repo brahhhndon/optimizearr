@@ -312,8 +312,8 @@ class CheckLibrary(unittest.TestCase):
         self.assertFalse(S.rename_name_complete("Drive (2011) [x265]-1080p.mkv"))
 
     def test_delete_confirm_keeps_the_quality_whole(self):
-        with mock.patch.object(S, "COPIES_KEPT_FN", lambda *a: {"keeps": [("radarr-classics", "Bluray-1080p", 9.4e9)]}):
-            h = S.copies_kept_html({"instance": "radarr", "item": 1, "file": 2})
+        h = S.copies_kept_html({"instance": "radarr", "item": 1, "file": 2},
+                               live=[["radarr-classics", "Bluray-1080p", 9.4e9]])
         self.assertIn("<span class=nw>Bluray-1080p</span>", h)
 
     def test_copies_smaller_pill_is_blue_and_sizes_stay_whole(self):

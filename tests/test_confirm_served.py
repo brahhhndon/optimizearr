@@ -65,12 +65,12 @@ class Served(PR.Base):
     def test_a_replace_that_would_miss_an_episode_shows_no_confirm(self):
         self.svc.delete_file_preview = lambda f: {"recycle": "/bin", "refused": "Sonarr didn't say which episodes."}
         form = {"do": "delete-file", "instance": "radarr", "title": "Heat", "item": "7", "path": "/m/h.mkv", "file": "3"}
-        code, body, h = self.post(S.ACT_POST, dict(form, after="search"))
-        said = self.flash(h) if code == 303 else body.decode()
-        self.assertNotIn("name=confirmed", said)
-        self.assertIn("say which episodes", said)
-        self.assertIn("Nothing was deleted", said)
-        self.served(S.ACT_POST, dict(form, after="unmonitor"))        # it searches for nothing: not held back
+        for after in ("search", "unmonitor"):             # Delete this copy…: the only copy, or another library's file
+            code, body, h = self.post(S.ACT_POST, dict(form, after=after))
+            said = self.flash(h) if code == 303 else body.decode()
+            self.assertNotIn("name=confirmed", said)
+            self.assertIn("say which episodes", said)
+            self.assertIn("Nothing was deleted", said)
 
     def test_a_queue_button_takes_every_id_the_arrs_give(self):
         """A1: a queue id is any number under 2^31 (10 digits are normal)"""

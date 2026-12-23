@@ -208,6 +208,14 @@ class Move(unittest.TestCase):
         for p in subs + [self.stray]:
             self.assertTrue(os.path.isfile(p), p)
 
+    def test_the_kept_copys_subtitles_stay_with_it(self):
+        d = os.path.dirname(self.stray)
+        mine = touch(os.path.join(d, "Old.2001.en.srt"))
+        touch(os.path.join(d, "Old.2001.1080p.BluRay.x265-GRP.mkv"))
+        touch(os.path.join(d, "Old.2001.1080p.BluRay.x265-GRP.en.srt"))
+        touch(os.path.join(d, "Old.2001.1080p.BluRay.x265-GRP.srt"))
+        self.assertEqual(T.quarantine_sidecars(self.stray), [mine])
+
     def test_a_sidecar_an_arr_uses_stays(self):
         d = os.path.dirname(self.stray)
         sub = touch(os.path.join(d, "Old.2001.en.srt"))

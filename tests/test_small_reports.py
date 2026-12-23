@@ -50,6 +50,14 @@ class Pairs(unittest.TestCase):
         m.c["instances"]["sonarr"]["primary"] = True
         self.assertIn(("sonarr-4k", "sonarr"), T.uhd_pairs(m)[0])
 
+    def test_a_4k_library_is_known_by_its_name_or_pack(self):
+        m = type("M", (), {})()
+        m.c = {"instances": {"radarr": {"app": "radarr"}, "radarr4k": {"app": "radarr"},
+                             "films": {"app": "sonarr", "pack": "uhd"}}}
+        pairs, notes = T.uhd_pairs(m)
+        self.assertEqual(pairs, [("radarr4k", "radarr")])
+        self.assertEqual(notes, ["films: no 1080p sonarr library to compare it with"])
+
     def test_report(self):
         uhd = Cli({"/qualityprofile": [prof(1, 2160, 1080), prof(2, 1080)],
                    "/movie": [{"tmdbId": 1, "title": "Both", "qualityProfileId": 1},

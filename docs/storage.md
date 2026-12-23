@@ -54,7 +54,9 @@ already makes.
   twice at the same resolution (with the space the smaller copies take), and a shown pair says "HD + 4K: kept on
   purpose in both". A title in three libraries with two HD copies (or two 4K ones) is a real duplicate: it stays in
   the headline, and only the smaller copy of the same resolution counts. For a movie, **Delete this copy…** removes one copy
-  through its arr (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there. A series pair
+  through its arr (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there, after
+  reading that another library still has its own copy. One file that two libraries list is no second copy: the page
+  says so and has no button for it. A series pair
   has **Open the title** and **Open in Sonarr ↗** instead (the series page; **Open Sonarr ↗**, the library's own
   address, when an older storage report has no link to the series, and none when Apps doesn't know the address): a
   whole series is unmonitored and deleted in Sonarr. A series' Folder is the series folder, also when its season
@@ -75,7 +77,7 @@ already makes.
 
 The rest of the audit's findings land on **To fix → Storage ideas**: files stored twice, untracked files, recent
 quarantine moves (with Move back…), and, with Tautulli (or Jellyfin's or Emby's watch history) connected, big titles
-nobody has watched in two years (`watch-audit`), with about how many GB each would give back as Efficient.
+nobody has watched in two years (`watch-audit`; none when the watch history is younger than that), with about how many GB each would give back as Efficient.
 
 An untracked file is in a library folder, but in no Radarr or Sonarr. Each row says what the Storage check found:
 
@@ -154,6 +156,7 @@ scheduled. Move back… can't bring these back.
 `integrity-scan` (off by default; Run now works) runs `ffprobe` on library files, newest imports first,
 `integrity_scan.files_per_run` (200) a run, remembering each file it checked. Files that won't open, have no
 duration or report decode errors go to To fix → *Files that won't play*, with **Replace file…** (delete it through
-the arr, then search; the Recycle Bin is the undo). Details: [commands.md](commands.md#files-and-storage).
+the arr, then search; the Recycle Bin is the undo). A library that is down, or whose folder isn't mounted, keeps what
+earlier runs found. Details: [commands.md](commands.md#files-and-storage).
 
 What each write here does, its gate and its undo: [safety.md](safety.md) and [write-gates.md](write-gates.md#files-on-disk).

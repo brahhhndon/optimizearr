@@ -404,7 +404,7 @@ class Sync(Base):
     def test_due_warning_line(self):
         self.run_ls(apply=True)
         st = self.state()
-        st["instances"]["radarr"]["entries"]["tmdb:101"]["deadline"] = NOW + DAY
+        st["instances"]["radarr"]["entries"]["tmdb:101"].update(deadline=NOW + DAY, entered=NOW - 13 * DAY)
         I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
         rc, out = self.run_ls(apply=True)
         self.assertIn("LEAVING SOON DUE:", out)
@@ -420,7 +420,8 @@ class Unmonitor(Base):
         self.run_ls(apply=True)
         st = self.state()
         inst = st["instances"]["radarr"]
-        inst["entries"]["tmdb:101"]["deadline"] = deadline or NOW - DAY
+        end = deadline or NOW - DAY
+        inst["entries"]["tmdb:101"].update(deadline=end, entered=end - 14 * DAY)
         if synced is not None:
             inst["synced_at"] = synced
         I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
@@ -441,6 +442,18 @@ class Unmonitor(Base):
         self.assertEqual(T.count_ops(ops), 1)
         self.assertIn("UNMONITOR   Alpha", T.describe(ops))
         self.assertEqual(T.planned_write_paths(ops), {"/movie/editor"})
+
+    def test_a_longer_grace_period_counts_for_titles_already_in(self):
+        # it entered 20 days ago with 14 days of grace
+        self.due_state(deadline=NOW - 6 * DAY)
+        for days, n in ((14, 1), (60, 0), (5, 1)):               # a shorter one never brings the end forward
+            self.cfg["leaving_soon"]["grace_days"] = days
+            self.write_cfg()
+            m = self.model()
+            rows, _ = T.leaving_soon_unmonitor(m, "radarr", "radarr", self.live(), NOW)
+            self.assertEqual(len(rows), n, days)
+            end = T.read_ls_state(m)["instances"]["radarr"]["entries"]["tmdb:101"]["deadline"]
+            self.assertEqual(end, NOW - 20 * DAY + max(days, 14) * DAY)
 
     def test_stale_sync_offers_nothing(self):
         self.due_state(synced=NOW - 3 * DAY)

@@ -2720,8 +2720,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 elif do == "delete-file":
                     f.pop("blocklist", None)                 # only the confirm page's own tick box sets it
                     preview = svc.delete_file_preview(f)
-                    if isinstance(preview, dict) and preview.get("refused") and f.get("after") == "search":
-                        # the search after it could miss an episode in this file: arrtool refuses it, so no button
+                    if isinstance(preview, dict) and preview.get("refused"):
+                        # the search after it could miss an episode in this file, or it is another library's file or the
+                        # only copy: arrtool refuses it, so no button
                         raise ValueError(f"{str(preview['refused'])[:400]} Nothing was deleted.")
                 self._readable = True
                 act_text = with_playing_warning(act_confirm_text(

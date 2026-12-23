@@ -270,6 +270,144 @@ def _arr_file_path(it, f):
     return None
 
 
+# 1.1.4: before anything deletes a file or a title's folder, the other libraries are read now. Two libraries can list one
+# file or one folder (a 4K library on the same share), and a copy the storage report still names may be gone since.
+def others_now(model, n, app=None):
+    """every other configured library's titles, read now -> ({library: (client, app, titles)}, [the ones that couldn't be
+    read]). app: that app's libraries only"""
+    waits, model.probe_waits = getattr(model, "probe_waits", None), []          # a library that is down: said at once
+    try:
+        found = connect(model)
+    finally:
+        model.probe_waits = waits
+    unread = [x for x, c in (model.c.get("instances") or {}).items()
+              if x != n and x not in found and (app is None or (c or {}).get("app") == app)]
+    out = {}
+    for x, (cli, a, _v) in sorted(found.items()):
+        if x == n or app not in (None, a):
+            continue
+        try:
+            items = cli.get("/movie" if a == "radarr" else "/series")
+        except Exception:                        # noqa: BLE001  not read: the caller refuses and names it
+            items = None
+        if isinstance(items, list):
+            out[x] = (cli, a, [i for i in items if isinstance(i, dict)])
+        else:
+            unread.append(x)
+    return out, sorted(unread)
+
+
+def _both_paths(sc, p):
+    """an arr path as the arr writes it and, through storage.path_map, the real one on this machine (links followed)"""
+    p = os.path.normpath(str(p))
+    lp = _map_path(p, sc["path_map"]) if sc else None
+    return {p} | ({os.path.realpath(lp)} if lp else set())
+
+
+def _paths_meet(a, b):
+    """is a path of a the same as one of b, inside it or around it?"""
+    return any(_path_under(x, y) or _path_under(y, x) for x in a for y in b)
+
+
+def _title_files(cli, app, it):
+    """[(arr path, file record)] of one title, as its app lists them now"""
+    if app == "radarr":
+        fs = [it["movieFile"]] if isinstance(it.get("movieFile"), dict) else \
+            cli.get(f"/moviefile?movieId={int(it['id'])}") if it.get("hasFile") else []
+    else:
+        fs = cli.get(f"/episodefile?seriesId={int(it['id'])}")
+    return [(_arr_file_path(it, f), f) for f in fs or [] if isinstance(f, dict)]
+
+
+def same_file(sc, a, b):
+    """are two libraries' files, each (arr path, size), one file on the disk? "yes", "" (no) or "unsure". A hardlink is a
+    file of its own (deleting one name keeps the other), so one inode counts only when it has one name"""
+    (pa, sa), (pb, sb) = a, b
+    if not pa or not pb:
+        return "unsure"
+    if _both_paths(sc, pa) & _both_paths(sc, pb):
+        return "yes"
+    la, lb = (_map_path(str(x), sc["path_map"]) if sc else None for x in (pa, pb))
+    if la and lb:
+        try:
+            x, y = os.stat(la), os.stat(lb)
+        except OSError:
+            return ""
+        return "yes" if (x.st_dev, x.st_ino) == (y.st_dev, y.st_ino) and x.st_nlink == 1 else ""
+    return "unsure" if sa and sa == sb and os.path.basename(str(pa)) == os.path.basename(str(pb)) else ""
+
+
+def file_delete_check(model, cli, n, app, it, f, copy=False):
+    """what the app's other libraries say, read now, before one file of title it goes -> {"refused": why not ("" when it
+    may), "kept": [[library, quality, bytes]]}. Refused when another library lists this same file or can't be read; for
+    Delete this copy… (copy) also when no other library has a copy of all of it now"""
+    others, unread = others_now(model, n, app)
+    sc, key, ap = _storage_conf(model), WATCH_ID[app], _arr_file_path(it, f)
+    mine = _both_paths(sc, ap) if ap else set()
+    eps = {(e.get("seasonNumber"), e.get("episodeNumber")) for e in _file_episodes(cli, it.get("id"), f.get("id"))} \
+        if copy and app == "sonarr" else set()
+    shared, unsure, kept = [], [], []
+    for x, (c, _a, items) in others.items():
+        try:
+            for o in items:
+                twin = bool(it.get(key)) and o.get(key) == it[key]
+                if not twin and not (mine and o.get("path") and _paths_meet(mine, _both_paths(sc, o["path"]))):
+                    continue
+                fs = _title_files(c, app, o)
+                said = [same_file(sc, (ap, f.get("size")), (p, g.get("size"))) for p, g in fs]
+                (shared if "yes" in said else unsure if "unsure" in said else []).append(x)
+                own = {g.get("id"): g for (_p, g), s in zip(fs, said) if not s}
+                if not twin or not own or not copy:
+                    continue
+                if app == "sonarr":
+                    have = {(e.get("seasonNumber"), e.get("episodeNumber")) for e in c.get(f"/episode?seriesId={int(o['id'])}")
+                            or [] if isinstance(e, dict) and e.get("episodeFileId") in own}
+                    if not eps or not eps <= have:
+                        continue
+                big = max(own.values(), key=lambda g: g.get("size") or 0)
+                q = ((big.get("quality") or {}).get("quality") or {}) if isinstance(big.get("quality"), dict) else {}
+                kept.append([x, str(q.get("name") or "")[:60], sum(g.get("size") or 0 for g in own.values())])
+        except Exception:                        # noqa: BLE001  half read: not read
+            unread.append(x)
+    why = ""
+    if shared:
+        why = f"{', '.join(shared)} lists this same file, so deleting it here would delete that library's file too."
+    elif unread:
+        why = (f"{', '.join(sorted(set(unread)))} couldn't be read just now, and it may list this same file" +
+               (" or no longer have its copy." if copy else "."))
+    elif unsure:
+        why = (f"{', '.join(unsure)} has a file of the same name and size, and it can't be told from here whether it is this "
+               "same file: set the storage folders first (Settings, storage.path_map).")
+    elif copy and not kept:
+        why = "No other library has a copy of it now, so this may be your only copy."
+    return {"refused": why, "kept": kept}
+
+
+def folder_delete_refusal(model, path, others, unread):
+    """why a title's folder (or files in it) must not be deleted because of the other libraries (others_now), or "": one
+    has files of its own in it, inside it or around it, or couldn't be read"""
+    if unread:
+        return f"{', '.join(unread)} couldn't be read, and it may use the same folder"
+    sc = _storage_conf(model)
+    mine = _both_paths(sc, path)
+    lp = _map_path(str(path), sc["path_map"]) if sc else None
+    here = bool(lp) and os.path.isdir(lp)
+    for x, (cli, app, items) in others.items():
+        for o in items:
+            if not o.get("path") or not _paths_meet(mine, _both_paths(sc, o["path"])):
+                continue
+            try:
+                fs = [p for p, _f in _title_files(cli, app, o)]
+            except Exception:                    # noqa: BLE001
+                return f"{x} couldn't be read, and it may use the same folder"
+            # two apps can each call another folder "/movies": when this machine sees the folder and none of the other
+            # library's files are in it, it is another one
+            seen = [_map_path(str(p), sc["path_map"]) if p and here else None for p in fs]
+            if any(p is None or os.path.lexists(p) for p in seen):
+                return f"{x} keeps its files of {str(o.get('title') or '?')[:80]} in the same folder"
+    return ""
+
+
 STORAGE_ITEM_DROP = ("images", "alternateTitles", "overview", "ratings", "genres", "seasons", "movieFile",
                      "collection", "keywords", "certification", "remotePoster", "addOptions")
 STORAGE_FILE_DROP = ("customFormats", "languages", "qualityCutoffNotMet")
@@ -315,10 +453,37 @@ def storage_read(cli, app, chunk=200):
     return items, files, profs, roots, rb
 
 
-def storage_duplicates(per, model=None):
+def storage_shared(per, sc):
+    """1.1.4: the files two libraries list as one file on the disk (same_file) -> {(library, file id): [the other
+    libraries]}. Compared within one title id, or on one path"""
+    by, out = collections.defaultdict(list), collections.defaultdict(set)
+    for n, d in sorted(per.items()):
+        for it, f in d["files"]:
+            p = _arr_file_path(it, f) if isinstance(f, dict) else None
+            if p:
+                k = (it or {}).get(WATCH_ID.get(d["app"]))
+                row = (n, f, p)
+                for g in ({("id", d["app"], k, f.get("seasonNumber"))} if k else set()) | {("path", p)}:
+                    by[g].append(row)
+    for rows in by.values():
+        if len({r[0] for r in rows}) < 2:
+            continue
+        for i, (n, f, p) in enumerate(rows):
+            for m, g, q in rows[i + 1:]:
+                # one file has one size (two apps can each call another folder "/movies")
+                if m != n and f.get("size") == g.get("size") and \
+                        same_file(sc, (p, f.get("size")), (q, g.get("size"))) == "yes":
+                    out[(n, f.get("id"))].add(m)
+                    out[(m, g.get("id"))].add(n)
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def storage_duplicates(per, model=None, shared=None):
     """per: {instance: {"app", "items", "files"}} -> (duplicates, 4K copies). The same tmdbId (Radarr) or tvdbId
     (Sonarr) with files in two instances. Two non-4K (or two 4K) instances: a duplicate. A 4K instance (is_4k) next to a
-    non-4K one is expected: a 4K copy."""
+    non-4K one is expected: a 4K copy. shared (storage_shared): a copy with a file another library lists too says so
+    ("shared": those libraries), and a duplicate where nothing else is left is "one_file": no second copy at all"""
+    shared = shared or {}
     groups = collections.defaultdict(list)
     for n, d in sorted(per.items()):
         key = "tmdbId" if d["app"] == "radarr" else "tvdbId"
@@ -335,6 +500,9 @@ def storage_duplicates(per, model=None):
                                           "path": it.get("path"), "gb": round(size[it["id"]] / 1e9, 2),
                                           "item": it.get("id"),
                                           "file": fids[it["id"]][0] if len(fids[it["id"]]) == 1 else None})
+            both = sorted({x for i in fids[it["id"]] for x in shared.get((n, i)) or ()})
+            if both:
+                groups[(d["app"], k)][-1].update(shared=both, whole=all(shared.get((n, i)) for i in fids[it["id"]]))
     dups, copies = [], []
     for (app, k), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], str(kv[0][1]))):
         if len(rows) < 2:
@@ -344,7 +512,10 @@ def storage_duplicates(per, model=None):
         base = {"app": app, "id": k, "title": rows[0]["title"], "year": rows[0]["year"]}
         for side in (hd, uhd):
             if len(side) >= 2:
-                dups.append(dict(base, copies=side, gb=round(sum(r["gb"] for r in side), 2)))
+                one = all(r.get("whole") for r in side)
+                dups.append(dict(base, copies=side, gb=round(max(r["gb"] for r in side) if one else
+                                                             sum(r["gb"] for r in side), 2),
+                                 **({"one_file": True} if one else {})))
         if hd and uhd:
             copies.append(dict(base, copies=hd + uhd, gb_4k=round(sum(r["gb"] for r in uhd), 2)))
     return dups, copies
@@ -837,6 +1008,18 @@ def hardlink_reason(row, arr_path, imp, copy_on, lst=os.lstat):
     return "unknown", HARDLINK_WHY["unknown"]
 
 
+def import_of(recs, app, it, f):
+    """the import (history records, newest first) that brought this arr file in, whatever it is named now: by the
+    file's id, then by the name it was downloaded under, then (a movie: one file) by the movie. None: not found"""
+    first = os.path.basename(str(f.get("originalFilePath") or "")).lower()
+
+    def data(e):
+        return e.get("data") if isinstance(e.get("data"), dict) else {}
+    return next((e for e in recs if f.get("id") and str(data(e).get("fileId") or "") == str(f["id"])), None) or \
+        next((e for e in recs if first and os.path.basename(str(data(e).get("droppedPath") or "")).lower() == first), None) or \
+        next((e for e in recs if app == "radarr" and it.get("id") and e.get("movieId") == it["id"]), None)
+
+
 def hardlink_reasons(rows, per, clients, pm, lst=os.lstat):
     """add "why" and "why_code" to each not-linked row (in place). Reads each arr with rows once: its
     media-management setting and its last HARDLINK_HISTORY download imports. A read that fails leaves that clue out."""
@@ -845,14 +1028,15 @@ def hardlink_reasons(rows, per, clients, pm, lst=os.lstat):
         by_inst[r.get("instance")].append(r)
     for n, rs in by_inst.items():
         d = per.get(n) or {}
-        arr_of = {}
+        arr_of, file_of = {}, {}
         for it, f in d.get("files") or []:
             ap = _arr_file_path(it, f)
             lp = _map_path(ap, pm) if ap else None
             if lp:
                 arr_of[os.path.normpath(lp)] = ap
+                file_of[ap] = (it or {}, f)
         cli = ((clients or {}).get(n) or (None,))[0]
-        copy_on, imports = None, {}
+        copy_on, imports, recs = None, {}, []
         if cli is not None:
             try:
                 mm = cli.get("/config/mediamanagement") or {}
@@ -863,8 +1047,9 @@ def hardlink_reasons(rows, per, clients, pm, lst=os.lstat):
                 h = cli.get(f"/history?page=1&pageSize={HARDLINK_HISTORY}&sortKey=date&sortDirection=descending"
                             "&eventType=3") or {}
                 recs = h.get("records") if isinstance(h, dict) else h
-                for e in recs if isinstance(recs, list) else []:
-                    ip = ((e or {}).get("data") or {}).get("importedPath") if isinstance(e, dict) else None
+                recs = [e for e in recs if isinstance(e, dict)] if isinstance(recs, list) else []
+                for e in recs:
+                    ip = (e.get("data") or {}).get("importedPath")
                     if ip and ip not in imports:
                         imports[ip] = e
             except Exception:                    # noqa: BLE001
@@ -872,6 +1057,8 @@ def hardlink_reasons(rows, per, clients, pm, lst=os.lstat):
         for r in rs:
             ap = arr_of.get(os.path.normpath(r["path"]))
             imp = (imports or {}).get(ap) if ap else None
+            if imp is None and imports and ap:   # renamed since: the import has the name it had then
+                imp = import_of(recs, d.get("app"), *file_of[ap])
             code, why = hardlink_reason(r, ap, imp, copy_on, lst)
             if imports is None and code in ("no_history", "unknown"):
                 code, why = "unknown", "Radarr/Sonarr's import history couldn't be read: " + HARDLINK_WHY["unknown"]
@@ -1053,11 +1240,12 @@ def cmd_storage_audit(model, args):
             continue
         per[n] = {"app": app, "items": items, "files": files, "profiles": profs, "roots": roots,
                   "recycle_bin": rb, "error": None}
-    for n in getattr(model, "unreachable", None) or []:
+    for n in list(getattr(model, "unreachable", None) or []) + list(getattr(model, "unreachable_ro", None) or []):
         if n not in per and model.inst(n):
             per[n] = {"app": model.inst(n)["app"], "items": [], "files": [], "profiles": {}, "roots": [],
                       "recycle_bin": None, "error": "not reachable"}
-    dups, copies = storage_duplicates(per, model)
+    shared = storage_shared(per, conf)
+    dups, copies = storage_duplicates(per, model, shared)
     space = {n: storage_space(d["app"], d["files"], d["profiles"], d["items"]) for n, d in per.items()
              if not d["error"]}
     fs = {"ran": False, "skipped": None, "untracked": [], "not_linked": [], "recycle_bins": {}, "notes": [],
@@ -1094,6 +1282,8 @@ def cmd_storage_audit(model, args):
         for r in frows:                  # the 4K rule's fallback for a file whose resolution is unknown
             if k4.get(r.get("lib")):
                 r["lib_4k"] = True
+            if shared.get((r.get("lib"), r.get("file"))):
+                r["shared"] = shared[(r["lib"], r["file"])]
         write_storage_files(model, frows)
     except OSError as e:
         print(f"  note: {STORAGE_FILES} not written ({e.strerror or type(e).__name__})")
@@ -1108,7 +1298,8 @@ def cmd_storage_audit(model, args):
         print(f"\nDUPLICATES ({len(dups)}): the same title with files in two libraries")
         for d in dups[:40]:
             print(f"  {d['title']} ({d['year']}) [{d['app']} {d['id']}], {d['gb']:.1f} GB: " +
-                  "; ".join(f"{c['instance']} {c['gb']:.1f} GB {c['path']}" for c in d["copies"]))
+                  "; ".join(f"{c['instance']} {c['gb']:.1f} GB {c['path']}" for c in d["copies"]) +
+                  ("  (one file, listed by each of them: no second copy)" if d.get("one_file") else ""))
     if pairs:
         print(f"\n4K COPIES ({n4k}, expected): {sum(c['copies'][c['uhd']] for c in pairs) / 1e9:.1f} GB in the 4K "
               "copies")
@@ -1783,12 +1974,17 @@ def quarantine_sidecars(src):
         names = sorted(os.listdir(d))
     except OSError:
         return []
+    # another video here whose longer name starts with this one's: the subtitles named after it are its own
+    longer = [os.path.splitext(x)[0] for x in names if x.lower().endswith(STORAGE_VIDEO_EXT) and x.startswith(base + ".")
+              and x != me]
     out = []
     for nm in names:
         if nm == me or not nm.lower().endswith(QUARANTINE_SIDECAR_EXT):
             continue
         stem = os.path.splitext(nm)[0]
         if stem != base and not stem.startswith(base + "."):
+            continue
+        if any(len(b) > len(base) and (stem == b or stem.startswith(b + ".")) for b in longer):
             continue
         p = os.path.join(d, nm)
         if os.path.islink(p) or not os.path.isfile(p):
@@ -2128,7 +2324,7 @@ IMAGE_SUB_CODECS = ("hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub")
 # only these kinds are "fails to decode" (To fix, with Delete the file): a timeout or an ffprobe that could not open the
 # file says nothing certain about the file, so it shows as "couldn't check", is not cached, and is tried again next run
 INTEGRITY_FAIL_KINDS = ("zero_duration", "decode_errors")
-INTEGRITY_SAVE_EVERY = 20              # the cache is written every this many probes, so a killed run keeps its work
+INTEGRITY_SAVE_SECS = 60               # the cache is written this often while it probes, so a killed run keeps its work
 INTEGRITY_JOB_SHARE = 0.8              # a run stops by itself at this share of the service's job timeout
 INTEGRITY_CACHE = "integrity-scan-cache.json"
 
@@ -2288,7 +2484,7 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
                    clock=time.monotonic, followups=None, index=None):
     """per: {instance: {"app", "files": [(item, file)]}}. Probes at most files_per_run files not in the cache (keyed
     by local path; a changed size or mtime probes again). Only INTEGRITY_FAIL_KINDS are failures (cached); a timeout
-    or probe_failed is "unchecked" (not cached, tried again). save(cache): called every INTEGRITY_SAVE_EVERY probes;
+    or probe_failed is "unchecked" (not cached, tried again). save(cache): called every INTEGRITY_SAVE_SECS;
     deadline (clock() value): the run stops before it. -> (report, new cache)"""
     now_ts = now_ts or time.time()
     new_cache, todo, failures, notes, unchecked = {}, [], [], [], []
@@ -2297,6 +2493,7 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
     follow = dict(followups or {})            # {"inst|item|season": a failed file deleted since (Delete & search)}
     # coverage per library: its files this run could see, and how many of them have a cached result
     lib_cov = {n: {"files": 0, "checked": 0} for n in sorted(per)}
+    lost = collections.Counter()              # files the library lists that aren't on this disk now
     for n, d in sorted(per.items()):
         for it, f in d["files"]:
             ap = _arr_file_path(it, f)
@@ -2308,23 +2505,30 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
                 continue
             n_files += 1
             lib_cov[n]["files"] += 1
-            try:
-                st = os.stat(lp)
-            except OSError:
-                continue
-            key = f"{st.st_size}:{int(st.st_mtime)}"
             ref = {"instance": n, "item": (it or {}).get("id"), "file": f.get("id"), "app": d["app"],
                    "title": str((it or {}).get("title") or "?")[:200], "year": (it or {}).get("year"),
                    "season": f.get("seasonNumber"), "path": lp}
-            added = _iso_ts(f.get("dateAdded")) or st.st_mtime
             if index is not None:
-                index[lp] = _integrity_follow_key(ref)
+                index[lp] = (_integrity_follow_key(ref), _iso_ts(f.get("dateAdded")))
             c = cache.get(lp)
+            try:
+                st = os.stat(lp)
+            except OSError:
+                # the library still lists it: the folder may not be mounted, so what is known of it stays
+                lost[n] += 1
+                if isinstance(c, dict):
+                    new_cache[lp] = c
+                    lib_cov[n]["checked"] += 1
+                    if c.get("kind") in INTEGRITY_FAIL_KINDS and not c.get("ok"):
+                        failures.append(dict(ref, kind=c.get("kind"), error=c.get("error"), at=c.get("at")))
+                continue
+            key = f"{st.st_size}:{int(st.st_mtime)}"
+            added = _iso_ts(f.get("dateAdded")) or st.st_mtime
             redecode = bool(conf.get("decode_seconds") and conf.get("_ffmpeg") and isinstance(c, dict) and c.get("ok")
                             and (c.get("decoded") or 0) < conf["decode_seconds"])
             if isinstance(c, dict) and c.get("key") == key and not redecode and \
                     (c.get("ok") or c.get("kind") in INTEGRITY_FAIL_KINDS):
-                new_cache[lp] = c
+                new_cache[lp] = c if c.get("ok") else dict(c, ref=_integrity_ref(ref))
                 lib_cov[n]["checked"] += 1
                 if not c.get("ok"):
                     failures.append(dict(ref, kind=c.get("kind"), error=c.get("error"), at=c.get("at")))
@@ -2334,7 +2538,13 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
     # imports, then the rest of the library, newest first (a scan that never ends still checks what just arrived)
     todo.sort(key=lambda x: (0 if _integrity_follow_key(x[2]) in follow else 1, -x[3], x[0]))
     todo = [(lp, key, ref) for lp, key, ref, _ in todo]
+    for n, k in sorted(lost.items()):
+        if 2 * k > lib_cov[n]["files"]:
+            lib_cov[n]["unreadable"] = k
+            notes.append(f"{n}: folder not readable, {k} of its {lib_cov[n]['files']} files are not there on this "
+                         "machine. Is it mounted? What earlier runs found is kept")
     scanned, cached_new, stopped = 0, 0, False
+    saved = clock() if save is not None else 0
     every = conf.get("count_packets_every") or 0
     dsec = conf.get("decode_seconds") or 0
     fexe = conf.get("_ffmpeg") if dsec else None
@@ -2360,7 +2570,7 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
         if res["ok"] or res["kind"] in INTEGRITY_FAIL_KINDS:
             new_cache[lp] = dict(res, key=key, at=int(now_ts))
             if not res["ok"]:                  # who it belonged to, so its replacement can be followed
-                new_cache[lp]["ref"] = {k: ref.get(k) for k in ("instance", "item", "season", "title")}
+                new_cache[lp]["ref"] = _integrity_ref(ref)
             cached_new += 1
             if ref["instance"] in lib_cov:
                 lib_cov[ref["instance"]]["checked"] += 1
@@ -2368,8 +2578,9 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
                 failures.append(dict(ref, kind=res["kind"], error=res["error"], at=int(now_ts)))
         else:
             unchecked.append(dict(ref, kind=res["kind"], error=res["error"], at=int(now_ts)))
-        if save is not None and scanned % INTEGRITY_SAVE_EVERY == 0:
+        if save is not None and clock() - saved >= INTEGRITY_SAVE_SECS:
             save(new_cache)
+            saved = clock()
     # what the probes saw per track (report only): files whose only subtitles are images (PGS, VobSub: a player
     # must burn them in, often a transcode), and Dolby Vision profiles (5: no HDR10 base layer to fall back to)
     tsum = {"probed": 0, "image_subs_only": 0, "dv_profiles": {}, "dv_no_fallback": []}
@@ -2398,6 +2609,17 @@ INTEGRITY_FOLLOW_DAYS = 30            # a deleted bad file whose replacement nev
 INTEGRITY_FOLLOW_KEEP_DAYS = 14       # how long a follow-up's result stays in the report
 
 
+def _integrity_ref(ref):
+    """who a failing file belongs to, as the cache keeps it"""
+    return {k: ref.get(k) for k in ("instance", "app", "item", "file", "season", "title", "year")}
+
+
+def _name_episodes(path):
+    """the (season, episode) numbers a file name gives; empty when it gives none"""
+    m = re.search(r"(?i)(?<![a-z0-9])s(\d{1,4})((?:[ ._-]*e\d{1,4})+)", os.path.basename(str(path or "")))
+    return {(int(m.group(1)), int(e)) for e in re.findall(r"\d+", m.group(2))} if m else set()
+
+
 def _integrity_follow_key(ref):
     return f"{ref.get('instance')}|{ref.get('item')}|{ref.get('season') if ref.get('season') is not None else ''}"
 
@@ -2405,10 +2627,19 @@ def _integrity_follow_key(ref):
 def integrity_followups(old_cache, new_cache, keys, read, prev, now_ts, exists=os.path.exists):
     """follow the replacement of a file that failed to decode and has since left the library (Delete the file and
     search). keys: {local path: follow key} of every file the libraries list now; read: the libraries read this run;
-    prev: the last run's {key: entry}. -> (follow-ups still waiting, results to report this run).
+    prev: the last run's {key: entry}. keys' values: (follow key, when the library added the file). -> (follow-ups still waiting, results to report this run).
     A failed file in the old cache that is gone from disk and from the libraries starts a follow-up for its title (its
-    season for Sonarr); a file of that title probed since then resolves it: "ok" or "fails too". Libraries not read
-    this run keep their follow-ups as they are."""
+    season for Sonarr); a file added since the bad one was probed resolves it: "ok" or "fails too". For an episode it
+    must be the same one, when both names say which. Libraries not read this run keep their follow-ups as they are."""
+    def replaces(p, c, k, e):
+        key, added = keys.get(p) or (None, None)
+        if key != k or p == e.get("old_path") or not isinstance(c, dict):
+            return False
+        mine, old = _name_episodes(p), _name_episodes(e.get("old_path"))
+        if mine and old and not mine & old:
+            return False
+        since = int(e.get("since") or 0)
+        return added >= int(e.get("failed_at") or since) if added else int(c.get("at") or 0) >= since
     out = {k: v for k, v in (prev or {}).items() if isinstance(v, dict)}
     for path, c in (old_cache or {}).items():
         if not isinstance(c, dict) or c.get("ok") or not isinstance(c.get("ref"), dict) or path in keys:
@@ -2419,13 +2650,13 @@ def integrity_followups(old_cache, new_cache, keys, read, prev, now_ts, exists=o
         out.setdefault(_integrity_follow_key(ref), {
             "instance": ref.get("instance"), "item": ref.get("item"), "season": ref.get("season"),
             "title": str(ref.get("title") or "?")[:200], "old_path": path, "kind": c.get("kind"),
+            "failed_at": c.get("at"),
             "since": int(now_ts)})
     results = []
     for k, e in list(out.items()):
         if e.get("instance") not in read:
             continue
-        hits = [c for p, c in new_cache.items() if keys.get(p) == k and p != e.get("old_path") and isinstance(c, dict)
-                and int(c.get("at") or 0) >= int(e.get("since") or 0)]
+        hits = [c for p, c in new_cache.items() if replaces(p, c, k, e)]
         if hits:
             results.append(dict(e, result="ok" if all(h.get("ok") for h in hits) else "fails too", at=int(now_ts)))
             del out[k]
@@ -2442,20 +2673,25 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
     rp = state_path(model, "integrity-scan.json")
     exe = shutil.which("ffprobe")
     base = {"at": now().isoformat(timespec="seconds"), "ffprobe": bool(exe)}
+
+    def skip(why):
+        """nothing scanned: what earlier runs found stays in the report, each with its own date"""
+        old = read_json_quiet(rp)
+        write_json_atomic(rp, dict(dict({"failures": []}, **(old if isinstance(old, dict) else {})), skipped=why, **base))
     if not exe:
-        write_json_atomic(rp, dict(base, skipped="ffprobe not installed", failures=[]))
+        skip("ffprobe not installed")
         print("INTEGRITY SCAN: ffprobe not installed; nothing scanned (the container image has it; on another machine "
               "install ffmpeg)")
         return 0                                # not a failed run: a scheduled job just has nothing to do
     conf, sc = integrity_conf(model), _storage_conf(model)
     conf["_ffmpeg"] = shutil.which("ffmpeg") if conf.get("decode_seconds") else None
     if not sc:
-        write_json_atomic(rp, dict(base, skipped="no storage.path_map", failures=[]))
+        skip("no storage.path_map")
         print("INTEGRITY SCAN: needs storage.path_map (Radarr and Sonarr's paths as this machine sees them); nothing scanned")
         return 2
     par_why = storage_parity_running(model)
     if par_why:
-        write_json_atomic(rp, dict(base, skipped=par_why, failures=[]))
+        skip(par_why)
         print(f"INTEGRITY SCAN: {par_why}; nothing scanned (it would spin up every disk)")
         return 0
     clients = connect(model, args.only)
@@ -2467,18 +2703,21 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
             print(f"  note: {n} not read ({redact(str(e))[:80]})")
             continue
         per[n] = {"app": app, "files": files}
+    lidarr_down = False
     if conf.get("lidarr"):
         # Lidarr is never written to: these clients only GET, and a failure gets no Delete button (fix it in Lidarr)
         missed = []
         lid = connect_lidarr(model, args.only, missed=missed)
         if not lid and not missed and (model.c.get("connection") or {}).get("method") not in ("local", "ssh-discovery"):
             print("  note: integrity_scan.lidarr needs a local or ssh-discovery connection to find Lidarr")
+        lidarr_down = bool(missed)
         for n in missed:
             print(f"  note: Lidarr {n} not read; its files are not probed this run")
         for n, (cli, app, ver) in sorted(lid.items()):
             try:
                 per[n] = {"app": "lidarr", "files": lidarr_files(cli)}
             except Exception as e:                  # noqa: BLE001  one library not read: the others still run
+                lidarr_down = True
                 print(f"  note: {n} not read ({redact(str(e))[:80]})")
     cp = state_path(model, INTEGRITY_CACHE)
     cache = read_json_quiet(cp)
@@ -2487,13 +2726,14 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
     only = bool(getattr(args, "only", None))
     # a library not read this run (unreachable: connect() leaves it out, or its files couldn't be listed) keeps its
     # cached results too, so it isn't probed again from the start
-    partial = only or any(isinstance(ic, dict) and ic.get("app") in ("radarr", "sonarr") and nm not in per
+    partial = only or lidarr_down or any(isinstance(ic, dict) and ic.get("app") in ("radarr", "sonarr") and nm not in per
                           for nm, ic in (model.c.get("instances") or {}).items())
 
     def save(nc):
         nc = dict(nc)
         if partial:                            # a --only or partial run keeps the other libraries' cached results
-            nc.update({k: v for k, v in cache.items() if k not in nc})
+            nc.update({k: v for k, v in cache.items() if k not in nc and
+                       not (isinstance(v, dict) and (v.get("ref") or {}).get("instance") in per)})
         write_json_atomic(cp, nc)
     jt = ((((model.c.get("service") or {}).get("jobs") or {}).get("integrity-scan") or {}).get("timeout_min")
           if isinstance(model.c.get("service"), dict) else None)
@@ -2507,6 +2747,14 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
     rep, new_cache = integrity_scan(per, sc["path_map"], cache, exe, conf, run, forbid, save=save,
                                     deadline=time.monotonic() + minutes * 60, followups=waiting, index=index)
     save(new_cache)
+    # the bad files known of a library that wasn't read this time stay in the report, with the date they were found
+    known = set(model.c.get("instances") or {})
+    for lp, c in sorted(cache.items()) if partial else []:
+        ref = c.get("ref") if isinstance(c, dict) and not c.get("ok") else None
+        if isinstance(ref, dict) and ref.get("instance") not in per and \
+                (ref.get("instance") in known or conf.get("lidarr") and ref.get("app") == "lidarr"):
+            rep["failures"].append(dict(ref, path=lp, kind=c.get("kind"), error=c.get("error"), at=c.get("at"),
+                                        not_read=True))
     now_ts = time.time()
     waiting, done = integrity_followups(cache, new_cache, index, set(per), waiting, now_ts)
     recent = [r for r in (fol.get("results") or []) if isinstance(r, dict)
@@ -2520,8 +2768,12 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
         print(f"  REPLACEMENT {x['result'].upper()}  {x['instance']} {x['title']}"
               + (f" season {x['season']}" if x.get("season") is not None else "")
               + f" (the copy that failed was {x['old_path']})")
+    for x in rep["notes"]:
+        print(f"  note: {x}")
     for x in rep["failures"][:60]:
-        print(f"  FAILS  [{x['kind']}] {x['instance']} {x['title']}: {x['error'][:90]}\n         {x['path']}")
+        print(f"  FAILS  [{x['kind']}] {x['instance']} {x['title']}: {str(x.get('error') or '')[:90]}\n         {x['path']}"
+              + (f"\n         found {datetime.datetime.fromtimestamp(x['at']):%Y-%m-%d}; its library was not read this time"
+                 if x.get("not_read") and _plain_int(x.get("at")) else ""))
     ts = rep["tracks"]
     if ts["probed"]:
         print(f"  tracks: {ts['image_subs_only']} of {ts['probed']} probed file(s) have only image subtitles (PGS, "
@@ -2630,6 +2882,9 @@ def act_replace_corrupt(model, args, jpath, out):
     if _plain_int(f.get("size")) and f["size"] != st.st_size:
         die("Radarr/Sonarr lists another size for that file than the one on disk: refresh the title, then run "
             "integrity-scan again. Nothing was deleted")
+    why = file_delete_check(model, cli, n, app, dict(it, id=args.item), f)["refused"]
+    if why:
+        die(f"{why} Nothing was deleted")
     season = f.get("seasonNumber") if app == "sonarr" else None
     if app == "sonarr" and not _plain_int(season):
         die("that file has no season number in Radarr/Sonarr, so the search after it can't be one season: nothing was "
@@ -2791,7 +3046,7 @@ def _counts_as_play(h):
 
 def tautulli_watch_stats(conf, days, now_ts=None):
     """{watch key: {"last": epoch, "plays": n, "transcodes": n}} over the last `days`. Same hashed keys as
-    tautulli_history. A movie's plays are its finished viewings; a show's are the finished plays of its episodes
+    tautulli_history, and each movie or show once more under its Plex item (_plex_key). A movie's plays are its finished viewings; a show's are the finished plays of its episodes
     divided by the episodes played (about how many times the part that was watched was seen). transcodes: rows whose
     transcode_decision is "transcode" ("copy" and "direct play" are not)."""
     now_ts = now_ts or time.time()
@@ -2799,18 +3054,19 @@ def tautulli_watch_stats(conf, days, now_ts=None):
     # grouping=1: a viewing paused and resumed later is one row, not two plays
     for rows in _tautulli_rows(conf, days, now_ts, {"grouping": 1}):
         for h in rows:
-            k = _history_key(h)
-            if k is None:
-                continue
-            s = out.setdefault(k, {"last": 0, "plays": 0, "transcodes": 0})
-            s["last"] = max(s["last"], int(h.get("date") or h.get("stopped") or 0))
-            if str(h.get("transcode_decision") or "").strip().lower() == "transcode":
-                s["transcodes"] += 1
-            if _counts_as_play(h):
-                s["plays"] += 1
-                if h.get("media_type") == "episode":
-                    eps[k].add((h.get("parent_media_index"), h.get("media_index"))
-                               if h.get("media_index") not in (None, "") else ("rk", h.get("rating_key")))
+            rk = {"movie": "rating_key", "episode": "grandparent_rating_key"}.get(h.get("media_type"))
+            for k in (_history_key(h), _plex_key(h.get(rk)) if rk else None):
+                if k is None:
+                    continue
+                s = out.setdefault(k, {"last": 0, "plays": 0, "transcodes": 0})
+                s["last"] = max(s["last"], int(h.get("date") or h.get("stopped") or 0))
+                if str(h.get("transcode_decision") or "").strip().lower() == "transcode":
+                    s["transcodes"] += 1
+                if _counts_as_play(h):
+                    s["plays"] += 1
+                    if h.get("media_type") == "episode":
+                        eps[k].add((h.get("parent_media_index"), h.get("media_index"))
+                                   if h.get("media_index") not in (None, "") else ("rk", h.get("rating_key")))
     for k, e in eps.items():
         out[k]["plays"] = out[k]["plays"] // max(1, len(e))
     return out
@@ -2835,7 +3091,42 @@ def watch_stats(model, days, now_ts=None):
     return stats
 
 
-def _watch_lookup(stats, app, title, year):
+def watch_history_since(model, now_ts=None):
+    """when Tautulli's history starts (its oldest row; now, when it holds none), cached like its plays. "Not watched
+    in N days" is only true when the history is older than N days. None without Tautulli. Raises RuntimeError when it
+    can't be read"""
+    if not model.c.get("tautulli"):
+        return None
+    now_ts = now_ts or time.time()
+    p = state_path(model, "tautulli-history-start.json")
+    c = read_json_quiet(p)
+    if isinstance(c, dict) and _ts(c.get("since")) and isinstance(c.get("at"), (int, float)) and \
+            0 <= now_ts - c["at"] < WATCH_TTL:
+        return c["since"]
+    rows = next(iter(_tautulli_rows(model.c["tautulli"], None, now_ts, {"order_dir": "asc", "length": 1})), [])
+    ts = [t for h in rows if isinstance(h, dict) for t in [_ts(h.get("date")) or _ts(h.get("stopped"))] if t]
+    since = int(min(ts)) if ts else int(now_ts)
+    write_json_atomic(p, {"at": now_ts, "since": since})
+    return since
+
+
+def history_too_young(since, days, now_ts):
+    """"" when the watch history reaches back `days`, else a sentence: when it starts, and when it is long enough"""
+    if since is None or since <= now_ts - float(days) * 86400:
+        return ""
+    day = lambda ts: utc_from_ts(ts).strftime("%Y-%m-%d")                     # noqa: E731
+    return (f"Tautulli's watch history starts {day(since)}, so \"not watched in {float(days):g} days\" can't be said "
+            f"before {day(since + float(days) * 86400)}")
+
+
+def _watch_lookup(stats, app, title, year, rk=None):
+    """a title's watch stats by its name; rk (its Plex item, only where the stats are Tautulli's): the later play of
+    the two, since the arr's title and Plex's can differ"""
+    w, own = _watch_by_title(stats, app, title, year), stats.get(_plex_key(rk)) if rk else None
+    return max((x for x in (own, w) if x), key=lambda x: x.get("last") or 0, default=None)
+
+
+def _watch_by_title(stats, app, title, year):
     kind = "movie" if app == "radarr" else "show"
     w = stats.get(_watch_key(kind, title, year if kind == "movie" else None))
     if w is None and kind == "show" and _SHOW_YEAR.search(title or ""):     # Sonarr "Show (2018)", Plex "Show"
@@ -2892,14 +3183,42 @@ def keep_moot(cli, app, it, prof, files=None):
     return bool(sc and min(sc) >= until and _mr_meets(fs, ranks, cut))
 
 
-def watch_audit(model, clients, stats, now_ts=None):
+def efficient_moot(cli, app, it, profs, files=None):
+    """would Efficient replace nothing of this title (1.1.4)? Every regular file already scores Efficient's own
+    upgrade-until score or more, at its quality cutoff, in each Efficient profile of the library. Unsure: False"""
+    if app == "radarr":
+        try:
+            files = cli.get(f"/moviefile?movieId={it['id']}")
+        except Exception:                            # one read more, for the row only: unread, the row stays
+            return False
+    fs = [f for f in files or [] if isinstance(f, dict) and f.get("seasonNumber") != 0]
+    if not profs or not fs or any(not isinstance(f.get("customFormats"), list) for f in fs):
+        return False
+    for p in profs:
+        until, sc = p.get("cutoffFormatScore"), profile_format_scores(p)
+        ranks, cut = profile_quality_ranks(p)
+        if not _cf_int(until) or not _mr_meets(fs, ranks, cut) or \
+                min(sum(sc.get(c.get("name"), 0) for c in f["customFormats"] if isinstance(c, dict)) for f in fs) < until:
+            return False
+    return True
+
+
+def watch_audit(model, clients, stats, now_ts=None, since=None):
     """-> {"rows": [...], "skipped": [...]}: EFFICIENT, KEEP and TRANSCODED 4K suggestions. Reads only. Suggestions
-    are made for tiered libraries; a 4K library is only read, to suggest a 1080p copy in the tiered library."""
+    are made for tiered libraries; a 4K library is only read, to suggest a 1080p copy in the tiered library.
+    since: when the watch history starts (watch_history_since); nothing is called unwatched for longer than that."""
     now_ts = now_ts or time.time()
     wa = watch_audit_conf(model)
+    young = history_too_young(since, wa["unwatched_days"], now_ts)
     cut = now_ts - float(wa["unwatched_days"]) * 86400
     rules = [r for r in (wa.get("variant_rules") or []) if isinstance(r, dict) and r.get("stage") in VARIANT_RULE_STAGES]
     lists, skipped, profs = {}, [], {}
+    if young:
+        skipped.append(f"Efficient ideas: {young}")
+    for i, r in enumerate(rules):
+        why = history_too_young(since, (r.get("when") or {}).get("unwatched_days") or 0, now_ts)
+        if why:
+            skipped.append(f"{r.get('name') or f'rule {i + 1}'}: {why}")
     for n, (cli, app, ver) in sorted(clients.items()):
         cfg = model.inst(n) or {}
         is4k = is_4k(n, model)
@@ -2933,6 +3252,7 @@ def watch_audit(model, clients, stats, now_ts=None):
         vars_on = set((cfg.get("features") or {}).get("variants") or [])
         unread = 0
         small = small_file_profiles(model, n, profs[n].values())
+        effs = [p for p in profs[n].values() if variant_of(p.get("name")) == "Efficient"]
         small_styles = {"Efficient"} | {k for k, v in styles_of(cfg).items() if style_from(v) == "Efficient"}
         for it in items:
             fs = None
@@ -2962,11 +3282,11 @@ def watch_audit(model, clients, stats, now_ts=None):
             added = _iso_ts(it.get("added"))
             # unwatched for the whole window, and in the library that long: a title added last week isn't
             # "not watched in 730 days"
-            if variant in (None, "Lossless") and listed not in ("Keep", "Efficient") and \
+            if not young and variant in (None, "Lossless") and listed not in ("Keep", "Efficient") and \
                     (not w or (w.get("last") or 0) < cut) and (added is None or added < cut) and hrs and \
                     gbh > wa["min_gbh"]:
                 reclaim = gb - hrs * wa["efficient_gbh"]
-                if reclaim > 0:
+                if reclaim > 0 and not efficient_moot(cli, app, it, effs, fs):
                     row("efficient", n, app, it, profile, w, gb, reclaim, gbh=round(gbh, 2), variant="Efficient",
                         stageable="Efficient" in vars_on)
             # 1.1.3: never against a small-files choice (Efficient, or a style built from it), nor where nothing
@@ -2983,7 +3303,9 @@ def watch_audit(model, clients, stats, now_ts=None):
                 # already there, or (for Efficient) kept by the owner: a Keep title is never suggested as Efficient
                 if variant == target or listed == target or (target == "Efficient" and "Keep" in (variant, listed)):
                     continue
-                if variant_rule_match(rule, w, gb, gbh, added, now_ts):
+                if variant_rule_match(rule, w, gb, gbh, added, now_ts) and \
+                        not history_too_young(since, rule["when"].get("unwatched_days") or 0, now_ts) and \
+                        not (target == "Efficient" and efficient_moot(cli, app, it, effs, fs)):
                     reclaim = max(0.0, gb - hrs * wa["efficient_gbh"]) if target == "Efficient" and hrs else 0
                     row("rule", n, app, it, profile, w, gb, reclaim, gbh=round(gbh, 2), variant=target,
                         stageable=target in vars_on, rule=rule.get("name") or f"rule {ri + 1}", rule_index=ri)
@@ -3041,10 +3363,16 @@ def cmd_watch_audit(model, args):
     except RuntimeError as e:
         print(f"STOP: {e}")
         return 2
+    try:
+        since = watch_history_since(model, now_ts)
+    except RuntimeError as e:                        # not known how far back it goes: nothing is called unwatched
+        since = now_ts
+        if not unread:
+            unread.append(("Tautulli's oldest play", str(e)))
     for src, why in unread:
         print(f"  NOT READ: {src}: {redact(why)} (its plays are left out of this audit)")
     clients = connect(model, args.only)
-    rep = watch_audit(model, clients, stats, now_ts)
+    rep = watch_audit(model, clients, stats, now_ts, since)
     rows = rep["rows"]
     eff = [r for r in rows if r["kind"] == "efficient"]
     keep = [r for r in rows if r["kind"] == "keep"]

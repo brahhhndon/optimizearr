@@ -2012,7 +2012,7 @@ TAUTULLI_KEYS = {"url", "api_key_env", "days", "recent_days", "timeout"}
 WATCH_TTL = 6 * 3600
 
 
-WATCH_KEY_VERSION = 2     # bumped when _watch_key changes: older caches are read again from Tautulli
+WATCH_KEY_VERSION = 3     # bumped when the cached keys change (3: a Plex item's own key too): older caches are read again from Tautulli
 _SHOW_YEAR = re.compile(r"\s*\(\d{4}\)\s*$")     # the year Sonarr adds to a series title that Plex may not have
 
 
@@ -2026,18 +2026,18 @@ def _watch_key(kind, title, year=None):
 
 
 def _tautulli_rows(conf, days, now_ts, extra=None):
-    """yields get_history pages (lists of rows) from the last `days`. The key comes only from the environment, is
+    """yields get_history pages (lists of rows) from the last `days` (None: all of it). The key comes only from the environment, is
     added to the redaction list and is never in an error message."""
     key = os.environ.get(conf["api_key_env"]) or ""
     if not key:
         raise RuntimeError(f"environment variable {conf['api_key_env']} (the Tautulli API key) is not set")
     add_secret(key)
-    after = utc_from_ts(now_ts - float(days) * 86400).strftime("%Y-%m-%d")
+    after = {} if days is None else {"after": utc_from_ts(now_ts - float(days) * 86400).strftime("%Y-%m-%d")}
     start = 0
     while True:
         # Tautulli takes its key only as a query parameter; this request goes to your own server and is never logged
         q = urllib.parse.urlencode(dict({"apikey": key, "cmd": "get_history", "length": 1000, "start": start,
-                                         "after": after, "order_column": "date", "order_dir": "desc"}, **(extra or {})))
+                                         "order_column": "date", "order_dir": "desc"}, **after, **(extra or {})))
         try:
             # the key is in the query: a redirect to another host, or https -> http, is refused
             with _SIDE_OPENER.open(conf["url"].rstrip("/") + "/api/v2?" + q, timeout=conf.get("timeout") or 60) as r:
@@ -2066,6 +2066,11 @@ def _history_key(h):
     if h.get("media_type") == "episode":
         return _watch_key("show", h.get("grandparent_title"))
     return None
+
+
+def _plex_key(rk):
+    """the hashed watch key of a Plex item by its own id (rating key): Sonarr's title and Plex's can differ"""
+    return hashlib.sha1(f"plex|{rk}".encode()).hexdigest()[:16] if rk not in (None, "") else None
 
 
 def tautulli_history(conf, now_ts=None):

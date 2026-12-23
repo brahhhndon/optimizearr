@@ -76,18 +76,24 @@ A title is picked when **a rule matches**:
   longer ago than this. On Jellyfin or Emby a title someone started and nobody finished counts as played, so it isn't
   "never played" and `exclude_played_within_days` protects it, but not as watched, so this rule leaves it alone, or
 - `never_played_added_more_than_days`: no play in the watch history read (the longest rule window, at least
-  `tautulli.days`), and it has been in the library longer than this, or
-- `tag_schedules` (below): it carries an arr tag with its own schedule and has been in the library longer than it,
+  `tautulli.days`), and its files have been there longer than this, or
+- `tag_schedules` (below): it carries an arr tag with its own schedule and its files have been there longer than it,
 
 and **no exclusion holds**:
 
 - it is in Keep this copy (the overlay's `Keep` variant list, or a Keep profile)
 - the library is Read only (`mode: protect`): such a library can't be listed at all
 - it is not monitored, or has no file, or isn't in the media server's library
-- it was added less than `min_age_days` ago
+- it was added, or its first file came, less than `min_age_days` ago
 - it was played in the last `exclude_played_within_days`
 - it was requested in Seerr in the last `not_requested_within_days`, or by anyone in `keep_requested_by` (Seerr
   display name, user name, Plex user name or email; any time)
+
+"There longer than" counts from the day the files first came, never before the title was added: a movie can wait on the
+list for a year before it downloads. An upgrade doesn't start the days again (the arr's history says when the first copy
+came), a file deleted and downloaded again does. With Tautulli, nothing on a Plex library is called never played while
+Tautulli's history is younger than the rule. Plays are matched by title and by the Plex item itself, so a show the arr
+and Plex name differently still counts as watched.
 
 At most `max_per_run` titles enter per run (20 when a library doesn't set it), oldest activity first (or `order_by`, below); the rest wait
 for the next run, and the page and report give only their number. A source a rule
@@ -108,7 +114,8 @@ python3 arrtool.py apply <plan file>
 or gone since). It only ever takes out titles it put in: one you added by hand stays. A title you take out of the
 collection in Plex, Jellyfin or Emby is held out for 30 days or until that library's rules change; so is one an undo took out.
 `<state_dir>/leaving-soon-state.json` records when each title entered (merged per instance, so `--only` touches only
-its own libraries); the grace deadline is that date plus `grace_days`. If that file can't be read, every Leaving Soon
+its own libraries); the grace deadline is that date plus `grace_days`. A longer `grace_days` counts for the titles
+already in it; a shorter one only for titles that enter later. If that file can't be read, every Leaving Soon
 run (and Keep, and plan's unmonitor step) stops until it is restored or moved aside: it is never taken as empty, which
 would drop your Keep holds. A collection must be a regular one: a smart
 collection by the same name is refused.
@@ -141,8 +148,9 @@ can't be undone".
 
 Each title is checked when the confirm page is built and again in arrtool right before its delete (the record read
 again, its tags read again): still a candidate by the rules, past its grace period, not played since it entered, not
-in Keep or tagged with a keep tag, not held, not one you added, and not on a Read only library unless
-`allow_protected` is true. A title that fails is skipped with the reason; the others go on.
+in Keep or tagged with a keep tag, not held, not one you added, and its folder used by no other library (every other
+Radarr or Sonarr is read; one that doesn't answer stops the title). A title that fails is skipped with the reason; the
+others go on.
 
 | Library | Call |
 |---|---|
@@ -170,7 +178,7 @@ Optimizearr does not rely on it:
 |---|---|---|
 | `enabled` | `false` | shows the tick boxes and the button |
 | `max_per_batch` | `10` | titles per confirm; never over 50 |
-| `allow_protected` | `false` | also titles on a Read only library |
+| `allow_protected` | `false` | has no effect: a Read only library can't be in Leaving Soon at all |
 | `add_import_exclusion` | `false` | the arr's import (list) exclusion on the delete |
 
 Each delete is journaled before it is sent and again with its outcome in `journals/actions-*.jsonl` (title, ids, path,
@@ -179,7 +187,8 @@ arr's Recycle Bin. The arr client allows only these exact paths, and only the on
 
 **Clear in Seerr.** The confirm page has "also clear its request in Seerr" (on when a `seerr` block is set): each of the
 title's requests (`DELETE /api/v1/request/<id>`), then its media entry (`DELETE /api/v1/media/<id>`, Seerr's Clear
-Data), so it can be requested again. A season delete keeps the request. A title Leaving Soon only unmonitored has
+Data), so it can be requested again. While another library still has the title with a file, only the requests of this
+library's kind go (4K or not) and the media entry stays: Seerr has one entry for both. A season delete keeps the request. A title Leaving Soon only unmonitored has
 **Clear in Seerr…** (one title, its own confirm page, no arr call).
 
 ## More rules

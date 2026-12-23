@@ -25,6 +25,74 @@ class Judge(F.LsBase):
                           extra)
 
 
+def iso_at(days):
+    return F.iso(NOW - days * DAY)
+
+
+def came(kind, days, item, reason=None, **kw):
+    """one row of the arr's history"""
+    return dict({"eventType": kind, "date": iso_at(days), "data": {"reason": reason} if reason else {}}, **item, **kw)
+
+
+class FileCame(Judge):
+    """"never played, added N days ago" and the tag schedules count from the first file, not from the day the title
+    was added: it can wait for years. An upgrade doesn't start the days again"""
+    PLEX = {"tmdb:101": plex_row("11"), "tvdb:501": plex_row("51")}
+
+    def ask(self, app, it, lib=None):
+        cli = F.FakeClient(self.radarr if app == "radarr" else self.sonarr, app)
+        extra = {"file_came": T.ls_file_came(cli, app), "tag_names": {1: "kids"}}
+        return self.judge(app, it, self.PLEX, lib=lib, extra=extra)
+
+    def test_movie(self):
+        it = dict(F.movie(1, "Alpha", 101), added=iso_at(900), movieFile={"id": 5, "dateAdded": iso_at(1)})
+        self.radarr.history = [came("grabbed", 1, {"movieId": 1}), came("downloadFolderImported", 1, {"movieId": 1})]
+        for lib in ({"never_played_added_more_than_days": 400}, {"tag_schedules": {"kids": 30}}):
+            res = self.ask("radarr", dict(it, tags=[1]), lib)
+            self.assertFalse(res[0], res)
+            self.assertIn("its file came 1 d ago", res[1])
+        # an upgrade yesterday of a copy that came 800 days ago
+        self.radarr.history = [came("downloadFolderImported", 800, {"movieId": 1}),
+                               came("movieFileDeleted", 1, {"movieId": 1}, "Upgrade"),
+                               came("downloadFolderImported", 1, {"movieId": 1})]
+        res = self.ask("radarr", it)
+        self.assertTrue(res[0], res)
+        self.assertIn("added 800 d ago", res[1])
+        # deleted by hand and downloaded again: it was gone in between
+        self.radarr.history[1]["data"]["reason"] = "Manual"
+        self.assertFalse(self.ask("radarr", it)[0])
+
+    def test_min_age_days_and_an_unread_history(self):
+        it = dict(F.movie(1, "Alpha", 101), movieFile={"id": 5, "dateAdded": iso_at(5)})
+        plex = {"tmdb:101": plex_row("11", last=NOW - 800 * DAY)}
+        cli = F.FakeClient(self.radarr, "radarr")
+        lib = {"watched_more_than_days": 365, "min_age_days": 30}
+        self.radarr.history = [came("downloadFolderImported", 5, {"movieId": 1})]
+        res = self.judge("radarr", it, plex, lib=lib, extra={"file_came": T.ls_file_came(cli, "radarr")})
+        self.assertEqual(res[:2], (False, "its file came 5 d ago (min_age_days 30)"))
+
+        def down(*a):
+            raise RuntimeError("HTTP 500")
+        cli._send = down
+        res = self.judge("radarr", it, plex, lib=lib, extra={"file_came": T.ls_file_came(cli, "radarr")})
+        self.assertFalse(res[0])
+        self.assertIn("could not be read", res[1])
+
+    def test_series_each_episode_on_its_own(self):
+        it = F.series(1, "Show One", 501, {1: (2, True)})
+        self.sonarr.files = [{"id": 70, "seriesId": 1, "seasonNumber": 1, "dateAdded": iso_at(700)},
+                             {"id": 71, "seriesId": 1, "seasonNumber": 1, "dateAdded": iso_at(2)}]
+        self.sonarr.episodes = [{"id": 900 + k, "seriesId": 1, "seasonNumber": 1, "episodeFileId": 70 + k}
+                                for k in (0, 1)]
+        up = [came("downloadFolderImported", 650, {"seriesId": 1}, episodeId=901),
+              came("episodeFileDeleted", 2, {"seriesId": 1}, "Upgrade", episodeId=901),
+              came("downloadFolderImported", 2, {"seriesId": 1}, episodeId=901)]
+        self.sonarr.history = up
+        self.assertIn("added 650 d ago", self.ask("sonarr", it)[1])
+        self.sonarr.history = up[2:]                              # a new episode came two days ago
+        self.assertFalse(self.ask("sonarr", it)[0])
+
+
 class DiskTiers(Judge):
     TIERS = [[5, 15], [10, 30], [20, 60]]
 

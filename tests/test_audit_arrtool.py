@@ -105,6 +105,38 @@ class UndoClearedGroup(RV.Base):
         self.assertEqual(next(f for f in self.sonarr.files if f["id"] == 21)["releaseGroup"], "Stabilized")
 
 
+class CutOffJournal(RV.Base):
+    """a journal a crash cut off in its last line is still undone, by every undo; damage elsewhere stops it plainly"""
+
+    def journal(self):
+        path = os.path.join(self.model.state_dir, "journals", "labels-20261206-120000.jsonl")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        j = T.Journal(path)
+        j.write("sonarr", "PUT", "/episodefile/21", {"releaseGroup": ""}, old={"releaseGroup": "Stabilized"}, phase="ok")
+        j.write("sonarr", "PUT", "/episodefile/22", {"releaseGroup": ""}, old={"releaseGroup": "X"}, phase="attempt")
+        return path
+
+    def test_the_last_line_is_left_out_and_said(self):
+        path = self.journal()
+        with open(path, "a") as fh:
+            fh.write('{"at": "2026-12-06T12:00:01", "instance": "son')
+        next(f for f in self.sonarr.files if f["id"] == 21)["releaseGroup"] = None
+        rc, out = self.run_cmd(T.cmd_undo_labels, journal=path, apply=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(next(f for f in self.sonarr.files if f["id"] == 21)["releaseGroup"], "Stabilized")
+        self.assertIn("last line (line 3) is cut off", out)
+        self.assertIn("may have been applied: sonarr PUT /episodefile/22", out)
+
+    def test_a_damaged_line_in_the_middle_stops_it(self):
+        path = self.journal()
+        with open(path) as fh:
+            lines = fh.read().splitlines()
+        with open(path, "w") as fh:
+            fh.write("\n".join([lines[0], lines[1][:20], lines[0]]) + "\n")
+        with self.assertRaisesRegex(T.Abort, "line 2 is damaged, so nothing was undone"):
+            T.undo_journal(path)
+
+
 # 5 -------------------------------------------------------------- overlay-pin
 class OverlayPinFixes(RV.Base):
     def test_same_title_remakes_and_radarr_entries(self):

@@ -335,6 +335,34 @@ class Page(SC.Page):
         page = self.get("/storage?view=hogs&sort=title&dir=asc")
         self.assertLess(page.index(">Big (2020)<"), page.index(">Small (2020)<"))
 
+    def test_one_file_two_libraries_list_has_no_delete_button(self):
+        self.start()
+        self.svc.cfg["instances"] = {"kr": {"app": "radarr", "mode": "tiered"}, "b": {"app": "radarr", "mode": "tiered"}}
+        self.files([row("kr", "radarr", 1, 11, "Film", 9e9, tmdb=77, shared=["b"]),
+                    row("b", "radarr", 5, 51, "Film", 9e9, tmdb=77, shared=["kr"])])
+        page = self.get("/storage?view=copies", self.set_password())
+        self.assertNotIn("value='delete-file'", page)
+        self.assertIn("one file listed by two libraries", page)
+        dup = {"app": "radarr", "id": 77, "title": "Film", "year": 2020, "gb": 9, "one_file": True, "copies": [
+            {"instance": "kr", "item": 1, "file": 11, "gb": 9, "path": "/m/Film", "shared": ["b"]},
+            {"instance": "b", "item": 5, "file": 51, "gb": 9, "path": "/m/Film", "shared": ["kr"]}]}
+        with mock.patch.object(self.svc, "report", lambda k: {"at": "2026-01-01T00:00:00", "duplicates": [dup]}
+                               if k == "storage" else None):
+            items = []
+            self.svc._storage_fix_items(lambda *a, **k: items.append((a, k)) or {"id": a[2]})
+        self.assertEqual([k.get("acts") for a, k in items], [[]])
+
+    def test_a_deleted_copy_takes_its_pair_off_the_page_at_once(self):
+        self.start()
+        self.svc.cfg["instances"] = {"kr": {"app": "radarr", "mode": "tiered"}, "b": {"app": "radarr", "mode": "tiered"}}
+        self.files([row("kr", "radarr", 1, 11, "Film", 9e9, tmdb=77), row("b", "radarr", 5, 51, "Film", 8e9, tmdb=77)])
+        ck = self.set_password()
+        self.assertIn("value='delete-file'", self.get("/storage?view=copies", ck))
+        self.svc.recent_fixes = [{"job": "audit", "do": "delete-file", "scope": "kr", "item": "1",
+                                  "at": "2999-01-01T00:00:00+00:00"}]
+        self.assertEqual(len(self.svc.storage_page("copies")["files"]["files"]), 1)
+        self.assertNotIn("value='delete-file'", self.get("/storage?view=copies", ck))
+
     def test_copies_side_by_side_with_the_existing_delete(self):
         self.start()
         self.svc.cfg["instances"] = {"kr": {"app": "radarr", "mode": "tiered"}, "kr4k": {"app": "radarr", "mode": "protect"}}

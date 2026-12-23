@@ -104,6 +104,33 @@ class Scan(SA.StorageBase):
         self.assertEqual(rep["scanned"], 2)
         self.assertIn(fp, self.calls()[-2:])
 
+    def test_known_bad_files_stay_in_the_report_when_a_run_reads_less(self):
+        self.install()
+        bad = {(x["title"], x["at"]) for x in self.scan()[2]["failures"]}
+        self.assertEqual(len(bad), 1)
+        # its library is down; then a run for the other library only; then a parity check
+        real = T.storage_read
+
+        def down(cli, app):
+            if app == "radarr":
+                raise RuntimeError("down")
+            return real(cli, app)
+        T.storage_read = down
+        self.addCleanup(setattr, T, "storage_read", real)
+        rc, out, rep = self.scan()
+        self.assertEqual({(x["title"], x["at"]) for x in rep["failures"]}, bad)
+        self.assertTrue(rep["failures"][0]["file"] and rep["failures"][0]["app"] == "radarr")
+        self.assertIn("its library was not read this time", out)
+        T.storage_read = real
+        rc, out = self.run_cmd(T.cmd_integrity_scan, only=["sonarr"])
+        with open(os.path.join(self.model.state_dir, "integrity-scan.json")) as fh:
+            self.assertEqual({(x["title"], x["at"]) for x in json.load(fh)["failures"]}, bad)
+        was, T.storage_parity_running = T.storage_parity_running, lambda m: "a parity check is running"
+        self.addCleanup(setattr, T, "storage_parity_running", was)
+        rc, out, rep = self.scan()
+        self.assertEqual({(x["title"], x["at"]) for x in rep["failures"]}, bad)
+        self.assertEqual(rep["skipped"], "a parity check is running")
+
     def test_files_per_run(self):
         self.install()
         self.model.c["integrity_scan"] = {"files_per_run": 2}
@@ -123,6 +150,15 @@ class Scan(SA.StorageBase):
         self.assertEqual(rc, 2)
         self.assertEqual(rep["skipped"], "no storage.path_map")
         self.assertEqual(self.calls(), [])
+
+
+class Page(unittest.TestCase):
+    def test_a_folder_that_was_not_there_is_said(self):
+        rep = {"at": "2026-12-08T05:40:00", "files": 9, "failures": [], "per_library": {
+            "radarr": {"files": 9, "checked": 4, "unreadable": 9}, "sonarr": {"files": 3, "checked": 3}}}
+        html = S._storage_integrity({"integrity": rep}, {})
+        self.assertIn("radarr (9 of 9 files not there)", html)
+        self.assertNotIn("sonarr (", html)
 
 
 class Probe(unittest.TestCase):
