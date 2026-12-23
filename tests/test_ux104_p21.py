@@ -252,6 +252,31 @@ class Copies(unittest.TestCase):
         self.assertIn("/<wbr>tv/<wbr>sonarr/<wbr>Lantern Bay (2014)</span>", h)
         self.assertNotIn("Lantern Bay Season 1</span>", h)
 
+    def split(self, a, b):
+        """(the Copies page, sonarr-b's pill) for a show with seasons a in sonarr and seasons b in sonarr-b"""
+        rows = [{"lib": n, "app": "sonarr", "tvdb": 777, "item": i, "file": 1000 * i + 100 * s + e, "size": gb * 1e9,
+                 "title": "Quarry Lane", "year": 2015, "season": s, "res": "1920x1080", "quality": "WEBDL-1080p",
+                 "path": f"/tv/{n}/Quarry Lane/Season {s}/Quarry Lane - S{s:02d}E{e:02d}.mkv"}
+                for n, i, ss, gb in (("sonarr", 1, a, 10), ("sonarr-b", 2, b, 4)) for s in ss for e in (1, 2)]
+        libs = {n: {"app": "sonarr", "mode": "tiered"} for n in ("sonarr", "sonarr-b")}
+        return S._storage_copies({"files": {"files": rows, "at": "x"}, "libs": libs, "arrs": {}}, {})
+
+    def test_a_show_split_between_libraries_is_not_kept_twice(self):
+        h = self.split((1, 2, 3), (4, 5))
+        self.assertIn("No title is kept twice", h)
+        self.assertIn("1 series is split between libraries", h)
+        self.assertIn(S.COPIES_SPLIT_WORDS, h)
+        self.assertNotIn("would free", h)
+        self.assertNotIn("p-note'>smaller", h)
+
+    def test_only_shared_episodes_count_and_the_rest_is_named(self):
+        h = self.split((1, 2, 3), (3, 4))
+        self.assertIn("<b>1 title kept twice at the same resolution</b>.<br>Deleting the smaller copy of each would "
+                      "free about 8\u00a0GB", h)                                    # season 3, not season 4 too
+        self.assertIn("smaller: 8.0 GB back", h)
+        self.assertIn("only sonarr-b has season 4 (2 files): don&#x27;t delete the whole copy", h)
+        self.assertIn("16.0 GB back if the sonarr-b copy goes", self.split((1, 2, 3), (2, 3)))      # all of it shared
+
     def test_sonarr_link_promised_only_when_there(self):
         d = {"files": {"files": self.files(), "at": "x"}, "libs": LIBS, "arrs": {}}
         h = S._storage_copies(d, {})

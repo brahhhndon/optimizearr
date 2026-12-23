@@ -120,6 +120,27 @@ class Duplicates(StorageBase):
         self.assertEqual([(d["app"], d["id"]) for d in rep["duplicates"]], [("sonarr", 1001)])
         self.assertEqual(rc, 1)
 
+    def test_a_series_split_between_libraries_is_no_duplicate(self):
+        def per(a, b):
+            return {n: {"app": "sonarr", "items": [{"id": 1, "title": "Quarry Lane", "year": 2015, "tvdbId": 777}],
+                        "files": [({"id": 1}, {"id": k, "size": 1e9, "seasonNumber": s, "relativePath":
+                                               f"Season {s}/Quarry Lane - S{s:02d}E{e:02d}{x}.mkv"})
+                                  for k, (s, e, x) in enumerate(eps)]} for n, eps in (("sonarr", a), ("sonarr-b", b))}
+        one, two = [(1, 1, ""), (1, 2, "")], [(2, 1, ""), (2, 2, "")]
+        self.assertEqual(T.storage_duplicates(per(one, two)), ([], []))
+        (d,), _ = T.storage_duplicates(per(one, one[1:] + two))
+        self.assertEqual([c.get("only") for c in d["copies"]], ["season 1 (1 file)", "season 2 (2 files)"])
+        self.assertNotIn("names", d["copies"][0])
+        # a double episode against its two single files is the same episodes
+        (d,), _ = T.storage_duplicates(per(one, [(1, 1, "-E02")]))
+        self.assertEqual([c.get("only") for c in d["copies"]], [None, None])
+
+    def test_a_file_whose_episodes_are_not_known_counts_as_kept_twice(self):
+        self.assertEqual(T.files_kept_twice([(1, "Quarry Lane - 001.mkv"), (4, "x.mkv")], [(1, "S01E09.mkv")]),
+                         [True, False])
+        self.assertEqual(T.files_kept_twice([(None, "a.mkv")], [(1, "S01E01.mkv")]), [True])
+        self.assertEqual(T.files_kept_twice([(1, "S01E01.mkv")], [(None, "a.mkv")]), [True])
+
 
 class Space(StorageBase):
     def test_by_codec_and_variant(self):

@@ -859,18 +859,7 @@ def episode_state(e, today=None):
     return ("missing", "bad") if e.get("monitored") else ("missing (unmonitored)", "mut")
 
 
-_EP_RX = re.compile(r"S(\d{1,3})((?:[ ._-]?E\d{1,4})+)", re.I)
-
-
-def file_episodes(name):
-    """(season, [episode numbers]) a file's name says it holds (S01E02, S01E02E03, S01E02-E04), or None"""
-    m = _EP_RX.search(str(name or ""))
-    if not m:
-        return None
-    eps = [int(x) for x in re.findall(r"E(\d{1,4})", m.group(2), re.I)]
-    if len(eps) == 2 and "-" in m.group(2) and 0 < eps[1] - eps[0] < 50:
-        eps = list(range(eps[0], eps[1] + 1))
-    return int(m.group(1)), eps
+file_episodes = arrtool.name_episodes
 
 
 def file_pills(f):

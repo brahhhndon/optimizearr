@@ -15626,6 +15626,8 @@ class Service:
                 continue
             cps = [c for c in d.get("copies") or [] if isinstance(c, dict)] if isinstance(d.get("copies"), list) else []
             acts = []
+            own = [c for c in cps if c.get("only")]             # a series' copy with episodes no other copy has
+            only = "; ".join(f"only {c.get('instance')} has {str(c['only'])[:200]}" for c in own)
             for c in cps:
                 ci = str(c.get("instance") or "")
                 if not self._act_ok(ci) or _int(c.get("item")) <= 0:
@@ -15638,8 +15640,14 @@ class Service:
                 else:
                     acts.append(dict(base, do="unmonitor", label=f"Unmonitor in {ci}…"))
             add("storage", None, f"dup:{d.get('app')}:{d.get('id')}", _title(d),
-                "in " + ", ".join(f"{c.get('instance')} ({gb_words(c.get('gb'))})" for c in cps),
-                ("Keep one copy: Delete the other copy here (asks first), or in its app (the title → Delete, with its "
+                "in " + ", ".join(f"{c.get('instance')} ({gb_words(c.get('gb'))})" for c in cps)
+                + (f"; {only}" if only else ""),
+                ("Don't delete a whole copy: each episode both libraries have can go from one of them, in Sonarr (the "
+                 "season → the file → Delete). The seasons named here are in one library only." if only and
+                 len(own) == len(cps) else
+                 f"Keep {' and '.join(str(c.get('instance')) for c in own)}: it has episodes the other doesn't. "
+                 "Delete the other in its app (the title → Delete, with its files)." if only else
+                 "Keep one copy: Delete the other copy here (asks first), or in its app (the title → Delete, with its "
                  "files). Deleting it here also unmonitors it in its app." if any(a["do"] == "delete-file" for a in acts)
                  else "Keep one copy: delete the other in its app (the title → Delete, with its files). Unmonitor here "
                  "only stops it being upgraded." if acts else

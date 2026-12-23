@@ -53,7 +53,9 @@ already makes.
   a pair, hidden until you press **Show the N pairs of an HD and a 4K copy**; the headline counts only titles kept
   twice at the same resolution (with the space the smaller copies take), and a shown pair says "HD + 4K: kept on
   purpose in both". A title in three libraries with two HD copies (or two 4K ones) is a real duplicate: it stays in
-  the headline, and only the smaller copy of the same resolution counts. For a movie, **Delete this copy…** removes one copy
+  the headline, and only the smaller copy of the same resolution counts. A series is
+  compared by episode: only episodes both libraries hold count, a series split between libraries (other seasons in
+  each) isn't kept twice, and the seasons only the smaller copy has are named. For a movie, **Delete this copy…** removes one copy
   through its arr (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there. A series pair
   has **Open the title** and **Open in Sonarr ↗** instead (the series page; **Open Sonarr ↗**, the library's own
   address, when an older storage report has no link to the series, and none when Apps doesn't know the address): a

@@ -954,31 +954,61 @@ def copies_is_4k_pair(g):
     return marks.count(True) == 1 and marks.count(False) == 1
 
 
-def copies_same_kind(g):
-    """the libraries of a copies group that are not the biggest of their resolution (HD or 4K): the copies kept twice
-    at the same resolution, smallest first. [] for a 1080p + 4K pair"""
+def copies_twice(g):
+    """{library: (its files a bigger copy holds too, its files no other copy at its resolution holds)} for the
+    libraries of a copies group that are not the biggest of their resolution (HD or 4K). A movie's file is always
+    held; a series may be split, with other seasons in each library"""
     marks = copies_uhd_marks(g)
-    out = []
+    out = {}
     for kind in (False, True):
         ns = sorted((n for n in g["copies"] if marks[n] == kind), key=lambda n: copies_bytes(g, n))
-        out += ns[:-1]
-    return sorted(out, key=lambda n: copies_bytes(g, n))
+        eps = {n: [(r.get("season"), os.path.basename(str(r.get("path") or ""))) for r in g["copies"][n]] for n in ns}
+        for n in ns[:-1]:
+            rs = g["copies"][n]
+            if g.get("app") != "sonarr":
+                out[n] = (rs, [])
+                continue
+            both = arrtool.files_kept_twice(eps[n], eps[ns[-1]])
+            any_ = arrtool.files_kept_twice(eps[n], [x for o in ns if o != n for x in eps[o]])
+            out[n] = ([r for r, t in zip(rs, both) if t], [e for e, t in zip(eps[n], any_) if not t])
+    return out
+
+
+def copies_same_kind(g):
+    """the libraries of a copies group that are not the biggest of their resolution (HD or 4K) and hold something the
+    biggest holds too: the copies kept twice at the same resolution, smallest first. [] for a 1080p + 4K pair, and
+    for a series whose libraries hold different episodes"""
+    return sorted((n for n, (both, _own) in copies_twice(g).items() if both), key=lambda n: copies_bytes(g, n))
+
+
+def copies_twice_bytes(g, n):
+    """the bytes of library n's files that the biggest copy at its resolution holds too"""
+    return sum(_int(r.get("size")) for r in copies_twice(g).get(n, ((), ()))[0])
+
+
+COPIES_SPLIT_WORDS = "different episodes in each: nothing is kept twice"
 
 
 def copies_back(g):
     """the space the headline and the 'back' column count: a pair's HD copy (only when the pair is shown), else only
     the copies kept twice at the same resolution (a 1080p beside a 4K in a three-library title doesn't count)"""
-    return copies_reclaim(g) if copies_is_4k_pair(g) else sum(copies_bytes(g, n) for n in copies_same_kind(g))
+    return copies_reclaim(g) if copies_is_4k_pair(g) else sum(copies_twice_bytes(g, n) for n in copies_same_kind(g))
 
 
 def copies_smaller_words(g):
     """'Delete the radarr copy: 17.0 GB back' (the copies kept twice at the same resolution, not the biggest one of
     each), '' when nothing comes back. A series has no one-press delete here (one confirm per file): '22.2 GB back if
     the sonarr copy goes (a whole series is deleted in Sonarr)'"""
+    twice = copies_twice(g)
     each = copies_same_kind(g)
-    back = sum(copies_bytes(g, n) for n in each)
+    back = sum(copies_twice_bytes(g, n) for n in each)
+    if twice and not each:
+        return COPIES_SPLIT_WORDS
     if not back or not each:
         return ""
+    own = [f"only {n} has {arrtool.season_files_words(eps)}" for n, (_both, eps) in twice.items() if eps]
+    if own:
+        return f"{_gb2(back)} is kept twice; {'; '.join(own)}: don't delete the whole copy"
     which = f"the {', '.join(each)} cop{'y' if len(each) == 1 else 'ies'}"
     if g.get("app") == "sonarr":
         return (f"{_gb2(back)} back if {which} {'goes' if len(each) == 1 else 'go'} (a whole series is deleted in "
@@ -1084,6 +1114,9 @@ def _storage_copies(d, q):
     n4k = len(pairs)
     if not show4k:
         groups = same
+    # a series with other seasons in each library stays in the list, and is not counted as kept twice
+    split = [g for g in same if not copies_same_kind(g)]
+    same = [g for g in same if copies_same_kind(g)]
     pages = max(1, -(-len(groups) // COPIES_PAGE))
     p = min(max(1, _int(q.get("page", 1)) or 1), pages)
     back = page_url("/storage", view="copies", lib=lib, show4k="1" if show4k else None)
@@ -1098,10 +1131,13 @@ def _storage_copies(d, q):
     pair_words = f"{plural(n4k, 'pair')} of an HD and a 4K copy"
     choice = (f" <a href='{_e(t4k)}'>Hide the {pair_words}</a> (kept on purpose in both)." if show4k and n4k else
               f" <a href='{_e(t4k)}'>Show the {pair_words}</a>: usually kept on purpose." if n4k else "")
+    if split:
+        choice = (f" {plural(len(split), 'series', 'series')} {'is' if len(split) == 1 else 'are'} split between "
+                  "libraries, with different episodes in each." + choice)
     lead = (f"<p class=pans><b>{plural(len(same), 'title')} kept twice at the same resolution</b>"
             + (f".<br>Deleting the smaller copy of each would free about {_e(size_text(back_all))}" if back_all else "")
             + f".{choice}</p>" if same else
-            f"<p class=pans>No title is kept twice at the same resolution.{choice}</p>" if n4k else "")
+            f"<p class=pans>No title is kept twice at the same resolution.{choice}</p>" if n4k or split else "")
     if not groups and not fq and not lib:
         # A13: nothing to filter: no filter row, the one sentence in the calm dashed card (as Quarantine and
         # Integrity have), the HD + 4K pairs' link with it
@@ -1161,7 +1197,7 @@ def _storage_copies(d, q):
         head = "<tr><th><span class=sr>Select</span></th>" + "".join(
             f"<th>{title_link(n, n, g['copies'][n][0].get('item'), libs)}"
             # G7: a suggestion, so the blue finding pill p-note (amber means "needs you")
-            + (f"<div><span class='pill p-note'>smaller: {_gb2(copies_bytes(g, n))} back</span></div>"
+            + (f"<div><span class='pill p-note'>smaller: {_gb2(copies_twice_bytes(g, n))} back</span></div>"
                if n in smaller else "") + "</th>" for n in names) + "</tr>"
         if g["app"] == "radarr":
             cols = {n: max(rs, key=lambda r: _int(r.get("size"))) for n, rs in g["copies"].items()}
@@ -1208,11 +1244,11 @@ def _storage_copies(d, q):
         # the first three open
         # G7: "radarr 12.8 GB" never breaks between the library and its size on a phone
         sizes = " vs ".join(f"<span class=nw>{_e(n)} {_gb2(copies_bytes(g, n))}</span>" for n in names)
-        back_gb = copies_back(g)
+        words = copies_smaller_words(g)
         pair = copies_is_4k_pair(g)
         # 1.0.6 L8: the dot after the title is hidden on a phone, where the sizes start their own line
         head_html = (f"{_e(_row_title(dict(g, season=None)))} <span class='mut cph'><span class=cpsep>· </span>{sizes}"
-                     + (f" · {_e(COPIES_PAIR_WORDS)}" if pair else f" · {_e(copies_smaller_words(g))}" if back_gb else "")
+                     + (f" · {_e(COPIES_PAIR_WORDS)}" if pair else f" · {_e(words)}" if words else "")
                      + "</span>")
         # every comparison folded: the summary table above is the list; a title opens its own
         fid = f"cp-{g['app']}-{_int(g['id'])}"

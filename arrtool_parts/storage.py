@@ -315,25 +315,69 @@ def storage_read(cli, app, chunk=200):
     return items, files, profs, roots, rb
 
 
+def name_episodes(name):
+    """(season, [episode numbers]) a file's name says it holds (S01E02, S01E02E03, S01E02-E04), or None"""
+    m = _EP_IN_NAME_RX.search(str(name or ""))
+    if not m:
+        return None
+    eps = [int(x) for x in re.findall(r"E(\d{1,4})", m.group(2), re.I)]
+    if len(eps) == 2 and "-" in m.group(2) and 0 < eps[1] - eps[0] < 50:
+        eps = list(range(eps[0], eps[1] + 1))
+    return int(m.group(1)), eps
+
+
+def files_kept_twice(files, others):
+    """which of one library's files of a series the other copy holds too: files and others are [(season or None, file
+    name)] -> [True or False, one per file]. A name that says no episode is compared by its season, and one with no
+    season either counts as held: only a file known to be different is called different"""
+    def held(season, name):
+        got = name_episodes(name)
+        if got:
+            return {(got[0], e) for e in got[1]}
+        return {(season, None)}
+    have = set().union(*(held(s, n) for s, n in others)) if others else set()
+    seasons = {s for s, _e in have}
+
+    def twice(season, name):
+        if not have:
+            return False
+        if (None, None) in have:
+            return True
+        return all(x in have or (x[0], None) in have or x[1] is None and (x[0] is None or x[0] in seasons)
+                   for x in held(season, name))
+    return [twice(s, n) for s, n in files]
+
+
+def season_files_words(files):
+    """[(season, name)] -> 'season 4 (8 files), season 5 (2 files)'"""
+    by = collections.Counter((name_episodes(n) or (s,))[0] for s, n in files)
+    return ", ".join(("specials" if s == 0 else "season ?" if s is None else f"season {s}")
+                     + f" ({n} file{'' if n == 1 else 's'})"
+                     for s, n in sorted(by.items(), key=lambda kv: (kv[0] is None, kv[0] or 0)))
+
+
 def storage_duplicates(per, model=None):
     """per: {instance: {"app", "items", "files"}} -> (duplicates, 4K copies). The same tmdbId (Radarr) or tvdbId
-    (Sonarr) with files in two instances. Two non-4K (or two 4K) instances: a duplicate. A 4K instance (is_4k) next to a
-    non-4K one is expected: a 4K copy."""
+    (Sonarr) with files in two instances. Two non-4K (or two 4K) instances: a duplicate, unless it is a series whose
+    libraries hold different episodes; "only" on a copy names the seasons no other copy has. A 4K instance (is_4k) next
+    to a non-4K one is expected: a 4K copy."""
     groups = collections.defaultdict(list)
     for n, d in sorted(per.items()):
         key = "tmdbId" if d["app"] == "radarr" else "tvdbId"
-        size, fids = collections.Counter(), collections.defaultdict(list)
+        size, fids, names = collections.Counter(), collections.defaultdict(list), collections.defaultdict(list)
         for it, f in d["files"]:
             if it:
                 size[it.get("id")] += f.get("size") or 0
                 fids[it.get("id")].append(f.get("id"))
+                names[it.get("id")].append((f.get("seasonNumber"), os.path.basename(str(f.get("relativePath")
+                                                                                        or f.get("path") or ""))))
         for it in d["items"]:
             k = it.get(key)
             if not k or not size.get(it.get("id")):
                 continue
             groups[(d["app"], k)].append({"instance": n, "title": it.get("title"), "year": it.get("year"),
                                           "path": it.get("path"), "gb": round(size[it["id"]] / 1e9, 2),
-                                          "item": it.get("id"),
+                                          "item": it.get("id"), "names": names[it["id"]],
                                           "file": fids[it["id"]][0] if len(fids[it["id"]]) == 1 else None})
     dups, copies = [], []
     for (app, k), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], str(kv[0][1]))):
@@ -343,10 +387,20 @@ def storage_duplicates(per, model=None):
         uhd = [r for r in rows if is_4k(r["instance"], model)]
         base = {"app": app, "id": k, "title": rows[0]["title"], "year": rows[0]["year"]}
         for side in (hd, uhd):
+            if app == "sonarr" and len(side) >= 2:
+                for r in side:
+                    r["twice"] = files_kept_twice(r["names"], [x for o in side if o is not r for x in o["names"]])
+                    own = [x for x, t in zip(r["names"], r["twice"]) if not t]
+                    if own:
+                        r["only"] = season_files_words(own)
+                side = [r for r in side if any(r["twice"])]
             if len(side) >= 2:
                 dups.append(dict(base, copies=side, gb=round(sum(r["gb"] for r in side), 2)))
         if hd and uhd:
             copies.append(dict(base, copies=hd + uhd, gb_4k=round(sum(r["gb"] for r in uhd), 2)))
+        for r in rows:
+            r.pop("names")
+            r.pop("twice", None)
     return dups, copies
 
 
@@ -1108,7 +1162,8 @@ def cmd_storage_audit(model, args):
         print(f"\nDUPLICATES ({len(dups)}): the same title with files in two libraries")
         for d in dups[:40]:
             print(f"  {d['title']} ({d['year']}) [{d['app']} {d['id']}], {d['gb']:.1f} GB: " +
-                  "; ".join(f"{c['instance']} {c['gb']:.1f} GB {c['path']}" for c in d["copies"]))
+                  "; ".join(f"{c['instance']} {c['gb']:.1f} GB {c['path']}"
+                            + (f" (only here: {c['only']})" if c.get("only") else "") for c in d["copies"]))
     if pairs:
         print(f"\n4K COPIES ({n4k}, expected): {sum(c['copies'][c['uhd']] for c in pairs) / 1e9:.1f} GB in the 4K "
               "copies")
