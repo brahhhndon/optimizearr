@@ -700,7 +700,7 @@ def no_ladder_words(insts, asked, shown):
     why = (f"<b>{_e(asked)}</b> has no x265 ladder: it is {_e(inst_mode_words(i))}." if isinstance(i, dict) else
            f"There is no library named <b>{_e(asked)}</b>.")
     return (f"<section class=info id=noladder><p>{why}"
-            + (f" This is <b>{_e(shown)}</b>'s." if shown else "") + "</p></section>")
+            + (f" <b>{_e(shown)}</b> is shown instead." if shown else "") + "</p></section>")
 
 
 def inst_mode_words(i):
