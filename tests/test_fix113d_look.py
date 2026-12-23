@@ -13,7 +13,8 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-sys.path[:0] = [HERE, ROOT, os.path.join(ROOT, "tools")]
+sys.path[:0] = [ROOT, os.path.join(ROOT, "tools")]
+sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402

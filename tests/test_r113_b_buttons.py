@@ -46,6 +46,8 @@ class HiddenRows(unittest.TestCase):
                 seen.append(w)
 
             def evaluate(self, js):
+                if js.startswith(L.MEASURE_JS):                          # rule_level and rule_button, at 768 too
+                    return "{}"
                 return [{"sel": "tr of table.cards", "how": "hidden", "text": "A row"}]
         found = L.hidden_rows(Chrome(), 390)
         self.assertEqual([(f["rule"], f["width"]) for f in found], [("hidden", 390), ("hidden", 768)])

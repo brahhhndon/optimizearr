@@ -2945,7 +2945,7 @@ def own_room_html(r):
     lines = [] if loud else sums
     if loud:
         lines.append(f"<b><span class='pill p-warn'>{_e(pts(-left))} over</span> the room for your own formats.</b> They "
-                     f"add {_e(pts(_int(r.get('used'))))} together; {_e(fmt_n(room)) if room > 0 else 'none'} fit"
+                     f"add {_e(pts(_int(r.get('used'))))} together, but {('only ' + _e(fmt_n(room))) if room > 0 else 'none'} fit"
                      f"{'s' if room == 1 else ''}.")
         unknown = [f for f in v["open"] if f.get("holds") is None]
         for f in v["open"][:6]:

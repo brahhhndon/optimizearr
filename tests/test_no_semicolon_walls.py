@@ -59,6 +59,8 @@ ALLOWED = {
     "Service.stage_bulk": (1, REFUSAL),
     "Service.stage_import": (1, REFUSAL),
     # 1.1.3: the one refusal of every bulk button (it took replabel_argv's and _fix_bulk_act_post's)
+    # 1.1.3: a guide row's facts, shown one a line by semi_lines
+    "guide_mark": (1, FIX_DETAIL),
     "left_out_words": (1, FLASH + " (the rows a press leaves out, by library and why)"),
     "Service.stage_template": (1, REFUSAL),
     "Service.stage_trash_formats": (2, REFUSAL),
