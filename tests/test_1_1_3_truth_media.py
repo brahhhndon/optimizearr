@@ -16,7 +16,7 @@ from test_fixhub import wj  # noqa: E402
 class Sonarr:
     def get(self, p):
         return {"/rootfolder": [{"path": "/data/tv"}],
-                "/series": [{"id": 3, "title": "Harbor", "path": "/data/tv/Harbor"}],
+                "/series": [{"id": 3, "title": "Harbor", "year": 2001, "path": "/data/tv/Harbor"}],
                 "/episodefile?seriesId=3": [{"path": "/data/tv/Harbor/Harbor - S01E01 - New.mkv"}]}[p]
 
 
@@ -26,7 +26,7 @@ def ep(show, path, rk):
 
 
 class Check(unittest.TestCase):
-    ON_DISK = ("Harbor/Harbor - S01E01 - New.mkv", "Harbor/Harbor.S01E01.old copy.mkv", "Harbor/Specials/S00E09.mkv",
+    ON_DISK = ("Harbor/Harbor - S01E01 - New.mkv", "Harbor/Harbor.2001.S01E01.old copy.mkv", "Harbor/Specials/S00E09.mkv",
                "Cartoon Hour/S01E01.mkv", "Cartoon Hour/S01E02.mkv")
 
     def check(self, sc=True, make=ON_DISK):

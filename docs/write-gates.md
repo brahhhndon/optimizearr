@@ -2069,6 +2069,20 @@ it wrongly.
     `usenet/incomplete` (or SABnzbd's or NZBGet's mapped folders), anything outside the media roots, directories, symlinks, and
     any file a torrent or an arr still references. It fails closed when it can't read the arrs or the torrent client,
     or an arr's file is outside `storage.path_map`.
+  - **Only a second copy leaves a library folder** (1.1.3). A file of the storage check's list may be your only copy unless
+    one function, `second_copy_of`, proves otherwise from the names. Every doubt is a no. All of this must hold:
+    - The name starts with the arr's title for that folder and gives its year or id. An episode may give the kept file's
+      episode title instead (not one any show has, such as "Pilot", nor when the title itself has a year in it).
+    - It is the same cut or edition as the kept file (the arr's own edition counts), in the same language words, and every
+      word in both names is one the check knows. A sequel, a part, an extra or an unknown word fails here.
+    - An episode file: the kept files hold exactly its episodes, every one of a range, and nothing else.
+    - No folder between the title's folder and the file says something else.
+  - arrtool's command holds that line itself, whatever the page sends (`quarantine_second`). It refuses a file the last
+    check didn't call a second copy, or that only a check from before 1.1.3's final rules did. Then it judges the file
+    again from what Radarr, Sonarr and the disk say now.
+  - Right before the move it looks at each kept file once more (`kept_refusal`): it is there, a regular file, not a link,
+    not the same file under another name, not empty, and at least 1/20 of the size. A refusal says which of these failed.
+    The confirm names the kept file. A file only torrent-audit lists (an orphan in a torrent folder) has no such check.
   - The quarantine folder is never listed as untracked or orphaned again. Only **Empty expired…** (below) deletes from
     it, and only when the owner presses it.
   - A video's subtitle sidecars beside it (`Movie.srt`, `Movie.en.forced.ass`; `QUARANTINE_SIDECAR_EXT`, at most 30)
@@ -2426,7 +2440,9 @@ starting app said it, and the arr may have applied the write.
     (grabbed, downloadFolderImported) and the files; the cache `state/sweep-provenance.json` and the preview's
     `state/sweep-preview.json` are local files. A library whose history was never read has its targets held.
     A file with the tool's own low score (`LEGACYREPLACE`) is judged without the drop the low score itself makes
-    (`label_cost_reader`, 1.1.3): any other drop of that file, and every other guard, still holds it.
+    (`label_cost_reader`, 1.1.3): any other drop of that file, and every other guard, still holds it. That drop is
+    worked out from the group the file had before the press (the press's journal, else the file's own name), never from
+    its release's, so a file that wasn't what its release said stays held. With no group known, nothing is left out.
   - **The fix lanes** (`language`, `hdr`, `badfile`): the same search commands through `search_target`, nothing
     else (no delete, no `deleteFiles`, no blocklist, no queue change); off (`sweep.lanes.<lane>: 0`) until the owner
     sets a share, Managed and add-on libraries only (`fix_lane_targets` leaves a protected one out), and

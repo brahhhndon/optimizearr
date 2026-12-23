@@ -2686,16 +2686,16 @@ UNTRACKED_WHY = {
     "second": ("Radarr/Sonarr keeps another copy of {it}",
                "Play the kept file first, then remove the ones here: {how}. Radarr/Sonarr keeps another file for the same "
                "movie or episode, so these only take space."),
-    "not-matched": ("the title is in Radarr/Sonarr, but no other copy of {it} was found: may be your only copy",
+    "not-matched": ("the title is in Radarr/Sonarr, but another copy of {it} was not proven: may be your only copy",
                     "Use Manual Import in Radarr/Sonarr and pick the movie or the episodes (they are often specials, or "
-                    "numbered another way). Or keep them as they are and Hide this for good. Don't delete these: no other "
-                    "copy was found."),
+                    "numbered another way). Or keep them as they are and Hide this for good. Don't delete these: "
+                    "they can be another cut, a sequel or an episode you have nowhere else."),
     "no-title": ("no Radarr/Sonarr title has this folder: may be your only copy",
                  "Add the title in Radarr or Sonarr if you want it upgraded and renamed with the rest. Or keep it as it is "
                  "and Hide this for good. Don't delete these: no app has another copy."),
     "": ("may be your only copy: this check didn't look for another one",
-         "Press Check again first: this list is from an older version, which didn't look for another copy. The next check "
-         "says it for each file. Don't delete these until then."),
+         "Press Check again first: this list is from an older version, which didn't look closely enough for another copy. "
+         "The next check says it for each file. Don't delete these until then."),
 }
 UNTRACKED_KIND = {"second": "second copy", "not-matched": "not matched", "no-title": "not in any app", "": "not in any app"}
 

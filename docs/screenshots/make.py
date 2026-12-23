@@ -921,7 +921,8 @@ def write_storage(sd, files):
     wj(os.path.join(sd, "storage-audit.json"), {"at": at(1, 3), "duplicates": [dup], "fs": {
         "untracked": [{"path": "/data/media/movies/Heat (1995)/Heat.1995.1080p.BluRay.x264-old.mkv",
                        "gb": 14.2, "instance": "radarr", "why": "second",
-                       "kept": "Heat.1995.1080p.BluRay.x265-SEV.mkv"},
+                       "kept": "Heat.1995.1080p.BluRay.x265-SEV.mkv",
+                       "kept_files": ["/data/media/movies/Heat (1995)/Heat.1995.1080p.BluRay.x265-SEV.mkv"]},
                       {"path": "/data/media/movies/Night Harbor (1998)/Night.Harbor.1998.576p.DVDRip.mkv",
                        "gb": 2.1, "instance": "radarr", "why": "no-title"}],
         "not_linked": [{"path": "/data/media/tv/Dark (2017)/Season 03/Dark.S03E0%d.1080p.BluRay.x265-SEV.mkv" % e,

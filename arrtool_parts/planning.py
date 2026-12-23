@@ -1205,13 +1205,24 @@ def cf_conditions(cf, app=None):
     return kind, words[:4], max(0, len(words) - 4)
 
 
+# words a release name says of any title (its language, its cut, its service): a pattern that matches one of them alone
+# isn't about the title that has the word in its name ("French" and The French Dispatch)
+CF_NOT_TITLE_WORDS = tuple("""English French TRUEFRENCH VFF VFQ VOSTFR German Italian iTA Spanish Castellano Latino Portuguese
+    Dutch Flemish Russian Polish Czech Hungarian Greek Turkish Hebrew Arabic Hindi Tamil Telugu Korean Japanese Chinese
+    Mandarin Cantonese Thai Vietnamese Nordic Swedish Danish Norwegian Finnish Icelandic MULTi Dual Dubbed Subbed Limited
+    Anniversary Special Final Ultimate Extended Theatrical Unrated Uncut Uncensored Redux Remastered Restored Criterion
+    Collectors Directors IMAX Noir Chrome Hybrid Proper Repack Internal Complete Extras RED MAX Stan Hulu iTunes 3D""".split()) + (
+    "Final Cut", "Director's Cut", "Directors Cut", "Extended Cut", "Extended Edition", "Special Edition", "Open Matte",
+    "Black and White", "Anniversary Edition", "Collector's Edition", "Ultimate Edition", "Theatrical Cut", "Dual Audio")
 OWN_FEW_TITLES = 10             # a format whose title pattern names at most this many of the library's titles is "for those"
 
 
 def cf_few_titles(cf, items):
     """1.1.3 (CHG-1): do this format's required title patterns name a few of the library's own titles (a show and its
     spin-offs)? Then it can't lift any other title's release. Checked against the library: a required pattern that
-    names no title of it (a group's or a service's name) says nothing about which titles it is for -> False"""
+    names no title of it (a group's or a service's name) says nothing about which titles it is for -> False. To name a
+    title it must match from its start (after The, A or An) and cover more than half its words, and must not match a word
+    any release can have (CF_NOT_TITLE_WORDS)"""
     rx = [sval(s) for s in (cf or {}).get("specifications") or [] if isinstance(s, dict) and s.get("required")
           and not s.get("negate") and s.get("implementation") == "ReleaseTitleSpecification"
           and cf_title_kind(sval(s)) == "title"]
@@ -1221,8 +1232,20 @@ def cf_few_titles(cf, items):
             r = _rx(v)
         except (re.error, TypeError):
             continue
-        k = sum(1 for t in names if r.search(t) or r.search(re.sub(r"[^A-Za-z0-9]+", ".", t)))
-        if 1 <= k <= OWN_FEW_TITLES:
+        if any(r.search(w) for w in CF_NOT_TITLE_WORDS):
+            continue
+        k, named = 0, False
+        for t in names:
+            t2 = re.sub(r"[^A-Za-z0-9]+", ".", t)
+            hits = [(x, m) for x, m in ((t, r.search(t)), (t2, r.search(t2))) if m]
+            k += bool(hits)
+            for x, m in hits:
+                words = [w for w in re.finditer(r"[^\W_]+", x)]
+                if len(words) > 1 and words[0].group().lower() in ("the", "a", "an"):
+                    words = words[1:]
+                got = sum(1 for w in words if w.start() >= m.start() and w.end() <= m.end())
+                named = named or bool(words) and m.start() <= words[0].start() and got * 2 > len(words)
+        if named and k <= OWN_FEW_TITLES:
             return True
     return False
 

@@ -2278,11 +2278,11 @@ def suggest_priorities(ix_rows, low=10, high=40):
                for a, b in clear):
         return {}
     told = {id(x) for pair in clear for x in pair}
-    steps, first = {}, None
+    steps, top, step = {}, 0, []
     for r in (x for x in ranked if id(x) in told):
-        if first is None or rng[id(first)][0] > rng[id(r)][1]:
-            first = r
-            top = max(steps.values(), default=-1) + 1
+        if any(rng[id(x)][0] > rng[id(r)][1] for x in step):     # clearly below one of this step, not only its first
+            top, step = top + 1, []
+        step.append(r)
         steps[r["indexer"]] = top
     last = max(steps.values()) or 1
     return {k: round(low + (high - low) * v / last) for k, v in steps.items()}

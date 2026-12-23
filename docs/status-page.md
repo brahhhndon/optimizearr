@@ -798,8 +798,8 @@ Apply is the page's only config write to the arrs (the other buttons are the sin
 upgrade search runs, and a plan that deletes formats still carrying a score must be applied from the terminal (the
 page never passes `--confirm-deletes`). A plan with a `FILES DEMOTED` list (files on disk the new scores would turn
 into upgrade targets, or a check that couldn't run) shows the list on Changes, and Apply's confirm turns red with a
-tick box. The list says which files the upgrade search leaves (picked by hand, or scoring lower than when grabbed, in its
-last plan); RSS has no such guard, so they still count and still need the tick.
+tick box. The list says which files the upgrade search leaves (picked by hand, or scoring lower than when grabbed, by its
+last plan and the stored grab history), and how many it can't tell of; RSS has no such guard, so they still count and still need the tick.
 Only with it ticked does the page pass `--confirm-demotions`. `apply` itself still refuses a stale plan, a library that changed since the
 plan, a plan edited by hand and Read only libraries. Setup's x264 step opens Changes to apply with one card for
 `require_x264_text` ("From Setup: turn on Require x264 in the name", one **Stage it** that lands on step 2), the other

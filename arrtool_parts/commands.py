@@ -735,25 +735,57 @@ DEMOTION_HOLDS = ("handpicked", "drift")
 
 def demotion_holds(model):
     """1.1.3 (CHG-3), read-only: {(library, title id, season or ""): (guard, file names or None)} for what the last
-    upgrade-search plan (sweep-preview.json) held by a guard that is on now and doesn't depend on the new score. {}
-    when there is no such plan: nothing is then said to be held"""
+    upgrade-search plan (sweep-preview.json) held by a guard that is on now and doesn't depend on the new score. That
+    plan never looks at how a file at its until score was picked, so with the hand-picked guard on, None holds what
+    does: {"prov": {library: (the stored grab history's index, read to)}, "looked": the keys the plan did look at}"""
     try:
         with open(state_path(model, SWEEP_PREVIEW_FILE), encoding="utf-8") as fh:
             rows = json.load(fh).get("rows")
     except (OSError, ValueError, AttributeError):
-        return {}
+        rows = []
     on = sweep_guards_on(model.c.get("sweep") if isinstance(model.c.get("sweep"), dict) else {})
     out = {}
+    if on.get("handpicked"):
+        out[None] = {"looked": set(), "allowed": set(), "prov": {
+            n: (provenance_index(c), _iso_ts(c.get("read_to")) or 0) for n, c in load_provenance(model).items()
+            if isinstance(c, dict)}}
     for r in rows if isinstance(rows, list) else ():
-        if not isinstance(r, dict) or r.get("allowed"):
+        if not isinstance(r, dict):
+            continue
+        key = (r.get("instance"), r.get("id"), r.get("season") if isinstance(r.get("season"), int) else "")
+        if r.get("allowed"):
+            if None in out:
+                out[None]["allowed"].add(key)
             continue
         gs = {h[0] for h in r.get("holds") or () if isinstance(h, list) and h and isinstance(h[0], str)}
         g = next((x for x in DEMOTION_HOLDS if x in gs and on.get(x)), None)
         if g:
             names = r.get("files_names") if isinstance(r.get("files_names"), list) else []
-            out[(r.get("instance"), r.get("id"), r.get("season") if isinstance(r.get("season"), int) else "")] = (
+            out[key] = (
                 g, {str(x) for x in names} if names and r.get("files_n") == len(names) else None)
+        if None in out and "until" not in gs:
+            out[None]["looked"].add(key)
     return out
+
+
+def demotion_pick(holds, n, f):
+    """how one file of the audit's list was picked, by the stored grab history: True (by hand), False, or None (not
+    known: the audit is from before 1.1.3, or that history wasn't read since the file came)"""
+    prov = ((holds or {}).get(None) or {}).get("prov") or {}
+    added = _iso_ts(f.get("added"))
+    if n not in prov or not added:
+        return None
+    p = file_provenance(prov[n][0], f.get("item"), {"id": f.get("fid"), "dateAdded": f["added"]})
+    return p[2] in HANDPICKED_SOURCES if p else None if added > prov[n][1] else False
+
+
+def demotion_unread(holds, n, f):
+    """may a hand-picked file be among those not said to be held? True for one neither the last upgrade-search plan nor
+    the stored grab history can tell of, with the hand-picked guard on"""
+    more = (holds or {}).get(None)
+    key = (n, f.get("item"), f.get("season") if isinstance(f.get("season"), int) else "")
+    return bool(more) and key not in more["looked"] and key not in more["allowed"] and \
+        demotion_hold(holds, n, f) is None and demotion_pick(holds, n, f) is None
 
 
 def demotion_hold(holds, n, f):
@@ -761,9 +793,10 @@ def demotion_hold(holds, n, f):
     when they are few: another file in their place isn't held"""
     se = f.get("season") if isinstance(f.get("season"), int) else ""
     got = (holds or {}).get((n, f.get("item"), se))
-    if not got or got[1] is not None and str(f.get("file") or "")[:200] not in got[1]:
-        return None
-    return got[0]
+    if got and (got[1] is None or str(f.get("file") or "")[:200] in got[1]):
+        return got[0]
+    more = (holds or {}).get(None)
+    return "handpicked" if more and (n, f.get("item"), se) not in more["allowed"] and demotion_pick(holds, n, f) else None
 
 
 def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files, holds=None):
@@ -864,6 +897,8 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
         if held:
             by = out.setdefault("held", {})
             by[held] = by.get(held, 0) + 1
+        elif demotion_unread(holds, n, f):
+            out["held_unread"] = out.get("held_unread", 0) + 1
         lab0, lab1 = _demotion_label(m0, sc0, names0), _demotion_label(m1, sc1, names1)
         ek = (cause, item, f.get("season"), lab0, lab1, s0, s1, held)
         if ek in seen:
@@ -929,6 +964,9 @@ def describe_demotions(dem):
         for g, k in (r.get("held") or {}).items():
             L.append(f"     {k} of them {DEMOTION_HELD_WORDS[g]}: the upgrade search leaves them, RSS may still replace "
                      "them")
+        if r.get("held_unread"):
+            L.append(f"     {r['held_unread']} of them: not known whether they were picked by hand (the upgrade search leaves "
+                     "those). Run audit and the upgrade search's preview, then plan again to know")
         for cause in DEMOTION_CAUSES:
             c = r["causes"].get(cause)
             if not c:
