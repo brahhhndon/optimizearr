@@ -19,6 +19,8 @@ form .saverow .cardsaved{font-weight:600;font-size:13px}form .saverow .cardonly{
 html:has(form .saverow){scroll-padding-bottom:150px}
 /** Latest imports' Explain: room for a finger, the row no taller */
 @media (max-width:760px){a.uexp{display:inline-block;padding:8px;margin:-8px}}
+/** the count in a Type pill keeps its space on a phone, where the pill is a flex row */
+div.undotype>a{gap:4px}
 /** C24, F17: the type select as wide as its words; Other profiles' label over its field, its hint under it */
 section#libraries-card table.libs select[name^=mode_]{width:250px;max-width:100%}table.libs label.othsp>.othl{display:block;font-size:13px;color:var(--hi)}table.libs label.othsp>.othh{margin:3px 0 0}table.libs .roprof{font-size:13.5px}
 /** C19: Report only's state in its heading */
