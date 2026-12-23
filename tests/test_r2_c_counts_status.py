@@ -160,7 +160,7 @@ class VerifyUnknown(unittest.TestCase):
               "verify_at": "2026-12-21T03:30:00", "now": "2026-12-21T10:00:00"}
         self.assertNotIn("settings changed", S.VERIFY_UNKNOWN_WORDS)
         src = src_of("service_parts", "07_help_tasks.py")
-        self.assertIn('VERIFY_UNKNOWN_WORDS if not vparts or set(vparts) <= {"unknown"}', src)
+        self.assertIn('"something changed since it passed" if not vparts or set(vparts) <= {"unknown"}', src)
         del st
 
 

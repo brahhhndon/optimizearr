@@ -2847,7 +2847,7 @@ def status_tiles(st):
         vw = verify_changed_words(verify_changed_now(st), st.get("verify_stale_at"))
         vparts = verify_changed_now(st)
         # R2 S05-05: a stamp from before 1.1.2 can't say what changed ("unknown"): never "settings changed"
-        vsub = (VERIFY_UNKNOWN_WORDS if not vparts or set(vparts) <= {"unknown"} else
+        vsub = ("something changed since it passed" if not vparts or set(vparts) <= {"unknown"} else
                 "Optimizearr updated since it passed" if "tool" in vparts
                 and set(vparts) <= {"tool", "data", "moves"} else
                 "rank data changed since it passed" if set(vparts) <= {"data", "moves"} else

@@ -2630,7 +2630,7 @@ def profile_after_pill(lb):
     that passed and before the Apps check reads again, the last Apply set it already: said in gray, never "after
     Apply" """
     if lb.get("before_apply"):
-        return "<span class='pill p-mut'>set by the last Apply (not re-read yet)</span>"
+        return "<span class='pill p-mut'>set by the last Apply (not read again yet)</span>"
     return "<span class='pill p-warn'>after Apply</span>"
 
 
@@ -3147,7 +3147,7 @@ def render_profiles(d, note="", err=""):
                     w = qp_want_text(want, p.get("name") or "")
                     # review 6 (F1-1): a threshold the next Apply changes says its new value under the old one, as
                     # the language does ("→ Any on Apply")
-                    th_after = {k: (f"<div class=mut>{_e(fmt_n(v))} set by the last Apply (not re-read yet)</div>"
+                    th_after = {k: (f"<div class=mut>{_e(fmt_n(v))} set by the last Apply (not read again yet)</div>"
                                     if lb.get("before_apply") else f"<div class=mut>→ {_e(fmt_n(v))} on Apply</div>")
                                 for v, k, _w in profile_threshold_changes(lb, p)}
                     cf_ = (lb.get("cutoffs") or {}).get(p.get("id")) if p.get("id") is not None else None
