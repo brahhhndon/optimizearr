@@ -280,6 +280,13 @@ class TasksWords(unittest.TestCase):
         self.assertIn("The other 3 are on Queue alone", h)
         self.assertNotIn("can hold several", h)
 
+    def test_no_area_shows_its_code_name(self):
+        for n, areas in S.FIX_SOURCES.items():
+            if len(areas) > 1:
+                self.assertEqual([a for a in areas if a not in S.FIX_AREA_SHORT], [], n)
+        h = text(S.job_findings_link("audit", "counted", {"misscored": 4, "effrefuse": 2}, "349 mis-scored files", {}))
+        self.assertIn("(4 mis-scored, 2 Efficient would refuse)", h)
+
     def test_the_checks_say_what_they_do(self):
         self.assertIn("can't tell whether an HDR release exists", S.JOB_WORDS["hdr-audit"])
         self.assertNotIn("probably exists", S.JOB_WORDS["hdr-audit"])
