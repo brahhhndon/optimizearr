@@ -737,6 +737,11 @@ class Client:
     def delete(self, p): return self._req("DELETE", p)
 
 
+# a request that got no answer (a time-out, a reset, a name that doesn't resolve): a write may have been applied all the
+# same. Never a plain OSError, which is this machine's own (a full disk)
+NO_ANSWER_ERRORS = (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError, socket.timeout)
+
+
 class Journal:
     def __init__(self, path):
         self.path = path

@@ -12,3 +12,9 @@
   picked by hand no longer blames another tool.
 - **Import… is gone where it could only fail:** on a download Radarr/Sonarr matched to no title. The row says where to
   import it by hand.
+
+**Buttons and confirms**
+
+- **A button that gets no answer after its first step says what went through.** **Replace file…** used to look as if
+  nothing had happened when the file was already deleted and only the search timed out.
+- **Keep it fixed carries on when an app doesn't answer**, and remembers what it changed before that.

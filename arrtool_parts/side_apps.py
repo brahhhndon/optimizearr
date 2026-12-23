@@ -198,12 +198,28 @@ def arr_message(text):
     return redact(re.sub(r"\s+", " ", said or body))[:200]
 
 
+def _act_part_words(done):
+    """how a button's failure starts when earlier writes of it went through (_ActJournal.sent_ok), or ''"""
+    return (f"Part of it went through: {plural_n(len(done), 'change')} {'was' if len(done) == 1 else 'were'} "
+            f"made first (the Activity log lists {'it' if len(done) == 1 else 'them'}); then " if done else "")
+
+
 def cmd_act(model, args):
     """cmd_act_send, with an app's refusal said as a STOP line: "{library} refused it: {its message} (POST
-    /command: HTTP 400)" instead of a crash, so the page shows the app's own words. Anything else is raised as it was."""
-    _ActJournal.sent_ok = []
+    /command: HTTP 400)" instead of a crash, so the page shows the app's own words. No answer at all after a write was
+    sent (or to it) says so too: the file may be deleted already. Anything else is raised as it was."""
+    _ActJournal.sent_ok, _ActJournal.in_doubt = [], ""
     try:
         return cmd_act_send(model, args)
+    except NO_ANSWER_ERRORS as e:
+        done, doubt = _ActJournal.sent_ok, _ActJournal.in_doubt
+        if not (done or doubt):
+            raise                           # a read failed and nothing was sent
+        who = args.instance or "The app"
+        die(_act_part_words(done) + f"{who} didn't answer" + (
+            f", so it may or may not have done {'the next one' if done else 'it'}: look in {who} before pressing again"
+            if doubt else ", so the rest was not sent")
+            + f" ({redact((doubt + ': ' if doubt else '') + str(e) or type(e).__name__)[:200]})")
     except RuntimeError as e:
         t = str(e)
         code = re.search(r"\b(?:HTTP|status) ([45]\d\d)\b", t)
@@ -217,8 +233,7 @@ def cmd_act(model, args):
         # a button that sends more than one write (Unblock and search: the unblock, then the search) may fail after an
         # earlier one went through: say so, never "refused it" alone, which reads as if nothing changed
         done = _ActJournal.sent_ok
-        first = (f"Part of it went through: {plural_n(len(done), 'change')} {'was' if len(done) == 1 else 'were'} "
-                 f"made first (the Activity log lists {'it' if len(done) == 1 else 'them'}); then " if done else "")
+        first = _act_part_words(done)
         if code.group(1) in ("502", "503", "504"):
             # a gateway's answer (a proxy, or the app starting up): the write may have been applied all the same
             die(first + f"{who} didn't answer clearly (a proxy in front of it, or it is starting up), so it may or may "

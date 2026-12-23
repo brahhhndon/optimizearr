@@ -172,6 +172,28 @@ class RejectBlocklisted(KFBase):
         with self.assertRaises(T.Abort):
             self.rad.put("/indexer/3", dict(T.fix_set(rec, "fields." + T.REJECT_BLOCKLISTED_FIELD, True), priority=1))
 
+    def test_no_answer_keeps_what_was_set_and_goes_on(self):
+        # the second indexer's change times out: the first one stays recorded as this switch's own (so a revert of it
+        # counts), the report is written and the other switches run
+        self.cfg["keep_fixed"]["prefer_torrent"] = True
+        orig = AB.FakeApp._send.__get__(self.rad)
+        def lost(method, path, data):
+            if (method, path) in self.lose:
+                raise TimeoutError("timed out")
+            return orig(method, path, data)
+        self.lose = {("PUT", "/indexer/4")}
+        with mock.patch.object(AB.FakeApp, "_send", lambda s, *a: lost(*a) if s is self.rad else None):
+            rep = self.run_kf()
+        e = rep["switches"]["reject_blocklisted"]
+        self.assertEqual({r["id"]: r["state"] for r in e["rows"]}, {3: "set", 4: "error"})
+        self.assertEqual(list(T.kf_load(self.model)["switches"]["reject_blocklisted"]["items"]), ["rad:3"])
+        self.assertEqual(self.rad.records["/delayprofile/1"]["preferredProtocol"], "torrent")
+        # an app that doesn't answer the read is a row, not a crash
+        self.lose = {("GET", "/indexer")}
+        with mock.patch.object(AB.FakeApp, "_send", lambda s, *a: lost(*a) if s is self.rad else None):
+            rep = self.run_kf()
+        self.assertEqual(rep["switches"]["reject_blocklisted"]["rows"][0]["state"], "error")
+
     def test_cap_per_run(self):
         for i in range(10, 70):
             self.rad.records[f"/indexer/{i}"] = AB.indexer(i, f"X{i}")
