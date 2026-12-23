@@ -66,12 +66,12 @@ class FromBytes(unittest.TestCase):
         with open(self.db, "rb") as fh:
             self.data = fh.read()
 
-    def test_a_python_before_3_11_says_so_and_closes_the_connection(self):
+    def test_an_sqlite_without_deserialize_says_so_and_closes_the_connection(self):
         con = NoDeserialize()
         with mock.patch.object(sqlite3, "connect", connector(con)):
             with self.assertRaises(T.Abort) as cm:
                 T.import_read_db(self.data, None, {"arr_instances": ("id",)})
-        self.assertIn("3.11", str(cm.exception))
+        self.assertIn("the container's can", str(cm.exception))
         self.assertIn("path instead of -", str(cm.exception))
         self.assertTrue(con.closed)
 

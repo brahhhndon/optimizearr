@@ -54,7 +54,7 @@ jobs:
       && !(needs.plan.result == 'success' && needs.plan.outputs.tested == 'true')
     runs-on: ubuntu-latest
     # a broken gate in a test can turn a quick failure into retries that wait for hours: fail the job instead.
-    # The whole suite took 35 to 52 min per leg for 1.1.2 ; a shard is about a quarter
+    # The whole suite took 35 to 52 min per leg for 1.1.2; a shard is about a quarter
     # of that, and 75 still leaves room for a slow runner
     timeout-minutes: 75
     strategy:
