@@ -233,7 +233,9 @@ class Refresh(MS.Base):
                 if x is None:
                     return 404, {}
                 if method == "GET" and parts[2] == "Ancestors":
-                    return 200, [{"Id": x["_lib"]}, {"Id": "1" * 32}]
+                    # without a user Jellyfin lists the folders on disk, never the library
+                    lib = [{"Id": x["_lib"]}] if self.KIND == "emby" or q.get("userId") else []
+                    return 200, lib + [{"Id": "1" * 32}]
                 if method == "POST" and parts[2] == "Refresh":
                     ms.writes.append((method, p, dict(q), body))
                     return 204, None

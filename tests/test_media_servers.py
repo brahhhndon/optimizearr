@@ -74,6 +74,10 @@ class FakeMS:
     def play(self, iid, last, uid=UID, count=1):
         self.played[(uid, iid)] = {"Played": True, "PlayCount": count, "LastPlayedDate": iso(last)}
 
+    def half(self, iid, last, uid=UID):
+        """started and stopped before the end: a play count and a date, but not Played (what IsPlayed asks for)"""
+        self.played[(uid, iid)] = {"Played": False, "PlayCount": 1, "LastPlayedDate": iso(last)}
+
     def created(self, iid):
         return T._ms_ts(self.items[iid]["DateCreated"])
 
@@ -104,11 +108,11 @@ class FakeMS:
                 # a collection's members are linked children: listed only in a user's view (as Jellyfin does)
                 if not uid or x["Id"] not in self.items[pid]["_members"]:
                     continue
-            elif pid and x.get("_lib") != pid:
+            elif pid and pid not in (x.get("_lib"), x.get("SeriesId")):
                 continue
             if types and x["Type"] not in types:
                 continue
-            if q.get("Filters") == "IsPlayed" and not (uid and (uid, x["Id"]) in self.played):
+            if q.get("Filters") == "IsPlayed" and not (self.played.get((uid, x["Id"])) or {}).get("Played"):
                 continue
             rows.append(self.public(x, uid))
         start, lim = int(q.get("StartIndex", 0)), int(q.get("Limit", 10 ** 6))
@@ -405,8 +409,7 @@ class EmbyClient(Base):
         mc = T.MediaServerClient("emby", self.cfg["emby"])
         played = T.ms_played(mc, {"key": LIB_M, "type": "movie"})
         self.assertIn(i, played)
-        self.assertTrue(any(r.startswith(f"GET /emby/Users/{UID}/Items?") and "Filters=IsPlayed" in r
-                            for r in self.ms.requests))
+        self.assertTrue(any(r.startswith(f"GET /emby/Users/{UID}/Items?") for r in self.ms.requests))
         mc.date_created(i)
         self.assertTrue(any(r.startswith(f"GET /emby/Users/{UID}/Items/{i}") for r in self.ms.requests))
 
@@ -723,6 +726,27 @@ class LeavingSoonMS(LS.Base):
         self.assertEqual(self.ms.members(), {hexid(13)})
         self.assertEqual(len(self.ms.boxsets()), 1)
         self.assertFalse([w for w in self.ms.writes if w[1].startswith("/Items")])
+
+    def test_a_half_watched_title_is_not_never_played(self):
+        self.ms.half(hexid(12), NOW - 2 * DAY, uid=UID2)                 # Bravo, excluded: played 2 days ago
+        self.ms.half(hexid(52), NOW - 3 * DAY)                           # an episode of Show One
+        rc, out = self.run_ls()
+        rep = {x["instance"]: x for x in self.report()["libraries"]}
+        self.assertEqual({x["title"] for x in rep["radarr"]["added"]}, {"Alpha"}, out)
+        self.assertEqual(rep["sonarr"]["added"], [], out)
+
+    def test_an_old_half_watched_title_is_not_watched_either(self):
+        self.ms.half(hexid(12), NOW - 800 * DAY)
+        self.ms.half(hexid(52), NOW - 800 * DAY)
+        rc, out = self.run_ls()
+        rep = {x["instance"]: x for x in self.report()["libraries"]}
+        self.assertEqual({x["title"] for x in rep["radarr"]["added"]}, {"Alpha"}, out)
+        self.assertEqual(rep["sonarr"]["added"], [], out)
+
+    def test_the_check_before_a_delete_sees_a_half_watched_episode(self):
+        self.ms.half(hexid(52), NOW - DAY)
+        self.assertEqual(T.ls_last_played_now(self.model(), {"libraries": {"sonarr": {"server": self.KIND}}},
+                                              "sonarr", "sonarr", hexid(51), None, 365, NOW), int(NOW - DAY))
 
     def test_watched_since_leaves_the_collection(self):
         self.run_ls(apply=True)

@@ -104,6 +104,7 @@ class Readers(MS.Base):
         self.ms.play(self.a, NOW - 50 * DAY, uid=UID2)
         self.ms.play(self.e, NOW - 3 * DAY, uid=UID2)
         self.ms.played[(UID, self.b)] = {"Played": True, "PlayCount": 1}        # no date: doesn't count
+        self.ms.half(self.b, NOW - 2 * DAY, uid=UID2)                           # nor does one stopped halfway
         plays, people = T.ms_user_plays(self.mc, [self.mov, self.tv], 30, NOW)
         ka = T._watch_key("movie", "Alpha", 1999)
         # a user's last play counts whenever it was (the server keeps no log to cut at a window)

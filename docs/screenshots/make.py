@@ -3010,7 +3010,8 @@ def _big_prowlarr_answers(when_ts):
            for i, (n, p, on, pr, q, rss, fail, gr, ms, tags) in enumerate(BIG_INDEXERS)]
     stats = {"indexers": [{"indexerId": i + 1, "numberOfQueries": q, "numberOfRssQueries": rss,
                            "numberOfFailedQueries": fail, "numberOfFailedRssQueries": 0, "numberOfGrabs": gr,
-                           "numberOfAuthQueries": 0, "numberOfFailedGrabs": 0, "averageResponseTime": ms}
+                           "numberOfAuthQueries": 0, "averageResponseTime": ms,
+                           "numberOfFailedGrabs": gr // 6 if p == "torrent" else 0}
                           for i, (n, p, on, pr, q, rss, fail, gr, ms, tags) in enumerate(BIG_INDEXERS)]}
     k = next(i + 1 for i, x in enumerate(BIG_INDEXERS) if x[0] == BIG_FAILING)
     iso_ = lambda s: datetime.datetime.utcfromtimestamp(s).strftime("%Y-%m-%dT%H:%M:%SZ")   # noqa: E731
@@ -3176,7 +3177,7 @@ def big_scorecard(svc, sd):
     ih = {"days": 30, "slow_ms": 3000, "fail_share": 0.2, "cloudflare_unmatched": [], "rows": [
         {"name": n, "id": i + 1, "enable": on or n == BIG_FAILING, "privacy": None, "protocol": p, "priority": pr,
          "avg_ms": ms, "queries": int(q * 0.97), "rss_queries": rss, "auth_queries": 0, "grabs": gr,
-         "failed_queries": int(fail * 0.97), "failed_grabs": 0,
+         "failed_queries": int(fail * 0.97), "failed_grabs": gr // 6 if p == "torrent" else 0,
          "fail_share": round(int(fail * 0.97) / (int(q * 0.97) + rss), 3) if q else None,
          "flags": flags.get(n, []), "cloudflare": [],
          **({"disabled_till": (datetime.datetime.utcnow() - datetime.timedelta(hours=2)).strftime(

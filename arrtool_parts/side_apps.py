@@ -1657,6 +1657,8 @@ def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
     down = {a: [n for n in sorted(unread) if (lists.get(n) or (model.c["instances"][n].get("app"),))[0] == a]
             for a in ("radarr", "sonarr")}
     lookups = 0
+    on = [v for k, v in LS_LABEL.items() if isinstance(model.c.get(k), dict)]
+    server = on[0] if len(on) == 1 else "your media server"
     for r in reqs:
         media = r.get("media") or {}
         kind = r.get("type") or media.get("mediaType")
@@ -1717,8 +1719,8 @@ def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
             row["blocker"] = f"{n} has it but it isn't monitored"
             continue
         if app == "radarr" and it.get("hasFile"):
-            row["blocker"] = (f"{n} has the file; Plex hasn't shown it yet or Seerr hasn't synced (Seerr scans "
-                              "Plex on a schedule)")
+            row["blocker"] = (f"{n} has the file; {server} hasn't shown it yet or Seerr hasn't synced (Seerr scans "
+                              f"{server} on a schedule)")
             continue
         if app == "sonarr" and row["seasons"]:
             at = request_seasons_state(_safe_get(cli_of[n], f"/episode?seriesId={it.get('id')}", []), row["seasons"], now_ts)
@@ -1740,7 +1742,7 @@ def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
             done = [sn for sn in row["seasons"] if (st.get(sn) or {}).get("episodeFileCount") and
                     (st[sn].get("episodeFileCount") or 0) >= (st[sn].get("episodeCount") or 1)]
             if done and len(done) == len(row["seasons"]):
-                row["blocker"] = (f"{n} has every requested season; Plex hasn't shown them yet or Seerr hasn't "
+                row["blocker"] = (f"{n} has every requested season; {server} hasn't shown them yet or Seerr hasn't "
                                   "synced")
                 continue
         try:

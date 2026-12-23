@@ -65,7 +65,10 @@ class FakeApp(T.Client):
             res = [{"id": v["id"], "isValid": v["id"] not in self.fail_test, "validationFailures": []}
                    for k, v in self.records.items() if k.startswith("/indexer/") and isinstance(v, dict) and v.get("enable")]
             if any(not r["isValid"] for r in res):
-                raise RuntimeError(f"POST {path}: HTTP 400 {json.dumps(res)}")
+                # as Client._send: the message holds the first 400 characters, answer all of it
+                e = RuntimeError(f"POST {path}: HTTP 400 {json.dumps(res)[:400]}")
+                e.answer = json.dumps(res).encode()
+                raise e
             return res
         if path == "/indexer/test":
             if body.get("id") in self.fail_test:
@@ -247,7 +250,7 @@ class ActFix(ActFixBase):
         self.assertIn("still fails", res["message"])
         self.assertIn("Unable to connect", res["message"])
         res = self.run_act(do="prowlarr-retest", target="all")
-        self.assertIn("failing Slow", res["message"])
+        self.assertIn("failing: Slow", res["message"])
         self.assertEqual(self.run_act(do="prowlarr-sync")["message"], "Prowlarr is syncing its indexers to the apps")
         self.assertEqual([(m, p) for m, p, _ in self.prowlarr.sent],
                          [("POST", "/indexer/test"), ("POST", "/indexer/testall"), ("POST", "/command")])
@@ -256,6 +259,15 @@ class ActFix(ActFixBase):
         res = self.run_act(do="arr-retest", instance="rad")
         self.assertIn("3 passed", res["message"])
         self.assertEqual(self.rad.sent, [("POST", "/indexer/testall", None)])
+
+    def test_test_all_names_every_failing_indexer(self):
+        for i in range(20, 32):
+            self.prowlarr.records[f"/indexer/{i}"] = indexer(i, f"Idx {i}")
+        self.prowlarr.fail_test = {21, 29, 31}
+        msg = self.run_act(do="prowlarr-retest", target="all")["message"]
+        for n in ("Idx 21", "Idx 29", "Idx 31"):
+            self.assertIn(n, msg)
+        self.assertNotIn("Idx 20", msg)
 
     def test_delete_only_without_definition_and_ticked(self):
         with self.assertRaises(T.Abort):

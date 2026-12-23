@@ -354,12 +354,12 @@ class Loop(SB._Sweep):
             st = json.load(fh)
         keys = [k for k in st if k.startswith("sonarr:")]
         self.assertEqual(len(keys), 2, st)
-        self.assertTrue(any(k.endswith(":episodes") for k in keys))
+        self.assertEqual(T.searches_today(st), 2)
 
     def test_cap_needs_room_for_both(self):
         self.seed_state(1)
         out = self.run_loop(max_searches_per_hour=2)
-        self.assertIn("searches in the last hour (limit 2); the rest of this batch waits", out)
+        self.assertIn("searches in the last hour (limit 2)", out)
         self.assertEqual(getattr(self.sonarr, "release_calls", 0), 0)
         self.assertNotIn("EpisodeSearch", json.dumps(self.sonarr.commands))
 

@@ -972,19 +972,20 @@ These may act on any library in the config, protect mode included, unless noted.
   lists).
 - **Leaving Soon Keep** (no arr or Plex call: holds the title out in Leaving Soon's own state and stages it as Keep in
   pending overlay.json; the hold ends once the title is in Keep).
-- **Skip in upgrade search** (snooze: 7, 30, 90 days or for good) and **Stop skipping** (unsnooze) one upgrade-search target (only `sweep-meta.json`; refused
-  while a sweep holds its lock). The sweep takes its lock before it reads `sweep-meta.json`, so a snooze is never
-  written over. Keep and Skip in upgrade search journal attempt, then ok or error once the state file is saved.
+- **Skip in upgrade search** (snooze: 7, 30, 90 days or for good) and **Stop skipping** (unsnooze) one upgrade-search target (only `sweep-meta.json`,
+  `sweep_meta_change`). The sweep takes its lock before it reads `sweep-meta.json`. While a run holds it, the change
+  goes to `sweep-inbox.jsonl` (one line, under the inbox's own lock), and the run takes it in before each search and
+  while it waits, then empties the inbox: a snooze is never written over, and a title just skipped is not searched. Keep and Skip in upgrade search journal attempt, then ok or error once the state file is saved.
 - **Skip the whole series** (7, 30, 90 days or for good) and **Stop skipping the series** on a Sonarr series' title
   page (`act --do=snooze-series` / `unsnooze-series`, `sweep_snooze_series`): exactly one
   key, `<library>:<seriesId>:*`, in `sweep-meta.json`, never an arr call; Sonarr only, no season. Its own gate in
-  service (`_act_args`: a Sonarr library, no season, days one of `SNOOZE_DAYS`) and in arrtool; refused while a
-  sweep holds its lock; journaled like Skip in upgrade search. While it is set `plan_skip` skips every season of the series (series
+  service (`_act_args`: a Sonarr library, no season, days one of `SNOOZE_DAYS`) and in arrtool;
+  taken in by a running sweep and journaled like Skip in upgrade search. While it is set `plan_skip` skips every season of the series (series
   wins); each season's own skip is left as it is, so Stop skipping the series wakes only the series key. Undo: Stop
   skipping the series.
 - **Hold again** (`act --do=sweep-hold`, 1.1.1): the undo of **Allow an upgrade…** (below): it
-  removes that one target's allow from `sweep-meta.json`, so its guards hold it again. No arr call, refused while a
-  sweep holds its lock, journaled like Skip in upgrade search. It works while Report only is on (it only puts the
+  removes that one target's allow from `sweep-meta.json`, so its guards hold it again. No arr call; taken in by a
+  running sweep (before its next search) and journaled like Skip in upgrade search. It works while Report only is on (it only puts the
   guards back).
 - An unreadable `sweep-meta.json` or `leaving-soon-state.json` stops every run that would use it (the sweep, a
   Skip in upgrade search, leaving-soon, ls-keep, plan's unmonitor step); it is never taken as empty and written back, which would lose
@@ -1057,7 +1058,9 @@ These may act on any library in the config, protect mode included, unless noted.
     Replace file… and Delete this copy…, it is allowed on a protected library.
 - Manual Import one needs-you download (`import-as --apply`, copy mode, its dry run on the confirm page; a Usenet
   download only when its download client in the arr is known to have Remove Completed off, checked by the page and
-  again by arrtool with `force_import_usenet_refusal`; `import` is never allowed on a protected library).
+  again by arrtool with `force_import_usenet_refusal`; `import` is never allowed on a protected library). Every file
+  must be in the app's list for that download and outside the title's own folder. Sonarr 4 is never asked with a
+  series id (it would list the show's library files, and importing those deletes them): only the show it matched.
 - **Force import…** (`act --do=force-import`), on the Queue page for a download the
   queue report marks `force_import`: one the arr blocked only as a sample (`Sample`, `SampleIndeterminate`) or as
   matched by id (`MatchedToMovieById`, `MatchedToSeriesById`). The confirm page is `--preview` (only reads): each
@@ -1105,8 +1108,8 @@ These may act on any library in the config, protect mode included, unless noted.
   in `\Z`); a key in the first press's form is dropped. The sweep reads the allow under its lock (`plan_skip`,
   `sweep_allow_apply`): a guard it names is skipped for that key while the target's files have the fingerprint it was
   made for; the first guard left still holds it. Once the files change (an upgrade, a new hand-pick, a re-import),
-  the allow is void and the apply run drops it, so the new file is guarded again. Refused while a sweep holds its
-  lock; journaled attempt → ok / error (`sweep`, `STATE`, `sweep-meta.json <key>`); refused while Report only is on.
+  the allow is void and the apply run drops it, so the new file is guarded again. A running sweep takes it in as it
+  does a Skip (the target joins its next list); journaled attempt → ok / error (`sweep`, `STATE`, `sweep-meta.json <key>`); refused while Report only is on.
   Any library in the config, Read only included, as Skip in upgrade search. Where: Why not's target table, the title
   page's Diagnostics (Upgrade search) and To fix → **Held by the upgrade search's guards**. Never a schedule, Run now
   or webhook; not in `JS_POSTS`. Undo: **Hold again**, before a download starts; a file already replaced stays
@@ -1878,7 +1881,8 @@ it wrongly.
     port (`wrong_client_reason`, `qbit_server_of`); an arr client matching none, or one that can't be told, keeps
     it. Space pause with several servers stops nothing unless `qbit_writes.space_pause.path` is set.
   - Done seeding means the torrent's ratio or seeding-time goal is met (both, for a tracker in
-    `qbit_writes.seed_goal_and`). A torrent qBittorrent gives no goal at all takes its indexer's seed settings from the
+    `qbit_writes.seed_goal_and`; every limit that is set, the inactive one too, when qBittorrent 5.3's torrent,
+    category or app says all share limits must be met, and "not done" when that can't be read). A torrent qBittorrent gives no goal at all takes its indexer's seed settings from the
     arr (the grab's history names the indexer); with no such settings it is never done. Re-checked at send time.
   - Page buttons only, each behind a confirm page: removing torrents done seeding (**Remove N torrents…**, **Remove
     with files: N torrents…**) and unregistered ones (**Remove…**, **Remove with files…**), Skip unwanted files, Tag

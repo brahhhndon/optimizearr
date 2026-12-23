@@ -124,7 +124,8 @@ def recent_retry_due(r, last, sw, now_ts):
 def hot_retries_today(meta, now_ts=None):
     """searches sent in the last 24 h as retries in the window after release (recent_release_retry.max_per_day)"""
     t = (now_ts or time.time()) - 86400
-    return sum(1 for v in (meta or {}).values() if isinstance(v, dict) and (v.get("hot_last") or 0) >= t)
+    return sum(((v.get("hot_last") or 0) >= t) + earlier_searches(v, t, hot=True)
+               for v in (meta or {}).values() if isinstance(v, dict))
 
 
 SERIES_SKIP_SEASON = "*"         # sweep-meta.json's key for a whole series: "library:seriesId:*"
@@ -144,7 +145,7 @@ def series_skip(meta, r, now_ts):
 def sweep_snooze_series(model, n, app, item, days, label, jpath):
     """Skip a whole series in the upgrade search (days: 7/30/90/forever) or Stop skipping (days None): one key,
     "library:seriesId:*", in sweep-meta.json, this tool's own state. No arr call. Its seasons' own skips stay as they
-    are; while the series skip is set it wins (plan_skip). Refused while a sweep holds its lock."""
+    are; while the series skip is set it wins (plan_skip). A running search takes it in (sweep_meta_change)."""
     if app != "sonarr":
         die("a whole series is skipped on a Sonarr library; a movie is skipped on its own")
     if days is not None and days not in SNOOZE_DAYS:
@@ -152,36 +153,20 @@ def sweep_snooze_series(model, n, app, item, days, label, jpath):
     if not _plain_int(item):
         die("--item: Radarr/Sonarr's id for the series")
     key = f"{n}:{item}:{SERIES_SKIP_SEASON}"
-    handle = take_sweep_lock(state_path(model, "sweep.lock"), lambda held: (
-        "the upgrade search is running now (it holds its lock and would overwrite the change): try again when it has "
-        "finished, or stop it after its batch"))
-    try:
-        meta = load_meta(model)
+
+    def decide(meta):
         m = meta.get(key) if isinstance(meta.get(key), dict) else {}
         if days is None:
             if not ((m.get("next") or 0) > time.time() and m.get("manual")):
                 die(f"{label} is not skipped as a whole series")
-            meta.pop(key, None)
-            what, msg = (f"Search the whole series again: {label}",
-                         f"{label} is back in the upgrade search (a season you skipped on its own stays skipped)")
-        else:
-            m = {"next": SNOOZE_FOREVER if days == "forever" else int(time.time() + int(days) * 86400),
-                 "manual": days, "series": True}
-            meta[key] = m
-            what = f"Skip the whole series {days}{'' if days == 'forever' else ' days'}: {label}"
-            msg = (f"{label}: every season is skipped in the upgrade search " +
-                   ("until you search it again" if days == "forever" else f"for {days} days"))
-        j = Journal(jpath)
-        j.write("sweep", "STATE", f"sweep-meta.json {key}", None, phase="attempt", what=what)
-        try:
-            save_meta(model, meta)
-        except OSError as e:
-            j.write("sweep", "STATE", f"sweep-meta.json {key}", None, phase="error", what=what, error=str(e)[:200])
-            die(f"could not save the sweep's state: {e}")
-        j.write("sweep", "STATE", f"sweep-meta.json {key}", None, phase="ok", what=what)
-    finally:
-        handle.release()
-    return msg
+            return ({"key": key, "remove": True}, f"Search the whole series again: {label}",
+                    f"{label} is back in the upgrade search (a season you skipped on its own stays skipped)")
+        nxt = SNOOZE_FOREVER if days == "forever" else int(time.time() + int(days) * 86400)
+        return ({"key": key, "set": {"next": nxt, "manual": days, "series": True}},
+                f"Skip the whole series {days}{'' if days == 'forever' else ' days'}: {label}",
+                f"{label}: every season is skipped in the upgrade search " +
+                ("until you search it again" if days == "forever" else f"for {days} days"))
+    return sweep_meta_change(model, key, jpath, decide)
 
 
 def sweep_caps(model, state=None, meta=None, now_ts=None):

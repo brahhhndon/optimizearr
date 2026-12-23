@@ -446,6 +446,7 @@ class State:
             "cooldown_rejections": 0,
             "solver_unreachable": 0,
             "fresh_rejects": 0,
+            "wait_timeouts": 0,
         }
         self.cache_file = os.path.join(cfg.data_dir, "cfcache.json")
         self._load()
@@ -910,12 +911,17 @@ class Service:
         finally:
             self.state.host_done(host)
 
+    def _gave_up(self, host: str, why: str, started: float):
+        self.state.bump("wait_timeouts")
+        log.warning("%s %s after %.1fs", host, why, now() - started)
+        return 408, self._error(f"cf-cache: {why}", started)
+
     def _solve_once(self, host, host_lock, url, cmd, body, started, deadline, cacheable):
         coalesce = cacheable
         while True:
             left = deadline - now()
             if left <= 0 or not host_lock.acquire(timeout=left):
-                return 408, self._error("cf-cache: timed out waiting for another solve", started)
+                return self._gave_up(host, "timed out waiting for another solve", started)
             try:
                 entry = None if not coalesce or self.state.bypassed(host) else self.state.get_entry(host)
                 if not (entry and entry.created >= started):
@@ -984,7 +990,7 @@ class Service:
     def _solve(self, host: str, body: dict, started: float, deadline: float, cacheable: bool = True):
         left = deadline - now()
         if left <= 0 or not self.state.solve_slots.acquire(timeout=left):
-            return 408, self._error("cf-cache: timed out waiting for a free browser", started)
+            return self._gave_up(host, "timed out waiting for a free browser", started)
         try:
             remaining = max(5.0, deadline - now())
             forward = dict(body)

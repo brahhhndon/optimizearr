@@ -1565,8 +1565,10 @@ def nzbget_snapshot(ng, days=7, now_ts=None):
     slots, busy = [], []
     for g in groups:
         s = str(g.get("Status") or "")
-        if s in NZBGET_PP:
-            busy.append({"status": NZBGET_PP[s], "name": g.get("NZBName"), "nzo_id": _nzbget_id(g),
+        # every other PP_, QS_ (queue script) and POST_ state is post-processing too (NZBGet adds some now and then)
+        pp = NZBGET_PP.get(s) or ("Running" if s.startswith(("PP_", "QS_", "POST_")) else None)
+        if pp:
+            busy.append({"status": pp, "name": g.get("NZBName"), "nzo_id": _nzbget_id(g),
                          "category": g.get("Category"), "completed": None})
         else:
             slots.append({"filename": g.get("NZBName"), "status": {"PAUSED": "Paused", "FETCHING": "Fetching"}.get(

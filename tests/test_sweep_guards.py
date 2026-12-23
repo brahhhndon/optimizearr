@@ -484,9 +484,42 @@ class Preview(_Radarr):
 
 
 # ---------------------------------------------------------------- a spent lane is parked, not dropped
+class MissingSeasonGuarded(RV.Base):
+    """a season with 3+ missing episodes gets a season search, and Sonarr then also takes a pack that scores above the
+    files it has: with a file a guard holds, only missing episodes are searched, by id"""
+
+    def rows(self, files):
+        self.sonarr.items = [{"id": 1, "title": "Example Show", "year": 2020, "monitored": True, "qualityProfileId": 1,
+                              "seasons": [{"seasonNumber": 1, "monitored": True}]}]
+        self.sonarr.files = files
+        series = {"title": "Example Show", "qualityProfileId": 1, "seriesType": "anime"}
+        self.sonarr.wanted_missing_records = [
+            {"id": 100 + i, "seriesId": 1, "seasonNumber": 1, "episodeNumber": i, "series": series,
+             "lastSearchTime": f"2026-0{9 - i}-01T00:00:00Z", "airDateUtc": "2026-01-01T00:00:00Z"} for i in range(4, 8)]
+        self.sonarr.history = [imported(1, 1, None, app="sonarr", episode=11)]
+        (r,) = T.wanted_targets(self.model, {"sonarr": self.clients["sonarr"]}, dict(SW), "missing")
+        return r
+
+    FILE = {"id": 31, "seriesId": 1, "seasonNumber": 1, "size": 1e9, "releaseGroup": "NTb", "dateAdded": ADDED,
+            "customFormatScore": 100, "relativePath": "Season 01/e1.mkv"}
+
+    def test_by_episode_when_a_guard_holds_its_files(self):
+        r = self.rows([dict(self.FILE)])
+        self.assertFalse(T.season_search(r))
+        self.assertEqual(r["episodes"], [106, 107])               # the two searched longest ago
+        self.assertNotIn("guard", r)                              # searched, not held
+        self.assertEqual((r["file_ids"], r["anime"]), ([31], True))
+
+    def test_a_season_with_no_files_keeps_its_season_search(self):
+        r = self.rows([])
+        self.assertTrue(T.season_search(r))
+        self.assertEqual(len(r["episodes"]), 4)
+
+
 class SpentLaneParked(SB._Sweep):
     def test_a_lane_spent_at_the_start_comes_back_when_its_window_frees(self):
         self.radarr.wanted_missing_records = [{"id": 9, "title": "Older", "isAvailable": True}]
+        self.radarr.items.append({"id": 9, "title": "Older", "monitored": True, "qualityProfileId": 1})
         spent = {"x264": True}
 
         def count(meta, lane, when=None):

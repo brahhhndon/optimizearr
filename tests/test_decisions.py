@@ -350,9 +350,13 @@ class Dec6Service(HttpBase):
 
 
 class FakeArr:
-    """just enough of Radarr/Sonarr for import-as: a queue, /manualimport with and without the hint, /command"""
+    """just enough of Radarr/Sonarr for import-as: a queue, /manualimport with and without the hint, /command.
+    library: the title's own files. Sonarr 4 answers /manualimport with a seriesId with those, whatever the download
+    id (GetMediaFiles: github.com/Sonarr/Sonarr v4.0.20.3014, src/Sonarr.Api.V3/ManualImport/ManualImportController.cs);
+    Radarr and Sonarr 5 answer with the download's files"""
 
-    def __init__(self, app, first, again, target_ok=True, protocol="torrent", dcs=None):
+    def __init__(self, app, first, again, target_ok=True, protocol="torrent", dcs=None, version=None, library=()):
+        self.version, self.library = version or ("6.0.0" if app == "radarr" else "4.0.20.3014"), list(library)
         self.app, self.first, self.again, self.posts, self.dcs = app, first, again, [], dcs
         key = "movieId" if app == "radarr" else "seriesId"
         self.queue = {"records": [{"downloadId": "ABC123", key: 7 if target_ok else None, "title": "x",
@@ -368,8 +372,10 @@ class FakeArr:
                 raise self.dcs
             return self.dcs
         if p.startswith("/movie/") or p.startswith("/series/"):
-            return {"title": "Right Title", "year": 2020}
+            return {"title": "Right Title", "year": 2020, "path": "/tv/Right Title"}
         if p.startswith("/manualimport"):
+            if self.app == "sonarr" and self.version.startswith("4.") and "seriesId=" in p:
+                return self.library
             return self.again if ("movieId=" in p or "seriesId=" in p) else self.first
         raise KeyError(p)
 
@@ -426,12 +432,41 @@ class ImportAs(unittest.TestCase):
     def test_sonarr_needs_episodes(self):
         ep = [{"id": 11, "seasonNumber": 1, "episodeNumber": 2}]
         rows, ref, _ = T.import_as_plan(FakeArr("sonarr", [mi([{"reason": "Unknown Series", "type": "permanent"}])],
-                                                [mi(eps=ep)]),
+                                                [mi(eps=ep)], version="5.0.0.3041"),
                                         "sonarr", "ABC123")
         self.assertEqual(rows[0]["entry"]["episodeIds"], [11])
         self.assertEqual(rows[0]["episodes"], "S01E02")
-        rows, ref, _ = T.import_as_plan(FakeArr("sonarr", [mi()], [mi(eps=[])]), "sonarr", "ABC123")
+        rows, ref, _ = T.import_as_plan(FakeArr("sonarr", [mi()], [mi(eps=[])], version="5.0.0.3041"), "sonarr",
+                                        "ABC123")
         self.assertIn("no episode", ref[0])
+
+    BY_ID = {"reason": "Found matching series via grab history, but release was matched to series by ID. Automatic "
+                       "import is not possible. Manual Import required.", "type": "permanent"}
+
+    def test_sonarr_4_imports_the_download_never_the_shows_own_files(self):
+        """asked with a series id, Sonarr 4 lists the show's library; importing that deletes each file first"""
+        own = [dict(mi(eps=[{"id": n, "seasonNumber": 1, "episodeNumber": n}]),
+                    path=f"/tv/Right Title/Season 01/e{n}.mkv", relativePath=f"Season 01/e{n}.mkv") for n in (1, 2)]
+        got = dict(mi([self.BY_ID], eps=[{"id": 5, "seasonNumber": 1, "episodeNumber": 5}]), series={"id": 7})
+        cli = FakeArr("sonarr", [got], own, library=own)
+        rows, ref, _ = T.import_as_plan(cli, "sonarr", "ABC123")
+        self.assertEqual((ref, [r["entry"]["path"] for r in rows], rows[0]["entry"]["episodeIds"]),
+                         ([], ["/data/complete/x/file.mkv"], [5]))
+        # another show, or none matched: refused, never this show's id with another show's episodes
+        for other in ({"id": 8}, None):
+            rows, ref, _ = T.import_as_plan(FakeArr("sonarr", [dict(got, series=other)], own, library=own), "sonarr",
+                                            "ABC123")
+            self.assertEqual((rows, len(ref)), ([], 1), other)
+            self.assertIn("Manual Import", ref[0])
+
+    def test_a_file_outside_the_download_is_refused_on_every_app(self):
+        lib = dict(mi(), path="/tv/Right Title/film.mkv")
+        for first in ([mi()], [mi(), lib]):              # not listed for the download; listed, but in its own folder
+            rows, ref, _ = T.import_as_plan(FakeArr("radarr", first, [lib]), "radarr", "ABC123")
+            self.assertEqual((rows, len(ref)), ([], 1))
+        self.assertTrue(T.in_folder(r"D:\TV\Show\e1.mkv", "d:/tv/show/"))
+        self.assertFalse(T.in_folder("/tv/Show 2/e1.mkv", "/tv/Show"))
+        self.assertFalse(T.in_folder("/tv/Show/e1.mkv", None))
 
     def test_command_is_staged_and_protected_libraries_refuse(self):
         import test_integration as I

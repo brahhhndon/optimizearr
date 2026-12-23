@@ -12,7 +12,7 @@ QB_PREF_KEYS = ("auto_tmm_enabled", "temp_path_enabled", "temp_path", "save_path
                 "max_inactive_seeding_time_enabled", "max_inactive_seeding_time",
                 "excluded_file_names_enabled", "excluded_file_names", "torrent_content_layout", "up_limit",
                 "dl_limit", "alt_up_limit", "scheduler_enabled", "max_active_uploads", "max_active_torrents",
-                "queueing_enabled")
+                "queueing_enabled", "share_limits_mode")
 def qb_shape(v, typ, path):
     """a torrent client's answer used as typ ({} or [] when empty). A login page or a proxy's HTML comes back as a
     string from _get_json: that is an error, not an empty client."""
@@ -145,15 +145,31 @@ class QbitClient:
 
     def seed_prefs(self):
         """the global seed limits qb_seed_limit_reached reads (every torrent client answers this)"""
-        return self.preferences()
+        return self._with_categories(self.preferences())
+
+    def _with_categories(self, p):
+        """p, plus qBittorrent 5.3's categories: each can set its own share limits and mode ("categories": None when
+        they can't be read). An older qBittorrent has no mode and no limits there: not asked."""
+        if "share_limits_mode" in p:
+            try:
+                p["categories"] = qb_shape(self.get("torrents/categories"), dict, "torrents/categories")
+            except (QbitError, PermissionError):
+                p["categories"] = None
+        return p
 
     def share_limits(self):
-        """the global share limit: {"ratio", "minutes", "action"} (None where it is off)"""
+        """the global share limit: {"ratio", "minutes", "action"} (None where it is off); qBittorrent 5.3 also
+        "inactive" (minutes), "share_limits_mode" and "categories" (_with_categories)"""
         p = self.preferences()
         act = {0: "stop", 1: "remove", 2: "super seeding", 3: "remove with files"}.get(
             int(p["max_ratio_act"]) if str(p.get("max_ratio_act", "")).isdigit() else -1, "stop")
-        return {"ratio": p.get("max_ratio") if p.get("max_ratio_enabled") else None,
-                "minutes": p.get("max_seeding_time") if p.get("max_seeding_time_enabled") else None, "action": act}
+        out = {"ratio": p.get("max_ratio") if p.get("max_ratio_enabled") else None,
+               "minutes": p.get("max_seeding_time") if p.get("max_seeding_time_enabled") else None, "action": act}
+        if "share_limits_mode" in p:
+            out.update(inactive=p.get("max_inactive_seeding_time") if p.get("max_inactive_seeding_time_enabled")
+                       else None, share_limits_mode=p["share_limits_mode"])
+            self._with_categories(out)
+        return out
 
 
 def _host_port(url):
@@ -676,22 +692,58 @@ def _qb_num(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
+def qb_category_value(t, key, unset, conf):
+    """what this torrent's category sets for a share limit or the mode on qBittorrent 5.3, a parent category's when
+    it sets none ("tv/kids" -> "tv"), as qBittorrent resolves it; unset when none does. conf: the "categories" of
+    QbitClient.share_limits() or seed_prefs()."""
+    cats, name = (conf or {}).get("categories") or {}, str(t.get("category") or "")
+    while name:
+        v = (cats.get(name) or {}).get(key, unset) if isinstance(cats.get(name), dict) else unset
+        if v is not None and v != unset:
+            return v
+        name = name.rpartition("/")[0]
+    return unset
+
+
+def qb_share_mode(t, glob):
+    """"MatchAny" (one limit met is enough) or "MatchAll" (every limit that is set), as qBittorrent 5.3 decides: the
+    torrent's own, else its category's, else the app's. "" when it can't be told. An older qBittorrent and the other
+    clients know only MatchAny."""
+    m = t.get("share_limits_mode", "MatchAny")
+    if m == "Default":
+        if not glob or (t.get("category") and glob.get("categories") is None):
+            return ""
+        m = qb_category_value(t, "share_limits_mode", "Default", glob)
+        if m == "Default":
+            m = glob.get("share_limits_mode")
+    return m if m in ("MatchAny", "MatchAll") else ""
+
+
 def qbit_share_goal(t, glob):
     """(ratio limit, minutes limit) a torrent seeds to: qBittorrent's effective max_ratio / max_seeding_time where it
-    gives them (-1: none), else the torrent's own ratio_limit / seeding_time_limit (-1: none; -2 or missing: the
-    global limit, glob from QbitClient.share_limits()). None where there is no limit."""
+    gives them (-1: none), else the torrent's own ratio_limit / seeding_time_limit (-1: none; -2 or missing: its
+    category's on 5.3, else the global limit, glob from QbitClient.share_limits()). None where there is no limit."""
+    return qb_share_goals(t, glob)[:2]
+
+
+def qb_share_goals(t, glob):
+    """qbit_share_goal's two, and the minutes without activity (qBittorrent stops there too)"""
     g = glob or {}
 
-    def pick(eff, own, gv):
+    def pick(eff, own_key, gv):
         if _qb_num(eff):
             return eff if eff >= 0 else None
+        own = t.get(own_key)
+        if not _qb_num(own) or own == -2:
+            own = qb_category_value(t, own_key, -2, g)
         if _qb_num(own) and own >= 0:
             return own
         if _qb_num(own) and own == -1:
             return None
         return gv if _qb_num(gv) and gv >= 0 else None
-    return (pick(t.get("max_ratio"), t.get("ratio_limit"), g.get("ratio")),
-            pick(t.get("max_seeding_time"), t.get("seeding_time_limit"), g.get("minutes")))
+    return (pick(t.get("max_ratio"), "ratio_limit", g.get("ratio")),
+            pick(t.get("max_seeding_time"), "seeding_time_limit", g.get("minutes")),
+            pick(t.get("max_inactive_seeding_time"), "inactive_seeding_time_limit", g.get("inactive")))
 
 
 SEED_FALLBACK_DAYS = 120
@@ -736,11 +788,12 @@ def seed_goal_and(t, conf):
 
 def qbit_seed_done(t, glob, conf=None, fallback=None):
     """"" when the torrent finished and met its seed goal (ratio or seeding time: qBittorrent's own share limit acts on
-    either; ratio AND time for a tracker in qbit_writes.seed_goal_and); else why not. fallback: {hash: (ratio,
+    either, or on every limit that is set when its mode is MatchAll (qb_share_mode); ratio AND time for a tracker in
+    qbit_writes.seed_goal_and); else why not. fallback: {hash: (ratio,
     minutes, indexer)} from the indexer's seed settings, used only when qBittorrent sets no goal at all."""
     if (t.get("progress") or 0) < 1:
         return "not finished"
-    r, m = qbit_share_goal(t, glob)
+    r, m, idle = qb_share_goals(t, glob)
     src = ""
     if r is None and m is None:
         fb = (fallback or {}).get(str(t.get("hash") or "").lower())
@@ -755,6 +808,17 @@ def qbit_seed_done(t, glob, conf=None, fallback=None):
             return ("its tracker needs ratio and seeding time (qbit_writes.seed_goal_and), and only one is set" + src)
         if ok_r and ok_m:
             return ""
+    elif src and (ok_r or ok_m):                     # an indexer's goal: qBittorrent's mode is about its own limits
+        return ""
+    elif not src and qb_share_mode(t, glob) != "MatchAny":
+        if not qb_share_mode(t, glob):
+            return "whether qBittorrent wants one of its share limits met or all of them could not be read"
+        last = _qb_float(t.get("last_activity"))
+        ok_i = idle is None or bool(last and time.time() - last >= idle * 60)
+        if (r is None or ok_r) and (m is None or ok_m) and ok_i:
+            return ""
+        if (r is None or ok_r) and (m is None or ok_m):
+            return f"qBittorrent wants every share limit met, and it was active in the last {idle:g} minutes"
     elif ok_r or ok_m:
         return ""
     if src:
@@ -1117,16 +1181,18 @@ def qbit_unlimit_params(t):
 
 
 def qb_has_seed_limit(t, prefs):
-    """True when a ratio, seeding-time or inactive-seeding limit applies to this torrent (its own, or qBittorrent's
-    global one for -2), False when none does, None when the global one can't be read"""
+    """True when a ratio, seeding-time or inactive-seeding limit applies to this torrent (its own; for -2 its
+    category's on qBittorrent 5.3, else the global one), False when none does, None when that can't be read"""
     unknown = False
     for own, on_key in (("ratio_limit", "max_ratio_enabled"), ("seeding_time_limit", "max_seeding_time_enabled"),
                         ("inactive_seeding_time_limit", "max_inactive_seeding_time_enabled")):
         v = _qb_float(t.get(own, -2))
+        if v == -2:
+            v = _qb_float(qb_category_value(t, own, -2, prefs))
         if v is not None and v >= 0:
             return True
         if v == -2:
-            if prefs is None:
+            if prefs is None or (t.get("category") and prefs.get("categories", {}) is None):
                 unknown = True
             elif prefs.get(on_key):
                 return True

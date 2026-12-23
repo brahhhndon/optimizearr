@@ -415,7 +415,7 @@ def read_json_quiet(path):
 
 def sweep_snooze(model, n, app, item, season, days, label, jpath):
     """Snooze (days: 7/30/90/forever) or Unsnooze (days None) one upgrade-search target in sweep-meta.json, this
-    tool's own state. Refused while a sweep holds its lock: it keeps the state in memory and would write over it."""
+    tool's own state (sweep_meta_change: a running search takes it in before its next search)."""
     if app == "radarr" and season is not None:
         die("a movie has no season")
     if app == "sonarr" and season is None:
@@ -423,38 +423,21 @@ def sweep_snooze(model, n, app, item, season, days, label, jpath):
     if days is not None and days not in SNOOZE_DAYS:
         die(f"--days: one of {', '.join(SNOOZE_DAYS)}")
     key = f"{n}:{item}:{'' if season is None else season}"
-    lock = state_path(model, "sweep.lock")
-    handle = take_sweep_lock(lock, lambda held: "the upgrade search is running now (it holds its lock and would "
-                             "overwrite the change): try again when it has finished, or stop it after its batch")
-    try:                                                               # no sweep starts meanwhile
-        meta = load_meta(model)
+
+    def decide(meta):
         m = meta.get(key) if isinstance(meta.get(key), dict) else {}
         if days is None:
             if not ((m.get("next") or 0) > time.time()):
                 die(f"{label} is not snoozed")
-            m.update(next=0, streak=0, pending=None)
-            m.pop("manual", None)
-            m.pop("loop_rest", None)          # its loop_at stays: the same loop never puts it back to sleep
-            what, msg = f"Unsnooze: {label}", f"{label} is back in the upgrade search: it may pick it again"
-        else:
-            m["next"] = SNOOZE_FOREVER if days == "forever" else int(time.time() + int(days) * 86400)
-            m["manual"] = days
-            m["pending"] = None
-            what = f"Snooze {days}{'' if days == 'forever' else ' days'}: {label}"
-            msg = (f"{label} is skipped in the upgrade search " + ("until you press Stop skipping"
-                                                                    if days == "forever" else f"for {days} days"))
-        meta[key] = m
-        j = Journal(jpath)
-        j.write("sweep", "STATE", f"sweep-meta.json {key}", None, phase="attempt", what=what)
-        try:
-            save_meta(model, meta)
-        except OSError as e:
-            j.write("sweep", "STATE", f"sweep-meta.json {key}", None, phase="error", what=what, error=str(e)[:200])
-            die(f"could not save the sweep's state: {e}")
-        j.write("sweep", "STATE", f"sweep-meta.json {key}", None, phase="ok", what=what)
-    finally:
-        handle.release()
-    return msg
+            # its loop_at stays: the same loop never puts it back to sleep
+            return ({"key": key, "set": {"next": 0, "streak": 0, "pending": None}, "drop": ["manual", "loop_rest"]},
+                    f"Unsnooze: {label}", f"{label} is back in the upgrade search: it may pick it again")
+        nxt = SNOOZE_FOREVER if days == "forever" else int(time.time() + int(days) * 86400)
+        return ({"key": key, "set": {"next": nxt, "manual": days, "pending": None}},
+                f"Snooze {days}{'' if days == 'forever' else ' days'}: {label}",
+                f"{label} is skipped in the upgrade search " + ("until you press Stop skipping" if days == "forever"
+                                                                 else f"for {days} days"))
+    return sweep_meta_change(model, key, jpath, decide)
 
 
 SWEEP_ALLOW_UNTICKED = ("sweep-allow needs --understood (the confirm page's tick box: the upgrade search may replace "
@@ -512,45 +495,29 @@ def sweep_allow_preview(model, n, app, item, season):
 def sweep_allow(model, n, app, item, season, allow_key, label, jpath):
     """Allow an upgrade…: one allow, in sweep-meta.json, for one target: the guards allow_key names
     (only SWEEP_ALLOW_GUARDS) are lifted while its files are the ones the confirm named (allow_key's fingerprint).
-    allow_key None: Hold again (the allow removed). This tool's own state, never an arr call; refused while a sweep
-    holds its lock; journaled attempt, then ok or error"""
+    allow_key None: Hold again (the allow removed). This tool's own state, never an arr call (sweep_meta_change: a
+    running search takes it in); journaled attempt, then ok or error"""
     key = _sweep_key(n, app, item, season)
     if allow_key is not None and not SWEEP_ALLOW_KEY_RX.match(str(allow_key)):
         die("--key: the confirm page's fingerprint of the files and the guards it lifts")
-    handle = take_sweep_lock(state_path(model, "sweep.lock"), lambda held: (
-        "the upgrade search is running now (it holds its lock and would overwrite the change): try again when it has "
-        "finished, or stop it after its batch"))
-    try:
-        meta = load_meta(model)
+
+    def decide(meta):
         m = meta.get(key) if isinstance(meta.get(key), dict) else {}
         if allow_key is None:
             if "allow" not in m:
                 die(f"{label}: the upgrade search isn't let to replace it")
-            m.pop("allow", None)
-            what = f"Hold again: {label}"
-            msg = f"{label} is held by the upgrade search's guards again"
-        else:
-            fp, gs = allow_key.split("-", 1)
-            gs = gs.split(".")
-            if len(set(gs)) != len(gs):
-                die("--key: each guard once")
-            m["allow"] = {"guards": gs, "fp": fp, "at": int(time.time())}
-            words = ", ".join(SWEEP_GUARD_WORDS[g] for g in gs)
-            what = f"Let the upgrade search replace: {label} (lifts: {words})"
-            msg = (f"{label}: the upgrade search may replace it now ({words} no longer holds it). Once its files "
-                   "change, the guards hold it again")
-        meta[key] = m
-        j = Journal(jpath)
-        j.write("sweep", "STATE", f"sweep-meta.json {key}", None, phase="attempt", what=what)
-        try:
-            save_meta(model, meta)
-        except OSError as e:
-            j.write("sweep", "STATE", f"sweep-meta.json {key}", None, phase="error", what=what, error=str(e)[:200])
-            die(f"could not save the sweep's state: {e}")
-        j.write("sweep", "STATE", f"sweep-meta.json {key}", None, phase="ok", what=what)
-    finally:
-        handle.release()
-    return msg
+            return ({"key": key, "drop": ["allow"]}, f"Hold again: {label}",
+                    f"{label} is held by the upgrade search's guards again")
+        fp, gs = allow_key.split("-", 1)
+        gs = gs.split(".")
+        if len(set(gs)) != len(gs):
+            die("--key: each guard once")
+        words = ", ".join(SWEEP_GUARD_WORDS[g] for g in gs)
+        return ({"key": key, "set": {"allow": {"guards": gs, "fp": fp, "at": int(time.time())}}},
+                f"Let the upgrade search replace: {label} (lifts: {words})",
+                f"{label}: the upgrade search may replace it now ({words} no longer holds it). Once its files "
+                "change, the guards hold it again")
+    return sweep_meta_change(model, key, jpath, decide)
 
 
 def plex_refresh_one(model, rk, jpath):
@@ -1060,7 +1027,7 @@ def _fix_value_words(v):
 
 
 def _fix_tests(res, names):
-    """the test results (testall's list, or the ids pulled out of an error answer) -> (passed, [failing names])"""
+    """the test results (testall's list) -> (passed, [failing names])"""
     rows = [r for r in res if isinstance(r, dict)] if isinstance(res, list) else []
     bad = []
     for r in rows:
@@ -1392,10 +1359,13 @@ def act_fix(model, args, jpath, out):
         except RuntimeError as e:
             if not re.search(r"HTTP 400", str(e)):
                 die(fix_refused(where, e))
-            ids = [int(x) for x in re.findall(r'"id"\s*:\s*(\d+)\s*,\s*"isValid"\s*:\s*false', str(e))]
-            bad = [names.get(i, f"#{i}") for i in ids]
-            return out(ok=True, message=f"{where} tested its indexers: failing " + (", ".join(bad) if bad else
-                                                                                   "(some; see the app)"))
+            # one that fails makes the whole answer a 400, with every indexer's result in it
+            try:
+                res = json.loads(getattr(e, "answer", b"") or b"null")
+            except ValueError:
+                res = None
+            if not _fix_tests(res, names)[1]:
+                return out(ok=True, message=f"{where} tested its indexers: some are failing (see the app)")
         good, bad = _fix_tests(res, names)
         return out(ok=True, message=f"{where} tested its indexers: {good} passed" +
                    (f"; failing: {', '.join(bad)}" if bad else ""))

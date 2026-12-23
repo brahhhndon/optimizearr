@@ -566,7 +566,8 @@ def ls_judge(model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, wi
     if isinstance(extra.get("_last"), dict):
         extra["_last"][key] = last              # Leaving Soon's delete: "not played since it entered"
     wm = lib.get("watched_more_than_days")
-    if wm and last and days(last) > wm:
+    # unfinished (Jellyfin/Emby): started, never watched to the end. That play protects a title; it isn't "watched"
+    if wm and last and days(last) > wm and not (p.get("unfinished") and not (w or {}).get("last")):
         note("rule", True, f"watched_more_than_days {wm:g}")
         rules[key] = "watched_more_than_days"
         return True, f"last played {days(last):.0f} d ago (rule: over {wm:g} d)", last
@@ -2290,7 +2291,7 @@ def ms_user_plays(mc, secs, days, now_ts):
     a frozenset of their name's hash]), ls_user_plays' shape. The server keeps each user's last play of a title, not
     a log, so a title a user played counts whenever that was; "all users" are the ones who played anything in the
     window (an account nobody uses doesn't hold every title). A play the server has no date for doesn't count (fail
-    closed: the title stays). In memory only: names are hashed, never written."""
+    closed: the title stays), nor does one stopped halfway (IsPlayed): these rules keep a title until it is watched. In memory only: names are hashed, never written."""
     cut = now_ts - float(days) * 86400
     plays, people = {}, []
     for u in mc.users():
@@ -2322,7 +2323,8 @@ def ls_ms_season_play(d, r):
     sn = r.get("season")
     if not _plain_int(sn):
         return
-    e = d.setdefault(sn, {"last": 0, "played": False})
+    e = d.setdefault(sn, {"last": 0, "played": False, "unfinished": True})
+    e["unfinished"] = e["unfinished"] and not r.get("finished")
     e["last"] = max(e["last"], r.get("last") or 0)
     e["played"] = True
 
@@ -2339,7 +2341,8 @@ def ls_season_data(cli, pc, it, p):
                 out[f["seasonNumber"]]["added"] = max(out[f["seasonNumber"]].get("added") or 0, t)
     if isinstance(pc, MediaServerClient):
         for sn, v in (p.get("seasons_play") or {}).items():
-            out[int(sn)].update(last=v.get("last") or None, played=bool(v.get("played")))
+            out[int(sn)].update(last=v.get("last") or None, played=bool(v.get("played")),
+                                unfinished=bool(v.get("unfinished")))
         return dict(out)
     mc = pc.get(f"/library/metadata/{p['rk']}/children") or {}
     for s in mc.get("Metadata") or []:
@@ -2372,7 +2375,7 @@ def ls_judge_seasons(it, lib, extra, p, tlast, now_ts, window):
         last = max([x for x in (d.get("last"), tlast) if x] or [0]) or None
         if not added or (mn and days(added) < mn) or (not last and d.get("played")) or (ex and last and days(last) < ex):
             continue
-        if wm and last and days(last) > wm:
+        if wm and last and days(last) > wm and not (d.get("unfinished") and not tlast):
             hit, w, rn = last, f"S{sn} last played {days(last):.0f} d ago", "watched_more_than_days"
         elif npd and not last and days(added) > npd:
             hit, w, rn = added, f"S{sn} not played, added {days(added):.0f} d ago", "never_played_added_more_than_days"
@@ -3011,7 +3014,7 @@ def ls_last_played_now(model, conf, n, app, rk, seasons, window, now_ts):
     elif pc.conf.get("watch_history") is not False:
         for u in pc.users():
             q = ({"Ids": rk} if app == "radarr" else
-                 {"ParentId": rk, "Recursive": "true", "IncludeItemTypes": "Episode", "Filters": "IsPlayed"})
+                 {"ParentId": rk, "Recursive": "true", "IncludeItemTypes": "Episode"})
             for x in pc.user_items(str(u["Id"]), EnableUserData="true", **q):
                 ud = x.get("UserData") if isinstance(x.get("UserData"), dict) else {}
                 if seasons is not None and x.get("ParentIndexNumber") not in seasons:

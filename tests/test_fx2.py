@@ -110,6 +110,19 @@ class ReportOnlyNoWaitAlert(unittest.TestCase):
         self.assertEqual(len(alerts), 1)
 
 
+class IdleSearchWaits(unittest.TestCase):
+    """a run that found nothing left to search is started again after an hour, not after sweep.pause"""
+    def test_restart(self):
+        import datetime
+        now = datetime.datetime(2026, 12, 16, 12, 0)
+        for last, wait in ((S.arrtool.SWEEP_NOTHING_LEFT, 3600), ("sweep run finished", 900)):
+            fake = type("Svc", (), {"sweep_pause": 900, "stop_file": "/nonexistent/stop", "save": lambda s: None})()
+            proc = type("P", (), {"poll": lambda s: 0, "lines": ["  " + last, "sweep run finished"]})()
+            fake.sweep = {"proc": proc, "wait_guard": None, "wait_since": None, "user_stopped": False}
+            S.Service._sweep_poll(fake, now)
+            self.assertEqual((fake.sweep["restart_at"] - now).total_seconds(), wait)
+
+
 class UseRecommendedWords(unittest.TestCase):
     """3: "Broken files: off", never "Broken files off a day"; three dots, not four"""
     def test_words(self):
