@@ -1602,7 +1602,9 @@ The jobs in detail:
   backup-check, hygiene-audit and arr-settings run once when the container starts again if their time passed while
   it was down.
   - The other reports (scorecard, hdr-audit, storage-audit and the like) wait for their next time.
-  - Writers never catch up on their own.
+  - A check the stop itself cut short (or one asked for after a fix or an update that still waited) runs again after
+    the start, whichever it is. It counts as no failure and sends no alert.
+  - Writers never catch up on their own: one the stop cut short waits for its next time.
 - The service keeps running when its state disk is full or read-only: the problem shows on Status as
   **Optimizearr can't save its own state** (the alert is called "state not writable"; it is pushed) until it can write
   again. One service uses a state folder at a time: a second container on the same `/config` stops at start.

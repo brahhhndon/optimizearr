@@ -61,6 +61,7 @@ def main(argv=None):
         raise
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print(f"Optimizearr service: status page on port {port}; state in {svc.state_dir}", flush=True)
+    svc.log("service").write(f"{datetime.datetime.now():%m-%d %H:%M} started, version {arrtool.VERSION}\n")
     # 1.1.0: copy the journals and Trends history into the state database once (the files are kept); in the
     # background, so the page is up meanwhile (readers catch a file up on their own)
     threading.Thread(target=statedb.migrate, args=(svc.state_dir,), daemon=True, name="statedb-migrate").start()

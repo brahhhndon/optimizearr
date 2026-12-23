@@ -77,13 +77,7 @@ class Service:
         self.config_write_lock = threading.Lock()
         self.proxy_seen = None
         self.proxy_untrusted = None          # (proxy address, when): in memory only, for the status page
-        st = {}
-        if os.path.exists(self.state_path):
-            try:
-                with open(self.state_path) as fh:
-                    st = json.load(fh)
-            except (OSError, ValueError):
-                st = {}
+        st, self.state_damaged = self._state_read()
         self.runner = runner or Runner([sys.executable, ARRTOOL])
         if self.safe_mode:
             self.runner = SafeModeRunner(self.safe_mode)       # belt and braces: tick runs nothing in safe mode
@@ -231,6 +225,45 @@ class Service:
             self.settle_after_update(prev_ver)
         if not self.safe_mode:
             self.queue_after_update(now)
+
+    def _state_read(self):
+        """service.json as the last run left it -> (state, None). A file that can't be used (cut short by a bad disk,
+        a hand edit, not an object) is kept beside it as service.json.bad-<time>, never written over in silence:
+        (a state that only holds the upgrade search, what happened), said by the first tick (_state_damage_said)"""
+        try:
+            with open(self.state_path, encoding="utf-8") as fh:
+                st = json.load(fh)
+            if isinstance(st, dict) and all(isinstance(st.get(k) or {}, dict)
+                                            for k in ("jobs", "alerts", "problems", "fix_seen")):
+                return st, None
+            why = "it doesn't hold what this service saves"
+        except FileNotFoundError:
+            return {}, None
+        except OSError as e:
+            why = f"it can't be read: {e.strerror or type(e).__name__}"
+        except ValueError as e:
+            why = f"it is not valid JSON: {e}"
+        what = f"{self.state_path} was damaged ({why})"
+        if self.safe_mode:                   # safe mode changes nothing in the state folder
+            return {}, what
+        # whether the owner had pressed Stop is lost: the search waits for the next nightly check, as after a Stop
+        held = {"sweep_hold": {"user_stopped": True, "user_stopped_at": iso(self.clock())}}
+        bad = f"{self.state_path}.bad-{self.clock():%Y%m%d-%H%M%S}"
+        try:
+            os.replace(self.state_path, bad)
+            what += f"; it is kept as {os.path.basename(bad)}"
+        except OSError:
+            pass
+        return held, what
+
+    def _state_damage_said(self):
+        """once, after a start on a damaged service.json: a log line and an alert"""
+        what, self.state_damaged = getattr(self, "state_damaged", None), None
+        if what:
+            self.log("service").write(f"{self.clock():%m-%d %H:%M} {what}. Started without it\n")
+            self.alert("state file damaged", f"{what}. Optimizearr started without it: the jobs' last results and "
+                       "the hidden rows on To fix are forgotten. The upgrade search waits until the next nightly "
+                       "config check passes.", "high")
 
     def settle_after_update(self, prev_ver):
         """once, on the first start of a new version: a report job whose last run exited 1 with its own headline
@@ -785,6 +818,7 @@ class Service:
         # 1.1.1: a save that changed only the service block (the Schedule: jobs on or off, the upgrade search's
         # switch) changes nothing drift compares, so it leaves drift's result current
         drift_moved = drift_config_view(self.cfg) != drift_config_view(cfg)
+        rows_before = {n: self.job_spec(n) for n in JOB_ORDER}
         self.cfg, self.svc = cfg_view(cfg), svc
         self.allowed_hosts = derived["allowed_hosts"]
         self.sweep_pause = derived["sweep_pause"]
@@ -800,12 +834,30 @@ class Service:
                                       f"{max(1, self.sweep_pause // 60)} minutes\n")
         self.sweep["enabled"] = enabled
         for n in JOB_ORDER:
-            if n not in self.queue and self.running != n:
-                self.next[n] = next_run(self.job_spec(n), now, parse_iso(self.jobs[n].get("last")))
+            row = self.job_spec(n)
+            off = row.get("enabled") is False
+            if off and n in self.queue and rows_before[n].get("enabled") is not False:
+                self._unqueue(n)             # turned off while it waited: it doesn't run once more
+                self.log("service").write(f"{now:%m-%d %H:%M} {n} was turned off while it waited: not run\n")
+            if n in self.queue or self.running == n:
+                continue
+            due = self.next.get(n)
+            if due is not None and due <= now and not off and row == rows_before[n]:
+                continue                     # already due, on the same schedule: the next tick queues it
+            self.next[n] = next_run(row, now, parse_iso(self.jobs[n].get("last")))
         self.log("service").write(f"{now:%m-%d %H:%M} config reloaded\n")
         if drift_moved:
             self.cfg_reloaded_at = now      # a drift result from before this read the old config (drift_stale)
         self.check_live_config()
+
+    def _unqueue(self, n):
+        """take a waiting job out of the queue, with everything kept about its wait (under self.lock)"""
+        self.queue[:] = [x for x in self.queue if x != n]
+        self.manual.discard(n)
+        for d in (self.queued_at, self.queue_src, getattr(self, "run_scope", {})):
+            d.pop(n, None)
+        if getattr(self, "recheck_wait", {}).pop(n, None) is not None:
+            self._recheck_save()
 
     def check_live_config(self):
         """the arrtool model check on the live file (what every job loads first): a hand edit it refuses opens a
@@ -1141,10 +1193,14 @@ class Service:
 
     def _send_digest(self, now):
         self.last_digest = iso(now)
-        if not digest_due(self.digest, self.problems, now):
+        # a muted key is not pushed, in the digest either: its waiting line, its "fixed" line and its open problem
+        waits = [d for d in self.digest if not self.muted(re.sub(r"^resolved: ", "", str(d.get("key") or "")))]
+        still = {k: p for k, p in self.problems.items() if not self.muted(k)}
+        if not digest_due(waits, still, now):
+            self.digest = waits
             self.save()
             return False
-        title, body = digest_message(self.digest, self.problems)
+        title, body = digest_message(waits, still)
         self._send(title, body, "low", "digest")
         self.digest = []
         self.save()
@@ -1555,6 +1611,8 @@ class Service:
         finally:
             self.running = None
         end = self.clock()
+        if self.shutdown_at is not None and rc in STOPPED_RCS and not timed_out:
+            return self._job_stopped(name, start, end, round(self.mono() - t0, 1))
         if timed_out:
             rc = 124
             lines = list(lines) + [f"TIMED OUT: {name} ran past its {limit:g}-minute limit and was stopped"]
@@ -1707,8 +1765,27 @@ class Service:
                     self.fix_scan(name)
                 except Exception as e:       # a malformed report must not stop the scheduler
                     self.log("service").write(f"{self.clock():%m-%d %H:%M} to-fix scan failed: {arrtool.redact(e)}\n")
+        if self.recheck_wait.pop(name, None) is not None:
+            self._recheck_save()             # it ran: a restart doesn't ask it again
         self.save()
         return rc
+
+    def _job_stopped(self, name, start, end, took):
+        """the service's own stop (a restart, a backup, an update) ended the job: no failure, no alert. A read-only
+        check keeps its last result and runs again after the start; a writer waits for its next time, as ever"""
+        self.log(name).write(f"{end:%m-%d %H:%M} STOPPED: {name} was ended because the service is stopping\n")
+        with self.lock:
+            if recheck_ok_job(name):
+                self.recheck_wait[name] = iso(start)
+            else:
+                self.jobs[name] = dict(self.jobs.get(name) or {}, last=iso(start), rc=0, duration=took,
+                                       ver=arrtool.VERSION, summary="STOPPED: ended early because the service was "
+                                       "stopping. Runs again at its next time")
+            self.queued_at.pop(name, None)
+            self.next[name] = next_run(self.job_spec(name), end, start)
+        self._recheck_save()
+        self.save()
+        return 0
 
     def _state_writes(self):
         """alert while the state or a log can't be written (a full or read-only disk), resolve when it can again. A
@@ -1810,6 +1887,7 @@ class Service:
             self._clock_jumped_back(prev, now)
         with self._quiet_lock():          # pushes wait until the lock is released (they can take 20 s a target)
             self._state_writes()
+            self._state_damage_said()
             self._maybe_reload(now)
             if not hasattr(self, "config_refused"):     # the first tick checks the config the service started on
                 self.check_live_config()
@@ -1835,7 +1913,14 @@ class Service:
                     # the scheduled run reads every library
                     self.__dict__.setdefault("run_scope", {}).pop(n, None)
                     if n not in self.queue:
-                        self.queue.append(n)
+                        if n in QUEUE_FIRST_JOBS:
+                            # their minutes count (the mover's start, a full disk): before the reports that wait,
+                            # after a config check or an Apply at the front
+                            at = next((i for i, x in enumerate(self.queue) if x not in QUEUE_FIRST_JOBS + (
+                                "verify", "plan", "apply", "page-write")), len(self.queue))
+                            self.queue.insert(at, n)
+                        else:
+                            self.queue.append(n)
                     self.manual.discard(n)           # a Run now still waiting becomes the scheduled run
                     self.queued_at[n] = now
                     self.next[n] = None              # set again when it has run
@@ -1848,8 +1933,10 @@ class Service:
                     # removed under it (a second container starting on this /config did that): ask again, or the
                     # verify and every job queued behind it wait until the upgrade search ends on its own, hours later
                     self.request_stop()
+                self._end_stuck_sweep(now)
                 self.sweep["state"], self.sweep["reason"] = "stopping", "ending its batch for the nightly verify"
                 return
+            self.sweep["verify_wait"] = None
             if job == "apply" and self.sweep_alive():
                 # 1.1.3: Apply asks the upgrade search to step aside, as the config check does. Not a Stop by the
                 # owner: a clean end sets its own restart time, and it never starts while the Apply waits or runs
@@ -1888,6 +1975,28 @@ class Service:
             now = self.clock()
         with self._quiet_lock():
             self._sweep_maybe_start(now)
+
+    def _end_stuck_sweep(self, now):
+        """the config check at the front of the queue waits for the upgrade search to end its batch, and every job
+        waits behind it. Past VERIFY_SWEEP_WAIT the search is ended (SIGTERM, then SIGKILL 30 s later, as a shutdown
+        does) and a problem says so"""
+        w = self.sweep.get("verify_wait")
+        if w is None:
+            self.sweep["verify_wait"] = [self.mono(), None]
+            return
+        p = self.sweep["proc"]
+        if self.mono() - w[0] <= VERIFY_SWEEP_WAIT or (w[1] is not None and self.mono() - w[1] <= 30):
+            return
+        first, w[1] = w[1] is None, self.mono()
+        if first:
+            said = (f"The upgrade search didn't end within {VERIFY_SWEEP_WAIT // 60} minutes of being asked to, so "
+                    "it was ended: the config check and the jobs behind it were waiting for it.")
+            self.log("service").write(f"{now:%m-%d %H:%M} {said}\n")
+            self.alert("sweep stopped on an error", said)
+        try:
+            (p.p.terminate if first else p.p.kill)()
+        except OSError:
+            pass
 
     def recover_after_error(self):
         """after a tick that raised: no job stays marked running, and a job taken off the schedule for its run gets
@@ -5506,6 +5615,10 @@ class Service:
     def _recheck_init(self):
         self.recheck_path = os.path.join(self.state_dir, RECHECK_FILE)
         self.recheck_due = {}          # job -> when the service queues it (a fix, a save, an Apply or an update)
+        # job -> its due time, from when a re-check joins the queue until it has run: a restart in between asks again
+        self.recheck_wait = {}
+        self._recheck_seq = self._recheck_written = 0          # _recheck_save: snapshots taken, the newest on disk
+        self._recheck_file_lock = threading.Lock()
         self.recent_fixes = []         # [{"job", "scope", "do", "item", "at"}], oldest first
         self.verify_wanted = None      # a save's time: the config check runs once nothing is staged
         # 1.1.2 (61): the libraries a re-check after an Apply reads (job -> [library]) while it is due, then while it is
@@ -5520,7 +5633,8 @@ class Service:
         d = d if isinstance(d, dict) else {}
         for n, at in (d.get("due") or {}).items() if isinstance(d.get("due"), dict) else ():
             t = parse_iso(at) if isinstance(at, str) else None
-            if t is not None and recheck_ok_job(n):
+            ran = parse_iso((self.jobs.get(n) or {}).get("last"))
+            if t is not None and recheck_ok_job(n) and (ran is None or ran < t):       # it didn't run since
                 self.recheck_due[n] = t
         self.recent_fixes = [e for e in d.get("fixes") or [] if isinstance(e, dict) and isinstance(e.get("job"), str)
                              and isinstance(e.get("at"), str)][-RECHECK_FIXES_MAX:]
@@ -5531,14 +5645,22 @@ class Service:
 
     def _recheck_save(self):
         with self.lock:
-            data = {"due": {n: iso(t) for n, t in self.recheck_due.items()}, "fixes": list(self.recent_fixes),
-                    "verify_wanted": iso(self.verify_wanted)}
-        try:
-            self._write_json(self.recheck_path, data)
-        except OSError as e:
-            note_write(self.recheck_path, e)
-        else:
-            note_write(self.recheck_path)
+            data = {"due": dict(self.recheck_wait, **{n: iso(t) for n, t in self.recheck_due.items()}),
+                    "fixes": list(self.recent_fixes), "verify_wanted": iso(self.verify_wanted)}
+            self._recheck_seq += 1
+            seq = self._recheck_seq
+        # one writer at a time, and never an older snapshot over a newer one. self.lock is never taken in here: a
+        # caller may hold it (_recheck_tick)
+        with self._recheck_file_lock:
+            if seq < self._recheck_written:
+                return
+            try:
+                self._write_json(self.recheck_path, data)
+            except OSError as e:
+                note_write(self.recheck_path, e)
+            else:
+                self._recheck_written = seq
+                note_write(self.recheck_path)
 
     def _recheck_on(self, n):
         """a read-only check that is on, whose app is set up (one that needs an app first would only say so)"""
@@ -5619,6 +5741,7 @@ class Service:
                 continue                         # one already queued reads every library: the scope is dropped
             if only:
                 self.run_scope[n] = list(only)
+            self.recheck_wait[n] = iso(due)
             self.queue.append(n)
             self.manual.add(n)                   # keeps the job's own schedule, like Run now
             self.queue_src[n] = "a re-check after a fix, a save or an update"

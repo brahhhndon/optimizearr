@@ -228,5 +228,188 @@ class ArrtoolGuidStdin(SCm.Act):
             self.run_act({"kr": (c, "radarr", "5.0")}, do="grab", guid=None, guid_stdin=True, indexer=2, release="R")
 
 
+class QueueAndRestart(C.ServiceBase):
+    """the scheduler's queue across a config save, a restart, a search that never ends and two saves at once"""
+    def start(self, on, **rcs):
+        """a service with only the jobs in `on` switched on: name -> its row"""
+        jobs = {n: {"enabled": False} for n in S.JOB_ORDER}
+        jobs.update(on)
+        return self.service(jobs, rcs)
+
+    def again(self):
+        self.runner = C.FakeRunner()
+        return S.Service(self.cpath, runner=self.runner, clock=self.clock,
+                         notifier=lambda title, msg: self.sent.append(title))
+
+    def save(self, svc, change):
+        def mutate(c):
+            change(c)
+        svc.save_config(mutate, "a save")
+
+    def test_a_job_turned_off_while_it_waits_does_not_run(self):
+        for name, row in (("plex-addedat", {"enabled": True, "every_hours": 6}),
+                          ("queue-clean", {"every_hours": 6, "apply": True})):
+            svc = self.start({name: row, "audit": {"every_hours": 24}})
+            svc.queue[:] = ["audit", name]
+            svc.next.update({name: None, "audit": None})
+            self.save(svc, lambda c, n=name: c["service"]["jobs"][n].update(enabled=False))
+            self.assertEqual([n for n in svc.queue if n in ("audit", name)], ["audit"])
+            for _ in range(4):
+                self.clock.advance(minutes=1)
+                svc.tick()
+            self.assertIn("audit", self.runner.calls)
+            self.assertNotIn(name, self.runner.calls)
+
+    def test_a_save_keeps_a_due_job_unless_its_own_row_changed(self):
+        for moved in (False, True):
+            self.clock.t = self.clock.t.replace(hour=4, minute=29)
+            svc = self.start({"groups-report": {"at": "04:30"}})
+            self.clock.advance(minutes=2)                              # due, and not queued yet
+            self.save(svc, lambda c: c["service"]["jobs"]["groups-report"].update(at="09:00") if moved
+                      else c.setdefault("notify", {}).update(disk_days=15))
+            self.clock.advance(seconds=10)
+            svc.tick()
+            self.assertEqual("groups-report" in self.runner.calls, not moved, moved)
+            if moved:
+                self.assertEqual(svc.next["groups-report"].hour, 9)
+            self.clock.advance(days=1)
+
+    def stopped_run(self, svc, name):
+        svc.jobs[name] = {"last": S.iso(self.clock()), "rc": 0, "summary": "last good result", "fails": 0}
+        self.clock.advance(hours=25)
+        self.runner.rcs[name] = -15
+        svc.begin_shutdown()                                           # the stop came while it ran
+        svc.run_job(name)
+
+    def test_a_check_ended_by_the_stop_is_no_failure_and_runs_again_after_the_start(self):
+        for name in ("audit", "scorecard"):                            # one that catches up, one that doesn't
+            svc = self.start({name: {"at": "04:00", "weekday": "sun"}})
+            self.stopped_run(svc, name)
+            self.assertEqual((svc.jobs[name]["fails"], svc.jobs[name]["summary"]), (0, "last good result"))
+            self.assertEqual((self.sent, svc.problems), ([], {}))
+            svc = self.again()
+            for _ in range(4):
+                self.clock.advance(minutes=1)
+                svc.tick()
+            self.assertEqual(self.runner.calls, [name])
+            self.assertEqual(self.again().recheck_due, {}, "once")
+
+    def test_a_writer_ended_by_the_stop_waits_for_its_next_time(self):
+        svc = self.start({"plex-addedat": {"enabled": True, "every_hours": 6}})
+        self.stopped_run(svc, "plex-addedat")
+        self.assertEqual((svc.jobs["plex-addedat"]["fails"], self.sent), (0, []))
+        svc = self.again()
+        self.clock.advance(minutes=5)
+        svc.tick()
+        self.assertEqual(self.runner.calls, [])
+        self.assertGreater(svc.next["plex-addedat"], self.clock())
+
+    def test_a_recheck_that_waits_in_the_queue_outlasts_a_restart(self):
+        svc = self.start({"audit": {"every_hours": 900}, "scorecard": {"every_hours": 900}})
+        for n in ("audit", "scorecard"):
+            svc.jobs[n] = {"last": S.iso(self.clock()), "rc": 0}
+            svc.next[n] = None
+        self.clock.advance(hours=1)
+        svc.recheck_due.update({n: self.clock() for n in ("audit", "scorecard")})
+        svc.save()
+        with svc.lock:
+            svc._recheck_tick(self.clock())
+        svc.queue.remove("audit")
+        svc.run_job("audit", manual=True)                              # one ran, the other still waits at the stop
+        self.assertEqual(list(self.again().recheck_due), ["scorecard"])
+
+    def test_the_pause_jobs_go_before_waiting_reports_and_after_an_apply(self):
+        svc = self.start({"mover-pause": {"enabled": True, "every_hours": 0.25}})
+        svc.next["mover-pause"] = self.clock()
+        for waits, want in ((["audit", "fleet"], ["mover-pause", "audit", "fleet"]),
+                            (["apply", "audit"], ["apply", "mover-pause", "audit"])):
+            svc.queue[:] = list(waits)
+            svc.next["mover-pause"] = self.clock()
+            seen = []
+            with mock.patch.object(svc, "run_job", lambda n, manual=False: seen.append([n] + svc.queue)), \
+                    mock.patch.object(svc, "run_apply", lambda: seen.append(["apply"] + svc.queue)):
+                svc.tick()
+            self.assertEqual(seen, [want])
+            svc.running = None
+
+    def test_a_search_that_never_ends_is_ended_for_the_config_check(self):
+        svc = self.start({"verify": {"at": "03:30"}, "sweep": {"enabled": True}})
+        proc = C.FakeProc()
+        svc.sweep["proc"] = proc
+        ended = []
+        proc.p.terminate = lambda: ended.append("term")
+        proc.p.kill = lambda: (ended.append("kill"), setattr(proc, "rc", -9))
+        svc.queue[:] = ["verify"]
+        svc.next["verify"] = None
+        for _ in range(14):
+            svc.tick()
+            self.clock.advance(minutes=1)
+        self.assertEqual((ended, svc.problems), ([], {}))
+        for _ in range(4):
+            self.clock.advance(minutes=1)
+            svc.tick()
+        self.assertEqual(ended, ["term", "kill"])
+        self.assertTrue(any("The upgrade search stopped" in t for t in self.sent), self.sent)
+        self.assertIn("verify", self.runner.calls)
+
+    def test_two_saves_of_the_recent_fixes_at_once_both_work_and_the_newest_stays(self):
+        svc = self.start({})
+        real, errs, inside = svc._write_json, [], []
+
+        def slow(path, data):
+            inside.append(1)
+            if len(inside) > 1:
+                errs.append("two writers at once")
+            time.sleep(0.05)
+            real(path, data)
+            inside.pop()
+        with mock.patch.object(svc, "_write_json", slow):
+            ts = []
+            for i in range(4):
+                svc.recent_fixes = [{"job": "audit", "at": S.iso(self.clock()), "item": str(i)}]
+                ts.append(threading.Thread(target=svc._recheck_save))
+                ts[-1].start()
+                time.sleep(0.01)
+            for t in ts:
+                t.join()
+        self.assertEqual(errs, [])
+        with open(svc.recheck_path) as fh:
+            self.assertEqual(json.load(fh)["fixes"][0]["item"], "3")
+
+    def test_a_damaged_state_file_is_kept_and_said_and_the_search_waits(self):
+        for text in ('{"sweep_hold": {"user_stop', "[]", '{"jobs": [1]}'):
+            svc = self.start({"sweep": {"enabled": True}})
+            with open(svc.state_path, "w") as fh:
+                fh.write(text)
+            self.sent.clear()
+            svc = self.again()
+            self.assertTrue(svc.sweep["user_stopped"], text)
+            svc.tick()
+            self.assertEqual(self.runner.spawned, [])
+            self.assertEqual(len(self.sent), 1, text)
+            bad = [f for f in os.listdir(svc.state_dir) if f.startswith("service.json.bad-")]
+            self.assertEqual(len(bad), 1)
+            with open(os.path.join(svc.state_dir, bad[0])) as fh:
+                self.assertEqual(fh.read(), text)
+            os.remove(os.path.join(svc.state_dir, bad[0]))
+            with open(svc.log("service").path) as fh:
+                self.assertIn("service.json was damaged", fh.read())
+
+    def test_a_muted_alert_stays_out_of_the_digest(self):
+        svc = self.start({})
+        muted = {"leaving soon: new", "fleet problems"}
+        with mock.patch.object(svc, "muted", lambda k: k in muted):
+            svc.alert("leaving soon: new", "A Film", "digest")
+            svc.alert("fleet problems", "an app is down")
+            svc.digest.append({"at": S.iso(self.clock()), "key": "resolved: fleet problems", "msg": "x"})
+            self.clock.advance(days=4)
+            sent = []
+            svc._send = lambda *a: sent.append(a)
+            self.assertFalse(svc.send_digest(self.clock()))            # nothing but muted ones: no empty digest
+            svc.alert("drift found", "one edit", "digest")
+            self.assertTrue(svc.send_digest(self.clock()))
+        self.assertEqual(sent[0][1].count("\n"), 0, sent)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,7 @@ ALERT_FIX = {
     "mover pause: torrents still stopped": ("Torrents still stopped after the mover", "/queue", "Queue"),
     "space pause: torrents still stopped": ("Torrents still stopped after space ran low", "/queue", "Queue"),
     "state not writable": ("Optimizearr can't save its own state", "/system/about", "About"),
+    "state file damaged": ("Optimizearr's saved state was damaged", "/system/logs?job=service", "Service log"),
     "sweep stopped on an error": ("The upgrade search stopped", "/system/logs?job=sweep", "Its log"),
     "apply from the page failed": ("Apply failed", "/changes#plan", "Run plan again"),
     "page restore or rename failed": ("A restore or rename failed", "/activity", "Activity log"),
