@@ -126,6 +126,26 @@ class Fallback(unittest.TestCase):
         got = T.seed_fallback({"radarr": (Cli(), "radarr", "6")})
         self.assertEqual(got, {H: (1.5, 4320, "PrivIdx (Prowlarr)")})
 
+    def test_a_season_pack_needs_sonarrs_own_goal_for_packs(self):
+        # Sonarr 4+: seedCriteria.seasonPackSeedTime (v5 also a ratio) beside the normal goal
+        class Cli:
+            def get(self, path):
+                if path == "/indexer":
+                    return [{"name": "PT", "fields": [
+                        {"name": "seedCriteria.seedRatio", "value": 1.0}, {"name": "seedCriteria.seedTime", "value": 60},
+                        {"name": "seedCriteria.seasonPackSeedTime", "value": 7200}]}]
+                return [{"downloadId": H.upper(), "sourceTitle": "Show.S01.1080p.WEB.x265-GRP", "data": {"indexer": "PT"}},
+                        {"downloadId": "B" * 40, "sourceTitle": "Show.S01E02.1080p.WEB.x265-GRP", "data": {"indexer": "PT"}}]
+        got = T.seed_fallback({"sonarr": (Cli(), "sonarr", "4")})
+        self.assertEqual(got, {H: (1.0, 7200, "PT"), "b" * 40: (1.0, 60, "PT")})
+        # queue cleaning: 2 hours seeded is enough for the episode, not for the pack
+        snap, get = {"configured": True, "ok": True}, T.seed_targets_once(Cli())
+        t = {"private": False, "progress": 1, "ratio": 2.0, "seeding_time": 7200}
+        for name, kept in (("Show.S01.1080p.WEB.x265-GRP", True), ("Show.S01E02.1080p.WEB.x265-GRP", False),
+                           ("Show.2026-01-31.1080p.WEB.x265-GRP", False), ("renamed by hand", True)):
+            why = T.torrent_keep_reason("PT", dict(t, name=name), snap, {"private_indexers": {}}, get)
+            self.assertEqual(why == "below the indexer's seed target", kept, name)
+
     def test_unreadable_adds_nothing(self):
         class Bad:
             def get(self, path):

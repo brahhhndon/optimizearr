@@ -567,7 +567,8 @@ class Service:
                 checks = arrtool.signals_conf(self.cfg or {})["checks"]
             except Exception:                            # a config that doesn't load: no number, the row still shows
                 checks = None
-            wait = len(rs) - ready
+            named = sum(1 for r in rs if r.get("held"))      # its tracker fails, though the client still names one
+            wait = len(rs) - ready - named
             add("torrents", None, f"signal:{k}", f"{plural(len(rs), 'torrent')} {arrtool.SIGNAL_WORDS[k]}",
                 # H5: the tag's name in quotes, and what the no-hardlink one means
                 # 1.1.2 live review (core-16): the two parts in words, no sum to work out: which get the tag at the
@@ -578,7 +579,9 @@ class Service:
                     if ready else "") +
                 (f" · {wait} still being counted: {'it' if wait == 1 else 'they'} "
                  + (("is" if wait == 1 else "are") if not missing else "would be") + " tagged once seen "
-                 + (f"{checks} runs in a row" if checks else "a few runs in a row") if wait else ""),
+                 + (f"{checks} runs in a row" if checks else "a few runs in a row") if wait else "")
+                + (f" · {named} only listed, never tagged by the job: the tracker fails, though the client still "
+                   "names it" if named else ""),
                 sig_fix,
                 # the no-hardlink row's own line, so the advice above is one band for every kind (§9.3); it names
                 # the list that says why, never rows a filtered page may not show (H5)
@@ -16221,6 +16224,10 @@ class Service:
                 got.setdefault(q["batch"], []).append(q)
         if key == "quarantine":           # a part-done undo keeps the files not moved back yet (Undo again for them)
             got = {b: [q for q in rs if str(q.get("dst") or "") not in back[b]] for b, rs in got.items()}
+            undone = {b for b, rs in got.items() if not rs}
+        elif key == "qbit":               # the same, a torrent at a time
+            rows = [q for _, q in arrtool.journal_rows(jdir, key, days=days + 1)]
+            got = {b: arrtool.qbit_undo_left(rows, b) for b in got}
             undone = {b for b, rs in got.items() if not rs}
         return collections.OrderedDict(sorted(((b, rs) for b, rs in got.items() if b not in undone),
                                               key=lambda x: x[0][2:], reverse=True))

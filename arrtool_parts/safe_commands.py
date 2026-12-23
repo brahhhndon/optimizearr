@@ -212,7 +212,7 @@ class _ActJournal(Journal):
     title it acted on (item; set by cmd_act for this process), so a title's page finds its own commands by id"""
     current_item = None
     sent_ok = []        # this process's writes the app accepted ("METHOD path"): cmd_act names them if a later one fails
-
+    in_doubt = ""       # the write sent last ("METHOD path") while its answer isn't known
     part = ""           # what was done and what wasn't, in words, when a later write of this button fails
 
     def __init__(self, path, what, extra=None):
@@ -226,8 +226,10 @@ class _ActJournal(Journal):
         for k, v in self.extra.items():
             extra.setdefault(k, v)
         super().write(inst, method, path, _act_journal_body(method, path, body), old, what=self.what, **extra)
-        if extra.get("phase") == "ok" and str(method).upper() != "GET":
-            _ActJournal.sent_ok.append(f"{method} {path}")
+        if str(method).upper() != "GET" and extra.get("phase"):
+            if extra["phase"] == "ok":
+                _ActJournal.sent_ok.append(f"{method} {path}")
+            _ActJournal.in_doubt = f"{method} {path}" if extra["phase"] in ("attempt", "unknown") else ""
 
 
 def _act_journal_body(method, path, body):
@@ -1703,7 +1705,10 @@ def kf_put(cli, jpath, do, inst, where, path, rec, field, value, name, words):
         cli.put(path, fix_set(rec, field, value))
     finally:
         cli.fix_writes = ()
-    back = fix_get(cli.get(path), field)
+    try:
+        back = fix_get(cli.get(path), field)
+    except NO_ANSWER_ERRORS:
+        return              # the app took the change (journaled ok); it only didn't answer the look after it
     if not (back[0] and _same_typed(back[1], value)):
         cli.journal.write(inst, "GET", path, None, phase="error", error="read back: not changed")
         raise RuntimeError(f"{name}: {where} still shows {words} {_fix_value_words(back[1])}")
@@ -1714,7 +1719,7 @@ def kf_reject_blocklisted(model, clients, sst, t, jdir):
     for n, (cli, _app, _v) in sorted(clients.items()):
         try:
             ixs = cli.get("/indexer") or []
-        except RuntimeError as e:
+        except (RuntimeError, *NO_ANSWER_ERRORS) as e:
             rows.append(_kf_row("reject_blocklisted", n, None, n, None, None, "error",
                                 f"indexers not readable ({redact(str(e))[:100]})"))
             continue
@@ -1769,7 +1774,7 @@ def kf_prefer_torrent(model, clients, sst, t, jdir):
         try:
             every, enabled = _kf_protocols(cli)
             profs = [p for p in cli.get("/delayprofile") or [] if isinstance(p, dict) and _plain_int(p.get("id"))]
-        except RuntimeError as e:
+        except (RuntimeError, *NO_ANSWER_ERRORS) as e:
             rows.append(_kf_row("prefer_torrent", n, None, n, None, None, "error",
                                 f"download clients or delay profiles not readable ({redact(str(e))[:100]})"))
             continue
@@ -2018,7 +2023,7 @@ def cmd_keep_fixed(model, args):
             entry["note"] = redact(str(e))[:200]
             rep["switches"][sw] = entry
             continue
-        except RuntimeError as e:
+        except (RuntimeError, *NO_ANSWER_ERRORS) as e:
             entry["note"] = f"not read: {redact(str(e))[:160]}"
             rep["switches"][sw] = entry
             continue
@@ -2047,19 +2052,23 @@ def cmd_keep_fixed(model, args):
                     kf_prefer_apply(model, clients, todo, sst, t, jpath)
                 elif sw == "indexer_priorities":
                     kf_priorities_apply(model, pcli, todo, sst, t, jpath)
-                    sst["last_write"] = t.isoformat(timespec="seconds")
                 else:
                     kf_files_apply(model, sw, todo, sst, t)
-            except (Abort, RuntimeError) as e:
+            except (Abort, RuntimeError, *NO_ANSWER_ERRORS) as e:
                 entry["note"] = f"stopped: {redact(str(e))[:160]}"
                 for r in todo:
                     if r["state"] == "would":
-                        r.update(state="error", why="not sent: the run stopped before it")
+                        r.update(state="error", why="not sent, or not answered: the run stopped here")
+            if sw == "indexer_priorities" and (not entry["note"] or any(r["state"] == "set" for r in todo)):
+                # one step a week, also when it stopped half way
+                sst["last_write"] = t.isoformat(timespec="seconds")
         for lib in {r["library"] for r in rows if r["state"] == "set"} - set(sst.get("_new_reverts") or ()):
             sst["reverts"][lib] = 0          # a change that held, with no new revert: the count starts again
         sst.pop("_new_reverts", None)
         if not on:
             sst["reverts"], sst["stood_down"] = {}, {}      # counted only while it is on
+        if on and args.apply:
+            kf_save(model, st)              # what it set so far, whatever a later switch does
         entry["rows"] = rows[:KEEP_FIXED_ROWS]
         entry["stood_down"] = sorted(sst["stood_down"])
         entry["counts"] = {s: sum(1 for r in rows if r["state"] == s)

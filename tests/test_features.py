@@ -3,6 +3,7 @@ the suspicious-release format, and their pages. Offline. Run from the tool folde
 python3 -m unittest discover -s tests -v"""
 import datetime, http.client, io, json, os, subprocess, sys, unittest, urllib.error
 from contextlib import redirect_stdout
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -243,6 +244,34 @@ class QueueClean(RV.Base):
         self.assertTrue(any(f.startswith("queue-clean-") for f in os.listdir(jdir)))
         with open(os.path.join(self.model.state_dir, "queue-strikes.json")) as fh:
             self.assertEqual(json.load(fh), {})                       # gone downloads are forgotten
+
+    def test_a_run_with_an_extra_malware_pattern_writes_its_report(self):
+        self.model.c["queue_clean"]["extra_malware_patterns"] = [r"bad\.mkv"]
+        self.mark_verified()
+        rc, out = self.run_clean()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.report()["settings"]["extra_malware_patterns"], [r"bad\.mkv"])
+
+    def test_the_preview_lists_what_quiet_hours_only_hold_for_the_schedule(self):
+        # the page's own Remove buttons work in quiet hours, so the list their confirm shows does too
+        self.radarr.queue = [blocked(1, "Caution: Found executable file with extension: '.exe'")]
+        with mock.patch("arrtool.in_quiet_hours", return_value=True):
+            self.model.c["queue_clean"]["quiet_hours"] = "00:00-23:59"
+            self.mark_verified()
+            rc, out = self.run_cmd(T.cmd_queue_clean, apply=False, preview=True)
+            self.assertEqual(len(json.loads(out.strip().splitlines()[-1])["preview"]), 1, out)
+            self.run_clean()
+            self.assertIn("quiet hours", self.report()["rows"][0]["held"])
+
+    def test_a_damaged_strikes_file_counts_as_none(self):
+        p = os.path.join(self.model.state_dir, "queue-strikes.json")
+        self.radarr.queue = [qrec(3, "Movie.2020.1080p.BluRay.x264-GRP", status="warning",
+                                  errorMessage="The download is stalled with no connections")]
+        for bad in ([], "x", {"radarr:D3:stalled": 2}):
+            T.write_json_atomic(p, bad)
+            rc, out = self.run_clean()
+            self.assertEqual(rc, 0, out)
+            self.assertIn("strike 1/3", self.report()["rows"][0]["waiting"])
 
     def test_safety_stop_removes_nothing(self):
         self.model.c["queue_clean"]["max_removals"] = 2

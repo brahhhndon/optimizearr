@@ -2075,6 +2075,11 @@ def content_rules(model):
     return r
 
 
+def content_rules_print(rules):
+    """a short fingerprint of content_rules' answer (saved with the verdicts it made)"""
+    return hashlib.sha1(json.dumps(rules, sort_keys=True, default=lambda x: x.pattern).encode()).hexdigest()[:16]
+
+
 def extra_malware_errors(pats):
     """queue_clean.extra_malware_patterns: up to EXTRA_MALWARE_MAX regexes of at most 200 characters that compile"""
     if pats is None or pats == []:
@@ -2242,7 +2247,7 @@ def import_verdict(items):
     """/manualimport items -> (category, detail, file_score) from rejections[].reason (the arr's text, mapped by
     import_reason_name), or (None, "", None) when no reason is one this knows (the message regexes then decide)"""
     cats, why, score = [], [], None
-    all_junk = True         # failed_import only when every rejected file is junk (a sample next to a good file isn't)
+    open_files = 0          # files with no reason this knows: not imported yet, or their import failed
     for it in items or []:
         s = it.get("customFormatScore")
         if isinstance(s, (int, float)):
@@ -2255,15 +2260,17 @@ def import_verdict(items):
                 cats.append(c)
                 why.append(reason)
                 item_cats.add(c)
-        if it.get("rejections") and "failed_import" not in item_cats:
-            all_junk = False
+        if not item_cats:
+            open_files += 1
     if not cats:
         return None, "", score
     # one file the arr can't place is enough for a person to look; else the most common verdict
     for c in ("malware", "needs_you", "will_resolve", "not_upgrade", "failed_import"):
         if c in cats:
-            if c == "failed_import" and not all_junk:
-                break       # another file was rejected for a reason not mapped here: the message regexes decide
+            if c in ("not_upgrade", "failed_import") and open_files:
+                # part of a season pack already imported or junk says nothing about the rest of it
+                return "needs_you", (f"{plural_n(open_files, 'file')} in it not imported, for a reason this tool can't "
+                                     "tell; the rest: " + ", ".join(sorted(set(why))))[:200], score
             return c, "import rejected: " + ", ".join(sorted(set(why)))[:180], score
     return None, "", score
 
@@ -2279,6 +2286,8 @@ GRAB_LOOP_HINTS = {
     "malware": "The releases carry executable files: fakes from the indexer. Block them there.",
     "needs_you": "{App} can't match the files on its own: import one by hand from the Queue (Import…).",
 }
+GRAB_LOOP_BY_HAND = ("Each grab that failed was picked by hand in an interactive search. Try again later, or pick a "
+                     "release from another group or indexer.")
 GRAB_LOOP_OTHER_TOOL = ("Something besides Optimizearr marks these failed in {App}: if another queue cleaner runs, let "
                         "one tool clean the queue.")
 
@@ -2306,13 +2315,16 @@ def grab_loop_why(app, dl, fail_msg, ours):
     return f"{App}: {fail_msg}" if fail_msg.strip() else "marked failed"
 
 
-def grab_loop_hint(app, said, why):
-    """one line on what to do, from the arr's own block messages (the queue-clean classifier) or the removals"""
+def grab_loop_hint(app, said, why, by_hand=False):
+    """one line on what to do, from the arr's own block messages (the queue-clean classifier) or the removals.
+    by_hand: every grab that failed was picked in an interactive search"""
     App = app.capitalize()
     cats = [IMPORT_REASON_CAT.get(import_reason_name({"reason": m})) for m in said]
     for c in ("will_resolve", "malware", "failed_import", "needs_you", "not_upgrade"):
         if c in cats:
             return GRAB_LOOP_HINTS[c].replace("{App}", App)
+    if by_hand:
+        return GRAB_LOOP_BY_HAND
     if any("by another tool or by hand" in w for w, _ in why):
         return GRAB_LOOP_OTHER_TOOL.replace("{App}", App)
     return ""
@@ -2326,7 +2338,7 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
     that were in the queue at the last check; gone: {downloadId (upper): when a check first missed it}, added to here.
     "last" on a loop is {why: when that last happened}, only where that is known. A loop whose movie or episodes
     were all imported after its last failed grab, by any download (a season pack too), is over and left out: it
-    no longer stops a removal from searching again."""
+    no longer stops a removal from searching again. A download still in the queue is not counted against its title."""
     now_ts = now_ts or time.time()
     since = utc_from_ts(now_ts - days * 86400).strftime("%Y-%m-%dT%H:%M:%SZ")
     inc = "&includeMovie=true" if app == "radarr" else "&includeSeries=true"
@@ -2338,7 +2350,7 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
     def et(r):
         e = r.get("eventType")
         return next((k for k, v in ht.items() if e in (k, v, str(v))), e)
-    by_dl = collections.defaultdict(lambda: {"eps": set(), "item": None, "title": "", "src": "", "at": ""})
+    by_dl = collections.defaultdict(lambda: {"eps": set(), "item": None, "title": "", "src": "", "at": "", "hand": False})
     imported, failed, fail_at = set(), {}, {}
     got = {}                                  # movie or episode id -> its latest import, by any download
     for r in recs:
@@ -2359,6 +2371,8 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
             d["title"] = ((r.get("movie") or r.get("series") or {}).get("title")) or d["title"] or "?"
             d["src"] = r.get("sourceTitle") or d["src"]
             d["at"] = max(d["at"], at)
+            d["hand"] = (r.get("data") if isinstance(r.get("data"), dict) else {}).get(
+                "releaseSource") == "InteractiveSearch"
         elif e == "downloadFolderImported":
             imported.add(dl)
         elif e == "downloadFailed":
@@ -2373,7 +2387,7 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
         gone.setdefault(dl, utc_from_ts(now_ts).strftime("%Y-%m-%dT%H:%M:%SZ"))
     loops = collections.defaultdict(lambda: {"title": "", "grabs": 0, "failed": 0, "imported": 0, "releases": [],
                                              "downloads": [], "_rel": [], "_why": collections.Counter(),
-                                             "_items": set(), "_last_fail": "", "said": [],
+                                             "_items": set(), "_last_fail": "", "said": [], "_hand": True,
                                              "_when": collections.defaultdict(list)})
     for dl, d in by_dl.items():
         if d["item"] is None:
@@ -2388,6 +2402,7 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
             L["imported"] += 1
         elif dl not in q:
             L["failed"] += 1                  # grabbed, gone from the queue, never imported (or marked failed)
+            L["_hand"] = L["_hand"] and d["hand"]
             w = grab_loop_why(app, dl, failed.get(dl), ours)
             L["_why"][w] += 1
             L["_when"][w].append((fail_at.get(dl) or gone.get(dl) or "", d["at"]))
@@ -2399,7 +2414,7 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
             L["said"].append(m)
     out = {}
     for k, L in loops.items():
-        if L["grabs"] - L["imported"] < max(1, min_count):
+        if L["failed"] < max(1, min_count):
             continue
         if L["_last_fail"] and L["_items"] and all(got.get(i, "") > L["_last_fail"] for i in L["_items"]):
             continue                          # imported since its last failed grab: over
@@ -2410,7 +2425,7 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
         when = L.pop("_when")
         L["last"] = {w: max(x[0] for x in when[w]) for w, _ in L["why"]
                      if when[w] and max(x[0] for x in when[w]) >= max([x[1] for x in when[w] if not x[0]] or ["0"])}
-        L["hint"] = grab_loop_hint(app, L["said"], L["why"])
+        L["hint"] = grab_loop_hint(app, L["said"], L["why"], L.pop("_hand"))
         L["app_name"] = app.capitalize()
         L.pop("_items")
         L.pop("_last_fail")
@@ -2525,9 +2540,8 @@ def tracker_errors(snap, arr_cats, limit=30):
     out = []
     if not snap.get("ok") or snap.get("client") is None:
         return out
-    cand = [t for t in snap["torrents"].values() if (arr_cats is None or t.get("category") in arr_cats) and
-            (t.get("state") in ("error", "missingFiles", "stalledDL", "stalledUP") or not t.get("tracker"))]
-    for t in cand[:limit]:
+    for t in tracker_lookups(snap, [t for t in snap["torrents"].values() if arr_cats is None or
+                                    t.get("category") in arr_cats], limit)[0]:
         try:
             trs = _snap_client(snap, t).get("torrents/trackers", hash=t["hash"]) or []
         except (QbitError, PermissionError):

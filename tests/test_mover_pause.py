@@ -259,6 +259,56 @@ class Run(unittest.TestCase):
         self.assertEqual(asked, [])
         self.assertEqual(fake3.posts[0][1]["hashes"], H3)
 
+    def test_one_being_checked_or_in_error_is_not_forgotten(self):
+        self.run_(DT(2026, 12, 9, 2, 50))
+        self.fake.torrents[H1]["state"] = "missingFiles"
+        self.fake.torrents[H2]["state"] = "checkingResumeData"
+        rc, out = self.run_(DT(2026, 12, 9, 3, 30))
+        self.assertEqual((rc, sorted(self.state()["paused"])), (0, [H1, H2]), out)
+        self.assertIn("can't be started yet", out)
+        self.fake.torrents[H2]["state"] = "stoppedUP"                 # checked: started as usual
+        self.run_(DT(2026, 12, 9, 3, 45))
+        self.assertEqual(self.fake.posts[-1][:2], ("torrents/start", {"hashes": H2}))
+        self.assertEqual(list(self.state()["paused"]), [H1])
+        rc, out = self.run_(DT(2026, 12, 9, 11, 0))                   # past max_pause_hours: someone has to look
+        self.assertEqual((rc, list(self.state()["paused"])), (1, [H1]))
+        self.assertIn("MOVER PAUSE RESUME HELD: 1 torrent", out)
+
+    def test_a_gateway_error_is_no_refusal(self):
+        # a proxy's 504 may come after qBittorrent stopped them: they stay held, and are started after the mover
+        lost = FakeQb(list(self.fake.torrents.values()), fail_write=504)
+        rc, out = self.run_(DT(2026, 12, 9, 2, 50), fake=lost)
+        self.assertEqual({h: v["sent"] for h, v in self.state()["paused"].items()}, {H1: False, H2: False})
+        self.assertIn("no answer for 2", out)
+        self.assertNotIn("refused", out)
+        for h in (H1, H2):
+            self.fake.torrents[h]["state"] = "stoppedUP"
+        # nor is one to a start an answer: held until qBittorrent shows them running
+        rc, out = self.run_(DT(2026, 12, 9, 3, 30), fake=lost)
+        self.assertEqual(sorted(self.state()["paused"]), [H1, H2])
+        self.run_(DT(2026, 12, 9, 3, 45))
+        self.assertEqual(self.fake.posts[-1][0], "torrents/start")
+        self.assertEqual(self.state()["paused"], {})
+
+    def test_the_idle_limit_runs_on_while_stopped(self):
+        def ts(*a):
+            return DT(*a).timestamp()
+        prefs = {"max_ratio_enabled": False, "max_seeding_time_enabled": False,
+                 "max_inactive_seeding_time_enabled": True, "max_inactive_seeding_time": 60}
+        # stopped at 02:50 for a mover at 03:00. H1 was last active 02:10: its 60 idle minutes end at 03:10, so it
+        # isn't stopped. H2 (02:45) reaches them at 03:45: stopped, and started again before that
+        fake = FakeQb([QW.tor(H1, last_activity=ts(2026, 12, 9, 2, 10)), QW.tor(H2, last_activity=ts(2026, 12, 9, 2, 45))],
+                      prefs=prefs)
+        rc, out = self.run_(DT(2026, 12, 9, 2, 50), fake=fake, rc_on=True)
+        self.assertEqual(fake.posts[-1][1]["hashes"], H2, out)
+        self.run_(DT(2026, 12, 9, 3, 15), fake=fake, mover="running", rc_on=True)
+        self.assertEqual(len(fake.posts), 1)
+        self.run_(DT(2026, 12, 9, 3, 30), fake=fake, mover="running", rc_on=False)     # no arr would remove it
+        self.assertEqual(len(fake.posts), 1)
+        rc, out = self.run_(DT(2026, 12, 9, 3, 30), fake=fake, mover="running", rc_on=True)
+        self.assertEqual((rc, fake.posts[-1][:2]), (0, ("torrents/start", {"hashes": H2})), out)
+        self.assertEqual(self.state()["paused"], {})
+
     def test_resume_button(self):
         self.run_(DT(2026, 12, 9, 2, 50))
         got = {}
@@ -359,6 +409,22 @@ class Blocklist(SC.Act):
         self.assertEqual(self.writes(c), [("DELETE", "/moviefile/7")])       # no search: it could bring the release back
         self.assertIn("nothing was searched", str(cm.exception))
         self.assertIn("nothing was searched", S.act_said_parts(str(cm.exception))[0])
+
+    def test_a_search_with_no_answer_after_the_delete_is_not_denied(self):
+        c = self.arr([GRAB_T, IMP_T])
+        send = c._send
+
+        def silent(m, p, d):
+            if (m, p) == ("POST", "/command"):
+                raise TimeoutError("timed out")
+            return send(m, p, d)
+        c._send = silent
+        with self.assertRaises(T.Abort) as cm:
+            self.run_act({"kr": (c, "radarr", "5.0")}, do="delete-file", file=7, after="search", blocklist=True)
+        said = str(cm.exception)
+        self.assertIn("the file was deleted", said)
+        self.assertIn("may or may not", said)
+        self.assertNotIn("nothing was searched", said)
 
     def refused(self, hist, why, **kw):
         c = self.arr(hist)

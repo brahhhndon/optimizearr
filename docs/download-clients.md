@@ -188,11 +188,13 @@ mover really runs, and stop the script's own torrent pausing so the two don't fi
   limits; Deluge's stop-at-ratio settings. rTorrent's goal comes from seed settings the arr keeps to itself, so a
   finished rTorrent torrent always counts as "can't tell". A torrent at its goal, or one that can't be told, stays
   seeding unless every arr this tool finds is known to have Remove Completed off on its download clients of that
-  kind. The run says how many it left seeding.
+  kind. The run says how many it left seeding. qBittorrent's inactive-seeding limit goes on counting while a torrent is
+  stopped: one that would reach it before the mover is done isn't stopped, and a held one is started again before it does.
 - `cache_map` applies to every client's paths. A client none of whose seeding torrents falls under a `cache_map`
   folder gets a line in the run saying so; add its path (as that client shows it) to `cache_map`.
 - After the mover's start, once the mover is idle (or after `max_pause_hours` whatever the mover says), it starts
-  only those torrents, and only while their client still shows them as stopped. A failed start is a high alert.
+  only those torrents, and only while their client still shows them as stopped. One being checked or in error stays on
+  its list until it shows as stopped. A failed start, or one it can't start for `max_pause_hours`, is a high alert.
 - `python3 arrtool.py mover-pause` (no `--apply`) prints what it would do. To fix → Storage ideas → Torrent clients: torrents to
   tidy → **Start the torrents paused for the mover…** starts everything it holds now.
 
@@ -248,6 +250,11 @@ The `qbit-signals` job tags torrents worth a look, in qBittorrent and Transmissi
   folders, so no library copy shares its space. `nohl_exclude_tags` and `nohl_categories` narrow it.
 - **tracker error** (`tracker_error_tag`, "issue"): no tracker works, for `checks` runs.
 
+qBittorrent 5.1 and newer names a torrent's tracker even when it fails. Torrents found that way (dead because
+unregistered, or tracker error) are listed in the job's log and on To fix, and not tagged. qBittorrent 5.2 and newer says
+itself which trackers fail; from an older version each run reads up to 300 idle torrents and the next run goes on with the
+rest.
+
 Report only until `service.jobs.qbit-signals.apply` (Settings → Schedule: its write tick, behind the danger confirm)
 and a torrent client's buttons (`qbit_writes.enabled`, or `writes` in the Transmission block) are both on. `""` leaves a signal
 out. Each run is one Undo on To fix.
@@ -278,7 +285,7 @@ resolved once space-pause holds no torrent it stopped; until then it stays up an
 - **CROSS-SEED:** groups of torrents that share files, and how (`same files`, `hardlinks`, `in two clients`).
 - **UNREGISTERED:** none of the torrent's trackers work, and one of them says the torrent is gone. The match is
   case-insensitive and catches "unregistered", "not registered", "torrent not found", "infohash not found",
-  "unknown torrent" and the rest of qbit_manage's list (`QB_UNREGISTERED`). Nothing is removed. Remove unregistered (a page button) waits `unregistered_wait_hours` (24) from the first time a torrent was seen unregistered (`state/qbit-unregistered-seen.json`), and holds a tracker's torrents while more than `unregistered_outage_share` (0.3) of its torrents (at least 3) say unregistered at once: To fix shows those as a likely tracker outage.
+  "unknown torrent" and the rest of qbit_manage's list (`QB_UNREGISTERED`). Nothing is removed. Remove unregistered (a page button) waits `unregistered_wait_hours` (24) from the first time a torrent was seen unregistered (`state/qbit-unregistered-seen.json`), and holds a tracker's torrents while more than `unregistered_outage_share` (0.3) of its torrents (at least 3) say unregistered at once: To fix shows those as a likely tracker outage. A tracker that works again in between starts the wait over. A run reads at most 200 idle torrents' trackers (qBittorrent 5.2 and newer says which fail, so only those are read); the next run goes on with the rest, and the ones you press a button for are always read.
 - **ORPHAN TORRENT:** no file of the torrent has a link outside the torrent folders, and no arr has it in its queue
   or history. The history is looked up by `downloadId`, at most 300 torrents a run.
 - **UNTRACKED:** a torrent in an arr's category that no arr has in its queue or history.

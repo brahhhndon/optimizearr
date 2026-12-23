@@ -523,7 +523,7 @@ class ImportAs(unittest.TestCase):
 
     def test_queue_acts_offer_import_on_usenet_only_with_remove_completed_off(self):
         libs = {"radarr": {"app": "radarr", "mode": "managed"}}
-        base = {"instance": "radarr", "downloadId": "ABC123", "category": "needs_you", "title": "T"}
+        base = {"instance": "radarr", "downloadId": "ABC123", "category": "needs_you", "title": "T", "movieId": 7}
         labels = lambda r: [a["label"] for a in S.queue_acts(r, libs)]
         self.assertIn("Import…", labels(dict(base, protocol="torrent")))
         self.assertNotIn("Import…", labels(dict(base, protocol="usenet")))
@@ -559,7 +559,8 @@ class ImportAs(unittest.TestCase):
 
     def test_queue_page_offers_the_check_for_writable_libraries_only(self):
         rep = {"at": "2026-12-05T10:00:00Z", "rows": [
-            {"instance": "radarr", "downloadId": "ABC123", "category": "needs_you", "title": "T", "detail": "x"},
+            {"instance": "radarr", "downloadId": "ABC123", "category": "needs_you", "title": "T", "movieId": 7,
+             "detail": "x"},
             {"instance": "radarr", "downloadId": "DEF456", "category": "stalled", "title": "U", "detail": "y"}],
             "settings": {"categories": {}}}
         html = S.render_queue(rep, "report only", "cmd", "", lambda i, d: f"arrtool import-as --download {d}")

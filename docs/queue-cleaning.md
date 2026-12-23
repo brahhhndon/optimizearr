@@ -11,18 +11,18 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | Category | What it means | On by default | Removed |
 |---|---|:---:|---|
 | malware | an executable inside the download (the arr's own warning, or a file name from the pinned malware list), even one the torrent client is set to skip | yes | at once |
-| fake | grabbed before the episode or film was out, or far too small | yes | after strikes |
+| fake | grabbed before the episode was out (a season pack: before any of its episodes was), or far too small | yes | after strikes |
 | not an upgrade | the arr refuses to import it because it isn't better than the file you have | yes | at once |
 | failed import | a sample, no video, an archive the arr can't open | yes | after strikes |
 | stalled | a torrent that stopped moving (the torrent client must agree, when one is set up) | yes | after strikes |
 | missing files | the download client lost the files | yes | after strikes |
 | slow | still downloading far too slowly or for too long | no | after strikes |
-| stuck metadata (`metadata_stuck`) | a magnet that never fetched its metadata for `metadata_stuck_hours` (6) | no | after strikes |
-| low availability (`low_availability`) | a torrent below availability 1 (no peer has a full copy) for `low_availability_hours` (24) | no | after strikes |
+| stuck metadata (`metadata_stuck`) | a magnet that never fetched its metadata for `metadata_stuck_hours` (6), never sooner than `min_hours` | no | after strikes |
+| low availability (`low_availability`) | a torrent below availability 1 (no peer has a full copy) for `low_availability_hours` (24), never sooner than `min_hours` | no | after strikes |
 | unmonitored | every movie or episode it covers is unmonitored in the arr | no | at once, no blocklist or new search |
 | worse than your file (`policy`) | the queued release is worse than the file it would replace, by your ranks (the check `queue-review` makes) | no | at once, no blocklist or new search |
 | orphan | its title was deleted from the arr. Kept so old configs load: the queue can't tell this from an unmatched download, so these show as needs you | no | never |
-| needs you | a manual import the arr is waiting for | always listed | never: **Import…** or **Force import…** on the Queue page |
+| needs you | a manual import the arr is waiting for, or a season pack only part of which was imported | always listed | never: **Import…** or **Force import…** on the Queue page |
 | early | claims a WEB or Blu-ray source more than a week before the movie has one | always listed | never |
 | will resolve | the arr waits on something that sorts itself out (a TBA episode title) | always listed | never |
 
@@ -40,7 +40,7 @@ for `unpack_wait_hours` (24).
   ([download-clients.md](download-clients.md#cross-seeds)).
 - **Private torrents.** A torrent its client or Prowlarr marks private, one whose privacy can't be read, one from a
   tracker you list (`keep_in_client_indexers`, or the private trackers Setup asks about), and one still below its seed
-  goal stay seeding.
+  goal stay seeding. A season pack needs the larger of the indexer's normal and season-pack goals (Sonarr).
 - **Read only libraries and Lidarr**, unless you name one in `queue_clean.protected_libraries` (Settings → Libraries → Read only
   libraries, behind a red confirm; then only its queued downloads may go).
 - **More than `max_removals` (25) from one library in one run.** A run that would remove more removes nothing from
@@ -115,13 +115,15 @@ no restart):
 - `categories`: turn a category on or off (`slow`, `metadata_stuck`, `low_availability`, `unmonitored` and `policy`
   are off by default).
 - `ignore` / `ignore_clients`: torrents (by tracker, category or tag) or whole download clients it never touches.
-- `quiet_hours`: the scheduled run removes nothing inside this window (strikes still count).
+- `quiet_hours`: the scheduled run removes nothing inside this window (strikes still count). Your own buttons still work.
+- `extra_malware_patterns`: your own file-name patterns. A download already checked and found clean isn't read again for a
+  new pattern; one flagged as malware is, when the patterns change.
 
 ## Grab loops
 
-A title grabbed `grab_loop_max` (3) times in `grab_loop_days` (7) without an import is listed under **Grab loops**
+A title with `grab_loop_max` (3) failed grabs in `grab_loop_days` (7) is listed under **Grab loops**
 on Queue (and said on To fix, Upgrades and the title's page when the title is there), with what took each grab out of
-the queue, what the arr said while it waited, and one hint. After that many grabs a removal no longer searches again, so
+the queue, what the arr said while it waited, and one hint. A grab still downloading is not a failed one. After that many grabs a removal no longer searches again, so
 the same title isn't grabbed over and over.
 
 ## Coming from Cleanuparr or Decluttarr
