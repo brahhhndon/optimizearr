@@ -3133,10 +3133,11 @@ FIND_NONE_WORDS = {"Queue": "it's not in the queue", UPGRADE_FIND_LABEL: "not re
                    "Mis-scored files": "not mis-scored", "Mismatches": "not mis-scored", "To fix": "nothing on To fix"}
 
 
-def find_none_words(q, none, some, read=True):
+def find_none_words(q, none, some, read=True, known=True):
     """Find's line for the pages with nothing about the title, as a sentence: "Nothing about Dune needs you: it's not
     in the queue, not looping and not mis-scored." (some: other pages did find it). read False: no library audit has
-    read the libraries yet, so "nothing needs you" can't be said (R20-17): it says so, with the audit's Run now"""
+    read the libraries yet, so "nothing needs you" can't be said (R20-17): it says so, with the audit's Run now. known False: no title matched, so
+    it says the last audit doesn't hold it (a title with no file yet, or a name typed another way)"""
     if not read and not some:
         return (f"Optimizearr hasn't read your libraries yet, so it can't tell whether <b>{_e(q)}</b> needs you. "
                 f"<a href='{_e(page_url('/system/tasks'))}#job-audit'>Run the library audit →</a>")
@@ -3146,6 +3147,9 @@ def find_none_words(q, none, some, read=True):
     said = ws[0] if len(ws) == 1 else ", ".join(ws[:-1]) + " and " + ws[-1]
     if some:
         return _e(said[:1].upper() + said[1:] + ".")
+    if not known:
+        return (f"<b>{_e(q)}</b> isn't in the last library audit, which lists the titles that have a file. "
+                f"{_e(said[:1].upper() + said[1:])}.")
     return f"Nothing about <b>{_e(q)}</b> needs you: {_e(said)}."
 
 
@@ -3191,7 +3195,7 @@ def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit
     if none:
         # read: an audit has written its file list (find_titles answers ([], 0) without one, so titles can't tell)
         read = bool(audit_at or (titles and titles[0]))
-        out.append(f"<p class=mut>{find_none_words(q, none, bool(found or hits), read=read)}</p>")
+        out.append(f"<p class=mut>{find_none_words(q, none, bool(found or hits), read=read, known=bool(others or (titles and titles[0])))}</p>")
 
     def why(i):
         # the hit came from the row's detail (a file name, a release group), not its title: say so

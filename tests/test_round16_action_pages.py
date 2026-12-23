@@ -1,6 +1,6 @@
 """Round 16, the action pages: each page and tab opens with a one-line plain answer, the long parts fold, and repeated
 sentences are said once. These pin the structure, not the wording."""
-import os
+import datetime, os
 import sys
 import unittest
 
@@ -62,6 +62,17 @@ class PlainAnswers(unittest.TestCase):
         h = S.find_none_words("Dune", ["Queue", "To fix"], False)
         self.assertIn("<b>Dune</b>", h)
         self.assertNotIn("Not on", h)
+
+    def test_find_never_clears_a_title_the_audit_has_not_seen(self):
+        """IMP-TITLE-5d"""
+        h = S.find_none_words("Dune", ["Queue", "To fix"], False, known=False)
+        self.assertNotIn("needs you", h)
+        self.assertIn("isn't in the last library audit", h)
+        now = datetime.datetime.now()
+        counts = [("Queue", "/queue", 0)]
+        self.assertIn("isn't in the last library audit", S.render_find("dune", [], counts, titles=([], 0), audit_at=now))
+        hit = {"title": "Dune", "year": 2021, "lib": "radarr", "item": 1, "app": "radarr"}
+        self.assertIn("needs you", S.render_find("dune", [], counts, titles=([hit], 1), audit_at=now))
 
 
 class GiveUpAndSearch(unittest.TestCase):
