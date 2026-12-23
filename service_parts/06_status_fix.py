@@ -8,12 +8,14 @@ ALERT_FIX = {
     "mover pause: torrents still stopped": ("Torrents still stopped after the mover", "/queue", "Queue"),
     "space pause: torrents still stopped": ("Torrents still stopped after space ran low", "/queue", "Queue"),
     "state not writable": ("Optimizearr can't save its own state", "/system/about", "About"),
+    "state file damaged": ("Optimizearr's saved state was damaged", "/system/logs?job=service", "Service log"),
     "sweep stopped on an error": ("The upgrade search stopped", "/system/logs?job=sweep", "Its log"),
     "apply from the page failed": ("Apply failed", "/changes#plan", "Run plan again"),
     "page restore or rename failed": ("A restore or rename failed", "/activity", "Activity log"),
     "grab loops": ("Grab loops", "/queue", "Queue"),
     "upgrade loops": (LOOPS_NAME, "/upgrades", "Upgrades"),
     "drift found": ("Edits in Radarr or Sonarr", "/fix?area=drift", "To fix"),
+    "drift not checked": ("Radarr or Sonarr not checked for edits", "/apps", "Apps"),
     "fleet problems": ("App problems", "/apps", "Apps"),
     "service error": ("Optimizearr hit an error of its own", "/system/logs?job=service", "Service log"),
     "arr settings changed": ("Settings changed in Radarr/Sonarr", "/fix?area=settings", "To fix"),
@@ -40,6 +42,7 @@ ALERT_NOUN = {"config unreadable": "Config file", "config refused": "Jobs refusi
 ALERT_DO = {
     "verify failed": "Its log says which check failed.",
     "drift found": "Open To fix → Edits in Radarr or Sonarr to put them back, or keep them.",
+    "drift not checked": "It didn't answer. The next check looks again.",
     "fleet problems": "Open Apps.",
     "upgrade loops": "Open Upgrades to see which titles keep coming back.",
     "grab loops": "Open Queue to see which downloads keep coming back.",
@@ -1272,12 +1275,13 @@ FIX_REVIEW_ALL_MAX = 100     # live review core-7: Review all … one by one for
                              # 2,052 cards; each section keeps its own Review one by one)
 
 
-FIX_NEW_TAB = "new"           # To fix's New tab: rows new since the last scan, from every tab
+FIX_NEW_TAB = "new"           # To fix's New tab: rows first seen in the last two days, from every tab
+FIX_NEW_S, FIX_NEW_WEEK_S = 2 * 86400, 7 * 86400     # how long a row is new; and for the weekly report's count
 # file findings about one title, and the report that found them: a newer import of that title makes the row stale
 FIX_RESOLVED_BY_IMPORT = {"loops": "upgrades", "import": "import-check", "language": "import-check", "hdr": "hdr",
                           "decode": "integrity", "dubbed": "subs", "subscore": "subs", "search": "search"}
 FIX_EMPTY = {"problems": "No problems right now. Suggestions and storage ideas are in the other tabs.",
-             "suggestions": "No suggestions right now.", FIX_NEW_TAB: "Nothing new since the last scan.",
+             "suggestions": "No suggestions right now.", FIX_NEW_TAB: "Nothing new in the last two days.",
              "storage": "No storage ideas right now. They come from the weekly storage and watch-history audits."}
 def fix_checked_state():
     """review 6 (F1-12): the empty Problems tab's facts: ("Last checked 3 h ago." as HTML (when_text), [the checks behind it that are
@@ -5879,8 +5883,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         + (f"<span class=mut> · {plural(tab_notes[t], 'note')}</span>" if not tabs[t] and tab_notes[t] else "") + "</a>"
         # live review core-15: every tab always, New too (0 in gray), so the bar never gains or loses a tab
         for t, (lbl, _) in FIX_TABS.items()) + (
-        f"<a href='{_e(page_url('/fix', tab=FIX_NEW_TAB))}'{' aria-current=page' if tab == FIX_NEW_TAB else ''} title='New since the "
-        f"last scan, in every tab'>New<span class=sr> </span><span class={fix_count_cls(new_n)}>{new_n}</span></a>") + \
+        f"<a href='{_e(page_url('/fix', tab=FIX_NEW_TAB))}'{' aria-current=page' if tab == FIX_NEW_TAB else ''} title='First seen in "
+        f"the last two days, in every tab'>New<span class=sr> </span><span class={fix_count_cls(new_n)}>{new_n}</span></a>") + \
         "</div>"
     # 1.0.8 (B2, item 7): one row of pills, in the tab's order, each with the count its heading says. On a tab a pill
     # jumps to its section on this page (at= opens a folded one); on one area's page it opens that area. The area
@@ -6491,7 +6495,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             out.insert(bulk_at, forms)
     if in_tab:
         # review 6: the rows' help and the download links only under rows (an empty list showed both)
-        out.append("<p class='mut endnote'>Hide only hides a row here. <b>new</b> = not there on the last scan. Every "
+        out.append("<p class='mut endnote'>Hide only hides a row here. <b>new</b> = first seen in the last two days. Every "
                    "button is logged in the <a href='/activity'>Activity log</a>.</p>")
         out.append(export_links("/fix/export", tab=None if area else tab, area=area))
     # the browser tab names the tab or area showing ("Storage ideas · To fix")

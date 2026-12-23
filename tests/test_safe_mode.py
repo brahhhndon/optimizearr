@@ -186,7 +186,7 @@ class SafeModePage(SafeBase, D.HttpBase):
             self.assertIn("Roll back", page, path)
             self.assertIn("restarts itself", page, path)
         ck = self.login()
-        body = self.req("GET", "/login", self.html())[1].decode()
+        body = self.req("GET", "/login?r=1", self.html())[1].decode()
         self.assertIn("id=safe-mode", body)                        # the bare login page too
         self.assertIn(self.backup, self.req("GET", "/settings?tab=general", self.html(ck))[1].decode())
         st = json.loads(self.req("GET", "/api/status", ck)[1])
@@ -283,6 +283,8 @@ class Restart(SafeBase):
         self.assertIsNone(cf.call_args[0][0].get("cloudflare"))   # the stand-in has no Cloudflare block
         rs.call_args[0][1].shutdown()
         rs.call_args[0][1].server_close()
+        with open(os.path.join(self.tmp, "port")) as fh:
+            self.assertRegex(fh.read(), r"^127\.0\.0\.1:\d+$")       # what the image's health check asks
         lock = rs.call_args[0][2]
         if hasattr(lock, "close"):
             lock.close()

@@ -389,6 +389,14 @@ class History(RV.Base):
         self.assertIn(month[0], os.listdir(d))
 
 
+    def test_no_free_space_is_a_reading_and_no_reading_is_not(self):
+        for roots, want in (([{"freeSpace": 0, "accessible": True}], 0), ([{"freeSpace": None}], None), ([], None),
+                            ([{"freeSpace": 0, "accessible": False}], None), ([{"freeSpace": 5}, {"freeSpace": 9}], 9)):
+            with mock.patch.object(T, "_safe_get", lambda cli, path, d, r=roots: r if path == "/rootfolder" else d):
+                line = T.history_rollup(self.model, "sonarr", "sonarr", self.sonarr, [], [], [])
+            self.assertEqual(line["free_bytes"], want, roots)
+
+
 # ---------------------------------------------------------------- config validation
 class FleetConfig(unittest.TestCase):
     def model_with(self, **extra):

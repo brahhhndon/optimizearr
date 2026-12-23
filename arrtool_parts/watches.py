@@ -1602,6 +1602,7 @@ def file_loss(cli, app, days=7, now_ts=None):
     recs = history_since(cli, since, ["movieFileDeleted" if app == "radarr" else "episodeFileDeleted",
                                       "downloadIgnored"], inc)
     week, day, titles = collections.Counter(), collections.Counter(), collections.Counter()
+    newest = ""
     for r in recs:
         et = r.get("eventType")
         reason = "Ignored" if et in ("downloadIgnored", HISTORY_TYPES[app]["downloadIgnored"]) else \
@@ -1612,7 +1613,9 @@ def file_loss(cli, app, days=7, now_ts=None):
             day[reason] += 1
         if reason == "MissingFromDisk":
             titles[((r.get("movie") or r.get("series") or {}).get("title")) or "?"] += 1
-    return {"week": dict(week), "day": dict(day), "missing_titles": titles.most_common(10)}
+            newest = max(newest, str(r.get("date") or ""))
+    # newest_missing: the time of the last one, so To fix can tell a new loss from the one a Hide was for
+    return {"week": dict(week), "day": dict(day), "missing_titles": titles.most_common(10), "newest_missing": newest}
 
 
 def prowlarr_client(model, disc):
@@ -2592,15 +2595,14 @@ def history_rollup(model, n, app, cli, files, mis, items):
             "misscored": len(mis), "monitored": sum(1 for i in items if i.get("monitored")),
             "cutoff_unmet": total("/wanted/cutoff?page=1&pageSize=1"),
             "missing": total("/wanted/missing?page=1&pageSize=1"),
-            "free_bytes": max([r.get("freeSpace") or 0 for r in rf] or [0]) or None,
+            # 0 is a full disk; no reading at all (or a folder that isn't there) is None
+            "free_bytes": max([r["freeSpace"] for r in rf if isinstance(r.get("freeSpace"), (int, float))
+                               and r.get("accessible") is not False], default=None),
             "data_sha": model.tool_info().get("data_sha")}
     d = state_path(model, "history")
     os.makedirs(d, exist_ok=True)
     hpath, text = os.path.join(d, f"{now():%Y-%m}.jsonl"), json.dumps(line) + "\n"
-    with open(hpath, "a") as fh:
-        fh.write(text)
-        fh.flush()
-        off = fh.tell() - len(text.encode("utf-8"))
+    off = append_line(hpath, text)
     statedb.record_line(hpath, off, text)              # 1.1.0 dual write (quiet on a database error)
     months = sorted(f for f in os.listdir(d) if re.match(r"^\d{4}-\d{2}\.jsonl\Z", f))
     for f in months[:-HISTORY_KEEP_MONTHS]:

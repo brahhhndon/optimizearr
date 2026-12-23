@@ -228,7 +228,7 @@ class Weekly(C.ServiceBase):
 
     def test_new_is_part_of_the_count(self):
         svc = self.service(jobs={})
-        row = {"area": "loops", "library": "radarr", "what": "x", "ignored": False, "new": True, "detail": "", "fix": ""}
+        row = {"area": "loops", "library": "radarr", "what": "x", "ignored": False, "new_week": True, "detail": "", "fix": ""}
         items = [dict(row, id=f"loops:radarr:{k}", **({"info": True, "filed": "fine"} if k > 2 else {})) for k in range(1, 7)]
         with mock.patch.object(type(svc), "fix_items", lambda s: [dict(i) for i in items]):
             needs = svc.weekly_data()["needs_you"]

@@ -76,6 +76,16 @@ class Why(RV.Base):
         self.assertEqual(T.grab_loop_hint("radarr", [], []), "")
 
 
+class StillQueued(RV.Base):
+    def test_downloads_waiting_in_the_queue_are_no_loop(self):
+        self.sonarr.history = [grab(f"Q{k}", 101, f"r{k}", h=-1) for k in range(8)]
+        q = [f"Q{k}" for k in range(8)]
+        self.assertEqual(T.grab_loops(self.sonarr, "sonarr", 7, queued=q), {})
+        self.assertEqual(T.grab_loops(self.sonarr, "sonarr", 7, queued=q[2:]), {})       # two gone: not yet a loop
+        (x,) = T.grab_loops(self.sonarr, "sonarr", 7, queued=q[3:]).values()
+        self.assertEqual((x["grabs"], x["failed"]), (8, 3))
+
+
 class Resolved(RV.Base):
     def test_season_pack_import_ends_the_episode_loops(self):
         h = live_pattern()

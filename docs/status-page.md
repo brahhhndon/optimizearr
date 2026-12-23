@@ -422,7 +422,8 @@ Dictionarry differences, and titles that never find anything.
   counts the rows shown instead.
 - **Three tabs:** **Problems** (wrong now; only these count on the sidebar badge), **Suggestions**, and **Storage
   ideas** (duplicates, untracked files grouped by title folder with one Hide per folder, watch-history ideas,
-  qBittorrent torrents to tidy). A **New** tab lists what arrived since you last looked. **Library** (`/fix?lib=`)
+  qBittorrent torrents to tidy). A **New** tab lists what was first seen in the last two days (a check's
+  first run, and its first after an update, is what the next ones are compared with, so nothing in it counts as new). **Library** (`/fix?lib=`)
   shows one library's rows, on every tab; each tab then says *45 of 185* (the number in every library, the one the
   sidebar badge and Status count). A list from before the update is left out of its tab's number (in every tab) and
   said apart with its check's **Check again**.
@@ -1602,7 +1603,9 @@ The jobs in detail:
   backup-check, hygiene-audit and arr-settings run once when the container starts again if their time passed while
   it was down.
   - The other reports (scorecard, hdr-audit, storage-audit and the like) wait for their next time.
-  - Writers never catch up on their own.
+  - A check the stop itself cut short (or one asked for after a fix or an update that still waited) runs again after
+    the start, whichever it is. It counts as no failure and sends no alert.
+  - Writers never catch up on their own: one the stop cut short waits for its next time.
 - The service keeps running when its state disk is full or read-only: the problem shows on Status as
   **Optimizearr can't save its own state** (the alert is called "state not writable"; it is pushed) until it can write
   again. One service uses a state folder at a time: a second container on the same `/config` stops at start.
@@ -2015,7 +2018,7 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
   happens, What stays and Undo. Replace file… has **Interactive Search instead** beside Cancel, a link to the title
   page. On a phone the button is full width, Cancel under it.
 - **After a button**, the page you come back to shows what happened in a banner at its top, and a button on a row
-  further down comes back to that row with the table open. A slow button (Interactive Search, Import, Replace file…
+  further down comes back to that row with the table open. A slow button (Interactive Search, Grab, Import, Replace file…
   or Delete this copy…, the Queue's bulk removal) shows a **Working…** page that checks every 3 seconds.
 - **Tables** sort by clicking a column heading; the Queue and the Activity log have one-click filters; Interactive
   Search uses the arr apps' columns. Long sections fold: click a section's heading to close it, and a long table shows
@@ -2124,7 +2127,8 @@ Unraid folder next to the `/config` paths on a local (Unraid) connection.
 Once there is a login, every page, the API and `/metrics` need it:
 
 - by `/login`: a cookie that lasts 30 days; a page opened before logging in is opened again after it (a path of this
-  page only);
+  page only). A link clicked on another web site opens the page too: the login refreshes once, because the browser
+  holds the cookie back on that first request;
 - or by `Authorization: Bearer …` (scripts sending the header need no `Origin`). A bearer token alone reads pages and
   the API and can press Run now, Stop upgrade search and Hide; every other button (Apply, page commands, Settings, imports
   and every Changes POST) is same-origin only and needs the browser login.
@@ -2140,7 +2144,8 @@ set makes a new setup code, prints it to the container log and saves it in `stat
 1. Open `secrets.json` in the config folder (Unraid: `/mnt/user/appdata/optimizearr/secrets.json`) in a text editor.
    Stopping the container first is safest, so nothing writes the file while you edit it.
 2. Remove the whole `"page": {…}` entry, and the comma before or after it so the file is still valid JSON; leave every
-   other line (your saved keys and the session entries). A file that can't be read locks the page instead of opening it.
+   other line (your saved keys and the session entries). A file that can't be read locks the page instead of opening it; the login page then says so and why
+   (not valid JSON, or an owner other than the container's user), as do service.log and `/healthz`.
 3. Save the file and start the container (or leave it running).
 4. Open **Settings**: the page asks for a setup code. It is in the container log (`docker logs optimizearr`, or the
    Unraid Docker tab → the container's **Logs**) and in `state/setup-code.txt`.
@@ -2183,7 +2188,7 @@ one (a new token is there at once). Either one stops every dashboard that uses t
   has been checked in Chrome, Firefox and Safari. Plain HTTP always gets the full confirm page.
 - Open the page by the server's IP address. To use a host name instead (for example `tower.local`), list it in
   `service.allowed_hosts`. Other names get a 421, which stops another web page from reading it through DNS rebinding.
-- `"service": {"bind": "127.0.0.1"}` limits the page, and the Cloudflare cache on 8191 when it runs, to the host.
+- `"service": {"bind": "127.0.0.1"}` (an IPv4 address) limits the page, and the Cloudflare cache on 8191 when it runs, to the host.
 
 ### Single sign-on behind Authentik or Authelia (ForwardAuth)
 
@@ -2234,7 +2239,7 @@ Set `notify.ntfy_url` (or `notify.targets` for Gotify, Pushover, Telegram, Slack
 - **Digest**, one notification a day at `notify.digest_at` (08:00): edits in Radarr or Sonarr (drift), plus any low alert raised during `notify.quiet_hours`.
 
 A weekly report is sent at `notify.weekly_at` (`"Sun 09:00"`). Old audits, plans, journals and backups are removed
-after the nightly audit (`service.retention`; the newest backup of each library is always kept, and journals stay at
+after the nightly audit (`service.retention`; the newest backup of each library and its oldest one from before an Apply are always kept, and journals stay at
 least 30 days because Undo reads them).
 
 `notify.levels` moves a kind to another level (`{"drift found": "low"}`). The config check, the safety stop, the

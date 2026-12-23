@@ -7,6 +7,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
 
 CHART = os.path.join(ROOT, "deploy", "helm", "optimizearr")
 PLAIN = os.path.join(ROOT, "deploy", "kubernetes", "optimizearr.yaml")
@@ -256,6 +257,43 @@ class DeployTests(unittest.TestCase):
         self.assertIn("EXPOSE 8484 8191", df)
         self.assertIn("VOLUME /config", df)
         self.assertIn('PORT_FILE = "/tmp/optimizearr.port"', _testenv.service_source())   # why /tmp is an emptyDir
+
+
+class HealthCheck(unittest.TestCase):
+    """the image's HEALTHCHECK, run as Docker runs it, against a page on one address"""
+
+    def test_the_page_is_asked_where_it_answers(self):
+        import http.server, subprocess, tempfile
+        cmd = re.search(r'HEALTHCHECK [^\n]*\n\s*CMD python3 -c "([^"]*)"', read(ROOT, "Dockerfile")).group(1)
+        asked = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        _testenv.serve(srv)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "port")
+            run = lambda c: subprocess.run([sys.executable, "-c", c.replace("/tmp/optimizearr.port", f)],   # noqa: E731
+                                           capture_output=True, timeout=30).returncode
+            with open(f, "w") as fh:
+                fh.write(f"127.0.0.1:{srv.server_address[1]}")
+            self.assertEqual(run(cmd), 0)
+            os.remove(f)                                          # a read-only container with no /tmp
+            self.assertEqual(run(cmd.replace(":8484", f":{srv.server_address[1]}")), 0)
+        self.assertEqual(asked, ["/healthz?live=1"] * 2)
+
+    def test_an_ipv6_bind_is_refused_by_the_config_check(self):
+        with self.assertRaises(ValueError):
+            S.service_config({"service": {"bind": "::"}})
+        self.assertEqual(S.service_config({"service": {"bind": "192.0.2.4"}})["bind"], "192.0.2.4")
 
 
 class DockerSocketNote(unittest.TestCase):

@@ -1,7 +1,7 @@
 """Event webhooks: Radarr, Sonarr, Tautulli and Seerr POST to /api/webhooks/<source>/<secret> and the matching jobs
 are queued (debounced). Offline: a real page server on 127.0.0.1 with the container fixture's config and a fake job
 runner; secrets.json lives in the test's temp folder. Run: python3 -m unittest discover -s tests -v"""
-import http.client, json, os, re, sys, unittest
+import http.client, json, os, re, sys, time, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -204,6 +204,20 @@ class Http(D.HttpBase):
         self.assertEqual(self.req("POST", S.WEBHOOK_POST, self.origin, {"source": "radarr", "action": "create"})[0],
                          401)
         self.assertEqual(self.req("POST", S.WEBHOOK_POST, ck, {"source": "nzbget", "action": "create"})[0], 400)
+
+    def test_a_slow_calls_log_line_holds_no_secret(self):
+        self.start()
+        path, _ = self.make(self.login())
+        with mock.patch.object(S, "SLOW_PAGE_SECS", 0):
+            self.assertEqual(self.hook(path)[0], 200)
+        for _ in range(100):
+            with open(self.svc.log("service").path) as fh:         # the raw file: the Logs page redacts it anyway
+                text = fh.read()
+            if "slow page: POST /api/webhooks/" in text:
+                break
+            time.sleep(0.02)
+        self.assertIn("slow page: POST /api/webhooks/", text)
+        self.assertNotIn(path.rsplit("/", 1)[1], text)
 
     def test_secret_auth_queue_and_never_shown_again(self):
         self.start()

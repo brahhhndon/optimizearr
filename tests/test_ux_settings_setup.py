@@ -242,7 +242,7 @@ class LoginNext(PA.Base):
         self.set_password()
         code, _, h = self.req("GET", "/queue?lib=cleantree", {"Accept": "text/html"})
         self.assertEqual((code, h["Location"]), (303, "/login?next=/queue%3Flib%3Dcleantree"))
-        login = self.req("GET", h["Location"], {"Accept": "text/html"})[1].decode()
+        login = self.req("GET", h["Location"] + "&r=1", {"Accept": "text/html"})[1].decode()
         self.assertIn("<input type=hidden name=next value='/queue?lib=cleantree'>", login)
         code, _, h = self.req("POST", "/login", self.html(), {"token": PA.PW, "next": "/queue?lib=cleantree"})
         self.assertEqual((code, h["Location"]), (303, "/queue?lib=cleantree"))

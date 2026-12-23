@@ -67,6 +67,10 @@ class UrlBasePage(OX.Base):
         ck = self.set_password_base()
         self.assertTrue(ck)
 
+    def test_the_old_organize_link_lands_on_the_ladder(self):
+        code, _, h = self.req("GET", "/oa/tiers/organize?lib=radarr", self.html())
+        self.assertEqual((code, h["Location"]), (303, "/oa/ladder?lib=radarr"))
+
     def set_password_base(self):
         # the session cookie and the redirect after a save carry the base
         code, _, h = self.req("POST", "/oa/settings/password", self.html(),

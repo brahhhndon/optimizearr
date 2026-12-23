@@ -61,6 +61,7 @@ def main(argv=None):
         raise
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print(f"Optimizearr service: status page on port {port}; state in {svc.state_dir}", flush=True)
+    svc.log("service").write(f"{datetime.datetime.now():%m-%d %H:%M} started, version {arrtool.VERSION}\n")
     # 1.1.0: copy the journals and Trends history into the state database once (the files are kept); in the
     # background, so the page is up meanwhile (readers catch a file up on their own)
     threading.Thread(target=statedb.migrate, args=(svc.state_dir,), daemon=True, name="statedb-migrate").start()
@@ -82,7 +83,8 @@ def main(argv=None):
         print(f"Cloudflare cache on port {cf.server_address[1]} -> {cf.service.cfg.solver_url}", flush=True)
     try:                                   # for the image's HEALTHCHECK, which must not assume 8484
         with open(PORT_FILE, "w") as fh:
-            fh.write(str(port))
+            bind = str(svc.svc.get("bind") or "0.0.0.0")
+            fh.write(f"{'127.0.0.1' if bind == '0.0.0.0' else bind}:{port}")
     except OSError:
         pass
     # the handlers only set a flag: one that took a lock (the log's, the state-write lock) could deadlock against
