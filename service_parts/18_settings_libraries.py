@@ -5796,6 +5796,8 @@ def clean_report(kind, rep):
                     if isinstance(v["stalled_good_tier"], list) else []
             v["moves"] = [m for m in v["moves"] if isinstance(m, (list, tuple)) and len(m) == 2]
         if kind == "upgrades":
+            for r in (r for v in rep["instances"].values() for r in v["flagged"] if "chain" in r):
+                r["chain"] = [c for c in _lst(r["chain"]) if isinstance(c, dict)]      # PAGE-8
             rep = real_ranks_only(rep)
     return rep
 

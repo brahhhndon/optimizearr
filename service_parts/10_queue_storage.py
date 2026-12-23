@@ -2413,8 +2413,9 @@ def upgrade_needs_lead(lt, nflag, searching=False):
 
 def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None, leg_live=0):
     """live review (library-6): how the per-library "scored lower" becomes the titles in the report and the ones to
-    do, on one line: "41 imports scored lower → 17 titles in the report (12 scored lower: 3 still worse or looping, 5
-    with no file any more, 4 better now or no real drop; 5 replaced a legacy label) → 2 to do, 15 filed as fine". split
+    do, on one line: "41 imports scored lower → 17 titles in the report (12 scored lower, 5 replaced a legacy label) → 3 to
+    do, 14 filed as fine", then "Of the 12 scored lower: 3 still worse or looping, 5 with no file any more, 4 better now or
+    no real drop". split
     (PROB-12): {"worse", "gone", "fine", "rest"}: how many of each. leg_live: how many that replaced a legacy label are
     to do too. "" while searching, or with nothing to explain"""
     if searching or not nflag:
@@ -2426,17 +2427,19 @@ def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None, le
         ("worse", "still worse or looping"), ("gone", "with no file any more"), ("fine", "better now or no real drop"),
         ("rest", "resting, hidden or handled since"))
              if _int((split or {}).get(k))]
-    kinds = [f"{nflag - n_leg:,} scored lower" + (f": {', '.join(parts)}" if parts else "")] + (
+    kinds = [f"{nflag - n_leg:,} scored lower"] + (
         [f"{n_leg:,} replaced a legacy label" + (f" ({leg_live:,} of them to do)" if leg_live else "")] if n_leg else [])
     steps.append(f"{count_words(nflag, 'title')} in the report, one per title, going back and forth included ("
-                 + ("; " if parts else ", ").join(kinds) + ")")
+                 + ", ".join(kinds) + ")")
     if lt is not None:
         rest = [f"{_int(lt.get(k)):,} {w}" for k, w in (("filed", "filed as fine"), ("hidden", "hidden"),
                                                          ("resolved", "resolved since the scan"), ("staged", "staged"),
                                                          ("grouped", "counted in a group row"), ("notes", "notes"))
                 if _int(lt.get(k))]
         steps.append(", ".join([f"{_int(lt.get('todo')):,} to do"] + rest))
-    return "<p class='mut ufunnel'>" + " → ".join(steps) + ".</p>"
+    # the split on a line of its own: one line with it all was a wall of text
+    return "<p class='mut ufunnel'>" + " → ".join(steps) + "." + (
+        f"<span class=ln>Of the {nflag - n_leg:,} scored lower: {', '.join(parts)}.</span>" if parts else "") + "</p>"
 
 
 def upgrade_need_row(n, r, it, pick, flags, k, libs, back):
