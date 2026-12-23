@@ -2814,7 +2814,8 @@ def allowed_cell(allowed):
 
 def profile_resolution_html(lb, qps):
     """1.0.8: a warning under the quality profiles table for each allowed group that holds several resolutions (720p
-    and 1080p as one): the arr ranks them the same, so the format score alone decides. Only the profiles Apply scores,
+    and 1080p as one): the arr ranks them the same, so the format score alone decides. And one for a remux allowed
+    above the other 1080p qualities of a scored profile (it wins over every score). Only the profiles Apply scores,
     when there are any; read-only, it never changes a profile"""
     # the profiles Apply scores (profile_tool_sets), else every one (a Read only library, or nothing scored yet)
     scored = [p for p in qps if profile_tool_sets(lb, p)["scored"]]
@@ -2822,6 +2823,18 @@ def profile_resolution_html(lb, qps):
                                          stage=not lb.get("protected"))
           for p in scored or qps
           for g, r in arrtool.mixed_resolution_groups(p.get("allowed") if isinstance(p.get("allowed"), list) else [])]
+    ws = [("One rank for several resolutions:", w, "how-resolution-is-ranked", "How resolution is ranked") for w in ws]
+    # a remux allowed above the rest: only where Apply scores, and not where the owner listed the qualities or keeps
+    # the file (arrtool.remux_first_warnings says the same in the plan)
+    qp = (lb.get("want") or {}).get("quality_profiles")
+    qp = qp if isinstance(qp, dict) else {}
+    for p in scored:
+        name = str(p.get("name") or "")
+        own = qp.get(arrtool.base_of(name))
+        rq = arrtool.remux_first(p.get("allowed") if isinstance(p.get("allowed"), list) else [])
+        if rq and arrtool.variant_of(name) != "Keep" and not (isinstance(own, dict) and own.get("qualities")):
+            ws.append(("Remuxes win here:", arrtool.remux_first_words(lb.get("app"), name, rq),
+                       "remuxes-in-a-managed-profile", "Remuxes in a Managed profile"))
     if not ws:
         return ""
     # 1.0.10 (36): what the group does, what it leads to, how to change it: a line each, never one paragraph
@@ -2839,9 +2852,9 @@ def profile_resolution_html(lb, qps):
             return ln_html(_e(x) for x in out)
         return (ln_html(_e(x) for x in out[:2]) + "<details class='hmore flat'><summary>How to prefer one</summary>"
                 + ln_html(_e(x) for x in out[2:-1]) + "</details>" + ln_html(_e(x) for x in out[-1:]))
-    return "".join(f"<div class=pres><b class='warn ln'>One rank for several resolutions:</b>{shown(w)}"
-                   f"<a class=ln href='{_e(REPO_URL)}/blob/main/docs/tiers.md#how-resolution-is-ranked' target=_blank "
-                   "rel='noopener noreferrer'>How resolution is ranked ↗</a></div>" for w in ws[:6])
+    return "".join(f"<div class=pres><b class='warn ln'>{head}</b>{shown(w)}"
+                   f"<a class=ln href='{_e(REPO_URL)}/blob/main/docs/tiers.md#{at}' target=_blank "
+                   f"rel='noopener noreferrer'>{link} ↗</a></div>" for head, w, at, link in ws[:6])
 
 
 OWN_ROOM_FROM = {"config": "your config", "arr": "only in Radarr/Sonarr"}

@@ -460,8 +460,10 @@ def cmd_doctor(model, args):
         if app in ("radarr", "sonarr"):
             # 1.0.8: a profile group of several resolutions (720p and 1080p as one): a warning, never a write
             sp = (model.inst(n) or {}).get("score_profiles")
-            for w in profile_resolution_warnings(app, _safe_get(cli, "/qualityprofile", []) or [],
-                                                 [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None):
+            qps = _safe_get(cli, "/qualityprofile", []) or []
+            for w in profile_resolution_warnings(app, qps, [x for x in sp if isinstance(x, str)]
+                                                 if isinstance(sp, list) else None) + \
+                    remux_first_warnings(model.inst(n), app, qps):
                 print(f"  profile {n:30} WARNING: {w}")
     bad += [unreachable_hint(model, n) for n in getattr(model, "unreachable", [])]
     ro_down = list(getattr(model, "unreachable_ro", None) or [])
@@ -1585,6 +1587,7 @@ def cmd_verify(model, args):
         sp = model.inst(n).get("score_profiles")
         warns += [f"{n}: {w}" for w in profile_resolution_warnings(
             app, live["profiles"], [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None)]
+        warns += [f"{n}: {w}" for w in remux_first_warnings(model.inst(n), app, live["profiles"])]
         warns += [f"{n}: {w.lstrip('! ')}" for w in uhd_profile_notes(model.inst(n), app, live["profiles"])
                   if w.startswith("!!")]
         lib = live["items"]

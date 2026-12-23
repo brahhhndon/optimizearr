@@ -482,6 +482,56 @@ def profile_resolution_warnings(app, profiles, names=None):
     return out
 
 
+def remux_first(allowed):
+    """a 1080p remux quality a profile allows above its other 1080p qualities -> its name, or "". allowed: as
+    mixed_resolution_groups takes it, highest first. Radarr and Sonarr compare quality before score, so there a remux
+    wins over every encode whatever it scores. "" when it shares their group (the score decides) or ranks below them"""
+    found = ""
+    for a in allowed or []:
+        if not isinstance(a, (list, tuple)) or not a:
+            continue
+        names = [str(q) for q in (a[1] if len(a) > 1 and isinstance(a[1], (list, tuple)) and a[1] else [a[0]])]
+        hd = [n for n in names if quality_res(n) == 1080]
+        if any("remux" not in n.lower() for n in hd):
+            return found
+        found = found or (hd[0] if hd else "")
+    return ""
+
+
+def remux_first_words(app, profile, quality, stage=True):
+    """one plain warning for remux_first: what it does, and the owner's way out (this tool never turns a quality off
+    on its own). stage: as mixed_resolution_words"""
+    arr = {"radarr": "Radarr", "sonarr": "Sonarr"}.get(app, str(app).capitalize())
+    return (f"quality profile '{profile}' allows {quality} above the other 1080p qualities, and {arr} compares quality "
+            "before score: for a title it still looks for, a remux wins over every x265 and x264 encode, and no encode "
+            f"replaces it later. For small files, open {arr} → Settings → Profiles → {profile} and untick {quality}" +
+            (" (or stage the allowed qualities on Profiles)" if stage else "") + "; a title that only exists as a remux "
+            "is then not taken. Optimizearr never turns it off on its own")
+
+
+def remux_first_warnings(cfg, app, profiles):
+    """remux_first_words for the profiles a Managed library scores. Not for a Keep copy (it keeps the file it has), a
+    4K profile left alone, or a profile whose qualities the owner listed in the config (quality_profiles)"""
+    if not isinstance(cfg, dict) or cfg.get("mode") != "tiered":
+        return []
+    listed = {n for n, s in (cfg.get("quality_profiles") or {}).items() if isinstance(s, dict) and s.get("qualities")} \
+        if isinstance(cfg.get("quality_profiles"), dict) else set()
+    sp = [x for x in cfg.get("score_profiles") or [] if isinstance(x, str)] \
+        if isinstance(cfg.get("score_profiles"), list) else []
+    out = []
+    for p in profiles or []:
+        name = str((p or {}).get("name") or "") if isinstance(p, dict) else ""
+        if not name or base_of(name) in listed or variant_of(name) == "Keep" or left_out_4k(cfg, p) or not (
+                scored_by_name(name, sp) or any(isinstance(fi, dict) and fi.get("score")
+                                                for fi in p.get("formatItems") or [])):
+            continue
+        q = remux_first([(n, m) for n, a, m in quality_layout([x for x in p.get("items") or [] if isinstance(x, dict)])
+                         if a])
+        if q:
+            out.append(remux_first_words(app, name, q))
+    return out
+
+
 def cutoff_name(profile):
     """the profile's cutoff (Upgrade Until) by name: a group's id or a quality's id -> its name"""
     c = profile.get("cutoff")
@@ -1857,6 +1907,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
         sc, th, fl = profile_target(R, q, b)
         after_sc[p["name"]] = sc
         ch = apply_profile(q, sc, th, fl, R)
+        ops["notes"] += ["!! " + w for w in remux_first_warnings(b.cfg, app, [q])]
         if R.get("pack") and q.get("upgradeAllowed") is False and variant_of(q.get("name") or "") != "Keep":
             # a pack leaves Upgrades Allowed as it is: said here, so the owner knows its scores upgrade nothing
             ops["notes"].append(f"'{q.get('name')}' has Upgrades Allowed off: its new scores never upgrade a file "
