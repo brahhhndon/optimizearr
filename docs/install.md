@@ -174,7 +174,7 @@ A Helm chart (`deploy/helm/optimizearr`) and plain manifests (`deploy/kubernetes
 
 ## Command line only
 
-No container: run `arrtool.py` on any machine with Python 3.9+ that can reach Radarr and Sonarr (v4+).
+No container: run `arrtool.py` on any machine with Python 3.14 or newer that can reach Radarr and Sonarr (v4+).
 
 ```bash
 git clone https://github.com/brahhhndon/optimizearr.git && cd optimizearr

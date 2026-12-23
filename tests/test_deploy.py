@@ -158,12 +158,12 @@ class DeployTests(unittest.TestCase):
 
     def test_ci_runs_the_suite_with_the_state_database_on_too(self):
         # an owner's container reads the state database first (statedb.py: on by default); the suite runs with it off
-        # (tests/_testenv.py) unless OPTIMIZEARR_STATE_DB says otherwise: one 3.12 leg says 1
+        # (tests/_testenv.py) unless OPTIMIZEARR_STATE_DB says otherwise: one leg says 1
         wf = read(ROOT, ".github", "workflows", "image.yml")
         test_job = wf.split("\n  test:\n")[1].split("\n  js:\n")[0]
-        # 1.1.3: 3.9, 3.12 and 3.12 with the state database on, each in shards: 3.9 skips only the state database leg
-        self.assertIn('python: ["3.9", "3.12"]\n        statedb: ["0", "1"]\n', test_job)
-        self.assertIn('exclude:\n          - python: "3.9"\n            statedb: "1"\n', test_job)
+        # 1.1.5: one Python, the floor, with the state database off and on, each in shards; no leg is left out
+        self.assertIn('python: ["3.14"]\n        statedb: ["0", "1"]\n', test_job)
+        self.assertNotIn("exclude:", test_job)
         self.assertNotIn("include:", test_job)
         self.assertIn("env:\n      OPTIMIZEARR_STATE_DB: ${{ matrix.statedb }}\n", test_job)
         self.assertIn("timeout-minutes: 75", test_job)                  # per shard: each matrix entry is its own job

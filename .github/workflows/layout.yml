@@ -27,6 +27,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false   # nothing later needs git's copy of the token
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"       # the runner's own is older, and the page's code refuses it
       - name: the page measuring script parses (node --check)
         run: |
           node --version

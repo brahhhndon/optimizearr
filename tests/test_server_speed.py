@@ -444,7 +444,7 @@ class Ruff(unittest.TestCase):
         self.assertNotIn("ruff format", wf)
         conf = _testenv.read(os.path.join(ROOT, "ruff.toml"))
         self.assertIn('select = ["E9", "F"]', conf)
-        self.assertIn('target-version = "py39"', conf)
+        self.assertIn('target-version = "py314"', conf)
         self.assertNotIn("ruff", _testenv.read(os.path.join(ROOT, "Dockerfile")))   # never in the image
 
 

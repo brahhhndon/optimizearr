@@ -186,8 +186,9 @@ The page (service.py and `service_parts/`) writes only through the gates in docs
 
 ## Working on the code
 
-- **Python 3.12 or newer (the image runs 3.12) is the approved floor, and it isn't built yet: until CI, ruff.toml,
-  `doctor`'s check and docs/install.md say 3.12, every change must still run on Python 3.9.**
+- **Python 3.14 is the floor, and the only version supported and tested** (the image, CI, ruff.toml and `doctor` all
+  use it). An older one is refused at start in one sentence, so `arrtool.py`, `service.py`, `arrtool_main.py` and
+  `statedb.py` themselves use no newer syntax; the parts may.
 - What ships uses the standard library only today. An outside Python package may be proposed, by name, for the
   maintainer's yes: what it replaces or makes possible, the version pinned by hash, wheels for Alpine amd64 and arm64,
   its size and upkeep. The write gates, key handling and arrtool's core commands never need one. External binaries are
