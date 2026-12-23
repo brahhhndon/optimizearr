@@ -1877,7 +1877,8 @@ it wrongly.
     port (`wrong_client_reason`, `qbit_server_of`); an arr client matching none, or one that can't be told, keeps
     it. Space pause with several servers stops nothing unless `qbit_writes.space_pause.path` is set.
   - Done seeding means the torrent's ratio or seeding-time goal is met (both, for a tracker in
-    `qbit_writes.seed_goal_and`). A torrent qBittorrent gives no goal at all takes its indexer's seed settings from the
+    `qbit_writes.seed_goal_and`; every limit that is set, the inactive one too, when qBittorrent 5.3's torrent,
+    category or app says all share limits must be met, and "not done" when that can't be read). A torrent qBittorrent gives no goal at all takes its indexer's seed settings from the
     arr (the grab's history names the indexer); with no such settings it is never done. Re-checked at send time.
   - Page buttons only, each behind a confirm page: removing torrents done seeding (**Remove N torrents…**, **Remove
     with files: N torrents…**) and unregistered ones (**Remove…**, **Remove with files…**), Skip unwanted files, Tag
