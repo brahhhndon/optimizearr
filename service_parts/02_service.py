@@ -119,17 +119,19 @@ class Service:
         # an update. Its time is kept, so results without this version's "ver" stamp show as from before the update
         prev_ver = st.get("tool_version") if isinstance(st.get("tool_version"), str) else None
         self.ver_changed_at = st.get("ver_changed_at") if isinstance(st.get("ver_changed_at"), str) else None
-        updated = prev_ver != arrtool.VERSION and any(isinstance(j, dict) and j.get("rc") is not None
-                                                      for j in self.jobs.values())
+        # 1.1.3 (TRUTH-1): another build with the same version number is an update too (RESULTS_REV: it moves with the
+        # code that makes the reports)
+        updated = (prev_ver != arrtool.VERSION or st.get("results_rev") != RESULTS_REV) and \
+            any(isinstance(j, dict) and j.get("rc") is not None for j in self.jobs.values())
         if updated:
             self.ver_changed_at = iso(clock())
-        # 1.1.3 (STATUS-1): the old reports queued to run again, and the RESULTS_CHANGED_IN they were queued for: each
+        # 1.1.3 (STATUS-1): the old reports queued to run again, and the RESULTS_REV they were queued for: each
         # is queued once for it, whether the version string changed or only the build did
         ru = st.get("rerun_for") if isinstance(st.get("rerun_for"), dict) else {}
         self.rerun_for = {"rules": ru.get("rules"), "jobs": [n for n in ru.get("jobs") or [] if n in JOB_ORDER]
                           if isinstance(ru.get("jobs"), list) else []}
-        if updated or self.rerun_for["rules"] != RESULTS_CHANGED_IN:
-            self.rerun_for = {"rules": RESULTS_CHANGED_IN, "jobs": []}
+        if updated or self.rerun_for["rules"] != RESULTS_REV:
+            self.rerun_for = {"rules": RESULTS_REV, "jobs": []}
         self.cfcache = None              # the running Cloudflare cache server (main() sets it), or None
         self.state_size = None
         self.proxy_seen = st.get("proxy_seen")
@@ -1295,6 +1297,7 @@ class Service:
                     "last_digest": self.last_digest, "last_weekly": self.last_weekly, "ignored": self.ignored,
                     "ignored_for": self.ignored_for,
                     "update_check": self.update_info, "tool_version": arrtool.VERSION,
+                    "results_rev": RESULTS_REV,
                     "ver_changed_at": getattr(self, "ver_changed_at", None),
                     "rerun_for": getattr(self, "rerun_for", None),
                     "fix_seen": self.fix_seen, "sweep_searches": list(self.sweep["searches"]),
@@ -1557,7 +1560,7 @@ class Service:
         # built whole, then swapped in under the lock: save() and the page read self.jobs from other threads, and
         # a dict that gains keys while json.dump walks it raises
         job = {"last": iso(start), "rc": rc, "duration": round(self.mono() - t0, 1),
-               "summary": summ, "ver": arrtool.VERSION}    # the version that made it (result_is_old)
+               "summary": summ, "ver": arrtool.VERSION, "rev": RESULTS_REV}   # the code that made it (result_is_old)
         if name == "verify":
             job["passed"] = iso(start) if rc == 0 else passed_before
         if name == "drift":          # a fresh arr: Setup and To fix say which profiles to name, not just "DRIFT"
@@ -5863,7 +5866,7 @@ class Service:
         """after an update: every read-only report from before it runs again by itself, once, a minute apart (the first
         a minute after the start), so a week after an update no page shows the old version's findings. In RUN_NOW's
         order whatever was due before: the audit reads the file list the upgrade report then judges by. Asked at every
-        start: a build with the same version name can change the rules too (RESULTS_CHANGED_IN). Each report is queued
+        start: a build with the same version name can change the rules too (RESULTS_REV). Each report is queued
         once for those rules (rerun_for, kept in the state), so a restart never queues it again"""
         now = now or self.clock()
         with self.lock:

@@ -475,17 +475,38 @@ def job_found_something(name, j):
 RESULTS_CHANGED_IN = "1.1.3"
 
 
+def results_revision():
+    """the revision of the code that makes the reports: this version's number and a sha of arrtool's parts and the
+    shipped rank data. It moves by itself when either changes, so two builds with one version number are told apart"""
+    h = hashlib.sha256(arrtool.PARTS_SHA256.encode())
+    try:
+        with open(IMAGE_TIERS, "rb") as fh:
+            h.update(fh.read().replace(b"\r\n", b"\n"))
+    except OSError:
+        pass                                     # no rank data: every check says so itself
+    return f"{arrtool.VERSION}+{h.hexdigest()[:12]}"
+
+
+# 1.1.3 (TRUTH-1): stamped on every job result ("rev") and kept in the service state (results_rev)
+RESULTS_REV = results_revision()
+
+
 def result_is_old(j, changed_at=None):
-    """a job result made by an older version of this tool with older rules, after an update: a version change was
-    recorded (changed_at, kept in the service state) and the result has no "ver" stamp or one below both
-    RESULTS_CHANGED_IN and the running version. Pages show it as "from before the update" until the job runs again.
+    """a job result other code with other rules made, after an update: a change was recorded (changed_at, kept in the
+    service state) and the result is one of these. From an older version, below RESULTS_CHANGED_IN (or with no "ver").
+    From another build of this version (its "rev" isn't RESULTS_REV; the first 1.1.3 builds stamped none). From a newer
+    version, after a downgrade. Pages show it as "from before the update" until the job runs again.
     A job view (Service._job_view) carries the answer as "old"."""
     if not isinstance(j, dict) or j.get("rc") is None:
         return False
     if changed_at is None:
         return bool(j.get("old"))
-    ver = version_tuple(j.get("ver")) or (0, 0, 0)
-    return ver < (version_tuple(RESULTS_CHANGED_IN) or (0, 0, 0)) and ver < (version_tuple(arrtool.VERSION) or (0, 0, 0))
+    ver, here = version_tuple(j.get("ver")) or (0, 0, 0), version_tuple(arrtool.VERSION) or (0, 0, 0)
+    if ver == here:
+        return j.get("rev") != RESULTS_REV
+    if ver > here or (ver >= (1, 1, 3) and not j.get("rev")):
+        return True
+    return ver < (version_tuple(RESULTS_CHANGED_IN) or (0, 0, 0))
 
 
 def fmt_secs(sec):
@@ -730,7 +751,7 @@ def findings_href(name, summary=None, counts=None):
 OOD_WORDS = {"update": "from before the update", "apply": "from before the last Apply",
              "settings": "a setting changed after it ran (a key, a folder or the config)"}
 OLD_RESULT_WORDS = {"update": "from before the update", "apply": "from before the last Apply or settings change"}
-OLD_RESULT_WHY = {"update": "An older version of Optimizearr made it, with older rules: its findings may not hold any "
+OLD_RESULT_WHY = {"update": "Another version or build of Optimizearr made it, with other rules: its findings may not hold any "
                             "more.",
                   "apply": "It ran before the last Apply, a passing config check or a settings change. Changes says "
                            "what Radarr and Sonarr hold now."}
@@ -2279,7 +2300,7 @@ def status_lists(st):
             if j and j.get("enabled") is False else "")
         olds.append(row("old", f"<span class=dhd><a href='/fix?area={_e(a)}'>{_e(FIX_AREAS.get(a, a))}</a> "
                                f"<b class='tn mut'>{n}</b></span> <span class='mut dsub'>from before the update, made "
-                               "with the older version's rules: not counted until it runs again</span>", btn))
+                               "with that version's rules: not counted until it runs again</span>", btn))
     decide = []
     tc_dec = {t: tc[t] - sum(_int(tf.get(a)) for a in old_dec if FIX_TAB_OF.get(a, "suggestions") == t)
               for t in ("suggestions", "storage")}

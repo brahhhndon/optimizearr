@@ -311,12 +311,14 @@ class AfterApplyAndUpdate(Base):
         at = "2026-12-22T11:24:00"
         for v in ("1.0.9", "1.1.2"):
             self.assertTrue(S.result_is_old({"rc": 0, "ver": v}, at), v)
-        self.assertFalse(S.result_is_old({"rc": 0, "ver": T.VERSION}, at))
+        self.assertFalse(S.result_is_old({"rc": 0, "ver": T.VERSION, "rev": S.RESULTS_REV}, at))
 
     def write_old_state(self, ver="1.1.2", jobs=(), due=None):
         with open(os.path.join(self.cfg["state_dir"], "service.json"), "w") as fh:
-            json.dump({"tool_version": ver, "jobs": {n: {"last": "2026-12-01T03:00:00", "rc": 0, "summary": "x",
-                                                         "ver": ver} for n in jobs}}, fh)
+            rev = {"rev": S.RESULTS_REV} if ver == T.VERSION else {}
+            json.dump({"tool_version": ver, "results_rev": rev.get("rev"),
+                       "jobs": {n: dict({"last": "2026-12-01T03:00:00", "rc": 0, "summary": "x", "ver": ver}, **rev)
+                                for n in jobs}}, fh)
         if due:
             with open(os.path.join(self.cfg["state_dir"], S.RECHECK_FILE), "w") as fh:
                 json.dump({"due": due}, fh)
@@ -340,7 +342,8 @@ class AfterApplyAndUpdate(Base):
         self.assertEqual(len(q), len(set(q)))
         self.assertEqual(svc.recheck_due, {})
         for n in S.RUN_NOW:                                              # each ran with the new version: nothing left
-            svc.jobs[n] = {"last": S.iso(self.clock()), "rc": 0, "summary": "ok", "ver": T.VERSION}
+            svc.jobs[n] = {"last": S.iso(self.clock()), "rc": 0, "summary": "ok", "ver": T.VERSION,
+                           "rev": S.RESULTS_REV}
         svc.queue[:] = []
         svc.save()
         self.assertEqual(svc.queue_after_update(), [])

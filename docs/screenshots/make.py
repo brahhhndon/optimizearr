@@ -4252,6 +4252,7 @@ def make_old_results(svc):
     for n, j in svc.jobs.items():
         if isinstance(j, dict) and j.get("rc") is not None and n != "hygiene-audit":
             j.setdefault("ver", T.VERSION)
+            j.setdefault("rev", S.RESULTS_REV)
 
 
 def make_big(svc):

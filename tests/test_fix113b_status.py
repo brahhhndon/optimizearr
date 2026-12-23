@@ -30,7 +30,8 @@ class RerunAfterARulesChange(R.Base):
     def write_state(self, tool, ver, jobs, **kw):
         """a server whose state a build named `tool` wrote, its results made by `ver`"""
         st = dict({"tool_version": tool, "ver_changed_at": "2026-12-01T04:00:00",
-                   "jobs": {n: {"last": "2026-12-01T03:00:00", "rc": 0, "summary": "x", "ver": ver} for n in jobs}}, **kw)
+                   "jobs": {n: {"last": "2026-12-01T03:00:00", "rc": 0, "summary": "x", "ver": ver,
+                                **({"rev": S.RESULTS_REV} if ver == T.VERSION else {})} for n in jobs}}, **kw)
         with open(os.path.join(self.cfg["state_dir"], "service.json"), "w") as fh:
             json.dump(st, fh)
 
@@ -69,7 +70,7 @@ class RerunAfterARulesChange(R.Base):
         self.assertEqual(list(self.start().recheck_due), ["fleet"])
 
     def test_an_odd_record_is_no_crash(self):
-        for odd in (7, [], {"rules": S.RESULTS_CHANGED_IN, "jobs": "audit"}, {"jobs": [1, "nope"]}):
+        for odd in (7, [], {"rules": S.RESULTS_REV, "jobs": "audit"}, {"jobs": [1, "nope"]}):
             self.write_state(T.VERSION, "1.1.2", ("audit",), rerun_for=odd)
             self.drop_due()
             self.assertEqual(list(self.start().recheck_due), ["audit"], odd)
