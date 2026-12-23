@@ -2137,7 +2137,7 @@ def cmd_overlay_pin(model, args):
         changed += k
         print(f"  {n}: {k} titles pinned; unresolved: {unresolved[:10]}")
     if args.apply and changed:
-        write_json_atomic(model.overlay_path, model.o, indent=1, ensure_ascii=False)
+        write_json_atomic(os.path.realpath(model.overlay_path), model.o, indent=2, ensure_ascii=False)
         print(f"wrote {model.overlay_path}")
     elif changed:
         print("dry run (add --apply to write the overlay file)")

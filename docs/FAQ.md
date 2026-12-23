@@ -7,14 +7,28 @@ Questions about fit and switching. For what Optimizearr does that its alternativ
 
 ### Do I need Optimizearr itself, or can I use Recyclarr/Configarr?
 
-For the formats and scores alone, either works. `tools/generate.py` writes both snippets. Lossless, Keep and Efficient profile moves, size floors, the naming fix, queue review and the gated upgrade search exist only in Optimizearr (its command-line tool is `arrtool.py`). You can mix them: let arrtool own the formats it manages and leave everything else to your other tool. Don't let two tools manage the *same* format, or they will fight. `drift` will show it.
+For the formats and scores alone, either works. `tools/generate.py` writes both snippets. Lossless, Keep and Efficient profile moves, size floors, the naming fix, queue review and the gated upgrade search exist only in Optimizearr (its command-line tool is `arrtool.py`). Don't let both write formats to the same Radarr or Sonarr: `LQ`, `LQ (Release Title)` and `Repack/Proper` have TRaSH's own names, Recyclarr takes over a format it finds by name, and a format's conditions count in every profile of that app. `drift` shows it when it happens. Different apps are fine (Recyclarr for one Radarr, Optimizearr for another), and so is a **Language guards only** library, which adds a few formats of its own names beside your tool's.
 
 ### How do I point Recyclarr at this repo?
 
-Recyclarr reads custom-format JSON from a guide repository. This repo's `dist/` uses the same layout (`docs/json/<app>/cf/*.json`).
+Give it a folder. Recyclarr also takes whole guide repositories, but those need a `metadata.json` this repo doesn't have.
 
-1. Add the repo as an extra (custom) guide source in Recyclarr's settings. The option name differs between versions, so check the Recyclarr docs for your version.
-2. Paste `dist/recyclarr/<app>.yml` into your config.
+1. Copy `dist/docs/json/radarr/cf` (and `dist/docs/json/sonarr/cf`) to a folder Recyclarr can read, such as
+   `/config/optimizearr/radarr/cf`.
+2. Add it to Recyclarr's `settings.yml`, one entry per app:
+
+   ```yaml
+   resource_providers:
+     - name: optimizearr-radarr
+       type: custom-formats
+       service: radarr
+       path: /config/optimizearr/radarr/cf
+   ```
+
+3. Paste `dist/recyclarr/<app>.yml` into your config. Copy the folder again after an update.
+
+These lines follow [Recyclarr's documentation](https://recyclarr.dev/reference/settings/resource-providers/); run its
+preview first.
 
 If your version can't add sources, use Configarr, which takes the definitions inline.
 
@@ -104,7 +118,8 @@ reach them** (a red confirm page asks first). That writes `sweep.protected_libra
 The upgrade search then searches their Missing and Cutoff Unmet lists with the arr's own search, scored by the formats you
 already have, under the same safety checks (queue, disk, mover, parity, indexer limits, daily caps). It sends only search
 commands there: no refresh, no grab, no change of any kind. The x264 and cf_score lanes stay off, because they rank
-files by this tool's ranks. The config check has nothing to check on a Read only library, so with every library Read only
+files by this tool's ranks. Which titles it searches comes from their quality alone, never from their score: a file at its
+cutoff quality with a low score is on neither list, so it isn't searched. The config check has nothing to check on a Read only library, so with every library Read only
 it passes at once and the upgrade search can be turned on from Settings → Schedule.
 
 ### How does it compare with the tools it replaces?

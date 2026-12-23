@@ -871,6 +871,11 @@ def _recyclarr_instance(res, app, target, pre, inst, trash, cleanup):
         managed = set(R.get("cfs") or {}) | set(R.get("managed_extra") or ())
     except (Abort, Exception):          # a library that doesn't build: every name is "left alone"
         managed = set()
+    shared = sorted(managed & set(tcf.values()))
+    if shared:
+        res.warn(f"{target}: {IMPORT_LABEL[res.source]} takes over a format it finds by name, and {', '.join(shared)} "
+                 f"{'has' if len(shared) == 1 else 'have'} TRaSH's own {'name' if len(shared) == 1 else 'names'} here. Stop it for "
+                 "this app before you apply, or each sync puts TRaSH's conditions back and changes scores.")
     for n, cf in enumerate(inst.get("custom_formats") or []):
         if not isinstance(cf, dict):
             continue

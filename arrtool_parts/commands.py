@@ -1819,10 +1819,16 @@ DRIFT_BY_LIBRARY = "  by library: "
 DRIFT_LIB_RESULTS = ("clean", "found edits", "not reachable", "key refused")
 
 
-def writer_suspect_line(n, app, back, times):
+def writer_suspect_line(n, app, back, times, guards=()):
     """drift's line for what came back after being fixed: another tool syncing the library, or (1.1.2, 56) a hand
     edit in the arr, which the next Apply puts back. The page reads its start ("<lib>: another tool is probably
-    writing", DRIFT_WRITER_RX), so that stays"""
+    writing", DRIFT_WRITER_RX), so that stays. guards: a Language guards only library's own formats: its other tool is
+    there on purpose, so it is kept and given these"""
+    if guards:
+        return (f"{n}: another tool is probably writing this library: {', '.join(back[:4])}"
+                f"{' …' if len(back) > 4 else ''} came back after being fixed ({times} times). Keep that tool, and add these "
+                f"guard formats to its config with their scores, or to what its score reset leaves alone: {', '.join(guards)}. "
+                f"Or it was changed by hand in {arr_word_of(app)}: the next Apply puts Optimizearr's value back.")
     return (f"{n}: another tool is probably writing this library: {', '.join(back[:4])}"
             f"{' …' if len(back) > 4 else ''} came back after being fixed ({times} times). If a tool syncs it, stop "
             f"its schedule for this library. Or it was changed by hand in {arr_word_of(app)}: the next Apply puts "
@@ -1876,7 +1882,9 @@ def cmd_drift(model, args):
         back = writer_suspects(hist, n, drift_keys(ops))
         if back:
             problems.append(writer_suspect_line(n, model.inst(n).get("app"), back,
-                                                max(hist[n][k]['episodes'] for k in back)))
+                                                max(hist[n][k]['episodes'] for k in back),
+                                                sorted(R["cfs"]) if model.inst(n).get("mode") == "addon"
+                                                and not model.inst(n).get("pack") else ()))
         problems += f
         by_lib[n] = "clean" if len(problems) == before else "found edits"
     write_json_atomic(hp, hist)

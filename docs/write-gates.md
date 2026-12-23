@@ -1328,7 +1328,8 @@ exists:
   config file is left to the file);
 - folder mappings and notifications: links only, never a write.
 
-Every `save_config` keeps the old file in `state/config-backups` and passes the model check first; every act is
+Every `save_config` keeps the old file in `state/config-backups` and passes the model check first. A config file that is a
+link stays one: the file behind it is written, or the save is refused when that isn't a regular file of the app's own user; every act is
 journaled as above. One row's error doesn't stop the others. Undo: Apps → Changed from this page for arr settings and
 priorities; Settings → General → Config backups for a Settings save.
 

@@ -1,5 +1,11 @@
-# Recyclarr snippet for sonarr. Recyclarr reads custom-format definitions from a guide repository;
-# add this repo's dist/ as a custom guide source (see docs/FAQ.md), then merge this under
+# Recyclarr snippet for sonarr. Recyclarr reads the formats' definitions from a folder: copy this repo's
+# dist/docs/json/sonarr/cf to Recyclarr's machine and add these lines to its settings.yml (docs/FAQ.md):
+#   resource_providers:
+#     - name: optimizearr-sonarr
+#       type: custom-formats
+#       service: sonarr
+#       path: /config/optimizearr/sonarr/cf
+# Then merge this under
 # sonarr.<instance>. Scores are written explicitly, so no score set name is needed.
 # No rollout gate outside Optimizearr: inside it, the file-only formats (Large x264 for files you own, x264 kept and
 # the File on disk marker) go in over two plan/apply rounds, each checked first, and plan lists every file a change

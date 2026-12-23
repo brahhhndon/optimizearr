@@ -439,6 +439,33 @@ class SettingsSaves(SCF.Base):
         refused(self, lambda: self.svc.save_config(lambda c: c["instances"]["nosuch"].__setitem__("url", "x"), "t"),
                 S.STALE_SETTINGS)
 
+    def test_a_linked_config_stays_a_link(self):
+        """a config kept in a Git folder: a save and Apply's copy write the file behind the link, or refuse in words"""
+        p = self.svc.config_path
+        repo = os.path.join(os.path.dirname(p), "repo")
+        os.makedirs(repo)
+        real = os.path.join(repo, "instances.json")
+        os.rename(p, real)
+        os.symlink(real, p)
+        self.svc.save_config(lambda c: c["instances"]["radarr"].__setitem__("url", "http://r2:7878"), "t")
+        self.assertTrue(os.path.islink(p))
+        with open(real, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertEqual(json.loads(text)["instances"]["radarr"]["url"], "http://r2:7878")
+        # Apply's copy: a staged file, written in the same layout, so a Git diff shows the change only
+        staged = os.path.join(repo, "staged.json")
+        self.svc._write_json(staged, json.loads(text))
+        self.svc._replace_file(staged, p)
+        self.assertTrue(os.path.islink(p))
+        with open(real, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), text)
+        with mock.patch.object(S.os, "geteuid", return_value=os.getuid() + 1):          # another user's file
+            refused(self, lambda: self.svc.save_config(lambda c: c.__setitem__("_x", 1), "t"), "is a link to")
+            with self.assertRaises(OSError):
+                self.svc._replace_file(staged, p)
+        with open(real, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), text)
+
     def test_the_file_is_read_as_bytes_and_must_be_utf8(self):
         good = self.raw().replace(b'"schema":', b'"_c": "caf\xc3\xa9",   "schema":', 1)
         with open(self.svc.config_path, "wb") as fh:
