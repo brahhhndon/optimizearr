@@ -72,6 +72,8 @@ class FakeArr:
                 return [copy.deepcopy(f) for f in self.files if f.get("seriesId") == int(q["seriesId"])]
             if p == "/episode":
                 return [copy.deepcopy(e) for e in self.episodes if e.get("seriesId") == int(q["seriesId"])]
+            if p == f"/history/{kind}":        # one title's whole history: "eventType" is the name, no paging
+                return [copy.deepcopy(h) for h in self.history if h.get(f"{kind}Id") == int(q[f"{kind}Id"])]
             if p == "/history/since":
                 return [copy.deepcopy(h) for h in self.history if h.get("eventType") == q.get("eventType")]
             raise RuntimeError(f"GET {path}: HTTP 404 unknown")

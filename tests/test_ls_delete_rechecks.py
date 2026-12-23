@@ -52,6 +52,59 @@ class RecheckBeforeSend(F.LsBase):
             rc, msg, _ = self.run_with()
         self.refused(rc, msg, "played since it entered Leaving Soon (read again just now); not deleted")
 
+    TAUT = {"url": "http://tautulli.invalid", "api_key_env": "TAUTULLI_API_KEY"}
+
+    def tautulli(self, rows, n="sonarr"):
+        """Tautulli holds these plays; Plex's own last play of the show stays unknown (only other people watched it)"""
+        self.cfg["tautulli"] = dict(self.TAUT)
+        self.cfg["leaving_soon"]["libraries"][n] = {
+            "section": "TV Shows" if n == "sonarr" else "Movies", "never_played_added_more_than_days": 365}
+        self.write_cfg()
+        self.plex.show(51, "Show One", 501)
+        old = {"media_type": "movie", "title": "Old", "year": 1950, "date": NOW - 3000 * DAY, "watched_status": 1}
+
+        def read(conf, days, now_ts, extra=None):
+            hit = [r for r in rows + [old] if all(str(r.get(k)) == str(v) for k, v in (extra or {}).items()
+                                                  if k.endswith("rating_key"))]
+            yield sorted(hit, key=lambda r: r["date"], reverse=(extra or {}).get("order_dir") != "asc")
+        p = mock.patch.object(T, "_tautulli_rows", read)
+        p.start()
+        self.addCleanup(p.stop)
+        self.watch = T.tautulli_watch_stats(self.TAUT, 400, NOW)
+
+    def play(self, days, title="Show One"):
+        return {"media_type": "episode", "grandparent_title": title, "grandparent_rating_key": 51, "rating_key": 5101,
+                "parent_media_index": 1, "media_index": 1, "date": NOW - days * DAY, "stopped": NOW - days * DAY,
+                "watched_status": 1}
+
+    def test_a_show_the_arr_names_differently_was_still_played(self):
+        # Sonarr's "Show One (US)", Plex's and Tautulli's "Show One": three plays by others a month ago
+        self.sonarr.items[0]["title"] = "Show One (US)"
+        self.tautulli([self.play(d) for d in (30, 31, 32)])
+        rc, res, _ = self.ls_delete("sonarr:tvdb:501", preview=True)
+        self.assertEqual(res["preview"]["rows"], [])
+        rc, msg, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+        self.assertEqual((rc, self.deletes(self.sonarr)), (2, []), msg)
+        # nobody played it: it goes
+        self.tautulli([])
+        rc, msg, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+        self.assertEqual(len(self.deletes(self.sonarr)), 1, msg)
+
+    def test_a_play_only_the_last_read_finds_is_judged_too(self):
+        # before it entered, so "played since" doesn't catch it, and well inside the rule's days
+        self.tautulli([self.play(30)])
+        self.watch = {}
+        rc, msg, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+        self.assertEqual((rc, self.deletes(self.sonarr)), (2, []), msg)
+        self.assertIn("no longer matches the rules", msg)
+
+    def test_nothing_is_never_played_while_the_history_is_younger_than_the_rule(self):
+        self.tautulli([])
+        with mock.patch.object(T, "_tautulli_rows", lambda *a: iter([[self.play(100, "Other")]])):
+            rc, res, _ = self.ls_delete("sonarr:tvdb:501", preview=True)
+        self.assertEqual(res["preview"]["rows"], [])
+        self.assertIn("watch history starts", res["preview"]["refused"][0]["why"])
+
     def test_played_since_from_the_judge_again(self):
         real_judge, real_one = T.ls_judge, T.ls_delete_one
 

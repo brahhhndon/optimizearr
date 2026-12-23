@@ -331,6 +331,13 @@ def read_ls_state(model, lenient=False):
         for k in ("entries", "held"):
             if not isinstance(v.get(k), dict):
                 v[k] = {}
+    if isinstance(model.c.get("leaving_soon"), dict):
+        # a grace period made longer since a title entered counts for it too; one made shorter never does
+        grace = ls_grace_secs(leaving_soon_conf(model))
+        for v in d["instances"].values():
+            for e in v["entries"].values():
+                if isinstance(e, dict) and _ts(e.get("entered")) and _ts(e.get("deadline")):
+                    e["deadline"] = max(e["deadline"], int(e["entered"] + grace))
     return d
 
 
@@ -527,11 +534,13 @@ def ls_judge(model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, wi
     if lib.get("min_age_days") and days(added) < lib["min_age_days"] and not per_season:
         return stop("min_age_days", f"added {days(added):.0f} d ago (min_age_days {lib['min_age_days']:g})")
     note("added", True, f"added {days(added):.0f} d ago")
-    w = _watch_lookup(watch or {}, app, it.get("title"), it.get("year")) if watch else None
+    w = _watch_lookup(watch, app, it.get("title"), it.get("year"), p.get("rk") if extra.get("plex") else None) \
+        if watch else None
     if per_season:
         # the media server's show-level play is replaced by each season's own; Tautulli (whole show) still counts
         p = dict(p, last=None, played=False)
-    last = max([x for x in ((w or {}).get("last"), p.get("last")) if x] or [0]) or None
+    # last_now: Leaving Soon's delete read the title's plays once more, right before it
+    last = max([x for x in ((w or {}).get("last"), p.get("last"), extra.get("last_now")) if x] or [0]) or None
     if not last and p.get("played"):
         # the server says it was played but keeps no date: never "never played", and no age to judge it by
         return stop("last play", "played, date unknown")
@@ -565,23 +574,102 @@ def ls_judge(model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, wi
         return ok, why, sort
     if isinstance(extra.get("_last"), dict):
         extra["_last"][key] = last              # Leaving Soon's delete: "not played since it entered"
-    wm = lib.get("watched_more_than_days")
-    if wm and last and days(last) > wm:
-        note("rule", True, f"watched_more_than_days {wm:g}")
-        rules[key] = "watched_more_than_days"
-        return True, f"last played {days(last):.0f} d ago (rule: over {wm:g} d)", last
-    npd = lib.get("never_played_added_more_than_days")
-    if npd and not last and days(added) > npd:
-        note("rule", True, f"never_played_added_more_than_days {npd:g}")
-        rules[key] = "never_played_added_more_than_days"
-        return True, (f"not played in {window:g} d of history, added {days(added):.0f} d ago (rule: over {npd:g} d)"),\
-            added
-    ts = ls_tag_schedule(it, lib, extra)
-    if ts and days(added) > ts[1]:
-        note("rule", True, f"tag_schedules {ts[0]}: {ts[1]:g}")
-        rules[key] = f"tag_schedules: {ts[0]}"
-        return True, f"tagged {ts[0]}, added {days(added):.0f} d ago (tag schedule: over {ts[1]:g} d)", added
-    return stop("rule", "no rule matches")
+
+    # when its files first came, never before it was added (a title can wait for a file for years); asked only of a
+    # title a rule matches, since it can take a read of the arr's history
+    came = lambda need: max(added, (extra["file_came"](it, now_ts - need * 86400) if extra.get("file_came") else 0)  # noqa: E731
+                            or 0)
+    wm, npd, mn = (lib.get(k) for k in ("watched_more_than_days", "never_played_added_more_than_days", "min_age_days"))
+    ts, hit, why = ls_tag_schedule(it, lib, extra), None, ""
+    try:
+        if wm and last and days(last) > wm:
+            hit = ("watched_more_than_days", f"{wm:g}", f"last played {days(last):.0f} d ago (rule: over {wm:g} d)", last)
+        if not hit and npd and not last and days(added) > npd:
+            why = ls_history_short(extra, npd, now_ts)
+            t = 0 if why else came(npd)
+            if t and days(t) > npd:
+                hit = ("never_played_added_more_than_days", f"{npd:g}", f"not played in {window:g} d of history, added "
+                       f"{days(t):.0f} d ago (rule: over {npd:g} d)", t)
+            why = why or f"never played, but its file came {days(t):.0f} d ago (rule: over {npd:g} d)"
+        if not hit and ts and days(added) > ts[1]:
+            t = came(ts[1])
+            if days(t) > ts[1]:
+                hit = (f"tag_schedules: {ts[0]}", f"{ts[1]:g}",
+                       f"tagged {ts[0]}, added {days(t):.0f} d ago (tag schedule: over {ts[1]:g} d)", t)
+            why = why or f"tagged {ts[0]}, but its file came {days(t):.0f} d ago (tag schedule: over {ts[1]:g} d)"
+        if hit and mn and days(came(mn)) < mn:
+            return stop("min_age_days", f"its file came {days(came(mn)):.0f} d ago (min_age_days {mn:g})")
+    except (RuntimeError, Abort, OSError) as e:
+        return stop("rule", f"when its file came, or where the watch history starts, could not be read ({redact(e)[:80]})")
+    if not hit:
+        return stop("rule", why or "no rule matches")
+    note("rule", True, f"{hit[0]} {hit[1]}")
+    rules[key] = hit[0]
+    return True, hit[2], hit[3]
+
+
+def ls_history_short(extra, npd, now_ts):
+    """never_played_added_more_than_days on a Plex library with Tautulli: "" when its history is older than the rule,
+    else why nothing is called never played yet"""
+    since = extra.get("history_since")
+    return history_too_young(since(), npd, now_ts) if since else ""
+
+
+FILE_CAME_IN = {"downloadFolderImported", "movieFolderImported", "seriesFolderImported"}
+FILE_CAME_GONE = {"movieFileDeleted", "episodeFileDeleted"}
+
+
+def file_first_came(rows):
+    """when the file one movie or episode has now first came, from its arr history: the first import since it last
+    had none. An upgrade deletes the old file and imports the new one: the title never went without. None: no import"""
+    first = None
+    for h in sorted((h for h in rows if _iso_ts(h.get("date"))), key=lambda h: _iso_ts(h["date"])):
+        if h.get("eventType") in FILE_CAME_IN:
+            first = first or _iso_ts(h["date"])
+        elif h.get("eventType") in FILE_CAME_GONE and \
+                str((h.get("data") or {}).get("reason") or "").lower() != "upgrade":
+            first = None
+    return first
+
+
+def ls_file_came(cli, app):
+    """-> fn(item, before): when the newest of a title's files first came (epoch), or None when no file has a date.
+    Files dated before `before` answer it by themselves; a newer one may be an upgrade, so the arr's history says when
+    the first copy came (each episode's own, for a series). Raises when a read fails"""
+    seen = {}
+
+    def came(it, before):
+        i = int(it["id"])
+        if app == "radarr":
+            mf = it.get("movieFile") if isinstance(it.get("movieFile"), dict) else {}
+            t = _iso_ts(mf.get("dateAdded"))
+            if not t or t <= before:
+                return t
+            if i not in seen:
+                seen[i] = file_first_came(_ls_rows(cli.get(f"/history/movie?movieId={i}")))
+            return min(seen[i] or t, t)
+        if i not in seen:
+            seen[i] = [_ls_rows(cli.get(f"/episodefile?seriesId={i}")), None, None]
+        files, eps, hist = seen[i]
+        dates = {f.get("id"): _iso_ts(f.get("dateAdded")) for f in files}
+        new = {k: t for k, t in dates.items() if t and t > before}
+        if new and hist is None:
+            eps, hist = seen[i][1:] = (_ls_rows(cli.get(f"/episode?seriesId={i}")),
+                                       _ls_rows(cli.get(f"/history/series?seriesId={i}")))
+        for k, t in new.items():
+            firsts = [file_first_came([h for h in hist if h.get("episodeId") == e.get("id")])
+                      for e in eps if e.get("episodeFileId") == k]
+            if firsts:
+                dates[k] = max(min(x or t, t) for x in firsts)
+        return max([t for t in dates.values() if t] or [0]) or None
+    return came
+
+
+def _ls_rows(x):
+    """an arr answer that must be a list of records"""
+    if not isinstance(x, list):
+        raise RuntimeError("no list in the answer")
+    return [r for r in x if isinstance(r, dict)]
 
 
 def ls_item_size(it):
@@ -918,7 +1006,7 @@ def leaving_soon_compute(model, clients, pc, conf, names, now_ts, watch=None, se
                                                     window, now_ts)
             extra["plays"], extra["people"] = plex_cache["users"]
         if lib.get("keep_franchise_watched_days") and app == "radarr":
-            extra["franchise"] = ls_franchise(items, plex, watch)
+            extra["franchise"] = ls_franchise(items, plex, watch, extra.get("plex"))
         if lib.get("free_target_gb") or lib.get("free_target_percent"):
             try:
                 extra["free_space"] = ls_free_space(cli)
@@ -1614,11 +1702,7 @@ def leaving_soon_undo(model, args, conf):
     entry date. A collection the run created stays (empty): nothing is ever deleted."""
     if not any(model.c.get(k) for k in LS_SERVERS):
         die('no "plex", "jellyfin" or "emby" block in the config')
-    try:
-        with open(args.undo) as fh:
-            rows = [json.loads(x) for x in fh if x.strip()]
-    except (OSError, ValueError) as e:
-        die(f"cannot read the journal {args.undo}: {e}")
+    rows = undo_journal(args.undo)
     rows, prom = ls_undo_rows(rows)
 
     def run():
@@ -2146,17 +2230,19 @@ def ls_free_pct(cli):
     return round(100.0 * fs[0] / fs[1], 1) if fs else None
 
 
-def ls_franchise(items, plex, watch):
+def ls_franchise(items, plex, watch, by_item=False):
     """keep_franchise_watched_days: {Radarr collection tmdb id: [(movie id, title, last play)]} for the movies in a
-    collection (last play: Tautulli or the media server, whichever is later; None when never)"""
+    collection (last play: Tautulli or the media server, whichever is later; None when never). by_item: the library's
+    server is Plex, so Tautulli's rows are looked up by its item too"""
     out = collections.defaultdict(list)
     for it in items or []:
         col = (it.get("collection") or {}).get("tmdbId") if isinstance(it, dict) and \
             isinstance(it.get("collection"), dict) else None
         if not _plain_int(col) or not col:
             continue
-        w = _watch_lookup(watch or {}, "radarr", it.get("title"), it.get("year")) if watch else None
         p = plex.get(ls_key("radarr", it) or "") or {}
+        w = _watch_lookup(watch, "radarr", it.get("title"), it.get("year"), p.get("rk") if by_item else None) \
+            if watch else None
         last = max([x for x in ((w or {}).get("last"), p.get("last")) if x] or [0]) or None
         out[int(col)].append((it.get("id"), it.get("title"), last))
     return dict(out)
@@ -2360,6 +2446,7 @@ def ls_judge_seasons(it, lib, extra, p, tlast, now_ts, window):
     ex, mn = lib.get("exclude_played_within_days"), lib.get("min_age_days")
     ts = ls_tag_schedule(it, lib, extra)
     newest = ls_latest_seasons(it, lib.get("keep_latest_episodes"))
+    young = npd and ls_history_short(extra, npd, now_ts)
     matched, unmon, why, sort, lasts, names = [], [], [], None, [], []
     for s in it.get("seasons") or []:
         sn = s.get("seasonNumber") if isinstance(s, dict) else None
@@ -2374,7 +2461,7 @@ def ls_judge_seasons(it, lib, extra, p, tlast, now_ts, window):
             continue
         if wm and last and days(last) > wm:
             hit, w, rn = last, f"S{sn} last played {days(last):.0f} d ago", "watched_more_than_days"
-        elif npd and not last and days(added) > npd:
+        elif npd and not last and days(added) > npd and not young:
             hit, w, rn = added, f"S{sn} not played, added {days(added):.0f} d ago", "never_played_added_more_than_days"
         elif ts and days(added) > ts[1]:
             hit, w, rn = added, f"S{sn} added {days(added):.0f} d ago, tagged {ts[0]}", f"tag_schedules: {ts[0]}"
@@ -2423,6 +2510,10 @@ def ls_compute_extra(model, n, cli, app, pc, sec, plex, lib, now_ts, items=None)
         extra["tag_names"] = {t.get("id"): str(t.get("label") or "").strip().lower() for t in tags if isinstance(t, dict)}
         extra["keep_tags"] = keep
     ms = isinstance(pc, MediaServerClient)
+    extra["plex"] = not ms                      # Tautulli's rows carry Plex's item ids (Emby's look the same)
+    extra["file_came"] = ls_file_came(cli, app)
+    if not ms and model.c.get("tautulli"):
+        extra["history_since"] = lambda: watch_history_since(model, now_ts)
     if lib.get("labels_in") or lib.get("labels_not_in"):
         names = list(lib.get("labels_in") or []) + list(lib.get("labels_not_in") or [])
         # Plex labels; in Jellyfin and Emby the same idea is an item's Tags
@@ -2578,7 +2669,7 @@ def ls_delete_refusal(model, conf, n, k, e, held, comp, now_ts):
     """why Leaving Soon's delete must not touch this title now ('' when it may): past the grace period, still a
     candidate, not played since it entered, not Keep, not held out, not the owner's, not a protected library"""
     if model.protected(n) and not conf["delete"]["allow_protected"]:
-        return "a protected library (leaving_soon.delete.allow_protected is off)"
+        return "a protected (Read only) library: Leaving Soon never deletes there"
     if not isinstance(e, dict):
         return "not in Leaving Soon"
     if e.get("status") == "owner":
@@ -2673,9 +2764,10 @@ def seerr_write(conf, journal, method, path):
     return "ok"
 
 
-def seerr_clear_targets(sc, app, it, max_pages=LS_SEERR_PAGES):
+def seerr_clear_targets(sc, app, it, max_pages=LS_SEERR_PAGES, is4k=None):
     """Seerr's requests and media item for one arr title, matched by tmdb id (a movie) or tvdb/tmdb id (a series):
-    -> (request ids, media ids). Reads only."""
+    -> (request ids, media ids). is4k: another library still has the title, so only the requests of this quality, and
+    no media item (Seerr has one for both, and deletes its requests with it). Reads only."""
     want = "movie" if app == "radarr" else "tv"
     tmdb = it.get("tmdbId") if _plain_int(it.get("tmdbId")) and it.get("tmdbId") else None
     tvdb = it.get("tvdbId") if _plain_int(it.get("tvdbId")) and it.get("tvdbId") else None
@@ -2690,7 +2782,7 @@ def seerr_clear_targets(sc, app, it, max_pages=LS_SEERR_PAGES):
                 continue
             hit = (tmdb and m.get("tmdbId") == tmdb) if want == "movie" else \
                 ((tvdb and m.get("tvdbId") == tvdb) or (tmdb and m.get("tmdbId") == tmdb))
-            if not hit:
+            if not hit or (is4k is not None and bool(r.get("is4k")) != is4k):
                 continue
             if _plain_int(r.get("id")) and r["id"] not in reqs:
                 reqs.append(r["id"])
@@ -2699,6 +2791,8 @@ def seerr_clear_targets(sc, app, it, max_pages=LS_SEERR_PAGES):
         skip += len(rows)
         if _seerr_last_page(d, rows, skip):
             break
+    if is4k is not None:
+        return reqs, []
     if tmdb:
         try:
             info = (_side_obj(sc, f"/api/v1/{want}/{int(tmdb)}")).get("mediaInfo") or {}
@@ -2709,18 +2803,27 @@ def seerr_clear_targets(sc, app, it, max_pages=LS_SEERR_PAGES):
     return reqs, media
 
 
-def seerr_clear(model, app, it, label, jpath, sc=None, preview=False):
+def ls_held_elsewhere(app, k, others, unread):
+    """the other libraries that still have this title with a file, or couldn't be read (others_now's answer)"""
+    return sorted([n for n, (_c, a, items) in others.items() if a == app and any(
+        ls_key(a, x) == k and _has_copy(a, x) for x in items)] + list(unread))
+
+
+def seerr_clear(model, app, it, label, jpath, sc=None, preview=False, n=None, held=()):
     """clear one title in Seerr: each of its requests, then its media item (Seerr's Clear Data), so it can be
-    requested again -> words for the page (preview: what would be cleared)"""
+    requested again -> words for the page (preview: what would be cleared). held: other libraries that still have it
+    (ls_held_elsewhere); then only library n's own kind of request (4K or not) goes"""
     conf = model.c.get("seerr")
     if not isinstance(conf, dict):
         die("no seerr block in the config")
     sc = sc or SideClient("Seerr", conf, header="X-Api-Key")
-    reqs, media = seerr_clear_targets(sc, app, it)
+    uhd = is_4k(n, model) if held else None
+    reqs, media = seerr_clear_targets(sc, app, it, is4k=uhd)
     if preview:
-        return {"requests": len(reqs), "media": len(media)}
+        return {"requests": len(reqs), "media": len(media), "held": list(held), "uhd": uhd}
+    kept = f"; its entry stays, {' and '.join(held)} may still have the title" if held else ""
     if not reqs and not media:
-        return f"Seerr has no request or media entry for {label}"
+        return f"Seerr has no {'4K ' if uhd else ''}request{'' if held else ' or media entry'} for {label}{kept}"
     j = _LsDeleteJournal(jpath, f"Leaving Soon: clear in Seerr: {label}",
                          {"title": str(label)[:120], "tmdbId": it.get("tmdbId"), "tvdbId": it.get("tvdbId"),
                           "requests": reqs, "media": media})
@@ -2730,7 +2833,7 @@ def seerr_clear(model, app, it, label, jpath, sc=None, preview=False):
     for mid in media:
         gone += seerr_write(conf, j, "DELETE", f"/api/v1/media/{mid}") == "gone"
     return (f"Seerr: cleared {len(reqs)} request(s) and {len(media)} media entr{'y' if len(media) == 1 else 'ies'} "
-            f"for {label}" + (f" ({gone} already gone)" if gone else "") + "; it can be requested again")
+            f"for {label}" + (f" ({gone} already gone)" if gone else "") + (kept or "; it can be requested again"))
 
 
 SPACE_FREED_MAX_FILES = 20000          # a folder with more files than this is "unknown", not walked to the end
@@ -2904,7 +3007,7 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
             refused.append({"instance": n, "key": k, "title": title, "why": why})
             continue
         rows.append({"instance": n, "key": k, "id": d["id"], "title": title, "year": d.get("year"),
-                     "size": d.get("size"), "path": d.get("path"), "seasons": ls_entry_seasons(e, d),
+                     "elsewhere": ls_held_elsewhere(comps[n]["app"], k, *others[n]), "size": d.get("size"), "path": d.get("path"), "seasons": ls_entry_seasons(e, d),
                      "app": comps[n]["app"]})
     recycle = {}
     for n in sorted({r["instance"] for r in rows}):
@@ -2945,7 +3048,8 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
             else:
                 try:
                     seerr_msgs.append(seerr_clear(model, r["app"], comps[r["instance"]]["items"].get(r["key"]) or {},
-                                                  r["title"], jpath))
+                                                  r["title"], jpath, n=r["instance"],
+                                                  held=ls_held_elsewhere(r["app"], r["key"], *others[r["instance"]])))
                 except (RuntimeError, Abort, OSError) as e:
                     seerr_msgs.append(f"Seerr: {r['title']} not cleared ({redact(e)[:150]})")
     bins = "; ".join(f"{n}: {p or 'none (gone for good)'}" for n, p in sorted(recycle.items()))
@@ -3073,7 +3177,7 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
     cur = cli.get(ipath) or {}
     if cur.get("id") != r["id"] or ls_key(app, cur) != k:
         return False, f"{r['title']}: Radarr/Sonarr's record changed; not deleted"
-    extra = dict(c["extra"], ignore_monitored=True)
+    extra = dict(c["extra"], ignore_monitored=True, file_came=ls_file_came(cli, app))
     if cur.get("tags"):                    # a keep tag added since the page was read counts too
         keep = {str(x).strip().lower() for x in c["lib"].get("keep_tags", list(LS_KEEP_TAGS)) or [] if str(x).strip()}
         if keep:
@@ -3104,6 +3208,11 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
         return False, f"{r['title']}: its last play could not be read again ({redact(err)[:100]}); not deleted"
     if last2 and _ts(e.get("entered")) and last2 > e["entered"]:
         return False, f"{r['title']}: played since it entered Leaving Soon (read again just now); not deleted"
+    # that read asks for the media server's own item: a play the lists above missed (another title there) counts too
+    extra["last_now"] = last2
+    ok, why, _ = ls_judge(model, n, app, cur, c["profiles"], c["lib"], c["plex"], watch, seerr, now_ts, window, extra)
+    if not ok or (seasons and set(seasons) - set((extra.get("_seasons") or {}).get(k) or [])):
+        return False, f"{r['title']}: no longer matches the rules ({why}); not deleted"
     if seasons is None:
         why = ls_delete_path_refusal(model, cli, cur)
         if why:
@@ -3144,6 +3253,10 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
             rec = cli.get(ipath) or {}
             if any(x.get("seasonNumber") == s and x.get("monitored") for x in rec.get("seasons") or []):
                 set_monitored(cli, app, r["id"], False, s, n, r["title"])
+                if not e.get("unmonitored_at"):
+                    # recorded at once: if the delete stops now, the title stays on the page to be tried again
+                    e["unmonitored_at"] = int(time.time())
+                    _ls_save_entry(model, n, k, e)
     except BaseException:
         cli.monitor_target = None               # a failed unmonitor never leaves the PUT allowed
         raise
@@ -3213,9 +3326,10 @@ def _ls_seerr_only(model, args, conf, sel, jpath, out):
         it = {"tmdbId": int(num)} if kind == "tmdb" else {"tvdbId": int(num)}
     label = str(e.get("title") or k)[:120]
     _ActJournal.current_item = e.get("id") if _plain_int(e.get("id")) else None
+    held = ls_held_elsewhere(app, k, *others_now(model, n, app))
     if getattr(args, "preview", False):
-        p = seerr_clear(model, app, it, label, jpath, preview=True)
+        p = seerr_clear(model, app, it, label, jpath, preview=True, n=n, held=held)
         return out(ok=True, preview=dict(p, title=label, instance=n, key=k))
-    return out(ok=True, message=seerr_clear(model, app, it, label, jpath))
+    return out(ok=True, message=seerr_clear(model, app, it, label, jpath, n=n, held=held))
 
 

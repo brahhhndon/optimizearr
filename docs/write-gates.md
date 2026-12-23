@@ -1555,7 +1555,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   - arrtool re-checks each title at the confirm page and again right before its delete: the state file and overlay
     read again; still a candidate, past grace, not played since it entered (its last play read again from the media
     server and Tautulli), not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon
-    unmonitored it, not on a protected library unless `allow_protected`.
+    unmonitored it, and never on a protected library (one can't be in Leaving Soon, so `allow_protected` has no
+    effect). The plays that last read finds are judged too (1.1.4): one from before it entered can also end a match.
   - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
     or is outside the arr's root folders.
   - It refuses a title (whole or per season) when any other configured library has files in the same folder, inside it or
@@ -1576,7 +1577,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   unticked) and **Clear in Seerr…** for a title Leaving Soon unmonitored (its own required tick box; refused for a
   title taken per season). `seerr_write` allows only `DELETE /api/v1/request/<id>` and `DELETE /api/v1/media/<id>`
   (never `/file`), the key from `seerr.api_key_env` in a header, inside arrtool, journaled. Seerr is otherwise
-  only read.
+  only read. While another library still has the title with a file, or can't be read, only this library's kind of
+  request (4K or not) goes and the media entry stays.
 - The library rules (`disk_tiers`, `keep_tags`, `skip_favorites`, `skip_requested_days`, `skip_requesters`,
   `per_season`, `skip_watchlisted`, `keep_until_requester_watched`, `require_all_users_watched`, `sonarr_status`,
   `keep_franchise_watched_days`, `min_size_gb`, `order_by`, `free_target_gb`, `free_target_percent`,

@@ -2080,7 +2080,11 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
         nm = _int(p.get("media"))
         body = (f"<h2>{head}</h2><div class='banner bad' role=alert><b>There is no undo.</b> Seerr can't bring the "
                 "requests back.</div>")
-        does = (f"Seerr deletes its <b>{plural(p.get('requests'), 'request')}</b> for this title, then its "
+        held = [str(x) for x in p.get("held") or []]
+        does = (f"Seerr deletes its <b>{plural(p.get('requests'), '4K request' if p.get('uhd') else 'request')}</b> "
+                f"for this title. Its other requests and its entry stay: {_e(' and '.join(held))} may still have the "
+                "title." if held else
+                f"Seerr deletes its <b>{plural(p.get('requests'), 'request')}</b> for this title, then its "
                 f"<b>{nm}</b> media entr{'y' if nm == 1 else 'ies'} (Seerr's own Clear Data), so the title can be "
                 "requested again.")
         keeps = "Radarr, Sonarr and the files: nothing changes in them."
@@ -2135,8 +2139,10 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
             ticks += (f"<label class=tick><input type=checkbox name=no_recycle value=1 required> "
                       f"{_e(ls_no_recycle_tick(no_bin))}</label> ")
         if seerr_on:
+            both = any(r.get("elsewhere") for r in rows if isinstance(r, dict))
             ticks += ("<label class=tick><input type=checkbox name=seerr value=1> also clear its request in "
-                      "Seerr</label> ")
+                      "Seerr" + (" (a title another library still has keeps that library's request)" if both else "")
+                      + "</label> ")
         label = f"Delete {plural(len(rows), 'title')}"
     return render_confirm("Confirm", body, LS_DELETE_POST, {"op": op}, label, "/leaving-soon#past-grace", danger=True,
                           inputs=inputs + ticks, does=does, keeps=keeps, undo=undo, detail=detail or None)

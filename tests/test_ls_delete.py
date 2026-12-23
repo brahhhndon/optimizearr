@@ -371,6 +371,8 @@ class PerSeason(F.LsBase):
         self.assertEqual(self.deletes(self.sonarr), [])
         self.assertEqual([f["seasonNumber"] for f in self.sonarr.files], [1, 1, 2])
         self.assertIn("still monitored", json.dumps(res))
+        # recorded at once: the next sync keeps the title in the list instead of dropping it as "not monitored"
+        self.assertTrue(self.state()["instances"]["sonarr"]["entries"]["tvdb:501"].get("unmonitored_at"))
 
     def test_season_already_unmonitored_with_monitored_episodes_says_the_fix(self):
         # review 1.0.9: the season's flag is already off, so no PUT changes it and Sonarr never sets its episodes;

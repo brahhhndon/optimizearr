@@ -16,6 +16,8 @@ import test_leaving_soon as LS  # noqa: E402
 
 
 class FakeModel:
+    c = {}
+
     def __init__(self, d):
         self.state_dir = d
 

@@ -9,6 +9,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
 import ls_fakes as F  # noqa: E402
 
 NOW, DAY = F.NOW, F.DAY
@@ -84,6 +85,27 @@ class AfterDelete(SeerrBase):
         rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True, seerr_clear=True)
         self.assertEqual(rc, 0, res)
         self.assertEqual(self.seerr_writes(), [("DELETE", "/api/v1/request/4"), ("DELETE", "/api/v1/media/41")])
+
+    def test_another_library_still_has_it(self):
+        # the 4K library keeps Alpha: its request and Seerr's one entry for both stay
+        self.fs.requests[0]["is4k"], self.fs.requests[2]["is4k"] = False, True
+        self.others["radarr-4k"].items = [dict(F.movie(9, "Alpha", 101), path="/uhd/Alpha")]
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
+        self.assertEqual(res["preview"]["rows"][0]["elsewhere"], ["radarr-4k"])
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True, seerr_clear=True)
+        self.assertEqual(self.seerr_writes(), [("DELETE", "/api/v1/request/1")])
+        self.assertIn("its entry stays, radarr-4k may still have the title", res["message"])
+
+    def test_the_confirm_says_what_stays(self):
+        self.fs.requests[0]["is4k"], self.fs.requests[2]["is4k"] = False, True
+        self.others["radarr-4k"].items = [dict(F.movie(9, "Alpha", 101), path="/uhd/Alpha")]
+        self.entry("radarr", "tmdb:101", 1, "11", status="unmonitored", unmonitored_at=NOW - DAY)
+        self.save_state()
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", seerr_only=True, preview=True)
+        self.assertEqual((res["preview"]["requests"], res["preview"]["media"]), (1, 0))
+        page = S.render_ls_delete_confirm("seerr", res["preview"], ["radarr:tmdb:101"], True)
+        self.assertIn("radarr-4k may still have the title", page)
+        self.assertNotIn("media entr", page)
 
     def test_a_refused_delete_clears_nothing(self):
         self.save_state(held={"radarr": {"tmdb:101": {"at": NOW, "keep": True, "why": "Keep"}}})
