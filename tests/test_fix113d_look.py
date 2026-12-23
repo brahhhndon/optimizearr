@@ -159,7 +159,7 @@ class HeldAndCopies(M.Page):
         i, = self.rows("storage", storage_audit={"at": "2026-12-20T10:00:00", "duplicates": [], "fs": {
             "ran": True, "not_linked": [], "untracked": [{"path": "/media/movies/Harbor (2001)/old.mkv", "gb": 10.0,
                                                           "instances": ["radarr"], "age_days": 9, "owner": "radarr",
-                                                          "owner_id": 1, "why": "second", "kept": "new.mkv"}]}})
+                                                          "owner_id": 1, "why": "second", "kept": "new.mkv", "kept_files": ["/k"]}]}})
         self.assertEqual(i["kind"], "second copy")
         self.assertNotIn("second copy", i["detail"])
         self.assertIn("1 file, 10", i["detail"])

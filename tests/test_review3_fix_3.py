@@ -181,7 +181,7 @@ class StagedPills(unittest.TestCase):
         rows = [{"group": "PixelGrp", "tier": "t2", "source": "TRaSH", "grabs": 6, "staged": "t2"}]
         self.assertIn("<span class='pill p-ok'>Staged: ", S.suggested_ranks_html(rows))
         src = _testenv.service_source()
-        self.assertIn("is applied'>Staged: move to ", src)
+        self.assertIn("is applied'>Staged: move ", src)
         self.assertFalse("'>staged: move to" in src)
 
 

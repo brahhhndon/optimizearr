@@ -1400,7 +1400,7 @@ def fix_page_size(area):
 
 FIX_PAGE = 25                # 1.1.2 (F1-03): rows on one page of an area's own list (its pager has the rest; was 200)
 # 1.0.8 (A9): Suggestions' sections that wait on the owner's decision: listed and opened first; the bulk information
-# lists (4K HDR, encodes far smaller) start folded
+# lists (4K HDR, files far smaller) start folded
 FIX_DECISION_AREAS = ("newgroups", "settings", "trash", "dict")
 # 1.0.8 (A2): the main To fix tab's order, plain links (?sort=), a fixed list; "suggested" is the grouped-by-advice
 # order every tab had before (Storage ideas start at the biggest saving instead)
