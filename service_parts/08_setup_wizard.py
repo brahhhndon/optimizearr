@@ -129,6 +129,10 @@ def wizard_clean(raw, cfg=None):
         out["typed"] = {"step": ty["step"], "fields": {
             k: v for k, v in list(tf.items())[:400] if isinstance(k, str) and WIZ_TYPED_RX.match(k)
             and isinstance(v, str) and len(v) <= 5000 and not any(ord(c) < 32 and c not in "\r\n" for c in v)}}
+    if isinstance(raw.get("cfgfp"), str) and re.match(r"^[0-9a-f]{16}\Z", raw["cfgfp"]):
+        out["cfgfp"] = raw["cfgfp"]                   # the config the draft's answers were given over
+    if raw.get("restarted") is True:
+        out["restarted"] = True                       # the answers were dropped (WIZ_RESTARTED): to be said once
     d = raw.get("draft") if isinstance(raw.get("draft"), dict) else {}
     dr = {}
     libs = {}
@@ -279,6 +283,23 @@ def wizard_draft_from_config(cfg, no_trackers=False):
          "lossless": _wiz_cfg_lossless(cfg),
          "jobs": [n for n, _need in WIZARD_JOBS if _wiz_job_on(cfg, n)], "started": True}
     return wizard_clean({"draft": d})["draft"]
+
+
+# the config was changed somewhere else after the wizard's answers were given: saving them would put old settings back
+WIZ_RESTARTED = ("Your settings changed after you started this setup, so its earlier answers were dropped. Every step "
+                 "now shows your settings as they are.")
+
+
+def wizard_config_fp(cfg):
+    """a fingerprint of what the wizard sets, as the config has it now: each library's type, address and profiles, the
+    server, the apps' addresses, the trackers and the reports. Any other setting may change under a draft"""
+    def urls(b):
+        v = (cfg or {}).get(b)
+        return [x.get("url") for x in (v if isinstance(v, list) else [v]) if isinstance(x, dict)]
+    con = (cfg or {}).get("connection") if isinstance((cfg or {}).get("connection"), dict) else {}
+    what = [wizard_draft_from_config(cfg), {n: i.get("url") for n, i in _wiz_insts(cfg).items()},
+            {b: urls(b) for b in WIZARD_APP_BLOCKS}, con.get("method"), con.get("host")]
+    return hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 def _wiz_variants(feats):
@@ -741,13 +762,14 @@ def wizard_groups(draft, cfg, noted=False, saved_envs=(), usage=None, asked=()):
     {"modes": [(mode words, [library])] (every library's mode after Save, when a mode changes), "libs": [sentence],
     "caveats": [sentence] (what each new type does to the library's own formats, and the tools to stop first),
     "apps": [{app, url, env, envs, saved, login}], "trackers": [sentence], "reports": [report name],
-    "other": [sentence]}. saved_envs: the key variables that already have a key (saved on the page, on step 5, or
+    "other": [sentence], "was": [sentence] (a type, profile or tracker the config has now and Save changes or takes
+    out)}. saved_envs: the key variables that already have a key (saved on the page, on step 5, or
     set on the container); usage: the last Read the profiles (the formats a library already scores); asked: the
     download clients known to ask for a login (their optional login is then said as needed)"""
     cfg = cfg or {}
     items = wizard_word_items(draft, cfg, noted)
     g = {"modes": [], "libs": [], "caveats": [], "apps": [], "addrs": [], "trackers": [], "reports": [], "other": [],
-         "stay": []}
+         "stay": [], "was": []}
     try:
         new, _forms, err = wizard_preview(draft, cfg)
     except Exception:                                   # noqa: BLE001  the groups then say less
@@ -781,6 +803,21 @@ def wizard_groups(draft, cfg, noted=False, saved_envs=(), usage=None, asked=()):
         elif kind in ("uhd", "anime") and (kind, inst.get("app")) not in once:
             once.add((kind, inst.get("app")))
             g["caveats"].append(f"{KIND_WORDS[kind]}: " + " ".join(kind_caveats(kind, inst.get("app"))))
+    # what a setting the config has now loses or turns into: a list of how things end up doesn't show it
+    was, now = _wiz_insts(cfg), _wiz_insts(new if not err else cfg)
+    for n in sorted(set(was) & set(now)):
+        a, b = (lib_kind(x[n]) or x[n].get("mode") for x in (was, now))
+        if a != b:
+            g["was"].append(f"{n} changes type: " + " → ".join(
+                KIND_WORDS.get(m) or MODE_WORDS.get(m, str(m)) for m in (a, b)))
+        gone = [str(p) for p in was[n].get("score_profiles") or [] if p not in (now[n].get("score_profiles") or [])]
+        if gone:
+            g["was"].append(f"{n} stops using the quality profile{'s' if len(gone) != 1 else ''} {', '.join(gone)}")
+    kept = [((c or {}).get("queue_clean") or {}).get("keep_in_client_indexers") or [] for c in
+            (cfg, new if not err else cfg)]
+    gone = [str(t) for t in kept[0] if t not in kept[1]]
+    if gone:
+        g["was"].append(f"Taken off the private trackers: {', '.join(gone)}")
     slots = arrtool.secret_slots(new if not err else cfg)
     saved = set(saved_envs or ())
     for grp, text, data in items:
@@ -835,6 +872,9 @@ def wizard_groups_html(g):
         out.append("<h3 class=igrp>Libraries</h3><ul class=wwords>"
                    + "".join(f"<li><b>{_e(m)}</b>: {_wiz_names(ns)}</li>" for m, ns in g["modes"])
                    + "".join(f"<li>{_e(t)}</li>" for t in g["libs"]) + "</ul>")
+    if g.get("was"):
+        out.append("<h3 class=igrp>Different from now</h3><ul class=wwords>"
+                   + "".join(f"<li>{_e(t)}</li>" for t in g["was"]) + "</ul>")
     if g.get("caveats"):
         out.append("<h3 class=igrp>What these types do to your formats</h3><ul class=wwords>"
                    + "".join(f"<li>{_e(t)}</li>" for t in g["caveats"]) + "</ul>")
@@ -891,6 +931,7 @@ def wizard_groups_summary(g):
         out.append(f"Libraries: {plural(len(g['libs']), 'change')} (profiles, language guards)")
     elif not any(a.get("step") == 2 for a in g.get("addrs") or ()):
         out.append("Libraries: no change")
+    out += g.get("was") or []
     out += g.get("caveats") or []
     if g["apps"]:
         asked = [a["app"] for a in g["apps"] if a.get("login") == "asked"]

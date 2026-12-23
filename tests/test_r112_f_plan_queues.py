@@ -1,7 +1,7 @@
 """1.1.2 fix batch F: a stage press plans by itself (debounced), the plan reads only the libraries it may, a change
 equal to the config is not staged, a ladder gap is said in plain words. Run from the tool folder:
     python3 -m unittest tests.test_r112_f_plan_queues"""
-import os, re, sys, unittest
+import json, os, re, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -199,6 +199,36 @@ class Pages(CH.Base):
         code, _, r = self.req("POST", "/changes/discard", {"confirmed": "1"}, dict(self.origin, Accept="text/html"))
         body = self.req("GET", r.getheader("Location"))[1].decode()
         self.assertIn("Discarded 1 staged change. Nothing reached Radarr/Sonarr.", body)
+
+    def test_discard_takes_only_the_list_its_confirm_showed(self):
+        html = dict(self.origin, Accept="text/html")
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "av1", "value": "-750"})
+        page = self.req("POST", "/changes/discard", {}, html)[1].decode()
+        shown = re.search(r"name='list' value='([0-9a-f]+)'", page).group(1)
+        self.svc.stage({"kind": "decision", "key": "require_x264_text", "enabled": "on"})
+        code, body, _ = self.req("POST", "/changes/discard", {"confirmed": "1", "list": shown}, html)
+        body = body.decode()
+        self.assertEqual((code, len(self.svc.pending_edits())), (200, 2))
+        self.assertIn("The staged list changed while this page was open. Nothing was discarded yet", body)
+        self.assertIn("Discard 2 staged changes?", body)
+        now = re.search(r"name='list' value='([0-9a-f]+)'", body).group(1)
+        self.assertEqual(self.req("POST", "/changes/discard", {"confirmed": "1", "list": now}, html)[0], 303)
+        self.assertEqual(self.svc.pending_edits(), [])
+
+    def test_a_change_for_a_library_taken_out_by_hand_is_refused_in_words(self):
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "av1", "value": "-750"})
+        with open(self.svc.config_path) as fh:
+            c = json.load(fh)
+        del c["instances"]["radarr"]
+        with open(self.svc.config_path, "w") as fh:
+            json.dump(c, fh)
+        self.svc.reload_if_changed()
+        with self.assertRaisesRegex(ValueError, "radarr, which is not in the config any more"):
+            self.svc.stage({"kind": "decision", "key": "require_x264_text", "enabled": "on"})
+        self.assertEqual(self.req("GET", "/changes")[0], 200)
+        self.svc.unstage(0)
+        self.svc.stage({"kind": "decision", "key": "require_x264_text", "enabled": "on"})
+        self.assertEqual(len(self.svc.pending_edits()), 1)
 
     def test_the_step_strip_comes_before_the_formats_block(self):
         self.svc.stage({"kind": "score", "instance": "radarr", "key": "av1", "value": "-750"})

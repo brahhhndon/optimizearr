@@ -916,10 +916,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   "text/html; charset=utf-8")
             step = int(q["step"]) if _WIZ_STEP_RX.match(q.get("step", "")) else state.get("step") or 1
             ctx = svc.wizard_context()
+            msg_ = svc.flash.get(q.get("msg", ""), "")
+            if state.pop("restarted", False):
+                svc.wizard_store(dict(state, draft=draft))
+                msg_ = WIZ_RESTARTED
             ty = state.get("typed") or {}
             if ty.get("step") == step and q.get("error"):
                 ctx["typed"] = ty.get("fields") or {}        # what was typed on the step the server just refused
-            return self._send(200, render_wizard(step, draft, ctx, svc.flash.get(q.get("msg", ""), ""),
+            return self._send(200, render_wizard(step, draft, ctx, msg_,
                                                  svc.flash.get(q.get("error", ""), "")), "text/html; charset=utf-8")
         if path == "/system/tasks":
             st = self.service.status()
@@ -3742,9 +3746,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(303, "ok", extra={"Location": loc})
         try:
             state, draft = svc.wizard_current()
+            restarted = state.pop("restarted", False)
+            if restarted and go not in ("dismiss", "start"):
+                # what this button sends was picked over settings that changed since: said, and nothing of it kept
+                svc.wizard_store(dict(state, draft=draft))
+                return to(i, err=WIZ_RESTARTED)
+            if go == "dismiss" and (restarted or f.get("to") == "setup"):
+                draft = {}                    # answers that change nothing (or were dropped) aren't kept for later
             if go == "dismiss":
                 # Not now keeps this page's edits, as Back does (what isn't valid stays as it was)
-                if svc.auth_on() and 2 <= i <= 6 and any(k != "step" and k != "go" for k in f):
+                if draft and svc.auth_on() and 2 <= i <= 6 and any(k != "step" and k != "go" for k in f):
                     try:
                         draft = wizard_update(i, f, draft, svc.wizard_context())
                     except ValueError:
@@ -3762,7 +3773,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # does, and whether staged changes will hold up its Save
                 first = 1
                 svc.wizard_store(dict(state, draft=keep, dismissed=False, done_at=None, step=first))
-                return to(first)
+                return to(first, WIZ_RESTARTED if restarted else None)
             if not svc.auth_on():
                 return to(1, err="set the page's password first (step 1)")
             ctx = svc.wizard_context()
@@ -5394,19 +5405,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                        or WIZARD_STEP_BACK_RX.match(str(f.get("back") or ""))) else None
                 if bk:
                     dest = bk
-                if f.get("confirmed") != "1":
-                    staged = staged_words(svc.changes_status()["edits"])
+                with svc.pending_lock:
+                    was = svc.pending_edits()
+                    # a list that changed since the confirm showed it is shown again, never discarded unseen. A press
+                    # with no digest (a script's own POST) discards what there is, as before
+                    moved = "list" in f and f["list"] != staged_digest(was)
+                    if f.get("confirmed") == "1" and not moved:
+                        svc.discard()
+                if f.get("confirmed") != "1" or moved:
+                    staged = staged_words(was)
                     if not staged:
                         raise ValueError("Nothing is staged, so there is nothing to discard.")
                     if "text/html" not in (self.headers.get("Accept") or ""):
-                        raise ValueError("send confirmed=1 to discard every staged change")
+                        raise ValueError(UNSTAGE_MOVED if moved else
+                                         "send confirmed=1 to discard every staged change")
                     self._readable = True        # the sidebar's badges and pills, as every other confirm has them
                     return self._send(200, render_confirm(
-                        "Discard staged changes", discard_confirm_text(staged), "/changes/discard",
-                        {"back": bk} if bk else {}, "Discard staged changes", bk or "/changes", tone="warn"),
+                        "Discard staged changes", discard_confirm_text(staged, moved), "/changes/discard",
+                        dict({"back": bk} if bk else {}, list=staged_digest(was)), "Discard staged changes", bk or "/changes", tone="warn"),
                         "text/html; charset=utf-8")
-                n_ = staged_count(svc.pending_edits())
-                svc.discard()
+                n_ = staged_count(was)
                 if bk:
                     msg = "Staged changes discarded: every save here works again."
                 else:

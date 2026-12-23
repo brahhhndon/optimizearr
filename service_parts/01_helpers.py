@@ -436,6 +436,11 @@ def tool_garbled_words(cmd, button=None, wrote=False):
 
 # Run plan and Apply, as a refusal names them ("Run plan is running: wait for it to finish")
 PLAN_APPLY_WORDS = {"plan": "Run plan", "apply": "Apply"}
+# a staged change can't be taken back, and the config can't be saved, while Apply puts those very changes live
+APPLY_HOLDS_STAGED = ("Apply is running, and it is putting the staged changes live now. Nothing was taken off the list. "
+                      "Wait for it to finish, then look at Changes")
+APPLY_HOLDS_CONFIG = ("Apply is running, and it writes the same config file when it ends. Nothing was saved. Wait for it "
+                      "to finish, then save again")
 
 
 def import_refused_words(source):

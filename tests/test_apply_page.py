@@ -461,6 +461,84 @@ class ApplyPage(D.HttpBase):
         self.assertIn("apply from the page failed", self.svc.problems)
         self.assertIn("Nothing was applied", self.req("GET", "/changes", ck)[1].decode())
 
+    # -- the staged list and the config while Apply runs
+    def staged_plan(self):
+        """a score of -750 staged for radarr and planned; the confirmed Apply is queued -> the login's cookie"""
+        self.start()
+        ck = self.set_password()
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "av1", "value": "-750"})
+        self.apply(ck, self.make_plan(stage=False))
+        self.assertEqual(self.svc.queue, ["apply"])
+        return ck
+
+    def during_apply(self, do):
+        """run the queued Apply and call do() while arrtool applies -> what do() returned"""
+        run, out = self.svc.runner.run, []
+
+        def wrapped(name, args, log, should_abort=lambda: False):
+            if name == "apply":
+                out.append(do())
+            return run(name, args, log, should_abort)
+        self.svc.runner.run = wrapped
+        self.svc.tick()
+        return out[0]
+
+    @staticmethod
+    def backup_off(c):
+        c.setdefault("service", {}).setdefault("jobs", {}).setdefault("backup", {})["enabled"] = False
+
+    def live_score(self):
+        return json.loads(self.read(self.svc.config_path))["instances"]["radarr"].get("score_overrides", {}).get("av1")
+
+    def refused_during_apply(self, path, form):
+        ck = self.staged_plan()
+        _, _, h = self.during_apply(lambda: self.req("POST", path, self.html(ck), form))
+        self.assertIn(S.APPLY_HOLDS_STAGED, self.error_of({"Location": h["Location"].partition("#")[0]}))
+        self.assertEqual(self.live_score(), -750)
+        self.assertEqual(self.svc.pending_edits(), [])                  # live now, so nothing is staged any more
+
+    def test_discard_is_refused_while_apply_runs(self):
+        self.refused_during_apply("/changes/discard", {"confirmed": "1"})
+
+    def test_unstage_is_refused_while_apply_runs(self):
+        self.refused_during_apply("/changes/remove", {"index": "0"})
+
+    def test_a_change_staged_while_apply_runs_can_be_taken_back(self):
+        self.staged_plan()
+
+        def more():
+            self.svc.stage({"kind": "decision", "key": "hevc_webdl_untouched", "enabled": True})
+            self.svc.unstage(1)
+            return len(self.svc.pending_edits())
+        self.assertEqual(self.during_apply(more), 1)
+        self.assertEqual(self.live_score(), -750)
+
+    def test_discard_still_cancels_an_apply_that_waits(self):
+        ck = self.staged_plan()
+        self.req("POST", "/changes/discard", self.html(ck), {"confirmed": "1"})
+        self.assertEqual(self.svc.pending_edits(), [])
+        self.svc.tick()
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(self.live_score())
+
+    def test_a_config_save_waits_for_a_running_apply(self):
+        self.staged_plan()
+
+        def save():
+            with self.assertRaises(ValueError) as e:
+                self.svc.save_config(self.backup_off, "a test")
+            return str(e.exception)
+        self.assertEqual(self.during_apply(save), S.APPLY_HOLDS_CONFIG)
+        self.assertEqual(self.svc.apply_result["promoted"], ["instances.json"])
+        self.assertNotIn("promote_error", self.svc.apply_result)
+        self.assertTrue(self.svc.save_config(self.backup_off, "a test"))
+
+    def test_report_only_can_be_turned_on_while_apply_runs(self):
+        self.staged_plan()
+        self.assertTrue(self.during_apply(
+            lambda: self.svc.save_config(lambda c: c.update(report_only={"enabled": True}), "Report only on")))
+        self.assertIs(json.loads(self.read(self.svc.config_path))["report_only"]["enabled"], True)
+
     def test_a_search_the_owner_stopped_stays_stopped(self):
         _ck, proc = self.waiting_apply()
         self.svc.request_stop(by_user=True)

@@ -1,0 +1,11 @@
+**Setup and Changes**
+
+- **The setup wizard never puts old settings back.** When a library, profile, app address or report changed on
+  Settings after you started it, its old answers are dropped and it says so. Review and the confirm list each type,
+  profile and tracker that would change.
+- **Discard and Unstage wait for a running Apply.** They said "nothing reached Radarr/Sonarr" while the change was going
+  live. A settings save waits too when Apply is about to write the same file.
+- **Discard takes only what its confirm page listed.** If the list changed meanwhile, it is shown again first.
+- **A staged change for a library you took out of the config** is named in words, with what to do, instead of an
+  error page.
+- **Hide on To fix keeps your place on every list**, and "See Config check" works on a filtered Tasks page.

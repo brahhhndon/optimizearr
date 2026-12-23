@@ -353,7 +353,8 @@ everywhere.
   page's own single-use token, 1.1.0: Page security → "Big confirms need their confirm page"), is refused while a
   staged change sets one of the same keys
   (`Service._staged_clash`; any other save goes ahead and the staged files are made again from the new config, the
-  last plan marked out of date), must pass `service_config` and the arrtool model check before anything is written,
+  last plan marked out of date), is refused while a running Apply will put its own `instances.json` in place
+  (`Service._apply_holds`; Report only **on** never waits), must pass `service_config` and the arrtool model check before anything is written,
   keeps the old file in `state/config-backups/`, and never touches an arr. A library's Type on Settings → Libraries:
   **managed → Read only** is saved at once as this same save (backup, model check; the plan has nothing to do for a
   Read only library, and its formats stay in the arr), taking out any mode change staged for that library first (and
@@ -2560,6 +2561,9 @@ starting app said it, and the arr may have applied the write.
   `TOKEN_MIN` (16 characters) gets a warning on the status page.
 - **Changes to apply → Discard staged changes…** (`POST /changes/discard`) throws away every staged change only with `confirmed=1`, after
   an amber confirm page that lists them; a same-origin POST without the confirm gets 400 (a bearer token alone gets 403).
+  The confirm carries a digest of the list it shows (`list`): a list that changed since is shown again, nothing discarded.
+  While Apply runs, Discard and an Unstage of a change it applies are refused (`APPLY_HOLDS_STAGED`): that change goes
+  live anyway. While Apply only waits, Discard works and Apply then refuses.
 - **"A person pressed this" (Fetch Metadata, 1.1.0).** A confirmed POST is one whose form carries `confirmed=1` or
   `understood=1` (a danger tick box). Where the browser sends Fetch Metadata
   (`Sec-Fetch-*`: HTTPS and localhost; plain HTTP on a LAN address gets none), `_press_gate` in `_post` judges it
