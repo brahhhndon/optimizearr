@@ -1701,7 +1701,7 @@ def filter_upgrades(rep, q):
         if q.get("lib") and n != q["lib"] or not isinstance(r, dict):
             continue
         fl = [it for it in r.get("flagged") or [] if isinstance(it, dict) and _match(
-            q.get("q"), it.get("title"), *[c.get("release") for c in it.get("chain") or [] if isinstance(c, dict)])]
+            q.get("q"), it.get("title"), *[c.get("release") for c in _lst(it.get("chain")) if isinstance(c, dict)])]
         out[n] = dict(r, flagged=fl)
     return dict(rep, instances=out), filter_bar("/upgrades", q, set(inst))
 

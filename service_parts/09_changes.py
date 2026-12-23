@@ -4994,7 +4994,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                               "<div class=btnrow><a class='btn small' href='/apps#clients'>How to raise it →</a> "
                               + post_form("/fix/ignore", {"id": f"{UPLOAD_CAP_ID}{_int(cap)}", "days": "forever",
                                                           "back": "/queue"}, "It's on purpose", "small") + "</div></section>")
-    for x in rep.get("safety_stop") or []:
+    for x in _lst(rep.get("safety_stop")):
         notes.append(("bad", f"Safety stop, nothing removed: {_e(x)}. Check why so many downloads look bad (an "
                              "indexer or download client problem?) before raising the most removals per run in the "
                              f"<a href='{PRIVATE_TRACKERS_HREF}'>Queue cleaning rules</a>."))
@@ -5053,7 +5053,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                   if isinstance(v, dict))
     out[answer_at] = queue_summary_html(dict(rep, blocked_n=bl_good), by, hold, paused, acts, filt, marks) + (
         "<details class='hfold qabout'><summary>About queue cleaning</summary>" + "".join(about) + "</details>")
-    on = (rep.get("settings") if isinstance(rep.get("settings"), dict) else {}).get("categories") or {}
+    on = (rep.get("settings") if isinstance(rep.get("settings"), dict) else {}).get("categories")
+    on = on if isinstance(on, dict) else {}
     left_n = {c: sum(1 for r in rs if not queue_gone(r, marks)) for c, rs in by.items()}      # APPS-5
     jumps = [(f"q-{c}", queue_head(c), left_n[c], c in QUEUE_FIRST + QUEUE_OPEN or any(
         r.get("act") and not queue_gone(r, marks) for r in rs)) for c, rs in by.items() if left_n[c]]
@@ -5173,7 +5174,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             # a Needs you row: the plain why first (as To fix says it), the arr's own words kept under it
             plain_ = queue_reason_words(r.get("detail"), r.get("instance"), r.get("size"),
                                         any(a.get("do") == "import" for a in r_acts)) if cat == "needs_you" else ""
-            said = r.get("detail") or ""
+            said = str(r.get("detail") or "")
             sz = _QR_SIZE.search(said)
             if plain_ and sz and re.sub(r"\s", " ", sz.group(1)) in re.sub(r"\s", " ", plain_):
                 # the plain words already give the size: the arr's own text without the appended "(the file is …)"

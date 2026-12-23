@@ -601,7 +601,7 @@ def render_settings_changes(rep):
     for n, v in sorted(rep["instances"].items()):
         if not isinstance(v, dict):
             continue
-        last = {c.get("at") for c in v.get("changes") or [] if isinstance(c, dict)}
+        last = {c.get("at") for c in _lst(v.get("changes")) if isinstance(c, dict)}
         for c in v.get("recent") or [] if isinstance(v.get("recent"), list) else []:
             if not isinstance(c, dict):
                 continue
@@ -1312,7 +1312,7 @@ def render_blocklist_report(rep, job=None):
         out.append("<p class=mut>Every library's blocklist is empty: nothing is blocked.</p>")
         return fold_section("q-blrep", title, "".join(out), count=0, open_=False)
     mine = any(str((x or [""])[0]).startswith("queue-clean: ") for v in inst.values()
-               for x in v.get("by_reason") or [] if isinstance(x, list))
+               for x in _lst(v.get("by_reason")) if isinstance(x, list))
     if not mine:
         out.append(f"<p class=mut>None of these were blocked by queue cleaning as of {when_date(rep.get('at'))}, so "
                    "each reason is Radarr/Sonarr's own message.</p>")
@@ -1330,11 +1330,11 @@ def render_blocklist_report(rep, job=None):
         v = inst[n]
         if not _int(v.get("count")):
             continue
-        reasons = [x for x in v.get("by_reason") or [] if isinstance(x, list) and len(x) == 2]
+        reasons = [x for x in _lst(v.get("by_reason")) if isinstance(x, list) and len(x) == 2]
         gone = {str(k): _int(c) for k, c in (v.get("indexer_gone") or {}).items()} \
             if isinstance(v.get("indexer_gone"), dict) else {}
         gone_n += sum(gone.values())
-        ixs = [x for x in v.get("by_indexer") or [] if isinstance(x, list) and len(x) == 2]
+        ixs = [x for x in _lst(v.get("by_indexer")) if isinstance(x, list) and len(x) == 2]
         trs.append(f"<tr><td>{_e(n)}<div class=mut>{plural(_int(v.get('count')), 'release')} blocked</div></td><td>"
                    # 1.0.10 (36): one reason, one indexer a line, never a run-on list
                    + ln_html(f"{_e(_reason_words(r))} <span class=mut>{_int(c):,}</span>" for r, c in reasons[:12])

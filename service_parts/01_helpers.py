@@ -2684,6 +2684,16 @@ def title_folder(path):
     return arrtool.title_folder(path)
 
 
+# a Storage ideas row's id: its library names, then its kind and the hash of its folder (or, before 1.0.8, its one file)
+STORAGE_ROW_RX = re.compile(r"^storage:.*:((?:untracked|not_linked)[a-z-]*:[0-9a-f]{16})\Z", re.S)
+FOLDER_ROW_RX = re.compile(r"^storage:.*:((?:untracked|not_linked)-dir:[0-9a-f]{16})\Z", re.S)
+
+
+def path_id(path):
+    """a folder or file as part of a row's id"""
+    return hashlib.sha1(path.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
 def title_folder_before(path):
     """title_folder as it was before 1.1.3: a row's earlier id, so a Hide carries over ("was")"""
     d = os.path.dirname(path.rstrip("/"))
@@ -2723,7 +2733,7 @@ def hdr_fix_groups(hd):
         for r in (v.get("rows") or []) if isinstance(v, dict) and isinstance(v.get("rows"), list) else []:
             if not isinstance(r, dict) or r.get("sdr"):    # 1.1.3: an upscale or an SDR release, as it was picked
                 continue
-            k = (r.get("title"), r.get("season") if isinstance(r.get("season"), int) else None,
+            k = (_key(r.get("title")), r.get("season") if isinstance(r.get("season"), int) else None,
                  "; ".join(_strs(r.get("problems"))))
             seen.setdefault(k, []).append(r)
         ids = set()

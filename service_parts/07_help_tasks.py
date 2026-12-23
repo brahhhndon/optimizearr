@@ -3605,11 +3605,13 @@ def sweep_progress_html(sw, day=None, eta=True):
 def sweep_skipped_words(sw):
     """1.1.3 (OPS-7): the titles the upgrade search found but doesn't search now, a sentence per reason, HTML"""
     met, held, rest = _int(sw.get("met")), _int(sw.get("held")), _int(sw.get("resting"))
-    n = met + held + rest
+    n, again = met + held + rest, _int(sw.get("held_done"))
     if not n:
         return []
     why = ([f"{met:,} already score what their profile asks for"] if met else []) + (
-        [f"{held:,} held by its guards (<a href='/fix?tab=suggestions#held'>see why</a>)"] if held else []) + (
+        [f"{held:,} held by its guards (<a href='/fix?tab=suggestions#held'>see why</a>"
+         # PAGE-5: that list is longer than this number: it has the held titles searched before too
+         + (f"; that list also has {again:,} it searched before" if again else "") + ")"] if held else []) + (
         [f"{rest:,} skipped for now"] if rest else [])
     return [f"Not searched now: {n:,} more. " + ", ".join(why)]
 

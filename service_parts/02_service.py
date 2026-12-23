@@ -143,6 +143,10 @@ class Service:
                             if isinstance(k, str) and isinstance(v, str) and k in self.ignored} \
             if isinstance(st.get("ignored_for"), dict) else {}
         self._hide_tokens = {}
+        # 1.1.3: Hides on folder rows from before a title's folders became one row (_carry_folder_hides); None: not read yet
+        fh = st.get("folder_hides") if isinstance(st.get("folder_hides"), dict) else None
+        self.folder_hides = None if fh is None else {
+            "before": prune_ignored(fh.get("before"), clock()), "whole": _strs(fh.get("whole"))}
         self.fix_seen = dict(st.get("fix_seen") or {})
         self.digest = list(st.get("digest") or [])
         self.last_digest = st.get("last_digest") or iso(clock())
@@ -1298,7 +1302,7 @@ class Service:
             self.ignored_for = {k: v for k, v in ifor.items() if k in self.ignored}
             data = {"jobs": self.jobs, "alerts": self.alerts, "problems": self.problems, "digest": self.digest,
                     "last_digest": self.last_digest, "last_weekly": self.last_weekly, "ignored": self.ignored,
-                    "ignored_for": self.ignored_for,
+                    "ignored_for": self.ignored_for, "folder_hides": getattr(self, "folder_hides", None),
                     "update_check": self.update_info, "tool_version": arrtool.VERSION,
                     "results_rev": RESULTS_REV,
                     "ver_changed_at": getattr(self, "ver_changed_at", None),
@@ -7356,7 +7360,7 @@ class Service:
         out["report_at"] = {"audit": (mm or {}).get("at") if isinstance(mm, dict) else None}
         r_ = ((mm or {}).get("instances") or {}).get(lib) if isinstance(mm, dict) else None
         if isinstance(r_, dict):
-            out["mismatch"] = [x for x in r_.get("rows") or [] if isinstance(x, dict) and _int(x.get("item")) == item
+            out["mismatch"] = [x for x in _lst(r_.get("rows")) if isinstance(x, dict) and _int(x.get("item")) == item
                                and item > 0][:20]
         try:
             out["fix"] = [i for i in self.fix_items() if not i["ignored"] and not i.get("members")
@@ -7434,7 +7438,7 @@ class Service:
         seen_ = set()
         for r in (pv.get("rows") if isinstance(pv, dict) and isinstance(pv.get("rows"), list) else []):
             if not (isinstance(r, dict) and r.get("instance") == lib and _int(r.get("id")) == item and item > 0
-                    and r.get("guard") not in (None, "until")):
+                    and isinstance(r.get("guard"), str) and r["guard"] != "until"):
                 continue
             k = f"{lib}:{item}:{'' if r.get('season') in (None, '') else r.get('season')}"
             if k in seen_:
@@ -7467,7 +7471,7 @@ class Service:
         # a Plex row is this title's only when it names this library, or has its title AND year in a section of the
         # app's kind (movie: Radarr, show: Sonarr). A row matched by name alone is another title's (a remake, a
         # same-named show): never shown here, and never the item a button refreshes.
-        stype = {str(x.get("key")): x.get("type") for x in px.get("sections") or [] if isinstance(x, dict)}
+        stype = {str(x.get("key")): x.get("type") for x in _lst(px.get("sections")) if isinstance(x, dict)}
         want = {"radarr": "movie", "sonarr": "show"}.get(app)
         for k in ("missing", "stale", "unmatched", "duplicates", "watched_lost"):
             for r in px.get(k) or [] if isinstance(px.get(k), list) else []:
@@ -10212,7 +10216,7 @@ class Service:
                 continue
             app = arr_words(v["app"])
             for key, area, fn in (("low", "unmonitored", monitor_low_row), ("done", "at-quality", monitor_done_row)):
-                lst = [x for x in v.get(key) or [] if isinstance(x, dict)][:arrtool.MONITOR_REVIEW_ROWS_MAX]
+                lst = [x for x in _lst(v.get(key)) if isinstance(x, dict)][:arrtool.MONITOR_REVIEW_ROWS_MAX]
                 # 1.1.1: the audit keeps at most MONITOR_REVIEW_ROWS_MAX rows a library and counts them all
                 # (low_count, done_count): a cut list says so, per library
                 real = _int(v.get(f"{key}_count"))
@@ -10231,13 +10235,13 @@ class Service:
         d = read_json_or_none(os.path.join(self.state_dir, arrtool.EFFICIENT_REFUSE_FILE))
         insts = d.get("instances") if isinstance(d, dict) and isinstance(d.get("instances"), dict) else {}
         return {str(n): v for n, v in insts.items() if isinstance(v, dict) and not v.get("error")
-                and v.get("app") in OVERLAY_ID and self._act_ok(str(n))}
+                and _key(v.get("app")) in OVERLAY_ID and self._act_ok(str(n))}
 
     def efficient_refusal(self, lib, item=None, idv=None):
         """the last audit's efficient-refuse row of one title, by the arr's id or its TMDB/TVDB id, or None"""
         v = self.efficient_refuse_report().get(str(lib)) or {}
         idk = OVERLAY_ID.get(v.get("app"))
-        for r in v.get("rows") or []:
+        for r in _lst(v.get("rows")):
             if isinstance(r, dict) and ((item is not None and _int(item) > 0 and _int(r.get("item")) == _int(item))
                                         or (idv is not None and idk and r.get(idk) == idv)):
                 return r
@@ -10273,8 +10277,8 @@ class Service:
         libs_cfg = (self.cfg or {}).get("instances") or {}
         for n, v in sorted(rep.items()):
             idk = OVERLAY_ID[v["app"]]
-            for r in [x for x in v.get("rows") or [] if isinstance(x, dict)][:arrtool.EFFICIENT_REFUSE_ROWS_MAX]:
-                st = staged.get((n, r.get(idk))) if r.get(idk) else None
+            for r in [x for x in _lst(v.get("rows")) if isinstance(x, dict)][:arrtool.EFFICIENT_REFUSE_ROWS_MAX]:
+                st = staged.get((n, _key(r.get(idk)))) if r.get(idk) else None
                 if st == "Keep" or r.get("listed") in ("Keep", "Standard"):
                     continue
                 how = ("staged" if st == "Efficient" else "listed" if r.get("listed") == "Efficient" else
@@ -10348,7 +10352,7 @@ class Service:
                  for n, c in ((self.cfg or {}).get("instances") or {}).items() if isinstance(c, dict)}
         # 1.1.1: every held row is counted; past the cap the section says how many it shows of how many, and the
         # blocked ones (the owner's own action) come first, never cut in file order without a word
-        eligible = [r for r in rows if isinstance(r, dict) and r.get("guard") not in (None, "until")
+        eligible = [r for r in rows if isinstance(r, dict) and isinstance(r.get("guard"), str) and r["guard"] != "until"
                     and self._act_ok(str(r.get("instance"))) and _int(r.get("id")) > 0]
         # 1.1.3 (TRUTH-5): then a file that isn't what was grabbed, and last the ones held for their scores alone: past
         # the cap those go first, and the line that counts them is told how many
@@ -10386,6 +10390,8 @@ class Service:
         rep = current_libs_only(clean_report(kind, rep), self.cfg, kind)
         if kind in ("import-check", "subs", "group-audit"):
             rep = self._marks_over(kind, rep)
+        if kind == "upgrades":
+            rep = self._plan_scores_over(rep)
         ia = getattr(self, "ix_acted", None)
         if kind in ("scorecard", "fleet") and report_has_prowlarr_rows(kind, rep):
             # the priorities set before a restart come from the journal; a press since (in memory) is newer
@@ -13278,6 +13284,12 @@ class Service:
               "remaining" if not skip else "resting" if not skip.startswith("held: ") else
               "met" if "at or above its profile's until score" in skip else "held"] += 1
         out.update(targets=len(rows), **{k: n[k] for k in ("done", "remaining", "met", "held", "resting")})
+        # the same plan's held titles, searched before or not: To fix's Held list has them all (PAGE-5)
+        pv = read_json_or_none(os.path.join(self.state_dir, arrtool.SWEEP_PREVIEW_FILE))
+        by = pv.get("held") if isinstance(pv, dict) and isinstance(pv.get("held"), dict) else {}
+        again = sum(_int(v) for g, v in by.items() if g != "until") - n["held"]
+        if again > 0:
+            out["held_done"] = again
         return out
 
     def audit_numbers(self):
@@ -13964,7 +13976,9 @@ class Service:
                     ck = str(f.get("check") or "")
                     msg = str(f.get("msg") or "")
                     add("health", None, f"c:{ck}:" + hashlib.sha1(msg.encode("utf-8", "replace")).hexdigest()[:10],
-                        ck or "finding", f"{r.get('client')}: {msg}", str(f.get("fix") or ""), link="/apps#clients",
+                        # with several servers of one client the finding names its own already
+                        ck or "finding", msg if msg.startswith(f"{r.get('client')}: ") else f"{r.get('client')}: {msg}",
+                        str(f.get("fix") or ""), link="/apps#clients",
                         means=CHECK_MEANS.get(ck))
         mm = self.mismatches() or {}
         remuxl = self.remuxlabel_rows()
@@ -14005,7 +14019,7 @@ class Service:
                         items[-1]["open_title"] = one[0][:2]     # its advice: open the title, use Replace file…
                     if _int(c) == 1:                            # G1: one file is "this file", not "these files"
                         items[-1]["fix"] = one_file_fix(items[-1]["fix"])
-            for r in (v.get("remux") or [])[:200]:
+            for r in _lst(v.get("remux"))[:200]:
                 if not isinstance(r, dict):
                     continue
                 # the name it was grabbed as is said once, on its own line ("Grabbed as:"), not inside a reason; the
@@ -14383,10 +14397,10 @@ class Service:
                         if item_:
                             it["ref"] = (lib, item_)
             for r in px.get("unmanaged") or [] if isinstance(px.get("unmanaged"), list) else []:
-                if not isinstance(r, dict) or r.get("why") not in UNMANAGED_WHY:
+                if not isinstance(r, dict) or _key(r.get("why")) not in UNMANAGED_WHY:
                     continue
                 # 1.1.3 (MEDIA-3): a file the Storage check lists is one row there, with one advice, never two
-                listed = [str(x) for x in r.get("files") or [] if isinstance(x, str)]
+                listed = [str(x) for x in _lst(r.get("files")) if isinstance(x, str)]
                 left = [x for x in listed if self._local_media_path(x) not in stray]
                 if listed and not left:
                     continue
@@ -14399,7 +14413,7 @@ class Service:
                     f"{src}:{r.get('section')}:{r.get('title')}:{r['why']}".encode()).hexdigest()[:16],
                     title_words(r.get("title") or "?", r.get("year")),
                     f"{plural(n_, 'file')}: {said} · {sv} library {r.get('section') or '?'}", fix,
-                    files=[str(x) for x in r.get("files") or [] if isinstance(x, str)],
+                    files=[str(x) for x in _lst(r.get("files")) if isinstance(x, str)],
                     link=title_href(lib, item_) if lib and item_ > 0 else None,
                     go="Open the title" if lib and item_ > 0 else None)
                 if isinstance(it, dict) and lib and item_ > 0:
@@ -14421,7 +14435,7 @@ class Service:
         for r in guide_order(trows, views):
             # a change TRaSH made to a condition reaches you with this tool's next release: the TRaSH page says
             # "nothing to do", so To fix doesn't list it
-            if r.get("kind") in TRASH_NOTHING_TO_DO:
+            if _key(r.get("kind")) in TRASH_NOTHING_TO_DO:
                 continue
             if not r.get("ack"):
                 vw = views[id(r)]
@@ -14470,7 +14484,7 @@ class Service:
                 sn = key_snooze(key, self.libs(), _int(r.get("next")) > time.time())
                 add("search", lib if lib in (self.cfg.get("instances") or {}) else None, r.get("key"), what,
                     f"searched {r.get('streak')} times with nothing grabbed"
-                    + (": " + "; ".join(str(x[0] if isinstance(x, list) else x) for x in r.get("near") or [])
+                    + (": " + "; ".join(str(x[0] if isinstance(x, list) else x) for x in _lst(r.get("near")) if x)
                        if r.get("near") else ""),
                     ("Unmonitor it (asks first), stage Keep this copy, or change its profile: the upgrade search has "
                      "stopped trying it for now. Press Stop skipping to let it be tried again." if sn and sn.get("snoozed")
@@ -14574,8 +14588,9 @@ class Service:
         Hide its old id had, once: the old entry is moved, so it never applies twice. State only; saved when one moved"""
         moved = False
         with self.lock:                  # save() walks self.ignored under the lock from other threads
+            moved = self._carry_folder_hides(items)
             for it in items:
-                if it["id"] in self.ignored:
+                if it["id"] in self.ignored or it.get("was_dirs"):
                     continue
                 for w in it.get("was") or ():
                     if isinstance(w, str) and w != it["id"] and w in self.ignored:
@@ -14588,6 +14603,54 @@ class Service:
             except OSError:
                 pass                     # the move is still in memory; the next save writes it
 
+    def _carry_folder_hides(self, items):
+        """1.1.3: the Hides of Storage ideas' folder rows ("was_dirs", _folder_was), when a title's season folders became
+        one row or one folder's row was split by reason. A row takes a Hide over when the owner had hidden every one of
+        its earlier rows (the shortest Hide counts), or the whole folder's row before its split, for each half; when only
+        some were hidden the row shows. A folder row's id can be the same before and after the change, so the Hides from
+        before it are kept apart (folder_hides["before"]) until a row has taken them. Call with the lock held.
+        -> True when something changed"""
+        now, fh, changed = self.clock(), getattr(self, "folder_hides", None), False
+        if fh is None:
+            fh = self.folder_hides = {"before": {}, "whole": []}
+            for i in [i for i in self.ignored if FOLDER_ROW_RX.match(str(i))]:
+                fh["before"][FOLDER_ROW_RX.match(i).group(1)] = self.ignored.pop(i)
+                changed = True
+        rows = [it for it in items if it.get("was_dirs")]
+        if not rows:
+            return changed
+        before, had = prune_ignored(fh["before"], now), prune_ignored(self.ignored, now)
+        ids, named, gone = {it["id"] for it in items}, {}, {}
+        for i in had:
+            m = STORAGE_ROW_RX.match(str(i))
+            if m:
+                named[m.group(1)] = i
+                if i not in ids:
+                    gone[m.group(1)] = i             # no row has this id now: an earlier form, or other library names
+        used = set()
+        for it in rows:
+            w = it["was_dirs"]
+            if it["id"] not in had:
+                until = had.get(named.get(w["folder"])) if w["folder"] in fh["whole"] else None
+                until = until or had.get(gone.get(w["own"]))
+                if not until:
+                    olds = [next((u for u in (before.get(x) or had.get(gone.get(x)) for x in alts) if u), None)
+                            for alts in w["olds"]]
+                    if all(olds):
+                        until = min((u for u in olds if u != "forever"), key=parse_iso, default="forever")
+                if not until:
+                    continue
+                self.ignored[it["id"]] = until
+                changed = True
+            used.update([w["own"]], *w["olds"])
+        for x in used:
+            if fh["before"].pop(x, None) or (x in gone and self.ignored.pop(gone[x], None)):
+                changed = True
+        whole = sorted({it["was_dirs"]["folder"] for it in rows if it["was_dirs"]["whole"]})
+        if whole != fh["whole"]:
+            fh["whole"], changed = whole, True
+        return changed
+
     def _waiting_rows(self, items, tables):
         """1.1.3 (FIX-5): the Audio language, Dubbed, Foreign-language and Files far smaller than usual rows whose every file
         carries the low score an earlier Let the upgrade search replace… gave it, by either check's report (the import
@@ -14595,7 +14658,7 @@ class Service:
         False when that search is off or holds it (marked_state)}. No replace button on them; a waiting row's search is
         not its main one (link_first)"""
         ic = (self.report("import-check") or {}).get("instances")
-        marked = {(n, r.get("file_id")) for n, v in (ic.items() if isinstance(ic, dict) else ()) if isinstance(v, dict)
+        marked = {(n, _key(r.get("file_id"))) for n, v in (ic.items() if isinstance(ic, dict) else ()) if isinstance(v, dict)
                   for r in (v.get("rows") if isinstance(v.get("rows"), list) else ()) if isinstance(r, dict)
                   and str(r.get("group") or "").strip().upper() in TOOL_LABELS}
         out = {}
@@ -14706,7 +14769,7 @@ class Service:
             meta = read_json_or_none(os.path.join(self.state_dir, "sweep-meta.json"))
             out = {}
             for r in (pv.get("rows") if isinstance(pv, dict) and isinstance(pv.get("rows"), list) else []):
-                if not isinstance(r, dict) or r.get("guard") in (None, "until") or _int(r.get("id")) <= 0:
+                if not isinstance(r, dict) or not isinstance(r.get("guard"), str) or r["guard"] == "until" or _int(r.get("id")) <= 0:
                     continue
                 k = f"{r.get('instance')}:{_int(r['id'])}:{'' if r.get('season') in (None, '') else r.get('season')}"
                 al = arrtool.sweep_allow_of((meta or {}).get(k)) if isinstance(meta, dict) else None
@@ -14746,6 +14809,67 @@ class Service:
                         out[k] = (at, str(r["body"].get("releaseGroup") or ""))
             return out
         return self._req_once(("label-marks",), read)
+
+    def _plan_scores_over(self, rep):
+        """1.1.3 (PAGE-7): the upgrade report's flagged titles with a lower score the upgrade search's last plan
+        (sweep-preview.json) has for the very same file, when that plan is newer than the audit that scored it: the row
+        is judged on the newest score. A season's plan names one file at most; when another of its files may be this
+        one, "now_doubt" says so and the row isn't filed as fine. A lower score only: a higher one never files a row.
+        A file marked with Let the upgrade search replace… since keeps the audit's score (the label's says nothing of
+        the copy). Only reads"""
+        def read():
+            pv = read_json_or_none(os.path.join(self.state_dir, arrtool.SWEEP_PREVIEW_FILE))
+            pv = pv if isinstance(pv, dict) else {}
+            rows = {}
+            for r in [x for k in ("first", "rows") if isinstance(pv.get(k), list) for x in pv[k]]:
+                if isinstance(r, dict) and _is_int(r.get("score")) and _is_int(r.get("id")) and \
+                        isinstance(r.get("instance"), str) and (isinstance(r.get("files_names"), list) or
+                                                                r.get("app") == "radarr"):
+                    rows[(r["instance"], r["id"], r["season"] if _is_int(r.get("season")) else None)] = r
+            return pv.get("at"), rows
+        at, rows = self._req_once(("plan-scores",), read)
+        t = _iso_epoch(at)
+        insts = rep.get("instances") if isinstance(rep, dict) else None
+        if t is None or not rows or not isinstance(insts, dict):
+            return rep
+        marked = None
+        for n, v in insts.items():
+            for r in v.get("flagged") or []:
+                was = _iso_epoch(r.get("now_at"))
+                if was is None or was >= t or not _is_int(r.get("now_score")) or not _is_int(r.get("item")) or \
+                        r.get("now_marked") is True or r.get("gone_at"):
+                    continue
+                x = rows.get((n, r["item"], r["season"] if _is_int(r.get("season")) else None))
+                got = plan_file_score(x, str(r.get("now_file") or "")) if x else None
+                if not got or got[1] >= r["now_score"]:
+                    continue
+                if marked is None:
+                    marked = self._marked_items()
+                if marked.get((n, r["item"]), 0) > was:
+                    continue
+                if got[0] == "same":
+                    r.update(now_score=got[1], now_at=str(at)[:40], now_plan=str(at)[:40])
+                else:
+                    r["now_doubt"] = {"score": got[1], "at": str(at)[:40]}
+        return rep
+
+    def _marked_items(self):
+        """{(library, arr id): when} of the titles with a file marked by a press (label_marks), by the file ids the
+        checks' reports list"""
+        marks, out = self.label_marks(), {}
+        for kind, key in (("import-check", "rows"), ("subs", "missing"), ("group-audit", "size_outliers")) if marks else ():
+            insts = (read_json_or_none(os.path.join(self.state_dir, REPORTS[kind])) or {})
+            insts = insts.get("instances") if isinstance(insts, dict) else None
+            for n, v in insts.items() if isinstance(insts, dict) else ():
+                for r in v[key] if isinstance(v, dict) and isinstance(v.get(key), list) else ():
+                    if not isinstance(r, dict):
+                        continue
+                    subs = r["file_rows"] if isinstance(r.get("file_rows"), list) else [r]
+                    for e in subs:
+                        fid, item = (e.get("file_id") if isinstance(e, dict) else None), r.get("item_id", r.get("id"))
+                        if _is_int(fid) and _is_int(item) and (n, fid) in marks:
+                            out[(n, item)] = max(out.get((n, item), 0), marks[(n, fid)][0])
+        return out
 
     def _marks_over(self, kind, rep):
         """a check's report (the import check's, the subtitle check's or group-audit's) with the groups a later press gave
@@ -15111,7 +15235,7 @@ class Service:
         for n, v in sorted((rep.get("instances") or {}).items() if isinstance(rep.get("instances"), dict) else []):
             if not isinstance(v, dict):
                 continue
-            tags = [t for t in v.get("unused_tags") or [] if isinstance(t, dict)]
+            tags = [t for t in _lst(v.get("unused_tags")) if isinstance(t, dict)]
             if tags:
                 add("tags", n, "unused", f"{n}: {plural(len(tags), 'tag')} nothing uses",
                     ", ".join(str(t.get("label")) for t in tags[:40]) + (" …" if len(tags) > 40 else ""),
@@ -15200,7 +15324,7 @@ class Service:
                 continue
             movie = v.get("app") == "radarr"
             bname = v.get("bazarr")
-            base = str(bz_url.get(bname) or "").rstrip("/") if bname else ""
+            base = str(bz_url.get(_key(bname)) or "").rstrip("/") if bname else ""
             web = base if base.startswith(("http://", "https://")) else ""
             if v.get("bazarr_note"):
                 add("subscore", n, "note", f"{n}: Bazarr scores not read", str(v["bazarr_note"]),
@@ -15257,7 +15381,7 @@ class Service:
             for r in v.get("missing") or [] if isinstance(v.get("missing"), list) else []:
                 if not isinstance(r, dict):
                     continue
-                seas = sorted({s for s in r.get("seasons") or [] if isinstance(s, int) and not isinstance(s, bool)
+                seas = sorted({s for s in _lst(r.get("seasons")) if isinstance(s, int) and not isinstance(s, bool)
                                and s >= 0})
                 files = f", {_int(r.get('files'))} files" if _int(r.get("files")) > 1 else ""
                 page_ = f"/{'movie' if movie else 'series'}/{r['slug']}" if r.get("slug") else None
@@ -15295,7 +15419,7 @@ class Service:
                 if v.get("bazarr") and self._act_ok(n) and _int(r.get("id")) > 0:
                     acts = [{"do": "subs", "instance": n, "item": str(r["id"]), "title": base_[:200],
                              "label": "Search subtitles", "pri": True}] + acts
-                if v.get("bazarr") and str(bz_url.get(v["bazarr"]) or "").startswith(("http://", "https://")):
+                if v.get("bazarr") and str(bz_url.get(_key(v["bazarr"])) or "").startswith(("http://", "https://")):
                     ext.append([f"Open {v['bazarr']}", str(bz_url[v["bazarr"]]).rstrip("/") +
                                 (f"/movies/{r.get('id')}" if movie else f"/series/{r.get('id')}")])
                 # 1.1.3 (J-01): "no subtitle" is said, and counted, only when the files beside the video were looked at
@@ -15449,6 +15573,33 @@ class Service:
             ([dict({"do": "qbit-remove-done-files", "target": fok, "label": "Remove with files…"},
                    **torrent_act_client([r for r in hit if r.get("files_ok")], many))] if fok else [])
 
+    def _folder_was(self, it, k, ident, folder, rs, before, whole):
+        """1.1.3: a Storage ideas folder row's earlier ids. "was": every one, so nothing old reads as new; "was_dirs": what
+        _carry_folder_hides needs. Before 1.1.3 a row was one season folder's (title_folder_before; before: its files),
+        for every reason; before 1.0.8 a folder with one file had that file's id"""
+        olds, was, seen = [], [], {}
+        own = f"{k}-dir:{path_id(folder)}"
+        # the last scan's row with the folder's own id stood for this row's files too: a scan from before 1.1.3, or of a
+        # folder not split yet. After a split it is the other half's, so a new kind of row reads as new
+        whole_ = "whole" not in self.fix_seen or own in _strs(self.fix_seen.get("whole"))
+        for i in self.fix_seen.get("ids") or []:
+            m = STORAGE_ROW_RX.match(str(i))
+            if m:
+                seen[m.group(1)] = i
+        for o in dict.fromkeys(title_folder_before(str(r["path"])) for r in rs):
+            fs = before[o]
+            lib = ", ".join(sorted({str(x) for r in fs for x in ([r["instance"]] if r.get("instance") else
+                                                                 _strs(r.get("instances")))})) or "-"
+            alts = [f"{k}-dir:{path_id(o)}"] + ([f"{k}:{path_id(str(fs[0]['path']))}"] if len(fs) == 1 else [])
+            olds.append(alts)
+            was += [y for x in alts if x != own or whole_ for y in (f"storage:{lib}:{x}", seen.get(x))]
+        if own in _strs(self.fix_seen.get("whole")):
+            was.append(seen.get(own))
+        was = [x for x in dict.fromkeys(was + [seen.get(ident)]) if x and x != it["id"]]
+        if was:
+            it["was"] = was
+        it["was_dirs"] = {"own": ident, "folder": own, "olds": olds, "whole": whole}
+
     def _storage_fix_items(self, add):
         """storage-audit and watch-audit rows for the To fix page (suggestions: nothing is removed for you)"""
         st = self.report("storage") or {}
@@ -15484,7 +15635,9 @@ class Service:
             rows = [r for r in fs.get(k) or [] if isinstance(r, dict) and r.get("path")] \
                 if isinstance(fs.get(k), list) else []
             # files in one title's folder are one row: 30 stray episodes of a show are one decision, not 30
-            by = collections.OrderedDict()
+            by, before_ = collections.OrderedDict(), {}
+            for r in rows:
+                before_.setdefault(title_folder_before(str(r["path"])), []).append(r)
             hint = self._plex_stray_why() if k == "untracked" and any("why" not in r for r in rows) else {}
             for r in rows:
                 # 1.1.3 (MEDIA-3): a proven second copy and a file that may be the only one are never one row
@@ -15496,22 +15649,14 @@ class Service:
                 lib = ", ".join(libs) or None
                 # one file or many, a row reads the same: the title's folder, its size, then the files
                 gb = round(sum(_num(r.get("gb")) for r in rs), 1)
-                # N8: the title's folder, however many files are in it (a row of one file had its file's path
-                # before 1.0.8: carried over in "was")
-                ident = f"{k}-dir:" + hashlib.sha1(folder.encode()).hexdigest()[:16]
-                was_ = [f"storage:{lib or '-'}:{k}:" + hashlib.sha1(str(rs[0]["path"]).encode()).hexdigest()[:16]] \
-                    if len(rs) == 1 else []
+                # N8: the title's folder, however many files are in it (its earlier ids: _folder_was)
+                ident = f"{k}-dir:" + path_id(folder)
                 acts, link, nobtn = None, None, ""
                 if k == "untracked":
                     # the folder's own id stays with its row to be careful with (a Hide set before this split too)
                     kinds_ = [w for w in UNTRACKED_WHY if w != "second" and (folder, w) in by]
                     if why_ == "second" or why_ != kinds_[0]:
-                        if not kinds_:
-                            was_.append(f"storage:{lib or '-'}:{ident}")
                         ident = f"{k}-{why_ or 'unknown'}:" + ident.split(":")[1]
-                    old_ = {title_folder_before(str(r["path"])) for r in rs}
-                    if len(old_) == 1 and old_ != {folder}:
-                        was_.append(f"storage:{lib or '-'}:{k}-dir:" + hashlib.sha1(old_.pop().encode()).hexdigest()[:16])
                     # Quarantine… only for a second copy, Add to… only where no title has the folder (MEDIA-9)
                     acts = (self._quarantine_acts([str(r["path"]) for r in rs]) or []) if why_ == "second" else \
                         self._add_title_acts(folder, libs) if why_ == "no-title" else []
@@ -15570,8 +15715,10 @@ class Service:
                           files=[f"{os.path.relpath(str(r['path']), folder)}"
                                  + (f" ({r['gb']} GB)" if isinstance(r.get("gb"), (int, float)) else "") for r in rs],
                           acts=acts or None, link=link)
-                if was_ and isinstance(it_, dict):
-                    it_["was"] = was_
+                if isinstance(it_, dict):
+                    # whole: this row is all of the folder, and the check didn't say why yet: a later one may split it
+                    self._folder_was(it_, k, ident, folder, rs, before_, k == "untracked" and not why_ and
+                                     sum(f_ == folder for f_, _w in by) == 1)
                 if k == "untracked" and isinstance(it_, dict):
                     it_["free_gb"] = free_
                     if own_:
@@ -15581,7 +15728,7 @@ class Service:
         # 1.1.3: a watch report from before 1.1.3 lists titles the audit found at their target, whole
         mrv = read_json_or_none(os.path.join(self.state_dir, arrtool.MONITOR_REVIEW_FILE))
         mrv = mrv.get("instances") if isinstance(mrv, dict) and isinstance(mrv.get("instances"), dict) else {}
-        at_target = {(n_, x.get("item")) for n_, v_ in mrv.items() if isinstance(v_, dict)
+        at_target = {(n_, _key(x.get("item"))) for n_, v_ in mrv.items() if isinstance(v_, dict)
                      for x in (v_.get("done") if isinstance(v_.get("done"), list) else [])
                      if isinstance(x, dict) and (x.get("whole") or x.get("season") is None)}
         keep_off = collections.OrderedDict()     # library -> (why no Keep button, its rows): one row per library
@@ -15589,7 +15736,7 @@ class Service:
             if not isinstance(r, dict) or r.get("kind") not in ("efficient", "keep", "transcoded_4k", "rule"):
                 continue
             if r["kind"] == "keep" and (arrtool.variant_of(r.get("profile")) == "Efficient" or
-                                        (r.get("instance"), r.get("id")) in at_target):
+                                        (_key(r.get("instance")), _key(r.get("id"))) in at_target):
                 continue                             # his small-files choice, or a copy nothing would replace
             # core-16: the app's own time words ("8 months ago"), never an ISO date
             lw = rel_time(r["last_watched"], self.clock()) if r.get("last_watched") else ""
@@ -16089,7 +16236,9 @@ class Service:
         # a note (info: shown, not counted) is no new finding
         new = [i for i in items if not fix_seen_before(i, prev) and i["area"] in areas and not i["ignored"]
                and not i.get("info") and not fix_row_fact(i)]
-        self.fix_seen = {"ids": sorted(ids), "at": iso(self.clock())}
+        # whole: the folder rows a later check may split (_folder_was); a scan without it is from before 1.1.3
+        self.fix_seen = {"ids": sorted(ids), "at": iso(self.clock()), "whole": sorted(
+            {i["was_dirs"]["folder"] for i in items if (i.get("was_dirs") or {}).get("whole")})}
         if new and not first:
             by = collections.Counter(FIX_AREAS[i["area"]] for i in new)
             msg = "; ".join(f"{k}: {v}" for k, v in by.most_common()) + ". First: " + \
