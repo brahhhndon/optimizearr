@@ -1712,8 +1712,8 @@ def filter_upgrades(rep, q):
 UPGRADE_WITHIN = {"24h": 1, "7d": 7}
 UPGRADE_SHOWS = {"down": "Replaced with worse", "grew": "File grew"}
 UPGRADE_SORTS = {"date": lambda r: r["date"], "title": lambda r: r["title"].lower(),
-                 "score": lambda r: (r["score_delta"] is None, r["score_delta"] or 0),
-                 "size": lambda r: (r["size_delta_gb"] is None, r["size_delta_gb"] or 0)}
+                 "score": lambda r: r["score_delta"] or 0, "size": lambda r: r["size_delta_gb"] or 0}
+UPGRADE_SORT_BLANK = {"score": "score_delta", "size": "size_delta_gb"}     # a row without it is last either way
 UPGRADE_EXPORT_COLS = (("library", "instance"), ("title", "title"), ("imported_local", "date_local"),
                        ("change", "change_words"), ("release", "release"), ("codec", "codec"),
                        ("old_codec", "old_codec"), ("rank", "rank"), ("old_rank", "old_rank"), ("score", "score"),
@@ -1766,6 +1766,8 @@ def upgrade_title_rows(rep, q, now=None):
     rows = [r for r in rows if (not q.get("lib") or r["instance"] == q["lib"]) and
             _match(q.get("q"), r["title"], r["release"])]
     rows.sort(key=UPGRADE_SORTS[sort], reverse=dd == "desc")
+    if sort in UPGRADE_SORT_BLANK:
+        rows.sort(key=lambda r: r[UPGRADE_SORT_BLANK[sort]] is None)
     return rows, within, show, sort, dd
 
 
@@ -1864,7 +1866,8 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
                "<th>rank</th>" + sort_th("Score change (points)", "score", sort, dd, href, "num") +
                sort_th("Size change", "size", sort, dd, href, "num") + "</tr>")
     # Show all opens every row it holds (no second Show N more)
-    out.append("<div class=utitles>" + fold_rows(("upgrades", "titles"), head_tr, trs,
+    # data-part: rows are missing here, so a heading's sort is the server's (quick-table.mjs)
+    out.append(f"<div class=utitles{' data-part' if len(rows) > cap else ''}>" + fold_rows(("upgrades", "titles"), head_tr, trs,
                                                  n=len(trs) if every else UPGRADE_TITLES_OPEN, slack=0,
                                                  what="imports") + "</div>")
     if not every and len(rows) > cap:
@@ -2197,11 +2200,11 @@ SETTINGS_LANDING_HREF = f"/settings?tab={SETTINGS_LANDING}"
 JUMP_WORDS = {
     "/": "home overview dashboard", "/fix": "problems broken issues", "/queue": "downloads stuck stalled",
     "/changes": "apply plan staged review", "/backups": "undo revert roll back restore apply",
+    "/undo": "undo revert put back every undo run torrent quarantine",
     "/upgrades": "imports grabbed", "/search": "upgrade search sweep pace cap limit searches a day held hand-picked handpicked",
     "/mismatches": "misscored wrong score", "/naming": "rename file names format",
     "/storage": "space hogs disk quarantine integrity copies", "/trends": "disk forecast graph",
     "/report/weekly": "week summary", "/tiers": "ranks tiers groups",
-    "/undo": "undo revert put back every undo run torrent quarantine",
     "/what-if": "simulate preview move a group", "/explain": "release name parse why grab score",
     "/trash": "trash guides compare", "/dict": "dictionarry compare", "/ladder": "ladder editor scores organize move ranks",
     "/preferences": "prefer keep efficient style", "/styles": "titles by style keep efficient",
@@ -3700,12 +3703,12 @@ def fold_rows(key, head, rows, n=FOLD_ROWS, slack=5, what=""):
     browser without :has shows every row. A row may be several <tr> (a show's heading and its episodes): it folds as
     one, and what names what the fold counts ("Show 12 more titles")."""
     rows = [r for r in rows if r]
-    if len(rows) <= n + slack:
-        return "<table>" + head + "".join(rows) + "</table>"
-    fid = "mo-" + hashlib.sha1(str(key).encode("utf-8", "replace")).hexdigest()[:10]
     # a head may start with the table's column widths: they go before the first tbody, the only place they count
     m = _COLGROUP_RX.match(head)
     cols, top = (m.group(0), head[m.end():]) if m else ("", head)
+    if len(rows) <= n + slack:
+        return "<table>" + head + "".join(rows) + "</table>"
+    fid = "mo-" + hashlib.sha1(str(key).encode("utf-8", "replace")).hexdigest()[:10]
     return (f"<div class=foldt><input type=checkbox id={fid} class=moret>"
             f"<table>{cols}<tbody>{top}{''.join(rows[:n])}</tbody><tbody class=more>{''.join(rows[n:])}</tbody></table>"
             f"<label for={fid} class=morel><span class=mo>Show {len(rows) - n:,} more{(' ' + _e(what)) if what else ''}</span>"
