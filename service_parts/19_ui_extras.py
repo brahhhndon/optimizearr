@@ -1329,7 +1329,7 @@ def render_blocklist_report(rep, job=None):
         v = inst[n]
         if not _int(v.get("count")):
             continue
-        reasons = [x for x in v.get("by_reason") or [] if isinstance(x, list) and len(x) == 2]
+        reasons = [x for x in _lst(v.get("by_reason")) if isinstance(x, list) and len(x) == 2]
         gone = {str(k): _int(c) for k, c in (v.get("indexer_gone") or {}).items()} \
             if isinstance(v.get("indexer_gone"), dict) else {}
         gone_n += sum(gone.values())

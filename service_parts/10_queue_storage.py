@@ -2474,7 +2474,8 @@ def upgrade_need_row(n, r, it, pick, flags, k, libs, back):
     return (f"<tr id='{rid}' class='urow f-{LOOP_TONE.get(k, 'quiet')}'><td>"
             f"{title_link(it.get('title') or '?', n, it.get('item'), libs)} <span class='pill lab'>{_e(n)}</span>"
             + (f" {LEGACY_CHIP}" if leg else "")
-            + f"<div class='mut uverd'>{loop_verdict(flags, pick)}</div></td>"
+            + f"<div class='mut uverd'>{loop_verdict(flags, pick)}"
+            + (f".<br>{_e(loop_plan_words(pick))}" if loop_doubt(pick) else "") + "</div></td>"
             f"<td><span class=ubn><span class=mut>Before</span> {before}</span> "
             f"<span class=ubn><span class=mut>Now</span> {after} {delta}</span></td>"
             f"<td class=act><div class='acts uacts'>{btn}{(' ' + exp) if exp else ''}</div></td></tr>")

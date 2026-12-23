@@ -249,6 +249,8 @@ class NewestScore(C.ServiceBase):
                         **ep)
         self.assertFalse(i.get("filed"))
         self.assertIn("has a file of this season at 60, but doesn't say which one", h)
+        self.assertIn("has a file of this season at 60", text(S.render_upgrades(     # and on Upgrades' short row
+            self.svc.report("upgrades"), libs=self.svc.libs(), q={}, loops=S.upgrades_loops_tally(self.svc, {}))))
         # only another file dropped, or no file's score moved: nothing against this one
         for holds in ([["drift", words.format("B.mkv", "60", "")]], [["handpicked", "by hand"]]):
             self.assertTrue(self.row({"score": 60, "files_n": 8, "files_names": [], "holds": holds}, **ep)[0].get("filed"))
