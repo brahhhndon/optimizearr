@@ -71,7 +71,7 @@ class MapInThePlan(RV.Base):
         ops, _ = T.plan_instance(self.model, "radarr", "radarr", live)
         by = {f["name"]: f for f in ops["ladder_map"]["formats"]}
         self.assertEqual(by["Quietbay unused"]["fate"], "deleted")
-        self.assertIn("unused", by["Quietbay unused"]["why"])
+        self.assertIn("score 0", by["Quietbay unused"]["why"])
         self.assertTrue(all(s[2] is None for s in by["Quietbay unused"]["scores"]))
 
     def test_read_only_library_has_no_map(self):
