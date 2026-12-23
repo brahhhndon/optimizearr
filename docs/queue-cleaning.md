@@ -27,7 +27,8 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | will resolve | the arr waits on something that sorts itself out (a TBA episode title) | always listed | never |
 
 "After strikes" means it has to be flagged on `strikes` (3) runs spread over at least `min_hours` (6); progress
-starts the count again. Downloads still being unpacked (by Unpackerr or SABnzbd) get no failed-import strikes
+starts the count again: any progress, unless **Progress to reset strikes (%)** (`min_progress_reset_pct`) asks for
+more. Queue says when a download's strikes keep starting again. Downloads still being unpacked (by Unpackerr or SABnzbd) get no failed-import strikes
 for `unpack_wait_hours` (24).
 
 ## What it never removes
@@ -109,6 +110,7 @@ no restart):
 - `strikes` / `min_hours`: how sure it must be before a stalled or failed download goes. `strikes` may be per category
   (`{"default": 3, "stalled": 5}`), and `strike_rules` sets strikes and hours per private or public tracker and per
   new download or upgrade.
+- `min_progress_reset_pct` (0): how much of the size, in percent, must move before the strikes start again.
 - `keep_in_client_indexers`: private trackers whose torrents keep seeding.
 - `categories`: turn a category on or off (`slow`, `metadata_stuck`, `low_availability`, `unmonitored` and `policy`
   are off by default).
@@ -118,8 +120,9 @@ no restart):
 ## Grab loops
 
 A title grabbed `grab_loop_max` (3) times in `grab_loop_days` (7) without an import is listed under **Grab loops**
-on Queue, with what took each grab out of the queue, what the arr said while it waited, and one hint. After that many
-grabs a removal no longer searches again, so the same title isn't grabbed over and over.
+on Queue (and said on To fix, Upgrades and the title's page when the title is there), with what took each grab out of
+the queue, what the arr said while it waited, and one hint. After that many grabs a removal no longer searches again, so
+the same title isn't grabbed over and over.
 
 ## Coming from Cleanuparr or Decluttarr
 

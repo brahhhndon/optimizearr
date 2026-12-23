@@ -45,6 +45,16 @@ Nothing in an existing config needs changing.
 - Ladder, Ranks, Preferences and Titles by style show a Managed (anime) or Managed (4K) library's formats and scores
   instead of asking you to make one Managed.
 - Places on the Ladder are named by where the score lands, so "just above x264 Tier 3" no longer sits under it.
+- A format of your own that you chose to keep is a quiet note, not a warning, on Profiles, doctor and the config check.
+  One made for a few titles isn't added to your own formats' total. Before you stop scoring one, the page says how many
+  files would start upgrading.
+- Past the room for your own formats, Profiles has one line per format saying what to do; the sums are in the fold.
+  Changes no longer calls your own formats safe while they pass a library's room.
+- The Ladder's "score below it" and the Estimate count the points of formats that are only in Radarr or Sonarr.
+- Files demoted: the page says which ones the upgrade search leaves alone, and that RSS may still replace them.
+  A blocked format is named first.
+- Changes shows the space the upgrade search may save and add, together. The note about a music or sports library
+  stops after its first full Apply.
 
 **Clearer pages**
 
@@ -71,7 +81,31 @@ Nothing in an existing config needs changing.
   exist for that library: a Read only library is no longer sent to a Keep switch it doesn't have.
 - To fix names the lists to decide, each a link. Lists from before the update come last, closed. Media server out of
   step gives one scan instruction per library.
-- Status' cards open where their number is. Tasks folds the out of date checks under their buttons.
+- Status' cards open where their number is. Tasks folds the out of date checks under their buttons; one or two are a
+  plain line each, with **Run it now**.
+- Status says how many changes a ready plan makes, in how many libraries.
+- Tasks counts a check's findings only when no other page counts them; the others say "done" and link there. It says
+  why To fix's number is lower than a report's. Run all's list says "findings" for a check that found something, not
+  "failed".
+- Tasks and Schedule agree on Repair imports while the upgrade search is on. The backup check names archived copies
+  instead of checking them.
+- The disk forecast starts again when free space jumps up (a disk added, a big clean-up) and says which pace it uses.
+  The disk alert gives each library its own pace, and the weekly report uses Trends' pace for the backlog.
+- **Queue**: "In qBittorrent only" says which torrents Optimizearr took off the queue, when and why they stayed. A
+  download whose strikes keep starting again says so, and Settings has **Progress to reset strikes (%)**.
+- Activity log: a queue cleaning removal names its title, reason and indexer; malware and fakes are shown open.
+- Upgrade search: titles it won't search now are no longer counted as left, and a pause names the reason, not only the
+  library. The list of held titles keeps the ones worth a look when it is cut, and its count covers all of them.
+- **Files far smaller than usual** is the new name of "Encodes far smaller than their group's norm", and the storage
+  section on To fix is **Duplicates, disk used twice and files in no app**.
+- Apps shows what the check finds in a download client's own settings, with the steps, and counts it. Queue says when a
+  low upload cap in qBittorrent may be why torrents stall; **It's on purpose** hides that.
+- Apps: an indexer an app has lacked for a day or more says since when and where to look in Prowlarr. Warnings about the
+  same missing tag are one row. When Prowlarr's sync turned a setting back off, the step in Prowlarr comes first.
+  Recommendations say when a warning was last seen, and "seen now" only for the last day.
+- TRaSH and Dictionarry rows say what the other guide thinks, one fact a line, and a staged one says it waits for Apply.
+- Grab loops say how many days they count. Buttons are level with their row's name, no button's words run past its
+  edge on a small window, and on a phone the Ladder's rank list stays inside its card.
 - Last night keeps every failed run and how often each job ran, all day. The Weekly report's "since last week" matches
   last week's page.
 - Queue: the filter narrows every list, and downloads the last check removed are counted apart.
@@ -87,7 +121,8 @@ Nothing in an existing config needs changing.
 **Fewer false warnings**
 
 - **After this update the read-only checks run once more by themselves**, so problems about files that are gone drop
-  off. Until then those lists say they are from the older version and aren't counted.
+  off. Until then those lists say they are from the older version and aren't counted. Another build of the same version
+  does the same.
 - Reject Blocklisted Torrent Hashes: Prowlarr sets it on every sync, so Apps now names Prowlarr's own switch
   (Settings → Apps → the app, Show Advanced). A fix that was set back says so, and offers no Undo.
 
@@ -100,7 +135,39 @@ Nothing in an existing config needs changing.
   files that were replaced since the check or are filed as fine.
 - Upgrade search: an episode imported together with others is no longer held because of another episode's score. The
   first search after the update reads the import history again once, which can take a minute or more.
-- Files already marked for replacement aren't counted while the upgrade search is on.
+- Files already marked for replacement aren't counted while the upgrade search is on. One that a guard holds says why,
+  leads with **Allow an upgrade…** and is counted. After a press the rows say so at once.
+- **Let the upgrade search replace…** now works on files that scored well when grabbed: the drop the low score itself
+  makes no longer holds them. The confirm names files another guard still holds, and promises a replacement only for
+  the others.
+- A title grabbed again and again without an import says so on To fix, Upgrades and its own page, and Upgrades gives
+  the same advice as To fix.
+- Replaced with worse: no more rows for a low score given only during import, a settled title, the same release again
+  or a tiny drop. A resting title with a clearly worse file now counts, and a newer search plan's lower score counts.
+- Upgrades says "scored lower" and splits it into the ones still worse, gone and fine now.
+- A file is called a second copy only when its own name proves it: same title and year, same cut, exactly the same
+  episodes. Sequels, other cuts, parts and extras may be your only copy, and only real second copies count as space to
+  free. **Quarantine** checks again right before the move that the kept file is there, and its confirm names it.
+- A file no app has is listed once, not under two headings with opposite advice. **Add** shows only where no title has
+  the folder. Storage ideas you hid stay hidden when season folders become one row.
+- Files that look broken now lists empty files and files far too small for their run time. Short files are no longer
+  passed over as clips because of a word in their title.
+- Plex: two different films joined into one item are named as such, and nothing says to delete one. Rows link to the
+  item in Plex and show Refresh only where it helps.
+- Watched before, unwatched now leaves out titles still watched in another library. Requests: a show with every aired
+  episode is a note. New seasons that won't be grabbed leaves out finished seasons.
+- A language block that the file's audio contradicts says so, and what to set in Radarr or Sonarr.
+- **Files far smaller than usual** compares like with like: a show with itself, cartoons with cartoons. Clips, specials,
+  untouched WEB-DLs and Efficient titles no longer fill the list, and a file nothing would replace says why.
+- TRaSH and Dictionarry: when the other guide agrees with you, the row is a note. A staged group isn't counted.
+- 4K HDR no longer claims an HDR release exists. Plain SDR files are notes; Dolby Vision without HDR10 still counts.
+- Keep isn't suggested where nothing would replace the copy, or against an Efficient choice.
+- Delay profile advice is a fix only when a delay makes releases wait. A cutoff score out of reach is a note when no
+  monitored title uses the profile.
+- Suggested indexer priorities need at least 50 finished grabs and a clear difference.
+- Removals you might regret gives an all-clear only for removals that have a later copy to compare.
+- Rows about a title the app no longer has say they are out of date.
+- Scored down by a file-only format: the advice fits the format.
 - Apps: a Prowlarr update that is only available is a note, not "can't be installed".
 - Replaced with worse: a title whose file is gone, or was scored too early, stops being listed as a problem after the
   next audit.
@@ -145,6 +212,7 @@ Nothing in an existing config needs changing.
 - **Leaving Soon rules for a library you no longer have** can be taken out on Settings.
 - **The Undo of an Apps fix says what the undo does.**
 - **A hidden or filtered row leaves the screen on phones and tablets.**
+- A damaged report no longer takes To fix, Upgrades, Queue, Storage, Apps or a title's page down.
 
 **Speed**
 

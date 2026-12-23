@@ -32,7 +32,7 @@ Open **Apps → Recommendations** (the grab loop row links there). It lists the 
 Optimizearr already reads (each arr's connections, Look for apps, the warnings on Queue and To fix), with:
 
 - what the tool is
-- which warnings it can cause, marked "seen now" when they are on the page today
+- which warnings it can cause, marked "seen now" when one was seen in the last day (else when it was last seen)
 - what turning it off would change
 - how to turn it off, in that tool's own settings (Optimizearr never changes another app)
 
@@ -163,7 +163,8 @@ is solved once and its cookies reused, instead of a fresh browser for every sear
 ### Where did my disk space go?
 
 **Storage** lists the biggest files and the most GB per hour, the same title kept in two libraries, and the quarantine.
-**To fix → Storage ideas** has files stored twice instead of hardlinked (with the reason) and video files no arr knows:
+**To fix → Storage ideas** has files stored twice instead of hardlinked (with the reason) and video files no arr knows, each marked as a second copy,
+not matched to its title, or in no app (it may be your only copy):
 [storage.md](storage.md).
 
 ### The page says something I don't understand.
