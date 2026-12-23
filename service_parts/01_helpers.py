@@ -558,7 +558,7 @@ REMUX_LABEL_TIMEOUT = 900
 RESLABEL_FORM_MAX = 96 * 1024      # bytes: the ticked row ids of a section (each at most 600 characters)
 RESLABEL_ALL = (1080, 720, 480)    # the sizes Set all N to 1080p… offers (name=all), as reslabel_rows works them out
 RESLABEL_TIMEOUT = 900             # seconds: up to RESLABEL_MAX files, each read again before its write
-# To fix → Audio language and Encodes far smaller → Let the upgrade search replace… (docs/write-gates.md, "Give files a
+# To fix → Audio language and Files far smaller than usual → Let the upgrade search replace… (docs/write-gates.md, "Give files a
 # low score from To fix"): owner-pressed only (never a schedule, Run now or webhook); the rows are named by their To
 # fix ids (one, or the ticked ones), mapped back to (library, file, legacy label, reason) from the import check's and
 # group-audit's reports the service read (never from the request text); a Radarr/Sonarr library in the config, not read only, not add-on; a dry run
@@ -585,6 +585,18 @@ REALLOW_UNDERSTOOD = arrtool.REALLOW_UNDERSTOOD
 REALLOW_FORM_MAX = 96 * 1024     # bytes: the ticked row ids (a section's bulk bar: up to BULK_HIDE_MAX, each at most
                                  # 400 characters) and the confirm's file list (at most REALLOW_MAX entries)
 REALLOW_TIMEOUT = 900            # seconds: up to REALLOW_MAX files, each read again before its write
+
+
+def low_score_check(words, n, held):
+    """1.1.3 (LOOK-1): the tick box of a Let the upgrade search replace… confirm whose dry run says a guard still holds
+    held of its n files: it never promises a replacement those files won't get. words: arrtool's own sentence"""
+    words, end = one_file_words(words, n), ", so the upgrade search replaces "
+    if not held or end not in words:
+        return words
+    head = words.partition(end)[0]
+    if held >= n:
+        return head + (". The upgrade search still holds it" if n == 1 else ". The upgrade search still holds them")
+    return head + f"{end}the {plural(n - held, 'file')} it doesn't hold"
 
 
 def realow_check(n):
@@ -2187,7 +2199,7 @@ FIX_AREAS = collections.OrderedDict([
     ("effrefuse", "Efficient would refuse its own file"),
     ("mislabeled-remux", "Encodes Radarr/Sonarr holds as Remux"),
     ("import", "Files that look broken · import check"), ("language", "Audio language"), ("hdr", "4K HDR"),
-    ("group", "Release group stored wrong"), ("size", "Encodes far smaller than usual"),
+    ("group", "Release group stored wrong"), ("size", "Files far smaller than usual"),
     ("fileonly", arrtool.FILE_ONLY_SECTION),
     ("unmonitored", "Unmonitored but upgradable"), ("at-quality", "At your quality and still monitored"),
     ("loops", LOOPS_NAME), ("newgroups", "New release groups to place"),
@@ -2684,8 +2696,7 @@ def title_folder_before(path):
 # remove; every other answer is "may be your only copy"
 UNTRACKED_WHY = {
     "second": ("Radarr/Sonarr keeps another copy of {it}",
-               "Play the kept file first, then remove the ones here: {how}. Radarr/Sonarr keeps another file for the same "
-               "movie or episode, so these only take space."),
+               "Play the kept file first. If it is fine, remove {copy}: {how}."),
     "not-matched": ("the title is in Radarr/Sonarr, but another copy of {it} was not proven: may be your only copy",
                     "Use Manual Import in Radarr/Sonarr and pick the movie or the episodes (they are often specials, or "
                     "numbered another way). Or keep them as they are and Hide this for good. Don't delete these: "
@@ -2761,7 +2772,7 @@ def hdr_counts(problems):
 
 
 def size_row_words(r, gname):
-    """an Encodes far smaller row's one line: its size and the usual one it was measured against. A row from a report
+    """a Files far smaller than usual row's one line: its size and the usual one it was measured against. A row from a report
     before 1.1.3 says that report's comparison was cruder"""
     what = f"{r.get('res')}p {r.get('codec')}, {plural(_int(r.get('n')), 'file')}"
     if r.get("norm") == "show":
@@ -2769,6 +2780,11 @@ def size_row_words(r, gname):
     of = {"animation": " animation", "live action": " live action"}.get(str(r.get("of") or ""), "")
     old = "" if r.get("norm") else (". This check is from an older version that measured cartoons and short clips "
                                     "against everything else: run it again first")
+    if str(r.get("group_name") or r.get("group") or "").upper() in LEGACY_GROUPS:
+        # LOOK-12: a legacy label is this tool's own, not a group: say what the files are
+        cod = {"LEGACY265": "x265 ", "LEGACY264": "x264 "}.get(str(r.get("group_name") or r.get("group")).upper()[:9], "")
+        return (f"{r.get('gbh')} GB/h; your older{of} {cod}imports ({gname}) are usually {r.get('median')} GB/h "
+                f"({what}){old}")
     return f"{r.get('gbh')} GB/h; {gname}{of} is usually {r.get('median')} GB/h ({what}){old}"
 
 

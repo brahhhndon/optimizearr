@@ -672,7 +672,7 @@ def demo_res_label_undo(args, rest):
 
 
 def demo_replace_label(args, rest):
-    """relabel-replace's page run: each --file of the demo's Audio language and Encodes far smaller rows gets
+    """relabel-replace's page run: each --file of the demo's Audio language and Files far smaller than usual rows gets
     LEGACYREPLACE (the title and file from the import check's or group-audit's report). DEMO_REPLABEL_NEEDS_PLAN=1: the format isn't in radarr yet (no rows)"""
     if "--undo" in rest[:-1]:
         return _json_done(args, {"ok": True, "apply": "--apply" in rest, "busy": False, "rows": [], "more": 0,

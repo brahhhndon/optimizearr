@@ -566,7 +566,7 @@ class Page(D.HttpBase):
         want = ["relabel-replace", "--page", f"--max={S.REPLABEL_MAX}", "--file=radarr:1011:LEGACY265:first-track"]
         self.assertEqual(self.argv(0), want)
         self.assertIn("dlg-warn", body)
-        self.assertIn(S._e(S.REPLABEL_UNDERSTOOD), body)
+        self.assertIn(S._e(S.low_score_check(S.REPLABEL_UNDERSTOOD, 1, 0)), body)
         self.assertIn(f"name=id value='{S._e(self.ROW)}'", body)
         # without the tick box: refused, nothing more runs
         code, _, h = self.req("POST", S.REPLABEL_POST, self.html(ck), {"id": self.ROW, "confirmed": "1"})
@@ -597,7 +597,7 @@ class Page(D.HttpBase):
         h = S.render_replabel_confirm(p)
         self.assertIn("Let the upgrade search replace 1 file?", h)
         self.assertIn("dlg-warn", h)                                   # amber: the label can be put back
-        self.assertIn(S.REPLABEL_UNDERSTOOD, h)                       # the tick box
+        self.assertIn(S.low_score_check(S.REPLABEL_UNDERSTOOD, 1, 0), h)  # the tick box
         self.assertIn("Give 1 file the low score", h)
         self.assertIn("deletes, moves, renames and searches nothing", h)   # what stays
         self.assertIn("downloads a new copy", h)                         # what happens later
@@ -610,7 +610,7 @@ class Page(D.HttpBase):
         h = S.render_replabel_confirm(dict(p, rows=[], needs_plan=["radarr"]))
         self.assertIn("Apply the plan first", h)
         self.assertIn("href='/changes#plan'", h)
-        self.assertNotIn(S.REPLABEL_UNDERSTOOD, h)
+        self.assertNotIn(S.low_score_check(S.REPLABEL_UNDERSTOOD, 1, 0), h)
         self.assertNotIn("the low score</button>", h)
 
     def test_gate_is_a_fixed_shape_and_never_a_job(self):

@@ -342,8 +342,8 @@ class Held(Page):
         rows = self.held(self.HAND, self.HAND, self.BLOCK + ({"lang": {"orig": "Korean", "audio": "kor", "stored": ["English"]}},),
                          self.BLOCK)
         mine, other = [i for i in rows if i["what"] == "Film 3"][0], [i for i in rows if i["what"] == "Film 4"][0]
-        self.assertIn("It is a false match: the file's audio has Korean", mine["fix"])
-        self.assertIn("Radarr has the file as English", mine["fix"])
+        self.assertIn("its audio has Korean, the original language", mine["fix"])
+        self.assertIn("Radarr has this file as English", mine["fix"])
         self.assertEqual(other["fix"], S.HELD_FIX_BLOCKED)
         self.assertEqual({i["what"] for i in S.fix_advice_order(rows)[:2]}, {"Film 3", "Film 4"})
         self.assertFalse(any(a["do"] == "sweep-allow" for a in mine.get("acts") or []))

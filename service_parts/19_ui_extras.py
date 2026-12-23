@@ -229,7 +229,7 @@ JOB_WORDS = {
     "group-audit": "Only reads. Finds files whose release group Radarr/Sonarr stored wrong or not at all although the file "
                    "name shows it ([[fix:group|To fix → Release group stored wrong]]), and files far smaller "
                    "than is usual for files like them: their own show, or the group's similar titles "
-                   "([[fix:size|To fix → Encodes far smaller than usual]]).",
+                   "([[fix:size|To fix → Files far smaller than usual]]).",
     "scorecard": "Only reads. Counts, for each indexer and release group, how many grabs were imported, failed or "
                  "turned out fake. The counts are on [[indexers|Indexers]]. Groups that keep sending fakes are under "
                  "[[fix:lqcand|To fix → Groups that keep sending fakes]].",
@@ -3885,8 +3885,9 @@ def update_lines_html(new, olds, due, jobs, now, back="/"):
                 "It runs again by itself in the next minutes." if n in due else
                 f"It runs {short_when(d, local_dt(now or time.time()))}." if d else "")
         said = "is new and has not run yet" if why is None else f"is out of date: {OOD_WORDS.get(why, why)}"
-        out.append(f"<p class='mut afterline'><b>{_e(job_label(n)[0])}</b> {_e(said)}. {_e(when)} "
-                   + run_now_cell(n, j, back, "Run it now", "small") + "</p>")
+        # LOOK-2: a div: a browser ends a <p> where its form starts, and the button fell onto a line of its own
+        out.append(f"<div class='mut afterline'><span><b>{_e(job_label(n)[0])}</b> {_e(said)}. {_e(when)}</span>"
+                   + run_now_cell(n, j, back, "Run it now", "small") + "</div>")
     return f"<div id=after-update>{''.join(out)}</div>"
 
 

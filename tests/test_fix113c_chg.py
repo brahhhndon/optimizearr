@@ -45,7 +45,7 @@ class OneVerdict(RV.Base):
         self.assertEqual(T.own_room_notes("radarr", r), [])
         h = S.own_room_html(r)
         self.assertIn("p-warn", h)
-        self.assertIn(T.OWN_CHOICE_WORDS[rec], h)
+        self.assertIn(S.OWN_ROOM_REC[rec], h)
         self.assertIn("isn&#x27;t known", h)
 
     def test_a_kept_format_is_a_quiet_note_everywhere(self):

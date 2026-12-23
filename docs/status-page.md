@@ -465,7 +465,7 @@ find anything.
 - **Group rows.** One finding in several places is one row, counted once, with **See the N titles** (episodes,
   libraries) opening its list of rows underneath, each with its own buttons and tick box: the *just not first* tip,
   a library's legacy-labeled *just not first* titles (one row per language in the file, with **Let the upgrade
-  search replace these N…**), a season's episodes with the same finding (Encodes far smaller, Files that look broken)
+  search replace these N…**), a season's episodes with the same finding (Files far smaller than usual, Files that look broken)
   and one arr setting changed the same way in several libraries. A group of one stays a plain row; a title hidden
   before stays a hidden row of its own. **Filed as fine** says a reason shared by several titles once, with the
   titles under it; it and a group row's list open when their link is followed.
@@ -534,7 +534,7 @@ find anything.
   Dubbed row counted, with a link to its episodes under Audio language. When the track behind is the title's original
   language and no wanted language is in the file, the row says *The original language is in the file, just not first*. **Files that
   look broken** lists its kinds worst first with their counts (Unreadable, No sound, Smaller video than its label, Low
-  bitrate, Shorter than expected), each kind linking to the page it starts on. **Encodes far smaller** rows name the
+  bitrate, Shorter than expected), each kind linking to the page it starts on. **Files far smaller than usual** rows name the
   episode and the file, and the red button is *Replace file…*; its confirm's heading names the episode and says
   the title is gone from your media server until a new copy downloads (and stays missing, on Wanted, if none is
   found), the file's score, and that Interactive Search is the gentler way. **Requests** not released yet fold into one
@@ -662,7 +662,7 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   won't import it by itself after removal, and its undo waits for the unpacking to finish.
 - **Empty queue:** one card, "Nothing is downloading. Checked … ago; problems show here.", with no filters. When
   the report still lists grab loops, the card ends with a link to them ("1 grab loop is listed below.").
-  While torrents are stalled and the last Apps check found a low upload cap in qBittorrent, one notice says the cap
+  While torrents are stalled and the last Apps check found a low upload cap in qBittorrent, a note above them says the cap
   (1.1.3). **It's on purpose** hides it for that cap; Apps → Download clients shows it again. Nothing changes in
   qBittorrent.
 - **Filters:** they narrow every list on the page, the healthy downloads too. A list a filter can't narrow is hidden
@@ -1251,9 +1251,9 @@ back to the page it was opened from and its library (with a **disk use →** lin
     1.0.9's scores), how many they use and what is left. **What the room is and which formats use it** lists each
     one with a positive score: your config's `custom_formats`, and formats only in the arr that still score in a
     scored profile (from the last plan; set to 0 with Stop scoring it on Changes, they stop counting).
-    Past the room it says by how much, and for each format with no choice yet what Changes
-    advises and how many files Stop scoring would drop under the score where upgrades stop. One you chose to keep is a
-    quiet note, and one whose title pattern names only a few of the library's titles isn't in the total. The
+    Past the room it says by how much, then one line for each format: its points, and what Changes advises while you
+    have not chosen yet (with how many files Stop scoring would drop under the score where upgrades stop) or that you
+    keep it. One whose title pattern names only a few of the library's titles isn't in the total. The
     plan file carries the same numbers per library (`ops.own_room`).
 - **Templates** (`/templates`, a Profiles tab): TRaSH's and Dictionarry's quality-profile templates (from the
   `profile-templates` job, which downloads TRaSH's and Dictionarry's lists from GitHub each run and sends nothing about
@@ -1911,7 +1911,7 @@ With a confirm page that says what will happen:
 | **Import…** / **Force import…** | Queue | A needs-you or held download (above) | None |
 | **Unblock…** | Queue | One blocklist entry (with **Unblock and search**) | None |
 | **Allow an upgrade…** / **Allow upgrades for the ticked…** (1.1.1) | Why not, title pages (Diagnostics), To fix → Held by the upgrade search's guards | Lifts the guards that hold one title or season (hand-picked, score drift, compact collection; never the until score or a block-scored file) until its files change; amber, names the files. Only this tool's upgrade-search state | Hold again |
-| **Let the upgrade search replace it…** / **these N…** / **the ticked…** | To fix → Audio language and Encodes far smaller (a file with a legacy import label) | Gives each listed file the label `LEGACYREPLACE`, scored low, so the upgrade search downloads a new copy (nothing is deleted) | Undo this run… (Activity log → Undo) |
+| **Let the upgrade search replace it…** / **these N…** / **the ticked…** | To fix → Audio language and Files far smaller than usual (a file with a legacy import label) | Gives each listed file the label `LEGACYREPLACE`, scored low, so the upgrade search downloads a new copy (nothing is deleted) | Undo this run… (Activity log → Undo) |
 | **Let the upgrade search replace the dub…** / **these N dubs…** | To fix → Dubbed (a file with a real release group; off until Settings → Rules → Subtitle check → **Turn the low score for these files on…**) | The same label, for up to 50 files a press, after a dry run that lists each file and the release it came from | Undo this run… (Activity log → Undo) |
 | **Let the upgrade search try another copy…** / **try other copies of these N…** | To fix → Foreign-language titles with no subtitle (the same switch), after **Search subtitles** | The same, with a stronger warning: no audio track and no subtitle in the file is in your language | Undo this run… (Activity log → Undo) |
 | **Turn Leaving Soon on…** | Settings → Rules → Leaving Soon, and Leaving Soon's step 2 | Sets `leaving_soon.enabled` on; red confirm with a tick box. **Turn off…** is one plain save | Turn off… (or Roll back…) |

@@ -248,7 +248,7 @@ class Standing(unittest.TestCase):
         self.assertIsNone(T.loop_standing(it))                           # PROB-6: still counts
         w = S.loop_again_words(S.loop_chain_pick(it))
         self.assertIn(".mp4 file scores 500 less than its name", w)
-        self.assertIn("Not an MP4 (-500)", w.replace("−", "-"))
+        self.assertIn("your own format “Not an MP4” takes 500 off", w.replace("−", "-"))
         self.assertIn("Skip it in the upgrade search", w)
         self.assertEqual(S.loop_again_words(S.loop_chain_pick(dict(it, now_score=1850))), "")
 
@@ -312,7 +312,7 @@ class LoopRows(B1.Base):
         bad = title(link(5, self.REL, 0, 1800), now_score=0)
         _s, r = self.rows(bad, queue=[{"instance": "radarr", "key": "7", "grabs": 23, "imported": 0, "hint": "Look first."}])
         h = text(S.render_fix(r, area="loops"))
-        self.assertIn("23 grabs in the last days, none imported", h)
+        self.assertIn("23 grabs in the last 7 days, none imported", h)
         self.assertEqual([a["do"] for a in r[0]["acts"]], ["releases"])
         self.assertNotIn("rowpri", S.render_fix(r, area="loops").split("none imported")[1].split("</li>")[0])
         _s, r = self.rows(bad, queue=[{"instance": "radarr", "key": "8", "grabs": 23, "imported": 0}])

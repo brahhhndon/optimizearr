@@ -2158,7 +2158,7 @@ named per file in the confirm, the journal and the undo):
   user).
 - `no-language`: To fix → **Audio language**, no track in a wanted language ("audio is hin; wanted English"): only what
   import-check's language check reports, its exclusions unchanged.
-- `small`: To fix → **Encodes far smaller** (`area=size`, group-audit's `size_outliers`), a `LEGACY265` file under 0.4 ×
+- `small`: To fix → **Files far smaller than usual** (`area=size`, group-audit's `size_outliers`), a `LEGACY265` file under 0.4 ×
   the usual GB/h of `LEGACY265` files like it at that resolution and codec (at least 5; its own show's, or titles of the
   same kind: docs/commands.md, `group-audit`): group-audit's own rule, which since 1.0.6 gives `LEGACY265` a band of its own (the other legacy labels stay out; small x264 is
   `relabel-lo`'s). Its rows have a cap of their own (300 a library), after the real groups' rows, which keep their
@@ -2168,17 +2168,18 @@ named per file in the confirm, the journal and the undo):
 The button gives such a file the label `LEGACYREPLACE`: its own format (plan → apply, `data/tiers.json`
 `legacy_labels.legacyreplace`) scores 100, under every rank, so the upgrade search replaces the file at its normal
 pace. A guard of the upgrade search can still hold it (a file you picked by hand, a block format): the confirm names each
-such file with why, and **Allow an upgrade…** lifts it where a press can (1.1.3; the same on the next gate's confirm).
+such file with why first, and **Allow an upgrade…** lifts it where a press can (1.1.3; the same on the next gate's confirm).
+Its heading and tick box then promise a replacement only for the files no guard holds.
 
 | Button | Where | POST | What runs (fixed argv) |
 |---|---|---|---|
-| Let the upgrade search replace it… / these N… | To fix → Audio language (each such row with a legacy-labeled file) and Encodes far smaller (each `LEGACY265` row), of a library that isn't Read only or add-on; the title page's Diagnostics | `/fix/replace-label` `id=` | `relabel-replace --page --max=200 --file=LIB:FILE:LABEL:REASON …` (dry run), then `… --apply --understood` |
-| Let the upgrade search replace the ticked… | the Audio language and Encodes far smaller sections' bars (their ticked rows) | `/fix/replace-label` `id=` (several) | the same, one `--file` per legacy-labeled file of the ticked rows |
-| Let the upgrade search replace these N… (a group row) | To fix → Audio language's group row of a library's legacy-labeled "just not first" titles (one per language in the file), and a season's Encodes far smaller group row when each of its episodes has the button | `/fix/replace-label` `id=` (the group row's id) | the same as ticking every title of the group: one `--file` per file, at most 200 |
+| Let the upgrade search replace it… / these N… | To fix → Audio language (each such row with a legacy-labeled file) and Files far smaller than usual (each `LEGACY265` row), of a library that isn't Read only or add-on; the title page's Diagnostics | `/fix/replace-label` `id=` | `relabel-replace --page --max=200 --file=LIB:FILE:LABEL:REASON …` (dry run), then `… --apply --understood` |
+| Let the upgrade search replace the ticked… | the Audio language and Files far smaller than usual sections' bars (their ticked rows) | `/fix/replace-label` `id=` (several) | the same, one `--file` per legacy-labeled file of the ticked rows |
+| Let the upgrade search replace these N… (a group row) | To fix → Audio language's group row of a library's legacy-labeled "just not first" titles (one per language in the file), and a season's Files far smaller than usual group row when each of its episodes has the button | `/fix/replace-label` `id=` (the group row's id) | the same as ticking every title of the group: one `--file` per file, at most 200 |
 
 - Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, cross-origin,
   and for a viewer.
-- `id` is a To fix row id (an Encodes far smaller row's is `size:LIB:FILE_ID`, the file's id in the arr, so two files
+- `id` is a To fix row id (a Files far smaller than usual row's is `size:LIB:FILE_ID`, the file's id in the arr, so two files
   of one name are two rows; the row gets the button only when its own file id is the gate's file). The service maps
   it to the library and each file's id, stored label and reason from the import check's or group-audit's report it
   read itself (`Service.replabel_rows`, the language rows grouped by `language_fix_groups` exactly as To fix shows

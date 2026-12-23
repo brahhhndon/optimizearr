@@ -3223,7 +3223,7 @@ def drop_applied_first(text, waiting):
     return str(text) if waiting else str(text).replace(APPLIED_FIRST, "")
 
 
-# Encodes far smaller, a LEGACY265 file (relabel-replace --reason small)
+# Files far smaller than usual, a LEGACY265 file (relabel-replace --reason small)
 SIZE_RELABEL_FIX = (" Its legacy import label scores it so high that nothing replaces it: Let the upgrade search "
                     "replace it… gives it a low score instead, so the upgrade search finds a better copy at its "
                     "normal pace. Nothing is deleted now. The plan must be applied first.")
@@ -3337,7 +3337,7 @@ SUB_RELABEL_FIX = (" If Bazarr finds nothing, the upgrade search can replace thi
 
 
 def size_row_ident(r):
-    """an Encodes far smaller row's own part of its To fix id: the file's id in the arr (two files of one name, in two
+    """a Files far smaller than usual row's own part of its To fix id: the file's id in the arr (two files of one name, in two
     folders, are two rows), or its name / title from a report without one"""
     fid = r.get("file_id") if isinstance(r, dict) else None
     if isinstance(fid, int) and not isinstance(fid, bool) and fid > 0:

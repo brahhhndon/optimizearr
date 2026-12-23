@@ -1,0 +1,70 @@
+/* 1.1.3 (LOOK-2): Status, one or two checks to run again: the sentence and its Run it now are one row, spaced as the
+   blocks around it */
+#after-update:has(>.afterline){margin:0 0 18px}
+.afterline{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.afterline+.afterline{margin-top:8px}
+.afterline>span{min-width:0}.afterline>form.inline{margin:0}
+/* LOOK-11: a To fix group row starts with the same line as every other row, under its band too */
+table.fixt tbody.grp>tr:first-child>td{border-top:1px solid var(--line)}
+.acts>span.gsee{display:inline-flex}
+/* LOOK-15: a strike's count keeps its limit on its line; its time breaks only before how long ago */
+table.strikes td.num,table.strikes td.num .mut:not(.small){white-space:nowrap}
+@media (min-width:1200px){table.strikes td.stt{white-space:nowrap}}
+/* a confirm's alert that ends in a paragraph has the same space under it as over it; on a small window a heading of
+   the confirm's table wraps before the table is wider than the card */
+.dlg-b>.banner>p:last-child{margin-bottom:0}
+@media (min-width:761px) and (max-width:1000px){.dlg-b table th{white-space:normal}.dlg-b table td,.dlg-b table td :is(b,.mut,.nw){overflow-wrap:anywhere}.dlg-b table td .nw{white-space:normal}
+.dlg-b table td:last-child b{overflow-wrap:normal}}
+/* a To fix band whose text ends in More has the same space under it as over it */
+table.fixt tr.grp div.bgtx>.fxp:last-child{margin-bottom:0}
+/* Queue: a row with one button (Unblock…) sits as low as the rows with three, level with its text */
+@media (min-width:761px){table:has(>colgroup.qcols) td.act.fx .acts:not(:has(>span.rmenu)){margin-top:0}}
+/* library chips with and without a count: the names on one line */
+div.chips[role=navigation]>a.chip{display:inline-flex;align-items:center}
+/* a finding card's Explain both starts where the card's other lines start */
+p.fexpl>a.fexp:first-child{margin-left:0}
+/* a table row's button is level with the row's first line: a button is 8 to 12 px higher than a line of text, so its
+   cell starts that much closer to the row's line (checked by layout_check's level rule) */
+@media (min-width:761px){table:not(.lgrid) td:is(:has(>.v>:is(.acts,.ovb,.stacts)>:is(form,button,a.btn,.gsee,.rmenu):first-child),
+:has(>.acts>:is(form,button,a.btn,.gsee,.rmenu):first-child),
+:last-child:has(>.v>:is(form.inline,a.btn):first-child),:last-child:has(>:is(form.inline,a.btn):first-child)){padding-block:3px}
+table.fixt td.act.fx .acts>.rmenu{margin-block:-6px}table.uneeds div.uacts{margin-top:2px}
+/* Changes, your own formats: Keep and Stop on one line; (recommended) hangs under its own button */
+table.fmttab td.act.fx .acts>form{align-self:flex-start}
+/* Undo an apply: every backup's columns in the same places */
+.bkgrp>table{table-layout:fixed;width:100%}.bkgrp th:first-child{width:46%}.bkgrp th:last-child{width:22%}}
+@media (min-width:761px) and (max-width:1200px){table.hogs td.act button{height:auto;min-height:28px;padding-block:3px}table.hogs td.act .ovb{margin-top:-3px}}
+/* Titles in a grab loop: Interactive Search keeps its words whole and inside it */
+@media (min-width:761px) and (max-width:1279px){#q-grab-loops td.act.fx button{height:auto;min-height:28px;padding-block:4px;
+flex-direction:column;align-items:flex-start;white-space:nowrap;overflow-wrap:normal}#q-grab-loops td.act.fx{overflow-wrap:normal}
+table:has(>colgroup.qcols) td.act.fx{padding-bottom:8px}}
+@media (min-width:761px){#q-grab-loops td.act.fx .acts>.mut:first-child{padding-top:5px}}
+/* Ladder: a rank with no handle or tick box is level with its score */
+.lgrip{vertical-align:middle}
+form.lgroup:not(.inline):not(.filters)>label.nw:has(>input:first-child[type=checkbox]){align-items:center}
+form.lgroup:not(.inline):not(.filters)>label.nw:has(>input:first-child[type=checkbox])>input{grid-row:1;margin-block:0}
+@container lmain (max-width:720px){table.lgrid tr[data-score]>:is(td.lname,td.lsc){align-self:center}
+table.lgrid td.lname>.lgrip:empty{min-height:0}}
+/* Recommended setup: the note beside a row's tick box is level with it; the intro keeps a block's space */
+table.rect td>label.tick,table.rect td>label.tick+.warn{vertical-align:middle}
+#recf+section{margin-top:14px}
+/* Status, Latest imports on a small window: the title gets the room, the ranks end where the score ends */
+@media (min-width:761px) and (max-width:1000px){#recent table.cards td:first-child{min-width:130px}
+#recent table.cards td.num{white-space:normal}#recent table.cards td.num>.v>.ok{white-space:nowrap}#recent table.cards td.num .tmove{justify-content:flex-end}
+section.hist table.cards td:nth-child(4){width:185px}}
+@media (max-width:760px){
+/* Status on a phone: the next step's button and Read the plan start at the card's text edge */
+section.needs.hero p.nextstep>b+a{margin-left:0}
+ol.todo li>span.tda>a.btn:first-child:not(.pri,.del,.amber,.danger,.ib,.q){margin-left:-5px}
+/* a note that wrapped under its button starts at the button's edge */
+.content :not(.ctl,.acts,.wnav,.btnrow)>:is(button,a.btn,form.inline)+span.mut{margin-left:0}
+/* a fold's "checked … Check again" line starts under its heading's words */
+section>details>summary>.fxsum{padding-left:17px}
+/* Last night on a phone: each kind keeps its count beside its name */
+table.cfgbk td,table.rmlib td{vertical-align:middle}
+div.qf.kinds{grid-template-columns:repeat(3,auto)}div.qf.kinds>a{flex-wrap:nowrap}
+/* a rank whose groups are under its name: the score is level with the name */
+table.lgrid tr[data-score]:has(>td.lname>button.lgrip~details)>:is(td.lname,td.lsc){align-self:start}
+/* Ladder on a phone: the rank list ends inside its card, and Move has room around its word */
+.lmove form.frow .ctl{min-width:0;max-width:100%}label.lmto{width:100%;min-width:0}.lmove form.frow .ctl label.lmto>select[name=tier]{min-width:0;max-width:100%}
+table.lgrid td.lact form.lplace>button.small{padding-inline:9px;flex:none}}

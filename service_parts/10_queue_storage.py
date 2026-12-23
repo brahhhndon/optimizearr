@@ -94,7 +94,8 @@ def _strike_time(ts, now=None):
     if not d:
         return "<td class=mut>-</td>"
     nd = local_dt(now if now is not None else time.time())
-    return f"<td>{when_rel_html(d.isoformat(timespec='seconds'), nd)}</td>"
+    day, dot, ago = when_rel_html(d.isoformat(timespec='seconds'), nd).partition(" · ")
+    return f"<td class=stt><span class=nw>{day}{dot.rstrip()}</span>{f' <span class=nw>{ago}</span>' if ago else ''}</td>"
 
 
 def render_strike_recent(rep, hold, filtered=False):
@@ -145,7 +146,7 @@ def render_queue_strikes(rep, hold, libs=None):
         qhref = page_url("/queue", q=str(r.get("title") or "")[:100] or None)
         (done if queue_gone(r) else trs).append(f"<tr><td>{title_link(r.get('title'), r.get('instance'), queue_item(r), libs)}"
                    f" <a class=small href='{_e(qhref)}'>On Queue →</a><br><span class=mut>{_e(r.get('instance'))} · "
-                   f"{_e(str(r.get('release') or '')[:200])}</span>"
+                   f"{wrap_name(str(r.get('release') or '')[:200])}</span>"
                    + strike_restart_html(r)
                    + (f"<details class=slog><summary>{plural(len(log), 'check')} that found it stuck</summary><ul>{times}</ul></details>"
                       if times else "") +
@@ -1894,10 +1895,12 @@ def loop_again_words(pick):
     a = (pick if isinstance(pick, dict) else {}).get("again")
     if not isinstance(a, dict):
         return ""
-    names = [f"{nm} ({signed_score(s)})" for nm, s in a.get("own") or [] if _is_int(s) and s < 0]
+    own = [(nm, s) for nm, s in a.get("own") or [] if _is_int(s) and s < 0]
+    names = [f"\u201c{nm}\u201d takes {-s:,}" for nm, s in own]        # LOOK-9: quoted, no brackets in brackets
+    names = " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 2 else names)
     ext = a.get("ext") or ""
     return (f"The same release came back because its {ext + ' ' if ext else ''}file scores {a['grab'] - a['now']:,} less "
-            "than its name" + (f" (your own format{'s' if len(names) > 1 else ''} {', '.join(names)})" if names else "")
+            "than its name" + (f": your own format{'s' if len(own) > 1 else ''} {names} off" if own else "")
             + ". Radarr/Sonarr sees the name as an upgrade each time. Skip it in the upgrade search"
             + (", or pick an .mkv yourself." if ext and ext != ".mkv" else ", or pick another release yourself."))
 
@@ -1932,7 +1935,9 @@ def grab_loop_of(rep, n, app, item, key=None):
         k = str(x.get("key") or "").split(":")
         eps = re.findall(r"\d+", k[1]) if len(k) > 1 else []
         if k[0] == str(_int(item)) and (app != "sonarr" or key is None or str(key) in eps):
-            return {"grabs": _int(x.get("grabs")), "hint": str(x.get("hint") or "")[:300]}
+            sets = rep.get("settings") if isinstance(rep.get("settings"), dict) else {}
+            return {"grabs": _int(x.get("grabs")), "hint": str(x.get("hint") or "")[:300],
+                    "days": _int(sets.get("grab_loop_days")) or arrtool.QUEUE_CLEAN_DEFAULTS["grab_loop_days"]}
     return None
 
 
@@ -1940,7 +1945,7 @@ def grab_loop_html(g):
     """a title's grab loop in one line, with its way to Queue's list"""
     if not isinstance(g, dict):
         return ""
-    return (f"<b class=warn>{count_words(g['grabs'], 'grab')} in the last days, none imported.</b> "
+    return (f"<b class=warn>{count_words(g['grabs'], 'grab')} in the last {plural(_int(g.get('days')) or arrtool.QUEUE_CLEAN_DEFAULTS['grab_loop_days'], 'day')}, none imported.</b> "
             + (f"{_e(g['hint'])} " if g.get("hint") else "") + "Another search would likely end the same way: see "
             "<a href='/queue#q-grab-loops'>Titles in a grab loop</a>.")
 
@@ -3064,7 +3069,7 @@ def guide_view(src, r, verdicts, moves=None, dict_live=(), now=None, placed=()):
             return out
         if kind == "new_lq" and arrtool.lq_title_blocks(now, g):
             out["note"] = True
-            out["words"].insert(0, "Nothing to do: your LQ (Release Title) format blocks its releases already.")
+            out["words"].insert(0, "Your LQ (Release Title) format blocks its releases already.")
             return out
     mine = "low" if any(x in ("lq_groups", "lq_soft") for x in ours) else "ranked" if ours else ""
     other = "dict" if src == "trash" else "trash"
@@ -3084,7 +3089,7 @@ def guide_view(src, r, verdicts, moves=None, dict_live=(), now=None, placed=()):
         x = re.search(r"yours T([123])\Z", str(r.get("note") or ""))
         if ov[0] == "ranked" and x and ov[1] == f"t{x.group(1)}":
             out["note"] = True
-            out["words"].append(f"{name} has it in Tier {x.group(1)}, as you do: 2 of 3 agree with you. Nothing to do.")
+            out["words"].append(f"{name} has it in Tier {x.group(1)}, as you do.")
         elif ov == ("ranked", tier):
             out["both"], out["tier"] = True, tier
             out["words"].append(f"{name} has it in that tier too: both guides differ from you.")
@@ -3093,8 +3098,7 @@ def guide_view(src, r, verdicts, moves=None, dict_live=(), now=None, placed=()):
             out["words"].append(f"The guides disagree: {name} {guide_side_words(ov)}. Keep yours unless you know better.")
     elif ov[0] == mine:
         out["note"] = True
-        out["words"].append(f"{name} {'lists it as low quality' if mine == 'low' else 'ranks it'} too: 2 of 3 agree "
-                            "with you. Nothing to do.")
+        out["words"].append(f"{name} {'lists it as low quality' if mine == 'low' else 'ranks it'} too, as you do.")
     elif ov[0] == said:
         out["both"] = True
         out["tier"] = "lq" if said == "low" else tier or ov[1] or ("none" if mine == "low" else None)
@@ -3126,14 +3130,21 @@ def guide_order(rows, views):
     return sorted(rows, key=lambda r: (views[id(r)]["note"] or bool(views[id(r)]["staged"]), not views[id(r)]["both"]))
 
 
-GUIDE_STAGED_FIX = "Staged on Changes: it waits for a plan and Apply there."
+GUIDE_STAGED_FIX = "Staged: it waits on Changes until you Apply."
 GUIDE_NOTE_FIX = "Nothing to do. This is a note, not counted. Hide it if you don't want it listed."
 
 
+GUIDE_YOU_WORDS = ((", but your tiers rank it", ", but you rank it"), (", but yours: ", ", but you list it as "))
+
+
 def guide_mark(it, view):
-    """a TRaSH or Dictionarry To fix row: guide_view's sentences, and what isn't counted (staged, a note)"""
-    if view["words"]:
-        it["detail"] = " ".join([str(it.get("detail") or "").rstrip(".") + "."] + view["words"])
+    """a TRaSH or Dictionarry To fix row: guide_view's sentences, and what isn't counted (staged, a note). LOOK-3: one
+    fact a line ("; ": semi_lines): what the guide and you say, the other guide, then your files"""
+    fact = ", but ".join(split_top_semis(str(it.get("detail") or "").rstrip(".")))
+    for a, b in GUIDE_YOU_WORDS:
+        fact = fact.replace(a, b)
+    words = sorted(view["words"], key=lambda w: w.startswith("You have "))
+    it["detail"] = "; ".join([fact] + [w.rstrip(".") for w in words])
     if view["staged"]:
         it["staged"] = staged_rank_words(view["staged"])
     elif view["note"]:
@@ -3179,7 +3190,7 @@ def render_dict(rep, note="", err="", view=None):
             if re.match(r"^[A-Za-z0-9._+-]{1,40}\Z", r["group"]):
                 wi = page_url("/what-if", group=r["group"], tier=st["fields"]["tier"]) if st else \
                     page_url("/what-if", group=r["group"])
-                btn += f" <a class=small href='{_e(wi)}'>Open What if →</a>"
+                btn += f" <a class='small nw' href='{_e(wi)}'>Open What if →</a>"
             ours = rank_in_effect(r.get("ours"))
             out.append(f"<tr><td>{'<b>new</b> ' if r.get('new') else ''}{_e(r['group'])}</td>"
                        f"<td>{_e(r.get('note') or '')}" +
@@ -3196,8 +3207,8 @@ def render_dict(rep, note="", err="", view=None):
 
 # what to do about a TRaSH difference that has no Stage button ({w}: its What if address)
 TRASH_KIND_NEXT = {
-    "conflict": "<a href='{w}'>Open What if →</a>",
-    "lq_vs_ranked": "<a href='{w}'>Open What if →</a> <span class=mut>see what its files score</span>",
+    "conflict": "<a class=nw href='{w}'>Open What if →</a>",
+    "lq_vs_ranked": "<a class=nw href='{w}'>Open What if →</a> <span class=mut>see what its files score</span>",
     "hdr_list": "<a href='/tiers'>Review on Ranks →</a>",
     "regex_changed": "<span class=mut>reaches you with the next release of this tool. Nothing to do.</span>",
     "spec_added": "<span class=mut>reaches you with the next release of this tool. Nothing to do.</span>",

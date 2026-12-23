@@ -653,7 +653,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertIn("Requests not in your media server yet (1 to do, 1 note)", area("requests"))
         # 1.0.8 (A14): a season's 5 episodes are one group row (7 rows before)
         t = area("size")
-        self.assertIn("Encodes far smaller than usual (3)", t)
+        self.assertIn("Files far smaller than usual (3)", t)
         self.assertIn("S02 · 5 episodes", t)
         # 169 Keep ideas in two libraries with no Keep: one line each (1.0.4, 4.11)
         self.assertIn("Often-watched titles to protect (0 to do, 2 notes)", area("keep"))

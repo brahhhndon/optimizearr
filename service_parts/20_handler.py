@@ -3095,7 +3095,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
 
     def _replabel_post(self):
-        """To fix → Audio language / Encodes far smaller → Let the upgrade search replace… (one row, or the section's
+        """To fix → Audio language / Files far smaller than usual → Let the upgrade search replace… (one row, or the section's
         ticked rows): logged
         in, same origin, a page password set. Without confirmed=1: the confirm page from relabel-replace's dry run; with
         it: relabel-replace --apply --understood. Both run behind the Working… page."""
@@ -3109,7 +3109,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # a group row's one button (or its tick) names the group: its members' ids, from the service's own list
         ids = svc.fix_group_members([v for k, v in got if k == "id"][:BULK_HIDE_MAX])
         shown = [v for k, v in got if k == "file"]
-        # back to the tab the rows came from (Encodes far smaller, or Audio language)
+        # back to the tab the rows came from (Files far smaller than usual, or Audio language)
         back = "/fix?area=size" if ids and all(str(i).startswith("size:") for i in ids) else "/fix?area=language"
         try:
             svc.replabel_argv(ids)

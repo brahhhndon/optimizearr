@@ -80,6 +80,13 @@ The rules (each finding names the page, the width, a CSS selector path to the el
              short and long, two and three buttons, with and without a tick box). A footer stuck to the window must
              show every button whole, clear of the phone's bottom bar, and take at most CONFIRM_MAX_SHARE of the
              window; scrolled to the end, every button is whole and clear (1.1.2 hid Cancel under the bar).
+  level      A table row whose button isn't level with the row's name: the middle of the first button in a cell that
+             starts with one, against the middle of the first line of text in the row's first cell that has text, more
+             than LEVEL_TOL px apart (1.1.3: Restore… sat 6 px under its library's name). Only real table rows, and
+             only cells whose text starts at the top, or holds one line: a middle-aligned button beside three lines of
+             text is level with the row, not with a line. Looked at 768 px too, with button. More than LEVEL_MAX px is a button on a line of its own.
+  button     A button (button or a.btn) whose words run past its own top or bottom edge by more than BUTTON_TOL px: a
+             label wrapped in a button with one line's height (1.1.3: Interactive Search in a narrow column).
   http       A page that answers 500 or more, or fails to load. (4xx answers are listed in the log, not failed:
              the demo links a few titles that are deliberately not found.)
   console    The page script's errors: console.error or console.assert, an uncaught exception or rejected promise,
@@ -152,6 +159,9 @@ WALL_MAX_LINES = 3           # rendered lines it may wrap to (counted at desktop
 WALL_PHONE_W = 768           # below this viewport width only the characters count: every sentence wraps on a phone
 MIDWORD_MIN_TOKEN = 16       # characters with no space that make a token name-like (a release or file name)
 TALL_MAX_LINES = 3           # lines one text block in a table cell may wrap to at desktop widths
+LEVEL_TOL = 3                # px between the middle of a row's button and the middle of its name's first line
+LEVEL_MAX = 14               # px: past this the button is on a line of its own, not beside the name
+BUTTON_TOL = 1               # px a button's words may pass its top or bottom edge (rounding)
 CONFIRM_MAX_SHARE = 0.25     # of the window's height a confirm's stuck footer may cover
 TALL_MIN_VW = 1000           # the tall rule runs at this viewport width and up (1280 and 1400/1440, not a phone)
 SCROLL_MIN_PX = 8            # px a table may pass the box that scrolls it sideways at desktop widths (rounding, a border)
@@ -626,7 +636,7 @@ MEASURE_JS_SRC = r"""
                           'inline-flex', 'inline-grid']);
   const out = {vw: VW, sw: D.scrollWidth, title: document.title, squeezed: [], cells: [], overflow: [],
                clipped: [], spill: [], inter: [], links: [], sticky: [], bars: [], cut: [], walls: [],
-               midword: [], pills: [], tall: [], scroll: []};
+               midword: [], pills: [], tall: [], scroll: [], level: [], buttons: []};
   const all = document.body ? document.body.querySelectorAll('*') : [];
   const offenders = new Set();
   for (const el of all) {
@@ -862,6 +872,49 @@ MEASURE_JS_SRC = r"""
         out.tall.push({sel: sel(worst.el), cell: sel(td), lines: worst.lines, w: worst.w,
                        cw: Math.round(r.width), text: words(worst.el).slice(0, 80)});
     }
+  }
+  // level: a row's button beside the row's name; button: a label taller than its button
+  const firstWord = el => {                     // the first drawn text in el: its parent element and its first line
+    const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+      if (!n.textContent.trim() || !n.parentElement || !shown(n.parentElement) ||
+          n.parentElement.closest('[aria-hidden=true]')) continue;      // a poster's initials are no name
+      rng.selectNodeContents(n);
+      const q = [...rng.getClientRects()].find(q => q.width > 0.5 && q.height > 0.5);
+      if (q) return {el: n.parentElement, mid: (q.top + q.bottom) / 2};
+    }
+    return null;
+  };
+  for (const tr of document.querySelectorAll('tr')) {
+    if (cs(tr).display !== 'table-row' || !shown(tr)) continue;
+    const fixed = td => {
+      if (cs(td).verticalAlign === 'top') return true;
+      rng.selectNodeContents(td); return lineCount(rng.getClientRects()) <= 1; };
+    let name = null;
+    for (const td of tr.children) {
+      if (td.tagName !== 'TD' || td.rowSpan > 1 || !fixed(td)) continue;
+      const w = firstWord(td);
+      if (!w) continue;
+      const b = w.el.closest('button,a.btn');
+      if (!b) { name = name || w; continue; }
+      if (!name) continue;
+      const q = b.getBoundingClientRect();
+      out.level.push({sel: sel(b), off: Math.round(((q.top + q.bottom) / 2 - name.mid) * 10) / 10,
+                      text: words(b).slice(0, 40), name: words(name.el).slice(0, 40)});
+    }
+  }
+  for (const b of document.querySelectorAll('button,a.btn')) {
+    if (!shown(b) || !words(b)) continue;
+    const q = b.getBoundingClientRect();
+    let past = 0;
+    const tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+      if (!n.textContent.trim() || !shown(n.parentElement)) continue;
+      rng.selectNodeContents(n);
+      for (const t of rng.getClientRects()) if (t.width > 0.5) past = Math.max(past, q.top - t.top, t.bottom - q.bottom);
+    }
+    if (past > 0) out.buttons.push({sel: sel(b), past: Math.round(past * 10) / 10, h: Math.round(q.height),
+                                    text: words(b).slice(0, 60)});
   }
   // table rows where some cell wraps a lot: every cell's width, lines and characters
   for (const tr of document.querySelectorAll('tr')) {
@@ -1315,8 +1368,24 @@ def rule_scroll(m):
     return _outermost(out)
 
 
+def rule_level(m):
+    out = []
+    for c in m.get("level", []):
+        if LEVEL_TOL < abs(c["off"]) <= LEVEL_MAX:
+            out.append(dict(rule="level", sel=c["sel"],
+                            detail=f"{c['text']!r} sits {abs(c['off'])}px {'above' if c['off'] < 0 else 'below'} its "
+                                   f"row's name {c['name']!r}"))
+    return out
+
+
+def rule_button(m):
+    return [dict(rule="button", sel=b["sel"],
+                 detail=f"its words run {b['past']}px past the edge of a {b['h']}px high button: {b['text']!r}")
+            for b in m.get("buttons", []) if b["past"] > BUTTON_TOL]
+
+
 RULES = (rule_squeezed, rule_overflow, rule_overlap, rule_clipped, rule_spill, rule_sticky, rule_bar, rule_cut,
-         rule_wall, rule_midword, rule_pill, rule_tall, rule_scroll)
+         rule_wall, rule_midword, rule_pill, rule_tall, rule_scroll, rule_level, rule_button)
 
 
 def check(m, overlap=True):
@@ -1430,7 +1499,8 @@ def measure(chrome, url, width, log, script_on=True):
 
 def hidden_rows(chrome, width):
     """rule_hidden_rows on the page that is open, at a phone width and at HIDDEN_WIDTHS beside it (the widths the card
-    rules change a row's display at); the viewport goes back to width"""
+    rules change a row's display at), and there rule_level and rule_button too (the narrow columns between a phone and
+    a desktop are where a button's words wrap); the viewport goes back to width"""
     if width >= 768:
         return []
     found = []
@@ -1439,6 +1509,9 @@ def hidden_rows(chrome, width):
             if w != width:
                 chrome.viewport(w)
             found += [dict(f, width=w) for f in rule_hidden_rows(chrome.evaluate(HIDDEN_JS), w)]
+            if w != width:
+                m = json.loads(chrome.evaluate(MEASURE_JS + "(false)"))
+                found += [dict(f, width=w) for f in rule_level(m) + rule_button(m)]
     finally:
         chrome.viewport(width)
     return found
