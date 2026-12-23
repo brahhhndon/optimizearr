@@ -750,11 +750,7 @@ class Journal:
         new = not os.path.exists(self.path)
         line = json.dumps(dict({"at": now().isoformat(), "instance": inst, "method": method, "path": path,
                                 "body": body, "old": old}, **extra), default=str) + "\n"
-        with open(self.path, "a") as f:
-            f.write(line)
-            f.flush()
-            os.fsync(f.fileno())
-            off = f.tell() - len(line.encode("utf-8"))
+        off = append_line(self.path, line)
         if new:                                 # a new file's name is in its folder only once the folder is synced
             fsync_dir(os.path.dirname(self.path))
         # 1.1.0 dual write: the same row in the state database, committed before this returns (so an "attempt" row
@@ -840,6 +836,22 @@ def journaled_write(cli, journal, n, method, path, body, slim=None, old=None, **
         cli.journal = keep
     journal.write(n, method, path, slim, old, phase="ok", **extra)
     return out
+
+
+def append_line(path, text):
+    """add one JSONL row (text, with its line end) to a file and flush it to the disk -> the byte offset it starts at.
+    A last line with no line end (a full disk cut that write short) gets one first, so this row stays its own line and
+    can be read"""
+    data = text.encode("utf-8")
+    with open(path, "ab+") as f:
+        if f.seek(0, os.SEEK_END):
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                f.write(b"\n")
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+        return f.tell() - len(data)
 
 
 def fsync_dir(d):

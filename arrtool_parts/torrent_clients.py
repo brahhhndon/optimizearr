@@ -2397,7 +2397,7 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
             L["said"].append(m)
     out = {}
     for k, L in loops.items():
-        if L["grabs"] - L["imported"] < max(1, min_count):
+        if L["failed"] < max(1, min_count):   # one still in the queue is no failed grab: it may yet import
             continue
         if L["_last_fail"] and L["_items"] and all(got.get(i, "") > L["_last_fail"] for i in L["_items"]):
             continue                          # imported since its last failed grab: over

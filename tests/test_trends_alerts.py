@@ -54,6 +54,10 @@ class ServicePages(C.ServiceBase):
         s = svc.summary()
         self.assertTrue(s["ok"])
         self.assertEqual(s["x265_pct"], 70.0)
+        # docs/dashboards.md's table names every field, and no other
+        with open(os.path.join(os.path.dirname(HERE), "docs", "dashboards.md"), encoding="utf-8") as fh:
+            table = fh.read().split("## What `/api/summary` returns")[1].split("\n## ")[0]
+        self.assertEqual({x.split("`")[1] for x in table.splitlines() if x.startswith("| `")}, set(s))
         self.assertEqual(s["misscored"], 12)
         self.assertEqual({x["name"] for x in s["libraries"]}, {"radarr", "sonarr"})
         self.assertTrue(all(x["days_left"] for x in s["libraries"]))

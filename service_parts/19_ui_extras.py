@@ -2290,7 +2290,7 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
     return page("Wanted", "".join(out), current="/wanted", tools=wanted_check_again(fresh))
 
 
-PORT_FILE = "/tmp/optimizearr.port"
+PORT_FILE = "/tmp/optimizearr.port"        # ADDRESS:PORT the page answers on inside the container
 # characters that start a new line or are invisible controls: kept out of values that reach a log line
 _LINE_BREAKS = {"\x7f", "\x85", "\u2028", "\u2029"}
 

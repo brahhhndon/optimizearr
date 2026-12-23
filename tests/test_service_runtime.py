@@ -410,6 +410,36 @@ class QueueAndRestart(C.ServiceBase):
             self.assertTrue(svc.send_digest(self.clock()))
         self.assertEqual(sent[0][1].count("\n"), 0, sent)
 
+    def run_lines(self, svc, name, rc, *lines):
+        svc.runner.run = lambda n, args, log, should_abort=None: (rc, list(lines))
+        svc.run_job(name)
+
+    def test_one_run_with_no_answer_is_only_said_when_the_next_fails_too(self):
+        svc = self.start({"plex-addedat": {"enabled": True, "every_hours": 1}, "fleet": {"enabled": True, "every_hours": 6}})
+        down = "PLEX ADDEDAT: stopped, nothing changed: Plex /library/sections: [Errno 111] Connection refused"
+        with mock.patch.object(svc, "config_unedited", lambda: False):
+            self.run_lines(svc, "plex-addedat", 1, down)
+            self.assertEqual((self.sent, svc.jobs["plex-addedat"]["fails"]), ([], 1))
+            self.clock.advance(hours=1)
+            self.run_lines(svc, "plex-addedat", 1, down)
+            self.assertIn("job failed: plex-addedat", svc.problems)
+            self.run_lines(svc, "plex-addedat", 0, "PLEX ADDEDAT: nothing to do")
+            self.sent.clear()
+            self.run_lines(svc, "plex-addedat", 1, "PLEX ADDEDAT: stopped: Plex: HTTP 401")      # an answer: said at once
+            self.run_lines(svc, "fleet", 1, "could not start: Connection refused")               # next run hours away
+            self.assertEqual(len(self.sent), 2)
+
+    def test_drift_that_could_not_read_a_library_is_no_edit(self):
+        svc = self.start({"drift": {"enabled": True, "every_hours": 6}})
+        with mock.patch.object(svc, "config_unedited", lambda: False):
+            keys = lambda: {d["key"] for d in svc.digest}                                       # noqa: E731
+            self.run_lines(svc, "drift", 1, "  by library: radarr clean, sonarr not reachable", "DRIFT:",
+                           "  sonarr: configured but not reachable")
+            self.assertEqual(keys(), {"drift not checked"})
+            self.run_lines(svc, "drift", 1, "  by library: radarr found edits, sonarr not reachable", "DRIFT:",
+                           "  sonarr: configured but not reachable")                             # cut short: edits below
+            self.assertIn("drift found", keys())
+
 
 if __name__ == "__main__":
     unittest.main()

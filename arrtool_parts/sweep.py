@@ -3082,8 +3082,7 @@ def log_sweep(model, row):
     """one line per search, and per change of guard while waiting, in state/sweep-history.jsonl"""
     row = dict(row, at=utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"))   # UTC, like the arrs' history
     try:
-        with open(state_path(model, "sweep-history.jsonl"), "a") as fh:
-            fh.write(json.dumps(row) + "\n")
+        append_line(state_path(model, "sweep-history.jsonl"), json.dumps(row) + "\n")
     except OSError as e:
         print(f"  sweep history not written: {e}", flush=True)
 

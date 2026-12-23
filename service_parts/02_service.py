@@ -1092,7 +1092,7 @@ class Service:
                         self.alert_said.get(key) != msg[:400]:
                     self.alert_said[key] = msg[:400]
                     self.log("service").write(f"{now:%m-%d %H:%M} for the digest: {key}: {msg}\n")
-                    self._to_digest(now, key, msg, news, add=key != "drift found")    # drift: how it stands now
+                    self._to_digest(now, key, msg, news, add=not key.startswith("drift "))  # drift: how it stands now
                     self.save()
                 return False
             self.alert_said[key] = msg[:400]
@@ -1717,6 +1717,9 @@ class Service:
                     self.alert("verify failed", f"Config check failed: {verify_reason(lines, summ)}. The upgrade "
                                                 "search waits until it passes.")
             self.verify_quiet_once = False          # one check only: the next one alerts as always
+        elif name == "drift" and rc == 1 and only_unreachable(summ) and \
+                not {"edits", "key"} & set((job.get("libraries") or {}).values()):
+            self.alert("drift not checked", summ)       # a library didn't answer: nobody edited anything
         elif name == "drift" and rc == 1 and summ.startswith("DRIFT:"):
             self.alert("drift found", summ or "live differs from the desired state")
         elif name == "drift" and rc == 1 and setup_waiting(summ):
@@ -1779,7 +1782,11 @@ class Service:
             self.jobs[name] = dict(self.jobs[name], fails=fails + 1 if failed else 0,
                                    runs=(runs_before + [run])[-JOB_RUNS_KEPT:],
                                    night=night_add(night_before, run, runs_before))
-        if failed and not self.config_unedited():        # a fresh install's jobs fail until the config is edited
+        if failed and not (fails or timed_out) and NO_ANSWER_RX.search(summ) and (job_every_hours(self.job_spec(name)) or 24) <= 1:
+            # an app that didn't answer once is mostly a restart, and the next run is within the hour: said if that one
+            # fails too (as high)
+            self.log("service").write(f"{end:%m-%d %H:%M} {name} got no answer: {summ} (said if the next run fails too)\n")
+        elif failed and not self.config_unedited():        # a fresh install's jobs fail until the config is edited
             self.alert(f"job failed: {name}", f"{summ or 'it gave no reason'} (exit code {rc})")
         if not failed:
             # a run stopped for a missing setting didn't run "without an error": it is said as what it is now
@@ -1929,6 +1936,7 @@ class Service:
             if not hasattr(self, "config_refused"):     # the first tick checks the config the service started on
                 self.check_live_config()
             self._settle_problems()
+            self._side("saved keys", self._note_store, now)
             self._side("pending_promoted", self.pending_promoted, now)
             self._sweep_poll(now)
             self._side("digest", self._maybe_digest, now)
@@ -3496,6 +3504,28 @@ class Service:
             except OSError:
                 pass
             raise
+
+    def store_problem(self):
+        """why secrets.json can't be read, in words with no path (the login page shows them), or "". The page is locked
+        meanwhile: no password can be checked, so the right one must not be called wrong"""
+        try:
+            self._store()
+            return ""
+        except ValueError:
+            pass
+        return ("it isn't valid JSON (after an edit by hand, often a comma too many or too few)" if os.access(self.secrets_path, os.R_OK) else
+                "the container may not read it: its owner must be the container's user (PUID and PGID)")
+
+    def _note_store(self, now):
+        """a damaged or unreadable secrets.json, said once in service.log and the container's log while it lasts"""
+        why = self.store_problem()
+        if why and not getattr(self, "_store_said", ""):
+            line = f"{now:%m-%d %H:%M} secrets.json can't be read: {why}. The page stays locked and no saved key is used"
+            self.log("service").write(line + "\n")
+            print(line, file=sys.stderr, flush=True)
+        elif not why and getattr(self, "_store_said", ""):
+            self.log("service").write(f"{now:%m-%d %H:%M} secrets.json can be read again\n")
+        self._store_said = why
 
     def password_set(self):
         """True also when secrets.json can't be read: fail closed (locked), never "no login" """

@@ -37,7 +37,7 @@ VOLUME /config
 EXPOSE 8484 8191
 
 HEALTHCHECK --interval=60s --timeout=15s --start-period=30s --retries=3 \
-  CMD python3 -c "import urllib.request; p = open('/tmp/optimizearr.port').read().strip(); urllib.request.urlopen('http://127.0.0.1:' + p + '/healthz?live=1', timeout=10)" || exit 1
+  CMD python3 -c "import urllib.request; import os; f = '/tmp/optimizearr.port'; a = open(f).read().strip() if os.path.exists(f) else '127.0.0.1:8484'; urllib.request.urlopen('http://' + a + '/healthz?live=1', timeout=10)" || exit 1
 
 # docker stop: the service writes sweep.stop and waits up to 60 s for the batch to end. Give it that long
 # (docker run --stop-timeout 70 / compose stop_grace_period: 70s); the default 10 s would cut it short.

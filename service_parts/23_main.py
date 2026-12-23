@@ -83,7 +83,8 @@ def main(argv=None):
         print(f"Cloudflare cache on port {cf.server_address[1]} -> {cf.service.cfg.solver_url}", flush=True)
     try:                                   # for the image's HEALTHCHECK, which must not assume 8484
         with open(PORT_FILE, "w") as fh:
-            fh.write(str(port))
+            bind = str(svc.svc.get("bind") or "0.0.0.0")
+            fh.write(f"{'127.0.0.1' if bind == '0.0.0.0' else bind}:{port}")
     except OSError:
         pass
     # the handlers only set a flag: one that took a lock (the log's, the state-write lock) could deadlock against

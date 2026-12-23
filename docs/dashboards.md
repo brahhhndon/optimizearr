@@ -51,6 +51,7 @@ One flat JSON object. A number is `null` until the job that feeds it has run onc
 | `open_problems` | list of text | high alerts not resolved yet, by their alert key (`verify failed`, `fleet problems`): a stable id for automations |
 | `open_problems_text` | list of text | the same problems in the page's words (`Config check failed`, `App problems`): for a message a person reads |
 | `to_fix` | number | rows on **To fix** (ignored ones left out) |
+| `to_fix_old` | number | rows of lists made before the last update, left out of `to_fix` until their check runs again |
 | `to_fix_by_area` | object | the same, per area (`problem`, `queue`, `misscored`, `import` …); an area with nothing in it may be missing |
 | `failing_jobs` | list of text | jobs whose last run failed, by job id (`fleet`, `plex-check`): a stable id |
 | `failing_jobs_text` | list of text | the same jobs by the names the page uses (`Apps check`, `Plex check`) |

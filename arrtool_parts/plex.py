@@ -10,6 +10,28 @@ class PlexUnsure(RuntimeError):
     """a write that got no answer: Plex may or may not have applied it"""
 
 
+class PlexNoAnswer(RuntimeError):
+    """a read Plex didn't answer: it is off, or restarting (which it also says with a 502, 503 or 504)"""
+
+
+PLEX_FIRST_WAITS = (10, 20)     # seconds between tries of a job's first read of Plex: a restart is over by then
+
+
+def plex_answers(pc, sleep=None):
+    """a job's first read of Plex, tried again after PLEX_FIRST_WAITS while nothing answers (a restart or an update);
+    any other error is the next read's to say"""
+    for wait in (*PLEX_FIRST_WAITS, None):
+        try:
+            return pc.get("/library/sections")
+        except PlexNoAnswer as e:
+            if wait is None:
+                return None
+            print(f"  Plex didn't answer ({redact(e)}): trying again in {wait} s", flush=True)
+            (sleep or time.sleep)(wait)
+        except RuntimeError:
+            return None
+
+
 class _PlexRedirect(_NoWriteRedirect):
     """Plex requests carry the token in a header, and urllib copies headers onto a redirect: one to another host is
     refused (as is any redirected write)"""
@@ -53,8 +75,10 @@ class PlexClient:
             with self._open(path, "GET", params) as r:
                 raw = r.read()
         except urllib.error.HTTPError as e:
-            raise RuntimeError(f"Plex {path}: HTTP {e.code}") from None
-        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
+            raise (PlexNoAnswer if e.code in (502, 503, 504) else RuntimeError)(f"Plex {path}: HTTP {e.code}") from None
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+            raise PlexNoAnswer(f"Plex {path}: {redact(e)}") from None
+        except ValueError as e:
             raise RuntimeError(f"Plex {path}: {redact(e)}") from None
         if raw.lstrip()[:1] == b"<":                  # a login page or a proxy (Plex itself answers JSON when asked)
             raise RuntimeError("Plex " + not_json_hint("GET", path, raw))
@@ -789,6 +813,7 @@ def cmd_plex_snapshot(model, args):
     if not conf:
         return 0
     pc = PlexClient(conf)
+    plex_answers(pc)
     try:
         snap, secs = plex_snapshot(pc, conf, read_addedat_snapshot(model))
     except RuntimeError as e:
@@ -1180,6 +1205,7 @@ def cmd_plex_addedat(model, args):
         print(f"  the last good run was {_day(last_ok)}: looking back {days:.1f} day(s)")
     if not args.apply:
         return _plex_addedat_run(model, args, conf, pc, st, now_ts, days)
+    plex_answers(pc)
     with _run_lock(state_path(model, "plex-addedat.lock")) as mine:
         if not mine:
             print("PLEX ADDEDAT: another plex-addedat --apply or --undo is running; nothing changed")

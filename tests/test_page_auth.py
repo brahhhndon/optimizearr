@@ -305,5 +305,108 @@ class FirstPasswordRace(Base):
         self.assertFalse(self.svc.check_password(PW))
 
 
+class SavedLoginUnreadable(Base):
+    """secrets.json damaged by an edit, or owned by someone else: locked, and said as that, never "wrong password" """
+
+    def test_the_right_password_is_never_called_wrong(self):
+        self.start()
+        self.set_password()
+        with open(self.svc.secrets_path) as fh:
+            good = fh.read()
+
+        def broken():
+            with open(self.svc.secrets_path, "w") as fh:
+                fh.write(good[:-1] + ",}")
+        for spoil, word in ((broken, "valid JSON"), (lambda: os.chmod(self.svc.secrets_path, 0), "PUID")):
+            spoil()
+            for code, body, h in (self.req("GET", "/login"), self.req("POST", "/login", self.html(), {"token": PW})):
+                self.assertIn(word, body.decode())
+                self.assertNotIn("Set-Cookie", h)
+                self.assertNotIn("password isn't right", body.decode())
+            self.assertEqual(self.req("GET", "/")[0], 401)                 # still locked
+            code, body, _ = self.req("GET", "/healthz")
+            self.assertEqual(code, 200)
+            self.assertIn("secrets.json", body.decode())
+            for _ in range(2):
+                self.svc._note_store(self.svc.clock())
+            os.chmod(self.svc.secrets_path, 0o600)
+            with open(self.svc.secrets_path, "w") as fh:
+                fh.write(good)
+            self.svc._note_store(self.svc.clock())
+        with open(self.svc.log("service").path) as fh:
+            self.assertEqual(fh.read().count("secrets.json can't be read:"), 2)      # once for each
+        self.assertEqual(self.req("POST", "/login", self.html(), {"token": PW})[0], 303)
+
+
+class OtherSites(Base):
+    """what another web site, a proxy or a browser that left does to a logged-in owner"""
+
+    def test_a_link_on_another_site_gets_one_refresh_that_sends_the_cookie(self):
+        self.start()
+        ck = self.set_password()
+        h = {"Accept": "text/html"}
+        to = self.req("GET", "/fix?area=queue", h)[2]["Location"]
+        code, body, hd = self.req("GET", to, h)                            # the browser held the cookie back
+        self.assertEqual((code, hd["Refresh"]), (200, "0; url=/login?r=1&next=/fix%3Farea%3Dqueue"))
+        again = hd["Refresh"].split("url=")[1]
+        code, _, hd = self.req("GET", again, dict(h, **ck))
+        self.assertEqual((code, hd["Location"]), (303, "/fix?area=queue"))
+        code, body, hd = self.req("GET", again, h)                         # not logged in: the login, no second refresh
+        self.assertEqual(code, 200)
+        self.assertNotIn("Refresh", hd)
+        self.assertIn("name=token", body.decode())
+
+    def test_a_proxys_own_bearer_header_costs_a_logged_in_owner_nothing(self):
+        self.start()
+        ck = self.set_password()
+        with mock.patch.object(self.svc, "viewer_state", lambda: {"token": True}), \
+                mock.patch.object(S.Handler, "_slow_wrong", side_effect=AssertionError("a wrong answer's second")):
+            self.assertEqual(self.req("GET", "/system/about", dict(ck, Authorization="Bearer proxy-a"))[0], 200)
+
+    def test_a_confirm_belongs_to_the_login_not_to_a_proxys_header(self):
+        self.start()
+        ck = self.set_password()
+        who = []
+        real = S.Handler._confirm_session
+        with mock.patch.object(S.Handler, "_role", lambda h: who.append(real(h)) or "admin"):
+            for auth in ("Bearer proxy-a", "Bearer proxy-b"):
+                self.req("GET", "/system/about", dict(ck, Authorization=auth))
+            self.req("GET", "/system/about", {"Cookie": ck["Cookie"][:-3] + "abc", "Authorization": "Bearer x"})
+        self.assertEqual(who[0], who[1])
+        self.assertNotEqual(who[0], who[2])                                # a forged cookie is not that login
+
+    def test_the_address_without_its_port_is_the_source(self):
+        self.start(trusted_proxy=S.trusted_proxy_config({"cidrs": ["127.0.0.0/8"], "header": "Remote-User"}))
+        self.set_password()
+        seen = []
+        real = S.Handler._peer
+        with mock.patch.object(S.Handler, "_peer", lambda h: seen.append(real(h)) or seen[-1]):
+            for fwd in ("10.1.2.3:4567", "10.1.2.3", "9.9.9.9, 10.1.2.3:1", "[2001:db8::1]:55", "2001:db8::1", "a:b"):
+                self.req("POST", "/login", dict(self.html(), **{"X-Forwarded-For": fwd}), {"token": "wrong one!"})
+        self.assertEqual(list(dict.fromkeys(seen)), ["10.1.2.3", "2001:db8::1", "127.0.0.1"])
+
+    def test_a_browser_that_left_is_no_failed_action(self):
+        self.start()
+        ck = self.set_password()
+        import socketserver
+        body = b"job=audit"
+
+        def post():
+            with socket.create_connection(("127.0.0.1", self.port), timeout=10) as s:
+                s.sendall((f"POST /jobs/run HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nOrigin: {self.origin['Origin']}\r\n"
+                           f"Cookie: {ck['Cookie']}\r\nContent-Type: application/x-www-form-urlencoded\r\n"
+                           f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n").encode() + body)
+                while s.recv(4096):
+                    pass
+            with open(self.svc.log("service").path) as fh:
+                return [x for x in fh if " failed: BrokenPipeError" in x]
+        self.svc.log("service").write("start\n")
+        with mock.patch.object(socketserver._SocketWriter, "write", side_effect=BrokenPipeError):
+            self.assertEqual(post(), [])
+        with mock.patch.object(S.Handler, "_post", side_effect=BrokenPipeError):       # a child process's, not the browser's
+            (line,) = post()
+        self.assertRegex(line, r"^\d\d-\d\d \d\d:\d\d action /jobs/run failed")
+
+
 if __name__ == "__main__":
     unittest.main()

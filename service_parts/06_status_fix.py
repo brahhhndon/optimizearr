@@ -15,6 +15,7 @@ ALERT_FIX = {
     "grab loops": ("Grab loops", "/queue", "Queue"),
     "upgrade loops": (LOOPS_NAME, "/upgrades", "Upgrades"),
     "drift found": ("Edits in Radarr or Sonarr", "/fix?area=drift", "To fix"),
+    "drift not checked": ("Radarr or Sonarr not checked for edits", "/apps", "Apps"),
     "fleet problems": ("App problems", "/apps", "Apps"),
     "service error": ("Optimizearr hit an error of its own", "/system/logs?job=service", "Service log"),
     "arr settings changed": ("Settings changed in Radarr/Sonarr", "/fix?area=settings", "To fix"),
@@ -41,6 +42,7 @@ ALERT_NOUN = {"config unreadable": "Config file", "config refused": "Jobs refusi
 ALERT_DO = {
     "verify failed": "Its log says which check failed.",
     "drift found": "Open To fix → Edits in Radarr or Sonarr to put them back, or keep them.",
+    "drift not checked": "It didn't answer. The next check looks again.",
     "fleet problems": "Open Apps.",
     "upgrade loops": "Open Upgrades to see which titles keep coming back.",
     "grab loops": "Open Queue to see which downloads keep coming back.",

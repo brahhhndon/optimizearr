@@ -192,6 +192,35 @@ class Base(unittest.TestCase):
             self.assertEqual(a.writes, [])
 
 
+class Restarting(Base):
+    """Plex is off for its nightly restart when an hourly run starts"""
+
+    def go(self, answers):
+        real, waits = self.plex.handle, []
+        left = list(answers)
+        self.plex.handle = lambda m, path, q, t: (left.pop(0), {}) if left and path == "/library/sections" \
+            else real(m, path, q, t)
+        with mock.patch.object(T.time, "sleep", waits.append):
+            rc, out = self.run_cmd("plex-addedat", apply=True)
+        return rc, waits, out
+
+    def test_the_first_read_is_tried_again_while_nothing_answers(self):
+        rc, waits, out = self.go([503, 503])
+        self.assertEqual((rc, waits), (0, [10, 20]), out)
+
+    def test_an_answer_that_is_a_refusal_is_not_tried_again(self):
+        rc, waits, out = self.go([401, 401])
+        self.assertEqual((rc, waits), (1, []), out)
+
+    def test_it_gives_up_and_says_so(self):
+        self.srv.close()
+        with mock.patch.object(T.time, "sleep") as nap:
+            rc, out = self.run_cmd("plex-addedat", apply=True)
+        self.assertEqual((rc, nap.call_count), (1, 2), out)
+        self.assertRegex(out, S.NO_ANSWER_RX)
+        self.srv = FakePlexServer(self.plex)                                    # for tearDown
+
+
 class Movies(Base):
     def setUp(self):
         super().setUp()

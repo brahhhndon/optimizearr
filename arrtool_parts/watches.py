@@ -2587,10 +2587,7 @@ def history_rollup(model, n, app, cli, files, mis, items):
     d = state_path(model, "history")
     os.makedirs(d, exist_ok=True)
     hpath, text = os.path.join(d, f"{now():%Y-%m}.jsonl"), json.dumps(line) + "\n"
-    with open(hpath, "a") as fh:
-        fh.write(text)
-        fh.flush()
-        off = fh.tell() - len(text.encode("utf-8"))
+    off = append_line(hpath, text)
     statedb.record_line(hpath, off, text)              # 1.1.0 dual write (quiet on a database error)
     months = sorted(f for f in os.listdir(d) if re.match(r"^\d{4}-\d{2}\.jsonl\Z", f))
     for f in months[:-HISTORY_KEEP_MONTHS]:
