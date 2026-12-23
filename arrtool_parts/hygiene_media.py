@@ -190,21 +190,24 @@ def _profile_top_res(p):
 
 
 def uhd_pairs(model):
-    """[(uhd instance, its 1080p sibling)]: each instance with "uhd": true and the same app's instance that is not uhd
+    """[(4K instance, its 1080p sibling)]: each 4K instance (is_4k_conf) and the same app's instance that is not 4K
     (the one marked "primary" when there are several). -> (pairs, notes)"""
     inst = {n: c for n, c in (model.c.get("instances") or {}).items() if isinstance(c, dict) and not n.startswith("_")}
     pairs, notes = [], []
     for n, c in sorted(inst.items()):
-        if not c.get("uhd"):
+        if not is_4k_conf(n, c) or c.get("archived"):
             continue
-        sib = [m for m, d in inst.items() if m != n and d.get("app") == c.get("app") and not d.get("uhd")
+        sib = [m for m, d in inst.items() if m != n and d.get("app") == c.get("app") and not is_4k_conf(m, d)
                and not d.get("archived")]
         if len(sib) > 1:
             sib = [m for m in sib if inst[m].get("primary")] or sib
         if len(sib) == 1:
             pairs.append((n, sib[0]))
         elif sib:
-            notes.append(f"{n}: more than one {c.get('app')} 1080p library and none marked primary: not paired")
+            notes.append(f"{n}: more than one {c.get('app')} 1080p library and none marked primary: not "
+                         "paired. Mark one with \"primary\": true in the config")
+        else:
+            notes.append(f"{n}: no 1080p {c.get('app')} library to compare it with")
     return pairs, notes
 
 
@@ -1971,11 +1974,7 @@ def _ms_addedat_run(model, args, kind, conf, mc, st, now_ts, days):
 def ms_addedat_undo(model, args):
     """restore what a media-addedat journal changed, where the server still holds the value it set; only items in a
     library <kind>.sections lists. Restored items are held until they are upgraded again."""
-    try:
-        with open(args.undo) as fh:
-            rows = [json.loads(x) for x in fh if x.strip()]
-    except (OSError, ValueError) as e:
-        die(f"cannot read the journal {args.undo}: {e}")
+    rows = undo_journal(args.undo)
     kinds = sorted({r.get("instance") for r in rows if isinstance(r, dict) and r.get("instance") in MS_KINDS})
     if not kinds:
         print("MEDIA ADDEDAT UNDO: no Jellyfin or Emby date edit in that journal")

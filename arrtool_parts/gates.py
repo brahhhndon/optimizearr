@@ -762,6 +762,38 @@ class Journal:
         statedb.record_line(self.path, off, line)
 
 
+def undo_journal(path):
+    """the rows of a journal an undo reads (every undo uses this one reader). A last line cut off by a crash or a full
+    disk is left out and said; a damaged line anywhere else stops the undo. A write that was started and has no outcome
+    in the journal is named: it may have been applied"""
+    try:
+        with open(path, errors="replace") as fh:
+            lines = [(i, x) for i, x in enumerate(fh, 1) if x.strip()]
+    except OSError as e:
+        die(f"cannot read the journal {path}: {e}")
+    rows, waiting = [], {}
+    for i, x in lines:
+        try:
+            r = json.loads(x)
+        except ValueError:
+            r = None
+        if not isinstance(r, dict):
+            if i == lines[-1][0] and not x.endswith("\n"):   # every whole row ends in a line break
+                print(f"  the journal's last line (line {i}) is cut off: left out")
+                break
+            die(f"cannot read the journal {path}: line {i} is damaged, so nothing was undone")
+        rows.append(r)
+        k = (r.get("instance"), r.get("method"), r.get("path"))
+        if r.get("phase") == "attempt":
+            waiting[k] = r
+        elif r.get("phase"):
+            waiting.pop(k, None)
+    for n, method, p in list(waiting)[:20]:
+        print(f"  may have been applied: {n} {method} {p} was started and the journal has no outcome for it. Look at "
+              "it in its app")
+    return rows
+
+
 JOURNAL_BODY_MAX = 300         # a request body up to this size (as JSON) is journaled whole; a bigger one as a summary
 
 

@@ -1333,11 +1333,7 @@ def plex_addedat_undo(model, args):
     conf = model.c.get("plex")
     if not conf:
         die('no "plex" block in the config')
-    try:
-        with open(args.undo) as fh:
-            rows = [json.loads(x) for x in fh if x.strip()]
-    except (OSError, ValueError) as e:
-        die(f"cannot read the journal {args.undo}: {e}")
+    rows = undo_journal(args.undo)
     # every edit the run started, whatever its outcome: an "attempt" with nothing after it (the run was killed), an
     # "unknown" (no answer), an "error" from the read-back (the edit may be in). Only an edit Plex refused is left
     # out. Undo then touches only items still holding the value the run set.
