@@ -504,6 +504,38 @@ class ActConfirmed(Act):
         self.assertIn("may be your only copy. Nothing was deleted", str(cm.exception))
         self.assertTrue(b.file)
 
+    def test_a_copy_whose_file_is_not_on_the_disk_is_no_copy(self):
+        d = os.path.join(self.tmp, "media")
+        for x in ("kr", "b"):
+            os.makedirs(os.path.join(d, x))
+        with open(os.path.join(d, "kr", "p.mkv"), "w") as fh:
+            fh.write("x" * 9)
+        self.model.c["storage"] = {"path_map": {"/m": d}}
+        a, b = self.lib("/m/kr/p.mkv", 9), self.lib("/m/b/p2.mkv", 8, fid=70, item=30)
+        with self.assertRaises(T.Abort) as cm:
+            self.run_act(self.two(a, b), do="delete-file", file=7, after="unmonitor")
+        self.assertIn("b lists a copy of it, but that file isn't on the disk", str(cm.exception))
+        self.assertTrue(a.file)
+        with open(os.path.join(d, "b", "p2.mkv"), "w") as fh:
+            fh.write("x" * 8)
+        self.run_act(self.two(a, b), do="delete-file", file=7, after="unmonitor")
+        self.assertIsNone(a.file)
+
+    def test_one_file_is_deleted_at_a_time(self):
+        """two presses at once, one a library, would each still see the other's copy"""
+        a, b = self.lib("/kr/P/p.mkv", 9), self.lib("/b/P/p2.mkv", 8, fid=70, item=30)
+        real = T._run_lock
+        with real(T.state_path(self.model, "delete-file.lock")) as held, \
+                mock.patch.object(T, "_run_lock", lambda p, wait=0: real(p)):
+            self.assertTrue(held)
+            with self.assertRaises(T.Abort) as cm:
+                self.run_act(self.two(a, b), do="delete-file", file=7, after="unmonitor")
+            self.assertIn("nothing was deleted", str(cm.exception))
+            self.assertTrue(a.file)
+            self.run_act(self.two(a, b), do="delete-file", file=7, after="unmonitor", preview=True)     # only a look
+        self.run_act(self.two(a, b), do="delete-file", file=7, after="unmonitor")
+        self.assertIsNone(a.file)
+
     def test_delete_file_refuses_a_file_another_library_lists_too(self):
         for path, size, want in (("/kr/P/p.mkv", 9, "b lists this same file"),
                                  ("/other/P/p.mkv", 9, "can't be told from here")):

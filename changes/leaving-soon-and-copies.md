@@ -1,13 +1,13 @@
 **Deletes**
 
 - **Delete this copy… checks the other copy first.** It reads the other libraries right before the delete and stops when
-  none has a copy any more, when one lists the very same file, or when one can't be read. The confirm names only copies
+  none has a copy on the disk any more, when one lists the very same file, or when one can't be read. The confirm names only copies
   it just read.
 - **Leaving Soon never deletes a folder another library uses.** It asks every other library first, and stops when one has
   files in that folder or can't be read.
 - **A title counts as added when its files came**, not when Radarr or Sonarr first listed it: a movie that waited a year
   for its release is not old the day it downloads.
-- **Watch history is matched by the Plex item too**, so a show Plex names differently counts as watched. While Tautulli's
+- **Watch history is matched by the Plex item too**, so a show Plex names differently isn't called never played. While Tautulli's
   history is younger than a rule, nothing is called never played.
 - **A longer grace period** also counts for titles already in Leaving Soon.
 - **A season delete that stops halfway** stays in the list, so it can be tried again.

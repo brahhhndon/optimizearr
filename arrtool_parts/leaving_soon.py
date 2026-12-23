@@ -540,6 +540,7 @@ def ls_judge(model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, wi
         # the media server's show-level play is replaced by each season's own; Tautulli (whole show) still counts
         p = dict(p, last=None, played=False)
     # last_now: Leaving Soon's delete read the title's plays once more, right before it
+    named = (w or {}).get("named")
     last = max([x for x in ((w or {}).get("last"), p.get("last"), extra.get("last_now")) if x] or [0]) or None
     if not last and p.get("played"):
         # the server says it was played but keeps no date: never "never played", and no age to judge it by
@@ -569,7 +570,7 @@ def ls_judge(model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, wi
         note("properties", True, "rating, genre, label, resolution, codec, playlist and collection rules pass")
     rules = extra.setdefault("_rule", {}) if isinstance(extra, dict) else {}
     if per_season:
-        ok, why, sort = ls_judge_seasons(it, lib, extra, p, last, now_ts, window)
+        ok, why, sort = ls_judge_seasons(it, lib, extra, p, last, now_ts, window, named)
         note("rule (per season)", ok, why)
         return ok, why, sort
     if isinstance(extra.get("_last"), dict):
@@ -582,8 +583,12 @@ def ls_judge(model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, wi
     wm, npd, mn = (lib.get(k) for k in ("watched_more_than_days", "never_played_added_more_than_days", "min_age_days"))
     ts, hit, why = ls_tag_schedule(it, lib, extra), None, ""
     try:
-        # unfinished (Jellyfin/Emby): started, never watched to the end. That play protects a title; it isn't "watched"
-        if wm and last and days(last) > wm and not (p.get("unfinished") and not (w or {}).get("last")):
+        # unfinished (Jellyfin/Emby): started, never watched to the end. That play protects a title; it isn't "watched".
+        # Nor is a play only its Plex item has in Tautulli (_watch_lookup): it can be another title's
+        if wm and last and days(last) > wm and not (named or p.get("last")):
+            why = (f"last played {days(last):.0f} d ago under another name in Tautulli, which keeps it but doesn't "
+                   "count for watched_more_than_days")
+        elif wm and last and days(last) > wm and not (p.get("unfinished") and not named):
             hit = ("watched_more_than_days", f"{wm:g}", f"last played {days(last):.0f} d ago (rule: over {wm:g} d)", last)
         if not hit and npd and not last and days(added) > npd:
             why = ls_history_short(extra, npd, now_ts)
@@ -2018,6 +2023,7 @@ def ls_mark_unmonitored(model, name, rows, now_ts=None):
             e = inst["entries"].get(r.get("key"))
             if e:
                 e["unmonitored_at"] = int(now_ts)
+                ls_note_unmonitored(e, r.get("seasons"))
         write_ls_state(model, {name: inst}, now_ts)
 
 
@@ -2438,10 +2444,11 @@ def ls_season_data(cli, pc, it, p):
     return dict(out)
 
 
-def ls_judge_seasons(it, lib, extra, p, tlast, now_ts, window):
+def ls_judge_seasons(it, lib, extra, p, tlast, now_ts, window, named=None):
     """per_season (a Sonarr library): each season with files is judged on its own (min_age_days, played within,
     watched_more_than_days, never_played_added_more_than_days); specials (season 0) never. A play Tautulli saw counts
-    for every season (it can't say which). -> (True, reason, sort) with the seasons in extra["_seasons"]"""
+    for every season (it can't say which); one not under the series' own name (named: the last that is) only keeps them.
+    -> (True, reason, sort) with the seasons in extra["_seasons"]"""
     data = extra["season_data"](it, p)
     days = lambda ts: (now_ts - ts) / 86400                     # noqa: E731
     ign = bool(extra.get("ignore_monitored"))
@@ -2462,7 +2469,7 @@ def ls_judge_seasons(it, lib, extra, p, tlast, now_ts, window):
         last = max([x for x in (d.get("last"), tlast) if x] or [0]) or None
         if not added or (mn and days(added) < mn) or (not last and d.get("played")) or (ex and last and days(last) < ex):
             continue
-        if wm and last and days(last) > wm and not (d.get("unfinished") and not tlast):
+        if wm and last and days(last) > wm and (d.get("last") or named) and not (d.get("unfinished") and not named):
             hit, w, rn = last, f"S{sn} last played {days(last):.0f} d ago", "watched_more_than_days"
         elif npd and not last and days(added) > npd and not young:
             hit, w, rn = added, f"S{sn} not played, added {days(added):.0f} d ago", "never_played_added_more_than_days"
@@ -2583,6 +2590,12 @@ def ls_monitored_seasons(it, seasons):
     """the given seasons that the series still monitors"""
     on = {s.get("seasonNumber") for s in it.get("seasons") or [] if isinstance(s, dict) and s.get("monitored")}
     return [s for s in seasons or [] if s in on]
+
+
+def ls_note_unmonitored(e, seasons):
+    """a per_season entry: which seasons Leaving Soon unmonitored, so only those can be monitored again"""
+    if seasons:
+        e["unmonitored_seasons"] = sorted(set(e.get("unmonitored_seasons") or []) | set(seasons))
 
 
 def ls_unmonitor_now(u, now_rows):
@@ -3038,23 +3051,29 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
     no_bin = sorted(n for n, p in recycle.items() if not p)
     if no_bin and not getattr(args, "no_recycle_understood", False):
         die(f"{', '.join(no_bin)} has no recycle bin: tick \"{LS_NO_RECYCLE}\" too; nothing was deleted")
-    done, failed, seerr_msgs = [], [], []
+    done, failed, gone, seerr_msgs = [], [], [], []
     for r in rows:
         try:
             ok, msg = ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, jpath, recycle, st)
         except (RuntimeError, Abort, OSError) as e:        # one title's failure (a timeout too) is reported; the
             ok, msg = False, f"{r['title']}: {redact(e)[:200]}"   # rest of the batch still runs
         (done if ok else failed).append(msg)
-        if ok and getattr(args, "seerr_clear", False):
-            if r["seasons"]:
-                seerr_msgs.append(f"Seerr: {r['title']} kept its request (only some seasons were deleted)")
-            else:
-                try:
-                    seerr_msgs.append(seerr_clear(model, r["app"], comps[r["instance"]]["items"].get(r["key"]) or {},
-                                                  r["title"], jpath, n=r["instance"],
-                                                  held=ls_held_elsewhere(r["app"], r["key"], *others[r["instance"]])))
-                except (RuntimeError, Abort, OSError) as e:
-                    seerr_msgs.append(f"Seerr: {r['title']} not cleared ({redact(e)[:150]})")
+        if ok:
+            gone.append(r)
+    # after every delete, with the other libraries read again: a title ticked in two of them is held by neither now
+    now_others = {}
+    for r in gone if getattr(args, "seerr_clear", False) else []:
+        n = r["instance"]
+        if r["seasons"]:
+            seerr_msgs.append(f"Seerr: {r['title']} kept its request (only some seasons were deleted)")
+            continue
+        try:
+            if n not in now_others:
+                now_others[n] = others_now(model, n)
+            seerr_msgs.append(seerr_clear(model, r["app"], comps[n]["items"].get(r["key"]) or {}, r["title"], jpath, n=n,
+                                          held=ls_held_elsewhere(r["app"], r["key"], *now_others[n])))
+        except (RuntimeError, Abort, OSError) as e:
+            seerr_msgs.append(f"Seerr: {r['title']} not cleared ({redact(e)[:150]})")
     bins = "; ".join(f"{n}: {p or 'none (gone for good)'}" for n, p in sorted(recycle.items()))
     msg = (f"Deleted {len(done)} title(s)" + (f" ({'; '.join(done)})" if done else "") +
            (f"; FAILED {len(failed)}: {'; '.join(failed)}" if failed else "") +
@@ -3202,7 +3221,9 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
         # Leaving Soon unmonitored it: someone monitoring it again since is a "keep it", whatever the rules say
         if seasons is None and cur.get("monitored"):
             return False, f"{r['title']}: monitored again since Leaving Soon unmonitored it; not deleted"
-        if seasons is not None and ls_monitored_seasons(cur, seasons):
+        # an entry without the list is from before it was kept: any of its seasons
+        ours = e.get("unmonitored_seasons") if isinstance(e.get("unmonitored_seasons"), list) else seasons
+        if seasons is not None and ls_monitored_seasons(cur, [s for s in seasons if s in ours]):
             return False, f"{r['title']}: monitored again since Leaving Soon unmonitored it; not deleted"
     try:
         last2 = ls_last_played_now(model, conf, n, app, e.get("rk") or (c.get("plex") or {}).get(k, {}).get("rk"),
@@ -3256,9 +3277,10 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
             rec = cli.get(ipath) or {}
             if any(x.get("seasonNumber") == s and x.get("monitored") for x in rec.get("seasons") or []):
                 set_monitored(cli, app, r["id"], False, s, n, r["title"])
-                if not e.get("unmonitored_at"):
-                    # recorded at once: if the delete stops now, the title stays on the page to be tried again
-                    e["unmonitored_at"] = int(time.time())
+                # recorded at once: if the delete stops now, the title stays on the page to be tried again
+                if not e.get("unmonitored_at") or "unmonitored_seasons" in e:
+                    e["unmonitored_at"] = e.get("unmonitored_at") or int(time.time())
+                    ls_note_unmonitored(e, [s])
                     _ls_save_entry(model, n, k, e)
     except BaseException:
         cli.monitor_target = None               # a failed unmonitor never leaves the PUT allowed

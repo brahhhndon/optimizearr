@@ -587,89 +587,13 @@ def cmd_act_send(model, args):
     if do == "queue-keep":
         return act_queue_keep(args, cli, app, n, label, jpath, out)
     if do == "delete-file":
-        if not _plain_int(args.file) or args.after not in ("search", "unmonitor"):
-            die("--file: Radarr/Sonarr's file id, and --after search or unmonitor")
-        fpath = f"/{'moviefile' if app == 'radarr' else 'episodefile'}/{args.file}"
-        f = cli.get(fpath) or {}
-        if f.get("movieId" if app == "radarr" else "seriesId") != args.item:
-            die("that file is not this title's any more; check again")
-        copy = args.after == "unmonitor"            # Delete this copy…: only while another library has one
-        it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{args.item}") or {}
-        check = file_delete_check(model, cli, n, app, dict(it, id=args.item), f, copy)
         if getattr(args, "preview", False):
-            # read-only, for the confirm page: whether "also blocklist the release" may be offered
-            bl = blocklist_release_check(cli, app, args.item, f) if args.after == "search" else \
-                {"ok": False, "why": "only with Replace file… (delete the file, then search)"}
-            mm0 = cli.get("/config/mediamanagement") or {}
-            sc = f.get("customFormatScore")
-            pv = {"file": os.path.basename(str(f.get("relativePath") or f.get("path") or ""))[:200], "blocklist": bl,
-                  "size": f.get("size") if _plain_int(f.get("size")) else None,
-                  # the file's score now, for the confirm page's "what you'd be replacing" (read with the file)
-                  "score": sc if isinstance(sc, int) and not isinstance(sc, bool) else None}
-            if isinstance(mm0, dict) and "recycleBin" in mm0:    # the confirm page words the delete by it
-                pv["recycle"] = str(mm0.get("recycleBin") or "").strip()[:300]
-                pv["recycle_days"] = mm0.get("recycleBinCleanupDays") if _plain_int(
-                    mm0.get("recycleBinCleanupDays")) else None
-            pv["kept"] = check["kept"]
-            ap = _arr_file_path(it, f)              # the space it really frees (hardlinks, other copies)
-            if args.after == "search":
-                # 1.1.3: nothing looks for an unmonitored title after the one search, and Wanted doesn't list it;
-                # the confirm page also says exactly what is searched, or that nothing is deleted because the search
-                # couldn't reach every episode in the file
-                plan = file_search_plan(cli, app, args.item, args.file, f, mm0)
-                pv.update(search=plan["search"], episodes=plan["episodes"], season=plan["season"],
-                          refused=plan["refused"], one_episode=len(plan["episodes"]) == 1,
-                          unmonitored=file_unmonitored(cli, app, args.item, plan["rows"], mm0))
-            pv["refused"] = check["refused"] or pv.get("refused") or None
-            pv["freed"] = space_freed(model, [ap]) if ap else {"unknown": "Radarr/Sonarr gave no path for it"}
-            pv["freed_words"] = space_freed_words(pv["freed"], pv.get("recycle"))
-            return out(ok=True, preview=pv)
-        grab = None
-        if args.blocklist:
-            if args.after != "search":
-                die("--blocklist: only with --after search (a blocklisted release is replaced by a search): "
-                    "nothing was deleted")
-            grab = blocklist_release_check(cli, app, args.item, f)
-            if not grab["ok"]:
-                die(f"the release can't be blocklisted: {grab['why']}. Nothing was deleted")
-        if check["refused"]:
-            die(f"{check['refused']} Nothing was deleted")
-        if args.after == "search" and app == "sonarr" and not _plain_int(f.get("seasonNumber")):
-            die("that file has no season number in Radarr/Sonarr, so the search after it can't be one season: nothing "
-                "was deleted (delete it, then search, from Radarr/Sonarr)")
-        mm = cli.get("/config/mediamanagement") or {}
-        if not str(mm.get("recycleBin") or "").strip() and not getattr(args, "understood", False):
-            die(f"{n} has no Recycle Bin set, so the file would be gone for good: tick the box on the confirm page "
-                "(or set a Recycle Bin in Radarr/Sonarr's Settings → Media Management). Nothing was deleted.")
-        # read before the delete: afterwards no episode names the file
-        plan = file_search_plan(cli, app, args.item, args.file, f, mm) if args.after == "search" else None
-        if plan and plan["refused"]:
-            die(f"{plan['refused']} Nothing was deleted")
-        if plan:
-            bind_file_search(cli, args.file, plan)
-        cli.delete_file = fpath
-        cli.journal = _ActJournal(jpath, f"Delete file{', blocklist its release' if grab else ''}, then {args.after}: "
-                                         f"{label}: "
-                                         f"{os.path.basename(str(f.get('relativePath') or f.get('path') or ''))[:160]}")
-        cli.delete(fpath)
-        blocked = ""
-        if args.after == "search":
-            _ActJournal.part = "the file was deleted, but nothing was searched for (press Search now for a new copy)"
-        if grab:
-            # marks that one grab failed: the arr blocklists the release. Radarr's and Sonarr's MarkAsFailed(id)
-            # publish the failure with no tracked download, so the download client and its files are not touched
-            cli.history_failed = f"/history/failed/{grab['history_id']}"
-            cli.post(cli.history_failed, None)
-            blocked = f"; blocklisted {grab['release'][:120] or 'its release'}"
-        if args.after == "search":
-            cli.post("/command", plan["body"])
-            then = f"searching for {file_search_words(plan)}"
-        else:
-            cli.monitor_target = f"/{'movie' if app == 'radarr' else 'series'}/{args.item}"
-            set_monitored(cli, app, args.item, False, None, n, label)
-            then = "unmonitored it here"
-        return out(ok=True, message=f"{n}: deleted the file of {label} (Radarr/Sonarr's recycle bin keeps it if one is set)"
-                                    f"{blocked}; {then}")
+            return act_delete_file(model, args, cli, app, n, label, jpath, out)
+        # one at a time: two presses at once, one a library, would each still see the other's copy and delete both
+        with _run_lock(state_path(model, "delete-file.lock"), wait=30) as mine:
+            if not mine:
+                die("another file is being deleted right now: nothing was deleted. Try again in a minute")
+            return act_delete_file(model, args, cli, app, n, label, jpath, out)
     body = safe_command_body(app, do, args.item, args.season)
     if not body:
         die(f"{do}: not a safe command for {app}")
@@ -678,6 +602,93 @@ def cmd_act_send(model, args):
     cli.post("/command", body)
     return out(ok=True, message=f"{n}: {'searching' if do == 'search' else 'refreshing'} {label}" +
                (f" season {args.season}" if args.season is not None and do == "search" else ""))
+
+
+def act_delete_file(model, args, cli, app, n, label, jpath, out):
+    """Delete this copy… and Replace file…: one file, checked against the other libraries now, then deleted"""
+    if not _plain_int(args.file) or args.after not in ("search", "unmonitor"):
+        die("--file: Radarr/Sonarr's file id, and --after search or unmonitor")
+    fpath = f"/{'moviefile' if app == 'radarr' else 'episodefile'}/{args.file}"
+    f = cli.get(fpath) or {}
+    if f.get("movieId" if app == "radarr" else "seriesId") != args.item:
+        die("that file is not this title's any more; check again")
+    copy = args.after == "unmonitor"            # Delete this copy…: only while another library has one
+    it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{args.item}") or {}
+    check = file_delete_check(model, cli, n, app, dict(it, id=args.item), f, copy)
+    if getattr(args, "preview", False):
+        # read-only, for the confirm page: whether "also blocklist the release" may be offered
+        bl = blocklist_release_check(cli, app, args.item, f) if args.after == "search" else \
+            {"ok": False, "why": "only with Replace file… (delete the file, then search)"}
+        mm0 = cli.get("/config/mediamanagement") or {}
+        sc = f.get("customFormatScore")
+        pv = {"file": os.path.basename(str(f.get("relativePath") or f.get("path") or ""))[:200], "blocklist": bl,
+              "size": f.get("size") if _plain_int(f.get("size")) else None,
+              # the file's score now, for the confirm page's "what you'd be replacing" (read with the file)
+              "score": sc if isinstance(sc, int) and not isinstance(sc, bool) else None}
+        if isinstance(mm0, dict) and "recycleBin" in mm0:    # the confirm page words the delete by it
+            pv["recycle"] = str(mm0.get("recycleBin") or "").strip()[:300]
+            pv["recycle_days"] = mm0.get("recycleBinCleanupDays") if _plain_int(
+                mm0.get("recycleBinCleanupDays")) else None
+        pv["kept"] = check["kept"]
+        ap = _arr_file_path(it, f)              # the space it really frees (hardlinks, other copies)
+        if args.after == "search":
+            # 1.1.3: nothing looks for an unmonitored title after the one search, and Wanted doesn't list it;
+            # the confirm page also says exactly what is searched, or that nothing is deleted because the search
+            # couldn't reach every episode in the file
+            plan = file_search_plan(cli, app, args.item, args.file, f, mm0)
+            pv.update(search=plan["search"], episodes=plan["episodes"], season=plan["season"],
+                      refused=plan["refused"], one_episode=len(plan["episodes"]) == 1,
+                      unmonitored=file_unmonitored(cli, app, args.item, plan["rows"], mm0))
+        pv["refused"] = check["refused"] or pv.get("refused") or None
+        pv["freed"] = space_freed(model, [ap]) if ap else {"unknown": "Radarr/Sonarr gave no path for it"}
+        pv["freed_words"] = space_freed_words(pv["freed"], pv.get("recycle"))
+        return out(ok=True, preview=pv)
+    grab = None
+    if args.blocklist:
+        if args.after != "search":
+            die("--blocklist: only with --after search (a blocklisted release is replaced by a search): "
+                "nothing was deleted")
+        grab = blocklist_release_check(cli, app, args.item, f)
+        if not grab["ok"]:
+            die(f"the release can't be blocklisted: {grab['why']}. Nothing was deleted")
+    if check["refused"]:
+        die(f"{check['refused']} Nothing was deleted")
+    if args.after == "search" and app == "sonarr" and not _plain_int(f.get("seasonNumber")):
+        die("that file has no season number in Radarr/Sonarr, so the search after it can't be one season: nothing "
+            "was deleted (delete it, then search, from Radarr/Sonarr)")
+    mm = cli.get("/config/mediamanagement") or {}
+    if not str(mm.get("recycleBin") or "").strip() and not getattr(args, "understood", False):
+        die(f"{n} has no Recycle Bin set, so the file would be gone for good: tick the box on the confirm page "
+            "(or set a Recycle Bin in Radarr/Sonarr's Settings → Media Management). Nothing was deleted.")
+    # read before the delete: afterwards no episode names the file
+    plan = file_search_plan(cli, app, args.item, args.file, f, mm) if args.after == "search" else None
+    if plan and plan["refused"]:
+        die(f"{plan['refused']} Nothing was deleted")
+    if plan:
+        bind_file_search(cli, args.file, plan)
+    cli.delete_file = fpath
+    cli.journal = _ActJournal(jpath, f"Delete file{', blocklist its release' if grab else ''}, then {args.after}: "
+                                     f"{label}: "
+                                     f"{os.path.basename(str(f.get('relativePath') or f.get('path') or ''))[:160]}")
+    cli.delete(fpath)
+    blocked = ""
+    if args.after == "search":
+        _ActJournal.part = "the file was deleted, but nothing was searched for (press Search now for a new copy)"
+    if grab:
+        # marks that one grab failed: the arr blocklists the release. Radarr's and Sonarr's MarkAsFailed(id)
+        # publish the failure with no tracked download, so the download client and its files are not touched
+        cli.history_failed = f"/history/failed/{grab['history_id']}"
+        cli.post(cli.history_failed, None)
+        blocked = f"; blocklisted {grab['release'][:120] or 'its release'}"
+    if args.after == "search":
+        cli.post("/command", plan["body"])
+        then = f"searching for {file_search_words(plan)}"
+    else:
+        cli.monitor_target = f"/{'movie' if app == 'radarr' else 'series'}/{args.item}"
+        set_monitored(cli, app, args.item, False, None, n, label)
+        then = "unmonitored it here"
+    return out(ok=True, message=f"{n}: deleted the file of {label} (Radarr/Sonarr's recycle bin keeps it if one is set)"
+                                f"{blocked}; {then}")
 
 
 def _file_episodes(cli, item, file_id):

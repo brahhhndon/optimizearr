@@ -90,6 +90,18 @@ class RecheckBeforeSend(F.LsBase):
         rc, msg, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
         self.assertEqual(len(self.deletes(self.sonarr)), 1, msg)
 
+    def test_a_play_under_another_name_never_counts_as_watched(self):
+        # Tautulli keeps an old play by the show's Plex item: a rebuilt library may have given that id to another title
+        self.sonarr.items[0]["title"] = "Another Show"
+        self.tautulli([self.play(d) for d in (100, 101, 102)])
+        self.cfg["leaving_soon"]["libraries"]["sonarr"] = {"section": "TV Shows", "watched_more_than_days": 60}
+        self.write_cfg()
+        rc, msg, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+        self.assertEqual((rc, self.deletes(self.sonarr)), (2, []), msg)
+        self.sonarr.items[0]["title"] = "Show One"                           # its own name: watched, long ago
+        rc, msg, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+        self.assertEqual(len(self.deletes(self.sonarr)), 1, msg)
+
     def test_a_play_only_the_last_read_finds_is_judged_too(self):
         # before it entered, so "played since" doesn't catch it, and well inside the rule's days
         self.tautulli([self.play(30)])

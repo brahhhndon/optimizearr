@@ -320,14 +320,17 @@ def _title_files(cli, app, it):
 
 
 def same_file(sc, a, b):
-    """are two libraries' files, each (arr path, size), one file on the disk? "yes", "" (no) or "unsure". A hardlink is a
-    file of its own (deleting one name keeps the other), so one inode counts only when it has one name"""
+    """are two libraries' files, each (arr path, size), one file on the disk? "yes", "" (no), "unsure" or "missing" (b is
+    listed but isn't on the disk: no copy of anything). A hardlink is a file of its own (deleting one name keeps the
+    other), so one inode counts only when it has one name"""
     (pa, sa), (pb, sb) = a, b
     if not pa or not pb:
         return "unsure"
     if _both_paths(sc, pa) & _both_paths(sc, pb):
         return "yes"
     la, lb = (_map_path(str(x), sc["path_map"]) if sc else None for x in (pa, pb))
+    if lb and not os.path.exists(lb):
+        return "missing"
     if la and lb:
         try:
             x, y = os.stat(la), os.stat(lb)
@@ -346,7 +349,7 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
     mine = _both_paths(sc, ap) if ap else set()
     eps = {(e.get("seasonNumber"), e.get("episodeNumber")) for e in _file_episodes(cli, it.get("id"), f.get("id"))} \
         if copy and app == "sonarr" else set()
-    shared, unsure, kept = [], [], []
+    shared, unsure, missing, kept = [], [], [], []
     for x, (c, _a, items) in others.items():
         try:
             for o in items:
@@ -355,7 +358,7 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                     continue
                 fs = _title_files(c, app, o)
                 said = [same_file(sc, (ap, f.get("size")), (p, g.get("size"))) for p, g in fs]
-                (shared if "yes" in said else unsure if "unsure" in said else []).append(x)
+                (shared if "yes" in said else unsure if "unsure" in said else missing if "missing" in said else []).append(x)
                 own = {g.get("id"): g for (_p, g), s in zip(fs, said) if not s}
                 if not twin or not own or not copy:
                     continue
@@ -378,6 +381,9 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
     elif unsure:
         why = (f"{', '.join(unsure)} has a file of the same name and size, and it can't be told from here whether it is this "
                "same file: set the storage folders first (Settings, storage.path_map).")
+    elif copy and not kept and missing:
+        why = (f"{', '.join(missing)} lists a copy of it, but that file isn't on the disk, so this may be your only copy. "
+               "Press Refresh & Scan on the title there first.")
     elif copy and not kept:
         why = "No other library has a copy of it now, so this may be your only copy."
     return {"refused": why, "kept": kept}
@@ -3176,9 +3182,11 @@ def history_too_young(since, days, now_ts):
 
 def _watch_lookup(stats, app, title, year, rk=None):
     """a title's watch stats by its name; rk (its Plex item, only where the stats are Tautulli's): the later play of
-    the two, since the arr's title and Plex's can differ"""
+    the two, since the arr's title and Plex's can differ. "named": the last play under its own name. A play only its item
+    has can be another title's (a rebuilt Plex library gives its ids out again): it may keep a title, never condemn it"""
     w, own = _watch_by_title(stats, app, title, year), stats.get(_plex_key(rk)) if rk else None
-    return max((x for x in (own, w) if x), key=lambda x: x.get("last") or 0, default=None)
+    best = max((x for x in (own, w) if x), key=lambda x: x.get("last") or 0, default=None)
+    return dict(best, named=(w or {}).get("last") or None) if best else None
 
 
 def _watch_by_title(stats, app, title, year):

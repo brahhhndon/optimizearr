@@ -353,6 +353,23 @@ class PerSeason(F.LsBase):
         self.assertEqual(e["deleted_seasons"], [1])
         self.assertTrue(e["deleted_at"])
 
+    def test_a_season_leaving_soon_never_unmonitored_is_not_monitored_again(self):
+        """a delete that stopped after season 1 was unmonitored: season 2 was monitored all along"""
+        self.plex.show(51, "Show One", 501, NOW - 800 * DAY)
+        self.sonarr.items[0]["seasons"][0]["monitored"] = False
+        for ours, ok in (([1, 2], False), ([1], True)):
+            self.entry("sonarr", "tvdb:501", 1, "51", seasons=[1, 2], unmonitored_at=NOW - DAY, unmonitored_seasons=ours)
+            self.save_state()
+            both = {n: {"added": NOW - 900 * DAY, "last": NOW - 800 * DAY, "played": True} for n in (1, 2)}
+            with mock.patch.object(T, "ls_season_data", lambda *a: both), \
+                    mock.patch.object(T, "ls_last_played_now", lambda *a, **k: None):
+                rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+            self.assertEqual(rc == 0, ok, res)
+            if not ok:
+                self.assertIn("monitored again", res)
+        self.assertEqual(len(self.deletes(self.sonarr)), 3)
+        self.assertEqual(self.state()["instances"]["sonarr"]["entries"]["tvdb:501"]["unmonitored_seasons"], [1, 2])
+
     def _episodes(self):
         self.sonarr.episodes = [{"id": 900 + i, "seriesId": 1, "seasonNumber": sn, "monitored": True}
                                 for i, sn in enumerate((1, 1, 2))]

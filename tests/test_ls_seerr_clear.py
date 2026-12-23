@@ -96,6 +96,18 @@ class AfterDelete(SeerrBase):
         self.assertEqual(self.seerr_writes(), [("DELETE", "/api/v1/request/1")])
         self.assertIn("its entry stays, radarr-4k may still have the title", res["message"])
 
+    def test_deleted_from_both_libraries_is_held_by_neither(self):
+        self.cfg["leaving_soon"]["libraries"]["radarr-disney"] = {"section": "Movies", "watched_more_than_days": 365}
+        self.write_cfg()
+        two = self.others["radarr-disney"]
+        two.roots, two.items = [{"path": "/disney"}], [dict(F.movie(9, "Alpha", 101), path="/disney/Alpha")]
+        self.entries["radarr-disney"] = {"tmdb:101": dict(self.entries["radarr"]["tmdb:101"], id=9)}
+        self.save_state()
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", "radarr-disney:tmdb:101", understood=True, seerr_clear=True)
+        self.assertEqual((rc, len(self.deletes(self.radarr)), len(self.deletes(two))), (0, 1, 1), res)
+        self.assertIn(("DELETE", "/api/v1/media/31"), self.seerr_writes())
+        self.assertNotIn("may still have the title", res["message"])
+
     def test_the_confirm_says_what_stays(self):
         self.fs.requests[0]["is4k"], self.fs.requests[2]["is4k"] = False, True
         self.others["radarr-4k"].items = [dict(F.movie(9, "Alpha", 101), path="/uhd/Alpha")]

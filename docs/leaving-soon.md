@@ -93,7 +93,8 @@ and **no exclusion holds**:
 list for a year before it downloads. An upgrade doesn't start the days again (the arr's history says when the first copy
 came), a file deleted and downloaded again does. With Tautulli, nothing on a Plex library is called never played while
 Tautulli's history is younger than the rule. Plays are matched by title and by the Plex item itself, so a show the arr
-and Plex name differently still counts as watched.
+and Plex name differently is never called never played. A play found only by its item keeps a title; it doesn't count for
+`watched_more_than_days`, since a rebuilt Plex library can give one title's item number to another.
 
 At most `max_per_run` titles enter per run (20 when a library doesn't set it), oldest activity first (or `order_by`, below); the rest wait
 for the next run, and the page and report give only their number. A source a rule
