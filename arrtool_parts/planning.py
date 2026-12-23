@@ -2242,7 +2242,8 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
         return bool(p) and p["name"] not in gone and not left_out_4k(model.inst(name), p) and (any(fi["score"] for fi in p["formatItems"])
                                                       or scored_by_name(p["name"], want_scored))
     def label(it):
-        return f"{it['title']} ({it['year']})" if it.get("year") else it["title"]
+        y = f" ({it['year']})" if it.get("year") else ""        # Sonarr puts it in some titles itself
+        return it["title"] + ("" if it["title"].endswith(y) else y)
 
     # Radarr's Lossless copy goes by the file (evidence): an x264 file with a lossless track. -> "Lossless", None (any
     # other analyzed file) or False (no file, or not analyzed yet: no evidence either way, so it doesn't move)

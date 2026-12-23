@@ -173,6 +173,15 @@ class PlanMovesFixes(RV.Base):
         moves = T.plan_moves(self.model, "sonarr", "sonarr", R, profiles, items, None, {"notes": []})
         self.assertEqual({m["title"]: m["to"] for m in moves}, {"Example Keep Show (2002)": RV.KEEP, "Example Sitcom (1999)": RV.EFF})
 
+    def test_a_title_that_ends_in_its_year_says_it_once(self):
+        R = T.Builder(self.model, "sonarr").build()
+        self.model.c["instances"]["sonarr"]["score_profiles"] = ["1080p"]
+        self.model.o["instances"]["sonarr"]["variants"]["Keep"].append({"title": "Example Remake (2004)", "year": 2004})
+        moves = T.plan_moves(self.model, "sonarr", "sonarr", R, [self.profile(1, "1080p", 0)],
+                             [{"id": 1, "title": "Example Remake (2004)", "year": 2004, "qualityProfileId": 1}], None,
+                             {"notes": []})
+        self.assertEqual([m["title"] for m in moves], ["Example Remake (2004)"])
+
     def test_nothing_leaves_keep_while_suppressed(self):
         R = T.Builder(self.model, "sonarr").build()
         self.model.o["instances"]["sonarr"]["variants"]["Keep"].append({"title": "Renamed Show", "year": 2001})
