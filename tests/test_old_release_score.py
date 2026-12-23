@@ -125,6 +125,29 @@ class OldRelease(unittest.TestCase):
         r, items, cli = self.run_it([first] + win, None)
         self.assertEqual((r["old_score"], r["change"], items, cli.own_reads()), (2870, "up", [], []))
 
+    def test_sonarr_asks_for_the_episodes_own_history(self):
+        # a series' newest rows are soon other episodes': the release behind this file is only found by its episode
+        def ep(e, eid=71):
+            e.pop("movie"), e.pop("movieId")
+            return dict(e, seriesId=7, episodeId=eid, series={"id": 7, "title": "Oak Show", "qualityProfileId": 4},
+                        episode={"id": eid, "seasonNumber": 1, "episodeNumber": 1})
+        old, new = "Oak Show S01E01 (1080p BluRay x265 HEVC 10bit AAC 5.1 Tigole) [QxR]", "Oak.Show.S01E01.1080p.x265-YAWNTiC"
+        win = [ep(sized(ev("episodeFileDeleted", 10, "/tv/Oak Show/Oak Show - S01E01 [Bluray-1080p][x265]-QxR.mkv", 3860,
+                           "Upgrade"), 5_887_000_000)),
+               ep(sized(ev("downloadFolderImported", 10, new, 3360), 7_008_000_000))]
+        own = win + [ep(sized(ev("downloadFolderImported", LONG_AGO, old, 2870), 5_887_000_000))]
+
+        class SonarrCli(HistCli):
+            def get(self, path):
+                if path.startswith("/history?"):
+                    self.paths.append(path)
+                    return {"records": own if "episodeId=71" in path else []}
+                if path.startswith("/history/series?"):
+                    return [ep(ev("downloadFolderImported", -5, "Oak.Show.S01E02.1080p.x265-A", 1), 72)]
+                return super().get(path)
+        rows, items = T.upgrade_ledger(self.model, "sonarr", SonarrCli(win, None), "sonarr", 30)
+        self.assertEqual((rows[-1]["old_score"], rows[-1]["change"], items), (2870, "up", []))
+
     def test_reads_are_capped(self):
         win = [x for i in range(5) for x in (
             ev("movieFileDeleted", 10, FILE, 3860, "Upgrade", mid=i + 1, id=2 * i + 1),

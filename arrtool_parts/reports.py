@@ -326,6 +326,7 @@ def cmd_import_as(model, args):
 def cmd_audit(model, args):
     banner(model, "audit")
     clients = connect(model, args.only)
+    need_an_answer(model, clients)
     rep = [f"# arrtool audit {now():%Y-%m-%d %H:%M}\n"]
     snap, mism, fonly, monrev, effref = {}, {}, {}, {}, {}
     n_mis, mis_titles = 0, set()
@@ -418,10 +419,7 @@ def cmd_audit(model, args):
                 else:
                     rep.append(f"  - {m['title']} S{m['season']}: NO download-client import event "
                                f"(manual import, disk scan or script) — this is how the name was lost")
-    if getattr(args, "merge", False):
-        n_mis, n_kept_titles = audit_merge_kept(model, args, snap, mism, fonly, monrev, effref, rep, n_mis)
-    else:
-        n_kept_titles = 0
+    n_mis, n_kept_titles, unread = audit_merge_kept(model, args, snap, mism, fonly, monrev, effref, rep, n_mis)
     write_snapshot(model, "snapshot-files.json.gz", snap)
     try:
         rejudge_upgrades(model, {"at": now().isoformat(timespec="seconds"), "instances": snap})
@@ -440,7 +438,7 @@ def cmd_audit(model, args):
     print("\n".join(rep))
     print(f"\nreport: {path}")
     # the page's one-line summary (Tasks marks a non-zero count as Findings)
-    print(f"AUDIT: {n_mis} mis-scored file(s) in {len(mis_titles) + n_kept_titles} title(s)")
+    print(f"AUDIT: {n_mis} mis-scored file(s) in {len(mis_titles) + n_kept_titles} title(s){unread}")
     return 0
 
 
@@ -460,32 +458,21 @@ def audit_in_scope(model, args, n):
 
 
 def audit_merge_kept(model, args, snap, mism, fonly, monrev, effref, rep, n_mis):
-    """audit --merge (1.1.2, 61): each library this run leaves out keeps its entry from the last audit's snapshot and
-    reports (only libraries still in the config). A file that can't be read keeps nothing of it: those libraries then
-    show no result until the next full audit, never a made-up one. -> (mis-scored files with the kept ones, kept
-    titles)"""
-    kept = set()
-    conf = set((model.c.get("instances") or {}))
-
-    def keep(old, into):
-        insts = old.get("instances") if isinstance(old, dict) else None
-        for n, v in (insts or {}).items() if isinstance(insts, dict) else ():
-            if n in conf and n not in into and not audit_in_scope(model, args, n):
-                if into is snap and isinstance(v, dict) and not v.get("read_at"):
-                    v = dict(v, kept_at=str(old.get("at") or ""))      # its own time, never this run's
-                into[n] = v
-                kept.add(n)
+    """each library that didn't answer, and with --merge (1.1.2, 61) each one this run leaves out, keeps its entry from
+    the last audit's snapshot and reports (keep_last: only libraries still in the config). A file that can't be read
+    keeps nothing of it: those libraries then show no result until the next full audit, never a made-up one.
+    -> (mis-scored files with the kept ones, kept titles, the last line's words for the libraries not read)"""
+    down = libs_not_read(model)
+    scoped = {n for n in model.c.get("instances") or {} if not audit_in_scope(model, args, n)} \
+        if getattr(args, "merge", False) else set()
+    names = scoped | set(down)
     try:
-        keep(read_snapshot(model.state_dir, "snapshot-files.json.gz"), snap)
+        kept = set(keep_last(model, read_snapshot(model.state_dir, "snapshot-files.json.gz"), snap, names, scoped))
     except SNAPSHOT_READ_ERRORS:
-        pass
+        kept = set()
     for fname, into in (("mismatches.json", mism), (FILE_ONLY_FILE, fonly), (MONITOR_REVIEW_FILE, monrev),
                         (EFFICIENT_REFUSE_FILE, effref)):
-        try:
-            with open(state_path(model, fname), encoding="utf-8") as fh:
-                keep(json.load(fh), into)
-        except (OSError, ValueError):
-            pass
+        kept |= set(keep_last(model, last_report(model, fname), into, names, scoped))
     titles = 0
     for n in sorted(kept):
         m = mism.get(n) if isinstance(mism.get(n), dict) else {}
@@ -497,7 +484,7 @@ def audit_merge_kept(model, args, snap, mism, fonly, monrev, effref, rep, n_mis)
             titles += len({r.get("title") for r in m.get("rows") or [] if isinstance(r, dict)})
     if kept:
         rep.append(f"\n(not read this run, kept from the last audit: {', '.join(sorted(kept))})")
-    return n_mis, titles
+    return n_mis, titles, not_read_words(down, kept & set(down))
 
 
 # ================================================================= what-if (read-only, offline)
@@ -520,7 +507,8 @@ def own_scored_formats(live, foreign):
     for row in foreign or []:
         nm = row.get("name") if isinstance(row, dict) else None
         specs = [s for s in (by.get(nm) or {}).get("specifications") or [] if isinstance(s, dict)]
-        if not specs or any(s.get("implementation") not in OWN_SPEC_KINDS for s in specs):
+        if not specs or any(s.get("implementation") not in OWN_SPEC_KINDS for s in specs) or \
+                regex_unreadable(specs):
             if nm:
                 out["unread"].append(nm)
             continue
@@ -590,7 +578,8 @@ def x264_text_losses(model, snap=None):
         snap = None
     rx = re.compile(model.rx("x264"), re.I)
     out = {}
-    for n, v in (snap or {}).items() if isinstance(snap, dict) else ():
+    insts = snap.get("instances") if isinstance(snap, dict) else None
+    for n, v in insts.items() if isinstance(insts, dict) else ():
         if (model.inst(n) or {}).get("mode") != "tiered" or not isinstance(v, dict):
             continue
         k = sum(1 for f in v.get("files") or [] if isinstance(f, dict) and f.get("codec") == "x264"
@@ -1054,7 +1043,8 @@ def own_scored(model, name, R, foreign):
     each matches, its score per profile), so a file on disk is scored offline as the arr scores it. Only for scoring
     files: nothing plans or shows this R. One the config or the plan stops scoring (zero_formats) counts 0.
     -> (that R, R itself when there are none; [(format, why)] the ones that can't be counted here: "plan": the plan
-    kept no conditions (an older plan), "conditions": a condition the file list can't answer)"""
+    kept no conditions (an older plan), "conditions": a condition the file list can't answer, or a
+    regex only Radarr and Sonarr can read)"""
     cfg = model.inst(name) or {}
     zero = cfg.get("zero_formats") if isinstance(cfg.get("zero_formats"), list) else []
     src = SRC_NAME.get(cfg.get("app"), {})
@@ -1072,7 +1062,8 @@ def own_scored(model, name, R, foreign):
             missing.append((nm, "plan"))
         elif not all(s.get("implementation") in OWN_OFFLINE_SPECS
                      or s.get("implementation") == "SourceSpecification" and sval(s) in src
-                     or s.get("implementation") == "QualityModifierSpecification" and sval(s) == 5 for s in specs):
+                     or s.get("implementation") == "QualityModifierSpecification" and sval(s) == 5 for s in specs) or \
+                regex_unreadable(specs):
             missing.append((nm, "conditions"))
         else:
             cfs[nm] = {"name": nm, "specifications": specs}
@@ -2502,7 +2493,8 @@ def grab_history(cli, since_iso, max_pages=50):
 
 
 # words the arrs (or a release title's last dash) hand over as a "release group" that are codec, audio, source,
-# resolution or language tags, never a group: the groups report leaves them out, and the page doesn't list them
+# resolution or language tags, or the site that posted it (eztv, TGx), never
+# a group: the groups report leaves them out, and the page doesn't list them
 NOT_GROUP_TOKENS = frozenset("""
 aac ac3 eac3 dd ddp dd5 ddp5 dd2 ddp2 dts dtshd dts-hd dtsx truehd atmos flac mp3 lpcm pcm
 x264 x265 h264 h265 h.264 h.265 hevc avc av1 vp9 xvid divx 10bit 8bit 12bit hdr hdr10 hdr10plus dovi sdr hlg
@@ -2513,6 +2505,7 @@ chi chinese chs cht hin hindi tam tel multi multisub dual dubbed dub subbed subs
 portuguese ptbr dut dutch swe swedish norwegian danish finnish tur turkish ara arabic heb hebrew
 cze czech hun hungarian gre greek vie thai tha
 proper repack rerip extended uncut unrated imax nf amzn dsnp hmax atvp hulu pcok pmtp
+eztv eztvx eztvx.to eztv.re tgx
 """.split())
 # left out on purpose: names real release groups use (OPUS is on the shipped x264 lists) and short words a group
 # could be called (pl, nl, pt, dv, fin, dan, nor, lat, sub, complete, hybrid, internal). A test keeps every name in
@@ -2520,7 +2513,8 @@ proper repack rerip extended uncut unrated imax nf amzn dsnp hmax atvp hulu pcok
 
 
 def not_a_group(g):
-    """True when a "release group" is really a codec, audio, source, resolution or language tag (AC3, BR, ENG)"""
+    """True when a "release group" is really a codec, audio, source, resolution or language tag (AC3, BR, ENG),
+    or the site that posted it (eztv, TGx)"""
     gl = str(g or "").strip().lower()
     return gl in NOT_GROUP_TOKENS or bool(re.match(r"^(?:e?ac3|ddp?|dts|aac|truehd|flac)[\d.]+\Z", gl))
 
@@ -2932,8 +2926,14 @@ def read_rank_norms(model):
 def cmd_groups_report(model, args):
     banner(model, "groups-report")
     clients = connect(model, args.only)
+    need_an_answer(model, clients)
     grabs = {}
     found = unknown_groups(model, clients, args.days, collect=grabs)
+    down = libs_not_read(model)
+    try:
+        kept = set(keep_last(model, read_snapshot(model.state_dir, "snapshot-grabs.json.gz"), grabs, down))
+    except SNAPSHOT_READ_ERRORS:
+        kept = set()
     write_snapshot(model, "snapshot-grabs.json.gz", grabs)
     seen_path = state_path(model, "groups-seen.json")
     seen = read_json_aside(seen_path)       # only the "new since last time" baseline: a torn file starts it over
@@ -2953,6 +2953,11 @@ def cmd_groups_report(model, args):
         rows.append(dict(group=g, new=g in new, known=known.get(g.lower(), [])[:4], suggest=s.get("tier"),
                          suggest_from=s.get("source"), suggest_second=s.get("second"), **v,
                          **({"estimate": est} if est else {})))
+    # a group only a library that didn't answer grabbed keeps its row from the last report
+    for r in last_report(model, "groups-report.json").get("groups") or [] if down else ():
+        if isinstance(r, dict) and r.get("group") not in found and set(r.get("instances") or ()) & set(down):
+            rows.append(dict(r, new=False))
+            kept.add("rows")
     write_json_atomic(state_path(model, "groups-report.json"),
                       {"at": now().isoformat(timespec="seconds"), "days": args.days, "groups": rows, "new": new},
                       indent=1)
@@ -2961,7 +2966,7 @@ def cmd_groups_report(model, args):
                                if x.get("group") and not_a_group(x.get("group")))
     print(f"\n{len(rows)} grabbed group(s) in the last {args.days:g} days match no tier, alias or LQ list:")
     if tags:
-        print(f"  ({sum(tags.values())} grab(s) named a codec, audio, source or language tag as their group, "
+        print(f"  ({sum(tags.values())} grab(s) named a codec, audio, source, language or site tag as their group, "
               f"left out: {', '.join(sorted(tags, key=str.lower)[:10])}{' ...' if len(tags) > 10 else ''})")
     for r in rows:
         print(f"  {'NEW ' if r['new'] else '    '}{r['group']:20} {r['grabs']:4} grab(s)  {', '.join(r['instances'])}"
@@ -2970,9 +2975,11 @@ def cmd_groups_report(model, args):
                  + (f"; {r['suggest_second']}" if r["suggest_second"] else "") if r["suggest"] else "")
               + (f"\n        {estimate_words(r['estimate'])}" if r.get("estimate") else ""))
     if new:
+        if down:                                 # apart from the last line, which ends in the groups' names
+            print("GROUPS" + not_read_words(down, kept)[1:])
         print(f"GROUPS REPORT: {len(new)} new group(s): {', '.join(new)}")
         return 1
-    print("GROUPS REPORT: no new groups")
+    print("GROUPS REPORT: no new groups" + not_read_words(down, kept))
     return 0
 
 

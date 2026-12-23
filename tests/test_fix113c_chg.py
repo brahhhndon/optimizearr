@@ -119,7 +119,18 @@ class OwnPoints(A.Base):
         self.assertEqual(self.scored([fmt(specs=None)])[2], [("Mine 1080", "plan")])
         lang = [{"name": "l", "implementation": "LanguageSpecification", "fields": [{"name": "value", "value": 1}]}]
         self.assertEqual(self.scored([fmt(specs=lang)])[2], [("Mine 1080", "conditions")])
+        # .NET reads a look-behind of varying length, Python doesn't: such a condition never matches here
+        odd = [{"name": "l", "implementation": "ReleaseTitleSpecification",
+                "fields": [{"name": "value", "value": r"(?<=^|[ .-])HULU\b"}]}]
+        self.assertEqual(self.scored([fmt(specs=odd)])[2], [("Mine 1080", "conditions")])
         self.assertEqual(self.scored([fmt(zeroed=True)])[2], [])
+
+    def test_a_live_format_python_cant_read_is_left_out_by_name(self):
+        odd = [{"name": "l", "implementation": "ReleaseTitleSpecification", "negate": False, "required": True,
+                "fields": [{"name": "value", "value": r"(?<=^|[ .-])HULU\b"}]}]
+        cf = {"id": 1, "name": "HULU", "specifications": odd}
+        got = T.own_scored_formats({"cfs": [cf]}, [{"name": "HULU", "profiles": [["1080p", 75]]}])
+        self.assertEqual((got["unread"], got["formats"]), (["HULU"], []))
 
     def test_holds_counts_files_that_drop_under_the_line_and_only_those(self):
         b, R, _, m = self.scored([fmt()])

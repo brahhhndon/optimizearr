@@ -255,6 +255,57 @@ def connect(model, only=None, journal=None, need_all_listed=False, undo=False, q
     return found
 
 
+def libs_not_read(model, also=()):
+    """the configured libraries a report wanted and couldn't read: connect() got no answer from them (an old copy kept
+    for reference never counts), and also: the ones whose own read failed in the report"""
+    down = set(getattr(model, "unreachable", None) or ()) | set(getattr(model, "unreachable_ro", None) or ())
+    return sorted({n for n in down if not _archived_folder(n)} | set(also))
+
+
+def need_an_answer(model, clients):
+    """a report stops here when no library answered, so its last results stay as they are"""
+    down = libs_not_read(model)
+    if down and not clients:
+        die(f"no library answered ({', '.join(down)}): nothing was checked, the last results are kept")
+
+
+def last_report(model, fname):
+    """a report file as the last run left it, or {} when there is none to read"""
+    try:
+        with open(state_path(model, fname), encoding="utf-8") as fh:
+            old = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return old if isinstance(old, dict) else {}
+
+
+def keep_last(model, old, insts, names, scoped=()):
+    """each configured library in names this run has no entry for in insts keeps the one of the last report `old`, with
+    the time it was read ("kept_at", never this run's; the audit's snapshot has it as "read_at") and "not_read", so
+    "not read" never looks like "nothing found". scoped: the ones a run left out on purpose (audit --merge), which get
+    no "not_read". -> the kept entries"""
+    was = old.get("instances") if isinstance(old, dict) else None
+    kept = {}
+    for n in names:
+        v = was.get(n) if isinstance(was, dict) else None
+        if n in insts or not isinstance(v, dict) or n not in (model.c.get("instances") or {}):
+            continue
+        if not v.get("read_at") and not v.get("kept_at"):
+            v = dict(v, kept_at=str(old.get("at") or ""))
+        if n not in scoped:
+            v = dict(v, not_read=True)
+        insts[n] = kept[n] = v
+    return kept
+
+
+def not_read_words(names, kept=()):
+    """the end of a report's last line: which libraries it couldn't read ("" when none)"""
+    if not names:
+        return ""
+    return (f"; {len(names)} librar{'y' if len(names) == 1 else 'ies'} not read ({', '.join(names)})"
+            + (": the last results are kept" if kept else ""))
+
+
 def other_arr_app(name):
     """"lidarr" / "readarr" / "whisparr" when discovery named the instance after one of them, else None"""
     low = str(name).lower()
