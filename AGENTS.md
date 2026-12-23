@@ -37,13 +37,16 @@ versions.
 6. **Profile settings are the owner's.** `quality_profiles`, `delay_profiles`, `release_profiles` and `quality_sizes` are opt in: you
    may propose values and explain them (docs/profiles.md); the owner writes them, in the config or with the Profiles
    page's staging. Never add them on your own, never set them on a protected library, and never delete a delay or
-   release profile. For scoring, point to custom formats, not release profiles. One exception is built in, by design:
+   release profile. Setup may pre-fill quality profile settings for the kind of library picked: staged, reviewed and
+   applied by the owner; never over a value they set, never on a protected library. For scoring, point to custom formats, not release profiles. One exception is built in, by design:
    the plan turns **Upgrades Allowed** on for the profiles a Managed library scores
    (not Keep copies; `quality_profiles.<name>.upgrade_allowed: false` keeps it off). Point it out to the owner; don't
    add `upgrade_allowed` for them.
 7. **Their config, not this repo.** Server settings go in `config/instances.json` and `config/overlay.json` (both
    gitignored); extra library types are templates in `config/examples/`. Change `data/tiers.json` only to fix a real
-   tier or regex bug, with a fixture in `tests/fixtures.json` that proves it.
+   tier or regex bug, with a fixture in `tests/fixtures.json` that proves it, or to add a new opt-in pack the
+   maintainer said yes to: from a named, licensed source (TRaSH...) at a pinned commit, with tests, and no score changes in
+   existing libraries.
 8. **The owner presses every button.** An agent never presses a page button, submits a page form, ticks a tick box,
    or calls a page POST (`/act`, Apply, Confirm, the config save, Run now) for the owner, never runs script in the page
    (a browser tool's JavaScript, the console) to send a request, tick a box or submit a form, and **never turns a
@@ -84,7 +87,9 @@ versions.
   in a torrent folder nothing else uses), **Empty expired…** (only quarantined
   files whose dated quarantine folder is past `quarantine.expire_days`, never under 7 days). **Quarantine** moves,
   never deletes.
-  Never add another delete, never pass `deleteFiles` outside those gates, and never schedule any of them.
+  Never add another delete, never pass `deleteFiles` outside those gates, and never schedule any of them. One may be
+  proposed for this project, with a card (Page writes, below); it is built only after the maintainer (the project's
+  owner) said yes to that very card.
 - **Usenet downloads.** Never delete, move or quarantine anything under `usenet/complete` or `usenet/incomplete`, and
   never make the tool delete a Usenet download's files from the download client: that includes blocklisting one,
   because a blocklisted download counts as failed and the arr's Remove Failed then deletes its data. The code
@@ -130,16 +135,20 @@ versions.
 
 The page (service.py and `service_parts/`) writes only through the gates in docs/write-gates.md. When you change or add one:
 
+- **A new write needs the maintainer's yes first** (the project's owner). Any may be proposed, deletes and scheduled ones too, with a card: the
+  exact request; its risk (safe / changes a setting / removes or deletes); the confirm; the cap; the journal; the undo,
+  or "none"; whether it may run on a schedule. Nothing is built without the yes. No card opens the Usenet folders or
+  the cross-seed guard (Refusals).
 - **Fixed shapes.** A new write gets its own exact-shape gate in the client (method, path, parameters, body); never
   widen an existing gate or reuse it for something else.
-- **Destructive means:** off by default; a page button the owner presses, never a schedule, Run now or webhook
-  (the exceptions, by design: `mover-pause` stops and starts its own seeding torrents and `space-pause`
-  its own downloading ones on a schedule, as docs/write-gates.md says; and `queue_clean.remove_from_client` is on by
-  default (turning it on is a writer switch with a danger confirm): it only decides whether queue cleaning's removals, themselves off until
-  `service.jobs.queue-clean.apply`, take the torrent's files too); a
-  danger confirm (red banner, a tick box the service and arrtool both check); a cap per confirm, enforced in the
-  service and in arrtool; everything re-checked right before each send; and a stated undo, or "none" said plainly
-  on the page.
+- **Destructive means:** off by default; a page button the owner presses, never a schedule, Run now or webhook unless
+  the maintainer's yes to its card says so (the exceptions today, by design: `mover-pause` stops and starts its own
+  seeding torrents and `space-pause` its own downloading ones on a schedule, as docs/write-gates.md says; and
+  `queue_clean.remove_from_client` is on by default (turning it on is a writer switch with a danger confirm): it only
+  decides whether queue cleaning's removals, themselves off until `service.jobs.queue-clean.apply`, take the torrent's
+  files too); a danger confirm (red banner, a tick box the service and arrtool both check); a cap per confirm,
+  enforced in the service and in arrtool; everything re-checked right before each send; and a stated undo, or "none"
+  said plainly on the page.
 - **Journal first.** Every write is journaled (attempt → ok / error / unknown) before it is sent, with ids, names,
   fields and before/after only: never a full record, a key, a cookie or a password. Don't lower journal retention
   below the life of an Undo that depends on it.
@@ -155,28 +164,38 @@ The page (service.py and `service_parts/`) writes only through the gates in docs
 - **Security properties of the page:** every value escaped with `_e`; the server is the only author of HTML; same-origin
   POSTs; fixed argument lists, never a file path from a request; a regex that checks a single value (back URLs
   included) ends in `\Z`.
-- **Page script (1.1.0):** every page works fully without it. It is first-party modules under `ui/js` (served only
-  from the fixed `JS_FILES` list), with Preact and htm vendored and pinned in `ui/js/vendor/MANIFEST.json`; no CDN,
-  no npm package in what ships, no build step, no Node in the image. A page that loads it gets `CSP_SCRIPT`
-  (`script-src 'self'` only: never `unsafe-inline`, `unsafe-eval`, a nonce or a host; Trusted Types `'none'`); a
-  confirm, the login, the setup code, a secret shown once and any page with a password box load none and keep `CSP`.
-  No inline script, no `on…=` attribute. Script writes text, never HTML from a string (the scan in
-  tests/test_page_script.py). Script may POST only to `JS_POSTS`, never with `confirmed` or `understood`; a write to
-  an app, a client, a file or the config never joins it. The one exception, approved by the owner on 2026-12-18: Search
-  now's own route (`SEARCH_NOW_POST`, one title, one season or one episode in one library, /act's own code); /act
-  itself never joins. Approved by the owner on 2026-12-21, staging only: the Ladder's `/changes/rank-place`
-  (`RANK_PLACE_POST`: Up, Down and Place of one x265 rank in one library, into the pending `instances.json`, never an
-  app); its group move `/changes/rank-order` stays a form the owner submits after its preview, never in `JS_POSTS`. Also
-  approved on 2026-12-21 (decision 5): Unstage in place (`UNSTAGE_POST`, `/changes/remove`, one staged change, always
-  with its digest; it only takes a change out of the pending files).
-  CONTRIBUTING.md, "Page script", has the rules.
+- **Page script (1.1.0):** Settings, every write, every confirm and the login work fully without it. A tool that only
+  shows, sorts, filters, compares or draws may need it. It is first-party modules under `ui/js` (served only from the
+  fixed `JS_FILES` list), with Preact and htm vendored and pinned in `ui/js/vendor/MANIFEST.json`; no CDN, no Node in
+  the image, and today no build step. TypeScript, Svelte or another language or framework that needs a build may be
+  proposed, only with a comparison on one real page of this app (against plain script and Preact); it would build only
+  in CI. A page that loads it gets `CSP_SCRIPT` (`script-src 'self'` only: never `unsafe-inline`, `unsafe-eval`, a
+  nonce or a host; Trusted Types `'none'`); a confirm, the login, the setup code, a secret shown once and any page
+  with a password box load none and keep `CSP`. No inline script, no `on…=` attribute. Script writes text, never HTML
+  from a string (the scan in tests/test_page_script.py). Script may POST only to `JS_POSTS`, never with `confirmed` or
+  `understood`. A command that is already one click may join it in a reviewed change, one item at a time, except Grab,
+  and one that changes no setting (test an indexer, refresh one item) may become one click; a command that has a
+  confirm page, and any other write to an app, a client, a file or the config, never joins. Until such a change is
+  made, the tests hold `JS_POSTS` to today's list. In it today, approved by the owner on 2026-12-18: Search now's own
+  route (`SEARCH_NOW_POST`, one title, one season or one episode in one library, /act's own code); /act itself never
+  joins. Approved by the owner on 2026-12-21, staging only: the Ladder's `/changes/rank-place` (`RANK_PLACE_POST`: Up,
+  Down and Place of one x265 rank in one library, into the pending `instances.json`, never an app); its group move
+  `/changes/rank-order` stays a form the owner submits after its preview, never in `JS_POSTS`. Also approved on
+  2026-12-21 (decision 5): Unstage in place (`UNSTAGE_POST`, `/changes/remove`, one staged change, always with its
+  digest; it only takes a change out of the pending files). CONTRIBUTING.md, "Page script", has the rules.
 
 ## Working on the code
 
-- Python 3.9 standard library only: no third-party Python packages. External binaries are allowed only from the
-  image, optional, run as an argv list with fixed arguments and a timeout (today: ffprobe for integrity-scan;
-  without it the job does nothing).
-- Every change comes with tests (`python3 -m unittest discover -s tests`); all must pass.
+- **Python 3.12 or newer (the image runs 3.12) is the approved floor, and it isn't built yet: until CI, ruff.toml,
+  `doctor`'s check and docs/install.md say 3.12, every change must still run on Python 3.9.**
+- What ships uses the standard library only today. An outside Python package may be proposed, by name, for the
+  maintainer's yes: what it replaces or makes possible, the version pinned by hash, wheels for Alpine amd64 and arm64,
+  its size and upkeep. The write gates, key handling and arrtool's core commands never need one. External binaries are
+  allowed only from the image, optional, run as an argv list with fixed arguments and a timeout (today: ffprobe for
+  integrity-scan; without it the job does nothing).
+- Every change comes with tests (`python3 -m unittest discover -s tests`); all must pass. They check facts (counts,
+  states, links, form fields, requests sent), and exact words only for confirms, refusals and safety lines. Repeated
+  tests may be merged or deleted with proof that nothing is lost.
 - Every page or CSS change is checked in a browser with `python3 tools/layout_check.py` (CONTRIBUTING.md, Layout
   check); it must pass before a release.
 - Work on a branch; the maintainer merges.

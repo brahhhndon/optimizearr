@@ -5,12 +5,12 @@ Thanks for helping. Bug reports, wrong-tier reports and pull requests are all we
 ## Rules for code
 
 The rules every change follows, whether a person or an AI assistant writes it, live in one place:
-[AGENTS.md](AGENTS.md), under "Page writes" and "Working on the code", and
-[docs/write-gates.md](docs/write-gates.md) for every write the tool makes. Read AGENTS.md before you write code, and of
-write-gates.md the top part and the sections your change touches: all of it when a gate, a journal or page security
-changes. The
-short version: Python 3.9 standard library only, every page works with JavaScript off (the page script, below, only
-makes it quicker), every write behind its own exact-shape gate, fail closed, and tests with every change.
+[AGENTS.md](AGENTS.md), under "Page writes" and "Working on the code", and [docs/write-gates.md](docs/write-gates.md)
+for every write the tool makes. Read AGENTS.md before you write code, and of write-gates.md the top part and the
+sections your change touches: all of it when a gate, a journal or page security changes. The short version: no outside
+Python package without the maintainer's yes, code that still runs on Python 3.9 (3.12 is the approved floor, once it
+is built), Settings, every write, every confirm and the login work with JavaScript off, every write behind its own
+exact-shape gate, fail closed, and tests with every change.
 
 ### arrtool's files
 
@@ -85,12 +85,14 @@ Regression corpus: `python3 tools/import_corpus.py trash` refreshes `tests/corpu
 
 ## Page script
 
-From 1.1.0 most pages load a little JavaScript. The page must still work fully without it: the server builds every
-page, and every action is still a link or a form. Script only makes that quicker.
+From 1.1.0 most pages load a little JavaScript. Settings, every write, every confirm and the login must still work
+without it: the server builds those pages, and every action is still a link or a form. A tool that only shows, sorts,
+filters, compares or draws may need script. Confirm, login and secret pages load none.
 
 **Where it lives**
 - First-party modules are in `ui/js` (`app.mjs` is the entry; the rest under `lib/`). Plain ES modules with JSDoc
-  types and `// @ts-check` on the first line. No build step: the browser loads the files as they are.
+  types and `// @ts-check` on the first line. No build step today: the browser loads the files as they are. One may be
+  proposed only with a comparison on a real page (AGENTS.md, "Page script").
 - service serves only the files named in `JS_FILES`, at `/ui/js/<hash>/<name>`, cached for a year. A new module
   goes in `JS_FILES` (a test checks the list matches the folder). Import other modules by relative path only
   (`./lib/net.mjs`), never a bare name.
@@ -118,9 +120,10 @@ hash instead):
 with its own caps: `SSE_MAX`, `SSE_PER_ADDRESS`, `SSE_LIFETIME`). `postForm` posts
 only to a route in its `JS_POSTS`, which must equal `JS_POSTS` in `service_parts/19_ui_extras.py` (a test compares them), and sends the
 `X-Optimizearr-Fetch` header. The server refuses any script request to another route, and any script request that
-carries `confirmed` or `understood`. A route joins `JS_POSTS` only in a reviewed change, and never one that writes to
-an app, a download client, a media server, a file or the config, a confirm, a writer switch or a danger confirm. The
-one exception, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (`SEARCH_NOW_POST`).
+carries `confirmed` or `understood`. A route joins `JS_POSTS` only in a reviewed change. A command
+that is already one click may join, one item at a time, except Grab. Never a command that has a confirm page, a writer
+switch or a danger confirm, nor any other write to an app, a download client, a media server, a file or the config.
+Today the list holds one app write, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (`SEARCH_NOW_POST`).
 It takes only Search now of one title, one season or one episode in one library and runs `/act`'s own code (`Handler._act_post`). `/act` itself
 never joins, and `JS_APP_WRITES` names this route so the tests fail for any other app write. A
 route that joins also gets its in-place shape in `script_form_refusal` (`service_parts/19_ui_extras.py`): the server refuses a script's
@@ -164,7 +167,9 @@ If a *file* scores differently from its release, its name probably lacks the cod
 not a regex bug. See [docs/diagnostics.md](docs/diagnostics.md).
 
 Tiers are one person's taste in encoders. A different preference belongs in your own config (`score_overrides`), not
-in `data/tiers.json`.
+in the ranks `data/tiers.json` ships. x265 first stays the default and keeps its checks; a library may choose a ladder
+that isn't x265 first (x264 first, remux first...), and a new opt-in pack may be proposed from a named, licensed source
+at a pinned commit, with tests. Neither changes a score in an existing library.
 
 ## Refreshing TRaSH's formats for Templates
 
