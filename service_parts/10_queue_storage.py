@@ -1016,7 +1016,7 @@ def copies_smaller_words(g):
     if any(r.get("shared") for n in each for r in g["copies"][n]):
         own.append("some are one file that two libraries list")
     if own:
-        return f"{_gb2(back)} is kept twice; {'; '.join(own)}: don't delete the whole copy"
+        return f"{_gb2(back)} is kept twice; {', '.join(own)}: don't delete the whole copy"
     which = f"the {', '.join(each)} cop{'y' if len(each) == 1 else 'ies'}"
     if g.get("app") == "sonarr":
         return (f"{_gb2(back)} back if {which} {'goes' if len(each) == 1 else 'go'} (a whole series is deleted in "

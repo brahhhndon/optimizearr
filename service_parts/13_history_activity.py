@@ -1487,8 +1487,8 @@ LS_RULE_SENTENCE = {
     "sonarr_status": lambda v: "" if v == "any" else f"Only series Sonarr calls <b>{_e(v)}</b> can go in",
     "keep_franchise_watched_days": lambda v: (f"Another movie of its collection played in the last "
                                               f"<b>{ls_last_words(v)}</b> → stays out"),
-    "disk_tiers": lambda v: "; ".join(f"below <b>{_e(num_text(p))}%</b> free, the day rules go down to "
-                                      f"<b>{_e(ls_days_words(d))}</b>" for p, d in v).capitalize(),
+    "disk_tiers": lambda v: ", ".join(f"below <b>{_e(num_text(p))}%</b> free, the day rules go down to "
+                                     f"<b>{_e(ls_days_words(d))}</b>" for p, d in v).capitalize(),
     "order_by": lambda v: LS_ORDER_WORDS.get(v, f"Order: <b>{_e(v)}</b>"),
     "min_size_gb": lambda v: f"Smaller than <b>{_e(v)} GB</b> → stays out",
     "free_target_gb": lambda v: f"Stops once <b>{_e(v)} GB</b> would be free",

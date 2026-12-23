@@ -5175,7 +5175,7 @@ def not_read_note(rep, only=None):
     if not down:
         return ""
     return ("<section class=warn><p>Not read by the last check, because Radarr/Sonarr didn't answer: "
-            + "; ".join(f"{_e(n)} (its rows are from {when_text(at)})" for n, at in down.items())
+            + ", ".join(f"{_e(n)} (its rows are from {when_text(at)})" for n, at in down.items())
             + ".</p></section>")
 
 

@@ -14823,7 +14823,7 @@ class Service:
             if job:
                 if job not in unread_of:
                     unread_of[job] = self.job_not_read(job)
-                d_ = local_dt(unread_of[job].get(it["library"]))
+                d_ = local_dt(unread_of[job].get(str(it["library"])))
                 if d_:
                     it["why"] = _strs(it.get("why")) + [f"From the check of {d_:%b} {d_.day}, {d_:%H:%M}: "
                                                         f"{it['library']} didn't answer the last one."]
@@ -15991,7 +15991,7 @@ class Service:
             acts = []
             own = [c for c in cps if c.get("only")]             # a series' copy with episodes no other copy has
             shared = any(c.get("shared") for c in cps)          # some files are one file that two libraries list
-            only = "; ".join(f"only {c.get('instance')} has {str(c['only'])[:200]}" for c in own)
+            only = ", ".join(f"only {c.get('instance')} has {str(c['only'])[:200]}" for c in own)
             for c in cps:
                 ci = str(c.get("instance") or "")
                 if not self._act_ok(ci) or _int(c.get("item")) <= 0 or c.get("shared"):

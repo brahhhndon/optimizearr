@@ -184,7 +184,7 @@ class Words(unittest.TestCase):
 
     def test_find_with_an_audit_keeps_its_sentence(self):
         h = S.render_find("dune", [], [("Queue", "/queue?q=dune", 0)], {}, ([], 0), audit_at="2026-12-01")
-        self.assertIn("Nothing about <b>dune</b> needs you", h)
+        self.assertIn("<b>dune</b> isn't in the last library audit", h)
 
     def test_to_fix_about_names_the_hide_buttons(self):
         with open(os.path.join(ROOT, "service_parts", "05_nav_style_script.py"), encoding="utf-8") as f:

@@ -100,7 +100,7 @@ class Fix(unittest.TestCase):
         h = S.render_fix([i for i in self.ITEMS if i["library"] != "sonarr"], tab="problems", libs=LIBS, lib="sonarr")
         self.assertIn("No problems in sonarr right now.", h)
         self.assertNotIn("No problems right now.", h)
-        self.assertEqual(S.fix_empty_words(S.FIX_NEW_TAB, "sonarr"), "Nothing new in sonarr since the last scan.")
+        self.assertEqual(S.fix_empty_words(S.FIX_NEW_TAB, "sonarr"), "Nothing new in sonarr in the last two days.")
         self.assertEqual(S.fix_empty_words("problems"), S.FIX_EMPTY["problems"])
         self.assertNotIn("Nothing here now", h)
 
