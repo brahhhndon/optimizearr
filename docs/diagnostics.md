@@ -217,7 +217,8 @@ change its score or remove it in the arr, and the loop ends.
 ### Naming presets and folder names
 
 The example `decisions.naming` follows TRaSH's naming guide without its `{Custom Formats}` token: `{Episode
-CleanTitle:90}`, the audio codec and channels, the HDR type, and (anime) the absolute number, besides the quality, the
+CleanTitle:90}`, the audio codec and channels, the HDR type, and (anime) the absolute number, audio
+languages and bit depth (in the example since 1.1.4; a config made before keeps its own format), besides the quality, the
 video codec and the release group the scoring needs. `decisions.naming.preset` (or a library's own `naming.preset`)
 picks the folder format for **new** titles with your media server's id in it, so the server matches by id:
 
