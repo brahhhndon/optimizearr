@@ -986,9 +986,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             step = int(q["step"]) if _WIZ_STEP_RX.match(q.get("step", "")) else state.get("step") or 1
             ctx = svc.wizard_context()
             msg_ = svc.flash.get(q.get("msg", ""), "")
-            if state.pop("restarted", False):
+            restarted = state.pop("restarted", False)
+            if restarted:
                 svc.wizard_store(dict(state, draft=draft))
-                msg_ = WIZ_RESTARTED
+                msg_ = wiz_restarted_words(restarted)
             ty = state.get("typed") or {}
             if ty.get("step") == step and q.get("error"):
                 ctx["typed"] = ty.get("fields") or {}        # what was typed on the step the server just refused
@@ -3834,7 +3835,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if restarted and go not in ("dismiss", "start"):
                 # what this button sends was picked over settings that changed since: said, and nothing of it kept
                 svc.wizard_store(dict(state, draft=draft))
-                return to(i, err=WIZ_RESTARTED)
+                return to(i, err=wiz_restarted_words(restarted))
             if go == "dismiss" and (restarted or f.get("to") == "setup"):
                 draft = {}                    # answers that change nothing (or were dropped) aren't kept for later
             if go == "dismiss":
@@ -3857,7 +3858,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # does, and whether staged changes will hold up its Save
                 first = 1
                 svc.wizard_store(dict(state, draft=keep, dismissed=False, done_at=None, step=first))
-                return to(first, WIZ_RESTARTED if restarted else None)
+                return to(first, wiz_restarted_words(restarted) if restarted else None)
             if not svc.auth_on():
                 return to(1, err="set the page's password first (step 1)")
             ctx = svc.wizard_context()

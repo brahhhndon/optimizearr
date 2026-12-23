@@ -131,8 +131,8 @@ def wizard_clean(raw, cfg=None):
             and isinstance(v, str) and len(v) <= 5000 and not any(ord(c) < 32 and c not in "\r\n" for c in v)}}
     if isinstance(raw.get("cfgfp"), str) and re.match(r"^[0-9a-f]{16}\Z", raw["cfgfp"]):
         out["cfgfp"] = raw["cfgfp"]                   # the config the draft's answers were given over
-    if raw.get("restarted") is True:
-        out["restarted"] = True                       # the answers were dropped (WIZ_RESTARTED): to be said once
+    if raw.get("restarted") in (True, "update"):
+        out["restarted"] = raw["restarted"]                       # the answers were dropped (WIZ_RESTARTED): to be said once
     d = raw.get("draft") if isinstance(raw.get("draft"), dict) else {}
     dr = {}
     libs = {}
@@ -288,6 +288,14 @@ def wizard_draft_from_config(cfg, no_trackers=False):
 # the config was changed somewhere else after the wizard's answers were given: saving them would put old settings back
 WIZ_RESTARTED = ("Your settings changed after you started this setup, so its earlier answers were dropped. Every step "
                  "now shows your settings as they are.")
+# a draft an older version saved doesn't say which settings it was started over, so it can't be told
+WIZ_UPDATED = ("Optimizearr was updated after you started this setup, so its earlier answers were dropped. Every step "
+               "now shows your current settings.")
+
+
+def wiz_restarted_words(why):
+    """why the wizard's answers were dropped (the draft state's "restarted")"""
+    return WIZ_UPDATED if why == "update" else WIZ_RESTARTED
 
 
 def wizard_config_fp(cfg):
@@ -1916,7 +1924,7 @@ def _wiz_taste(draft, ctx):
     # what each library may be comes first (the one choice that differs per library), then Files, then Languages
     out = [wiz_presets_html(draft, cfg) + "<fieldset><legend>What may Optimizearr change in each library?</legend>",
            "",       # the help line: it depends on what is marked Suggested (below)
-           "<table class=wmodes><tr class=whead>"
+           "<div class=ox><table class=wmodes><tr class=whead>"
            "<th>Library</th>" + "".join(f"<th>{_e(h)}</th>" for h, _why in WIZ_PICK_IF) + "</tr>"]
     any_sugg = False
     usage = ctx.get("usage") if isinstance(ctx.get("usage"), dict) else None
@@ -1966,7 +1974,7 @@ def _wiz_taste(draft, ctx):
             out.append(f"<tr class=wwhy><td></td><td colspan=4 class=mut>{_e(n)}: {_e(t)}</td></tr>")
     n_sg = wiz_suggest_count(draft, cfg) if any_sugg else 0
     out[1] = "<p class=help>" + _e(wiz_taste_lead(n_sg, any_sugg)) + "</p>"
-    out.append("</table>" + (f"<p><button name=go value=suggest>Use the suggestions ({n_sg})</button> <span class=mut>"
+    out.append("</table></div>" + (f"<p><button name=go value=suggest>Use the suggestions ({n_sg})</button> <span class=mut>"
                              f"Sets the {_e(plural(n_sg, 'library', 'libraries'))} marked Suggested; the others keep "
                              "their pick. Nothing is saved until the last step.</span></p>" if n_sg else "")
                # J9: the types explained once, in the fold (what to pick each for, and what it changes)

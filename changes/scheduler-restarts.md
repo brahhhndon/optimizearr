@@ -5,5 +5,5 @@
 - **A job you turn off while it waits in the queue doesn't run any more.** Saving a setting also no longer pushes a
   job that is due to the next day.
 - **A muted alert stays out of the daily digest too.**
-- **A damaged state file is kept and reported.** It was dropped in silence. The upgrade search then waits for the next
-  config check that passes.
+- **A damaged state file is kept and reported.** It was dropped in silence. The upgrade search is then held until
+  the next nightly config check passes.

@@ -395,6 +395,29 @@ class QueueAndRestart(C.ServiceBase):
             with open(svc.log("service").path) as fh:
                 self.assertIn("service.json was damaged", fh.read())
 
+    def test_a_damaged_state_file_is_a_problem_until_the_nightly_check_passes(self):
+        svc = self.start({"verify": {"at": "03:30"}, "sweep": {"enabled": True}})
+        with open(svc.state_path, "w") as fh:
+            fh.write("{")
+        svc = self.again()
+        svc.tick()
+        self.assertIn("state file damaged", svc.problems)
+        self.assertEqual(S.ALERT_LEVELS["state file damaged"], "high")
+        svc = self.again()                                         # a restart meanwhile keeps the problem and its reason
+        svc.tick()
+        self.assertIn("state file damaged", svc.problems)
+        sw = svc.status()["sweep"]
+        word, plain, _ = S.sweep_reason_words(sw["state"], sw["reason"])
+        self.assertEqual(word, "held")
+        self.assertIn("saved state was damaged", plain)
+        self.assertNotIn("Stopped by you", plain)
+        svc.run_job("verify", manual=True)                         # a check by hand doesn't end the hold
+        self.assertIn("state file damaged", svc.problems)
+        self.assertTrue(svc.sweep["user_stopped"])
+        svc.run_job("verify")
+        self.assertNotIn("state file damaged", svc.problems)
+        self.assertFalse(svc.sweep["user_stopped"] or svc.sweep["state_lost"])
+
     def test_a_muted_alert_stays_out_of_the_digest(self):
         svc = self.start({})
         muted = {"leaving soon: new", "fleet problems"}

@@ -37,7 +37,7 @@ _NEW_TO_FIX_RX = re.compile(r"^new to fix: ([a-z0-9-]{1,40})\Z")
 # a kind's name as a noun, for "fixed: Config check" (default: its words above without a trailing " failed")
 ALERT_NOUN = {"config unreadable": "Config file", "config refused": "Jobs refusing the config",
               "state not writable": "Saving its own state", "sweep stopped on an error": "Upgrade search",
-              "service error": "Scheduler error", "fleet problems": "App problems"}
+              "state file damaged": "Damaged saved state", "service error": "Scheduler error", "fleet problems": "App problems"}
 # what the owner does about each kind: the last sentence of its push and of its digest line
 ALERT_DO = {
     "verify failed": "Its log says which check failed.",

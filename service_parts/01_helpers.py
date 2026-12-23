@@ -750,6 +750,8 @@ LOG_KEEP = 3
 ALERT_EVERY = 86400
 APPLY_SWEEP_WAIT = 5 * 60      # an Apply waits this long for the upgrade search to pause, then applies nothing (1.1.3)
 SWEEP_STOPS_FOR_APPLY = "ending its batch for an Apply"
+# the search's reason after a start on a damaged service.json (1.1.4): whether the owner had stopped it is lost
+SWEEP_STATE_LOST = "Optimizearr's saved state was damaged. Resumes after the next nightly config check passes"
 GUARD_WAIT_ALERT = 12 * 3600
 VERIFY_SWEEP_WAIT = 15 * 60    # the config check waits this long for it, then the search is ended (1.1.4)
 STOPPED_RCS = (-15, -9, 143, 137)      # a job the service's own stop ended: the runner's -15, or arrtool's own 143
@@ -1458,6 +1460,7 @@ ALERT_LEVELS = {"verify failed": "high", "queue clean safety stop": "high", "con
                 "config refused": "high",
                 "sweep stopped on an error": "high", "fleet problems": "high", "disk running out": "high",
                 "drift found": "digest", "drift not checked": "digest", "state not writable": "high", "service error": "high",
+                "state file damaged": "high",
                 "mover pause: torrents still stopped": "high", "space pause: torrents still stopped": "high",
                 "apply from the page failed": "high"}
 RESOLVED_BY_CHECK = {k for k, v in ALERT_LEVELS.items() if v == "high"}   # a check resolves each of these

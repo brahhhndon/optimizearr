@@ -170,13 +170,14 @@ class Service:
         self.config_error = None
         self.sweep = {"enabled": self.svc["jobs"]["sweep"].get("enabled") is True, "proc": None, "state": "off",
                       "reason": "", "started": None, "restart_at": now, "blocked": None, "user_stopped": False,
-                      "user_stopped_at": None,
+                      "user_stopped_at": None, "state_lost": False,      # held as after a Stop: nobody pressed it
                       "stopping_for_verify": False, "stopping_for_apply": None, "wait_guard": None, "wait_since": None, "blocked_verified": 0,
                       "searches": collections.deque(st.get("sweep_searches") or [], maxlen=15)}
         hold = st.get("sweep_hold") if isinstance(st.get("sweep_hold"), dict) else {}
         if hold.get("user_stopped"):        # a Stop from the page outlasts a restart (a nightly backup stops it)
             self.sweep["user_stopped"] = True
             self.sweep["user_stopped_at"] = parse_iso(hold.get("user_stopped_at")) or now
+            self.sweep["state_lost"] = hold.get("state_lost") is True
         if isinstance(hold.get("blocked"), str) and hold["blocked"]:      # so does a sweep that stopped on an error
             self.sweep["blocked"] = hold["blocked"][:400]
             self.sweep["blocked_verified"] = float(hold.get("blocked_verified") or 0)
@@ -250,7 +251,7 @@ class Service:
         if self.safe_mode:                   # safe mode changes nothing in the state folder
             return {}, what
         # whether the owner had pressed Stop is lost: the search waits for the next nightly check, as after a Stop
-        held = {"sweep_hold": {"user_stopped": True, "user_stopped_at": iso(self.clock())}}
+        held = {"sweep_hold": {"user_stopped": True, "user_stopped_at": iso(self.clock()), "state_lost": True}}
         bad = f"{self.state_path}.bad-{self.clock():%Y%m%d-%H%M%S}"
         try:
             os.replace(self.state_path, bad)
@@ -260,13 +261,20 @@ class Service:
         return held, what
 
     def _state_damage_said(self):
-        """once, after a start on a damaged service.json: a log line and an alert"""
+        """once, after a start on a damaged service.json: a log line and an alert, open until a config check passes and
+        the search isn't held for it any more (_state_damage_over)"""
         what, self.state_damaged = getattr(self, "state_damaged", None), None
         if what:
             self.log("service").write(f"{self.clock():%m-%d %H:%M} {what}. Started without it\n")
             self.alert("state file damaged", f"{what}. Optimizearr started without it: the jobs' last results and "
                        "the hidden rows on To fix are forgotten. The upgrade search waits until the next nightly "
                        "config check passes.", "high")
+
+    def _state_damage_over(self, why):
+        """a config check ran: the damaged-state problem closes, unless the search is still held for it (a check run by
+        hand doesn't end that hold, as it doesn't end a Stop)"""
+        if not (self.sweep.get("state_lost") and self.sweep.get("user_stopped")):
+            self.resolve("state file damaged", why)
 
     def settle_after_update(self, prev_ver):
         """once, on the first start of a new version: a report job whose last run exited 1 with its own headline
@@ -1410,6 +1418,7 @@ class Service:
                     "proxy_seen": self.proxy_warning(), "proxy_last": self.proxy_last, "token_set": self.auth_on(),
                     "sweep_hold": {"user_stopped": bool(self.sweep.get("user_stopped")),
                                    "user_stopped_at": iso(self.sweep.get("user_stopped_at")),
+                                   "state_lost": bool(self.sweep.get("state_lost")),
                                    "blocked": self.sweep.get("blocked"),
                                    "blocked_verified": self.sweep.get("blocked_verified") or 0}}
             data.update(self._webhook_state())
@@ -1467,7 +1476,7 @@ class Service:
                     pass
         if by_user:
             with self.lock:
-                self.sweep["user_stopped"] = True
+                self.sweep["user_stopped"], self.sweep["state_lost"] = True, False
                 self.sweep["user_stopped_at"] = self.clock()
             self.log("service").write(f"{self.clock():%m-%d %H:%M} stop requested from the status page\n")
             self.save()                    # kept across a restart
@@ -1525,8 +1534,8 @@ class Service:
         if sw["proc"] is not None or self.shutdown_at is not None:
             return
         if sw["user_stopped"]:
-            sw["state"], sw["reason"] = "stopped", "stopped from the status page. Resumes after the next nightly " \
-                                                   "config check passes"
+            sw["state"], sw["reason"] = "stopped", SWEEP_STATE_LOST if sw.get("state_lost") else \
+                "stopped from the status page. Resumes after the next nightly config check passes"
             return
         if getattr(self, "config_error", None):
             sw["state"], sw["reason"] = "paused", self.config_error      # never restarted on a config that won't read
@@ -1711,20 +1720,24 @@ class Service:
                     resume = self.sweep["user_stopped"] and not manual and at is not None and \
                         (queued_at or start) >= at and self.sweep.get("user_stopped_at") == at
                     if resume:
+                        lost, self.sweep["state_lost"] = self.sweep.get("state_lost"), False
                         self.sweep["user_stopped"], self.sweep["user_stopped_at"] = False, None
                         if os.path.exists(self.stop_file):
                             os.remove(self.stop_file)
                 if resume:
-                    self.log("service").write(f"{end:%m-%d %H:%M} nightly verify passed: the upgrade search stopped from the "
-                                              "status page resumes\n")
+                    self.log("service").write(f"{end:%m-%d %H:%M} nightly verify passed: the upgrade search " +
+                                              ("held since the saved state was damaged" if lost else
+                                               "stopped from the status page") + " resumes\n")
                 self.resolve("verify failed", "the config check passed")
+                self._state_damage_over("the config check passed")
                 self.resolve("apply from the page failed", "the config check passed")
             else:
                 self._block(f"verify failed ({summ or 'exit ' + str(rc)})")
                 if setup_waiting(summ):
                     # 1.1.3 (U3-02): setup isn't applied yet: the search stays locked, and nothing failed
-                    self.resolve("verify failed", "no library is Managed" if setup_waiting(summ) == "none" else
-                                 "setup isn't applied yet")
+                    unset = "no library is Managed" if setup_waiting(summ) == "none" else "setup isn't applied yet"
+                    self.resolve("verify failed", unset)
+                    self.resolve("state file damaged", unset)      # no check passes here, and nothing searches
                 elif getattr(self, "verify_quiet_once", False):
                     # the setup wizard's first check, before any check passed: said on its done page, not pushed
                     self.log("service").write(f"{end:%m-%d %H:%M} the setup wizard's config check didn't pass yet "
@@ -6603,7 +6616,9 @@ class Service:
             return ""
         with self.lock:
             stopped, pause = self.sweep.get("user_stopped"), max(1, int(self.sweep_pause) // 60)
-        after = ("It stays stopped afterward, because you stopped it" if stopped else
+            lost = self.sweep.get("state_lost")
+        after = ("It stays held afterward, until the nightly config check passes" if stopped and lost else
+                 "It stays stopped afterward, because you stopped it" if stopped else
                  f"Once the config check passes, it starts again by itself, about {pause} minutes after it paused")
         return ("<p><b>The upgrade search pauses first.</b> It finishes the search it is on, then Apply runs. If it "
                 f"hasn't paused within {APPLY_SWEEP_WAIT // 60} minutes, nothing is applied. {after}.</p>")
@@ -8646,14 +8661,16 @@ class Service:
 
     def wizard_current(self):
         """(state, draft): the saved draft once the wizard was started, else one that says what the config says now. A
-        draft whose config changed since is dropped, so Save never puts old settings back; "restarted" in the state
-        then says so until the wizard's page or button has said it"""
+        draft whose config changed since is dropped, so Save never puts old settings back, and so is one from before
+        1.1.4, which doesn't say what config it was started over; "restarted" in the state (True, or "update") then
+        says so until the wizard's page or button has said it (wiz_restarted_words)"""
         st = self.wizard_load()
         d = st.get("draft") or {}
         if d.get("started") and st.get("cfgfp") != wizard_config_fp(self.cfg or {}):
+            why = True if st.get("cfgfp") else "update"
             st = {k: v for k, v in st.items() if k not in ("cfgfp", "typed", "warned")}
             d = wizard_draft_from_config(self.cfg or {}, PRIVATE_TRACKERS_ID in (self.ignored or {}))
-            st = self.wizard_store(dict(st, draft=d, restarted=True))
+            st = self.wizard_store(dict(st, draft=d, restarted=why))
         elif not d.get("started"):
             d = wizard_draft_from_config(self.cfg or {}, PRIVATE_TRACKERS_ID in (self.ignored or {}))
         return st, d

@@ -3296,6 +3296,9 @@ def sweep_reason_words(state, reason):
     if st == "stopped":
         if raw == "ended cleanly":
             return "between runs", "Finished its round. It starts again by itself.", ""
+        if raw == SWEEP_STATE_LOST:
+            return ("held", "Held: Optimizearr's saved state was damaged, so it can't tell whether you had stopped the "
+                    "search. It starts again after the next nightly config check passes.", "")
         if raw.startswith("stopped from the status page"):
             return ("stopped by you", "Stopped by you: it starts again after the next nightly config check "
                     "passes.", "")
@@ -3657,6 +3660,9 @@ def held_cause(reason):
 def held_todo(reason):
     """the held state's way out by cause: (the primary button (href, label), the "What to do" paragraph). Changes
     stays a second link where the cause isn't a score"""
+    if reason == SWEEP_STATE_LOST:
+        return (("/system/logs?job=service", "Service log"),
+                "<p><b>What to do:</b> nothing. The log names the damaged file, which was kept.</p>")
     cause = held_cause(reason)
     if cause == "changed":
         return (("/system/tasks#job-verify", "Check config again"),

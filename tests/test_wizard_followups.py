@@ -303,6 +303,21 @@ class ConfigChangedUnderTheDraft(W.Page):
         self.assertEqual(S.wizard_forms(self.state()["draft"], self.svc.cfg), [])
         self.assertEqual(self.live(), ("protect", ["Another Profile"]))
 
+    def test_a_draft_from_before_the_update_is_dropped_and_says_why(self):
+        """1.1.3's draft doesn't say what config it was started over: dropped, but nobody changed the settings"""
+        self.start(W.local())
+        self.post({"step": "1", "go": "start"})
+        st = self.svc.wizard_load()
+        with open(self.svc.wizard_path()) as fh:
+            raw = json.load(fh)
+        self.assertEqual(raw.pop("cfgfp"), st["cfgfp"])
+        with open(self.svc.wizard_path(), "w") as fh:
+            json.dump(raw, fh)
+        body = self.req("GET", "/wizard?step=3", self.h)[1].decode()
+        self.assertIn("Optimizearr was updated after you started this setup", body)
+        self.assertNotIn(S.WIZ_RESTARTED, body)
+        self.assertNotIn("was updated after", self.req("GET", "/wizard?step=3", self.h)[1].decode())
+
     def test_a_save_from_an_open_page_is_refused(self):
         self.start(W.local())
         self.post({"step": "1", "go": "start"})

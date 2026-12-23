@@ -483,6 +483,7 @@ class StepWords(unittest.TestCase):
         cfg = local()
         html = S._wiz_taste(S.wizard_draft_from_config(cfg), ctx(cfg))
         self.assertLess(html.index("<table class=wmodes"), html.index("<legend>Files"))
+        self.assertIn("<div class=ox><table class=wmodes>", html)       # large browser text: it scrolls, not the page
         self.assertLess(html.index("<legend>Files"), html.index("<legend>Languages"))
         self.assertIn("<details class=hfold><summary>More</summary>", html)
 

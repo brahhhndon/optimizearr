@@ -1,8 +1,8 @@
 **Setup and Changes**
 
-- **The setup wizard never puts old settings back.** When a library, profile, app address or report changed on
-  Settings after you started it, its old answers are dropped and it says so. Review and the confirm list each type,
-  profile and tracker that would change.
+- **The setup wizard never puts old settings back.** When a library, profile, app address or report changed on Settings
+  after you started it, or an update did, its old answers are dropped and it says so. Review and the confirm list each
+  type, profile and tracker that would change.
 - **Discard and Unstage wait for a running Apply.** They said "nothing reached Radarr/Sonarr" while the change was going
   live. A settings save waits too when Apply is about to write the same file.
 - **Discard takes only what its confirm page listed.** If the list changed meanwhile, it is shown again first.
