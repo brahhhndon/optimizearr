@@ -14385,7 +14385,7 @@ class Service:
                     f"{src}:{r.get('section')}:{r.get('title')}:{r['why']}".encode()).hexdigest()[:16],
                     title_words(r.get("title") or "?", r.get("year")),
                     f"{plural(n_, 'file')}: {said} · {sv} library {r.get('section') or '?'}", fix,
-                    files=[str(x) for x in r.get("files") or [] if isinstance(x, str)],
+                    files=[str(x) for x in _lst(r.get("files")) if isinstance(x, str)],
                     link=title_href(lib, item_) if lib and item_ > 0 else None,
                     go="Open the title" if lib and item_ > 0 else None)
                 if isinstance(it, dict) and lib and item_ > 0:

@@ -915,7 +915,8 @@ backups, where Optimizearr's own settings are kept.
     releases side by side;
   - **Probably fine** instead when the file it replaced scored only from a legacy label, or when the file on disk now
     scores at least the copy it replaced: nothing is needed, no button is filled, and To fix files the row (it is not
-    counted in "to do").
+    counted in "to do"). The newest score counts: when the upgrade search's last plan is newer than that audit and has
+    the same file lower, the row uses that score and says so, and it counts again if that is under the copy it replaced.
 
   **All N on To fix →** opens the whole list, with each title's chain of imports, Stage and Hide. Why each kind
   matters is in a **Why does this happen?** fold. **Imports** lists one row per import the report keeps (each library's

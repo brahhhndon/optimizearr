@@ -86,6 +86,9 @@ An untracked file is in a library folder, but in no Radarr or Sonarr. Each row s
 - **Not in any app:** no title has that folder, so it may be your only copy. **Add to** *library*… looks it up in the
   arr and adds it (nothing is searched; not on Read only libraries).
 
+A title's files are one row for each of these. A row you hid before its season folders became one row, or before it was
+split this way, stays hidden. When only some of the older rows were hidden, the row shows.
+
 A file the check can't judge is never called a second copy. The files a media server plays that are listed here are not
 listed again under *Played by your media server but in no Radarr or Sonarr*.
 
