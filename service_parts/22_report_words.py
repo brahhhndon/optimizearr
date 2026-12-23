@@ -133,6 +133,8 @@ def queue_reason_words(raw, lib=None, size=None, can_import=True):
         if m or big:
             return f"{app_} thinks this is a sample clip, but at {m.group(1) if m else big} it is probably the whole {what}{asks}"
         return f"{app_} thinks this is a sample clip, not the {what}: check the file before you import it."
+    if re.search(r"failed to import|file(s)? in it not imported", t, re.I):
+        return f"{app_} did not import all of it, and the reason it gives is no verdict on the release: look at it there."
     if re.search(r"unable to determine if file is a sample", t, re.I):
         return f"{app_} can't tell if this is a sample clip{asks}"
     if re.search(r"matched to (movie|series) by id|via grab history", t, re.I):

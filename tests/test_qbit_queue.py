@@ -275,6 +275,66 @@ class QueueClassify(RV.Base):
         rows, _, _ = self.run_qc(FakeQb([torrent("h1", progress=1, ratio=0.2)]), private_indexers={})
         self.assertEqual(rows[1]["keep_in_client"], "below the indexer's seed target")
 
+    def test_seed_time_is_in_minutes(self):
+        # the arr keeps minutes, the client seconds: an hour seeded is far from a day
+        t = torrent("h1", progress=1, seeding_time=3600)
+        def why(**kw):
+            t.update(kw)
+            return T.torrent_keep_reason("Pub", t, {"configured": True, "ok": True},
+                                         {"private_indexers": {}}, lambda: {"Pub": (None, 1440)}) or ""
+        self.assertEqual(why(), "below the indexer's seed target")
+        self.assertNotEqual(why(seeding_time=1440 * 60), "below the indexer's seed target")
+
+    def test_a_failed_import_is_not_the_releases_fault(self):
+        r = F.blocked(1, "Failed to import episode, permissions error", customFormatScore=900)
+        r["statusMessages"].append({"title": "x", "messages": ["Episode file already imported at 2026-12-01 10:00:00"]})
+        self.assertEqual(T.classify_download(self.model, "radarr", [r], T.QUEUE_CLEAN_DEFAULTS)[0], "needs_you")
+        # what the unpacker's own message says ("still being unpacked") is a wait
+        self.assertEqual(T.classify_download(self.model, "radarr", [F.blocked(1, "Archive is still being unpacked")],
+                                             T.QUEUE_CLEAN_DEFAULTS)[0], "unpacking")
+
+    def test_a_pack_with_one_episode_out_is_not_a_fake(self):
+        def pack(*days):
+            return [F.qrec(10 + i, "Show.S02.1080p.WEB.x264-G", downloadId="PACK", seriesId=5, movieId=None, movie=None,
+                           series={"title": "Show", "runtime": 45}, episodeId=i, added=F.utc(), episode={"airDateUtc": F.utc(days=d)})
+                    for i, d in enumerate(days)]
+        self.assertNotEqual(T.classify_download(self.model, "sonarr", pack(-20, -10, 5), self.cfg)[0], "fake")
+        self.assertEqual(T.classify_download(self.model, "sonarr", pack(5, 12, 19), self.cfg)[0], "fake")
+
+    def test_a_pack_has_one_downloads_size(self):
+        # Sonarr sends one record per episode, each with the whole download's size
+        recs = [F.qrec(10 + e, "Show.S02.1080p.WEB.x264-G", downloadId="PACK", seriesId=5, movieId=None, movie=None,
+                       series={"title": "Show", "runtime": 45}, episodeId=e, size=8e9, sizeleft=4e9,
+                       episode={"airDateUtc": F.utc(days=-20)}) for e in range(4)]
+        def run(**kw):
+            self.sonarr.queue, c = [dict(r, **kw) for r in recs], {}
+            return T.queue_clean(self.model, "sonarr", self.sonarr, "sonarr", self.cfg, {}, time.time(), c), c
+        rows, c = run()
+        self.assertEqual((rows, c["normal"][0]["size"]), ([], 8e9))
+        rows, _ = run(status="warning", errorMessage="The download is stalled with no connections")
+        self.assertEqual(rows[0]["size"], 8e9)
+
+    def test_other_malware_rules_read_the_files_again(self):
+        self.radarr.queue = [F.qrec(1, "M.1.1080p.x264-G", downloadId="H1"), F.qrec(2, "M.2.1080p.x264-G", downloadId="H2")]
+        qb = FakeQb([torrent("h1"), torrent("h2")],
+                    files={h: [{"name": f"M/{h}.mkv", "size": 8e9}] for h in ("h1", "h2")})
+        path = T.state_path(self.model, "content-verdicts.json")
+        def ctx():
+            c = T.queue_clean_context(self.model, {}, self.cfg, time.time())
+            self.run_qc(qb, content=c["content"], content_rules=c["content_rules"])
+            T.write_json_atomic(path, dict(c["content"], _rules=c["content_fp"]))
+            return c
+        self.model.c["queue_clean"] = {"extra_malware_patterns": [r"h1\.mkv"]}
+        c = ctx()
+        self.assertEqual((c["content"]["h1"][0], c["content"]["h2"][0]), ("malware", None))
+        n = len(qb.calls)
+        ctx()                                        # the same rules: nothing is read again
+        self.assertEqual([x for x in qb.calls[n:] if x[0] == "torrents/files"], [])
+        self.model.c["queue_clean"] = {"extra_malware_patterns": []}
+        c = ctx()                                    # the pattern was a mistake: only its verdict goes
+        self.assertEqual((c["content"]["h1"][0], c["content"]["h2"][0]), (None, None))
+        self.assertEqual([x[1]["hash"] for x in qb.calls[n:] if x[0] == "torrents/files"], ["h1"])
+
     def test_prowlarr_private_indexer(self):
         self.radarr.queue = [F.blocked(1, "No files found are eligible for import", downloadId="H1", indexer="PT (Prowlarr)")]
         rows, _, _ = self.run_qc(FakeQb([torrent("h1")]), private_indexers={"PT (Prowlarr)": "private"})
@@ -329,6 +389,21 @@ class ImportVerdicts(unittest.TestCase):
         # a file the arr can't place beats "not an upgrade" on another file
         self.assertEqual(V("Not a quality revision upgrade for existing movie file(s)", "Unknown Movie"), "needs_you")
         self.assertEqual(V("Some text no arr sends"), None)                                    # regexes decide
+
+    def test_a_partly_imported_pack_needs_you(self):
+        # a file with no reason of its own hasn't been imported yet, or its import failed (disk full, no permission):
+        # the other files' "already imported" and samples say nothing about it
+        done, sample = [{"reason": "Episode file already imported at 2026-12-01 10:00:00"}], [{"reason": "Sample"}]
+        def V(*rejs):
+            return T.import_verdict([{"rejections": r} for r in rejs])[0]
+        self.assertEqual(V(done, []), "needs_you")
+        self.assertEqual(V(sample, []), "needs_you")
+        self.assertEqual(V(done, [{"reason": "Some text no arr sends"}]), "needs_you")
+        self.assertEqual(V(done, done), "not_upgrade")
+        self.assertEqual(V(done, sample), "not_upgrade")
+        self.assertEqual(V([]), None)
+
+    def test_messages_no_reason_knows(self):
         self.assertEqual(T.import_verdict([{"rejections": [{"message": "Not an upgrade"}]}])[0], None)
 
     def test_an_enum_name_in_reason_is_still_read(self):
@@ -385,6 +460,18 @@ class GrabLoops(RV.Base):
         self.sonarr.history = [{"eventType": "grabbed", "date": now, "downloadId": f"P{k}", "seriesId": 3,
                                 "episodeId": e, "series": {"title": "Silo"}} for k in range(2) for e in (1, 2, 3)]
         self.assertEqual(T.grab_loops(self.sonarr, "sonarr", 7), {})               # 2 downloads, not 6 grabs
+
+    def test_a_grab_still_downloading_is_no_failed_grab(self):
+        self.radarr.history = self.hist()
+        self.assertEqual(T.grab_loops(self.radarr, "radarr", 7, queued=["L2", "L3"]), {})       # 2 failed, 2 waiting
+
+    def test_hand_picks_are_not_another_tool(self):
+        self.radarr.history = self.hist()
+        for r in self.radarr.history:
+            r["data"] = {"releaseSource": "InteractiveSearch"}
+        self.assertIn("picked by hand", T.grab_loops(self.radarr, "radarr", 7)["2"]["hint"])
+        self.radarr.history[0]["data"] = {"releaseSource": "Rss"}
+        self.assertNotIn("picked by hand", T.grab_loops(self.radarr, "radarr", 7)["2"]["hint"])
 
     def test_alert_once(self):
         self.radarr.history = self.hist()

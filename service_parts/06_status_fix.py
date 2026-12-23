@@ -3547,9 +3547,15 @@ def fix_named(i):
     return dict(i, what=rel[:200] or "Unmatched download")
 
 
+def queue_untitled(r, marks=None):
+    """a download still in the queue that Radarr/Sonarr matched to no title: it gets no buttons (each names a title),
+    so its row says where to import it by hand"""
+    return queue_item(r) is None and not r.get("removed") and not queue_mark(r, marks)
+
+
 def queue_acts(r, libs, marks=None):
-    """a queued download's buttons: Grab now (one held by a delay profile), Import… (a needs-you row on a library
-    that isn't protected; a Usenet one only with Remove Completed known off), Remove…, and for a torrent Remove and blocklist… (each asks first). None once the page has
+    """a queued download's buttons: Grab now (one held by a delay profile), Import… (a needs-you row with a title, on a
+    library that isn't protected; a Usenet one only with Remove Completed known off), Remove…, and for a torrent Remove and blocklist… (each asks first). None once the page has
     acted on it (marks)."""
     n = str(r.get("instance") or "")
     if r.get("removed") or n not in (libs or {}) or queue_mark(r, marks):
@@ -3561,7 +3567,7 @@ def queue_acts(r, libs, marks=None):
             not isinstance(item, bool) and item > 0 and isinstance(r.get("queue_id"), int) and \
             libs[n].get("app") in ("radarr", "sonarr"):
         out.append(dict(base, do="queue-grab", item=str(item), queue=str(r["queue_id"]), label="Grab now", pri=True))
-    if r.get("category") == "needs_you" and libs[n].get("mode") != "protect" and \
+    if r.get("category") == "needs_you" and libs[n].get("mode") != "protect" and queue_item(r) is not None and \
             re.match(r"^[A-Za-z0-9_.:-]{1,100}\Z", str(r.get("downloadId") or "")) and \
             (r.get("protocol") == "torrent" or r.get("remove_completed_off") is True):
         # a Usenet download only when its client in the arr has Remove Completed known off (arrtool checks again)

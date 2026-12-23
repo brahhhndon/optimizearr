@@ -717,7 +717,7 @@ def seed_fallback(clients, days=SEED_FALLBACK_DAYS):
             d = r.get("data") if isinstance(r.get("data"), dict) else {}
             h, ix = str(r.get("downloadId") or "").lower(), d.get("indexer") or r.get("indexer")
             if h and ix in targets and h not in out:
-                ratio, mins = targets[ix]
+                ratio, mins = seed_target_for(targets[ix], r.get("sourceTitle"))
                 out[h] = (ratio if _qb_num(ratio) and ratio >= 0 else None,
                           mins if _qb_num(mins) and mins >= 0 else None, ix)
     return out

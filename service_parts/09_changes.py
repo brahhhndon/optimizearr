@@ -4683,7 +4683,7 @@ def queue_act_cell(r, libs, marks, rid, q=None):
     back = row_back(queue_back_base(dict(q, open=cat if QUEUE_OPEN_RX.match(cat) else None)) if q is not None
                     else "/queue", rid)
     main, extra = acts, []
-    if r.get("category") == "needs_you" and acts:
+    if r.get("category") == "needs_you" and (acts or queue_untitled(r, marks)):
         # a download waiting for a person: Import… is the one button; removing it is under More. Without Import…, why
         imp = [a for a in acts if a.get("do") == "import"]
         main, extra = imp, [a for a in acts if a.get("do") != "import"]
@@ -5110,7 +5110,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
              (("once" if not apply_on else "Once") + " its strikes run out, it is removed" if strikes else
               ("it is removed" if not apply_on else "It is removed")) +
              (", blocklisted (torrents only)" if bl else ", not blocklisted") + (" and searched again" if search else "") +
-             ".")
+             # a private, cross-seeded or still seeding torrent only leaves the queue (its row's "kept in …")
+             (", unless its row says it is kept in the download client" if bl else "") + ".")
         if srt:
             rows = sorted(rows, key=QUEUE_SORTS[srt], reverse=d == "desc")
         else:
@@ -5165,9 +5166,11 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             # the command line only where the row has no Import… button doing the same job, and never where Import…
             # was withheld as unsafe (a Usenet download whose arr may delete it after import)
             r_acts = queue_acts(r, libs, marks)
-            no_imp = cat == "needs_you" and bool(r_acts) and not any(a.get("do") == "import" for a in r_acts)
+            no_title = queue_untitled(r, marks)
+            no_imp = cat == "needs_you" and (bool(r_acts) or no_title) and \
+                not any(a.get("do") == "import" for a in r_acts)
             ia = import_cmd(r.get("instance"), r.get("downloadId")) if import_cmd and cat == "needs_you" and \
-                not any(a.get("do") == "import" for a in r_acts) and not queue_import_withheld(r) else None
+                not no_title and not any(a.get("do") == "import" for a in r_acts) and not queue_import_withheld(r) else None
             ia_html = (f"<details><summary>Command line</summary><p class=mut>Imports it as the title Radarr/Sonarr "
                        f"matched, only when the match is the only problem. It shows the plan first, then add --apply.</p>"
                        f"<pre>{_e(ia)}</pre></details>") if ia else ""
@@ -5312,7 +5315,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
              # 1.1.2 live review (core-13): the list lives on To fix now, not on Upgrades
              Html(f"Titles that import and then keep being replaced are on <a href='/fix?area=loops'>To fix → "
                   f"{_e(LOOPS_NAME)}</a>.")],
-            lead=f"Titles grabbed 3 or more times in the last {_int((rep.get('settings') if isinstance(rep.get('settings'), dict) else {}).get('grab_loop_days')) or 7} "
+            lead=f"Titles grabbed {mx} or more times in the last {_int((rep.get('settings') if isinstance(rep.get('settings'), dict) else {}).get('grab_loop_days')) or 7} "
                  "days without an import. These are not downloads in "
                  "the queue now, so the count at the top leaves them out.") + common_html + fold_rows(
             ("queue", "loops"), loop_head, trs) + more_rows(len(rep["grab_loops"]), 100), count=len(rep["grab_loops"])))

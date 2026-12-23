@@ -102,14 +102,16 @@ _RX_NEEDS_YOU = re.compile(r"matched to (series|movie) by id|manual import requi
                            r"afterrename|after rename|"
                            r"invalid season or episode|unable to identify|was not found in the grab history|"
                            r"found matching (series|movie) via grab history|unable to determine if file is a sample|"
-                           r"suspected multi-part file|album match is not close enough", re.I)
+                           r"suspected multi-part file|album match is not close enough|"
+                           # the import itself failed (ImportApprovedEpisodes / Movie): nothing is wrong with the release
+                           r"failed to import", re.I)
 _RX_JUNK = re.compile(r"no files found are eligible|\bsample\b|no video files|no audio tracks|"
                       r"password|encrypted|archive|rar file|unpack|not a valid video file|0 bytes|corrupt", re.I)
 _RX_STALLED = re.compile(r"stalled|no connections|downloading metadata|metadata", re.I)
 # 6: downloads waiting on extraction. The arr's own text for a download that is still archives ("Found archive file,
 # might need to be extracted"), Unpackerr's and SABnzbd's post-processing words. Never for an archive that can't be
 # unpacked (password, CRC, missing volumes): that is a failed import as before.
-_RX_UNPACK_WAIT = re.compile(r"found archive file|might need to be extracted|\bunpack(ing|errr?)?\b|\bextract(ing|ion)\b|"
+_RX_UNPACK_WAIT = re.compile(r"found archive file|might need to be extracted|\bunpack(ing|errr?)?\b|\bbeing unpacked\b|\bextract(ing|ion)\b|"
                              r"waiting (for|on|to) (extract|unpack)|post-?processing|\bverifying\b|\brepairing\b|"
                              r"queued for (unpack|extract|post)", re.I)
 _RX_UNPACK_FAILED = re.compile(r"password|encrypted|\bcrc\b|(unpack|extract)\w* (has )?failed|failed to (unpack|extract)|"
@@ -448,11 +450,11 @@ def classify_download(model, app, rs, cfg, when=None, unpack=True):
         return "malware", f"a file matches the malware pattern {hit} ({src}): {msgs[:150]}"
     if app == "sonarr":
         # two days of margin: streaming drops and international premieres often land a day early
+        # only when none of its episodes was out: a pack of a running season holds the ones that aired
         added = _utc(r.get("added"))
-        for x in rs:
-            air = _utc((x.get("episode") or {}).get("airDateUtc"))
-            if air and added and added < air - datetime.timedelta(hours=48):
-                return "fake", f"grabbed {added:%Y-%m-%d %H:%M} UTC, episode airs {air:%Y-%m-%d %H:%M} UTC"
+        airs = [a for a in (_utc((x.get("episode") or {}).get("airDateUtc")) for x in rs) if a]
+        if airs and added and added < min(airs) - datetime.timedelta(hours=48):
+            return "fake", f"grabbed {added:%Y-%m-%d %H:%M} UTC, episode airs {min(airs):%Y-%m-%d %H:%M} UTC"
     size = r.get("size") or 0
     item = r.get("series") or r.get("movie") or {}
     runtime = 0 if app == "lidarr" else item.get("runtime") or (45 if app == "sonarr" else 100)   # music: no floor
@@ -554,9 +556,16 @@ def _utc(s):
         return None
 
 
+SEED_FIELDS = ("seedCriteria.seedRatio", "seedCriteria.seedTime", "seedCriteria.seasonPackSeedRatio",
+               "seedCriteria.seasonPackSeedTime")
+# a title that names its episode (S01E02, 1x02, 2026-01-31): not a season pack
+_RX_ONE_EPISODE = re.compile(r"\bS\d{1,4}[ ._-]?E\d|\b\d{1,2}x\d{2,3}\b|\b(19|20)\d\d[ ._-]\d\d[ ._-]\d\d\b", re.I)
+
+
 def _seed_targets(cli):
     """{indexer name: (seed ratio, seed minutes)} from the arr's own indexer settings, or None when they can't be
-    read (then no finished torrent leaves the client on this run: its seed target is unknown, not absent)"""
+    read (then no finished torrent leaves the client on this run: its seed target is unknown, not absent). An indexer
+    with Sonarr's own seed goal for season packs: (ratio, minutes, pack ratio, pack minutes) (seed_target_for)"""
     out = {}
     try:
         ixs = cli.get("/indexer") or []
@@ -564,10 +573,20 @@ def _seed_targets(cli):
         return None
     for ix in ixs:
         f = {x.get("name"): x.get("value") for x in ix.get("fields") or []
-             if x.get("name") in ("seedCriteria.seedRatio", "seedCriteria.seedTime")}
-        if f.get("seedCriteria.seedRatio") is not None or f.get("seedCriteria.seedTime") is not None:
-            out[ix.get("name")] = (f.get("seedCriteria.seedRatio"), f.get("seedCriteria.seedTime"))
+             if x.get("name") in SEED_FIELDS}
+        v = tuple(f.get(k) for k in SEED_FIELDS)
+        if any(x is not None for x in v):
+            out[ix.get("name")] = v if any(x is not None for x in v[2:]) else v[:2]
     return out
+
+
+def seed_target_for(target, title):
+    """(ratio, minutes) one release needs, from a _seed_targets entry (None: no goal): for a season pack, or a title
+    that doesn't say it is one episode, the larger of the indexer's normal and season-pack goals"""
+    v = tuple(target or (None, None))
+    if len(v) < 4 or _RX_ONE_EPISODE.search(str(title or "")):
+        return v[0], v[1]
+    return tuple(max((x for x in p if _qb_num(x)), default=None) for p in ((v[0], v[2]), (v[1], v[3])))
 
 
 def seed_targets_once(cli):
@@ -695,7 +714,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
     if cut:
         # a season pack split across the cut would be judged on part of its records: report, remove nothing
         print(f"  {n}: the queue has {q.get('totalRecords')} records, more than this tool reads; nothing removed")
-    by_dl = collections.defaultdict(list)
+    by_dl = collections.defaultdict(list)       # every record of a season pack carries the whole download's size
     for r in q.get("records") or []:
         by_dl[r.get("downloadId") or r["id"]].append(r)
     seen = ctx.setdefault("seen", {})
@@ -860,7 +879,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             if str(r.get("status") or "").lower() == "downloading" and len(ctx.setdefault("normal", [])) < 300:
                 # the page's folded "Downloading normally": what the queue read already says, report only
                 item = r.get("series") or r.get("movie") or {}
-                size, left = sum(_qnum(x.get("size")) for x in rs), sum(_qnum(x.get("sizeleft")) for x in rs)
+                size, left = _qnum(r.get("size")), _qnum(r.get("sizeleft"))
                 ctx["normal"].append({"instance": n, "title": item.get("title") or "?", "release": r.get("title") or "",
                                       "protocol": proto, "movieId": r.get("movieId"), "seriesId": r.get("seriesId"),
                                       "size": size, "left": left, "timeleft": str(r.get("timeleft") or "")[:20]})
@@ -933,7 +952,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                "movieId": r.get("movieId"), "seriesId": r.get("seriesId"), "added": r.get("added"),
                "status": str(r.get("status") or "")[:40],
                # the download's size: the page tells a full film the arr took for a sample from a real one
-               "size": sum(_qnum(x.get("size")) for x in rs)}
+               "size": _qnum(size)}
         if app == "lidarr":
             row.update(artistId=r.get("artistId"), albumId=r.get("albumId"), app="lidarr")
         if held:
@@ -1011,7 +1030,7 @@ def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_n
         targets = seed_targets()
         if targets is None:
             return "Radarr/Sonarr's indexer settings not readable, so the seed target is unknown"
-        sr, st = targets.get(indexer, (None, None))
+        sr, st = seed_target_for(targets.get(indexer), t.get("name"))
         if (sr and (t.get("ratio") or 0) < sr) or (st and (t.get("seeding_time") or 0) < st * 60):
             return "below the indexer's seed target"
     if meta_only:
@@ -1492,6 +1511,8 @@ def _cmd_queue_clean(model, args):
             strikes = json.load(fh)
     except (OSError, ValueError):
         strikes = {}
+    # another shape (a hand edit, a bad restore) counts as none, as the strike log below does
+    strikes = {k: v for k, v in strikes.items() if isinstance(v, dict)} if isinstance(strikes, dict) else {}
     if preview:
         strikes = copy.deepcopy(strikes)     # counted as a run would, never saved
     slp = state_path(model, QUEUE_STRIKE_LOG)
@@ -1531,7 +1552,7 @@ def _cmd_queue_clean(model, args):
                 for r in rows:
                     if r["act"] and r["category"] == "not_upgrade":
                         r["act"], r["held"] = False, lib_hold
-            if only is None and cfg.get("quiet_hours") and in_quiet_hours(cfg["quiet_hours"]):
+            if only is None and not preview and cfg.get("quiet_hours") and in_quiet_hours(cfg["quiet_hours"]):
                 for r in rows:                     # strikes still count; the owner's own Remove buttons still work
                     if r["act"]:
                         r["act"], r["held"] = False, f"quiet hours ({cfg['quiet_hours']}, queue_clean.quiet_hours)"
@@ -1628,7 +1649,9 @@ def _cmd_queue_clean(model, args):
     write_json_atomic(slp, slog)
     extra = queue_clean_extras(model, ctx, args)
     write_json_atomic(state_path(model, "queue-clean.json"),
-                      dict({"at": now().isoformat(timespec="seconds"), "applied": bool(args.apply), "settings": cfg,
+                      dict({"at": now().isoformat(timespec="seconds"), "applied": bool(args.apply),
+                            # without the malware list: the owner's own patterns are compiled in it
+                            "settings": {k: v for k, v in cfg.items() if k != "malware_globs"},
                             "rows": out, "safety_stop": stopped, "not_upgrade_hold": nu_hold,
                             "not_upgrade_held": nu_held}, **extra))
     acts = sum(1 for r in out if r["act"])
@@ -1688,6 +1711,12 @@ def queue_clean_context(model, clients, cfg, run_at):
             ctx["content"] = json.load(fh)
     except (OSError, ValueError):
         ctx["content"] = {}
+    ctx["content"] = ctx["content"] if isinstance(ctx["content"], dict) else {}
+    # a malware verdict lasts only as long as the rules that made it: with other rules its files are read again. A
+    # clean one stays (a pattern added later doesn't reach back to a torrent already checked)
+    ctx["content_fp"] = content_rules_print(ctx["content_rules"])
+    if ctx["content"].pop("_rules", None) != ctx["content_fp"]:
+        ctx["content"] = {h: v for h, v in ctx["content"].items() if not (isinstance(v, list) and v[:1] == ["malware"])}
     if snap.get("ok"):
         ctx["content"] = {h: v for h, v in ctx["content"].items() if h in snap["torrents"]}
     ctx["content_path"] = cp
@@ -1742,7 +1771,7 @@ def queue_clean_extras(model, ctx, args):
     """report sections beside the rows: the client side, torrents only one side knows, tracker errors, grab loops"""
     snap = ctx.get("snap") or {}
     if ctx.get("content_path"):
-        write_json_atomic(ctx["content_path"], ctx.get("content") or {})
+        write_json_atomic(ctx["content_path"], dict(ctx.get("content") or {}, _rules=ctx.get("content_fp")))
     if ctx.get("block_path"):
         write_json_atomic(ctx["block_path"], queue_messages_prune(ctx.get("block_msgs") or {},
                                                                   ctx.get("block_days", 7)))

@@ -608,7 +608,7 @@ def torrent_audit_clients(snap, clients, links=True, history_has=None):
         if got is None:
             out["client_notes"].append(f"{n}: seed targets not read")
         for ix, v in (got or {}).items():
-            targets[(n, ix)] = v
+            targets[(n, ix)] = v[:2]
     out["share_limits"] = share_limit_findings(snap, targets)
     if not links:
         out["client_notes"].append("parity check running: cross-seeds and orphaned torrents not checked")

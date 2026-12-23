@@ -26,8 +26,8 @@ class ImportVerdictSample(unittest.TestCase):
                                 {"rejections": [{"reason": "Sample", "type": "permanent"}]}])[0], "needs_you", reason)
 
     def test_unmapped_reason_next_to_a_sample_is_not_junk(self):
-        self.assertIsNone(T.import_verdict([{"rejections": [{"reason": "Some text no arr sends"}]},
-                                            {"rejections": [{"reason": "Sample"}]}])[0])
+        self.assertEqual(T.import_verdict([{"rejections": [{"reason": "Some text no arr sends"}]},
+                                           {"rejections": [{"reason": "Sample"}]}])[0], "needs_you")
         self.assertEqual(T.import_verdict([{"rejections": [{"reason": "Sample"}]},
                                            {"rejections": [{"reason": "No audio tracks detected"}]}])[0],
                          "failed_import")
