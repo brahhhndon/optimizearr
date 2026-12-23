@@ -107,6 +107,12 @@ class QueueFilter(unittest.TestCase):
 
 class QueueRemoved(unittest.TestCase):
     """APPS-5: what the check removed isn't counted as stalled"""
+    def setUp(self):
+        # the demo's helper sets the zone to UTC after this module read the clock: in the evening that was "yesterday"
+        global NOW, AT
+        NOW = datetime.datetime.now().replace(microsecond=0)
+        AT = NOW.isoformat()
+
     def rows(self):
         return [row("Paper Lantern (2021)", removed=True, act=True, strikes={"count": 6, "limit": 6}),
                 row("Copper Tide (2019)", strikes={"count": 2, "limit": 6})]
