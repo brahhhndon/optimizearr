@@ -152,6 +152,43 @@ class SweepTakesTheLockFirst(unittest.TestCase):
             phases = [json.loads(x)["phase"] for x in fh]
         self.assertEqual(phases, ["attempt", "ok"] * 4)             # the refused one wrote nothing
 
+    def test_a_press_that_could_not_be_written_whole_leaves_nothing_behind(self):
+        m = FakeModel(tmpdir(self))
+        jpath = os.path.join(m.state_dir, "j.jsonl")
+        h = T.take_sweep_lock(T.state_path(m, "sweep.lock"), lambda held: "busy")
+        self.addCleanup(h.release)
+        T.sweep_snooze(m, "kr", "radarr", 12, None, "7", "Movie", jpath)
+        inbox = os.stat(T.state_path(m, "sweep-inbox.jsonl")).st_ino
+        write, sync, left = os.write, os.fsync, [10]
+
+        def full(fd, data):                                        # the inbox's disk takes 10 bytes, then no more
+            if os.fstat(fd).st_ino != inbox:
+                return write(fd, data)
+            if not left:
+                raise OSError(28, "No space left on device")
+            return write(fd, bytes(data)[:left.pop()])
+
+        def no_sync(fd):
+            if os.fstat(fd).st_ino == inbox:
+                raise OSError(28, "No space left on device")
+            return sync(fd)
+        with mock.patch.object(os, "write", full), mock.patch.object(os, "fsync", no_sync), self.assertRaises(T.Abort):
+            T.sweep_snooze(m, "kr", "radarr", 13, None, "7", "Other", jpath)
+        T.sweep_snooze(m, "kr", "radarr", 14, None, "7", "Third", jpath)
+        meta = T.load_meta(m)
+        self.assertEqual(T.take_sweep_inbox(m, meta), 2)
+        self.assertEqual(sorted(k for k in meta if k.startswith("kr:")), ["kr:12:", "kr:14:"])
+
+    def test_a_run_takes_in_what_was_pressed_before_it_was_stopped(self):
+        m = FakeModel(tmpdir(self))
+
+        def stopped(model, args):
+            T.sweep_snooze(model, "kr", "radarr", 13, None, "7", "Other", os.path.join(m.state_dir, "j.jsonl"))
+            raise SystemExit(143)
+        with mock.patch.object(T, "_cmd_sweep", stopped), self.assertRaises(SystemExit):
+            T.cmd_sweep(m, type("A", (), {"apply": True, "probe": None})())
+        self.assertEqual(T.load_meta(m)["kr:13:"]["manual"], "7")
+
     def test_a_press_as_the_run_ends_is_not_left_in_the_inbox(self):
         """the run let go of the lock between the press finding it busy and its line being written"""
         m = FakeModel(tmpdir(self))

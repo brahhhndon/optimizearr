@@ -2794,6 +2794,23 @@ def _inbox_changes(fh):
     return out
 
 
+def _inbox_add(fh, ch):
+    """one change as a line of its own, on the disk, or (a full disk) the inbox as it was and the error: a press that is
+    told it failed is never taken in, and half a line never swallows the next press"""
+    fd = fh.fileno()
+    size = os.fstat(fd).st_size
+    row = json.dumps(ch).encode("utf-8") + b"\n"
+    if size and os.pread(fd, 1, size - 1) != b"\n":
+        row = b"\n" + row
+    try:
+        while row:
+            row = row[os.write(fd, row):]
+        os.fsync(fd)
+    except OSError:
+        os.ftruncate(fd, size)
+        raise
+
+
 def take_sweep_inbox(model, meta):
     """the changes pressed while a search ran -> into meta, saved before the inbox is emptied (a crash between the two
     applies them again: the same result). Only for the holder of the sweep lock. -> how many"""
@@ -2842,11 +2859,7 @@ def sweep_meta_change(model, key, jpath, decide):
                 sweep_change_apply(meta, ch)
             ch, what, msg = decide(meta)
 
-            def write():
-                fh.write(json.dumps(ch) + "\n")
-                fh.flush()
-                os.fsync(fh.fileno())
-            journaled(what, write)
+            journaled(what, lambda: _inbox_add(fh, ch))
         finally:
             fh.close()
         try:                                            # the search ended meanwhile: nobody else would take it in
@@ -3437,7 +3450,12 @@ def cmd_sweep(model, args):
             pass
         return 0
     finally:
-        handle.release()
+        try:                               # pressed since the last look: a stopped run never got to it
+            take_sweep_inbox(model, load_meta(model))
+        except (OSError, Abort) as e:      # kept in the inbox: the next run or press takes it in
+            print(f"  what you pressed while this ran is taken in later ({e})", flush=True)
+        finally:
+            handle.release()
 
 
 def _cmd_sweep(model, args):
