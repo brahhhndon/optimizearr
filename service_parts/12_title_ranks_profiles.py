@@ -836,8 +836,11 @@ def title_verdict_html(res, ctx=None, st=None):
         bits += [diag_link(_e(w)) for w in st["words"]]
     gl = grab_loop_html((ctx or {}).get("grab_loop"))
     if gl:                                 # PROB-8: grabs that never arrive come first, and "Nothing to do." is not true
-        bits, tail = [gl] + bits, "" if tail == "Nothing to do." or "Interactive Search" in tail else tail
-    return f"<p class='pans tverdict'>{' '.join(bits)}{' ' + tail if tail else ''}</p>"
+        tail = "" if tail == "Nothing to do." or "Interactive Search" in tail else tail
+    said = " ".join(bits + ([tail] if tail else []))
+    # 1.1.3: the grab loop is its own two short paragraphs: with the state after it, it was one long block
+    why, sep, see = gl.partition("Another search would")
+    return "".join(f"<p class='pans tverdict'>{x.strip()}</p>" for x in [x for x in (why, sep + see, said) if x] or [""])
 
 
 def diag_link(h):

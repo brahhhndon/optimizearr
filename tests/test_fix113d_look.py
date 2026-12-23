@@ -190,6 +190,15 @@ class Queue(unittest.TestCase):
         self.assertIn("in the last 3 days", text(S.grab_loop_html(g)))
         self.assertNotIn("in the last days", text(S.grab_loop_html({"grabs": 4})))
 
+    def test_a_titles_grab_loop_is_its_own_paragraph(self):
+        res = {"app": "radarr", "id": 3, "title": "Film 3", "monitored": True, "files": [], "instance": "radarr"}
+        ctx = {"grab_loop": {"grabs": 4, "hint": "Look first.", "days": 7}}
+        ps = re.findall(r"<p class='pans tverdict'>(.*?)</p>", S.title_verdict_html(res, ctx))
+        self.assertEqual(len(ps), 3, ps)
+        self.assertTrue(text(ps[0]).endswith("none imported. Look first."), ps[0])
+        self.assertTrue(text(ps[1]).startswith("Another search would likely end the same way"), ps[1])
+        self.assertEqual(len(re.findall("<p ", S.title_verdict_html(res, {}))), 1)
+
     def test_no_brackets_in_brackets(self):
         """LOOK-9"""
         w = S.loop_again_words(S.loop_chain_pick(self.again([["Not (an) MP4", -500]])))
