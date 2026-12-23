@@ -3008,8 +3008,8 @@ def job_limit_field(n, spec, typed=None):
     val = str(typed.get(f"to_{n}", "")) if isinstance(typed, dict) and typed else saved
     dflt = JOB_TIMEOUT_MIN.get(n, JOB_TIMEOUT_DEFAULT)
     lbl = _e(job_label(n)[0])
-    return (f"<label id='limit-{_e(n)}'>time limit <input type=number name='to_{_e(n)}' min=1 max={JOB_LIMIT_MAX} "
-            f"step=1 class=pace value='{_e(val)}' placeholder='{dflt} (default)' aria-label='{lbl}: time limit in "
+    return (f"<label id='limit-{_e(n)}'>time limit <input type=number name='to_{_e(n)}'{number_limits(1, JOB_LIMIT_MAX, t)} "
+            f"class=pace value='{_e(val)}' placeholder='{dflt} (default)' aria-label='{lbl}: time limit in "
             f"minutes'> minutes</label><div class='mut fhelp'>A run that takes longer is stopped and alerts. A large "
             f"library may need more. Blank: {dflt}.</div>")
 
@@ -3327,7 +3327,7 @@ def variant_boxes(n, m):
         return f"<div class='mut fhelp'>{_e(why)}</div>"
     have = m.get("variants") or []
     # F17 (1.0.8): an on/off choice is a switch, as language guards is (tick boxes are for picking from a list)
-    boxes = "".join(f"<label class=nw><input type=checkbox name='vk~{_e(n)}~{k}' value='{_e(v)}' class=sw"
+    boxes = "".join(f"<label class=nw><input type=checkbox name='vk~{_e(n)}~{k}' value='{_e(v)}' class=sw aria-label='{_e(v)}: {_e(n)}'"
                     f"{' checked' if v in have else ''}> {_e(v)}</label> " for k, v in enumerate(VARIANT_BOXES))
     # 5.15: Lossless has no tick box here (the setup wizard's What you want step sets it); said when it is on, so its copy in
     # the profiles list has a choice it belongs to

@@ -17548,7 +17548,7 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
         elif not tier and scd:
             tier = f"<div class=mut>{recent_no_rank_link(_e(str(r.get('tier') or '(no rank)').replace('(no tier)', '(no rank)')))}, same rank</div>"
         down = r.get("change") == "down" or (scd is not None and scd < 0)
-        why = (f" · <a href='{_e(explain_href(r['release'], r['instance']))}' aria-label='Explain {_e(str(r['release'])[:200])}'>Explain</a>"
+        why = (f" · <a href='{_e(explain_href(r['release'], r['instance']))}' class=uexp aria-label='Explain {_e(str(r['release'])[:200])}'>Explain</a>"
                if down and r.get("release") else "")
         out.append(f"<tr><td>{title_link(r['title'], r['instance'], r.get('item'), libs)}"
                    f"<div class=mut><span class=nw>{_e(r['instance'])}</span>{why}</div></td>"

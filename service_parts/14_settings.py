@@ -4447,7 +4447,7 @@ def _render_config_tab(tab, v, auth):
                 lg = ""
                 if lg_settable(m):
                     lg = (f"<div><input type=hidden name='lgshown~{_e(n)}' value=1><label class=nw "
-                          f"title='{_e(LG_HINT)}'><input type=checkbox class=sw name='lg~{_e(n)}'"
+                          f"title='{_e(LG_HINT)}'><input type=checkbox class=sw name='lg~{_e(n)}' aria-label='language guards: {_e(n)}'"
                           f"{' checked' if m.get('language_guards', True) else ''}> language guards</label>"
                           # 5.16: what the box does is said once, in the legend over the table (M33, 1.0.6)
                           "</div>")

@@ -796,7 +796,7 @@ def nav_html(current=None, fix_count=None, badges=None):
                        for k, t in SETTINGS_TABS)
         return (f"<details class='grp g{len(NAV_MORE)}{' cur' if on else ''}'{op}><summary class='gp gi-"
                 f"{NAV_GROUP_ICON['Settings']}'>Settings</summary><div class=sub>{subs}</div></details>")
-    return ("<nav aria-label=Main><a class=brand href='/'><img class=brand src='/favicon.svg' alt='' width=28 "
+    return ("<nav aria-label=Main><a class=brand href='/' aria-label='Optimizearr: Status'><img class=brand src='/favicon.svg' alt='' width=28 "
             "height=28><span class=bname>Optimize<em>arr</em></span></a>" + menu_fix_count(fix_count, badges) +
             nav_bar_html(current, fix_count, badges) +
             "<input type=checkbox id=navt class=mtog aria-label='More: show the whole menu'>"
@@ -1835,7 +1835,7 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
         back = row_back(base, rid)
         scd, sd = r.get("score_delta"), r.get("size_delta_gb")
         down = r.get("change") == "down" or (scd is not None and scd < 0)
-        why = (f" · <a href='{_e(explain_href(r['release'], r['instance']))}' aria-label='Explain {_e(str(r['release'])[:200])}'>Explain</a>" if r.get("release") else "")
+        why = (f" · <a href='{_e(explain_href(r['release'], r['instance']))}' class=uexp aria-label='Explain {_e(str(r['release'])[:200])}'>Explain</a>" if r.get("release") else "")
         # a downgrade gets a button that fixes it here, not only under Replaced with worse, or back and forth
         fix = ""
         if down:
@@ -2964,12 +2964,22 @@ _CSS_CACHE = {}
 CSS_PATH_RX = re.compile(r"/ui/site\.([0-9a-f]{12})\.css\Z")
 
 
+_CSS_FONT_RX = re.compile(r"(?<![\w-])((?:font-size|font|--fs-[a-z0-9]+):)([^;{}]*)")
+
+
+def css_font_rem(css):
+    """every font size written in px, as rem (13px -> .8125rem): the same at the browser's normal text size, and
+    larger with a larger one. Done as the stylesheet is served, so its files keep plain px"""
+    return _CSS_FONT_RX.sub(lambda m: m.group(1) + re.sub(
+        r"(?<![\w.])(\d*\.?\d+)px", lambda x: f"{float(x.group(1)) / 16:g}rem".lstrip("0") if float(x.group(1)) else "0", m.group(2)), css)
+
+
 def css_bytes():
     """(the stylesheet as bytes, its 12-hex hash): every page links /ui/site.<hash>.css, cached for a year (a new
     version is a new name). Built once: CSS is final when the module has loaded."""
     k = len(CSS)
     if _CSS_CACHE.get("len") != k:
-        data = CSS.encode()
+        data = css_font_rem(CSS).encode()
         _CSS_CACHE.update(len=k, data=data, hash=hashlib.sha256(data).hexdigest()[:12])
     return _CSS_CACHE["data"], _CSS_CACHE["hash"]
 

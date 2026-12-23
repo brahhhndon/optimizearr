@@ -97,7 +97,7 @@ def libraries_profiles_cell(n, m, live):
 
         def box(i, p, copy_of=None):
             nm = p["name"]
-            lbl = (f"<label class=nw><input type=checkbox name='spk~{_e(n)}~{i}' value='{_e(nm)}'"
+            lbl = (f"<label class=nw><input type=checkbox aria-label='{_e(nm)}: {_e(n)}' name='spk~{_e(n)}~{i}' value='{_e(nm)}'"
                    f"{' checked' if nm in cur_sp else ''}> {_e(nm)}"
                    + (f" <span class=mut>({_e(plural(_int(p['scored']), 'format'))} scored)</span>"
                       if p.get("scored") else "") + "</label>")
@@ -138,7 +138,8 @@ def libraries_profiles_cell(n, m, live):
         if not ro and not other:
             # live review (system-17): an empty box on every row was a third of its height: one short link opens it
             # (the field still goes with the form, empty)
-            oth = f"<details class='hmore flat othadd'><summary>+ add a profile name</summary>{oth}</details>"
+            oth = (f"<details class='hmore flat othadd'><summary aria-label='+ add a profile name: {_e(n)}'>+ add a "
+                   f"profile name</summary>{oth}</details>")
         cell = f"<input type=hidden name='spshown~{_e(n)}' value=1>{''.join(parts)}{oth}"
     elif ro:
         cell = (f"<input type=hidden name='sp_{_e(n)}' value='{_e(', '.join(cur_sp))}'>"

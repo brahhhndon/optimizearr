@@ -709,7 +709,7 @@ def hog_phone_lines(r, bits, hrs, by):
     det = [x for x in (wrap_name(os.path.basename(str(r.get("path")))) if r.get("path") and by == "file" else "",
                        _e(r.get("quality") or ""), bits, f"{_e(hrs)} h" if hrs != "-" else "") if x]
     return (f" <span class='hogsz nw'>{_gb2(r['size'])}</span><div class='mut hogm'>{meta}</div>"
-            + ("<details class='hogx mut'><summary>File details</summary>"
+            + (f"<details class='hogx mut'><summary aria-label='File details: {_e(r.get('title'))}'>File details</summary>"
                + "".join(f"<div>{x}</div>" for x in det) + "</details>" if det else ""))
 
 
@@ -2171,7 +2171,8 @@ def loop_explain_link(it, pick, n=None):
     # live review (library-23): say what the count counts
     words = "Explain both" if len(names) == 2 else f"Explain the {len(names)} releases"
     href = page_url("/explain", titles="\n".join(names), instance=n or None)
-    return (f"<a class=fexp href='{_e(href)}' title='How each release scores, side by side'>{words}</a>")
+    of = f" aria-label='{words}: {_e(it['title'])}'" if isinstance(it, dict) and it.get("title") else ""
+    return f"<a class=fexp href='{_e(href)}'{of} title='How each release scores, side by side'>{words}</a>"
 
 
 def loop_pair_html(pick):

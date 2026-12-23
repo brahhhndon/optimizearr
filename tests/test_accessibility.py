@@ -55,6 +55,33 @@ class Names(unittest.TestCase):
         self.assertIn("<div class=mut>(1 h of 24)</div>", h)
 
 
+class RowNames(unittest.TestCase):
+    """a control that repeats on every row names its row, starting with the words on it (voice control finds it)"""
+
+    def test_the_wizards_library_choices(self):
+        import test_library_types as LT
+        cfg = LT.anime_cfg()
+        h = S._wiz_taste(S.wizard_draft_from_config(cfg), LT.W.ctx(cfg))
+        radios = re.findall(r"<input type=radio [^>]*name='mode~[^>]*>", h)
+        names = re.findall(r"<input type=radio aria-label='([^']*)' name='mode~", h)
+        self.assertGreater(len(radios), 8)
+        self.assertEqual((len(names), len(set(names))), (len(radios), len(radios)))
+        self.assertIn("Read only: radarr", names)
+        self.assertIn("Managed: radarr-4k", names)                              # the grayed one too
+
+    def test_settings_storage_and_upgrades_rows(self):
+        m = {"app": "radarr", "mode": "tiered", "kind": "tiered", "variants": ["Keep"], "score_profiles": []}
+        self.assertIn("aria-label='Keep: radarr'", S.variant_boxes("radarr", m))
+        h = S.libraries_profiles_cell("radarr", m, [{"name": "HD-1080p", "scored": 0}])
+        self.assertIn("aria-label='HD-1080p: radarr'", h)
+        self.assertIn("aria-label='+ add a profile name: radarr'", h)
+        self.assertIn("aria-label='Stage: Efficient: Heat'",
+                      S.overlay_buttons({"radarr": ["Efficient"]}, "radarr", 5, "Heat", 1995, short=True))
+        self.assertIn("aria-label='Explain both: Heat'",
+                      S.loop_explain_link({"title": "Heat", "chain": [{"release": "a"}, {"release": "b"}]}, None))
+        self.assertIn("<a class=brand href='/' aria-label='Optimizearr: Status'>", S.nav_html("/"))
+
+
 class Queue(unittest.TestCase):
     def test_force_import_goes_under_more(self):
         # two buttons and More, never four in a row

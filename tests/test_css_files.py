@@ -29,7 +29,13 @@ class CssFiles(unittest.TestCase):
         font = ("@font-face{font-family:'Optimizearr Sans';src:url(/ui/font.woff2) format('woff2');font-weight:100 "
                 "900;font-style:normal;font-display:swap}\n")
         self.assertEqual(S.CSS, (font if os.path.isfile(S.FONT_FILE) else "") + S.load_css())
-        self.assertEqual(S.css_bytes()[0], S.CSS.encode())
+        self.assertEqual(S.css_bytes()[0], S.css_font_rem(S.CSS).encode())
+
+    def test_text_follows_the_browsers_text_size(self):
+        css = S.css_bytes()[0].decode()
+        self.assertEqual(re.findall(r"(?<![\w-])(?:font-size|font|--fs-\w+):[^;{}]*\dpx[^;{}]*", css), [])
+        self.assertEqual(S.css_font_rem("a{font-size:13px;height:13px}b{font:700 12px/20px x}c{font-size:.9em}"),
+                         "a{font-size:.8125rem;height:13px}b{font:700 .75rem/1.25rem x}c{font-size:.9em}")
 
     def test_nothing_of_the_files_own_syntax_is_served(self):
         self.assertNotIn("/**", S.CSS)          # a reader's note

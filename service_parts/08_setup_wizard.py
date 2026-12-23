@@ -1891,7 +1891,7 @@ def _wiz_taste(draft, ctx):
         want = _wt(ctx, f"mode~{n}", want) if _wt(ctx, f"mode~{n}", want) in WIZ_MODES else want
         lad = (insts.get(n) or {}).get("ladder") or _wiz_ladder(app, cfg)
         # the ladder a Managed library gets is the config's (the app's usual one); the choice just says Managed
-        radio_ = lambda val, label: (f"<label><input type=radio name='mode~{_e(n)}' value={val}"  # noqa: E731
+        radio_ = lambda val, label: (f"<label><input type=radio aria-label='{label}: {_e(n)}' name='mode~{_e(n)}' value={val}"  # noqa: E731
                                      f"{' checked' if want == val else ''}> {label}</label>")
         no_lad = "<span class=mut>not offered for this app here</span>"
         sg = wiz_suggest_here(n, app, here, cfg)
@@ -1908,7 +1908,8 @@ def _wiz_taste(draft, ctx):
                    f"<td data-label='Language guards only'>"
                    f"{radio_('addon', 'Language guards only') + pill('addon') if _wiz_ladder(app, cfg) else no_lad}</td>"
                    f"<td data-label=Managed>" + (
-                       f"<label class=mut><input type=radio name='mode~{_e(n)}' value=tiered disabled> Managed "
+                       f"<label class=mut><input type=radio aria-label='Managed: {_e(n)}' name='mode~{_e(n)}' "
+                       "value=tiered disabled> Managed "
                        f"<span class=wgray>{_e(WIZ_4K_GRAY)}</span></label>"
                        if four_k else radio_('tiered', 'Managed') + pill('tiered') if lad else no_lad) + "</td>"
                    f"<td data-label='{_e(KIND_WORDS[pk])}'>"
