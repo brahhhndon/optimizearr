@@ -551,8 +551,6 @@ def local_dt(s):
     if not isinstance(s, str) or not s:
         return None
     s = s[:-1] + "+00:00" if s.endswith("Z") else s
-    # Python 3.9's fromisoformat takes 3 or 6 fraction digits; the arrs (.NET) write up to 7
-    s = re.sub(r"(T\d\d:\d\d:\d\d)\.(\d+)", lambda m: f"{m.group(1)}.{(m.group(2) + '000000')[:6]}", s, count=1)
     try:
         d = datetime.datetime.fromisoformat(s)
     except ValueError:

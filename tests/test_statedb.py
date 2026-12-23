@@ -301,6 +301,26 @@ class WalFallback(Base):
         for m in ("locking protocol", "disk I/O error", "unable to open database file"):
             self.assertFalse(D._locked(sqlite3.OperationalError(m)), m)
 
+    def test_sqlites_code_decides_before_its_words(self):
+        for code, words, locked in ((sqlite3.SQLITE_BUSY, "x", True), (sqlite3.SQLITE_LOCKED, "x", True),
+                                    (sqlite3.SQLITE_BUSY_RECOVERY, "x", True),                # an extended code
+                                    (sqlite3.SQLITE_IOERR, "database is locked", False),
+                                    (sqlite3.SQLITE_PROTOCOL, "locking protocol", False)):
+            e = sqlite3.OperationalError(words)
+            e.sqlite_errorcode = code
+            self.assertIs(D._locked(e), locked, code)
+
+    def test_a_real_lock_carries_the_code(self):
+        p = os.path.join(self.sd, "held.db")
+        a, b = (sqlite3.connect(p, timeout=0, isolation_level=None) for _ in "ab")
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        a.execute("BEGIN EXCLUSIVE")
+        with self.assertRaises(sqlite3.OperationalError) as cm:
+            b.execute("CREATE TABLE t(x)")
+        self.assertIsNotNone(cm.exception.sqlite_errorcode)
+        self.assertTrue(D._locked(cm.exception))
+
     def test_wal_by_default(self):
         st = D.status(self.sd)
         self.assertTrue(st["ok"] and st["wal"], st)

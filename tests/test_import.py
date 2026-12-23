@@ -847,7 +847,6 @@ class Databases(unittest.TestCase):
         self.assertIn("DROPPED", buf.getvalue())
         self.assertNotIn("made-up", buf.getvalue())
 
-    @unittest.skipUnless(hasattr(sqlite3.connect(":memory:"), "deserialize"), "needs Python 3.11+")
     def test_cleanuparr_from_bytes(self):
         p = os.path.join(self.tmp, "c.db")
         cleanuparr_db(p)
@@ -869,22 +868,7 @@ class Databases(unittest.TestCase):
         out = T.import_run(model(), "cleanuparr", None, p, argparse.Namespace()).as_json()
         self.assertTrue(any("Stop the app first" in w for w in out["warnings"]))
         self.assertIsNone(T.import_db_wal(None, os.path.join(self.tmp, "none.db")))
-        if hasattr(con, "deserialize"):                               # Python 3.11+: the page's upload opens too
-            self.check_cleanuparr(T.import_run(model(), "cleanuparr", data, None, argparse.Namespace()).as_json())
-        else:                                                         # else: the bytes it would be given
-            seen = []
-
-            class Mem:
-                def deserialize(self, b):
-                    seen.append(b)
-                    raise sqlite3.DatabaseError("stop here")
-
-                def close(self):
-                    pass
-            with mock.patch.object(sqlite3, "connect", lambda *a, **k: Mem()):
-                with self.assertRaises(T.Abort):
-                    T.import_read_db(data, None, {})
-            self.assertEqual((seen[0][18:20], seen[0][:18], seen[0][20:]), (b"\x01\x01", data[:18], data[20:]))
+        self.check_cleanuparr(T.import_run(model(), "cleanuparr", data, None, argparse.Namespace()).as_json())  # an upload
 
     def test_sqlite_opened_read_only(self):
         p = os.path.join(self.tmp, "cleanuparr.db")
@@ -918,13 +902,6 @@ class Databases(unittest.TestCase):
             finally:
                 sys.stdin = real
             self.assertNotEqual(rc, 0)
-
-    def test_bytes_on_old_python_say_so(self):
-        if hasattr(sqlite3.connect(":memory:"), "deserialize"):
-            self.skipTest("this Python reads databases from bytes")
-        with self.assertRaises(T.Abort) as cm:
-            T.import_run(model(), "cleanuparr", T.SQLITE_MAGIC + b"\0" * 100, None, argparse.Namespace())
-        self.assertIn("3.11", str(cm.exception))
 
     def test_huntarr2_db(self):
         """the Huntarr importer reads Huntarr2's huntarr2.db: global settings, per-instance overrides, off

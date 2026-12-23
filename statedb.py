@@ -1,6 +1,6 @@
 """The state database (1.1.0): one SQLite file under the state folder, shared by arrtool.py and service.py.
 
-Standard library only (sqlite3), Python 3.9. It holds:
+Standard library only (sqlite3). It holds:
 
 - every line of the append-only JSONL files: the journals (journals/*.jsonl, a backup's journal.jsonl, the sweep's and
   pack-first's rows included: they go through arrtool.Journal like every other) and the Trends history
@@ -72,8 +72,11 @@ def _now_iso():
 
 def _locked(e):
     """an OperationalError that is a lock or busy answer (another connection holds the file), not a file system that
-    can't do WAL. Python 3.9's sqlite3 has no error codes: SQLite's own words ("database is locked", "database table
-    is locked", "database is busy")"""
+    can't do WAL. SQLite's error code says which (an extended code's low byte is its main one); an error without a
+    code is read by SQLite's own words ("database is locked", "database table is locked", "database is busy")"""
+    code = getattr(e, "sqlite_errorcode", None)
+    if code is not None:
+        return code & 0xff in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
     return bool(re.search(r"\b(?:is locked|is busy)\b", str(e)))
 
 
