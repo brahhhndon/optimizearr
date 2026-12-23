@@ -3,6 +3,330 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.1.4 (2026-12-23)
+
+A release of fixes. Deleting a copy checks the other copy first, queue cleaning leaves partly imported season packs
+alone, Import… never takes a show's own files, and Leaving Soon matches plays more surely. Checks now say when an app
+didn't answer instead of calling all well, and every title gets its turn in the upgrade search. Nothing in an existing
+config needs changing.
+
+**Checks and reports**
+
+- **A library that doesn't answer is named by the subtitle, request and Usenet checks.** Its subtitle rows stay from the
+  last good check, no request is called missing because of it, and finished downloads aren't called "not imported".
+- **A forced subtitle (signs only) no longer counts as a subtitle** where Bazarr, the app or the file check says it is one.
+- **"Portuguese (Brazil)" and "Spanish (Latino)" work as wanted languages.** Settings refuses a name the check doesn't
+  know.
+- **A request in two libraries is judged by the one that has the file.**
+
+**Buttons and confirms**
+
+- **Replace file… says when nothing was searched** because blocklisting the old release failed after the delete.
+- **"I want dubs or dual-audio" in setup says what it does:** dubs are allowed, not preferred, and a better-scored
+  English copy can replace one.
+- **A button that gets no answer after its first step says what went through.** **Replace file…** used to look as if
+  nothing had happened when the file was already deleted and only the search timed out.
+- **Keep it fixed carries on when an app doesn't answer**, and remembers what it changed before that.
+
+**Leaving Soon**
+
+- **A title someone stopped halfway in Jellyfin or Emby counts as played.** Leaving Soon took it for never played and
+  could list it. It isn't counted as watched either, so an old unfinished play lists nothing.
+
+**Media servers**
+
+- **Refresh in Jellyfin works.** It always refused, saying the item was not in a library you listed.
+
+**Queue and clients**
+
+- **Import… never takes a show's own files.** On Sonarr 4 it listed the show's library files instead of the download,
+  and Sonarr could then delete them. It now takes only the download's files, and only as the show Sonarr matched; for
+  another show use Manual Import in Sonarr.
+- **Done seeding follows qBittorrent 5.3's "all limits" choice.** When a torrent, its category or the app wants every
+  share limit met, one limit is no longer enough to offer Remove. Limits set on a category count too.
+
+**Import settings**
+
+- **Decluttarr's jobs and its Keep tag are read as Decluttarr reads them.** `no` and `off` are off, a job missing from the
+  file is listed as off, and its default protected tag, Keep, comes along when the file doesn't name one.
+- **Two Recyclarr or Configarr instances never land on one library.** The one with the library's name is taken; else none
+  is, and the page says so. Instances and apps that are off in the file are skipped.
+- **Recyclarr's own sizes are laid over the TRaSH sizes of the type**, and a size that isn't a number is listed, never
+  read as "no limit".
+- **A Cleanuparr or Huntarr database in write-ahead mode can be imported**, with a warning to stop the app first.
+- **A search rate over 5,000 a day is cut to 5,000**, so the upgrade search part can be staged.
+- **A file with a block in the wrong shape is refused by that block's name.**
+
+**Indexers and Apps**
+
+- **Failed grabs show on Indexers,** beside each indexer's count of grabs.
+- **RSS load per library says "RSS checks a day",** which is what it counts. One check can be several calls to an
+  indexer.
+- **Test all indexers names every one that failed.** With many indexers it named only the first few.
+- **A stuck request names your media server.** It said Plex even with Jellyfin or Emby.
+- **NZBGet's renaming and script steps count as post-processing,** not as downloads.
+
+**Cloudflare cache**
+
+- **A request that gave up waiting is in the log,** with a count of them in the cache's status.
+
+**Profiles**
+
+- **On Sonarr 5, Plan warns before it changes a release profile** that the profile keeps only one of its indexers.
+
+**Deletes**
+
+- **Delete this copy… checks the other copy first.** It reads the other libraries right before the delete and stops when
+  none has a copy on the disk any more, when one lists the very same file, or when one can't be read. The confirm names only copies
+  it just read.
+- **Leaving Soon never deletes a folder another library uses.** It asks every other library first, and stops when one has
+  files in that folder or can't be read.
+- **A title counts as added when its files came**, not when Radarr or Sonarr first listed it: a movie that waited a year
+  for its release is not old the day it downloads.
+- **Watch history is matched by the Plex item too**, so a show Plex names differently isn't called never played. While Tautulli's
+  history is younger than a rule, nothing is called never played.
+- **A longer grace period** also counts for titles already in Leaving Soon.
+- **A season delete that stops halfway** stays in the list, so it can be tried again.
+- **Clear in Seerr leaves the other library's request alone** while that library still has the title, such as the 4K copy.
+
+**Storage**
+
+- **One file in two libraries is no longer called a duplicate.** Storage and To fix say it is one file, with no Delete
+  button.
+- **A Read only library that is down** no longer makes its files look untracked: the check says it wasn't read.
+- **Integrity scan: a run that can't read everything loses nothing.** A library that is down or not mounted keeps its
+  results, and its bad files stay on To fix with the date they were found.
+- **A replaced episode** is only called ok when that same episode was checked.
+- **Quarantine leaves the kept copy's subtitles** where they are.
+- **"Why isn't this hardlinked?"** finds the import of a file that was renamed since.
+- **Watch history ideas** read all of Tautulli's history, and don't suggest Efficient where it would replace nothing.
+- **The 4K / 1080p comparison** also finds 4K libraries by their name or pack.
+
+**Undo**
+
+- **A journal cut off in its last line can still be undone.** The undo says it left the line out, and names a change that
+  may have been applied.
+
+**Login and page**
+
+- **A link on another web site opens the page when you are logged in.** It showed the login before.
+- **A damaged or unreadable `secrets.json` is said on the login page.** The right password was called wrong.
+- **Grab shows the Working… page** when Radarr or Sonarr is slow to answer.
+- **A slow webhook call no longer writes its secret into `service.log`.** If you use webhooks, look for
+  `slow page: POST /api/webhooks/` there; if you find one, make a new address on Settings.
+- **The health check works with `service.bind` set to one address**, and in a read-only container with no `/tmp`.
+
+**Jobs and alerts**
+
+- **An hourly job that got no answer once is no longer an alert.** It is said when the next run fails too. The Plex date
+  fix also waits for a restarting Plex.
+- **A library the edit check couldn't reach is said as that**, not as an edit made by hand.
+- **Downloads still in the queue are no grab loop.**
+- **A restart no longer counts as a failed job.** A check that a stop cuts short runs again after the start; a job
+  that changes things waits for its next time.
+- **A job you turn off while it waits in the queue doesn't run any more.** Saving a setting also no longer pushes a
+  job that is due to the next day.
+- **A muted alert stays out of the daily digest too.**
+- **A damaged state file is kept and reported.** It was dropped in silence. The upgrade search is then held until
+  the next nightly config check passes.
+
+**Saved history**
+
+- **A row after a cut-off one can be read again.** A full disk could cut a journal row short and spoil the next.
+
+**Beside Recyclarr, Configarr and Profilarr**
+
+- **A Language guards only library no longer tells you to turn your format tool off.** Apps and Check for edits now say to
+  keep it, and name the guard formats to add to it.
+- **Using this repo's formats in Recyclarr is explained the way that works:** a local folder of formats, with the lines to
+  paste, in the FAQ and at the top of each snippet.
+- **The FAQ no longer says you can mix Recyclarr and Optimizearr in one app:** three formats share TRaSH's names. The
+  Recyclarr and Configarr import warns about it too.
+- **A change TRaSH made stays in TRaSH compare, with its date,** until the update that brings it.
+
+**Settings**
+
+- **A linked `instances.json` stays a link.** A save writes the file it points to, or is refused when that file isn't the
+  app's own. Settings and Apply now write the file with the same layout.
+- **A setting only the config file can hold no longer blocks its form.** A job every 336 hours, 80 titles a batch or a
+  half-second timeout stays as it is when you save something else on the page.
+- **Strikes set for each kind of problem** (Import writes them so) are shown on the Queue cleaning rules card and stay
+  as they are. Before, every save of that card was refused.
+- **A tracker name with a comma stays one name** in Keep these seeding, so its torrents keep seeding. If yours was
+  split into two, tick it again. Names go one a line; a comma no longer separates them.
+- **Not-in-Jellyfin and Not-in-Emby checks take a wait of 0 hours**, as Plex's does.
+
+**Changing and applying**
+
+- **All undos has its own tab** under Changes to apply, and the search box at the top finds it.
+
+**Lists and charts**
+
+- **Trends draws each audit at its date.** Days without an audit are a gap, not a straight line, and the readout leaves
+  out a library with no audit that day.
+- **Sorting a list that is only partly shown sorts all of it**, and rows with no number come last either way.
+- **A series split between two libraries is not called kept twice.** Storage counts only the episodes both libraries
+  have, and names the seasons only the smaller copy has before you delete it.
+- **Leaving Soon's Rules per library** says what each rule really does, in the order it does it.
+- **An episode's air date on a title page is your local day**, as on Wanted.
+- **The "playing right now" warning** also finds a title whose name differs a little on the button.
+
+**On a phone, by keyboard or with a screen reader**
+
+- **Text follows your browser's text size.** At the normal size nothing looks different.
+- **The Save row no longer hides the field you tab to**, and Latest imports' Explain is easier to tap.
+- **Buttons and tick boxes that repeat on every row name their row** for a screen reader: the setup wizard's library
+  choices, Settings → Libraries, Storage, Upgrades and Ranks.
+
+**Live pages**
+
+- **A page that is loading is left alone.** A live update no longer cancels a slow page or a download, throws away
+  text you are typing, or reloads while the server restarts.
+- **Holding Alt and an arrow on the Ladder moves a rank once**, and a rank picked up by its grip stays picked up.
+
+**Docker and Unraid**
+
+- **Files another owner left inside the state or pending folder** are repaired at every start, not only when the
+  folder itself has the wrong owner.
+
+**Changes to apply**
+
+- **A raised "Upgrade until" score asks first.** Files that were done and can be replaced again now show under FILES
+  DEMOTED with the red confirm, and the Ladder says it when you stage it. A library's first Apply only says how many.
+- **An old Keep or Efficient entry never moves another title of the same name.** Its year and id must fit; the plan
+  lists the ones that don't.
+- **An Apply or Restore that is stopped part-way says so** and names the restore command. With Report only on, both
+  refuse before they touch anything.
+- **Sonarr 5: a release profile for any indexer is no longer saved.** Sonarr would store it as one that matches no
+  indexer. Name an indexer, or set it in Sonarr.
+- **A format your file names may use is kept** when "delete formats this tool didn't build" is on.
+- **The config check no longer fails because of a series' name** such as a streaming service's.
+
+**Queue cleaning**
+
+- **A partly imported season pack is no longer removed.** If one episode was imported and another wasn't, the
+  download waits for you instead of counting as "not an upgrade".
+- **A season pack grabbed during its season is no longer called a fake** because its last episodes hadn't aired.
+- **Season packs keep seeding to the indexer's season-pack goal** when Sonarr has one that is longer than the normal goal.
+- **A season pack shows its real size** on Queue, not its size times the number of episodes.
+- **A malware verdict goes when the pattern that made it does.** The download's files are read again.
+- **Extra malware patterns no longer break the run**, and a damaged strikes file no longer stops every later one.
+- **Remove the flagged downloads… works in quiet hours**, as the other buttons do.
+- **Grab loops count failed grabs only.** One still downloading isn't counted, and a title whose failed grabs were all
+  picked by hand no longer blames another tool.
+- **Import… is gone where it could only fail:** on a download Radarr/Sonarr matched to no title. The row says where to
+  import it by hand.
+
+**Reports**
+
+- **A library that doesn't answer keeps its last results.** An arr that restarts during the nightly checks no longer
+  empties its half of a report. Its rows stay, with the time they are from, and the check runs once more ten minutes
+  later. When no library answers, nothing changes.
+- **Titles already reported don't alert again** when their library is back after an outage.
+- **Space saved counts a file once.** A file with two episodes was counted once for each.
+- **Removals you might regret compares the same episode.** A removed release was compared with whatever the series
+  imported last.
+- **Upgrades finds the release behind a replaced episode.** A long series hid it, so a real upgrade could read as
+  "Replaced with worse".
+- **Which lanes find upgrades counts searches that led to an import.** One season search that brought in twenty episodes
+  made a poor lane look good.
+- **Folders with a torrent's file in them are never listed as left behind.** This was wrong for qBittorrent's
+  "Create subfolder".
+- **Setup warns again about x264 files whose name doesn't say x264** before you turn on the rule that needs it.
+- **eztv and TGx are no longer listed as new release groups.** They are the sites that posted the release.
+- **A format whose pattern only Radarr and Sonarr can read is named as left out of the score**, instead of silently
+  counting as no match.
+
+**Other fixes**
+
+- **Restore names the titles that didn't go back to their profile**, finishes the rest and says to run it again. It
+  said "restored" before.
+- **A finished Usenet download nobody imported shows its size.** When queue cleaning took it off the queue, To fix says
+  so instead of sending you to import it by hand.
+- **To fix says when your Bazarr names no library** and where to tick them. It said to add a Bazarr.
+
+**Setup and Changes**
+
+- **The setup wizard never puts old settings back.** When a library, profile, app address or report changed on Settings
+  after you started it, or an update did, its old answers are dropped and it says so. Review and the confirm list each
+  type, profile and tracker that would change.
+- **Discard and Unstage wait for a running Apply.** They said "nothing reached Radarr/Sonarr" while the change was going
+  live. A settings save waits too when Apply is about to write the same file.
+- **Discard takes only what its confirm page listed.** If the list changed meanwhile, it is shown again first.
+- **A staged change for a library you took out of the config** is named in words, with what to do, instead of an
+  error page.
+- **Hide on To fix keeps your place on every list**, and "See Config check" works on a filtered Tasks page.
+- **A setup that only watches is finished.** With every library Read only, the config check says "not needed" instead of
+  failing, and Setup no longer asks for a plan and an Apply. The upgrade search stays locked.
+- **Remuxes that win over every score are said.** Radarr's stock HD-1080p profile allows remuxes above the 1080p group,
+  so a remux beats any x265. The plan, the config check and Profiles now warn, and say how to turn it off.
+- **Efficient says what it can't do.** It stops at Tier 7's score, so a better-ranked file stays, however big. The
+  pages say so, and Storage ideas counts only the space an Efficient copy could really give back.
+- **The Ladder's Place list offers only places it can take.** Tier 6, Tier 7 and the compact ranks listed places that
+  were always refused.
+- **A title no longer says "still looks" when the upgrade search is off,** stopped or held. The page says so instead,
+  and Why no upgrade gives no place in line. A file at its profile's best rank says only bonus formats can replace it.
+- **Find doesn't clear a title it hasn't seen.** One that isn't in the last library audit is named as such, not as
+  needing nothing.
+- **The Ladder of an anime or 4K library** shows that library's own scores. It showed another library's ladder without
+  saying so. Preferences says it too.
+- **The wizard warns earlier.** Step 3 names the libraries that already score formats of their own, before you pick
+  Managed, and the last page says that the first plan is part 1 of 2.
+- **Anime file names keep the audio languages and bit depth** in the example config, for new setups. A naming format you
+  already have stays as it is.
+
+**To fix, Trends and the weekly report**
+
+- **New rows stay marked for two days, and the weekly report counts seven.** Each check compares with its own last run,
+  so its first run, or its first after an update, no longer alerts every row.
+- **A second finding on the same day is no longer lost.** It waits for the daily digest, with its count.
+- **Hiding a health problem hides only that one.** A Hide made before this update has to be made again.
+- **A library you removed no longer counts.** A library you added is no drop in x265, and a full disk no longer reads as
+  fine.
+- **The oldest backup from before an Apply is always kept.** It is the way back to how a library was.
+
+**Torrent clients**
+
+- **Mover pause minds qBittorrent's inactive seeding limit**, which goes on counting while a torrent is stopped. One close to
+  it isn't stopped, and a held one is started early, so Radarr/Sonarr doesn't remove it as finished.
+- **Mover pause and space pause no longer forget a torrent** that was being checked, had missing files or was in error when
+  they looked. It stays on their list and is started later, with an alert if that takes too long.
+- **A proxy's error (502, 503, 504) is not taken for qBittorrent's "no".** The torrent may have stopped, so it stays on the
+  list and is started again.
+- **Torrents with a failing tracker are found again on qBittorrent 5.1 and newer.** Tag dead and unlinked torrents lists
+  them; it doesn't tag them.
+- **Unregistered torrents are found past the first 200 idle ones.** Each run goes on where the last one stopped, and the ones
+  you press a button for are always checked.
+- **The wait before Remove unregistered starts over when the tracker works again** in between, and an unregistered torrent no
+  longer counts as a working one when a tracker outage is judged.
+- **Remove with files into the quarantine moves only the torrent's own files,** as the torrent client lists them, not
+  whatever else is in the folder. If the list can't be read or doesn't match, the files stay.
+- **An Undo that stops half way can go on.** One torrent the client doesn't take is named, the others are still undone, and Undo
+  stays offered for the rest.
+
+**Upgrade search**
+
+- **Every title gets a turn.** In each kind of search, titles never searched go first, then the one searched longest
+  ago. Before, the same few hundred came back after 30 days while others were never reached.
+- **A file you just picked is safe.** The search reads a title's files again right before it searches and leaves it
+  alone when they changed since its list was made.
+- **Skip, Stop skipping and Let the upgrade search replace this… work while it runs.** It takes them in before its next
+  search; you no longer have to stop it first.
+- **Missing episodes are searched one by one** when the season also has files the search never replaces. A season search
+  could have swapped them for a pack.
+- **The hourly and daily limits count every search:** retries of a just-released title, and on Sonarr 4 each episode of
+  an anime season. A season that needs more than is left no longer blocks the titles behind it.
+- **A download that failed counts as nothing found,** so such a title rests instead of coming straight back.
+- **Less load when nothing is left to search:** the next run starts after an hour, not 15 minutes. A slow interactive
+  search is sent once, not again and again.
+
+**For contributors**
+
+- **A change brings its own changelog note** in `changes/`, and nobody edits `PARTS_SHA256` any more: a git checkout
+  works it out. `tools/release.py` finishes both at a release, and CI refuses a new version without it.
+- **AGENTS.md is shorter.** The guide for helping an owner is docs/assistant-guide.md, and docs/write-gates.md has an
+  index, so an ordinary change needs only the sections it touches.
+
 ## Version 1.1.3 (2026-12-22)
 
 Apply works while the upgrade search is on, To fix stops warning about things that are fine, and a first setup no

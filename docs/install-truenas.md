@@ -30,7 +30,7 @@ with your dataset path and time zone:
 ```yaml
 services:
   optimizearr:
-    image: ghcr.io/brahhhndon/optimizearr:latest     # or pin a version, e.g. :v1.1.3
+    image: ghcr.io/brahhhndon/optimizearr:latest     # or pin a version, e.g. :v1.1.4
     restart: unless-stopped
     stop_grace_period: 70s          # lets the upgrade search end its batch on a stop or update
     environment:
@@ -55,7 +55,7 @@ Apps → **Discover Apps** → **Custom App**:
 |---|---|---|
 | Application Name | Application Name | `optimizearr` |
 | Image Configuration | Repository | `ghcr.io/brahhhndon/optimizearr` |
-| | Tag | `latest`, or a version such as `v1.1.3` to update on purpose |
+| | Tag | `latest`, or a version such as `v1.1.4` to update on purpose |
 | Container Configuration | Timezone | yours: job times are local to it |
 | | Environment Variables | `PUID` = `568`, `PGID` = `568` |
 | | Restart Policy | Unless Stopped |
