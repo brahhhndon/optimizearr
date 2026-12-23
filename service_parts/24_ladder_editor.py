@@ -482,14 +482,16 @@ def _ladder_copy_cols(R, b, cfg, rows):
 # the staged kinds that set a rank's score: a place, a score of the owner's own, their own rank
 LADDER_RANK_EDITS = ("place", "score", "ctier")
 # the routes that stage one (each says a rank it takes under the line where upgrades stop)
-LADDER_DROP_POSTS = (RANK_PLACE_POST, RANK_ORDER_POST, CTIER_POST, LEGACY_POST, LEGACY_STEP_POST, "/changes/score")
+LADDER_DROP_POSTS = (RANK_PLACE_POST, RANK_ORDER_POST, CTIER_POST, LEGACY_POST, LEGACY_STEP_POST, "/changes/score",
+                     "/changes/profile")
 
 
 def ladder_drops(base, after, lib, live=()):
     """1.1.3 (RANKS-1): the ranks of one Managed library that model `after` scores lower than model `base`, from at or
     above a profile's until score to under it: that profile was done with their files, and now they are upgrade
     targets. Each copy is compared by its own scores and its own until score; a profile that never upgrades has no
-    line. -> [{lib, cf, key, name, was, now, until, profiles, keeps, tie}], best first. keeps: some of its profiles never
+    line. A rank that keeps its score counts too when the line went up over it (raised: the line before; else None).
+    -> [{lib, cf, key, name, was, now, until, raised, profiles, keeps, tie}], best first. keeps: some of its profiles never
     upgrade; tie: (the rank that now stands at or above it, its name) when that rank can take the same level instead"""
     b, a = arrtool.Builder(base, lib), arrtool.Builder(after, lib)
     R, Ra, d = b.build(), a.build(), base.d_for(lib)
@@ -511,13 +513,14 @@ def ladder_drops(base, after, lib, live=()):
         s0, s1 = scores(0, b, R, p.get("copy")), scores(1, a, Ra, p.get("copy"))
         for r in rows:
             x, y = s0.get(r["cf"]), s1.get(r["cf"])
-            if num(x) and num(y) and y < x and x >= q["until"] and y < p["until"]:
-                out.setdefault((r["cf"], x, y, p["until"]), dict(
+            if num(x) and num(y) and x >= q["until"] and y < p["until"]:
+                raised = q["until"] if y >= x else None
+                out.setdefault((r["cf"], x, y, p["until"], raised), dict(
                     lib=lib, cf=r["cf"], key=r["key"], name=re.sub(r"\s*\([^()]*\)\Z", "", r["name"]) or r["name"],
-                    was=x, now=y, until=p["until"], profiles=[], keeps=any(z.get("never") for z in now_p),
+                    was=x, now=y, until=p["until"], raised=raised, profiles=[], keeps=any(z.get("never") for z in now_p),
                     tie=None))["profiles"].append(p["name"])
     for x in out.values():
-        if x["key"] not in R["tier_cf"]:
+        if x["key"] not in R["tier_cf"] or x["raised"] is not None:
             continue
         for r in rows:
             up = Ra["scores"].get(r["cf"])
@@ -530,10 +533,11 @@ def ladder_drops(base, after, lib, live=()):
 
 
 def ladder_staged_drops(svc, model, edits):
-    """ladder_drops of every library with a staged rank score, the live config against the staged one ([] when either
+    """ladder_drops of every library with a staged rank score or upgrade line, the live config against the staged one ([] when either
     doesn't build: the page says so on its own)"""
     libs = [n for n in dict.fromkeys(e.get("instance") for e in edits or () if isinstance(e, dict)
-                                     and e.get("kind") in LADDER_RANK_EDITS)
+                                     and (e.get("kind") in LADDER_RANK_EDITS or
+                                          e.get("kind") == "profile" and e.get("section") == THRESHOLD_SECTION))
             if (model.c["instances"].get(n) or {}).get("mode") == "tiered"]
     if not libs:
         return []
@@ -556,8 +560,11 @@ def ladder_drop_words(x, files=None):
             f"After Apply its {plural(files, 'file')} {'is an upgrade target' if files == 1 else 'are upgrade targets'}: "
             f"{'it' if files == 1 else 'they'} can be searched for and downloaded again." if has else
             "After Apply its files are upgrade targets: they can be searched for and downloaded again.")
-    return (f"{x['name']} drops from {fmt_n(x['was'])} to {fmt_n(x['now'])} in {x['lib']}, under the line where upgrades "
-            f"stop ({fmt_n(x['until'])} in {who}). {what}"
+    said = (f"{x['name']} drops from {fmt_n(x['was'])} to {fmt_n(x['now'])} in {x['lib']}, under the line where upgrades "
+            f"stop ({fmt_n(x['until'])} in {who})." if x.get("raised") is None else
+            f"In {x['lib']} the line where upgrades stop goes up from {fmt_n(x['raised'])} to {fmt_n(x['until'])} in "
+            f"{who}, over {x['name']} ({fmt_n(x['now'])}).")
+    return (f"{said} {what}"
             + (" Files in a profile that never upgrades stay." if x.get("keeps") and files != 0 else "")
             + (f" To avoid it, unstage this move and pick “same level as {x['name']}” in {x['tie'][1]}'s move to… list: "
                "both then have the same score, and neither replaces the other." if x.get("tie") else ""))

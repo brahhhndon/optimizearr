@@ -107,6 +107,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   - `PUT /movie/editor` / `/series/editor` `{movieIds|seriesIds: [...], qualityProfileId}` in batches of 200: the
     planned moves, each title moved only while it is still in the profile the plan saw (a hand-added move is refused);
   - the size floor (`PUT /qualitydefinition/update`, or the profiles on Sonarr 5).
+
+  A stop signal between two of these ends it part-way: the output and `apply.log` say so and name the restore command.
+  With Report only on, `apply` and `restore --apply` refuse before they back up or drop `verified.json`.
   
   Its journal (`<backup>/journal.jsonl`, attempt → ok / error / unknown) keeps each body as a summary (ids, name,
   plain values, list lengths), never a full record. Undo is `restore <backup> --apply --understood` from the pre-apply backup,
@@ -2447,8 +2450,8 @@ starting app said it, and the arr may have applied the write.
     piece of the episode title → `LEGACY26x`, or cleared on a ladder library.
   - Undo: `undo-labels JOURNAL --apply`.
 - **overlay-pin** (`--apply`): writes `config/overlay.json` (`write_json_atomic`), adding only the TVDB / TMDB id
-  to each overlay entry whose title (and year) matches exactly one series or movie in the arr; an ambiguous or
-  unmatched entry is left as it is and listed. Only reads from the arrs (no arr write). Undo: take the ids out of
+  to each overlay entry whose title (and year, at most one off) matches exactly one series or movie in the arr, found
+  as `plan` finds it (`overlay_finder`); an ambiguous or unmatched entry is left as it is and listed. Only reads from the arrs (no arr write). Undo: take the ids out of
   overlay.json by hand (each entry keeps its title).
 - **repair-names** (`scenenames-…jsonl`): `PUT` of one file record with only `sceneName` changed, to a name the arr's
   own `/parse` scores as the intended tier; read back. Undo: `undo-labels JOURNAL --apply`.
@@ -2501,7 +2504,8 @@ starting app said it, and the arr may have applied the write.
   verified); takes a pre-restore backup first. It puts back the backup's custom formats (`POST`/`PUT`/`DELETE
   /customformat`), quality profiles (`PUT`, or `POST` for one deleted since), delay and release profiles, quality
   definitions (not on Sonarr 5), naming, media management and title profiles (`PUT /movie|series/editor`, live ids
-  only). Journal: `<pre-restore backup>/journal.jsonl`, bodies as summaries. Undo: restore the pre-restore backup.
+  only). A backup file with an id that is not a whole number is refused. On Sonarr 5 a release profile for any indexer
+  is skipped and said (Sonarr issue 9418); `plan` refuses to save one there. Journal: `<pre-restore backup>/journal.jsonl`, bodies as summaries. Undo: restore the pre-restore backup.
 - **The sweep** (`sweep --apply`, or the container's job): per target `POST /command` `MoviesSearch {movieIds: [one]}`,
   `SeasonSearch` or `EpisodeSearch`; a `RefreshMovie` / `RefreshSeries` for a title whose file is gone; with
   `decisions.sweep_min_tier`, `POST /release {guid, indexerId}` for the one release its own search picked. Journal:

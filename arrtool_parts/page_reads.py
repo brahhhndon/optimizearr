@@ -2122,25 +2122,17 @@ def cmd_overlay_pin(model, args):
         if not idk:
             continue
         items = cli.get("/series" if app == "sonarr" else "/movie") or []
-        by_ty, by_t = collections.defaultdict(list), collections.defaultdict(list)
-        for s in items:
-            by_ty[(s["title"].lower(), s.get("year"))].append(s)
-            by_t[s["title"].lower()].append(s)
+        find = overlay_finder(items, idk)       # as resolve_overlay finds them: each entry pins its own title only
         k, unresolved = 0, []
-        for v, lst in (block.get("variants") or {}).items():
+        for v, lst in overlay_lists(model, n, idk):
             for e in lst:
                 if e.get(idk):
                     continue
-                # the same title + year, then title, lookup as resolve_overlay: each entry pins its own title, and an
-                # ambiguous one (two shows of one name, no year to tell them apart) pins nothing
-                c = by_ty.get((e["title"].lower(), e.get("year"))) or []
-                if len(c) != 1:
-                    c = by_t.get(e["title"].lower()) or []
-                if len(c) != 1:
-                    unresolved.append(f"{e['title']} ({e.get('year')})")
-                    continue
-                if c[0].get(idk):                       # a title with no TVDB/TMDB id pins nothing
-                    e[idk] = c[0][idk]
+                s = find(e)
+                if s is None:
+                    unresolved.append(overlay_entry_words(e, idk))
+                elif s.get(idk):                        # a title with no TVDB/TMDB id pins nothing
+                    e[idk] = s[idk]
                     k += 1
         changed += k
         print(f"  {n}: {k} titles pinned; unresolved: {unresolved[:10]}")
@@ -2154,6 +2146,9 @@ def cmd_overlay_pin(model, args):
 
 def cmd_restore(model, args):
     banner(model, "restore")
+    if args.apply:
+        report_only_gate("restore")    # before verified.json is dropped and a backup written for nothing
+        PART_WAY["words"] = "before anything was written. Nothing was restored."
     files = sorted(glob.glob(os.path.join(args.dir, "*.json")))
     if not files:
         die(f"no backup files in {args.dir}")
@@ -2194,6 +2189,9 @@ def cmd_restore(model, args):
         journal = SummaryJournal(os.path.join(bdir, "journal.jsonl"))    # every restore write, as apply journals its own
         for s in snaps:
             clients[s["instance"]][0].journal = journal
+        again = (f"part-way through the restore: run the same restore again, or go back with: python3 "
+                 f"{os.path.basename(TOOL_PATH)} restore {bdir} --apply --understood")
+        PART_WAY["words"] = again
     for s in snaps:
         n = s["instance"]
         cli, app, ver = clients[n]
@@ -2219,6 +2217,9 @@ def cmd_restore(model, args):
             print(f"  {n}: RESTORE STOPPED: {str(e)[:200]}\n  the pre-restore backup printed above holds the state "
                   f"before this run")
             return 1
+        except BaseException as e:             # a stop signal or Ctrl-C between two writes
+            print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again}", flush=True)
+            raise
         print(f"  {n}: restored")
     if not args.apply:
         print("\ndry run (add --apply). Variant profiles created after the backup are left in place, unused.")
@@ -2285,10 +2286,12 @@ def backup_sizes_into_profile(q, qdefs):
                 it[k] = d.get(k)
 
 
-def restore_extra_profiles(cli, app, s):
+def restore_extra_profiles(cli, app, s, ver=None):
     """a backup's delay profiles and (Sonarr) release profiles go back: each one still there by id is written back
     if it differs, one deleted since is created again. One made since the backup is left in place and listed (a
-    restore never deletes a profile). Backups made before these were saved have none: nothing is done."""
+    restore never deletes a profile). Backups made before these were saved have none: nothing is done. On Sonarr 5 a
+    release profile for any indexer is left as it is (ANY_INDEXER_V5): refusing it must not stop the restore before
+    the titles get their profile back."""
     for key, path in (("delayprofile", "/delayprofile"), ("releaseprofile", "/releaseprofile")):
         want = s.get(key)
         if want is None or (key == "releaseprofile" and app != "sonarr"):
@@ -2297,6 +2300,11 @@ def restore_extra_profiles(cli, app, s):
         k = 0
         for x in want:
             cur = live.get(x.get("id"))
+            if key == "releaseprofile" and sizes_in_profiles(app, ver) and not x.get("indexerId") and \
+                    (cur is None or stable_hash(cur) != stable_hash(x)):
+                print(f"  release profile '{x.get('name') or x.get('id')}' not restored: {ANY_INDEXER_V5}. Set it back "
+                      "by hand in Sonarr")
+                continue
             if cur is None:
                 cli.post(path, {a: b for a, b in x.items() if a != "id"})
                 k += 1
@@ -2323,8 +2331,24 @@ def restore_snapshot_problem(s):
     bad = sorted(k for k, t in RESTORE_SNAP_SHAPES.items() if not isinstance(s.get(k), t))
     if bad:
         return "missing or mistyped: " + ", ".join(bad)
-    if s.get("profile_map") is not None and not isinstance(s["profile_map"], dict):
+    pm = s.get("profile_map")
+    if pm is not None and not isinstance(pm, dict):
         return "profile_map is not an object"
+    # an id goes into a request's path: a plain number or nothing
+    for k in ("customformat", "qualityprofile", "qualitydefinition", "delayprofile", "releaseprofile"):
+        rows = s.get(k)
+        if rows is None:
+            continue
+        if not isinstance(rows, list) or not all(isinstance(x, dict) for x in rows):
+            return f"{k} is not a list of objects"
+        if any("id" in x and not _plain_int(x["id"]) for x in rows):
+            return f"{k} has an id that is not a whole number"
+        if k in ("customformat", "qualityprofile") and not all(isinstance(x.get("name"), str) for x in rows):
+            return f"{k} has a row with no name"
+    if any("id" in s[k] and not _plain_int(s[k]["id"]) for k in ("config/naming", "config/mediamanagement")):
+        return "a settings id is not a whole number"
+    if any(not re.match(r"[0-9]{1,9}\Z", str(i)) or not _plain_int(p) for i, p in (pm or {}).items()):
+        return "profile_map holds an id that is not a whole number"
     return None
 
 
@@ -2368,7 +2392,7 @@ def restore_instance(cli, app, s, acts, ver=None):
         cli.put("/qualitydefinition/update", s["qualitydefinition"])
     cli.put(f"/config/naming/{s['config/naming'].get('id', 1)}", s["config/naming"])
     cli.put(f"/config/mediamanagement/{s['config/mediamanagement'].get('id', 1)}", s["config/mediamanagement"])
-    restore_extra_profiles(cli, app, s)
+    restore_extra_profiles(cli, app, s, ver)
     pm = s.get("profile_map") or {}
     # a title deleted since the backup made the editor refuse its whole batch of 200: only live ids are sent
     live_ids = {it.get("id") for it in cli.get("/movie" if app == "radarr" else "/series") or []}

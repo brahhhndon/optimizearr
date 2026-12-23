@@ -10,6 +10,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
 import test_integration as I  # noqa: E402
 import test_adversarial as RV  # noqa: E402
 
@@ -144,6 +145,42 @@ class Demotions(RV.Base):
         self.assertEqual(list(r["causes"]), ["score override"], out)
         self.assertIn("score override: 1 file(s)", out)
 
+    def raise_the_line(self):
+        self.snapshot(name="Hacksaw.Ridge.2016.1080p.BluRay.x265-QxR", group="QxR")
+        self.model.c["instances"][RADARR]["thresholds"] = {"cutoffFormatScore": 5200}
+
+    def test_a_raised_until_score_needs_the_flag(self):
+        self.raise_the_line()
+        path, plan, out = self.plan()
+        r = plan["demotions"]["instances"][RADARR]
+        self.assertEqual((r["demoted"], list(r["causes"])), (1, ["until score raised"]), out)
+        ex = r["causes"]["until score raised"]["examples"][0]
+        self.assertGreaterEqual(ex["score_from"], 3700)
+        self.assertEqual((ex["score_from"], ex["until"]), (ex["score_to"], 5200))
+        self.assertIn("until score raised: 1 file(s)", out)
+        with self.assertRaisesRegex(T.Abort, "--confirm-demotions"):
+            self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=False)
+
+    def test_on_a_first_apply_a_raised_line_is_only_said(self):
+        self.raise_the_line()
+        os.remove(os.path.join(self.model.state_dir, T.SETUP_DONE_FILE))
+        with mock.patch.object(T, "never_set_up", lambda *a: True):
+            _, plan, out = self.plan()
+        self.assertEqual((plan["demotions"]["needed"], plan["demotions"]["instances"][RADARR]["first_line"]),
+                         (False, 1), out)
+        self.assertIn("1 file(s) score under the until score this first Apply sets", out)
+        pd = {"demotions": S.plan_demotions_of(plan)}
+        self.assertIsNone(S.plan_demotions(pd))                                   # no red confirm on the page
+        self.assertIn("radarr: 1 file scores under the line", S.first_line_html(pd))
+
+    def test_never_set_up(self):
+        live = T.read_live(self.radarr, "radarr")
+        R = T.Builder(self.model, RADARR).build()
+        self.assertFalse(T.never_set_up(self.model, RADARR, R, live))
+        os.remove(os.path.join(self.model.state_dir, T.SETUP_DONE_FILE))
+        self.assertFalse(T.never_set_up(self.model, RADARR, R, live))             # its rank formats are live
+        self.assertTrue(T.never_set_up(self.model, RADARR, R, dict(live, cfs=[])))
+
     def test_upgrades_off_is_not_a_target(self):
         self.before_the_data_change()
         self.prof["upgradeAllowed"] = False
@@ -247,6 +284,12 @@ class DemotionMath(unittest.TestCase):
         self.assertEqual(self.run_(5600, 5000)["demoted"], 1)         # at the until score, now under it
         self.assertEqual(self.run_(6000, 5700)["demoted"], 0)         # still at or over the until score
         self.assertEqual(self.run_(650, 3760)["demoted"], 0)          # a rise
+        # 1.1.4: the until score rose over a file that was done, its score the same or higher
+        for s1 in (3760, 4000):
+            r = self.run_(3760, s1, until=5200, until0=3700)
+            self.assertEqual((r["demoted"], list(r["causes"])), (1, ["until score raised"]))
+        self.assertEqual(self.run_(3760, 5300, until=5200, until0=3700)["demoted"], 0)    # rose with the line
+        self.assertEqual(self.run_(3000, 3000, until=5200, until0=3700)["demoted"], 0)    # was a target already
         r = self.run_(3760, 650, upgrade=False)
         self.assertEqual((r["demoted"], r["no_upgrade"]), (0, 1))     # never replaced
         self.assertEqual(list(self.run_(3760, 650)["causes"]), ["score changed"])

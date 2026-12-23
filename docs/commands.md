@@ -179,7 +179,8 @@ Each one:
 - `rename-apply --affected --apply` (and `--every-title`) refuses until `--pilot TITLE --apply` renamed a title in that library under the current naming format; check that title in your media server first. A batch (`--affected --limit N --apply`) also needs `--understood`, and N is 10, 25 or 50.
 - `restore DIR --apply --understood`: `--understood` says you read the dry run; without it nothing is restored.
 - `plan` ends with a `FILES DEMOTED` block (1.1.1): the files the last `audit` saw, scored under today's formats and
-  scores and under the planned ones; a file that would drop into an upgrade target is listed by library and cause
+  scores and under the planned ones; a file that would drop into an upgrade target, or that a raised until score
+  opens to upgrades again, is listed by library and cause
   with examples. It says how many the upgrade search's guards hold; those still count, since RSS may replace
   them. `apply PLAN --confirm-demotions` is needed when it lists any, or says `NOT CHECKED` (no audit yet:
   run `audit`, then plan again). `apply` scores them again and refuses a plan whose list differs from what it finds.

@@ -139,7 +139,7 @@ class PlanMovesFixes(RV.Base):
         self.assertEqual(T.plan_moves(self.model, "sonarr", "sonarr", R, profiles, items, None, {"notes": []}), [])
         self.model.c["instances"]["sonarr"]["score_profiles"] = ["1080p"]
         moves = T.plan_moves(self.model, "sonarr", "sonarr", R, profiles, items, None, {"notes": []})
-        self.assertEqual({m["title"]: m["to"] for m in moves}, {"Example Keep Show": RV.KEEP, "Example Sitcom": RV.EFF})
+        self.assertEqual({m["title"]: m["to"] for m in moves}, {"Example Keep Show (2002)": RV.KEEP, "Example Sitcom (1999)": RV.EFF})
 
     def test_nothing_leaves_keep_while_suppressed(self):
         R = T.Builder(self.model, "sonarr").build()
@@ -150,7 +150,7 @@ class PlanMovesFixes(RV.Base):
         ops = {"notes": []}
         moves = T.plan_moves(self.model, "sonarr", "sonarr", R, profiles, items, None, ops)
         self.assertTrue(any("OUTBOUND MOVES SUPPRESSED" in n for n in ops["notes"]))
-        self.assertEqual([(m["title"], m["to"]) for m in moves], [("Example Keep Show", RV.KEEP)])
+        self.assertEqual([(m["title"], m["to"]) for m in moves], [("Example Keep Show (2002)", RV.KEEP)])
 
 
 # 7 -------------------------------------------------------------- plan: an unreachable library

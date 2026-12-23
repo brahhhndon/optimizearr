@@ -54,6 +54,13 @@ class FormatCleanup(RV.Base):
         self.assertFalse({"NF", "My unscored CF"} & gone, gone)
         self.assertTrue(any(n.startswith("kept (keep_formats)") for n in ops["notes"]), ops["notes"])
 
+    def test_a_format_file_names_may_use_is_held(self):
+        self.turn_on()
+        next(c for c in self.radarr.cfs if c["name"] == "My unscored CF")["includeCustomFormatWhenRenaming"] = True
+        ops, gone = self.plan_ops()
+        self.assertNotIn("My unscored CF", gone)
+        self.assertTrue(any("file names may use it" in n and "'My unscored CF'" in n for n in ops["notes"]), ops["notes"])
+
     def test_retired_format_scores_0_and_is_deleted_only_when_allowed(self):
         """a format the tool no longer builds (data/tiers.json retired_formats) is scored 0 while it is still in the
         arr; it is deleted only with delete_unmanaged_formats, and never when it is in keep_formats"""

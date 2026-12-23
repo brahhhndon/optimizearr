@@ -138,6 +138,8 @@ APPLY_WORDS = (
     (re.compile(r"(?:STOP:\s*)?BLOCKED before any write:\s*(.*?)(?:\s*Nothing was applied\.)?\Z", re.S),
      _apply_blocked_words),
     (re.compile(r"(?:STOP:\s*)?POST-APPLY CHECKS FAILED:?\s*(.*)", re.S), _apply_checks_words),
+    (re.compile(r"(?:STOP:\s*)?ended by SIGTERM before anything was written"),
+     "Nothing was applied: it was stopped before the first change."),
     (re.compile(r"refused: the upgrade search is running\b"),
      "Nothing was applied: the upgrade search was in the middle of a batch. Press Apply\u2026 again: it pauses the "
      "search first."),
@@ -688,9 +690,10 @@ def apply_failed_words(ap, when=None, pl=None):
     m = _APPLY_REQ_RX.search(body)
     lib = m.group(1) if m else ""
     app = arr_word(lib) if lib else "Radarr/Sonarr"
-    app = lib if app == "Radarr/Sonarr" else app
+    app = lib if lib and app == "Radarr/Sonarr" else app
     code = _ERR_HTTP_RX.search(body)
-    lost = bool(_APPLY_LOST_RX.search(body)) or ap.get("phase") == "unknown"
+    stopped = "ended by SIGTERM" in body         # the time limit or a container stop, part way
+    lost = stopped or bool(_APPLY_LOST_RX.search(body)) or ap.get("phase") == "unknown"
     if m and m.group(2) != "GET":
         what = next((w for k, w in APPLY_PATH_WORDS if m.group(3).startswith(k)), "a setting")
         ing = "deleting" if m.group(2) == "DELETE" else "saving"
@@ -698,7 +701,7 @@ def apply_failed_words(ap, when=None, pl=None):
                and not code else f"{app} returned an error" + (f" (HTTP {code.group(1)})" if code else "") +
                f" while {ing} {what}")
     else:
-        err = said_mid(error_words(body).head)
+        err = "it was stopped before it was done" if stopped else said_mid(error_words(body).head)
     where = f" in {lib}" if lib else ""
     now = plan_after_apply(pl, ap)
     if lost and not code:
@@ -2739,7 +2742,8 @@ def apply_strip_html(cs, pl, pd, ests, n_warn):
 # 1.1.1 A1: the plan's FILES DEMOTED, as the page reads it from the plan file
 DEMOTION_CAUSE_WORDS = {"format changed": "a format matches it differently", "group moved": "its group moved rank",
                         "score override": "a score override", "title moved": "the title moves to another profile",
-                        "score changed": "a rank's score changed"}
+                        "score changed": "a rank's score changed",
+                        "until score raised": "the score where upgrades stop went up"}
 
 
 def plan_demotions_of(plan):
@@ -2757,6 +2761,8 @@ def plan_demotions_of(plan):
            "unchecked": [{"instance": str(u.get("instance") or ""), "why": str(u.get("why") or "")}
                          for u in dm.get("unchecked") or [] if isinstance(u, dict)], "instances": {}}
     for n, r in (dm.get("instances") or {}).items() if isinstance(dm.get("instances"), dict) else ():
+        if isinstance(r, dict) and _int(r.get("first_line")):
+            out.setdefault("first_line", {})[str(n)] = _int(r["first_line"])
         if not isinstance(r, dict) or not _int(r.get("demoted")):
             continue
         causes = {}
@@ -2778,6 +2784,16 @@ def plan_demotions(pd):
     run), else None. pd: plan_details()"""
     dm = (pd or {}).get("demotions") if isinstance(pd, dict) else None
     return dm if isinstance(dm, dict) and dm.get("needed") else None
+
+
+def first_line_html(pd):
+    """a library's first Apply sets the score where upgrades stop: how many of its files stand under it, said once per
+    library ("" for none). No tick: on a first Apply that is most of them, by design"""
+    dm = (pd or {}).get("demotions") if isinstance(pd, dict) else None
+    return "".join(f"<p class=warn>{_e(n)}: {plural(k, 'file')} {'scores' if k == 1 else 'score'} under the line where "
+                   "upgrades stop that this first Apply sets, so better releases can replace "
+                   f"{'it' if k == 1 else 'them'}.</p>"
+                   for n, k in ((dm or {}).get("first_line") or {}).items())
 
 
 def demotion_rank_words(name):
@@ -2826,7 +2842,10 @@ def render_demotions(dm, short=False):
     out = [f"<div class=bad id=demoted><p>⚠ <b>FILES DEMOTED: {plural(total, 'file')}</b>. Read every line before "
            "applying.</p>" if total else "<div class=bad id=demoted><p>⚠ <b>FILES DEMOTED: not checked</b>.</p>"]
     if total:
-        out.append("<p>After Apply these files score lower, so more releases count as an upgrade for them.</p>"
+        up = any("until score raised" in (r.get("causes") or {}) for r in (dm.get("instances") or {}).values())
+        out.append("<p>After Apply these files score lower" + (", or stand under a line where upgrades stop that went up"
+                                                               if up else "") +
+                   ", so more releases count as an upgrade for them.</p>"
                    + demotions_follow_html(dm) +
                    "<p>Not what you want? Don't apply: keep the titles (Keep), change the score or undo the rank move, "
                    "then run plan again.</p>")
@@ -3446,6 +3465,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                        "library's changes and what it printed</summary>")
         if pd.get("error"):
             out.append(f"<p class=bad>{_e(pd['error'])}</p>")
+        out.append("" if ref_fold else first_line_html(pd))
         # the formats this tool didn't build are chosen at the top: here one line while some are undecided
         # the formats of yours are one line in the summary and a fold after step 3: no second pointer here (S06-03)
         out.append("" if show_sum or fold_fmt else render_plan_summary(pd))

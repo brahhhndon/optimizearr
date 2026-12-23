@@ -55,7 +55,7 @@ is made the first time a title moves into it, scored as its base with the varian
 - **Lossless** (Radarr): the x265 ranks that would replace a lossless track score 0.
 
 Keep and Efficient move only the titles you name, in `overlay.json` (one `Keep`, `Efficient` and optional `Standard`
-list per library; Sonarr entries by `tvdbId`, Radarr entries by `tmdbId`, title and year as the fallback) or with the
+list per library; Sonarr entries by `tvdbId`, Radarr entries by `tmdbId`, title and year as the fallback, never another title of the same name) or with the
 page's **Stage: Keep this copy** / **Stage: Efficient**. Radarr has them from 1.1.1, when its `features.variants`
 list them (the example config lists only Lossless for Radarr; add `"Keep", "Efficient"` or tick them on Settings →
 Libraries). The lists only add: a title the arr already holds in Keep or Efficient stays there unless a list names it
@@ -214,7 +214,8 @@ A list matched by **name**. A name that two release profiles share stops the pla
 ```
 
 Keys: `enabled`, `required` and `ignored` (lists of terms; `/regex/` works as in Sonarr), `indexer` (an indexer's
-name, `null` for any) and `tags` (names). Only the indexer's id and name are read; its settings are never kept.
+name, `null` for any) and `tags` (names). On Sonarr 5 name an indexer: `plan` refuses to save a profile for any indexer
+there, because Sonarr would store it as one that matches none ([Sonarr issue 9418](https://github.com/Sonarr/Sonarr/issues/9418)). Only the indexer's id and name are read; its settings are never kept.
 
 **TRaSH recommends custom formats over release profiles** for anything that scores or ranks releases: a release
 profile only accepts or rejects. Use one for a hard must / must-not term, and keep preferences in custom formats.

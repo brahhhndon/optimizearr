@@ -812,7 +812,7 @@ Settings' Save buttons are off, with links to review or discard them.
 Apply is the page's only config write to the arrs (the other buttons are the single-title commands and fixes in
 [write-gates.md](write-gates.md), each behind its own confirm). It applies only the plan shown, refuses while the
 upgrade search runs, and a plan that deletes formats still carrying a score must be applied from the terminal (the
-page never passes `--confirm-deletes`). A plan with a `FILES DEMOTED` list (files on disk the new scores would turn
+page never passes `--confirm-deletes`). A plan with a `FILES DEMOTED` list (files on disk the new scores or a raised until score would turn
 into upgrade targets, or a check that couldn't run) shows the list on Changes, and Apply's confirm turns red with a
 tick box. The list says which files the upgrade search leaves (picked by hand, or scoring lower than when grabbed, by its
 last plan and the stored grab history), and how many it can't tell of; RSS has no such guard, so they still count and still need the tick.
@@ -1148,7 +1148,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
   for this library), and **Your own ranks** (add, change, remove, each through a confirm page). **Staged** (beside
   the ladder, under it on a narrow screen) lists every staged change in every library with Unstage, and **Review and
   plan…** opens Changes. When a staged change takes a rank from at or above a profile's **Upgrade until** score to under
-  it, a **Careful:** line there names the rank, both scores, the profiles and (once files are counted) how many files
+  it, or raises that score over it, a **Careful:** line there names the rank, both scores, the profiles and (once files are counted) how many files
   are upgrade targets after Apply, and the *same level as* choice that avoids it; the move's preview and the press's own result
   say it too. It warns, it never refuses. **Move a release group** starts on this library, with every library second in
   its list. Every press only stages; nothing reaches Radarr or Sonarr until plan and Apply. With script

@@ -339,6 +339,20 @@ class Model:
         badf = [k for k in (c.get("fleet") or {}) if not k.startswith("_") and k not in KNOWN_FLEET_KEYS]
         if badf:
             die(f"config: unknown fleet key(s) {sorted(badf)}")
+        rb = (c.get("decisions") or {}).get("recycle_bin")
+        if rb is not None and not isinstance(rb, dict):
+            die('config: decisions.recycle_bin must be an object, e.g. {"manage": false}')
+        if (rb or {}).get("manage"):
+            tpl, days = rb.get("path_template"), rb.get("cleanup_days")
+            try:
+                ok = isinstance(tpl, str) and bool(tpl.strip()) and isinstance(tpl.format(instance="x"), str)
+            except (KeyError, IndexError, ValueError, AttributeError):
+                ok = False
+            if not ok:
+                die('config: decisions.recycle_bin.manage is on, so path_template must be a folder path with {instance} '
+                    'as its only placeholder, e.g. "/data/recycle/{instance}/"')
+            if not isinstance(days, int) or isinstance(days, bool) or days < 0:
+                die("config: decisions.recycle_bin.manage is on, so cleanup_days must be a whole number from 0 up")
         for k in sorted(OLD_DECISIONS & set(c.get("decisions") or {})):
             print(f"note: config decisions.{k} is an old name that does nothing now; remove it", file=sys.stderr)
         if not isinstance(c.get("instances"), dict):

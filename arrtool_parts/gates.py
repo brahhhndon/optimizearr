@@ -23,6 +23,10 @@ class Terminated(StopRequested):
     default of ending at once"""
 
 
+# set by apply and restore once they start writing: what a stop then has to say (cli.py prints it on a SIGTERM)
+PART_WAY = {"words": ""}
+
+
 def _on_sigterm(signum, frame):
     raise Terminated("SIGTERM")
 
