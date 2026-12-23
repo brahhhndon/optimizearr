@@ -159,6 +159,7 @@ own `lastViewedAt` for the token's account). The play counts are cached hashed, 
 Seerr, Overseerr and Jellyseerr all work; the key is in Settings → General → API Key. `requests-audit` (daily) gives
 one reason per open request on To fix: waiting for approval, Seerr's send failed, not in any arr, not monitored, the
 arr has the file but the media server hasn't caught up, or the upgrade search's own Why not verdict.
+A show with every aired episode on disk is only a note (1.1.3).
 `"sweep": {"seerr_first": true}` puts approved, still-open requests first in the missing lane. Leaving Soon uses it for
 `not_requested_within_days` and `keep_requested_by`.
 

@@ -33,7 +33,9 @@ lane on asks first). With no Managed 4K library the `hdr` lane is grayed: it wou
 
 **The fix lanes only search**, like the others: never a delete, a blocklist or a queue change, and never on a Read only
 library (`sweep.protected_libraries` gets the missing and cutoff lanes only). They read the latest `import-check` and
-`hdr-audit` reports, so they are only as fresh as those (daily and weekly). A file a search can't fix is listed,
+`hdr-audit` reports, so they are only as fresh as those (daily and weekly). To fix lists the SDR and generated-HDR
+files as notes, since the check can't tell whether an HDR release exists; the `hdr` lane still searches them when you
+give it a share. A file a search can't fix is listed,
 never searched, on **Upgrade search → Fix searches** with the reason; its title page has **Replace file…** (it
 deletes that one file and searches again, and asks first):
 

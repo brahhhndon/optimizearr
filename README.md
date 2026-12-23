@@ -75,11 +75,13 @@
 - **A To fix list you can work through.** Sort and filter links, one row for a finding that repeats (**See the N
   titles**), a bulk bar that stays in view, **Hide selected for good**, and plain-words reasons for what it left
   alone. A dubbed or unsubtitled file can be given a low score so the upgrade search replaces it (off until you turn
-  it on, behind a red confirm). You can also tick rows and run **Search the ticked…**, **Rescan the ticked…**,
+  it on, behind a red confirm). A file no app has is called a second copy only when its name proves it; the rest may
+  be your only copy. You can also tick rows and run **Search the ticked…**, **Rescan the ticked…**,
   **Skip the ticked for 30 days…** and more from the bar, each behind a confirm page with a cap.
 - **A ladder you can see and arrange.** The **Ladder** shows every rank by score with each profile's cutoff from
   Radarr and Sonarr, moves one rank or several just above or just below another (in one library or every Managed
-  one), and lets you add ranks of your own (staged until you Apply).
+  one), warns when a move would drop another rank under the score where upgrades stop, and lets you add ranks of your
+  own (staged until you Apply).
 - **Other tools named for you.** **Apps → Recommendations** finds tools that do one of its jobs (queue cleaners,
   searchers, format syncers) from local data and says how to turn each off. It never changes another app.
 - **See what is running.** **Tasks → Running and queued** lists every job that is running or waiting and what started it.
@@ -208,7 +210,8 @@ naming fix soon after. The upgrade search replaces files only once you turn it o
 - **One way in.** Every change to Radarr and Sonarr goes through one function in a separate process that holds the app
   keys; tests fail if a safety check there is removed or loosened ([how it's built](#how-its-built)).
 - **No out-of-date plans.** Apply refuses a plan made before something changed, takes a backup first, and checks
-  afterwards that nothing is left to change.
+  afterwards that nothing is left to change. If the upgrade search is running, Apply pauses it first and it starts
+  again after the check passes.
 - **One write to know about.** Once on, the upgrade search also restores the release group on fresh imports that lost
   it and renames them (`sweep.repair_imports`).
 
