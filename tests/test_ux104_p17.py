@@ -277,8 +277,8 @@ class LanesAndMoves(unittest.TestCase):
     """3.4 / 7.F16"""
 
     def test_lane_words_and_no_dead_link(self):
-        lanes = {"x264": {"searches": 300, "earned": 80, "rate": 0.27, "suggest": "raise its cap"},
-                 "cf_score": {"searches": 300, "earned": 2, "rate": 0.0067, "suggest": "lower this lane's cap"}}
+        lanes = {"x264": {"searches": 300, "earned": 80, "worked": 80, "rate": 0.27, "suggest": "raise its cap"},
+                 "cf_score": {"searches": 300, "earned": 2, "worked": 2, "rate": 0.0067, "suggest": "lower this lane's cap"}}
         h = S.render_upgrades(report(lanes=lanes))
         self.assertIn("x264 files</", h)
         self.assertIn("x265 below its best rank</", h)

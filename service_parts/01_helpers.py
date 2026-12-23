@@ -746,6 +746,10 @@ SWEEP_STOPS_FOR_APPLY = "ending its batch for an Apply"
 GUARD_WAIT_ALERT = 12 * 3600
 SHUTDOWN_WAIT = 60
 IDLE_WAIT = 20                 # seconds between two looks of the main loop when no job can start (loop_wait)
+# a report's own words for a library that didn't answer (arrtool.not_read_words, need_an_answer), and how long after it
+# the check runs once more: an app that restarts at night is back by then
+NOT_READ_RX = re.compile(r"\b\d+ librar(?:y|ies) not read \(|\bno library answered \(")
+NOT_READ_AGAIN = datetime.timedelta(minutes=10)
 SIDE_RETRY = datetime.timedelta(hours=1)        # a tick side task (digest, weekly report...) that failed: try again
 CLOCK_BACK_SLACK = datetime.timedelta(minutes=5)  # the clock read this much earlier than the last tick: it went back
 GUARDS_TTL = 60          # seconds the status page reuses a guard reading
@@ -2269,6 +2273,17 @@ SUBS_UNCHECKED = "subtitle files beside the video were not checked"
 SUBS_UNCHECKED_FIX = ("Look in its folder first: it may have a subtitle file already. No Bazarr covers this library and its media "
                       "folder can't be read here. To have them checked, set Folders on Settings → "
                       "General, or name the libraries your Bazarr serves (\"instances\" of its block in the config file).")
+
+
+def bazarr_idle_words(cfg):
+    """what to do about a Bazarr that is set up but serves no library (it names none, and which it serves can't be
+    told: arrtool.bazarr_serves), "" when there is none"""
+    idle = [b for b in arrtool.bazarr_confs(type("M", (), {"c": cfg or {}})()) if isinstance(b, dict)
+            and not arrtool.bazarr_serves(cfg or {}, b)[0]]
+    return ("" if not idle else f"Your Bazarr{' (' + str(idle[0].get('name')) + ')' if len(idle) > 1 else ''} names no "
+            "library: tick the ones it serves on its card (Settings → Integrations → Bazarr).")
+
+
 FIX_FACT_LABEL = "Good to know, not counted"
 
 

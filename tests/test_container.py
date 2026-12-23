@@ -424,6 +424,25 @@ class ServiceBase(unittest.TestCase):
         return os.path.join(self.cfg["state_dir"], "sweep.stop")
 
 
+class LibraryDidNotAnswer(ServiceBase):
+    """a report that couldn't read a library runs once more, ten minutes later; never again until a run reads it"""
+    def test_one_more_run(self):
+        svc = self.service(jobs={"audit": {"at": "05:00"}})
+        for line in ("AUDIT: 3 mis-scored file(s) in 2 title(s); 1 library not read (radarr): the last results are kept",
+                     "STOP: no library answered (radarr, sonarr): nothing was checked, the last results are kept"):
+            svc.recheck_due.clear()
+            self.runner.lines = {"audit": [line]}
+            svc.run_job("audit")
+            due = svc.recheck_due["audit"]
+            self.assertEqual((due - self.clock()).total_seconds(), 600)
+            svc.recheck_due.clear()
+            svc.run_job("audit")                                 # still down: the next run is the scheduled one
+            self.assertEqual(svc.recheck_due, {})
+            self.runner.lines = {"audit": ["AUDIT: 3 mis-scored file(s) in 2 title(s)"]}
+            svc.run_job("audit")
+            self.assertEqual(svc.recheck_due, {})
+
+
 class NextRun(unittest.TestCase):
     def test_at_and_every_hours(self):
         t = datetime.datetime(2026, 12, 4, 3, 0)

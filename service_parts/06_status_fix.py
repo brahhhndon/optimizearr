@@ -5135,6 +5135,32 @@ def fix_report_kind(job):
     return next((k for k, f in REPORTS.items() if f == f"{job}.json"), None)
 
 
+def report_lib_at(rep, lib):
+    """when a check's report read one library: a library that didn't answer the last run keeps its rows and their own
+    time (arrtool.keep_last), so nothing about it was looked at when the report was made"""
+    rep = rep if isinstance(rep, dict) else {}
+    v = rep["instances"].get(lib) if isinstance(rep.get("instances"), dict) else None
+    return str((v.get("kept_at") if isinstance(v, dict) else None) or rep.get("at") or "") or None
+
+
+def not_read_libs(rep):
+    """{library: when its rows are from} for the libraries that didn't answer a report's last run"""
+    insts = rep.get("instances") if isinstance(rep, dict) else None
+    return {str(n): report_lib_at(rep, n) for n, v in sorted(insts.items()) if isinstance(v, dict)
+            and v.get("not_read") is True} if isinstance(insts, dict) else {}
+
+
+def not_read_note(rep, only=None):
+    """a report page's line about the libraries that didn't answer its last run ("" when all did). only: the library
+    the page is filtered to"""
+    down = {n: at for n, at in not_read_libs(rep).items() if not only or n == only}
+    if not down:
+        return ""
+    return ("<section class=warn><p>Not read by the last check, because Radarr/Sonarr didn't answer: "
+            + "; ".join(f"{_e(n)} (its rows are from {when_text(at)})" for n, at in down.items())
+            + ".</p></section>")
+
+
 def fix_check_parts(area, back, cls="", report_at=None):
     """an area's "checked 10 h ago" and its Check again (or "checking now") -> (when, btn, job info). A list from before
     the update whose check can't run now (it is off) says where it is turned on instead of offering nothing (A7).

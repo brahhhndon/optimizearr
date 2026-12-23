@@ -1583,8 +1583,18 @@ class Service:
             # library holds)
             job["libraries"] = drift_libraries(rc, lines)
         job["fails"] = fails
+        if any(NOT_READ_RX.search(ln) for ln in lines[-40:]):
+            job["not_read"] = True
+        again = job.get("not_read") and not (self.jobs.get(name) or {}).get("not_read")
         with self.lock:
             self.jobs[name] = job
+        if again and hasattr(self, "recheck_due") and self._recheck_on(name):
+            # a library that is restarting is back in minutes: the check runs once more, never twice in a row
+            with self.lock:
+                self.recheck_due.setdefault(name, end + NOT_READ_AGAIN)
+            self._recheck_save()
+            self.log("service").write(f"{end:%m-%d %H:%M} {name}: a library didn't answer; it runs again at "
+                                      f"{end + NOT_READ_AGAIN:%H:%M}\n")
         queued_at = self.queued_at.pop(name, None) if not manual else None
         if not manual or self.next.get(name) is None:
             # a Run now keeps the schedule: one that ran across the nightly time doesn't take the nightly run's place
@@ -5660,7 +5670,14 @@ class Service:
             if (now - at).total_seconds() > RECHECK_CHECKING_MAX or not self._recheck_on(job):
                 return None
             return {"state": "checking", "job": job, "at": iso(at)}
+        if scope is not None and scope in self.job_not_read(job):
+            return None                          # it ran again, but this library didn't answer: nothing is known yet
         return {"state": "after", "job": job, "at": iso(at), "ran": j.get("last"), "rc": j.get("rc")}
+
+    def job_not_read(self, job):
+        """not_read_libs of the report a check writes"""
+        kind = "mismatches" if job == "audit" else "upgrades" if job == "upgrade-report" else fix_report_kind(job)
+        return not_read_libs(self.report(kind)) if kind else {}
 
     def _ood_reason(self, n, v):
         """why job n's result is out of date: "update" (an older version made it), "apply" (it ran before the last
@@ -14503,7 +14520,7 @@ class Service:
                                             in has)]
         now = self.clock()
         imports = self.import_times()
-        report_at = {}
+        report_at, unread_of = {}, {}
         self.fix_row_carry(items)
         self.fix_row_hide_for(items)
         seen_ = set(self.fix_seen.get("ids") or [])
@@ -14514,13 +14531,22 @@ class Service:
                                 + " " + " ".join(_strs(it.get("why")))):
                 it["legacy"] = True
             self._fix_row_state(it, now, seen_)
+            job = fix_check_job(it["area"], JOB_INFO_FN) if it.get("library") and it["area"] != "problem" else None
+            if job:
+                if job not in unread_of:
+                    unread_of[job] = self.job_not_read(job)
+                d_ = local_dt(unread_of[job].get(it["library"]))
+                if d_:
+                    it["why"] = _strs(it.get("why")) + [f"From the check of {d_:%b} {d_.day}, {d_:%H:%M}: "
+                                                        f"{it['library']} didn't answer the last one."]
             # a file finding about one title goes stale when a newer file was imported after its report ran
             src = FIX_RESOLVED_BY_IMPORT.get(it["area"])
             ref = fix_ref(it) if src and imports else None
             if ref and ref in imports:
                 if src not in report_at:
-                    report_at[src] = local_dt((self.report(src) or {}).get("at"))
-                if report_at[src] and imports[ref] > report_at[src]:
+                    report_at[src] = self.report(src) or {}
+                at_ = local_dt(report_lib_at(report_at[src], ref[0]))
+                if at_ and imports[ref] > at_:
                     it["resolved"] = iso(imports[ref])
         self._fold_dubbed_into_language(items)
         # 1.1.3 (G-01): why each row takes no such bar button ("" when it takes it), from the tables the presses use
@@ -14893,8 +14919,10 @@ class Service:
         """a check's report (the import check's, the subtitle check's or group-audit's) with the groups a later press gave
         its files (label_marks): the rows say so at once. A file changed before the check read it stays as the check
         saw it"""
-        at = _iso_epoch(rep.get("at")) if isinstance(rep, dict) else None
-        marks = {k: g for k, (t, g) in self.label_marks().items() if at is not None and t > at}
+        ats = {}
+        for n, _f in self.label_marks() if isinstance(rep, dict) else ():
+            ats.setdefault(n, _iso_epoch(report_lib_at(rep, n)))
+        marks = {k: g for k, (t, g) in self.label_marks().items() if ats.get(k[0]) is not None and t > ats[k[0]]}
         insts = rep.get("instances") if isinstance(rep, dict) else None
         if not marks or not isinstance(insts, dict):
             return rep
@@ -15392,6 +15420,7 @@ class Service:
         bz_url = {b.get("name"): b.get("url") for b in arrtool.bazarr_confs(type("M", (), {"c": self.cfg or {}})())
                   if isinstance(b, dict)}
         realow = self.realow_rows()            # the real-group low score's rows (relabel-real)
+        idle_bz = bazarr_idle_words(self.cfg)
         for n, v in sorted((sa.get("instances") or {}).items() if isinstance(sa.get("instances"), dict) else []):
             if not isinstance(v, dict):
                 continue
@@ -15451,7 +15480,9 @@ class Service:
                                    "; no subtitle file beside the video" if not v.get("bazarr") else ""),
                     ("Press Search subtitles (Bazarr looks for this title now). If Bazarr finds nothing, use "
                      "Interactive Search for a release with subtitles built in.") if ext else
-                    SUBS_UNCHECKED_FIX if blind else
+                    ("Look in its folder first: it may have a subtitle file already. " if blind else
+                     "Use Interactive Search in Radarr/Sonarr for a release with subtitles in your language. ") + idle_bz
+                    if idle_bz and not v.get("bazarr") else SUBS_UNCHECKED_FIX if blind else
                     ("Use Interactive Search in Radarr/Sonarr for a release with subtitles in your language, or add a "
                      "Bazarr for this library: none covers it (one Bazarr follows one Radarr and one Sonarr)."),
                     arr_path=page_, ext=ext, acts=acts, why=more_s)
@@ -15548,7 +15579,11 @@ class Service:
                 it_ = add("usenet", None, ident,
                           USENET_KIND_WORDS.get(f.get("kind"), str(f.get("kind") or "finding").replace("_", " ")), txt,
                           ("Resume NZBGet once there is room (it pauses itself when its disk is low)." if ng and
-                           f.get("kind") == "paused" else fixes.get(f.get("kind"), "Look at it in SABnzbd.")),
+                           f.get("kind") == "paused" else
+                           f"Queue cleaning took it off Radarr/Sonarr's queue ({str(f['removed']).replace('_', ' ')[:60]}), "
+                           "so no app will import it. Its files stay until you remove them in "
+                           f"{'NZBGet' if ng else 'SABnzbd'}." if f.get("removed") else
+                           fixes.get(f.get("kind"), "Look at it in SABnzbd.")),
                           acts=acts, link="/queue" if inq else None, arr_path="/activity/queue" if inq else None)
                 if ident != old_ and isinstance(it_, dict):
                     it_["was"] = [f"usenet:-:{old_}"]
@@ -17257,7 +17292,8 @@ class Service:
         still asks for what that Apply set, so the config check fails until the config is rolled back too or a plan
         and Apply put it back. {"instance", "at", "kept"} until a config check passes after it, else None"""
         pw = self.page_write or {}
-        if pw.get("kind") != "restore" or pw.get("rc") != 0:
+        # a restore that left only some titles' profiles behind (exit 1) put the rest back all the same
+        if pw.get("kind") != "restore" or pw.get("rc") != 0 and ": restored, except " not in str(pw.get("summary")):
             return None
         at, ap = parse_iso(pw.get("at")), parse_iso((self.apply_result or {}).get("at"))
         if at is None or ap is None or ap > at:

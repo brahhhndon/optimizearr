@@ -4271,7 +4271,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
             isinstance(r, dict) and r.get("reencode") for r in (whole_.get("instances") or {}).values()):
         bar = ""          # B28: nothing to filter: the all-clear without a filter bar under it
     out = [flash_html(note, err), stale, mismatches_lead(mm, libs, filt, full=full, before=before, at=mm.get("at")),
-           stale_report_html("audit", mm.get("at")), bar,
+           stale_report_html("audit", mm.get("at")), not_read_note(mm, q.get("lib")), bar,
            # an empty list has nothing to download
            export_links("/mismatches/export", q=q.get("q"), lib=q.get("lib"), kind=q.get("kind")) if n_listed else ""]
     sel_url = page_url("/mismatches", q=q.get("q"), lib=q.get("lib"), kind=q.get("kind"),
