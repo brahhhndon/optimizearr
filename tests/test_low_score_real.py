@@ -577,7 +577,7 @@ class Confirm(unittest.TestCase):
         self.assertIn("The same release can come back", h)
         self.assertIn("Made.Up.Dub.FRENCH.x265-MadeUpGrp", h.replace("<wbr>", "").replace("<span class=nwg>", ""))
         self.assertNotIn("Came from <span class=nw>", h)                  # a long release name wraps (1.1.3)
-        self.assertIn("href='/fix?area=loop'", h)
+        self.assertIn("href='/fix?area=loops'", h)
         self.assertIn("Replaced with worse, or back and forth", h)
         h = S.render_realow_confirm(self.p(rows=[dict(self.ROW, grab="X", grab_blocked=True)]))
         self.assertNotIn("The same release can come back", h)

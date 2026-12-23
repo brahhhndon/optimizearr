@@ -61,7 +61,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `repair-imports` | Recent imports that lost their release group | Writes groups, renames | Tasks and logs: Repair imports |
 | `repair-quality` | Encodes Radarr/Sonarr holds as Remux | Writes quality, renames | To fix → Fix the label… (asks first), or the command line |
 | `fix-resolution-label` | Files labeled 2160p whose video is smaller | Writes quality labels | To fix → 4K HDR: Set to 1080p… |
-| `relabel-replace` | Legacy-labeled files a new copy would fix (audio language, starved LEGACY265) | Writes group labels | To fix → Audio language and Encodes far smaller: Let the upgrade search replace… |
+| `relabel-replace` | Legacy-labeled files a new copy would fix (audio language, starved LEGACY265) | Writes group labels | To fix → Audio language and Files far smaller than usual: Let the upgrade search replace… |
 | `relabel-real` | Files with a real release group that are dubbed, or foreign-language with no subtitle | Writes group labels (off until `sub_audit.low_score_real_groups`) | To fix → Dubbed and Subtitles: Let the upgrade search replace… |
 | `relabel-lo` / `relabel-hq` / `label-imports` / `label-fragments` | Legacy group labels for old files | Writes group labels | Command line only |
 | `relabel-groups` / `relabel-files` | A group stored under the wrong name | Writes group labels | Command line only |
@@ -393,7 +393,7 @@ in [write-gates.md](write-gates.md), "Undo this search run…".
   and journals it first, with the reason (`journals/replace-label-….jsonl`). At most 200 files a run. Read only and add-on libraries are
   never changed. The dry run also names each file a guard of the upgrade search would still hold after the press, with
   why (1.1.3; `relabel-real` too). `--undo JOURNAL` (a dry run first, then `--apply`) puts back each label still at `LEGACYREPLACE`. On the
-  page it is To fix → Audio language and Encodes far smaller: **Let the upgrade search replace…**, its undo **Undo this run…** on Activity
+  page it is To fix → Audio language and Files far smaller than usual: **Let the upgrade search replace…**, its undo **Undo this run…** on Activity
   log → Undo.
 - `relabel-real --file LIB:FILE:REASON:GROUP ... [--apply --understood] [--undo JOURNAL]` (1.0.8) does the same for
   files with a real release group, for two reasons: `dubbed` (the title was first made in one of the subtitle check's

@@ -114,7 +114,7 @@ class SizeRows(B1.Base):
 
     def test_the_row_says_what_it_was_measured_against(self):
         a, b = self.rows(outlier(), outlier(norm="show", file_id=71, item_id=8, title="Other"))
-        self.assertIn("LEGACY265 live action is usually 2.1 GB/h", a["detail"])
+        self.assertIn("your older live action x265 imports (LEGACY265) are usually 2.1 GB/h", a["detail"])
         self.assertIn("this show's other LEGACY265 files are usually 2.1 GB/h", b["detail"])
         self.assertNotIn("older version", a["detail"])
 
@@ -186,8 +186,8 @@ class Guides(B1.Base):
     def test_a_guide_that_agrees_with_you_makes_it_a_note(self):
         svc = self.svc_()
         d = self.by(svc, "dict")
-        for g, words in (("AgreeLow", "TRaSH lists it as low quality too: 2 of 3 agree with you"),
-                         ("AgreeRank", "TRaSH ranks it too: 2 of 3 agree with you")):
+        for g, words in (("AgreeLow", "TRaSH lists it as low quality too, as you do"),
+                         ("AgreeRank", "TRaSH ranks it too, as you do")):
             self.assertTrue(d[g].get("info"), g)
             self.assertIn(words, d[g]["detail"])
             self.assertFalse(d[g].get("stage"), g)
@@ -198,15 +198,15 @@ class Guides(B1.Base):
         self.assertIn("both guides differ from you", d["BothTop"]["detail"])
         self.assertEqual(d["BothTop"]["stage"]["fields"]["tier"], "t1")        # what both say, never 0 points
         self.assertEqual(d["BothLow"]["stage"]["fields"]["tier"], "lq")
-        self.assertIn("You have 2 files from it.", d["BothLow"]["detail"])
+        self.assertIn("You have 2 files from it", d["BothLow"]["detail"])
         self.assertEqual(d["OnlyDictTier"]["stage"]["fields"]["tier"], "none")
-        self.assertIn("TRaSH doesn't list it.", d["OnlyDictTier"]["detail"])
+        self.assertIn("TRaSH doesn't list it", d["OnlyDictTier"]["detail"])
         self.assertFalse(d["OnlyDictLow"].get("info"))
         self.assertEqual(svc.fix_counts()["dict"], 4)
         self.assertEqual(svc.fix_counts()["trash"], 1)                         # the two others are Dictionarry's rows
         self.assertIn("counted once, under Differences from Dictionarry", t["BothTop"]["detail"])
         self.assertFalse(t["OnlyTrashLow"].get("info"))
-        self.assertIn("Dictionarry doesn't list it.", t["OnlyTrashLow"]["detail"])
+        self.assertIn("Dictionarry doesn't list it", t["OnlyTrashLow"]["detail"])
         # both guides first, notes last
         order = [i["what"] for i in self.items(svc, "dict")]
         self.assertEqual(set(order[:2]), {"BothTop", "BothLow"})
@@ -244,7 +244,7 @@ class Guides(B1.Base):
             self.assertTrue(i.get("staged"))
             self.assertFalse(i.get("stage"))
             self.assertEqual(i["link"], "/changes")
-            self.assertIn("Staged on Changes", i["fix"])
+            self.assertIn("it waits on Changes until you Apply", i["fix"])
         self.assertEqual(svc.fix_counts()["dict"], 3)
         h = S.render_dict(svc.report("dict"), view=lambda r, v=svc.guide_views(): v("dict", r))
         self.assertIn("Staged: LQ, blocked (never grabbed), waits for Apply", h)
@@ -260,7 +260,7 @@ class Guides(B1.Base):
         svc = self.svc_()
         v = svc.guide_views()
         h = S.render_dict(svc.report("dict"), view=lambda r: v("dict", r))
-        self.assertIn("2 of 3 agree with you", h)
+        self.assertIn("as you do", h)
         self.assertIn("yours: LQ, last resort", h)
         self.assertNotIn("demoted", h)
         self.assertIn("group=BothTop&amp;tier=t1#lmove", h)
@@ -382,7 +382,7 @@ class KeepRows(B1.Base):
             {"item": 1, "whole": True, "season": None}, {"item": 4, "season": 1}]}}})
         rows = {i["what"]: i for i in self.items(svc, "keep")}
         self.assertEqual(set(rows), {"Still Moving", "One Season Done"})
-        self.assertIn("New episodes keep their first copy too.", rows["Still Moving"]["fix"])
+        self.assertIn("new episodes keep their first copy", rows["Still Moving"]["fix"])
 
 
 class FileOnly(unittest.TestCase):

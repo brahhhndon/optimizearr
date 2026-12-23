@@ -4956,14 +4956,16 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         notes.append(("warn", f"qBittorrent is {_e(qb['connection_status'])}: stall strikes are frozen until it "
                               "connects. The next queue check unfreezes them by itself. Check the VPN and the forwarded "
                               "port. <a href='/apps#clients'>Apps → Download clients</a> shows its connection."))
+    calm = ""
     n_stall = sum(1 for r in rep["rows"] if r.get("category") in ("stalled", "low_availability")
                   and str(r.get("protocol") or "torrent").lower() == "torrent" and not queue_gone(r, marks))
     if cap and n_stall:
-        notes.append(("warn", f"<b>qBittorrent's upload is capped at {_int(cap):,} KiB/s.</b> That can be why torrents "
-                              "stall: other peers send little to one that barely uploads. It may be on purpose."
+        # LOOK-7: a note, as Apps has it, right above the torrents it is about
+        calm = (f"<section class=note id=q-upcap><p><b>qBittorrent's upload is capped at {_int(cap):,} KiB/s.</b> That can be why torrents "
+                              "stall: other peers send little to one that barely uploads. It may be on purpose.</p>"
                               "<div class=btnrow><a class='btn small' href='/apps#clients'>How to raise it →</a> "
                               + post_form("/fix/ignore", {"id": f"{UPLOAD_CAP_ID}{_int(cap)}", "days": "forever",
-                                                          "back": "/queue"}, "It's on purpose", "small") + "</div>"))
+                                                          "back": "/queue"}, "It's on purpose", "small") + "</div></section>")
     for x in rep.get("safety_stop") or []:
         notes.append(("bad", f"Safety stop, nothing removed: {_e(x)}. Check why so many downloads look bad (an "
                              "indexer or download client problem?) before raising the most removals per run in the "
@@ -5054,6 +5056,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     for cat, rows in by.items():
         if not rows:
             continue
+        if calm and cat in ("stalled", "low_availability"):
+            out.append(calm)
+            calm = ""
         bl, search, strikes, what = arrtool.QUEUE_CATEGORIES.get(cat, (False, False, False, "from another "
                                                                          "version of the tool"))
         # what already says "never removed" / "no strikes": how only adds what to do

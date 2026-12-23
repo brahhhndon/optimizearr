@@ -2410,6 +2410,29 @@ def replabel_left_html(p):
     return left_out_html(k, p["left_why"], "can't be given the low score here")
 
 
+def low_score_after(n, held):
+    """What happens after a low-score press, up to "a new copy": a held file's copy waits until its guard is lifted"""
+    if not held:
+        return "After that the upgrade search downloads"
+    if held >= n:
+        return f"Once no guard holds {'it' if n == 1 else 'them'}, the upgrade search downloads"
+    return "After that, for each file no guard holds, the upgrade search downloads"
+
+
+def label_held_n(rows):
+    """how many of a low-score confirm's files a guard of the upgrade search would still hold (the dry run's "held")"""
+    return sum(1 for x in rows if isinstance(x.get("held"), list) and x["held"])
+
+
+def low_score_head(rows):
+    """1.1.3 (LOOK-1): a low-score confirm's heading: it asks what the upgrade search will really do with these files"""
+    n, k = len(rows), label_held_n(rows)
+    if not k:
+        return f"<h2>Let the upgrade search replace {plural(n, 'file')}?</h2>"
+    return (f"<h2>Give {plural(n, 'file')} the low score? The upgrade search still won't replace "
+            + (("it" if n == 1 else "them") if k == n else f"{k} of them") + " yet</h2>")
+
+
 def label_held_html(rows):
     """1.1.3 (PROB-1): on the confirm of both Let the upgrade search replace… presses: the listed files a guard of the
     upgrade search would still hold after the press (the dry run's "held"), each with why, and what lifts it. The score
@@ -2423,9 +2446,12 @@ def label_held_html(rows):
             + "</li>" for x in held)
         lift = [x for x in held if all(isinstance(h, list) and h and h[0] in arrtool.SWEEP_ALLOW_GUARDS for h in x["held"])]
         one = len(held) == 1
-        out += (f"<div class='banner warn' role=alert><b>The upgrade search would still hold {plural(len(held), 'file')} "
-                f"here.</b> The low score alone doesn't make it replace {'this one' if one else 'these'}:"
-                f"<ul class=rleft>{lis}</ul>"
+        alone = one and len(rows) == 1           # the page is about this file only: not named again
+        why = "".join(f"<p>{_e(re.sub(r'^Its file ', 'This file ', sentence(held_words(h[1]))).rstrip('.'))}.</p>" for h in held[0]["held"]
+                      if isinstance(h, list) and len(h) == 2) if alone else f"<ul class=rleft>{lis}</ul>"
+        out += (f"<div class='banner warn' role=alert><b>The upgrade search would still hold "
+                f"{'this file' if alone else plural(len(held), 'file') + ' here'}.</b> The low score alone doesn't make it "
+                f"replace {'it' if alone else 'this one' if one else 'these'}{'.' if alone else ':'}{why}"
                 + (f"<p>To let it, press <b>Allow an upgrade…</b> on {'its' if one else 'each'} title page"
                    + ("." if len(lift) == len(held) else f" ({len(lift)} of these can be allowed; the others need a look "
                       "first).") + "</p>" if lift else
@@ -2470,11 +2496,13 @@ def render_replabel_confirm(p):
              f"score (“{fmt}”) isn't in {_e(', '.join(plan))} yet. On <a href='/changes#plan'>Changes</a>, run the "
              "plan and press Apply…, then press this button again. Until then the new label would change no "
              "score.</div>" if plan else "")
-    head = (f"<h2>Let the upgrade search replace {plural(n, 'file')}?</h2>" if n else
+    head = (low_score_head(rows) if n else
             "<h2>Apply the plan first</h2>" if plan else "<h2>Nothing here can be given the low score</h2>")
     one = n == 1
+    held_n = label_held_n(rows)
     # V4: one short lead (What happens below says the rest once); the label names stay in the table and Details
-    body = (head + alert
+    # LOOK-1: what a guard holds is an alert like the others: above What happens, never under the fixed buttons
+    body = (head + alert + (label_held_html(rows) if held_n else "")
             + (f"<p>{'This file has' if one else 'Each of these files has'} a problem a new copy would fix: "
                + why_words + f". {'Its' if one else 'Their'} legacy import label scores "
                f"{'it' if one else 'them'} so high that the upgrade search never replaces "
@@ -2486,7 +2514,7 @@ def render_replabel_confirm(p):
                "anyway.</p>" if any(x.get("reason") == "first-track" for x in rows) else "")
             + ("<table><tr><th>title and file</th><th>library</th><th>why</th><th>label now → after</th></tr>"
                + trs + "</table>" if rows else "")
-            + label_held_html(rows)
+            + ("" if held_n else label_held_html(rows))
             + (f"<p class=mut>{_int(p['more'])} more are not listed here: press again for them after this.</p>"
                if p.get("more") else "")
             + (f"<p><b>Left as they are:</b></p><ul class=rleft>{rtr}</ul>" if rtr else "")
@@ -2498,9 +2526,9 @@ def render_replabel_confirm(p):
     return render_confirm(
         "Let the upgrade search replace", body, REPLABEL_POST, {},
         f"Give {plural(n, 'file')} the low score" if n else None, back, tone="warn",
-        check=REPLABEL_UNDERSTOOD if n else None, inputs=inputs,
+        check=low_score_check(REPLABEL_UNDERSTOOD, n, held_n) if n else None, inputs=inputs,
         does=(f"{'The' if one else 'Each'} file's release group label in Radarr/Sonarr becomes the low-scoring legacy "
-              "label (the table shows it), and nothing else now. After that the upgrade search downloads a new copy "
+              f"label (the table shows it), and nothing else now. {low_score_after(n, held_n)} a new copy "
               f"of {'the title' if one else 'each title, a few titles an hour,'} by your profiles' usual rules, and "
               "Radarr/Sonarr replaces the file when it imports one. The language guards score releases named as dubs or "
               "dual-audio copies down; one whose name doesn't say its languages can't be told apart, so To fix "
@@ -2576,7 +2604,7 @@ def render_realow_confirm(p):
         alerts += (f"<div class='banner warn' role=alert><b>The same release can come back.</b> Radarr/Sonarr's history "
                    f"shows {'this file' if one else plural(len(grabs), 'file')} came from a release that is still "
                    "allowed, and nothing here blocklists it: the upgrade search may grab that same release again. "
-                   "If it does, the title shows on To fix under <a href='/fix?area=loop'>Replaced with worse, or back and forth</a>.</div>")
+                   "If it does, the title shows on To fix under <a href='/fix?area=loops'>Replaced with worse, or back and forth</a>.</div>")
     if "no-subtitle" in have:
         alerts += ("<div class='banner warn' role=alert><b>The new copy may have no subtitles either.</b> Nothing in "
                    "the scoring looks for subtitles, and release names rarely say which they have: the upgrade search "
@@ -2590,21 +2618,27 @@ def render_realow_confirm(p):
                    "setting in your media server or player, or MKVToolNix, fixes it with no download. Nothing in the "
                    "scoring looks at the order of audio tracks, and release names rarely say it, so the new copy may "
                    "have it second too.</div>")
+    go = n and on and not plan
+    held_n = label_held_n(rows)
     # 1.1.3: never a question with no button to answer it: the heading says what is to do first
     head = ("<h2>Apply the plan first</h2>" if n and plan else
-            f"<h2>Turn this on first ({plural(n, 'file')} can be replaced)</h2>" if n and not on else
-            f"<h2>Let the upgrade search replace {plural(n, 'file')}?</h2>" if n else
+            f"<h2>Turn this on first ({plural(n, 'file')} {'listed' if held_n else 'can be replaced'})</h2>" if n and not on else
+            low_score_head(rows) if n else
             "<h2>Apply the plan first</h2>" if plan else "<h2>Nothing here can be given the low score</h2>")
-    leads = " or ".join(v["lead"] for k, v in arrtool.REPLABEL_REASON_TABLE.items() if k in have)
+    if held_n:
+        alerts = label_held_html(rows) + alerts if go else alerts + label_held_html(rows)
+    leads = ", or ".join(v["lead"] for k, v in arrtool.REPLABEL_REASON_TABLE.items() if k in have)
     body = (head + alerts
             + (f"<p>{'This file has' if one else 'Each of these files has'} a release group, and a problem a new copy "
-               f"would fix: {leads}. This gives {'it' if one else 'them'} the low score, so the upgrade search "
-               f"replaces {'it' if one else 'them'}. Right before each change the file is read again: one whose group "
+               f"would fix: {leads}. "
+               + ("" if held_n else f"This gives {'it' if one else 'them'} the low score, so the upgrade search "
+                  f"replaces {'it' if one else 'them'}. ")
+               + f"Right before each change the file is read again: one whose group "
                f"changed, or whose problem is gone, is left alone. At most {REALLOW_MAX} files a press.</p>"
                if n else "")
             + ("<table><tr><th>title and file</th><th>library</th><th>why</th><th>release group now → after</th></tr>"
                + trs + "</table>" if rows else "")
-            + label_held_html(rows)
+            + ("" if held_n else label_held_html(rows))
             + (f"<p class=mut>{_int(p['more'])} more are not listed here: press again for them after this.</p>"
                if p.get("more") else "")
             + (f"<p class=mut>{_e(realow_more_words(p.get('series_more')).strip())}</p>"
@@ -2614,15 +2648,14 @@ def render_realow_confirm(p):
     shown = [f"{x.get('library')}:{x.get('file')}:{x.get('reason')}:{x.get('from')}" for x in rows]
     inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in ids) + "".join(
         f"<input type=hidden name=file value='{_e(v)}'>" for v in shown if arrtool.REALLOW_FILE_RX.match(v))
-    go = n and on and not plan
     return render_confirm(
         "Let the upgrade search replace", body, REALLOW_POST, {},
         f"Give {plural(n, 'file')} the low score" if go else None, back, danger=True,
         aside=(None if go or not n else ("/changes#plan", "Open Changes to apply") if plan else
                ("/settings?tab=rules&open=sub_audit#int-sub_audit", "Open its switch on Settings")),
-        check=realow_check(n) if go else None, inputs=inputs,
+        check=low_score_check(realow_check(n), n, held_n) if go else None, inputs=inputs,
         does=(f"{'The' if one else 'Each'} file's release group in Radarr/Sonarr becomes the low-scoring label "
-              f"{label} (the table shows it), and nothing else now. Later, the upgrade search downloads a new copy "
+              f"{label} (the table shows it), and nothing else now. {low_score_after(n, held_n)} a new copy "
               f"of {'the title' if one else 'each title, a few titles an hour,'} by your profiles' usual rules, and "
               "Radarr/Sonarr replaces the file when it imports one; "
               + ("the checks that listed them look" if len(have) > 1 else
@@ -3725,11 +3758,15 @@ HELD_FIX_BLOCKED = ("Check the release (Why not, or the title's Diagnostics), th
 
 
 # 1.1.3 (MEDIA-7): the block is "Not original language", and the file's own audio has that language
-HELD_FIX_LANG = ("In {app}, open the title, {where}, pick the file and set its Languages to {orig}. It is a false match: the "
-                 "file's audio has {orig}, the title's original language{stored}. The next upgrade-search plan then drops "
-                 "this row. The file itself is fine: don't replace it for this.")
+# LOOK-6: the reason and the fix are the first sentence: what is past it folds under More
+HELD_FIX_LANG = ("{stored}: in {app}, open the title, {where}, pick the file and set its Languages to {orig}. "
+                 "The file is fine: don't replace it for this. The next upgrade-search plan then drops this row.")
 # 1.1.3 (MEDIA-8): drift_words' phrase for a file that is the same and scores lower: the held list's own filter
 HELD_MOVED = "the scores moved, not the file"
+
+
+# hold_reasons' own "a block format, maybe a false match; check it before …", once held_words split it
+_HELD_MAYBE_RX = re.compile(r": a block format, maybe a false match\b.*", re.S)
 
 
 def held_lang_words(r):
@@ -3739,7 +3776,9 @@ def held_lang_words(r):
         return None
     has = [s for s in _strs(x.get("stored")) if s != x["orig"]]
     app = "Sonarr" if r.get("app") == "sonarr" else "Radarr"
-    return HELD_FIX_LANG.format(orig=x["orig"], app=app, stored=f", but {app} has the file as {', '.join(has)}" if has else "",
+    return HELD_FIX_LANG.format(orig=x["orig"], app=app, stored=f"{app} has this file as {', '.join(has)}, but its audio has "
+                                f"{x['orig']}, the original language" if has else
+                                f"This file's audio has {x['orig']}, the original language",
                                 where="then Manage Episodes" if app == "Sonarr" else "then its Files tab")
 
 
@@ -3831,8 +3870,11 @@ def held_fix_row(lib, libs, r, ov=None, styles_from=None):
     # 1.1.3: a held row needs nothing from the owner, except one whose file is scored as blocked
     fix = held_lang_words(r) if "blocked" in gs else None
     fix = fix or (HELD_FIX_BLOCKED if "blocked" in gs else HELD_FIX_UNREAD if "unread" in gs else HELD_FIX)
+    said = held_words(holds[0][1] or arrtool.SWEEP_GUARD_WORDS.get(holds[0][0], ''))
+    if gs[0] == "blocked" and held_lang_words(r):
+        said = _HELD_MAYBE_RX.sub(lambda m: f", a false match: its audio has {r['lang']['orig']}", said)
     out = {"ident": f"{item}:{'' if sn is None else sn}", "what": name + (f" season {sn}" if sn is not None else ""),
-           "detail": f"Held: {held_words(holds[0][1] or arrtool.SWEEP_GUARD_WORDS.get(holds[0][0], ''))}",
+           "detail": f"Held: {said}",
            "fix": fix, "why": why, "acts": acts, "link": title_href(lib, item), "needs_you": "blocked" in gs}
     fixed = [g for g in gs if g not in arrtool.SWEEP_ALLOW_GUARDS]
     if fixed and not acts:
@@ -3994,7 +4036,7 @@ def reslabel_whole_buttons(items, fid):
 
 
 def replabel_bulk_button(items):
-    """the Audio language and Encodes far smaller section bars' Let the upgrade search replace the ticked… (REPLABEL_POST with the ticked
+    """the Audio language and Files far smaller than usual section bars' Let the upgrade search replace the ticked… (REPLABEL_POST with the ticked
     row ids; its confirm lists each file and leaves out any ticked row it can't act on), only when a row of the
     section offers it; off until a page password is set"""
     if not any(isinstance(i.get("gate"), dict) and i["gate"].get("action") == REPLABEL_POST for i in items or ()):
@@ -4799,10 +4841,11 @@ def stage_hint_html(i):
             + (f" · <a class=nw href='{_e(wi)}'>Open What if →</a>" if wi else "") + "</div>")
 
 
-def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
+def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
     """a To fix row's buttons: the first one (the row's way to fix it), then its More menu (row_menu), grouped: what
     to look at (the page that shows it, Open in the arr), what to change (the other safe commands, Stage as
-    Keep/Efficient), Skip in upgrade search and Hide this row (inline rows), and a button whose confirm deletes last"""
+    Keep/Efficient), Skip in upgrade search and Hide this row (inline rows), and a button whose confirm deletes last.
+    see: a group row's own open and close links"""
     # the first command keeps its words (the row's way to fix it); a Refresh after it is a compact icon button
     acts = [a for a in i.get("acts") or [] if isinstance(a, dict) and a.get("label")]
     # an open problem: Run again runs its own check (the config check for "Config check failed", the job for "X
@@ -4958,6 +5001,11 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
         return "".join(lead_) + (
             "<details class=rvother><summary>Other actions</summary><div class=acts>" + "".join(dels_) +
             "</div></details>" if dels_ else "")
+    if see:
+        # LOOK-11: a group row's See the N … is what its advice says to press: first on the row, or right after the
+        # row's own action; a link to a page (Open the title) then goes under More, so the buttons stay on one row
+        first, rest = ([], first + rest) if all(x.startswith("<a ") for x in first) else (first, rest)
+        first = first + [f"<span class=gsee>{see}</span>"]
     # Hide this row always goes in the More menu, even as the only other action: beside the first button its two
     # buttons and label took about 600 px and squeezed the item column to a tall narrow strip (round 26, D1)
     rest += [hide] if hide else []
@@ -6199,7 +6247,6 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                     hide = fix_hide_row(i["id"], f"{hide_url}&row={row_id('fix', i['id'])}", i["what"],
                                         tied=bool(i.get("hide_for")), loop=lkind == "loop")
             rid = row_id("fix", i["id"])
-            acts = fix_actions(i, ov, arrs, row_back(back, rid), hide)
             files = ""
             if isinstance(i.get("files"), list) and i["files"]:
                 fl = i["files"]
@@ -6258,6 +6305,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 gan = row_id("grp", i["id"])
                 see = (f"<a class='btn gopen' href='#{gan}' aria-controls='{gan}'>See the {_e(nn)}</a>"
                        f"<a class='btn gclose' href='#{rid}'>Hide the {_e(nn)}</a>")
+            acts = fix_actions(i, ov, arrs, row_back(back, rid), hide, see=see)
             # 1.0.10 (36): a long exact error is its own line (or fold) under the plain words, never run on after them
             # review 6: a detail that is only the exact error (no plain words before it) is split the same way
             det_plain, _sep, det_exact = (" " + plural_fix(i["detail"] or "")[:400]).partition(" The exact error: ")
@@ -6274,7 +6322,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                     f"{' · ' if ttl and (i['library'] or det_plain) else ''}{ttl}</div>{lines}{det_exact}{stage_hint_html(i)}{means}"
                     f"{path}{advice}"
                     f"{files}{fix_cmd_html(a, i['cmd']) if i.get('cmd') and not one_cmd else ''}</td>"
-                    f"<td class='act fx'><div class=acts>{acts}{see}{ign}</div></td></tr>")
+                    f"<td class='act fx'><div class=acts>{acts}{ign}</div></td></tr>")
 
         # G1 S9: once a section has a band over two or more rows, a row alone with its advice gets a band too
         # (without Select all), so one section shows one kind of guidance and "Select all 3" counts what it heads

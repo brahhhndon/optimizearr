@@ -11179,7 +11179,7 @@ class Service:
         """the To fix rows Let the upgrade search replace… may act on, and their legacy-labeled files -> {To fix row
         id: {"library", "files": [(file id, label, reason)], "ok", "why"}}, from the reports this service read: Audio
         language rows (the import check's; reason "first-track": a wanted language in the file, not first;
-        "no-language": no wanted language, as language_problem reports it) and Encodes far smaller rows of LEGACY265
+        "no-language": no wanted language, as language_problem reports it) and Files far smaller than usual rows of LEGACY265
         files (group-audit's size_outliers; reason "small"). groups: language_fix_groups' answer, when the caller has
         it. ok: a Radarr/Sonarr library in the config that isn't read only or add-on (relabel-replace checks again);
         a report from before 1.0.6 says no label per file, so it offers nothing. The request names a row, never a
@@ -14408,7 +14408,7 @@ class Service:
                           "on purpose: it stops being listed.",
                           link="/changes" if vw["staged"] else
                           (page_url("/trash", open=f"t-{kind_}") + f"#t-{kind_}") if kind_ in TRASH_KIND_LABELS
-                          else "/trash", go=None if vw["staged"] else "Open on the TRaSH page",
+                          else "/trash", go="Open Changes" if vw["staged"] else "Open on the TRaSH page",
                           stage={"action": TRASH_ACK_POST, "fields": {"key": key, "on": "1"},
                                  "label": "I disagree on purpose"}
                           if TRASH_ACK_RX.match(key) and not vw["staged"] else None)
@@ -14423,7 +14423,8 @@ class Service:
                            rank_named_note(r), GUIDE_STAGED_FIX if vw["staged"] else GUIDE_NOTE_FIX if vw["note"] else
                            "Stage the move on the Ladder (the button fills it in; then plan "
                            "and apply it on Changes), or Hide it here.",
-                           link="/changes" if vw["staged"] else "/dict", stage=guide_stage(r, vw)), vw)
+                           link="/changes" if vw["staged"] else "/dict", go="Open Changes" if vw["staged"] else None,
+                           stage=guide_stage(r, vw)), vw)
         sr = self.report("search") or {}
         names = None
         for r in sr.get("give_up") or []:
@@ -14560,7 +14561,7 @@ class Service:
                 pass                     # the move is still in memory; the next save writes it
 
     def _waiting_rows(self, items, tables):
-        """1.1.3 (FIX-5): the Audio language, Dubbed, Foreign-language and Encodes far smaller rows whose every file
+        """1.1.3 (FIX-5): the Audio language, Dubbed, Foreign-language and Files far smaller than usual rows whose every file
         carries the low score an earlier Let the upgrade search replace… gave it, by either check's report (the import
         check and the subtitle check may be of different ages) -> {id: True when it only waits for the upgrade search,
         False when that search is off or holds it (marked_state)}. No replace button on them; a waiting row's search is
@@ -15465,8 +15466,7 @@ class Service:
                 if k == "untracked":
                     it_w = "this file" if len(rs) == 1 else "these files"
                     said, row_fix = UNTRACKED_WHY[why_]
-                    what_ = said.format(it=it_w) if why_ != "second" else "second " + (
-                        "copy" if len(rs) == 1 else "copies") + ": " + said.format(it="it" if len(rs) == 1 else "each")
+                    what_ = said.format(it=it_w) if why_ != "second" else ""      # LOOK-13: its pill and Kept: say it
                     if libs and why_ in ("", "no-title"):     # the library whose root folder holds it, by name (round 26, D8)
                         what_ += (f" · in {libs[0]}'s root folder, but {libs[0]} doesn't list "
                                   f"{'it' if len(rs) == 1 else 'them'}" if len(libs) == 1 else
@@ -15476,7 +15476,8 @@ class Service:
                     free_ = round(sum(_num(r.get("gb")) for r in rs if not r.get("linked")), 1) if why_ == "second" else 0
                     if why_ == "second":
                         row_fix = row_fix.format(how="Quarantine… moves them out first (asks first)" if acts
-                                                 else "by hand, one title at a time")
+                                                 else "by hand, one title at a time",
+                                                 copy="this copy" if len(rs) == 1 else "these copies")
                         kept = list(dict.fromkeys(str(r.get("kept")) for r in rs if r.get("kept")))
                         notes_ = [f"Kept: {x}" for x in kept[:3]] + ([f"And {len(kept) - 3} more kept files."]
                                                                     if len(kept) > 3 else [])
@@ -15490,7 +15491,7 @@ class Service:
                         next(iter(owners))[0] in ((self.cfg or {}).get("instances") or {}) else None
                     link = title_href(*own_) if own_ else None
                 it_ = add("storage", lib, ident, f"{os.path.basename(folder) or folder}",
-                          f"{plural(len(rs), 'file')}, {gb} GB · {what_}{qoff}", row_fix + nobtn,
+                          f"{plural(len(rs), 'file')}, {gb} GB{' · ' + what_ if what_ else ''}{qoff}", row_fix + nobtn,
                           kind=kind_, path=short_path(folder), why=notes_ or None,
                           go="Open the title" if own_ else None,
                           files=[f"{os.path.relpath(str(r['path']), folder)}"
@@ -15539,8 +15540,10 @@ class Service:
                              "Stage it as Efficient if nobody will miss the bigger copy.")
             elif r["kind"] == "keep":
                 what, fix = (f"played {r.get('plays')} times; {seen}",
-                             "Stage it as Keep so upgrades never replace the copy you watch." +
-                             (" New episodes keep their first copy too." if r.get("app") == "sonarr" else ""))
+                             # LOOK-5: one sentence for a show: a band leaves out a sentence it said already
+                             "Stage it as Keep: upgrades never replace the copies you watch, and new episodes keep "
+                             "their first copy." if r.get("app") == "sonarr" else
+                             "Stage it as Keep so upgrades never replace the copy you watch.")
             else:
                 what, fix = (f"4K only, transcoded {plural(r.get('transcodes'), 'time')}" +
                              (f"; add it to {r['suggest_in']}" if r.get("suggest_in") else ""),
