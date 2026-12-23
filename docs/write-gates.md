@@ -1879,7 +1879,8 @@ it wrongly.
   - Page buttons only, each behind a confirm page: removing torrents done seeding (**Remove N torrents…**, **Remove
     with files: N torrents…**) and unregistered ones (**Remove…**, **Remove with files…**), Skip unwanted files, Tag
     by tracker, Tag obsolete, Recheck, Seed without limit, and Undo (restores file priorities and share limits,
-    removes the tags it added; a removed torrent can't come back). Skip unwanted files changes only files at priority 1, 6 or 7, the values its Undo can
+    removes the tags it added; a removed torrent can't come back; a torrent whose client didn't take the undo is named,
+    the others go on, up to 3 such torrents, and Undo stays offered for the rest). Skip unwanted files changes only files at priority 1, 6 or 7, the values its Undo can
     write back exactly.
   - At most `qbit_writes.max_per_confirm` torrents a confirm (default 20, hard max 100).
   - The same Remove… and Remove with files… (`qbit-remove-done`, `qbit-remove-done-files`) also show on To fix
@@ -1896,7 +1897,8 @@ it wrongly.
   - **Remove with files into the quarantine** (`qbit_writes.remove_files_to_quarantine`: unset means on whenever
     `quarantine.enabled` is on with `roots`; `false` keeps qBittorrent's own delete). For a torrent that passed every
     `deleteFiles` check above, it sends `torrents/delete` with `deleteFiles=false` (the torrent only), then moves each
-    payload file with the Quarantine's own move (`quarantine_move`: link + unlink, same file system, never a copy or
+    file the client lists for that torrent (`torrents/files`; never anything else in the folder, and a list that can't
+    be read or doesn't match the folder keeps the files) with the Quarantine's own move (`quarantine_move`: link + unlink, same file system, never a copy or
     a delete) into `<root>/.optimizearr-quarantine/<YYYYMMDD>/...`. Before the send every file must pass
     `quarantine_row` against every other torrent and every arr file (`quarantine_references`, which fails closed;
     the torrents being removed don't count as using their own files); a file that can't go (a symlink, outside
@@ -1931,7 +1933,8 @@ it wrongly.
     `qbit_writes.signals` (`""` leaves it out): dead (stalled with no seeders and no full copy, or the tracker says
     unregistered; not while most of a tracker's torrents say so at once), tracker error (no tracker works; never
     for qBittorrent 5's "unreachable", most often a short outage, nor while most of a tracker's torrents fail at once), each
-    only after `checks` (3) runs in a row; and noHL (finished at least `nohl_min_hours` ago, no file with a link
+    only after `checks` (3) runs in a row, and never tagged, only listed, when the client still names the failing
+    tracker (qBittorrent 5.1 and newer always does); and noHL (finished at least `nohl_min_hours` ago, no file with a link
     outside the torrent folders, `_outside_link`; unreadable files are skipped; `nohl_exclude_tags`,
     `nohl_categories`). Newest first, at most `qbit_writes.max_per_confirm` a run. It never removes a tag, a torrent
     or a file. Off (`service.jobs.qbit-signals.enabled`), report-only until `service.jobs.qbit-signals.apply` and

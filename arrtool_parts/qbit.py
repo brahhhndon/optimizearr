@@ -774,66 +774,138 @@ def qbit_unregistered(cl, h):
 
 def qbit_unregistered_host(cl, h):
     """(what the tracker says, the tracker's host) when it dropped the torrent for good; ("", "") if not"""
+    kind, host, msg = qbit_trackers_say(cl, h)
+    return (msg, host) if kind == "unreg" else ("", "")
+
+
+def qbit_trackers_say(cl, h):
+    """(kind, host, message) of one torrent's trackers, read now: "unreg" when no tracker works and one says it dropped
+    the torrent, "unreachable" / "error" when no tracker works for another reason, "works" when one does (or has not
+    been asked yet), "none" when it has none, "" when they can't be read"""
     try:
         trs = cl.get("torrents/trackers", hash=h) or []
     except (QbitError, PermissionError):
-        return "", ""
+        return "", "", ""
     real = [x for x in trs if isinstance(x, dict) and not str(x.get("url") or "").startswith("**")]
-    msgs = [(str(x.get("msg") or ""), x.get("url")) for x in real if x.get("status") in QB_TRACKER_NOT_WORKING]
-    if not real or len(msgs) < len(real):
-        return "", ""
-    hit = next(((m, u) for m, u in msgs if QB_UNREGISTERED.search(m)), None)
-    return (_tracker_message(hit[0]), _tracker_host(hit[1])) if hit else ("", "")
+    bad = [(str(x.get("msg") or ""), x.get("url")) for x in real if x.get("status") in QB_TRACKER_NOT_WORKING]
+    if not real:
+        return "none", "", ""
+    if len(bad) < len(real):
+        return "works", "", ""
+    hit = next(((m, u) for m, u in bad if QB_UNREGISTERED.search(m)), None)
+    if hit:
+        return "unreg", _tracker_host(hit[1]), _tracker_message(hit[0])
+    kind = "unreachable" if any(x.get("status") == QB_TRACKER_UNREACHABLE for x in real) else "error"
+    return kind, _tracker_host(bad[0][1]), _tracker_message(bad[0][0]) or "not working"
 
 
-def qbit_unreg_scan(snap, qb, lookups=200):
-    """which torrents say unregistered now, and per tracker host how many of its torrents do. Looks up the trackers
-    of torrents in error or stalled, or with no working tracker (as torrent-audit does), at most lookups of them.
-    -> {"unreg": {hash: (message, host)}, "hosts": {host: {"unreg": n, "working": m}}, "complete": bool}"""
-    out = {"unreg": {}, "hosts": collections.defaultdict(lambda: {"unreg": 0, "working": 0}), "complete": True}
+def qb_tracker_flags(snap):
+    """{client id: {hash: a tracker of it fails}} from each qBittorrent 5.2 or newer (sync/maindata); a client that
+    doesn't say isn't in it. From 5.1 on a torrent's "tracker" is filled whether it works or not, so an empty one no
+    longer finds the broken ones. Read once a snapshot"""
+    if "tracker_flags" not in snap:
+        out = {}
+        for k, cl in (snap.get("clients") or {}).items():
+            if id_kind(k) != "qbit":
+                continue
+            try:
+                d = cl.get("sync/maindata")
+            except (QbitError, PermissionError):
+                continue
+            ts = d.get("torrents") if isinstance(d, dict) else None
+            flags = {str(h).lower(): bool(t["has_tracker_error"] or t.get("has_other_announce_error"))
+                     for h, t in (ts.items() if isinstance(ts, dict) else ())
+                     if isinstance(t, dict) and "has_tracker_error" in t}
+            if flags:
+                out[k] = flags
+        snap["tracker_flags"] = out
+    return snap["tracker_flags"]
+
+
+def tracker_lookups(snap, ts, limit, first=(), after=""):
+    """whose trackers to read now -> (look, skipped, next), at most limit of these torrents and first. Where the client says
+    which torrents have a failing tracker (qb_tracker_flags), only those; else the ones in error, stalled or with no
+    tracker named. first: hashes read every time (named by a button, or seen unregistered before); then the ones most likely broken, then the idle ones, going on after `after` where the last run stopped (next).
+    skipped: the hashes left for a later run"""
+    flags, always, ranks = qb_tracker_flags(snap), [], ([], [])
+    for t in ts:
+        h, s = str(t.get("hash") or "").lower(), t.get("state")
+        fails = (flags.get(tid(t)) or {}).get(h)
+        if h in first:
+            always.append(t)
+        elif fails or not t.get("tracker") or (fails is None and s in ("error", "missingFiles")):
+            ranks[0].append(t)
+        elif fails is None and s in ("stalledDL", "stalledUP"):
+            ranks[1].append(t)
+    look, left = always, []
+    nxt, room = "", max(0, limit)
+    for group in ranks:
+        group.sort(key=lambda t: (str(t["hash"]).lower() <= after, str(t["hash"]).lower()))
+        if group[room:]:
+            nxt = nxt or (str(group[room - 1]["hash"]).lower() if room else after)
+        look, left = look + group[:room], left + group[room:]
+        room = max(0, room - len(group))
+    return look, {str(t.get("hash") or "").lower() for t in left}, nxt
+
+
+def qbit_unreg_scan(snap, qb, lookups=200, seen=None, named=()):
+    """which torrents say unregistered now, and per tracker host how many of its torrents do, from at most lookups
+    torrents (tracker_lookups; the named ones, and those seen unregistered before, always). seen: qbit_unreg_load's.
+    -> {"unreg": {hash: (message, host)}, "hosts": {host: {"unreg": n, "working": m, "unknown": k}}, "skipped": the
+    hashes that may be unregistered and weren't read, "next": where the next run goes on, "complete": bool}. A torrent
+    counts once for its tracker: unregistered, working, or unknown (not read, or failing for another reason)"""
+    seen = seen or {}
     # a torrent in two clients counts for its tracker too (it is never removed: qbit_check refuses also_in)
-    for t in (snap.get("torrents") or {}).values():
-        if t.get("tracker"):
-            out["hosts"][_tracker_host(t.get("tracker"))]["working"] += 1
-        if not (t.get("state") in ("error", "missingFiles", "stalledDL", "stalledUP") or not t.get("tracker")):
-            continue
-        if lookups <= 0:
-            out["complete"] = False
-            continue
-        lookups -= 1
-        cl = (snap.get("clients") or {}).get(tid(t)) or qb
-        msg, host = qbit_unregistered_host(cl, str(t.get("hash") or "").lower())
-        if msg:
-            out["unreg"][str(t.get("hash") or "").lower()] = (msg, host)
+    ts = list((snap.get("torrents") or {}).values())
+    look, skipped, nxt = tracker_lookups(snap, ts, lookups, {str(h).lower() for h in named} | {
+        h for h in seen if h != "_next"}, str(seen.get("_next") or ""))
+    out = {"unreg": {}, "hosts": collections.defaultdict(lambda: {"unreg": 0, "working": 0, "unknown": 0})}
+    said = {}
+    for t in look:
+        h = str(t.get("hash") or "").lower()
+        said[h], host, msg = qbit_trackers_say((snap.get("clients") or {}).get(tid(t)) or qb, h)
+        if said[h] == "unreg":
+            out["unreg"][h] = (msg, host)
             out["hosts"][host]["unreg"] += 1
-    out["hosts"] = dict(out["hosts"])
-    return out
+        elif not said[h]:
+            skipped.add(h)
+    for t in ts:
+        h = str(t.get("hash") or "").lower()
+        if t.get("tracker") and h not in out["unreg"]:
+            known = said.get(h) == "works" or h not in said and h not in skipped
+            out["hosts"][_tracker_host(t.get("tracker"))]["working" if known else "unknown"] += 1
+    return dict(out, hosts=dict(out["hosts"]), skipped=skipped, next=nxt, complete=not skipped)
 
 
 def qbit_unreg_outages(scan, share):
     """{tracker host: why} for trackers where more than share of their torrents say unregistered at once"""
     held = {}
     for host, c in (scan.get("hosts") or {}).items():
-        tot = c["unreg"] + c["working"]
-        if c["unreg"] and tot >= QBIT_UNREG_MIN_TORRENTS and c["unreg"] / tot > share:
+        tot = c["unreg"] + c["working"]             # the ones read; the rest only say how big the tracker is
+        if c["unreg"] and tot + c.get("unknown", 0) >= QBIT_UNREG_MIN_TORRENTS and c["unreg"] / tot > share:
             held[host] = (f"tracker outage likely: {c['unreg']} of {tot} of its torrents say unregistered at once, so "
                           "Remove unregistered waits until most of them work again")
     return held
 
 
+def qbit_unreg_load(model):
+    """state/qbit-unregistered-seen.json: {hash: first seen unregistered}, and "_next" (qbit_unreg_scan's next)"""
+    old = read_json_quiet(state_path(model, QBIT_UNREG_SEEN))
+    return {h: v for h, v in old.items() if _plain_int(v) or h == "_next"} if isinstance(old, dict) else {}
+
+
 def qbit_unreg_seen(model, scan, now_ts=None, save=True):
-    """first-seen times of the torrents that say unregistered now (state/qbit-unregistered-seen.json): kept for the
-    ones still saying so, dropped for the rest. A torrent this scan couldn't look up keeps its time."""
+    """first-seen times of the torrents that say unregistered now (qbit_unreg_load): kept for the ones still saying
+    so, and for one this scan couldn't look up; dropped for the rest, so a tracker that works again starts the wait
+    over."""
     now_ts = int(now_ts or time.time())
     path = state_path(model, QBIT_UNREG_SEEN)
-    old = read_json_quiet(path)
-    old = old if isinstance(old, dict) else {}
+    old = qbit_unreg_load(model)
     new = {h: int(old[h]) if _plain_int(old.get(h)) else now_ts for h in scan.get("unreg") or {}}
-    if not scan.get("complete"):
-        new.update({h: v for h, v in old.items() if h not in new and _plain_int(v)})
+    new.update({h: old[h] for h in scan.get("skipped") or () if h not in new and _plain_int(old.get(h))})
     if save:
         try:
-            write_json_atomic(path, new)
+            write_json_atomic(path, dict(new, _next=scan["next"]) if scan.get("next") else new)
         except OSError:
             pass
     return new
@@ -1350,10 +1422,11 @@ def quarantine_moved(q):
     return os.path.lexists(str(q.get("dst") or "")) and not os.path.lexists(str(q.get("src") or ""))
 
 
-def qbit_journaled(jdir, batch):
-    """the journaled summaries of one qBittorrent batch, and whether it was undone already"""
-    rows = journal_rows(jdir, "qbit")
-    return [q for _, q in rows if q.get("batch") == batch], any(q.get("undo_of") == batch for _, q in rows)
+def qbit_undo_left(rows, batch):
+    """what one qBittorrent batch changed and an Undo hasn't put back yet (rows: the journaled summaries), a torrent
+    at a time: an undo that stopped half way can go on. "part" marks an undo's write with more to come"""
+    back = {q.get("hash") for q in rows if q.get("undo_of") == batch and not q.get("part")}
+    return [q for q in rows if q.get("batch") == batch and not q.get("undo_of") and q.get("hash") not in back]
 
 
 def _qbit_undo(snap, qb, jpath, b, preview, out, batch, model=None, remove_completed=None, kinds=("qbit",)):
@@ -1361,11 +1434,11 @@ def _qbit_undo(snap, qb, jpath, b, preview, out, batch, model=None, remove_compl
     journal row's client id: absent = "qbit"); refused for a server no longer in the config or a torrent that is in
     another server now (kinds: the client ids whose writes are on). remove_completed: arrs_remove_completed's answer
     (a stand-in for the tests; read only when the change set share limits)"""
-    done, undone = qbit_journaled(os.path.dirname(jpath), b)
-    done = [r for r in done if r.get("do") in QBIT_UNDOABLE]
-    if not done:
+    done = [q for _, q in journal_rows(os.path.dirname(jpath), "qbit") if q.get("do") in QBIT_UNDOABLE + ("qbit-undo",)]
+    if not any(q.get("batch") == b and not q.get("undo_of") for q in done):
         die("no tag, skip-files, share-limit or category change with that id in the journals: nothing to undo")
-    if undone:
+    done = qbit_undo_left(done, b)
+    if not done:
         die("that change was undone already")
     rows = []
     for r in done[:QBIT_WRITES_HARD_MAX]:
@@ -1437,8 +1510,10 @@ def _qbit_undo(snap, qb, jpath, b, preview, out, batch, model=None, remove_compl
         clients.setdefault("qbit", qb)
     tw = TorrentWriters(snap, _ActJournal(jpath, f"{label}: undo {b}"), QBIT_WRITES_HARD_MAX, kinds,
                         category_ok=any(r["undo"] == "qbit-category-move" and r["ok"] for r in rows), clients=clients)
-    n = 0
-    for row in [r for r in rows if r["ok"]]:
+    go, failed, back = [r for r in rows if r["ok"]], {}, set()
+
+    def undo_row(row, more):
+        """put one journaled change back; more: another change of the same torrent follows"""
         summ = dict(qbit_summary(row), do="qbit-undo", undo_of=b, batch=batch)
         w = tw.get(row.get("client"))
         prios = ("0",) + TORRENT_FILE_PRIOS.get(id_kind(row.get("client")), ())
@@ -1447,10 +1522,11 @@ def _qbit_undo(snap, qb, jpath, b, preview, out, batch, model=None, remove_compl
             for idx, prio, _ in row["files"]:
                 if _plain_int(idx) and str(prio) in prios and str(prio) != "0":
                     by[str(prio)].append(str(idx))
-            for prio, ids in sorted(by.items()):
-                for i in range(0, len(ids), QB_FILE_IDS_MAX):     # one write takes up to 1000 file indexes
-                    w.write("torrents/filePrio", {"hash": row["hash"], "id": "|".join(ids[i:i + QB_FILE_IDS_MAX]),
-                                                  "priority": prio}, summ)
+            parts = [(prio, ids[i:i + QB_FILE_IDS_MAX]) for prio, ids in sorted(by.items())
+                     for i in range(0, len(ids), QB_FILE_IDS_MAX)]     # one write takes up to 1000 file indexes
+            for k, (prio, ids) in enumerate(parts):
+                w.write("torrents/filePrio", {"hash": row["hash"], "id": "|".join(ids), "priority": prio},
+                        dict(summ, part=True) if more or k < len(parts) - 1 else summ)
         elif row["undo"] == "qbit-unlimit-seed":
             w.write("torrents/setShareLimits", row["params"], dict(summ, limits=row["params"]))
         elif row["undo"] == "qbit-category-move":
@@ -1459,15 +1535,31 @@ def _qbit_undo(snap, qb, jpath, b, preview, out, batch, model=None, remove_compl
                     dict(summ, category_to=row["category_back"]))
         elif isinstance(row.get("tags"), str) and _QB_TAG.match(row["tags"]):
             w.write("torrents/removeTags", {"hashes": row["hash"], "tags": row["tags"]}, summ)
-        n += 1
+
+    for i, row in enumerate(go):
+        if row["hash"] in failed:
+            continue
+        if len(failed) >= QBIT_UNDO_FAILS_MAX:
+            break                                   # the client is most likely down: the rest wait for the next Undo
+        try:
+            undo_row(row, any(x["hash"] == row["hash"] for x in go[i + 1:]))
+            back.add(row["hash"])
+        except (QbitError, PermissionError) as e:   # this one didn't go: the others still do
+            failed[row["hash"]] = f"{row.get('name') or row['hash'][:8]} ({redact(str(e))[:160]})"
+            back.discard(row["hash"])
     left = [r for r in rows if not r["ok"]]
-    msg = f"{label}: undid {b} on {plural_n(n, 'torrent')}"
+    msg = f"{label}: undid {b} on {plural_n(len(back), 'torrent')}"
+    if failed:
+        more = len({r["hash"] for r in go}) - len(back) - len(failed)
+        msg += f"; not undone: {'; '.join(failed.values())}" + (f"; {more} not sent" if more else "") + \
+               ". Press Undo again for the rest"
     if left:
         msg += f"; {len(left)} left as they are: " + "; ".join(f"{r.get('name') or r['hash'][:8]}: {r['why']}"
                                                               for r in left[:3])
-    return out(ok=True, message=msg)
+    return out(ok=not failed, message=msg)
 
 
+QBIT_UNDO_FAILS_MAX = 3               # an Undo stops after this many torrents its client didn't take
 QBIT_QUARANTINE_MAX_FILES = 2000      # files of one torrent Remove with files may move into the quarantine
 
 
@@ -1479,10 +1571,37 @@ def qbit_quarantine_mode(model):
         bool(qc["roots"])
 
 
+def qbit_own_files(cl, h, lp):
+    """(the paths of a torrent's own files under its payload lp, why not): the client's list, never whatever else is in
+    the folder. A torrent with no top folder has its save folder as its content path"""
+    try:
+        names = [(str(f.get("name") or ""), f) for f in cl.get("torrents/files", hash=h) or []]
+    except (QbitError, PermissionError, AttributeError, TypeError) as e:
+        return None, f"its file list could not be read ({redact(str(e))[:60]})"
+    top = os.path.basename(lp)
+    inside = os.path.isdir(lp) and not all(n.split("/")[0] == top for n, _ in names)
+    base, out = lp if inside else os.path.dirname(lp), []
+    for n, f in names:
+        p = os.path.normpath(os.path.join(base, n))
+        if not os.path.isdir(lp) and len(names) == 1 and os.path.basename(n) == top:
+            p = lp                                          # one file in a folder: the content path is the file
+        if not n or os.path.isabs(n) or not (p == lp or p.startswith(lp.rstrip("/") + "/")):
+            return None, "the client's file list doesn't match its folder"
+        have = [x for x in (p, p + ".!qB") if os.path.lexists(x)]      # .!qB: qBittorrent's ending while unfinished
+        if have:
+            out += have
+        elif f.get("priority") != 0 and (f.get("progress") is None or f["progress"] >= 1):
+            return None, "the client's file list doesn't match its folder"
+    if not out:
+        return None, "none of the files the client lists are there"
+    return out, ""
+
+
 def qbit_quarantine_plan(model, clients, snap, rows, day):
     """Remove with files, quarantine mode: for each row whose files may go (delete_files), the quarantine rows of every
     file of its payload, read now. A torrent whose files can't all be moved keeps them (torrent only), as
-    deleteFiles' own checks do: never a delete instead. The torrents being removed don't count as using their own
+    deleteFiles' own checks do: never a delete instead. A file the client doesn't list for the torrent stays where it is
+    (qbit_own_files). The torrents being removed don't count as using their own
     files; every other torrent and every arr file still does (quarantine_references, which fails closed)."""
     going = {r["hash"] for r in rows if r.get("ok") and r.get("delete_files")}
     if not going:
@@ -1498,12 +1617,16 @@ def qbit_quarantine_plan(model, clients, snap, rows, day):
         r["quarantine"] = []
         lp = local.get(r["hash"])
         files = _payload_files(lp, QBIT_QUARANTINE_MAX_FILES) if lp and refs is not None else None
+        own, why_own = qbit_own_files(_snap_client(snap, snap["torrents"][r["hash"]]), r["hash"], lp) \
+            if files else (None, "")
         if refs is None:
             bad = f"the quarantine check couldn't run: {why}"
         elif not files:
             bad = f"its files could not all be read (or more than {QBIT_QUARANTINE_MAX_FILES})"
+        elif own is None:
+            bad = why_own
         else:
-            qrows = [dict(quarantine_row(fp, roots, refs, day, forbid), day=day) for fp, _ in files]
+            qrows = [dict(quarantine_row(fp, roots, refs, day, forbid), day=day) for fp in own]
             no = [q for q in qrows if not q["ok"]]
             bad = f"{os.path.basename(no[0]['src'])} can't go to the quarantine: {no[0]['why']}" if no else ""
             if not no:
@@ -1572,7 +1695,7 @@ def act_qbit(model, args, jpath, out, snap=None, clients=None):
     if do.endswith("-files") or do == "qbit-tag-obsolete":
         ctx["lib"] = qbit_library_guard(model, clients, snap, full=True)
     if do.startswith("qbit-remove-unreg"):        # waited long enough, and not a tracker that is down for everyone
-        scan = qbit_unreg_scan(snap, qb)
+        scan = qbit_unreg_scan(snap, qb, seen=qbit_unreg_load(model), named=hashes)
         ctx.update(unreg_outage=qbit_unreg_outages(scan, conf.get("unregistered_outage_share", 0.3)),
                    unreg_seen=qbit_unreg_seen(model, scan, save=not preview),
                    unreg_wait_hours=conf.get("unregistered_wait_hours", 24))
@@ -2691,22 +2814,10 @@ def signals_conf(model_or_c):
 def qbit_tracker_state(cl, h):
     """(kind, host, message): ("unreg", ...) when no tracker works and one says it dropped the torrent,
     ("error", ...) when no tracker works for another reason, ("", "", "") when one works or they can't be read"""
-    try:
-        trs = cl.get("torrents/trackers", hash=h) or []
-    except (QbitError, PermissionError):
-        return "", "", ""
-    real = [x for x in trs if isinstance(x, dict) and not str(x.get("url") or "").startswith("**")]
-    bad = [(str(x.get("msg") or ""), x.get("url")) for x in real if x.get("status") in QB_TRACKER_NOT_WORKING]
-    if not real or len(bad) < len(real):
-        return "", "", ""
-    hit = next(((m, u) for m, u in bad if QB_UNREGISTERED.search(m)), None)
-    if hit:
-        return "unreg", _tracker_host(hit[1]), _tracker_message(hit[0])
+    kind, host, msg = qbit_trackers_say(cl, h)
     # qBittorrent 5's 6 (unreachable) is most often a short outage: never a tracker error signal, however few
     # torrents the tracker has (the outage hold needs QBIT_UNREG_MIN_TORRENTS)
-    if any(x.get("status") == QB_TRACKER_UNREACHABLE for x in real):
-        return "", "", ""
-    return "error", _tracker_host(bad[0][1]), _tracker_message(bad[0][0]) or "not working"
+    return (kind, host, msg) if kind in ("unreg", "error") else ("", "", "")
 
 
 def signals_load(model):
@@ -2733,36 +2844,40 @@ def _signal_row_ok(t, kinds):
     return kind != "transmission" or bool(_qb_tags(t))
 
 
-def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, kinds=None):
+SIGNAL_NAMED_HOLD = "not tagged yet: found by its failing tracker although the client still names one"
+
+
+def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, kinds=None, state=None):
     """-> (rows [{hash, name, signal, tag, why, ready, count, has}], notes). seen: {hash: {"dead": n, "err": n}},
-    counted up here for this run (a torrent no longer dead or in error loses its count). kinds: the clients to tag
-    in (None: qBittorrent only, as before)."""
+    counted up here for this run (a torrent no longer dead or in error loses its count; one not looked at keeps it).
+    kinds: the clients to tag in (None: qBittorrent only, as before). state: the job's saved state, for where the last
+    run's tracker reads stopped (next). A row with "held" is reported and never tagged: qBittorrent 5.1 and newer always
+    names a tracker, so those torrents were never found before, and tagging them waits for the owner's yes."""
     kinds = ("qbit",) if kinds is None else kinds
     rows, notes = [], []
     ts = snap.get("torrents") or {}
     tags_on = sconf["tags"]
     trk, hosts = {}, collections.defaultdict(lambda: {"unreg": 0, "working": 0, "error": 0})
-    cut = 0
-    for h, t in ts.items():
-        if not _signal_row_ok(t, kinds):
-            continue
-        if t.get("tracker"):
-            hosts[_tracker_host(t.get("tracker"))]["working"] += 1
-            continue
-        if not ({"dead", "tracker_error"} & set(tags_on)):
-            continue
-        if lookups <= 0:
-            cut += 1
-            continue
-        lookups -= 1
+    mine = [t for t in ts.values() if _signal_row_ok(t, kinds)]
+    look, skipped = [], set()
+    if {"dead", "tracker_error"} & set(tags_on):
+        state = {} if state is None else state
+        look, skipped, state["next"] = tracker_lookups(
+            snap, mine, lookups, {h for h, c in seen.items() if c.get("err")}, str(state.get("next") or ""))
+    for t in look:
+        h = str(t.get("hash") or "").lower()
         kind, host, msg = qbit_tracker_state((snap.get("clients") or {}).get(tid(t)) or qb, h)
         if kind:
             trk[h] = (kind, host, msg)
             hosts[host]["unreg" if kind == "unreg" else "error"] += 1
-    if cut:
-        notes.append(f"{cut} torrent(s) with no working tracker not looked at this run (at most {SIGNALS_LOOKUPS})")
-    outage = qbit_unreg_outages({"hosts": {k: {"unreg": v["unreg"], "working": v["working"]}
-                                           for k, v in hosts.items()}}, 0.3)
+    for t in mine:
+        h = str(t.get("hash") or "").lower()
+        if t.get("tracker") and h not in trk and h not in skipped:
+            hosts[_tracker_host(t.get("tracker"))]["working"] += 1
+    if skipped:
+        notes.append(f"{plural_n(len(skipped), 'idle torrent')} not looked at this run (at most {SIGNALS_LOOKUPS}); the "
+                     "next run goes on with them")
+    outage = qbit_unreg_outages({"hosts": hosts}, 0.3)
     # a tracker most of whose torrents fail at once is down (an outage, often a short one: qBittorrent 5 says
     # "unreachable"), not a problem with each torrent: none of its torrents is tagged tracker error meanwhile
     err_outage = {k for k, v in hosts.items() if v.get("error") and v["error"] + v["unreg"] + v["working"] >=
@@ -2779,6 +2894,7 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
         have = _qb_tags(t)
         name = str(t.get("name") or h)[:200]
         kind, host, msg = trk.get(h, ("", "", ""))
+        held = {"held": SIGNAL_NAMED_HOLD} if kind and t.get("tracker") else {}
         dead_why = ""
         if kind == "unreg":
             if host in outage:
@@ -2791,12 +2907,13 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
         elif (t.get("progress") or 0) < 1 and str(t.get("state")) in ("stalledDL", "metaDL") and \
                 _qb_num(t.get("num_seeds")) and t.get("num_seeds") == 0 and \
                 _qb_num(t.get("availability")) and 0 <= t["availability"] < 1:
-            dead_why = f"no seeders and no full copy among peers ({str(t.get('state'))})"
-        c = {}
+            dead_why, held = f"no seeders and no full copy among peers ({str(t.get('state'))})", {}
+        c = {k: v for k, v in (seen.get(h) or {}).items() if k in ("dead", "err")} if h in skipped else {}
         if dead_why and "dead" in tags_on:
             c["dead"] = int((seen.get(h) or {}).get("dead") or 0) + 1
             rows.append({"hash": h, "name": name, "signal": "dead", "tag": tags_on["dead"], "why": dead_why,
-                         "count": c["dead"], "ready": c["dead"] >= sconf["checks"], "has": tags_on["dead"] in have})
+                         "count": c["dead"], "ready": c["dead"] >= sconf["checks"] and not held,
+                         "has": tags_on["dead"] in have, **held})
         if kind == "error" and "tracker_error" in tags_on and host in err_outage:
             if host + " " not in told:
                 told.add(host + " ")
@@ -2806,7 +2923,8 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
             c["err"] = int((seen.get(h) or {}).get("err") or 0) + 1
             rows.append({"hash": h, "name": name, "signal": "tracker_error", "tag": tags_on["tracker_error"],
                          "why": f"{host or 'the tracker'}: {msg}", "count": c["err"],
-                         "ready": c["err"] >= sconf["checks"], "has": tags_on["tracker_error"] in have})
+                         "ready": c["err"] >= sconf["checks"] and not held,
+                         "has": tags_on["tracker_error"] in have, **held})
         if c:
             new_seen[h] = c
         if "nohl" in tags_on and (t.get("progress") or 0) >= 1 and not ({x.lower() for x in have} & excl) and \
@@ -2855,7 +2973,7 @@ def qbit_signals_run(model, apply, snap=None, clients=None, now_ts=None):
     qb = snap["clients"].get("qbit")
     st, swhy = signals_load(model)
     now_ts = time.time() if now_ts is None else now_ts
-    rows, notes = qbit_signals_scan(snap, qb, sconf, st["seen"], now_ts, kinds=tuple(on))
+    rows, notes = qbit_signals_scan(snap, qb, sconf, st["seen"], now_ts, kinds=tuple(on), state=st)
     if swhy:
         notes.insert(0, swhy)
     want = [r for r in rows if r["ready"] and not r["has"]]
@@ -2867,9 +2985,9 @@ def qbit_signals_run(model, apply, snap=None, clients=None, now_ts=None):
     for x in notes:
         print(f"  note: {x}")
     for r in rows:
-        if not r["ready"]:
-            print(f"  WAIT  [{r['signal']}] {redact(r['name'])[:100]}: {r['why'][:100]} (run {r['count']} of "
-                  f"{sconf['checks']})")
+        if not r["ready"] and not r["has"]:
+            print(f"  WAIT  [{r['signal']}] {redact(r['name'])[:100]}: {r['why'][:100]} (" + (
+                r["held"] if r.get("held") else f"run {r['count']} of {sconf['checks']}") + ")")
     tagged, failed, batch = 0, [], None
     if go and not apply:
         print(f"qbit-signals: would tag {plural_n(len(go), 'torrent')}{more} (report only)")
@@ -3457,7 +3575,10 @@ def qbit_candidates(snap, clients, conf, lookups=200, lib=None, model=None):
            "seed_fb": seed_fallback(clients), "quarantine": qbit_quarantine_mode(model) if model is not None else False}
     if tracked is None:
         out["note"] = "an app's queue could not be read: nothing listed for removal or the obsolete tag"
-    scan = qbit_unreg_scan(snap, qb, lookups)
+    scan = qbit_unreg_scan(snap, qb, lookups, seen=qbit_unreg_load(model) if model is not None else None)
+    if scan["skipped"] and not out["note"]:
+        out["note"] = (f"{plural_n(len(scan['skipped']), 'idle torrent')} not checked for an unregistered tracker this "
+                       "time; the next run goes on with them")
     ctx.update(unreg_outage=qbit_unreg_outages(scan, conf.get("unregistered_outage_share", 0.3)),
                unreg_seen=qbit_unreg_seen(model, scan) if model is not None else {},
                unreg_wait_hours=conf.get("unregistered_wait_hours", 24))
@@ -3481,14 +3602,12 @@ def qbit_candidates(snap, clients, conf, lookups=200, lib=None, model=None):
         if t.get("private") is True and qb_has_seed_limit(t, tp) is True and \
                 qb_seed_limit_reached(t, tp, now_ts) is False and qbit_check("qbit-unlimit-seed", t, snap, ctx)[0]:
             out["seed_limited"].append(qbit_summary(t))
-        if budget > 0 and tracked is not None and (t.get("state") in ("error", "missingFiles", "stalledDL", "stalledUP")
-                                                   or not t.get("tracker")):
-            budget -= 1
+        if tracked is not None and str(t.get("hash") or "").lower() in scan["unreg"]:
             ok, why, extra = qbit_check("qbit-remove-unreg-files", t, snap, ctx)
             if ok:
                 out["unregistered"].append(dict(qbit_summary(t), files_ok=bool(extra.get("delete_files")), why=why,
                                                 message=qbit_unregistered(_ctx_client(snap, t, ctx), t["hash"])))
-            elif str(t.get("hash") or "").lower() in scan["unreg"]:
+            else:
                 out["unreg_waiting"].append(dict(qbit_summary(t), why=why))
         if budget > 0 and (t.get("progress") or 0) < 1:
             budget -= 1

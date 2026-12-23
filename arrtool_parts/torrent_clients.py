@@ -2538,9 +2538,8 @@ def tracker_errors(snap, arr_cats, limit=30):
     out = []
     if not snap.get("ok") or snap.get("client") is None:
         return out
-    cand = [t for t in snap["torrents"].values() if (arr_cats is None or t.get("category") in arr_cats) and
-            (t.get("state") in ("error", "missingFiles", "stalledDL", "stalledUP") or not t.get("tracker"))]
-    for t in cand[:limit]:
+    for t in tracker_lookups(snap, [t for t in snap["torrents"].values() if arr_cats is None or
+                                    t.get("category") in arr_cats], limit)[0]:
         try:
             trs = _snap_client(snap, t).get("torrents/trackers", hash=t["hash"]) or []
         except (QbitError, PermissionError):

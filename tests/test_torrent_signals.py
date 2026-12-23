@@ -201,6 +201,26 @@ class Signals(unittest.TestCase):
         rows, _ = self.scan([QW.tor(H1, tracker="")], {H1: err}, {}, self.sconf(checks=1))
         self.assertEqual((rows[0]["signal"], rows[0]["tag"], rows[0]["ready"]), ("tracker_error", "issue", True))
 
+    def test_a_named_tracker_that_fails_is_listed_never_tagged(self):
+        # qBittorrent 5.1+ names a torrent's tracker whether it works or not
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        m = G7.Model({"qbit": {"url": "http://q"}, "qbit_writes": {"enabled": True, "signals": {"checks": 1,
+                                                                                                "nohl_tag": ""}}}, tmp)
+        fake = QW.FakeQbHttp(trackers={H1: [{"url": "https://tracker.example.org/a", "status": 4, "msg": "timed out"}]})
+        snap = {"ok": True, "torrents": {H1: QW.tor(H1)}, "clients": {"qbit": QW.qb_client(fake)}}
+        rc, out = quiet(T.qbit_signals_run, m, True, snap=snap)
+        self.assertEqual(fake.posts, [])
+        self.assertIn("1 tracker error", out)
+        self.assertIn(T.SIGNAL_NAMED_HOLD, out)
+
+    def test_one_not_looked_at_keeps_its_count(self):
+        seen = {H3: {"dead": 2}}
+        ts = [QW.tor(h, tracker="") for h in (H1, H2, H3)]
+        with mock.patch.object(T, "tracker_lookups", return_value=([ts[0]], {H2, H3}, H1)):
+            self.scan(ts, {}, seen)
+        self.assertEqual(seen, {H3: {"dead": 2}})
+
     def test_report_only_without_apply_and_tags_with_it(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)

@@ -250,6 +250,11 @@ The `qbit-signals` job tags torrents worth a look, in qBittorrent and Transmissi
   folders, so no library copy shares its space. `nohl_exclude_tags` and `nohl_categories` narrow it.
 - **tracker error** (`tracker_error_tag`, "issue"): no tracker works, for `checks` runs.
 
+qBittorrent 5.1 and newer names a torrent's tracker even when it fails. Torrents found that way (dead because
+unregistered, or tracker error) are listed in the job's log and on To fix, and not tagged. qBittorrent 5.2 and newer says
+itself which trackers fail; from an older version each run reads up to 300 idle torrents and the next run goes on with the
+rest.
+
 Report only until `service.jobs.qbit-signals.apply` (Settings → Schedule: its write tick, behind the danger confirm)
 and a torrent client's buttons (`qbit_writes.enabled`, or `writes` in the Transmission block) are both on. `""` leaves a signal
 out. Each run is one Undo on To fix.
@@ -280,7 +285,7 @@ resolved once space-pause holds no torrent it stopped; until then it stays up an
 - **CROSS-SEED:** groups of torrents that share files, and how (`same files`, `hardlinks`, `in two clients`).
 - **UNREGISTERED:** none of the torrent's trackers work, and one of them says the torrent is gone. The match is
   case-insensitive and catches "unregistered", "not registered", "torrent not found", "infohash not found",
-  "unknown torrent" and the rest of qbit_manage's list (`QB_UNREGISTERED`). Nothing is removed. Remove unregistered (a page button) waits `unregistered_wait_hours` (24) from the first time a torrent was seen unregistered (`state/qbit-unregistered-seen.json`), and holds a tracker's torrents while more than `unregistered_outage_share` (0.3) of its torrents (at least 3) say unregistered at once: To fix shows those as a likely tracker outage.
+  "unknown torrent" and the rest of qbit_manage's list (`QB_UNREGISTERED`). Nothing is removed. Remove unregistered (a page button) waits `unregistered_wait_hours` (24) from the first time a torrent was seen unregistered (`state/qbit-unregistered-seen.json`), and holds a tracker's torrents while more than `unregistered_outage_share` (0.3) of its torrents (at least 3) say unregistered at once: To fix shows those as a likely tracker outage. A tracker that works again in between starts the wait over. A run reads at most 200 idle torrents' trackers (qBittorrent 5.2 and newer says which fail, so only those are read); the next run goes on with the rest, and the ones you press a button for are always read.
 - **ORPHAN TORRENT:** no file of the torrent has a link outside the torrent folders, and no arr has it in its queue
   or history. The history is looked up by `downloadId`, at most 300 torrents a run.
 - **UNTRACKED:** a torrent in an arr's category that no arr has in its queue or history.

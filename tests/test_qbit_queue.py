@@ -29,10 +29,14 @@ def torrent(h, **kw):
 class FakeQb:
     """the QbitClient surface queue-clean uses, with canned answers"""
 
-    def __init__(self, torrents=(), files=None, trackers=None, prefs=None, cats=None, conn="connected", fail=False):
+    def __init__(self, torrents=(), files=None, trackers=None, prefs=None, cats=None, conn="connected", fail=False,
+                 flags=None):
         self.torrents, self.files, self.trackers = list(torrents), files or {}, trackers or {}
         self.prefs, self.cats, self.conn, self.fail = prefs or {}, cats or {}, conn, fail
         self.calls = []
+        # 5.2+: {hash: a tracker of it fails}; None: an older version, which doesn't say
+        self.maindata = {"rid": 1, "torrents": {h: {"has_tracker_error": f, "has_other_announce_error": False}
+                                                for h, f in flags.items()}} if flags is not None else {}
 
     def get(self, path, **params):
         self.calls.append((path, params))
@@ -44,7 +48,7 @@ class FakeQb:
                 "torrents/info": self.torrents, "torrents/categories": self.cats,
                 "torrents/files": self.files.get(params.get("hash"), []),
                 "torrents/trackers": self.trackers.get(params.get("hash"), []),
-                "torrents/properties": {}}[path]
+                "torrents/properties": {}, "sync/maindata": self.maindata}[path]
 
     def preferences(self):
         return self.prefs
