@@ -133,6 +133,16 @@ function restoreFocus(table) {
 }
 
 /**
+ * Whether Alt+↑ or Alt+↓ stages a move: not a held key's repeats, nor a press while the last one is on its way. The
+ * form carries the score it was drawn with, so the server would refuse the second one.
+ * @param {{repeat: boolean}} ev
+ * @param {{dataset: Record<string, string | undefined>}} form
+ */
+export function pressCounts(ev, form) {
+  return !ev.repeat && !form.dataset.busy;
+}
+
+/**
  * Send one staging form's fields to its own route, then load the page again (or say why not).
  * @param {HTMLFormElement} form
  * @param {[string, string][]} fields
@@ -233,7 +243,13 @@ function ladder(table) {
     const form = tr?.querySelector(`form:has(input[name=do][value=${want}])`);
     if (form instanceof HTMLFormElement && form.hasAttribute("data-inplace")) {
       ev.preventDefault();
-      void stage(form, formPairs(new FormData(form), null), status, want);
+      if (!pressCounts(ev, form)) {
+        return;
+      }
+      form.dataset.busy = "1";
+      void stage(form, formPairs(new FormData(form), null), status, want).then(() => {
+        delete form.dataset.busy;
+      });
     }
   });
 

@@ -3,15 +3,20 @@
 //
 // - A list's selects (Library, Show, Rows, Order...) open the chosen view at once: a GET form's own address with its
 //   fields, the same page the form's button opens. Never a POST: a write stays a button a person presses.
-// - A pressed button shows "Working…" and a second press of the same form is ignored for a few seconds, so a slow
-//   page can't be sent twice. The first press goes through untouched.
+// - A pressed button shows "Working…" and a second press of the same form is ignored until the next page comes (a
+//   minute at most), so a slow page can't be sent twice. The first press goes through untouched.
 // - Settings and the setup wizard ask before leaving with a changed field that wasn't saved.
 // - Add a notification target sends only the fields its chosen type takes (the server still ignores the rest).
 
+import { LEAVING_MS, markLeaving } from "./live-pulse.mjs";
+
 /** forms whose selects open their view at once: the list filters and the Wanted and Ranks pickers */
 export const AUTO_GO = "form.filters, form.wsel";
-/** how long a pressed form ignores another press, and its button stays "Working…" (ms) */
-export const BUSY_MS = 8000;
+/** how long a pressed form ignores another press, and its button stays "Working…" (ms): until its page comes, or this
+ * long when it never does (the owner stopped the load) */
+export const BUSY_MS = LEAVING_MS;
+/** ... and one whose answer is a file (data-download): this page stays, so its button works again soon */
+export const DOWNLOAD_BUSY_MS = 8000;
 export const BUSY_WORDS = "Working…";
 
 /**
@@ -119,6 +124,7 @@ function initAutoGo() {
     const entries = /** @type {[string, string][]} */ (
       Array.from(new FormData(form).entries()).filter(([, v]) => typeof v === "string")
     );
+    markLeaving();
     location.assign(getUrl(form.action, entries));
   });
   // a list filter whose only fields are selects: its button is only for script off
@@ -240,7 +246,7 @@ function initBusy() {
         setBusy(sub);
       }
     }, 0);
-    restartTimer(timers, form, BUSY_MS, () => release(form));
+    restartTimer(timers, form, form.hasAttribute("data-download") ? DOWNLOAD_BUSY_MS : BUSY_MS, () => release(form));
   });
   // back to this page from the browser's cache: every button works again
   window.addEventListener("pageshow", () => {

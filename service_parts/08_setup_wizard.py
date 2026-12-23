@@ -3800,7 +3800,7 @@ def support_bundle_html(on):
          # L9 (1.0.6): no file names in the words (the names stay on hover)
          Html("It never holds <span title='secrets.json'>your saved keys</span> or any key. Read it before you "
               "share it.")],
-        lead="A .zip for an issue report:") + f"<form method=post action='{BUNDLE_POST}'><label><input "
+        lead="A .zip for an issue report:") + f"<form method=post action='{BUNDLE_POST}' data-download><label><input "
             "type=checkbox name=titles> <span>Include library titles <span title='overlay.json'>(and your "
             "Keep / Efficient lists)</span></span></label> <button>Download "
             "support bundle</button></form><p class=mut>Then " + ext_link(ISSUES_URL, "open an issue on GitHub") + " and attach it.</p></section>")

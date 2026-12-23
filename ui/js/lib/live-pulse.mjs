@@ -16,7 +16,7 @@
 // that asked to reload (live-every) does when pulse can't be read.
 
 import { setText } from "./dom.mjs";
-import { getJSON, LOGIN_WORDS, loginEnded } from "./net.mjs";
+import { getJSON, LOGIN_WORDS, loginEnded, serverAnswered } from "./net.mjs";
 
 export const PULSE = "/ui/api/pulse";
 export const EVERY_MS = 5000; // a poll while the tab is shown
@@ -26,6 +26,7 @@ export const FAILS_BEFORE_FALLBACK = 3;
 export const MIN_AGE_MS = 4000; // a page this new never reloads itself (a poll comes every 5 s anyway)
 export const FREE_RELOADS = 3; // reloads in a row, each soon after the one before, before they slow down
 export const RESET_MS = 120000; // a reload this long after the last one starts the count again
+export const LEAVING_MS = 60000; // how long a pressed link or form holds a reload (a download never leaves the page)
 export const STATE_KEY = "oaLive"; // this page's own entry in history.state (the tab's history, never storage)
 
 /**
@@ -161,9 +162,11 @@ const TYPING =
   "textarea, select, [contenteditable=''], [contenteditable=true], input:not([type]), " +
   "input[type=text], input[type=search], input[type=number], input[type=email], input[type=url], " +
   "input[type=password], input[type=date], input[type=time], input[type=tel]";
-/** Open things a reload would close: a dialog, a row's More menu, the phone menu, a pop-up, a busy button, a toast */
-const OPEN_BUT_TOASTS =
-  "dialog[open], input.rmr:checked, input.mtog:checked, .toolbar details.intro[open], [aria-busy=true]";
+/** Open things a reload would close: a dialog, a row's More menu, the phone menu, a pop-up, a busy button, a row
+ * picked up by its grip (Ladder, Organize), a toast */
+export const OPEN_BUT_TOASTS =
+  "dialog[open], input.rmr:checked, input.mtog:checked, .toolbar details.intro[open], [aria-busy=true], " +
+  ".lgrip[aria-pressed=true], .grip[aria-pressed=true]";
 const OPEN = `${OPEN_BUT_TOASTS}, #oa-toasts > *`;
 /** 1.1.2 (S12-O10): a reload this page asked for itself (a change staged in place on Changes) waits only for a toast
  * that offers something to press (its Undo), not for a plain one that only says what was staged */
@@ -190,6 +193,68 @@ export function busyJobs(attr) {
  */
 export function busyOver(jobs, p) {
   return jobs.length > 0 && Array.isArray(p?.queue) && !p.queue.some((r) => jobs.includes(r?.job));
+}
+
+/** when the owner pressed a link or a form that loads another page (Date.now()), 0 when none is loading */
+let leftAt = 0;
+
+/** the page is about to load another one by script (a picked entry of the jump box, a list's select) */
+export function markLeaving() {
+  leftAt = Date.now();
+}
+
+/**
+ * Whether a click on this link loads another page in this tab: a plain press, not a new tab, a download or a place on
+ * this page.
+ * @param {{href: string, target?: string, hasAttribute(n: string): boolean}} a the link
+ * @param {{button: number, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean, altKey?: boolean}} ev
+ * @param {string} here location.href
+ * @returns {boolean}
+ */
+export function linkLeaves(a, ev, here) {
+  if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || a.hasAttribute("download")) {
+    return false;
+  }
+  if (a.target && a.target.toLowerCase() !== "_self") {
+    return false;
+  }
+  if (!/^https?:/i.test(a.href)) {
+    return false;
+  }
+  return !(a.href.includes("#") && a.href.split("#")[0] === here.split("#")[0]);
+}
+
+/**
+ * Whether a page the owner asked for is still loading: a reload now would cancel it, and their press with it.
+ * @param {number} at when it was asked for (0: never)
+ * @param {number} now
+ * @returns {boolean}
+ */
+export function stillLeaving(at, now) {
+  return at > 0 && now - at >= 0 && now - at < LEAVING_MS;
+}
+
+/** note each link and form that starts to load another page (on window: after every handler that may take it over) */
+function watchLeaving() {
+  window.addEventListener("click", (ev) => {
+    const a = ev.target instanceof Element ? ev.target.closest("a[href]") : null;
+    if (!ev.defaultPrevented && a instanceof HTMLAnchorElement && linkLeaves(a, ev, location.href)) {
+      markLeaving();
+    }
+  });
+  window.addEventListener("submit", (ev) => {
+    const form = ev.target;
+    if (ev.defaultPrevented || !(form instanceof HTMLFormElement)) {
+      return;
+    }
+    const target = ev.submitter?.getAttribute("formtarget") || form.getAttribute("target") || "";
+    if (!target || target.toLowerCase() === "_self") {
+      markLeaving();
+    }
+  });
+  window.addEventListener("pageshow", () => {
+    leftAt = 0; // back on this page from the browser's cache
+  });
 }
 
 /** @type {Element | null} the field the page itself gave the focus, until the owner uses it (pageFocus) */
@@ -227,6 +292,9 @@ export function pageFocus(el, left) {
  * @returns {string}
  */
 export function holdReason(asked = false) {
+  if (stillLeaving(leftAt, Date.now())) {
+    return "leaving";
+  }
   let open = null;
   try {
     open = document.querySelector(asked ? OPEN_ASKED : OPEN);
@@ -398,6 +466,7 @@ function start() {
   }
   const wait = document.getElementById("act-wait");
   const tok = wait?.dataset.t ?? "";
+  watchLeaving();
   const base = wait ? WAIT_EVERY_MS : EVERY_MS;
   const every = Number.parseInt(meta("live-every"), 10);
   let baseline = meta("live-state");
@@ -413,6 +482,7 @@ function start() {
   let reloading = false;
   let gen = "";
   let fails = 0;
+  let answers = true; // the server answered the last poll, whatever it said (false: it can't be reached)
   let fellBack = false;
   let loggedOut = false;
   /** @type {ReturnType<typeof setTimeout>|undefined} */
@@ -452,6 +522,26 @@ function start() {
     return true;
   };
 
+  /**
+   * The pulse can't be read, or the login ended: a page that asked to reload does, as its refresh would have. Only
+   * once nothing of the owner's would be lost and the server answers: reloading while it is away leaves the browser's
+   * own error page. Looked at again until then.
+   */
+  const fallBack = () => {
+    fellBack = true;
+    setTimeout(() => {
+      if (reloading) {
+        return;
+      }
+      if (document.hidden || !answers || holdReason(asked)) {
+        fallBack();
+        return;
+      }
+      reloading = true;
+      again();
+    }, every * 1000);
+  };
+
   const schedule = () => {
     clearTimeout(timer);
     if (!document.hidden && !loggedOut) {
@@ -466,6 +556,7 @@ function start() {
         throw new Error("not a pulse");
       }
       fails = 0;
+      answers = true;
       if (!baseline) {
         baseline = p.state;
       } else if (p.state !== baseline) {
@@ -485,21 +576,19 @@ function start() {
         }
       }
     } catch (e) {
+      answers = serverAnswered(e);
       if (loginEnded(e)) {
         // a 401: asking again won't help until the owner logs in. Said once; the page's own refresh still runs
         loggedOut = true;
         showLoginEnded(spot);
         if (every > 0 && !fellBack) {
-          fellBack = true;
-          setTimeout(again, every * 1000);
+          fallBack();
         }
         return;
       }
       fails += 1;
-      // pulse can't be read: a page that asked to reload does, as its refresh would have (once)
       if (fails >= FAILS_BEFORE_FALLBACK && every > 0 && !fellBack) {
-        fellBack = true;
-        setTimeout(again, every * 1000);
+        fallBack();
       }
     }
     schedule();
