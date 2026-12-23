@@ -59,7 +59,7 @@ class Base(VR.Base):
 class BlankFieldsPutTheDefaultBack(Base):
     """every Rules / Integrations card: a field emptied in the form leaves the config (its default applies)"""
     VALUES = {"url": "http://192.0.2.1:9", "env": "CLEANTREE_VAR", "int": None, "text": "CleanTree",
-              "list": ["CleanTree"], "path_map": {"/cleantree": "/data/cleantree"}, "paths": ["/cleantree"],
+              "list": ["CleanTree"], "names": ["CleanTree"], "path_map": {"/cleantree": "/data/cleantree"}, "paths": ["/cleantree"],
               "rpc_url": "http://192.0.2.1:9/RPC2", "sections": ["CleanTree"]}
 
     def test_every_card_field_can_be_emptied(self):

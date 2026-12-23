@@ -97,7 +97,7 @@ def libraries_profiles_cell(n, m, live):
 
         def box(i, p, copy_of=None):
             nm = p["name"]
-            lbl = (f"<label class=nw><input type=checkbox name='spk~{_e(n)}~{i}' value='{_e(nm)}'"
+            lbl = (f"<label class=nw><input type=checkbox aria-label='{_e(nm)}: {_e(n)}' name='spk~{_e(n)}~{i}' value='{_e(nm)}'"
                    f"{' checked' if nm in cur_sp else ''}> {_e(nm)}"
                    + (f" <span class=mut>({_e(plural(_int(p['scored']), 'format'))} scored)</span>"
                       if p.get("scored") else "") + "</label>")
@@ -138,7 +138,8 @@ def libraries_profiles_cell(n, m, live):
         if not ro and not other:
             # live review (system-17): an empty box on every row was a third of its height: one short link opens it
             # (the field still goes with the form, empty)
-            oth = f"<details class='hmore flat othadd'><summary>+ add a profile name</summary>{oth}</details>"
+            oth = (f"<details class='hmore flat othadd'><summary aria-label='+ add a profile name: {_e(n)}'>+ add a "
+                   f"profile name</summary>{oth}</details>")
         cell = f"<input type=hidden name='spshown~{_e(n)}' value=1>{''.join(parts)}{oth}"
     elif ro:
         cell = (f"<input type=hidden name='sp_{_e(n)}' value='{_e(', '.join(cur_sp))}'>"
@@ -581,7 +582,7 @@ def config_mutation(f, cfg):
             e = cur.get(n) or {}
             got = {"enabled": f.get(f"en_{n}") == "on"}
             if n != "sweep" and f"kind_{n}" in f:
-                got["timing"] = schedule_timing(n, f)
+                got["timing"] = schedule_timing(n, f, e)
             if n == "leaving-soon" and got["enabled"] and e.get("enabled") is not True and ls_needs_server(cfg):
                 raise ScheduleFieldError(ls_needs_server(cfg), n)
             if n == "queue-clean":
@@ -1703,7 +1704,7 @@ def page_write_html(run, kinds=None):
 
 
 # 1.1.2 (decision 13): every undo is one list, Undo (/undo)
-ALL_UNDOS = "<p class='mut allundo'><a href='/undo'>Every undo in one list → Undo</a></p>"
+ALL_UNDOS = "<p class='mut allundo'><a href='/undo'>Every undo in one list → All undos</a></p>"
 
 
 BACKUPS_OPEN = 5                    # backups listed open on Undo an apply; older ones fold under "N older backups"
@@ -3060,7 +3061,7 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
     runs_at = len(out)                    # C2 (1.0.8): the runs and their undo go here, at the top
     runs_listed = {f["journal"] for f in files or ()} if kind in HISTORY_RUN_KINDS else set()
     if kind == "undo":
-        out.append("<p class=allundo><a href='/undo'>Every undo in one list → Undo</a> <span class=mut>(Applies, runs, "
+        out.append("<p class=allundo><a href='/undo'>Every undo in one list → All undos</a> <span class=mut>(Applies, runs, "
                    "the Apps fix buttons, torrent and quarantine changes and config saves, newest first)</span></p>")
         out.append("<p class=mut>Every run this tool can put back: a button where the page has one, else the "
                    "command (a dry run first). An apply is rolled back with Restore… on <a class=nw href='/backups'>Changes → "

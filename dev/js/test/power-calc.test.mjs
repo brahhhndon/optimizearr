@@ -5,6 +5,8 @@ import {
   andList,
   chartKey,
   chartRange,
+  dayNumber,
+  dayOf,
   cutsAfter,
   hashId,
   holdsAll,
@@ -13,11 +15,12 @@ import {
   ladderPick,
   matchPages,
   midValue,
+  nearestAt,
   nearestIndex,
   oneTimer,
   parseVals,
   placeBetween,
-  polyPoints,
+  polyRuns,
   sameLines,
   selectedFlags,
   stepPick,
@@ -162,12 +165,25 @@ test("the point under the pointer", () => {
   assert.equal(nearestIndex(5, 100, 400), 4);
 });
 
-test("chart numbers: only numbers, scaled into the box, the shorter series ending at the right", () => {
+test("a chart's points sit at their dates: a library that stopped early ends early, a missing day is a gap", () => {
+  const d = (/** @type {string} */ s) => dayNumber(s);
+  const [from, to] = [d("2026-12-11"), d("2026-12-21")];
+  // two days, the first and the last of the chart: ten days apart, so no line between them
+  assert.deepEqual(polyRuns([0, 10], [from, to], from, to, 0, 10, 100, 50), ["0.0,50.0 0.0,50.0", "100.0,0.0 100.0,0.0"]);
+  assert.deepEqual(polyRuns([5, 5], [d("2026-12-15"), d("2026-12-16")], from, to, 0, 10, 100, 50), [
+    "40.0,25.0 50.0,25.0",
+  ]);
+  assert.deepEqual(polyRuns([3], [from], from, from, 3, 3, 100, 50), ["50.0,25.0 50.0,25.0"]);
+  assert.equal(d("2027-01-01") - d("2026-12-31"), 1);
+  assert.equal(dayOf(to), "2026-12-21");
+  assert.ok(Number.isNaN(d("21 Dec")));
+  assert.equal(nearestAt([0, 10, 100], 40), 1);
+  assert.equal(nearestAt([], 40), -1);
+});
+
+test("chart numbers: only numbers, in plain words", () => {
   assert.deepEqual(parseVals("1,2.5,x,,3"), [1, 2.5, 3]);
   assert.deepEqual(parseVals(null), []);
-  assert.equal(polyPoints([0, 10], 0, 10, 100, 50, 2), "0.0,50.0 100.0,0.0");
-  assert.equal(polyPoints([5], 0, 10, 100, 50, 3), "100.0,25.0");
-  assert.equal(polyPoints([3, 3], 3, 3, 100, 50, 2), "0.0,25.0 100.0,25.0");
   assert.equal(valueText(1234, "misscored"), "1,234");
   assert.equal(valueText(2.5e12, "free"), "2.50 TB");
   assert.equal(valueText(5e9, "free"), "5.0 GB");

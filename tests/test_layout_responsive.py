@@ -10,7 +10,7 @@ import service as S  # noqa: E402
 import test_title_page as P3  # noqa: E402
 from test_ux_changes_settings import changes_cs, CHOICES  # noqa: E402
 
-CSS = S.css_bytes()[0].decode()
+CSS = S.CSS
 
 
 def media(css, query):

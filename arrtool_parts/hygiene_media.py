@@ -954,10 +954,10 @@ def ms_conf_errors(c):
         if u is not None and not (isinstance(u, str) and u.strip() and len(u) <= 100):
             errs.append(f"{kind}.user is the name of the {MS_LABEL[kind]} user items are read as (default: the "
                         "first administrator)")
-        for k in ("min_age_hours", "timeout"):
+        for k, zero, need in (("min_age_hours", True, "0 or more"), ("timeout", False, "above 0")):
             v = b.get(k)
-            if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0):
-                errs.append(f"{kind}.{k} must be a number above 0")
+            if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 or not (v or zero)):
+                errs.append(f"{kind}.{k} must be a number {need}")   # 0 hours: a file is checked as soon as it is added
     return errs
 
 

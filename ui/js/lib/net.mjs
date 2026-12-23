@@ -69,6 +69,16 @@ export function loginEnded(e) {
   return e instanceof HttpError && e.status === 401;
 }
 
+/**
+ * Whether an error from getJSON came from the server itself: not when there was no answer (fetch's own error), nor a
+ * proxy's 502, 503 or 504 for a server that is away.
+ * @param {unknown} e
+ * @returns {boolean}
+ */
+export function serverAnswered(e) {
+  return e instanceof HttpError ? ![502, 503, 504].includes(e.status) : !(e instanceof TypeError);
+}
+
 const URL_BASE_RX = /^(?:\/[A-Za-z0-9._~-]{1,64}){0,4}$/;
 const READ_RX = /^\/(?:api|ui\/api)\/[A-Za-z0-9._~/-]{1,200}$/;
 

@@ -144,6 +144,17 @@ class LongTablesFold(unittest.TestCase):
         self.assertIn("<div class=path>/<wbr>movies/<wbr>T0 (2001)/<wbr>T0.<wbr>mkv</div>", h)
         self.assertNotIn("class=foldt", self.past_grace(10))
 
+    def test_a_folded_table_keeps_its_column_widths(self):
+        cols = "<colgroup class=mmcols><col class=mm-file><col class=mm-grp></colgroup>"
+        rows = "<tr><td>a</td><td>b</td></tr>"
+        t = f"<table>{cols}<tr><th>file</th><th>group</th></tr>{rows * 200}</table>"
+        h = S.auto_fold(f"<div>{t}</div>")
+        self.assertIn(f"class=moret><table>{cols}<tbody><tr><th>file</th>", h)
+        self.assertEqual(h.count("<colgroup"), 1)
+        self.assertEqual(h.count("<td>a</td>"), 200)
+        short = S.fold_rows("k", cols + "<tr><th>file</th></tr>", [rows])
+        self.assertTrue(short.startswith("<table>" + cols + "<tr><th>"), short)
+
     @staticmethod
     def date_rows(n):
         return [{"title": f"T{i}", "instance": "radarr", "section": "Movies", "upgraded": 1, "old": 1, "new": 1,

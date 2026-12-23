@@ -170,6 +170,18 @@ class Marks(unittest.TestCase):
         self.assertNotIn("data-series", S.spark_svg([1, 2], "x", key="Bad Key"))
         self.assertEqual(S.spark_svg([1], "x", key="free"), "<span class=mut>-</span>")
 
+    def test_spark_has_one_point_a_day_at_its_date(self):
+        # three audits on the 1st (the last one counts), none on the 3rd to the 10th
+        s = S.spark_svg([9, 8, 7, 5, 4, 3], "x", w=102, days=["2026-12-01"] * 3 + ["2026-12-02", "2026-12-11",
+                                                                              "2026-12-13"], key="misscored")
+        self.assertIn("data-vals='7,5,4,3'", s)
+        self.assertIn("data-days='2026-12-01,2026-12-02,2026-12-11,2026-12-13'", s)
+        lines = re.findall(r"<polyline [^>]*points='([^']*)'", s)
+        self.assertEqual([[float(p.split(",")[0]) for p in ln.split()] for ln in lines],
+                         [[1.0, 9.3], [84.3], [101.0]])              # by date, and no line over the days without one
+        self.assertIn("<title>x: 7 → 3</title>", s)
+        self.assertEqual(S.spark_svg([1, 2], "x", days=["2026-12-01"] * 2), "<span class=mut>-</span>")
+
     def test_trends_page(self):
         libs = {"radarr": {"x265": [50, 51], "misscored": [4, 3], "cutoff_unmet": [9, 8], "free": [5e12, 4.9e12],
                            "codec": {"x265": 5, "x264": 5}, "burn": None, "files": 10, "x265_now": 51,

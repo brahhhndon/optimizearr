@@ -45,7 +45,7 @@ class Sidebar(unittest.TestCase):
 
     def test_hubs_and_their_tabs(self):
         tabs = {hub: [u for u, _ in t] for hub, _, t in S.HUB_TABS}
-        self.assertEqual(tabs["/changes"], ["/changes", "/backups"])
+        self.assertEqual(tabs["/changes"], ["/changes", "/backups", "/undo"])
         self.assertEqual(tabs["/upgrades"], ["/upgrades", "/search"])
         self.assertEqual(tabs["/mismatches"], ["/mismatches", "/naming"])
         self.assertEqual(tabs["/trends"], ["/trends", "/report/weekly"])
@@ -57,6 +57,7 @@ class Sidebar(unittest.TestCase):
         # an off-sidebar page marks its parent
         self.assertIn("<a href='/fix' aria-current=page>", S.nav_html("/fix/review"))
         self.assertIn("<a href='/changes' aria-current=page>", S.nav_html("/backups"))
+        self.assertIn("<a href='/changes' aria-current=page>", S.nav_html("/undo"))
         self.assertIn("<a href='/upgrades' aria-current=page>", S.nav_html("/search"))
 
     def test_settings_tabs(self):

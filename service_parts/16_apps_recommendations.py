@@ -716,8 +716,7 @@ def ls_libraries_html(v):
         def num(key, val, n=n):
             # a value the config file set outside the page's whole 1-3650 days (30.5, 4000) is shown and sent back as
             # it is, so the browser doesn't refuse the form for it (the save keeps an unchanged value)
-            odd = val is not None and not (isinstance(val, int) and LS_PAGE_DAYS[0] <= val <= LS_PAGE_DAYS[1])
-            lim = " step=any" if odd else f" min={LS_PAGE_DAYS[0]} max={LS_PAGE_DAYS[1]}"
+            lim = number_limits(*LS_PAGE_DAYS, val)
             return (f"<input type=number name='{key}~{_e(n)}'{lim} "
                     f"value='{_e('' if val is None else val)}' aria-label='{_e(n)}: {LS_PAGE_DAY_WORDS[key]}'>")
         # K9: one line in the Library column; the rules' names and config keys only inside the fold
@@ -1105,7 +1104,7 @@ def _integration_list_card(name, cur, keys, arr_libs, checks, switches=None, fol
                               + help_line(f"One folder a line, e.g. /downloads = /mnt/user/downloads. Blank: {title} "
                                           "sees the same paths as this machine.") + "</label>")
             else:
-                extra = (f" type=number min={lim[0]} max={lim[1]}" + default_placeholder(dv)) if kind == "int" else ""
+                extra = (" type=number" + number_limits(*lim, val) + default_placeholder(dv)) if kind == "int" else ""
                 fields.append(f"<label>{_e(label)} <input name='{_e(key)}' value='{_e('' if val is None else val)}' "
                               f"size={40 if kind == 'url' else 8}{extra}>"
                               + help_line(integration_field_help(name, key, kind, dv)) + "</label>")

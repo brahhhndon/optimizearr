@@ -8,6 +8,8 @@ import {
   EVERY_MS,
   FREE_RELOADS,
   fieldChanged,
+  LEAVING_MS,
+  linkLeaves,
   MAX_BACKOFF_MS,
   MIN_AGE_MS,
   nextDelay,
@@ -227,4 +229,219 @@ test("item 43: a field the owner changed holds the reload; the address may carry
   assert.equal(fieldChanged({ name: "f", type: "file", files: { length: 1 } }), true);
   assert.equal(fieldChanged({ name: "f", type: "file", files: { length: 0 } }), false);
   assert.equal(fieldChanged({ name: "t", type: "textarea", value: "x", defaultValue: "" }), true);
+});
+
+test("a link that opens another page here holds the reload; a new tab, a download and a place on this page don't", () => {
+  const here = "http://x.test/upgrades?q=a#top";
+  const link = (/** @type {string} */ href, target = "", dl = false) => ({
+    href,
+    target,
+    hasAttribute: (/** @type {string} */ n) => n === "download" && dl,
+  });
+  const press = { button: 0 };
+  assert.equal(linkLeaves(link("http://x.test/fix"), press, here), true);
+  assert.equal(linkLeaves(link("http://x.test/upgrades?q=b"), press, here), true);
+  assert.equal(linkLeaves(link("http://x.test/upgrades?q=a#titles"), press, here), false);
+  assert.equal(linkLeaves(link("http://x.test/fix", "_blank"), press, here), false);
+  assert.equal(linkLeaves(link("http://x.test/a.csv", "", true), press, here), false);
+  assert.equal(linkLeaves(link("mailto:a@x.test"), press, here), false);
+  assert.equal(linkLeaves(link("http://x.test/fix"), { button: 0, metaKey: true }, here), false);
+  assert.equal(linkLeaves(link("http://x.test/fix"), { button: 1 }, here), false);
+});
+
+/**
+ * live-pulse.mjs on a made-up page: its polls answered by `answer`, its reloads counted. mock.timers runs the clock.
+ * @param {{answer: () => unknown, every?: number}} o answer: a pulse, a status number, or an Error (no answer)
+ */
+async function livePage(o) {
+  /** @type {Record<string, ((e: any) => void)[]>} */
+  const on = {};
+  const listen = (/** @type {string} */ t, /** @type {(e: any) => void} */ fn) => {
+    on[t] = [...(on[t] ?? []), fn];
+  };
+  class El {}
+  class A extends El {
+    href = "http://x.test/slow";
+    target = "";
+    hasAttribute() {
+      return false;
+    }
+    closest() {
+      return this;
+    }
+  }
+  class Form extends El {
+    getAttribute() {
+      return null;
+    }
+  }
+  const metas = /** @type {Record<string, string>} */ ({
+    "live-state": "s",
+    "live-reload": "1",
+    "live-every": String(o.every ?? 0),
+  });
+  const page = { reloads: 0, open: "", field: { name: "q", type: "text", value: "", defaultValue: "" } };
+  /** @type {Record<string, unknown>} */
+  const fakes = {
+    Element: El,
+    HTMLAnchorElement: A,
+    HTMLFormElement: Form,
+    window: { addEventListener: listen, scrollY: 0, scrollTo() {} },
+    history: { state: null, replaceState() {}, scrollRestoration: "auto" },
+    location: { href: "http://x.test/", pathname: "/", search: "", reload: () => (page.reloads += 1) },
+    fetch: async () => {
+      const a = o.answer();
+      if (a instanceof Error) {
+        throw a;
+      }
+      return typeof a === "number" ? { ok: false, status: a } : { ok: true, status: 200, json: async () => a };
+    },
+    document: {
+      hidden: false,
+      readyState: "complete",
+      body: {},
+      activeElement: null,
+      forms: [{ elements: [page.field] }],
+      addEventListener: listen,
+      getElementById: () => null,
+      getSelection: () => "",
+      createElement: () => ({ setAttribute() {}, append() {}, replaceChildren() {}, childNodes: [] }),
+      querySelectorAll: () => [],
+      querySelector(/** @type {string} */ q) {
+        const m = /^meta\[name="([a-z-]+)"\]$/.exec(q);
+        if (m) {
+          return m[1] in metas ? { getAttribute: () => metas[m[1]] } : null;
+        }
+        return q.startsWith("nav[") || (page.open && q.includes(page.open)) ? {} : null;
+      },
+    },
+  };
+  const g = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (globalThis));
+  const was = Object.fromEntries(Object.keys(fakes).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  for (const [k, v] of Object.entries(fakes)) {
+    Object.defineProperty(g, k, { value: v, configurable: true, writable: true });
+  }
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  await import(`../../../ui/js/lib/live-pulse.mjs?page=${++pages}`);
+  return {
+    page,
+    fire: (/** @type {string} */ t, /** @type {object} */ e) => {
+      for (const fn of on[t] ?? []) {
+        fn(e);
+      }
+    },
+    link: new A(),
+    form: new Form(),
+    /** let `s` seconds pass, a second at a time, the polls answered in between */
+    async pass(/** @type {number} */ s) {
+      for (let i = 0; i < s; i++) {
+        mock.timers.tick(1000);
+        for (let k = 0; k < 20; k++) {
+          await Promise.resolve();
+        }
+      }
+    },
+    done() {
+      mock.timers.reset();
+      for (const [k, d] of Object.entries(was)) {
+        if (d) {
+          Object.defineProperty(globalThis, k, d);
+        } else {
+          delete g[k];
+        }
+      }
+    },
+  };
+}
+let pages = 0;
+const NO_ANSWER = new TypeError("fetch failed");
+
+test("BUG-JS-1: a page that is loading is never cancelled by a reload, for a minute at most", async () => {
+  for (const how of ["link", "form"]) {
+    let state = "s";
+    const p = await livePage({ answer: () => ({ ...PULSE, state }) });
+    try {
+      await p.pass(6);
+      if (how === "link") {
+        p.fire("click", { button: 0, target: p.link, defaultPrevented: false });
+      } else {
+        p.fire("submit", { target: p.form, submitter: null, defaultPrevented: false });
+      }
+      state = "moved";
+      await p.pass(LEAVING_MS / 1000 - 5);
+      assert.equal(p.page.reloads, 0, how);
+      await p.pass(15);
+      assert.equal(p.page.reloads, 1, how);
+    } finally {
+      p.done();
+    }
+  }
+});
+
+test("BUG-JS-1: a press another handler took over, or Back to this page, holds nothing", async () => {
+  let state = "s";
+  const p = await livePage({ answer: () => ({ ...PULSE, state }) });
+  try {
+    await p.pass(6);
+    p.fire("click", { button: 0, target: p.link, defaultPrevented: true });
+    p.fire("submit", { target: p.form, submitter: null, defaultPrevented: false });
+    p.fire("pageshow", { persisted: true });
+    state = "moved";
+    await p.pass(8);
+    assert.equal(p.page.reloads, 1);
+  } finally {
+    p.done();
+  }
+});
+
+test("BUG-JS-6: a row picked up by its grip holds the reload until it is dropped", async () => {
+  for (const grip of [".lgrip[aria-pressed=true]", ".grip[aria-pressed=true]"]) {
+    let state = "s";
+    const p = await livePage({ answer: () => ({ ...PULSE, state }) });
+    try {
+      p.page.open = `, ${grip}`;
+      await p.pass(6);
+      state = "moved";
+      await p.pass(20);
+      assert.equal(p.page.reloads, 0, grip);
+      p.page.open = "";
+      await p.pass(6);
+      assert.equal(p.page.reloads, 1, grip);
+    } finally {
+      p.done();
+    }
+  }
+});
+
+test("BUG-JS-3: with the server away the page waits; it reloads once the server answers", async () => {
+  for (const away of [NO_ANSWER, 502]) {
+    /** @type {unknown} */
+    let answer = away;
+    const p = await livePage({ answer: () => answer, every: 10 });
+    try {
+      await p.pass(300);
+      assert.equal(p.page.reloads, 0);
+      answer = PULSE;
+      await p.pass(80);
+      assert.equal(p.page.reloads, 1);
+    } finally {
+      p.done();
+    }
+  }
+});
+
+test("BUG-JS-3: typed text outlives the fallback's reload, whether pulse fails or the login ended", async () => {
+  for (const bad of [500, 401]) {
+    const p = await livePage({ answer: () => bad, every: 10 });
+    try {
+      p.page.field.value = "7";
+      await p.pass(200);
+      assert.equal(p.page.reloads, 0, String(bad));
+      p.page.field.value = "";
+      await p.pass(80);
+      assert.equal(p.page.reloads, 1, String(bad));
+    } finally {
+      p.done();
+    }
+  }
 });

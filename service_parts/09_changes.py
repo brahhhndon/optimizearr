@@ -4418,7 +4418,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
                             f"<td class=act>{act}</td></tr>"))
             # one set of column widths for every cause's table (they line up in a library's card); the tick-box
             # column in every table of the card when any row in it has a tick box (filled in after the loop)
-            tables.append((len(out), trs, href))
+            tables.append((len(out), trs, href, k > min(len(rows), cap)))
             out.append("")
             if k > min(len(rows), cap):
                 out.append((f"<p class=mut>The first {min(len(rows), cap):,} of {k:,}: " if cap else
@@ -4439,14 +4439,16 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
         # M19: a section with one title to rename has its own Rename… on the row: no tick boxes, no Rename
         # selected… bar (a bulk bar for one row only repeats the row's button)
         anyt = last_tick is not None and len(seen) >= 2
-        for at_, trs_, href_ in tables:
+        for at_, trs_, href_, part_ in tables:
             if not trs_:
                 continue                # a cause past the first MM_SHOWN rows: its line says Show all
-            out[at_] = (f"<table>{MM_COLS if anyt else MM_COLS_NOSEL}<tr>"
+            # data-part: rows are missing here, so a heading's sort is the server's (quick-table.mjs)
+            out[at_] = (f"{'<div data-part>' if part_ else ''}<table>{MM_COLS if anyt else MM_COLS_NOSEL}<tr>"
                         + ("<th class=sel><span class=sr>Select</span></th>" if anyt else "") +
                         "".join(sort_th(h, h, srt, d, href_) for h in ("file", "group")) +
                         "<th>scores as now → should</th><th class=act><span class=sr>Actions</span></th></tr>"
-                        + "".join(a + (b if anyt else "") + c_ for a, b, c_ in trs_) + "</table>")
+                        + "".join(a + (b if anyt else "") + c_ for a, b, c_ in trs_) + "</table>"
+                        + ("</div>" if part_ else ""))
         if seen and anyt:
             # bulk-bar-placement: right under the last rows with tick boxes, before any cause fold without them
             out[last_tick] = bulk_rename_form(sel_url, sa, fid, n, len(seen))

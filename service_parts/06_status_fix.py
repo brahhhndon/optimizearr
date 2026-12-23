@@ -995,8 +995,9 @@ def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, onl
         # what waits on Changes is said once, in the flash the press comes back with
     words = VARIANT_WORDS if short else VARIANT_BUTTON
     return "<div class=ovb>" + " ".join(post_form("/changes/overlay", dict(fields, variant=v),
-                                                   f"Stage: {words.get(v, variant_words(v))}",
-                                                   "small") for v in ov[instance]) + "</div>"
+                                                   f"Stage: {words.get(v, variant_words(v))}", "small",
+                                                   aria=f"Stage: {words.get(v, variant_words(v))}: {title}"
+                                                   if title else None) for v in ov[instance]) + "</div>"
 
 
 # a per-title exception as people read it (its value stays the overlay's variant name)

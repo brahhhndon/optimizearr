@@ -132,6 +132,10 @@ class TasksPage(unittest.TestCase):
                             "unavailable</td></tr>")
         self.assertEqual(S.sweep_why_row({"shown": "running"}, ""), "")
 
+    def test_the_config_check_link_works_from_a_filtered_list(self):
+        # a filter may leave the Config check's row out, so the link names the page with every job
+        self.assertIn("href='/system/tasks#job-verify'", S.sweep_why_row({"shown": "held"}, "why", True))
+
     def test_empty_queue_is_one_line(self):
         h = S.run_queue_html([], None)
         self.assertIn("class='runqueue rqe' id=run-queue><h2>Running and queued</h2>", h)

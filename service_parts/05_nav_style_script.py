@@ -24,7 +24,8 @@ NAV_MORE = (("Library", (("/wanted", "Wanted"), ("/upgrades", "Upgrades"), ("/mi
 NAV_END = (("/settings", "Settings"),)
 # the hubs: (sidebar path, its name, its tabs). A tab that isn't in the sidebar marks its hub's link there. A hub's own
 # page's tab has the hub's name (1.1.2: one name in the sidebar, the tab, the heading and the browser tab)
-HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), ("/backups", "Undo an apply"))),
+HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), ("/backups", "Undo an apply"),
+                                                  ("/undo", "All undos"))),
             ("/upgrades", "Upgrades", (("/upgrades", "Upgrades"), ("/search", "Upgrade search"))),
             ("/mismatches", "Mis-scored files", (("/mismatches", "Mis-scored files"), ("/naming", "Naming fix"))),
             ("/trends", "Trends", (("/trends", "Trends"), ("/report/weekly", "Weekly report"))),
@@ -43,7 +44,7 @@ HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), 
                                                  ("/system/about", "About and support"))),
             ("/queue", "Queue", (("/queue", "Queue"), ("/queue/strikes", "Strikes"))))
 # each hub page's title (as page() gets it; "Log: x" goes by "Log") -> its path, for the tabs
-HUB_TITLE_PATH = {"Changes": "/changes", "Undo an apply": "/backups", "Upgrades": "/upgrades", "Search": "/search",
+HUB_TITLE_PATH = {"Changes": "/changes", "Undo an apply": "/backups", "Undo": "/undo", "Upgrades": "/upgrades", "Search": "/search",
                   "Why not": "/search", "Mismatches": "/mismatches", "Naming fix": "/naming", "Profiles": "/profiles",
                   "Templates": "/templates", "Lidarr": "/profiles/lidarr", "Rank ladder": "/tiers",
                   "Preferences": "/preferences", "Titles by style": "/styles",
@@ -795,7 +796,7 @@ def nav_html(current=None, fix_count=None, badges=None):
                        for k, t in SETTINGS_TABS)
         return (f"<details class='grp g{len(NAV_MORE)}{' cur' if on else ''}'{op}><summary class='gp gi-"
                 f"{NAV_GROUP_ICON['Settings']}'>Settings</summary><div class=sub>{subs}</div></details>")
-    return ("<nav aria-label=Main><a class=brand href='/'><img class=brand src='/favicon.svg' alt='' width=28 "
+    return ("<nav aria-label=Main><a class=brand href='/' aria-label='Optimizearr: Status'><img class=brand src='/favicon.svg' alt='' width=28 "
             "height=28><span class=bname>Optimize<em>arr</em></span></a>" + menu_fix_count(fix_count, badges) +
             nav_bar_html(current, fix_count, badges) +
             "<input type=checkbox id=navt class=mtog aria-label='More: show the whole menu'>"
@@ -1102,6 +1103,7 @@ def nav_fill(body, current, fix_count=None, badges=None, running=None):
 
 _TABLE_RX = re.compile(r"<table>(.*?)</table>", re.S)
 _TR_RX = re.compile(r"<tr([^>]*)>(.*?)</tr>", re.S)
+_COLGROUP_RX = re.compile(r"\s*<colgroup\b.*?</colgroup>", re.S)
 
 
 # a phone card's cell stacks its label over its value when the value is long or holds a field: a text field, a list
@@ -1710,8 +1712,8 @@ def filter_upgrades(rep, q):
 UPGRADE_WITHIN = {"24h": 1, "7d": 7}
 UPGRADE_SHOWS = {"down": "Replaced with worse", "grew": "File grew"}
 UPGRADE_SORTS = {"date": lambda r: r["date"], "title": lambda r: r["title"].lower(),
-                 "score": lambda r: (r["score_delta"] is None, r["score_delta"] or 0),
-                 "size": lambda r: (r["size_delta_gb"] is None, r["size_delta_gb"] or 0)}
+                 "score": lambda r: r["score_delta"] or 0, "size": lambda r: r["size_delta_gb"] or 0}
+UPGRADE_SORT_BLANK = {"score": "score_delta", "size": "size_delta_gb"}     # a row without it is last either way
 UPGRADE_EXPORT_COLS = (("library", "instance"), ("title", "title"), ("imported_local", "date_local"),
                        ("change", "change_words"), ("release", "release"), ("codec", "codec"),
                        ("old_codec", "old_codec"), ("rank", "rank"), ("old_rank", "old_rank"), ("score", "score"),
@@ -1764,6 +1766,8 @@ def upgrade_title_rows(rep, q, now=None):
     rows = [r for r in rows if (not q.get("lib") or r["instance"] == q["lib"]) and
             _match(q.get("q"), r["title"], r["release"])]
     rows.sort(key=UPGRADE_SORTS[sort], reverse=dd == "desc")
+    if sort in UPGRADE_SORT_BLANK:
+        rows.sort(key=lambda r: r[UPGRADE_SORT_BLANK[sort]] is None)
     return rows, within, show, sort, dd
 
 
@@ -1831,7 +1835,7 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
         back = row_back(base, rid)
         scd, sd = r.get("score_delta"), r.get("size_delta_gb")
         down = r.get("change") == "down" or (scd is not None and scd < 0)
-        why = (f" · <a href='{_e(explain_href(r['release'], r['instance']))}' aria-label='Explain {_e(str(r['release'])[:200])}'>Explain</a>" if r.get("release") else "")
+        why = (f" · <a href='{_e(explain_href(r['release'], r['instance']))}' class=uexp aria-label='Explain {_e(str(r['release'])[:200])}'>Explain</a>" if r.get("release") else "")
         # a downgrade gets a button that fixes it here, not only under Replaced with worse, or back and forth
         fix = ""
         if down:
@@ -1862,7 +1866,8 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
                "<th>rank</th>" + sort_th("Score change (points)", "score", sort, dd, href, "num") +
                sort_th("Size change", "size", sort, dd, href, "num") + "</tr>")
     # Show all opens every row it holds (no second Show N more)
-    out.append("<div class=utitles>" + fold_rows(("upgrades", "titles"), head_tr, trs,
+    # data-part: rows are missing here, so a heading's sort is the server's (quick-table.mjs)
+    out.append(f"<div class=utitles{' data-part' if len(rows) > cap else ''}>" + fold_rows(("upgrades", "titles"), head_tr, trs,
                                                  n=len(trs) if every else UPGRADE_TITLES_OPEN, slack=0,
                                                  what="imports") + "</div>")
     if not every and len(rows) > cap:
@@ -2195,6 +2200,7 @@ SETTINGS_LANDING_HREF = f"/settings?tab={SETTINGS_LANDING}"
 JUMP_WORDS = {
     "/": "home overview dashboard", "/fix": "problems broken issues", "/queue": "downloads stuck stalled",
     "/changes": "apply plan staged review", "/backups": "undo revert roll back restore apply",
+    "/undo": "undo revert put back every undo run torrent quarantine",
     "/upgrades": "imports grabbed", "/search": "upgrade search sweep pace cap limit searches a day held hand-picked handpicked",
     "/mismatches": "misscored wrong score", "/naming": "rename file names format",
     "/storage": "space hogs disk quarantine integrity copies", "/trends": "disk forecast graph",
@@ -2574,7 +2580,8 @@ def auto_fold(body):
             return m.group(0)
         trs = [mr.group(0) for mr in _TR_RX.finditer(inner)]
         n[0] += 1
-        return fold_rows(f"auto-{n[0]}-{len(trs)}", trs[0], trs[1:], slack=10)
+        cols = _COLGROUP_RX.match(inner)
+        return fold_rows(f"auto-{n[0]}-{len(trs)}", (cols.group(0) if cols else "") + trs[0], trs[1:], slack=10)
     body = _TABLE_RX.sub(one, body)
 
     def sec(m):
@@ -2591,7 +2598,7 @@ def auto_fold(body):
 
 # a page's heading and browser tab when they differ from the title it is filed under (the title keys PAGE_INTRO,
 # PAGE_TOOLS and the hub tabs): each the same words as its sidebar link or tab
-PAGE_H1 = {"Changes": "Changes to apply", "Mismatches": "Mis-scored files", "TRaSH lists": "TRaSH compare",
+PAGE_H1 = {"Changes": "Changes to apply", "Undo": "All undos", "Mismatches": "Mis-scored files", "TRaSH lists": "TRaSH compare",
            "Search": "Upgrade search", "Tasks": "Tasks and logs", "Plex": "Media servers",
            "Jellyfin / Emby": "Media servers", "Rank ladder": "Ranks", "Why not": "Upgrade search"}
 
@@ -2957,12 +2964,22 @@ _CSS_CACHE = {}
 CSS_PATH_RX = re.compile(r"/ui/site\.([0-9a-f]{12})\.css\Z")
 
 
+_CSS_FONT_RX = re.compile(r"(?<![\w-])((?:font-size|font|--fs-[a-z0-9]+):)([^;{}]*)")
+
+
+def css_font_rem(css):
+    """every font size written in px, as rem (13px -> .8125rem): the same at the browser's normal text size, and
+    larger with a larger one. Done as the stylesheet is served, so its files keep plain px"""
+    return _CSS_FONT_RX.sub(lambda m: m.group(1) + re.sub(
+        r"(?<![\w.])(\d*\.?\d+)px", lambda x: f"{float(x.group(1)) / 16:g}rem".lstrip("0") if float(x.group(1)) else "0", m.group(2)), css)
+
+
 def css_bytes():
     """(the stylesheet as bytes, its 12-hex hash): every page links /ui/site.<hash>.css, cached for a year (a new
     version is a new name). Built once: CSS is final when the module has loaded."""
     k = len(CSS)
     if _CSS_CACHE.get("len") != k:
-        data = CSS.encode()
+        data = css_font_rem(CSS).encode()
         _CSS_CACHE.update(len=k, data=data, hash=hashlib.sha256(data).hexdigest()[:12])
     return _CSS_CACHE["data"], _CSS_CACHE["hash"]
 
@@ -3696,11 +3713,14 @@ def fold_rows(key, head, rows, n=FOLD_ROWS, slack=5, what=""):
     browser without :has shows every row. A row may be several <tr> (a show's heading and its episodes): it folds as
     one, and what names what the fold counts ("Show 12 more titles")."""
     rows = [r for r in rows if r]
+    # a head may start with the table's column widths: they go before the first tbody, the only place they count
+    m = _COLGROUP_RX.match(head)
+    cols, top = (m.group(0), head[m.end():]) if m else ("", head)
     if len(rows) <= n + slack:
         return "<table>" + head + "".join(rows) + "</table>"
     fid = "mo-" + hashlib.sha1(str(key).encode("utf-8", "replace")).hexdigest()[:10]
     return (f"<div class=foldt><input type=checkbox id={fid} class=moret>"
-            f"<table><tbody>{head}{''.join(rows[:n])}</tbody><tbody class=more>{''.join(rows[n:])}</tbody></table>"
+            f"<table>{cols}<tbody>{top}{''.join(rows[:n])}</tbody><tbody class=more>{''.join(rows[n:])}</tbody></table>"
             f"<label for={fid} class=morel><span class=mo>Show {len(rows) - n:,} more{(' ' + _e(what)) if what else ''}</span>"
             "<span class=le>Show fewer</span></label></div>")
 

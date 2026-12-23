@@ -15954,6 +15954,9 @@ class Service:
                     "only, remove the title from the other in Radarr/Sonarr, without its files.", acts=[])
                 continue
             acts = []
+            own = [c for c in cps if c.get("only")]             # a series' copy with episodes no other copy has
+            shared = any(c.get("shared") for c in cps)          # some files are one file that two libraries list
+            only = "; ".join(f"only {c.get('instance')} has {str(c['only'])[:200]}" for c in own)
             for c in cps:
                 ci = str(c.get("instance") or "")
                 if not self._act_ok(ci) or _int(c.get("item")) <= 0 or c.get("shared"):
@@ -15966,8 +15969,16 @@ class Service:
                 else:
                     acts.append(dict(base, do="unmonitor", label=f"Unmonitor in {ci}…"))
             add("storage", None, f"dup:{d.get('app')}:{d.get('id')}", _title(d),
-                "in " + ", ".join(f"{c.get('instance')} ({gb_words(c.get('gb'))})" for c in cps),
-                ("Keep one copy: Delete the other copy here (asks first), or in its app (the title → Delete, with its "
+                "in " + ", ".join(f"{c.get('instance')} ({gb_words(c.get('gb'))})" for c in cps)
+                + (f"; {only}" if only else ""),
+                ("Don't delete a whole copy: some of these files are one file that two libraries list, so deleting it in "
+                 "one deletes the other's too." if shared else
+                 "Don't delete a whole copy: each episode both libraries have can go from one of them, in Sonarr (the "
+                 "season → the file → Delete). The seasons named here are in one library only." if only and
+                 len(own) == len(cps) else
+                 f"Keep {' and '.join(str(c.get('instance')) for c in own)}: it has episodes the other doesn't. "
+                 "Delete the other in its app (the title → Delete, with its files)." if only else
+                 "Keep one copy: Delete the other copy here (asks first), or in its app (the title → Delete, with its "
                  "files). Deleting it here also unmonitors it in its app." if any(a["do"] == "delete-file" for a in acts)
                  else "Keep one copy: delete the other in its app (the title → Delete, with its files). Unmonitor here "
                  "only stops it being upgraded." if acts else
@@ -17899,7 +17910,7 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
         elif not tier and scd:
             tier = f"<div class=mut>{recent_no_rank_link(_e(str(r.get('tier') or '(no rank)').replace('(no tier)', '(no rank)')))}, same rank</div>"
         down = r.get("change") == "down" or (scd is not None and scd < 0)
-        why = (f" · <a href='{_e(explain_href(r['release'], r['instance']))}' aria-label='Explain {_e(str(r['release'])[:200])}'>Explain</a>"
+        why = (f" · <a href='{_e(explain_href(r['release'], r['instance']))}' class=uexp aria-label='Explain {_e(str(r['release'])[:200])}'>Explain</a>"
                if down and r.get("release") else "")
         out.append(f"<tr><td>{title_link(r['title'], r['instance'], r.get('item'), libs)}"
                    f"<div class=mut><span class=nw>{_e(r['instance'])}</span>{why}</div></td>"

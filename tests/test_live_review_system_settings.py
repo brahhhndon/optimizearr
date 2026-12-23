@@ -121,7 +121,7 @@ class Libraries(unittest.TestCase):
         self.assertNotIn("<ul class=help><li>Save…", card.split("<details class=hmore>")[0])
         self.assertNotIn("<b>Found</b>", card)
         self.assertEqual(card.count("Language guards</a></b>:"), 1)      # once, in the fold
-        self.assertIn("<details class='hmore flat othadd'><summary>+ add a profile name</summary>", h)
+        self.assertIn("<details class='hmore flat othadd'><summary aria-label=", h)
 
     def test_type_selects_share_one_width_and_4k_rows_gray_managed(self):
         """system-18: the Type select's width followed its longest option, so the arrows didn't line up"""

@@ -688,7 +688,7 @@ class FourKRow(unittest.TestCase):
     def test_wizard_step3_and_settings_offer_no_managed_for_4k(self):
         cfg = W.local()
         html = S._wiz_taste(S.wizard_draft_from_config(cfg), W.ctx(cfg))
-        self.assertIn("<input type=radio name='mode~radarr-4k' value=tiered disabled> Managed", html)
+        self.assertIn("name='mode~radarr-4k' value=tiered disabled> Managed", html)
         self.assertIn(S._e(S.WIZ_4K_GRAY), html)                                 # Round 26 J9: beside the grayed box
         with self.assertRaisesRegex(ValueError, "1080p ladder would block HDR"):
             S.wizard_update(3, {"files": "small", "originals": "no", "mode~radarr-4k": "tiered"},

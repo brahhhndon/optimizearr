@@ -238,6 +238,21 @@ class SideAudits(Hub):
 
 
 class StorageWatch(Hub):
+    def test_a_series_copy_with_its_own_seasons_is_not_said_to_be_spare(self):
+        svc = self.service(jobs={})
+
+        def row(*only):
+            wj(self.state, "storage-audit.json", {"duplicates": [
+                {"app": "sonarr", "id": 7, "title": "Quarry Lane", "year": 2015, "copies": [
+                    dict({"instance": n, "gb": 9.0, "item": 1}, **({"only": o} if o else {}))
+                    for n, o in zip(("sonarr", "sonarr-b"), only)]}]})
+            return next(i for i in svc.fix_items() if i["area"] == "storage")
+        i = row("season 1 (8 files)", "season 4 (2 files)")
+        self.assertIn("only sonarr-b has season 4 (2 files)", i["detail"])
+        self.assertIn("Don't delete a whole copy", i["fix"])
+        self.assertIn("Keep sonarr-b:", row(None, "season 4 (2 files)")["fix"])
+        self.assertIn("Keep one copy", row(None, None)["fix"])
+
     def test_storage_and_watch_rows(self):
         svc = self.service(jobs={})
         wj(self.state, "storage-audit.json", {"duplicates": [

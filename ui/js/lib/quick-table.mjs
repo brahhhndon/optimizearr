@@ -174,6 +174,21 @@ export function searchWithQ(search, q) {
   return s ? `?${s}` : "";
 }
 
+/**
+ * The line under the filter box: how many rows match, and when only the server can show the rest. The page holds the
+ * rows its first words chose (first), so an emptied box still shows only those.
+ * @param {string} q the box now
+ * @param {string} first the box as the page came
+ * @param {number} shown
+ * @param {number} all
+ */
+export function filterNote(q, first, shown, all) {
+  if (q === first) {
+    return "";
+  }
+  return q ? `Showing ${shown} of ${all} rows. Press Enter to ask the server.` : "Press Enter to see the whole list.";
+}
+
 // ------------------------------------------------------------------------------------------------ the page
 
 /** @param {HTMLTableRowElement} tr */
@@ -226,7 +241,8 @@ function cellKey(cell) {
  * @param {HTMLAnchorElement} link
  */
 function sortBy(table, th, link) {
-  const rows = table.closest(".virton") ? null : simpleRows(table); // a long list power-virt.mjs draws: the server sorts
+  // the server sorts a long list power-virt.mjs draws, and a table that holds only part of its list (data-part)
+  const rows = table.closest(".virton, [data-part]") ? null : simpleRows(table);
   if (!rows) {
     return false;
   }
@@ -299,7 +315,7 @@ function initFilter(form) {
   if (!(box instanceof HTMLInputElement)) {
     return;
   }
-  const first = box.value.trim();
+  const first = box.value.trim(); // the words the server chose these rows by
   const status = document.createElement("p");
   status.className = "mut qk-count";
   status.setAttribute("role", "status");
@@ -356,7 +372,7 @@ function initFilter(form) {
       }
       unfolded.clear();
     }
-    status.textContent = terms.length ? `Showing ${shown} of ${all} rows. Press Enter to ask the server.` : "";
+    status.textContent = filterNote(q, first, shown, all);
     document.dispatchEvent(new Event(TICKS_CHANGED)); // a bulk bar says which of its ticks the filter hides
     try {
       history.replaceState(history.state, "", location.pathname + searchWithQ(location.search, q) + location.hash);

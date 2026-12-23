@@ -6,6 +6,7 @@ notification target, Report only) are skipped: they have their own confirm page 
 import copy
 import json
 import os
+import re
 import sys
 import unittest
 import urllib.parse
@@ -20,7 +21,8 @@ import test_settings_config as SCF  # noqa: E402
 
 TABS = ("libraries", "general", "integrations", "rules", "schedule", "notifications")
 # forms that are an action, not a card of fields: they add, remove or flip something by being pressed
-SKIP_SECTIONS = ("writer_switch", "instance_remove", "instance_add", "report_only", "notify_add", "notify_remove")
+SKIP_SECTIONS = ("writer_switch", "instance_remove", "instance_add", "integration_remove", "report_only", "notify_add",
+                 "notify_remove")
 
 
 # the one field that writes down what it shows: Notifications fills "Status page address" from the address the page was
@@ -56,6 +58,57 @@ class RoundTrip(SCF.Base):
         return body, p.forms
 
     def test_every_card_saved_untouched_changes_nothing(self):
+        self.all_untouched()
+
+    def test_values_only_the_config_file_can_hold_come_back_as_they_are(self):
+        """the tool accepts them and the form's own range doesn't: an untouched save is not refused, and the browser
+        isn't told to stop it"""
+        cfg = self.file()
+        cfg["queue_clean"] = {"strikes": {"default": 3, "stalled": 5}, "min_hours": 1.5, "max_removals": 900,
+                              "keep_in_client_indexers": ["A, B (Prowlarr)"]}
+        cfg["qbit"] = {"url": "http://qb:8080", "timeout": 0.5}
+        for k in ("jellyfin", "emby"):
+            cfg[k] = {"url": f"http://{k}:8096", "api_key_env": k.upper() + "_API_KEY", "min_age_hours": 0}
+        cfg.setdefault("sweep", {}).update(batch=80, pause=30, max_searches_per_day=0)
+        jobs = cfg.setdefault("service", {}).setdefault("jobs", {})
+        jobs["audit"], jobs["verify"] = {"every_hours": 336}, {"every_hours": 0.1}
+        jobs["hygiene-audit"] = {"every_hours": 1.23456789, "timeout_min": 0.5}
+        with open(self.svc.config_path, "w") as fh:
+            json.dump(cfg, fh)
+        with self.svc.lock:
+            self.svc._maybe_reload(self.svc.clock(), force=True)
+        self.assertIsNone(self.svc.config_error)
+        self.all_untouched()
+        for tab in ("rules", "schedule", "integrations"):
+            for tag in re.findall(r"<input[^>]*type=number[^>]*>", self.forms(tab)[0]):
+                v, lo, hi = (re.search(rx, tag) for rx in (r"value='([\d.]+)'", r"min=([\d.]+)", r"max=([\d.]+)"))
+                if v:
+                    self.assertTrue((not lo or float(v.group(1)) >= float(lo.group(1)))
+                                    and (not hi or float(v.group(1)) <= float(hi.group(1))), tag)
+        rules = self.forms("rules")[0]
+        self.assertNotIn("name='strikes'", rules)
+        self.assertIn("default 3, stalled 5", rules)
+        # one such row no longer stops another job's change
+        code, _, h = self.save(self.schedule_form(**{
+            "kind_audit": "every", "unit_audit": "hours", "every_audit": "336", "kind_verify": "every",
+            "unit_verify": "minutes", "every_verify": "6", "unit_hygiene-audit": "hours",
+            "every_hygiene-audit": "1.23457", "en_drift": None}))
+        self.assertEqual(code, 303)
+        after = self.file()["service"]["jobs"]
+        self.assertEqual((after["audit"], after["verify"], after["drift"]["enabled"]),
+                         ({"every_hours": 336}, {"every_hours": 0.1}, False))
+
+    def test_an_indexer_name_with_a_comma_stays_one_name(self):
+        name = "A, B (Prowlarr)"
+        for typed, ticked in ((name, {}), ("", {"keep_in_client_indexers~0": name})):
+            c = {}
+            S.integration_mutation(dict(ticked, block="queue_clean", keep_in_client_indexers=typed), {})[0](c)
+            self.assertEqual(c["queue_clean"]["keep_in_client_indexers"], [name])
+        c = {}
+        S.integration_mutation({"block": "sub_audit", "languages": "en, nl"}, {})[0](c)   # languages still part there
+        self.assertEqual(c["sub_audit"]["languages"], ["en", "nl"])
+
+    def all_untouched(self):
         checked, changed = 0, []
         for tab in TABS:
             n_forms = len(self.forms(tab)[1])
@@ -75,7 +128,9 @@ class RoundTrip(SCF.Base):
                 extra = added(before, after)
                 if after != before and (extra is None or extra != ALLOWED_ADDED.get(names["section"], set())):
                     changed.append((tab, names["section"], extra))
-                self.assertIn(code, (200, 303), (tab, names["section"]))
+                self.assertIn(code, (200, 303), (tab, names["section"], h))
+                if names["section"] not in ("quarantine_on", "integration_add"):       # those two need a first step
+                    self.assertNotIn("error=", h.get("Location") or "", (tab, names["section"]))
         self.assertGreater(checked, 10)                          # the tabs really did have cards to post
         self.assertEqual(changed, [], "a card saved with no edit changed the config")
 

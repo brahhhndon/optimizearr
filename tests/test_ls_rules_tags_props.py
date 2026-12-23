@@ -193,7 +193,42 @@ class Page(unittest.TestCase):
                                       "rules": {"radarr": {"tag_schedules": {"7d": 7}, "genres_in": ["Drama"]}}})
         self.assertIn("tag_schedules: &lt;7d&gt;", html.replace("<wbr>", ""))
         self.assertIn("Rules per library", html)
-        self.assertIn(S.LS_RULE_WORDS["genres_in"], html)
+        self.assertIn("Only titles with the genre <b>Drama</b> can go in", html)
+
+    # what each rule does, as leaving_soon.py judges it: in (puts a title in), out (keeps one out), only (lets only
+    # these in), and the rest order, limit or tune
+    KINDS = {"in": ("watched_more_than_days", "never_played_added_more_than_days"),
+             "out": ("min_age_days", "exclude_played_within_days", "not_requested_within_days", "keep_requested_by",
+                     "skip_favorites", "genres_not_in", "labels_not_in", "skip_in_playlists", "skip_in_collections",
+                     "keep_tags", "skip_watchlisted", "keep_until_requester_watched", "require_all_users_watched",
+                     "keep_franchise_watched_days", "min_size_gb"),
+             "only": ("rating_below", "rating_above", "genres_in", "labels_in", "resolution_in", "video_codec_in",
+                      "sonarr_status")}
+    VALUES = {"keep_requested_by": ["ann"], "skip_favorites": True, "favorites_users": ["ann", "bo"],
+              "rating_below": 5, "rating_above": 7.5, "rating_source": "imdb", "genres_in": ["Horror"],
+              "genres_not_in": ["Horror", "War"], "labels_in": ["a"], "labels_not_in": ["b"],
+              "resolution_in": ["1080p"], "video_codec_in": ["h264"], "skip_in_playlists": True,
+              "skip_in_collections": True, "keep_tags": ["keep"], "skip_watchlisted": True,
+              "keep_until_requester_watched": True, "require_all_users_watched": "all", "sonarr_status": "ended",
+              "disk_tiers": [[5, 15], [10, 30]], "order_by": "size", "per_season": True, "tag_schedules": {"7d": 7}}
+
+    def test_every_rule_says_what_it_does(self):
+        kind = {k: w for w, ks in self.KINDS.items() for k in ks}
+        for k in S.LS_RULE_SHOWN:
+            line = S.ls_rule_line(k, self.VALUES.get(k, 30))
+            self.assertTrue(k in S.LS_RULE_SENTENCE or k == "tag_schedules", k)
+            self.assertEqual("→ goes in" in line, kind.get(k) == "in" or k == "tag_schedules", line)
+            self.assertEqual("stays out" in line, kind.get(k) == "out", line)
+            self.assertEqual("can go in" in line, kind.get(k) == "only", line)
+
+    def test_a_switch_that_is_off_and_a_value_of_the_wrong_kind(self):
+        for k in ("skip_favorites", "skip_watchlisted", "skip_in_playlists", "keep_until_requester_watched"):
+            self.assertEqual(S.ls_rule_line(k, False), "")
+        self.assertEqual(S.ls_rule_line("sonarr_status", "any"), "")
+        self.assertIn("No rule is set", S.ls_rules_section({"radarr": {"skip_favorites": False}}))
+        for k in S.LS_RULE_SHOWN:
+            for v in ("<i>", ["<i>"], {"<i>": "<i>"}, [["<i>", "<i>"]]):
+                self.assertNotIn("<i>", S.ls_rule_line(k, v))
 
 
 if __name__ == "__main__":

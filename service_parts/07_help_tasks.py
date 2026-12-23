@@ -3152,13 +3152,14 @@ def render_sweep_task(st):
 
 def sweep_why_row(sn, plain, config_link=False, cols=6):
     """Tasks' upgrade search: the reason it waits as one full-width row under its row, starting with the cause (the
-    state's own words, "Waiting on a safety check:", taken off the front); "" when there is nothing to say"""
+    state's own words, "Waiting on a safety check:", taken off the front); "" when there is nothing to say. Its link
+    goes to the page with every job: a filtered one may not list Config check"""
     why = str(plain or "").strip()
     shown = str((sn or {}).get("shown") or "").strip()
     # a one-word state ("held") leads the sentence every place says the same way: only a longer label is cut
     if " " in shown and why.lower().startswith(shown.lower()):
         why = why[len(shown):].lstrip(" :.·-—")       # its first word may be a library's name: kept as it is
-    link = " <a class=nw href='/system/tasks#job-verify'>See Config check</a>" if config_link else ""
+    link = " <a class=nw href='/system/tasks#job-verify'>See Config check →</a>" if config_link else ""
     if not why and not link:
         return ""
     return f"<tr class=swwhy><td colspan={cols} class=mut>{_e(why)}{link}</td></tr>"

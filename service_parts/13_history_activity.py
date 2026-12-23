@@ -53,36 +53,59 @@ def x265_share(line):
 
 def spark_svg(vals, label, w=140, h=26, fmt=None, days=None, key=None):
     """inline SVG, no JS: a polyline in currentColor with a <title> (fmt: how its first and last value read).
-    days: each value's day (YYYY-MM-DD), key: the series' name (misscored, cutoff, free): with them the SVG carries
-    its numbers as data-* for the page script's hover values and the Trends chart (power-trends.mjs)"""
+    days: each value's day (YYYY-MM-DD): the line has one point a day (that day's last value), placed by its date, and
+    a gap where a day has none. key: the series' name (misscored, cutoff, free): with both the SVG carries its numbers
+    as data-* for the page script's hover values and the Trends chart (power-trends.mjs)"""
     dd = list(days) if isinstance(days, (list, tuple)) and len(days) == len(vals) else None
     pairs = [(x, dd[i] if dd else "") for i, x in enumerate(vals)
              if isinstance(x, (int, float)) and not isinstance(x, bool)]
+    at = None                                  # each point's day number, when every value has a day
+    if dd:
+        try:
+            nums = [datetime.date.fromisoformat(str(d_)).toordinal() for _, d_ in pairs]
+        except ValueError:
+            nums = None
+        if nums is not None:
+            by_day = dict(zip(nums, pairs))    # the day's last value
+            at = sorted(by_day)
+            pairs = [by_day[k] for k in at]
     v = [x for x, _ in pairs]
     if len(v) < 2:
         return "<span class=mut>-</span>"
     lo, hi = min(v), max(v)
-    pts = " ".join(f"{i * (w - 2) / (len(v) - 1) + 1:.1f},{h - 2 - ((x - lo) / (hi - lo) if hi > lo else 0.5) * (h - 4):.1f}"
-                   for i, x in enumerate(v))
-    xy = [p.split(",") for p in pts.split()]
+    steps = [k - at[0] for k in at] if at else list(range(len(v)))
+    xy = [(f"{s * (w - 2) / steps[-1] + 1:.1f}", f"{h - 2 - ((x - lo) / (hi - lo) if hi > lo else 0.5) * (h - 4):.1f}")
+          for s, x in zip(steps, v)]
     y0 = xy[0][1]
-    area = f"{xy[0][0]},{h} " + pts + f" {xy[-1][0]},{h}"
+    runs = [[xy[0]]]                           # the days in a row: each run is a line of its own
+    for i in range(1, len(xy)):
+        if steps[i] - steps[i - 1] > 1:
+            runs.append([])
+        runs[-1].append(xy[i])
+    line = area = ""
+    for run in runs:
+        pts = " ".join(f"{x},{y}" for x, y in run)
+        line += (f"<polyline fill=none stroke=currentColor stroke-width=1.5 stroke-linejoin=round stroke-linecap=round "
+                 f"points='{pts}'/>")
+        if len(run) == 1:                      # one day on its own has no line: a dot
+            line += f"<circle cx={run[0][0]} cy={run[0][1]} r=1 fill=currentColor />"
+        else:
+            area += f"<polygon class=area points='{run[0][0]},{h} {pts} {run[-1][0]},{h}' fill='url(#@GID)'/>"
     # 1.0.6 (data viz 2): the area fades down (a gradient of currentColor, no color here), round line ends, no dashed
     # baseline under a flat line (it would sit on it), and the end dot ringed in the card's color
     gid = f"spk{next(_GAUGE_IDS)}"
     data = ""
     if key and re.match(r"^[a-z0-9]{1,20}\Z", str(key)):
-        days_ok = dd and all(re.match(r"^\d{4}-\d\d-\d\d\Z", str(d_)) for _, d_ in pairs)
+        days_ok = at and all(re.match(r"^\d{4}-\d\d-\d\d\Z", str(d_)) for _, d_ in pairs)
         data = (f" data-series={key} data-label='{_e(label)}' data-vals='"
                 + ",".join(f"{x:g}" if isinstance(x, float) else str(x) for x in v) + "'"
                 + (f" data-days='{','.join(d_ for _, d_ in pairs)}'" if days_ok else ""))
     return (f"<svg class=spark width={w} height={h} viewBox='0 0 {w} {h}' role=img{data}><title>{_e(label)}: "
             f"{_e((fmt or num_text)(v[0]))} → {_e((fmt or num_text)(v[-1]))}</title>"
             f"<defs><linearGradient id={gid} x1=0 y1=0 x2=0 y2=1><stop offset=0 class=sg0 /><stop offset=1 class=sg1 />"
-            f"</linearGradient></defs><polygon class=area points='{area}' fill='url(#{gid})'/>"
+            f"</linearGradient></defs>{area.replace('@GID', gid)}"
             + (f"<line class=base x1=1 y1={y0} x2={w - 1} y2={y0} />" if hi > lo else "") +
-            f"<polyline fill=none stroke=currentColor stroke-width=1.5 stroke-linejoin=round stroke-linecap=round "
-            f"points='{pts}'/><circle class=end cx={xy[-1][0]} cy={xy[-1][1]} r=2.2 /></svg>")
+            f"{line}<circle class=end cx={xy[-1][0]} cy={xy[-1][1]} r=2.2 /></svg>")
 
 
 def forecast_days(points, free=None):
@@ -1378,7 +1401,12 @@ LS_RULE_SHOWN = ("watched_more_than_days", "never_played_added_more_than_days", 
                  "keep_until_requester_watched", "require_all_users_watched", "sonarr_status",
                  "keep_franchise_watched_days", "min_size_gb", "disk_tiers", "order_by", "free_target_gb",
                  "free_target_percent", "max_per_run")
-LS_RULE_ADDS = ("watched_more_than_days", "never_played_added_more_than_days", "tag_schedules")
+
+
+# the rules whose value is a number
+LS_RULE_NUMBERS = arrtool.LEAVING_SOON_DAYS + ("keep_latest_episodes", "rating_below", "rating_above",
+                                               "keep_franchise_watched_days", "min_size_gb", "free_target_gb",
+                                               "free_target_percent", "max_per_run")
 
 
 def ls_rule_value(v):
@@ -1416,7 +1444,19 @@ def ls_days_text(t):
     return re.sub(r"\b(\d{1,6}) d\b", lambda m: ls_days_words(int(m.group(1))), str(t or ""))
 
 
-# a Leaving Soon rule as a sentence (its value in words); the rules that put a title in say "goes in"
+LS_ORDER_WORDS = {"activity": "The title played or added longest ago goes in first", "size": "The biggest title goes in first",
+                  "gbh": "The title with the most GB per hour goes in first"}
+
+
+def _ls_any(v, last=" or "):
+    """a rule's list of names in bold: "Horror", "a or b", "a, b or c" (last: the word before the last one)"""
+    names = [f"<b>{_e(str(x)[:60])}</b>" for x in (v if isinstance(v, (list, tuple)) else [v])][:30]
+    return last.join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+# a Leaving Soon rule as a true sentence (its value in words; "" for a switch that is off): the rules that put a title in
+# say "goes in", those that keep one out "stays out", those that let only some titles in "Only … can go in". Every key
+# of LS_RULE_SHOWN has one (a test)
 LS_RULE_SENTENCE = {
     "watched_more_than_days": lambda v: f"Watched over <b>{ls_days_words(v)}</b> ago → goes in",
     "never_played_added_more_than_days": lambda v: f"Never played, added over <b>{ls_days_words(v)}</b> ago → goes in",
@@ -1425,6 +1465,31 @@ LS_RULE_SENTENCE = {
     "not_requested_within_days": lambda v: f"Requested in the last <b>{ls_last_words(v)}</b> → stays out",
     "keep_latest_episodes": lambda v: f"The newest <b>{_int(v)}</b> episodes always stay",
     "max_per_run": lambda v: f"At most <b>{_int(v)}</b> titles a run",
+    "keep_requested_by": lambda v: f"Requested in Seerr by {_ls_any(v)} → stays out",
+    "skip_favorites": lambda v: "A user's favorite → stays out" if v else "",
+    "favorites_users": lambda v: f"Only the favorites of {_ls_any(v)} count",
+    "rating_below": lambda v: f"Only titles rated below <b>{_e(num_text(v))}</b> can go in",
+    "rating_above": lambda v: f"Only titles rated above <b>{_e(num_text(v))}</b> can go in",
+    "rating_source": lambda v: f"Ratings are read from <b>{_e(v)}</b>",
+    "genres_in": lambda v: f"Only titles with the genre {_ls_any(v)} can go in",
+    "genres_not_in": lambda v: f"With the genre {_ls_any(v)} → stays out",
+    "labels_in": lambda v: f"Only titles with the label {_ls_any(v)} can go in",
+    "labels_not_in": lambda v: f"With the label {_ls_any(v)} → stays out",
+    "resolution_in": lambda v: f"Only titles whose files are all {_ls_any(v)} can go in",
+    "video_codec_in": lambda v: f"Only titles whose files are all {_ls_any(v)} can go in",
+    "skip_in_playlists": lambda v: "In a playlist → stays out" if v else "",
+    "skip_in_collections": lambda v: "In another collection → stays out" if v else "",
+    "keep_tags": lambda v: f"Tagged {_ls_any(v)} in Radarr or Sonarr → stays out",
+    "skip_watchlisted": lambda v: "On a user's watchlist → stays out" if v else "",
+    "keep_until_requester_watched": lambda v: "Requested, and not watched by its requester yet → stays out" if v else "",
+    "require_all_users_watched": lambda v: ("Not watched by every user yet → stays out" if v == "all" else
+                                            f"Not watched by each of {_ls_any(v, ' and ')} yet → stays out"),
+    "sonarr_status": lambda v: "" if v == "any" else f"Only series Sonarr calls <b>{_e(v)}</b> can go in",
+    "keep_franchise_watched_days": lambda v: (f"Another movie of its collection played in the last "
+                                              f"<b>{ls_last_words(v)}</b> → stays out"),
+    "disk_tiers": lambda v: "; ".join(f"below <b>{_e(num_text(p))}%</b> free, the day rules go down to "
+                                      f"<b>{_e(ls_days_words(d))}</b>" for p, d in v).capitalize(),
+    "order_by": lambda v: LS_ORDER_WORDS.get(v, f"Order: <b>{_e(v)}</b>"),
     "min_size_gb": lambda v: f"Smaller than <b>{_e(v)} GB</b> → stays out",
     "free_target_gb": lambda v: f"Stops once <b>{_e(v)} GB</b> would be free",
     "free_target_percent": lambda v: f"Stops once <b>{_e(v)}%</b> would be free",
@@ -1433,22 +1498,23 @@ LS_RULE_SENTENCE = {
 
 
 def ls_rule_line(k, v):
-    """one rule as a sentence; a rule without its own sentence: its name, its value and what it does"""
+    """one rule as a sentence ("" for a switch that is off); a value its sentence can't read: its name and that value"""
     if k == "tag_schedules" and isinstance(v, dict) and v and all(
             isinstance(d, (int, float)) and not isinstance(d, bool) for d in v.values()):
         # H11: "Tagged kids-temp, added over 30 days ago → goes in" (the date added counts, as the rule judges it)
         return "<br>".join(f"Tagged <b>{_e(t)}</b>, added over <b>{ls_days_words(d)}</b> ago → goes in"
                            for t, d in list(v.items())[:20])
-    f = LS_RULE_SENTENCE.get(k)
-    if f and (k == "per_season" or isinstance(v, (int, float)) and not isinstance(v, bool)):
-        return f(v)
-    does = "goes in" if k in LS_RULE_ADDS else "stays out"
-    return f"{_e(LS_RULE_WORDS.get(k, k))}: <b>{_e(ls_rule_value(v)[:300])}</b> → {does}"
+    try:
+        if k in LS_RULE_NUMBERS and (isinstance(v, bool) or not isinstance(v, (int, float))):
+            raise ValueError(k)
+        return LS_RULE_SENTENCE[k](v)
+    except (KeyError, TypeError, ValueError):
+        return f"{_e(LS_RULE_WORDS.get(k, k))}: <b>{_e(ls_rule_value(v)[:300])}</b>"
 
 
 def ls_rules_section(rules):
     """Leaving Soon → Rules per library: what each library's rules are, read-only, one sentence a rule, folded. The
-    rules that put a title in say "goes in"; every other one only keeps titles out"""
+    rules that put a title in say "goes in"; every other one only narrows, orders or limits them"""
     if not isinstance(rules, dict) or not rules:
         return ""
     n_ = sum(1 for v in rules.values() if isinstance(v, dict))
@@ -1462,8 +1528,8 @@ def ls_rules_section(rules):
     for n, lib in sorted(rules.items()):
         if not isinstance(lib, dict):
             continue
-        lines = [f"<li title='{_e(k)}'>{ls_rule_line(k, lib[k])}</li>" for k in LS_RULE_SHOWN
-                 if lib.get(k) not in (None, [], {})]
+        said = [(k, ls_rule_line(k, lib[k])) for k in LS_RULE_SHOWN if lib.get(k) not in (None, [], {})]
+        lines = [f"<li title='{_e(k)}'>{x}</li>" for k, x in said if x]
         out.append(f"<h3>{_e(n)}</h3>" + (f"<ul class=lsr>{''.join(lines)}</ul>" if lines
                                           else "<p class=mut>No rule is set for this library yet.</p>"))
     return "".join(out) + "</details></section>"

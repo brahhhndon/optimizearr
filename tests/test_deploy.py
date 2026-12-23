@@ -363,7 +363,9 @@ class Entrypoint(unittest.TestCase):
     its own owner differs, and never follows a link the service (which owns /config) could have planted. Run on a
     temp tree with stand-in chown/stat/id that log what would happen, so no root is needed."""
 
-    def run_entrypoint(self, owner="1:1"):
+    def run_entrypoint(self, owner="1:1", strays=None):
+        """strays: what find reports as owned by someone else, by path inside /config (None: the real find, where
+        every file is the test's own user, not 99:100)"""
         import shutil, subprocess, tempfile
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
@@ -378,7 +380,11 @@ class Entrypoint(unittest.TestCase):
         with open(os.path.join(cfg, "instances.json"), "w") as fh:
             fh.write("{}")
         log = os.path.join(tmp, "chown.log")
-        for name, body in (("chown", f'echo "$@" >> "{log}"'), ("stat", f'echo "{owner}"'), ("id", "echo 1000")):
+        cmds = [("chown", f'echo "$@" >> "{log}"'), ("stat", f'echo "{owner}"'), ("id", "echo 1000")]
+        if strays is not None:
+            cmds.append(("find", 'case "$1" in ' + "".join(
+                f'"{cfg}/{p}"*) echo "{cfg}/{p}/x";; ' for p in strays) + "esac"))
+        for name, body in cmds:
             p = os.path.join(bin_, name)
             with open(p, "w") as fh:
                 fh.write("#!/bin/sh\n" + body + "\n")
@@ -415,12 +421,19 @@ class Entrypoint(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(tmp, "c")))   # stopped before touching anything
 
     def test_each_path_is_checked_on_its_own(self):
-        _, _, calls = self.run_entrypoint(owner="99:100")
+        _, _, calls = self.run_entrypoint(owner="99:100", strays=())
         self.assertFalse([c for c in calls if c.startswith("-hR")], calls)   # nothing differs: no recursive chown
         src = read(ROOT, "docker-entrypoint.sh")
         for p in ("state", "pending", "secrets.json"):
-            self.assertIn(f'owner_differs "$C/{p}"', src)
+            self.assertRegex(src, rf'(owner|tree)_differs "\$C/{p}"')
         self.assertNotIn("chown -R", src)
+
+    def test_a_file_inside_with_another_owner_is_repaired(self):
+        """a command run as root in the container left a file inside: the folder's own owner is right"""
+        cfg, _, calls = self.run_entrypoint(owner="99:100", strays=("pending",))
+        self.assertIn(f"-hR 99:100 {os.path.join(cfg, 'pending')}", calls)
+        cfg, _, calls = self.run_entrypoint(owner="99:100")           # the real find, on files 99:100 doesn't own
+        self.assertIn(f"-hR 99:100 {os.path.join(cfg, 'pending')}", calls)
 
 
 if __name__ == "__main__":

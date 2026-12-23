@@ -14,7 +14,7 @@ import service as S  # noqa: E402
 import test_ink_arc as INK  # noqa: E402
 from test_layout_responsive import media  # noqa: E402
 
-CSS = S.css_bytes()[0].decode()
+CSS = S.CSS
 PHONE = media(CSS, "max-width:760px")
 
 

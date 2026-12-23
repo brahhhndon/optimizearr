@@ -1945,7 +1945,7 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview="", cuts=None, pac
                 if k in tie_of and tie_of[k] != k else
                 f"<span title='the first of ranks with the same score'>{k}</span>" if k in tie_of else str(k))
         if r.get("tier") not in LQ_ROW_WORDS and r.get("tier"):
-            name += (f" <a class='small edl nw' href='{_e(page_url(LADDER_PATH, lib=lib))}#"
+            name += (f" <a class='small edl nw' aria-label='Edit on Ladder: {_e(cf)}' href='{_e(page_url(LADDER_PATH, lib=lib))}#"
                      f"{_e(ladder_row_id(r['tier']))}'>Edit on Ladder →</a>")
         out.append(f"<tr><td class=num>{num_}</td><td class=lfull>{kind_pill}{name}{rung}</td>"
                    f"<td class=lfull><div class=chips>{chips or '<span class=mut>none</span>'}</div></td>"

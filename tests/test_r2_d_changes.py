@@ -253,9 +253,11 @@ class Mismatches(unittest.TestCase):
         h = S.render_mismatches(self.report(60), lambda *a: [], q={})
         self.assertEqual(h.count("Title "), S.MM_SHOWN)
         self.assertIn("The first 25 of 60: <a href='/mismatches?open=radarr&amp;all=radarr#s-", h)
+        self.assertEqual(h.count("<div data-part>"), 1)          # rows missing: a heading's sort is the server's
         h = S.render_mismatches(self.report(60), lambda *a: [], q={"all": "radarr"})
         self.assertEqual(h.count("Title "), 60)
         self.assertNotIn("Show all", h)
+        self.assertNotIn("data-part", h)
 
 
     def test_a_cause_past_the_first_rows_says_how_many_more(self):

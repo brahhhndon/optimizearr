@@ -352,6 +352,27 @@ class Page(SC.Page):
             self.svc._storage_fix_items(lambda *a, **k: items.append((a, k)) or {"id": a[2]})
         self.assertEqual([k.get("acts") for a, k in items], [[]])
 
+    def test_a_series_that_shares_some_files_is_never_deleted_whole(self):
+        def ep(lib, item, n, size, **kw):
+            return dict(row(lib, "sonarr", item, item * 10 + n, "Show", size, **kw), season=1, tvdb=5,
+                        path=f"/data/{lib}/Show/Show.S01E0{n}.mkv")
+        g = {"app": "sonarr", "id": 5, "title": "Show", "year": 2020, "copies": {
+            "a": [ep("a", 1, 1, 9e9, shared=["b"]), ep("a", 1, 2, 9e9)],
+            "b": [ep("b", 2, 1, 9e9, shared=["a"]), ep("b", 2, 2, 3e9)]}}
+        self.assertEqual(S.copies_back(g), 3e9)                      # only the episode that is there twice
+        self.assertIn("don't delete the whole copy", S.copies_smaller_words(g))
+        self.start()
+        self.svc.cfg["instances"] = {"a": {"app": "sonarr", "mode": "tiered"}, "b": {"app": "sonarr", "mode": "tiered"}}
+        dup = {"app": "sonarr", "id": 5, "title": "Show", "year": 2020, "gb": 30, "copies": [
+            {"instance": "a", "item": 1, "gb": 18, "path": "/m/a/Show", "shared": ["b"]},
+            {"instance": "b", "item": 2, "gb": 12, "path": "/m/b/Show", "shared": ["a"], "only": "season 2 (1 file)"}]}
+        with mock.patch.object(self.svc, "report", lambda k: {"at": "2026-01-01T00:00:00", "duplicates": [dup]}
+                               if k == "storage" else None):
+            items = []
+            self.svc._storage_fix_items(lambda *a, **k: items.append((a, k)) or {"id": a[2]})
+        self.assertIn("deletes the other's too", items[0][0][5])
+        self.assertEqual(items[0][1]["acts"], [])
+
     def test_a_deleted_copy_takes_its_pair_off_the_page_at_once(self):
         self.start()
         self.svc.cfg["instances"] = {"kr": {"app": "radarr", "mode": "tiered"}, "b": {"app": "radarr", "mode": "tiered"}}

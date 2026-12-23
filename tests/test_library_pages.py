@@ -55,7 +55,7 @@ class Upgrades(unittest.TestCase):
     def test_chain_releases_link_to_explain(self):
         h = self.page()
         self.assertIn("href='/explain?from=upgrades&amp;title=Glass.Harbor.2019.x264-BBB&amp;instance=radarr'", h)
-        self.assertEqual(h.count("Explain both"), 1)                                   # one Explain per title
+        self.assertEqual(h.count(">Explain both</a>"), 1)                                   # one Explain per title
         self.assertIn("titles=Glass.Harbor.2019.x265-AAA%0AGlass.Harbor.2019.x264-BBB", h)
         self.assertIn("<span class=mut>Before</span>", h)                       # 1.1.2: Before / Now
 
@@ -241,7 +241,7 @@ class Storage(unittest.TestCase):
         self.assertEqual(h.count("Stage: Efficient button.</b>"), 1)                   # said once, open
         self.assertIn("<b>No row here has a Stage: Efficient button.</b>", h)       # review 5: none here has one
         self.assertIn("<a href='/settings?tab=libraries#lib-radarr'>Tick Efficient on Settings →</a>", h)
-        self.assertIn("is never searched again, however big", h)
+        self.assertIn("A better-ranked file stays, however big", h)
         self.assertNotIn("<th class=act>", h)
 
     def test_buttons_keep_the_actions_column(self):
@@ -432,7 +432,7 @@ class Find(unittest.TestCase):
     def test_zero_match_pages_are_one_line(self):
         h = S.render_find("lantern", [], [("Queue", "/queue", 0), ("Mismatches", "/mismatches", 0)], LIBS, ([], 0),
                           audit_at="2026-12-01")
-        self.assertIn("needs you: it&#x27;s not in the queue, not mis-scored and nothing on To fix.", h)
+        self.assertIn("It&#x27;s not in the queue, not mis-scored and nothing on To fix.", h)
 
     def test_says_when_the_hit_is_in_the_details(self):
         item = {"ignored": False, "what": "Dark Water", "detail": "Dark.Water.x265-SEV.mkv", "library": "sonarr",

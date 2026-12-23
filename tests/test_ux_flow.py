@@ -109,6 +109,25 @@ class UpgradeTitles(unittest.TestCase):
         self.assertTrue(body.startswith("library,title,imported_local,change,release"))
         self.assertIn("text/csv", ctype)
 
+    def test_a_row_with_no_number_is_last_either_way(self):
+        gb = {"Alpha": 3, "Bravo": -9, "Charlie": None, "Delta": 1}
+        rep = upgrades_report(rows=[{"title": t, "item": i, "date": "2026-12-04T08:00:00Z", "change": "up",
+                                     "size": 20e9 + (d or 0) * 1e9, "old_size": 20e9 if d is not None else None,
+                                     "score": 100 + (d or 0), "old_score": 100 if d is not None else None}
+                                    for i, (t, d) in enumerate(gb.items(), 1)])
+        for key in ("size", "score"):
+            for way, want in (("desc", ["Alpha", "Delta", "Bravo", "Charlie"]), ("asc", ["Bravo", "Delta", "Alpha", "Charlie"])):
+                rows = S.upgrade_title_rows(rep, {"sort": key, "dir": way}, self.NOW)[0]
+                self.assertEqual([r["title"] for r in rows], want, (key, way))
+
+    def test_a_table_with_rows_missing_is_marked_so_its_sort_is_the_servers(self):
+        def rows(n):
+            return upgrades_report(rows=[{"title": f"T {i}", "item": i, "date": "2026-12-04T08:00:00Z", "change": "up"}
+                                         for i in range(1, n + 1)])
+        self.assertIn(" data-part>", S.render_upgrade_titles(rows(200), {}, LIBS, self.NOW))
+        self.assertNotIn("data-part", S.render_upgrade_titles(rows(200), {"all": "1"}, LIBS, self.NOW))
+        self.assertNotIn("data-part", S.render_upgrade_titles(rows(40), {}, LIBS, self.NOW))
+
     def test_render_has_links_pills_and_download(self):
         h = S.render_upgrade_titles(upgrades_report(), {"show": "down"}, LIBS, self.NOW)
         self.assertIn("<h2>Replaced with worse <span class=mut>(1)</span></h2>", h)                       # the heading follows the filter

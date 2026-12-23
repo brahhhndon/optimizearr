@@ -2,7 +2,7 @@
 ladder, the Profiles view and its staging forms (pending instances.json, refused on protect, the model check), bulk
 staging into the pending overlay.json, and the To fix review card. Offline: fake arrs, a fake runner.
 Run: python3 -m unittest discover -s tests -v"""
-import gzip, json, os, re, subprocess, sys, unittest, urllib.parse
+import gzip, json, os, re, subprocess, sys, time, unittest, urllib.parse
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -244,6 +244,17 @@ class TitleRender(unittest.TestCase):
         self.assertIn("Interactive Search season 1", html)
         self.assertIn("class='pill lab c265'>x265</span>", html)
         self.assertIn("href='#seasons'", html)
+
+    def test_an_episodes_air_date_is_the_local_day(self):
+        was = os.environ.get("TZ")
+        self.addCleanup(lambda: (os.environ.__setitem__("TZ", was) if was else os.environ.pop("TZ", None), time.tzset()))
+        os.environ["TZ"] = "America/New_York"
+        time.tzset()
+        # 9 pm in New York is the next day in UTC; a date with no time stays the day it names
+        for air, day in (("2003-12-15T02:00:00Z", "Dec 14 2003"), ("2003-12-15", "Dec 15 2003")):
+            res = dict(SERIES, episodes=[{"id": 101, "season": 1, "episode": 1, "title": "E1", "air": air,
+                                          "monitored": True, "has_file": False, "file": None}])
+            self.assertIn(f">{day}</time>", S.render_title(res, {}, [], self.LIBS, {}, season=1), air)
 
     def test_why_not_panel_and_no_buttons_without_password(self):
         html = S.render_title(TITLE, {}, [], self.LIBS, {}, WHY_ONE)

@@ -8,6 +8,7 @@
 // still the owner's own press. Keys do nothing while you type in a field or hold Ctrl, Alt or Cmd.
 
 import { setText } from "./dom.mjs";
+import { markLeaving } from "./live-pulse.mjs";
 import { keyIsOurs, keyRow } from "./power-calc.mjs";
 import { TICKS_CHANGED } from "./quick-bulk.mjs";
 
@@ -278,6 +279,7 @@ document.addEventListener("keydown", (ev) => {
       const href = a?.getAttribute("href") || "";
       if (SAME_SITE.test(href)) {
         ev.preventDefault();
+        markLeaving();
         window.location.assign(href);
       }
       return;
@@ -287,6 +289,7 @@ document.addEventListener("keydown", (ev) => {
       const href = a?.getAttribute("href") || "";
       if (SAME_SITE.test(href)) {
         ev.preventDefault();
+        markLeaving();
         window.location.assign(href);
       }
       return;
