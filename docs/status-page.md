@@ -201,7 +201,7 @@ Pages that belong together are one hub with tabs across the top:
 
 | Sidebar link | Tabs |
 |---|---|
-| Changes to apply | Changes · Undo an apply |
+| Changes to apply | Changes to apply · Undo an apply · All undos |
 | Upgrades | Upgrades · Upgrade search |
 | Mis-scored files | Files · Naming fix |
 | Trends | Trends · Weekly report |
@@ -846,7 +846,7 @@ label is placed against the ranks and its score worked out for you. Each format 
 library has now and where it comes from when that isn't the default (`x265 MeGusta · 3,700 now (placed with x265
 QxR) · default 650`; "varies by library" when your libraries differ, listed under the form).
 
-**Undo** (`/undo`, 1.1.2; **All undos** on Undo an apply) lists every undo the app offers, newest first: each
+**All undos** (`/undo`, 1.1.2; the third tab) lists every undo the app offers, newest first: each
 Apply's and Restore's **Undo this Apply…** / **Undo this Restore…** (Restore… of the backup it took first; with two
 libraries or more, one button that opens a page to pick the library, then that library's dry run and confirm), each
 run's **Undo this run…** (or its command, or "No undo" and why), an upgrade search run's **Undo this search run…**

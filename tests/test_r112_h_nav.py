@@ -52,6 +52,8 @@ class JumpIndex(unittest.TestCase):
         self.assertIn("handpicked", words["/search"])
         self.assertIn("delay", words["/profiles"])
         self.assertIn("strikes", words["/settings?tab=rules&open=queue_clean#int-queue_clean"])
+        self.assertIn("/undo", [h for _t, h in S.jump_match("undo")])
+        self.assertEqual(S.jump_match("all undos")[0][1], "/undo")
 
     def test_index_is_served_once_by_hash_not_inline(self):
         data, h = S.jump_bytes()

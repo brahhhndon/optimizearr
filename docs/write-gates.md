@@ -1638,7 +1638,7 @@ an undo (`…-undo-…` journal).
   date once it is upgraded again, or let the Leaving Soon rules pick a title again after a rules change.
 - Other journals on the Activity log (labels, queue removals, imports, the page's commands) keep their command
   folded under **Show the command**; an apply is rolled back with **Restore…** on Undo an apply.
-- From 1.1.2 every one of these buttons is also on **Undo** (`/undo`, below: every undo in one list), the same
+- From 1.1.2 every one of these buttons is also on **All undos** (`/undo`, below: every undo in one list), the same
   form with `back=/activity`. An upgrade search run's row has no Undo this run… (its searches can't be taken back);
   while a download it started is still in the queue it has **Undo this search run…**, its own gate ("Undo this
   search run…", under Queue removal).
@@ -2715,7 +2715,7 @@ starting app said it, and the arr may have applied the write.
   confirmed single-file `delete-file`, `after=unmonitor`, its usual confirm page) and Empty expired… (above).
 - **Undo an apply** (`/backups`, Changes to apply's second tab) only reads, apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups
   and prints the restore dry run. Never add another restore button or endpoint.
-- **Undo** (`/undo`, `UNDO_LIST_PATH`, 1.1.2, the owner's decision 13 of 2026-12-21) only reads: one list, newest
+- **All undos** (`/undo`, `UNDO_LIST_PATH`, 1.1.2, the owner's decision 13 of 2026-12-21) only reads: one list, newest
   first, of every undo the app offers, each row saying what it undoes and when, with that undo's existing button (its
   first press opens its own confirm page; nothing on the list confirms): an Apply's or a Restore's **Undo this
   Apply…** / **Undo this Restore…** (the Restore… form above, one library a button, for the backup it took first),

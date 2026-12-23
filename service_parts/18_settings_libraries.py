@@ -1703,7 +1703,7 @@ def page_write_html(run, kinds=None):
 
 
 # 1.1.2 (decision 13): every undo is one list, Undo (/undo)
-ALL_UNDOS = "<p class='mut allundo'><a href='/undo'>Every undo in one list → Undo</a></p>"
+ALL_UNDOS = "<p class='mut allundo'><a href='/undo'>Every undo in one list → All undos</a></p>"
 
 
 BACKUPS_OPEN = 5                    # backups listed open on Undo an apply; older ones fold under "N older backups"
@@ -3060,7 +3060,7 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
     runs_at = len(out)                    # C2 (1.0.8): the runs and their undo go here, at the top
     runs_listed = {f["journal"] for f in files or ()} if kind in HISTORY_RUN_KINDS else set()
     if kind == "undo":
-        out.append("<p class=allundo><a href='/undo'>Every undo in one list → Undo</a> <span class=mut>(Applies, runs, "
+        out.append("<p class=allundo><a href='/undo'>Every undo in one list → All undos</a> <span class=mut>(Applies, runs, "
                    "the Apps fix buttons, torrent and quarantine changes and config saves, newest first)</span></p>")
         out.append("<p class=mut>Every run this tool can put back: a button where the page has one, else the "
                    "command (a dry run first). An apply is rolled back with Restore… on <a class=nw href='/backups'>Changes → "

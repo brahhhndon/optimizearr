@@ -24,7 +24,8 @@ NAV_MORE = (("Library", (("/wanted", "Wanted"), ("/upgrades", "Upgrades"), ("/mi
 NAV_END = (("/settings", "Settings"),)
 # the hubs: (sidebar path, its name, its tabs). A tab that isn't in the sidebar marks its hub's link there. A hub's own
 # page's tab has the hub's name (1.1.2: one name in the sidebar, the tab, the heading and the browser tab)
-HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), ("/backups", "Undo an apply"))),
+HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), ("/backups", "Undo an apply"),
+                                                  ("/undo", "All undos"))),
             ("/upgrades", "Upgrades", (("/upgrades", "Upgrades"), ("/search", "Upgrade search"))),
             ("/mismatches", "Mis-scored files", (("/mismatches", "Mis-scored files"), ("/naming", "Naming fix"))),
             ("/trends", "Trends", (("/trends", "Trends"), ("/report/weekly", "Weekly report"))),
@@ -43,7 +44,7 @@ HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), 
                                                  ("/system/about", "About and support"))),
             ("/queue", "Queue", (("/queue", "Queue"), ("/queue/strikes", "Strikes"))))
 # each hub page's title (as page() gets it; "Log: x" goes by "Log") -> its path, for the tabs
-HUB_TITLE_PATH = {"Changes": "/changes", "Undo an apply": "/backups", "Upgrades": "/upgrades", "Search": "/search",
+HUB_TITLE_PATH = {"Changes": "/changes", "Undo an apply": "/backups", "Undo": "/undo", "Upgrades": "/upgrades", "Search": "/search",
                   "Why not": "/search", "Mismatches": "/mismatches", "Naming fix": "/naming", "Profiles": "/profiles",
                   "Templates": "/templates", "Lidarr": "/profiles/lidarr", "Rank ladder": "/tiers",
                   "Preferences": "/preferences", "Titles by style": "/styles",
@@ -2199,6 +2200,7 @@ JUMP_WORDS = {
     "/mismatches": "misscored wrong score", "/naming": "rename file names format",
     "/storage": "space hogs disk quarantine integrity copies", "/trends": "disk forecast graph",
     "/report/weekly": "week summary", "/tiers": "ranks tiers groups",
+    "/undo": "undo revert put back every undo run torrent quarantine",
     "/what-if": "simulate preview move a group", "/explain": "release name parse why grab score",
     "/trash": "trash guides compare", "/dict": "dictionarry compare", "/ladder": "ladder editor scores organize move ranks",
     "/preferences": "prefer keep efficient style", "/styles": "titles by style keep efficient",
@@ -2591,7 +2593,7 @@ def auto_fold(body):
 
 # a page's heading and browser tab when they differ from the title it is filed under (the title keys PAGE_INTRO,
 # PAGE_TOOLS and the hub tabs): each the same words as its sidebar link or tab
-PAGE_H1 = {"Changes": "Changes to apply", "Mismatches": "Mis-scored files", "TRaSH lists": "TRaSH compare",
+PAGE_H1 = {"Changes": "Changes to apply", "Undo": "All undos", "Mismatches": "Mis-scored files", "TRaSH lists": "TRaSH compare",
            "Search": "Upgrade search", "Tasks": "Tasks and logs", "Plex": "Media servers",
            "Jellyfin / Emby": "Media servers", "Rank ladder": "Ranks", "Why not": "Upgrade search"}
 
