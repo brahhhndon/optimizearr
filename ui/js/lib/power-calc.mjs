@@ -227,24 +227,62 @@ export function parseVals(text) {
 }
 
 /**
- * Points for an SVG polyline: the series scaled into a box, one x step a point of the longest series.
+ * A day as a number, so two days subtract to the days between them.
+ * @param {string} day YYYY-MM-DD
+ * @returns {number} NaN when it isn't one
+ */
+export function dayNumber(day) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(day || "");
+  return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86400000 : Number.NaN;
+}
+
+/** @param {number} n a dayNumber */
+export function dayOf(n) {
+  return new Date(n * 86400000).toISOString().slice(0, 10);
+}
+
+/**
+ * Points for SVG polylines: a series with one value a day, each placed by its date, scaled into a box. A day with no
+ * value leaves a gap: each run of days in a row is a line of its own.
  * @param {number[]} vals
+ * @param {number[]} at each value's dayNumber, in order
+ * @param {number} from the chart's first day
+ * @param {number} to its last
  * @param {number} lo the smallest value of every shown series
  * @param {number} hi the largest
  * @param {number} w
  * @param {number} h
- * @param {number} n the longest series' points
- * @returns {string}
+ * @returns {string[]}
  */
-export function polyPoints(vals, lo, hi, w, h, n) {
-  const off = n - vals.length;
-  return vals
-    .map((v, i) => {
-      const x = n > 1 ? ((i + off) / (n - 1)) * w : w / 2;
-      const y = hi > lo ? h - ((v - lo) / (hi - lo)) * h : h / 2;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
+export function polyRuns(vals, at, from, to, lo, hi, w, h) {
+  /** @type {string[][]} */
+  const runs = [];
+  vals.forEach((v, i) => {
+    const x = to > from ? ((at[i] - from) / (to - from)) * w : w / 2;
+    const y = hi > lo ? h - ((v - lo) / (hi - lo)) * h : h / 2;
+    if (!i || at[i] - at[i - 1] > 1) {
+      runs.push([]);
+    }
+    runs[runs.length - 1].push(`${x.toFixed(1)},${y.toFixed(1)}`);
+  });
+  // a day on its own: the same point twice, so its round end shows as a dot
+  return runs.map((r) => (r.length > 1 ? r : [r[0], r[0]]).join(" "));
+}
+
+/**
+ * The place in a row of x positions nearest one of them.
+ * @param {number[]} xs
+ * @param {number} x
+ * @returns {number} -1 with none
+ */
+export function nearestAt(xs, x) {
+  let best = -1;
+  xs.forEach((p, i) => {
+    if (best < 0 || Math.abs(p - x) < Math.abs(xs[best] - x)) {
+      best = i;
+    }
+  });
+  return best;
 }
 
 /**
@@ -300,15 +338,16 @@ export function midValue(lo, hi) {
 }
 
 /**
- * Lines drawn on top of each other: the libraries whose shown values are all the same, in groups of two or more.
- * @param {{ lib: string, vals: number[] }[]} lines
+ * Lines drawn on top of each other: the libraries whose shown values and days are all the same, in groups of two or
+ * more.
+ * @param {{ lib: string, vals: number[], at?: number[] }[]} lines
  * @returns {string[][]}
  */
 export function sameLines(lines) {
   /** @type {Map<string, string[]>} */
   const by = new Map();
   for (const l of lines) {
-    const k = l.vals.join(",");
+    const k = `${l.vals.join(",")}|${(l.at ?? []).join(",")}`;
     by.set(k, [...(by.get(k) || []), l.lib]);
   }
   return [...by.values()].filter((g) => g.length > 1);

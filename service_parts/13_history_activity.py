@@ -53,36 +53,59 @@ def x265_share(line):
 
 def spark_svg(vals, label, w=140, h=26, fmt=None, days=None, key=None):
     """inline SVG, no JS: a polyline in currentColor with a <title> (fmt: how its first and last value read).
-    days: each value's day (YYYY-MM-DD), key: the series' name (misscored, cutoff, free): with them the SVG carries
-    its numbers as data-* for the page script's hover values and the Trends chart (power-trends.mjs)"""
+    days: each value's day (YYYY-MM-DD): the line has one point a day (that day's last value), placed by its date, and
+    a gap where a day has none. key: the series' name (misscored, cutoff, free): with both the SVG carries its numbers
+    as data-* for the page script's hover values and the Trends chart (power-trends.mjs)"""
     dd = list(days) if isinstance(days, (list, tuple)) and len(days) == len(vals) else None
     pairs = [(x, dd[i] if dd else "") for i, x in enumerate(vals)
              if isinstance(x, (int, float)) and not isinstance(x, bool)]
+    at = None                                  # each point's day number, when every value has a day
+    if dd:
+        try:
+            nums = [datetime.date.fromisoformat(str(d_)).toordinal() for _, d_ in pairs]
+        except ValueError:
+            nums = None
+        if nums is not None:
+            by_day = dict(zip(nums, pairs))    # the day's last value
+            at = sorted(by_day)
+            pairs = [by_day[k] for k in at]
     v = [x for x, _ in pairs]
     if len(v) < 2:
         return "<span class=mut>-</span>"
     lo, hi = min(v), max(v)
-    pts = " ".join(f"{i * (w - 2) / (len(v) - 1) + 1:.1f},{h - 2 - ((x - lo) / (hi - lo) if hi > lo else 0.5) * (h - 4):.1f}"
-                   for i, x in enumerate(v))
-    xy = [p.split(",") for p in pts.split()]
+    steps = [k - at[0] for k in at] if at else list(range(len(v)))
+    xy = [(f"{s * (w - 2) / steps[-1] + 1:.1f}", f"{h - 2 - ((x - lo) / (hi - lo) if hi > lo else 0.5) * (h - 4):.1f}")
+          for s, x in zip(steps, v)]
     y0 = xy[0][1]
-    area = f"{xy[0][0]},{h} " + pts + f" {xy[-1][0]},{h}"
+    runs = [[xy[0]]]                           # the days in a row: each run is a line of its own
+    for i in range(1, len(xy)):
+        if steps[i] - steps[i - 1] > 1:
+            runs.append([])
+        runs[-1].append(xy[i])
+    line = area = ""
+    for run in runs:
+        pts = " ".join(f"{x},{y}" for x, y in run)
+        line += (f"<polyline fill=none stroke=currentColor stroke-width=1.5 stroke-linejoin=round stroke-linecap=round "
+                 f"points='{pts}'/>")
+        if len(run) == 1:                      # one day on its own has no line: a dot
+            line += f"<circle cx={run[0][0]} cy={run[0][1]} r=1 fill=currentColor />"
+        else:
+            area += f"<polygon class=area points='{run[0][0]},{h} {pts} {run[-1][0]},{h}' fill='url(#@GID)'/>"
     # 1.0.6 (data viz 2): the area fades down (a gradient of currentColor, no color here), round line ends, no dashed
     # baseline under a flat line (it would sit on it), and the end dot ringed in the card's color
     gid = f"spk{next(_GAUGE_IDS)}"
     data = ""
     if key and re.match(r"^[a-z0-9]{1,20}\Z", str(key)):
-        days_ok = dd and all(re.match(r"^\d{4}-\d\d-\d\d\Z", str(d_)) for _, d_ in pairs)
+        days_ok = at and all(re.match(r"^\d{4}-\d\d-\d\d\Z", str(d_)) for _, d_ in pairs)
         data = (f" data-series={key} data-label='{_e(label)}' data-vals='"
                 + ",".join(f"{x:g}" if isinstance(x, float) else str(x) for x in v) + "'"
                 + (f" data-days='{','.join(d_ for _, d_ in pairs)}'" if days_ok else ""))
     return (f"<svg class=spark width={w} height={h} viewBox='0 0 {w} {h}' role=img{data}><title>{_e(label)}: "
             f"{_e((fmt or num_text)(v[0]))} → {_e((fmt or num_text)(v[-1]))}</title>"
             f"<defs><linearGradient id={gid} x1=0 y1=0 x2=0 y2=1><stop offset=0 class=sg0 /><stop offset=1 class=sg1 />"
-            f"</linearGradient></defs><polygon class=area points='{area}' fill='url(#{gid})'/>"
+            f"</linearGradient></defs>{area.replace('@GID', gid)}"
             + (f"<line class=base x1=1 y1={y0} x2={w - 1} y2={y0} />" if hi > lo else "") +
-            f"<polyline fill=none stroke=currentColor stroke-width=1.5 stroke-linejoin=round stroke-linecap=round "
-            f"points='{pts}'/><circle class=end cx={xy[-1][0]} cy={xy[-1][1]} r=2.2 /></svg>")
+            f"{line}<circle class=end cx={xy[-1][0]} cy={xy[-1][1]} r=2.2 /></svg>")
 
 
 def forecast_days(points, free=None):
