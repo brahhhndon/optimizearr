@@ -97,6 +97,30 @@ class Reorder(CH.Base):
         self.assertIn("<optgroup label='Same level as (a tie)'>", row)
 
 
+class PlacesKept(CH.Base):
+    def test_every_place_the_ladder_offers_can_be_staged(self):
+        """WHO-SMALL-4: Tier 6, Tier 7 and the compact ranks were offered places staging always refused"""
+        c = self.live_cfg()
+        libs = [n for n, i in c["instances"].items() if i.get("mode") == "tiered"]
+        self.assertIn("sonarr", libs)
+        for lib in libs:
+            v = S.ladder_view(self.svc, lib)
+            offered = {(k, t) for k, o in v["rank_opts"].items() for t, _, _ in o if t != "default"}
+            self.assertTrue(offered)
+            self.assertIn(("qxr", "above:prof"), offered)                       # the good ones are still there
+            for k, t in sorted(offered):
+                with self.subTest(lib=lib, rank=k, place=t):
+                    self.svc.stage_rank_place(k, lib, "place", place=t)
+                    self.svc.discard()
+            full = {(k, t) for k in v["rank_opts"] for t, _, _ in S.rank_place_options(self.svc.load_model(), lib, k)}
+            left_out = full - offered - {(k, "default") for k in v["rank_opts"]}
+            self.assertTrue([x for x in left_out if x[0] == "tigole"], left_out)
+            for k, t in sorted(left_out):
+                with self.subTest(lib=lib, rank=k, refused=t), self.assertRaises(ValueError):
+                    self.svc.stage_rank_place(k, lib, "place", place=t)
+                    self.svc.discard()
+
+
 class Steps(CH.Base):
     def test_up_swaps_never_ties(self):
         words, was, now = self.svc.stage_rank_place("qxr", "sonarr", "up")

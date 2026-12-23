@@ -219,6 +219,45 @@ def ladder_order_ok(model, lib, places):
         return False
 
 
+LADDER_PLACES_OK = collections.OrderedDict()      # {fingerprint of the library's config and rank data: {places: ok}}
+LADDER_PLACES_OK_MAX = 8
+
+
+def ladder_places_kept(model, lib, opts_by_key):
+    """{rank: its places without the ones staging always refuses} for the Ladder's Place lists: a place that breaks one
+    of the ladder's promises (ladder_order_ok) is left out. The default place stays (it takes a place back off).
+    Worked out once per config and rank data: every place is a build of the ladder"""
+    try:
+        info = ladder_levels(model, lib)
+        fp = hashlib.sha256(json.dumps([lib, model.c, model.d_for(lib)], sort_keys=True, default=str).encode()).hexdigest()
+    except (arrtool.Abort, KeyError, TypeError, ValueError):
+        return opts_by_key
+    known = LADDER_PLACES_OK.get(fp)
+    if known is None:
+        known = LADDER_PLACES_OK[fp] = {}
+        while len(LADDER_PLACES_OK) > LADDER_PLACES_OK_MAX:
+            try:
+                LADDER_PLACES_OK.popitem(last=False)
+            except KeyError:                       # another page thread took the last one
+                break
+
+    def ok(k, tok):
+        if tok == "default":
+            return True
+        places = {k: tok}
+        if LADDER_ORDER_RX.match(tok):
+            where, t = tok.split(":", 1)
+            try:
+                places = ladder_order_places(info, ladder_reorder(info, [k], where, t))
+            except ValueError:
+                return False
+        at = tuple(sorted((x, str(y)) for x, y in places.items()))
+        if at not in known:
+            known[at] = ladder_order_ok(model, lib, places)
+        return known[at]
+    return {k: [o for o in opts if ok(k, o[0])] for k, opts in opts_by_key.items()}
+
+
 def ladder_steps(model, lib, opts_by_key):
     """{rank: (▲ place or None, ▼ place or None)}: each x265 rank's swap with the level above and below it, only
     where the swap keeps the ladder's promises (ladder_order_ok)"""
@@ -613,11 +652,14 @@ def _ladder_compute(svc, model, lib):
     except (arrtool.Abort, KeyError, TypeError, ValueError):
         lv = []
     steps = ladder_steps(m_, lib, {k: o for k, o in rank_opts.items() if o})
+    rank_opts = ladder_places_kept(m_, lib, {k: o for k, o in rank_opts.items() if o})
     own_add = svc._organizer_own_add(model, lib)
     return {"steps": steps, "levels": lv, "level_of": {k: x[0] for x in lv for k in x}, "own": organizer_own(Rs, bs.custom_tiers()),
             "rows": rows, "cutoffs": cuts, "places": organizer_places(Ls), "gap": L["gap"],
             "rank_opts": {k: o for k, o in rank_opts.items() if o},
-            "rank_why": {k: rank_place_why(m_, lib, k) for k, o in rank_opts.items() if not o},
+            "rank_why": {r["key"]: rank_place_why(m_, lib, r["key"]) for r in rows
+                         if r.get("kind") == "rank" and not r.get("gone") and isinstance(r.get("key"), str)
+                         and not rank_opts.get(r["key"])},
             "score_keys": sorted(arrtool.score_override_keys(model.d, b.cfg) or ()),
             "own_scores": sorted(k for k in ov_s if isinstance(k, str)),
             "profiles": profs,
@@ -1456,7 +1498,9 @@ def render_ladder(v, note="", err="", row=None, at=None):
     conv = _ladder_conversion(v or {}, flash_html(note, err) if at_conv else "")
     if at_row:
         v = dict(v, flash_row=(rid, flash_html(note, err)))
+    out.append((v or {}).get("asked_note") or "")
     if not lib:
+        out.append(_ladder_chips(v or {}))
         out.append(no_managed_html((v or {}).get("packs"), "The ladder shows one Managed library."))
         out.append(conv)
         return page(LADDER_TITLE, "".join(out), current=LADDER_PATH)
