@@ -112,6 +112,7 @@ MARKED = "LEGACYREPLACE"
 DRIFT = ("drift", "its file scored 2,450 when it was grabbed and scores 100 now: the scores moved, not the file")
 HAND = ("handpicked", "its file was picked by hand (Interactive Search)")
 NOT_IT = ("drift", "its file is SDTV-480p, but its release was named Bluray-1080p: it scored 2,000 at the grab and scores 0 now")
+COMPACT = ("compact", "100% of its files are one compact group: that looks intentional")
 BLOCK = ("blocked", "its file carries 'Not original language' (-10,000)")
 
 
@@ -158,9 +159,49 @@ class MarkedRows(C.ServiceBase):
             self.assertIn("won't replace it yet", by["1"]["fix"], up)
             self.assertIn("1 is held", tip["detail"])
 
+    def press(self, at, fid=21, group=MARKED):
+        """the journal a press (or its undo) leaves"""
+        os.makedirs(os.path.join(self.cfg["state_dir"], "journals"), exist_ok=True)
+        with open(os.path.join(self.cfg["state_dir"], "journals", f"replace-real-{re.sub('[-:]', '', at)[:15].replace('T', '-')}.jsonl"),
+                  "w") as fh:
+            fh.write(json.dumps({"at": at, "instance": "radarr", "phase": "ok", "path": f"/moviefile/{fid}",
+                                 "body": {"releaseGroup": group}}) + "\n")
+
+    def test_a_compact_hold_from_before_the_press_is_over(self):
+        self.press("2026-12-20T11:00:00Z")
+        by, tip = self.rows((1, [COMPACT]), (2, [COMPACT]))
+        self.assertIn("The last one is from before this press", by["1"]["fix"])
+        self.assertNotIn("Allow an upgrade", by["1"]["fix"])
+        self.assertFalse([a for a in by["1"].get("acts") or [] if a["do"] == "sweep-allow"])
+        self.assertIn("won't replace it yet", by["2"]["fix"])                       # marked before the plan: it holds
+        self.assertIn("2 wait for the upgrade search, 1 is held", tip["detail"])
+
+    def test_what_a_press_does_not_lift_still_holds(self):
+        self.press("2026-12-20T11:00:00Z")
+        for held in (HAND, DRIFT, BLOCK):
+            by, _t = self.rows((1, [COMPACT, held]))
+            self.assertIn("won't replace it yet", by["1"]["fix"], held)
+            self.assertNotIn("compact", by["1"]["fix"])
+        self.press("2026-12-20T09:00:00Z", fid=22)                                  # the plan is newer than this press
+        self.assertIn("won't replace it yet", self.rows((2, [COMPACT]))[0]["2"]["fix"])
+
+    def test_a_file_the_import_check_does_not_list(self):
+        self.press("2026-12-20T11:00:00Z", fid=77)
+        svc = self.service(jobs={})
+        wj(svc.state_dir, T.SWEEP_PREVIEW_FILE, preview("2026-12-20T10:00:00Z", (9, [COMPACT])))
+        for season, key in ((None, "radarr:9:"), (3, "radarr:9:3")):
+            with mock.patch.object(type(svc), "storage_files", lambda s: {"files": [
+                    {"lib": "radarr", "file": 77, "item": 9, "season": season}, {"lib": "radarr", "file": 78, "item": 8}]}):
+                self.assertEqual(svc.marked_since_plan(), {key})
+
 
 class HeldList(C.ServiceBase):
-    """TRUTH-5"""
+    """TRUTH-5, PAGE-6"""
+
+    def test_every_one_is_counted_past_the_real_cap(self):
+        r = self.rows(*[(k, [DRIFT]) for k in range(1, S.HELD_FIX_MAX + 245)])
+        self.assertEqual(len(r), S.HELD_FIX_MAX)
+        self.assertIn("544 titles are held because the scores changed", text(S.held_moved_line(r)))
 
     def rows(self, *held):
         svc = self.service(jobs={})

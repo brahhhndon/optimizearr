@@ -14634,16 +14634,21 @@ class Service:
         """1.1.3 (PROB-9, PROB-11): what the upgrade search does with a title whose files have the low score -> (words,
         True when it only waits for its turn, [the Allow an upgrade… buttons]). By the last plan's holds (search_holds):
         a guard that holds it means it never comes, so that is said and counted. A plan from before the update held such
-        a file for the low score itself (TRUTH-3): then the next plan decides, and no press is asked for"""
+        a file for the low score itself (TRUTH-3), and one from before the press held it for the compact group the press
+        took it out of (PAGE-2): then the next plan decides, and no press is asked for. A score-drift hold from before
+        the press is about another drop, and stays (the press's own confirm says so too)"""
         if not self.sweep_job_on():
             return LANG_MARKED_OFF, False, []
         keys = [f"{lib}:{item}:{s}" for s in (seasons or [""])]
         holds = self.search_holds()
         hit = [k for k in keys if k in holds]
-        if hit and self.sweep_plan_old():
-            hit = [k for k in hit if any(h[0] != "drift" for h in holds[k])]
+        if hit:
+            pressed = self.marked_since_plan()
+            gone = {k: ({"drift"} if self.sweep_plan_old() else set()) | ({"compact"} if k in pressed else set()) for k in hit}
+            was, hit = hit, [k for k in hit if any(h[0] not in gone[k] for h in holds[k])]
+            holds = {k: [h for h in holds[k] if h[0] not in gone[k]] for k in hit}
             if not hit:
-                return LANG_MARKED_NEXT, True, []
+                return (LANG_MARKED_NEXT if any("drift" in gone[k] for k in was) else LANG_MARKED_NEXT_PRESS), True, []
         if not hit:
             sk = self.sweep_skipped_keys()
             skipped = all(k in sk for k in keys) or f"{lib}:{item}:{arrtool.SERIES_SKIP_SEASON}" in sk
@@ -14665,6 +14670,31 @@ class Service:
             up = _iso_epoch(getattr(self, "ver_changed_at", None))
             return at is not None and up is not None and at < up
         return self._req_once(("sweep-plan-old",), read)
+
+    def marked_since_plan(self):
+        """1.1.3 (PAGE-2): the sweep keys (library:title:season) with a file that got the low score after the last
+        upgrade-search plan was made. The journals name files: their titles are the import check's, else the storage
+        check's. Only reads"""
+        def read():
+            pv = read_json_or_none(os.path.join(self.state_dir, arrtool.SWEEP_PREVIEW_FILE))
+            at = _iso_epoch(pv.get("at")) if isinstance(pv, dict) else None
+            left = {k for k, (t, g) in self.label_marks().items() if at is not None and t > at and g in TOOL_LABELS}
+            out = set()
+
+            def take(n, fid, item, season):
+                if (n, fid) in left:
+                    left.discard((n, fid))
+                    out.add(f"{n}:{_int(item)}:{season if isinstance(season, int) else ''}")
+            ic = (self.report("import-check") or {}).get("instances") if left else None
+            for n, v in ic.items() if isinstance(ic, dict) else ():
+                for r in (v.get("rows") if isinstance(v, dict) and isinstance(v.get("rows"), list) else ()):
+                    if isinstance(r, dict):
+                        take(n, r.get("file_id"), r.get("item_id"), r.get("season"))
+            for r in ((self.storage_files() or {}).get("files") or []) if left else ():
+                if isinstance(r, dict):
+                    take(r.get("lib"), r.get("file"), r.get("item"), r.get("season"))
+            return out
+        return self._req_once(("marked-since-plan",), read)
 
     def search_holds(self):
         """{sweep key: [[guard, words], ...]}: what the upgrade search's guards held in its last plan
