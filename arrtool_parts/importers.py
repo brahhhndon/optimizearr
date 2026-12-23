@@ -600,6 +600,10 @@ class ImportResult:
         to = f"{where}.{key}"
         if not self._known(where, key):
             raise AssertionError(f"an importer proposed {to}, a key this version doesn't know")
+        if where == "sweep" and key == "lanes" and any((v or 0) > SWEEP_LANE_MAX for v in value.values()):
+            # the config check refuses more, and the whole sweep block with it
+            value = collections.OrderedDict((k, min(v, SWEEP_LANE_MAX) if v else v) for k, v in value.items())
+            note += f". Cut to {SWEEP_LANE_MAX} a day, the most a lane takes"
         parts = where.split(".")
         d = self.blocks
         for p in parts:
@@ -764,16 +768,35 @@ def import_recyclarr(res, obj, opts):
         if not isinstance(block, dict):
             res.miss(app, "not a map of instances")
             continue
+        if obj.get(f"{app}Enabled") is False:                  # Configarr's switch for a whole app
+            res.miss(app, f"{app}Enabled is false in the file: skipped")
+            continue
+        pick, goes = getattr(opts, f"{app}_library", None), collections.OrderedDict()
         for src, inst in block.items():
             if not isinstance(inst, dict):
                 res.miss(f"{app}.{src}", "not a map of settings")
                 continue
-            target, why = import_target(res.model, app, getattr(opts, f"{app}_library", None) or src)
-            pre = f"{app}.{src}."
+            if inst.get("enabled") is False:
+                res.miss(f"{app}.{src}", "this instance is off in the file: skipped")
+                continue
+            target, why = import_target(res.model, app, pick or src)
             if not target:
                 res.miss(f"{app}.{src}", why)
                 continue
-            _recyclarr_instance(res, app, target, pre, inst, trash, cleanup)
+            goes.setdefault(target, []).append(src)
+        for target, srcs in goes.items():
+            # two instances for one library: the one with its name is it, else the owner says which (never the last one)
+            one = [s for s in srcs if s == target] or srcs
+            for src in srcs:
+                if len(one) > 1 or src != one[0]:
+                    res.miss(f"{app}.{src}", f"{' and '.join(map(str, srcs))} would all go to {target}: "
+                             + ("nothing was taken from them. Import a copy of the file that has only the one you want"
+                                if len(one) > 1 else f"only the one named {target} was taken"))
+            if len(one) > 1:
+                res.warn(f"{len(srcs)} {APP_LABEL[app]} instances in the file would go to {target}, so none was taken: "
+                         "say which one by importing a copy of the file with only that one.")
+                continue
+            _recyclarr_instance(res, app, target, f"{app}.{one[0]}.", block[one[0]], trash, cleanup)
     for k in ("lidarr", "readarr", "whisparr"):
         if obj.get(k):
             handled.add(k)
@@ -786,36 +809,39 @@ def import_recyclarr(res, obj, opts):
                 handled.add(k)
                 res.miss(k, "your own custom formats: add them under the library's custom_formats by hand "
                             "(docs/profiles.md); this tool never copies format conditions from a file")
-    _imp_left(res, obj, handled | {"secrets"}, "", "not a Radarr/Sonarr setting")
+    _imp_left(res, obj, handled | {"secrets", "radarrEnabled", "sonarrEnabled"}, "", "not a Radarr/Sonarr setting")
 
 
 def _recyclarr_instance(res, app, target, pre, inst, trash, cleanup):
     used = {"quality_definition", "quality_profiles", "custom_formats", "media_naming", "custom_format_groups",
             "delete_old_custom_formats", "replace_existing_custom_formats", "delete_unmanaged_custom_formats",
-            "include", "quality_profile", "score_set"}
+            "include", "quality_profile", "score_set", "enabled"}
     qd = inst.get("quality_definition")
     if isinstance(qd, dict):
         qs = qd.get("qualities")
         preset = (trash.get("sizes") or {}).get(app, {}).get(str(qd.get("type") or ""))
-        if isinstance(qs, list) and qs:
-            for q in qs:
-                if not isinstance(q, dict) or not q.get("name"):
-                    continue
-                val = collections.OrderedDict()
-                for f in ("min", "preferred", "max"):
-                    if f in q:
-                        v = q[f]
-                        val[f] = None if v is None or str(v).lower() == "unlimited" else _imp_num(v, 0)
-                if val:
-                    res.put_inst(target, "quality_sizes", str(q["name"])[:60], val,
-                                 f"{pre}quality_definition.qualities.{q['name']}")
-        elif preset:
-            for name, (mn, pf, mx) in preset.items():
-                res.put_inst(target, "quality_sizes", name,
-                             collections.OrderedDict([("min", mn), ("preferred", pf), ("max", mx)]),
-                             f"{pre}quality_definition.type {qd.get('type')}",
-                             "TRaSH's sizes for this type (vendored in data/trash-ids.json)")
-        elif qd.get("type"):
+        sizes, frm = collections.OrderedDict(), {}
+        for name, v in (preset or {}).items():
+            sizes[name] = collections.OrderedDict(zip(("min", "preferred", "max"), v))
+        for q in qs if isinstance(qs, list) else []:        # laid over the type's own sizes, as Recyclarr does
+            if not isinstance(q, dict) or not q.get("name"):
+                continue
+            name = str(q["name"])[:60]
+            at = f"{pre}quality_definition.qualities.{q['name']}"
+            val = collections.OrderedDict(sizes.get(name) or {})
+            for f in ("min", "preferred", "max"):
+                if f in q:
+                    n = _imp_num(q[f], 0)
+                    if n is None and q[f] is not None and str(q[f]).lower() != "unlimited":
+                        res.miss(f"{at}.{f}", "not a size (a number, or unlimited)")
+                        continue
+                    val[f], frm[name] = n, at
+            if val:
+                sizes[name] = val
+        for name, val in sizes.items():
+            res.put_inst(target, "quality_sizes", name, val, frm.get(name) or f"{pre}quality_definition.type {qd.get('type')}",
+                         "" if name in frm else "TRaSH's sizes for this type (vendored in data/trash-ids.json)")
+        if not preset and qd.get("type"):
             res.miss(f"{pre}quality_definition.type", "not a TRaSH size type this version knows", qd.get("type"))
         if qd.get("preferred_ratio") is not None:
             res.miss(f"{pre}quality_definition.preferred_ratio", "set preferred per quality instead (the sizes above "
@@ -1453,6 +1479,14 @@ IMPORT_DL_CARD = {"qbittorrent": "qbit", "transmission": "transmission", "deluge
                   "sabnzbd": "sab", "nzbget": "nzbget"}
 
 
+def _decluttarr_on(v):
+    """is this job on, as Decluttarr reads it: an empty value, true or a map is on; false and any other value (no, off,
+    a number) is off. Inside a map, enabled: takes YAML's other words for false too"""
+    if isinstance(v, dict):
+        return str(v.get("enabled", True)).strip().lower() not in ("false", "no", "off", "0")
+    return v is None or v is True or v == ""
+
+
 def import_decluttarr(res, obj, opts):
     if not isinstance(obj, dict) or not ({"general", "jobs", "job_defaults", "instances"} & set(obj)):
         raise Abort("this is not a Decluttarr config.yaml (no general:, jobs: or instances:)")
@@ -1470,12 +1504,14 @@ def import_decluttarr(res, obj, opts):
                  g["timer"])
     if g.get("ignored_download_clients"):
         used_g.add("ignored_download_clients")
-        res.put("queue_clean", "ignore_clients", [str(x) for x in g["ignored_download_clients"]],
+        ic = g["ignored_download_clients"]
+        res.put("queue_clean", "ignore_clients", [str(x) for x in (ic if isinstance(ic, list) else [ic])],
                 "general.ignored_download_clients")
-    if g.get("protected_tag"):
+    if g.get("protected_tag") or g.get("protected_tag") is None:
         used_g.add("protected_tag")
-        res.put("queue_clean.ignore", "tags", [str(g["protected_tag"])], "general.protected_tag",
-                "torrents with this qBittorrent tag are never removed")
+        res.put("queue_clean.ignore", "tags", [str(g.get("protected_tag") or "Keep")], "general.protected_tag",
+                "torrents with this qBittorrent tag are never removed"
+                + ("" if g.get("protected_tag") else ". The file doesn't name one: Keep is Decluttarr's own default"))
     if g.get("obsolete_tag"):
         used_g.add("obsolete_tag")
         res.put("qbit_writes", "obsolete_tag", str(g["obsolete_tag"])[:64], "general.obsolete_tag",
@@ -1501,7 +1537,7 @@ def import_decluttarr(res, obj, opts):
             continue
         used_j.add(job)
         conf = jobs[job] if isinstance(jobs[job], dict) else {}
-        if jobs[job] is False or conf.get("enabled") is False:
+        if not _decluttarr_on(jobs[job]):
             cats[cat] = cats.get(cat, False)
             continue
         cats[cat] = True
@@ -1534,6 +1570,9 @@ def import_decluttarr(res, obj, opts):
         if job in jobs:
             used_j.add(job)
             conf = jobs[job] if isinstance(jobs[job], dict) else {}
+            if not _decluttarr_on(jobs[job]):
+                res.miss(f"jobs.{job}", "this job is off in the file: skipped")
+                continue
             res.miss(f"jobs.{job}", "searching is the upgrade search: it looks for missing titles and cutoff upgrades "
                      "by default once you turn it on")
             own = "min_days_between_searches" in conf
@@ -1549,6 +1588,10 @@ def import_decluttarr(res, obj, opts):
         res.miss("jobs.detect_deletions", "the detect-deletions job (Settings → Schedule) does this: turn it on "
                  "there")
     _imp_left(res, jobs, used_j, "jobs.")
+    out = [job for job, cat in _DECLUTTARR_JOBS.items() if job not in jobs and cat not in cats]
+    if jobs and out:
+        res.miss("jobs", f"not in the file, so off in Decluttarr: {', '.join(out)}. Nothing is proposed for them: look at "
+                 "those categories in Queue cleaning rules")
     if cats:
         for k, v in cats.items():
             res.put("queue_clean.categories", k, v, f"jobs ({k})")
@@ -1615,6 +1658,22 @@ _SECRET_TABLES_NOTE = {"cleanuparr": "arr_instances, download_clients and the no
                                    "and encrypted keys were not"}
 
 
+def import_db_wal(data, path):
+    """a warning when a settings database may miss the app's newest values (they wait in a second file, NAME-wal,
+    while the app runs), else None"""
+    try:
+        if data is None:
+            wal = os.path.getsize(path + "-wal") > 0
+        else:
+            wal = data[18:20] == b"\x02\x02"
+    except OSError:
+        wal = False
+    if not wal:
+        return None
+    return ("The app keeps its newest changes in a second file (the database's name with -wal) while it runs, and that file "
+            "isn't read. Stop the app first, then import its database, or a setting you changed lately may be missing.")
+
+
 def import_read_db(data, path, tables):
     """{table: [row dicts]} from a SQLite settings database, read-only, selecting only the listed columns that exist.
     data: the file's bytes (stdin, never written to disk; needs Python 3.11+'s deserialize) or path (opened read-only)"""
@@ -1625,6 +1684,9 @@ def import_read_db(data, path, tables):
             con.close()
             raise Abort("reading a database from the page needs Python 3.11 or newer (the container has it); on the "
                         "command line give the file's path instead of -")
+        if data[18:20] == b"\x02\x02":
+            # write-ahead mode can't be opened in memory: SQLite says to set these two header bytes to 1 (in this copy)
+            data = data[:18] + b"\x01\x01" + data[20:]
         try:
             con.deserialize(data)
         except sqlite3.DatabaseError as e:
@@ -2418,6 +2480,10 @@ IMPORT_LABEL = {"recyclarr": "Recyclarr", "configarr": "Configarr", "huntarr": "
                 "maintainerr": "Maintainerr", "janitorr": "Janitorr"}
 
 
+# the blocks an importer reads as maps: anything else in one is refused by name, before it is read
+IMPORT_MAPS = {"decluttarr": ("general", "job_defaults", "jobs"), "qbit_manage": ("settings", "commands")}
+
+
 def import_run(model, source, data, path=None, opts=None):
     """bytes of the other tool's file (or path, for a database on the command line) -> ImportResult"""
     if source not in IMPORT_SOURCES:
@@ -2432,6 +2498,9 @@ def import_run(model, source, data, path=None, opts=None):
                         f"{'config file' if fmt != 'json' else 'JSON settings file'}")
         cols = _CLEANUPARR_COLUMNS if source == "cleanuparr" else _HUNTARR_COLUMNS
         db = import_read_db(data, path, cols)
+        wal = import_db_wal(data, path)
+        if wal:
+            res.warn(wal)
         if source == "cleanuparr":
             import_cleanuparr(res, db, opts)
         else:
@@ -2481,6 +2550,9 @@ def import_run(model, source, data, path=None, opts=None):
         obj = yaml_load(text, res.dropped)
     except YamlError as e:
         raise Abort(f"can't read the YAML: {e}")
+    for k in IMPORT_MAPS.get(source, ()) if isinstance(obj, dict) else ():
+        if obj.get(k) is not None and not isinstance(obj[k], dict):
+            raise Abort(f"{k}: is not a map of settings (name: value lines), as {IMPORT_LABEL[source]}'s file has it")
     {"recyclarr": import_recyclarr, "configarr": import_recyclarr, "rangarr": import_rangarr,
      "decluttarr": import_decluttarr, "qbit_manage": import_qbit_manage, "maintainerr": import_maintainerr,
      "janitorr": import_janitorr}[source](res, obj, opts)
