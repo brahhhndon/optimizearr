@@ -1103,6 +1103,7 @@ def nav_fill(body, current, fix_count=None, badges=None, running=None):
 
 _TABLE_RX = re.compile(r"<table>(.*?)</table>", re.S)
 _TR_RX = re.compile(r"<tr([^>]*)>(.*?)</tr>", re.S)
+_COLGROUP_RX = re.compile(r"\s*<colgroup\b.*?</colgroup>", re.S)
 
 
 # a phone card's cell stacks its label over its value when the value is long or holds a field: a text field, a list
@@ -2576,7 +2577,8 @@ def auto_fold(body):
             return m.group(0)
         trs = [mr.group(0) for mr in _TR_RX.finditer(inner)]
         n[0] += 1
-        return fold_rows(f"auto-{n[0]}-{len(trs)}", trs[0], trs[1:], slack=10)
+        cols = _COLGROUP_RX.match(inner)
+        return fold_rows(f"auto-{n[0]}-{len(trs)}", (cols.group(0) if cols else "") + trs[0], trs[1:], slack=10)
     body = _TABLE_RX.sub(one, body)
 
     def sec(m):
@@ -3701,8 +3703,11 @@ def fold_rows(key, head, rows, n=FOLD_ROWS, slack=5, what=""):
     if len(rows) <= n + slack:
         return "<table>" + head + "".join(rows) + "</table>"
     fid = "mo-" + hashlib.sha1(str(key).encode("utf-8", "replace")).hexdigest()[:10]
+    # a head may start with the table's column widths: they go before the first tbody, the only place they count
+    m = _COLGROUP_RX.match(head)
+    cols, top = (m.group(0), head[m.end():]) if m else ("", head)
     return (f"<div class=foldt><input type=checkbox id={fid} class=moret>"
-            f"<table><tbody>{head}{''.join(rows[:n])}</tbody><tbody class=more>{''.join(rows[n:])}</tbody></table>"
+            f"<table>{cols}<tbody>{top}{''.join(rows[:n])}</tbody><tbody class=more>{''.join(rows[n:])}</tbody></table>"
             f"<label for={fid} class=morel><span class=mo>Show {len(rows) - n:,} more{(' ' + _e(what)) if what else ''}</span>"
             "<span class=le>Show fewer</span></label></div>")
 
