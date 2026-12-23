@@ -1032,7 +1032,7 @@ def render_seasons(res, back, libs=None, snoozed=(), season=None):
                     stc += (f" <a class=mut href='{_e(page_url('/why-not', title=name[:200], season=sn))}'>Why?</a>")
                 rows.append(f"<tr id='{rid}'{tint}><td class=nw>{_e(num)}</td>"
                             f"<td class=ept>{_e(e.get('title') or '')}</td>"
-                            f"<td class='nw epa'>{wanted_date(str(e.get('air') or '')[:10]) if e.get('air') else '-'}</td>"
+                            f"<td class='nw epa'>{wanted_date(str(e['air'])) if e.get('air') else '-'}</td>"
                             + (f"<td class=epm>{monc}</td>" if mcol else "") +
                             f"<td class=epf>{stc}{file_pills(f)}</td>"
                             f"<td class='act fx'><div class=acts>{acts}</div></td></tr>")
