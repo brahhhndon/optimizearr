@@ -285,6 +285,10 @@ pill or chip whose words wrap onto a second line) and `tall` (a table cell's tex
 1280 and 1400 px: a column squeezed too narrow). A `tall` block that a `wall` entry allows (fixed help prose) is
 allowed too; a name or an app's message in a narrow column is fixed in the layout.
 
+The row rules (1.1.3), at every width and at 768 px too: `level` (a table row's button whose middle is more than 3 px off
+the middle of the first line of the row's name) and `button` (a button's words past its own top or bottom edge). Rows whose
+cells are centered beside more lines of text, and cards on a phone, are left out.
+
 ## Review tools
 
 Three more scripts in `tools/` help a screenshot review catch what reading the pictures misses. None of them is in the

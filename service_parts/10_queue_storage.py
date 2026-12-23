@@ -3197,8 +3197,8 @@ def render_dict(rep, note="", err="", view=None):
 
 # what to do about a TRaSH difference that has no Stage button ({w}: its What if address)
 TRASH_KIND_NEXT = {
-    "conflict": "<a href='{w}'>Open What if →</a>",
-    "lq_vs_ranked": "<a href='{w}'>Open What if →</a> <span class=mut>see what its files score</span>",
+    "conflict": "<a class=nw href='{w}'>Open What if →</a>",
+    "lq_vs_ranked": "<a class=nw href='{w}'>Open What if →</a> <span class=mut>see what its files score</span>",
     "hdr_list": "<a href='/tiers'>Review on Ranks →</a>",
     "regex_changed": "<span class=mut>reaches you with the next release of this tool. Nothing to do.</span>",
     "spec_added": "<span class=mut>reaches you with the next release of this tool. Nothing to do.</span>",
