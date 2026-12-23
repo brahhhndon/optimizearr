@@ -37,7 +37,8 @@ class FolderHides(C.ServiceBase):
     def report(self, *files, kind="untracked"):
         """files: (path, why or None[, library])"""
         rows = [dict({"path": f[0], "gb": 1.0, "instances": [f[2] if len(f) > 2 else "sonarr"]},
-                     **({"why": f[1]} if f[1] else {})) for f in files]
+                     **({"why": f[1]} if f[1] else {}),
+                     **({"kept": "k.mkv", "kept_files": ["/k.mkv"]} if f[1] == "second" else {})) for f in files]
         wj(self.svc.state_dir, "storage-audit.json", {"at": "2026-12-20T10:00:00", "duplicates": [], "fs": dict(
             {"ran": True, "not_linked": [], "untracked": []}, **{kind: rows})})
 
@@ -265,6 +266,20 @@ class NewestScore(C.ServiceBase):
             "app": "radarr", "rows": [{"title": "Made Up Harbor", "item_id": 7, "file_id": 70, "problems": []}]}}})
         i, = [i for i in self.svc.fix_items() if i["area"] == "loops"]
         self.assertTrue(i.get("filed"))
+
+    def test_a_marked_title_no_other_report_lists(self):
+        """the journal's own title is enough: a pressed file soon leaves the lists that hold its file id"""
+        for app, title, filed in (("radarr", "Made Up Harbor (2016)", True), ("radarr", "Made Up Harbor (1999)", False),
+                                  ("sonarr", "Made Up Harbor (2016) S02", True), ("sonarr", "Made Up Harbor (2016) S03", False)):
+            with self.subTest(app=app, title=title):
+                self.row({"score": 100}, app=app, year=2016)
+                os.makedirs(os.path.join(self.svc.state_dir, "journals"), exist_ok=True)
+                with open(os.path.join(self.svc.state_dir, "journals", "replace-real-20261220-200000.jsonl"), "w") as fh:
+                    fh.write(json.dumps({"at": "2026-12-20T20:00:00", "phase": "ok", "instance": app, "title": title,
+                                         "path": "/moviefile/70" if app == "radarr" else "/episodefile/70",
+                                         "body": {"releaseGroup": "LEGACYREPLACE"}}) + "\n")
+                i, = [i for i in self.svc.fix_items() if i["area"] == "loops"]
+                self.assertEqual(bool(i.get("filed")), filed)
 
 
 class Counts(C.ServiceBase):

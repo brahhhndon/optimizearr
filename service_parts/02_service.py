@@ -14782,15 +14782,19 @@ class Service:
         return self._req_once(("search-holds",), read)
 
     def label_marks(self):
-        """1.1.3 (PROB-2): {(library, file id): (when, group now)} from the journals of Let the upgrade search replace… and
+        """1.1.3 (PROB-2): {(library, file id): (when, group now)} of the files a press changed (_label_journals)"""
+        return self._label_journals()[0]
+
+    def _label_journals(self):
+        """(label_marks, {the same key: (the journal's title, when)}) from the journals of Let the upgrade search replace… and
         its undos (replace-real-*, replace-label-*): the files a press changed, known at once, before the check that
         lists them runs again. The newest write of a file wins, so an Undo takes the mark off. Only reads"""
         def read():
-            d, out = os.path.join(self.state_dir, "journals"), {}
+            d, out, titles = os.path.join(self.state_dir, "journals"), {}, {}
             try:
                 names = sorted(x for x in os.listdir(d) if LABEL_JOURNAL_RX.match(x))
             except OSError:
-                return out
+                return out, titles
             names.sort(key=lambda x: re.search(r"\d{8}-\d{6}", x).group(0))
             for name in names[-LABEL_JOURNALS_READ:]:
                 try:
@@ -14807,8 +14811,19 @@ class Service:
                     k = (str(r.get("instance")), int(m.group(1)))
                     if k not in out or at >= out[k][0]:
                         out[k] = (at, str(r["body"].get("releaseGroup") or ""))
-            return out
+                        titles[k] = (str(r.get("title") or ""), at)
+            return out, titles
         return self._req_once(("label-marks",), read)
+
+    def _marked_titles(self):
+        """{(library, "title (year)", or "title (year) s02" for a season's files): when} of label_marks, by the journal's
+        own words: a pressed file soon leaves the lists _marked_items reads"""
+        out = {}
+        for (n, _fid), (title, at) in self._label_journals()[1].items():
+            if title:
+                k = (n, title.casefold())
+                out[k] = max(out.get(k, 0), at)
+        return out
 
     def _plan_scores_over(self, rep):
         """1.1.3 (PAGE-7): the upgrade report's flagged titles with a lower score the upgrade search's last plan
@@ -14844,8 +14859,11 @@ class Service:
                 if not got or got[1] >= r["now_score"]:
                     continue
                 if marked is None:
-                    marked = self._marked_items()
-                if marked.get((n, r["item"]), 0) > was:
+                    marked, by_title = self._marked_items(), self._marked_titles()
+                season = r["season"] if _is_int(r.get("season")) else None
+                name_ = re.sub(r" S\d+(?:E\d+)*\Z", "", str(r.get("title") or "")) if season is not None else str(r.get("title") or "")
+                words = f"{name_} ({r.get('year')})" + (f" S{season:02d}" if season is not None else "")
+                if max(marked.get((n, r["item"]), 0), by_title.get((n, words.casefold()), 0)) > was:
                     continue
                 if got[0] == "same":
                     r.update(now_score=got[1], now_at=str(at)[:40], now_plan=str(at)[:40])

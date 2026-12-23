@@ -364,7 +364,7 @@ class UpgradesSaysWhatToFixSays(PROB.B1.Base):
 
     def test_a_grab_loop(self):
         h = self.page(self.BAD, queue=[{"instance": "radarr", "key": "7", "grabs": 23, "imported": 0, "hint": "Look first."}])
-        self.assertIn("23 grabs in the last days, none imported", text(h))
+        self.assertIn("23 grabs in the last 7 days, none imported", text(h))
         self.assertIn("Another search would likely end the same way", text(h))
         self.assertIn("value='releases'", h)
         self.assertNotIn("value='search'", h)
