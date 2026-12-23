@@ -92,6 +92,8 @@ _RX_MALWARE = re.compile(r"found (potentially dangerous|executable) file|(danger
 _RX_WILL_RESOLVE = re.compile(r"TBA title and recently aired|episode title is TBA|waiting to import", re.I)
 _RX_NOT_UPGRADE = re.compile(r"not an? (custom format |quality revision |quality )?upgrade|already imported|"
                              r"existing (movie|episode) file\(s\)? (is|are) (better|the same)", re.I)
+# Sonarr's own line over a download it imported part of, or none of
+_RX_PART_IMPORTED = re.compile(r"episodes? expected in this release w(as|ere) not imported", re.I)
 _RX_NEEDS_YOU = re.compile(r"matched to (series|movie) by id|manual import required|unknown (series|movie)|"
                            # setup or passing trouble, not a bad release (CompletedDownloadService texts)
                            r"not a valid local path|remote path mapping|unable to parse download|"
@@ -417,6 +419,22 @@ def _all_junk(r):
     return all(_RX_JUNK.search(x) for x in per_file)
 
 
+def _not_an_upgrade(app, rs):
+    """do the arr's messages alone say that nothing in this download is wanted? Every file it reports on is no upgrade,
+    already imported or junk. Never for a download of several episodes: one imported episode says nothing about the rest,
+    so only /manualimport (import_verdict) can tell. With one episode, Sonarr's own "episodes expected ... not imported"
+    line is about that one"""
+    if app == "sonarr" and queue_episode_count(rs) > 1 or not _RX_NOT_UPGRADE.search(queue_messages(rs[0])):
+        return False
+    for sm in rs[0].get("statusMessages") or []:
+        said = sm.get("messages") or []
+        left = [x for x in said if not _RX_PART_IMPORTED.search(x)]
+        about = " | ".join([sm.get("title") or ""] + left)
+        if (left or not said) and not _RX_NOT_UPGRADE.search(about) and not _RX_JUNK.search(about):
+            return False
+    return True
+
+
 def _dangerous_name(name):
     return bool(re.search(DANGEROUS_EXT + r"\s*$", (name or "").strip(), re.I))
 
@@ -472,7 +490,7 @@ def classify_download(model, app, rs, cfg, when=None, unpack=True):
             return "will_resolve", msgs[:200]
         if _RX_NEEDS_YOU.search(msgs):
             return "needs_you", msgs[:200]
-        if _RX_NOT_UPGRADE.search(msgs):
+        if _not_an_upgrade(app, rs):
             return "not_upgrade", msgs[:200]
         if _all_junk(r):
             return "failed_import", msgs[:200]

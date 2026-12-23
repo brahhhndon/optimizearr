@@ -1,7 +1,7 @@
 **Queue cleaning**
 
-- **A partly imported season pack is no longer removed.** If one episode was imported and another failed to import (a full
-  disk, a permission), the download waits for you instead of counting as "not an upgrade".
+- **A partly imported season pack is no longer removed.** If one episode was imported and another wasn't, the
+  download waits for you instead of counting as "not an upgrade".
 - **A season pack grabbed during its season is no longer called a fake** because its last episodes hadn't aired.
 - **Season packs keep seeding to the indexer's season-pack goal** when Sonarr has one that is longer than the normal goal.
 - **A season pack shows its real size** on Queue, not its size times the number of episodes.

@@ -156,6 +156,19 @@ class Classify(unittest.TestCase):
                                {"title": "sample.mkv", "messages": ["Sample"]}]
         self.assertEqual(self.cat([r]), "not_upgrade")
 
+    def test_one_imported_episode_says_nothing_about_the_rest_of_a_pack(self):
+        """with no /manualimport answer (the run's reads are spent) the messages alone decide: only when each says so"""
+        done = {"title": "Show.S01E01.mkv", "messages": ["Episode file already imported at 2026-12-01 10:00:00"]}
+        sonar = {"title": "Show.S01", "messages": ["One or more episodes expected in this release were not imported or "
+                                                   "missing from the release"]}
+        other = {"title": "Show.S01E02.mkv", "messages": ["Destination already exists."]}
+        for said in ([done, sonar], [done, other], [done]):
+            pack = [dict(blocked(i, "x"), statusMessages=said, downloadId="A", episodeId=i) for i in (1, 2)]
+            self.assertEqual(self.cat(pack, "sonarr"), "needs_you", said)
+        movie = dict(blocked(1, "x"), statusMessages=[done, other])
+        self.assertEqual(self.cat([movie]), "needs_you")
+        self.assertEqual(self.cat([dict(movie, statusMessages=[done])]), "not_upgrade")
+
     def test_tracker_addresses_are_not_malware(self):
         self.assertIsNone(self.cat([qrec(1, "Movie 2020 1080p WEB x264 - www.1337x.com")]))
         self.assertIsNone(self.cat([qrec(2, "Movie.2020.1080p.WEB.x264-GRP.js")]))
