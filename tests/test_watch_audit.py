@@ -161,6 +161,24 @@ class Suggestions(Base):
             self.assertEqual(mem.writes, [])
         self.assertIn("grouping=1", self.urls[0])
 
+    def test_a_file_efficient_would_not_replace_frees_nothing(self):
+        """WHO-SMALL-2: Efficient stops at Tier 7's score, so a big file already there stays"""
+        prof = next(p for p in self.sonarr.profiles if p["id"] == 1)
+        q = {"id": 3, "name": "WEBDL-1080p", "resolution": 1080}
+        prof.update(cutoff=3, items=[{"quality": q, "items": [], "allowed": True}])
+        big = [f for f in self.sonarr.files if f["seriesId"] == 4]
+        for f in big:
+            f.update(customFormatScore=3800, customFormats=[], quality={"quality": q})
+        self.assertNotIn(("sonarr", "Big Show"), self.by_kind(self.audit()[2]).get("efficient", []))
+        # one episode below the stop: only its space counts
+        big[0]["customFormatScore"] = 1000
+        row = next(r for r in self.audit()[2]["rows"] if r["title"] == "Big Show")
+        self.assertEqual((row["gb"], row["gb_reclaimable"]), (14.0, 5.5))
+        # a compact encode scores low today and settles on Efficient
+        prof["formatItems"] = [{"format": 9, "name": "x265 Tier 8 compact (Edge2020, Vyndros)", "score": 600}]
+        big[0].update(customFormatScore=600, customFormats=[{"id": 9, "name": prof["formatItems"][0]["name"]}])
+        self.assertNotIn(("sonarr", "Big Show"), self.by_kind(self.audit()[2]).get("efficient", []))
+
     def test_a_title_added_last_week_is_not_unwatched_for_years(self):
         # no watch history and added 7 days ago is "new", not "not watched in 730 days"
         big = next(s for s in self.sonarr.items if s["title"] == "Big Show")

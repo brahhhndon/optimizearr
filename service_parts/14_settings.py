@@ -4481,7 +4481,8 @@ def _render_config_tab(tab, v, auth):
                            # 5.14: what saves at once and what waits for Apply, said here only
                            [LIBRARIES_SAVE_WORDS,
                             "Per-title copies: a title staged as Keep is never upgraded away from the copy you "
-                            "have. One staged as Efficient gets a smaller copy from the upgrade search. Ticking one "
+                            "have. One staged as Efficient prefers a smaller copy until it reaches Tier 7's score. A better-ranked "
+                            "file stays, however big. Ticking one "
                             "gives the library's title rows its Stage button. The plan makes the copy of the profile "
                             "the first time a title moves into it, and scores it with the profile it is a copy of.",
                             "Quality profiles: tick the ones your titles use (\"formats scored\" counts the formats "

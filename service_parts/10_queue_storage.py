@@ -573,8 +573,8 @@ def _storage_hogs(d, q):
                         "the File integrity scan, else the title's runtime). A high one is a big file for its length.",
                         # r7 review: what Efficient does is said here, in the note (it was a stray line of its own
                         # above the table)
-                        "Stage: Efficient makes a title prefer smaller files: the upgrade search asks for a smaller "
-                        "copy (Changes → plan → Apply).",
+                        "Stage: Efficient makes a title prefer smaller files (Changes → plan → Apply). " +
+                        EFFICIENT_LIMIT_WORDS,
                         "A row marked replaced had a newer file imported after this list was made. The next "
                         "storage report drops it.",
                         # live review (library-8): why Trends' file count can be a little different
@@ -784,6 +784,11 @@ def storage_hogs_summary(files, libs=None, saved=None, all_saved=None):
             "now, see <a href='/fix?tab=storage'>Storage ideas →</a></p>")
 
 
+# what Efficient can't do, said wherever a page offers it for space: it stops at Tier 7's score (tiers.json variants)
+EFFICIENT_LIMIT_WORDS = ("The upgrade search then looks for a smaller copy only while the file scores below Efficient's "
+                         "stop, Tier 7's score. A better-ranked file stays, however big.")
+
+
 def efficient_missing_html(ns, libs, ov, none_here=False):
     """Space hogs: the libraries whose rows can't get Stage: Efficient, in one muted line (not using Efficient is
     often a choice, not a problem). One library: its sentence and its link. Several: their names on one line, each
@@ -791,8 +796,7 @@ def efficient_missing_html(ns, libs, ov, none_here=False):
     (review 5) instead of naming libraries as if other rows had one"""
     if not ns:
         return ""
-    more = (" Efficient asks the upgrade search for a smaller copy: a file that already has the best rank its "
-            "profile asks for is never searched again, however big.")
+    more = " " + EFFICIENT_LIMIT_WORDS
     if len(ns) == 1:
         n = ns[0]
         words, href_, link_words, _w = variant_unavailable(n, "Efficient", libs, ov)

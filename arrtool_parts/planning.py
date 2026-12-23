@@ -505,7 +505,7 @@ def remux_first_words(app, profile, quality, stage=True):
     return (f"quality profile '{profile}' allows {quality} above the other 1080p qualities, and {arr} compares quality "
             "before score: for a title it still looks for, a remux wins over every x265 and x264 encode, and no encode "
             f"replaces it later. For small files, open {arr} → Settings → Profiles → {profile} and untick {quality}" +
-            (" (or stage the allowed qualities on Profiles)" if stage else "") + "; a title that only exists as a remux "
+            (" (or stage the allowed qualities on Profiles)" if stage else "") + ". A title that only exists as a remux "
             "is then not taken. Optimizearr never turns it off on its own")
 
 

@@ -13,3 +13,7 @@
   failing, and Setup no longer asks for a plan and an Apply. The upgrade search stays locked.
 - **Remuxes that win over every score are said.** Radarr's stock HD-1080p profile allows remuxes above the 1080p group,
   so a remux beats any x265. The plan, the config check and Profiles now warn, and say how to turn it off.
+- **Efficient says what it can't do.** It stops at Tier 7's score, so a better-ranked file stays, however big. The
+  pages say so, and Storage ideas counts only the space an Efficient copy could really give back.
+- **The Ladder's Place list offers only places it can take.** Tier 6, Tier 7 and the compact ranks listed places that
+  were always refused.

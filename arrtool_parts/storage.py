@@ -2892,6 +2892,31 @@ def keep_moot(cli, app, it, prof, files=None):
     return bool(sc and min(sc) >= until and _mr_meets(fs, ranks, cut))
 
 
+def efficient_settled(cli, app, it, prof, eff, files=None):
+    """the ids of a title's files the Efficient copy would not replace: at or over the score where Efficient stops, and
+    at the quality cutoff. An Efficient copy asks for a smaller file only below that score, so staging frees nothing
+    there. eff: (its scores, its until score) from Builder.variant_scores. files: as keep_moot. Unsure: not in it"""
+    sc, stop = eff
+    if not _cf_int(stop):
+        return set()
+    if app == "radarr":
+        try:
+            files = cli.get(f"/moviefile?movieId={it['id']}")
+        except Exception:                            # unread: the row stays as it was
+            return set()
+    ranks, cut = profile_quality_ranks(prof)
+    now_ = {fi.get("name"): fi.get("score") for fi in (prof or {}).get("formatItems") or [] if isinstance(fi, dict)}
+    out = set()
+    for f in files or []:
+        s = _mr_int(f.get("customFormatScore")) if isinstance(f, dict) else None
+        if s is None or not _mr_meets([f], ranks, cut):
+            continue
+        names = [c.get("name") for c in f.get("customFormats") or [] if isinstance(c, dict)]
+        if s + sum(sc[n] - (_mr_int(now_.get(n)) or 0) for n in names if n in sc) >= stop:
+            out.add(f.get("id"))
+    return out
+
+
 def watch_audit(model, clients, stats, now_ts=None):
     """-> {"rows": [...], "skipped": [...]}: EFFICIENT, KEEP and TRANSCODED 4K suggestions. Reads only. Suggestions
     are made for tiered libraries; a 4K library is only read, to suggest a 1080p copy in the tiered library."""
@@ -2933,6 +2958,9 @@ def watch_audit(model, clients, stats, now_ts=None):
         vars_on = set((cfg.get("features") or {}).get("variants") or [])
         unread = 0
         small = small_file_profiles(model, n, profs[n].values())
+        b = Builder(model, n)
+        esc, eth, _f = b.variant_scores(b.build(), "Efficient")
+        eff = (esc, eth.get("cutoffFormatScore"))
         small_styles = {"Efficient"} | {k for k, v in styles_of(cfg).items() if style_from(v) == "Efficient"}
         for it in items:
             fs = None
@@ -2959,13 +2987,21 @@ def watch_audit(model, clients, stats, now_ts=None):
             listed = _overlay_variant(model, n, app, it)
             w = _watch_lookup(stats, app, it.get("title"), it.get("year"))
             gbh = gb / hrs if hrs else 0
+
+            def back():
+                """the GB an Efficient copy would give back: only of the files it could replace"""
+                done = efficient_settled(cli, app, it, profs[n].get(it.get("qualityProfileId")), eff, fs)
+                left = [f for f in fs or [] if f.get("id") not in done] if app == "sonarr" else \
+                    [] if done else [it["movieFile"]]
+                return sum((f.get("size") or 0) / 1e9 - runtime_hours(f.get("mediaInfo"), it.get("runtime")) *
+                           wa["efficient_gbh"] for f in left)
             added = _iso_ts(it.get("added"))
             # unwatched for the whole window, and in the library that long: a title added last week isn't
             # "not watched in 730 days"
             if variant in (None, "Lossless") and listed not in ("Keep", "Efficient") and \
                     (not w or (w.get("last") or 0) < cut) and (added is None or added < cut) and hrs and \
                     gbh > wa["min_gbh"]:
-                reclaim = gb - hrs * wa["efficient_gbh"]
+                reclaim = back()
                 if reclaim > 0:
                     row("efficient", n, app, it, profile, w, gb, reclaim, gbh=round(gbh, 2), variant="Efficient",
                         stageable="Efficient" in vars_on)
@@ -2984,7 +3020,7 @@ def watch_audit(model, clients, stats, now_ts=None):
                 if variant == target or listed == target or (target == "Efficient" and "Keep" in (variant, listed)):
                     continue
                 if variant_rule_match(rule, w, gb, gbh, added, now_ts):
-                    reclaim = max(0.0, gb - hrs * wa["efficient_gbh"]) if target == "Efficient" and hrs else 0
+                    reclaim = max(0.0, back()) if target == "Efficient" and hrs else 0
                     row("rule", n, app, it, profile, w, gb, reclaim, gbh=round(gbh, 2), variant=target,
                         stageable=target in vars_on, rule=rule.get("name") or f"rule {ri + 1}", rule_index=ri)
         if unread:
