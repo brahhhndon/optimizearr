@@ -68,3 +68,5 @@ table.lgrid tr[data-score]:has(>td.lname>button.lgrip~details)>:is(td.lname,td.l
 /* Ladder on a phone: the rank list ends inside its card, and Move has room around its word */
 .lmove form.frow .ctl{min-width:0;max-width:100%}label.lmto{width:100%;min-width:0}.lmove form.frow .ctl label.lmto>select[name=tier]{min-width:0;max-width:100%}
 table.lgrid td.lact form.lplace>button.small{padding-inline:9px;flex:none}}
+/* a movie's Files on a desktop: the release group is one word, so its column is as wide as it (never "Tigol / e") */
+@media (min-width:761px){table.tfiles td.tgrp{overflow-wrap:break-word}}

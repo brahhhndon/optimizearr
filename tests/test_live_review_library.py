@@ -112,6 +112,9 @@ class UpgradesCountsExplainThemselves(unittest.TestCase):
                             "going back and forth included (12 scored lower, 5 replaced a legacy label) → 2 to do, "
                             "15 filed as fine.")
         self.assertEqual(S.upgrade_funnel_html(41, 17, 5, None, searching=True), "")
+        # one number all the way through explains nothing
+        self.assertEqual(S.upgrade_funnel_html(1, 1, 0, {"todo": 1}, split={"worse": 1}), "")
+        self.assertIn("1 to do", words(S.upgrade_funnel_html(2, 1, 0, {"todo": 1}, split={"worse": 1})))
 
     def test_net_saved(self):
         gb = 10 ** 9

@@ -76,7 +76,7 @@ Titles To fix looked at and left alone on purpose, each with its reason (a short
 
 ## Findings
 
-A job's result: it worked and found something for you to look at. Not a failure.
+A job's result: it worked and found something for you to look at that no other page counts. Not a failure. A job whose findings another page counts says done, with a link there.
 
 ## Grab and import
 

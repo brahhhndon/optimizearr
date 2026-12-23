@@ -6503,7 +6503,8 @@ GLOSSARY = (
     ("Blocklist", "Radarr/Sonarr's list of releases it must not grab again."),
     ("RSS", "Radarr/Sonarr's regular check of each indexer's newest releases (every 15 minutes or so), as opposed to a "
      "search for one title."),
-    ("Findings", "A job's result: it worked and found something for you to look at. Not a failure."),
+    ("Findings", "A job's result: it worked and found something for you to look at that no other page counts. Not a failure. A "
+     "job whose findings another page counts says done, with a link there."),
     ("Held", "Waiting on purpose because a rule or check says wait: a job that ran and did nothing this time, or the "
      "upgrade search while the nightly config check has failed. The reason is beside it. It tries again by itself at "
      "its next run, or once the check passes. Nothing is wrong unless it stays held for days."),

@@ -2425,6 +2425,9 @@ def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None, le
     to do too. "" while searching, or with nothing to explain"""
     if searching or not nflag:
         return ""
+    if lt is not None and not n_leg and _int(lower) in (0, nflag) and _int(lt.get("todo")) == nflag and \
+            not any(_int(lt.get(k)) for k in ("filed", "hidden", "resolved", "staged", "grouped", "notes")):
+        return ""                        # every number is the same: "1 -> 1 -> 1" explains nothing
     steps = []
     if _int(lower):
         steps.append(f"{count_words(lower, 'import')} scored lower (each library's count)")
