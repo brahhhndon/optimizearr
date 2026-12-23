@@ -1764,6 +1764,10 @@ def loop_chain_pick(r):
             "old_release": str(c.get("old_release") or "")[:300], "old_by_name": c.get("old_by_name") is True,
             # 1.1.3 (A-01): when a newer audit found no file for this title any more
             "gone_at": str(r.get("gone_at") or "")[:40],
+            # 1.1.3 (PAGE-7): when now_score is the upgrade search's newer plan's, not the audit's; or that the plan has
+            # a lower score for a file of this season that may be this one (Service._plan_scores_over)
+            "now_plan": str(r.get("now_plan") or "")[:40],
+            **({"now_doubt": r["now_doubt"]} if isinstance(r.get("now_doubt"), dict) else {}),
             # 1.1.3: why it needs nothing (arrtool.loop_standing, the report's own count), the release that keeps coming
             # back (loop_again), its low score (now_marked) and the profile's upgrade step
             "standing": arrtool.loop_standing(dict(r, flags=upgrade_flags(r))) or "",
@@ -1795,6 +1799,51 @@ def loop_old_now(pick):
     return None
 
 
+_PLAN_NOW_RX = re.compile(r" scores (-?[\d,]{1,12}) now")
+
+
+def plan_file_score(row, name):
+    """1.1.3 (PAGE-7): what a held row of the upgrade search's plan says one file (its name) scores -> ("same", score)
+    for that very file, ("maybe", score) when a file of the season that scores that low may be it, or None. A season's
+    row has its lowest file's score; its score-drift words name the file that dropped most, and how many more dropped"""
+    if not name:
+        return None
+    names = row.get("files_names")
+    if not isinstance(names, list):
+        return "same", row["score"]      # a movie the plan searches: its one file (_plan_scores_over takes no other)
+    if row.get("files_n") == 1:
+        return ("same", row["score"]) if names == [name[:200]] else None
+    said = next((str(h[1]) for h in row.get("holds") or [] if isinstance(h, list) and len(h) == 2 and h[0] == "drift"), "") \
+        if isinstance(row.get("holds"), list) else ""
+    if not said:
+        return None                      # its low file is no news: nothing says a file's score moved
+    nm = name.replace(";", ",")
+    m = _PLAN_NOW_RX.search(said)
+    if f"({nm[:87] + '…' if len(nm) > 88 else nm})" in said:
+        return ("same", int(m.group(1).replace(",", ""))) if m else None
+    return ("maybe", row["score"]) if " more of its files dropped too" in said else None
+
+
+def loop_doubt(pick):
+    """the plan's score when it may be this file's and is under the replaced copy's (now_doubt), else None: the row is
+    then never filed for scoring well"""
+    d = (pick if isinstance(pick, dict) else {}).get("now_doubt")
+    old = loop_old_now(pick)
+    return d if isinstance(d, dict) and _is_int(d.get("score")) and old is not None and d["score"] < old else None
+
+
+def loop_plan_words(pick):
+    """where a newer score than the audit's comes from, in a sentence or two, or "" """
+    d = loop_doubt(pick)
+    if d:
+        return (f"The last audit scored this file {pick['now_score']:,}. The upgrade search's plan is newer and has a file of "
+                f"this season at {d['score']:,}, but doesn't say which one. Open the title to see what this file scores.")
+    if (pick if isinstance(pick, dict) else {}).get("now_plan") and _is_int(pick.get("now_score")):
+        return (f"Radarr/Sonarr scores this file {pick['now_score']:,} now, less than at the last audit (from the upgrade "
+                f"search's plan of {when_plain(pick['now_plan'])}).")
+    return ""
+
+
 def loop_fine_now(pick):
     """F3-05 / R2-E (S07-02): the file on disk now scores at least what the replaced copy scores, both by this tool's
     rules today, and the file now is another copy than the lower import brought: the lower import was put right.
@@ -1802,7 +1851,7 @@ def loop_fine_now(pick):
     is the lower import itself (only the scorer changed), it is never fine. -> (now, old) when so, else None"""
     pick = pick if isinstance(pick, dict) else {}
     now, old = pick.get("now_score"), loop_old_now(pick)
-    if pick.get("change") != "down" or not _is_int(now) or old is None:
+    if pick.get("change") != "down" or not _is_int(now) or old is None or loop_doubt(pick):
         return None
     rel, nf = _file_stem(pick.get("release")), _file_stem(pick.get("now_file"))
     if not rel or not nf or rel == nf:
@@ -1970,6 +2019,8 @@ def loop_kind(flags, pick):
     if pick.get("gone_at"):
         return "gone"
     st = pick.get("standing") if pick.get("standing") in LOOP_STANDING_WORDS else ""
+    if st in ("settled", "small") and loop_doubt(pick):
+        st = ""                          # PAGE-7: a newer plan may have this file lower
     if any(x.startswith("imported ") for x in flags):
         return "settled" if st == "settled" else "loop"
     if pick.get("legacy") and pick.get("change") == "down":
@@ -2134,8 +2185,9 @@ def loop_score_sources(pick):
     old = pick.get("old_score")
     if not _is_int(pick.get("now_score")):
         return {"before": [], "now": "", "base": old, "shown": old}
+    now_ = "Radarr/Sonarr now: the file on disk" if pick.get("now_plan") else "this tool, today: the file on disk"
     if pick.get("by") == "tool":
-        return {"before": [], "now": "the file on disk", "base": old, "shown": old}
+        return {"before": [], "now": now_ if pick.get("now_plan") else "the file on disk", "base": old, "shown": old}
     same = pick.get("old_now_score") if _is_int(pick.get("old_now_score")) else None
     who = "Radarr/Sonarr at the time" if pick.get("by") == "arr" else "as recorded"
     if same is not None:
@@ -2143,8 +2195,8 @@ def loop_score_sources(pick):
         # and Radarr/Sonarr's score from the time is the quiet note beside it, so Before, Now and the change add up
         at = (f"Radarr/Sonarr scored it {old:,} at the time" if pick.get("by") == "arr" else f"{old:,} as recorded")
         before = ["by this tool today"] + ([at] if _is_int(old) else [])
-        return {"before": before, "now": "this tool, today: the file on disk", "base": same, "shown": same}
-    return {"before": [who], "now": "this tool, today: the file on disk", "base": None, "shown": old}
+        return {"before": before, "now": now_, "base": same, "shown": same}
+    return {"before": [who], "now": now_, "base": None, "shown": old}
 
 
 def signed_score(n):
@@ -2184,7 +2236,7 @@ def loop_scores_fold(pick):
     elif g is not None and g != sc:
         lines.append(GRAB_SCORE_WORDS["grab"].format(arr=arr, g=f"{g:,}"))
     if now_differs:
-        lines.append(GRAB_SCORE_WORDS["now"])
+        lines.append(GRAB_SCORE_WORDS["now_plan" if pick.get("now_plan") else "now"])
     if not lines:
         return ""
     return ("<details class='hmore wnfold'><summary>Scores at the grab and import</summary>"
@@ -2202,6 +2254,7 @@ GRAB_SCORE_WORDS = {
     "before_rec": "The replaced copy was recorded at {o} at the time; Before is this tool's score of it today, so "
                   "both sides count by the same rules.",
     "now": "Now is the file on disk as the last audit saw it, scored by this tool's rules today.",
+    "now_plan": "Now is Radarr/Sonarr's own score of the file, as the upgrade search's last plan read it.",
 }
 
 
@@ -2239,7 +2292,7 @@ def loop_row_item(i):
         i["acts"] = [dict(acts[0], pri=True)] + acts[1:]
     lib = str(i.get("library") or "").split(", ")[0] or None
     exp = loop_explain_link({}, pick, lib)
-    notes = [x for x in (loop_rest_words(pick), loop_again_words(pick), str(pick.get("marked_held") or "")) if x]
+    notes = [x for x in (loop_plan_words(pick), loop_rest_words(pick), loop_again_words(pick), str(pick.get("marked_held") or "")) if x]
     html = (f"<div class='lrow f-{LOOP_TONE.get(k, 'quiet')}'>" + (f"<p>{grab_loop_html(gl)}</p>" if gl else "")
             + f"<p class=fverdict>{loop_verdict(flags, pick)}</p>"
             + "".join(f"<p>{_e(x)}</p>" for x in notes)
@@ -2356,21 +2409,23 @@ def upgrade_needs_lead(lt, nflag, searching=False):
     return "<p class=ulead>" + " · ".join(parts) + "</p>"
 
 
-def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None):
+def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None, leg_live=0):
     """live review (library-6): how the per-library "scored lower" becomes the titles in the report and the ones to
     do, on one line: "41 imports scored lower → 17 titles in the report (12 scored lower: 3 still worse or looping, 5
     with no file any more, 4 better now or no real drop; 5 replaced a legacy label) → 2 to do, 15 filed as fine". split
-    (PROB-12): {"worse", "gone", "fine"}: how many of each. "" while searching, or with nothing to explain"""
+    (PROB-12): {"worse", "gone", "fine", "rest"}: how many of each. leg_live: how many that replaced a legacy label are
+    to do too. "" while searching, or with nothing to explain"""
     if searching or not nflag:
         return ""
     steps = []
     if _int(lower):
         steps.append(f"{count_words(lower, 'import')} scored lower (each library's count)")
     parts = [f"{_int((split or {}).get(k)):,} {w}" for k, w in (
-        ("worse", "still worse or looping"), ("gone", "with no file any more"), ("fine", "better now or no real drop"))
+        ("worse", "still worse or looping"), ("gone", "with no file any more"), ("fine", "better now or no real drop"),
+        ("rest", "resting, hidden or handled since"))
              if _int((split or {}).get(k))]
     kinds = [f"{nflag - n_leg:,} scored lower" + (f": {', '.join(parts)}" if parts else "")] + (
-        [f"{n_leg:,} replaced a legacy label"] if n_leg else [])
+        [f"{n_leg:,} replaced a legacy label" + (f" ({leg_live:,} of them to do)" if leg_live else "")] if n_leg else [])
     steps.append(f"{count_words(nflag, 'title')} in the report, one per title, going back and forth included ("
                  + ("; " if parts else ", ").join(kinds) + ")")
     if lt is not None:
@@ -2466,6 +2521,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
     # the button count the titles still to do, the one number To fix and Status say
     live_ids = lt.get("ids") if lt is not None and isinstance(lt.get("ids"), (set, frozenset)) else None
     live_kinds, split = collections.Counter(), collections.Counter()
+    leg_live = 0
     for n, r in insts.items():
         for it in upgrade_flagged(r):
             # every flagged title counts in the report's number (said apart from the to-do one)
@@ -2473,10 +2529,15 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             pick = loop_chain_pick(it) or {}
             leg = bool(pick.get("legacy")) and pick.get("change") == "down"
             n_leg += leg
-            if not leg:
-                k = loop_kind(upgrade_flags(it), pick)
-                split["gone" if k == "gone" else "fine" if k in LOOP_FILED_KINDS else "worse"] += 1
             live = live_ids is None or upgrade_loop_fix_id(n, it) in live_ids
+            if leg:
+                leg_live += live_ids is not None and live
+            else:
+                # PAGE-4: "still worse or looping" is To fix's own to-do rows, so it adds up to the number after the
+                # arrow; a row To fix leaves out for another reason (resting, hidden, staged) is said apart
+                k = loop_kind(upgrade_flags(it), pick)
+                split["worse" if live and live_ids is not None else "gone" if k == "gone" else
+                      "fine" if k in LOOP_FILED_KINDS else "worse" if live else "rest"] += 1
             if live:
                 live_kinds[upgrade_flag_kind(it)] += 1
             if (fkind == "real" and leg) or (fkind == "legacy" and not leg):
@@ -2528,7 +2589,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
         # the others went, then the report's own count
         lead = upgrade_needs_lead(lt, nflag, searching) + upgrade_funnel_html(
             sum(_int((r.get("counts") or {}).get("down")) for r in insts.values()
-                if isinstance(r, dict) and isinstance(r.get("counts"), dict)), nflag, n_leg, lt, searching, split)
+                if isinstance(r, dict) and isinstance(r.get("counts"), dict)), nflag, n_leg, lt, searching, split, leg_live)
         # the rows carry their own red mark: the section around them stays plain (no amber frame)
         needs = (f"<section id=needs><h2>{_e(UPGRADE_LOOP_HEAD)}</h2>{lead}{body}</section>")
     else:
