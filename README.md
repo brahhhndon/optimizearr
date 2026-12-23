@@ -157,7 +157,7 @@ docker logs optimizearr 2>&1 \
 <a id="install"></a>**Other ways to install:** [Docker Compose](docs/install.md#one-radarr--one-sonarr-any-docker-host) ·
 [TrueNAS](docs/install-truenas.md) · [Kubernetes / Helm](docs/kubernetes.md) ·
 [command line only](docs/install.md#command-line-only) · [Unraid without the wizard](docs/install.md#unraid) ·
-with an AI assistant ([AGENTS.md](AGENTS.md)). Image: `ghcr.io/brahhhndon/optimizearr` (amd64 and arm64).
+with an AI assistant ([the guide it follows](docs/assistant-guide.md), under the rules in [AGENTS.md](AGENTS.md)). Image: `ghcr.io/brahhhndon/optimizearr` (amd64 and arm64).
 
 ### 2. Run the setup wizard
 

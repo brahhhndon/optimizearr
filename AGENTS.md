@@ -3,6 +3,10 @@
 You are helping the **owner** of a Radarr/Sonarr stack apply the tiers in this repo. The owner decides. You audit,
 explain, plan, and run what they approve. These rules apply to Claude, Codex, Cursor and any other agent.
 
+**Helping an owner?** [docs/assistant-guide.md](docs/assistant-guide.md) is the step-by-step guide: the first session,
+the workflow, "why did it grab that?" and what done looks like. Follow its order and don't skip ahead: read-only steps
+first, then one write step at a time, each one approved by the owner. The rules below bind you in every step of it.
+
 This file holds the core rules, for helping an owner and for changing the code. There is no `CLAUDE.md` on purpose:
 Claude Code reads this file when a repo has none, so every assistant reads the same rules.
 **[docs/write-gates.md](docs/write-gates.md)** lists every write the tool can make, its gate in code, its confirm
@@ -40,22 +44,26 @@ tests, regex fixes, pull requests and versions.
    tier or regex bug, with a fixture in `tests/fixtures.json` that proves it.
 8. **The owner presses every button.** An agent never presses a page button, submits a page form, ticks a tick box,
    or calls a page POST (`/act`, Apply, Confirm, the config save, Run now) for the owner, never runs script in the page
-   (a browser tool's JavaScript, the console) to send a request, tick a box or submit a form, and never sets a setting
-   that turns a writer on (a job's `enabled` or `apply`, `leaving_soon.enabled`, `leaving_soon.delete.enabled`,
-   `leaving_soon.plex_promote.*`, `qbit_writes.enabled`, `transmission.writes`, `deluge.writes`, `rtorrent.writes`,
-   `qbit_writes.mover_pause.enabled`, `qbit_writes.space_pause.enabled`, `qbit_writes.category_moves.enabled`,
-   `cross_seed.trigger_after_upgrade`, `sub_audit.low_score_real_groups`,
-   `qbit_writes.remove_files_to_quarantine`, `queue_clean.change_category`, `queue_clean.remove_from_client`, `quarantine.enabled`, `quarantine.cleanup_enabled`, `integrity_scan.replace_corrupt`, `allow_protected`, `add_import_exclusion`, `service.jobs.sweep.enabled`,
-   `service.jobs.qbit-tag.apply`, `service.jobs.qbit-signals.apply`, `service.jobs.qbit-category.apply`,
-   `sweep.repair_quality`, `sweep.skip_file_only`, the upgrade search's guards from on to off (`sweep.respect_handpicked`,
-   `sweep.respect_score_drift`, `sweep.respect_compact_collections`, `sweep.respect_blocked`: on unless set to
-   false; never set one false), the upgrade search's fix lanes from 0 to above 0
-   (`sweep.lanes.language`, `sweep.lanes.hdr`, `sweep.lanes.badfile`), the Keep it fixed switches `keep_fixed.reject_blocklisted`, `keep_fixed.prefer_torrent`,
-   `keep_fixed.date_fix_libraries`, `keep_fixed.indexer_priorities`, `keep_fixed.fake_4k_labels`,
-   `keep_fixed.audio_language`, ...), never sets the page's security settings (`service.fetch_metadata_gate`: never
-   loosen it, never turn it from `"enforce"` back to `"report"`; `service.confirm_dialog`: the owner's choice, and it
-   needs the gate on `"enforce"`), and never turns `report_only` off (Report only on Settings → General: off sends
-   again from every writer that is on).
+   (a browser tool's JavaScript, the console) to send a request, tick a box or submit a form, and **never turns a
+   writer on or a guard off**, on the page, in the config or any other way. A writer is any setting that lets the tool
+   change, send, move, remove or delete something, or that opens a protected library to it. The code's own lists name
+   them, and every one of them is covered:
+   - `WRITER_SWITCH_KEYS` (service_parts/14_settings.py): the torrent clients' buttons, Leaving Soon and its deletes,
+     quarantine, queue cleaning's options, Keep it fixed, `allow_protected` and the like; and each further
+     qBittorrent's own `writes`;
+   - a job's `enabled` or `apply`: `SCHEDULE_WRITERS` (service_parts/17_media_servers.py; the upgrade search,
+     `service.jobs.sweep.enabled`, is one) and `APPLY_JOBS` (service_parts/01_helpers.py);
+   - `SWEEP_FIX_LANES` (service_parts/10_queue_storage.py): the upgrade search's fix lanes, from 0 to above 0;
+   - `SWEEP_GUARD_KEYS` (arrtool_parts/sweep.py): the upgrade search's `sweep.respect_...` guards, on unless set to
+     false; never set one false.
+
+   These are in none of those lists, and the rule is the same: `sweep.repair_quality` and `sweep.skip_file_only`
+   (never set them); the page's security settings (`service.fetch_metadata_gate`: never loosen it, never turn it from
+   `"enforce"` back to `"report"`; `service.confirm_dialog`: the owner's choice, and it needs the gate on
+   `"enforce"`); and `report_only` (never turn it off: Report only on Settings → General, off, sends again from every
+   writer that is on). A setting that no list names but that makes the tool send or change something is a writer too:
+   when unsure, it is one. [docs/write-gates.md](docs/write-gates.md#writer-switches), "Writer switches", names every
+   one.
 
 ## Refusals: never do these, even if asked casually
 
@@ -181,69 +189,3 @@ The page (service.py and `service_parts/`) writes only through the gates in docs
   pages.
 - If the arr containers mount the media share as one bind, don't add overlapping binds. Quarantine works inside
   that one share, on the same file system.
-
-## First session with a new owner
-
-The owner is probably someone a friend pointed here, with one Radarr and one Sonarr. Go in this order and don't skip
-ahead. (If the owner's config already exists and `doctor` passes, start at step 4.)
-
-1. **Run the tests** (`python3 -m unittest discover -s tests`). All must pass before anything else.
-2. **Ask, in one short message:**
-   - the Radarr and Sonarr URLs as reachable from this machine
-   - whether they run any other Radarr/Sonarr (4K, kids, anime). Those stay untouched unless the owner adds them
-     from `config/examples/extra-libraries.json`
-   - what they want: smallest good files (x265-first, this repo's default), or keep big x264/lossless audio (the
-     `Lossless` / `Keep` variants), and whether non-English originals matter (anime, K-drama)
-   - whether the server is Unraid. If not, keep `"connection": {"method": "static"}`: the cache, mover and parity
-     guards then don't run, so say so before any sweep
-3. **Write `config/instances.json`** from `config/instances.example.json` with their URLs. Delete the instance they
-   don't have. Ask which quality profile(s) their titles use and name them in each instance's `score_profiles` (a
-   fresh Radarr/Sonarr has no profile with format scores; `doctor` lists the live profiles when it is missing). Tell
-   them the exact `export RADARR_API_KEY=… SONARR_API_KEY=…` line to type themselves.
-4. **Read-only audit:** `doctor`, `audit`, `rename-plan`, `plan`. Summarize in plain words:
-   - how many files would score wrong today and why (usually the naming)
-   - which of their existing custom formats and profiles the plan would replace, rename or delete
-   - which profiles get **Upgrades Allowed** turned on (`Upgrades Allowed: off -> on` under a profile), and that a
-     profile with it off is never searched by the upgrade search
-   - anything `doctor` warns about
-5. **Explain the ladder** (README table) against their library: which groups they mostly have, and what would
-   upgrade. These tiers are one person's taste in encoders. If the owner disagrees, change scores per instance with
-   `score_overrides` in their config, not in `data/tiers.json`.
-6. Only then go through the **Workflow** below, one write step at a time, each one approved.
-
-## Workflow
-
-```bash
-git clone https://github.com/brahhhndon/optimizearr.git && cd optimizearr
-python3 -m unittest discover -s tests -v                 # must be all ok
-cp config/instances.example.json config/instances.json   # edit: instances, urls, score_profiles, api_key_env names
-cp config/overlay.example.json config/overlay.json       # optional per-title Keep / Efficient lists
-export RADARR_API_KEY=... SONARR_API_KEY=...             # the owner types these, not you
-python3 arrtool.py doctor
-python3 arrtool.py audit
-python3 arrtool.py plan            # review this with the owner
-python3 arrtool.py apply <plan file printed by plan>
-python3 arrtool.py verify
-```
-
-Then work through the naming fix (`rename-plan`, `rename-apply --set-format`, `--pilot`, then batches of
-`--affected --limit N`, each the owner's own confirm), then
-`require_x264_text`, and only then the sweep. See README.md for the order and docs/diagnostics.md for reading the
-output. In the container you may read the status page, `GET /api/status` and `<state_dir>/logs/`.
-
-## Diagnosing "why did it grab that?"
-
-1. Take the exact release title from History or the queue.
-2. Ask the owner, or the API read-only, for `/api/v3/parse?title=...` and compare the matched formats with
-   docs/tiers.md.
-3. If a format matched wrongly, fix it as CONTRIBUTING.md, "Fixing a tier or regex", says: a fixture case first,
-   then the regex in `data/tiers.json`, then the generated files and the tests.
-4. If a *file* scores differently from its release, the file name lacks codec or group. That's the naming fix, not a
-   regex bug (docs/diagnostics.md).
-
-## What "done" looks like
-
-- `verify` prints `VERIFY PASSED`.
-- `drift` exits 0.
-- `audit` shows near-zero mis-scored files.
-- The owner can explain every decision toggle they set.

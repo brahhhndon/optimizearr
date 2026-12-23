@@ -476,10 +476,9 @@ class CrossSeed(unittest.TestCase):
         on = S.writers_turned_on({}, {"cross_seed": {"trigger_after_upgrade": True}})
         self.assertEqual([k for k, *_ in on], ["cross_seed.trigger_after_upgrade"])
         here = os.path.dirname(HERE)
-        with open(os.path.join(here, "AGENTS.md")) as fh:
-            self.assertIn("`cross_seed.trigger_after_upgrade`", fh.read())
         with open(os.path.join(here, "docs", "write-gates.md")) as fh:
             wg = fh.read()
+        self.assertIn("`cross_seed.trigger_after_upgrade`", wg)
         self.assertIn("cross-seed after an upgrade", wg)
         self.assertIn("Skip the whole series", wg)
 

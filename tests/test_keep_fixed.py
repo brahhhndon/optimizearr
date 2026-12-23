@@ -458,7 +458,7 @@ class Files(KFBase):
 
 
 class ServiceSide(unittest.TestCase):
-    """the switches on the page: red confirm, writer-switch lists, AGENTS.md, Roll back's words, the job"""
+    """the switches on the page: red confirm, writer-switch lists, write-gates.md, Roll back's words, the job"""
     def test_every_switch_is_a_page_writer_switch(self):
         for s in T.KEEP_FIXED_SWITCHES:
             key = f"keep_fixed.{s}"
@@ -469,12 +469,6 @@ class ServiceSide(unittest.TestCase):
             self.assertIn(("keep_fixed", s), S.WRITER_SWITCH_KEYS)
             self.assertIn(("keep_fixed", s), S.ROLLBACK_SWITCH_WORDS)
             self.assertFalse(S.page_switch_on({}, key))
-
-    def test_agents_rule8_names_each_switch(self):
-        with open(os.path.join(ROOT, "AGENTS.md")) as fh:
-            rule8 = fh.read().split("8. **The owner presses every button.**", 1)[1].split("\n## ", 1)[0]
-        for s in T.KEEP_FIXED_SWITCHES:
-            self.assertIn(f"`keep_fixed.{s}`", rule8)
 
     def test_write_gates_lists_them(self):
         with open(os.path.join(ROOT, "docs", "write-gates.md")) as fh:

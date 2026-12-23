@@ -1350,6 +1350,45 @@ Every switch reuses the single fix's own gate, never a wider one, and:
 The page links each single fix to its switch: **Keep it fixed** beside Apps' Turn it on… and Prefer torrent…,
 Indexers' Set the suggested priorities…, and To fix's 4K HDR and Audio language bulk buttons.
 
+## Writer switches
+
+Every setting that turns a writer on, or a guard of the upgrade search off. Only the owner sets one: an agent never
+does (AGENTS.md rule 8). Each is off until then, but `queue_clean.remove_from_client`, which is on unless set to
+false (and does nothing until queue cleaning removes). A test compares this list with the code's lists, both ways.
+
+- **On a card in Settings, or in the config** (`WRITER_SWITCH_KEYS`, service_parts/14_settings.py; Roll back…'s words
+  for each are `ROLLBACK_SWITCH_WORDS`):
+  - torrent clients: `qbit_writes.enabled`, `transmission.writes`, `deluge.writes`, `rtorrent.writes`; every further
+    qBittorrent has its own `writes` (`QBIT_SERVER_SWITCH`);
+  - torrent jobs: `qbit_writes.mover_pause.enabled`, `qbit_writes.space_pause.enabled`,
+    `qbit_writes.category_moves.enabled`, `qbit_writes.remove_files_to_quarantine`;
+  - queue cleaning: `queue_clean.change_category`, `queue_clean.remove_from_client`;
+  - Leaving Soon: `leaving_soon.enabled`, `leaving_soon.delete.enabled`,
+    `leaving_soon.delete.allow_protected`, `leaving_soon.delete.add_import_exclusion`,
+    `leaving_soon.plex_promote.home`, `leaving_soon.plex_promote.shared_home`,
+    `leaving_soon.plex_promote.recommended`;
+  - files: `quarantine.enabled`, `quarantine.cleanup_enabled`, `integrity_scan.replace_corrupt`,
+    `sub_audit.low_score_real_groups`;
+  - after an upgrade: `cross_seed.trigger_after_upgrade`;
+  - Keep it fixed: `keep_fixed.reject_blocklisted`, `keep_fixed.prefer_torrent`, `keep_fixed.date_fix_libraries`,
+    `keep_fixed.indexer_priorities`, `keep_fixed.fake_4k_labels`, `keep_fixed.audio_language`;
+  - three names the config check refuses today, kept in the list so none can come back as a plain setting: `apply` and
+    `allow_protected` in `queue_clean`, and `allow_protected` in `leaving_soon` itself.
+- **A job turned on** (`SCHEDULE_WRITERS`, service_parts/17_media_servers.py): `service.jobs.sweep.enabled`,
+  `service.jobs.repair-imports.enabled`, `service.jobs.plex-addedat.enabled`, `service.jobs.leaving-soon.enabled`,
+  `service.jobs.media-addedat.enabled`, `service.jobs.detect-deletions.enabled`, `service.jobs.mover-pause.enabled`,
+  `service.jobs.space-pause.enabled`.
+- **A job allowed to write** (`APPLY_JOBS`, service_parts/01_helpers.py): `service.jobs.queue-clean.apply`,
+  `service.jobs.qbit-tag.apply`, `service.jobs.qbit-signals.apply`, `service.jobs.qbit-category.apply`.
+- **The upgrade search's fix lanes**, from 0 to above 0 (`SWEEP_FIX_LANES`, service_parts/10_queue_storage.py):
+  `sweep.lanes.language`, `sweep.lanes.hdr`, `sweep.lanes.badfile`.
+- **The upgrade search's guards**, from on to false (`SWEEP_GUARD_KEYS`, arrtool_parts/sweep.py):
+  `sweep.respect_blocked`, `sweep.respect_handpicked`, `sweep.respect_score_drift`,
+  `sweep.respect_compact_collections`.
+- **In no list, each with its own check**: `sweep.repair_quality`, `sweep.skip_file_only` (it only makes the search
+  skip titles), `report_only` from on to off, and the page's security settings `service.fetch_metadata_gate` and
+  `service.confirm_dialog`.
+
 ## Danger confirms
 
 A red banner, `button.danger`, and a required tick box that the service and arrtool both check (without

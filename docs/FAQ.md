@@ -359,4 +359,4 @@ That's a playback question. The policy still values lossless audio for the futur
 
 ### Can a friend's AI run this for me?
 
-Yes. That's what AGENTS.md is for. It audits first (it only reads), shows you the plan, keeps your API keys in environment variables, and leaves every destructive action to a button you press behind a confirm page.
+Yes. That's what [AGENTS.md](../AGENTS.md) (the rules) and the [assistant guide](assistant-guide.md) (the steps) are for. It audits first (it only reads), shows you the plan, keeps your API keys in environment variables, and leaves every destructive action to a button you press behind a confirm page.
