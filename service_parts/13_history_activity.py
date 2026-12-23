@@ -1390,7 +1390,12 @@ LS_RULE_SHOWN = ("watched_more_than_days", "never_played_added_more_than_days", 
                  "keep_until_requester_watched", "require_all_users_watched", "sonarr_status",
                  "keep_franchise_watched_days", "min_size_gb", "disk_tiers", "order_by", "free_target_gb",
                  "free_target_percent", "max_per_run")
-LS_RULE_ADDS = ("watched_more_than_days", "never_played_added_more_than_days", "tag_schedules")
+
+
+# the rules whose value is a number
+LS_RULE_NUMBERS = arrtool.LEAVING_SOON_DAYS + ("keep_latest_episodes", "rating_below", "rating_above",
+                                               "keep_franchise_watched_days", "min_size_gb", "free_target_gb",
+                                               "free_target_percent", "max_per_run")
 
 
 def ls_rule_value(v):
@@ -1428,7 +1433,19 @@ def ls_days_text(t):
     return re.sub(r"\b(\d{1,6}) d\b", lambda m: ls_days_words(int(m.group(1))), str(t or ""))
 
 
-# a Leaving Soon rule as a sentence (its value in words); the rules that put a title in say "goes in"
+LS_ORDER_WORDS = {"activity": "The title played or added longest ago goes in first", "size": "The biggest title goes in first",
+                  "gbh": "The title with the most GB per hour goes in first"}
+
+
+def _ls_any(v, last=" or "):
+    """a rule's list of names in bold: "Horror", "a or b", "a, b or c" (last: the word before the last one)"""
+    names = [f"<b>{_e(str(x)[:60])}</b>" for x in (v if isinstance(v, (list, tuple)) else [v])][:30]
+    return last.join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+# a Leaving Soon rule as a true sentence (its value in words; "" for a switch that is off): the rules that put a title in
+# say "goes in", those that keep one out "stays out", those that let only some titles in "Only … can go in". Every key
+# of LS_RULE_SHOWN has one (a test)
 LS_RULE_SENTENCE = {
     "watched_more_than_days": lambda v: f"Watched over <b>{ls_days_words(v)}</b> ago → goes in",
     "never_played_added_more_than_days": lambda v: f"Never played, added over <b>{ls_days_words(v)}</b> ago → goes in",
@@ -1437,6 +1454,31 @@ LS_RULE_SENTENCE = {
     "not_requested_within_days": lambda v: f"Requested in the last <b>{ls_last_words(v)}</b> → stays out",
     "keep_latest_episodes": lambda v: f"The newest <b>{_int(v)}</b> episodes always stay",
     "max_per_run": lambda v: f"At most <b>{_int(v)}</b> titles a run",
+    "keep_requested_by": lambda v: f"Requested in Seerr by {_ls_any(v)} → stays out",
+    "skip_favorites": lambda v: "A user's favorite → stays out" if v else "",
+    "favorites_users": lambda v: f"Only the favorites of {_ls_any(v)} count",
+    "rating_below": lambda v: f"Only titles rated below <b>{_e(num_text(v))}</b> can go in",
+    "rating_above": lambda v: f"Only titles rated above <b>{_e(num_text(v))}</b> can go in",
+    "rating_source": lambda v: f"Ratings are read from <b>{_e(v)}</b>",
+    "genres_in": lambda v: f"Only titles with the genre {_ls_any(v)} can go in",
+    "genres_not_in": lambda v: f"With the genre {_ls_any(v)} → stays out",
+    "labels_in": lambda v: f"Only titles with the label {_ls_any(v)} can go in",
+    "labels_not_in": lambda v: f"With the label {_ls_any(v)} → stays out",
+    "resolution_in": lambda v: f"Only titles whose files are all {_ls_any(v)} can go in",
+    "video_codec_in": lambda v: f"Only titles whose files are all {_ls_any(v)} can go in",
+    "skip_in_playlists": lambda v: "In a playlist → stays out" if v else "",
+    "skip_in_collections": lambda v: "In another collection → stays out" if v else "",
+    "keep_tags": lambda v: f"Tagged {_ls_any(v)} in Radarr or Sonarr → stays out",
+    "skip_watchlisted": lambda v: "On a user's watchlist → stays out" if v else "",
+    "keep_until_requester_watched": lambda v: "Requested, and not watched by its requester yet → stays out" if v else "",
+    "require_all_users_watched": lambda v: ("Not watched by every user yet → stays out" if v == "all" else
+                                            f"Not watched by each of {_ls_any(v, ' and ')} yet → stays out"),
+    "sonarr_status": lambda v: "" if v == "any" else f"Only series Sonarr calls <b>{_e(v)}</b> can go in",
+    "keep_franchise_watched_days": lambda v: (f"Another movie of its collection played in the last "
+                                              f"<b>{ls_last_words(v)}</b> → stays out"),
+    "disk_tiers": lambda v: "; ".join(f"below <b>{_e(num_text(p))}%</b> free, the day rules go down to "
+                                      f"<b>{_e(ls_days_words(d))}</b>" for p, d in v).capitalize(),
+    "order_by": lambda v: LS_ORDER_WORDS.get(v, f"Order: <b>{_e(v)}</b>"),
     "min_size_gb": lambda v: f"Smaller than <b>{_e(v)} GB</b> → stays out",
     "free_target_gb": lambda v: f"Stops once <b>{_e(v)} GB</b> would be free",
     "free_target_percent": lambda v: f"Stops once <b>{_e(v)}%</b> would be free",
@@ -1445,22 +1487,23 @@ LS_RULE_SENTENCE = {
 
 
 def ls_rule_line(k, v):
-    """one rule as a sentence; a rule without its own sentence: its name, its value and what it does"""
+    """one rule as a sentence ("" for a switch that is off); a value its sentence can't read: its name and that value"""
     if k == "tag_schedules" and isinstance(v, dict) and v and all(
             isinstance(d, (int, float)) and not isinstance(d, bool) for d in v.values()):
         # H11: "Tagged kids-temp, added over 30 days ago → goes in" (the date added counts, as the rule judges it)
         return "<br>".join(f"Tagged <b>{_e(t)}</b>, added over <b>{ls_days_words(d)}</b> ago → goes in"
                            for t, d in list(v.items())[:20])
-    f = LS_RULE_SENTENCE.get(k)
-    if f and (k == "per_season" or isinstance(v, (int, float)) and not isinstance(v, bool)):
-        return f(v)
-    does = "goes in" if k in LS_RULE_ADDS else "stays out"
-    return f"{_e(LS_RULE_WORDS.get(k, k))}: <b>{_e(ls_rule_value(v)[:300])}</b> → {does}"
+    try:
+        if k in LS_RULE_NUMBERS and (isinstance(v, bool) or not isinstance(v, (int, float))):
+            raise ValueError(k)
+        return LS_RULE_SENTENCE[k](v)
+    except (KeyError, TypeError, ValueError):
+        return f"{_e(LS_RULE_WORDS.get(k, k))}: <b>{_e(ls_rule_value(v)[:300])}</b>"
 
 
 def ls_rules_section(rules):
     """Leaving Soon → Rules per library: what each library's rules are, read-only, one sentence a rule, folded. The
-    rules that put a title in say "goes in"; every other one only keeps titles out"""
+    rules that put a title in say "goes in"; every other one only narrows, orders or limits them"""
     if not isinstance(rules, dict) or not rules:
         return ""
     n_ = sum(1 for v in rules.values() if isinstance(v, dict))
@@ -1474,8 +1517,8 @@ def ls_rules_section(rules):
     for n, lib in sorted(rules.items()):
         if not isinstance(lib, dict):
             continue
-        lines = [f"<li title='{_e(k)}'>{ls_rule_line(k, lib[k])}</li>" for k in LS_RULE_SHOWN
-                 if lib.get(k) not in (None, [], {})]
+        said = [(k, ls_rule_line(k, lib[k])) for k in LS_RULE_SHOWN if lib.get(k) not in (None, [], {})]
+        lines = [f"<li title='{_e(k)}'>{x}</li>" for k, x in said if x]
         out.append(f"<h3>{_e(n)}</h3>" + (f"<ul class=lsr>{''.join(lines)}</ul>" if lines
                                           else "<p class=mut>No rule is set for this library yet.</p>"))
     return "".join(out) + "</details></section>"
