@@ -9,6 +9,10 @@ AGENTS.md holds the core rules. This file lists every write, where its gate live
 is journaled and how it is undone. It is binding in the same way: never widen a gate, never add a shape, app or path
 to one, and never skip its confirm page or tick box.
 
+**How much to read.** For an ordinary change: this top part (down to the index) and the section of each write your
+change touches. Read the whole file when you add or change a gate, a journal or its undo, or anything about page
+security (a login, a token, a CSP, a confirm, what script may send). Not sure which it is? Read all of it.
+
 arrtool's code is in `arrtool_parts/` (1.1.0; CONTRIBUTING.md, "arrtool's files"). The arr client's write gate,
 the version gate, protect mode's refusals, Report only and the journal are in `arrtool_parts/gates.py`. The other
 writers' gates stay with their own client (`qbit.py`, `torrent_clients.py`, `plex.py`, ...). A name below such as
@@ -42,6 +46,37 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   that refusal on the row. It only takes a change out of the pending files: nothing reaches an arr, a client or the
   config. Without script it is the same form post as before. 1.1.3: the ranks one Ladder move shifts are one row and
   are unstaged together (`staged_rows`, `linked_edits`; the digest covers the whole move).
+
+## Index
+
+- [Formats and profiles: plan → apply → verify](#formats-and-profiles-plan--apply--verify): the plan path, stale plans, what apply refuses;
+  [the file marker](#the-file-marker-and-its-two-round-rollout-109)
+- [The page's own config (Settings)](#the-pages-own-config-settings): every config save;
+  [searched first](#searched-first-upgrade-search-112) · [Report only](#report-only-settings--general) ·
+  [ignored downloads](#ignored-downloads-settings--rules) · [page width](#page-width-settings--general) ·
+  [theme](#theme-switch-the-header)
+- [Jobs, Run now and webhooks](#jobs-run-now-and-webhooks): what runs on a schedule.
+- [Safe commands (one click) and confirmed commands](#safe-commands-one-click-and-confirmed-commands): `/act`, title pages, Queue, Indexers;
+  [To fix's bulk forms](#to-fixs-bulk-forms-of-the-one-title-commands-fixbulk-act-109)
+- [Apps fix buttons](#apps-fix-buttons): one named field of an app;
+  [Apply to all](#apply-to-all-the-same-apps-fix-in-several-libraries) · [Recommended setup](#recommended-setup)
+- [Keep it fixed](#keep-it-fixed): the fixes that repeat by themselves.
+- [Writer switches](#writer-switches): every setting that turns a writer on.
+- [Danger confirms](#danger-confirms): red banner, tick box.
+- [Restore and rename from the page](#restore-and-rename-from-the-page).
+- [Leaving Soon](#leaving-soon): collection, unmonitor, delete.
+- [Media servers](#media-servers): Plex, Jellyfin, Emby;
+  [Undo this run…](#undo-a-media-server-run-the-pages-undo-this-run) ·
+  [Relabel…](#relabel-files-from-to-fix-the-pages-relabel) ·
+  [Fix the label…](#fix-a-remux-label-from-to-fix-the-pages-fix-the-label) ·
+  [Set to 1080p…](#set-the-quality-label-from-to-fix-the-pages-set-to-1080p)
+- [Download clients](#download-clients): torrents and Usenet;
+  [bulk queue removal](#queue-removal-the-pages-bulk-button) · [Undo this search run…](#undo-this-search-run-112)
+- [Files on disk](#files-on-disk): quarantine and its emptying;
+  [Let the upgrade search replace…](#give-files-a-low-score-from-to-fix-the-pages-let-the-upgrade-search-replace) ·
+  [the same for a real release group](#give-a-file-with-a-real-release-group-a-low-score-to-fix--dubbed-foreign-language-and-audio-language-108)
+- [CLI writers](#cli-writers): commands with `--apply`.
+- [Page security](#page-security): login, CSP, tokens, `JS_POSTS`, presses.
 
 ## Formats and profiles: plan → apply → verify
 

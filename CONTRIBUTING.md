@@ -6,7 +6,9 @@ Thanks for helping. Bug reports, wrong-tier reports and pull requests are all we
 
 The rules every change follows, whether a person or an AI assistant writes it, live in one place:
 [AGENTS.md](AGENTS.md), under "Page writes" and "Working on the code", and
-[docs/write-gates.md](docs/write-gates.md) for every write the tool makes. Read both before you write code. The
+[docs/write-gates.md](docs/write-gates.md) for every write the tool makes. Read AGENTS.md before you write code, and of
+write-gates.md the top part and the sections your change touches: all of it when a gate, a journal or page security
+changes. The
 short version: Python 3.9 standard library only, every page works with JavaScript off (the page script, below, only
 makes it quicker), every write behind its own exact-shape gate, fail closed, and tests with every change.
 

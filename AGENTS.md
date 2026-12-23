@@ -10,8 +10,10 @@ first, then one write step at a time, each one approved by the owner. The rules 
 This file holds the core rules, for helping an owner and for changing the code. There is no `CLAUDE.md` on purpose:
 Claude Code reads this file when a repo has none, so every assistant reads the same rules.
 **[docs/write-gates.md](docs/write-gates.md)** lists every write the tool can make, its gate in code, its confirm
-page, journal and undo; it is just as binding. Read both before changing code. CONTRIBUTING.md adds the steps for
-tests, regex fixes, pull requests and versions.
+page, journal and undo; it is just as binding. Before changing code, read this file, and of write-gates.md its top part
+and the section of each write your change touches (it has an index). Read all of it when a gate, a journal or page
+security changes, or when you aren't sure. CONTRIBUTING.md adds the steps for tests, regex fixes, pull requests and
+versions.
 
 ## Ground rules
 

@@ -9,6 +9,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, ROOT)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
+from test_docs_links import slug  # noqa: E402
 
 # page names the site map retired: History is the Activity log, Backups is Undo an apply, Search is Upgrade search,
 # Dictionarry is a Ranks tab, About sits under Tasks and logs, Move back… is on To fix → Storage ideas, the Tier
@@ -62,6 +63,13 @@ class DocsPageNames(unittest.TestCase):
 class WriteGatesComplete(unittest.TestCase):
     def setUp(self):
         self.gates = _read("docs", "write-gates.md")
+
+    def test_the_index_links_every_section_once(self):
+        """an ordinary change is made with only its own sections read, so none may be missing from the index
+        (tests/test_docs_links.py checks that each link leads to a heading)"""
+        index = self.gates.split("\n## Index\n", 1)[1].split("\n## ", 1)[0]
+        heads = [h for h in re.findall(r"(?m)^##+ (.+)$", self.gates) if h != "Index"]
+        self.assertEqual(re.findall(r"\]\(#([^)]+)\)", index), [slug(h) for h in heads])
 
     def test_every_settings_post_and_setup_hide_is_listed(self):
         for path in tuple(S.SETTINGS_POSTS) + (S.SETUP_HIDE_POST,):
