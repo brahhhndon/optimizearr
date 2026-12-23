@@ -1242,7 +1242,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
   (and the TRaSH rows what Dictionarry says). When one of the two agrees with you, or they disagree with each other, the row
   is a note: no button, not counted. A group both rate differently from you comes first. A staged group says **Staged** and
   isn't counted. Each row has **Open What if →** to see the move first,
-  and **yours:** names the rank in effect as the Rank ladder does.
+  and **yours:** names the rank in effect as the Rank ladder does. On both pages a row
+  says how many of your files are from the group, once the check has run on 1.1.3.
 - **Profiles** (`/profiles`): each library's live quality, delay and (Sonarr) release profiles, from the last Apps
   check, next to what the config sets and what is staged, with the raw JSON folded below; each quality's min /
   preferred / max size (per profile on Sonarr 5). A form per profile stages `quality_profiles`, `delay_profiles`,
