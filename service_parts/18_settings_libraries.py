@@ -581,7 +581,7 @@ def config_mutation(f, cfg):
             e = cur.get(n) or {}
             got = {"enabled": f.get(f"en_{n}") == "on"}
             if n != "sweep" and f"kind_{n}" in f:
-                got["timing"] = schedule_timing(n, f)
+                got["timing"] = schedule_timing(n, f, e)
             if n == "leaving-soon" and got["enabled"] and e.get("enabled") is not True and ls_needs_server(cfg):
                 raise ScheduleFieldError(ls_needs_server(cfg), n)
             if n == "queue-clean":

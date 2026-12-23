@@ -350,7 +350,7 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
             # typed text is shown as it was typed, never parsed again: a refused path map is exactly the text
             # the save couldn't read
             val = (typed[key] if kind in ("path_map", "paths", "sections") else
-                   typed[key].splitlines() if kind == "list" and typed[key] else
+                   typed[key].splitlines() if kind in ("list", "names") and typed[key] else
                    (True if typed[key] == "on" else False if typed[key] == "off" else None) if kind == "bool" else
                    typed[key] or None)
         fid = f"{name}-{key.replace('.', '-')}"
@@ -411,14 +411,14 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
                            + "".join(f"<label class=tick><input type=checkbox name='{_e(key)}~{i}' value='{_e(t)}'> "
                                      f"{_e(t)}</label>" for i, t in enumerate(seen[:30])) + "</fieldset>"
                            if seen else ""))
-        elif kind == "list" and name != "queue_clean":
+        elif kind == "list":
             # 1.0.5 (D105): a plain list of names, one a line (the subtitle check's languages)
             dl = dv if isinstance(dv, list) else []
             out_rows.append(f"<label id='{_e(fid)}'>{_e(label)}<br><textarea name='{_e(key)}' rows=2 cols=30 "
                             f"spellcheck=false placeholder='{_e(chr(10).join(map(str, dl)) + ' (default)' if dl else '')}'>"
                             f"{_e(chr(10).join(str(x) for x in val) if isinstance(val, list) else val or '')}"
                             "</textarea>" + field_help(integration_field_help(name, key, kind, dv)) + "</label>")
-        elif kind == "list":
+        elif kind == "names":
             # a tracker Prowlarr marks public has no ratio to keep: never offered as a private one, only named
             pub_ = set(public or ())
             seen_ = [x for x in (names or []) if x not in (val or [])]
@@ -447,13 +447,19 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
                            f"{_e(', '.join(bare_(x) for x in pubs_[:30]))}"
                            + (f" and {len(pubs_) - 30} more" if len(pubs_) > 30 else "") + ".</p>"
                            if pubs_ else ""))
+        elif isinstance(val, dict):
+            # queue_clean.strikes may be a number for each kind of problem ({"default": 3, "stalled": 5}; Import
+            # writes it so): shown, with no field, so a save leaves it as it is
+            out_rows.append(help_line(f"{label}: set for each kind of problem in the config file ("
+                                      + ", ".join(f"{str(k).replace('_', ' ')} {v}" for k, v in val.items()
+                                                  if not str(k).startswith("_")) + "); change it there."))
         else:
             env = kind == "env"
             # 6.2: no gray example that reads as a value: the example is the line under the field. A number's
             # default is its gray placeholder, "3 (default)" (1.0.5)
             extra = " pattern='[A-Z][A-Z0-9_]{1,63}' autocomplete=off spellcheck=false" if env else ""
             if kind == "int":
-                extra = f" type=number min={lim[0]} max={lim[1]}" + (
+                extra = " type=number" + number_limits(*lim, _edit_get(cur, key)) + (
                     default_placeholder(dv) if isinstance(dv, int) and not isinstance(dv, bool) else "")
             # a variable field asks for a NAME, said in the label; the secret itself goes on Settings → Keys
             shown_lbl = ("Name for its " + label[len("Variable with its "):]) if env and \
@@ -2630,10 +2636,17 @@ class ScheduleFieldError(ValueError):
         self.job = job
 
 
-def schedule_timing(n, f):
+def every_drawn(spec):
+    """(unit, text) of a job's time between runs as its Schedule field draws it: under an hour in minutes"""
+    h = float(spec.get("every_hours") or 6)
+    return ("minutes", format(round(h * 60, 2), "g")) if 0 < h < 1 else ("hours", format(h, "g"))
+
+
+def schedule_timing(n, f, spec=None):
     """a Schedule form's When for job n (kind_<n> and its fields) -> its timing ({"cron"}, {"every_hours"} or {"at"},
     with "weekday"); ScheduleFieldError in words for a value the save refuses. The save and the page's live preview
-    (/ui/api/schedule-preview) both use it"""
+    (/ui/api/schedule-preview) both use it. spec: the job as saved: its time between runs, sent back as the field drew
+    it, stays as it is"""
     if f[f"kind_{n}"] == "cron":
         line = re.sub(r"\s+", " ", f.get(f"cron_{n}", "").strip())
         try:
@@ -2641,6 +2654,9 @@ def schedule_timing(n, f):
         except ValueError as e:
             raise ScheduleFieldError(f"{job_label(n)[0]}: {e}.", n) from None
         timing = {"cron": line}
+    elif f[f"kind_{n}"] == "every" and is_number((spec or {}).get("every_hours")) and \
+            (f.get(f"unit_{n}"), f.get(f"every_{n}")) == every_drawn(spec):
+        timing = {"every_hours": spec["every_hours"]}
     elif f[f"kind_{n}"] == "every" and f.get(f"unit_{n}") == "minutes":
         # 1.0.7: minutes, stored as hours (every_hours), as a config written by hand has it
         try:
@@ -2729,8 +2745,10 @@ def sweep_pace_form(f, cfg):
     for k, lo, hi, _dflt in SWEEP_PACE:
         raw = f.get(f"sw_{k}", "").strip()
         if not raw:
-            if k in sw:
+            if sw.get(k):                       # a saved 0 (no limit) is drawn blank
                 out[k] = None
+            continue
+        if sent_back(raw, sw.get(k)):
             continue
         if not re.match(r"^\d{1,5}\Z", raw) or not lo <= int(raw) <= hi:
             raise ScheduleFieldError(SWEEP_PACE_BAD[k], "sweep")
@@ -2740,7 +2758,7 @@ def sweep_pace_form(f, cfg):
     if not raw:
         if "pause" in sw:
             out["pause"] = None
-    else:
+    elif not sent_back(raw, sw.get("pause"), _minutes(sw.get("pause"))):
         try:
             m = float(raw)
         except ValueError:
@@ -2748,7 +2766,7 @@ def sweep_pace_form(f, cfg):
         if not 1 <= m <= 1440:
             raise ScheduleFieldError("Minutes between batches: a number from 1 to 1440, or leave it blank.", "sweep")
         sec = int(round(m * 60))
-        if sec != sw.get("pause") and raw != _minutes(sw.get("pause")):
+        if sec != sw.get("pause"):
             out["pause"] = sec
     return out
 
@@ -3178,20 +3196,23 @@ def sweep_pace_cell(sw, typed=None, lanes=None, libs=None):
     sw = sw if isinstance(sw, dict) else {}
     typed = typed if isinstance(typed, dict) else None
 
+    pause_m = sw["pause"] / 60 if is_number(sw.get("pause")) else None
+
     def tv(key, saved):
         return str(typed.get(key, "")) if typed else saved
     return ("<div class=pacegrid><div class=pacecol><input type=hidden name=sw_shown value=1><b class=pacehd>Pace</b>"
             # 1.0.5: each number field's default is its gray placeholder ("5 (default)"); quiet hours' blank is a line
             f"<label><input name=sw_quiet class=pace value='{_e(tv('sw_quiet', sw.get('quiet_hours') or ''))}' "
             "aria-label='upgrade search quiet hours'> quiet hours</label>"
-            f"<label><input type=number name=sw_batch min=1 max=50 class=pace "
+            f"<label><input type=number name=sw_batch{number_limits(1, 50, sw.get('batch'))} class=pace "
             f"value='{_e(tv('sw_batch', sw.get('batch', '')))}'{default_placeholder(SWEEP_PACE_DEFAULTS['batch'])} "
             "aria-label='titles a batch'> titles a batch</label>"
-            f"<label><input type=number name=sw_pause_min min=1 max=1440 step=any class=pace "
+            f"<label><input type=number name=sw_pause_min{number_limits(1, 1440, pause_m, ' step=any')} class=pace "
             f"value='{_e(tv('sw_pause_min', _minutes(sw.get('pause'))))}'"
             f"{default_placeholder(SWEEP_PACE_DEFAULTS['pause_min'])} "
             "aria-label='minutes between batches'> min between batches</label>"
-            f"<label><input type=number name=sw_max_searches_per_day min=0 max=5000 class=pace "
+            f"<label><input type=number name=sw_max_searches_per_day"
+            f"{number_limits(0, 5000, sw.get('max_searches_per_day'))} class=pace "
             f"value='{_e(tv('sw_max_searches_per_day', sw.get('max_searches_per_day') or ''))}'"
             f"{default_placeholder(SWEEP_PACE_DEFAULTS['max_searches_per_day'])} "
             "aria-label='searches a day'> searches a day</label>"

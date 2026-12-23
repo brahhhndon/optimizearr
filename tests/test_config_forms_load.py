@@ -187,7 +187,7 @@ class IntegrationCards(Base):
         for blk in S.INTEGRATION_RULES:
             for key, kind, _l, lim in S.INTEGRATION_EDITORS[blk][1]:
                 vals = ([str(lim[0]), str(lim[1])] if kind == "int" else ["on", "off"] if kind == "bool" else
-                        ["X"] if kind == "text" else ["Tracker A"] if kind == "list" else [])
+                        ["X"] if kind == "text" else ["Tracker A"] if kind in ("list", "names") else [])
                 for v in vals:
                     with self.subTest(f"{blk}.{key}={v}"):
                         cfg = self.base()

@@ -338,11 +338,11 @@ class Trackers(C.ServiceBase):
         self.assertTrue(self.service().private_trackers_answered())
 
     def test_field_saves_a_list_and_suggests_names(self):
-        mutate, what = S.integration_mutation({"block": "queue_clean", "keep_in_client_indexers": "A (Prowlarr)\nB, A (Prowlarr)"},
+        mutate, what = S.integration_mutation({"block": "queue_clean", "keep_in_client_indexers": "A (Prowlarr)\nB, C (Prowlarr)\nA (Prowlarr)"},
                                               {})
         c = {}
         mutate(c)
-        self.assertEqual(c["queue_clean"]["keep_in_client_indexers"], ["A (Prowlarr)", "B"])
+        self.assertEqual(c["queue_clean"]["keep_in_client_indexers"], ["A (Prowlarr)", "B, C (Prowlarr)"])
         html = S.render_integration_forms({"blocks": {}, "indexer_names": ["TrackerX (Prowlarr)"]}, rules=True)
         self.assertIn("<input type=checkbox name='keep_in_client_indexers~0' value='TrackerX (Prowlarr)'>", html)
         self.assertIn("name='keep_in_client_indexers'", html)

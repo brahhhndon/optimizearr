@@ -3252,14 +3252,30 @@ def ls_blocking_libraries(cfg):
         insts.get(n), dict) and insts[n].get("mode") == "protect"]
 
 
+def is_number(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def sent_back(raw, cur, shown=None):
+    """whether a number field came back as the form drew it (shown: the text it drew when that isn't the number
+    itself). The config file may hold a number the tool accepts and a form wouldn't (strikes 0, a job every 336
+    hours): it is kept as it is, so one such field never blocks saving the others"""
+    return is_number(cur) and raw == (str(cur) if shown is None else shown)
+
+
+def number_limits(lo, hi, cur, step=""):
+    """a number field's min, max and step; none for a saved number outside them, which the browser would refuse to
+    send back"""
+    odd = is_number(cur) and (not lo <= cur <= hi or not step and cur != int(cur))
+    return " step=any" if odd else f" min={lo} max={hi}{step}"
+
+
 def _ls_days_field(f, key, n, label, cur=None):
-    """a days field of one Leaving Soon library row. cur: the config's value now, kept as it is when the form sends
-    it back unchanged (the config file may hold 30.5 or 4000, which the model accepts), so one such row never
-    blocks saving the others"""
+    """a days field of one Leaving Soon library row. cur: the config's value now (sent_back)"""
     raw = str(f.get(key) or "").strip()
     if not raw:
         return None
-    if cur is not None and not isinstance(cur, bool) and isinstance(cur, (int, float)) and raw == str(cur):
+    if sent_back(raw, cur):
         return cur
     if not re.match(r"^\d{1,4}\Z", raw) or not LS_PAGE_DAYS[0] <= int(raw) <= LS_PAGE_DAYS[1]:
         raise ValueError(f"{n}: {label}: a whole number of days from {LS_PAGE_DAYS[0]} to {LS_PAGE_DAYS[1]}")
@@ -4087,10 +4103,8 @@ def _render_config_tab(tab, v, auth):
                 kind_every = kind_t == "every"
                 wd_t = tv(f"wd_{n}", wd)
                 # 1.0.7: under an hour in minutes (stored as hours, as before: 30 minutes is every_hours 0.5)
-                eh = float(spec.get("every_hours") or 6)
-                in_min = 0 < eh < 1
-                unit_t = tv(f"unit_{n}", "minutes" if in_min else "hours")
-                every_t = tv(f"every_{n}", format(round(eh * 60, 2), "g") if in_min else format(eh, "g"))
+                unit_t, every_t = every_drawn(spec)
+                unit_t, every_t = tv(f"unit_{n}", unit_t), tv(f"every_{n}", every_t)
                 cron_t = tv(f"cron_{n}", crons)
                 lbl = _e(job_label(n)[0])
                 # 6.F11: one clock style: a 24-hour HH:MM text field (a time field shows "04:00 AM" in some
@@ -4667,7 +4681,7 @@ INTEGRATION_EDITORS = {
         ("strikes", "int", "Strikes", (1, 50)),
         ("min_hours", "int", "Stuck for at least (hours)", (0, 720)),
         ("max_removals", "int", "Most removals a run", (1, 500)),
-        ("keep_in_client_indexers", "list", "Keep these seeding", 50),
+        ("keep_in_client_indexers", "names", "Keep these seeding", 50),
         ("reset_on_progress", "bool", "Progress resets strikes", None),
         ("min_progress_reset_pct", "int", "Progress to reset strikes (%)", (0, 100)),
         ("slow_days", "int", "Slow: time left over (days)", (0, 365)),
@@ -4777,7 +4791,7 @@ INTEGRATION_FIELD_HELP = {
     ("queue_clean", "min_hours"): "…and only once it has been stuck this long since it was first seen.",
     ("queue_clean", "max_removals"): "Safety stop: at most this many removals per library in one run.",
     ("queue_clean", "keep_in_client_indexers"): "One indexer name a line, as Radarr and Sonarr name it (e.g. "
-                                                "MyTracker (Prowlarr)).",
+                                                "MyTracker (Prowlarr)). A comma is part of the name.",
     ("queue_clean", "reset_on_progress"): "A download that moved again starts its strikes from zero.",
     ("queue_clean", "min_progress_reset_pct"): "How much of the download must arrive between two checks to start its "
                                                "strikes again (0 = any progress).",
@@ -4948,9 +4962,11 @@ def parse_path_map(text, label):
     return out
 
 
-def _edit_value(kind, raw, label, lim):
-    """a form field -> the config value (None: take the key out, so the default applies)"""
+def _edit_value(kind, raw, label, lim, cur=None):
+    """a form field -> the config value (None: take the key out, so the default applies). cur: its value now"""
     raw = str(raw if raw is not None else "").strip()
+    if kind == "int" and sent_back(raw, cur):
+        return cur
     if kind == "path_map":
         return parse_path_map(raw, label) or None
     if kind == "bool":
@@ -4982,8 +4998,9 @@ def _edit_value(kind, raw, label, lim):
             raise ValueError(f"{label}: a variable name (capital letters, digits and _, like QBIT_PASSWORD), "
                              "not the password or key itself. Nothing was saved; save the secret on Settings → Keys")
         return raw
-    if kind in ("list", "sections"):
-        names = [x.strip() for x in (raw if kind == "sections" else raw.replace(",", "\n")).splitlines() if x.strip()]
+    if kind in ("list", "names", "sections"):
+        # a comma parts two language codes; in an indexer's or a library's name it is part of the name
+        names = [x.strip() for x in (raw.replace(",", "\n") if kind == "list" else raw).splitlines() if x.strip()]
         if len(names) > lim or any(len(x) > 100 or any(ord(ch) < 32 for ch in x) for x in names):
             raise ValueError(f"{label}: at most {lim} names, one a line, each up to 100 characters")
         return list(dict.fromkeys(names)) or None
@@ -5173,7 +5190,7 @@ def integration_server_mutation(f, cfg):
     for key, kind, label, lim in SERVER_FIELDS[name]:
         if key not in f:
             continue
-        v = _edit_value(kind, f.get(key), label, lim)
+        v = _edit_value(kind, f.get(key), label, lim, _edit_get(new, key))
         if _edit_get(new, key) != v:
             _edit_set(new, key, v)
             changed.append(key)
@@ -5241,12 +5258,12 @@ def integration_mutation(f, cfg):
             raw = ""                                     # Save libraries…: the ticked ones are the whole list
         else:
             continue                                     # a field the form didn't send stays as it is
-        if kind in ("list", "sections"):
+        if kind in ("list", "names", "sections"):
             # names ticked from "seen in your queues" (or a library the last check read) come as <key>~0, <key>~1,
             # ...: added to the typed list
             picks = [str(f[k]) for k in sorted(f) if re.match(rf"^{re.escape(key)}~\d{{1,2}}\Z", str(k))]
             raw = "\n".join([str(raw or "")] + picks)
-        v = _edit_value(kind, raw, label, lim)
+        v = _edit_value(kind, raw, label, lim, _edit_get(new, key))
         if _edit_get(new, key) != v:
             _edit_set(new, key, v)
             changed.append(key)
