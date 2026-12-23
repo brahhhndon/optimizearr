@@ -179,7 +179,7 @@ class Shorter(unittest.TestCase):
     def test_profiles_staging_help_is_inside_its_fold(self):
         lb = {"instance": "radarr", "app": "radarr", "live": {}, "want": {}}
         h = S.profile_forms(lb)
-        self.assertRegex(h, r"^<details><summary>Stage a profile setting</summary>.*?<ul class=help><li>Each form "
+        self.assertRegex(h, r"^<details id='lib-radarr-form'><summary>Stage a profile setting</summary>.*?<ul class=help><li>Each form "
                             r"changes one setting in your config\.")
         self.assertNotIn("under each library", h)
 

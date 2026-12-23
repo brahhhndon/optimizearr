@@ -150,23 +150,53 @@ def queue_reason_words(raw, lib=None, size=None, can_import=True):
 # where a report job's findings are when its To fix areas hold no row: its own page, by name
 FINDINGS_PAGE_WORDS = {"/indexers": "Indexers", "/apps": "Apps", "/upgrades": "Upgrades", "/mismatches": "Mis-scored files",
                        "/queue": "Queue", "/trash": "TRaSH", "/templates": "Templates", "/plex": "Plex",
-                       "/media": "Media servers"}
+                       "/media": "Media servers", "/indexers#rss-load": "Indexers, RSS load",
+                       "/queue#q-blrep": "Queue, Blocklist", "/queue#q-regret": "Queue, Removals you might regret"}
 
 
 # a To fix area in two or three words, where a line names several areas' counts side by side
 FIX_AREA_SHORT = {"import": "broken files", "language": "audio language", "misscored": "mis-scored",
                   "mislabeled-remux": "Remux labels", "hdr": "4K HDR", "group": "release groups", "dubbed": "dubbed",
-                  "subs": "subtitles", "tags": "tags", "torrents": "torrents", "storage": "storage"}
+                  "subs": "subtitles", "tags": "tags", "torrents": "torrents", "storage": "storage",
+                  "size": "far smaller than usual", "effrefuse": "Efficient would refuse", "subscore": "subtitle scores",
+                  "fileonly": "only the file can fix", "unmonitored": "unmonitored", "at-quality": "at your quality",
+                  "plex": "out of step", "unmanaged": "in no app", "lists": "import lists", "seasons": "new seasons",
+                  "setup": "app setup", "settings": "app settings", "safety": "safety", "watch": "for Efficient",
+                  "keep": "for Keep"}
 
 
-def job_findings_link(n, kind, counts=None, summary=""):
+FIX_LEFT_OUT = (("notes", "note", "notes"), ("filed", "filed as fine", "filed as fine"), ("staged", "staged", "staged"),
+                ("hidden", "hidden", "hidden"), ("resolved", "resolved since", "resolved since"))
+
+
+def fix_left_out(tally, areas):
+    """1.1.3 (SAME-4): {kind: n} of To fix's rows in areas that its number leaves out (fix_area_tally's kinds)"""
+    c = {k: sum(_int(((tally or {}).get(a) or {}).get(k)) for a in areas) for k, *_w in FIX_LEFT_OUT}
+    return {k: v for k, v in c.items() if v}
+
+
+def fix_fewer_words(first, total, left):
+    """why To fix's number (total) is under a report's own (first): what isn't counted, and rows that hold several"""
+    left = left if isinstance(left, dict) else {}
+    parts = [f"{_int(left.get(k)):,} {one if _int(left.get(k)) == 1 else many}" for k, one, many in FIX_LEFT_OUT
+             if _int(left.get(k))]
+    several = "a row can hold several" if total + sum(_int(v) for v in left.values()) < first else ""
+    said = (", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else parts[0]) + (
+        " isn't counted" if sum(_int(v) for v in left.values()) == 1 else " aren't counted") if parts else ""
+    return f"Not {first:,}: " + (", and ".join(x for x in (several, said) if x) or "a row can hold several")
+
+
+def job_findings_link(n, kind, counts=None, summary="", left=None):
     """Tasks: a job that found something links to where its findings are fixed (its To fix section). counts: To fix's
     {area: n}; with them the link goes to the first of its areas that has rows and says how many rows To fix holds
     (a report counts files, To fix rows), or to its own page (the scorecard's flagged indexers: Indexers) when
-    To fix holds none"""
+    To fix holds none. left: fix_left_out's rows that number leaves out"""
     areas = FIX_SOURCES.get(n)
-    if kind != "findings":
+    if kind not in ("findings", "counted"):
         return ""
+    own = FINDINGS_LINK.get(n) or REPORT_COUNT_RX.get(n, (None, ""))[1]
+    if not areas and n != "fleet" and own in FINDINGS_PAGE_WORDS:     # one page of its own (RSS load); fleet has its line
+        return f"<div><a href='{_e(own)}'>See them on {_e(FINDINGS_PAGE_WORDS[own])}&nbsp;→</a></div>"
     if counts is not None and areas:
         have = [a for a in areas if _int(counts.get(a))]
         if have:
@@ -179,9 +209,15 @@ def job_findings_link(n, kind, counts=None, summary=""):
             # so the rest don't read as lost
             m = re.match(r"\D{0,40}?(\d[\d,]*)", summary_text(summary) if summary else "")
             first = _int(m.group(1).replace(",", "")) if m else 0
-            why = (f"<div class=mut title='To fix counts rows: one row can hold several files, and rows you hid or "
-                   f"ignored aren&#x27;t counted'>Not {first:,}: a row can hold several</div>"
+            why = (f"<div class=mut title='To fix counts the rows to do: one row can hold several files. Notes and rows "
+                   f"that are filed as fine, staged, hidden or resolved since the check aren&#x27;t counted'>"
+                   f"{_e(fix_fewer_words(first, total, left))}</div>"
                    if first > total else "")
+            if n == "queue-clean":          # SAME-6: one download a row; the others are flagged on Queue alone
+                first = queue_found_n(summary)
+                rest = first - total - sum(_int(v) for v in (left or {}).values())
+                why = (f"<div class=mut>The other {rest:,} {'is' if rest == 1 else 'are'} on <a href='/queue'>Queue</a> "
+                       "alone</div>" if rest > 0 else "")
             return (f"<div><a href='{_e('/fix?area=' + have[0])}'>{plural(total, 'row')} on To fix →</a>{parts}"
                     f"</div>{why}")
         page_ = FINDINGS_LINK.get(n) or REPORT_COUNT_RX.get(n, (None, ""))[1]
@@ -203,7 +239,7 @@ def whatif_pos_word(t):
 
 
 def whatif_totals(r):
-    tot = {"up": 0, "down": 0, "libs_down": [], "f_up": 0, "f_down": 0, "g_up": 0, "g_down": 0}
+    tot = {"up": 0, "down": 0, "libs_down": [], "f_up": 0, "f_down": 0, "g_up": 0, "g_down": 0, "f_held": 0, "f_unread": 0}
     for n, res in (r.get("instances") or {}).items():
         c = res.get("counts") or {} if isinstance(res, dict) else {}
         up, down = _int(c.get("files_up")) + _int(c.get("grabs_up")), _int(c.get("files_down")) + _int(c.get("grabs_down"))
@@ -211,6 +247,8 @@ def whatif_totals(r):
         tot["down"] += down
         for k in ("f_up", "f_down", "g_up", "g_down"):
             tot[k] += _int(c.get(("files_" if k[0] == "f" else "grabs_") + k[2:]))
+        tot["f_held"] += _int(c.get("files_down_held"))
+        tot["f_unread"] += _int(c.get("files_down_unread"))
         if down:
             tot["libs_down"].append(n)
     return tot
@@ -229,8 +267,19 @@ def whatif_lead(r, group, tier):
         return " and ".join(x for x in (plural(tot["f_" + d_], "file") if tot["f_" + d_] else "",
                                         plural(tot["g_" + d_], "recent grab") if tot["g_" + d_] else "") if x)
     if tot["down"] and not tot["up"]:
+        # 1.1.3 (CHG-3): a file a guard holds is never the search's to replace; RSS has no such guard
+        k, held = tot["f_down"], tot["f_held"]
+        them = "it" if k == 1 else "them"
+        who_ = "it was" if k == 1 else f"{tot['f_unread']:,} of them were"
+        then = ("" if not k else
+                f". The upgrade search leaves {them} alone (its guards hold {them}), but RSS may still replace {them}"
+                if held >= k else f". The upgrade search and RSS may replace {them}" + (
+                    f" (the search leaves {held:,} of them alone: its guards hold {'it' if held == 1 else 'them'})"
+                    if held else "") + (
+                    f" (whether {who_} picked by hand, which the "
+                    "search leaves alone, isn't known until the next audit and search preview)" if tot["f_unread"] else ""))
         return (f"<p class=pans><b>This move makes {what('down')} score "
-                f"lower</b> (in {_e(', '.join(tot['libs_down']))}): the upgrade search would start replacing them. "
+                f"lower</b> (in {_e(', '.join(tot['libs_down']))}){then}. "
                 "Check the rank before you stage it.</p>")
     if tot["up"] and not tot["down"] and whatif_stacked(r):
         return (f"<p class=pans><b>This move makes {what('up')} score higher, but some only because they would match "
@@ -481,7 +530,8 @@ def scorecard_batch_list(rep):
         return isinstance(v, int) and not isinstance(v, bool)
     return [str(r.get("indexer")) for r in rep["indexers"] if isinstance(r, dict) and ids.get(str(r.get("indexer"))) == 1
             and str(r.get("indexer")) not in skip and num(r.get("suggest")) and num(r.get("priority")) and 1 <= r["suggest"] <= 50
-            and r["suggest"] != r["priority"] and not r.get("set_now")][:arrtool.FIX_TARGETS_MAX]
+            and r["suggest"] != r["priority"] and not arrtool.priority_no_guide(r)
+            and not r.get("set_now")][:arrtool.FIX_TARGETS_MAX]
 
 
 def scorecard_left_out(rep):
@@ -508,6 +558,9 @@ def scorecard_left_out(rep):
             why = "its definition is gone from Prowlarr"
         elif len(mine) != 1:
             why = "not matched to one Prowlarr indexer"
+        elif arrtool.priority_no_guide(r):
+            why = ("too few finished grabs to rank by" if arrtool.priority_no_guide(r) == "few" else
+                   "Prowlarr's grab count is too far from Radarr and Sonarr's")
         else:
             why = f"past the {arrtool.FIX_TARGETS_MAX} a press"
         out.append((name, why))
@@ -550,7 +603,7 @@ def indexers_lead_counts(rep, fleet):
     for r in (rep or {}).get("indexers") or [] if isinstance(rep, dict) and isinstance(rep.get("indexers"), list) else []:
         ok = r.get("success") if isinstance(r, dict) else None
         res = r.get("resolved") if isinstance(r, dict) else None
-        # too few finished grabs to judge (the suggestions need SCORE_MIN_GRABS too): not named
+        # too few finished grabs to judge: not named
         few = isinstance(res, (int, float)) and not isinstance(res, bool) and res < arrtool.SCORE_MIN_GRABS
         if isinstance(ok, (int, float)) and not isinstance(ok, bool) and ok < LOW_IMPORT_SHARE and not few and \
                 str(r.get("indexer")) not in off_names:
@@ -618,16 +671,17 @@ def indexer_health_lead(lines):
 def indexers_lead_tail(c, named=(), off_said=False):
     """the lead's counts after its first sentence: the turned-off indexers (and how many can't work), the enabled
     indexers whose grabs seldom import that the first sentence didn't name, and the suggested priorities waiting.
-    off_said: the first sentence already said none is enabled, so only the can't-work note is added"""
+    off_said: the first sentence already said none is enabled, so only the can't-work note is added. The turned-off
+    ones are notes on Apps, which opens on its warnings: the link opens the notes (1.1.3, STATUS-10)"""
     out = []
     if c["off"] and off_said:
         if c["nodef"]:
             out.append(f"{plural(c['nodef'], 'indexer')} can't work: {'its' if c['nodef'] == 1 else 'their'} "
-                       "definition is gone, see <a href='/apps#prowlarr'>Apps</a>.")
+                       "definition is gone, see <a href='/apps?psev=info#prowlarr'>Apps</a>.")
     elif c["off"]:
         out.append(f"{plural(c['off'], 'indexer')} {'is' if c['off'] == 1 else 'are'} turned off in Prowlarr"
                    + (f" ({c['nodef']} can't work: {'its' if c['nodef'] == 1 else 'their'} definition is gone, see "
-                      "<a href='/apps#prowlarr'>Apps</a>)" if c["nodef"] else "") + ".")
+                      "<a href='/apps?psev=info#prowlarr'>Apps</a>)" if c["nodef"] else "") + ".")
     low = [x for x in c["low"] if x[0] not in named]
     if low:
         out.append(" ".join(f"<b class=bad>{_e(n)}</b> is enabled, but only {_e(round(ok))}% of its grabs import."
@@ -930,11 +984,12 @@ def plex_lead(d, jobs, now=None, card=False):
         bits.append("<b>Nothing compared yet</b>: no Plex library covers your libraries' folders, so the Plex check "
                     "had nothing to compare (Plex check below).")
     elif isinstance(pc, dict):
-        found = sum(_int(v) for v in (pc.get("counts") or {}).values())
+        found = ms_disagree_n(pc)
         when = f" (checked {rel_time(pc.get('at'), now)})" if pc.get("at") and rel_time(pc.get("at"), now) else ""
         bits.append(f"<b>Plex, Radarr and Sonarr agree</b>{_e(when)}." if not found else
                     f"<b>Plex, Radarr and Sonarr disagree on {plural(found, 'item')}</b>{_e(when)}: "
                     "<a href='/fix?area=plex'>see them on To fix</a>.")
+        bits += [x for x in (ms_unmanaged_line(pc, "Plex"),) if x]
     else:
         bits.append("<b>Not checked yet</b>: the " + _e((ms_cadence(jobs, "plex-check", "weekly") + " Plex check").strip())
                     + " compares Plex with Radarr and Sonarr.")
@@ -1023,7 +1078,7 @@ FIX_BROKEN_AREAS = ("problem", "health")
 FIX_AREA_LEAD_WORDS = {"loops": "replaced with worse or back and forth",
                        "search": "searched again and again with nothing found",
                        "setup": "library setup", "plex": "media server out of step with Radarr and Sonarr",
-                       "usenet": "Usenet"}
+                       "storage": "duplicates and files in no app", "usenet": "Usenet"}
 
 
 def fix_tab_lead(tab, counts, areas, split=None, old=(), total=None):

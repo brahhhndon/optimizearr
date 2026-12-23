@@ -117,7 +117,7 @@
   },
   "delete_unmanaged_formats": {
    "enabled": false,
-   "_why": "Off = plan never deletes a format it didn't build; it lists them as notes. On = it deletes formats scored 0 in every profile and old copies of formats it replaces ('1080p', 'NF', 'IMAX'), the latter only when their conditions look like the old format. Any format named in an instance's keep_formats list is never deleted."
+   "_why": "Off = plan keeps the formats it doesn't use and lists them as notes. On = it deletes formats scored 0 in every profile and leftovers of old formats ('1080p', 'NF', 'IMAX'), the latter only when their conditions look like the old format. Off or on, a format that does the job of one this tool builds is taken over in a Managed library: renamed (TRaSH's 'HD Bluray Tier 01'), rewritten in place when it has the same name ('LQ', 'Repack/Proper'), or deleted when another one took its place ('WEB Tier 01'). The plan names each one. A format in an instance's keep_formats list is never renamed or deleted; one with the same name as this tool's is still rewritten."
   },
   "size_floor_exact": {
    "enabled": false,
@@ -460,7 +460,7 @@
    "url": "http://radarr:7878",
    "api_key_env": "RADARR_API_KEY",
    "score_profiles": [],
-   "_score_profiles_why": "The quality profile(s) your titles use, e.g. [\"HD-1080p\"]. A fresh Radarr/Sonarr has no profile with format scores yet, so nothing would use the formats: doctor and plan list the profiles when this is empty and none is scored. A profile that already carries scores is scored without being listed.",
+   "_score_profiles_why": "The quality profile(s) your titles use, e.g. [\"HD-1080p\"]. A fresh Radarr/Sonarr has no profile with format scores yet, so nothing would use the formats: doctor and plan list the profiles when this is empty and none is scored. A profile that already carries scores is scored without being listed (its minimum and cutoff too). In a Managed library a 4K profile is left alone unless you list it: Managed refuses HDR and Dolby Vision.",
    "_variants_why": "Per-title copies of each scored profile. Lossless moves movies by their file (x264 with a lossless audio track). Add \"Keep\" (upgrades off: the file you have stays) and \"Efficient\" (a compact x265 is enough, until score 2200) to settle a movie without unmonitoring it, as on Sonarr: [\"Lossless\", \"Keep\", \"Efficient\"] (or tick them on Settings → Libraries). They move only the movies you list in overlay.json (by tmdbId) or stage with Stage: Keep this copy / Stage: Efficient; a movie named in Keep or Efficient goes there even with a lossless file. See docs/profiles.md.",
    "features": {
     "variants": [

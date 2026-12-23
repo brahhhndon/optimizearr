@@ -16,6 +16,71 @@ COPY_WORDS = {"Keep": "copy made for Keep", "Efficient": "copy made for Efficien
               "Lossless": "copy made for Lossless"}
 
 
+# 1.1.3 (F-01, U4-01): what a tick means for one profile, said where it is picked (Settings → Libraries, the wizard's
+# step 4, the save's confirm)
+PROFILE_4K_LEFT = ("4K, not ticked: left alone. Managed's ranks are for 1080p and would refuse every HDR and Dolby "
+                   "Vision release in it.")
+PROFILE_4K_PICKED = ("This is a 4K profile: Managed refuses every HDR and Dolby Vision release in it. Untick it, and "
+                     "keep 4K in a library of its own (Managed (4K)).")
+
+
+def still_scored_words(mode, lang_any=False):
+    """what an unticked profile that already carries format scores gets anyway, by the library's mode (plan_instance's
+    scored_profiles)"""
+    return ("Not ticked, still scored: it already carries format scores. Apply sets its scores, "
+            + ("minimum, cutoff and language." if lang_any else "minimum and cutoff.") if mode == "tiered" else
+            "Not ticked, still scored: it already carries format scores.")
+
+
+def profile_pick_note(mode, row, picked, lang_any=False):
+    """the note under one profile of a library's picker -> (tone, sentence) or None. row: {name, scored, uhd}, picked:
+    the names ticked now"""
+    if mode not in ("tiered", "addon"):
+        return None
+    by_name = arrtool.scored_by_name(row.get("name"), picked)
+    if row.get("uhd") and mode == "tiered":
+        return ("warn", PROFILE_4K_PICKED) if by_name else ("mut", PROFILE_4K_LEFT) if row.get("scored") else None
+    return ("mut", still_scored_words(mode, lang_any)) if row.get("scored") and not by_name else None
+
+
+def profile_pick_said(before, after, live):
+    """1.1.3 (F-01): after a change of a library's profiles to score, the truth the names alone don't say -> [sentence]:
+    which unticked profiles stay scored, a 4K one now left alone, a 4K one now picked. before, after: whole configs;
+    live: live_quality_profiles"""
+    out = []
+    old = (before or {}).get("instances") if isinstance((before or {}).get("instances"), dict) else {}
+    new = (after or {}).get("instances") if isinstance((after or {}).get("instances"), dict) else {}
+    for n, x in new.items():
+        y = old.get(n)
+        if not isinstance(x, dict) or not isinstance(y, dict) or x.get("mode") not in ("tiered", "addon"):
+            continue
+        sp, sp0 = (([p for p in z.get("score_profiles") or [] if isinstance(p, str)]
+                    if isinstance(z.get("score_profiles"), list) else []) for z in (x, y))
+        if sp == sp0:
+            continue
+        rows = [p for p in (live or {}).get(n) or [] if isinstance(p, dict)]
+        tiered = x["mode"] == "tiered"
+        uhd = [p for p in rows if p.get("uhd") and tiered]
+        still = [p["name"] for p in rows if p.get("scored") and p not in uhd
+                 and not arrtool.scored_by_name(p["name"], sp)]
+        if still:
+            one = len(still) == 1
+            lang = tiered and x.get("app") == "radarr" and isinstance(x.get("features"), dict) and \
+                bool(x["features"].get("profile_language_any"))
+            out.append(f"{n}: {', '.join(still)} {'is' if one else 'are'} still scored without a tick, because "
+                       f"{'it already carries' if one else 'they already carry'} format scores"
+                       + (f" (scores, minimum, cutoff{' and language' if lang else ''})" if tiered else ""))
+        for p in uhd:
+            now, was = arrtool.scored_by_name(p["name"], sp), arrtool.scored_by_name(p["name"], sp0)
+            if now and not was:
+                out.append(f"{n}: {p['name']} is a 4K profile, and Managed refuses every HDR and Dolby Vision release "
+                           "in it")
+            elif was and not now:
+                out.append(f"{n}: {p['name']} is a 4K profile and is left alone from now on. The scores it has stay: "
+                           "nothing is put back")
+    return out
+
+
 def libraries_profiles_cell(n, m, live):
     """Settings → Libraries' "Quality profiles to score" cell for library n (m: settings_view's modes entry, live: the
     last Apps check's profiles). Field names and values are the ones the save reads (spshown~, spk~<n>~<i> in the
@@ -24,7 +89,8 @@ def libraries_profiles_cell(n, m, live):
     Managed (5.12), and a library the check hasn't read says so (6.F9)"""
     cur_sp = [str(x) for x in m.get("score_profiles") or []]
     staged = m.get("staged")
-    ro = (staged[0] if staged else m.get("mode")) == "protect"
+    eff = staged[0] if staged else m.get("mode")
+    ro = eff == "protect"
     if live:
         names = {p["name"] for p in live}
         used = set(m.get("variants") or [])
@@ -35,20 +101,23 @@ def libraries_profiles_cell(n, m, live):
                    f"{' checked' if nm in cur_sp else ''}> {_e(nm)}"
                    + (f" <span class=mut>({_e(plural(_int(p['scored']), 'format'))} scored)</span>"
                       if p.get("scored") else "") + "</label>")
+            note = profile_pick_note(eff, p, cur_sp, bool(m.get("lang_any")))
+            nh = "" if not note else (f"<span class='fhelp {'warnline' if note[0] == 'warn' else 'mut'}'>{_e(note[1])}"
+                                      "</span>")
             if not copy_of:
-                return lbl + " "
+                return f"<div class=vprof>{lbl}{nh}</div>" if nh else lbl + " "
             v = arrtool.variant_of(nm)
             warn = ""
             # a copy this library uses, with no scores of its own yet and not ticked: the next plan leaves it
             # unscored, so its titles rank nothing (ticking it fixes that). A copy of a ticked profile needs no tick:
             # the plan scores it with its base (1.1.0, arrtool.scored_by_name). Only a base scored without being
             # ticked (it already carries scores) leaves its copy out
-            if v in used and nm not in cur_sp and not p.get("scored") and not ro and copy_of not in cur_sp and \
+            if v in used and nm not in cur_sp and not p.get("scored") and not p.get("uhd") and not ro and copy_of not in cur_sp and \
                     any(q.get("scored") for q in live if q["name"] == copy_of):
                 warn = (f"<span class='fhelp warnline'>{_e(nm)} is in use (per-title copies: {_e(v)}) but has no "
                         "format scores yet and isn't ticked: tick it so the next plan scores it.</span>")
             return (f"<div class=vcopy title='{_e(f'a copy of {copy_of}, scored with it')}'>{lbl} "
-                    f"<span class=mut>{_e(COPY_WORDS.get(v, 'copy'))}</span>{warn}</div>")
+                    f"<span class=mut>{_e(COPY_WORDS.get(v, 'copy'))}</span>{warn}{nh}</div>")
         idx = {p["name"]: i for i, p in enumerate(live)}
         bases = [p for p in live if not (arrtool.variant_of(p["name"]) and arrtool.base_of(p["name"]) in idx)]
         parts = []
@@ -318,8 +387,8 @@ SAVE_CONFIRM_DOES = {
     "integration_many": "This saves the {title} card of Settings → Integrations in Optimizearr's own settings.",
     "general": "This saves {what} in Optimizearr's own settings.",
     # 6.12 / 7.F9: one plain sentence each (the URL is a secret on Keys, never in the settings)
-    "notify_add": "Optimizearr will send to {what}. Its URL is never changed anything in the settings: paste it below, "
-                  "and it is kept in Optimizearr's saved keys.",
+    "notify_add": "Optimizearr will send to {what}. Its URL is a secret, so it is never saved in the settings file. Paste "
+                  "it below, and it is kept in Optimizearr's saved keys.",
     "notify_remove": "Optimizearr stops sending to {what}. What was saved for it on Settings → Keys (its URL or "
                      "token) stays there: if you add the same kind of target again (with the same name, if you gave it one of your own), the saved value is used. Remove it there if you don't "
                      "want it kept. The service itself "
@@ -1411,7 +1480,7 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
                 "to log in again. Use it after logging in on a computer that isn't yours.</p>"
                 + post_form("/logout", {}, "Log out everywhere…") + "</section>")
     if auth == "password":
-        out.append("<section><h2>Password</h2><form method=post action='/settings/password'>"
+        out.append("<section id=password><h2>Password</h2><form method=post action='/settings/password'>"
                    f"<label>Current <input type=password name=current autocomplete=current-password required></label> "
                    f"<label>New {pw('new', 'new-password')}</label> <label>Again {pw('again', 'new-password')}"
                    + help_line("A new password logs every other browser out.") + "</label>"
@@ -2206,7 +2275,7 @@ def history_unit_html(u, now, libs, runs=()):
     j = str(es[0].get("journal") or "")
     lib_n = sorted({str(e.get("lib") or "") for e in es if e.get("lib")})
     where = (" in " + ", ".join(lib_n[:3]) + (f" and {len(lib_n) - 3} more" if len(lib_n) > 3 else "")) if lib_n else ""
-    bad = any(e.get("bad") for e in es)
+    bad = any(e.get("bad") or e.get("alarm") for e in es)      # malware taken out is never behind a closed fold
     inner = "".join(
         f"<li>{history_what(e, libs)}"
         + (f" <span class='mut hchg'>· {_e(e['change'])}</span>" if e.get("change") else
@@ -2334,7 +2403,7 @@ def history_events(rows, backups, hook_events, config_saves, libs=None, config_n
              "bad": r["phase"] in ("error", "unknown"), "lib": r["instance"], "item": r.get("item"),
              "call": f"{r['method']} {r['path']}", "journal": r.get("journal"),
              "jcall": f"{r['method']} {r['path']}", "title": title, "change": str(r.get("change") or ""),
-             "doing": write_words(r["method"], r["path"])}
+             "doing": write_words(r["method"], r["path"]), "alarm": bool(r.get("alarm"))}
         if r["phase"] == "attempt":
             e.update(result="attempt only", pill="p-warn")
             pending[key].append(e)
@@ -2420,6 +2489,36 @@ def overnight_window(now):
     return start, end
 
 
+def night_job_rows(n, j, rec):
+    """1.1.3 (STATUS-2): one job's Last night rows from its night record (night_add): each failed run, then one row for
+    the runs that worked, one for those that found something and one for those that need a setting, with how many and
+    the last one's time"""
+    label, last = job_label(n)[0], str((j or {}).get("last") or "")
+    base = {"kind": "job", "pill_whole": True, "log": n, "change": ""}
+    out = [dict(base, at=str(r.get("at")), what=f"{label} ran", bad=True, pill="", run_at=r.get("at"),
+                result=f"{RUN_DOT_WORDS['failed']} (exit {r.get('rc')})")
+           for r in rec["failed"] if local_dt(r.get("at"))]
+    more = _int((rec["n"].get("failed") or [0])[0]) - len(rec["failed"])
+    if more > 0 and out:
+        out[0]["what"] += f", and {plural(more, 'earlier run')} failed too"
+    kinds = [k for k in ("ok", "findings", "setup") if _int((rec["n"].get(k) or [0])[0])]
+    for k in kinds:
+        cnt, at = _int(rec["n"][k][0]), str(rec["n"][k][1])
+        t = local_dt(at)
+        if t is None:
+            continue
+        # its last run says what it found in its own words, as long as it is that run's summary
+        said = summary_text((j or {}).get("summary") or "")[:160] if k == "findings" and at == last else ""
+        alone = len(kinds) == 1 and not rec["failed"]
+        words = {"ok": "all worked" if alone else "worked", "findings": "found something", "setup": "need a setting"}[k]
+        out.append(dict(base, at=at, run_at=at, bad=False, change=said,
+                        pill={"ok": "p-ok", "findings": "p-run", "setup": "p-warn"}[k],
+                        **({"what": f"{label} ran", "result": RUN_DOT_WORDS[k]} if cnt == 1 else
+                           {"what": f"{label}: {cnt} runs" + (f", {words}" if alone and k == "ok" else f" {words}"),
+                            "result": f"last {t:%H:%M}", "folded": cnt})))
+    return out
+
+
 def overnight_events(ev, jobs, upgrades, now, searches=None):
     """Overnight: the Activity log's entries in the last night, merged with each job's runs (Tasks' history), the
     imports the upgrade report saw and the upgrade search's night (searches: recent_searches, newest first: one
@@ -2434,15 +2533,24 @@ def overnight_events(ev, jobs, upgrades, now, searches=None):
     night = [r for r in searches or [] if isinstance(r, dict) and inside(r.get("at"))]
     if night:
         grabs = [r for r in night if r.get("result") == "grabbed"]
+        known = known_grabs(r.get("result") for r in night)      # None: the log can't know of a grab (A11)
         out.append({"at": str(night[0]["at"]), "kind": "upgrade search", "href": "/search#searches",
-                    "what": f"Upgrade search: {plural(len(night), 'title')} searched, {len(grabs)} grabbed",
+                    "what": f"Upgrade search: {plural(len(night), 'title')} searched"
+                            + (f", {known} grabbed" if known is not None else ""),
                     "result": "searched", "pill": "p-mut"})
         for r in grabs:
             out.append({"at": str(r["at"]), "kind": "upgrade search",
                         "what": f"{r.get('instance')}: {r.get('title')}" + season_suffix(r.get("season")),
                         "result": "grabbed" + (f" {r['release']}" if r.get("release") else ""), "pill": "p-run",
                         "lib": r.get("instance"), "item": r.get("item"), "title": str(r.get("title") or "")})
+    night_key = start.date().isoformat()
     for n, j in (jobs or {}).items():
+        nights = (j or {}).get("night")
+        rec = nights.get(night_key) if isinstance(nights, dict) else None
+        if night_ok(rec):
+            out += night_job_rows(n, j, rec)
+            continue
+        # no record of that night (its runs are from before 1.1.3 kept one): the runs Tasks' dots hold
         for r in (j or {}).get("runs") or []:
             if isinstance(r, dict) and inside(r.get("at")):
                 kind = r.get("kind") if r.get("kind") in RUN_DOT_WORDS else "ok"
@@ -3041,12 +3149,20 @@ def find_none_words(q, none, some, read=True):
     return f"Nothing about <b>{_e(q)}</b> needs you: {_e(said)}."
 
 
-def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit_at=None):
+def render_find_pages(rows):
+    """Find: the pages and settings that match, above the titles (APPS-4). rows: [(name, href)]"""
+    if not rows:
+        return ""
+    return ("<section class=findpages><h2>Pages and settings</h2><ul class=alist>" + "".join(
+        f"<li><a href='{_e(u)}'>{_e(t)} →</a></li>" for t, u in rows) + "</ul></section>")
+
+
+def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit_at=None, pages_=()):
     """/find: one title across the reports. counts: {page: (label, href, n)} from the pages' own filters; titles:
     (hits, total) from every library the audit read; others: titles the audit doesn't hold that the queue, upgrades,
-    To fix or Wanted name (Service.find_other_titles)"""
+    To fix or Wanted name (Service.find_other_titles); pages_: the pages and settings that match (jump_match)"""
     q = (q or "").strip()[:FIND_Q_MAX]
-    out = []
+    out = [render_find_pages(pages_)]
     if not q:
         return page("Find", "<section class=empty><h2>Find a title</h2><p>Type a movie or series in the box above. "
                             "It looks through every library (the last audit's file list), To fix, the queue, "
@@ -3341,9 +3457,15 @@ def render_prowlarr_sync(fleet):
     opn = _open_a(ui.rstrip("/") + "/settings/applications", "prowlarr") if ui else ""
     drift = [r for r in rows if r.get("state") == "drift"]
 
-    def names(v):
-        """one name a line (a run of names joined by commas wrapped raggedly in a narrow cell)"""
-        return "<br>".join(_e(x) for x in (v if isinstance(v, list) else [])[:12]) or "-"
+    since_ = (pr or {}).get("missing_since") if isinstance((pr or {}).get("missing_since"), dict) else {}
+
+    def names(v, since=None):
+        """one name a line (a run of names joined by commas wrapped raggedly in a narrow cell); since: {name: when it
+        was first missing}"""
+        since = since if isinstance(since, dict) else {}
+        return "<br>".join(_e(x) + (f" <span class=mut>(since {_e(day_text(local_dt(since[x])))})</span>"
+                                    if local_dt(since.get(x)) else "")
+                           for x in [str(x) for x in (v if isinstance(v, list) else [])][:12]) or "-"
     out = ["<section id=sync><h2>Prowlarr sync</h2><p class=mut><span class=ln>Each app's indexers against what Prowlarr syncs to it, "
            "as of the last Apps check.</span> " + ("<span class=ln>Sync now… asks Prowlarr to push its indexers to every app, after you confirm.</span> "
                                                    "<span class=ln>The next Apps check shows the result.</span>" if drift else
@@ -3374,10 +3496,16 @@ def render_prowlarr_sync(fleet):
                                if isinstance(p, dict)) or "-"
             note = f" <span class=mut>({_e(r.get('note'))})</span>" if r.get("note") else ""
             out.append(f"<tr><td>{_e(r.get('arr'))}</td><td class={cls}>{_help_h(words)}{note}</td>"
-                       f"<td{' class=warn' if r.get('missing') else ''}>{names(r.get('missing'))}</td>"
+                       f"<td{' class=warn' if r.get('missing') else ''}>{names(r.get('missing'), since_.get(str(r.get('arr'))))}</td>"
                        f"<td{' class=warn' if r.get('extra') else ''}>{names(r.get('extra'))}</td>"
                        f"<td class=mut>{names(r.get('local'))}</td><td class=mut>{prio}</td></tr>")
         out.append("</table>")
+        # 1.1.3 (APPS-3): missing for a day or more: one more sync won't add it, so the steps that find out why
+        stays = [f for f in pr.get("findings") or [] if isinstance(f, dict) and isinstance(f.get("ref"), dict)
+                 and f["ref"].get("stays") and f.get("fix")] if isinstance(pr.get("findings"), list) else []
+        if stays:
+            out.append("<ul class='help syncnote'>" + "".join(
+                f"<li>{_e(f.get('msg'))}. {_e(f['fix'])}.</li>" for f in stays[:5]) + "</ul>")
     if notes:
         by = collections.OrderedDict()
         for r in notes:
@@ -3491,7 +3619,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
         pid = pids.get(str(r.get("indexer")))
         # with Set the suggested priorities… below, the row has no button of its own: one number per indexer
         # (Set priority to 50 (lowest)… on its health row still sets 50)
-        if not batch and not r.get("set_now") and pid and isinstance(sug, int) and isinstance(pr, int) and \
+        if not batch and not r.get("set_now") and pid and not arrtool.priority_no_guide(r) and isinstance(sug, int) and isinstance(pr, int) and \
                 sug > pr and pr != arrtool.INDEXER_LOW_PRIORITY:
             # the gate's one fixed value: the button says it, whatever the suggestion is
             prs += " " + act_form({"do": "indexer-priority", "target": str(pid),
@@ -3527,9 +3655,18 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                    + f" <a class=kfl href='{_e(keep_fixed_href('indexer_priorities'))}'>Keep it fixed</a>"
                    + (f" <span class=mut>sets all {plural(n_set, 'suggestion')}, also the ones the filter hides"
                       "</span>" if hid else "") + left_note + "</div>")
+    # 1.1.3 (APPS-4): counts too far apart to rank by
+    odd = [r for r in ix if arrtool.priority_no_guide(r) == "counts"]
+    if odd:
+        out.append("<div class='mut ixodd'>" + "<br>".join(
+            f"{_e(r.get('indexer'))}: Prowlarr counts {_int(r['prowlarr'].get('grabs')):,} grabs, Radarr and Sonarr "
+            f"recorded {_int(r.get('grabs')):,}. No priority is suggested while they are this far apart."
+            for r in odd[:5]) + "</div>")
     if any(r.get("suggest") is not None and r.get("suggest") != r.get("priority") for r in ix):
         out.append(help_list(
-            ["Only indexers with at least 5 finished grabs are ranked.",
+            ["A priority only decides between releases that score the same.",
+             f"Only indexers with at least {arrtool.PRIORITY_MIN_GRABS} finished grabs get a suggestion. Where a "
+             "difference could be chance, they share a number.",
              ("Set the suggested priorities… sets the suggested numbers (after the →) in Prowlarr at once. It leaves out "
               "an indexer that is off in Prowlarr or whose definition is gone." if batch else None),
              ("It shows each change and asks first. Apps → Changed from this page undoes them." if batch
@@ -3854,7 +3991,7 @@ def render_matrix(rep, libs=None, cfg=None):
 def render_coverage(rep, libs=None):
     """Apps → 4K and 1080p coverage: per 4K/1080p pair, the titles only one side has"""
     out = []
-    cov = [c for c in rep.get("coverage") or [] if isinstance(c, dict)]
+    cov = [c for c in _lst(rep.get("coverage")) if isinstance(c, dict)]
     # a pair with a library this check couldn't read has no counts of its own now: a gray line, not old numbers
     down = {str(n) for n in rep.get("unreachable") or [] if isinstance(n, str)}
     gone = [c for c in cov if str(c.get("uhd")) in down or str(c.get("hd")) in down]
@@ -3936,7 +4073,7 @@ def coverage_elsewhere_html(c, libs=None):
     """Apps → 4K and 1080p coverage: titles whose other copy is there under another entry (coverage()'s elsewhere):
     not counted as missing, listed with both entries and how they were matched. One of the two is probably the wrong
     movie or series in its arr"""
-    rows = [e for e in c.get("elsewhere_titles") or [] if isinstance(e, dict)]
+    rows = [e for e in _lst(c.get("elsewhere_titles")) if isinstance(e, dict)]
     if not rows:
         return ""
     n = max(_int(c.get("elsewhere")), len(rows))
@@ -4166,7 +4303,7 @@ _TAGS_MSG_RX = re.compile(r"(?P<ix>.+?) is tagged (?P<tags>.+?) for some apps, b
 
 def _tags_group_rows(fs):
     """Prowlarr's indexer-tags findings (arrtool keeps one per indexer) with the same tags and the same untagged apps
-    folded into one row: one cause, its steps in order, the indexers in a fold. Every other finding as it was"""
+    folded into one row (whatever tags each indexer has): one cause, its steps in order, the indexers in a fold. Every other finding as it was"""
     groups, out = {}, []
     for f in fs:
         m = _TAGS_MSG_RX.match(str(f.get("msg") or "")) if f.get("check") == "prowlarr-tags" else None
@@ -4175,18 +4312,27 @@ def _tags_group_rows(fs):
             continue
         apps = _strs(f.get("names")) if isinstance(f.get("names"), list) and f.get("names") else \
             [a.strip() for a in m.group("apps").split(",") if a.strip()]
-        k = (m.group("tags"), tuple(apps))
+        k = tuple(apps)                       # the same apps without a tag: one cause, whatever each indexer's tags
         if k not in groups:
-            groups[k] = (f, [])
+            groups[k] = (f, [], [])
             out.append(k)
         groups[k][1].append(m.group("ix"))
+        groups[k][2].extend(t for t in m.group("tags").split(", ") if t not in groups[k][2])
     rows = []
     for x in out:
         if not isinstance(x, tuple):
             rows.append(x)
             continue
-        f, ixs = groups[x]
-        tags, apps = x
+        f, ixs, tags = groups[x]
+        apps, tags = x, ", ".join(tags)
+        if len(apps) == 1:
+            # 1.1.3 (APPS-6): one app without a tag is one small job, not a tag for every app
+            app = str(apps[0])
+            f = dict(f, fix="Give it a tag: Prowlarr → Settings → Apps", steps=[
+                f"In Prowlarr, add a new tag (such as {re.sub(r'[^a-z0-9]+', '-', app.lower()).strip('-') or 'other'}) "
+                f"to each indexer {app} should keep.",
+                f"In Settings → Apps, give {app} that same tag. It then gets those indexers only.",
+                "Press Check again (top right of this page)."])
         if len(ixs) == 1:
             rows.append(f)
             continue
@@ -4195,9 +4341,12 @@ def _tags_group_rows(fs):
                                 f"because an app with no tag gets every indexer. The {plural(len(apps), 'app')} "
                                 f"with no tag: {', '.join(apps[:12])}" + (f" and {len(apps) - 12} more" if len(apps) > 12
                                                                           else "") + ".",
-                         names=list(apps[:12]), fix="Tag the apps: Prowlarr → Settings → Apps",
-                         steps=[f"Decide which apps should get the indexers tagged {tags}.",
-                                f"In Prowlarr → Settings → Apps, give each of those apps the tag {tags}.",
+                         names=list(apps[:12]),
+                         fix=f["fix"] if len(apps) == 1 else "Tag the apps: Prowlarr → Settings → Apps",
+                         steps=f["steps"] if len(apps) == 1 else [
+                                f"Decide which apps should get the indexers tagged {tags}.",
+                                "In Prowlarr → Settings → Apps, give each of those apps the tag "
+                                + (f"{tags}." if ", " not in tags else "it needs."),
                                 "Give every other app its own tag, and that tag to the indexers it should keep.",
                                 "Press Check again (top right of this page)."],
                          fold=(f"The {len(ixs)} indexers", ixs)))
@@ -4250,6 +4399,8 @@ def prowlarr_display_rows(pr):
                 continue                                        # its indexers have a row each below
             if nodef_all_off(h, on):
                 h = dict(h, type="info")
+        elif update_waits(h):
+            h = dict(h, type="info")
         he.append(h)
     rows = _health_rows(he, pr.get("ui"), "prowlarr") + _tags_group_rows(rows_f)
     rows.sort(key=lambda f: SEV_ORDER.get(f.get("sev"), 9) if isinstance(f.get("sev"), str) else 9)
@@ -4301,6 +4452,54 @@ def allowed_hosts_note(rep, libs=None):
                                        for n in names) + "</p></details>") + "</div>")
 
 
+def fleet_client_rows(rep):
+    """1.1.3 (APPS-1): the Apps check's download clients, each with every finding about it: its own row's, and
+    qBittorrent's settings check ("qbit" in the report), which no page showed. A finding of several qBittorrents
+    starts with its server's name; one without a row gets a row of its own"""
+    rep = rep if isinstance(rep, dict) else {}
+    rows = [dict(r, findings=[f for f in r["findings"] if isinstance(f, dict)]
+                 if isinstance(r.get("findings"), list) else [])
+            for r in rep.get("download_clients") or [] if isinstance(r, dict)] \
+        if isinstance(rep.get("download_clients"), list) else []
+    qb = rep.get("qbit") if isinstance(rep.get("qbit"), dict) else {}
+    fs = [f for f in qb.get("findings") or [] if isinstance(f, dict)] if isinstance(qb.get("findings"), list) else []
+    if not fs:
+        return rows
+    mine = [r for r in rows if r.get("kind") == "qbit"]
+    if not mine:
+        mine = [{"kind": "qbit", "client": "qBittorrent", "ok": True, "version": qb.get("version"),
+                 "connection": qb.get("connection_status"), "findings": [], "counts": False}]
+        rows += mine
+    for f in fs:
+        r = next((r for r in mine if len(mine) > 1 and str(f.get("msg") or "").startswith(f"{r.get('client')}: ")),
+                 mine[0])
+        r["findings"].append(f)
+    return rows
+
+
+def client_sevs(rep):
+    """[(client, problems, warnings)] of the download clients that answered and have some: what Apps, Status and the
+    menu count (one thing each)"""
+    return [(str(r.get("client") or "A download client"), b, w) for r in fleet_client_rows(rep) if r.get("ok")
+            for b, w, _n in (sev_counts(r["findings"]),) if b or w]
+
+
+UPLOAD_CAP_ID = "client:upload-cap:"             # + the cap: "It's on purpose", kept with the hidden To fix rows
+
+
+def upload_cap(rep):
+    """the upload cap the last Apps check found in qBittorrent (KiB/s), or None. A report from before 1.1.3 has the
+    number in its words only"""
+    for r in fleet_client_rows(rep):
+        for f in r["findings"]:
+            if f.get("check") == "qbit-upload":
+                ref = f.get("ref") if isinstance(f.get("ref"), dict) else {}
+                m = re.search(r"capped at (\d{1,6}) KiB/s", str(f.get("msg") or ""))
+                return max(1, ref["kib"] if _is_int(ref.get("kib")) else int(m.group(1))) if m or \
+                    _is_int(ref.get("kib")) else None
+    return None
+
+
 def _fleet_problems(rep, libs):
     """[(anchor, text)] for the Apps summary strip: each library, Prowlarr, indexer, client and other app that needs a
     look, with the section anchor that shows it"""
@@ -4325,10 +4524,9 @@ def _fleet_problems(rep, libs):
     # flagged indexers are not a row here (M28): Indexers has its own sidebar badge, and the summary line names them
     # once, in amber, with a link there (apps_look's third value)
     for c in rep.get("download_clients") or [] if isinstance(rep.get("download_clients"), list) else []:
-        if isinstance(c, dict) and (not c.get("ok") or any(
-                isinstance(f, dict) and f.get("sev") in ("danger", "warn") for f in c.get("findings") or []
-                if isinstance(c.get("findings"), list))):
-            out.append(("clients", f"{c.get('client')}: " + ("not read" if not c.get("ok") else "warnings")))
+        if isinstance(c, dict) and not c.get("ok"):
+            out.append(("clients", f"{c.get('client')}: not read"))
+    out += [("clients", f"{c}: {sev_count_words(b, w)}") for c, b, w in client_sevs(rep)]
     br = rep.get("cloudflare") if isinstance(rep.get("cloudflare"), dict) else None
     if br and (br.get("error") or br.get("backoff")):
         out.append(("other-apps", "Cloudflare cache: " + ("not read" if br.get("error") else "backing off")))
@@ -4491,6 +4689,7 @@ def apps_look(rep, libs):
     fl = fleet_summary(rep)
     pr = prowlarr_set_up(rep)
     bad = bool(rep.get("unreachable") or fl.get("clients_down") or pr.get("error") or
+               any(b for _c, b, _w in client_sevs(rep)) or
                (fl.get("prowlarr") or {}).get("health_errors") or (fl.get("cloudflare") or {}).get("error") or
                any((r["health_errors"] or r["danger"]) for r in fl["rows"]))
     return probs, bad, indexers_to_look(rep)
@@ -4640,7 +4839,7 @@ def apps_look_words(frows, href, covered=None):
                    + (f"same fix: {_e(w[:1].lower() + w[1:])} ↑" if len(grp) > 1 else "same fix ↑") + "</a>"
                    for a, w in grp)
     return (f"{_e(first)}{more}{same}"
-            + (f" <span class=nw>· <a href='{_e(href)}'>details ↓</a></span>" if href else ""))
+            + (f"<span class=dsep> · </span><a class=nw href='{_e(href)}'>details ↓</a>" if href else ""))
 
 
 def apps_summary_html(probs, rep):
@@ -4660,7 +4859,7 @@ def apps_summary_html(probs, rep):
 
 
 def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect=None, extra=(), cfg=None,
-                 open_lib=None, bulk="", view=None, recs=None):
+                 open_lib=None, bulk="", view=None, recs=None, noted=()):
     """/fleet: the fleet job's last report, top-down by what it is about: a summary strip (each thing to look at links
     to its section), Radarr and Sonarr (health, each library's findings), the settings matrix and coverage, the
     read-only arrs, settings that differ between siblings, Indexers, Download clients, other apps, the job results
@@ -4671,7 +4870,8 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
     the ?open= of a "details ↓" link: that library's fold starts open (only compared with the report's names).
     bulk: Same fix in several libraries (apps_bulk_box), under the summary. view: the libraries table's and
     Prowlarr's sort and filters from the request (apps_view: allow-listed values only). recs: Service.app_recs()
-    (Apps → Recommendations, after Other apps; a line under the summary points to it)"""
+    (Apps → Recommendations, after Other apps; a line under the summary points to it). noted: the ids answered with
+    Hide (Service.ignored), for the upload cap's "It's on purpose"."""
     view = apps_view(view)
     # live review system-4: the settings snapshot's changes (arr-settings) join Changed from this page in one Change
     # history fold, at the page's end
@@ -4695,7 +4895,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
     summ = (f" <span class=nw>· <a href='#look'>{plural(look_count(probs, rep.get('unreachable')), 'thing')} to look "
             "at ↓</a></span>" + (f" <span class=mut>(each app counts once · inside them: {_e(tw)})</span>" if tw else "")
             if probs else "" if _ix else " <span class=nw>· <span class=ok>nothing to look at</span></span>")
-    summ += (f" <span class=nw>· <a class=warn href='/indexers#health'>{plural(_ix, 'indexer')} to look at</a></span>"
+    summ += (f"<span class=dsep> · </span><a class='warn nw' href='/indexers#health'>{plural(_ix, 'indexer')} to look at</a>"
              if _ix else "")
     unread = [str(n) for n in rep.get("unreachable") or []]
     pr_ = prowlarr_set_up(rep)
@@ -4791,7 +4991,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
         return (f"<details class=fleetlib id='i-{_e(n)}'{' open' if bad_n or n == open_lib else ''}><summary>{summ}"
                 "</summary>"
                 + _findings_table(fleet_rows("arr", n, frows, r.get("ui"), r.get("app"), libs,
-                                             bool(r.get("read_only"))), back=f"/apps#i-{n}"
+                                             bool(r.get("read_only")), recent), back=f"/apps#i-{n}"
                                   if re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", str(n)) else "/apps") + "</details>")
     def state_tr(r):
         """one library's row: one state (its problems and warnings, the numbers its fold and the summary say), what
@@ -4896,7 +5096,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
                              or "<span class=mut>not read</span>")
             r = by_n.get(n) or {"health_errors": [], "danger": 0, "health_warnings": 0, "warn": 0}
             b_, w_ = len(r["health_errors"]) + r["danger"], r["health_warnings"] + r["warn"]
-            det = f" · <a href='{_e(fleet_lib_href(n))}'>details ↓</a>" if has_block(n) else ""
+            det = f"<span class=dsep> · </span><a class=nw href='{_e(fleet_lib_href(n))}'>details ↓</a>" if has_block(n) else ""
             # no version note: the read-only line above already says Optimizearr never writes to them
             body.append(f"<tr><td>{_e(n)}</td><td><span class=mut>{_e(APP_NAMES.get(str(v.get('app')), v.get('app')))} "
                         f"{_e(v.get('version'))}</span></td>"
@@ -4934,6 +5134,12 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
                     view = dict(view, psev="warn", psev_default=True)
                 shown_p = apps_prowlarr_rows(prows, view)
                 body.append(apps_prowlarr_filters(view, prows))
+                left_ = len(prows) - len(shown_p)
+                if view.get("psev_default") and left_:
+                    # 1.1.3 (APPS-7): the filter it opens on says what it leaves out
+                    body.append(f"<p class=mut>{plural(left_, 'note')} hidden: <a href='"
+                                f"{_e(apps_href(view, psev=APPS_PSEV_ALL))}#prowlarr'>show {'it' if left_ == 1 else 'them'}"
+                                "</a></p>")
                 body.append(_findings_table(fleet_rows("prowlarr", "prowlarr", shown_p, pr.get("ui"), "prowlarr",
                                                        libs), back="/apps#prowlarr") if shown_p else
                             f"<p class=mut>No {_e(APPS_PSEV[view['psev']].lower())} from Prowlarr. "
@@ -4944,9 +5150,11 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
         out.append(fold_section("prowlarr", "Prowlarr", "".join(body), open_="prowlarr" in seen or (
             bool(view["psev"]) and not view.get("psev_default"))))
 
-    dc = render_fleet_clients(rep, cfg)
+    dc = render_fleet_clients(rep, cfg, noted)
     if dc:
-        out.append(fold_section("clients", "Download clients", dc, open_="clients" in seen))
+        cap_ = upload_cap(rep)
+        out.append(fold_section("clients", "Download clients", dc, open_="clients" in seen or bool(
+            cap_ and f"{UPLOAD_CAP_ID}{cap_}" not in (noted or ()))))
     br = rep.get("cloudflare")
     if br:
         body = [f"<h3>Cloudflare cache <span class=mut>{_e(br.get('version'))}</span></h3>"]
@@ -5416,14 +5624,33 @@ def client_buttons_line(card, cfg):
     return f"<li>{_e(name)}: {state}." + (f" {opn}" if opn else "") + "</li>"
 
 
-def render_fleet_clients(rep, cfg=None):
+def client_finding_html(fd, cap, noted):
+    """one finding of a download client: its severity, what it says, what to do; the upload cap's own answer"""
+    means = CHECK_MEANS.get(str(fd.get("check") or ""), "")
+    fix = sentence(str(fd.get("fix") or ""))
+    h = f"{sev_pill_html(fd.get('sev'))} {_e(sentence(str(fd.get('msg') or '')))}."
+    if means:
+        h += f"<div class=mut>{_e(means)}</div>"
+    if fix:
+        h += f"<div class=mut>{'' if fd.get('sev') == 'info' else 'Fix: '}{_e(fix)}.</div>"
+    if fd.get("check") == "qbit-upload" and cap:
+        ident = f"{UPLOAD_CAP_ID}{cap}"
+        h += ("<div class=pline><span class=mut>You said it is on purpose, so Queue doesn't mention it.</span> "
+              + post_form("/fix/ignore", {"id": ident, "days": "0", "back": "/apps#clients"}, "Mention it again",
+                          "small") if ident in (noted or ()) else "<div class=pline>"
+              + post_form("/fix/ignore", {"id": ident, "days": "forever", "back": "/apps#clients"}, "It's on purpose",
+                          "small") + " <span class=mut>Queue then stops mentioning it.</span>") + "</div>"
+    return h
+
+
+def render_fleet_clients(rep, cfg=None, noted=()):
     """Apps → Download clients: each client's connection, what it is doing, queue, downloading, stalled (a problem:
     amber, linked to Queue), unpacking (normal work) and free space, and its findings; then each client's line
     (client_buttons_line: its Open link, its buttons on or off). cfg: the config (its address and switches)."""
-    dcs = [r for r in rep.get("download_clients") or [] if isinstance(r, dict)] \
-        if isinstance(rep.get("download_clients"), list) else []
+    dcs = fleet_client_rows(rep)
     if not dcs:
         return ""
+    cap = upload_cap(rep)
     out = ["<table><tr><th>download client</th><th>connection</th><th>activity</th><th class=num>queue</th>"
            "<th class=num>downloading</th><th class=num>stalled</th><th class=num>unpacking</th>"
            "<th class=num>free space</th></tr>"]
@@ -5453,16 +5680,12 @@ def render_fleet_clients(rep, cfg=None):
         ver = re.sub(r"^[vV](?=\d)", "", str(r.get("version") or ""))       # "v5.1.2" -> "5.1.2", as the others
         out.append(f"<tr><td>{_e(r.get('client'))} <span class=mut>{_e(ver)}</span></td>"
                    f"<td class={cls}>{_e(conn_w or '?')}</td><td{' class=mut' if doing in ('', 'idle') else ''}>"
-                   f"{_e(doing or '-')}</td><td class=num>{_int(r.get('queue'))}</td>"
-                   f"<td class=num>{_int(r.get('downloading'))}</td>{st_cell}"
+                   f"{_e(doing or '-')}</td><td class=num>{_int(r.get('queue')) if r.get('counts', True) else '-'}</td>"
+                   f"<td class=num>{_int(r.get('downloading')) if r.get('counts', True) else '-'}</td>{st_cell}"
                    f"<td class=num>{_int(r.get('post_processing')) if 'post_processing' in r else '-'}</td>"
                    f"<td class=num>{_e(f'{free:,.1f} GB') if isinstance(free, (int, float)) else '-'}</td></tr>")
-        for fd in [x for x in r.get("findings") or [] if isinstance(x, dict)][:20] \
-                if isinstance(r.get("findings"), list) else []:
-            sev = "bad" if fd.get("sev") == "danger" else "warn" if fd.get("sev") == "warn" else "mut"
-            out.append(f"<tr><td></td><td class={sev} colspan=7>{_e(fd.get('msg'))}"
-                       + (f" <span class=mut>Fix: {_e(sentence_case(fd.get('fix')))}</span>" if fd.get("fix") else "")
-                       + "</td></tr>")
+        for fd in sorted(r["findings"], key=lambda f: SEV_ORDER.get(str(f.get("sev")), 9))[:20]:
+            out.append(f"<tr class=dcf><td></td><td colspan=7>{client_finding_html(fd, cap, noted)}</td></tr>")
     lines = []
     for r in dcs:
         card = str(r.get("kind") or "") if str(r.get("kind") or "") in arrtool.DL_CLIENT_LABELS else \
@@ -5473,6 +5696,20 @@ def render_fleet_clients(rep, cfg=None):
     out.append("</table>" + (f"<ul class='alist mut'>{''.join(lines)}</ul>" if lines else
                              "<p class=mut>Fix a client in its own UI.</p>"))
     return "".join(out)
+
+
+def cutoff_unused_note(f, matrix):
+    """1.1.3 (APPS-7): a report from before the check counted a profile's titles: a cutoff-score warning on a profile
+    that no monitored title uses (the matrix: all of them are on another one) is a note, as the check now says it"""
+    ref = f.get("ref") if isinstance(f.get("ref"), dict) else {}
+    m = re.match(r"profile '(.+)': cutoff score \d+ is above ", str(f.get("msg") or "")) \
+        if f.get("check") == "cutoff-score" and "titles" not in ref and f.get("sev") == "warn" else None
+    # the share is rounded: 100% of more than 100 titles could leave one out
+    if not m or not isinstance(matrix, dict) or matrix.get("profile_share") != 100 or not matrix.get("profile") or \
+            matrix["profile"] == m.group(1) or not 0 < _int(matrix.get("titles")) <= 100:
+        return f
+    return dict(f, sev="info", ref=dict(ref, titles=0), msg=f["msg"].replace(", so it never stops upgrading", "") +
+                ". No monitored title uses this profile, so it does nothing now")
 
 
 def clean_report(kind, rep):
@@ -5506,6 +5743,8 @@ def clean_report(kind, rep):
         rep["cloudflare"] = br
         rep["unreachable"] = _strs(rep.get("unreachable"))
         rep["new"] = _strs(rep.get("new"))
+        for v in rep["instances"].values():
+            v["findings"] = [cutoff_unused_note(f, v.get("matrix")) for f in v["findings"]]
         return rep
     if kind == "search":
         for k in ("snoozed", "give_up", "near_miss_reasons"):
@@ -5538,6 +5777,8 @@ def clean_report(kind, rep):
             x["why"] = [[str(w[0])[:200], _int(w[1])] for w in x.get("why") or []
                         if isinstance(w, (list, tuple)) and len(w) == 2][:5] if isinstance(x.get("why"), list) else []
             x["said"] = _strs(x.get("said"))[:3] if isinstance(x.get("said"), list) else []
+            x["last"] = {str(k)[:200]: v for k, v in x["last"].items() if local_dt(v)} \
+                if isinstance(x.get("last"), dict) else {}
             x["hint"] = str(x.get("hint") or "")[:400]
             x["app_name"] = str(x.get("app_name") or "")[:20]
         rep["qbit"] = rep.get("qbit") if isinstance(rep.get("qbit"), dict) else {}
@@ -5554,6 +5795,10 @@ def clean_report(kind, rep):
                 v["stalled_good_tier"] = [r for r in v["stalled_good_tier"] if isinstance(r, dict)] \
                     if isinstance(v["stalled_good_tier"], list) else []
             v["moves"] = [m for m in v["moves"] if isinstance(m, (list, tuple)) and len(m) == 2]
+        if kind == "upgrades":
+            for r in (r for v in rep["instances"].values() for r in v["flagged"] if "chain" in r):
+                r["chain"] = [c for c in _lst(r["chain"]) if isinstance(c, dict)]      # PAGE-8
+            rep = real_ranks_only(rep)
     return rep
 
 
@@ -5578,6 +5823,16 @@ def _num(x):
 def _num_txt(x):
     """a number from a report as short text (92.5, 80), '?' for anything else"""
     return f"{x:g}" if isinstance(x, (int, float)) and not isinstance(x, bool) else "?"
+
+
+def _lst(x):
+    """a report's list, or an empty one for any other value (a damaged or hand-edited file never takes a page down)"""
+    return x if isinstance(x, list) else []
+
+
+def _key(x):
+    """a report's value to look up in a dict or a set: itself, or None for one that can't be a key (a list, an object)"""
+    return x if isinstance(x, (str, int, float, tuple)) else None
 
 
 def _strs(x):

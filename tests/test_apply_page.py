@@ -1,8 +1,8 @@
 """Apply from the page (docs/write-gates.md, "Formats and profiles"): the one write the page may start. It applies only the plan
-the Changes page showed, shows a confirm page every time (login once), never passes --confirm-deletes, refuses while the
-sweep runs, and runs apply and verify as subprocesses (a fake runner here). Run from the tool folder:
+the Changes page showed, shows a confirm page every time (login once), never passes --confirm-deletes, never runs beside the
+upgrade search, and runs apply and verify as subprocesses (a fake runner here). Run from the tool folder:
     python3 -m unittest discover -s tests -v"""
-import json, os, re, sys, unittest
+import json, os, re, sys, threading, time, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -301,19 +301,200 @@ class ApplyPage(D.HttpBase):
             self.assertEqual(self.apply(ck, pid, ack="on")[0], 303)
         self.assertIn("apply", self.svc.queue)
 
-    def test_sweep_running_refuses_now_and_when_the_job_runs(self):
+    def test_the_config_check_after_an_apply_keeps_its_own_seconds(self):
+        self.start()
+        self.set_password()
+        pid = self.make_plan()
+        self.svc.jobs["verify"] = {"last": "2026-12-01T03:30:00", "rc": 0, "duration": 15.2}
+        t, run = [100.0], self.svc.runner.run
+        self.svc.mono = lambda: t[0]
+
+        def slow(name, *a, **k):
+            t[0] += {"apply": 9.0, "verify": 34.0}.get(name, 0)
+            return run(name, *a, **k)
+        self.svc.runner.run = slow
+        self.svc.queue_apply(pid, "test")
+        self.svc.tick()
+        self.assertEqual(self.svc.apply_result["verify_rc"], 0)
+        self.assertEqual(self.svc.jobs["verify"]["duration"], 34.0)
+
+    # -- 1.1.3 (U5-02): a double click on the confirm's button
+    def confirm_form(self, ck, pid):
+        return {"plan": pid, "confirmed": "1",
+                "ctok": _testenv.ctok(self.req("POST", "/changes/apply", self.html(ck), {"plan": pid})[1])}
+
+    def test_a_second_press_shows_the_first_ones_result_never_nothing_was_applied(self):
+        self.start()
+        ck = self.set_password()
+        form = self.confirm_form(ck, self.make_plan())
+        one = self.req("POST", "/changes/apply", self.html(ck), form)
+        self.assertEqual((one[0], one[2]["Location"]), (303, "/changes#apply"))
+        for when in ("queued", "running", "applied"):
+            if when == "running":
+                self.svc.running = "apply"
+            elif when == "applied":
+                self.svc.running = None
+                self.svc.tick()
+                self.assertEqual(self.svc.apply_result["rc"], 0)
+            two = self.req("POST", "/changes/apply", self.html(ck), form)
+            self.assertEqual((two[0], two[2]["Location"]), (303, "/changes#apply"), when)
+        self.svc.tick()
+        self.assertEqual([n for n, _ in self.calls], ["apply", "verify"])          # once
+        # a script that sends the used form again is still told no: nothing runs
+        code, body, _ = self.req("POST", "/changes/apply", {k: v for k, v in self.html(ck).items() if k != "Accept"},
+                                 form)
+        self.assertEqual(code, 400, body)
+        self.assertIn(b"Nothing was applied", body)
+        self.assertEqual(self.svc.queue, [])
+
+    def test_a_second_press_while_the_first_is_still_being_answered(self):
+        self.start()
+        ck = self.set_password()
+        form = self.confirm_form(ck, self.make_plan())
+        real, entered, go, got = self.svc.queue_apply, threading.Event(), threading.Event(), {}
+
+        def slow(*a, **k):
+            entered.set()
+            go.wait(10)
+            return real(*a, **k)
+
+        def press(n):
+            got[n] = self.req("POST", "/changes/apply", self.html(ck), form)
+        with mock.patch.object(self.svc, "queue_apply", side_effect=slow) as qa:
+            a = threading.Thread(target=press, args=(1,))
+            a.start()
+            self.assertTrue(entered.wait(10))
+            b = threading.Thread(target=press, args=(2,))
+            b.start()
+            time.sleep(0.3)
+            self.assertNotIn(2, got)                                       # it waits for the first one's answer
+            go.set()
+            a.join(10)
+            b.join(10)
+            self.assertEqual(qa.call_count, 1)
+        self.assertEqual([got[n][2].get("Location") for n in (1, 2)], ["/changes#apply"] * 2)
+        self.assertEqual(self.svc.queue, ["apply"])
+
+    def test_a_refused_press_can_be_made_again(self):
+        """an error is the first press's result only for the double click: later the same form is tried anew"""
+        self.start()
+        ck = self.set_password()
+        form = self.confirm_form(ck, self.make_plan())
+        self.svc.running = "plan"
+        self.assertIn("error=", self.req("POST", "/changes/apply", self.html(ck), form)[2]["Location"])
+        self.svc.running = None
+        clock = self.svc.first_press.clock
+        with mock.patch.object(self.svc.first_press, "clock", lambda: clock() + S.PRESS_AGAIN + 1):
+            self.assertEqual(self.req("POST", "/changes/apply", self.html(ck), form)[2]["Location"], "/changes#apply")
+        self.assertEqual(self.svc.queue, ["apply"])
+
+    def test_a_confirm_without_a_token_is_a_press_of_its_own_each_time(self):
+        """only a single-use token says two sends are one press: a second Discard, a minute's second fix, still runs"""
+        self.start()
+        ck = self.set_password()
+        with mock.patch.object(self.svc, "discard") as d, \
+                mock.patch.object(self.svc, "pending_files", return_value={"instances.json": "x"}):
+            for _ in range(2):
+                self.assertEqual(self.req("POST", "/changes/discard", self.html(ck), {"confirmed": "1"})[0], 303)
+        self.assertEqual(d.call_count, 2)
+
+    # -- 1.1.3: Apply asks the service's own upgrade search to pause
+    def waiting_apply(self):
+        """an Apply pressed while the upgrade search runs -> (cookie, the search's process)"""
         self.start()
         ck = self.set_password()
         pid = self.make_plan()
-        self.svc.sweep["proc"] = C.FakeProc()
-        self.assertIn("upgrade search is running", self.error_of(self.apply(ck, pid)[2]))
-        self.svc.sweep["proc"] = None
+        self.t = [1000.0]
+        self.svc.mono = lambda: self.t[0]
+        proc = self.svc.sweep["proc"] = C.FakeProc()
+        self.svc.sweep["enabled"] = True
+        with open(os.path.join(self.svc.state_dir, "sweep.lock"), "w") as fh:
+            fh.write(str(os.getpid()))                                     # its own lock is no other sweep's
+        self.assertNotIn("Apply from the page is off", self.req("GET", "/changes", ck)[1].decode())
+        page = self.apply(ck, pid, confirmed=False)[1].decode()
+        self.assertIn("The upgrade search pauses first", page)
         self.assertEqual(self.apply(ck, pid)[0], 303)
-        self.svc.sweep["proc"] = C.FakeProc()                              # started while the Apply waited
+        self.svc.tick()
+        return ck, proc
+
+    def end_search(self, proc):
+        os.remove(os.path.join(self.svc.state_dir, "sweep.lock"))
+        proc.rc = 0
+
+    def test_apply_waits_for_the_search_then_runs_and_the_search_goes_on(self):
+        ck, proc = self.waiting_apply()
+        self.assertEqual(self.calls, [])                                   # nothing written beside it
+        self.assertTrue(os.path.exists(self.svc.stop_file))
+        self.assertFalse(self.svc.sweep["user_stopped"])
+        self.assertFalse(self.svc.job_ready())
+        h = self.req("GET", "/changes", ck)[1].decode()
+        self.assertIn("Waiting for the upgrade search to pause", h)
+        self.assertIn("waits for the upgrade search", h)
+        self.assertNotIn("Apply is running", h)
+        os.remove(self.svc.stop_file)                                      # lost under it: asked again
+        self.svc.tick()
+        self.assertTrue(os.path.exists(self.svc.stop_file))
+        self.end_search(proc)
+        self.assertTrue(self.svc.job_ready())
+        self.svc.tick()
+        self.assertEqual([n for n, _ in self.calls], ["apply", "verify"])
+        self.assertEqual(self.svc.apply_result["rc"], 0)
+        self.assertFalse(os.path.exists(self.svc.stop_file))
+        sw = self.svc.sweep
+        self.assertIsNone(sw["proc"])                                      # its pause first
+        self.assertIsNone(sw["stopping_for_apply"])
+        with mock.patch.object(self.svc, "_sweep_stale_hold", return_value=()), self.svc.lock:
+            self.svc._sweep_maybe_start(sw["restart_at"])
+        self.assertIsNotNone(sw["proc"])                                   # and it starts again by itself
+
+    def test_a_search_that_never_pauses_applies_nothing(self):
+        ck, proc = self.waiting_apply()
+        self.t[0] += S.APPLY_SWEEP_WAIT
+        self.svc.tick()
+        self.assertIn("apply", self.svc.queue)
+        self.t[0] += 1
         self.svc.tick()
         self.assertEqual(self.calls, [])
-        self.assertIn("refused", self.svc.apply_result["summary"])
+        self.assertNotIn("apply", self.svc.queue)
+        self.assertIn("didn't pause within 5 minutes", self.svc.apply_result["summary"])
         self.assertTrue(self.svc.pending_files())
+        self.assertIn("apply from the page failed", self.svc.problems)
+        self.assertIn("Nothing was applied", self.req("GET", "/changes", ck)[1].decode())
+
+    def test_a_search_the_owner_stopped_stays_stopped(self):
+        _ck, proc = self.waiting_apply()
+        self.svc.request_stop(by_user=True)
+        self.assertIn("stays stopped", self.svc.apply_search_note())
+        self.end_search(proc)
+        self.svc.tick()
+        self.assertEqual(self.svc.apply_result["rc"], 0)
+        with self.svc.lock:
+            self.svc._sweep_maybe_start(self.svc.clock())
+        self.assertIsNone(self.svc.sweep["proc"])
+        self.assertTrue(self.svc.sweep["user_stopped"])
+
+    def test_every_check_runs_again_after_the_wait(self):
+        _ck, proc = self.waiting_apply()
+        proc.rc = 0                                                        # ended, but another sweep has the lock
+        self.svc.tick()
+        self.assertEqual(self.calls, [])
+        self.assertIn("sweep.lock", self.svc.apply_result["summary"])
+
+    def test_a_running_search_refuses_an_apply_that_comes_to_run(self):
+        self.start()
+        self.set_password()
+        pid = self.make_plan()
+        self.svc.sweep["proc"] = C.FakeProc()
+        self.svc.apply_req = (pid, "test", None)
+        self.svc.run_apply()
+        self.assertEqual(self.calls, [])
+        self.assertIn("refused", self.svc.apply_result["summary"])
+
+    def test_restore_still_refuses_while_the_search_runs(self):
+        self.start()
+        self.set_password()
+        self.svc.sweep["proc"] = C.FakeProc()
+        self.assertIn("upgrade search is running", self.svc.page_write_refusal("restore", {}))
 
     def test_queued_apply_holds_the_sweep(self):
         self.start()
@@ -477,6 +658,41 @@ class ApplyPage(D.HttpBase):
         self.assertIn("rank-moves.json changed since the plan", self.error_of(self.apply(ck, pid)[2]))
         self.assertNotIn("apply", self.svc.queue)
         self.assertIn("_note", self.read(self.svc.moves_path))
+
+    def test_a_move_staged_by_an_older_version_applies(self):
+        # 1.1.3: "written_by" in the staged rank-moves.json read as a hand edit after an update: Apply was refused, and
+        # a new plan copied the same file, so it could never go through
+        self.start()
+        ck = self.set_password()
+        self.svc.stage({"kind": "move", "group": "ZZNEW", "tier": "qxr"})
+        path = self.svc.pending_files()["rank-moves.json"]
+        doc = json.loads(self.read(path))
+        doc["written_by"] = "1.1.2"
+        with open(path, "w") as fh:
+            json.dump(doc, fh)
+        pid = self.make_plan(stage=False)
+        self.assertEqual(json.loads(self.read(self.svc.plan_result["moves"]))["written_by"], "1.1.2")
+        self.assertIsNone(self.svc.apply_refusal())
+        self.apply(ck, pid)
+        self.assertIn("apply", self.svc.queue)
+        self.svc.tick()
+        self.assertIn("rank-moves.json", self.svc.apply_result["promoted"])
+
+    def test_running_the_plan_again_clears_a_changed_file(self):
+        self.start()
+        self.set_password()
+        self.make_plan()
+        with open(self.svc.moves_path, "w") as fh:
+            json.dump({"schema": 1, "moves": {}, "_note": "edited by hand after the plan"}, fh)
+        self.assertIn("rank-moves.json changed since the plan", self.svc.apply_refusal())
+        cs = self.svc.changes_status()
+        self.assertEqual(S.plan_freshness(cs, cs["plan"])[0], "stale")      # never "current", "ready" beside a refusal
+        self.assertEqual(S.changes_plan_state(cs)["step"], "plan")
+        self.make_plan(stage=False)
+        self.assertIsNone(self.svc.apply_refusal())
+        planned = json.loads(self.read(self.svc.plan_result["moves"]))
+        self.assertEqual(planned["_note"], "edited by hand after the plan")  # the hand edit is kept, not overwritten
+        self.assertIn("ZZNEW", planned["moves"])
 
     def test_apply_has_a_time_limit(self):
         self.start()

@@ -125,8 +125,8 @@ class V5Order(unittest.TestCase):
         self.assertEqual(S.fix_advice_order(imp), imp)          # the import check keeps worst first
 
     def test_leads(self):
-        self.assertTrue(S.LANG_FIRST_LEGACY_LEAD.startswith("Legacy-labeled files"))
-        self.assertTrue(S.LANG_FIRST_PLAIN_LEAD.startswith("Files that score normally"))
+        self.assertTrue(S.LANG_FIRST_LEGACY_LEAD.startswith("Change one player setting, or press"))
+        self.assertTrue(S.LANG_FIRST_PLAIN_NOTE.startswith(" These files score normally"))
         self.assertNotIn("div.fxchkl.fxsolo>.fxchk{margin-left:0}", S.CSS)
 
 

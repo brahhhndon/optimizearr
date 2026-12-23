@@ -229,7 +229,7 @@ class UndoApplyPicker(RestorePage):
         self.assertIn("type=radio name=instance value='radarr' required", f)
         self.assertIn("type=radio name=instance value='sonarr' required", f)
         self.assertNotIn("value='radarr-4k'", f)                           # protect mode: never offered
-        self.assertIn("Read only, not put back from the page: radarr-4k.", body)
+        self.assertIn("Read only, not put back from the page: <bdi class=libn>radarr-4k</bdi>.", body)
         self.assertNotIn("checked", f)                                      # the owner picks: nothing pre-picked
         for field in ("confirmed", "understood"):                          # a first press only: never a confirm
             self.assertNotIn(f"name={field}", body)

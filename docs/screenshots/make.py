@@ -531,8 +531,14 @@ def write_sweep_preview(sd):
     ]
     wj(os.path.join(sd, T.SWEEP_PREVIEW_FILE), {
         "schema": 1, "at": at(0, 4), "preview": False, "eligible": 22,
+        "lanes": {"x264": {"waiting": 12, "total": 17}, "cf_score": {"waiting": 7, "total": 11},
+                  "missing": {"waiting": 3, "total": 4}},
         "held": {"compact": 1, "handpicked": 1, "drift": 1, "blocked": 1}, "skipped": {},
-        "guards": {g: W[g] for g in T.SWEEP_GUARD_ORDER}, "first": [], "rows": rows, "rows_cut": 0})
+        "guards": {g: W[g] for g in T.SWEEP_GUARD_ORDER}, "first": [
+            {"instance": "radarr", "app": "radarr", "id": 22, "title": "Zodiac", "year": 2007, "season": "",
+             "lane": "cf_score", "gain": 4550, "score": 650, "reason": "scores 650, its profile reaches 5,200"},
+            {"instance": "sonarr", "app": "sonarr", "id": 107, "title": "Dark", "year": 2017, "season": 1,
+             "lane": "x264", "gain": 0, "score": 900, "reason": "x264 files, 6.1 GB an hour"}], "rows": rows, "rows_cut": 0})
 
 
 def write_config_review(sd):
@@ -666,7 +672,7 @@ def demo_res_label_undo(args, rest):
 
 
 def demo_replace_label(args, rest):
-    """relabel-replace's page run: each --file of the demo's Audio language and Encodes far smaller rows gets
+    """relabel-replace's page run: each --file of the demo's Audio language and Files far smaller than usual rows gets
     LEGACYREPLACE (the title and file from the import check's or group-audit's report). DEMO_REPLABEL_NEEDS_PLAN=1: the format isn't in radarr yet (no rows)"""
     if "--undo" in rest[:-1]:
         return _json_done(args, {"ok": True, "apply": "--apply" in rest, "busy": False, "rows": [], "more": 0,
@@ -692,7 +698,8 @@ def demo_replace_label(args, rest):
         rows.append({"library": lib, "file": fid, "item": r.get("item_id"),
                      "title": f"{r.get('title') or '?'}" + (f" ({r['year']})" if r.get("year") else ""),
                      "name": str(r.get("file") or ""), "from": grp, "to": "LEGACYREPLACE", "reason": why,
-                     "problem": prob})
+                     "problem": prob, "held": [] if rows else [["handpicked", "its file was picked by hand; the upgrade "
+                                                               "search never replaces a hand-picked file"]]})
     plan = ["radarr"] if os.environ.get("DEMO_REPLABEL_NEEDS_PLAN") else []
     if plan:
         rows = []
@@ -881,6 +888,9 @@ def write_queue(sd):
     loops = [{"instance": "sonarr", "key": "112:9001", "title": "Slow Horses", "grabs": 4, "imported": 0,
               "failed": 4, "app_name": "Sonarr",
               "why": [["marked failed through Sonarr's API by another tool or by hand (blocklisted, searched again)", 4]],
+              # 1.1.3 (APPS-5): when the last one happened
+              "last": {"marked failed through Sonarr's API by another tool or by hand (blocklisted, searched again)":
+                       utc(2, 5)},
               "said": [], "hint": T.GRAB_LOOP_OTHER_TOOL.replace("{App}", "Sonarr"),
               "releases": ["Slow.Horses.S04E02.1080p.WEB.h264-ETHEL", "Slow.Horses.S04E02.1080p.WEB.x265-MeGusta"]}]
     wj(os.path.join(sd, T.ARR_SETTINGS_DIR, "sonarr.json"), {"version": "4.0.11", "at": ts(0), "host": {},
@@ -910,7 +920,11 @@ def write_storage(sd, files):
             c["gb"] = round(f["size"] / GB, 1)
     wj(os.path.join(sd, "storage-audit.json"), {"at": at(1, 3), "duplicates": [dup], "fs": {
         "untracked": [{"path": "/data/media/movies/Heat (1995)/Heat.1995.1080p.BluRay.x264-old.mkv",
-                       "gb": 14.2, "instance": "radarr"}],
+                       "gb": 14.2, "instance": "radarr", "why": "second",
+                       "kept": "Heat.1995.1080p.BluRay.x265-SEV.mkv",
+                       "kept_files": ["/data/media/movies/Heat (1995)/Heat.1995.1080p.BluRay.x265-SEV.mkv"]},
+                      {"path": "/data/media/movies/Night Harbor (1998)/Night.Harbor.1998.576p.DVDRip.mkv",
+                       "gb": 2.1, "instance": "radarr", "why": "no-title"}],
         "not_linked": [{"path": "/data/media/tv/Dark (2017)/Season 03/Dark.S03E0%d.1080p.BluRay.x265-SEV.mkv" % e,
                         "gb": 0.9, "instance": "sonarr", "why_code": "mounts",
                         "why": T.HARDLINK_WHY["mounts"].format(dropped="/downloads", imported="/tv")}
@@ -1244,7 +1258,7 @@ JOB_RESULTS = {      # name: (hours ago, rc, seconds, summary)
     "search-report": (5, 0, 14, "SEARCH REPORT: 768 searches, 119 grabs"),
     "hdr-audit": (26, 0, 88, "HDR AUDIT: no problems"), "group-audit": (26, 0, 140, "GROUP AUDIT: no problems"),
     "scorecard": (5, 0, 31, "SCORECARD: 560 grabs, 4 indexers"), "plex-check": (4, 0, 47, "PLEX CHECK: clean"),
-    "storage-audit": (27, 1, 655, "STORAGE AUDIT: 1 duplicate, 1 untracked folder"),
+    "storage-audit": (27, 1, 655, "STORAGE AUDIT: 1 duplicate, 2 untracked files"),
     "leaving-soon": (8, 0, 21, "LEAVING SOON: 5 in the collection, 1 added"),
     "plex-snapshot": (6, 0, 30, "done"), "watch-audit": (28, 0, 44, "WATCH AUDIT: no ideas"),
     "posters": (14, 0, 25, "done"),
@@ -1826,7 +1840,7 @@ def _cmd(args):
     if a and str(a[0]).endswith("arrtool.py"):
         a = a[1:]
     flags = {}
-    while len(a) >= 2 and a[0] in ("--config", "--data", "--overlay", "--rank-moves"):
+    while len(a) >= 2 and a[0] in ("--config", "--data", "--overlay", "--rank-moves", "--secrets"):
         flags[a[0][2:]] = a[1]
         a = a[2:]
     return (a[0] if a else ""), a[1:], flags
@@ -2009,6 +2023,14 @@ def demo_preview(do, rest):
     if do in T.CLIENT_ACTIONS:
         return {"quarantine": None, "rows": [{"name": "Prisoners.2013.1080p.BluRay.x265.10bit-PixelForge", "ok": True,
                                               "size": int(6.1 * GB), "why": "seeded 31 days, ratio 2.4", "links": 1}]}
+    if do == "queue-remove":
+        # arrtool's dry run of one Remove…: every third download is a cross-seed, so its confirm says it stays
+        kept = int(_opt(rest, "queue") or 0) % 3 == 0
+        return {"protocol": "torrent", "release": _opt(rest, "title") or "Heat", "client": "qBittorrent",
+                "keep": "cross-seeded: Heat.1995.1080p.BluRay.x265-PixelForge uses the same files" if kept else None,
+                "from_client": not kept, "blocklist": "--blocklist" in rest and not kept, "not_blocklisted":
+                "not blocklisted (Radarr/Sonarr's Remove Failed would delete it from the client)"
+                if kept and "--blocklist" in rest else None}
     if do == "prowlarr-sync":
         # arrtool's own preview: Sync tests nothing, so it lists no indexers
         return {"title": "Sync Prowlarr's indexers to its apps now?", "rows": [],
@@ -2034,6 +2056,11 @@ def demo_preview(do, rest):
         _app, field, value, _ok, words = T.FIX_FIELD_ACTIONS[do]
         before = {"mm-propers": "preferAndUpgrade", "mm-episode-title": "always", "delay-protocol": "usenet",
                   "indexer-disable": True, "indexer-priority": 25, "indexer-reject-blocklisted": False}.get(do)
+        back = _opt(rest, "value")
+        if back:
+            # an Undo (or Prefer Usenet): the value the form names, as arrtool reads it, from the fix's own value
+            back = {"true": True, "false": False}.get(back, int(back) if back.isdigit() else back)
+            before, value = ("torrent" if back == "usenet" else "usenet") if do == "delay-protocol" else value, back
         # Reject Blocklisted Torrent Hashes is a torrent indexer's setting: a torrent indexer, never a Usenet one
         name = ("Media management" if do.startswith("mm-") else "delay profile 1" if do == "delay-protocol" else
                 "TorrentHub" if do == "indexer-reject-blocklisted" else "Orbit NZB")
@@ -2448,13 +2475,13 @@ def make_broken(svc):
 OOS_RADARR = ("radarr", "radarr-anime", "radarr-classics", "radarr-kids")          # Managed: out of step
 OOS_RADARR_DOWN = {"radarr-4k": "<urlopen error [Errno 113] No route to host>",       # read-only, not read
                    "radarr-docs": "HTTP 401 Unauthorized"}
-OOS_SONARR = ("sonarr", "sonarr-anime", "sonarr-daily", "sonarr-docs")              # Managed: out of step
+OOS_SONARR = ("sonarr", "sonarr-anime", "sonarr-daily-news-and-talk", "sonarr-docs")              # Managed: out of step
 OOS_CHANGES = {"radarr": 48, "radarr-anime": 17, "radarr-classics": 29, "radarr-kids": 12, "sonarr": 61,
-               "sonarr-anime": 9, "sonarr-daily": 23, "sonarr-docs": 14}
+               "sonarr-anime": 9, "sonarr-daily-news-and-talk": 23, "sonarr-docs": 14}
 OOS_WRITERS = {"radarr": ["x265 Prof", "x265 SEV", "x264 Tier 1", "LQ (release title)", "Large x264 (other group)"],
                "sonarr": ["x265 Prof", "x265 QxR", "x264 Tier 2"]}
 # the job one library's exact error stopped: the arr's own answer, as long as the arr sends it
-OOS_ERROR = ("STOP: sonarr-daily: GET /api/v3/episodefile?seriesId=3007: HTTP 500 Internal Server Error: "
+OOS_ERROR = ("STOP: sonarr-daily-news-and-talk: GET /api/v3/episodefile?seriesId=3007: HTTP 500 Internal Server Error: "
              '{"message":"database disk image is malformed","description":"System.Data.SQLite.SQLiteException '
              "(0x800007EF): database disk image is malformed\\n   at System.Data.SQLite.SQLite3.Reset(SQLiteStatement "
              "stmt)\\n   at System.Data.SQLite.SQLite3.Step(SQLiteStatement stmt)\\n   at "
@@ -2560,10 +2587,11 @@ BASE_JOB_RESULTS = dict(JOB_RESULTS)
 VARIANT = {"unraid": False, "big": False, "state": "staged", "jellyfin": False}
 BASE_UI = dict(UI)                     # the default five (build() puts these back before each build)
 # name: (app, mode, port) for the libraries --big adds; radarr-4k and sonarr-4k turn read-only there too
+# (sonarr-daily-news-and-talk: a name as long as people's own, so the layout check sees what one does to a column)
 BIG_NEW = {"radarr-docs": ("radarr", "protect", 7880), "radarr-kids": ("radarr", "tiered", 7881),
            "radarr-anime": ("radarr", "tiered", 7882), "radarr-classics": ("radarr", "tiered", 7883),
            "sonarr-kids": ("sonarr", "protect", 8992), "sonarr-docs": ("sonarr", "tiered", 8993),
-           "sonarr-daily": ("sonarr", "tiered", 8994)}
+           "sonarr-daily-news-and-talk": ("sonarr", "tiered", 8994)}
 BIG_READ_ONLY = ("radarr-4k", "radarr-docs", "sonarr-4k", "sonarr-kids")
 BIG_MODES = {}                          # library -> mode, for title_info (filled by big_config)
 BIG_INDEX = {}                          # (library, id) -> the generated title (title, year, id, rt, seasons, eps)
@@ -2586,7 +2614,7 @@ WORDS_B = ["Harbor", "Orchard", "Signal", "Meridian", "Lantern", "Garden", "Vall
 BIG_SIZES = {"radarr": (1370, 3000, None), "radarr-docs": (300, 3000, None), "radarr-kids": (350, 3000, None),
              "radarr-anime": (200, 3000, None), "radarr-classics": (300, 3000, None),
              "sonarr": (190, 3000, (3, 9)), "sonarr-kids": (60, 3000, (2, 8)), "sonarr-docs": (40, 3000, (1, 10)),
-             "sonarr-daily": (12, 3000, (1, 25)), "sonarr-anime": (30, 3000, (1, 24))}
+             "sonarr-daily-news-and-talk": (12, 3000, (1, 25)), "sonarr-anime": (30, 3000, (1, 24))}
 BIG_4K_SHARED = 793                     # radarr titles that also have a 4K copy (radarr-4k), and sonarr-4k's share
 BIG_4K_SHARED_TV = 60
 
@@ -2842,16 +2870,18 @@ def big_fleet_findings(sd):
         insts[n]["findings"].append(T.finding(
             "warn", "indexer-blocklist", f"Reject Blocklisted Torrent Hashes is off on {len(ix_off)} indexers: "
             f"{', '.join(ix_off)} (a removed release can come straight back under another name)",
-            "Turn on Reject Blocklisted Torrent Hashes While Grabbing in each one: Settings → Indexers → edit "
-            "(Show Advanced). Prowlarr keeps it on when it syncs", names=ix_off,
-            ref={"indexers": [k + 1 for k, x in enumerate(BIG_INDEXERS) if x[1] == "torrent" and x[2]][:20]}))
+            T.reject_blocklisted_fix(True, False), names=ix_off,
+            ref={"prowlarr": "all", "indexers": [k + 1 for k, x in enumerate(BIG_INDEXERS) if x[1] == "torrent" and x[2]][:20]}))
     # V17: a Read only library's profile whose cutoff score its formats can never reach: Apps offers the one-setting
     # fix (Set it to what the formats reach…), as arrtool's fleet check words it
     insts["radarr-docs"]["findings"].append(T.finding(
         "warn", "cutoff-score", "profile 'HD-1080p': cutoff score 9000 is above the 6200 its formats can reach "
         "together, so it never stops upgrading", "Lower Upgrade Until Custom Format Score: Settings → Profiles",
         ref={"profile": 4, "cutoff": 9000, "max": 6200}))
-    for n, free in (("radarr", 61), ("sonarr", 61), ("sonarr-daily", 61)):
+    q_ = ((insts["radarr-docs"].get("profiles") or {}).get("quality") or [])
+    if q_ and not any(x.get("id") == 4 for x in q_):            # the profile it names is on the Profiles page too
+        insts["radarr-docs"]["profiles"]["quality"] = q_ + [dict(q_[0], id=4, name="HD-1080p", until_score=9000)]
+    for n, free in (("radarr", 61), ("sonarr", 61), ("sonarr-daily-news-and-talk", 61)):
         insts[n]["findings"].append(T.finding(
             "warn", "root-free", f"root folder /data/media/{n}/ has {free} GB free: below 100 GB Radarr/Sonarr soon refuses "
             f"imports (minimum free space when importing is {T.mb_words(10000)})",
@@ -2878,6 +2908,9 @@ def big_fleet_findings(sd):
     for n in insts:
         insts[n]["findings"].sort(key=lambda x: T.SEV_ORDER.get(x["sev"], 3))
     fl["drift"] = T.sibling_drift(insts)
+    # 1.1.3 (APPS-1): what the Apps check says about qBittorrent's own settings
+    fl["qbit"] = {"version": "v5.1.2", "connection_status": "connected", "findings": T.qbit_lint(
+        {"excluded_file_names_enabled": True, "auto_tmm_enabled": True}, {}, {"up_limit": 20 * 1024}, {})}
     fl["download_clients"] = [
         {"kind": "qbit", "client": "qBittorrent", "version": "v5.1.2", "ok": True, "connection": "connected",
          "queue": 37, "downloading": 9, "stalled": 4, "free_gb": 1123.0},
@@ -3092,16 +3125,16 @@ def big_reports(svc, sd):
 
 def big_scorecard(svc, sd):
     """the scorecard as its run 19 hours ago left it: it disagrees with the newer Apps check (other query counts, a
-    "slow" and a "backed off" flag with a time already past), an enabled indexer whose grabs import 32% of the time
-    (Orbit NZB), eight suggested
-    priorities of which two are for indexers now off or without a definition, release groups with no result yet and
+    "slow" and a "backed off" flag with a time already past), an enabled indexer whose grabs import 28% of the time
+    (Orbit NZB) and that Prowlarr still tries before better ones, so five get a suggested priority (the others have too
+    few finished grabs), release groups with no result yet and
     groups that are only a piece of a name. 8.3 for 4.x (Indexers)"""
     br = random.Random(23)
     t0 = NOW - datetime.timedelta(hours=19)
     rows = []
     # (indexer, grabs, imported share, failed share) -> one row per grab, as score_grabs makes them
     plan = [("UsenetPrime", 214, 0.94, 0.03), ("NZBVault", 167, 0.9, 0.05), ("TorrentHub", 121, 0.78, 0.04),
-            ("Orbit NZB", 58, 0.35, 0.5), ("Pinewood NZB", 77, 0.88, 0.06), ("Lumen Torrents", 41, 0.7, 0.1),
+            ("Orbit NZB", 58, 0.35, 0.62), ("Pinewood NZB", 77, 0.88, 0.06), ("Lumen Torrents", 41, 0.7, 0.1),
             ("Harborline", 14, 0.5, 0.36), ("DriftNZB", 9, 0.67, 0.22)]
     # groups as grabs carry them (never one of Optimizearr's own LEGACY labels: those are given to files after import)
     groups = ["Prof", "SEV", "QxR", "TAoE", "FLUX", "NTb", "CtrlHD", "NTG", "DDP5", "H", "x265", "AAC2"]
@@ -3129,14 +3162,16 @@ def big_scorecard(svc, sd):
                      "hours": 1.5})
     ix = T.scorecard_table(rows, "indexer")
     grp = T.scorecard_table(rows, "group")
-    pri = T.suggest_priorities(ix)
     # Prowlarr's numbers as the scorecard read them then (not the Apps check's, run since)
     old = {x[0]: x for x in BIG_INDEXERS}
     for r in ix:
         o = old.get(r["indexer"])
-        r["priority"], r["suggest"] = (o[3] if o else None), pri.get(r["indexer"])
+        r["priority"] = o[3] if o else None
         r["prowlarr"] = {"queries": int(o[4] * 0.97), "grabs": o[7], "failed_queries": o[6], "avg_ms": o[8]} \
             if o else None
+    pri = T.suggest_priorities(ix)
+    for r in ix:
+        r["suggest"] = pri.get(r["indexer"])
     flags = {"Orbit NZB": ["SLOW", "FAILING"], "Harborline": ["DISABLED", "FAILING"]}
     ih = {"days": 30, "slow_ms": 3000, "fail_share": 0.2, "cloudflare_unmatched": [], "rows": [
         {"name": n, "id": i + 1, "enable": on or n == BIG_FAILING, "privacy": None, "protocol": p, "priority": pr,
@@ -3466,7 +3501,7 @@ def big_subs(sd):
                  "season": seasons[k % len(seasons)] if seasons else None} for k in range(min(files, 3))]
         return {"title": r["title"], "year": r["year"], "id": r["item"], "audio": audio, "files": files,
                 "seasons": seasons, "subs": "none", "original": orig, "dub": dub, "slug": dotted(r["title"]).lower(),
-                "file_rows": ents, "files_more": max(0, files - len(ents))}
+                "file_rows": ents, "files_more": max(0, files - len(ents)), "side_unchecked": 0}
     son = [srow(shows[0], [1, 2, 3], "ita", "English", True, 27), srow(shows[1], [1, 2], "ger", "English", True, 18),
            srow(shows[2], [1, 2, 3], "kor", "Korean", False, 27), srow(shows[3], [0, 1], "jpn", "Japanese", False, 10)]
     rad = [dict(srow(BIG_DUBBED[0], [], "fre", "English", True, 1), seasons=[])] if BIG_DUBBED else []
@@ -3481,12 +3516,12 @@ def big_group_audit(sd):
     """five encodes far smaller than their group's usual size, all from one season of one show"""
     s = _big_titles("sonarr", "x265", skip=12)[0]
     rows = [{"title": s["title"], "season": 2, "group": s["path"].rsplit("-", 1)[-1][:-4].lower(), "res": 1080,
-             "codec": "x265", "gbh": round(0.21 + k * 0.02, 2), "median": 0.74, "n": 211,
+             "codec": "x265", "gbh": round(0.21 + k * 0.02, 2), "median": 0.74, "n": 211, "norm": "show", "of": "live action",
              "file": os.path.basename(r["path"]), "item_id": r["item"], "file_id": r["file"]}
             for k, r in enumerate(_big_eps("sonarr", s["item"], 2)[:5])]
     # and two starved LEGACY265 movies (1.0.6: Let the upgrade search replace it…)
     leg = [{"title": r["title"], "year": r.get("year"), "group": "legacy265", "group_name": "LEGACY265", "res": 1080,
-            "codec": "x265", "gbh": round(0.31 + k * 0.05, 2), "median": 1.9, "n": 64,
+            "codec": "x265", "gbh": round(0.31 + k * 0.05, 2), "median": 1.9, "n": 64, "norm": "group", "of": "live action",
             "file": os.path.basename(r["path"]).rsplit("-", 1)[0] + "-LEGACY265.mkv", "item_id": r["item"],
             "file_id": r["file"]} for k, r in enumerate(_big_titles("radarr", "x265", n=2, skip=40))]
     wj(os.path.join(sd, "group-audit.json"), {"at": at(1, 2), "instances": {
@@ -4218,6 +4253,7 @@ def make_old_results(svc):
     for n, j in svc.jobs.items():
         if isinstance(j, dict) and j.get("rc") is not None and n != "hygiene-audit":
             j.setdefault("ver", T.VERSION)
+            j.setdefault("rev", S.RESULTS_REV)
 
 
 def make_big(svc):
@@ -4497,11 +4533,13 @@ def inline_icons(text):
 
 
 def serve(svc, port):
-    return http.server.ThreadingHTTPServer(("127.0.0.1", port), type("Bound", (DemoHandler,), {"service": svc}))
+    # the listen queue of the real page server (PageServer): with the default 5, a busy machine drops page scripts
+    server = type("DemoServer", (http.server.ThreadingHTTPServer,), {"request_queue_size": 64})
+    return server(("127.0.0.1", port), type("Bound", (DemoHandler,), {"service": svc}))
 
 
-# the Organize row the README's drag shot holds: a rank of the owner's own (it has a grip with script on)
-ORGANIZE_DRAG = "table[data-oa=organize] tr[data-move] .grip"
+# the Ladder row the README's drag shot holds: the page script gives it its grip
+LADDER_DRAG = "table[data-oa=ladder] tr#lr-sartre .lgrip"
 
 # (file, path, window height, theme, width, steps...): every shot is taken over the DevTools protocol (Chrome driven
 # as tools/layout_check.py drives it) with the page script on: the page loads, each step runs (drive()), then the
@@ -4538,17 +4576,17 @@ SHOTS = [("status.png", "/", 1160, "dark", 1440),
          ("settings-import.png", "/settings?tab=import", 1515, "dark", 1440),
          ("templates-formats.png", "/templates?show=formats&cat=HDR", 1270, "dark", 1440),
          ("trends.png", "/trends", 1270, "dark", 1440),
-         # 1.0.9: Organize (your own ranks and the cutoff lines on one ladder) and Apps' Recommendations card
-         ("organize.png", "/tiers/organize", 1150, "dark", 1440),
+         # 1.1.2: the Ladder (every rank and the cutoff lines on one table); 1.0.9: Apps' Recommendations card
+         ("ladder.png", "/ladder", 1150, "dark", 1440),
          ("apps-recommendations.png", "/apps", 830, "dark", 1440, ("at", "#recommendations")),
-         # 1.1.0's page script at work: the Jump to box with what it found for a typed word, an Organize row held
+         # 1.1.0's page script at work: the Jump to box with what it found for a typed word, a Ladder row held
          # mid-drag with the cutoff lines' live note, and Trends' chart with the pointer on a day
          ("jump-to.png", "/", 620, "dark", 1100, ("type", "header.top form.find input[name=q]", "in"),
           ("wait", 1.0), ("key", "header.top form.find input[name=q]", "ArrowDown", 2)),
-         # each from its card's top edge (review 3, C20): the Organize card, and the Per library card the chart is
+         # each from its card's top edge (review 3, C20): the live line over the Ladder's table, and the Per library card the chart is
          # in (from the chart itself the shot began with half a line of that card's words under the head)
-         ("organize-drag.png", "/tiers/organize", 900, "dark", 1100, ("at", "section.ladder.organize"),
-          ("drag", ORGANIZE_DRAG, 4)),
+         ("ladder-drag.png", "/ladder", 900, "dark", 1100, ("at", "p.lstatus"),
+          ("drag", LADDER_DRAG, 4)),
          ("trends-chart.png", "/trends", 760, "dark", 1100, ("at", "section:has(> section.tchart)"),
           ("hover", "svg.tcsvg", 0.62))]
 
@@ -4561,7 +4599,7 @@ SOURCES = [("upgrades-tall.png", "/upgrades", 1600, "dark", 1100)]
 # (file, the shot it is cut from, (x, y, width, height) in that shot's pixels): the README hero, the Upgrades page
 # from the Replaced with worse card through Latest imports' Arrival row, without the sidebar, so the first screen
 # shows the point
-CROPS = [("upgrades-hero.png", "upgrades-tall.png", (418, 905, 1782, 1640))]
+CROPS = [("upgrades-hero.png", "upgrades-tall.png", (418, 1000, 1782, 1322))]
 
 
 def crop(svc, port, outdir, only=None):

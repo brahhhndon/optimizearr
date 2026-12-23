@@ -76,7 +76,7 @@ Titles To fix looked at and left alone on purpose, each with its reason (a short
 
 ## Findings
 
-A job's result: it worked and found something for you to look at. Not a failure.
+A job's result: it worked and found something for you to look at that no other page counts. Not a failure. A job whose findings another page counts says done, with a link there.
 
 ## Grab and import
 
@@ -256,7 +256,7 @@ A web server in front of another one (Nginx Proxy Manager, Traefik, Caddy) that 
 
 ## Room for your own formats
 
-On Profiles: how many points your own custom formats may add together in a Managed library (about 20 on Radarr and 40 on Sonarr), which formats use it, and a warning when they go past it. Read only.
+On Profiles: how many points your own custom formats may add together in a Managed library (about 20 on Radarr and 40 on Sonarr), which formats use it, and a warning when they go past it. A format you chose to keep is only noted. One made for a few titles isn't counted. Read only.
 
 ## RSS
 
@@ -308,7 +308,7 @@ Searching: it is searching now. Between runs: the last round finished and it sta
 
 ## Variants (Standard, Efficient, Lossless, Keep)
 
-Copies of each quality profile with different taste: Efficient prefers smaller files, Lossless keeps big audio tracks, the Keep profile never replaces what you have.
+Copies of each quality profile with different taste: Efficient prefers smaller files, Lossless keeps big audio tracks until a top x265 rank turns up, the Keep profile never replaces what you have.
 
 ## Wanted
 

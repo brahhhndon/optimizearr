@@ -663,7 +663,7 @@ class TickCount(unittest.TestCase):
                         hint=False)
         self.assertTrue(h.startswith(f"<form id=bulk-ls class='bulk inline stick' method=post action='{S.BULK_POST}'>"))
         self.assertIn("<span class=tkn></span>", h)                                    # the count, as the others
-        self.assertIn("<span class=tkoff>Tick titles first.</span>", h)                # nothing ticked yet: said
+        self.assertIn("<span class='mut tkoff'>Tick titles first.</span>", h)                # nothing ticked yet: said
         self.assertIn(f"Per press, at most: {S.BULK_MAX} to stage", h)
         self.assertIn("name=variant value='Keep'", h)
         self.assertIn("name=variant value='Efficient'", h)

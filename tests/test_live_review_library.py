@@ -109,9 +109,12 @@ class UpgradesCountsExplainThemselves(unittest.TestCase):
     def test_funnel_line(self):
         h = words(S.upgrade_funnel_html(41, 17, 5, {"todo": 2, "filed": 15}))
         self.assertEqual(h, "41 imports scored lower (each library's count) → 17 titles in the report, one per title, "
-                            "going back and forth included (12 really worse, 5 replaced a legacy label) → 2 to do, "
+                            "going back and forth included (12 scored lower, 5 replaced a legacy label) → 2 to do, "
                             "15 filed as fine.")
         self.assertEqual(S.upgrade_funnel_html(41, 17, 5, None, searching=True), "")
+        # one number all the way through explains nothing
+        self.assertEqual(S.upgrade_funnel_html(1, 1, 0, {"todo": 1}, split={"worse": 1}), "")
+        self.assertIn("1 to do", words(S.upgrade_funnel_html(2, 1, 0, {"todo": 1}, split={"worse": 1})))
 
     def test_net_saved(self):
         gb = 10 ** 9
@@ -232,7 +235,7 @@ class TitlePagePlainAndFits(unittest.TestCase):
         self.assertIn("<td class=tgrp>", h)
         self.assertIn("Audio: EAC3 5.1 English · Subtitles: English", words(h))
         css = S.load_css()
-        self.assertIn("table.tfiles td.tgrp{white-space:normal;overflow-wrap:anywhere;min-width:0;padding-right:14px}",
+        self.assertIn("table.tfiles td.tgrp{white-space:normal;overflow-wrap:anywhere;min-width:0}",
                       css)
         self.assertIn("table.tfiles :is(th,td).tfa{display:none}", css)
 
@@ -259,11 +262,11 @@ class SearchPageSaysWhatItCounts(unittest.TestCase):
                       h)
         self.assertNotIn("Read only libraries", S.search_first_html({"instances": {"radarr": {"app": "radarr"}}}))
 
-    def test_the_kinds_fold_says_it_is_the_plan(self):
-        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "service_parts",
-                                "11_apps.py"), encoding="utf-8").read()
-        self.assertIn("today's plan, from the search report", src)
-        self.assertNotIn("titles searched in {plural(len(lanes_)", src)
+    def test_the_kinds_fold_never_calls_past_searches_the_plan(self):
+        # 1.1.3 (C-03): it said "today's plan … 0 titles queued" for the searches already made
+        h = S.render_search({"at": "2026-12-20T10:00:00", "lanes": {"x264": {"per_day": 5, "today": 3}}})
+        self.assertIn("3 titles searched in the 24 h before the search report", h)
+        self.assertNotIn("titles queued", h)
 
 
 class SpaceHogsFitAt1024(unittest.TestCase):
@@ -271,7 +274,7 @@ class SpaceHogsFitAt1024(unittest.TestCase):
 
     def test_quality_detail_wraps_between_its_parts(self):
         css = S.load_css()
-        i = css.index("@media (min-width:761px) and (max-width:1200px){table.hogs td.lib{white-space:nowrap")
+        i = css.index("@media (min-width:761px) and (max-width:1200px){table.hogs td.lib{white-space:normal")
         self.assertIn("table.hogs td.q div.mut{white-space:normal}}", css[i:i + 500])
 
 

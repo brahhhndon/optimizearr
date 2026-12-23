@@ -62,6 +62,17 @@ in the suite: each module on its own, at most two at once. It also checks the pa
 the Helm chart, and builds the image for amd64 and arm64 on every run, then starts it with no network (every module
 imports, a page renders, both entry points answer `--help`). Main publishes the image only after all of that passes.
 
+- **ruff and the page script's checks run first**: an error there stops the run before the test shards start.
+- **Main skips the test shards when the pull request already ran them on the same files.** A pull request run that
+  passes everything ends with a job named `tested tree <hash>`. After the merge, the `plan` job
+  (`tools/ci_tree_proof.py`) skips the shards only when the merged commit's git tree has that very hash, the run was
+  of the merged branch's last commit in this repository, and it is at most 7 days old. Anything else, or no answer
+  from GitHub, runs every test. A squash merge always runs them. The other checks and the image build always run. To
+  test main in full anyway, run the workflow by hand (Actions → image → Run workflow).
+- **A flaky test on main** (it fails there and passes on the same files elsewhere): use **Re-run failed jobs** on that
+  run. It repeats only the failed shard, then publishes, with no new commit. Then fix the flake: a test that fails
+  now and then hides real failures.
+
 ### Regression corpus
 
 Regression corpus: `python3 tools/import_corpus.py trash` refreshes `tests/corpus/trash.json` (TRaSH's own test names, MIT). `python3 tools/import_corpus.py dictionarry` fetches Dictionarry's into `tests/corpus/local/`, which is gitignored and never shipped (that repo has no license file); `tests/test_corpus.py` uses it when present. Intended differences are in `tests/corpus/allow.json`.
@@ -174,7 +185,8 @@ python3 docs/screenshots/make.py --shoot docs/screenshots # write the PNGs with 
 
 It uses `$CHROME`, else Chrome or Chromium on the PATH, else the macOS app. A shot in `SHOTS` with steps (scroll
 to a section, type, press a key, drag, rest the pointer) is taken with the page script on, over the layout
-check's DevTools driver (`drive()` in `make.py`); the rest use Chrome's own `--screenshot`. Never put real titles from your own
+check's DevTools driver (`drive()` in `make.py`). A page that moved or went away needs its shot changed too: a test
+fails when a shot's address redirects or a step's element is gone. Never put real titles from your own
 library, host names or IP addresses in a screenshot.
 
 For reviews, two flags make the demo look like a real-sized install (not for the README):
@@ -226,7 +238,7 @@ Text tests read HTML strings, not boxes: 1.0.4 shipped the Setup steps squeezed 
 green. `tools/layout_check.py` starts the demos itself (normal and `--unraid --big`), drives headless Chrome (the same
 one the screenshots use) on 127.0.0.1 only, crawls every page from `/` and measures each at 1400, 1280 (a window with the side menu open: about 1000 px of content) and 390 px wide: squeezed
 text columns, sideways overflow, overlapping buttons and links, text running into the next table column, clipped
-text, controls a box cuts off, sticky bulk bars that a scrolling card holds, walls of text (one block in a table row
+text, controls a box cuts off, sticky bulk bars that a scrolling card holds or whose buttons run past their edge, walls of text (one block in a table row
 or card over about 220 characters, or over three lines at desktop widths: usually a list joined into a sentence), a
 table wider than the card that scrolls it sideways at desktop widths (its last columns past the card's edge), and
 5xx answers. Each page is looked at
@@ -252,6 +264,10 @@ Since 1.1.0 every page is checked twice more ways:
   never started). Each finding says which pass found it.
 - For these three, an `ALLOWLIST` entry matches the message itself, with its reason, like any other entry.
 
+A confirm page answers a POST, so the crawl never opens one. The `confirm` rule puts confirm cards (short and long, two
+and three buttons, with and without a tick box) in a page at every width and in the script-off pass: every button must
+be whole and clear of the phone's bottom bar.
+
 It starts three demos: normal, `--unraid --big`, and `realistic` (`--unraid --big --out-of-step`). The realistic one
 only changes Status, Tasks and To fix, so by default it is checked on its own short page list (`DEMO_PAGES`, about a
 minute); `--crawl` crawls it from `/` like the others.
@@ -260,11 +276,18 @@ Fix what it finds. A layout that is right as it is goes into its `ALLOWLIST` wit
 `wall` is fixed by breaking the list into rows or a fold, not by allowlisting it; only help prose a reader opens on
 purpose (a job's More fold) is allowlisted.
 
+The `hidden` rule: at a phone width and at 768 px, a list row the page takes off (Hide in place sets `hidden`, the
+instant filter adds `qk-off`) must leave the screen. A card rule that gives a row a `display` of its own can undo that.
+
 The crowding rules: `midword` (a release or file name in a table cell broken in the middle of a word, where neither
 side of the break is a space, a separator such as `.` `-` `_` `/`, a bracket, a comma, a colon or a quote), `pill` (a
 pill or chip whose words wrap onto a second line) and `tall` (a table cell's text block on more than three lines at
 1280 and 1400 px: a column squeezed too narrow). A `tall` block that a `wall` entry allows (fixed help prose) is
 allowed too; a name or an app's message in a narrow column is fixed in the layout.
+
+The row rules (1.1.3), at every width and at 768 px too: `level` (a table row's button whose middle is more than 3 px off
+the middle of the first line of the row's name) and `button` (a button's words past its own top or bottom edge). Rows whose
+cells are centered beside more lines of text, and cards on a phone, are left out.
 
 ## Review tools
 
@@ -323,6 +346,15 @@ Bump the version in the PR that should ship it, and head its `CHANGELOG.md` entr
 A push to `main` with a version that isn't published yet tags the image `:vX.Y.Z` and makes the GitHub release.
 A fork kept private builds only `:latest` and the short-sha tag; it publishes versions once public.
 Changes merged without a bump ship in the next version.
+
+**The Unraid template is published by hand.** Unraid installs the copy in the `unraid-templates` repository, not
+`unraid/optimizearr.xml` here. At every release, run:
+
+```bash
+python3 tools/check_unraid_template.py   # only reads; exit 1 and a list when the two differ
+```
+
+When they differ, the maintainer copies `unraid/optimizearr.xml` over that repository's `templates/optimizearr.xml`.
 
 ## Security problems
 

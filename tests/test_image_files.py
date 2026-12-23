@@ -13,6 +13,7 @@ listed by hand in test_named_runtime_files_are_in_the_image. A path built some o
 variable, string concatenation) is not seen at all. .dockerignore is read as Docker reads it: * and ? stay inside one
 path segment, ** spans any number of them."""
 import ast
+import functools
 import fnmatch
 import os
 import sys
@@ -81,6 +82,7 @@ def in_image(path, srcs=None):
     return False
 
 
+@functools.lru_cache(maxsize=None)          # four tests read it; the files don't change while the tests run
 def runtime_joins():
     """[(file, line, [literal parts], complete)] for each os.path.join(HERE|TOOL_DIR, ...) in the runtime files:
     the string parts in order (module-level string constants resolved), complete False when a part is computed"""

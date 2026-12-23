@@ -113,6 +113,12 @@ class Estimate(unittest.TestCase):
                                {"tier": "qxr", "res": 1080, "codec": "x265", "n": 6, "median": 4.0}])
 
 
+def whole(st):
+    """a new group's row: its hint, under its name since 1.1.3 (B4), then its buttons"""
+    r = frow("newgroups", stage=st)
+    return S.stage_hint_html(r) + S.fix_actions(r)
+
+
 class Page(unittest.TestCase):
     def pick(self, est, example="Film.2024.1080p.WEB-DL.x265-ZZNEW", **kw):
         return S.new_group_pick("ZZNEW", dict({"example": example, "estimate": est}, **kw))
@@ -120,7 +126,7 @@ class Page(unittest.TestCase):
     def test_strong_is_picked_with_words_and_what_if(self):
         st = self.pick(T.estimate_rank(D, "ZZNEW", x265(3)))
         self.assertEqual(st["default"], "mid")
-        html = S.fix_actions(frow("newgroups", stage=st))
+        html = whole(st)
         self.assertEqual(selected(html), "mid")
         self.assertIn("class='stagehint mut'>Suggested: x265 Tier 7 (based on 3 grabs: x265 WEB-DL, about 3 GB/h)",
                       html)
@@ -130,14 +136,14 @@ class Page(unittest.TestCase):
 
     def test_thin_evidence_starts_on_pick_a_rank(self):
         st = self.pick(T.estimate_rank(D, "ZZNEW", x265(2)))
-        html = S.fix_actions(frow("newgroups", stage=st))
+        html = whole(st)
         self.assertEqual(selected(html), "")
         self.assertIn("not enough to suggest", html)
 
     def test_conflicting_evidence_starts_on_pick_a_rank(self):
         st = self.pick(T.estimate_rank(D, "ZZNEW", x265(3) + [ev("Film.2024.1080p.BluRay.x264-ZZNEW", 3.0)]),
                        example="Film.2024.1080p.WEB-DL.x265-ZZNEW")
-        html = S.fix_actions(frow("newgroups", stage=st))
+        html = whole(st)
         self.assertEqual(selected(html), "")
         self.assertIn("not enough to suggest", html)
         self.assertNotIn("/what-if?", html)
@@ -145,7 +151,7 @@ class Page(unittest.TestCase):
     def test_leave_unranked_is_said_never_picked(self):
         big = [ev(f"Film.{i}.2024.1080p.BluRay.x264-ZZNEW", 6.0, runtime=120) for i in range(3)]
         st = self.pick(T.estimate_rank(D, "ZZNEW", big), example="Film.2024.1080p.BluRay.x264-ZZNEW")
-        html = S.fix_actions(frow("newgroups", stage=st))
+        html = whole(st)
         self.assertEqual(selected(html), "")
         self.assertIn("leave it unranked (scores 0)", html)
 
@@ -166,7 +172,7 @@ class Page(unittest.TestCase):
         self.assertEqual(st["default"], "")
         self.assertNotIn("hint", st)
         st = self.pick({"tier": "mid", "strong": True, "basis": "<b>x</b>", "why": "<i>"})
-        html = S.fix_actions(frow("newgroups", stage=st))
+        html = whole(st)
         self.assertNotIn("<b>x</b>", html)
         self.assertIn("&lt;b&gt;x&lt;/b&gt;", html)
         self.assertEqual(self.pick("nonsense")["default"], "")

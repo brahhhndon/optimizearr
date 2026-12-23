@@ -49,8 +49,16 @@ Without script the page works as before.
 ## Disk forecast
 
 From the free-space points of each library (several libraries on one share are forecast once), a straight line
-gives the days until the disk is full at the current rate. It needs at least three audits over two days, and says
-nothing while free space isn't shrinking. When the 30-day rate puts a disk under `notify.disk_days` (14) days from
+over the last 30 days gives the days until the disk is full at the current rate. It needs at least three audits over
+two days, and says nothing while free space isn't shrinking.
+
+**After a jump** (free space goes up far more than it usually changes in a day: a disk was added, or a lot was
+cleaned up) the line starts again from that day, so added space never reads as a disk that fills more slowly. Until
+there are enough nights after it, the forecast is the pace from before the jump with today's free space. The page
+says which pace it used ("at the pace before free space jumped"). Status, Trends, the weekly report, the alert,
+`/api/summary` and `/metrics` all use this one forecast.
+
+When the forecast (not always the 30-day rate, see above) puts a disk under `notify.disk_days` (14) days from
 full, that is a high alert ([notifications.md](notifications.md#levels)). The levers that free space are gathered in
 [storage.md](storage.md); Leaving Soon's `disk_tiers` shorten its day rules as the disk fills
 ([leaving-soon.md](leaving-soon.md)).
@@ -74,7 +82,8 @@ upgrade report counted (its own window, 30 days by default, and said so), what n
 new this week), and what the jobs did: titles the upgrade search searched, upgrades imported, space saved in 7 days,
 the last queue clean-up, storage and watch-history findings, the best and worst indexer by share of grabs imported.
 Each line opens its page; a job that failed last time is listed by name, linking to its log. **Disk full in** is the
-free-space forecast: once above the table when every library is on one share, else per library, and "not enough
+free-space forecast (after a jump in free space it says which pace it used; the backlog's pace is Trends', and only in
+a week that went down): once above the table when every library is on one share, else per library, and "not enough
 history yet", "not filling up" or "no free-space reading" (no root folder reported free space) where there is none. The week runs Monday to Sunday in the container's time zone
 (with no `TZ` set that is UTC, and the page says so).
 
@@ -90,7 +99,8 @@ It is also pushed at `notify.weekly_at` (`"Sun 09:00"`): the headline and what n
 
 **Indexers** (System, the weekly `scorecard`) follows every grab of the last 30 days to its import, failure or
 queue-clean removal: per indexer and per release group, the share imported, hours to import, the x265 share and
-removals by cause, with suggested Prowlarr priorities. When queue cleaning keeps removing one release group's
+removals by cause, with suggested Prowlarr priorities once an
+indexer has 50 finished grabs and the difference is more than chance. When queue cleaning keeps removing one release group's
 downloads as fake or malware, that group shows on To fix with **Stage: block this group**. Nothing is changed in Prowlarr unless you press a button
 ([status-page.md](status-page.md#system)).
 

@@ -66,10 +66,10 @@ class PhoneShots(unittest.TestCase):
 
 class Folds(unittest.TestCase):
     def test_hanging_indent(self):
-        self.assertIn(FOLDS + ">summary:not(:has(h2,h3)){padding-left:16px;text-indent:-16px}", CSS)
+        self.assertIn(FOLDS + ">summary:not(:has(h2,h3)){padding-left:17px;text-indent:-17px}", CSS)
         self.assertIn(FOLDS + ">summary:not(:has(h2,h3))>*{text-indent:0}", CSS)
         # a later padding shorthand on one of them keeps the indent's room
-        self.assertIn("details.pfold+details:not([class])>summary:not(:has(h2,h3)){padding-left:16px}", CSS)
+        self.assertIn("details.pfold+details:not([class])>summary:not(:has(h2,h3)){padding-left:17px}", CSS)
 
 
 class TasksFilter(unittest.TestCase):

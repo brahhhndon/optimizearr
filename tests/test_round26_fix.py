@@ -158,7 +158,7 @@ class FirstButtons(unittest.TestCase):
         self.assertGreater(html.index("Search now"), html.index("class=rmenu"))
 
     def test_language_advice_names_the_rows_button(self):
-        self.assertIn("Search on the row looks for a copy", S.LANG_AUDIO_FIX)
+        self.assertIn("Press Search on the row: it looks for a copy", S.LANG_AUDIO_FIX)
 
 
 class TorrentWords(unittest.TestCase):
@@ -181,7 +181,7 @@ class TorrentRows(C.ServiceBase):
             {"path": "/m/movies/Loose/x.mkv", "gb": 2}]}})
         rows = {i["what"]: i for i in svc.fix_items() if i["area"] == "storage"}
         self.assertIn("in radarr's root folder, but radarr doesn't list it", rows["Quiet Pines (2001)"]["detail"])
-        self.assertIn("no app this tool reads owns this file", rows["Loose"]["detail"])
+        self.assertIn("may be your only copy: this check didn't look for another one", rows["Loose"]["detail"])
 
     def test_signals_band_quotes_the_job(self):
         svc = self.service(jobs={})
@@ -189,8 +189,8 @@ class TorrentRows(C.ServiceBase):
             {"hash": "b" * 40, "name": "Y", "signal": "dead", "tag": "dead", "ready": False, "has": False}]}})
         svc.cfg = dict(svc.cfg, qbit={"url": "http://q:8080"})
         it = next(i for i in svc.fix_items() if i["area"] == "torrents")
-        self.assertTrue(it["fix"].startswith('The "Tag dead and unlinked torrents" job tags these once it is on '
-                                             "(Settings → Schedule) and qBittorrent's buttons are on"))
+        self.assertTrue(it["fix"].startswith('Turn on "Tag dead and unlinked torrents"'), it["fix"])
+        self.assertIn("(Settings → Schedule). QBittorrent's buttons are off: turn them on at".lower(), it["fix"].lower())
 
 
 class HdrWords(C.ServiceBase):
@@ -210,7 +210,7 @@ class BulkBar(unittest.TestCase):
     def test_tick_words_and_sort_label(self):
         # D10: the bar says what the tick boxes are for; one sort label on both widths
         html = S.render_fix([row("hdr", "A"), row("hdr", "B", "radarr-4k")], area="hdr")
-        self.assertIn("<span class=tkoff>Tick rows first. </span>", html)
+        self.assertIn("<span class='mut tkoff'>Tick rows first. </span>", html)
         self.assertIn("<span class='mut caps'>Per press, at most: 200 to hide</span>", html)   # the cap: its own line
         self.assertIn("<th><span class=srts>Sort:</span> <a class='srt' href='/fix?area=hdr&amp;sort=what' "
                       "title='Sort by Title'>Title</a>", html)

@@ -100,6 +100,8 @@ DEFAULTS["jobs"]["backup"] = {"enabled": False, "at": "03:05", "weekday": "sun"}
 JOB_ARGS["backup"] = ["backup"]
 JOB_ORDER.append("backup")
 RUN_NOW += ("backup",)
+# 1.1.3 (B3): the jobs that read public lists only, so they don't wait for a first setup's keys (jobs_wait_setup)
+WAITS_SETUP_FREE = frozenset({"trash-watch", "dict-watch", "profile-templates"})
 # missed while the container was down -> run once at start: read-only reports (writers never catch up on their own)
 CATCH_UP_JOBS = frozenset({"verify", "drift", "fleet", "audit", "groups-report", "upgrade-report", "import-check",
                            "trash-watch", "backup-check", "hygiene-audit"})
@@ -556,7 +558,7 @@ REMUX_LABEL_TIMEOUT = 900
 RESLABEL_FORM_MAX = 96 * 1024      # bytes: the ticked row ids of a section (each at most 600 characters)
 RESLABEL_ALL = (1080, 720, 480)    # the sizes Set all N to 1080p… offers (name=all), as reslabel_rows works them out
 RESLABEL_TIMEOUT = 900             # seconds: up to RESLABEL_MAX files, each read again before its write
-# To fix → Audio language and Encodes far smaller → Let the upgrade search replace… (docs/write-gates.md, "Give files a
+# To fix → Audio language and Files far smaller than usual → Let the upgrade search replace… (docs/write-gates.md, "Give files a
 # low score from To fix"): owner-pressed only (never a schedule, Run now or webhook); the rows are named by their To
 # fix ids (one, or the ticked ones), mapped back to (library, file, legacy label, reason) from the import check's and
 # group-audit's reports the service read (never from the request text); a Radarr/Sonarr library in the config, not read only, not add-on; a dry run
@@ -585,6 +587,18 @@ REALLOW_FORM_MAX = 96 * 1024     # bytes: the ticked row ids (a section's bulk b
 REALLOW_TIMEOUT = 900            # seconds: up to REALLOW_MAX files, each read again before its write
 
 
+def low_score_check(words, n, held):
+    """1.1.3 (LOOK-1): the tick box of a Let the upgrade search replace… confirm whose dry run says a guard still holds
+    held of its n files: it never promises a replacement those files won't get. words: arrtool's own sentence"""
+    words, end = one_file_words(words, n), ", so the upgrade search replaces "
+    if not held or end not in words:
+        return words
+    head = words.partition(end)[0]
+    if held >= n:
+        return head + (". The upgrade search still holds it" if n == 1 else ". The upgrade search still holds them")
+    return head + f"{end}the {plural(n - held, 'file')} it doesn't hold"
+
+
 def realow_check(n):
     """the red confirm's tick box with the count (REALLOW_UNDERSTOOD's words): "… give these 3 files the low …" """
     if n == 1:
@@ -595,6 +609,9 @@ def realow_check(n):
 # the labels the tool sets on purpose (arrtool.tool_set_label: data/tiers.json legacy_labels.legacyreplace; a test
 # keeps the two the same): never a "Release group stored wrong" row, never a Relabel… target
 TOOL_LABELS = ("LEGACYREPLACE",)
+# 1.1.3 (PROB-2): the journals that say which files a press gave (or an Undo took off) that label, read by label_marks
+LABEL_JOURNAL_RX = re.compile(r"^replace-(?:real|label)-(?:undo-)?\d{8}-\d{6}\.jsonl\Z")
+LABEL_JOURNALS_READ = 40
 
 
 class _CfgModel:
@@ -724,8 +741,11 @@ REPORTS["regret"] = "removal-regret.json"
 LOG_MAX = 5 * 1024 * 1024
 LOG_KEEP = 3
 ALERT_EVERY = 86400
+APPLY_SWEEP_WAIT = 5 * 60      # an Apply waits this long for the upgrade search to pause, then applies nothing (1.1.3)
+SWEEP_STOPS_FOR_APPLY = "ending its batch for an Apply"
 GUARD_WAIT_ALERT = 12 * 3600
 SHUTDOWN_WAIT = 60
+IDLE_WAIT = 20                 # seconds between two looks of the main loop when no job can start (loop_wait)
 SIDE_RETRY = datetime.timedelta(hours=1)        # a tick side task (digest, weekly report...) that failed: try again
 CLOCK_BACK_SLACK = datetime.timedelta(minutes=5)  # the clock read this much earlier than the last tick: it went back
 GUARDS_TTL = 60          # seconds the status page reuses a guard reading
@@ -873,11 +893,66 @@ class ConfirmTokens:
                 and hmac.compare_digest(d, confirm_fields_digest(fields, typed)))
 
 
+# 1.1.3 (U5-02): a double click on a confirm's button sends its form twice, and the browser shows the second answer
+PRESS_WAIT = 15                      # seconds the second press waits for the first one's answer
+PRESS_AGAIN = 5                      # seconds after a refusal the same form still counts as the same press
+
+
+class FirstPress:
+    """what a confirmed form with a single-use token answered at its first press, so the same form sent again by the
+    same login goes to the same result page instead of a refusal. It never runs anything and lets nothing through: a
+    press it doesn't know goes on to its handler, where the token, the limits and every check run as before. In memory
+    only, under a keyed digest: never the form, its token or the login itself"""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.salt = secrets.token_bytes(32)
+        self.seen = collections.OrderedDict()        # key -> {"done": Event, "to": Location or None, "at", "keep"}
+
+    def press(self, session, route, body):
+        """-> (this press's record, None) for the first press, (None, the first one's record) for the same again"""
+        key = hmac.new(self.salt, b"\0".join((session.encode(), route.encode(), body)), hashlib.sha256).digest()
+        now = self.clock()
+        with self.lock:
+            for k in [k for k, r in self.seen.items() if r["at"] is not None and now - r["at"] > r["keep"]]:
+                del self.seen[k]
+            got = self.seen.get(key)
+            if got is not None:
+                return None, got
+            while len(self.seen) >= CONFIRM_TOKEN_KEEP:
+                self.seen.popitem(last=False)
+            # its token is good for one press, so the same form is the same press for as long as the page was good
+            rec = self.seen[key] = {"done": threading.Event(), "to": None, "at": None, "keep": CONFIRM_TOKEN_TTL}
+            return rec, None
+
+    def land(self, rec, to):
+        """the first press answered: `to` is the page it sent the browser to (None: a page of its own, never kept)"""
+        with self.lock:
+            if rec["at"] is None:
+                rec["to"], rec["at"] = to, self.clock()
+                if to is None:
+                    rec["keep"] = 0
+                elif "error=" in to:
+                    rec["keep"] = PRESS_AGAIN        # refused: pressed later it is a new try, not the same click
+        rec["done"].set()
+
+
 # GET /api/what-if (the owner's decision 10): one running per login session, and WHATIF_PER_MINUTE a minute; past it
 # a 429 with a small JSON body. The Ranks page's live preview sends one at a time, at most every 2.5 s, so it never
 # meets the limit (ui/js/lib/power-whatif.mjs)
 WHATIF_PER_MINUTE = 30
 WHATIF_BUSY = "busy: one What if at a time, and about 30 a minute. Try again in a moment"
+# 1.1.3 (N-01): What if runs as an arrtool process of its own (it held every page for its seconds): at most
+# WHATIF_AT_ONCE of them for the whole page, a request waits WHATIF_WAIT_S for its turn, a run is stopped after
+# WHATIF_LIMIT_S
+WHATIF_AT_ONCE = 1
+WHATIF_WAIT_S = 30
+WHATIF_LIMIT_S = 120
+
+
+class WhatIfBusy(RuntimeError):
+    """another What if ran for all of WHATIF_WAIT_S: nothing was worked out"""
 
 
 class SessionLimit:
@@ -1382,6 +1457,7 @@ def resolvable(key):
 # low alerts that go out every time (one a run), not once a day: Keep it fixed's notice lists that run's changes
 EVERY_RUN_ALERTS = {"keep fixed"}
 ALWAYS_PUSH = {"verify failed", "queue clean safety stop", "config unreadable", "state not writable"}   # notify.levels can't lower these
+FLEET_LOOK_AGAIN = 240                     # a library that didn't answer: the Apps check's second look, seconds later
 REMIND_AFTER = (86400, 3 * 86400)          # an open problem is pushed again after 24 h and 72 h, then digest only
 NTFY_PRIORITY = {"high": "4", "low": "2", "resolved": "2", "digest": "2"}
 NTFY_TAGS = {"high": "warning", "low": "information_source", "resolved": "white_check_mark", "digest": "memo"}
@@ -1402,6 +1478,81 @@ def tool_json(text):
         raise RuntimeError(tool_garbled_words("the tool") + f" (output not JSON: {e.msg})") from None
 
 
+def setup_waiting(summary):
+    """1.1.3: arrtool's "VERIFY WAITING" / "DRIFT WAITING" line (a library that never had its first full Apply has
+    nothing to pass yet): "part2" when part 1 of the first Apply is done somewhere, "first" when nothing is applied
+    yet, else "". Never a failure and never a pass: the upgrade search stays locked"""
+    t = str(summary or "")
+    if not re.match(r"(?:VERIFY|DRIFT) WAITING\b", t):
+        return ""
+    return "part2" if "part 1 of 2 applied" in t else "first"
+
+
+PART1_DONE = "Part 1 of 2 done"
+PART1_NEXT = "The first Apply has two parts. One more plan and Apply sets the formats and scores."
+NOT_APPLIED_YET = "Not applied yet: read the plan on Changes, then press Apply."
+
+
+def setup_waiting_said(summary):
+    """setup_waiting as one or two sentences ("" when it isn't one)"""
+    w = setup_waiting(summary)
+    return f"{PART1_DONE}. {PART1_NEXT}" if w == "part2" else NOT_APPLIED_YET if w else ""
+
+
+def subs_unchecked(v, r):
+    """how many files of one Subtitles row weren't checked for a subtitle file beside the video, for To fix and the
+    weekly report. v: its library's block. A report from before 1.1.3 with no Bazarr hadn't looked at any"""
+    return _int(r.get("side_unchecked")) if "side_unchecked" in r else \
+        0 if v.get("bazarr") else max(1, _int(r.get("files")))
+
+
+def apply_wait_over(ap):
+    """an Apply that left something waiting (part 1 of 2, or a library not applied yet) waits no more: the config was
+    rolled back after it, or a later config check passed (part 2 was applied with the printed command). A part 1 whose
+    own check passed (a library set up long ago) says nothing by passing again"""
+    ap = ap if isinstance(ap, dict) else {}
+    if isinstance(ap.get("rolled_back"), dict):
+        return True
+    vj = ap.get("verify_job") if isinstance(ap.get("verify_job"), dict) else {}
+    passed, at = local_dt(vj.get("passed")), local_dt(ap.get("at"))
+    return ap.get("verify_rc") not in (0, None) and passed is not None and at is not None and passed > at
+
+
+def apply_part1(ap):
+    """this Apply wrote part 1 of 2 only (the file marker): part 2 is a plan and an Apply of its own. Not once
+    apply_wait_over"""
+    ap = ap if isinstance(ap, dict) else {}
+    return not apply_wait_over(ap) and ap.get("rc") == 0 and str(ap.get("summary") or "").startswith("APPLY OK (part 1 of 2")
+
+
+def apply_outcome(ap):
+    """1.1.3: what became of an Apply, one reading for Status, To fix, Changes and the push: None (none, or it
+    refused before it ran), "ok", "waiting" (part 1 of 2 written, or a library not applied yet: nothing failed),
+    "write" (a change, or a check inside the Apply, failed), "down" (every change was made; the config check after it
+    couldn't reach a library) or "check" (every change was made; the config check after it failed)"""
+    ap = ap if isinstance(ap, dict) else {}
+    if ap.get("rc") is None:
+        return None
+    if ap["rc"] != 0 or ap.get("promote_error"):
+        return "write"
+    if ap.get("verify_rc") in (0, None):
+        return "ok"
+    if setup_waiting(ap.get("verify_summary")):
+        return "ok" if apply_wait_over(ap) else "waiting"
+    return "down" if ap.get("verify_down") else "check"
+
+
+APPLIED_DOWN_LEAD = "Applied; the config check couldn't reach "
+APPLIED_CHECK_LEAD = "Applied; the config check after it failed"
+
+
+def applied_down_words(down):
+    """"Applied; the config check couldn't reach radarr and sonarr (not responding)" """
+    down = [str(x) for x in down or []]
+    names = ", ".join(down[:-1]) + " and " + down[-1] if len(down) > 1 else "".join(down)
+    return f"{APPLIED_DOWN_LEAD}{names} (not responding)"
+
+
 def job_failing(name, j):
     """the job's last run failed, as run_job decided it: it counts fails (exit 1 without the job's own headline is a
     failure too), and a verify that didn't pass is one"""
@@ -1409,6 +1560,8 @@ def job_failing(name, j):
         return False
     if job_found_something(name, j):
         return False                    # its own headline: found something, whatever an older version stored
+    if setup_waiting(j.get("summary")):
+        return False                    # setup isn't applied yet: nothing failed
     return (j.get("fails") or 0) > 0 or j.get("rc") not in (0, 1) or (name == "verify" and j.get("rc") != 0)
 
 
@@ -2046,7 +2199,7 @@ FIX_AREAS = collections.OrderedDict([
     ("effrefuse", "Efficient would refuse its own file"),
     ("mislabeled-remux", "Encodes Radarr/Sonarr holds as Remux"),
     ("import", "Files that look broken · import check"), ("language", "Audio language"), ("hdr", "4K HDR"),
-    ("group", "Release group stored wrong"), ("size", "Encodes far smaller than their group's norm"),
+    ("group", "Release group stored wrong"), ("size", "Files far smaller than usual"),
     ("fileonly", arrtool.FILE_ONLY_SECTION),
     ("unmonitored", "Unmonitored but upgradable"), ("at-quality", "At your quality and still monitored"),
     ("loops", LOOPS_NAME), ("newgroups", "New release groups to place"),
@@ -2058,7 +2211,8 @@ FIX_AREAS = collections.OrderedDict([
     ("requests", "Requests not in your media server yet"), ("dubbed", "Dubbed: not in the original language"),
     ("subs", "Foreign-language titles with no subtitle in your language"),
     ("subscore", "Subtitle scores and Bazarr language profiles"),
-    ("usenet", "Usenet · SABnzbd, NZBGet"), ("storage", "Duplicates and disk used twice"),
+    ("usenet", "Usenet · SABnzbd, NZBGet"), ("storage", "Duplicates, disk used twice and files in no app"),
+    ("unmanaged", "Played by your media server but in no Radarr or Sonarr"),
     ("watch", "Storage ideas from watch history"), ("keep", "Often-watched titles to protect"),
     ("decode", "Files that won't play · integrity scan"), ("torrents", "Torrent clients: torrents to tidy"),
     ("tags", "Tags nothing uses"), ("lists", "Import lists: what they add and what gets watched"),
@@ -2080,9 +2234,42 @@ FIX_TABS = collections.OrderedDict([
                                      # live review core-16: protecting a copy you watch is a suggestion, not storage
                                      "keep", "requests", "dubbed", "subs", "subscore", "tags", "seasons", "settings", "setup",
                                      "config"))),
-    ("storage", ("Storage ideas", ("storage", "watch", "torrents", "lists"))),
+    ("storage", ("Storage ideas", ("storage", "unmanaged", "watch", "torrents", "lists"))),
 ])
 FIX_TAB_OF = {a: t for t, (_, areas) in FIX_TABS.items() for a in areas}
+# 1.1.3 (the owner, 2026-12-22): lists of things that are true of the library and need nothing from the owner. They
+# stay on To fix with their buttons, last on their tab, but no number counts them: the menu badge, the tabs, Status,
+# the weekly report, a new-row alert, a title page's "needs you". The one place that says which: fix_row_fact reads it
+# (a row that does need the owner says "needs_you" and counts, such as a held file scored as blocked)
+FIX_FACT_AREAS = frozenset({"at-quality", "held", "unmonitored", "fileonly"})
+# 1.1.3 (J-02): a path a media server has and no app does, by what the disk says of it
+# 1.1.3 (FIX-7): the action first, one a library of the server ({lib}), then what the row's button does ({btn})
+MS_STALE_GONE = {True: "In {s}, scan {lib} (⋯ → Scan Library Files), then empty its trash (⋯ → Manage Library → Empty "
+                       "Trash). One scan covers every row of that library, and they go at the next check. The files are "
+                       "gone: usually old names after a rename.{btn}",
+                 False: "In {s}, scan {lib}: the old items go with it (there is nothing else to empty). One scan covers "
+                        "every row of that library, and they go at the next check. The files are gone: usually old names "
+                        "after a rename.{btn}"}
+MS_STALE_UNSURE = ("In {s}, scan {lib}: that clears the old names a rename left, at the next check. A row still "
+                   "here after that is a file no Radarr/Sonarr manages. Which one was not checked: that needs the "
+                   "media folder (Settings → General → Folders).{btn}")
+MS_REFRESH_NOTE = " Refresh in {s} on a row reads that one item again, not the library."
+# why a file {s} plays is in no Radarr/Sonarr: (what the row says, what to do). Nothing on these is stale: no Refresh
+UNMANAGED_WHY = {
+    "no-title": ("no Radarr/Sonarr title has this folder", "Add the title in Radarr or Sonarr if you want it upgraded "
+                 "and renamed with the rest. Or keep it as it is and Hide this for good."),
+    "not-matched": ("the title is in Radarr/Sonarr, but these files aren't matched to it",
+                    "In Radarr/Sonarr, use Manual Import and pick the episodes: these are often specials, or episodes "
+                    "numbered another way. Or keep them as they are and Hide this for good."),
+    "second": ("maybe a second copy: Radarr/Sonarr has another file for it",
+               "Compare the two files first. Radarr/Sonarr manages only its own; the other one takes space and is "
+               "never upgraded. Nothing is deleted from here."),
+}
+SUBS_UNCHECKED = "subtitle files beside the video were not checked"
+SUBS_UNCHECKED_FIX = ("Look in its folder first: it may have a subtitle file already. No Bazarr covers this library and its media "
+                      "folder can't be read here. To have them checked, set Folders on Settings → "
+                      "General, or name the libraries your Bazarr serves (\"instances\" of its block in the config file).")
+FIX_FACT_LABEL = "Good to know, not counted"
 
 
 def tab_counts(counts):
@@ -2100,10 +2287,10 @@ FIX_ALERTED = {"problem", "drift", "health", "loops", "newgroups", "trash", "dic
 FIX_SOURCES = {"import-check": ("import", "language"), "hdr-audit": ("hdr",), "group-audit": ("group", "size"),
                "audit": ("misscored", "fileonly", "unmonitored", "at-quality", "effrefuse"), "queue-clean": ("queue",),
                "search-report": ("search",),
-               "scorecard": ("lqcand",), "plex-check": ("plex",), "sub-audit": ("subs", "dubbed", "subscore"),
+               "scorecard": ("lqcand",), "plex-check": ("plex", "unmanaged"), "sub-audit": ("subs", "dubbed", "subscore"),
                "hygiene-audit": ("tags", "lists", "seasons", "setup"), "arr-settings": ("settings", "safety"),
                "requests-audit": ("requests",), "usenet-audit": ("usenet",),
-               "storage-audit": ("storage",), "watch-audit": ("watch", "keep"), "media-check": ("plex",),
+               "storage-audit": ("storage",), "watch-audit": ("watch", "keep"), "media-check": ("plex", "unmanaged"),
                "torrent-audit": ("torrents",), "integrity-scan": ("decode",)}
 LANG_RX = re.compile(r"^(audio is |first audio track is |default audio track is )")   # language_problem() wording
 FIX_SETTINGS_PATH = {"Download client": "/settings/downloadclients", "Indexer": "/settings/indexers",
@@ -2361,7 +2548,8 @@ def settings_ours_words(ours):
 
 
 # a request the arr counts as not out yet (requests-audit's blocker): folded into one line per library
-REQUEST_UNRELEASED_RX = re.compile(r"not released yet|not yet released|not available yet", re.I)
+REQUEST_UNRELEASED_RX = re.compile(r"not released yet|not yet released|not available yet|not aired yet|"
+                                   r"no episode has aired yet", re.I)
 # a request waiting for approval in Seerr: what to do about it (A29)
 REQUEST_APPROVAL_FIX = ("Approve it or decline it in Seerr (Requests). Once it is approved, Seerr sends it to Radarr/Sonarr. "
                         "Nothing here changes it.")
@@ -2379,11 +2567,11 @@ def request_blocker_words(text, lib=None):
 
 # To fix → Replaced with worse, or back and forth: the advice; its steps, with links, are under it wherever the row
 # is shown (the list, Review one by one, the title page)
-LOOP_FIX = ("It was replaced with a worse copy, or swapped back and forth. Pick a release yourself, keep the copy you "
-            "have, or let the upgrade search skip it for a while.")
-LOOP_FIX_SKIPPING = ("It was replaced with a worse copy, or swapped back and forth. The upgrade search is skipping it "
-                     "now. Pick one release with Interactive Search, keep the copy you have, or press Stop skipping to "
-                     "let the search try again.")
+LOOP_FIX = ("Pick a release yourself, keep the copy you have, or let the upgrade search skip it for a while. It was replaced "
+            "with a worse copy, or swapped back and forth.")
+LOOP_FIX_SKIPPING = ("Pick one release with Interactive Search, keep the copy you have, or press Stop skipping to let the "
+                     "search try again. It was replaced with a worse copy, or swapped back and forth, and the upgrade "
+                     "search is skipping it now.")
 
 
 # 1.0.8 building block 7: a sub-audit row from a report before 1.0.8 names no files, so a per-file button (a later
@@ -2410,8 +2598,8 @@ def sub_row_files(r):
     return out
 
 
-SUBS_OLD_REPORT = ("This list is from an older Subtitle check that couldn't tell a dub from a foreign original. "
-                   "Check again to sort them.")
+SUBS_OLD_REPORT = ("Press Check again to sort these: the list is from an older Subtitle check that couldn't tell a dub from a "
+                   "foreign original.")
 
 
 # a title that already ends in its year ("Invasion (2021)", as Sonarr names a remake): the year is never added again
@@ -2492,11 +2680,45 @@ def short_path(p):
 
 def title_folder(path):
     """the folder a file belongs to as a title: /tv/Show/Season 1/x.mkv -> /tv/Show; /movies/Film (2020)/f.mkv ->
-    /movies/Film (2020)"""
+    /movies/Film (2020). 1.1.3 (MEDIA-9): arrtool's own rule ("Show Season 4" and "Show Specials" in "Show" too)"""
+    return arrtool.title_folder(path)
+
+
+# a Storage ideas row's id: its library names, then its kind and the hash of its folder (or, before 1.0.8, its one file)
+STORAGE_ROW_RX = re.compile(r"^storage:.*:((?:untracked|not_linked)[a-z-]*:[0-9a-f]{16})\Z", re.S)
+FOLDER_ROW_RX = re.compile(r"^storage:.*:((?:untracked|not_linked)-dir:[0-9a-f]{16})\Z", re.S)
+
+
+def path_id(path):
+    """a folder or file as part of a row's id"""
+    return hashlib.sha1(path.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
+def title_folder_before(path):
+    """title_folder as it was before 1.1.3: a row's earlier id, so a Hide carries over ("was")"""
     d = os.path.dirname(path.rstrip("/"))
     while _SEASON_DIR_RX.match(os.path.basename(d)) and os.path.dirname(d) not in ("", "/"):
         d = os.path.dirname(d)
     return d
+
+
+# 1.1.3 (MEDIA-3): what is known of a file no app has, and the one advice for each. Only "second" is ever something to
+# remove; every other answer is "may be your only copy"
+UNTRACKED_WHY = {
+    "second": ("Radarr/Sonarr keeps another copy of {it}",
+               "Play the kept file first. If it is fine, remove {copy}: {how}."),
+    "not-matched": ("the title is in Radarr/Sonarr, but another copy of {it} was not proven: may be your only copy",
+                    "Use Manual Import in Radarr/Sonarr and pick the movie or the episodes (they are often specials, or "
+                    "numbered another way). Or keep them as they are and Hide this for good. Don't delete these: "
+                    "they can be another cut, a sequel or an episode you have nowhere else."),
+    "no-title": ("no Radarr/Sonarr title has this folder: may be your only copy",
+                 "Add the title in Radarr or Sonarr if you want it upgraded and renamed with the rest. Or keep it as it is "
+                 "and Hide this for good. Don't delete these: no app has another copy."),
+    "": ("may be your only copy: this check didn't look for another one",
+         "Press Check again first: this list is from an older version, which didn't look closely enough for another copy. "
+         "The next check says it for each file. Don't delete these until then."),
+}
+UNTRACKED_KIND = {"second": "second copy", "not-matched": "not matched", "no-title": "not in any app", "": "not in any app"}
 
 
 def hdr_fix_groups(hd):
@@ -2509,9 +2731,9 @@ def hdr_fix_groups(hd):
     for n, v in sorted(insts.items() if isinstance(insts, dict) else []):
         seen = collections.OrderedDict()
         for r in (v.get("rows") or []) if isinstance(v, dict) and isinstance(v.get("rows"), list) else []:
-            if not isinstance(r, dict):
+            if not isinstance(r, dict) or r.get("sdr"):    # 1.1.3: an upscale or an SDR release, as it was picked
                 continue
-            k = (r.get("title"), r.get("season") if isinstance(r.get("season"), int) else None,
+            k = (_key(r.get("title")), r.get("season") if isinstance(r.get("season"), int) else None,
                  "; ".join(_strs(r.get("problems"))))
             seen.setdefault(k, []).append(r)
         ids = set()
@@ -2532,21 +2754,54 @@ def hdr_fix(problems, blocked=None):
         res = arrtool.measured_res({"resolution": m.group(1)}) if m else 0
         to = f"{res}p" if res in (1080, 720, 480) else "its real size"
         if blocked:
-            return (f"Radarr/Sonarr counts this smaller video as 4K. Set to {to}… isn't offered here: {blocked}. For a real "
-                    "4K copy, use Interactive Search and grab one anyway: Radarr/Sonarr may mark them as no upgrade.")
+            return ("Use Interactive Search for a real 4K copy and grab one anyway: Radarr/Sonarr may mark them as no "
+                    f"upgrade. It counts this smaller video as 4K, and Set to {to}… isn't offered here: {blocked}.")
         # V5: the same words whatever the size (the row's button names it), so one What to do covers the rows
-        return ("Radarr/Sonarr counts this smaller video as 4K. The row's Set to button corrects the label to the size the "
-                "video really is, and asks first. Or, for a real 4K copy, use Interactive "
+        return ("Press the row's Set to button: it corrects the label to the size the video really is, and asks first. "
+                "Radarr/Sonarr counts this smaller video as 4K. Or, for a real 4K copy, use Interactive "
                 "Search and grab one anyway. Radarr/Sonarr may mark them as no upgrade.")
     if "no HDR10 fallback" in p:
         return "Search for a release with an HDR10 base layer (DV+HDR10). It plays everywhere. DV-only does not."
     if "generated" in p:
-        return "Look for a studio HDR release to replace it."
-    return "Look for an HDR release of this title."
+        return "It plays as it is. For a studio HDR release instead, Interactive Search shows what there is."
+    return ("Nothing has to be done: this check can't tell whether an HDR release exists. Interactive Search shows what "
+            "there is.")
+
+
+def hdr_words(pr):
+    """a 4K HDR row's problems as To fix says them: a report from before 1.1.3 claimed an HDR release it never
+    looked for"""
+    return str(pr).replace("SDR at 2160p: an HDR release likely exists", "SDR at 2160p: the file has no HDR")
+
+
+def hdr_counts(problems):
+    """does a 4K HDR row ask for something? Dolby Vision with no fallback plays wrong on many screens, and a wrong 4K
+    label misleads Radarr/Sonarr; a plain SDR file or generated HDR plays fine, so its row is a note"""
+    p = " ".join(problems)
+    return "no HDR10 fallback" in p or "not a 4K file" in p
+
+
+def size_row_words(r, gname):
+    """a Files far smaller than usual row's one line: its size and the usual one it was measured against. A row from a report
+    before 1.1.3 says that report's comparison was cruder"""
+    what = f"{r.get('res')}p {r.get('codec')}, {plural(_int(r.get('n')), 'file')}"
+    if r.get("norm") == "show":
+        return f"{r.get('gbh')} GB/h; this show's other {gname} files are usually {r.get('median')} GB/h ({what})"
+    of = {"animation": " animation", "live action": " live action"}.get(str(r.get("of") or ""), "")
+    old = "" if r.get("norm") else (". This check is from an older version that measured cartoons and short clips "
+                                    "against everything else: run it again first")
+    if str(r.get("group_name") or r.get("group") or "").upper() in LEGACY_GROUPS:
+        # LOOK-12: a legacy label is this tool's own, not a group: say what the files are
+        cod = {"LEGACY265": "x265 ", "LEGACY264": "x264 "}.get(str(r.get("group_name") or r.get("group")).upper()[:9], "")
+        return (f"{r.get('gbh')} GB/h; your older{of} {cod}imports ({gname}) are usually {r.get('median')} GB/h "
+                f"({what}){old}")
+    return f"{r.get('gbh')} GB/h; {gname}{of} is usually {r.get('median')} GB/h ({what}){old}"
 
 
 # ================================================================= logs
 STATE_WRITE_ERRORS = {}        # path -> why the service could not write it (a full or read-only disk); see tick()
+STATE_WRITE_AT = {}            # path -> when it last failed (monotonic seconds)
+STATE_WRITE_RECENT = 300       # a failed save this new still explains another action's failure (disk_full_words)
 DISK_FULL_ERRNOS = {errno.ENOSPC, errno.EROFS, getattr(errno, "EDQUOT", errno.ENOSPC)}
 
 
@@ -2558,7 +2813,10 @@ def disk_full_words(e):
         why = e.strerror or os.strerror(e.errno)
     else:
         with STATE_WRITE_LOCK:
-            bad = sorted(STATE_WRITE_ERRORS.items())
+            now = time.monotonic()
+            # 1.1.3: only a save that failed just now; an older one isn't why this action failed
+            bad = sorted((p, w) for p, w in STATE_WRITE_ERRORS.items()
+                         if now - STATE_WRITE_AT.get(p, now) <= STATE_WRITE_RECENT)
         if bad:
             why = str(bad[0][1])[:120]
     if why is None:
@@ -2574,8 +2832,33 @@ def note_write(path, err=None):
     with STATE_WRITE_LOCK:
         if err is None:
             STATE_WRITE_ERRORS.pop(path, None)
+            STATE_WRITE_AT.pop(path, None)
         else:
             STATE_WRITE_ERRORS[path] = str(err)[:200]
+            STATE_WRITE_AT[path] = time.monotonic()
+
+
+STATE_PROBE_NAME = ".save-check"
+STATE_PROBE_BYTES = 64 * 1024
+
+
+def can_save_again(path):
+    """whether a file whose save failed can be saved now: the file itself opens for writing when it is there (nothing
+    is written to it), and its folder takes a small new file (removed again)"""
+    probe = os.path.join(os.path.dirname(path) or ".", STATE_PROBE_NAME)
+    try:
+        if os.path.exists(path):
+            with open(path, "r+b"):
+                pass
+        try:
+            with open(probe, "wb") as fh:
+                fh.write(b"\0" * STATE_PROBE_BYTES)
+        finally:
+            if os.path.exists(probe):
+                os.remove(probe)
+    except OSError:
+        return False
+    return True
 
 
 class RotatingLog:
@@ -2627,7 +2910,7 @@ def summary_of(lines):
     for line in reversed(lines):
         if line.startswith(SUMMARY_STARTS):
             return SECRET_RX.sub("[redacted]", line.strip())[:200]
-    marks = ("VERIFY PASSED", "VERIFY FAILED", "DRIFT:", "no drift", "POST-APPLY CHECKS FAILED", "GROUPS REPORT:", "STOP:", "DOCTOR",
+    marks = ("VERIFY PASSED", "VERIFY FAILED", "VERIFY WAITING", "DRIFT WAITING", "DRIFT:", "no drift", "POST-APPLY CHECKS FAILED", "GROUPS REPORT:", "STOP:", "DOCTOR",
              "report:", "repaired", "sweep run finished")
     lines = list(lines)
     for i in range(len(lines) - 1, -1, -1):

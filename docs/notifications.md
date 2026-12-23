@@ -87,9 +87,13 @@ Older configs may have `notify.ntfy_url`; it still works, as a private topic tha
 
 | Level | What | Push |
 |---|---|---|
-| high | the config check failing (alert key `verify failed`), queue cleaning's safety stop, config unreadable, a config edit every job refuses, an Apply from the page that failed, the scheduler hitting an error, state folder not writable, the upgrade search stopped on an error, Apps check problems, a job failing twice in a row, disk forecast under `disk_days` (14), torrents mover-pause or space-pause stopped and couldn't start again | at once; reminders after 24 h and 72 h, then the digest only; one "fixed" push when the check passes again |
+| high | the config check failing (alert key `verify failed`), queue cleaning's safety stop, config unreadable, a config edit every job refuses, an Apply from the page that failed, the scheduler hitting an error, state folder not writable, the upgrade search stopped on an error, Apps check problems, a job failing twice in a row, disk forecast under `disk_days` (14; [which pace](trends.md#disk-forecast)), torrents mover-pause or space-pause stopped and couldn't start again | at once; reminders after 24 h and 72 h, then the digest only; one "fixed" push when the check passes again |
 | low | new release groups, titles replaced with worse or going back and forth (`upgrade loops`), grab loops, changes to TRaSH's or Dictionarry's group lists, a job's first failure, a safety check holding the upgrade search 12 h+, a restore or rename started from the page that failed, new rows on To fix from a scan | at most once a day per kind; held for the digest in quiet hours |
 | digest | edits made in the arr since the last apply (**Check for edits**, `drift`), and Leaving Soon's lines (titles entering the collection, near their deadline, or shrinking it) | in the daily digest at `digest_at` |
+
+Apps check problems stay open while the check still finds a serious finding, an app health error or a library it
+can't read, and are "fixed" only when none is left; something new is pushed even while an older one is open. A library
+that doesn't answer is looked at again 4 minutes later, and only then alerted on, so a restart sends nothing.
 
 Each service's priority for high and low is in its bullet under [Targets](#targets).
 

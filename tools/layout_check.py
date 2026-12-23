@@ -48,7 +48,10 @@ The rules (each finding names the page, the width, a CSS selector path to the el
              its overflow (any overflow but visible or clip): it would stick to that box, not the window, so it never
              stays in view (1.0.9's bars stuck nowhere: their card scrolled sideways). On a phone (760 px or less)
              a bar whose section has nothing ticked sits at the end of its list on purpose, so it is checked only
-             in the pass with every row ticked.
+             in the pass with every row ticked. In that pass a bar over its limit also has its "Keep the first N
+             ticked" button: a button past the bar's own bottom edge is reported too (1.1.3: on a phone the bottom
+             menu covered it). A part of the bar more than 2 px off the middle of a button in its row is reported
+             too (1.1.3: "Per press, at most…" and "Select all…" sat higher than the buttons).
   cut        A button, field, summary or a.btn that a box which hides its overflow (hidden or clip, so no scrolling
              reaches it) cuts by more than CUT_MIN_PX px either way: a control a reader can't see whole or can't
              reach. (The overlap rule leaves out what such a box hides; this one reports the control itself.)
@@ -72,6 +75,18 @@ The rules (each finding names the page, the width, a CSS selector path to the el
   tall       At TALL_MIN_VW px and wider (1280 and 1400), one text block in a table cell that wraps onto more than
              TALL_MAX_LINES lines (its line boxes, less the ones a <br> starts): a column squeezed so its text runs
              on and on. A block a `wall` entry allows (fixed help prose) is allowed here too.
+  confirm    A confirm page's footer (.dlg-f) that hides its own way out. A confirm answers a POST, so the crawl never
+             opens one: Status is given confirm cards of render_confirm's own markup (CONFIRM_SHAPES:
+             short and long, two and three buttons, with and without a tick box). A footer stuck to the window must
+             show every button whole, clear of the phone's bottom bar, and take at most CONFIRM_MAX_SHARE of the
+             window; scrolled to the end, every button is whole and clear (1.1.2 hid Cancel under the bar).
+  level      A table row whose button isn't level with the row's name: the middle of the first button in a cell that
+             starts with one, against the middle of the first line of text in the row's first cell that has text, more
+             than LEVEL_TOL px apart (1.1.3: Restore… sat 6 px under its library's name). Only real table rows, and
+             only cells whose text starts at the top, or holds one line: a middle-aligned button beside three lines of
+             text is level with the row, not with a line. Looked at 768 px too, with button. More than LEVEL_MAX px is a button on a line of its own.
+  button     A button (button or a.btn) whose words run past its own top or bottom edge by more than BUTTON_TOL px: a
+             label wrapped in a button with one line's height (1.1.3: Interactive Search in a narrow column).
   http       A page that answers 500 or more, or fails to load. (4xx answers are listed in the log, not failed:
              the demo links a few titles that are deliberately not found.)
   console    The page script's errors: console.error or console.assert, an uncaught exception or rejected promise,
@@ -144,6 +159,10 @@ WALL_MAX_LINES = 3           # rendered lines it may wrap to (counted at desktop
 WALL_PHONE_W = 768           # below this viewport width only the characters count: every sentence wraps on a phone
 MIDWORD_MIN_TOKEN = 16       # characters with no space that make a token name-like (a release or file name)
 TALL_MAX_LINES = 3           # lines one text block in a table cell may wrap to at desktop widths
+LEVEL_TOL = 3                # px between the middle of a row's button and the middle of its name's first line
+LEVEL_MAX = 14               # px: past this the button is on a line of its own, not beside the name
+BUTTON_TOL = 1               # px a button's words may pass its top or bottom edge (rounding)
+CONFIRM_MAX_SHARE = 0.25     # of the window's height a confirm's stuck footer may cover
 TALL_MIN_VW = 1000           # the tall rule runs at this viewport width and up (1280 and 1400/1440, not a phone)
 SCROLL_MIN_PX = 8            # px a table may pass the box that scrolls it sideways at desktop widths (rounding, a border)
 
@@ -563,6 +582,8 @@ MEASURE_JS_SRC = r"""
     for (const d of document.querySelectorAll('details:not([open])')) d.open = true;
     // the second look: every row ticked (the bulk bars' ticked state) and the light theme
     for (const b of document.querySelectorAll('input.bsel')) b.checked = true;
+    // the page's script counts again: a bar over its limit shows "Keep the first N ticked" (1.1.3, FIX-1)
+    document.dispatchEvent(new Event('oa-ticks'));
     D.dataset.theme = 'light';
   }
   // let the page settle: two frames, then every finite animation or transition (folds animate as they open)
@@ -615,7 +636,7 @@ MEASURE_JS_SRC = r"""
                           'inline-flex', 'inline-grid']);
   const out = {vw: VW, sw: D.scrollWidth, title: document.title, squeezed: [], cells: [], overflow: [],
                clipped: [], spill: [], inter: [], links: [], sticky: [], bars: [], cut: [], walls: [],
-               midword: [], pills: [], tall: [], scroll: []};
+               midword: [], pills: [], tall: [], scroll: [], level: [], buttons: []};
   const all = document.body ? document.body.querySelectorAll('*') : [];
   const offenders = new Set();
   for (const el of all) {
@@ -716,6 +737,30 @@ MEASURE_JS_SRC = r"""
     if (pos !== 'sticky' || holder)
       out.bars.push({sel: sel(f), pos, holder: holder ? sel(holder) : null,
                      ov: holder ? cs(holder).overflowX + '/' + cs(holder).overflowY : ''});
+    // one row, one center line: a part of the bar (through a display:contents wrapper too) off the buttons' middle
+    const parts = [], take = e => { for (const c of e.children) {
+      if (cs(c).display === 'contents') take(c);
+      else if (shown(c) && cs(c).position !== 'absolute' && words(c)) parts.push([c, c.getBoundingClientRect()]);
+    } };
+    take(f);
+    const btn = parts.filter(([e]) => e.tagName === 'BUTTON');
+    for (const [e, r] of parts) {
+      const mate = btn.find(([b, q]) => b !== e && Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top) > 4);
+      const off = mate ? Math.round(((r.top + r.bottom) - (mate[1].top + mate[1].bottom)) / 2) : 0;
+      if (Math.abs(off) > 2) {
+        out.bars.push({sel: sel(f), pos, holder: null, off, text: words(e).slice(0, 60)});
+        break;
+      }
+    }
+    // a stuck bar held to a height its own buttons run past: what sticks out is under the phone's bottom menu
+    const end = f.getBoundingClientRect().bottom;
+    for (const b of cs(f).overflowY === 'visible' ? f.querySelectorAll('button,a.btn,select') : []) {
+      const over = b.getBoundingClientRect().bottom - end;
+      if (shown(b) && over > 1) {
+        out.bars.push({sel: sel(f), pos, holder: null, past: Math.round(over), text: b.textContent.trim().slice(0, 60)});
+        break;
+      }
+    }
   }
   // controls a box that hides its overflow (no scrolling reaches the rest) cuts: the box a reader sees of each
   for (const el of document.querySelectorAll('button,select,textarea,summary,a.btn,input:not([type=hidden])')) {
@@ -827,6 +872,49 @@ MEASURE_JS_SRC = r"""
         out.tall.push({sel: sel(worst.el), cell: sel(td), lines: worst.lines, w: worst.w,
                        cw: Math.round(r.width), text: words(worst.el).slice(0, 80)});
     }
+  }
+  // level: a row's button beside the row's name; button: a label taller than its button
+  const firstWord = el => {                     // the first drawn text in el: its parent element and its first line
+    const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+      if (!n.textContent.trim() || !n.parentElement || !shown(n.parentElement) ||
+          n.parentElement.closest('[aria-hidden=true]')) continue;      // a poster's initials are no name
+      rng.selectNodeContents(n);
+      const q = [...rng.getClientRects()].find(q => q.width > 0.5 && q.height > 0.5);
+      if (q) return {el: n.parentElement, mid: (q.top + q.bottom) / 2};
+    }
+    return null;
+  };
+  for (const tr of document.querySelectorAll('tr')) {
+    if (cs(tr).display !== 'table-row' || !shown(tr)) continue;
+    const fixed = td => {
+      if (cs(td).verticalAlign === 'top') return true;
+      rng.selectNodeContents(td); return lineCount(rng.getClientRects()) <= 1; };
+    let name = null;
+    for (const td of tr.children) {
+      if (td.tagName !== 'TD' || td.rowSpan > 1 || !fixed(td)) continue;
+      const w = firstWord(td);
+      if (!w) continue;
+      const b = w.el.closest('button,a.btn');
+      if (!b) { name = name || w; continue; }
+      if (!name) continue;
+      const q = b.getBoundingClientRect();
+      out.level.push({sel: sel(b), off: Math.round(((q.top + q.bottom) / 2 - name.mid) * 10) / 10,
+                      text: words(b).slice(0, 40), name: words(name.el).slice(0, 40)});
+    }
+  }
+  for (const b of document.querySelectorAll('button,a.btn')) {
+    if (!shown(b) || !words(b)) continue;
+    const q = b.getBoundingClientRect();
+    let past = 0;
+    const tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+      if (!n.textContent.trim() || !shown(n.parentElement)) continue;
+      rng.selectNodeContents(n);
+      for (const t of rng.getClientRects()) if (t.width > 0.5) past = Math.max(past, q.top - t.top, t.bottom - q.bottom);
+    }
+    if (past > 0) out.buttons.push({sel: sel(b), past: Math.round(past * 10) / 10, h: Math.round(q.height),
+                                    text: words(b).slice(0, 60)});
   }
   // table rows where some cell wraps a lot: every cell's width, lines and characters
   for (const tr of document.querySelectorAll('tr')) {
@@ -1040,6 +1128,14 @@ def rule_sticky(m):
 def rule_bar(m):
     out = []
     for b in m.get("bars", []):
+        if b.get("past"):
+            out.append(dict(rule="bar", sel=b["sel"], detail=f"its button {b.get('text')!r} runs {b['past']} px past the "
+                            "bar's bottom edge, where the phone's bottom menu covers it"))
+            continue
+        if b.get("off"):
+            out.append(dict(rule="bar", sel=b["sel"], detail=f"{b.get('text')!r} sits {abs(b['off'])} px "
+                            f"{'above' if b['off'] < 0 else 'below'} the middle of the buttons in its row"))
+            continue
         if b.get("pos") != "sticky":
             why = f"it is position: {b.get('pos')}, not sticky"
         else:
@@ -1194,6 +1290,36 @@ def rule_started(st, script_on=True):
     return []
 
 
+# 1.1.3 (U5-01): a row the page takes off the list must leave the screen. For every list row of <main>: hide it as an
+# in-place Hide does (hidden), then as the instant filter does (qk-off), and put it back. Nothing is sent. The answer:
+# [{sel, text, how}] for each kind of row still on show, one row per table shape
+HIDDEN_JS = r"""
+(() => {
+  const out = [], seen = new Set();
+  for (const el of document.querySelectorAll('main tr, main li')) {
+    const table = el.closest('table, ul, ol');
+    const kind = el.tagName.toLowerCase() + ' of ' + (table ? table.tagName.toLowerCase() : '') +
+                 (table && table.classList.length ? '.' + [...table.classList].join('.') : '');
+    if (seen.has(kind) || !el.getClientRects().length) continue;
+    const was = el.hidden, off = el.classList.contains('qk-off');
+    const say = how => { if (el.getClientRects().length && !seen.has(kind)) {
+      seen.add(kind); out.push({sel: kind, how, text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80)});
+    } };
+    el.hidden = true; say('hidden'); el.hidden = was;
+    if (el.tagName === 'TR') { el.classList.add('qk-off'); say('qk-off'); el.classList.toggle('qk-off', off); }
+  }
+  return out;
+})()"""
+HIDDEN_WIDTHS = (768,)          # looked at beside each phone width of the run (rule_hidden_rows)
+
+
+def rule_hidden_rows(rows, width):
+    """a row the page hid (Hide in place, the instant filter) that is still on show"""
+    return [{"rule": "hidden", "sel": r["sel"], "text": r["text"],
+             "detail": f"a row with {r['how']} is still on show at {width} px: Hide and the filter would seem to do "
+                       "nothing"} for r in rows or []]
+
+
 def rule_midword(m):
     """a name-like token broken mid-word in a table cell (one finding per cell)"""
     out, seen = [], set()
@@ -1242,8 +1368,24 @@ def rule_scroll(m):
     return _outermost(out)
 
 
+def rule_level(m):
+    out = []
+    for c in m.get("level", []):
+        if LEVEL_TOL < abs(c["off"]) <= LEVEL_MAX:
+            out.append(dict(rule="level", sel=c["sel"],
+                            detail=f"{c['text']!r} sits {abs(c['off'])}px {'above' if c['off'] < 0 else 'below'} its "
+                                   f"row's name {c['name']!r}"))
+    return out
+
+
+def rule_button(m):
+    return [dict(rule="button", sel=b["sel"],
+                 detail=f"its words run {b['past']}px past the edge of a {b['h']}px high button: {b['text']!r}")
+            for b in m.get("buttons", []) if b["past"] > BUTTON_TOL]
+
+
 RULES = (rule_squeezed, rule_overflow, rule_overlap, rule_clipped, rule_spill, rule_sticky, rule_bar, rule_cut,
-         rule_wall, rule_midword, rule_pill, rule_tall, rule_scroll)
+         rule_wall, rule_midword, rule_pill, rule_tall, rule_scroll, rule_level, rule_button)
 
 
 def check(m, overlap=True):
@@ -1355,6 +1497,101 @@ def measure(chrome, url, width, log, script_on=True):
     return found, links, status
 
 
+def hidden_rows(chrome, width):
+    """rule_hidden_rows on the page that is open, at a phone width and at HIDDEN_WIDTHS beside it (the widths the card
+    rules change a row's display at), and there rule_level and rule_button too (the narrow columns between a phone and
+    a desktop are where a button's words wrap); the viewport goes back to width"""
+    if width >= 768:
+        return []
+    found = []
+    try:
+        for w in (width, *HIDDEN_WIDTHS):
+            if w != width:
+                chrome.viewport(w)
+            found += [dict(f, width=w) for f in rule_hidden_rows(chrome.evaluate(HIDDEN_JS), w)]
+            if w != width:
+                m = json.loads(chrome.evaluate(MEASURE_JS + "(false)"))
+                found += [dict(f, width=w) for f in rule_level(m) + rule_button(m)]
+    finally:
+        chrome.viewport(width)
+    return found
+
+
+def confirm_html(lines, third, tick):
+    """a confirm card as render_confirm writes it (tests/test_fix113b_phone.py compares the two)"""
+    text = "<p class=dlg-does><b>What happens:</b> one made-up line of what this button does, long enough to wrap.</p>"
+    return ("<section class='dlg dlg-bad' aria-labelledby=dlg-h><h2 class=dlg-h id=dlg-h>Replace this file?</h2>"
+            f"<div class=dlg-b>{text * lines}</div><div class=dlg-f><a class=btn href='/'>Cancel, back to Status</a>"
+            + ("<a class='btn dlg-alt' href='/'>Interactive Search instead</a>" if third else "")
+            + "<form class=inline method=post action='/'>"
+            + ("<label class=tick><input type=checkbox name=understood value=1 required> I understand that this can't be "
+               "undone</label> " if tick else "")
+            + "<button class=danger>Replace file</button></form></div></section>")
+
+
+# (name, body lines, a third button, a tick box)
+CONFIRM_SHAPES = (("short", 2, False, False), ("short, three buttons and a tick box", 2, True, True),
+                  ("long", 40, False, False), ("long, three buttons and a tick box", 40, True, True))
+CONFIRM_JS = r"""
+(() => {
+  const foot = document.querySelector('.dlg > .dlg-f'), out = {vh: innerHeight, foot: 0, stuck: false, looks: []};
+  const look = when => {
+    for (const el of foot.querySelectorAll('a.btn, button, input[type=checkbox]')) {
+      const r = el.getBoundingClientRect(), x = [r.left + 3, r.right - 3], y = [r.top + 3, r.bottom - 3];
+      const clear = y.every(b => x.every(a => { const e = document.elementFromPoint(a, b);
+                                                 return e && (el.contains(e) || foot.contains(e)); }));
+      out.looks.push({when, text: (el.textContent || 'the tick box').trim(), clear});
+    }
+  };
+  scrollTo({top: 0, behavior: 'instant'});
+  const r = foot.getBoundingClientRect(), end = foot.parentElement.getBoundingClientRect().bottom;
+  out.stuck = getComputedStyle(foot).position === 'sticky' && r.bottom < end - 3;
+  out.foot = Math.round(r.height);
+  if (out.stuck) look('top');
+  scrollTo({top: document.documentElement.scrollHeight, behavior: 'instant'});
+  look('end');
+  return out;
+})"""
+
+
+def rule_confirm(m, name):
+    """a confirm card's buttons, as CONFIRM_JS measured them"""
+    if not m:
+        return []
+    out = [dict(rule="confirm", sel="div.dlg-f", detail=f"{name} confirm: {x['text']!r} is covered or off screen with "
+                f"the page at its {x['when']}") for x in m["looks"] if not x["clear"]]
+    if m["stuck"] and m["foot"] > m["vh"] * CONFIRM_MAX_SHARE:
+        out.append(dict(rule="confirm", sel="div.dlg-f", detail=f"{name} confirm: its stuck footer covers {m['foot']} of "
+                                                                f"the window's {m['vh']} px"))
+    return out
+
+
+def put_card(chrome, card):
+    """the page's content replaced by a confirm card, through DevTools: the page's CSP and Trusted Types stay on"""
+    root = chrome.call("DOM.getDocument", session=True)["root"]["nodeId"]
+    at = chrome.call("DOM.querySelector", {"nodeId": root, "selector": ".content"}, session=True)["nodeId"]
+    chrome.call("DOM.setOuterHTML", {"nodeId": at, "outerHTML": f"<div class=content>{card}</div>"}, session=True)
+
+
+def confirm_states(chrome, url, widths, script_off=True):
+    """rule_confirm on each of CONFIRM_SHAPES, put in the page at url: at every width, then with script off"""
+    found = []
+    for width, on in [(w, True) for w in widths] + ([(script_off_width(widths), False)] if script_off else []):
+        chrome.viewport(width)
+        chrome.script(on)
+        try:
+            for name, *shape_ in CONFIRM_SHAPES:
+                chrome.load(url)
+                if on:
+                    chrome.settle()
+                put_card(chrome, confirm_html(*shape_))
+                found += [dict(f, width=width, script="on" if on else "off")
+                          for f in rule_confirm(chrome.evaluate(CONFIRM_JS + "()"), name)]
+        finally:
+            chrome.script(True)
+    return found
+
+
 def script_off_width(widths):
     """the one width of the script-off pass: SCRIPT_OFF_WIDTH when it is among widths, else the first"""
     return SCRIPT_OFF_WIDTH if SCRIPT_OFF_WIDTH in widths else widths[0]
@@ -1372,6 +1609,7 @@ def run_demo(chrome, demo, variant, widths, only, max_pages, log, script_off=Tru
                 log(f"[{variant} {width}] {key}")
                 for f in measure(chrome, demo.origin + key, width, log)[0]:
                     findings.append(dict(f, demo=variant, page=key, width=width, script="on"))
+                findings += [dict(f, demo=variant, page=key, script="on") for f in hidden_rows(chrome, width)]
             continue
         queue, seen, per_shape = collections.deque(["/"]), {"/"}, collections.Counter({shape("/"): 1})
         while queue:
@@ -1381,6 +1619,7 @@ def run_demo(chrome, demo, variant, widths, only, max_pages, log, script_off=Tru
             found, links, _ = measure(chrome, demo.origin + key, width, log)
             for f in found:
                 findings.append(dict(f, demo=variant, page=key, width=width, script="on"))
+            findings += [dict(f, demo=variant, page=key, script="on") for f in hidden_rows(chrome, width)]
             for link in links:
                 k, why = page_key(link, demo.origin)
                 if k is None:
@@ -1469,6 +1708,10 @@ def main(argv=None):
                 pick = only or (None if a.crawl else DEMO_PAGES.get(variant))
                 fs, skipped, pages = run_demo(chrome, demo, variant, widths, pick, a.max_pages, log,
                                               script_off=not a.no_script_off)
+                if variant == variants[0]:           # one stylesheet for every demo: once is enough
+                    log(f"[{variant}] confirm cards")
+                    fs += [dict(f, demo=variant, page="/") for f in confirm_states(
+                        chrome, demo.origin + "/", widths, not a.no_script_off)]
             finally:
                 demo.close()
             findings += fs

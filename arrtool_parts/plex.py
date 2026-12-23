@@ -188,6 +188,84 @@ def plex_library(pc, pmap):
     return secs, files, items
 
 
+def disk_looker(model):
+    """-> look(path, roots): is this file (a path in the arrs' terms) on the disk? True or False from a listing of its
+    folder, None when that can't be told (1.1.3, J-02): no storage.path_map, a path outside it, a Usenet folder, or a
+    library root (roots: the arrs') that can't be read or is empty (a share that isn't mounted). Lists folders only"""
+    sc = _storage_conf(model) if model is not None else None
+    pm, last, tops = (sc or {}).get("path_map") or {}, {}, {}
+    forbid = usenet_client_dirs(model.c) if pm else []
+
+    def look(path, roots):
+        lp = _map_path(path, pm) if pm else None
+        root = next((r for r in sorted(roots, key=len, reverse=True) if _under(path, [r])), None)
+        top = _map_path(root.rstrip("/"), pm) if root and lp else None
+        if not top or usenet_forbidden(lp, forbid):
+            return None
+        if top not in tops:
+            try:
+                tops[top] = bool(os.listdir(top))
+            except OSError:
+                tops[top] = False
+        if not tops[top]:
+            return None
+        d, base = os.path.split(os.path.normpath(lp))
+        if d not in last:
+            last.clear()                       # the paths come folder by folder: one listing is kept
+            try:
+                last[d] = frozenset(os.listdir(d))
+            except (FileNotFoundError, NotADirectoryError):
+                last[d] = frozenset()          # the folder went with the file
+            except OSError:
+                last[d] = None
+        return None if last[d] is None else base in last[d]
+    return look
+
+
+def _episodes_named(path):
+    """{(season, episode)} a file name holds (S02E03, S02E03E04)"""
+    return {(int(m.group(1)), int(x)) for m in _EP_IN_NAME_RX.finditer(os.path.basename(str(path or "")))
+            for x in re.findall(r"\d+", m.group(2))}
+
+
+def unmanaged_rows(found, titles):
+    """the files a media server plays that are on the disk and that no Radarr/Sonarr has, one row per title: found:
+    [(path, media server item)]; titles: {the title's folder: {"instance", "id", "title", "files": [its paths]}}.
+    "why": "no-title" (no Radarr/Sonarr title has that folder), "second" (the title's file for that episode, or movie,
+    is another one) or "not-matched" (the title is there, this file isn't matched to it)"""
+    rows = collections.OrderedDict()
+    for path, it in found:
+        d = os.path.dirname(path)
+        while d and d not in titles and d != os.path.dirname(d):
+            d = os.path.dirname(d)
+        t = titles.get(d)
+        # 1.1.3 (MEDIA-3): "second" by the Storage check's own rule, so the two never disagree about one file
+        why = "no-title" if t is None else "second" if second_copy_of(
+            path, t["files"], it["kind"] == "movie", t.get("title") or it.get("title"), t.get("year"), t.get("ids"), d,
+            t.get("cuts")) else "not-matched"
+        r = rows.setdefault((it["section"], it["title"], why), {
+            "section": it["section"], "section_key": it["section_key"], "title": it["title"], "why": why,
+            "year": it["year"] if it["kind"] == "movie" else it.get("show_year"),
+            "instance": t["instance"] if t else None, "id": t["id"] if t else None, "count": 0, "files": []})
+        r["count"] += 1
+        if len(r["files"]) < 50:
+            r["files"].append(path)
+    return list(rows.values())
+
+
+def version_titles(files, own):
+    """1.1.3 (MEDIA-1): the Radarr titles the files of one media server item belong to (own: {path: title}), one per
+    movie (its TMDB id: the same movie in two libraries is one title) -> ([titles], how many files no title has)"""
+    out, loose = collections.OrderedDict(), 0
+    for f in files:
+        t = own.get(f)
+        if t is None:
+            loose += 1
+        else:
+            out.setdefault(t["tmdb"] or (t["instance"], t["id"]), t)
+    return [{k: t[k] for k in ("instance", "id", "title", "year")} for t in out.values()], loose
+
+
 def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
     """read-only cross-check of the arrs' files against Plex -> (report, watched snapshot)"""
     now_ts = now_ts or time.time()
@@ -195,9 +273,14 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
     min_age = float(conf.get("min_age_hours", 24)) * 3600
     secs, pfiles, items = plex_library(pc, pmap)
     plex_roots = [r for s_ in secs for r in s_["roots"]]
-    rep = {"at": now().isoformat(timespec="seconds"), "sections": secs, "instances": {}, "missing": [], "stale": [],
+    rep = {"at": now().isoformat(timespec="seconds"), "sections": secs, "instances": {}, "missing": [], "stale": [], "unmanaged": [],
            "duplicates": [], "unmatched": [], "watched_lost": [], "durations": {}}
-    arr_files, arr_roots = set(), []
+    try:                                     # the server's own id: the page's Open in Plex needs it (no secret)
+        rep["machine"] = str(pc.get("/identity").get("machineIdentifier") or "")[:80] \
+            if isinstance(pc, PlexClient) else ""
+    except RuntimeError:
+        rep["machine"] = ""
+    arr_files, arr_roots, titles, own = set(), [], {}, {}
     for n, (cli, app, ver) in clients.items():
         if app not in ("radarr", "sonarr"):
             continue
@@ -206,11 +289,23 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
         covered = [r for r in roots if _under(r, plex_roots) or any(_under(p, [r]) for p in plex_roots)]
         lib = cli.get("/movie" if app == "radarr" else "/series") or []
         count = miss = 0
+        for item in lib:
+            if isinstance(item, dict) and item.get("path"):
+                titles.setdefault(str(item["path"]).rstrip("/"), {"instance": n, "id": item.get("id"), "files": [],
+                                                                  "title": item.get("title"), "year": item.get("year"),
+                                                                  "ids": _copy_ids(item), "cuts": {}})
         for item, f in iter_files(cli, app, lib):
             path = f.get("path") or ""
             if not path:
                 continue
             arr_files.add(path)
+            own[path] = {"instance": n, "id": item.get("id"), "title": item.get("title"), "year": item.get("year"),
+                         "tmdb": item.get("tmdbId")}
+            t_ = titles.get(str(item.get("path") or "").rstrip("/"))
+            if t_ is not None:
+                t_["files"].append(path)
+                if f.get("edition"):
+                    t_["cuts"][path] = f["edition"]
             count += 1
             if not covered or not _under(path, plex_roots):
                 continue
@@ -225,26 +320,35 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
                 miss += 1
                 if len(rep["missing"]) < 500:
                     rep["missing"].append({"instance": n, "title": item.get("title"), "year": item.get("year"),
-                                           "path": path, "id": item.get("id")})
+                                           "path": path, "id": item.get("id"), "size": f.get("size")})
         # roots: the library's root folders, so the media server cards can say which library feeds each server library
         rep["instances"][n] = {"app": app, "files": count, "missing": miss, "in_plex_roots": bool(covered),
                                "roots": [str(r) for r in roots][:20]}
     # live re-check system-11: every list keeps its first 500 rows, but its count is all of them ("stale 500" was the
     # cap, read as the number found)
     total = collections.Counter()
-    for path, it in pfiles.items():
-        if _under(path, arr_roots) and path not in arr_files:
-            total["stale"] += 1
-        if _under(path, arr_roots) and path not in arr_files and len(rep["stale"]) < 500:
-            rep["stale"].append({"section": it["section"], "title": it["title"], "episode": it["episode"],
+    look, there = disk_looker(model), []
+    for path, it in sorted(pfiles.items()):
+        if not _under(path, arr_roots) or path in arr_files:
+            continue
+        # 1.1.3 (J-02): a file that is on the disk isn't an old name: it plays, and no Radarr/Sonarr manages it
+        on_disk = look(path, arr_roots)
+        if on_disk:
+            there.append((path, it))
+            continue
+        total["stale"] += 1
+        if len(rep["stale"]) < 500:
+            rep["stale"].append({"on_disk": on_disk, "section": it["section"], "title": it["title"], "episode": it["episode"],
                                  "year": it["year"] if it["kind"] == "movie" else it.get("show_year"),
                                  "path": path, "rk": it["rk"], "section_key": it["section_key"]})
+    rep["unmanaged"] = unmanaged_rows(there, titles)[:500]
     for it in items:
         total["duplicates"] += it["kind"] == "movie" and it["versions"] > 1
         total["unmatched"] += it["kind"] == "movie" and (it["guid"].startswith("local://") or "agents.none" in it["guid"]
                                                          or not it["external"])
         if it["kind"] == "movie" and it["versions"] > 1 and len(rep["duplicates"]) < 500:
-            rep["duplicates"].append({"section": it["section"], "title": it["title"], "year": it["year"],
+            has, loose = version_titles(it["files"], own)
+            rep["duplicates"].append({"titles": has[:4], "loose": loose, "section": it["section"], "title": it["title"], "year": it["year"],
                                       "versions": it["versions"], "files": it["files"][:4], "rk": it["rk"],
                                       "section_key": it["section_key"]})
         if it["kind"] == "movie" and (it["guid"].startswith("local://") or "agents.none" in it["guid"]
@@ -252,18 +356,34 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
             rep["unmatched"].append({"section": it["section"], "title": it["title"], "year": it["year"],
                                      "files": it["files"][:2], "rk": it["rk"], "section_key": it["section_key"]})
     watched = sorted({i for it in items if it["viewed"] for i in it.get("ids") or [it["id"]]})
-    now_ids = {i: it for it in items for i in it.get("ids") or [it["id"]]}
+    # 1.1.3 (MEDIA-4): one id can be several items (a 1080p and a 4K library): it is lost only when none of the items
+    # that share it is watched, and one item is one row however many ids it has
+    seen_ids, now_ids, lost = set(watched), {}, set()
+    for it in items:
+        for i in it.get("ids") or [it["id"]]:
+            now_ids.setdefault(i, it)
     for i in prev_watched or []:
         it = now_ids.get(i)
-        total["watched_lost"] += it is not None and not it["viewed"]
-        if it is not None and not it["viewed"] and len(rep["watched_lost"]) < 500:
+        if it is None or it["rk"] in lost or seen_ids & set(it.get("ids") or [it["id"]]):
+            continue
+        lost.add(it["rk"])
+        total["watched_lost"] += 1
+        if len(rep["watched_lost"]) < 500:
             rep["watched_lost"].append({"section": it["section"], "title": it["title"], "episode": it["episode"],
                                         "year": it["year"] if it["kind"] == "movie" else it.get("show_year"),
                                         "rk": it["rk"], "section_key": it["section_key"]})
     rep["counts"] = {k: max(len(rep[k]), total[k]) for k in ("missing", "stale", "duplicates", "unmatched",
                                                              "watched_lost")}
+    rep["counts"]["unmanaged"] = len(there)
     rep["counts"]["missing"] = sum(v["missing"] for v in rep["instances"].values())
     return rep, watched
+
+
+def unmanaged_words(r):
+    """an unmanaged row in the check's log"""
+    return plural_n(r["count"], "file") + ": " + {
+        "no-title": "no Radarr/Sonarr title has this folder", "second": "maybe a second copy of one you have",
+        "not-matched": "not matched to its title"}[r["why"]]
 
 
 # a media server check's headline when no server library covers any library's folders (service.py reads it)
@@ -293,14 +413,15 @@ def cmd_plex_check(model, args):
         print(f"  {n:30} {v['files']} file(s), {v['missing']} not in Plex"
               + ("" if v["in_plex_roots"] else " (no Plex library covers its root folders: check plex.path_map)"))
     for k, what in (("missing", "in an app, not in Plex"), ("stale", "in Plex, no longer in any app (old path?)"),
+                    ("unmanaged", "plays in Plex, on the disk, but no app manages it"),
                     ("duplicates", "Plex movie with several versions"), ("unmatched", "unmatched in Plex"),
                     ("watched_lost", "watched before, unwatched now")):
-        rows = rep[k]
+        rows = rep.get(k)
         if rows:
             print(f"\n{what}: {rep['counts'][k]}")
             for r in rows[:15]:
                 print(f"  {r.get('title')}{' ' + r['episode'] if r.get('episode') else ''}"
-                      f"{' (' + str(r['year']) + ')' if r.get('year') else ''}  {r.get('path') or ''}")
+                      f"{' (' + str(r['year']) + ')' if r.get('year') else ''}  {r.get('path') or (unmanaged_words(r) if k == 'unmanaged' else '')}")
     found = {k: v for k, v in rep["counts"].items() if v}
     # no Plex library covers any library's folders: "clean" would be a guess, so the headline says it compared nothing
     none = bool(rep["instances"]) and not any(v["in_plex_roots"] for v in rep["instances"].values())

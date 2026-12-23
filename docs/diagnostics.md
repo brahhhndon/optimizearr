@@ -56,8 +56,10 @@ A `room    WARNING:` block (doctor) or the same `warn` lines (verify) appear whe
 more points than the ladder leaves room for (about 20 on Radarr, 40 on Sonarr), and some of them are formats only in
 the arr (a TRaSH or Recyclarr set still scored in a profile this tool scores). It names the library, the room, the
 total and each format, one a line. Neither `doctor` nor `verify` fails for it, and their exit codes don't change.
-Past the room, a release could rank above one from a better rank. To fix it, lower those formats' scores in the
-arr's profile, or choose **Stop scoring it** on Changes (`zero_formats`). **Profiles** shows the same room per
+Past the room, a release could rank above one from a better rank. For each format with no choice yet it gives the
+advice Changes gives (keep it, or **Stop scoring it**, `zero_formats`) and how many files would fall under the score
+where upgrades stop if you stop scoring it. From 1.1.3 a format you chose to keep is a plain note, not a warning, and one
+whose title pattern names only a few of the library's titles isn't in the total. **Profiles** shows the same room per
 library. Your config's own `custom_formats` past the room already fail `plan` and `verify`.
 
 ### The config review (`doctor --config-review`)
@@ -67,7 +69,8 @@ library. Your config's own `custom_formats` past the room already fail `plan` an
 where to change it. It only reads and never changes `doctor`'s verdict or exit code. `doctor` and the **Config check**
 (`verify`, which says nothing about it) write `state/config-review.json`; the page shows the same list on **To fix →
 Suggestions → Your config against this version**, worked out again from the config as it is now. A finding names a
-key or a Settings field, never a value (an address is only "set" or "not set").
+key or a Settings field, never a value (an address is only "set" or "not set"). The page shows `variant-no-copy`,
+`example-blocks`, `protect-variants` and the `sweep.repair_quality` option without counting them: leaving them costs nothing.
 
 | Finding (id) | Says | Kind |
 |---|---|---|
@@ -82,7 +85,7 @@ key or a Settings field, never a value (an address is only "set" or "not set").
 | `search-pace` | A lane with no daily cap (`null`) while `sweep.max_searches_per_hour` and `max_searches_per_day` are 0: how many searches a day the pace allows, and that public indexers may rate-limit. Not a must | worth a look |
 | `profile-uncovered` | A profile no `score_profiles` entry covers, with no format score, holding 10 or more titles and 5% or more of the library | worth a look |
 | `protect-variants` | A Read only library lists `features.variants`: nothing is built there | worth a look |
-| `new:` | An option that is off unless set, offered while your config doesn't set it either way: Keep and Efficient copies on a Managed library, Require x264 in the name, the upgrade search's fix lanes, `sweep.skip_file_only`, `sweep.repair_quality` | new option |
+| `new:` | An option that is off unless set, offered while your config doesn't set it either way: Keep and Efficient copies on a Managed library, Require x264 in the name, the upgrade search's fix lanes (hdr only with a Managed 4K library), `sweep.skip_file_only`, `sweep.repair_quality` | new option |
 
 Each check is one small function in `CONFIG_REVIEW_CHECKS` (`arrtool_parts/config_review.py`).
 
@@ -120,7 +123,7 @@ The service looks at the file every minute: as soon as it loads, the service res
 
   - at the end, a `FORMAT DELETES` block with every format the plan deletes. A `!!` line still has a non-zero score in some profile (any instance read, Read only ones too); `apply` refuses such a plan unless you add `--confirm-deletes`.
   - then a `FILES DEMOTED` block (1.1.1): every file the last `audit` saw is scored under the live formats and scores and under the planned ones. A file whose score drops so it becomes an upgrade target (it was at or over its profile's until score and falls under it, or it falls under a rank's score it was at or over, or to within the upgrade step under a rank it was further from, so a bare release of that rank now replaces it) is counted by library and cause (a format matches it differently, its group moved rank, a score override, the title moves profile, a rank's score changed), with a few examples. Files on a profile with Upgrades Allowed off are only counted. With no audit yet, or a library missing from it, the block says `NOT CHECKED`. Either way `apply` refuses the plan unless you add `--confirm-demotions`.
-  - formats the tool didn't build stay unless `decisions.delete_unmanaged_formats` is on: the plan lists them in a "not deleted" note. With it on, it deletes formats scored 0 everywhere and old copies of formats it replaces (`1080p`, `NF`, `IMAX`, ...), these only when their conditions look like the old format. An instance's `keep_formats` list (format names) is never deleted nor adopted into the ladder; its `delete_cfs` list always is. Its `zero_formats` list (formats the tool didn't build) is set to 0 in every profile it scores, as a planned change.
+  - formats the tool didn't build stay unless `decisions.delete_unmanaged_formats` is on: the plan lists them in a "not deleted" note. With it on, it deletes formats scored 0 everywhere and old copies of formats it replaces (`1080p`, `NF`, `IMAX`, ...), these only when their conditions look like the old format. Off or on, a format of yours that does the job of one of the tool's is taken over in a Managed library: renamed into the ladder (TRaSH's `HD Bluray Tier 01`), rewritten in place when it has the same name (`LQ`, `Repack/Proper`), or deleted when another one took its place (`WEB Tier 01`, *superseded by*). `YOUR FORMATS THIS PLAN CHANGES` names each one. When a deleted one still has a score, the page doesn't offer Apply: press **Keep mine separate** on it and plan again, or run `apply` with `--confirm-deletes` on the server. An instance's `keep_formats` list (format names) is never deleted nor adopted into the ladder (one with the tool's own name is still rewritten); its `delete_cfs` list always is. Its `zero_formats` list (formats the tool didn't build) is set to 0 in every profile it scores, as a planned change.
 
   **Look out for deletes of formats you still use, and for any change on a library you meant to keep Read only.**
 - **`apply`:**

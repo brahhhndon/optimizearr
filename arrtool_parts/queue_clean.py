@@ -738,7 +738,8 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         try:
             loops = grab_loops(cli, app, cfg.get("grab_loop_days", 7), queued=list(by_dl),
                                min_count=cfg.get("grab_loop_max", 3), ours=ctx.get("loop_ours"),
-                               blocks={k: v.get("msg") for k, v in ((bm or {}).get(n) or {}).items()})
+                               blocks={k: v.get("msg") for k, v in ((bm or {}).get(n) or {}).items()},
+                               left=(ctx.get("left") or {}).get(n), gone=ctx.setdefault("gone", {}).setdefault(n, {}))
         except Exception as e:                       # a report: never a reason to skip the queue
             print(f"  {n}: grab loops not checked ({str(e)[:80]})")
         ctx.setdefault("loops", {})[n] = loops
@@ -895,7 +896,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             if srule["min_hours"] is not None:
                 min_h = max(float(srule["min_hours"]), float(cfg.get(f"{cat}_hours") or 0))
         ripe = not needs or (s["count"] >= n_str and hours >= min_h)
-        waiting = "" if ripe or not enabled else f"strike {s['count']}/{n_str}, {hours:.0f}/{min_h:g} h"
+        waiting = "" if ripe or not enabled else f"strike {s['count']}/{n_str}, {math.floor(hours)}/{min_h:g} h"      # never up: 5.6 of 6 h isn't 6
         if cat == "stalled" and t and cfg.get("stall_min_days") and t.get("last_activity"):
             idle = (run_at - t["last_activity"]) / 86400
             if idle < cfg["stall_min_days"]:
@@ -984,7 +985,7 @@ def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_n
     qBittorrent was read and says it is not private, Prowlarr was read and doesn't list its indexer as private, and
     a finished torrent has met the indexer's seed target, no other library's queue still has it (ctx["queue_owners"]
     from queue_id_owners: an HD and a 4K library can grab the same torrent), and its payload is known not to be
-    shared with another torrent (cross-seeds: shared_payload_reason). seed_targets: a callable -> {indexer: (ratio,
+    shared with another torrent (cross-seeds: removal_shared_reason). seed_targets: a callable -> {indexer: (ratio,
     minutes)}. Any torrent client works (qbit_snapshot reads them all). Several qBittorrents: the torrent must be in
     the one the arr's download client (dc_name, the queue record's downloadClient) points at, else it stays
     (wrong_client_reason)."""
@@ -1018,7 +1019,7 @@ def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_n
         if t.get("also_in"):
             return "also in " + ", ".join(snap_label(snap, k) for k in t["also_in"])
         return other_queue_reason(ctx, t.get("hash"), instance)
-    return shared_payload_reason(t, snap) or other_queue_reason(ctx, t.get("hash"), instance)
+    return removal_shared_reason(t, snap) or other_queue_reason(ctx, t.get("hash"), instance)
 
 
 def metadata_only_torrent(t):
@@ -1680,6 +1681,7 @@ def queue_clean_context(model, clients, cfg, run_at):
     ctx["block_msgs"] = queue_messages_load(ctx["block_path"], days, run_at)
     ctx["block_days"] = days
     ctx["loop_ours"] = loop_our_removals(model, days)
+    ctx["left"], ctx["gone"] = queue_gone_load(read_json_quiet(state_path(model, "queue-clean.json")), days, run_at)
     cp = state_path(model, "content-verdicts.json")
     try:
         with open(cp) as fh:
@@ -1693,6 +1695,28 @@ def queue_clean_context(model, clients, cfg, run_at):
         ctx.update(prowlarr_privacy(model))
         ctx["queue_owners"] = queue_id_owners(model, clients)
     return ctx
+
+
+REMOVED_TOGETHER_MIN = 5               # this many gone between two checks: one clear-out, not one at a time
+
+
+def queue_gone_load(prev, days, t_now):
+    """1.1.3 (APPS-5): from the last queue report: ({library: downloads then in its queue}, {library: {downloadId:
+    when a check first missed it}}, the last `days` days). A queue the last run didn't read whole says nothing. A
+    release that only waits (a delay profile) has no download id and stands under its queue record's number: it was
+    never a download, so it can't be one that left"""
+    waits = lambda x: re.fullmatch(r"\d{1,12}", str(x)) is not None  # noqa: E731
+    prev = prev if isinstance(prev, dict) else {}
+    libs = {str(n) for n in prev.get("queued_libs") or []} if isinstance(prev.get("queued_libs"), list) else set()
+    left = {n: set() for n in libs}
+    for x in prev.get("queued") or [] if isinstance(prev.get("queued"), list) else []:
+        if isinstance(x, dict) and x.get("instance") in left and x.get("downloadId") and \
+                not waits(x["downloadId"]):
+            left[x["instance"]].add(str(x["downloadId"]).upper())
+    cut = utc_from_ts(t_now - days * 86400).strftime("%Y-%m-%dT%H:%M:%SZ")
+    gone = prev.get("gone") if isinstance(prev.get("gone"), dict) else {}
+    return left, {str(n): {str(k): v for k, v in m.items() if isinstance(v, str) and v >= cut and not waits(k)}
+                  for n, m in gone.items() if isinstance(m, dict)}
 
 
 def prowlarr_privacy(model):
@@ -1731,10 +1755,14 @@ def queue_clean_extras(model, ctx, args):
         cats = {d["category"] for d in dcs.values() if d.get("category")}
         qb_names = {d.get("name") for d in dcs.values()}
         if not getattr(args, "only", None):
+            alone = {h: t for h, t in snap["torrents"].items()
+                     if t.get("category") in cats and (t.get("progress") or 0) < 1 and h not in seen}
+            ours = torrents_we_left(model, alone)
+            # took_off: the removal of this tool's that took it off the queue (OPS-4), null when none did
             out["qb_only"] = [{"name": t.get("name"), "category": t.get("category"), "state": t.get("state"),
-                               "progress": t.get("progress"), "added_on": t.get("added_on")}
-                              for h, t in sorted(snap["torrents"].items(), key=lambda x: x[1].get("added_on") or 0)
-                              if t.get("category") in cats and (t.get("progress") or 0) < 1 and h not in seen]
+                               "progress": t.get("progress"), "added_on": t.get("added_on"),
+                               "took_off": ours.get(str(h).upper())}
+                              for h, t in sorted(alone.items(), key=lambda x: x[1].get("added_on") or 0)]
         out["arr_only"] = [dict(v, downloadId=h) for h, v in sorted(seen.items())
                            if v["protocol"] == "torrent" and v["client"] in qb_names and h not in snap["torrents"]]
         out["tracker_errors"] = tracker_errors(snap, cats)
@@ -1746,6 +1774,13 @@ def queue_clean_extras(model, ctx, args):
     old = update_grab_loops_seen(state_path(model, "grab-loops-seen.json"),
                                  {f"{x['instance']}|{x['key']}" for x in loops})
     new = [x for x in loops if f"{x['instance']}|{x['key']}" not in old]
+    out["gone"] = {n: m for n, m in (ctx.get("gone") or {}).items() if m}
+    n_at = collections.Counter(at for m in out["gone"].values() for at in m.values())
+    for x in loops:
+        # how many left in the same check as the last of this title's
+        k = max((n_at[at] for at in (x.get("last") or {}).values()), default=0)
+        if k >= REMOVED_TOGETHER_MIN:
+            x["together"] = k
     out["grab_loops"] = loops
     by_title = collections.OrderedDict()
     for x in loops:
@@ -2114,7 +2149,7 @@ def cmd_undo_search_run(model, args):
     rows = []
     for n, (cli, app, tied) in plans.items():
         for t in tied:
-            torrent, keep, from_client = queue_remove_keep(model, clients, t["queue"][0], n)
+            torrent, keep, from_client = queue_remove_keep(model, clients, t["queue"][0], n, partial=False)
             rows.append((n, cli, app, t, search_undo_preview_row(n, app, t, torrent, keep, from_client)))
     if ids is None:
         res["remove"] = [r[4] for r in rows[:SEARCH_UNDO_MAX]]
@@ -2144,7 +2179,7 @@ def cmd_undo_search_run(model, args):
         if not q or str(q.get("downloadId") or "").lower() != t["downloadId"]:
             skipped.append({"id": i, "why": "no longer in the queue"})
             continue
-        torrent, keep, from_client = queue_remove_keep(model, clients, q, n)        # again, right before the send
+        torrent, keep, from_client = queue_remove_keep(model, clients, q, n, partial=False)        # again, right before the send
         if ("files" if from_client else "queue") != i.rsplit("|", 1)[1]:
             skipped.append({"id": i, "why": "what happens to its files changed since the confirm: look again"})
             continue

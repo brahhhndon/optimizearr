@@ -1,7 +1,17 @@
 // node:test for the quick wins (ui/js/lib/quick-*.mjs, 1.1.0 PR 5): the parts that decide, without a page.
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { capOf, countWords, rangeBoxes, rangeOf, shownTicked, sizeWords } from "../../../ui/js/lib/quick-bulk.mjs";
+import {
+  capOf,
+  countWords,
+  offLines,
+  rangeBoxes,
+  rangeOf,
+  refusals,
+  shownTicked,
+  sizeWords,
+  takesOf,
+} from "../../../ui/js/lib/quick-bulk.mjs";
 import { COPYABLE, copyText } from "../../../ui/js/lib/quick-copy.mjs";
 import {
   AUTO_GO,
@@ -289,4 +299,29 @@ test("cr2 L4: a second press's busy time is never cut short by the first press's
   } finally {
     mock.timers.reset();
   }
+});
+
+test("a bar button counts the ticked rows it takes, from each tick box's data-no (1.1.3, G-01)", () => {
+  assert.deepEqual([...refusals("search:0 stage:Keep:2")], [["search", 0], ["stage:Keep", 2]]);
+  assert.deepEqual([...refusals(null)], []);
+  assert.deepEqual(takesOf("search", [null, "search:1", "search:2", "search:2"]), { takes: 1, whys: [2, 1] });
+  assert.deepEqual(takesOf(undefined, ["search:1"]), { takes: 1, whys: [] }); // Hide takes every row
+});
+
+test("a button that is off says why, buttons with the same reason together", () => {
+  const words = ["", "already marked", "Read only"];
+  assert.deepEqual(
+    offLines(
+      [
+        { name: "Replace…", whys: [1, 2] },
+        { name: "Search the ticked…", whys: [0] },
+        { name: "Unmonitor the ticked…", whys: [0] },
+      ],
+      words,
+    ),
+    [
+      "“Replace” is off: already marked, or Read only.",
+      "Not for the ticked rows: Search the ticked, Unmonitor the ticked.",
+    ],
+  );
 });

@@ -584,7 +584,7 @@ def sweep_context(model, n, cli, app, sw, items=None, score_ids=None, prov=None)
            "compact_names": ({R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)}
                              if (model.inst(n) or {}).get("mode") == "tiered" else set()),
            # where the files came from (read_provenance): this library's index, None when its history wasn't read
-           "prov": (prov or {}).get(n)}
+           "prov": (prov or {}).get(n), "label_cost": label_cost_reader(model, n, app, R)}
     try:
         ctx["tags"] = sweep_tag_sets(cli, sw)
     except Exception:
@@ -626,6 +626,7 @@ COMPACT_AUTO_SOURCES = ("Rss", "Search", "UserInvokedSearch", "ReleasePush")   #
 PROV_FILE = "sweep-provenance.json"
 PROV_MATCH_SECONDS = 600         # a file's dateAdded and its import's history date are seconds apart
 PROV_GRAB_KEEP_DAYS = 120        # a grab whose import hasn't come in this long is let go
+PROV_READ = 2                    # what a cached import holds: 2 also keeps its file's id, release and own score (1.1.3)
 PROV_OVERLAP = 86400             # each read starts a day before the last one ended (a record dated late is not lost)
 HANDPICKED_SOURCES = ("InteractiveSearch", "manual")
 # 1.1.1: the owner's per-title release (Allow an upgrade…, act --do=sweep-allow): an allow in
@@ -664,9 +665,10 @@ def _hist_kind(r):
 
 def provenance_update(cache, recs, app, now_ts):
     """fold history records (grabbed, downloadFolderImported) into one library's provenance cache, in place.
-    grabs: {downloadId: [ts, score at grab, releaseSource]}; imports: {history id: [item id, ts, score, source]} where
-    score is the higher of the import's and its grab's customFormatScore, and source is the grab's releaseSource, or
-    "manual" for an import with no download id (a manual import)"""
+    grabs: {downloadId: [ts, score at grab, releaseSource]}; imports: {history id: [item id, ts, score, source, file
+    id, release, import score]} where score is the higher of the import's and its grab's customFormatScore, source is
+    the grab's releaseSource, or "manual" for an import with no download id (a manual import), file id is the id the
+    arr gave the imported file (data.fileId) and import score the import's own; each None when the arr gave none"""
     grabs, imps = cache.setdefault("grabs", {}), cache.setdefault("imports", {})
     item_key = "movieId" if app == "radarr" else "seriesId"
     recs = sorted((r for r in recs if isinstance(r, dict)), key=lambda r: (_hist_kind(r) != "grab", r.get("date") or ""))
@@ -679,7 +681,8 @@ def provenance_update(cache, recs, app, now_ts):
             g = grabs.get(dl) if dl else None
             sc = [x for x in (_hist_int(d.get("customFormatScore")), g[1] if g else None) if x is not None]
             src = (g[2] if g else None) if dl else "manual"
-            imps[str(r["id"])] = [r[item_key], ts, max(sc) if sc else None, src]
+            imps[str(r["id"])] = [r[item_key], ts, max(sc) if sc else None, src, _hist_int(d.get("fileId")) or None,
+                                  str(r.get("sourceTitle") or "")[:200] or None, _hist_int(d.get("customFormatScore"))]
     cut = now_ts - PROV_GRAB_KEEP_DAYS * 86400
     for k in [k for k, v in grabs.items() if not isinstance(v, list) or (v[0] or 0) < cut]:
         del grabs[k]
@@ -687,11 +690,12 @@ def provenance_update(cache, recs, app, now_ts):
 
 
 def provenance_index(cache):
-    """{item id (text): [[ts, score, source], ...]} from one library's cache"""
+    """{item id (text): [[ts, score, source, file id, release, import score], ...]} from one library's cache (the last
+    three None in a cache from before 1.1.3)"""
     out = collections.defaultdict(list)
     for v in ((cache or {}).get("imports") or {}).values():
-        if isinstance(v, list) and len(v) == 4:
-            out[str(v[0])].append(v[1:])
+        if isinstance(v, list) and len(v) in (4, 7):
+            out[str(v[0])].append((v + [None] * 3)[1:7])
     return dict(out)
 
 
@@ -722,7 +726,8 @@ def read_provenance(model, clients, sw, now_ts=None):
         if not (n in prot or (not model.protected(n) and model.inst(n).get("mode") in ("tiered", "addon"))):
             continue
         c = caches.get(n) if isinstance(caches.get(n), dict) and caches[n].get("app") == app else None
-        since_ts = (_iso_ts(c.get("read_to")) or 0) - PROV_OVERLAP if c else 0
+        # a cache from before 1.1.3 has no file ids: the history is read from the start once, over it
+        since_ts = (_iso_ts(c.get("read_to")) or 0) - PROV_OVERLAP if c and c.get("read") == PROV_READ else 0
         since = utc_from_ts(max(0, since_ts)).strftime("%Y-%m-%dT%H:%M:%SZ")
         stamp = utc_from_ts(now_ts).strftime("%Y-%m-%dT%H:%M:%SZ")
         try:
@@ -735,7 +740,7 @@ def read_provenance(model, clients, sw, now_ts=None):
             continue
         c = c or {"app": app}
         provenance_update(c, recs, app, now_ts)
-        c["read_to"] = stamp
+        c["read_to"], c["read"] = stamp, PROV_READ
         caches[n] = c
         out[n] = provenance_index(c)
         changed = True
@@ -748,13 +753,17 @@ def read_provenance(model, clients, sw, now_ts=None):
 
 
 def file_provenance(index, item_id, f):
-    """the import a file came from -> [ts, score, source], or None: the import of this title whose date is closest to
-    the file's dateAdded, within PROV_MATCH_SECONDS"""
+    """the import a file came from -> provenance_index's row, or None: the import of this title whose date is closest to
+    the file's dateAdded, within PROV_MATCH_SECONDS. 1.1.3: never one that names another file's id: the episodes of a
+    series imported together are seconds apart, and one's score was read as another's"""
     fts = _iso_ts((f or {}).get("dateAdded"))
     if not fts or not index:
         return None
     best = None
+    fid = (f or {}).get("id")
     for e in index.get(str(item_id)) or []:
+        if len(e) > 3 and _plain_int(e[3]) and _plain_int(fid) and e[3] != fid:
+            continue
         d = abs((e[0] or 0) - fts)
         if d <= PROV_MATCH_SECONDS and (best is None or d < best[0]):
             best = (d, e)
@@ -851,6 +860,122 @@ def compact_auto_grabbed(files, compact_names, prov, item_id):
     return bool(hits)
 
 
+def _res_codec(name):
+    """(resolution, codec) a release name says, each 0 or "" when it says none"""
+    m = re.search(r"(?i)(?<![0-9a-z])(2160|1080|720|576|480)[pi](?![0-9a-z])", str(name or ""))
+    x5 = re.search(r"(?i)(?<![0-9a-z])(?:x265|hevc|h[ .]?265)(?![0-9a-z])", str(name or ""))
+    x4 = re.search(r"(?i)(?<![0-9a-z])(?:x264|avc|h[ .]?264)(?![0-9a-z])", str(name or ""))
+    return int(m.group(1)) if m else 0, "x265" if x5 and not x4 else "x264" if x4 and not x5 else ""
+
+
+def file_not_as_named(f, release):
+    """1.1.3 (LIB-8): what MediaInfo measured of a file against its release name -> ("720p x265", "1080p x264") when the
+    resolution or the codec differs, else None (one side not known: no claim)"""
+    rres, rcod = _res_codec(release)
+    mi = f.get("mediaInfo") if isinstance(f.get("mediaInfo"), dict) else {}
+    fres, fcod = measured_res(mi), file_codec(f)
+    rres = 480 if rres in (480, 576) else rres
+    bad_res = bool(rres and fres and rres != fres)
+    bad_cod = bool(rcod and fcod in ("x264", "x265") and rcod != fcod)
+    if not (bad_res or bad_cod):
+        return None
+
+    def words(res, cod):
+        return " ".join(x for x in (f"{res}p" if bad_res else "", cod if bad_cod else "") if x)
+    return words(fres, fcod), words(rres, rcod)
+
+
+def labels_before(model, n):
+    """{file id: the release group it had before the low score} for one library, from the journals of relabel-replace and
+    relabel-real (the newest press of a file wins). Reads only"""
+    out, d = {}, state_path(model, "journals")
+    try:
+        names = [x for x in os.listdir(d) if re.fullmatch(r"replace-(?:label|real)-\d{8}-\d{6}\.jsonl", x)]
+    except OSError:
+        return out
+    for x in sorted(names, key=lambda x: x[-21:]):
+        try:
+            with open(os.path.join(d, x), encoding="utf-8", errors="replace") as fh:
+                lines = fh.readlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(r, dict) and r.get("instance") == n and r.get("phase") in ("ok", "unknown") and \
+                    r.get("kind") in (REPLABEL_KIND, REALLOW_KIND) and isinstance(r.get("old"), dict) and \
+                    r["old"].get("releaseGroup"):
+                out[r.get("file")] = str(r["old"]["releaseGroup"]).strip()
+    return out
+
+
+def label_cost_reader(model, n, app, R=None):
+    """1.1.3 (PROB-1): what the tool's own replace label (tool_set_label: Let the upgrade search replace…) costs a file, so
+    the score-drift guard can leave out exactly that: a function (file, its release name, its profile's name) -> points.
+    Both sides are scored offline the same way (this library's formats, the same name, size and resolution), once with
+    the label as the group and once with the group the file had before it, so only the label differs: a drop the file
+    had already (another group in its name than its release says) is no part of it (SAFE-1). That group is the one the
+    press's journal says (labels_before), else the one in the file's own name. 0 for every other file, in a library that
+    isn't Managed, and when neither says a group (then the guard stays as it is)"""
+    if (model.inst(n) or {}).get("mode") != "tiered" or model.protected(n):
+        return lambda f, release, pname: 0
+    kept, before = {}, {}
+
+    def cost(f, release, pname):
+        label = str(f.get("releaseGroup") or "").strip()
+        if not tool_set_label(model, label):
+            return 0
+        name = _base_name(f.get("relativePath") or f.get("path"))
+        title = str(f.get("sceneName") or release or ARR_MEDIA_EXT_RX.sub("", name) or "")
+        if not before:
+            before["by"] = labels_before(model, n)
+        group = before["by"].get(f.get("id")) or _parse_ctx(release_title(name)).get("group") or ""
+        if tool_set_label(model, group):
+            group = ""
+        size = f.get("size")
+        if not title or not group or not isinstance(size, (int, float)) or isinstance(size, bool) or size <= 0:
+            return 0
+        if not kept:
+            kept["b"] = Builder(model, n)
+            kept["R"] = R or kept["b"].build()
+            kept["cfs"] = prepare_cfs(kept["R"]["cfs"].values())
+        q = ((f.get("quality") or {}).get("quality") or {}).get("resolution")
+        over = {"size_gib": size / 1024 ** 3, "release_type": 1}
+        if _cf_int(q) and q > 0:
+            over["resolution"] = q
+
+        def score(g):
+            return _whatif_score(kept["b"], kept["R"], evaluate(kept["cfs"], title, app, filename=name or None, group=g,
+                                                                **over), pname)
+        return max(0, score(group) - score(label))
+    return cost
+
+
+def drift_words(hits, app):
+    """the score-drift hold in words: the episode and the file it is about (the biggest drop), and what is known of why.
+    hits: [(file, provenance row)]; a file with the tool's replace label comes with the score it has without it"""
+    f, p = max(hits, key=lambda h: h[1][1] - h[0]["customFormatScore"])
+    fs, p = f["customFormatScore"], list(p) + [None] * 3
+    name = os.path.basename(str(f.get("relativePath") or f.get("path") or "").replace("\\", "/")).replace(";", ",")
+    ep = re.search(r"(?i)(?<![a-z0-9])S\d{1,4}E\d{1,4}(?:-?E\d{1,4})*", name) if app == "sonarr" else None
+    who = (f"{ep.group(0).upper()}'s file" if ep else "its file") + (
+        f" ({name[:87] + '…' if len(name) > 88 else name})" if app == "sonarr" and name else "")
+    more = f" ({len(hits) - 1} more of its files dropped too)" if len(hits) > 1 else ""
+    odd = file_not_as_named(f, p[4])
+    if odd:
+        why = f"{who} is {odd[0]}, but its release was named {odd[1]}: it scored {p[1]:,} at the grab and scores {fs:,} now"
+    elif _cf_int(p[5]) and p[1] - p[5] > DRIFT_STEP:
+        why = (f"{who} scored {p[5]:,} at its import, its release {p[1]:,} at the grab, and it scores {fs:,} now: the "
+               "file is not what the release scored as")
+    else:
+        why = f"{who} scored {p[1]:,} when it was grabbed and scores {fs:,} now: the scores moved, not the file"
+    if f.get("_label_cost"):
+        why += " (its low score from Let the upgrade search replace… left out)"
+    return f"{why}{more}. Check it before the upgrade search replaces it (sweep.{SWEEP_GUARD_KEYS['drift']})"
+
+
 def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, item_id):
     """[(guard, words), ...]: every guard that holds a would-be target, in SWEEP_GUARD_ORDER ([] when none does).
     target: the files that make it a target; season_files: every file a search for it could replace (a season search
@@ -880,7 +1005,7 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
             out.append(("unread", ("the grab history wasn't read, so the hand-picked and score-drift guards can't "
                                    "tell; held until it can be read")))
         else:
-            hand = drift = None
+            hand, drift = None, []
             for f in season_files:
                 p = file_provenance(prov, item_id, f)
                 if not p:
@@ -890,12 +1015,12 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
                     hand = ("handpicked", (f"its file was {how}; the upgrade search never replaces a hand-picked "
                                            f"file (sweep.{SWEEP_GUARD_KEYS['handpicked']})"))
                 fs = f.get("customFormatScore")
-                if drift is None and on["drift"] and _cf_int(p[1]) and _cf_int(fs) and p[1] >= DRIFT_FROM_MIN and \
-                        p[1] - fs > DRIFT_STEP:
-                    drift = ("drift", (f"its file scored {p[1]:,} when it was grabbed and scores {fs:,} now: the "
-                                       f"scores moved, not the file. Check it before the upgrade search replaces it "
-                                       f"(sweep.{SWEEP_GUARD_KEYS['drift']})"))
-            out += [h for h in (hand, drift) if h]
+                if on["drift"] and _cf_int(p[1]) and _cf_int(fs) and p[1] >= DRIFT_FROM_MIN and p[1] - fs > DRIFT_STEP:
+                    # the drop the owner's own low score made is no drift; any other drop of the same file still is
+                    cost = ctx["label_cost"](f, p[4] if len(p) > 4 else None, pname) if ctx.get("label_cost") else 0
+                    if p[1] - (fs + cost) > DRIFT_STEP:
+                        drift.append((dict(f, customFormatScore=fs + cost, _label_cost=cost) if cost else f, p))
+            out += [h for h in (hand, ("drift", drift_words(drift, app)) if drift else None) if h]
     if on["compact"] and not variant_of(pname):
         names = ctx.get("compact_names") or set()
 
@@ -927,6 +1052,26 @@ def files_fp(files):
     return hashlib.sha256("|".join(keys).encode()).hexdigest()[:16]
 
 
+def false_language_block(files, prof, item):
+    """1.1.3 (MEDIA-7): the blocked files of a held row carry only "Not original language", yet the audio Radarr/Sonarr
+    measured has the title's original language: -> {"orig", "audio", "stored" (the languages the arr has on the file),
+    "file"} of the first, else None (another block format, or audio that isn't known: no claim). The guard stays"""
+    orig = str(((item or {}).get("originalLanguage") or {}).get("name") or "").strip()
+    if orig not in ISO639_2:
+        return None
+    pscore, out = _profile_scores(prof), None
+    for f in files or []:
+        if not _file_blocked(f, prof, pscore):
+            continue
+        langs = audio_info(f.get("mediaInfo"))["languages"]
+        if {nm for nm, _s in _file_blocks(f, pscore)} != {"Not original language"} or not _lang_hit(langs, _lang_set([orig])):
+            return None
+        out = out or {"orig": orig, "audio": "/".join(langs)[:60],
+                      "stored": [str(x.get("name"))[:40] for x in f.get("languages") or [] if isinstance(x, dict) and x.get("name")][:6],
+                      "file": os.path.basename(str(f.get("relativePath") or f.get("path") or "").replace("\\", "/"))[:200]}
+    return out
+
+
 def hold_rows(rows, note, *args):
     """mark each row hold_reasons holds: r["guard"] and r["guard_why"] (the first; plan_skip reads them), r["holds"]
     (every one), and the files it would replace (files_fp, their names without a folder, their count: the allow's
@@ -940,6 +1085,10 @@ def hold_rows(rows, note, *args):
             r["files_n"] = len(season_files)
             r["files_names"] = [os.path.basename(str(f.get("relativePath") or f.get("path") or "").replace("\\", "/"))
                                 [:200] for f in season_files[:SWEEP_ALLOW_NAMES] if isinstance(f, dict)]
+            lang = false_language_block(season_files, prof, (ctx.get("orig") or {}).get(item_id)) \
+                if any(g == "blocked" for g, _w in hs) else None
+            if lang:
+                r["lang"] = lang
             note((f"season {r['season']}: " if r.get("season") not in ("", None) else "") + f"held: {hs[0][1]}")
     return rows
 
@@ -972,6 +1121,7 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
     until score, block-scored, hand-picked, scored lower than at its grab, a compact collection) carries "guard" and
     "guard_why": it is listed, never searched (plan_skip)"""
     model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
+    ctx = dict(ctx, orig={it.get("id"): it})      # hold_rows: the title's original language
     note = notes.append if notes is not None else (lambda *_: None)
     lanes, min_gain, sw, tier_names = ctx["lanes"], ctx["min_gain"], ctx["sw"], ctx["tier_names"]
     rows, unsafe = [], 0
@@ -1296,7 +1446,8 @@ def wanted_targets(model, clients, sw, lane, prov=None):
             if app == "radarr":
                 movies = {m["id"]: m for m in recs if isinstance(m, dict) and "id" in m}
             else:                                   # the series each record names (includeSeries)
-                movies = {e.get("seriesId"): {"qualityProfileId": (e.get("series") or {}).get("qualityProfileId")}
+                movies = {e.get("seriesId"): {k: (e.get("series") or {}).get(k) for k in ("qualityProfileId",
+                                                                                                "originalLanguage")}
                           for e in recs if isinstance(e, dict)}
             cutoff_guards(model, n, cli, app, sw, rows[first:], plist, prot, (prov or {}).get(n), season_files, movies)
         if tagged:
@@ -1315,11 +1466,12 @@ def cutoff_guards(model, n, cli, app, sw, rows, plist, prot, index, season_files
     if not any(sweep_guards_on(sw).values()):
         return rows
     pfull = {p["id"]: p for p in plist if isinstance(p, dict) and "id" in p}
-    names = set()
+    names, R = set(), None
     if not prot and model.inst(n).get("mode") == "tiered":
         R = Builder(model, n).build()
         names = {R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)}
-    ctx = {"sw": sw, "prov": index, "compact_names": names}
+    ctx = {"sw": sw, "prov": index, "compact_names": names, "label_cost": label_cost_reader(model, n, app, R),
+           "orig": movies}
     if app == "radarr":
         try:
             mfile = movie_files(cli, [r["id"] for r in rows])
@@ -1346,6 +1498,51 @@ def cutoff_guards(model, n, cli, app, sw, rows, plist, prot, index, season_files
     return rows
 
 
+def label_holds_reader(model, n, cli, app, profs, label):
+    """1.1.3 (PROB-1): for the dry runs of relabel-real and relabel-replace, which guards would still hold a file once it
+    has the low score: a function (file, its title's record) -> [[guard, words], ...] ([] when none does), or None when
+    this library's grab history was never read (then nobody knows yet, and no history is read for it here). Reads only.
+    The guards look at the file as it is now, so the drop the label will make is not in it (another file of the season
+    that has the low score already is judged without its drop, as the search does); the owner's Allow an upgrade… for
+    the same files counts"""
+    sw = model.c.get("sweep") or {}
+    if not isinstance(load_provenance(model).get(n), dict) and \
+            any(sweep_guards_on(sw)[g] for g in ("handpicked", "drift")):
+        return lambda f, it: None
+    index = read_provenance(model, {n: (cli, app, None)}, sw).get(n)
+    R = Builder(model, n).build()
+    ctx = {"sw": sw, "prov": index, "compact_names": {R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)}}
+    cost = label_cost_reader(model, n, app, R)
+    meta = read_json_quiet(state_path(model, "sweep-meta.json"))
+    series = {}
+
+    def holds(f, it):
+        iid, sn = it.get("id"), f.get("seasonNumber") if app == "sonarr" else ""
+        title_files = [f]
+        if app == "sonarr":
+            if iid not in series:
+                got = cli.get(f"/episodefile?seriesId={iid}")
+                series[iid] = [x for x in got if isinstance(x, dict)] if isinstance(got, list) else []
+            title_files = [x for x in series[iid] if x.get("id") != f.get("id")] + [f]
+        elif not f.get("customFormats"):
+            f = dict(f, **(movie_files(cli, [iid]).get(iid) or {}))
+            title_files = [f]
+        mine = dict(f, releaseGroup=label)            # no longer a file of its compact group
+        ctx["label_cost"] = lambda g, release, pname: 0 if g.get("id") == f.get("id") else cost(g, release, pname)
+        title_files = [mine if x is f or x.get("id") == f.get("id") else x for x in title_files]
+        season_files = [x for x in title_files if app == "radarr" or x.get("seasonNumber") == sn]
+        prof = profs.get(it.get("qualityProfileId")) or {}
+        r = {"instance": n, "id": iid, "season": sn}
+        hold_rows([r], lambda *_: None, (r, [], season_files, title_files, prof, prof.get("name") or "", ctx, app, iid))
+        if not r.get("guard"):
+            return []
+        m = (meta or {}).get(target_key(r)) if isinstance(meta, dict) else None
+        a = sweep_allow_of(copy.deepcopy(m)) if isinstance(m, dict) else None
+        lifted = a["guards"] if a and a["fp"] == r.get("files_fp") else ()
+        return [list(h) for h in r["holds"] if h[0] not in lifted]
+    return holds
+
+
 # ---------------------------------------------------------------- the fix lanes (language, hdr, badfile)
 # Search only, like every lane: search_target's MoviesSearch / EpisodeSearch / SeasonSearch. Never a delete, a
 # blocklist or a queue change (a file a search can't replace is listed for the owner's own Replace file…). Managed
@@ -1361,6 +1558,8 @@ BADFILE_EMPTY_MAX = 2            # ... after this many empty searches, or at onc
 FIX_CANT = {
     "language": "a search can't replace it: its name doesn't say the language, so a right-language copy scores the "
                 "same. Use Replace file…",
+    "language_marked": "it has the low score set by Let the upgrade search replace…, so any better copy scores higher: "
+                       "the upgrade search replaces it in its ordinary turn, unless one of its guards holds it",
     "language_guard_off": "a search can't replace it: its profile scores the language guards 0, so a right-language "
                           "copy scores the same. Use Replace file…",
     "badfile": "a search can't replace it: Radarr/Sonarr counts this file as good as its profile wants (cutoff met, top "
@@ -1607,8 +1806,8 @@ def _fix_item(model, n, cli, app, it, files, pfull, best, tier_names, sw, tsets,
                                                     f"right-language release scores {-neg} more", -neg))
             elif fid in lang_f and (not known or language_problem(f, it, wanted)):   # a stale finding: re-checked
                 off = [x for x in names if x in LANGUAGE_GUARD_FORMATS]
-                cant("language", f, (FIX_CANT["language_guard_off"] if off else FIX_CANT["language"])
-                     + f" ({lang_f[fid][1][0]})")
+                cant("language", f, FIX_CANT["language_marked"] if tool_set_label(model, f.get("releaseGroup")) else
+                     (FIX_CANT["language_guard_off"] if off else FIX_CANT["language"]) + f" ({lang_f[fid][1][0]})")
         if "hdr" in want and fid in hdr_f:
             probs = hdr_f[fid][1]
             now_h = sum(pscore.get(x) or 0 for x in names if x in HDR_LANE_FORMATS)
@@ -2200,8 +2399,9 @@ def cloudflare_check(model, sw):
         more = f" and {len(s['backoff']) - 1} more site(s)" if len(s["backoff"]) > 1 else ""
         return {"guard": "cloudflare", "state": "wait", "summary": s,
                 "detail": f"the Cloudflare cache is backing off {b['host']}{more} ({b['minutes_left']:g} min left)"}
-    hr = "n/a" if s["hit_rate"] is None else f"{s['hit_rate'] * 100:.0f}%"
-    return {"guard": "cloudflare", "state": "ok", "summary": s, "detail": f"no site backing off; cookie hit rate {hr}"}
+    # 1.1.3: no rate yet (nothing asked since the cache started): the words end there, never "cookie hit rate" alone
+    hr = "" if s["hit_rate"] is None else f"; cookie hit rate {s['hit_rate'] * 100:.0f}%"
+    return {"guard": "cloudflare", "state": "ok", "summary": s, "detail": f"no site backing off{hr}"}
 
 
 def cloudflare_guard(model, sw):
@@ -2756,6 +2956,8 @@ def _preview_row(r):
                    files_fp=r.get("files_fp"), files_n=r.get("files_n"), files_names=r.get("files_names"))
     if r.get("allowed"):
         out["allowed"] = list(r["allowed"])
+    if isinstance(r.get("lang"), dict):     # a block the file's own audio contradicts (false_language_block)
+        out["lang"] = r["lang"]
     return out
 
 
@@ -2785,7 +2987,10 @@ def write_sweep_preview(model, plan, preview=False, now_ts=None):
     file path"""
     pv = sweep_preview(plan, sweep_priority(model.c.get("sweep")))
     out = {"schema": 1, "at": utc_from_ts(now_ts or time.time()).strftime("%Y-%m-%dT%H:%M:%SZ"),
-           "preview": bool(preview), "eligible": pv["eligible"], "held": pv["held"], "skipped": pv["skipped"],
+           "preview": bool(preview), "eligible": pv["eligible"],
+           # 1.1.3 (C-03): what waits per kind of search, of the kind's whole list
+           "lanes": {lane: {"waiting": sum(not r.get("skip") for r in rs), "total": len(rs)} for lane, rs in plan.items()},
+           "held": pv["held"], "skipped": pv["skipped"],
            "guards": {g: SWEEP_GUARD_WORDS[g] for g in SWEEP_GUARD_ORDER},
            "first": [_preview_row(r) for r in pv["first"][:SWEEP_PREVIEW_FIRST]],
            "rows": [_preview_row(r) for r in pv["rows"][:SWEEP_PREVIEW_ROWS]],

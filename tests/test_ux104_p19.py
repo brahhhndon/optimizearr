@@ -462,9 +462,10 @@ class BigDemo(unittest.TestCase):
         st, loc = self.location(f"/find?q={urllib.request.quote(rel)}")
         self.assertEqual(st, 303)
         self.assertTrue(loc.endswith("&app=radarr"), loc)                    # 5.F11
-        from _bigdemo import get
+        from _bigdemo import get, plain_names
         st, h = get(self.demo.port, loc)
         self.assertEqual(st, 200)
+        h = plain_names(h)
         heads = re.findall(r"<section><h2>([^<]+)</h2><p class=verdict>", h)
         self.assertTrue(heads)
         self.assertTrue(all(x.startswith("radarr") for x in heads), heads)

@@ -53,7 +53,7 @@ def fix_service(case, reports):
 class BulkHint(unittest.TestCase):
     def test_hint_while_none_is_ticked(self):
         html = S.render_fix([row("hdr", "A"), row("hdr", "B", "radarr-4k")], area="hdr")
-        self.assertIn("<span class=tkoff>Tick rows first. </span>", html)
+        self.assertIn("<span class='mut tkoff'>Tick rows first. </span>", html)
         self.assertIn("<span class='mut caps'>Per press, at most: 200 to hide</span>", html)   # the cap: its own line
         self.assertIn("section:has(input.bsel:checked) form.bulk span.tkoff{display:none}", S.CSS)
         # the faded buttons stay as they were (decision 7): only the hint is new
@@ -69,7 +69,7 @@ class AdviceNamesRealButtons(unittest.TestCase):
                                                      "detail": "a fake"}]}})
         fix = [i["fix"] for i in svc.fix_items() if i["area"] == "queue"]
         self.assertTrue(fix, "no queue row")
-        self.assertIn("Remove… on the row takes one", fix[0])
+        self.assertIn("Press Remove… to take one out", fix[0])
         self.assertNotIn("Remove and blocklist… takes one", fix[0])
 
     def test_space_pause_and_signals_words(self):

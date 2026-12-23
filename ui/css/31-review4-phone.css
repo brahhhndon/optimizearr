@@ -9,9 +9,9 @@ div.qf.kinds>a{overflow-wrap:normal;word-break:normal;hyphens:none}}
 /** C1: a fold title that wraps starts its second line under its first word, not under the chevron (Storage's "Why
     rows in … have no Stage: Efficient button", Trends' "The other 3: …"): a hanging indent the chevron's width
     (a 6 px box with 1 px before it and 9 px after it, 01-base.css). A pill or other box inside keeps no indent */
-:is(details:not([class]),details.hfold,details.hcmd,details.jmore,details.chainmore,details.slog)>summary:not(:has(h2,h3)){padding-left:16px;text-indent:-16px}
+:is(details:not([class]),details.hfold,details.hcmd,details.jmore,details.chainmore,details.slog)>summary:not(:has(h2,h3)){padding-left:17px;text-indent:-17px}
 :is(details:not([class]),details.hfold,details.hcmd,details.jmore,details.chainmore,details.slog)>summary:not(:has(h2,h3))>*{text-indent:0}
-details.pfold+details:not([class])>summary:not(:has(h2,h3)){padding-left:16px}
+details.pfold+details:not([class])>summary:not(:has(h2,h3)){padding-left:17px}
 /** C2: Tasks' filter is one row that scrolls sideways with a fade, as the sort bar under it does (it wrapped into
     three rows of different widths); the filter showing now comes first when it would start off screen */
 @media (max-width:760px){div.qf:not(.sortp):not(.kinds):has(>a[href^='/system/tasks']){flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-mask-image:linear-gradient(to right,var(--bg) calc(100% - 40px),transparent);mask-image:linear-gradient(to right,var(--bg) calc(100% - 40px),transparent)}

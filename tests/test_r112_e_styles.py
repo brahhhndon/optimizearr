@@ -23,7 +23,7 @@ import test_styles_page as SP  # noqa: E402
 class Page(SP.Base):
     def test_bar_after_the_table_and_named_buttons(self):
         h = S.render_styles(self.svc.styles_view("sonarr", "Keep"))
-        self.assertLess(h.index("<table class=styl>"), h.index("<form id=bulk-styles"))
+        self.assertLess(h.index("styl'>"), h.index("<form id=bulk-styles"))
         self.assertIn(">Move selected to Standard</button>", h)
         self.assertIn(">Move selected to Efficient</button>", h)
         self.assertNotIn("Stage selected:", h)
@@ -62,7 +62,7 @@ class Http(D.HttpBase):
         self.assertIn("Staged 1 title to move to Standard in sonarr. Plan and Apply on Changes.", body)
         # hide staged keeps working from the address
         body = self.req("GET", S.page_url(S.STYLES_PATH, lib="sonarr", style="Keep", staged="hide"))[1].decode()
-        tbl = body[body.index("<table class=styl>"):]
+        tbl = body[re.search(r"<table class=[^>]*styl\b", body).start():]
         self.assertNotIn("Bluey &lt;Kids&gt;", tbl[:tbl.index("</table>")])     # (the nav's staged badge names it)
 
 

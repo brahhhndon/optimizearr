@@ -154,8 +154,9 @@ class PlanAndCommand(Base):
         for n, p in pend.items():
             self.assertEqual(_testenv.read(p), _testenv.read(self.svc.pending_files()[n]))
         # the image's tiers, with the planned rank moves beside the planned config (arrtool reads them from there)
+        # and the live saved keys by their path (1.1.3: the copy's folder has none)
         self.assertEqual(args, ["--config", pend["instances.json"], "--overlay", self.svc.overlay_path,
-                                "--data", S.IMAGE_TIERS, "plan"])
+                                "--data", S.IMAGE_TIERS, "--secrets", self.svc.secrets_path, "plan"])
         cmd = self.svc.apply_command()
         self.assertIn(f"apply {pf}", cmd)
         self.assertNotIn("--confirm-deletes", cmd)

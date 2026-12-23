@@ -8,7 +8,7 @@
 // loads itself again (1.1.1, item 43), keeping its address, its anchor, its scroll position and the folds the owner
 // opened or closed. It doesn't when that would lose something of the owner's: a form field they changed, a dialog,
 // menu or pop-up that is open, a toast (its Undo), a button still sending, text they selected or the focus in a
-// text box. Then the quiet "Updated: reload" link shows beside the heading and beside the line that waits on the
+// text box (not one the page itself put the focus back in: pageFocus, 1.1.3). Then the quiet "Updated: reload" link shows beside the heading and beside the line that waits on the
 // job, and the page reloads once that is over. Never for a page a POST answered (reloading it would send the form
 // again: the server marks the others live-reload), nor with ?norefresh=1 (Stop auto-refresh). A hidden tab doesn't
 // poll; it looks, and reloads, when it is shown again. One reload per change; a page that keeps changing reloads
@@ -192,6 +192,35 @@ export function busyOver(jobs, p) {
   return jobs.length > 0 && Array.isArray(p?.queue) && !p.queue.some((r) => jobs.includes(r?.job));
 }
 
+/** @type {Element | null} the field the page itself gave the focus, until the owner uses it (pageFocus) */
+let ownFocus = null;
+
+/**
+ * 1.1.3 (RANKS-2): give a control the focus back after a load the page made. Nobody is typing there, so it doesn't
+ * hold the next reload (Planning… would never give way to Review and Apply); the first key, press or input in it is
+ * the owner's, and holds it as any field they use does.
+ * @param {HTMLElement} el
+ * @param {() => void} [left] called once the focus has gone elsewhere on the page
+ */
+export function pageFocus(el, left) {
+  el.focus();
+  ownFocus = el;
+  const mine = () => {
+    if (ownFocus === el) {
+      ownFocus = null;
+    }
+  };
+  for (const t of ["keydown", "pointerdown", "input", "change"]) {
+    el.addEventListener(t, mine, { once: true });
+  }
+  el.addEventListener("blur", () => {
+    if (document.activeElement !== el) {
+      mine(); // not when only the window lost the focus (another tab): the field still has it on the way back
+      left?.();
+    }
+  });
+}
+
 /**
  * Why the page shouldn't reload now ("" when it may): the owner's input or something open that a reload would lose.
  * @param {boolean} [asked] the page asked for this reload itself (pollNow(true))
@@ -208,7 +237,7 @@ export function holdReason(asked = false) {
     return "open";
   }
   const act = document.activeElement;
-  if (act && act !== document.body && act.matches(TYPING)) {
+  if (act && act !== document.body && act !== ownFocus && act.matches(TYPING)) {
     return "focus";
   }
   if (String(document.getSelection?.() ?? "").trim()) {

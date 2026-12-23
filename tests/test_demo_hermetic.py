@@ -138,6 +138,7 @@ class DemoIsHermetic(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.svc = M.build(self.tmp, broken=self.BROKEN)
+        self.svc.page_cache = True      # as the running service has it (main())
         srv = M.serve(self.svc, 0)
         _testenv.serve(srv)
         self.addCleanup(srv.server_close)
@@ -374,7 +375,7 @@ class DemoIsHermeticBroken(DemoIsHermetic):
         for page in (status, tasks):
             self.assertNotIn("Refused isn", page)
             self.assertNotIn("lib-Refused", page)
-        self.assertIn("radarr-4k isn&#x27;t answering", tasks)
+        self.assertIn("<bdi class=libn>radarr-4k</bdi> isn&#x27;t answering", tasks)
         self.assertIn("verify failed", self.svc.problems)
         self.assertIn("state not writable", self.svc.problems)
         self.assertTrue(self.svc.sweep["blocked"])

@@ -137,6 +137,13 @@ CHECK_MEANS = {
     "prowlarr-missing": "An app lacks indexers Prowlarr should have given it. Searches there miss those sites.",
     "prowlarr-extra": "An app still has indexers Prowlarr no longer syncs to it.",
     "prowlarr-local": "An app has indexers added by hand; Prowlarr can't manage them.",
+    "qbit-category": "Each app finds its own downloads by their category. Without one of its own it misses them, or "
+                     "sees another app's.",
+    "qbit-share-limit": "A torrent that reaches this limit is deleted with its files, also one Radarr or Sonarr "
+                        "hasn't imported yet.",
+    "qbit-excluded-files": "A fake release can carry a program. With this on, qBittorrent skips such files.",
+    "qbit-tmm": "Downloads then land in the default folder, not in their category's.",
+    "qbit-connection": "Other peers can't reach it, so downloads are slow or stall.",
 }
 
 
@@ -308,6 +315,10 @@ def _findings_table(fs, back=None):
     return "".join(out)
 
 
+UPDATE_WAITS_WORDS = "an update is available"
+UPDATE_WAITS_MEANS = "A newer version of the app is out. Nothing is wrong (in Docker, update the container)."
+
+
 def _health_rows(hs, ui, app):
     """an arr's health messages as findings rows: the fix is a link to the page of the app that fixes that check
     (OPEN_PATHS), else its System > Status page"""
@@ -321,6 +332,8 @@ def _health_rows(hs, ui, app):
         href = str(ui).rstrip("/") + path if str(ui or "").startswith(("http://", "https://")) else ""
         out.append({"sev": h.get("type"), "check": health_words(src), "key": src, "msg": h.get("message"),
                     "fix": f"{name}: {OPEN_WORDS.get(path, path)}", "href": href})
+        if update_waits(h):
+            out[-1].update(check=UPDATE_WAITS_WORDS, means=UPDATE_WAITS_MEANS)
     return out
 
 
@@ -337,7 +350,7 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
         out = []
         if key in ("IndexerStatusCheck", "IndexerLongTermStatusCheck"):
             out.append({"do": "prowlarr-retest", "target": "all", "label": "Retest all…"})
-        if key == "prowlarr-missing":
+        if key == "prowlarr-missing" and not ref.get("stays"):    # stays: more syncs haven't added it (APPS-3)
             out.append({"do": "prowlarr-sync", "label": "Sync now…"})
         if key == "prowlarr-proxy" and pid("proxy"):
             # the fleet report lists it only while this container's Cloudflare cache is on and answered
@@ -362,8 +375,8 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
     if key in ("IndexerStatusCheck", "IndexerLongTermStatusCheck"):
         return [dict(base, do="arr-retest", label="Retest indexers…")]
     if key == "indexer-blocklist":
-        ids = [x for x in ref.get("indexers") or [] if isinstance(x, int) and not isinstance(x, bool) and x > 0]
-        if ids:
+        ids = [x for x in _lst(ref.get("indexers")) if isinstance(x, int) and not isinstance(x, bool) and x > 0]
+        if ids:            # Prowlarr's own indexers too: it holds until the next sync, and the row and confirm say so
             return [dict(base, do="indexer-reject-blocklisted", target=",".join(str(x) for x in
                                                                                ids[:arrtool.FIX_TARGETS_MAX]),
                          label="Turn it on…")]
@@ -374,7 +387,7 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
         return [dict(base, do="mm-propers", label="Set Do not Prefer…")]
     if key == "episode-title" and lib.get("app") == "sonarr":
         return [dict(base, do="mm-episode-title", label="Set Only for Bulk Season Releases…")]
-    if key == "cutoff-score" and pid("profile") and cutoff_button_ok(lib):
+    if key == "cutoff-score" and pid("profile") and ref.get("titles") != 0 and cutoff_button_ok(lib):
         return [dict(base, do="cutoff-score", target=str(pid("profile")), label="Set it to what the formats reach…")]
     return []
 
@@ -389,8 +402,65 @@ def cutoff_button_ok(lib):
         "cutoffFormatScore" not in (lib.get("thresholds") if isinstance(lib.get("thresholds"), dict) else {})
 
 
-def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False):
-    """findings rows plus their buttons, exact Open link and, for cutoff-score, why it isn't a button"""
+# 1.1.3 (A6): the Apps fixes whose finding names the value the setting has now, so a newer Apps check tells whether a
+# change made here was put back: do -> (that value from the finding's ref)
+FIX_NOW_VALUE = {"indexer-reject-blocklisted": lambda ref: False, "delay-protocol": lambda ref: ref.get("protocol"),
+                 "mm-propers": lambda ref: ref.get("value"), "mm-episode-title": lambda ref: ref.get("value")}
+SET_BACK_PROWLARR = "Prowlarr's sync"
+SET_BACK_OTHER = "something"
+
+
+def fixes_found_again(rep, libs):
+    """what the last Apps check found that a fix button here changes: {(library, do, target): (the value now, who can
+    have set it: SET_BACK_*)}. Prowlarr is named only where every indexer of that row comes from it"""
+    out = {}
+    insts = rep.get("instances") if isinstance(rep, dict) and isinstance(rep.get("instances"), dict) else {}
+    for n, r in insts.items():
+        for f in (r.get("findings") or []) if isinstance(r, dict) and isinstance(r.get("findings"), list) else ():
+            if not isinstance(f, dict):
+                continue
+            ref = f.get("ref") if isinstance(f.get("ref"), dict) else {}
+            for a in fleet_acts("arr", n, f, libs, False):
+                now_ = FIX_NOW_VALUE.get(a.get("do"))
+                if now_ is None:
+                    continue
+                who = (SET_BACK_PROWLARR if a["do"] == "indexer-reject-blocklisted" and ref.get("prowlarr") == "all"
+                       else SET_BACK_OTHER)
+                for t in str(a.get("target") or "").split(","):
+                    out[(n, a["do"], t)] = (now_(ref), who)
+    return out
+
+
+def mark_set_back(rows, rep, libs):
+    """fix_recent's rows, each fix a newer Apps check found at its old value again marked with "back" (who can have
+    set it) and its Undo taken away: there is nothing left to put back. An Undo's own row is never marked"""
+    ran = local_dt(rep.get("at")) if isinstance(rep, dict) else None
+    found = fixes_found_again(rep, libs) if ran and rows else {}
+    for r in rows if found else ():
+        u, at = r.get("undo"), local_dt(r.get("at"))
+        if not isinstance(u, dict) or not at or at >= ran:
+            continue
+        hit = found.get((str(u.get("instance") or ""), u.get("do"), str(u.get("target") or "")))
+        if hit and fix_undo_value(hit[0]) == u.get("value"):
+            r.update(undo=None, back=hit[1], back_key=(u["instance"], u["do"], str(u.get("target") or "")),
+                     why=f"nothing to undo: {hit[1]} set it back")
+    return rows
+
+
+def set_back_words(at, who, now=None):
+    """the Apps row's and Recommended setup's line for a fix that didn't hold"""
+    d = local_dt(at)
+    ago = rel_time(d, now or datetime.datetime.now()) if d else ""
+    return f"Changed from this page{' ' + ago if ago else ''}. {who[:1].upper() + who[1:]} set it back."
+
+
+def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False, recent=()):
+    """findings rows plus their buttons, exact Open link and, for cutoff-score, why it isn't a button. recent:
+    fix_recent's rows, for a fix made here that was set back since (mark_set_back)"""
+    back = {}
+    for r in recent or ():
+        if isinstance(r, dict) and r.get("back_key"):
+            back.setdefault(tuple(r["back_key"]), r)          # newest first
     out = []
     for f in rows:
         f = dict(f)
@@ -406,12 +476,24 @@ def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False):
             if st_:
                 f["fixed"] = st_
                 break
+        hit = next((back[k] for a_ in f["acts"] or [] for k in
+                    ((n, a_.get("do"), t) for t in str(a_.get("target") or "").split(",")) if k in back), None)
+        if hit and (f.get("fixed") or {}).get("state") != "checking":
+            f.pop("fixed", None)
+            f["note"] = set_back_words(hit.get("at"), hit["back"])
         kf = KEEP_FIXED_LINK_FOR.get(key) if kind == "arr" else None
+        if ((libs or {}).get(n) or {}).get("mode") == "protect":
+            kf = None                    # Keep it fixed never changes a Read only library
+        if key == "indexer-blocklist" and (f.get("ref") or {}).get("prowlarr"):
+            kf = None                    # Prowlarr's next sync undoes it: the fix is in Prowlarr, as the row says
         if kf and f["acts"] and "link" not in f:
             f["link"] = keep_fixed_href(kf), "Keep it fixed"
         if kind == "arr" and key == "cutoff-score" and not read_only:
             lib = (libs or {}).get(n) or {}
-            if lib.get("mode") in ("tiered", "ladder"):
+            if (f.get("ref") or {}).get("titles") == 0:
+                f["note"] = "Nothing to do now. Lower it before you give titles this profile."
+                f["means"] = "A title given this profile would keep upgrading forever: no release reaches that score."
+            elif lib.get("mode") in ("tiered", "ladder"):
                 f["note"] = ("Not a button: Changes can't stage one profile's cutoff score. In this library it comes "
                              "from the rank thresholds, which the next plan sets.")
                 f["link"] = ("/changes", "Plan it on Changes")
@@ -455,8 +537,8 @@ FIX_WHAT = {   # do -> (what happens, what stays) in words
                          "The indexer stays on, with all its other settings."),
     "indexer-reject-blocklisted": ("Radarr/Sonarr checks a torrent against its blocklist before it sends it to the "
                                    "download client.", "Everything else in the library's indexer settings."),
-    "delay-protocol": ("When both a torrent and a Usenet release are found, the library waits for the preferred "
-                       "one.", "Its other delay settings."),
+    "delay-protocol": ("When both a torrent and a Usenet release are found, the library takes the preferred one "
+                       "first.", "Its other delay settings, the minutes too."),
     "mm-propers": ("Optimizearr's scores decide upgrades instead (a Repack still scores higher).",
                    "Every other media management setting."),
     "mm-episode-title": ("Season packs can be imported before each episode's title is known.",
@@ -468,6 +550,55 @@ FIX_WHAT = {   # do -> (what happens, what stays) in words
                    "container's Cloudflare cache, which keeps the solved cookies and asks the solver less often.",
                    "The proxy's tags, timeout and every other setting, and the indexers themselves."),
 }
+
+# 1.1.3 (U2-02): the same for the Undo of one ({after}: the value put back): what the undo does, never the fix again.
+# delay-protocol isn't here: its button names the protocol each time, so its words fit the change and its undo
+FIX_UNDO_WHAT = {
+    "indexer-disable": ("Prowlarr searches this indexer again and sends it to Radarr and Sonarr again.",
+                        "Its other settings, and every other indexer."),
+    "indexer-priority": ("Radarr and Sonarr choose between this indexer and the others by its old priority again. A "
+                         "lower number is tried first.", "The indexer stays as it is, with all its other settings."),
+    "indexer-reject-blocklisted": ("Radarr/Sonarr stops checking a torrent against its blocklist before it sends it "
+                                   "to the download client. A release you blocked can come back under another name.",
+                                   "Everything else in the library's indexer settings, and the blocklist itself."),
+    "mm-propers": ("Radarr/Sonarr handles Propers and Repacks by its old setting again ({after}), not by "
+                   "Optimizearr's scores alone.", "Every other media management setting."),
+    "mm-episode-title": ("Sonarr goes back to its old rule for episodes whose title isn't known yet ({after}). A "
+                         "season pack may wait for its titles before it is imported.",
+                         "Every other media management setting."),
+    "cutoff-score": ("Radarr/Sonarr keeps upgrading a title until its file scores {after} again. If no release can "
+                     "score that much, it never stops looking.",
+                     "The profile's formats, scores, qualities and every other setting."),
+    "proxy-host": ("Prowlarr sends the searches of the indexers this proxy serves (by its tags) to the old Host "
+                   "again, not through this container's Cloudflare cache.",
+                   "The proxy's tags, timeout and every other setting, and the indexers themselves."),
+}
+FIX_UNDO_AGAIN = "press the fix's own button again if you change your mind. The setting is read again from the app " \
+                 "before it is changed and after."
+
+
+def fix_is_undo(f, p):
+    """whether a fix confirm is an Undo of one: the form carries the old value to put back, or the new value isn't
+    the one the fix sets (fix_parts' heading and fix_confirm_text's three lines use this one test)"""
+    do = f.get("do")
+    if do not in FIX_UNDO_WHAT:
+        return False
+    if str(f.get("value") or ""):
+        return True
+    rows = [r for r in p.get("rows") or [] if isinstance(r, dict)]
+    spec = arrtool.FIX_FIELD_ACTIONS.get(do)
+    return bool(spec and rows and rows[0].get("after") != spec[2])
+
+
+def fix_what_words(f, p):
+    """(what happens, what stays) of a fix confirm: the fix's words, or its undo's (fix_is_undo)"""
+    do = f.get("do")
+    if not fix_is_undo(f, p):
+        return FIX_WHAT[do]
+    rows = [r for r in p.get("rows") or [] if isinstance(r, dict)]
+    after = _fix_words(rows[0].get("after")) if rows else "the old value"
+    does, keeps = FIX_UNDO_WHAT[do]
+    return does.format(after=after), keeps
 
 
 def fix_parts(f, p):
@@ -482,7 +613,7 @@ def fix_parts(f, p):
         return f"Test {what} in {where} again?", FIX_CONFIRM_LABEL.get(do, "Confirm")
     if do in arrtool.FIX_COMPUTED_ACTIONS and rows:
         name, lib = _e(rows[0].get("name")), _e(f.get("instance") or "the library")
-        undo = bool(str(f.get("value") or ""))
+        undo = fix_is_undo(f, p)
         if do == "proxy-host":
             if undo:
                 return f"Put {name}'s old Host back in Prowlarr?", "Put the old host back"
@@ -494,7 +625,7 @@ def fix_parts(f, p):
     if not spec or not rows:
         return _e(p.get("title") or do), FIX_CONFIRM_LABEL.get(do, "Confirm")
     after = rows[0].get("after")
-    undo = after != spec[2] and do != "delay-protocol"
+    undo = fix_is_undo(f, p)
     name, lib = _e(rows[0].get("name")), _e(f.get("instance") or "the library")
     if undo:
         was = _e(_fix_words(after))
@@ -558,15 +689,18 @@ def fix_confirm_text(f, p):
                    f"{_e(shown['priority'])}, from the scorecard {_when(shown.get('at'))}).</p>")
     if p.get("note"):
         out.append(f"<p>{_e(p['note'])}</p>")
+    if do == "indexer-reject-blocklisted" and not fix_is_undo(f, p) and \
+            any(arrtool.prowlarr_synced(r.get("name")) for r in rows):
+        out.append(f"<p class=warn>{_e(PROWLARR_REJECT_WARN)}</p>")
     detail = f"The app's own wording: {_e(p.get('title') or do)}"
     if do in arrtool.FIX_COMPUTED_ACTIONS:
         _app, field_, words_ = arrtool.FIX_COMPUTED_ACTIONS[do]
         detail += f". Setting: {_e(words_)} (<code>{_e(field_)}</code>)"
-        does, keeps = FIX_WHAT[do]
-        undo_ = (f"Apps → {FIX_CHANGED_LINK} puts the old value back"
+        does, keeps = fix_what_words(f, p)
+        undo_ = _e(FIX_UNDO_AGAIN) if fix_is_undo(f, p) else (f"Apps → {FIX_CHANGED_LINK} puts the old value back"
                  + (" (Put the old host back…)" if do == "proxy-host" else "")
                  + ". It is read again from the app before it is changed and after.")
-        if do == "proxy-host":
+        if do == "proxy-host" and not fix_is_undo(f, p):
             detail += (". Prowlarr's own Test of the new Host ran before this page (it saves nothing) and runs again "
                        "right before the change. The Undo puts the old Host back without a test")
         return confirm_text("".join(out), does=_e(does), keeps=_e(keeps), undo=undo_,
@@ -574,10 +708,11 @@ def fix_confirm_text(f, p):
                                             "value, never the record.")
     if do in arrtool.FIX_FIELD_ACTIONS:
         detail += f". Setting: {_e(arrtool.FIX_FIELD_ACTIONS[do][4])} (<code>{_e(arrtool.FIX_FIELD_ACTIONS[do][1])}</code>)"
-        does, keeps = FIX_WHAT[do]
+        does, keeps = fix_what_words(f, p)
         return confirm_text("".join(out), does=_e(does), keeps=_e(keeps),
-                            undo=f"Apps → {FIX_CHANGED_LINK} puts the old value back. It is read again from the "
-                                 "app before it is changed and after.",
+                            undo=_e(FIX_UNDO_AGAIN) if fix_is_undo(f, p) else
+                            f"Apps → {FIX_CHANGED_LINK} puts the old value back. It is read again from the "
+                            "app before it is changed and after.",
                             detail=detail + ". Recorded in the Activity log first: the setting, its old and new "
                                             "value, never the record.")
     if do == "indexer-suggested":
@@ -713,10 +848,13 @@ APPS_BULK_CHECK = {"indexer-reject-blocklisted": "Reject Blocklisted Torrent Has
                    "arr-retest": "Indexers failing in Radarr/Sonarr"}
 APPS_BULK_WHY = {"indexer-reject-blocklisted": "A release you removed and blocklisted can come straight back under "
                                                "another name.",
-                 "delay-protocol": "The library waits for a release it can't download before it takes the other kind.",
+                 "delay-protocol": "It prefers a kind of release the library has no download client for.",
                  "mm-propers": "A Repack can replace a better-ranked release. Optimizearr's scores decide instead.",
                  "mm-episode-title": "A fresh episode with a TBA title waits up to 12 h for its name.",
                  "arr-retest": "A passing test clears the indexer's failure backoff."}
+# 1.1.3 (A6): said wherever that fix is offered for indexers Prowlarr keeps in step
+PROWLARR_REJECT_WARN = ("On indexers from Prowlarr this lasts until Prowlarr's next sync, unless it is on there too: in "
+                        f"Prowlarr, {arrtool.PROWLARR_REJECT_WHERE}.")
 # the bulk confirm's heading ({n}: "3 libraries", {label}: the button's words)
 APPS_BULK_HEAD = {"indexer-reject-blocklisted": "Turn on Reject Blocklisted Torrent Hashes in {n}?",
                   "delay-protocol": "{label} in the delay profiles of {n}?",
@@ -745,7 +883,7 @@ ACT_WAIT_NAMES.update({"apps-bulk-preview": "Apply to all", "apps-bulk": "Apply 
 DECISIONS_FILE = "decisions.json"
 DECISION_STATES = ("accepted", "declined", "custom", "auto")
 LEDGER_WORDS = {"accepted": "accepted", "declined": "declined", "custom": "your own value kept",
-                  "auto": "applied automatically"}
+                  "auto": "applied automatically", "offered": "offered again"}
 DECISIONS_LOG_KEEP = 500
 DECISION_ID_RX = re.compile(r"^[a-z]{1,12}:[a-z0-9:._-]{1,100}\Z")
 DECISIONS_LOCK = threading.Lock()
@@ -818,6 +956,26 @@ def decisions_record(state_dir, entries, now, via="page"):
     return n
 
 
+def decisions_reoffer(state_dir, rid, now):
+    """Recommended setup's Offer it again: takes one declined recommendation out of the ledger's items, so the page
+    offers it again while it still applies, with a line in the ledger's log. Only a row that is declined now, only this
+    file, never an app. -> its words"""
+    at = iso(now) if isinstance(now, datetime.datetime) else str(now)
+    with DECISIONS_LOCK:
+        led, ok = decisions_read(state_dir)
+        if not ok:
+            raise ValueError(DECISIONS_BAD)
+        it = led["items"].get(rid) if DECISION_ID_RX.match(str(rid)) else None
+        if not isinstance(it, dict) or it.get("state") != "declined":
+            raise ValueError("that one isn't declined any more: nothing was changed")
+        del led["items"][rid]
+        led["log"].append({"at": at, "id": rid, "state": "offered", "fp": str(it.get("fp") or ""),
+                           "what": str(it.get("what") or ""), "via": "page"})
+        led["log"] = led["log"][-DECISIONS_LOG_KEEP:]
+        _decisions_write(state_dir, led)
+    return str(it.get("what") or "")
+
+
 def decisions_mark_seen(state_dir, recs, now):
     """Check my setup again: what was offered now ({id: fingerprint}) and when; the page then marks what is new"""
     with DECISIONS_LOCK:
@@ -854,14 +1012,19 @@ def decision_open(led, rid, fp):
 DECISION_PENDING_H = 24          # hours an accepted row waits for the checks to catch up before it is offered again
 
 
-def decision_pending(led, rid, fp, now=None):
+def decision_pending(led, rid, fp, now=None, checked=None):
     """accepted for the same inputs within DECISION_PENDING_H hours: the change was sent and the report that would
-    drop the row hasn't run since. Shown as applied, never offered twice. -> when it was accepted, or None"""
+    drop the row hasn't run since. Shown as applied, never offered twice. checked: when the report that still finds
+    it started; one newer than the Apply has checked it, so the row is offered again. -> when it was accepted, or
+    None"""
     it = ((led or {}).get("items") or {}).get(rid)
     if not (isinstance(it, dict) and it.get("state") in ("accepted", "auto") and it.get("fp") == fp):
         return None
     d = local_dt(it.get("at"))
     now = now or datetime.datetime.now()
+    ran = local_dt(checked)
+    if d and ran and ran > d:
+        return None
     return it.get("at") if d and (now - d).total_seconds() < DECISION_PENDING_H * 3600 else None
 
 
@@ -876,6 +1039,28 @@ def apps_bulk_kind(a):
     """one fix button's kind: its action, and for a delay profile the protocol it moves to (Prefer torrent and Prefer
     usenet are two kinds)"""
     return a["do"] + (f":{a.get('value')}" if a["do"] == "delay-protocol" else "")
+
+
+def delay_wait(r, ref):
+    """1.1.3 (APPS-2): how many minutes a release the library can download waits first, because its delay profile
+    prefers a kind no client handles: 0 is no wait at all, None when the report doesn't say. From the finding, or (a
+    report from before 1.1.3) from the delay profiles the same Apps check read"""
+    v = ref.get("wait")
+    if not _is_int(v):
+        live = r.get("profiles") if isinstance(r.get("profiles"), dict) else {}
+        d = next((x for x in live.get("delay") or [] if isinstance(x, dict) and x.get("id") == ref.get("delay")), {}) \
+            if isinstance(live.get("delay"), list) else {}
+        v = d.get(f"{ref.get('to')}_delay")
+    return v if _is_int(v) else None
+
+
+def apps_bulk_why(g):
+    """a group's reason in words; for a delay profile with its real wait, never one that isn't there"""
+    if g["do"] == "delay-protocol" and g.get("wait"):
+        to = str(g["kind"]).partition(":")[2]
+        return (f"A {to} release waits up to {plural(g['wait'], 'minute')} in case a "
+                f"{'Usenet' if to == 'torrent' else 'torrent'} one turns up, and the library can't download those.")
+    return APPS_BULK_WHY.get(g["do"], "")
 
 
 def apps_bulk_groups(rep, libs):
@@ -899,9 +1084,16 @@ def apps_bulk_groups(rep, libs):
                 st_ = recheck_state("fleet", n, a.get("do"), a.get("target"))
                 if st_ and st_.get("state") == "checking":
                     continue             # fixed just now: offered again only if the Apps check still finds it
+                wait = delay_wait(r, f.get("ref") or {}) if a["do"] == "delay-protocol" else None
+                if wait == 0:
+                    continue             # nothing waits: no effect today, so nothing to fix (its row stays a note)
                 k = apps_bulk_kind(a)
                 g = groups.setdefault(k, {"kind": k, "do": a["do"], "label": str(a.get("label") or "").rstrip("…"),
-                                          "libs": collections.OrderedDict(), "sev": "info"})
+                                          "libs": collections.OrderedDict(), "sev": "info", "prowlarr": False})
+                if a["do"] == "indexer-reject-blocklisted" and (f.get("ref") or {}).get("prowlarr"):
+                    g["prowlarr"] = True          # Prowlarr's own switch decides there (PROWLARR_REJECT_WHERE)
+                if wait:
+                    g["wait"] = max(wait, g.get("wait") or 0)
                 # the worst severity among its rows (1.1.2, F5-5): the box orders and colors by it
                 if SEV_ORDER.get(str(f.get("sev")), 3) < SEV_ORDER.get(g["sev"], 3):
                     g["sev"] = str(f.get("sev"))
@@ -922,20 +1114,43 @@ def apps_bulk_groups(rep, libs):
     return out
 
 
+# the app names a sentence may start with: never lower case (APPS-8)
+KEEP_CAPITAL_RX = re.compile(r"(?:Radarr|Sonarr|Prowlarr|Lidarr|Plex|Jellyfin|Emby|Optimizearr|Unraid|Usenet|Deluge|"
+                             r"Transmission|Tautulli|Bazarr|Seerr)\b")
+
+
 def after_colon(t):
     """a sentence put after a colon: its first letter lower case ("Turn it on: a release …"), unless the first word
-    is a name or short for one (a capital or a digit after it: "SABnzbd", "HDR10")"""
+    is a name (KEEP_CAPITAL: "Radarr/Sonarr") or short for one (a capital or a digit after it: "SABnzbd", "HDR10")"""
     t = str(t or "")
     w = t.split(" ", 1)[0]
-    if len(w) > 1 and (w[1:2].isupper() or w[1:2].isdigit()):
+    if len(w) > 1 and (w[1:2].isupper() or w[1:2].isdigit()) or KEEP_CAPITAL_RX.match(w):
         return t
     return t[:1].lower() + t[1:]
 
 
-def apps_bulk_box(groups, led=None, presses=(), now=None):
+def prowlarr_first_html(g, rep, hit, now=None):
+    """1.1.3 (APPS-8): Prowlarr's sync already put this back once, so the row leads with the step that lasts: where in
+    Prowlarr, and the names its apps have there"""
+    pr = rep.get("prowlarr") if isinstance(rep, dict) and isinstance(rep.get("prowlarr"), dict) else {}
+    ui = str(pr.get("ui") or "")
+    libs = {x["lib"] for x in g["libs"]}
+    apps = [str(r["prowlarr_app"]) for r in pr.get("sync") or [] if isinstance(r, dict) and r.get("prowlarr_app")
+            and str(r.get("arr")) in libs] if isinstance(pr.get("sync"), list) else []
+    where = ext_link(ui.rstrip("/") + "/settings/applications", "Prowlarr → Settings → Apps") if ui else \
+        "Prowlarr → Settings → Apps"
+    return (f"<p class=warn>{_e(set_back_words(hit.get('at'), hit['back'], now))}</p>"
+            f"<p><b>Turn it on in Prowlarr</b>, so it stays: {where} → the app (Show Advanced) → Sync Reject "
+            "Blocklisted Torrent Hashes.</p>"
+            + (f"<p class=mut>{'The app' if len(apps) == 1 else f'The {len(apps)} apps'} there: "
+               f"{_e(', '.join(sorted(apps)))}.</p>" if apps else ""))
+
+
+def apps_bulk_box(groups, led=None, presses=(), now=None, back=None, rep=None):
     """Apps → Same fix in several libraries: one row per kind flagged in 2 or more libraries (not one the owner
     declined on Recommended setup for the same libraries), each library a tick box (all ticked, Read only ones said),
-    and Apply to N libraries…. The last presses with an Undo all. "" when there is nothing to show"""
+    and Apply to N libraries…. The last presses with an Undo all. "" when there is nothing to show. back: {do: the
+    newest fix of it made here that was set back since} (fixes_set_back); rep: the Apps check's report"""
     rows = []
     # 1.1.2 (F5-5): problems first, then warnings, then notes; each group a count with its libraries folded (the
     # tick boxes inside the fold are still sent: a closed fold keeps its form fields), a severity pill, the button
@@ -953,17 +1168,26 @@ def apps_bulk_box(groups, led=None, presses=(), now=None):
         pill = (state_pill("bad", "problem") if SEV_ORDER.get(sev, 3) < 2 else
                 state_pill("warn", "warning") if SEV_ORDER.get(sev, 3) == 2 else "<span class='pill p-mut'>note</span>")
         ix = (" <a class=nw href='/indexers#ix-health'>Indexers →</a>" if g["do"] == "arr-retest" else "")
+        hit = (back or {}).get(g["do"]) if g.get("prowlarr") else None
+        first = prowlarr_first_html(g, rep, hit, now) if hit and hit.get("back") == SET_BACK_PROWLARR else ""
         rows.append(f"<h3 id='bulk-{_e(g['kind'].replace(':', '-'))}'>{pill} {_e(APPS_BULK_CHECK.get(g['do'], g['do']))}"
                     f"</h3><p class=mut>{_e(g['label'])}{' (a preference)' if g['do'] in APPS_BULK_PREFERENCE else ''}: "
-                    f"{_e(after_colon(APPS_BULK_WHY.get(g['do'], '')))}{ix}</p>"
+                    f"{_e(after_colon(apps_bulk_why(g)))}{ix}</p>"
+                    + (first + "<details class=hmore><summary>More: turn it on here until Prowlarr's next sync"
+                       "</summary>" if first else
+                       f"<p class=warn>{_e(PROWLARR_REJECT_WARN)}</p>" if g.get("prowlarr") else "") +
                     f"<form method=post action='{APPS_BULK_POST}'><input type=hidden name=kind "
                     f"value='{_e(g['kind'])}'><details class=bulklibs><summary>"
                     f"{_e(plural(len(g['libs']), 'library', 'libraries'))}</summary><div role=group "
                     f"aria-label='Libraries'>{ticks}</div></details>"
-                    f"<div class=acts>{btn}</div></form>")
+                    f"<div class=acts>{btn}</div></form>" + ("</details>" if first else ""))
     undo = []
     for p in presses or []:
-        if p.get("undo") and p.get("ok"):
+        if p.get("undo") and p.get("ok") and p.get("back"):       # every library is at its old value again
+            undo.append(f"<li>{when_text(p.get('end'), now)}: {_e(p.get('label') or p.get('kind'))} in "
+                        f"{_e(', '.join(p['ok'][:8]))}. <span class=mut>Nothing to undo: {_e(p['back'])} set it back."
+                        "</span></li>")
+        elif p.get("undo") and p.get("ok"):
             undo.append(f"<li>{when_text(p.get('end'), now)}: {_e(p.get('label') or p.get('kind'))} in "
                         f"{_e(', '.join(p['ok'][:8]))} "
                         + post_form(APPS_UNDO_ALL_POST, {"press": p["id"]}, APPS_BULK_UNDO_ALL, "small") + "</li>")
@@ -1062,10 +1286,12 @@ def apps_bulk_confirm(p):
     body = (f"<h2>{head}</h2><p class=dlg-lead>{_e(words)} in each library below. Untick any you want to leave as "
             "it is.</p><table><tr><th>library</th><th>" + ("indexers it tests" if do == "arr-retest" else
                                                            f"{_e(spec[4] if spec else 'setting')}: now → after")
-            + "</th></tr>" + "".join(trs) + "</table>")
+            + "</th></tr>" + "".join(trs) + "</table>"
+            + (f"<p class=warn>{_e(PROWLARR_REJECT_WARN)}</p>" if do == "indexer-reject-blocklisted" and any(
+                arrtool.prowlarr_synced(r.get("name")) for x in todo for r in x["rows"]) else ""))
     if spec:
         does, keeps = FIX_WHAT[do]
-        does = ("Each ticked library in turn, through its own fix button's check: " + does[0].lower() + does[1:])
+        does = ("Each ticked library in turn, through its own fix button's check: " + after_colon(does))
         undo = (f"Apps → {FIX_CHANGED_LINK} has an Undo for each library, and the result page an "
                 f"{_e(APPS_BULK_UNDO_ALL)} that puts every library back.")
     else:
@@ -1157,7 +1383,25 @@ def apps_press_save(svc, press):
         arrtool.write_json_atomic(os.path.join(svc.state_dir, APPS_PRESSES_FILE), keep[:APPS_PRESSES_KEEP])
 
 
-def apps_undo_plan(svc, pid):
+def apps_presses_open(svc, since):
+    """the presses since then that the box lists: with something left to undo, or with "back" (who set it back) when
+    every value is the old one again; one undone or changed since is not listed (its Undo all would be refused)"""
+    presses = [p for p in apps_presses(svc) if str(p.get("end") or "") >= since and p.get("undo") and p.get("ok")]
+    recent = (svc.fix_recent(days=7) or []) if presses else []
+    out = []
+    for p in presses:
+        if apps_undo_plan(svc, p["id"], recent)[1]:
+            out.append(p)
+            continue
+        who = next((r["back"] for r in recent if r.get("back") and r.get("do") == p.get("do") and
+                    r.get("instance") in p["ok"] and
+                    str(p.get("start") or "") <= str(r.get("at") or "") <= str(p.get("end") or "") + "~"), "")
+        if who:
+            out.append(dict(p, back=who))
+    return out
+
+
+def apps_undo_plan(svc, pid, recent=None):
     """Undo all from this press: each library's Undo as Apps → Changed from this page has it (fix_recent: the same
     action with the old value, only where this press's change is still the latest), grouped per library (Reject
     Blocklisted Torrent Hashes: its indexers in one act, at most FIX_TARGETS_MAX). -> (press, [undo acts], [left
@@ -1171,7 +1415,7 @@ def apps_undo_plan(svc, pid):
     libs = set(press.get("ok") or [])
     start, end = str(press.get("start") or ""), str(press.get("end") or "")
     acts, left = collections.OrderedDict(), []
-    for r in svc.fix_recent(days=7) or []:
+    for r in (svc.fix_recent(days=7) if recent is None else recent) or []:
         u = r.get("undo") if isinstance(r, dict) else None
         at = str(r.get("at") or "")
         if not (start <= at <= end + "~"):
@@ -1339,6 +1583,18 @@ def _ms_title(srv):
     return {"plex": "Plex", "jellyfin": "Jellyfin", "emby": "Emby"}.get(srv, str(srv))
 
 
+def fixes_set_back(svc):
+    """{do: the newest Apps fix of it made here that was set back since} (fix_recent's "back")"""
+    back = {}
+    try:
+        for r in svc.fix_recent() or ():
+            if r.get("back"):
+                back.setdefault(r.get("do"), r)
+    except Exception:                    # noqa: BLE001  the rows still show, without that line
+        return {}
+    return back
+
+
 def recommendations(svc):
     """every recommendation the page can make today, from what the jobs already read (no app call here). Each:
     {"id", "group", "title", "reason", "fp", "kind" (apps, indexers, lane, datefix, link), "ticked", "changes"
@@ -1347,10 +1603,12 @@ def recommendations(svc):
     out = []
     cfg = svc.cfg or {}
     # (a) Apps fixes, one row per kind (every library that has it)
+    fleet = svc.report("fleet")
     try:
-        groups = apps_bulk_groups(svc.report("fleet"), svc.libs())
+        groups = apps_bulk_groups(fleet, svc.libs())
     except Exception:                    # noqa: BLE001  a report that doesn't parse: no row, never a 500
         groups = []
+    back = fixes_set_back(svc) if groups else {}
     for g in groups:
         if g["do"] in RECOMMEND_SKIP_DOS:
             continue
@@ -1366,11 +1624,19 @@ def recommendations(svc):
                           if g["do"] == "delay-protocol" else
                           f"{lib_}: {spec[4]} → {_fix_words(spec[2])}")
         out.append({"id": f"apps:{g['kind']}", "group": "apps", "kind": "apps", "apps_kind": g["kind"],
-                    "libs": names, "fp": g["fp"], "ticked": g["do"] not in APPS_BULK_PREFERENCE,
+                    "libs": names, "fp": g["fp"], "checked": fleet.get("at"),
+                    # one set back since isn't ticked for the owner: pressing it again wouldn't hold either
+                    # nor a delay profile whose wait the report doesn't say
+                    "ticked": g["do"] not in APPS_BULK_PREFERENCE and g["do"] not in back
+                    and (g["do"] != "delay-protocol" or bool(g.get("wait"))),
+                    "note": " ".join(x for x in (
+                        set_back_words(back[g["do"]].get("at"), back[g["do"]]["back"],
+                                       svc.clock() if hasattr(svc, "clock") else None) if g["do"] in back else "",
+                        PROWLARR_REJECT_WARN if g.get("prowlarr") else "") if x),
                     "title": APPS_BULK_HEAD[g["do"]].rstrip("?").format(
                         label=g["label"], n=", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4
                                                                     else "")),
-                    "reason": APPS_BULK_WHY.get(g["do"], ""), "changes": ch[:60], "writer": False})
+                    "reason": apps_bulk_why(g), "changes": ch[:60], "writer": False})
     # (b) indexer priorities: Set the suggested priorities… (the Indexers page's button)
     sc = svc.report("scorecard")
     try:
@@ -1382,9 +1648,11 @@ def recommendations(svc):
         by = {str(r.get("indexer")): r for r in sc.get("indexers") or [] if isinstance(r, dict)}
         moves = [(n, by.get(n, {}).get("priority"), by.get(n, {}).get("suggest")) for n in names]
         out.append({"id": "indexers:suggested", "group": "indexers", "kind": "indexers", "stamp": stamp,
+                    "checked": sc.get("at"),
                     "fp": decision_fp([(n, s) for n, _, s in moves]), "ticked": True, "writer": False,
                     "title": f"Set the suggested priorities for {plural(len(names), 'indexer')} in Prowlarr",
-                    "reason": "Radarr and Sonarr take a release first from the indexers whose grabs most often import.",
+                    "reason": "When two releases score the same, Radarr and Sonarr take the one from the indexer with "
+                              "the lower number. This gives the indexers whose grabs most often import the lower ones.",
                     "changes": [f"{n}: Priority {p} → {s}" for n, p, s in moves]})
     # (c) fix searches: a number a day for each kind that has titles waiting and is off (never one the owner set)
     sw = cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}
@@ -1468,7 +1736,7 @@ def recommend_open(svc, recs=None, led=None):
     recs = recommendations(svc) if recs is None else recs
     now = svc.clock() if hasattr(svc, "clock") else None
     return [r for r in recs if not r.get("custom") and decision_open(led, r["id"], r["fp"])
-            and not decision_pending(led, r["id"], r["fp"], now)]
+            and not decision_pending(led, r["id"], r["fp"], now, r.get("checked"))]
 
 
 def recommend_count(svc):
@@ -1485,13 +1753,15 @@ def render_recommended(recs, led, new_only=False, note="", err="", now=None):
     ticked… (its confirm lists every change) and Check my setup again"""
     seen = (led or {}).get("seen") or {}
     open_ = [r for r in recs if not r.get("custom") and decision_open(led, r["id"], r["fp"])]
-    pend = {r["id"]: decision_pending(led, r["id"], r["fp"], now) for r in open_}
+    pend = {r["id"]: decision_pending(led, r["id"], r["fp"], now, r.get("checked")) for r in open_}
     if new_only:
         open_ = [r for r in open_ if seen.get(r["id"]) != r["fp"] and not pend.get(r["id"])]
     out = [flash_html(note, err)]
     intro = ("<p class=mut>What Optimizearr would change, worked out from what it last read. Tick what you want, "
-             "untick what you don't, then Apply: it asks first and lists every change. What you untick is remembered "
-             "as declined and isn't offered again unless what it depends on changes. Nothing here runs on its own.</p>")
+             "untick what you don't, then Apply: it asks first and lists every change. A ticked row you untick is "
+             "remembered as declined and isn't offered again unless what it depends on changes. A row that starts "
+             "unticked stays offered until you tick its <b>Don't suggest this again</b>. Nothing here runs on its "
+             "own.</p>")
     when = (led or {}).get("checked_at")
     out.append(intro + (f"<p class=mut>Last checked {when_text(when, now)}"
                         + (" · showing only what's new since then: <a href='/setup/recommended'>show everything "
@@ -1513,7 +1783,10 @@ def render_recommended(recs, led, new_only=False, note="", err="", now=None):
             trs = []
             for r in rows:
                 new = (" <span class='pill p-warn'>new</span>" if when and seen.get(r["id"]) != r["fp"] else "")
-                shown = f"<input type=hidden form=recf name=shown value='{_e(r['id'])}'>"
+                # APPS-2: only a row that starts ticked says no by being unticked; the others have their own box
+                shown = f"<input type=hidden form=recf name=shown value='{_e(r['id'])}'>" if r["ticked"] else \
+                    (f"<label class='tick mut'><input type=checkbox form=recf name=quiet value='{_e(r['id'])}'> "
+                     "Don't suggest this again</label>")
                 if pend.get(r["id"]):
                     cell = (f"<b>{_e(r['title'])}</b> <span class='pill p-ok'>applied</span><div class=mut>Applied "
                             f"{when_text(pend[r['id']], now)}: the next check confirms it, then this row goes.</div>")
@@ -1522,11 +1795,13 @@ def render_recommended(recs, led, new_only=False, note="", err="", now=None):
                             f"{_e(r['reason'])}</div><label class='tick mut'><input type=checkbox form=recf "
                             f"name=quiet value='{_e(r['id'])}'> Don't suggest this again</label>")
                 else:
-                    pref = "" if r["ticked"] else " <span class=mut>(a preference: not ticked for you)</span>"
+                    pref = "" if r["ticked"] or r.get("note") else \
+                        " <span class=mut>(a preference: not ticked for you)</span>"
                     wr = " <span class=warn>starts searching on its own</span>" if r["writer"] else ""
                     cell = (f"<label class=tick><input type=checkbox form=recf name=rec value='{_e(r['id'])}'"
                             f"{' checked' if r['ticked'] else ''}> <b>{_e(r['title'])}</b></label>{new}{pref}{wr}"
-                            f"<div class=mut>{_e(r['reason'])}</div>{shown}")
+                            f"<div class=mut>{_e(r['reason'])}</div>"
+                            + (f"<div class=warn>{_e(r['note'])}</div>" if r.get("note") else "") + shown)
                     if len(r["changes"]) > 1:
                         cell += (f"<details class=hmore><summary>{plural(len(r['changes']), 'change')}</summary>"
                                  "<ul class=alist>" + "".join(f"<li>{_e(c)}</li>" for c in r["changes"][:60])
@@ -1539,7 +1814,27 @@ def render_recommended(recs, led, new_only=False, note="", err="", now=None):
         out.append(f"<section><div class=acts>{btn} {recheck}</div><p class=mut>Apply asks first. Each change goes "
                    "through the same check as its own button or Settings save, and is recorded in the Activity "
                    "log.</p></section>")
+    out.append(render_recommend_declined(recs, led, now))
     return page("Recommended setup", "".join(out), current=RECOMMEND_PATH)
+
+
+def render_recommend_declined(recs, led, now=None):
+    """Recommended setup: what the owner declined, folded, each with Offer it again (APPS-2). One whose inputs changed
+    since is offered above already, so it isn't listed"""
+    cur = {r["id"]: r["fp"] for r in recs}
+    rows = [(k, v) for k, v in ((led or {}).get("items") or {}).items() if v.get("state") == "declined"
+            and DECISION_ID_RX.match(k) and cur.get(k, v.get("fp")) == v.get("fp")]
+    if not rows:
+        return ""
+    rows.sort(key=lambda kv: str(kv[1].get("at") or ""), reverse=True)
+    return fold_section("rec-declined", "Declined", (
+        "<p class=mut>You said no to these, so they aren't offered. Offer it again puts one back in the list above, "
+        "not applied. It changes nothing in an app.</p><table class=rect>" + "".join(
+            f"<tr><td><b>{_e(v.get('what') or k)}</b><div class=mut>Declined {when_text(v.get('at'), now)}."
+            + ("" if k in cur else " Nothing to change for it at the moment.") + "</div>"
+            f"<form method=post action='{RECOMMEND_POST}'><input type=hidden name=op value=offer>"
+            f"<input type=hidden name=id value='{_e(k)}'><button class='small sec'>Offer it again</button></form></td></tr>"
+            for k, v in rows) + "</table>"), count=len(rows), open_=False)
 
 
 def recommend_pick(svc, picks, declined):
@@ -1578,7 +1873,7 @@ def recommend_confirm(tick, dec, left):
         if rows:
             parts.append(f"<h3>{_e(gname)}</h3><ul class=alist>" + "".join(
                 f"<li><b>{_e(r['title'])}</b><ul>" + "".join(f"<li>{_e(c)}</li>" for c in r["changes"][:60])
-                + "</ul></li>" for r in rows) + "</ul>")
+                + "</ul>" + (f"<div class=warn>{_e(r['note'])}</div>" if r.get("note") else "") + "</li>" for r in rows) + "</ul>")
     if dec:
         parts.append("<h3>Declined: not offered again unless what they depend on changes</h3><ul class=alist>"
                      + "".join(f"<li>{_e(r['title'])}</li>" for r in dec) + "</ul>")
@@ -1845,7 +2140,7 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="")
                                            if pb is not None else "") + "</p>")
     notes = _strs(t.get("notes"))
     if notes:
-        out.append("<ul>" + "".join(f"<li class=mut>{why_words_html(n)}</li>" for n in notes) + "</ul>")
+        out.append("<ul>" + "".join(f"<li class=mut>{why_words_html(n)}</li>" for n in why_notes_grouped(notes)) + "</ul>")
     tg = [x for x in t.get("targets") or [] if isinstance(x, dict)] if isinstance(t.get("targets"), list) else []
     if tg:
         out.append("<details class=wndet><summary>Details</summary>")
@@ -1894,12 +2189,13 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="")
                         "".join(f"<li>{_e(r.get('title'))} <span class=mut>score {_e(r.get('score'))}</span>"
                                 + "".join(f"<div class=mut>{_e(j)}</div>" for j in _strs(r.get("rejections"))[:5])
                                 + "</li>" for r in top[:10]) + "</ul></details>")
-            pl = x.get("plan") if isinstance(x.get("plan"), dict) else None
+            pl = x.get("plan") if isinstance(x.get("plan"), dict) and not why_searched_since(x) else None
             # a place in line, and when the plan was made (not an appointment)
             plan = ((f"{_e(ordinal(pl['position']))} in line" if isinstance(pl.get("position"), int) else "not in line")
                     + (f" of {_e(pl.get('eligible'))}" if pl.get("eligible") is not None else "")
                     + f"<div class=mut>in the last plan, made {_when(pl.get('at'))}</div>"
-                    if pl else "<span class=mut>not in the last plan</span>")
+                    if pl else "<span class=mut>searched since the last plan</span>" if why_searched_since(x) else
+                    "<span class=mut>not in the last plan</span>")
             out.append(f"<tr><td>{_e(where)}<div class=mut>{semi_lines(x.get('reason'))}</div></td>"
                        f"<td><span title='{_e(x.get('lane'))}'>{_e(sweep_lane_words(x.get('lane')))}</span>"
                        f"<div class=mut>{cap}</div></td><td>{held}</td><td>{srch}</td>"
@@ -1907,6 +2203,51 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="")
         out.append("</table></details>")
     out.append("</section>")
     return "".join(out)
+
+
+def why_searched_since(x):
+    """1.1.3 (LIB-4): was this target searched after the plan its place in line comes from? Then it has no place now"""
+    at = local_dt((x.get("plan") if isinstance(x.get("plan"), dict) else {}).get("at"))
+    last = local_dt(x.get("last_search"))
+    # the plan's time has no seconds
+    return bool(at and last and last >= at + datetime.timedelta(minutes=1))
+
+
+_WHY_SEASON_NOTE_RX = re.compile(r"season (\d{1,4}): (.+)\Z", re.S)
+
+
+def season_ranges(ns):
+    """[1, 2, 3, 5] -> "1–3, 5" """
+    out = []
+    for n in sorted(set(ns)):
+        if out and n == out[-1][1] + 1:
+            out[-1][1] = n
+        else:
+            out.append([n, n])
+    return ", ".join(str(a) if a == b else f"{a}–{b}" if b > a + 1 else f"{a}, {b}" for a, b in out)
+
+
+def why_notes_grouped(notes):
+    """1.1.3 (LIB-9): Why not's notes, one line per reason: the seasons that share one are named together ("seasons 1–18:
+    not monitored in Sonarr"), and a reason said once per file says how many ("season 24, 7 files: …")"""
+    out, by = [], {}
+    for n in notes:
+        m = _WHY_SEASON_NOTE_RX.match(str(n))
+        k = m.group(2) if m else str(n)
+        if (bool(m), k) not in by:
+            by[(bool(m), k)] = c = collections.Counter()
+            out.append((bool(m), k, c))
+        by[(bool(m), k)][int(m.group(1)) if m else 0] += 1
+    lines = []
+    for season, k, c in out:
+        if not season:
+            lines.append(k)
+        elif max(c.values()) == 1:
+            lines.append(f"season{'' if len(c) == 1 else 's'} {season_ranges(c)}: {k}")
+        else:
+            lines.append(", ".join(f"season {s} ({plural(v, 'file')})"
+                                   for s, v in sorted(c.items())) + f": {k}")
+    return lines
 
 
 _WHY_KEY_PAREN_RX = re.compile(r"\s*\(([^()]*\b(?:sweep|decisions)\.[\w.]+[^()]*)\)")
@@ -1926,7 +2267,9 @@ def why_words(text):
     def paren(m):
         keys.append(m.group(1))
         return ""
-    t = _WHY_KEY_PAREN_RX.sub(paren, str(text or ""))
+    t = str(text or "").replace("season 0 (specials): sweep.skip_specials is on",
+                                "specials are skipped (sweep.skip_specials)")
+    t = _WHY_KEY_PAREN_RX.sub(paren, lang_text_words(t))
 
     def bare(m):
         keys.append(m.group(0))
@@ -2028,7 +2371,18 @@ def why_not_sentence(t, buttons=False, state=None, lib=""):
             bits.append(f"It's {_e(ordinal(pos))}{of} in the “{_e(sweep_lane_words(x.get('lane')))}” line{nxt}.")
         elif x.get("skip"):
             sk = str(x["skip"])
-            bits.append(f"It waits for now: {why_words_html(sk)}.")
+            rest = re.match(r"rested until ([A-Z][a-z]{2} \d{1,2}): it looped \(([^()]*)\)", sk)
+            again = re.match(r"searched in the last (\d+) days\Z", sk)
+            if rest:                       # 1.1.3 (LIB-3)
+                bits.append(f"The upgrade search rests {'it' if where == 'It' else where} until {_e(rest.group(1))}: it "
+                            f"went back and forth ({_e(rest.group(2))}).")
+                held = "" if state else "Pick a release yourself, or press <b>Stop skipping</b> under Details."
+            elif again and x.get("last_search") and state and any(REST_NEXT in w for w in state["words"]):
+                pass                       # the rest below says until when; no second date
+            elif again and x.get("last_search"):
+                bits.append(f"Its next turn comes {_e(again.group(1))} days after that search.")
+            else:
+                bits.append(f"It waits for now: {why_words_html(sk)}.")
             if sk.startswith("whole series skipped by you"):
                 held = "You skipped the whole series: its title page's <b>Search now</b> wakes it."
             elif "skipped by you" in sk:
@@ -2106,11 +2460,14 @@ def why_not_file_only_html(t):
     return "<section class=warn>" + "".join(out) + "</section>"
 
 
-def render_search_caps(caps):
+def render_search_caps(caps, day=None):
     """Upgrade search → Caps: the hourly and daily caps with what they counted, and the build-5 settings (season
-    searches for the cutoff lane, the retry window after release, tag excludes per lane). Read-only."""
+    searches for the cutoff lane, the retry window after release, tag excludes per lane). Read-only. day:
+    sweep_day_counts, so "last 24 h" here is Now's number and not the report's older one (1.1.3, C-03)"""
     if not isinstance(caps, dict):
         return ""
+    if isinstance(day, dict) and isinstance(day.get("lanes"), dict):
+        caps = dict(caps, last_24h=_int(day.get("searches")), last_hour=_int(day.get("hour")))
 
     def cap_row(label, key, used, cap, where, none):
         c = _int(cap)
@@ -2280,12 +2637,43 @@ def search_index(parts):
     return section_index([(f"#{i}", lbl, n, False, False) for i, lbl, n in parts if i], "Upgrade search: sections")
 
 
-def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=None, first=""):
+def sweep_plan_view(d):
+    """state/sweep-preview.json as Upgrade search shows it: {"at", "waiting", "lanes": {kind: (waiting, all)}, "first":
+    [the next titles]}, or None without a plan"""
+    if not isinstance(d, dict) or not isinstance(d.get("eligible"), int) or isinstance(d.get("eligible"), bool):
+        return None
+    ln = d.get("lanes") if isinstance(d.get("lanes"), dict) else {}
+    return {"at": d.get("at"), "waiting": d["eligible"],
+            "lanes": {k: (_int(v.get("waiting")), _int(v.get("total"))) for k, v in ln.items() if isinstance(v, dict)},
+            "first": [r for r in d.get("first") or [] if isinstance(r, dict)][:10]
+            if isinstance(d.get("first"), list) else []}
+
+
+def sweep_next_titles(plan, libs):
+    """the next titles of the last plan, in its own order, folded"""
+    if not plan or not plan["first"]:
+        return ""
+    rows = []
+    for r in plan["first"]:
+        sn = r.get("season")
+        sn = sn if isinstance(sn, int) and not isinstance(sn, bool) else None
+        name = title_words(r.get("title"), None if sn is not None else r.get("year"), sn)
+        rows.append(f"<tr><td>{title_link(name, r.get('instance'), r.get('id'), libs)}</td>"
+                    f"<td>{_e(sweep_lane_words(r.get('lane')))}</td>"
+                    f"<td class=mut>{semi_lines(str(r.get('reason') or '')[:300])}</td></tr>")
+    return (f"<details class=hfold><summary>Next in line ({len(rows)} of {plan['waiting']:,})</summary><table><tr>"
+            "<th>title</th><th>kind</th><th>why</th></tr>" + "".join(rows) + "</table></details>")
+
+
+def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=None, first="", plan=None):
     """/search, the upgrade search's one page: what it is doing now (st: Service.status(): state, progress, the last
     searches, Stop), its safety checks, Why not, then the search-report job's last report (lanes, snoozed titles,
     the give-up list, near misses, Prowlarr's query budget) and the last days per library (activity). Read-only,
     apart from Stop and Snooze / Unsnooze (this tool's own sweep state) and Searched first (first: its section,
     search_first_html; a plain confirm, then a save of sweep.library_priority only)."""
+    # 1.1.3 (C-03): searches of the last 24 h come from one place, the search history (sweep_day_counts)
+    day = (st or {}).get("sweep_day") if isinstance(st, dict) else None
+    day = day if isinstance(day, dict) and isinstance(day.get("lanes"), dict) else None
     top = ""
     # R2 S02-R2-11: #sweep (the sidebar foot's link, Status' and Tasks') lands on the lead sentence when there is one
     summ = search_summary_html(st, activity) if rep else ""
@@ -2297,9 +2685,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
             + render_safety(st.get("guards"), st.get("sweep") or {})
     tail_ = render_sweep_activity(activity)
     act_libs = ((activity or {}).get("libraries") or {}) if isinstance(activity, dict) else {}
-    act_n = sum(_int(v.get("searches")) for v in act_libs.values() if isinstance(v, dict))
-    tail_ = search_fold(tail_, f"{act_n:,} searches, {sum(_int(v.get('grabbed')) for v in act_libs.values() if isinstance(v, dict)):,} grabbed"
-                        if act_libs else "")
+    tail_ = search_fold(tail_, search_totals_words(activity) if act_libs else "")
     tail_ = (first or "") + tail_
     if not rep:
         # Schedule's "See the kinds" links to #lanes: the place is there before the first report too
@@ -2316,8 +2702,12 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
            "of a missing title.</p><p class=mut><b>Fix</b> "
            "kinds look for a copy without a problem a report found (wrong language, 4K HDR, broken). Both only "
            "search: nothing is deleted.</p>"
-           "<table><tr><th>kind</th><th>what it looks for</th><th title='Titles each kind searched in the 24 h "
-           "before this search report'>titles searched</th><th>daily limit</th></tr>"]
+           "<table><tr><th>kind</th><th>what it looks for</th>"
+           + ("<th title='Titles this kind has still to search, of all it found, in the last plan'>waiting</th>"
+              if plan and plan["lanes"] else "")
+           + ("<th title='Searches in the 24 h before now'>last 24 h</th>" if day else
+              "<th title='Titles each kind searched in the 24 h before this search report'>titles searched</th>")
+           + "<th>daily limit</th></tr>"]
     lanes_ = rep.get("lanes") or {}
     for k in sorted(lanes_, key=lambda x: (x in SWEEP_FIX_LANES, list(SWEEP_LANE_WORDS).index(x)
                                            if x in SWEEP_LANE_WORDS else 99)):
@@ -2327,9 +2717,14 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
         limit = ("no daily limit" if cap is None else (SWEEP_LANE_OFF if fix else "off") if cap == 0 else _e(cap))
         out.append(f"<tr><td><span title='Config file: sweep.lanes.{_e(k)}'>{_e(sweep_lane_words(k))}</span>"
                    f"<br><span class=mut>{'Fix' if fix else 'Upgrade'}</span></td>"
-                   f"<td class=mut>{_e(SWEEP_LANE_WHAT.get(k, ''))}</td><td>{_e(v.get('today'))}</td>"
+                   f"<td class=mut>{_e(SWEEP_LANE_WHAT.get(k, ''))}</td>"
+                   + (f"<td class=nw>{plan['lanes'].get(k, (0, 0))[0]:,} of {plan['lanes'].get(k, (0, 0))[1]:,}</td>"
+                      if plan and plan["lanes"] else "")
+                   + f"<td>{_int(day['lanes'].get(k)) if day else _e(v.get('today'))}</td>"
                    f"<td>{limit}</td></tr>")
-    out.append("</table>" + lanes_count_note(rep, lanes_, st) + "<p class=mut>The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;"
+    out.append("</table>" + ("" if day else lanes_count_note(rep, lanes_, st))
+               + (f"<p class=mut>Waiting is as of the last plan ({when_text(plan['at'])}).</p>" if plan else "")
+               + sweep_next_titles(plan, libs) + "<p class=mut>The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;"
                "open=sweep#job-sweep'>Settings → Schedule</a>, on the upgrade search's row. Each starts off. Give "
                "one a few searches a day to turn it on.</p><p class=mut>The upgrade kinds' limits are set in "
                # V7: the key on hover, not in the sentence
@@ -2338,18 +2733,22 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     # R2 S01-3, S05-11: Now and Safety checks stay open; the statistic sections fold to a one-line count each
     lanes_at = next(k for k in range(len(out)) if "<section id=lanes>" in str(out[k]))
     today_n = sum(_int((v or {}).get("today")) for v in lanes_.values() if isinstance(v, dict))
+    # a kind that is off (0 a day) has titles, but they aren't waiting for anything
+    wait_n = sum(w for k, (w, _) in plan["lanes"].items() if (lanes_.get(k) or {}).get("per_day") != 0) \
+        if plan and plan["lanes"] else plan["waiting"] if plan else 0
     out[lanes_at:] = [out[lanes_at].split("<section id=lanes>")[0]
                       + search_fold("<section id=lanes>" + out[lanes_at].split("<section id=lanes>", 1)[1]
                                     + "".join(out[lanes_at + 1:]),
-                                    # live review (library-22): what it counts and from when, never "0
-                                    # searched" beside Now's searches of the last 24 h
-                                    "today's plan, from the search report"
-                                    + (f" {age_words(rep.get('at'))} old" if age_words(rep.get("at")) else "")
-                                    + f": {today_n:,} titles queued in {plural(len(lanes_), 'kind')}")]
+                                    # 1.1.3 (C-03): what waits, from the last plan; past searches are never
+                                    # called queued, and say from when when they are the report's
+                                    f"{plural(wait_n, 'title')} waiting" if plan else
+                                    f"{plural(_int(day.get('searches')), 'search', 'searches')} in the last 24 h"
+                                    if day else f"{plural(today_n, 'title')} searched in the 24 h before the search "
+                                    "report")]
     fxl = rep.get("fix_lanes")
     out.append(search_fold(render_fix_lanes(fxl, libs), "per fix kind" if isinstance(fxl, dict) and fxl else ""))
     cp_ = rep.get("caps") if isinstance(rep.get("caps"), dict) else {}
-    out.append(search_fold(render_search_caps(rep.get("caps")),
+    out.append(search_fold(render_search_caps(rep.get("caps"), day),
                            # the cap, not the report's own count: Now above says the searches of the last 24 h
                            (f"up to {_int(cp_.get('per_day')):,} searches a day" if _int(cp_.get("per_day"))
                             else "no daily cap") if cp_ else ""))
@@ -2383,8 +2782,10 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     sz = [r for r in rep.get("snoozed") or [] if isinstance(r, dict)]
     out.append(f"</details></section><section id=skipped class=fold><details><summary><h2>Skipped in upgrade search "
                f"<span class=mut>({len(sz)})</span></h2></summary>"
-               "<p class=mut>Titles resting after empty searches (a grab or a rank-data change ends that), and ones "
-               "you skipped (only Stop skipping ends those). As of the last search report.</p>")
+               "<ul class=mut><li>Empty searches: a grab or a rank-data change ends the rest.</li>"
+               "<li>Went back and forth: it rests until the date.</li>"
+               "<li>Skipped by you: only Stop skipping ends it.</li></ul>"
+               "<p class=mut>As of the last search report.</p>")
     if sz:
         out.append("<table><tr><th>title</th><th>kind</th><th>until</th><th>by</th><th class=act><span class=sr>Actions</span></th></tr>")
         for r in sz[:300]:
@@ -2393,7 +2794,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
             rid = row_id("s", r.get("key"))
             out.append(f"<tr id='{rid}'><td>{title_link(search_key_label(r.get('key')), *key_item(r.get('key')), libs)}"
                        f"{search_key_note(r.get('key'))}</td><td>{_e(sweep_lane_words(r.get('lane')))}</td><td>{_e(until)}</td>"
-                       f"<td>{'you' if r.get('manual') else (_e(str(r.get('streak')) + ' empty searches') if isinstance(r.get('streak'), int) else 'the search')}</td>"
+                       f"<td>{'you' if r.get('manual') else 'it went back and forth' if r.get('loop_rest') else 'the search' if not _int(r.get('streak')) else (_e(str(r.get('streak')) + ' empty searches') if isinstance(r.get('streak'), int) else 'the search')}</td>"
                        f"<td class=act>{snooze_menu(key_snooze(r.get('key'), libs, True), row_back('/search', rid))}"
                        "</td></tr>")
         out.append("</table>")

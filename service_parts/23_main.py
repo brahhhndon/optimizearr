@@ -1,3 +1,15 @@
+def loop_wait(svc, errors, sleep=None):
+    """the main loop's wait between two ticks: IDLE_WAIT seconds, or until about 1 s after a job can start (1.1.3,
+    O-01: a press, or the next one waiting, was up to 20 s away). After a tick that failed the whole wait, whatever is
+    queued: a repeating error must not spin"""
+    for _ in range(IDLE_WAIT):
+        if svc.shutdown_at is not None or svc.signaled or svc.restart_wanted:
+            return
+        (sleep or time.sleep)(1)
+        if not errors and svc.job_ready():
+            return
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default="/config/instances.json")
@@ -96,10 +108,7 @@ def main(argv=None):
                 pass
             if errors > 3:
                 time.sleep(min(300, 20 * errors))     # a repeating error: don't spin (the page keeps serving)
-        for _ in range(20):
-            if svc.shutdown_at is not None or svc.signaled or svc.restart_wanted:
-                break
-            time.sleep(1)
+        loop_wait(svc, errors)
     if svc.restart_wanted and not svc.signaled and svc.shutdown_at is None:
         return restart_service(svc, srv, one, argv)
     svc.signaled = True

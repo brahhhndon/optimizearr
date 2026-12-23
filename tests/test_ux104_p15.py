@@ -64,7 +64,7 @@ class Lead(unittest.TestCase):
         self.assertNotIn("nothing to do here", t)
         self.assertNotIn("All 13 indexers work normally", t)
         page = get(DEMO.port, "/indexers")[1]
-        self.assertIn("see <a href='/apps#prowlarr'>Apps</a>", page)
+        self.assertIn("see <a href='/apps?psev=info#prowlarr'>Apps</a>", page)
 
     def test_off_and_no_definition_are_counted_not_all_clear(self):
         rows = [dict(ON), dict(ON, name="Two", id=2),
@@ -196,8 +196,8 @@ class Rows(unittest.TestCase):
         t = text(page)
         self.assertIn("1 of 13 indexers shown", t)
         self.assertIn("1 of 8 indexers shown.", t)
-        self.assertIn("Set the suggested priorities (7)", t)
-        self.assertIn("sets all 7 suggestions, also the ones the filter hides", t)
+        self.assertIn("Set the suggested priorities (4)", t)
+        self.assertIn("sets all 4 suggestions, also the ones the filter hides", t)
         self.assertNotIn("filter hides", text(get(DEMO.port, "/indexers")[1]))
 
 

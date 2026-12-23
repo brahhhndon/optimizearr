@@ -132,7 +132,7 @@ class AppsTile(unittest.TestCase):
     def test_only_warnings_is_amber(self):
         fl = fl_rows(arow("films", health_warnings=2))
         h = self.tile(fl, [("i-films", "films: 2 warnings")], False)
-        self.assertIn("<a class='tile warn' href='/apps#i-films'", h)
+        self.assertIn("<a class='tile warn' href='/apps?open=films#i-films'", h)
 
     def test_summary_only_status_sees_prowlarr_errors(self):
         probs, bad, ix = S.summary_look(fl_rows(prowlarr={"health_errors": ["E"], "warn": 0, "indexers": 0,

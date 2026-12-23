@@ -56,7 +56,7 @@ class OneStageStyle(unittest.TestCase):
     def test_what_to_do_names_the_ladder_and_why_trash_goes_elsewhere(self):
         s = src("02_service.py")
         self.assertNotIn("on the Dictionarry tab (then", s)
-        self.assertIn("Decide: stage the move on the Ladder", s)
+        self.assertIn("Stage the move on the Ladder", s)
         self.assertIn("it shows TRaSH's tier beside yours", s)
 
 
@@ -102,9 +102,9 @@ class QueueRows(unittest.TestCase):
         self.assertIn("keep the torrent", menu)
         self.assertIn("Remove and blocklist…", menu)
 
-    def test_library_breaks_after_dashes(self):
+    def test_library_stays_whole_while_it_fits(self):
         h = S.render_queue(qrep(), "report only", "cmd", libs=LIBS)
-        self.assertIn("class=qlib><div class=v>radarr-<wbr>documentaries", h)
+        self.assertIn("class=qlib><div class=v>radarr-documentaries", h)
         self.assertIn("table td.qlib{overflow-wrap:normal!important", css("83-core-live2.css"))
 
     def test_client_lists_name_where_under_the_name(self):

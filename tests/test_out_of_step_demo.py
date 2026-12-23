@@ -67,7 +67,7 @@ class OutOfStep(unittest.TestCase):
         st, page = get(DEMO.port, "/system/tasks")
         self.assertEqual(st, 200)
         t = text(page)
-        self.assertIn("sonarr-daily: GET /api/v3/episodefile?seriesId=3007: HTTP 500", t)
+        self.assertIn("sonarr-daily-news-and-talk: GET /api/v3/episodefile?seriesId=3007: HTTP 500", t)
         self.assertIn("radarr-anime: 17 formats or scores differ from what Optimizearr set", t)
 
     def test_to_fix_problems_carry_the_long_lists(self):

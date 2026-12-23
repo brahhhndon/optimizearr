@@ -101,7 +101,7 @@ a.kfl{font-size:13px;margin:0 10px 0 6px;align-self:center}
 /** 19: Activity: a run's result sits in the Result column on one line */
 section.hist td.hres{white-space:nowrap}
 /** 19: Jump to's list is as wide as its box (a phone's box is narrow, so it is at least 280 px there) */
-html.js header.top form.find .jumpl{left:0;right:0;width:auto;min-width:min(280px,90vw)}
+html.js header.top form.find .jumpl{left:0;right:0;width:auto;min-width:min(280px,80vw)}
 /** 19: Changes' format rows: the buttons sit at the top of the row with the name, not in its middle */
 table.fmttab td.act.fx{vertical-align:top}
 /** 19: Settings → General: the update check's help sits right under its switch, as wide as the other fields' help */

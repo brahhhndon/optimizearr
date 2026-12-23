@@ -32,7 +32,7 @@ Open **Apps → Recommendations** (the grab loop row links there). It lists the 
 Optimizearr already reads (each arr's connections, Look for apps, the warnings on Queue and To fix), with:
 
 - what the tool is
-- which warnings it can cause, marked "seen now" when they are on the page today
+- which warnings it can cause, marked "seen now" when one was seen in the last day (else when it was last seen)
 - what turning it off would change
 - how to turn it off, in that tool's own settings (Optimizearr never changes another app)
 
@@ -47,7 +47,7 @@ Nothing changes until you apply a plan, so start by looking:
 2. Open **Changes to apply** and press **Run plan** (from a terminal: `doctor`, `audit` and `plan`; in a container, prefix them as [install.md](install.md#the-naming-fix-in-a-container) shows). The plan lists every format it would create,
    adopt by name, change or delete, and every profile score it would set. It lists each existing format it would
    remove, in red (`FORMAT DELETES` on the command line). Those go only when you pass `apply --confirm-deletes` on the
-   command line after reading them; a plan that deletes a format a profile still scores can't be applied from the page.
+   command line after reading them; a plan that deletes a format a profile still scores (TRaSH's WEB Tier 01-03, usually) can't be applied from the page. Press **Keep mine separate** on those and run plan again, or run the command on the server. This happens with *Delete formats this tool didn't build* off too: that switch only covers formats the tool has no use for.
 3. Stop the other tool from syncing that library: take it out of its config, or remove its schedule. If both keep
    writing, `drift` reports the same change coming back and names "another tool" as the likely cause.
 4. Make one library Managed first (wizard step 3, or Settings → Libraries) and leave the rest Read only. Apply saves a backup of it first (`arrtool.py backup` takes one by hand). Wait for the config check to pass, then do the next library.
@@ -62,9 +62,12 @@ Optimizearr doesn't build are left as they are unless you choose otherwise, but 
 points add to or take away from the ladder's, so a release can be counted twice. After **Run plan**, **Changes to apply → Optional:
 formats you didn't build** lists each one with what it does, its library and score, the recommended button first
 (**Keep it scored as it is** or **Stop scoring it**: 0 in those profiles, shown in the plan before you Apply), and
-what it matches in its **Details**; not choosing is safe and leaves it as it is, and **Use all N recommendations**
+what it matches in its **Details**; not choosing leaves it as it is, and **Use all N recommendations**
 stages every recommended choice at once. A format that ranks release groups
-or codecs on its own does the ladder's job twice: stop scoring it. One tied to some titles, one that only pushes
+or codecs on its own does the ladder's job twice: stop scoring it. One that pushes x265 down is not safe to leave:
+TRaSH's `x265 (HD)` at -10,000 outweighs every x265 rank, so no x265 release is ever grabbed. The page recommends
+**Stop scoring it**, the plan marks it `!!`, and the config check passes with a warning while it stays. One tied to
+some titles, one that only pushes other
 releases down, or one you added for something else (IMAX, a streaming service, Repack) is safe to keep. A format of
 yours the plan would rename into the ladder or delete has two choices: **Let the tool take it over** (recommended, what happens if you press nothing) and
 **Keep mine separate** (yours stays, the tool's is added beside it, both score). In the config these are the library's
@@ -160,7 +163,8 @@ is solved once and its cookies reused, instead of a fresh browser for every sear
 ### Where did my disk space go?
 
 **Storage** lists the biggest files and the most GB per hour, the same title kept in two libraries, and the quarantine.
-**To fix → Storage ideas** has files stored twice instead of hardlinked (with the reason) and video files no arr knows:
+**To fix → Storage ideas** has files stored twice instead of hardlinked (with the reason) and video files no arr knows, each marked as a second copy,
+not matched to its title, or in no app (it may be your only copy):
 [storage.md](storage.md).
 
 ### The page says something I don't understand.
@@ -286,7 +290,7 @@ HolyArrs is a separate, opinionated full stack. Optimizearr never writes to it: 
 
 ### 4K, Dolby Vision, HDR?
 
-The 1080p ladder is for 1080p SDR. They block HDR/DV at 1080p and never touch 2160p. Keep 4K in its own instance: Read only (`"mode": "protect"`), or **Managed (4K)** (`"mode": "addon"` with the opt-in `"pack": "uhd"`: TRaSH's 2160p formats: Remux/UHD Bluray/WEB tiers, DV, HDR10+, HDR, HLG, IMAX Enhanced, Atmos). The setup wizard's step 3 and Settings → Libraries offer Managed (4K) on a 4K library and suggest it there; the 4K pack is refused on a library that isn't 4K (its name, a 2160p profile or `"uhd": true` says so). Its profiles must allow a 2160p quality, or nothing is scored (the plan warns). See [tiers.md](tiers.md#4k-and-anime-packs-opt-in).
+The 1080p ladder is for 1080p SDR, and it refuses every HDR and Dolby Vision release, at any resolution. So in a Managed library a 4K quality profile (its qualities are all 2160p, or it is named so) is left alone unless you tick it, and the plan says so when it carries scores. Tick one and the plan warns you. If a version before 1.1.3 already scored yours, nothing is put back: set `HDR/DV (block)` to 0 in that profile to take HDR again. Best is to keep 4K in its own instance: Read only (`"mode": "protect"`), or **Managed (4K)** (`"mode": "addon"` with the opt-in `"pack": "uhd"`: TRaSH's 2160p formats: Remux/UHD Bluray/WEB tiers, DV, HDR10+, HDR, HLG, IMAX Enhanced, Atmos). The setup wizard's step 3 and Settings → Libraries offer Managed (4K) on a 4K library and suggest it there; the 4K pack is refused on a library that isn't 4K (its name, a 2160p profile or `"uhd": true` says so). Its profiles must allow a 2160p quality, or nothing is scored (the plan warns). See [tiers.md](tiers.md#4k-and-anime-packs-opt-in).
 
 ### Can I keep two versions of one title, such as 4K and 1080p, or theatrical and extended?
 

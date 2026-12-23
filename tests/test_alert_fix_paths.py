@@ -64,7 +64,7 @@ class IndexerHealth(Auth):
         self.assertEqual(S.apps_look(rep, {})[2], 1)
         h = S.render_fleet(rep)
         self.assertNotIn("<a href='/indexers#health'>Indexers</a></td>", h)
-        self.assertIn("<a class=warn href='/indexers#health'>1 indexer to look at</a>", h)
+        self.assertIn("<a class='warn nw' href='/indexers#health'>1 indexer to look at</a>", h)
 
 
 class StoredTwice(D.HttpBase):
@@ -119,7 +119,7 @@ class LogNextStep(unittest.TestCase):
         self.assertEqual(S.job_pill("groups-report", jobs["groups-report"])[0], "failed")
         h = S.status_tiles({"jobs": jobs, "strip": {}})
         # 1.0.10 (16): two failing: the tile opens Tasks showing just the failing jobs, as the sidebar counter does
-        self.assertIn("href='/system/tasks?show=failed'", h)
+        self.assertIn("href='/system/tasks?show=failed#jobs'", h)
         # one failing: both open that job's own row
         h = S.status_tiles({"jobs": {"groups-report": jobs["groups-report"]}, "strip": {}})
         self.assertIn("href='/system/tasks#job-groups-report'", h)

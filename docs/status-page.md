@@ -69,7 +69,8 @@ its confirm page are) and a smaller **Discard staged changes…** beside it.
    better comes, and one particular file is kept with **Keep this copy** on Upgrades once its library is Managed),
    **Keep lossless audio where you have it** (ticked: in Managed Radarr libraries, not 4K, a movie whose file is x264
    with a TrueHD, DTS-HD MA, DTS:X, FLAC or PCM track moves to a Lossless copy of its profile, where most x265 groups
-   score nothing, so the upgrade search won't swap it for a smaller file with lossy audio; unticked, those movies are
+   score nothing: only the top x265 ranks (Prof, SEV, Sartre, QxR) can still replace it with a smaller file and lossy
+   audio; unticked, those movies are
    upgraded like the rest), the languages
    (**Mostly English**, recommended: a film in another language is still grabbed in its original language, while
    dubbed releases are refused and dual-audio ones score far lower; or **I want dubs or dual-audio**, which turns the
@@ -263,7 +264,8 @@ A few things work the same on every page:
   that worked fold to one line under them, the off ones to another; **All** shows every job. A link to a folded
   job's row opens its fold. **Logs** lists each log's last result, failed ones first; a log has **Newest line ↓**.
 - Changes to apply counts the planned changes not applied yet. When its *1* is a step, not a count, it says so
-  (*1 step to do: updated to 1.0.9, so run plan and Apply*).
+  (*1 step to do: updated to 1.1.3, so run plan, then Apply if it finds changes*). When the last plan is applied and
+  only Optimizearr changed since, it says that often there is nothing to apply.
 - Status' **Tasks** tile names its jobs: the failing ones under the value (all of them on hover past three), or the
   jobs on (*6 reports on: Library audit, Config check, …*, whole on hover; Tasks says "jobs on" too).
 - The Apps summary lists the Radarr and Sonarr libraries it counts as chips, above the link to their table.
@@ -285,14 +287,16 @@ A few things work the same on every page:
   place: Broken now and the problems to To fix's Problems tab, *to decide* to the to-decide line on Suggestions (or
   Storage ideas), the staged changes to Changes' plan. Downloads waiting for an import count among the
   problems. **To decide** counts lists, each Suggestions or Storage list once however many rows it has (one title can
-  sit in several lists); To fix's Suggestions and Storage tabs say the same number, and how it splits between them.
+  sit in several lists); To fix's Suggestions and Storage tabs say the same number, how it splits between them, and
+  name the lists (up to four a tab), each a link that opens its section.
   Until Setup is done, the first line of the headline is *Next step: ...* (the step on the way to turning the
   upgrade search on), with **Hide** at its right (it comes back when a step is done or undone). A Setup banner under
   the tiles shows only when it says more than that line: the upgrade search's warning, or a library that is gone or
   can't be read. Counts never split from their words, even on a phone.
 - **The list:** one ordered list under the verdict: Broken now (its rows and their buttons), the amber stops that
-  worked, then a **Plan and apply** step (under *After that*, or *Next step* when nothing else is listed) when changes
-  are staged or a plan is waiting to be read and applied. The Problems areas and the To decide lists are To fix's own
+  worked, then a **Plan and apply** step (under *After that*, or *Next step* when nothing comes first) when changes
+  are staged or a plan is waiting to be read and applied. When the plan already holds what is staged, the step says
+  *The plan is ready* with how many changes it makes in how many libraries. The Problems areas and the To decide lists are To fix's own
   (1.1.2, the owner's call: the verdict's links lead there).
   **Last night** in the toolbar shows what ran and changed between 20:00 and 08:00.
 - **Problems** are amber (they need you), Broken now red, To decide gray (when you have time). On a phone a To fix
@@ -302,7 +306,8 @@ A few things work the same on every page:
   or back and forth, mis-scored files, then the rest). A check whose last result an older version made is listed apart, gray, under
   **From before the update** with **Check again**, and is not counted until it runs again with this version's rules
   (only after an update that changed a check's rules; a plain update leaves the numbers alone). The sidebar's To fix
-  badge and To fix's Problems tab leave it out the same way. When such lists are all
+  badge and To fix's Problems tab leave it out the same way. On every To fix tab these lists come after the ones that
+  count, closed. The weekly report says *from before the update, not counted* beside each. When such lists are all
   that is left, the verdict is a neutral *Nothing new*, never *All good*. Alerts and arr health stay under Broken now,
   and are counted there only: with something broken, Problems counts the rest (the cards under it) and the verdict
   says *9 broken now · 11 more problems*. The sidebar's To fix badge and To fix's headline say the same two numbers
@@ -317,27 +322,33 @@ A few things work the same on every page:
   It sits under its own heading, *Stopped itself, nothing removed*, and counts with the problems, not as broken now.
   A safety stop alone makes the verdict, To fix's pill and the phone's dot amber.
 - **Tiles:** the config check, the upgrade search, app health, tasks, the x265 share, the disk (the free space of the
-  library that fills first, with Trends' forecast of the weeks left, amber under about six months) and space saved,
+  library that fills first, with [Trends' forecast](trends.md#disk-forecast) of the weeks left, amber under about six
+  months) and space saved,
   each linking to its page (the → at a tile's top right). A tile's value is colored only when something isn't fine; a
   long line under it is cut at a word, whole on hover. The Apps tile names the row that made it red (a library that
-  isn't read, Prowlarr's or a client's error; a Lidarr that is only read after the rest) and links to it; it is amber when
+  isn't read, Prowlarr's or a client's error; a Lidarr that is only read after the rest). It links to Apps' list of things
+  to look at, or with one thing to that library's row, opened; it is amber when
   only warnings are left. The upgrade search tile's value is one word (*waiting*, *held*), what it waits on on the
   line under it (*on the mover check: not set up*).
 - **A safety check that isn't set up** (the mover on Unraid, say) gets its own card while the upgrade search is on:
   *The upgrade search is waiting for the mover check*, its two ways out as two short steps, and one button to
-  Settings → General → Safety checks. While it shows, the Setup banner stays hidden (the card is its next step),
-  unless the banner has a warning of its own.
+  Settings → General → Safety checks. A Cloudflare cache that is down says that instead (*The upgrade search is
+  waiting: the Cloudflare cache doesn't answer*), with the exact error folded under it. While the card shows, the Setup banner
+  stays hidden (the card is its next step), unless the banner has a warning of its own.
 - **After an update:** a notice under the headline headed *Updated to 1.0.7*, then *Run plan and Apply so the new
   formats reach your arrs*, with a link to Changes to apply. It is amber when it is the only warning on Status, and a
   plain note when other amber boxes already show. It stays until the next Apply passes (only while a library is Managed).
   When reports on Tasks are from before the update or the last Apply it names them (each with its reason), with
   **Run new and out of date checks (N)** beside it: the checks that are new (never run) or out of date, one
   after another. Jobs that change things are listed as "run by you from their own page", with a link; no button here
-  runs them. The checks also run again by themselves, a minute apart, after the update. Tasks' **Run checks now**
+  runs them. At its first start with new check rules the service also queues the old reports itself, a minute apart, once
+  for those rules (a job that is off stays off). The notice says *by themselves* only for the checks that are queued; the
+  others run at their next time on Tasks. More than five checks are one closed fold; one or two are a plain line each,
+  with when the check runs by itself and **Run it now**. Tasks' **Run checks now**
   card shows the same list, the same button and the same count.
 - **Latest imports** (the name Upgrades gives the same list; a first download is marked *(new)*): the
-  newest five from the last upgrade report (size, codec and score change), each linked to its title page (a downgrade
-  also to Explain), and how many more the whole report holds. Its score is the arr's **score at import**; a title
+  newest five from the last upgrade report (size, codec and score change), each linked to its title page (an import that scored lower
+  also links to Explain), and how many more the whole report holds. Its score is the arr's **score at import**; a title
   page's Files show the score now; the small size bar shows how much smaller (left) or bigger (right) the new file is
   (a full half of the bar is 10 GB or more), said under the table; an x265 file replaced by x264 is marked. *(no
   rank)* links Help's entry on ranks, and a score of 0 says no rank or other format matched. Space saved is in the
@@ -355,16 +366,16 @@ once something it shows has changed, keeping your place and the sections you ope
 ## To fix
 
 One list of everything that needs you, from every job: downloads waiting for a manual import, mis-scored files,
-broken files and dubbed first audio tracks, 4K HDR problems (Dolby Vision without HDR10, SDR at 2160p, and a file
-labeled 2160p whose video isn't 4K, such as 1920x1040: **Set to 1080p…** (or 720p, the size the video really is)
+broken files and dubbed first audio tracks, 4K HDR problems (Dolby Vision without HDR10 and a file labeled 2160p
+whose video isn't 4K, such as 1920x1040: **Set to 1080p…** (or 720p, the size the video really is)
 sets its quality label to the same source at that size, after a confirm that lists each file, old label → new; the
 section's bar sets the ticked rows the same way, and the title page's Diagnostics has the button too; a file name
 that carries the label, such as *[Bluray-2160p]*, keeps it until the file is renamed on Mis-scored files; **Undo this
 run…** on Activity log → Undo puts the labels back), encodes the
 arr holds as Remux (**Fix the label…** on a row, or **Fix the ticked labels…**, on a library that allows it; Undo is
 on Activity log → Undo; `repair-quality` does the same from a terminal, see [commands.md](commands.md)), release groups
-stored wrong, undersized encodes, titles replaced with worse or going back and forth, new groups, TRaSH and Dictionarry differences, and titles that never
-find anything.
+stored wrong, files far smaller than usual, titles replaced with worse or going back and forth, new groups, TRaSH and
+Dictionarry differences, and titles that never find anything.
 
 - **Length and Broken now (1.1.2):** a tab shows 4 rows a section, its first section open; an area's page shows 25
   rows a page, and a group of more than 10 rows shows its first 10 with *Show N more in this group*. Broken now is
@@ -376,7 +387,11 @@ find anything.
   them: a season whose episodes all run about the same short length (Sonarr's runtime is probably wrong), an SD file
   from before 2008 with a low bitrate when the upgrade search has seen nothing better, audio in the title's original
   language, titles with English in the file but not first (one tip row about your media server's preferred audio
-  language), and titles replaced with worse or going back and forth that the upgrade search is resting.
+  language), and titles replaced with worse or going back and forth that the upgrade search is resting. Of those titles
+  these are filed too (1.1.3), each with its reason: a low import score of a good release that the next audit has yet to
+  look at (3 days at most), a title that settled on its best copy, the same release imported again, a drop under the
+  profile's upgrade step, and a file you gave the low score. A resting title whose file is clearly worse than a copy it
+  had in the report's days (500 points or more) counts, with both scores and what to press.
 - **Settings changed in Radarr/Sonarr** (Suggestions): each change arr-settings found, in plain words: what changed in
   the arr's own labels (*Indexer Tracker (Prowlarr): switched off for all searching*, *RSS on → off*), why it matters,
   who likely did it (Prowlarr for an indexer named "(Prowlarr)": it turns an indexer off after repeated failures) and
@@ -387,13 +402,17 @@ find anything.
   a remote path mapping, who can log in) is a Problems row instead, under **Arr settings that touch the safety rules**,
   with why it matters for the Usenet, quarantine and login rules.
 - **4K HDR → Set all N to 1080p…** (also 720p, 480p) sets every fake-4K file of that size from one confirm that lists
-  every file.
+  every file. Only Dolby Vision with no HDR10 fallback and a file labeled 4K that isn't are counted (1.1.3). A plain
+  SDR file and generated HDR are notes, since the check can't tell whether an HDR release exists. A file whose name
+  says SDR or upscaled isn't listed.
 - **The section pills** under the tabs name each section with its count (Problems' counts amber, an empty one
   dashed and gray); a pill jumps to its section on the page (opening it if it is folded), and the row stays under
   the toolbar while you scroll a wide screen. On one section's own page they open the other sections.
 - **Check all again (N)** under the tabs re-runs the checks behind these lists at once (each section's own Check
   again, together; it only reads, no confirm page). A row whose button you just pressed says **Fixed just now: checking
   again…** until its check has run again by itself.
+- **Out of date rows (1.1.3):** when a title page finds that the app no longer has the title, its rows say
+  *Out of date* and lose their link until the checks behind them have run again.
 - **legacy import:** a row or a file whose group is a label Optimizearr gave it (`LEGACY264`, `LEGACY265`,
   `LEGACY264HQ`, `LEGACY264LO`) has a small **legacy import** tag (on To fix rows and cards, Mis-scored files and its
   re-encode suspects, and the title page's files); it links to Help, which says what the label means.
@@ -412,7 +431,11 @@ find anything.
   only other action). A row that picks a rank (a new release group) has the rank list, starting on the suggested
   one, and **Stage this rank**. **Broken now** holds the same alerts as Status: each row's first button opens the
   place it is fixed (Apps, Its log) with its Check again beside it, and each row clears itself when its check passes.
-  Rows that share advice sit under one *What to do* band; a row whose advice is its own says it in the row. A
+  Rows that share advice sit under one *What to do* band; a row whose advice is its own says it in the row. Its first
+  sentence is what to do, the reason comes after it. A row whose files are all marked for replacement already, while
+  the upgrade search is on, says *Nothing to do here* and isn't counted (Audio language, Dubbed, Foreign-language). When
+  a guard of the upgrade search holds the title (a file you picked by hand, say), the row says that, leads with **Allow
+  an upgrade…** and counts (1.1.3). A press marks its rows at once; the checks behind them run again a minute later. A
   section whose rows have different advice says when it was checked, with **Check again**, at the right of its
   Review one by one line (on an area's own page). A long command shows
   what it runs (`arrtool plan`) with the exact line to paste one click away. A title row is marked *resolved since
@@ -446,7 +469,7 @@ find anything.
 - **Group rows.** One finding in several places is one row, counted once, with **See the N titles** (episodes,
   libraries) opening its list of rows underneath, each with its own buttons and tick box: the *just not first* tip,
   a library's legacy-labeled *just not first* titles (one row per language in the file, with **Let the upgrade
-  search replace these N…**), a season's episodes with the same finding (Encodes far smaller, Files that look broken)
+  search replace these N…**), a season's episodes with the same finding (Files far smaller than usual, Files that look broken)
   and one arr setting changed the same way in several libraries. A group of one stays a plain row; a title hidden
   before stays a hidden row of its own. **Filed as fine** says a reason shared by several titles once, with the
   titles under it; it and a group row's list open when their link is followed.
@@ -465,21 +488,34 @@ find anything.
   its summary names the biggest lists. A note row (nothing to do yet) has no tick box; its Hide is under More.
 - **Files that look broken · import check** and **Files that won't play · integrity scan** carry
   **Replace file…**: it deletes the one file through the arr (into its Recycle Bin when it has one), then searches
-  for the title again; undo is the Recycle Bin, and the search can't be taken back. With
+  for the title again; undo is the Recycle Bin, and the search can't be taken back. The import check
+  also lists empty files (0 bytes) and files far too small for their run time, even with no media info (1.1.3).
+  With
   `integrity_scan.replace_corrupt: true` (off by default) an integrity-scan row uses a single danger confirm instead,
   which checks the scan's finding again right before the delete and is refused on a Read only library and for a file
   in a Usenet folder. Details: [write-gates.md](write-gates.md).
-- **Duplicates and disk used twice** (Storage ideas): an untracked title folder under a Radarr or Sonarr root folder
+- **Duplicates, disk used twice and files in no app** (Storage ideas): an untracked folder that no title has, under a Radarr or Sonarr root folder,
   gets **Add to** *library*… (the arr's lookup of the folder's name, then the match, quality profile and monitored
   you pick on the confirm page; nothing is searched, and the undo is removing it in the arr without ticking Delete
-  files). A file stored twice says why it isn't hardlinked: library and download on different file systems or mounts,
+  files). Each untracked file says **second copy**, **not matched** or **not in any app** (1.1.3). Only a proven second
+  copy counts as space to free and can have **Quarantine**; the others may be your only copy
+  ([storage.md](storage.md)). A file stored twice says why it isn't hardlinked: library and download on different file systems or mounts,
   the arr set to copy, a Usenet download, a file rewritten after import, no import in the arr's history, or another
   download imported it. With that torrent client's buttons on, a row whose torrent copy belongs to a torrent that met its seed
   goal gets that torrent's **Remove…** and **Remove with files…**.
+- **Played by your media server but in no Radarr or Sonarr** (Storage ideas, 1.1.3, from plex-check and
+  media-check): files Plex, Jellyfin or Emby plays that are on the disk and in no Radarr or Sonarr, a row per title: no
+  title has the folder, the files aren't matched to their title, or maybe a second copy of one you have. *Media server
+  out of step* then lists only paths whose file is gone, or that couldn't be looked at (no **Folders** on Settings →
+  General, or the folder can't be read), which its row says. A file Storage already lists isn't repeated here.
+  Its advice names the media server's own library and the scan that clears all its rows at once; **Refresh in Plex** rereads
+  one item only, so it shows only where that helps. A Plex row links to the item in Plex. Two different films joined
+  into one item are both yours: the row says to split them apart and to delete neither. Its page lists 20 rows, as many as one press takes.
 - **Storage ideas from watch history** (Storage ideas) and **Often-watched titles to protect** (Suggestions: protecting a
   copy you watch isn't a storage idea): an Efficient row carries **Stage:
   Efficient (prefer smaller)**, a Keep row **Stage: Keep this copy**; in a library without Efficient the row says why
-  and links the tick boxes on Settings → Libraries (none on a Read only, 4K or anime library). A library with no Keep
+  and links the tick boxes on Settings → Libraries (none on a Read only, 4K or anime library). Keep is suggested
+  only when an upgrade could still replace the copy, and never for a title on Efficient (1.1.3). A library with no Keep
   gets one line for all its often-watched titles ("145 often-watched titles could get Keep: turn Keep on for this
   library first", the titles folded under it). That line is a note: Keep frees no space, so it isn't counted on Status,
   the tab or "up to X GB to free"; every tab is always in the tab bar, one with nothing to do says 0 in gray, and a
@@ -492,8 +528,8 @@ find anything.
   select audio and subtitle tracks; Jellyfin or Emby: the user's Settings → Playback; all three named when none is set
   up), or pick it in the player; MKVToolNix stays in the Advanced fold. For a file with a legacy import label (scored
   so high the upgrade search never replaces it) both kinds also have **Let the upgrade search replace it…** (or
-  *these N…*, and *Let the upgrade search replace the ticked…* on the section's bar), and so does an **Encodes far
-  smaller** row of a `LEGACY265` file (one far under the size of your other `LEGACY265` files): its amber confirm lists
+  *these N…*, and *Let the upgrade search replace the ticked…* on the section's bar), and so does a **Files far smaller
+  than usual** row of a `LEGACY265` file: its amber confirm lists
   each file with its reason and gives it the label `LEGACYREPLACE`, scored low, so the upgrade search replaces it at its
   normal pace, downloading a new copy. Nothing is deleted then; a file the new copy replaces goes when the arr imports it. Undo this run… on Activity
   log → Undo puts the old labels back on the files not replaced yet. The format behind the label comes with the plan:
@@ -508,36 +544,47 @@ find anything.
   Dubbed row counted, with a link to its episodes under Audio language. When the track behind is the title's original
   language and no wanted language is in the file, the row says *The original language is in the file, just not first*. **Files that
   look broken** lists its kinds worst first with their counts (Unreadable, No sound, Smaller video than its label, Low
-  bitrate, Shorter than expected), each kind linking to the page it starts on. **Encodes far smaller** rows name the
-  episode and the file, and the red button is *Replace file…*; its confirm's heading names the episode and says
+  bitrate, Shorter than expected), each kind linking to the page it starts on. **Files far smaller than usual** rows name the
+  episode and the file. Far smaller means compared with files like it (1.1.3): its own show first, then its group's
+  titles of the same kind (animation with animation, live action with live action). Specials, videos under 15 minutes
+  and a file with no fair norm aren't listed, and a row nothing would replace says why instead of offering a button.
+  The red button is *Replace file…*; its confirm's heading names the episode and says
   the title is gone from your media server until a new copy downloads (and stays missing, on Wanted, if none is
   found), the file's score, and that Interactive Search is the gentler way. **Requests** not released yet fold into one
-  line per library (a note, not counted). **Dubbed** rows lead with Interactive Search (the first season of a series;
-  the other seasons and Search now are under More); **Subtitles** rows get one Interactive Search per season (up to
-  four). Both say *Specials* for season 0. Each says which check listed it (the subtitle check), and a row whose file
-  has a real release group gets **Let the upgrade search replace the dub…** (Dubbed) or **Let the upgrade search try
-  another copy…** (Subtitles, after Search subtitles): a red confirm that gives the file the low score so the upgrade
-  search replaces it, says whether the arr's history shows the same release could come back, and (for Subtitles) that
-  the new copy may have no subtitles either. It is off until **Subtitle check → Turn the low score for these files
-  on…** on Settings → Rules; a Read only or add-on library's row says why it has none. **Mis-scored files** rows
-  name their titles (up to three, else the first two and *+N more*); a row with no Rename… (its names already carry
-  the group and codec) says what helps instead. **Encodes Radarr/Sonarr holds as Remux** says in plain words that they
-  are safe to leave, with the command in a **Command line** fold, *File now:* and *Grabbed as:*. **Replaced with worse,
-  or back and forth** gives short steps with links (*See the grabs* among them): once above the list, and on
-  Review one by one and the title page. Each row has a one-line verdict, a *Before* / *Now* pair in two aligned columns
-  (rank, score and the change; *Now* is the file on disk when the last audit scored it after the import), the scores
-  at the grab and import in a fold, and one **Explain**, with Interactive Search filled. A title whose "worse" copy
-  only beat a legacy import label, or whose file now scores at least the copy it replaced, says *Probably fine*,
-  with no filled button, and is filed (not counted in "to do"). The title page's *Open on To fix →* lands on the
-  row (its library is in the address, so the library To fix remembers doesn't hide it). Review one by one shows each row as the list does (its file, steps,
-  Command line fold and folded list).
-  **Differences from TRaSH** leaves out what Ranks and profiles → TRaSH compare answers "nothing to do" for, and *Review on TRaSH* opens its
-  section. **Media server** rows carry a library (a Plex library that holds one arr library counts as it), the file,
-  and a link to the title when it is known. **Library setup**'s anime fold counts series, each with its title page and
-  *Open in Sonarr ↗*. A title never shows its year twice.
+  line per library (a note, not counted). A show with every aired episode on disk is a note too (1.1.3). **Dubbed** rows
+  lead with Interactive Search (the first season of a series; the other seasons and Search now are under More);
+  **Subtitles** rows get one Interactive Search per season (up to four). Both say *Specials* for season 0. Each says
+  which check listed it (the subtitle check), and a row whose file has a real release group gets **Let the upgrade
+  search replace the dub…** (Dubbed) or **Let the upgrade search try another copy…** (Subtitles, after Search
+  subtitles): a red confirm that gives the file the low score so the upgrade search replaces it, says whether the arr's
+  history shows the same release could come back, and (for Subtitles) that the new copy may have no subtitles either. It
+  is off until **Subtitle check → Turn the low score for these files on…** on Settings → Rules; a Read only or add-on
+  library's row says why it has none. **Mis-scored files** rows name their titles (up to three, else the first two and
+  *+N more*); a row with no Rename… (its names already carry the group and codec) says what helps instead.
+  **Encodes Radarr/Sonarr holds as Remux** says in plain words that they are safe to leave, with the command in a **Command line**
+  fold, *File now:* and *Grabbed as:*. **Replaced with worse, or back and forth** gives short steps with links (*See the
+  grabs* among them): once above the list, and on Review one by one and the title page. Each row has a one-line verdict,
+  a *Before* / *Now* pair in two aligned columns (rank, score and the change; *Now* is the file on disk when the last
+  audit scored it after the import), the scores at the grab and import in a fold, and one **Explain**, with Interactive
+  Search filled. A title grabbed again and again without an import says so, here and on its title page, and says another
+  search would likely end the same way (1.1.3). A title whose "worse" copy only beat a legacy import label, or whose
+  file now scores at least the copy it replaced, says *Probably fine*, with no filled button, and is filed (not counted
+  in "to do"). The title page's *Open on To fix →* lands on the row (its library is in the address, so the library To
+  fix remembers doesn't hide it). Review one by one shows each row as the list does (its file, steps, Command line fold
+  and folded list). **Differences from TRaSH** leaves out what Ranks and profiles → TRaSH compare answers "nothing to
+  do" for, and *Review on TRaSH* opens its section. Each TRaSH and Dictionarry row also says what the other guide thinks
+  (1.1.3). When one agrees with you, or the two disagree, it is a note with no button. A staged group says **Staged**
+  and isn't counted. **Media server** rows carry a library (a Plex library that holds one arr library counts as it), the
+  file, and a link to the title when it is known. **Library setup**'s anime fold counts series, each with its title page
+  and *Open in Sonarr ↗*. A title never shows its year twice.
 - **Release group stored wrong** has **Relabel…** (a library that isn't Read only): a red confirm lists every file
   of the row (title, file, stored → new group) from a dry run, at most 200 a confirm, then changes only each file's
   stored release group in the arr. Journaled; undo with `undo-labels JOURNAL --apply` (the result names the journal).
+- **Good to know, not counted** (1.1.3): lists that are true of your library and need nothing from you stand last on
+  Suggestions under this label: *At your quality and still monitored*, *Unmonitored but upgradable*, *Held by the
+  upgrade search's guards* and *Scored down by a file-only format*. Their buttons work as before, but no number counts
+  them: the sidebar badge, the tabs, Status, the weekly report, alerts and a title page's *Needs you*. One held row
+  does count: a file scored as blocked, which only you can fix.
 - **Unmonitored but upgradable** and **At your quality and still monitored** (Suggestions, 1.1.1, from the daily
   audit, which only reads). The first lists unmonitored titles (a movie; a season of an unmonitored series, or an
   unmonitored season) whose files score 500 or more under their profile's until score, on a profile with Upgrades
@@ -569,11 +616,13 @@ find anything.
   (`state/sweep-preview.json`, written by the upgrade search and `sweep --preview`; only read here), at most 300.
   Each row says what holds it and why (hand-picked, scored lower than when it was grabbed, a compact collection, a
   block-scored file, grab history not read), every other guard on it, and the file names a search could replace. A
-  file at its profile's until score is done, not held, so it isn't listed. A row held only by guards the owner may
+  file at its profile's until score is done, not held, so it isn't listed. One line at the top says how many are held
+  because the scores changed after the grab, with a link to just those. A row held only by guards the owner may
   lift offers **Allow an upgrade…** (an amber confirm that names the files and the guards; its undo,
   **Hold again**, is on the title page and Why not), and the bar **Allow upgrades for the ticked…** (25 a
-  press, amber). A block-scored file is never let through from here. A row that looks intentional (hand-picked, or a
-  compact collection) also says so and offers one **Stage:** a home that settles it: **Keep this copy** for a
+  press, amber). A block-scored file is never let through from here; when the block is *Not original language* and the
+  file's audio has that language, the row says it is a false match and how to set the file's Languages in the arr. A row
+  that looks intentional (hand-picked, or a compact collection) also says so and offers one **Stage:** a home that settles it: **Keep this copy** for a
   hand-picked file; for a compact collection a style of your own built from Efficient, else **Efficient**, else Keep.
   The section's bar has **Stage selected:** with Keep, Efficient and each of your styles. Only the pending
   `overlay.json` changes (plan and Apply on Changes); nothing moves by itself.
@@ -582,7 +631,9 @@ find anything.
   `instances.json` and `overlay.json` against what this version expects and says what is left over, what doesn't fit
   together and what is worth turning on. Each row has a pill: **problem** (amber: something you chose isn't used, or
   a guard of the upgrade search is off), **worth a look** (blue) or **new option**, then why in plain words, and where
-  you change it: the Settings field (the row's **Settings** button goes there) or the key in the config. The rows are
+  you change it: the Settings field (the row's **Settings** button goes there), or *in the config file only* with its
+  key where Settings has no switch for it. A finding that costs nothing if you leave it (left-over template blocks, a
+  Read only library's variants) is shown but not counted. The rows are
   worked out from the config as it is now, so a fix shows at once; the parts that need the live apps (each library's
   profiles and the apps its connections name) come from the last **Config check** or `doctor`
   (`state/config-review.json`), and **Check again** runs the Config check. It never changes the config, and it never
@@ -599,7 +650,10 @@ removes downloads, a removed torrent leaves the client with its files while **Re
 on (the default; Settings → Rules → Queue cleaning rules → **Keep files in the client…** keeps the files). Cross-seeds, private
 trackers' torrents and Usenet data are never deleted. The **Strikes** tab (`/queue/strikes`) lists each download
 with strikes so far, newest first: the reason, each strike's time, and when queue cleaning would remove it; the
-Queue shows the latest few under **Recent strikes**.
+Queue shows the latest few under **Recent strikes**. A stalled or slow download that moves a little between checks
+starts its strikes again; when that keeps happening the row says so, and **Progress to reset strikes (%)**
+(Settings → Rules → Queue cleaning rules) lets small moves not count. A download the last check removed is counted apart ("8 were removed
+at 13:53"), not as stalled; its row stays until the next check, and Strikes lists it in a fold of its own.
 
 - **Remove the N flagged downloads…** (with a `queue_clean` block and a page password): checks the queue again and
   lists each download it would remove on a danger confirm (at most 25, with a tick box); each is checked once more
@@ -624,8 +678,14 @@ Queue shows the latest few under **Recent strikes**.
   won't import it by itself after removal, and its undo waits for the unpacking to finish.
 - **Empty queue:** one card, "Nothing is downloading. Checked … ago; problems show here.", with no filters. When
   the report still lists grab loops, the card ends with a link to them ("1 grab loop is listed below.").
-- **Filters:** the Category menu also has **Waiting on a delay profile**. qBittorrent's states are said in words
+  While torrents are stalled and the last Apps check found a low upload cap in qBittorrent, a note above them says the cap
+  (1.1.3). **It's on purpose** hides it for that cap; Apps → Download clients shows it again. Nothing changes in
+  qBittorrent.
+- **Filters:** they narrow every list on the page, the healthy downloads too. A list a filter can't narrow is hidden
+  while that filter is on. The Category menu also has **Waiting on a delay profile**. qBittorrent's states are said in words
   ("stalled: nothing is coming in, 3 seeds", not `stalledDL`; "no seeders" only when there are none).
+- **In qBittorrent only:** unfinished torrents in an app category but in no app queue. The ones Optimizearr took off
+  the queue come first, each with when and why it stayed; the rest were lost some other way. Nothing here is removed.
 - **Private trackers:** while a torrent client is set up and no private tracker is listed (and Setup's **Private
   trackers?** step isn't answered), a banner asks about them: list them on Settings → Rules → Queue cleaning rules
   (the indexer names your queues and Prowlarr report are suggested; ones Prowlarr marks public are left out and
@@ -642,15 +702,19 @@ Queue shows the latest few under **Recent strikes**.
   has in their own column (what that means said once above it), and good releases
   blocked only for stalling; then each queue-cleaning removal against what the title imported later, listing the
   ones that scored higher (with the reason they were removed and a link to Queue cleaning rules) and the typical
-  hours from grab to removal per indexer. Before a first run each says so with **Run now** or **Turn on and run
-  now…**; with no removals yet, "Queue cleaning has removed nothing yet, so there is nothing to compare".
+  hours from grab to removal per indexer. A removal whose title has no later copy yet is counted apart, never as an
+  all-clear. Before a first run each says so with **Run now** or **Turn on and run
+  now…**; with no removals by then, "Queue cleaning had removed nothing as of Dec 20 21:05, so there was nothing to
+  compare".
 - *Downloading normally* (done, size, time left) is folded. After Remove, Import or Grab now the row says so at once.
 
 ## Changes to apply
 
 Every change staged from any page waits here: a rank move, a score override, a decision, a Keep this copy or
-Efficient entry, a profile setting, a library made Managed, an import from another tool. Each staged row has **Unstage**, and **Discard
-staged changes…** (a danger confirm that lists everything it throws away) drops them all. While changes are staged,
+Efficient entry, a profile setting, a library made Managed, an import from another tool. Each staged row has **Unstage**
+(a move on the Ladder that shifts several ranks is one row, and Unstage takes all of it back; a later move of one of
+those ranks joins that row). After an Unstage, what is still staged is planned again by itself (only reads), and Apply
+waits for that plan. **Discard staged changes…** (a danger confirm that lists everything it throws away) drops them all. While changes are staged,
 Settings' Save buttons are off, with links to review or discard them.
 
 1. Press **Run plan** (it only reads). The page then leads with **one answer**, a single sentence for where things
@@ -679,8 +743,10 @@ Settings' Save buttons are off, with links to review or discard them.
    the upgrade search may upgrade and the space it may save, from the estimate; which profiles get Upgrades
    Allowed); one line under it names the managed libraries where nothing changes. With more than 3 libraries the
    table is folded under **What Apply changes, library by library (N)** (open when it holds a ⚠ note). When nothing
-   changes anywhere there is no table. A Managed library whose name suggests concerts, music or sports gets a ⚠ note under its row,
-   and the estimate's warnings are ⚠ lines. Then **Formats of yours this tool takes over**: formats already in the
+   changes anywhere there is no table. A Managed library whose name suggests concerts, music or sports gets a ⚠ note under its row
+   until its first full Apply, and the estimate's warnings are ⚠ lines. The space counts both ways: x264 files that get
+   smaller and files that move to a better, often larger, release. It is what the upgrade search does, not Apply.
+   Then **Formats of yours this tool takes over**: formats already in the
    library that match one of the tool's own, each as "Yours: X → becomes the tool's Y" with how they differ (only
    the name's capital letters, the same conditions, or which conditions differ) and a recommendation: **Let the tool take it over**
    is recommended (it is what happens if you press nothing). **Keep mine separate** (`keep_formats`) leaves yours as it is and adds the tool's beside it,
@@ -704,7 +770,8 @@ Settings' Save buttons are off, with links to review or discard them.
    plan, never from the form. A press stays in place: the browser comes back to that row with its result, and the
    row shows **Staged: …** with **Change…**. The summary stays while the only changes since the plan are these
    choices, marked out of date; when all are decided it says **All N decided. Run plan again to see what they
-   change**, so the plan runs once, not after every choice. Each choice is a staged change: Run plan again shows it,
+   change**, so the plan runs once, not after every choice. When only something else changed since the plan, the
+   decided formats stay one line (*all decided, kept as they are*). Each choice is a staged change: Run plan again shows it,
    Apply saves it. Step 2 only links up here while some are undecided.
 
    **The steps** below fold to one line when they are finished or empty: **Staged changes · Nothing staged · Add a
@@ -718,7 +785,12 @@ Settings' Save buttons are off, with links to review or discard them.
    runs the config check, after a confirm page. While it runs, the top box and step 3 show **Applying the plan…**
    with a small spinner (still when the system asks for less motion), its steps (backups → write → check what was written →
    config check) and when it started, and step 2's Run plan waits for it (the page refuses a plan meanwhile). Wait
-   for **Applied and checked** on Changes, or **Config check: passed** on Status. If the writes landed but a check
+   for **Applied and checked** on Changes, or **Config check: passed** on Status. The first Apply of a library has two
+   parts: part 1 only adds the 0-point *File on disk* format, then the plan for part 2 runs by itself (a plan only
+   reads) and waits for your second **Apply…**, which sets the formats and scores. In between, Status, Changes and
+   Tasks say **Part 1 of 2 done**, the upgrade search stays locked, and a real failure still shows in red. When every
+   change was made but the config check after it couldn't reach a library, Status, To fix and the notification say
+   *Applied; the config check couldn't reach …* in amber, with **Check config again**. If the writes landed but a check
    after them found something, the result says **applied, check found something** with each thing found on its own
    line and a Run plan again button under them, instead of a red failed; the restore command stays in what Apply
    printed. A failed Apply says what to read next and the Undo an apply line apart, and a config rolled back after an
@@ -733,7 +805,8 @@ Settings' Save buttons are off, with links to review or discard them.
    as one command for the server's terminal.
 
    A plan made by another version of Optimizearr, or with other rank data, is **out of date** on the page (with
-   both versions when known), and Apply waits for a new plan; `apply` names which part differs (tool, rank data,
+   both versions when known), and Apply waits for a new plan. When that plan was already applied, the page adds that
+   the new plan often finds nothing to change (it can't know before the plan runs); `apply` names which part differs (tool, rank data,
    config or overlay).
 
 Apply is the page's only config write to the arrs (the other buttons are the single-title commands and fixes in
@@ -741,7 +814,9 @@ Apply is the page's only config write to the arrs (the other buttons are the sin
 upgrade search runs, and a plan that deletes formats still carrying a score must be applied from the terminal (the
 page never passes `--confirm-deletes`). A plan with a `FILES DEMOTED` list (files on disk the new scores would turn
 into upgrade targets, or a check that couldn't run) shows the list on Changes, and Apply's confirm turns red with a
-tick box; only with it ticked does the page pass `--confirm-demotions`. `apply` itself still refuses a stale plan, a library that changed since the
+tick box. The list says which files the upgrade search leaves (picked by hand, or scoring lower than when grabbed, by its
+last plan and the stored grab history), and how many it can't tell of; RSS has no such guard, so they still count and still need the tick.
+Only with it ticked does the page pass `--confirm-demotions`. `apply` itself still refuses a stale plan, a library that changed since the
 plan, a plan edited by hand and Read only libraries. Setup's x264 step opens Changes to apply with one card for
 `require_x264_text` ("From Setup: turn on Require x264 in the name", one **Stage it** that lands on step 2), the other
 forms folded under "Other changes you can stage". Apply's confirm page leads with what you staged, names the formats
@@ -822,7 +897,8 @@ backups, where Optimizearr's own settings are kept.
   a settings save): one line names the weekly Format and profile backup job and Settings → Schedule, and the reason
   sits beside the grayed button once for the whole page.
 - Radarr's and Sonarr's own backups are listed too, checked by the weekly `backup-check` job (off until you turn it on), which
-  opens each arr's newest backup and checks its database.
+  opens each arr's newest backup and checks its database. A folder whose name marks it as archived (`_archive-…`) is
+  named under the table, not checked.
 
 ## Library
 
@@ -831,7 +907,8 @@ backups, where Optimizearr's own settings are kept.
   in the toolbar reads them again. The lead answers for the list shown (Calendar: the releases coming; Collection
   gaps: the collections with gaps), and on All libraries each library's tab carries its count for that list.
   Each library has Missing, Cutoff unmet, Calendar (grouped by day, today highlighted; its time zone said once
-  above the table, and "None of these is out yet" once when nothing is) and, for Radarr,
+  above the table, and "None of these is out yet" once when nothing is; one already on disk reads **have it**, a link
+  to its title, with no Search now) and, for Radarr,
   Collection gaps, each paged on its own, with Search now and Interactive Search. Missing and Cutoff unmet sort
   newest first, oldest first or by title, in the order of the date each row shows; a show's episodes sit under one
   heading row (with Search season when they are one season), and a long list folds by title (**Show N more
@@ -845,22 +922,25 @@ backups, where Optimizearr's own settings are kept.
   found.
 - **Upgrades:** the upgrade report. The lead says how many upgrades the window had and what the replacements saved
   (or grew), and counts the titles under **Replaced with worse, or back and forth** (To fix's name for them) by kind:
-  *going back and forth* or *replaced with a lower-scoring copy*. A line under the heading leads with To fix's number
+  *going back and forth* or *replaced with a lower-scoring copy*. The lower-scoring ones are split into *still worse or
+  looping*, *with no file any more* and *better now or no real drop* (1.1.3). A line under the heading leads with To fix's number
   ("116 to do · 44 filed as fine · 160 in the report"). The first 8 titles are one line each:
   - the title, its library and a plain one-line verdict;
   - *Before* → *Now*: rank and score, and the score change as a green + or red − number. *Now* is the file on disk
     when the last audit scored it after the import, otherwise the copy at import;
-  - one button, the same as To fix's row (filled when it is the recommended one), and **Explain**, which puts the
+  - one button, the same as To fix's row (filled when it is the recommended one; for a title grabbed again and again
+      without an import it is Interactive Search, with no plain Search), and **Explain**, which puts the
     releases side by side;
   - **Probably fine** instead when the file it replaced scored only from a legacy label, or when the file on disk now
     scores at least the copy it replaced: nothing is needed, no button is filled, and To fix files the row (it is not
-    counted in "to do").
+    counted in "to do"). The newest score counts: when the upgrade search's last plan is newer than that audit and has
+    the same file lower, the row uses that score and says so, and it counts again if that is under the copy it replaced.
 
   **All N on To fix →** opens the whole list, with each title's chain of imports, Stage and Hide. Why each kind
   matters is in a **Why does this happen?** fold. **Imports** lists one row per import the report keeps (each library's
   newest 50; every import is in the arr's Activity → History): the first 10 show, the rest of the first 25 fold, and
   **Show all** lists them all. It has Any time / Last 24 h / Last 7 days and Every
-  import / Downgrades / File grew filters, sortable columns and a CSV/JSON download in plain values (*upgrade*,
+  import / Replaced with worse / File grew filters, sortable columns and a CSV/JSON download in plain values (*upgrade*,
   *downgrade*, *same score*, *unknown*, *first copy*; local times; a *looping* yes/no column). **Per library** folds
   hold each library's numbers (what the words mean is said once, above the folds): space saved by replacements on one
   line ("27.4 GB (7 days) · 118.6 GB (30 days)") with the real upgrades apart from the rest (a file that grew is
@@ -872,7 +952,8 @@ backups, where Optimizearr's own settings are kept.
   filter on too, it says how many of those the list below shows. With a library picked, Imports still says how many of
   that library's imports are kept; a library the report doesn't hold says "No upgrade report for it yet". On a phone
   the summary table is left out (the lead has the totals). **Upgrade search** counts *better copies grabbed* (sent to
-  the download client), Upgrades counts imports, so the two numbers differ.
+  the download client) only where a search grabs them itself, and says nothing about grabs where the arr grabs later
+  on its own. Upgrades counts imports, so the two numbers differ.
 - **Upgrade search** (`/search`, Upgrades' second tab) is the upgrade search's one page; how to turn it on is in
   [upgrade-search.md](upgrade-search.md).
   - Its state, progress and last searches, with **Stop upgrade search**: it ends after the current batch and stays
@@ -884,7 +965,9 @@ backups, where Optimizearr's own settings are kept.
     what to do by cause (a score that differs: **Open Changes**; a library that didn't answer: **Open Apps**; a key
     not saved: **Settings → Keys**; a check that stopped on an error: its log), the check's own line folded under
     **The exact line**. Last searches say what came of each:
-    asked the arr to search, grabbed a better copy, nothing good enough found.
+    asked the arr to search, grabbed a better copy, nothing good enough found. The bar and the days left count only
+    titles it can search; the ones it leaves out are said under it (already at their profile's score, held by its
+    guards with a link to To fix, or skipped for now).
   - The **safety checks** (queue, cache, mover, parity, disk), each saying when it makes the search wait. A cache,
     mover or parity check with nothing set says **not set up** (amber) with **Fix it →**, never "says wait"; one set
     but unreadable (a missing mount) says **can't be read**, waits "always, until it can be read or is turned off",
@@ -907,7 +990,10 @@ backups, where Optimizearr's own settings are kept.
     (the keys stay out of the page's process), one lookup at a time; more than 10 matches shows the tool's STOP line.
     Looking a title up only reads; the buttons on a result act (Search now and Rescan files at once, Unmonitor…
     after a confirm, and the Stage buttons wait on Changes to apply). The guide: [why-not.md](why-not.md).
-  - The lanes, **Titles the search gave up on** (its lead always shown; with **Stage: Keep this copy** / **Skip 90
+  - **What it searches today**: per kind, how many titles wait of all it found (the last plan,
+    `state/sweep-preview.json`), its searches in the last 24 h (the search history, the same count as Now and Caps) and
+    its daily limit, with the next 10 titles folded under **Next in line** (1.1.3).
+  - **Titles the search gave up on** (its lead always shown; with **Stage: Keep this copy** / **Skip 90
     days**), the titles skipped
     in upgrade search (with **Stop skipping**), and the last 30 days per library.
 - **Mis-scored files** (`/mismatches`): files from the last audit that score wrong, grouped by cause and folded by
@@ -964,7 +1050,7 @@ backups, where Optimizearr's own settings are kept.
 - **Trends:** x265 share with the codec mix, mis-scored files, cutoff-unmet titles with a burn-down ("412 → 371 in
   14 days, about 19 weeks at this pace"), free space per library over 7/30/90 days with a disk forecast, and an
   upgrade search section (searches per library, titles left, and the days a safety check held it). **Weekly report**
-  is the week on one page (x265 share against 4 weeks ago, the backlog and its trend, what needs you, what the jobs
+  is the week on one page (x265 share against 4 weeks ago, the backlog against the end of last week, what needs you, what the jobs
   did), with ‹ the week before / the week after › links; it is also pushed on Sundays. The guide: [trends.md](trends.md).
 
 Queue, Upgrades and Mis-scored files have a filter bar (text, library, category or cause) you can bookmark; each list
@@ -984,13 +1070,18 @@ back to the page it was opened from and its library (with a **disk use →** lin
 
 - **One answer** under the name, the same in the Why no upgrade? panel and in Diagnostics (*Where it stands*): not
   out yet, missing, at its target, below its target, target can't be reached, held (upgrades off, skipped, given
-  up) or needs you. A target above the most the profile can give a release (its best rank plus every other
+  up) or needs you. A row under Suggestions never makes a title *needs you*: the page says *Nothing urgent: 1
+  suggestion in Diagnostics* (1.1.3). A target above the most the profile can give a release (its best rank plus every other
   positive format) says so and links **Profiles**; a target above the best rank's own score, but within reach of
   bonus formats, says a release reaches it only with bonus formats and links Profiles too. A missing title that
   isn't monitored says nothing looks for it; a series with no aired episode says so; a file whose score isn't known,
   and a profile with no upgrade-until score, each get a sentence. A recent import reads **Upgraded** only for the
   same movie or the same episode scoring higher; otherwise *New episode S03E02 added*, *Replaced by a lower-scoring
-  copy*, *Replaced by another copy* (same score) or *Imported a new copy* (scores not known). A chain where every
+  copy*, *Replaced by another copy* (same score) or *Imported a new copy* (scores not known). From 1.1.3 a replaced
+  file that scored high only by its file name counts by the release it came from, when the history knows it. When a
+  copy at least one rank step (500) better was there in the last 30 days, the page says so (*A better copy was here
+  until 7 days ago*), and so does its row on Upgrades, first in the list. A title that rests because it went back and
+  forth says until when; one in a Read only library says this tool does not search there. A chain where every
   import scored higher than the one before is never flagged as a loop.
 - An announced film reads **Not out yet: expected <date>**, with no upgrade facts, no Rescan files and **Why isn't it
   downloaded?** instead of Why no upgrade?. A film Radarr holds back that is already in cinemas, with no home date,
@@ -1002,11 +1093,14 @@ back to the page it was opened from and its library (with a **disk use →** lin
   press moves on (a skipped season, a Read only library). A skipped title or season has a small **Stop skipping**
   beside its pill. A movie with no file leads with *No file on disk*.
 - The title's profile and variant, its files (codec once, size, group, audio and subtitles in words, the first three
-  then *+N more*, **score now**, with Explain one click away), recent history (**score then**; a rename or delete
+  then *+N more*, **score now**, with Explain one click away), recent history (**score then**: the score Radarr or Sonarr wrote
+  down at the time, with today's under it when it differs; a rename or delete
   has no score or Explain, shows the file name with its path on hover, and the old file an upgrade replaced reads
   *Replaced by an upgrade* in a neutral tone) and everything the reports say about it (To fix rows, each with **Open
-  on To fix →** filtered to it, queue, upgrade flags, searches, Leaving Soon), with links to Radarr or Sonarr and
-  Bazarr. Diagnostics draws its Upgrade search table only when it has rows. Since 1.1.1 it also lists each target
+  on To fix →** filtered to it, with how old its own check is; a row whose file is newer than its check is under **Out
+  of date**, and one To fix files as fine is under **Filed as fine**, neither counted; queue, upgrade flags,
+  searches, Leaving Soon), with links to Radarr or Sonarr and Bazarr.
+  Diagnostics draws its Upgrade search table only when it has rows. Since 1.1.1 it also lists each target
   the upgrade search's guards hold (the last plan) with the reason, and **Allow an upgrade…** or
   **Hold again**; the one answer then says the upgrade search holds it.
 - Toolbar buttons: Rescan files, Search, Interactive Search (per season for a series), Monitor… / Unmonitor…, Skip in
@@ -1053,7 +1147,11 @@ back to the page it was opened from and its library (with a **disk use →** lin
   formats of yours that add to it (Keep or Stop scoring), **Prefer legacy files over low ranks** (the preset, Stage
   for this library), and **Your own ranks** (add, change, remove, each through a confirm page). **Staged** (beside
   the ladder, under it on a narrow screen) lists every staged change in every library with Unstage, and **Review and
-  plan…** opens Changes. Every press only stages; nothing reaches Radarr or Sonarr until plan and Apply. With script
+  plan…** opens Changes. When a staged change takes a rank from at or above a profile's **Upgrade until** score to under
+  it, a **Careful:** line there names the rank, both scores, the profiles and (once files are counted) how many files
+  are upgrade targets after Apply, and the *same level as* choice that avoids it; the move's preview and the press's own result
+  say it too. It warns, it never refuses. **Move a release group** starts on this library, with every library second in
+  its list. Every press only stages; nothing reaches Radarr or Sonarr until plan and Apply. With script
   on, a press is sent in place, and a rank can be dragged by its grip (⠿) or moved with the keyboard (Space, the arrow
   keys, Space again; Escape puts it back; Alt+↑ / Alt+↓ press a row's own ▲ and ▼); a drop between two ranks picks
   just above or just below by name. With script off every control is a plain form. The page reads no file: **Count
@@ -1097,7 +1195,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
     (never replaced, just above or just below a rank, the default) works the score out from that library's ladder and
     stages a score override on Changes for one library or all Managed libraries, the same override as Changes → Score
     override; **Prefer legacy files over low ranks** lists what it would stage, then stages it (it only raises a
-    score). The result shows in the block. Read only and Language guards only libraries aren't listed. See
+    score). When the counts show no file on those labels, it says so and offers nothing.
+    The result shows in the block. Read only and Language guards only libraries aren't listed. See
     [tiers.md](tiers.md#moving-a-legacy-label-on-ranks).
   - **Ranks in use:** a saved move this version leaves out (a rank it no longer has, or a move that would leave an
     x265 rank with no group, which 1.0.3 still saved) reads **not used:** with the reason, and keeps **Stage: this
@@ -1138,9 +1237,13 @@ back to the page it was opened from and its library (with a **disk use →** lin
   `trash_watch.acknowledged`, so it stops being listed once you plan and Apply. The **Acknowledged** list at the
   bottom has **Un-acknowledge** for each entry.
 - **Dictionarry** (`/dict`): where Dictionarry's group lists differ from yours (dict-watch): a group it bans that you
-  rank → **Stage: block this group**; a group it ranks that you list as Low quality (LQ) → **Stage: no rank (0 points)**,
-  which takes the group out of every list, its x264 ranks too. Each row has **Open What if →** to see the move first,
-  and **yours:** names your ranks as the Rank ladder does.
+  rank → **Stage: block this group**; a group it ranks that you list as Low quality (LQ) → the x264 rank it gives, or **Stage: no rank (0 points)**
+  when it gives none, which takes the group out of every list, its x264 ranks too. Each row says what TRaSH says as well
+  (and the TRaSH rows what Dictionarry says). When one of the two agrees with you, or they disagree with each other, the row
+  is a note: no button, not counted. A group both rate differently from you comes first. A staged group says **Staged** and
+  isn't counted. Each row has **Open What if →** to see the move first,
+  and **yours:** names the rank in effect as the Rank ladder does. On both pages a row
+  says how many of your files are from the group, once the check has run on 1.1.3.
 - **Profiles** (`/profiles`): each library's live quality, delay and (Sonarr) release profiles, from the last Apps
   check, next to what the config sets and what is staged, with the raw JSON folded below; each quality's min /
   preferred / max size (per profile on Sonarr 5). A form per profile stages `quality_profiles`, `delay_profiles`,
@@ -1168,7 +1271,10 @@ back to the page it was opened from and its library (with a **disk use →** lin
     together before a release could rank above one from a better rank (about 20 on Radarr and 40 on Sonarr with
     1.0.9's scores), how many they use and what is left. **What the room is and which formats use it** lists each
     one with a positive score: your config's `custom_formats`, and formats only in the arr that still score in a
-    scored profile (from the last plan; set to 0 with Stop scoring it on Changes, they stop counting). Past the room it says by how much. The
+    scored profile (from the last plan; set to 0 with Stop scoring it on Changes, they stop counting).
+    Past the room it says by how much, then one line for each format: its points, and what Changes advises while you
+    have not chosen yet (with how many files Stop scoring would drop under the score where upgrades stop) or that you
+    keep it. One whose title pattern names only a few of the library's titles isn't in the total. The
     plan file carries the same numbers per library (`ops.own_room`).
 - **Templates** (`/templates`, a Profiles tab): TRaSH's and Dictionarry's quality-profile templates (from the
   `profile-templates` job, which downloads TRaSH's and Dictionarry's lists from GitHub each run and sends nothing about
@@ -1192,7 +1298,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
   plex-snapshot's snapshot is, whether plex-addedat is on, its last complete run and how many items an undo is holding
   back, the last run's table (each title's old and new date added, where the date came from, the result; a date put
   back after a rename is marked *(renamed)*), **Undo this run…** for the newest journal, and plex-check's counts (in
-  To fix's words: "several versions in Plex", not "duplicates"). A library no Plex library covers was never compared:
+  To fix's words: "several versions in Plex", not "duplicates"; the files Plex plays that no app has are said apart,
+  with their own link). A library no Plex library covers was never compared:
   its "not in Plex" cell is "–" (not checked), and when most libraries share that it is said once above the table.
   With no library picked on Plex's card, the answer and the snapshot say so and link the card. The Jobs fold names
   only what is still off, each with its Schedule row; the date fix's link goes to its own row once the snapshot is
@@ -1210,7 +1317,9 @@ back to the page it was opened from and its library (with a **disk use →** lin
   that isn't connected says so and links to its card on Settings → Integrations (with the config block when the
   example is there); its tab has no Check again, which would check the other server.
 - **Leaving Soon:** while it is off, the page says "Leaving Soon is off" once with the three steps that turn it on
-  (step 2 is **Turn Leaving Soon on…**, the Rules card's switch with its red confirm), and none of Turn delete on…,
+  (step 2 is **Turn Leaving Soon on…**, the Rules card's switch with its red confirm). When it has rules for a library
+  you don't have, or for a Read only one, that comes first with the way to fix it, and the button waits. The page then
+  has none of Turn delete on…,
   the empty Undo, the command to paste or a second status. Otherwise it only reads, except **Keep this copy** (or **Hold
   out (this run only)** in a library that takes no Keep entry), **Stage selected: Keep this copy / Efficient** for
   ticked titles (its bar shows before anything is ticked too, faded with *Tick titles first*; it counts the ticks and
@@ -1242,13 +1351,17 @@ button at all.
   priorities (the scorecard's suggestions), fix searches (a number a day for each kind with titles waiting, only while
   the upgrade search is on and the kind is off), date fix libraries (a Plex, Jellyfin or Emby library an arr feeds that
   isn't ticked), folder mappings and notifications (links). Each row is pre-ticked with a one-line reason; a preference
-  (Episode Title Required) is not. **Apply the ticked…** asks first on one confirm page that lists every change (red,
-  with a tick box, when it turns a fix search on), then runs each through its own button's check or a Settings save;
-  the result lists each row's outcome. What you leave unticked (or mark **Don't suggest this again**) is recorded as
-  declined in `state/decisions.json` and isn't offered again unless what it depends on changes; a value you set
-  yourself is never "corrected". An applied row shows as applied for a day, until the check behind it runs again.
-  **Check my setup again** reads it all again and shows only what's new since. Status links here while anything is
-  open, and the Activity log lists the latest decisions.
+  (Episode Title Required) is not. Also not pre-ticked: Reject Blocklisted Torrent Hashes once Prowlarr's sync has set it
+  back, and a delay profile whose wait isn't known; one with no wait isn't listed. Indexer priorities are suggested only
+  for indexers with 50 finished grabs and a difference that is more than chance (1.1.3). **Apply the ticked…** asks
+  first on one confirm page that lists every change (red, with a tick box, when it turns a fix search on), then runs
+  each through its own button's check or a Settings save; the result lists each row's outcome. A row that started ticked
+  and that you untick, or one you mark **Don't suggest this again**, is recorded as declined in `state/decisions.json`
+  and isn't offered again unless what it depends on changes. A row that starts unticked stays offered. The folded
+  **Declined** list has **Offer it again** for each; a value you set yourself is never "corrected". An applied row shows
+  as applied until the check behind it runs again, a day at most; a fix that check still finds is offered again, not
+  ticked, with who set it back. **Check my setup again** reads it all again and shows only what's new since. Status
+  links here while anything is open, and the Activity log lists the latest decisions.
 - **Apps** reads top-down: a summary strip whose warnings link to their sections, Radarr and Sonarr (the health table,
   then each library's findings), the settings matrix and 4K coverage, the arrs that are only read (Lidarr, Readarr and
   Whisparr: version, health, naming and media-management settings; never written), settings that differ between
@@ -1257,7 +1370,8 @@ button at all.
   lists other tools that do one of Optimizearr's jobs (queue cleaners, upgrade searchers, format syncers, torrent
   managers), recognized from local data only: each arr's connections, Look for apps' folders and addresses, and the
   warnings on Queue and To fix. Each card says what the tool is, which parts of Optimizearr it overlaps (each with a
-  link to turn that part off here instead), the warnings it can cause ("seen now" when they show today), what turning
+  link to turn that part off here instead), the warnings it can cause ("seen now" only when one was seen in the last day; else *last seen* with the date, or
+  *in the last 7 days* when the date isn't known), what turning
   it off would change and how, in that tool's own settings; it only reads and only suggests. A
   warning with no tool recognized gets a generic card. **This is mine, stop telling me** hides a card (the page's own
   state, journaled; Show again under *Hidden*). One line under the summary points to it; it never adds to the counts
@@ -1276,7 +1390,8 @@ button at all.
   libraries once, as one line linking to the table; the table's **to look at** column names each library's worst check
   and how many more ("Blocklisted torrents come back +1 more"), linked to its fold, and **app's own health** shows
   only when an app's own health isn't clear. The table sorts by library, version or state (problems first) and filters
-  by state and by app; Prowlarr's findings list warnings before notes and filter by severity. Every finding's severity
+  by state and by app; Prowlarr's findings list warnings before notes and filter by severity (it
+  opens on the warnings, and says how many notes that hides). Every finding's severity
   is a pill, its fix buttons come first in the Fix cell, and a **Delete…** on a note is the outline button (red only
   on its confirm page); the summary's "N more" fold says the worst it holds. The arrs' **Allowed Hosts** health
   message (recent versions raise it on every default install) is an optional note, said once under the summary for
@@ -1291,7 +1406,14 @@ button at all.
   indexer with no definition is one row: an error while it is on, a note ("it can be deleted", with **Delete…** behind
   its red confirm) while it is off, and then neither Status nor the Apps check's alert counts it as broken (an older
   report that doesn't say whether it is on keeps Prowlarr's own severity); an indexer that is turned off is never
-  "failing"; the same indexer-tags cause is one row with numbered steps and the indexers folded. Download clients show
+  "failing"; the same indexer-tags cause (the same apps without a tag) is one row with numbered steps and the indexers
+  folded. An indexer an app has lacked for a day or more says since when, and where to look in Prowlarr, in place of
+  **Sync now…** (1.1.3). A cutoff score out of reach on a profile no monitored title uses is a note, and a delay profile
+  that prefers a kind no client handles says how long releases wait: with no delay set it is a note, in no Same fix
+  group and not on Recommended setup. Once Prowlarr's sync has set Reject Blocklisted Torrent Hashes back, its Same fix
+  row leads with the step in Prowlarr, and **Apply to N libraries…** folds under **More**. Download clients show
+  what the check found in a client's own settings (1.1.3: a share limit that removes files, a shared category, a low
+  upload cap); its problems and warnings count as one thing to look at per client, and a problem is on To fix too. They show
   the connection, what the client is doing, and **stalled** (amber, linking Queue) apart from **unpacking**; under
   them one line a client says whether this tool's buttons for it are on or off (a Usenet client is only read), links
   its card on Settings → Integrations, and has **Open qBittorrent ↗** (or the client's name) when its address is in
@@ -1320,7 +1442,9 @@ button at all.
   flags, none backed off, nothing removed) is left out and said once above its table; indexers turned off in Prowlarr
   come after a **Turned off in Prowlarr (N)** line; the sort headings are underlined links with an arrow. The lead
   counts what was checked: how many enabled indexers work normally, how many are turned off in Prowlarr (and how many
-  of those can't work because their definition is gone, linking Apps), indexers with at least 5 finished grabs that
+  of those can't work because their definition is gone, linking Apps), indexers with at least 5 finished grabs (a suggested
+  priority asks for 50, and for a difference that is more than chance; an indexer whose Prowlarr count is over 5 times
+  the grabs the arrs recorded gets none, and the page says so) that
   import less than 40% of the time (called enabled only when the Apps check says so), and suggested priorities waiting
   (linking the button); it says "nothing to do here" only when none of these is left. Each table names where its
   numbers come from and when: the health table is the Apps check's (failed queries as a count and a share, queries
@@ -1342,15 +1466,18 @@ button at all.
   (Settings → Indexers → RSS Sync Interval 0); searches still work.
 - **Tasks and logs → Tasks** (`/system/tasks`) starts with how many jobs are on, then one line for each state, naming
   its jobs (eight, then *and N more*) with **Show them** for the filter that shows only those: *2 failing: Library
-  audit, Config check. Show them*, *1 with findings: …*, *5 OK*, *3 not run yet*. Each job's name carries a badge for
+  audit, Config check. Show them*, *1 with findings: …*, *5 OK*, *7 done, their results
+  counted on another page: Apps check, Library audit, …*, *3 not run yet*. Each job's name carries a badge for
   what it does now: amber
   **Changes things** for a writer that writes when it runs, outlined **Reports only for now** (why on hover and
   under More: *its writing switch is off*, *Report only is on*, *not set up yet*) for a writer that only reports now,
   gray **Only reads** for the rest. Every
-  job with its result as a pill (**OK**, a blue **Findings** (amber is kept for what needs you: **needs setup** and **held**) linking to
+  job with its result as a pill (**OK**, a gray **done** when what it found is already counted on To fix, Apps or
+  Indexers, to which it links, a blue **Findings** for what no other number counts (amber is kept for what needs you: **needs setup** and **held**) linking to
   its page whenever a report's summary counts something to look at, such as "3 mis-scored files", "7 flagged", "22
   warnings" from the Apps check (to Apps) or "18 titles looping" (to To fix), with *N rows on To fix →* opening an
-  area that has rows (the scorecard's flagged indexers: *See them on Indexers →*); gray **from before the update** for
+  area that has rows (To fix counts rows to do, so notes, filed, staged and hidden rows aren't in that number; the
+  scorecard's flagged indexers: *See them on Indexers →*); gray **from before the update** for
   findings an older version made, or **from before the last Apply or settings change** for Edits in Radarr or Sonarr, each with
   **Check again**;
   **needs setup** when a setting it needs is missing (the row says which), gray **probably fixed** once the folders it
@@ -1383,14 +1510,16 @@ button at all.
   and config save in one list, in words with title links, with a type filter (**All entries**, **Done by jobs** for
   what the jobs wrote, and the rest; a type with nothing in it is a link in one line under the tabs), pages and an
   **Last night** filter
-  (20:00–08:00, with job runs and imports, so it can count more than All entries). Each **Apply** (and
+  (20:00–08:00, with job runs and imports, so it can count more than All entries). It keeps its own record of the last two
+  nights: every failed run (the newest 24 a job), and how many runs worked or found something, with the last one's time. Each **Apply** (and
   Restore) is one row read from the journal its backup folder keeps: when, how many changes in which libraries
   (counted as Undo an apply's heading counts them: apply.log's moved titles and unmonitors first), and how many of its
   writes failed, linking to its backup and Restore… on Undo an apply; the backup itself reads "Backup taken before the
   Apply". A config save reads "Settings saved (Schedule, 2 changes)" ("Settings changed by an Apply (Upgrade search, 1
   change)" for a copy an Apply kept) with a link to Config backups. A write's HTTP call is in its row's closed
   **Details** fold, under a plain line ("Changed the Leaving Soon collection in Plex"). On **Last night** the upgrade
-  search's rows read **searched** (gray) and **grabbed** (blue). The Library filter finds Applies and backups by the
+  search's rows read **searched** (gray) and **grabbed** (blue). A queue cleaning removal names its title, the reason and
+  the indexer, and a run that took out malware or a fake is shown open. The Library filter finds Applies and backups by the
   libraries they hold; it isn't offered on Config saves and Undo, whose entries name none. Each filter has its own
   empty message (Webhooks says how to set them up). A write is one row, its attempt and outcome together ("attempt
   only" in amber when nothing closed it), named by its title (the one the writer journaled, else the last audit's for
@@ -1419,10 +1548,11 @@ The jobs in detail:
   first sentence; the lead-in "Only reads." is its badge), Schedule links beside it, and on a phone a short card.
   Both choices are in the address, so a sorted or filtered list can be linked to; anything else in the address is
   ignored.
-- **Run checks now** (a card above the jobs) lists the checks that are new or out of date, each with its reason on
-  one line. After an update it has the update bar's button, **Run new and out of date checks (N)**, with the same
-  checks and count as Status; otherwise **Run all out of date (N)**. **Run all checks (N)** sits beside
-  it. Run all out of date queues every check that only reads whose result is from before the update or the last Apply, or
+- **Run checks now** (a card above the jobs) lists the checks that are new or out of date under its buttons, each with
+  its reason on one line; more than five are a closed fold, and a reason they all share is said once. After an update
+  it has the update bar's button, **Run new and out of date checks (N)**, with the same checks and count as Status;
+  otherwise **Run all out of date (N)**. **Run all checks (N)** sits beside it.
+  Run all out of date queues every check that only reads whose result is from before the update or the last Apply, or
   stopped on a setting saved since; Run all checks queues every check that only reads and is on, with a rough
   time from their last runs. No confirm page (nothing changes),
   and the banner names each job queued. Jobs already queued or running, or started from the page in the last two
@@ -1436,7 +1566,8 @@ The jobs in detail:
   re-check, a webhook): its place in the queue, what started it, and for the running one when it started and how long
   so far. A check the last Run all queued is marked *from Run all*, with a rough time left from each check's last run
   time; the line above the table says how many are still to run. Its finished checks (done, failed, not run) follow
-  in the same table, so each job is listed once; they stay an hour after the last one ends. Columns with nothing in
+  in the same table (one that worked and found something says *findings*, never *failed*), so each job is listed
+  once; they stay an hour after the last one ends. Columns with nothing in
   them (place, started by, time) are left out. With script off, the page reloads itself
   every ten seconds while something runs. With script on, the list follows the jobs as they run, and the page
   reloads itself once one finishes.
@@ -1569,7 +1700,9 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
     formats it scores (*54 formats scored*). A per-title copy (*1080p · Keep*) sits under the profile it is a copy
     of, marked *copy made for Keep*. A copy of a ticked profile is scored with it, so it needs no tick.
     An amber line asks you to tick a copy only when the library uses it, it has no format scores yet, and its own
-    profile isn't ticked although that profile carries scores. On a Read only row the picker is grayed under *Used only if you make this
+    profile isn't ticked although that profile carries scores. A profile that isn't ticked but already carries scores
+    says it is still scored, and with what (scores, minimum, cutoff, language); in a Managed library a 4K profile says it
+    is left alone when it isn't ticked, and warns when it is. On a Read only row the picker is grayed under *Used only if you make this
     library Managed* (what is ticked is kept). A library the Apps check hasn't read has a text field and *Not read
     yet: see Apps*,
   - a **language guards** tick box for Managed libraries, with one line under it on what it does,
@@ -1583,7 +1716,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
 
   **Remove…** on a library takes it out of Optimizearr's config only. For a library that isn't Read only its confirm
   says its formats and scores stay in Radarr or Sonarr and keep working, and points to **Restore…** on Undo an apply
-  for rolling them back first.
+  for rolling them back first. It is offered once no other setting names the library; a Leaving Soon that is off
+  doesn't hold it, and its entry for the library goes too.
 
   A library added from an archived appdata copy (a name starting `_archive`, possible on installs from 1.0.0) is marked
   **archived copy**; its **Remove…** takes it out.
@@ -1710,8 +1844,9 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   its dry run under it (what it would change now, what it leaves alone and why). The two file switches (fake 4K
   labels, no audio in your language) fix the files there now too, oldest found first, at most 25 or 50 a run until
   done; their dry run and red confirm say how many ("6 files now, then new ones as they arrive; at most 25 a run").
-  Apps' Turn it on… and Prefer torrent…, Indexers' Set the suggested priorities… and To fix's 4K HDR and Audio
-  language bulk buttons have a **Keep it fixed** link to their switch.
+  Prowlarr sets Reject Blocklisted Torrent Hashes on its own indexers at every sync, so that switch says to turn it
+  on in Prowlarr, and Apps doesn't offer it for those. Apps' Turn it on… and Prefer torrent…, Indexers' Set the
+  suggested priorities… and To fix's 4K HDR and Audio language bulk buttons have a **Keep it fixed** link to their switch.
 - **General:** host names, theme (dark by default; Light or Auto follows the browser; its confirm names only what
   changed, "dark (default) → light"), **Connection** (static or local: each library's url and key, or your Unraid
   server's IP and the appdata folder, which show only under Local; one help line per option, linking Libraries and
@@ -1797,12 +1932,12 @@ With a confirm page that says what will happen:
 | **Monitor… / Unmonitor…** | Title pages, To fix | One title or season | The other button |
 | **Remove…** / **Remove and blocklist…** | Queue | A queued download (a torrent from its client too, unless it shares files with another torrent; a Usenet download is only dropped from the arr's queue, SABnzbd keeps it); blocklisting searches again. A torrent's confirm is red with a tick box | None |
 | **Remove from the queue, keep the torrent…** | Queue (torrents) | Only the arr's queue record; the torrent and its files stay in the client, nothing blocklisted, no search | None: Radarr/Sonarr may grab it again |
-| **Replace file…** | To fix (broken files), title pages | Deletes one file through the arr, then searches again | The arr's Recycle Bin |
+| **Replace file…** | To fix (broken files), title pages | Deletes one file through the arr, then searches again (a series: exactly the episodes that file held, monitored or not). When it can't be sure each one is searched for, it deletes nothing. The confirm page names what is searched, and says when the title isn't monitored, so nothing looks for it after that one search | The arr's Recycle Bin |
 | **Delete this copy…** | Storage → Copies side by side (movies), duplicates | One file through the arr; the copy's title is then unmonitored there | The arr's Recycle Bin |
 | **Import…** / **Force import…** | Queue | A needs-you or held download (above) | None |
 | **Unblock…** | Queue | One blocklist entry (with **Unblock and search**) | None |
 | **Allow an upgrade…** / **Allow upgrades for the ticked…** (1.1.1) | Why not, title pages (Diagnostics), To fix → Held by the upgrade search's guards | Lifts the guards that hold one title or season (hand-picked, score drift, compact collection; never the until score or a block-scored file) until its files change; amber, names the files. Only this tool's upgrade-search state | Hold again |
-| **Let the upgrade search replace it…** / **these N…** / **the ticked…** | To fix → Audio language and Encodes far smaller (a file with a legacy import label) | Gives each listed file the label `LEGACYREPLACE`, scored low, so the upgrade search downloads a new copy (nothing is deleted) | Undo this run… (Activity log → Undo) |
+| **Let the upgrade search replace it…** / **these N…** / **the ticked…** | To fix → Audio language and Files far smaller than usual (a file with a legacy import label) | Gives each listed file the label `LEGACYREPLACE`, scored low, so the upgrade search downloads a new copy (nothing is deleted) | Undo this run… (Activity log → Undo) |
 | **Let the upgrade search replace the dub…** / **these N dubs…** | To fix → Dubbed (a file with a real release group; off until Settings → Rules → Subtitle check → **Turn the low score for these files on…**) | The same label, for up to 50 files a press, after a dry run that lists each file and the release it came from | Undo this run… (Activity log → Undo) |
 | **Let the upgrade search try another copy…** / **try other copies of these N…** | To fix → Foreign-language titles with no subtitle (the same switch), after **Search subtitles** | The same, with a stronger warning: no audio track and no subtitle in the file is in your language | Undo this run… (Activity log → Undo) |
 | **Turn Leaving Soon on…** | Settings → Rules → Leaving Soon, and Leaving Soon's step 2 | Sets `leaving_soon.enabled` on; red confirm with a tick box. **Turn off…** is one plain save | Turn off… (or Roll back…) |
@@ -1831,7 +1966,8 @@ setting now → after (read from the app just then), changes that one field of t
 client compares every other field with what the app has), reads it back, and is journaled without the record (indexer
 and app records carry keys and cookies). The confirm's table names each row's place in the app (**where in the
 app**), and its button repeats the action (**Set Do not Prefer**, **Disable it**). **Changed from this page** lists
-the last 7 days of them with **Undo…**, which writes the old value back the same way.
+the last 7 days of them with **Undo…**, which writes the old value back the same way. When a newer Apps check finds
+the old value again, the row says so (*Prowlarr's sync set it back*, or *something*) and has no Undo.
 
 **Same fix in several libraries** (at the top of Apps): a fix whose button shows in two or more libraries gets one
 row, the libraries each a tick box (all ticked; Read only ones say so), and **Apply to N libraries…**. Its confirm
@@ -1850,7 +1986,7 @@ library's **Undo…** under Changed from this page, or **Undo all from this pres
 | **Set priority to 50 (lowest)…** (Apps and Indexers) | A slow indexer's priority, to 50 |
 | **Set the suggested priorities (N)…** (Indexers) | Each indexer's priority to the scorecard's suggestion (1..50), at most 20 |
 | **Sync now…** | Prowlarr's Sync App Indexers, for an app that lacks indexers |
-| **Turn it on…** | Reject Blocklisted Torrent Hashes on the arr's torrent indexers |
+| **Turn it on…** | Reject Blocklisted Torrent Hashes on the arr's torrent indexers (on Prowlarr's own, until its next sync: turn it on in Prowlarr) |
 | **Prefer torrent…** (or usenet) | A delay profile whose protocol has no client |
 | **Set Do not Prefer…** | Propers and Repacks |
 | **Set Only for Bulk Season Releases…** | Sonarr's Episode Title Required |
@@ -1931,17 +2067,18 @@ Everything here also works without script. The script only makes it quicker, and
     Escape to put it back.
 - **Jump to.** The header box lists matching pages and titles as you type, and Explain for a pasted release name.
   It knows every page and tab by name and by the words people use for it, the Settings places it can open (Report
-  only, Quarantine, the safety checks, each integration), each Schedule row, and every rank and release group (each
-  opens Ranks with it typed in). The arrow keys pick, Enter opens; with only one page matching it is picked already.
-  Enter with nothing picked searches as before.
+  only, Quarantine, the safety checks, every other card, each integration), each Schedule row, and every rank and release
+  group (each opens Ranks with it typed in). The arrow keys pick, Enter opens; with only one page matching it is picked
+  already. Enter with nothing picked, or typed faster than the list, opens Find for the text in the box. Find lists the
+  matching pages and settings first, then the titles.
 - **Keys.** Keys do nothing while you type in a field. A key never presses a button.
   - Every page: `/` goes to the Find box, `?` shows the keys.
   - To fix: `j` and `k` move between rows, `o` or Enter opens the row's title, `e` opens Explain, `s` goes to the
     row's Search button, `h` goes to its Hide 30 days button. You press the button yourself.
 - **Live updates.** The sidebar's To fix count and the running pill refresh every 5 seconds while the tab is shown,
   and Running and queued and the Working page follow their jobs.
-  - When what a page shows has changed (a job finished, the queue or the config moved), the page reloads itself,
-    keeping its address, its place on the page and the sections you opened or closed. A tab in the background
+  - When what a page shows has changed (a job finished, the queue or the config moved, a change was staged or unstaged
+    in another tab), the page reloads itself, keeping its address, its place on the page and the sections you opened or closed. A tab in the background
     reloads when you come back to it. **Stop auto-refresh** beside the heading of a page that waits on a job stops
     that.
   - It doesn't reload while that would lose something of yours: a field you changed, a dialog, menu or pop-up that
@@ -2087,10 +2224,11 @@ Set `notify.ntfy_url` (or `notify.targets` for Gotify, Pushover, Telegram, Slack
 
 - **High**, pushed at once: the config check failed, the queue cleaning safety stop, an unreadable config (queue
   removals and the upgrade search pause until it reads again), the upgrade search stopped on an error, a new Apps
-  danger or health error, a job failing twice in a row, a disk forecast under 14 days, a config refused at start, a
-  service error, torrents that mover-pause or space-pause still holds stopped, a failed Apply from the page, and state
-  not writable. Each opens a problem shown at the top of the status page. You get one notification, reminders after 24
-  h and 72 h, and a "resolved" notification when the check passes again.
+  danger or health error, a job failing twice in a row, a disk forecast under 14 days (after free space jumps up, at the
+  pace from before or since), a config refused at start, a service error, torrents that mover-pause or space-pause still
+  holds stopped, a failed Apply from the page, and state not writable. Each opens a problem shown at the top of the
+  status page. You get one notification, reminders after 24 h and 72 h, and a "resolved" notification when the check
+  passes again.
 - **Low**, sent quietly and at most once a day per kind: a new release group, a newly looping title, TRaSH or
   Dictionarry list changes, a job's first failure, a safety check holding the upgrade search for over 12 hours.
 - **Digest**, one notification a day at `notify.digest_at` (08:00): edits in Radarr or Sonarr (drift), plus any low alert raised during `notify.quiet_hours`.

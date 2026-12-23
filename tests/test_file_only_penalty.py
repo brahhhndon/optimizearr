@@ -192,11 +192,11 @@ class Scan(unittest.TestCase):
         self.assertIn("- scored down by a file-only format: 1 file(s) in 1 title(s)", text)
         self.assertIn("  - The Wilderness: MP4 (-500), a release scores 500 higher", text)
         w = T.file_only_words("radarr", res["rows"][0])
-        self.assertEqual(w[0], "This file is scored down by MP4 (-500), which only a stored file can carry.")
-        self.assertIn("A release scores 500 higher", w[1])
-        self.assertEqual(w[2], "Searching can't fix it.")
+        self.assertEqual(w[0], "This file is scored down by MP4 (-500), which its release name doesn't show.")
+        self.assertIn("Its own release scores 500 higher", w[1])
+        self.assertIn("An MKV from another group", w[2])       # 1.1.3 (FIX-9): what to do comes first
         self.assertIn("in Radarr", w[3])
-        self.assertIn("your call", w[3])
+        self.assertIn("your call", w[4])
 
     def test_why_not_item_check_reads_the_scored_file(self):
         cli = self.radarr()
@@ -271,8 +271,8 @@ class EndToEnd(RV.Base):
         self.assertEqual([x["lane"] for x in t["targets"]], ["x264"])    # the lane is unchanged: no skip logic
         rc, out = self.run_cmd(T.cmd_why_not, title="Fast Five", season=None, json=False, only=["radarr"])
         self.assertEqual(rc, 0, out)
-        self.assertIn("This file is scored down by MP4 (-500), which only a stored file can carry.", out)
-        self.assertIn("Searching can't fix it.", out)
+        self.assertIn("This file is scored down by MP4 (-500), which its release name doesn't show.", out)
+        self.assertIn("An MKV from another group would not carry it", out)
         self.assertIn("flagged: scored down by a file-only format", out)
 
     def test_audit_section_and_state_file(self):
@@ -306,9 +306,9 @@ class Page(C.ServiceBase):
         self.assertEqual(S.FIX_TAB_OF["fileonly"], "suggestions")
         self.assertEqual(it["what"], "Harbor <Lights> (2001)")
         self.assertIn("MP4 (-500)", it["detail"])
-        self.assertIn("Searching can't fix it.", it["fix"])
+        self.assertIn("An MKV from another group would not carry it", it["fix"])
         self.assertEqual(it["link"], S.title_href(lib, 4))
-        html = S.render_fix([dict(it, ignored=False)])
+        html = S.render_fix([dict(it, ignored=False)], tab="suggestions")
         self.assertIn("Harbor &lt;Lights&gt;", html)
         self.assertNotIn("<Lights>", html)
 
@@ -317,7 +317,7 @@ class Page(C.ServiceBase):
         html = S.why_not_file_only_html(t)
         self.assertIn("Scored down by a file-only format", html)
         self.assertIn("a&lt;b&gt;.mp4", html)
-        self.assertEqual(html.count("<li>"), 4)
+        self.assertEqual(html.count("<li>"), 5)
         self.assertEqual(S.why_not_file_only_html({"file_only": "junk"}), "")
 
 

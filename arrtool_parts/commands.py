@@ -504,8 +504,14 @@ def cmd_doctor(model, args):
             print(f"  plan    {n:30} {count_ops(ops)} change(s) pending{rollout_words(ops)}; desired-state invariants "
                   f"{'FAIL' if f else 'ok'}")
             # 1.1.0 (decision 4b): own formats past the room, formats only in the arr among them: a warning only
+            own_room_count(model, n, R, ops)
             for w in own_room_warnings(n, ops.get("own_room")):
                 print(f"  room    WARNING: {w}")
+            for w in own_room_notes(n, ops.get("own_room")):
+                print(f"  room    note: {w}")
+            for w in (x265_blocked_words(r, app) for r in ops.get("foreign_scored") or []):
+                if w:
+                    print(f"  x265    WARNING: {n}: {w}")
             live_f = invariants(model, n, R, live["cfs"], live["profiles"])
             if live_f:
                 print(f"  drift   {n:30} live state breaks {len(live_f)} invariant(s) (run plan/apply): {live_f[0]}")
@@ -639,9 +645,10 @@ def describe_deletes(plan, n_read):
     L.append(f"  {len(rows)} format(s) will be deleted (score use checked across {n_read} instance(s) read for "
              f"this plan).")
     if scored:
-        L.append(f"  {len(scored)} of them (!!) still carry a non-zero score somewhere. If that is intended, apply "
-                 f"with --confirm-deletes. If not, don't apply: give the format a non-zero score in a profile on that "
-                 f"instance (then it counts as used) and re-plan.")
+        # 1.1.3 (U4-03): "give it a score and re-plan" never helped: these carry one already
+        L.append(f"  {len(scored)} of them (!!) still carry a non-zero score somewhere. Two ways on: apply with "
+                 "--confirm-deletes on the command line if that is intended, or keep the format: Keep mine separate on "
+                 "Changes to apply (or name it in that library's keep_formats), then plan again.")
     return "\n".join(L)
 
 
@@ -694,7 +701,11 @@ def _demotion_ctx(f):
 
 
 def _demotion_label(ids, scores, names):
-    """the formats that give a file its points in one profile, highest first (two at most)"""
+    """the formats that give a file its points in one profile, highest first (two at most). A total under 0: the
+    format that pulls it down, since that one says why (1.1.3, CHG-3): "LQ, blocked (-10,000)" """
+    if sum(scores.get(i, 0) for i in ids) < 0:
+        s, nm = min((scores.get(i, 0), str(names.get(i, "?"))) for i in ids)
+        return f"{nm}, blocked ({s:,})" if s <= BLOCK_SCORE else f"{nm} ({s:,})"
     got = sorted(((scores.get(i, 0), names.get(i, "?")) for i in ids if scores.get(i)), key=lambda x: (-x[0], x[1]))
     return " + ".join(nm for _, nm in got[:2]) or "(no score)"
 
@@ -717,7 +728,78 @@ def _override_formats(model, n, R):
     return {k for k, v in (R.get("scores") or {}).items() if (R0.get("scores") or {}).get(k) != v}
 
 
-def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files):
+# the upgrade search's guards that hold a file whatever its new score: how it was picked, or that it scores lower than
+# when it was grabbed (a demotion only widens that). The others (its until score, a block, a compact group) can change
+DEMOTION_HOLDS = ("handpicked", "drift")
+
+
+def demotion_holds(model):
+    """1.1.3 (CHG-3), read-only: {(library, title id, season or ""): (guard, file names or None)} for what the last
+    upgrade-search plan (sweep-preview.json) held by a guard that is on now and doesn't depend on the new score. That
+    plan never looks at how a file at its until score was picked, so with the hand-picked guard on, None holds what
+    does: {"prov": {library: (the stored grab history's index, read to)}, "looked": the keys the plan did look at}"""
+    try:
+        with open(state_path(model, SWEEP_PREVIEW_FILE), encoding="utf-8") as fh:
+            rows = json.load(fh).get("rows")
+    except (OSError, ValueError, AttributeError):
+        rows = []
+    on = sweep_guards_on(model.c.get("sweep") if isinstance(model.c.get("sweep"), dict) else {})
+    out = {}
+    if on.get("handpicked"):
+        out[None] = {"looked": set(), "allowed": set(), "prov": {
+            n: (provenance_index(c), _iso_ts(c.get("read_to")) or 0) for n, c in load_provenance(model).items()
+            if isinstance(c, dict)}}
+    for r in rows if isinstance(rows, list) else ():
+        if not isinstance(r, dict):
+            continue
+        key = (r.get("instance"), r.get("id"), r.get("season") if isinstance(r.get("season"), int) else "")
+        if r.get("allowed"):
+            if None in out:
+                out[None]["allowed"].add(key)
+            continue
+        gs = {h[0] for h in r.get("holds") or () if isinstance(h, list) and h and isinstance(h[0], str)}
+        g = next((x for x in DEMOTION_HOLDS if x in gs and on.get(x)), None)
+        if g:
+            names = r.get("files_names") if isinstance(r.get("files_names"), list) else []
+            out[key] = (
+                g, {str(x) for x in names} if names and r.get("files_n") == len(names) else None)
+        if None in out and "until" not in gs:
+            out[None]["looked"].add(key)
+    return out
+
+
+def demotion_pick(holds, n, f):
+    """how one file of the audit's list was picked, by the stored grab history: True (by hand), False, or None (not
+    known: the audit is from before 1.1.3, or that history wasn't read since the file came)"""
+    prov = ((holds or {}).get(None) or {}).get("prov") or {}
+    added = _iso_ts(f.get("added"))
+    if n not in prov or not added:
+        return None
+    p = file_provenance(prov[n][0], f.get("item"), {"id": f.get("fid"), "dateAdded": f["added"]})
+    return p[2] in HANDPICKED_SOURCES if p else None if added > prov[n][1] else False
+
+
+def demotion_unread(holds, n, f):
+    """may a hand-picked file be among those not said to be held? True for one neither the last upgrade-search plan nor
+    the stored grab history can tell of, with the hand-picked guard on"""
+    more = (holds or {}).get(None)
+    key = (n, f.get("item"), f.get("season") if isinstance(f.get("season"), int) else "")
+    return bool(more) and key not in more["looked"] and key not in more["allowed"] and \
+        demotion_hold(holds, n, f) is None and demotion_pick(holds, n, f) is None
+
+
+def demotion_hold(holds, n, f):
+    """the guard that holds one file of the audit's list (demotion_holds), else None. The list names the held files
+    when they are few: another file in their place isn't held"""
+    se = f.get("season") if isinstance(f.get("season"), int) else ""
+    got = (holds or {}).get((n, f.get("item"), se))
+    if got and (got[1] is None or str(f.get("file") or "")[:200] in got[1]):
+        return got[0]
+    more = (holds or {}).get(None)
+    return "handpicked" if more and (n, f.get("item"), se) not in more["allowed"] and demotion_pick(holds, n, f) else None
+
+
+def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files, holds=None):
     """the files of library n (audit snapshot rows) whose score drops so that they become upgrade targets:
     they were at or over their profile's until score and fall under it, or they fall under a rank score they were at
     or over, or to one upgrade step (the profile's minUpgradeFormatScore) under it from less than that (a release of
@@ -745,6 +827,9 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
         {str(g).lower() for g in ((getattr(model, "rank_moves", None) or {}).get("moves") or {})}
     overrides = _override_formats(model, n, R)
     sc_cache, delta_cache = {}, {}
+    # 1.1.3 (O-02): each format's conditions made ready once, not per file (the Estimate's matcher, the same answers as
+    # cf_matches): most of the wait for a plan was this check, and Apply makes it again
+    ready = {id(c): g for cfs in (cfs0, cfs1) for c, (_, g) in zip(cfs, prepare_cfs(cfs))}
 
     def scores(p):
         k = id(p)
@@ -778,10 +863,10 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
                                 else -sc0.get(c.get("id"), 0)) for c in cfs0
                                if c.get("id") not in same or sc0.get(c.get("id"), 0) != sc1.get(c.get("id"), 0)] + \
                 [(c, sc1.get(c.get("id"), 0)) for c in fresh]
-        if sum(d for c, d in delta_cache[pk] if d and cf_matches(c, ctx, app)) >= 0:
+        if sum(d for c, d in delta_cache[pk] if d and _prepared_matches(ready[id(c)], ctx, app)) >= 0:
             continue
-        m0 = {c.get("id") for c in cfs0 if cf_matches(c, ctx, app)}
-        m1 = {i for i in m0 if i in same} | {c.get("id") for c in fresh if cf_matches(c, ctx, app)}
+        m0 = {c.get("id") for c in cfs0 if _prepared_matches(ready[id(c)], ctx, app)}
+        m1 = {i for i in m0 if i in same} | {c.get("id") for c in fresh if _prepared_matches(ready[id(c)], ctx, app)}
         s0, s1 = sum(sc0.get(i, 0) for i in m0), sum(sc1.get(i, 0) for i in m1)
         if s1 >= s0:
             continue
@@ -807,14 +892,23 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
         keys.append(f"{item}|{f.get('season')}|{f.get('name')}|{s0}|{s1}|{cause}")
         c = out["causes"].setdefault(cause, {"count": 0, "examples": []})
         c["count"] += 1
+        # 1.1.3 (CHG-3): said, never counted out: the red confirm and the digest stay as they were
+        held = demotion_hold(holds, n, f)
+        if held:
+            by = out.setdefault("held", {})
+            by[held] = by.get(held, 0) + 1
+        elif demotion_unread(holds, n, f):
+            out["held_unread"] = out.get("held_unread", 0) + 1
         lab0, lab1 = _demotion_label(m0, sc0, names0), _demotion_label(m1, sc1, names1)
-        ek = (cause, item, f.get("season"), lab0, lab1, s0, s1)
+        ek = (cause, item, f.get("season"), lab0, lab1, s0, s1, held)
         if ek in seen:
             seen[ek]["files"] += 1
         elif len(c["examples"]) < DEMOTION_EXAMPLES:
             ex = {"title": str(f.get("title") or "?"), "year": f.get("year"), "season": f.get("season"),
                   "group": str(f.get("group") or ""), "profile": str(p1.get("name") or ""), "until": until1,
                   "from": lab0, "to": lab1, "score_from": s0, "score_to": s1, "files": 1}
+            if held:
+                ex["held"] = held
             c["examples"].append(ex)
             seen[ek] = ex
     out["digest"] = stable_hash(sorted(keys))
@@ -827,6 +921,7 @@ def demotions_report(model, rows, snap=None, snap_err=""):
     whether apply needs --confirm-demotions. digest: what apply compares with its own check"""
     out = {"snapshot_at": (snap or {}).get("at") if isinstance(snap, dict) else None, "instances": {},
            "unchecked": []}
+    holds = demotion_holds(model) if snap is not None else {}
     for n, (app, live, ops, R, cfs1, profs1) in rows.items():
         if not demotion_ops(ops):
             continue
@@ -838,13 +933,16 @@ def demotions_report(model, rows, snap=None, snap_err=""):
             out["unchecked"].append({"instance": n, "why": f"{n} is not in the last audit ({out['snapshot_at']}): "
                                                            "run audit, then plan again"})
             continue
-        out["instances"][n] = file_demotions(model, n, app, live, cfs1, profs1, ops, R, v["files"])
+        out["instances"][n] = file_demotions(model, n, app, live, cfs1, profs1, ops, R, v["files"], holds)
     out["total"] = sum(r["demoted"] for r in out["instances"].values())
     out["checked"] = not out["unchecked"]
     out["needed"] = bool(out["total"] or out["unchecked"])
     out["digest"] = stable_hash({"unchecked": sorted(u["instance"] for u in out["unchecked"]),
                                  "instances": {n: [r["demoted"], r["digest"]] for n, r in out["instances"].items()}})
     return out
+
+
+DEMOTION_HELD_WORDS = {"handpicked": "picked by hand", "drift": "already scored lower than when grabbed"}
 
 
 def describe_demotions(dem):
@@ -861,8 +959,14 @@ def describe_demotions(dem):
     for n, r in dem.get("instances", {}).items():
         if not r["demoted"]:
             continue
-        L.append(f"  !! {n:30} {r['demoted']} of {r['files_checked']} file(s) would score lower and become upgrade "
-                 "targets")
+        L.append(f"  !! {n:30} {r['demoted']} of {r['files_checked']} file(s) would score lower, so more releases "
+                 "count as an upgrade for them")
+        for g, k in (r.get("held") or {}).items():
+            L.append(f"     {k} of them {DEMOTION_HELD_WORDS[g]}: the upgrade search leaves them, RSS may still replace "
+                     "them")
+        if r.get("held_unread"):
+            L.append(f"     {r['held_unread']} of them: not known whether they were picked by hand (the upgrade search leaves "
+                     "those). Run audit and the upgrade search's preview, then plan again to know")
         for cause in DEMOTION_CAUSES:
             c = r["causes"].get(cause)
             if not c:
@@ -881,7 +985,11 @@ def describe_demotions(dem):
     if dem.get("total") or dem.get("unchecked"):
         if dem.get("snapshot_at"):
             L.append(f"  files as the audit of {dem['snapshot_at']} saw them.")
-        L.append("  The upgrade search and RSS would replace these files with releases that score higher under the "
+        held = sum(sum((r.get("held") or {}).values()) for r in dem["instances"].values())
+        who = ("The upgrade search leaves these files (its guards hold them), but RSS may" if dem.get("total") == held
+               else "The upgrade search (but for the held ones) and RSS may" if held else
+               "The upgrade search and RSS may")
+        L.append(f"  {who} replace these files with releases that score higher under the "
                  "new scores. If that is intended, apply with --confirm-demotions. If not, don't apply: keep the "
                  "titles (overlay Keep), change the score with score_overrides, or undo the rank move, and plan again."
                  if dem.get("total") else
@@ -1031,6 +1139,7 @@ def cmd_apply(model, args):
     prev = read_json_quiet(state_path(model, "applied.json"))
     prev = prev.get("rollout_held") if isinstance(prev, dict) else None
     rollout_held = {k: v for k, v in (prev if isinstance(prev, dict) else {}).items() if k not in names}
+    part1, full = [], []
     for n in names:
         cli, app, ver = clients[n]
         cli.journal = journal
@@ -1062,6 +1171,9 @@ def cmd_apply(model, args):
             f.append(f"{n}: re-plan after apply still shows {count_ops(ops2)} change(s) (not idempotent)")
         if (ops2.get("rollout") or {}).get("held"):
             rollout_held[n] = fingerprint(live)
+            part1.append(n)
+        else:
+            full.append(n)
         fails += f
     logf.close()
     if fails:
@@ -1073,6 +1185,11 @@ def cmd_apply(model, args):
     write_json_atomic(state_path(model, "applied.json"),
                       dict({"at": now().isoformat(), "desired_hash": desired_hash(model), "backup": bdir},
                            **({"rollout_held": rollout_held} if rollout_held else {})))
+    setup_done_mark(model, full)
+    if part1:
+        print(f"\nAPPLY OK (part 1 of 2: {', '.join(part1)}): invariants hold. Next: python3 "
+              f"{os.path.basename(TOOL_PATH)} plan, then apply that plan too: it sets the formats and scores")
+        return 0
     print(f"\nAPPLY OK: invariants hold and a re-plan is empty. Next: python3 {os.path.basename(TOOL_PATH)} verify")
     return 0
 
@@ -1410,7 +1527,7 @@ def cmd_verify(model, args):
     banner(model, "verify")
     clients = connect(model, args.only, need_all_listed=not args.only)
     fails, inconclusive, checks, untested, warns = [], [], 0, [], []
-    rollout_pending, lives = [], {}
+    rollout_pending, lives, waiting = [], {}, {}
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
             continue
@@ -1425,7 +1542,14 @@ def cmd_verify(model, args):
         R = Builder(model, n).build()
         f = invariants(model, n, R, live["cfs"], live["profiles"]) + resource_invariants(n, R, live)
         ops, _ = plan_instance(model, n, app, live)
-        if count_ops(ops):
+        # 1.1.3: a library that never had its first full Apply can't pass yet: its missing formats and scores are said
+        # as waiting (the sweep stays locked), never as failures. What the config itself gets wrong still fails
+        wait = setup_waiting(model, n, R, live, ops)
+        if wait:
+            waiting[n] = wait
+            own = set(tiered_score_invariants(model, n, R)) if R.get("mode") == "tiered" else set()
+            f = [x for x in f if x in own]
+        elif count_ops(ops):
             f.append(f"{n}: live differs from desired ({count_ops(ops)} change(s)); run plan + apply first")
         fails += f
         # X9, the file marker (1.0.9): between the rollout's rounds (P1) a, b and d; after round 2 (P2) all of them
@@ -1449,11 +1573,20 @@ def cmd_verify(model, args):
                              else f"ROLLOUT: round 2 of 2 pending on {n}: plan and Apply again")
                 # the formats round 2 adds aren't there yet: the parser cases don't ask for them
                 pending_cfs = set(marker_formats(R)) - {c.get("name") for c in live["cfs"] if isinstance(c, dict)}
+        if wait:                     # no format to test a release name against yet
+            continue
         # 1.1.0 (decision 4b): own formats past the room, formats only in the arr among them (never a failure)
+        own_room_count(model, n, R, ops)
         warns += own_room_warnings(n, ops.get("own_room"))
+        for w in own_room_notes(n, ops.get("own_room")):
+            print(f"  note  {w}")
+        # 1.1.3 (U4-02): a format of the owner's that stops every x265 grab: a warning, never a failure
+        warns += [f"{n}: {w}" for w in (x265_blocked_words(r, app) for r in ops.get("foreign_scored") or []) if w]
         sp = model.inst(n).get("score_profiles")
         warns += [f"{n}: {w}" for w in profile_resolution_warnings(
             app, live["profiles"], [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None)]
+        warns += [f"{n}: {w.lstrip('! ')}" for w in uhd_profile_notes(model.inst(n), app, live["profiles"])
+                  if w.startswith("!!")]
         lib = live["items"]
         it = next((x for x in lib if re.match(r"^[A-Za-z][A-Za-z ]{2,40}\Z", x.get("title") or "")
                    and not ({w.lower() for w in x["title"].split()} & {"ghost", "silence", "prof", "kira", "panda", "lion"})),
@@ -1532,7 +1665,7 @@ def cmd_verify(model, args):
             (getattr(model, "connect_errors", None) or {}).get(n) or "not reachable", lib_app_name(model, n)))
     has_managed = any(isinstance(ic, dict) and ic.get("mode") != "protect"
                       for ic in (model.c.get("instances") or {}).values())
-    if not checks and not fails and not inconclusive and not (not args.only and sweep_protected(model) and
+    if not checks and not fails and not inconclusive and not waiting and not (not args.only and sweep_protected(model) and
                                                               not has_managed):
         # 0 checks is a failure: it says why, never a bare VERIFY FAILED
         fails.append("no library answered, so nothing was checked" if ro_down and not clients else
@@ -1564,6 +1697,14 @@ def cmd_verify(model, args):
     if search_only:
         print("  note  no managed library: this tool writes no format or profile anywhere; the sweep may search "
               "only the libraries in sweep.protected_libraries")
+    for n, w in sorted(waiting.items()):
+        print(f"  note  {n}: {SETUP_WAITING_WORDS[w]}, so its formats and scores were not checked")
+    if waiting and not fails and not inconclusive:
+        # locked exactly as after a failure: only a pass after the last part unlocks the sweep
+        lock_sweep(model)
+        print(f"VERIFY WAITING - the sweep is locked until setup is applied: {setup_waiting_line(waiting)}. "
+              "Next: plan, then apply")
+        return 1
     if fails or inconclusive or (not checks and not search_only):
         # an earlier pass must not keep the sweep unlocked once a verify fails
         lock_sweep(model)
@@ -1579,6 +1720,7 @@ def cmd_verify(model, args):
                       dict({"at": now().isoformat(), "desired_hash": desired_hash(model), "instances": checked,
                             "parts": desired_hash_parts(model)},
                            **({"rollout_pending": sorted(rollout_pending)} if rollout_pending else {})))
+    setup_done_mark(model, [n for n in checked if n not in rollout_pending])
     if rollout_pending:
         print("VERIFY PASSED - sweep unlocked for this exact tool/data/config (rollout round 2 pending: "
               f"{', '.join(sorted(rollout_pending))})")
@@ -1649,7 +1791,7 @@ def writer_suspect_line(n, app, back, times):
 def cmd_drift(model, args):
     banner(model, "drift")
     clients = connect(model, args.only)
-    problems = []
+    problems, waiting = [], {}
     hp = state_path(model, "drift-history.json")
     try:
         with open(hp) as fh:
@@ -1665,6 +1807,17 @@ def cmd_drift(model, args):
         live = read_live(cli, app)
         ops, R = plan_instance(model, n, app, live)
         f = invariants(model, n, R, live["cfs"], live["profiles"]) + resource_invariants(n, R, live)
+        wait = setup_waiting(model, n, R, live, ops)
+        if wait:
+            # 1.1.3: never fully applied, so nothing was edited: said as waiting. "found edits" on the by-library
+            # line keeps queue cleaning's "not an upgrade" hold on it
+            waiting[n] = wait
+            by_lib[n] = "found edits"
+            if not (model.inst(n) or {}).get("score_profiles"):
+                for x in f:
+                    if "no quality profile carries format scores" in x:
+                        print("  note: " + x)
+            continue
         if count_ops(ops):
             problems.append(f"{n}: {count_ops(ops)} difference(s) from desired state")
         ro = ops.get("rollout") or {}
@@ -1714,6 +1867,10 @@ def cmd_drift(model, args):
                                                               method="POST"), timeout=20)
             except Exception as e:
                 print(f"  (notify failed: {redact(e)})")
+        return 1
+    if waiting:
+        print(f"DRIFT WAITING - nothing to compare until setup is applied: {setup_waiting_line(waiting)}. "
+              "Next: plan, then apply")
         return 1
     print("no drift: live matches desired state and all invariants hold")
     return 0

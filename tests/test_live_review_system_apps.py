@@ -98,7 +98,7 @@ class AppsTable(unittest.TestCase):
         # live re-check system-6: a row whose finding has no Same fix group reads like the others (title, then
         # details ↓); two groups are two different links, each named by its check
         w = S.apps_look_words([{"sev": "warn", "check": "propers", "key": "propers"}], "#i-a")
-        self.assertEqual(w, f"{S._e(S.check_words('propers'))} <span class=nw>· <a href='#i-a'>details ↓</a></span>")
+        self.assertEqual(w, f"{S._e(S.check_words('propers'))}<span class=dsep> · </span><a class=nw href='#i-a'>details ↓</a>")
         frows = [{"sev": "warn", "check": "indexer-failing", "key": "indexer-failing"},
                  {"sev": "warn", "check": "indexer-blocklist", "key": "indexer-blocklist"}]
         w = S.apps_look_words(frows, "#i-x", {"indexer-failing": "bulk-arr-retest",
@@ -147,7 +147,7 @@ class TasksPage(unittest.TestCase):
         self.assertIn("500+ stale (the list stops at 500)", S.summary_text("Missing in plex 12, stale 500"))
         h = S.job_findings_link("import-check", "findings", {"import": 2, "language": 5}, "225 suspect file(s)")
         self.assertIn("Not 225: a row can hold several</div>", h)
-        self.assertIn("title='To fix counts rows: one row can hold several files", h)
+        self.assertIn("title='To fix counts the rows to do: one row can hold several files", h)
         self.assertNotIn("Not 2:", S.job_findings_link("import-check", "findings", {"import": 2}, "2 broken"))
 
     def test_dots_have_a_label(self):

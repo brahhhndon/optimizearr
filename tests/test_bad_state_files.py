@@ -71,6 +71,7 @@ class Demo(unittest.TestCase, Pages):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.svc = M.build(self.tmp)
+        self.svc.page_cache = True      # as the running service has it (main())
         srv = M.serve(self.svc, 0)
         _testenv.serve(srv)
         self.addCleanup(srv.server_close)
@@ -239,8 +240,12 @@ class EstimateInTheBackground(Demo):
         old = self.svc.runner
         self.svc.runner = real
         try:
-            want = T.day_one_estimate(T.Model(data_path=self.svc.data_path, config_path=self.svc.config_path,
-                                              overlay_path=self.svc.overlay_path, moves_path=self.svc.moves_path),
+            # the files the plan was made from, as the run reads them (1.1.3: the plan's own formats count too)
+            pr = self.svc.plan_result
+            want = T.day_one_estimate(T.Model(data_path=pr.get("data") or self.svc.data_path,
+                                              config_path=pr.get("config") or self.svc.config_path,
+                                              overlay_path=pr.get("overlay") or self.svc.overlay_path,
+                                              moves_path=pr.get("moves") or self.svc.moves_path),
                                       self.sd, self.svc.plan_result["file"], use_cache=False)
             with mock.patch.object(T, "day_one_estimate", side_effect=AssertionError("in the page's process")):
                 self.svc.simulate_cache = None

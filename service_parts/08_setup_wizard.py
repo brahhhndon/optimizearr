@@ -908,7 +908,7 @@ def wizard_groups_summary(g):
     return out
 
 
-WIZ_SAVE_STEPS = ("<ol class=help><li>Optimizearr's own config file is created once. The old one is kept (<a "
+WIZ_SAVE_STEPS = ("<ol class=help><li>Optimizearr's own settings are saved in one go. The old file is kept (<a "
                   "href='/settings?tab=general#config-backups'>Settings → General → Config backups</a> rolls it "
                   "back).</li><li>Then it reads your libraries (the Apps check, the library audit and Upgrades) and "
                   "makes a plan. Nothing is sent to an app until you press Apply on Changes.</li></ol>")
@@ -1495,7 +1495,8 @@ def _wiz_libraries(draft, ctx):
                           Html("A key is saved in this page's <span title='secrets.json, next to the config'>key "
                                "store</span> for that address and never shown again. The address itself is saved "
                                "with the rest on the last step."),
-                          Html("To take a library out, use Remove… on <a href='/settings?tab=libraries'>Settings → "
+                          Html("Only have one of these apps? Every check waits for the other's key, so take the one you "
+                               "don't use out: Remove… on <a href='/settings?tab=libraries'>Settings → "
                                "Libraries</a> (it asks first).")]))
     elif insts:
         # the last Apps check's reach per library: an amber note with the reason, beside its type
@@ -1710,8 +1711,8 @@ WIZ_FILES_LEAD = ("Smallest good files.", "The best encoders' x265 files win. A 
 WIZ_LOSSLESS = ("Keep lossless audio where you have it",
                 "Movies whose file is x264 with a lossless audio track (TrueHD, DTS-HD MA, DTS:X, FLAC or PCM: "
                 "usually from a Blu-ray) move to a copy of their quality profile, e.g. '1080p · Lossless', where most "
-                "x265 groups score nothing, so the upgrade search won't swap them for a smaller file with "
-                "lossy audio. A title moves back when its file no longer has such a track. Unticked, they're upgraded "
+                "x265 groups score nothing: only " + lossless_top_words() + " can still replace them with a smaller "
+                "file and lossy audio. A title moves back when its file no longer has such a track. Unticked, they're upgraded "
                 "like everything else. Managed Radarr libraries only, not 4K. The plan lists every title it moves.")
 # step 3's Languages choice: (label, what it means). What the language guards refuse is a dub (a release tagged with a
 # language that isn't the title's original, or a Russian / Ukrainian / MULTi one) and a dual-audio release; a film
@@ -1740,10 +1741,12 @@ WIZ_PRESETS = (
     ("small", "Smallest good files", (
         "The best encoders' x265 files win. Upgrades stop at x265 QxR (3,700 points): a file there or above is never "
         "replaced.",
-        "Movies whose x264 file has lossless audio keep it (their Lossless copy).",
+        "Movies whose x264 file has lossless audio keep it until one of " + lossless_top_words() + " turns up (their "
+        "Lossless copy).",
         "Language guards on: a title's own language first, dubbed releases refused.")),
     ("keep", "Keep big x264 / lossless", (
-        "Movies whose x264 file has lossless audio keep it: x265 never replaces it (their Lossless copy).",
+        "Movies whose x264 file has lossless audio keep it until one of " + lossless_top_words() + " turns up: lower "
+        "x265 ranks never replace it (their Lossless copy).",
         "Other x264 files, big ones too, are still replaced by x265 QxR or better, unless you press Keep this copy on "
         "the title: it is offered on every Managed library, and a title you keep is never replaced.",
         "New grabs still follow the ladder (x265 first, until x265 QxR). Language guards on.")),
@@ -1754,9 +1757,9 @@ WIZ_PRESETS = (
         "language.")),
 )
 WIZ_PRESET_KEYS = tuple(k for k, _n, _w in WIZ_PRESETS)
-WIZ_FILES_KEEP = ("Keep big x264 and lossless audio.", "Lossless audio stays in its Lossless copy. Any other x264 file "
-                  "is replaced by x265 QxR or better unless you keep it: Keep this copy is offered on every Managed "
-                  "library for any title you want to keep as it is.")
+WIZ_FILES_KEEP = ("Keep big x264 and lossless audio.", "Lossless audio stays until one of " + lossless_top_words()
+                  + " turns up (its Lossless copy). Any other x264 file is replaced by x265 QxR or better unless you "
+                  "keep it: Keep this copy is offered on every Managed library for any title you want to keep as it is.")
 
 
 def wiz_presets_offered(cfg):
@@ -1803,13 +1806,38 @@ WIZ_NO_ANIME = ("No library here is named anime, so this preset is the same as S
 
 def wiz_preset_picked(step, f, draft, cfg):
     """1.1.1: the preset step 3's form picked when Next was pressed, when it isn't the one step 3 holds now (the
-    draft's preset, or Smallest good files, the one ticked at first), else None: Next then fills it in instead of
-    dropping it"""
+    draft's preset), else None: Next then fills it in instead of dropping it. 1.1.3 (B3): Smallest good files, the one
+    ticked at first, counts as picked too while nothing else on the step was: with a library or another answer picked,
+    Next goes on with the owner's picks"""
     if step != 3 or not wiz_presets_offered(cfg):
         return None
     k = (f or {}).get("preset")
-    cur = (draft or {}).get("preset") if (draft or {}).get("preset") in WIZ_PRESET_KEYS else "small"
-    return k if k in WIZ_PRESET_KEYS and k != cur else None
+    cur = (draft or {}).get("preset")
+    if k not in WIZ_PRESET_KEYS or k == cur:
+        return None
+    if k == WIZ_PRESET_KEYS[0] and cur not in WIZ_PRESET_KEYS and \
+            (wiz_libs_picked(draft, cfg) or not wiz_first_preset_as_is(draft)):
+        return None
+    return k
+
+
+def wiz_libs_picked(draft, cfg):
+    """step 3's draft makes a library something other than Read only"""
+    libs = (draft or {}).get("libs") or {}
+    return any((libs.get(n) or {}).get("mode") not in (None, "protect") for n, _app, _h in wizard_libraries(
+        draft or {}, cfg or {}))
+
+
+def wiz_first_preset_as_is(draft):
+    """step 3's other answers are what Smallest good files sets (nothing the owner changed would be lost)"""
+    d = draft or {}
+    return d.get("files") in (None, "", "small") and d.get("lossless") is not False and \
+        d.get("originals") in (None, "", "no")
+
+
+# after a preset is filled in and no library is picked yet: what is still the owner's to do (a preset picks none)
+WIZ_STILL_READ_ONLY = ("Every library is still Read only: pick Managed for each one it may change, or leave it "
+                       "Read only.")
 
 
 def wiz_presets_html(draft, cfg):
@@ -1954,6 +1982,8 @@ def own_formats_words(own):
             "formats of the same purpose: the plan renames, rewrites or deletes them, each marked. If Recyclarr or "
             "another tool syncs this library, stop it for this library first. Language guards only keeps them.")
 # names that say a library isn't films or series the ladder knows: no suggestion
+WIZ_4K_PROFILE = ("This profile is for 4K. Managed's ranks are for 1080p and would refuse every HDR and Dolby Vision "
+                  "release in it. Leave it unticked, and keep 4K in a Radarr or Sonarr of its own.")
 WIZ_NO_SUGGEST_RX = re.compile(r"(?i)music|concert|sport|audio ?book|podcast|fitness|workout|youtube|home ?video")
 WIZ_MAIN_RX = re.compile(r"(?i)(?:[a-z0-9]+[-_])?(radarr|sonarr)\Z")
 
@@ -2090,12 +2120,16 @@ def _wiz_profiles(draft, ctx):
                         f"format scores, {ticked}; Upgrades Allowed is left as it is (a profile with it off never "
                         "upgrades: turn it on in Radarr/Sonarr if you want upgrades there).</p>")
         if profs:
-            pick = cur or ([profs[0]["name"]] if _int(profs[0].get("titles")) > 0 else [])
+            # 1.1.3 (U6-01): a 4K profile is never the one ticked for you in a Managed library
+            first = next((p for p in profs if not (mode == "tiered" and p.get("uhd"))), None)
+            pick = cur or ([first["name"]] if first and _int(first.get("titles")) > 0 else [])
             body.append("".join(
                 f"<label class=wchoice><input type=checkbox name='pk~{_e(n)}~{k}' value='{_e(p['name'])}'"
                 f"{' checked' if _wc(ctx, f'pk~{n}~{k}', p['name'] in pick) else ''}> <b>{_e(p['name'])}</b> <span class=mut>"
                 f"{_e(plural(_int(p.get('titles')), 'title'))}"
                 + (f", {_int(p['scored'])} formats scored already" if _int(p.get("scored")) else "") + "</span></label>"
+                + (f"<p class='help {'warn' if p['name'] in pick else 'mut'}'>{_e(WIZ_4K_PROFILE)}</p>"
+                   if mode == "tiered" and p.get("uhd") else "")
                 for k, p in enumerate(profs[:60])))
             if not any(_int(p.get("scored")) for p in profs):
                 body.append("<p class=mut>No profile has format scores yet: that's normal for a fresh library.</p>")
@@ -2109,6 +2143,14 @@ def _wiz_profiles(draft, ctx):
                         + f"<label>Profile names <input name='ptext~{_e(n)}' maxlength=400 value='{_e(_wt(ctx, f'ptext~{n}', ', '.join(cur)))}' "
                           "placeholder='comma separated'><span class=fhelp>As Radarr/Sonarr names them, e.g. HD-1080p, "
                           "Ultra-HD</span></label>")
+        if mode == "tiered":
+            # 1.1.3 (F-01, U4-05): Managed says it too, not only the add-on types
+            lang = app == "radarr" and isinstance(ci.get("features"), dict) and \
+                bool(ci["features"].get("profile_language_any"))
+            body.append(f"<p class=help>Managed: the profiles {you} are scored, and so is every other profile "
+                        f"that already has format scores, {ticked}. Apply sets each one's scores, "
+                        + ("minimum, cutoff and language" if lang else "minimum and cutoff") + ". A 4K profile you don't "
+                        + ("tick" if profs else "name") + " is left alone.</p>")
         body.append(wiz_size_suggestion(n, app, mode, ci))
         body.append("</fieldset>")
     if ro and not body:
@@ -2774,7 +2816,7 @@ def wizard_confirm_body(draft, cfg, noted=False, saved_envs=(), usage=None, aske
     lines = wizard_groups_summary(wizard_groups(draft, cfg, noted, saved_envs, usage, asked)) if words else []
     return ("<h2>Save the setup?</h2>" + warn + "<ul class=wwords>" + "".join(f"<li>{_e(w)}</li>" for w in lines)
             + "</ul>" + confirm_lines(
-                does="Optimizearr's own settings file is created once. Then it reads your libraries (the Apps check, "
+                does="Optimizearr's own settings are saved in one go. Then it reads your libraries (the Apps check, "
                      "the library audit and Upgrades) and makes a plan.",
                 keeps="Nothing is sent to Radarr or Sonarr until you press Apply on Changes.",
                 undo="the old settings are kept: <a href='/settings?tab=general#config-backups'>Settings → General → "
@@ -2945,6 +2987,10 @@ def wizard_verify_section(st, state):
         else:
             nxt = f"The upgrade search is off: turn it on in {sched} when you want it."
         return f"<section class=ok id=wiz-verify><h2>Config check passed</h2><p>{nxt}</p></section>", False
+    if setup_waiting(v.get("summary")):
+        return (f"<section class=info id=wiz-verify><h2>The config check waits for Apply</h2>"
+                f"<p>{_e(setup_waiting_said(v['summary']))} The check runs again by itself after Apply. The upgrade "
+                "search waits until it passes.</p></section>", False)
     return ("<section class=warn id=wiz-verify><h2>The config check didn't pass yet</h2><p>That is usual before the "
             "plan is applied: after Apply on Changes it runs again by itself, and every night. The upgrade search "
             "waits until it passes. <a href='/system/logs?job=verify'>Config check log</a></p></section>", False)

@@ -85,8 +85,9 @@ def spark_svg(vals, label, w=140, h=26, fmt=None, days=None, key=None):
             f"points='{pts}'/><circle class=end cx={xy[-1][0]} cy={xy[-1][1]} r=2.2 /></svg>")
 
 
-def forecast_days(points):
-    """least squares over (unix time, free bytes) -> days until 0 at the current rate, or None (not shrinking)"""
+def forecast_days(points, free=None):
+    """least squares over (unix time, free bytes) -> days until 0 at the current rate, or None (not shrinking).
+    free: the free space to use up at that rate, when it isn't the last point's"""
     pts = [(t, y) for t, y in points if isinstance(y, (int, float))]
     if len(pts) < 3 or pts[-1][0] - pts[0][0] < 2 * 86400:
         return None
@@ -98,7 +99,80 @@ def forecast_days(points):
     slope = sum((t - mx) * (y - my) for t, y in pts) / den          # bytes per second
     if slope >= 0:
         return None
-    return round(pts[-1][1] / -slope / 86400, 1)
+    return round((pts[-1][1] if free is None else free) / -slope / 86400, 1)
+
+
+FORECAST_DAYS = 30                  # every forecast reads the last 30 days, however long the page's history is
+JUMP_TIMES = 5                      # a rise in free space this many times the usual daily change is a jump...
+JUMP_SHARE = 0.02                   # ...when it is also at least this share of the free space there was...
+JUMP_BYTES = 20 * 10 ** 9           # ...and this many bytes
+
+
+def free_jumps(points):
+    """the indexes in [(unix time, free bytes)] where free space jumped up far more than the disk's usual daily change:
+    a disk was added, or a big clean-up. A rise over a gap in the history is measured per day of it"""
+    day = {}
+    for i, (t, _y) in enumerate(points):
+        day[int(t // 86400)] = i                                     # each day's last reading
+    ends = [points[i] for _d, i in sorted(day.items())]
+    usual = [(a[0], b[0], abs(b[1] - a[1]) / max(1.0, (b[0] - a[0]) / 86400)) for a, b in zip(ends, ends[1:])]
+    out = []
+    for i in range(1, len(points)):
+        (t0, y0), (t1, y1) = points[i - 1], points[i]
+        up = (y1 - y0) / max(1.0, (t1 - t0) / 86400)
+        if up < max(JUMP_BYTES, JUMP_SHARE * y0):
+            continue
+        rest = sorted(d for a, b, d in usual if not (a < t1 and b > t0))    # the other days' changes
+        if rest and up > JUMP_TIMES * rest[len(rest) // 2]:
+            out.append(i)
+    return out
+
+
+def disk_forecast(points):
+    """1.1.3 (OPS-1): forecast_days with the line started again after a jump up in free space (free_jumps), so space that
+    was added never reads as a disk that fills more slowly -> {"days", "pace", "jump"}, or None with no forecast.
+    pace: "recent" (no jump in these points), "after" (the line since the jump) or "before" (too few nights since the
+    jump, or a first week in which nothing was used yet: the pace from before it, with today's free space).
+    days None: free space isn't shrinking. jump: the jump's unix time"""
+    pts = [(t, y) for t, y in points if isinstance(y, (int, float)) and not isinstance(y, bool)]
+    jumps = free_jumps(pts)
+    if not jumps:
+        return {"days": forecast_days(pts), "pace": "recent", "jump": None} if _forecast_ok(pts) else None
+    new, at = pts[jumps[-1]:], pts[jumps[-1]][0]
+    days = forecast_days(new)
+    if days is None and new[-1][0] - at < 7 * 86400:
+        starts = [0] + jumps
+        for a, b in reversed(list(zip(starts, starts[1:]))):
+            if _forecast_ok(pts[a:b]):                               # the newest stretch long enough to have a pace
+                old = forecast_days(pts[a:b], new[-1][1])
+                if old is not None:
+                    return {"days": old, "pace": "before", "jump": at}
+                break
+    return {"days": days, "pace": "after", "jump": at} if _forecast_ok(new) else None
+
+
+def _forecast_ok(pts):
+    """forecast_days' own bar: 3 readings over 2 days at least"""
+    return len(pts) >= 3 and pts[-1][0] - pts[0][0] >= 2 * 86400
+
+
+def pace_words(v):
+    """which pace a forecast (a library's trends() row, or disk_left's) uses, as the words after "about 8 weeks left" """
+    p = v.get("pace") if isinstance(v, dict) else None
+    return ("at the pace before free space jumped" if p == "before" else
+            "at the pace since free space jumped" if p == "after" else "at this rate")
+
+
+def pace_long(v):
+    """pace_words with the day and the reason, for a tooltip or a line of its own ("" when there was no jump)"""
+    j = v.get("jump") if isinstance(v, dict) else None
+    if not j:
+        return ""
+    d = day_label(f"{datetime.datetime.fromtimestamp(j):%Y-%m-%d}")
+    why = f"Free space jumped up on {d}: a disk was added, or a lot was cleaned up."
+    if v.get("pace") == "before":
+        return why + " Until there are enough nights after it, this is the pace from before, with today's free space."
+    return why + " The forecast uses only the days since."
 
 
 def trends(state_dir, days=90, now=None):
@@ -106,6 +180,8 @@ def trends(state_dir, days=90, now=None):
     hist = load_history(state_dir, days, now)
     by = collections.OrderedDict()
     for r in hist:
+        if now is not None and r["at"] > iso(now):       # a past week's report: nothing after its end
+            continue
         by.setdefault(r["instance"], []).append(r)
     libs = {}
     for n, rows in by.items():
@@ -115,6 +191,9 @@ def trends(state_dir, days=90, now=None):
             t = parse_iso(r.get("at"))
             if t:
                 pts.append((t.timestamp(), r.get("free_bytes")))
+        # one window for every page, alert and number (Trends itself shows up to 90 days)
+        since = (now or datetime.datetime.now()).timestamp() - FORECAST_DAYS * 86400
+        fc = disk_forecast([p for p in pts if p[0] >= since]) or {}
         b0 = _nearest(rows, (now or datetime.datetime.now()) - datetime.timedelta(days=14), 5)
         burn = None
         c0, c1 = (b0 or {}).get("cutoff_unmet"), last.get("cutoff_unmet")
@@ -130,7 +209,7 @@ def trends(state_dir, days=90, now=None):
                    "free_now": last.get("free_bytes"), "at": last.get("at"), "first": rows[0].get("at"),
                    # each point's day, for the page script's hover values (spark_svg days=)
                    "days": [str(r.get("at") or "")[:10] for r in rows],
-                   "days_left": forecast_days(pts),
+                   "days_left": fc.get("days"), "pace": fc.get("pace"), "jump": fc.get("jump"),
                    "bytes": last.get("bytes")}
     # several libraries on one share report the same free space (within same_disk_groups' tolerance): forecast it once
     return libs, [ns for _f, ns in same_disk_groups({n: v["free_now"] for n, v in libs.items()}) if len(ns) > 1]
@@ -235,7 +314,9 @@ def backup_changed_first(bs, details):
 
 
 def weekly_numbers(state_dir, now):
-    """per library, now vs 7 and 28 days ago, from the audit history alone"""
+    """per library, now vs the end of the week before (its last audit, the number that week's own page shows: 1.1.3,
+    STATUS-3) and vs 28 days ago, from the audit history alone"""
+    monday = datetime.datetime.combine(now.date() - datetime.timedelta(days=now.weekday()), datetime.time())
     by = collections.OrderedDict()
     for r in load_history(state_dir, 35, now):
         t = parse_iso(r.get("at"))
@@ -246,28 +327,23 @@ def weekly_numbers(state_dir, now):
     out = {}
     for n, rows in by.items():
         last = rows[-1]
-        w1 = _nearest(rows, now - datetime.timedelta(days=7), 3)
         w4 = _nearest(rows, now - datetime.timedelta(days=28), 7)
-        cut_now, cut_then = last.get("cutoff_unmet"), (w1 or {}).get("cutoff_unmet")
-        eta = None
-        if isinstance(cut_now, int) and isinstance(cut_then, int) and cut_then > cut_now and w1 is not last:
-            days = max(1.0, (parse_iso(last["at"]) - parse_iso(w1["at"])).total_seconds() / 86400)
-            eta = round(cut_now / ((cut_then - cut_now) / days))
+        closed = [r for r in rows if monday - datetime.timedelta(days=7) <= (parse_iso(r.get("at")) or monday) < monday]
+        closing = closed[-1].get("cutoff_unmet") if closed else None
+        cut_now = last.get("cutoff_unmet")
+        tr = libs.get(n) or {}
+        # 1.1.3 (OPS-12): Trends' own pace (about the last 14 days), so the two pages say one number; said only when
+        # the week itself went down too, never beside a "+3"
+        eta = (tr.get("burn") or {}).get("eta_days") if isinstance(closing, int) and isinstance(cut_now, int) \
+            and closing > cut_now else None
         out[n] = {"x265_now": x265_share(last), "x265_4w": x265_share(w4) if w4 is not None and w4 is not last else None,
-                  "cutoff_now": cut_now, "cutoff_7d": cut_then if w1 is not last else None, "cutoff_eta_days": eta,
+                  "cutoff_now": cut_now, "cutoff_7d": closing, "cutoff_eta_days": eta,
                   "misscored": last.get("misscored"), "files": last.get("files"),
-                  "days_left": (libs.get(n) or {}).get("days_left"), "free": last.get("free_bytes"),
-                  # forecast_days' own bar, over the rows it reads (a free-space number): 3 nights over 2 days at least
-                  "history_ok": _free_history_ok(rows)}
+                  "days_left": tr.get("days_left"), "pace": tr.get("pace"), "jump": tr.get("jump"),
+                  "free": last.get("free_bytes"),
+                  # disk_forecast's own bar (3 nights over 2 days at least, since the last jump in free space)
+                  "history_ok": tr.get("pace") is not None}
     return out
-
-
-def _free_history_ok(rows):
-    """forecast_days' bar for a library's rows: 3 audits with a free-space number, 2 days apart at least"""
-    ts = [parse_iso(r.get("at")) for r in rows if isinstance(r.get("free_bytes"), (int, float))
-          and not isinstance(r.get("free_bytes"), bool)]
-    ts = [t for t in ts if t is not None]
-    return len(ts) >= 3 and (max(ts) - min(ts)).total_seconds() >= 2 * 86400
 
 
 WEEKS_AGO_MAX = 12
@@ -290,7 +366,7 @@ def history_weeks_back(state_dir, now=None, skip=()):
 WEEKS_AGO_RX = re.compile(r"^(?:[1-9]|1[0-2])\Z")       # 1..WEEKS_AGO_MAX
 
 
-UPGRADE_KIND_WORDS = (("up", "better"), ("same", "at the same score"), ("new", "new"), ("down", "worse"))
+UPGRADE_KIND_WORDS = (("up", "better"), ("same", "at the same score"), ("new", "new"), ("down", "scored lower"))
 
 
 def week_label(week):
@@ -348,7 +424,7 @@ def _weekly_count_delta(a, b):
 def _weekly_disk(v):
     """a library's "Disk full in" cell: the forecast, or why there is none"""
     if v.get("days_left"):
-        return weeks_text(v["days_left"])
+        return weeks_text(v["days_left"]) + (f", {pace_words(v)}" if v.get("jump") else "")
     if "free" in v and not isinstance(v.get("free"), (int, float)):
         return "no free-space reading"          # no root folder reported free space in the last audit
     if not v.get("history_ok"):
@@ -384,7 +460,9 @@ def render_weekly(d, ago=0):
                   else "titles to upgrade")]
         if not d.get("past"):
             # things, not areas (the headline counts things too); Robots counted lines of text, so it goes
-            ftc = tab_counts(d.get("to_fix") if isinstance(d.get("to_fix"), dict) else {})
+            oldp = set(d.get("old_problem_areas") or ())             # from before the update: not counted
+            ftc = tab_counts({a: n for a, n in d["to_fix"].items() if a not in oldp}
+                             if isinstance(d.get("to_fix"), dict) else {})
             ups = _int((d.get("upgrades") or {}).get("up")) if isinstance(d.get("upgrades"), dict) else 0
             # the one tile that isn't this week: its label says its span
             # I22: short enough for one line on a phone tile ("Upgrades, last 30 days" left "days" alone)
@@ -561,6 +639,34 @@ def journal_change_words(body, old):
     return arrtool.redact("; ".join(parts[:3]))[:200]
 
 
+QC_WHY_WORDS = {"malware": "malware", "fake": "a fake", "failed_import": "it failed to import",
+                "not_upgrade": "not an upgrade", "missing_files": "its files are missing", "slow": "too slow",
+                "stalled": "stalled", "metadata_stuck": "it never got its file list", "low_availability":
+                "not enough of it is shared"}
+QC_EP_RX = re.compile(r"(?<![A-Za-z0-9])S\d{1,4}(?:E\d{1,4}(?:-?E?\d{1,4})?)?(?![A-Za-z0-9])", re.I)
+
+
+def queue_removal_row(name, r):
+    """1.1.3 (OPS-5): a queue cleaning journal row's {title, item, change, alarm} from the names and reason it keeps
+    ("Quiet Pines S04E06", "Queue cleaning's removal: malware, …"): never only an entry number. {} for any other row,
+    or one that names no title"""
+    o = r.get("old") if isinstance(r.get("old"), dict) else {}
+    if not str(name).startswith("queue-clean-") or r.get("method") != "DELETE" or not isinstance(o.get("title"), str):
+        return {}
+    ep = QC_EP_RX.search(str(o.get("release") or "")) if o.get("seriesId") else None
+    cat, detail = str(o.get("category") or ""), str(o.get("detail") or "").strip()
+    why = QC_WHY_WORDS.get(cat, cat.replace("_", " ") or "no reason kept")
+    ix = re.sub(r" \(Prowlarr\)\Z", "", str(o.get("indexer") or ""))
+    item = next((o[k] for k in ("movieId", "seriesId") if isinstance(o.get(k), int) and not isinstance(o[k], bool)
+                 and o[k] > 0), None)
+    return {"title": arrtool.redact(o["title"] + (f" {ep.group(0).upper()}" if ep else ""))[:200], "item": item,
+            "change": arrtool.redact(f"Queue cleaning's removal: {why}" + (f" ({detail})" if detail else "")
+                                     + (f", from {ix}" if ix else "")
+                                     + ("; left in the download client" if "removeFromClient=false" in
+                                        str(r.get("path") or "") else ""))[:400],
+            "alarm": cat in ("malware", "fake")}
+
+
 def journal_titles(rows, index):
     """C1 (1.0.8): a journal row that names a title by its arr id only gets the title the last audit read for it
     (index: Service.find_index, called only when a row needs it). Changes rows in place"""
@@ -609,6 +715,7 @@ def journal_rows(state_dir, limit=200):
                          not isinstance(r.get("item"), bool) else None,
                          # 1.0.8 (C1): the title a writer named, else the record's own name; what the write changed
                          "title": journal_row_title(r), "change": journal_change_words(r.get("body"), r.get("old"))})
+            rows[-1].update(queue_removal_row(f, r))
         # an "attempt" row with no ok/error/unknown row after it: the process died mid-write
         done = kinds.get("ok", 0) + kinds.get("error", 0) + kinds.get("unknown", 0)
         files.append({"journal": f, "path": path, "rows": sum(kinds.values()),
@@ -637,6 +744,26 @@ def prom_label(v):
     return str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
 
 
+def known_grabs(results):
+    """how many of these searches grabbed a release, or None when that can't be known (A11): Radarr/Sonarr's own search
+    ("searched") grabs later and the log never hears of it, so with one of those no grab seen is not "0 grabbed" """
+    results = list(results)
+    n = sum(1 for r in results if r == "grabbed")
+    return n if n or "searched" not in results else None
+
+
+def sweep_hold_words(h):
+    """1.1.3 (OPS-13): what held the upgrade search, from its history row: the stored check, or for a check on one
+    library ("guard" is then only its name) the reason after it: "radarr: 4 of 7 indexers unavailable after failures".
+    A row without that reason says it was a check on the library"""
+    g, w = str(h.get("guard") or ""), str(h.get("wait") or "")
+    if " " in g or g in GUARD_WAIT_NAMES:
+        return g
+    why = w[len(g) + 1:].strip() if w.startswith(g + ":") else ""
+    why = why.split(" (")[0]                          # not the names in brackets after it
+    return arrtool.redact(f"{g}: {why}")[:160] if why else f"a check on {g}"
+
+
 def sweep_activity(state_dir, days=30, now=None, recheck_days=30):
     """from state/sweep-history.jsonl and sweep-targets.csv: per library searches and grabs in `days` and
     targets still to search; and the days a guard held the upgrade search, with which guards"""
@@ -644,14 +771,17 @@ def sweep_activity(state_dir, days=30, now=None, recheck_days=30):
         else (now or datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None))                     # the history is in UTC
     hist = arrtool.load_sweep_history(os.path.join(state_dir, "sweep-history.jsonl"), days, at)
     libs = collections.defaultdict(lambda: {"searches": 0, "grabbed": 0, "remaining": None})
+    results = collections.defaultdict(list)
     held = collections.defaultdict(set)
     for h in hist:
         if h.get("instance"):
             v = libs[str(h["instance"])]
             v["searches"] += 1
-            v["grabbed"] += h.get("result") == "grabbed"
+            results[str(h["instance"])].append(h.get("result"))
         elif h.get("guard"):
-            held[str(h.get("at") or "")[:10]].add(str(h["guard"]))
+            held[str(h.get("at") or "")[:10]].add(sweep_hold_words(h))
+    for n, got in results.items():
+        libs[n]["grabbed"] = known_grabs(got)
     try:   # searched within recheck_days counts as done, as on sweep_progress's "remaining"
         with open(os.path.join(state_dir, "sweep-state.json")) as fh:
             st = json.load(fh)
@@ -762,8 +892,8 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
         # the forecast always shows: amber when under about six months, gray further out
         if not v["days_left"]:
             return ""
-        return (f"<div class={'warn' if v['days_left'] < 180 else 'mut'}>{weeks_text(v['days_left'])} left at this "
-                "rate</div>")
+        return (f"<div class={'warn' if v['days_left'] < 180 else 'mut'}>{weeks_text(v['days_left'])} left "
+                f"{pace_words(v)}</div>" + (f"<div class=mut>{_e(pace_long(v))}</div>" if v.get("jump") else ""))
 
     def free_html(v):
         gb = f"{v['free_now'] / 1e12:.1f} TB" if v["free_now"] is not None else "-"
@@ -1595,8 +1725,19 @@ def ls_off_steps(d):
     job_on = bool((d.get("job") or {}).get("enabled"))
     rules = ("/settings?tab=rules&open=leaving_soon#int-leaving_soon")
     done = lambda t: f" <span class=ok>Done: {_e(t)}.</span>"  # noqa: E731
-    return ("<section id=ls-steps><h2>Leaving Soon is off</h2><p>Nothing is picked and nothing is changed. Three "
-            "steps turn it on:</p><ol class=help>"
+    # APPS-6: what the config check would refuse step 2 for comes first, with the way to clear it
+    stray, ro = _strs(d.get("stray")), _strs(d.get("read_only_rules"))
+    block = ((f"<p>Leaving Soon has rules for {plural(len(stray), 'library', 'libraries')} you don't have: "
+              f"<b>{_e(', '.join(stray))}</b>. Take {'it' if len(stray) == 1 else 'them'} out on "
+              f"<a href='{_e(LS_LIBRARIES_HREF)}'>Settings → Rules → Leaving Soon → Libraries</a>.</p>" if stray else "")
+             + (f"<p>It has rules for {plural(len(ro), 'Read only library', 'Read only libraries')}: "
+                f"<b>{_e(', '.join(ro))}</b>. Take {'it' if len(ro) == 1 else 'them'} out of "
+                "<code>leaving_soon.libraries</code> in the config file.</p>" if ro else ""))
+    if block:
+        block = "<div class='banner warn' id=ls-blocked><p><b>It can't be turned on yet.</b></p>" + block + "</div>"
+    return ("<section id=ls-steps><h2>Leaving Soon is off</h2>" + block
+            + "<p>Nothing is picked and nothing is changed. Three "
+            f"steps turn it on{', once that is done' if block else ''}:</p><ol class=help>"
             f"<li>Fill in the rules on <a href='{_e(rules)}'>Settings → Rules → Leaving Soon</a>: each library's "
             "media server, its library there and the rules that put a title in."
             + (done(f"rules are set for {plural(len(libs), 'library', 'libraries')}") if libs else "") + "</li>"
@@ -1607,7 +1748,8 @@ def ls_off_steps(d):
                                                              "leaving_soon.enabled", "enabled": "on",
                                                              "from": "leaving-soon"}, "Turn Leaving Soon on…",
                                                  WRITER_ON_BTN) + "</div>"
-               if d.get("auth", True) and libs else
+               if d.get("auth", True) and libs and not block else
+               " <span class=mut>Its button appears here once the problem above is fixed.</span>" if block else
                # the config check refuses Leaving Soon on with no library: no button that can only be refused
                " <span class=mut>Its button appears here once step 1 has a library.</span>" if not libs else
                " <span class=mut>The owner turns it on here, logged in.</span>") +

@@ -33,7 +33,7 @@ class AppsCounts(unittest.TestCase):
         self.assertEqual(ix, 1)
         h = S.render_fleet(rep)
         self.assertIn("3 things to look at", h)
-        self.assertIn("<a class=warn href='/indexers#health'>1 indexer to look at</a>", h)
+        self.assertIn("<a class='warn nw' href='/indexers#health'>1 indexer to look at</a>", h)
         self.assertEqual(len(re.findall(r"<tr><td><a href='[^']+'>[^<]+</a></td><td class=", h)), 3)
         st = {"fleet": S.fleet_summary(rep), "apps_look": (probs, bad, ix), "jobs": {}, "strip": {}}
         # 1.1.2 (R04-10): the tile's number is Apps' own (3), the flagged indexer stays on its line
@@ -137,7 +137,7 @@ class UpgradesPhone(unittest.TestCase):
 class SmallWords(unittest.TestCase):
     def test_remove_refusal_names_the_page_not_a_config_key(self):
         cfg = {"instances": {"radarr": {"app": "radarr", "url": "http://x"}, "sonarr": {"app": "sonarr", "url": "http://y"}},
-               "leaving_soon": {"libraries": {"radarr": {}}}}
+               "leaving_soon": {"enabled": True, "libraries": {"radarr": {}}}}
         with self.assertRaises(ValueError) as cm:
             S.instance_remove_mutation({"instance": "radarr"}, cfg)
         msg = str(cm.exception)
@@ -211,7 +211,7 @@ class HogsPlural(unittest.TestCase):
         d = {"files": {"at": "x", "files": [hog(1, "radarr"), hog(2, "radarr-b")]}, "libs": libs, "ov": {}}
         h = S._storage_hogs(d, {})
         # each library its own sentence (folded under one muted line), with its own Settings → Libraries row
-        self.assertIn("<li><b>radarr</b>: Efficient isn&#x27;t turned on for radarr", h)
+        self.assertIn("<li><b>radarr</b>: Tick Efficient for radarr on Settings", h)
         self.assertIn("<a href='/settings?tab=libraries#lib-radarr-b'>Tick Efficient on Settings →</a>", h)
         self.assertNotIn("libraries has", h)
 

@@ -19,7 +19,7 @@ class SmallerWords(unittest.TestCase):
         self.assertIn("LQ means low quality, and a blocked group is never ", SRC)
 
     def test_storage_columns_name_their_unit(self):
-        self.assertIn('sort_th("run time (h)", "hours"', SRC)
+        self.assertIn('sort_th("hours", "hours"', SRC)
         self.assertIn('sort_th("GB per hour", "gbh"', SRC)
 
     def test_rss_and_backed_off_explained(self):

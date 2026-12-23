@@ -1205,6 +1205,61 @@ def cf_conditions(cf, app=None):
     return kind, words[:4], max(0, len(words) - 4)
 
 
+# words a release name says of any title (its language, its cut, its service): a pattern that matches one of them alone
+# isn't about the title that has the word in its name ("French" and The French Dispatch)
+CF_NOT_TITLE_WORDS = tuple("""English French TRUEFRENCH VFF VFQ VOSTFR German Italian iTA Spanish Castellano Latino Portuguese
+    Dutch Flemish Russian Polish Czech Hungarian Greek Turkish Hebrew Arabic Hindi Tamil Telugu Korean Japanese Chinese
+    Mandarin Cantonese Thai Vietnamese Nordic Swedish Danish Norwegian Finnish Icelandic MULTi Dual Dubbed Subbed Limited
+    Anniversary Special Final Ultimate Extended Theatrical Unrated Uncut Uncensored Redux Remastered Restored Criterion
+    Collectors Directors IMAX Noir Chrome Hybrid Proper Repack Internal Complete Extras RED MAX Stan Hulu iTunes 3D""".split()) + (
+    "Final Cut", "Director's Cut", "Directors Cut", "Extended Cut", "Extended Edition", "Special Edition", "Open Matte",
+    "Black and White", "Anniversary Edition", "Collector's Edition", "Ultimate Edition", "Theatrical Cut", "Dual Audio")
+OWN_FEW_TITLES = 10             # a format whose title pattern names at most this many of the library's titles is "for those"
+
+
+def cf_few_titles(cf, items):
+    """1.1.3 (CHG-1): do this format's required title patterns name a few of the library's own titles (a show and its
+    spin-offs)? Then it can't lift any other title's release. Checked against the library: a required pattern that
+    names no title of it (a group's or a service's name) says nothing about which titles it is for -> False. To name a
+    title it must match from its start (after The, A or An) and cover more than half its words, and must not match a word
+    any release can have (CF_NOT_TITLE_WORDS)"""
+    rx = [sval(s) for s in (cf or {}).get("specifications") or [] if isinstance(s, dict) and s.get("required")
+          and not s.get("negate") and s.get("implementation") == "ReleaseTitleSpecification"
+          and cf_title_kind(sval(s)) == "title"]
+    names = [str(it.get("title") or "") for it in items or () if isinstance(it, dict) and it.get("title")]
+    for v in rx:
+        try:
+            r = _rx(v)
+        except (re.error, TypeError):
+            continue
+        if any(r.search(w) for w in CF_NOT_TITLE_WORDS):
+            continue
+        k, named = 0, False
+        for t in names:
+            t2 = re.sub(r"[^A-Za-z0-9]+", ".", t)
+            hits = [(x, m) for x, m in ((t, r.search(t)), (t2, r.search(t2))) if m]
+            k += bool(hits)
+            for x, m in hits:
+                words = [w for w in re.finditer(r"[^\W_]+", x)]
+                if len(words) > 1 and words[0].group().lower() in ("the", "a", "an"):
+                    words = words[1:]
+                got = sum(1 for w in words if w.start() >= m.start() and w.end() <= m.end())
+                named = named or bool(words) and m.start() <= words[0].start() and got * 2 > len(words)
+        if named and k <= OWN_FEW_TITLES:
+            return True
+    return False
+
+
+def cf_plain_specs(cf):
+    """a live format's conditions with only what decides a match (kind, required, negate, values): what the plan keeps
+    so a file can be scored with it later without asking the arr"""
+    return [{"name": str(s.get("name") or ""), "implementation": s.get("implementation"),
+             "negate": bool(s.get("negate")), "required": bool(s.get("required")),
+             "fields": [{"name": f.get("name"), "value": f.get("value")} for f in s.get("fields") or ()
+                        if isinstance(f, dict)]}
+            for s in (cf or {}).get("specifications") or [] if isinstance(s, dict)]
+
+
 def cf_spec_diff(mine, ladder, app=None):
     """your format's conditions against the ladder's -> ("same" | "differs", up to 3 short lines of what differs)"""
     a = collections.Counter(norm_spec(s) for s in mine if isinstance(s, dict))
@@ -1365,6 +1420,47 @@ def rollout_words(ops):
     return " (rollout round 1 of 2 pending)" if ro.get("stage") == "P0" else " (rollout round 2 of 2 pending)"
 
 
+# 1.1.3: the libraries that had their first full Apply ({"done": {library: time}}), so a new library's checks can say
+# "part 1 of 2 done" or "not applied yet" instead of a failure, and an established one never can
+SETUP_DONE_FILE = "library-setup.json"
+SETUP_WAITING_WORDS = {"first": "not applied yet", "part2": "part 1 of 2 applied"}
+
+
+def setup_done_libraries(model):
+    d = read_json_quiet(state_path(model, SETUP_DONE_FILE))
+    d = d.get("done") if isinstance(d, dict) else None
+    return d if isinstance(d, dict) else {}
+
+
+def setup_done_mark(model, names):
+    """these libraries carry the whole desired state now (a full Apply, or a passing verify): kept for good"""
+    old = setup_done_libraries(model)
+    new = {n: now().isoformat() for n in names if n not in old}
+    if new:
+        write_json_atomic(state_path(model, SETUP_DONE_FILE), {"done": dict(old, **new)})
+
+
+def setup_waiting(model, name, R, live, ops):
+    """why a Managed library can't match its desired state yet, by design: "first" (nothing applied yet) or "part2"
+    (the file marker's round 1 is applied, round 2 isn't), else None. Fail closed: only a library with no full Apply on
+    record (setup_done_mark) and none of this tool's rank formats (one set up before the record has them); and between
+    the rounds only while live is exactly what round 1's Apply left (rollout_held_changes)"""
+    ro = ops.get("rollout") or {}
+    if name in setup_done_libraries(model) or not (count_ops(ops) or ro.get("held")):
+        return None
+    want = set((R.get("tier_cf") or {}).values()) or set(R.get("cfs") or {})
+    if want & {c.get("name") for c in live.get("cfs") or [] if isinstance(c, dict)}:
+        return None
+    if ro.get("stage") == "P1":
+        return "part2" if not ro.get("update") and rollout_held_changes(model, name, live, R) is None else None
+    return "first"
+
+
+def setup_waiting_line(waiting):
+    """"radarr (part 1 of 2 applied), sonarr (not applied yet)": the service reads it back (setup_waiting_libs)"""
+    return ", ".join(f"{n} ({SETUP_WAITING_WORDS[w]})" for n, w in sorted(waiting.items(), key=lambda x: (x[1] == "first", x[0])))
+
+
 def held_invariant_filter(model, name, R, live, ops, fails):
     """a held round is not the desired state by design (its scores are the old ones, a new library has none yet):
     on it only the failures that the live state does not already have count, plus every failure of the desired
@@ -1435,6 +1531,7 @@ def file_marker_checks(model, name, cli, app, live, R, parts="abcdef"):
                               have is not None and norm(dict(have, **probe)) == norm(have)))
         bad = [p.get("name") for p in live.get("profiles") or []
                if any(fi.get("score") for fi in p.get("formatItems") or [])
+               and not left_out_4k(model.inst(name), p)       # plan and Apply leave it alone, so this does too
                and next((fi.get("score") for fi in p.get("formatItems") or [] if fi.get("name") == FILE_MARKER_CF),
                         None) != 0]
         out["checks"].append((f"'{FILE_MARKER_CF}' scores 0 in every scored profile" +
@@ -1724,10 +1821,11 @@ def plan_instance(model, name, app, live, rollout_check=None):
         die(f"{name}: score_profiles names profile(s) that don't exist: {missing_sp}. Its profiles: "
             + (", ".join(repr(p["name"]) for p in profiles[:12]) or "none"))
     # scored: already carrying a format score, named in score_profiles, or a Keep / Efficient / Lossless copy of a
-    # named one (1.1.0: scored with its base even before it has a score of its own)
+    # named one (1.1.0: scored with its base even before it has a score of its own). Never a 4K profile the config
+    # doesn't name (1.1.3, left_out_4k; uhd_profile_notes says why)
     scored_profiles = [p for p in profiles if (any(fi["score"] for fi in p["formatItems"])
                                                or scored_by_name(p["name"], want_scored))
-                       and p["name"] not in R["delete_profiles"]]
+                       and p["name"] not in R["delete_profiles"] and not left_out_4k(b.cfg, p)]
     if not scored_profiles:
         ops["notes"].append("NO PROFILE CARRIES FORMAT SCORES: the formats would be created but nothing would use "
                             "them. " + score_profiles_hint(name, profiles))
@@ -1790,6 +1888,16 @@ def plan_instance(model, name, app, live, rollout_check=None):
             row["kind"], row["conds"], more = cf_conditions(by_name[n], app)
             if more:
                 row["more"] = more
+            # 1.1.3 (CHG-1, CHG-2): what it matches, for the file counts, and whether it is only for a few titles
+            row["specifications"] = cf_plain_specs(by_name[n])
+            row["few_titles"] = cf_few_titles(by_name[n], live.get("items"))
+            # 1.1.3 (U4-02): it cancels the x265 ranks (TRaSH's "x265 (HD)" at -10000): said, never changed
+            neg = min(s for _p, s in v)
+            if neg < 0 and not row["zeroed"]:
+                off = x265_blocked(model, name, app, R, by_name[n], neg)
+                if off:
+                    row["x265"] = off
+                    ops["notes"].append("!! " + x265_blocked_words(row, app))
         ops["foreign_scored"].append(row)
     # 1.1.0 (backlog 29): the room left for the owner's own formats and which of them use it (read-only, for the page)
     if R["mode"] == "tiered":
@@ -1813,12 +1921,25 @@ def plan_instance(model, name, app, live, rollout_check=None):
         if m:
             row["by"] = m.group(1)
         ops["own_replaced"].append(row)
+    # 1.1.3 (U4-03): a format of yours with the ladder's own name (TRaSH's LQ, Repack/Proper) is rewritten in place.
+    # Said the first time, while none of the ladder's x265 ranks is in the library: after that the format is the tool's
+    if R["mode"] == "tiered" and not any(n in by_name for n in R["tier_cf"].values()):
+        for u in ops["cf_update"]:
+            nm = u["old_name"]
+            if nm != u["body"]["name"] or nm not in R["cfs"] or not isinstance(by_name.get(nm), dict):
+                continue
+            same, diff = cf_spec_diff(by_name[nm].get("specifications") or [], u["body"].get("specifications") or [], app)
+            ops["own_replaced"].append({"name": nm, "to": nm, "how": "rewritten", "same": same, "diff": diff})
+    for u in ops["cf_update"]:
+        if u["old_name"] in keep and u["old_name"] == u["body"]["name"] and u["old_name"] in R["cfs"]:
+            ops["notes"].append(f"'{u['old_name']}' is in keep_formats, but it has the name of a format this tool "
+                                "builds, so it is still rewritten. Rename yours in the app to keep it")
     # ---- quality definitions: raise to the floor, never lower. Sonarr 5 keeps sizes per profile: raised there, in
     # every profile (as the global definition did), and /qualitydefinition is never written
     if R["size_floor"] and live.get("sizes_in_profiles"):
         su = []
         for p in profiles:
-            if p["name"] in R["delete_profiles"]:
+            if p["name"] in R["delete_profiles"] or left_out_4k(b.cfg, p):
                 continue
             rows, notes = profile_size_floor(model, R, copy.deepcopy(p))
             ops["notes"] += notes
@@ -1918,6 +2039,9 @@ def plan_instance(model, name, app, live, rollout_check=None):
                                 "planned now")
     elif stage == "P2":
         ops["rollout"] = {"stage": stage, "held": False}
+    # 1.1.3: the 4K profiles of a Managed library, last: which formats this plan changes is known now (a round-1 plan
+    # changes none)
+    ops["notes"] += uhd_profile_notes(b.cfg, app, profiles, ops)
     return ops, R
 
 
@@ -2008,7 +2132,7 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
 
     # as plan_instance's scored_profiles: never a profile the plan deletes
     def scored(p):
-        return bool(p) and p["name"] not in gone and (any(fi["score"] for fi in p["formatItems"])
+        return bool(p) and p["name"] not in gone and not left_out_4k(model.inst(name), p) and (any(fi["score"] for fi in p["formatItems"])
                                                       or scored_by_name(p["name"], want_scored))
     def label(it):
         return it["title"] if app == "sonarr" else f"{it['title']} ({it.get('year')})"
@@ -2172,6 +2296,26 @@ MODE_PAGE_WORDS = {"protect": "Read only", "tiered": "Managed", "addon": "Langua
 PACK_PAGE_WORDS = {"uhd": "Managed (4K)", "anime": "Managed (anime)"}
 
 
+def own_replaced_lines(ops):
+    """1.1.3 (U4-03): the library's own formats a plan takes over, by name, in plain words, before its notes. Nothing
+    for a library with none (a retired format of the tool's own isn't one)"""
+    own = [o for o in ops.get("own_replaced") or [] if isinstance(o, dict) and o.get("name")
+           and o.get("why") != "retired format"]
+    if not own:
+        return []
+    L = [f"  YOUR FORMATS THIS PLAN CHANGES ({len(own)}), even with 'delete formats this tool didn't build' off:"]
+    for how, word in (("renamed", "replaced"), ("rewritten", "rewritten"), ("deleted", "deleted")):
+        rows = [o for o in own if o.get("how") == how]
+        if rows:
+            L.append(f"      {word}: " + ", ".join(
+                f"'{o['name']}'" + (f" (becomes '{o['to']}')" if how == "renamed" else
+                                    f" ('{o['by']}' does its job)" if o.get("by") else "") for o in rows))
+    if any(o.get("how") == "renamed" or o.get("by") for o in own):
+        L.append("      keep one: Keep mine separate on Changes to apply (or name it in the library's keep_formats), "
+                 "then plan again")
+    return L
+
+
 def describe(ops):
     mode = PACK_PAGE_WORDS.get(ops.get("pack")) if ops.get("mode") == "addon" else None
     L = [f"\n===== {ops['instance']} ({ops['app']}, {mode or MODE_PAGE_WORDS.get(ops['mode'], ops['mode'])})"]
@@ -2218,6 +2362,7 @@ def describe(ops):
                  (f" season(s) {', '.join(str(x) for x in u['seasons'])}" if u.get("seasons") else "") +
                  f": in Leaving Soon since {_day(u.get('entered'))}, grace ended {_day(u.get('deadline'))}"
                  f" ({u.get('reason') or 'rules'}); files and title stay")
+    L += own_replaced_lines(ops)
     for n in ops["notes"]:
         L.append(f"    note: {n}")
     if len(L) == 1:

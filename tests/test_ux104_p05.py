@@ -566,7 +566,7 @@ class BigDemo(unittest.TestCase):
         st, page = self.get("/wizard?step=3")
         self.assertEqual(st, 200)
         for n in M.BIG_READ_ONLY:
-            row = re.search(r"<b>%s</b>.*?</tr>" % re.escape(n), page, re.S)
+            row = re.search(r"<b><bdi class=libn>%s</bdi></b>.*?</tr>" % re.escape(n), page, re.S)
             self.assertTrue(row, n)
             self.assertNotIn("Suggested", row.group(0), n)
         # a re-run: every library is saved, so nothing is suggested and step 3 says so

@@ -86,7 +86,7 @@ class Normal(Demo):
         self.assertNotIn("at 5.4 GB", q)
 
     def test_7_lone_dots(self):
-        self.assertIn("<span>sonarr-anime: propers and repacks, 1" + NB + "indexer" + NB + "to" + NB + "look" + NB
+        self.assertIn("<span><bdi class=libn>sonarr-anime</bdi>: propers and repacks, 1" + NB + "indexer" + NB + "to" + NB + "look" + NB
                       + "at</span>", self.page("/"))
         # 1.1.2: Profiles shows one library at a time; its heading keeps the shape
         self.assertRegex(self.page("/profiles"), r"<span class=lchg><span class=nw><span class=ldot>· </span>\d+ "
@@ -124,7 +124,7 @@ class Normal(Demo):
 
     def test_12_words(self):
         h = self.page("/")
-        self.assertIn("22 jobs on · found by: Apps" + NB + "check", h)
+        self.assertIn("22 jobs on · found by: Queue" + NB + "cleaning", h)
         self.assertNotIn("on · with findings", h)
         self.assertIn("look for a better copy of a file that is fine, or a first copy of a missing title.",
                       text(self.page("/search")))

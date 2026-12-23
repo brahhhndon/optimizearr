@@ -14,6 +14,7 @@ import { UNSTAGE, unstageInPlace } from "./dialog-inplace.mjs";
 import { formPairs, routeOf } from "./dialog-rules.mjs";
 import { showToast } from "./dialog-toast.mjs";
 import { setText } from "./dom.mjs";
+import { pageFocus } from "./live-pulse.mjs";
 import { JS_POSTS, postForm, urlBase } from "./net.mjs";
 import { ladderPick } from "./power-calc.mjs";
 
@@ -72,11 +73,29 @@ function controlOf(form) {
  * @param {string} ctl
  */
 function keepFocus(form, ctl) {
-  const id = form.closest("tr")?.id ?? "";
+  keepFocusAt(form.closest("tr")?.id ?? "", ctl);
+}
+
+/**
+ * @param {unknown} row
+ * @param {unknown} ctl
+ */
+function keepFocusAt(row, ctl) {
   try {
-    history.replaceState({ ...(history.state ?? {}), [FOCUS_KEY]: { row: id, ctl } }, "");
+    history.replaceState({ ...(history.state ?? {}), [FOCUS_KEY]: { row, ctl } }, "");
   } catch {
     // no state: the focus starts at the top, as without script
+  }
+}
+
+/** Forget the kept control. */
+function dropFocus() {
+  try {
+    const rest = { ...(history.state ?? {}) };
+    delete rest[FOCUS_KEY];
+    history.replaceState(rest, "");
+  } catch {
+    // left as it was: harmless, the next stage replaces it
   }
 }
 
@@ -90,13 +109,7 @@ function restoreFocus(table) {
   if (!got) {
     return;
   }
-  try {
-    const rest = { ...st };
-    delete rest[FOCUS_KEY];
-    history.replaceState(rest, "");
-  } catch {
-    // left as it was: harmless, the next stage replaces it
-  }
+  dropFocus();
   const id = got && typeof got.row === "string" && /^lr-[a-z0-9_-]{1,60}$/.test(got.row) ? got.row : "";
   const row = id ? document.getElementById(id) : null;
   if (!row || !table.contains(row)) {
@@ -113,7 +126,9 @@ function restoreFocus(table) {
   const want = typeof got.ctl === "string" && sel[got.ctl] ? sel[got.ctl] : sel.grip;
   const el = row.querySelector(want) ?? row.querySelector(sel.grip) ?? row.querySelector("button, input, select");
   if (el instanceof HTMLElement) {
-    el.focus();
+    pageFocus(el, dropFocus);
+    // the page may load itself again when the plan is done: the same control then, unless the focus has moved on
+    keepFocusAt(got.row, got.ctl);
   }
 }
 

@@ -68,7 +68,7 @@ class MoreMenu(unittest.TestCase):
         tablet = css[css.index("nav label.mback{display:none}"):]
         self.assertIn("nav .links>a{display:none}", tablet)        # Status, To fix, Queue, Changes: in the bar
         self.assertIn("nav input.mtog:checked~label.mback{display:block;position:fixed;inset:0;z-index:39", tablet)
-        self.assertIn("nav .pbar label.pmore.here{color:var(--accent)", tablet)
+        self.assertIn("nav .pbar label.pmore.here{color:var(--sideacc)", tablet)
         self.assertRegex(tablet, r"nav \.pbar label\.pmore>\.n\{[^}]*font-size:0")     # a dot, not a bare number
         self.assertIn("nav input.mtog{position:fixed;pointer-events:none}", tablet)    # opening it never scrolls
         self.assertIn("nav .pbar{box-sizing:border-box;height:calc(64px + env(safe-area-inset-bottom,0px))}", tablet)

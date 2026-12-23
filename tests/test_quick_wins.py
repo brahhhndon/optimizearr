@@ -172,7 +172,7 @@ class BulkCaps(unittest.TestCase):
 
     def test_every_bulk_tip_that_counts_a_press_names_its_cap(self):
         src = SRC
-        tips = re.findall(r"[^\n]*a press\)'>[^\n]*", src)
+        tips = re.findall(r"[^\n]*a press\)'[^\n]*", src)     # then ">", or 1.1.3's data-kind
         self.assertGreater(len(tips), 3)
         for t in tips:
             self.assertRegex(t, r"(?i)at most \{", t)

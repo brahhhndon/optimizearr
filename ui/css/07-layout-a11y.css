@@ -182,7 +182,7 @@ td.when label:has(>input[type=radio]:not(:checked)){opacity:1;color:var(--mut)}
 /* a placeholder (a field's default) in the muted ink, not the browser's gray */
 input::placeholder,textarea::placeholder{color:var(--mut);opacity:1}
 /* a notice card is as tall as its lines */
-section.notices{padding-bottom:12px}section.notices details:last-child,section.notices li:last-child>details{margin-bottom:0}
+section.notices{padding-bottom:12px}section.notices details:last-child,section.notices li:last-child>:is(details,.btnrow){margin-bottom:0}
 section.notices details.hfold>summary{padding-bottom:0}
 /* Add a change sits in step 1's card */
 div.addc{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}div.addc>h3{margin:0 0 8px}
@@ -259,8 +259,8 @@ border-color:var(--prih)}
 /* a note right after a button or its form keeps the button row's 8px gap */
 .content :not(.ctl,.acts,.wnav,.btnrow)>:is(button,a.btn,form.inline)+span.mut{margin-left:4px}
 /* Leaving Soon's and Templates' per-library / per-group tables: one column layout, so their columns line up */
-@media (min-width:761px){table.lsin,table.tfmt{table-layout:fixed;width:100%}col.ls-t{width:22%}col.ls-d{width:5.5em}
-col.ls-g{width:10.5em}col.ls-a{width:12.5em}table.lsin td:is(:nth-child(3),:nth-child(4)){white-space:nowrap}
+@media (min-width:761px){table.lsin,table.tfmt{table-layout:fixed;width:100%}col.ls-t{width:22%}col.ls-d{width:7em}
+col.ls-g{width:12.5em}col.ls-a{width:12.5em}table.lsin td:is(:nth-child(3),:nth-child(4)){white-space:nowrap}
 col.tf-s{width:8em}col.tf-u{width:24%}col.tf-st{width:25em}table.tfmt td{overflow-wrap:break-word}}
 /* Profiles: a library's quality, delay and release profile tables start and end their first and Set by Optimizearr
    columns at the same x; a long header wraps in its own column */

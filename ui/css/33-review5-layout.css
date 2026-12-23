@@ -34,8 +34,8 @@ html.js section.ladder.organize table.cards tr[data-move]:not(.cutrow):has(form.
 section.fold>details>:is(summary,summary+form.fxchkf)+div.bx>table.fixt tr:first-child+tr:not(.grp)>td{border-top:0}
 /** B7: Changes' What Apply changes: Profiles and Other hold a short count on one line ("1 delay profile" wrapped
     while Formats had 200 px to spare) */
-@media (min-width:1100px){table.applytab col.c-lib{width:15%}table.applytab col.c-fm{width:19%}table.applytab col.c-pr{width:7em}
-table.applytab col.c-ot{width:8.5em}table.applytab col.c-up{width:20%}
+@media (min-width:1100px){table.applytab col.c-lib{width:22%}table.applytab col.c-fm{width:16%}table.applytab col.c-pr{width:7em}
+table.applytab col.c-ot{width:8.5em}table.applytab col.c-up{width:19%}
 table.applytab td:is(:nth-child(3),:nth-child(4)){white-space:nowrap}}
 /** B7: Storage's Space hogs: a 4K file's video and audio line stays one line (it ran to three); the Title column,
     whose path is already cut with "…", gives the width */

@@ -78,7 +78,7 @@ Plex). Set that variable on the container, or save the key on Settings → Keys:
 
 **The card.** Plex's card on Settings → Integrations (Jellyfin's and Emby's are the same) says first what it is
 for: the **libraries check** (Plex sees the same files as Radarr and Sonarr: titles Plex is missing, old paths
-after a rename, lost watched marks; weekly, only reads) and the **date fix** (an upgrade or a re-import makes a title
+after a rename, files Plex plays that no Radarr/Sonarr manages, lost watched marks; weekly, only reads) and the **date fix** (an upgrade or a re-import makes a title
 jump to the top of Recently Added; the date fix puts its original date added back). Then come its connection
 (Address, Folders, the check's wait), **How does it log in?** and the date fix.
 
@@ -159,6 +159,7 @@ own `lastViewedAt` for the token's account). The play counts are cached hashed, 
 Seerr, Overseerr and Jellyseerr all work; the key is in Settings → General → API Key. `requests-audit` (daily) gives
 one reason per open request on To fix: waiting for approval, Seerr's send failed, not in any arr, not monitored, the
 arr has the file but the media server hasn't caught up, or the upgrade search's own Why not verdict.
+A show with every aired episode on disk is only a note (1.1.3).
 `"sweep": {"seerr_first": true}` puts approved, still-open requests first in the missing lane. Leaving Soon uses it for
 `not_requested_within_days` and `keep_requested_by`.
 
@@ -172,7 +173,11 @@ arr has the file but the media server hasn't caught up, or the upgrade search's 
 The key is in Bazarr → Settings → General → API key; `instances` names the libraries this Bazarr serves. Several
 Bazarrs (for example one for a Korean library) are a list of these blocks, each with its own name. `sub-audit`
 (Sundays) lists titles whose audio is in none of your languages (`sub_audit.languages`, default English) and that have
-no subtitle in one of them, plus Bazarr's wanted counts, health issues, throttled providers and low subtitle scores.
+no subtitle in one of them: in the file, known to Bazarr, or (1.1.3) as a file beside the video
+(`<video name>.en.srt`, `.en.sdh.srt`, `.eng.ass`), read from the disk when Settings → General → **Folders** maps the
+library's folder, with or without a Bazarr. Where neither can be read, the row says its subtitle files were not checked
+and isn't counted. With one Bazarr, one Radarr and one Sonarr you may leave `instances` out: it is read as serving both
+once its titles match theirs. The check also reports Bazarr's wanted counts, health issues, throttled providers and low subtitle scores.
 `sub_audit.low_score_real_groups` (off by default; only its Settings button turns it on, behind a red confirm) lets
 To fix's Dubbed and Subtitles rows give a file with a real release group the low score, so the upgrade search
 replaces it ([write-gates.md](write-gates.md#give-a-file-with-a-real-release-group-a-low-score-to-fix--dubbed-foreign-language-and-audio-language-108)).
@@ -348,7 +353,7 @@ Metrics:
 
 - `optimizearr_to_fix{area}`: items on the To fix page;
 - `optimizearr_up`, `optimizearr_verify_age_hours`, `optimizearr_searches_24h`, `optimizearr_queue_needs_you`, `optimizearr_upgrades_7d`, `optimizearr_space_saved_30d_bytes`, `optimizearr_open_alerts`, `optimizearr_open_problems`;
-- per `library`: `files`, `x265_ratio` (0–1), `misscored`, `cutoff_unmet`, `free_bytes` (to the byte), `disk_days_left` (at the last 30 days' rate; absent while the disk isn't filling);
+- per `library`: `files`, `x265_ratio` (0–1), `misscored`, `cutoff_unmet`, `free_bytes` (to the byte), `disk_days_left` (at the last 30 days' rate, or the rate around a jump up in free space; absent while the disk isn't filling);
 - per job (the label is `job`; Prometheus stores it as `exported_job`, because the scrape job's own `job` label wins):
   `job_last_rc`, `job_fails` (1 when its last run failed, as the page counts it), `job_last_run_timestamp_seconds`;
 - `optimizearr_info{version}`: always 1, the version in its label.

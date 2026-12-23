@@ -100,6 +100,8 @@ class VersionChange(C.ServiceBase):
                            "job failed: audit": {"since": "2026-11-20T00:00:00", "reminders": 0, "msg": "y"}}}
         if ver:
             st["tool_version"] = ver
+        if ver == T.VERSION:
+            st["results_rev"] = S.RESULTS_REV
         sd = self.cfg["state_dir"]
         os.makedirs(sd, exist_ok=True)
         with open(os.path.join(sd, "service.json"), "w") as fh:
@@ -149,7 +151,7 @@ class VersionChange(C.ServiceBase):
         self.assertFalse(S.result_is_old({"rc": 0}, None))
         self.assertTrue(S.result_is_old({"rc": 0}, "2026-12-01T00:00:00"))
         self.assertTrue(S.result_is_old({"rc": 0, "ver": "0.9.0"}, "2026-12-01T00:00:00"))
-        self.assertFalse(S.result_is_old({"rc": 0, "ver": T.VERSION}, "2026-12-01T00:00:00"))
+        self.assertFalse(S.result_is_old({"rc": 0, "ver": T.VERSION, "rev": S.RESULTS_REV}, "2026-12-01T00:00:00"))
         self.assertFalse(S.result_is_old({"rc": None}, "2026-12-01T00:00:00"))
 
 
@@ -164,7 +166,7 @@ class OldResultsShown(unittest.TestCase):
         self.assertIn("p-warn", pill)                                # V15: short and amber
         self.assertIn(">out of date<", pill)
         h = S.render_jobs({"hygiene-audit": j}, "2026-12-04T12:00:00", log_links=True)
-        self.assertIn("An older version of Optimizearr made it", h)
+        self.assertIn("Another version or build of Optimizearr made it", h)
         self.assertIn(">Check again<", h)
 
     def test_drift_stale_on_tasks(self):
@@ -443,7 +445,7 @@ class ReviewFixes(unittest.TestCase):
             self.assertTrue(S.result_is_old({"rc": 0, "ver": "0.8.0"}, at))
             self.assertTrue(S.result_is_old({"rc": 0}, at))
         with mock.patch.object(S, "RESULTS_CHANGED_IN", "1.2.0"), mock.patch.object(T, "VERSION", "1.1.0"):
-            self.assertFalse(S.result_is_old({"rc": 0, "ver": "1.1.0"}, at))    # made by the running version
+            self.assertFalse(S.result_is_old({"rc": 0, "ver": "1.1.0", "rev": S.RESULTS_REV}, at))    # made by this build
 
     def test_findings_pill_goes_where_the_link_goes(self):
         summ = "IMPORT CHECK: 30 suspect file(s)"
@@ -483,7 +485,7 @@ class ServiceReview(C.ServiceBase):
         svc = self.service()
         svc.ver_changed_at = "2026-12-01T00:00:00"
         svc.jobs["import-check"] = {"rc": 0, "summary": "IMPORT CHECK: 30 suspect file(s)"}      # no ver: old
-        svc.jobs["upgrade-report"] = {"rc": 0, "summary": "x", "ver": T.VERSION}
+        svc.jobs["upgrade-report"] = {"rc": 0, "summary": "x", "ver": T.VERSION, "rev": S.RESULTS_REV}
         svc.jobs["fleet"] = {"rc": 0, "summary": "FLEET: 1 health error(s)"}                     # old, but health
         self.assertEqual(svc.fix_problem_count({"import": 30, "loops": 2, "health": 1, "group": 9}), 3)
         svc.ver_changed_at = None

@@ -108,6 +108,10 @@ class BigDemo:
             self.tmp = tempfile.mkdtemp(prefix="optimizearr-bigdemo-")
             self.svc = M.build(self.tmp, broken=broken, unraid=unraid, big=big, state=state, jellyfin=jellyfin,
                                out_of_step=out_of_step, empty=empty)
+            # as main() leaves the running service: To fix, the sidebar and each page's shared numbers are built once
+            # per change of state, not once per page (a crawl of the big demo: 1.3 s of CPU, not 7.5). A test that
+            # swaps a function under a demo already asked for a page turns it off (DEMO.svc.page_cache = False)
+            self.svc.page_cache = True
             self.srv = M.serve(self.svc, 0)
             _testenv.serve(self.srv)
             self.port = self.srv.server_address[1]
@@ -164,9 +168,14 @@ def get(port, path, data=None):
         return e.code, e.read().decode(errors="replace")
 
 
+def plain_names(page):
+    """the page without the <bdi class=libn> a hyphened library name is kept whole in (lib_names_html)"""
+    return re.sub(r"<bdi class=libn>([^<]*)</bdi>", r"\1", page or "")
+
+
 def text(page):
     """a page's text as a person reads it: styles and tags taken out, entities read, spaces squeezed"""
-    t = re.sub(r"<(style|script)\b.*?</\1>", " ", page or "", flags=re.S | re.I)
+    t = re.sub(r"<(style|script)\b.*?</\1>", " ", plain_names(page), flags=re.S | re.I)
     # a line-break chance and the span that keeps a -GROUP whole are no space to a reader
     t = re.sub(r"<span class=nwg>([^<]*)</span>", r"\1", t.replace("<wbr>", ""))
     t = re.sub(r"<[^>]+>", " ", t)

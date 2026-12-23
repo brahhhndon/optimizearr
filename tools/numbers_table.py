@@ -109,6 +109,11 @@ def cells_sum(html, label, table_rx):
     return sum(_n(v) for v in vals) if vals else None
 
 
+def plain_names(html):
+    """the page without the <bdi class=libn> a hyphened library name is kept whole in"""
+    return re.sub(r"<bdi class=libn>([^<]*)</bdi>", r"\1", html or "")
+
+
 def lib_cell(html, lib, label):
     """Changes' What Apply changes table: the first number in library lib's cell data-label=label (0 for –)"""
     m = re.search(r"<table class='cards applytab'.*?</table>", html, re.S)
@@ -594,12 +599,12 @@ def read_demo(variant):
         pages = {}
         for p in PAGES:
             st, h = get(d.port, p)
-            pages[p] = h if st == 200 else None
+            pages[p] = plain_names(h) if st == 200 else None
         libs = profiles_chips(pages.get("/profiles") or "")
         every = []
         for lib in libs:
             st, h = get(d.port, "/profiles?lib=" + urllib.parse.quote(lib))
-            every.append(h if st == 200 else "")
+            every.append(plain_names(h) if st == 200 else "")
         pages[PROFILES_EVERY] = "".join(every) if libs else pages.get("/profiles")
         return pages
 

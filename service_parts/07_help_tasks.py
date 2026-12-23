@@ -143,14 +143,18 @@ OWN_ARR_NOTE = ("A library here is one whole Radarr or Sonarr. A studio such as 
                 "their own Radarr, or use a per-title copy (Keep, Efficient) instead.")
 
 
-def whatif_lib_select(libs, lib="", name="lib"):
+def whatif_lib_select(libs, lib="", name="lib", here=""):
     """the "in which library" list for a rank move: every library (the default, sent blank), or one Managed library
-    only. Nothing with fewer than two Managed libraries (every library is the one)"""
+    only. Nothing with fewer than two Managed libraries (every library is the one). here (1.1.3, RANKS-6): the library
+    whose page this is, listed first, before every library; lib still says which one is picked"""
     if not libs or len(libs) < 2:
         return ""
-    return (f"<select name={name} aria-label='In which library'><option value=''>in every library</option>" +
-            "".join(f"<option value='{_e(n)}'{' selected' if n == lib else ''}>in {_e(n)} only</option>" for n in libs)
-            + "</select> ")
+
+    def one(n):
+        return f"<option value='{_e(n)}'{' selected' if n == lib else ''}>in {_e(n)} only</option>"
+    every = f"<option value=''{' selected' if here and not lib else ''}>in every library</option>"
+    return (f"<select name={name} aria-label='In which library'>" + (one(here) if here in libs else "") + every +
+            "".join(one(n) for n in libs if n != here) + "</select> ")
 
 
 def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None, example=True):
@@ -162,7 +166,7 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
     return ("<section><h2>What if</h2><form method=get action='/what-if' class=whatif>"
             "<span class=wlab>move release group</span> "
             f"<input name=group aria-label='Release group' value='{_e(group)}' required maxlength=40 list=wgroups "
-            f"placeholder='e.g. Tigole' pattern='[A-Za-z0-9._+-]+' size=14><datalist id=wgroups>{groups}</datalist> "
+            f"placeholder='e.g. Tigole' pattern='[A-Za-z0-9._+\\-]+' size=14><datalist id=wgroups>{groups}</datalist> "
             f"<span class=wto>to</span> <select name=tier required aria-label='Rank (best first)'>{opts}</select> "
             f"{whatif_lib_select(libs, lib)}<button>Show</button></form>"
             + WHATIF_READ_ONLY + (WHATIF_EXAMPLE if example else "") +
@@ -198,7 +202,7 @@ def whatif_preview_html(tiers, by_lib=None, lib=None, libs=None):
     return ("<section class=wipv data-oa=whatif hidden><h2>What if</h2>"
             "<form method=get action='/what-if' class=whatif><span class=wlab>move release group</span> "
             "<input name=group aria-label='Release group' required maxlength=40 placeholder='e.g. Tigole' "
-            "pattern='[A-Za-z0-9._+-]+' size=14> <span class=wto>to</span> "
+            "pattern='[A-Za-z0-9._+\\-]+' size=14> <span class=wto>to</span> "
             f"<select name=tier required aria-label='Rank (best first)'>{whatif_options(tiers, '', '', by_lib)}"
             f"</select> {keep}<button>Show</button></form>"
             + WHATIF_READ_ONLY + "<p class=mut>A group chip below fills in the group.</p>"
@@ -468,20 +472,41 @@ def job_found_something(name, j):
 # the version whose checks last changed their rules (what a check finds, or how it words a row): results an older
 # version made are "from before the update" after an update. Bump it only in a release that changes a check's rules,
 # not on every release, so a plain update leaves Status' numbers alone
-RESULTS_CHANGED_IN = "1.0.4"
+RESULTS_CHANGED_IN = "1.1.3"
+
+
+def results_revision():
+    """the revision of the code that makes the reports: this version's number and a sha of arrtool's parts and the
+    shipped rank data. It moves by itself when either changes, so two builds with one version number are told apart"""
+    h = hashlib.sha256(arrtool.PARTS_SHA256.encode())
+    try:
+        with open(IMAGE_TIERS, "rb") as fh:
+            h.update(fh.read().replace(b"\r\n", b"\n"))
+    except OSError:
+        pass                                     # no rank data: every check says so itself
+    return f"{arrtool.VERSION}+{h.hexdigest()[:12]}"
+
+
+# 1.1.3 (TRUTH-1): stamped on every job result ("rev") and kept in the service state (results_rev)
+RESULTS_REV = results_revision()
 
 
 def result_is_old(j, changed_at=None):
-    """a job result made by an older version of this tool with older rules, after an update: a version change was
-    recorded (changed_at, kept in the service state) and the result has no "ver" stamp or one below both
-    RESULTS_CHANGED_IN and the running version. Pages show it as "from before the update" until the job runs again.
+    """a job result other code with other rules made, after an update: a change was recorded (changed_at, kept in the
+    service state) and the result is one of these. From an older version, below RESULTS_CHANGED_IN (or with no "ver").
+    From another build of this version (its "rev" isn't RESULTS_REV; the first 1.1.3 builds stamped none). From a newer
+    version, after a downgrade. Pages show it as "from before the update" until the job runs again.
     A job view (Service._job_view) carries the answer as "old"."""
     if not isinstance(j, dict) or j.get("rc") is None:
         return False
     if changed_at is None:
         return bool(j.get("old"))
-    ver = version_tuple(j.get("ver")) or (0, 0, 0)
-    return ver < (version_tuple(RESULTS_CHANGED_IN) or (0, 0, 0)) and ver < (version_tuple(arrtool.VERSION) or (0, 0, 0))
+    ver, here = version_tuple(j.get("ver")) or (0, 0, 0), version_tuple(arrtool.VERSION) or (0, 0, 0)
+    if ver == here:
+        return j.get("rev") != RESULTS_REV
+    if ver > here or (ver >= (1, 1, 3) and not j.get("rev")):
+        return True
+    return ver < (version_tuple(RESULTS_CHANGED_IN) or (0, 0, 0))
 
 
 def fmt_secs(sec):
@@ -665,6 +690,47 @@ def report_findings(name, summary):
     return rx[1] if rx and rx[0].search(str(summary or "")) else None
 
 
+def findings_areas(name):
+    """the To fix areas a report job's findings are rows of (none: they are only on a page of their own)"""
+    if name in FIX_SOURCES:
+        return tuple(FIX_SOURCES[name])
+    if name == "trash-watch":
+        return ("trash",)
+    m = re.match(r"/fix\?area=([a-z0-9-]+)\Z", FINDINGS_LINK.get(name) or "")
+    return (m.group(1),) if m else ()
+
+
+def queue_found_n(summary):
+    """how many downloads queue-clean's summary line reports as something to look at: the ones it flagged, or the ones it
+    would remove and the ones that need you"""
+    s = str(summary or "")
+    m = re.search(r"\b(\d+) flagged", s)
+    return int(m.group(1)) if m else sum(int(x) for x in re.findall(
+        r"\b(\d+) (?:download\(s\) would be removed|need you\b)", s))
+
+
+def findings_counted(name, j, tally, apps=0, indexers=0):
+    """1.1.3 (OPS-6): where a report job's findings are already counted, so Status and Tasks don't count them a second
+    time: "fix" (rows on To fix, in its Problems or its lists to decide), "settled" (To fix has its rows, every one
+    hidden, staged or filed), "apps" (Apps' number) or "indexers" (Indexers' number); None when no other number holds
+    them. tally: fix_area_tally of every area ({} when To fix couldn't be read: then nothing is "counted")"""
+    summ = str((j or {}).get("summary") or "")
+    if name == "fleet":
+        return "apps" if _int(apps) or _int(indexers) else None
+    if name == "queue-clean" and queue_found_n(summ) > sum(_int(((tally or {}).get(a) or {}).get("rows"))
+                                                            for a in findings_areas(name)):
+        return None                                  # some of what it reports is on Queue alone
+    if name == "scorecard" and re.search(r"\b[1-9]\d* flagged Prowlarr", summ):
+        if not _int(indexers):
+            return None
+        if not re.search(r"\b[1-9]\d* LQ candidate", summ):
+            return "indexers"
+    rows = [(tally or {}).get(a) or {} for a in findings_areas(name)]
+    if any(_int(r.get("todo")) for r in rows):
+        return "fix"
+    return "settled" if any(_int(r.get("rows")) for r in rows) else None
+
+
 def needs_setup(j):
     """a job that stopped (exit 2) because a setting it needs isn't there yet: not a failure, a step to do. A media
     server's job that found no library picked on its card (it exits 0 having saved nothing) is one too"""
@@ -695,7 +761,7 @@ def findings_href(name, summary=None, counts=None):
 OOD_WORDS = {"update": "from before the update", "apply": "from before the last Apply",
              "settings": "a setting changed after it ran (a key, a folder or the config)"}
 OLD_RESULT_WORDS = {"update": "from before the update", "apply": "from before the last Apply or settings change"}
-OLD_RESULT_WHY = {"update": "An older version of Optimizearr made it, with older rules: its findings may not hold any "
+OLD_RESULT_WHY = {"update": "Another version or build of Optimizearr made it, with other rules: its findings may not hold any "
                             "more.",
                   "apply": "It ran before the last Apply, a passing config check or a settings change. Changes says "
                            "what Radarr and Sonarr hold now."}
@@ -717,6 +783,9 @@ def job_pill(name, j, counts=None):
         return "running", "<span class='pill p-run'>running</span>"
     if j.get("queued"):
         return "queued", "<span class='pill p-run'>queued</span>"
+    if j.get("waits_setup"):
+        return "presetup", ("<span class='pill p-mut' title='It starts once the setup wizard is saved'>waits for setup"
+                            "</span>")
     rc = j.get("rc")
     if rc is None:
         return "never", "<span class='pill p-mut'>not run yet</span>"
@@ -728,7 +797,17 @@ def job_pill(name, j, counts=None):
         # short and amber (V15): the full words are on hover and in the line under it (old_result_html)
         return "old", (f"<span class='pill p-warn nw' title='Not current: {_e(OLD_RESULT_WORDS[old])}. It runs again "
                        "on its own, or Check again now'>out of date</span>")
+    if kind == "findings" and j.get("counted"):
+        # 1.1.3 (OPS-6): it worked, and another number already counts what it found (Service.mark_counted)
+        href = {"apps": "/apps", "indexers": "/indexers"}.get(j["counted"]) or findings_href(name, j.get("summary"), counts)
+        return "counted", (f"<a class='pill p-mut' href='{_e(href)}' title='{_e(COUNTED_WHY[j['counted']])}'>done</a>")
     return kind, pill
+
+
+COUNTED_WHY = {"fix": "What it found is on To fix, and counted there",
+               "settled": "Nothing left to do: every row it added to To fix is hidden, staged or filed",
+               "apps": "What it found is on Apps, and counted there",
+               "indexers": "What it found is on Indexers, and counted there"}
 
 
 # a report job that found its app's block missing exits 0 with a JSON example: "usenet-audit needs a sab block: {…}"
@@ -767,6 +846,10 @@ def _job_pill(name, j, rc, counts=None):
             # review 3 (C17): amber, as Status' Tasks tile and Apps' "N to look at" say it (FINDINGS_PILL)
             return "findings", f"<a class='{FINDINGS_PILL}' href='{_e(findings_href(name, j.get('summary'), counts))}'>Findings</a>"
         return "ok", "<span class='pill p-ok'>OK</span>"
+    if rc == 1 and setup_waiting(j.get("summary")):
+        # 1.1.3: nothing failed: the first Apply isn't finished (its part 2, or all of it)
+        w = "part 1 of 2 done" if setup_waiting(j.get("summary")) == "part2" else "waits for Apply"
+        return "waiting", (f"<span class='pill p-mut' title='{_e(setup_waiting_said(j.get('summary')))}'>{w}</span>")
     fails = _int(j.get("fails"))
     # rc 1 with the job's own headline is "found something" whatever "fails" holds (1.0.1 stored some as failures);
     # never "exit code 1" under Findings. Without it, rc 1 is a failure: a tool that can't start, or a crash before
@@ -784,7 +867,7 @@ def _job_pill(name, j, rc, counts=None):
 
 
 JOB_RANK = {"failed": 0, "running": 1, "queued": 1, "held": 2, "setup": 2, "findings": 3, "old": 3, "fixed": 3,
-            "waiting": 4, "ok": 4, "unchecked": 4, "never": 5}
+            "waiting": 4, "ok": 4, "counted": 4, "unchecked": 4, "never": 5, "presetup": 5}
 
 
 def run_now_cell(n, j, back=None, label="Run now", cls=""):
@@ -809,7 +892,53 @@ def run_now_wait_html(wait, label="Run now"):
 
 
 JOB_RUNS_KEPT = 7                   # runs a job keeps for Tasks' history dots (in the jobs state: bounded)
+NIGHTS_KEPT = 2                     # the night Last night shows, and the one that starts at 20:00 while it still does
+NIGHT_FAILED_KEPT = 24              # failed runs kept one by one a night (newest); the rest are only counted
 RUN_DOT_WORDS = {"ok": "worked", "findings": "found something", "failed": "failed", "setup": "needs setup"}
+
+
+def night_of(at):
+    """the night a run belongs to, as the date its evening is on (overnight_window's hours: 20:00 to 08:00), or None for
+    a run by day"""
+    t = local_dt(at)
+    if t is None:
+        return None
+    if t.hour >= OVERNIGHT_FROM:
+        return t.date().isoformat()
+    return (t.date() - datetime.timedelta(days=1)).isoformat() \
+        if t.time() <= datetime.time(OVERNIGHT_TO) else None
+
+
+def _night_count(rec, run):
+    kind = run.get("kind") if run.get("kind") in RUN_DOT_WORDS else "ok"
+    n = rec["n"].get(kind) or [0, None]
+    rec["n"][kind] = [_int(n[0]) + 1, str(run["at"])]
+    if kind == "failed":
+        rec["failed"] = (rec["failed"] + [{"at": str(run["at"]), "rc": run.get("rc")}])[-NIGHT_FAILED_KEPT:]
+
+
+def night_ok(rec):
+    """rec is a night's record as night_add writes it (the state file may hold anything)"""
+    return isinstance(rec, dict) and isinstance(rec.get("n"), dict) and isinstance(rec.get("failed"), list) and all(
+        isinstance(v, list) and len(v) == 2 for v in rec["n"].values()) and all(
+        isinstance(r, dict) for r in rec["failed"])
+
+
+def night_add(nights, run, before=()):
+    """1.1.3 (STATUS-2): a job's nights with this run added. The dots keep JOB_RUNS_KEPT runs, which a job that runs every
+    15 minutes fills in under two hours, so Last night has its own small record: {night: {"n": {kind: [how many, the
+    last one's time]}, "failed": [{"at", "rc"}]}}, the last NIGHTS_KEPT nights, every failure by itself up to
+    NIGHT_FAILED_KEPT. before: the runs kept so far, counted in when the night has no record yet"""
+    out = {k: json.loads(json.dumps(v)) for k, v in nights.items() if night_ok(v)} if isinstance(nights, dict) else {}
+    key = night_of(run.get("at"))
+    if key:
+        if key not in out:
+            out[key] = {"n": {}, "failed": []}
+            for r in before or ():
+                if night_of(r.get("at")) == key:
+                    _night_count(out[key], r)
+        _night_count(out[key], run)
+    return {k: out[k] for k in sorted(out)[-NIGHTS_KEPT:]}
 
 
 def run_anchor(at):
@@ -1276,7 +1405,7 @@ def tasks_filter_ok(show, x, is_on, configured=None, now=None):
     if show == "rest":
         return is_on and not tasks_needs_look(x)
     if show == "findings":
-        return x[4] == "findings"
+        return is_on and x[4] == "findings"          # the tally's own count: an off job's old result is under Off
     if show == "failed":
         return x[4] in ("failed", "setup")
     if show == "ood":
@@ -1293,8 +1422,11 @@ TASKS_TALLY = (("failed", "failing", "failing", "failed", True), ("running", "ru
                ("queued", "queued", "queued", "", True), ("setup", "needs setup", "need setup", "failed", True),
                ("fixed", "probably fixed", "probably fixed", "", True),
                ("findings", "with findings", "with findings", "findings", True), ("ok", "OK", "OK", "", False),
+               ("counted", "done, its results counted on another page", "done, their results counted on another page",
+                "", True),
                ("unchecked", "with nothing compared", "with nothing compared", "", True),
                ("waiting", "waiting for an app", "waiting for an app", "", True), ("held", "held", "held", "", True),
+               ("presetup", "waits for setup", "wait for setup", "", False),
                ("never", "not run yet", "not run yet", "", False))
 
 
@@ -1413,7 +1545,7 @@ def report_todo_note(n, kind, j, counts=None):
     """1.1.2 (overnight review 14): the upgrade report counts every title it flagged ("163 titles looping or
     downgraded"); To fix lists only the ones still to do. When To fix holds fewer, one quiet line says which number is
     which, so Tasks and To fix don't seem to disagree. "" otherwise"""
-    if n != "upgrade-report" or kind != "findings" or counts is None:
+    if n != "upgrade-report" or kind not in ("findings", "counted") or counts is None:
         return ""
     m = REPORT_COUNT_RX[n][0].search(str((j or {}).get("summary") or ""))
     # its rows are To fix's Replaced with worse, or back and forth (FINDINGS_LINK: /fix?area=loops)
@@ -1435,7 +1567,8 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     for i, (n, j) in enumerate(jobs.items()):
         kind, pill = job_pill(n, j, fix_counts)
         miss = job_missing_app(n, configured)
-        if miss and kind in ("ok", "findings", "old", "setup", "fixed", "failed", "never", "waiting", "unchecked"):
+        if miss and kind in ("ok", "findings", "counted", "old", "setup", "fixed", "failed", "never", "waiting",
+                             "unchecked", "presetup"):
             kind, pill = "waiting", waiting_pill(waiting_app_words(n))
         elif kind == "ok" and verify_changed(n, j):
             pill = verify_changed_pill(j)
@@ -1473,8 +1606,10 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                    if j.get("log") else "")
         miss = job_missing_app(n, configured)
         # an off job's "off" opens its own row on Settings → Schedule
-        nxt = (next_due_cell(j.get("next"), now, kind) if is_on else
+        nxt = ("<span class=mut>once the setup wizard is saved</span>" if is_on and kind == "presetup" else
+               next_due_cell(j.get("next"), now, kind) if is_on else
                "<span class=mut>on, waiting for its app</span>" if miss and j.get("enabled") else
+               f"<span class=mut>{REPAIRS_BY_SWEEP[j['by_sweep']]}</span>" if j.get("by_sweep") in REPAIRS_BY_SWEEP else
                f"<span class=mut>off</span> <span class=nw>· <a href='{schedule_href(n)}' "
                f"aria-label='Turn {_e(job_label(n)[0])} on: Settings → Schedule'>turn on →</a></span>")
         act = needs_app_html(miss, JOB_NEEDS.get(n) if len(JOB_NEEDS.get(n) or ()) > 1 else False) if miss else (run_now_cell(n, j) if is_on else "")
@@ -1495,7 +1630,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
             nt = nt.replace("{raw}", "", 1)
         return (f"<tr id='job-{_e(n)}'{' class=failing' if kind == 'failed' else ''}><td>{task_name_html(n, tail, j) if view is not None else job_name_html(n, tail=tail, short=log_links)}{log}</td>"
                 f"<td>{pill}{result}{nt}"
-                f"{job_findings_link(n, kind, fix_counts, j.get('summary') or '')}{report_todo_note(n, kind, j, fix_counts)}"
+                f"{job_findings_link(n, kind, fix_counts, j.get('summary') or '', j.get('left_out'))}{report_todo_note(n, kind, j, fix_counts)}"
                 f"{old_result_html(n, j) if kind == 'old' else ood_row_html(n, j, kind)}"
                 + verify_changed_html(n, j)
                 + "</td>" + ("" if short else f"<td{sort_at(j.get('last'))}>{when_cell(j.get('last'), now)}</td>"
@@ -1510,7 +1645,10 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     ood_line = ""
     if n_old:
         names = [job_label(n)[0] for n, j in jobs.items() if j.get("ood")]
-        ood_line = (f"<p class=mut>{_e(n_old)} out of date" + (f": {_e(', '.join(names))}" if names else "") + ".</p>")
+        # 1.1.3 (STATUS-6): a long list is named once on the page, in Run checks now's fold: here a link to its rows
+        ood_line = (f"<p class=mut>{_e(n_old)} out of date" + (
+            f": <a href='{_e(page_url('/system/tasks', show='ood'))}#jobs'>show them</a>"
+            if len(names) > UPDATE_LINES_OPEN else f": {_e(', '.join(names))}" if names else "") + ".</p>")
     # the dots' legend only when a row has dots (log_links: the Tasks page; runs: a job that ran since they were kept)
     dots = log_links and any(x[3].get("runs") for x in on + off)
     # E34: what the counts are (jobs on, All, Writers, Off, the Run all button's number), one fact a line
@@ -1520,7 +1658,8 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
               "the writers.",
               "Writers: the jobs that can change something. Off: the jobs not turned on.",
               "Run all checks runs only the jobs that are on and only read, so its number is smaller.",
-              "Findings: the report found something to look at. The job itself worked."]
+              "Findings: the report found something to look at that no other number counts, or not all of it. The job itself worked.",
+              "Done: the report worked, and what it found is counted where you handle it (To fix, Apps or Indexers)."]
     if n_old:
         legend.append("Out of date: from before the update, the last Apply or a settings change. The Out of date "
                       "filter shows only those.")
@@ -1606,7 +1745,9 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
         html_, n = body(on, True, 6)
         needs_n = n
         if needs_view and not n:
-            out.append("<p class='ok tneeds'>Nothing needs a look: every job that is on worked.</p>")
+            out.append("<p class='mut tneeds'>Nothing to look at yet: the jobs start once the setup wizard is saved.</p>"
+                       if any(x[4] == "presetup" for x in on) else
+                       "<p class='ok tneeds'>Nothing needs a look: every job that is on worked.</p>")
         else:
             out.append("<table class=tasks>" + head + html_ + "</table>" if n else
                        "<p class=mut>No job here matches that filter. <a href='" + _e(page_url("/system/tasks",
@@ -1619,7 +1760,7 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
         html_, n = body(on, True, 6)
         if n:
             out.append(f"<details class=trest id=tasks-rest{'' if needs_n else ' open'}><summary>"
-                       f"{_e(plural(n, 'more job'))} on, nothing to look at</summary>"
+                       f"{_e(plural(n, 'more job'))} on, nothing to look at here</summary>"
                        f"<table class=tasks>{head}{html_}</table></details>")
         show = "off"
     if off:
@@ -1757,11 +1898,28 @@ def guard_gap_words(g):
     checks are named plainly (arrtool's detail names config keys; the Upgrade search's table keeps it)"""
     name = str(g.get("guard") or "")
     head = (f"The {GUARD_NAMES[name]} check can't be read" if name in GUARD_NAMES else
-            str(friendly_error(g.get("detail")) or name).rstrip("."))
+            str(friendly_error(guard_plain(g.get("detail"))) or name).rstrip("."))
+    head = head[:1].upper() + head[1:]
     return f"{head}. {GUARD_SETUP_WORDS.get(name, '')}".strip()
 
 
 GUARD_NAMES = {"cache": "cache pool", "mover": "mover", "parity": "parity"}
+
+
+# arrtool's cloudflare_check line when the cache's stats can't be read: its address, then the exact error
+_CF_UNREAD_RX = re.compile(r"cannot read the Cloudflare cache's stats at \S+ ?(.*)\Z", re.S)
+CF_DOWN = "the Cloudflare cache doesn't answer"
+CF_ODD = "the Cloudflare cache answers, but its numbers can't be read"
+
+
+def guard_plain(detail):
+    """a safety check's line in plain words (B10): a Cloudflare cache that is down is said so, never its address and a
+    urlopen error; every other line as it is"""
+    m = _CF_UNREAD_RX.match(str(detail or "").strip())
+    if not m:
+        return str(detail or "")
+    # it answered, but not with its stats: an HTTP error, or no JSON
+    return CF_ODD if re.search(r"HTTP Error|no counters|Expecting|decode", m.group(1)) else CF_DOWN
 
 
 def guard_not_set_up(g):
@@ -1994,6 +2152,8 @@ def status_lists(st):
                                                          ew.head.startswith("It ") else ew.head), strong=True) +
                           _also_failing(tied), recheck_form()))
     ap = st.get("apply_failed")
+    if not ap and st.get("apply_checked"):
+        used.add("apply from the page failed")      # an older version's row for a check that failed (H-03)
     if ap:
         used.add("apply from the page failed")
         # the plain words first ("radarr answered with an error of its own"), arrtool's line as the exact error
@@ -2073,8 +2233,11 @@ def status_lists(st):
             used.add(f"job:{PROBLEM_OF_JOB[k]}")
         body, btns = problem_html(k, p.get("msg") or "")
         # owner, 2026-12-19: queue cleaning's safety stop is amber, not red: the limit did its job and nothing was
-        # removed (a red row teaches raising the limit to clear it)
-        broken.append(row("warn" if k in AMBER_ALERTS else "bad", f"<b>{_e(alert_fix(k)[0])}</b> <span class=mut>"
+        # removed (a red row teaches raising the limit to clear it). 1.1.3 (H-03): amber too for a config check that
+        # couldn't reach a library right after an Apply that worked
+        title = applied_alert_title(k, p.get("msg"))
+        soft = k in AMBER_ALERTS or str(p.get("msg") or "").startswith(APPLIED_DOWN_LEAD)
+        broken.append(row("warn" if soft else "bad", f"<b>{_e(title or alert_fix(k)[0])}</b> <span class=mut>"
                           f"since {when_text(p.get('since'))}</span>{_lead_sep(body)}{body}", btns))
     # a job that failed once (an open problem only from its second failure) is broken now all the same
     for n in sorted(jobs):
@@ -2134,11 +2297,12 @@ def status_lists(st):
                     if a == "misscored" and _int(mc.get("files")) else ""))
              for a, n in shown]
     probs = todo_row_widths(probs)
-    olds = []
+    olds, soon = [], 0
     for a, n in sorted(((a, _int(n)) for a, n in tf.items() if (a in old or a in old_dec) and _int(n)),
                        key=lambda x: (x[0] in old_dec, problem_rank(x[0]))):
         job = fix_check_job(a, jobs.get)
         j = jobs.get(job) or {}
+        soon += bool(j.get("due_again") or j.get("queued") or j.get("running"))
         btn = run_now_cell(job, j, "/", "Check again", "small") or (
             f"<span class=mut>runs again {when_text(j.get('next'), future=True)}</span>" if j.get("next") else
             # its check is off: where it is turned on, never a row with no way to make it current (A7)
@@ -2146,7 +2310,7 @@ def status_lists(st):
             if j and j.get("enabled") is False else "")
         olds.append(row("old", f"<span class=dhd><a href='/fix?area={_e(a)}'>{_e(FIX_AREAS.get(a, a))}</a> "
                                f"<b class='tn mut'>{n}</b></span> <span class='mut dsub'>from before the update, made "
-                               "with the older version's rules: not counted until it runs again</span>", btn))
+                               "with that version's rules: not counted until it runs again</span>", btn))
     decide = []
     tc_dec = {t: tc[t] - sum(_int(tf.get(a)) for a in old_dec if FIX_TAB_OF.get(a, "suggestions") == t)
               for t in ("suggestions", "storage")}
@@ -2173,6 +2337,7 @@ def status_lists(st):
     counts = {"problems": tc["problems"] - sum(_int(tf.get(a)) for a in old), "decide": decide_count(tf, old_dec), "decide_items": tc_dec["suggestions"] + tc_dec["storage"],
               "decide_href": decide_href(tf, old_dec),
               "said_above": _int(tf.get("problem")) + _int(tf.get("health")), "old": olds,
+              "old_soon": soon,
               # one check that holds more than half of the problems is said in the heading (it can swamp the rest)
               "one_check": next(((a, n) for a, n in shown if len(shown) > 1 and n * 2 > sum(x for _, x in shown)
                                  and n >= PROBLEM_ONE_CHECK_MIN), None)}
@@ -2268,6 +2433,17 @@ def _nw_join_links(parts):
     return " ".join(f"<span class=nw><span class=vdot>· </span>{_vlink(h, _e(x))}</span>" for x, h in parts)
 
 
+def part2_words(st):
+    """1.1.3 (U3-02): between the first Apply's two parts, what to do now ("" when it isn't there)"""
+    pw = st.get("apply_waiting") if isinstance(st.get("apply_waiting"), dict) else None
+    if not pw:
+        return ""
+    return (f"{PART1_DONE}. {PART1_NEXT} " +
+            ("The plan for part 2 is running now (it only reads)." if pw.get("planning") else
+             "That plan is ready: read it on Changes, then press Apply." if pw.get("ready") else
+             "Run plan on Changes, read it, then press Apply."))
+
+
 def setup_next_line(st):
     """5.1: the hero's first line while setup has steps left: "Next step: <step> →", said as the way to turning the
     upgrade search on (HTML; '' when setup is done, was not built, or its steps are all not needed here)"""
@@ -2276,12 +2452,14 @@ def setup_next_line(st):
         return ""
     cl = setup_counted(st.get("checklist"), st.get("setup_na"))
     done = sum(1 for x in cl if x[1])
-    nxt = left[0]
+    # between the first Apply's two parts, finishing it comes first
+    nxt = "VERIFY PASSED" if st.get("apply_waiting") and "VERIFY PASSED" in left else left[0]
     stopped = sweep_stopped_word(st.get("sweep"))
     why = (f"the upgrade search is on but {'stopped on an error' if stopped == 'error' else stopped}: Upgrade search says why" if nxt == "sweep enabled" and stopped else
            # 1.1.1: never a push to turn it on right away; its preview and the held list come first
            "this one turns the upgrade search on, when you're ready: Upgrade search's preview lists what it would "
            "search first" if nxt == "sweep enabled" else
+           part2_words(st) if nxt == "VERIFY PASSED" and st.get("apply_waiting") else
            f"{plural(len(left), 'step')} left before the upgrade search turns on" if "sweep enabled" in left else
            f"{plural(len(left), 'step')} left")
     why = f"<span class=nw>{_e(why)}</span>" if len(why) < 16 else _e(why)    # "3 steps left" never splits (R7)
@@ -2356,6 +2534,34 @@ def problems_age_words(st):
     return (_e(f"{said} · {plural(len(late), 'check')} missed {'its' if len(late) == 1 else 'their'} runs: ")
             + f"<a href='{_e(page_url('/system/tasks', show='overdue'))}'>see {'it' if len(late) == 1 else 'them'} "
             "on Tasks</a>")
+
+
+def step_update_words(st):
+    """1.1.3 (B1): the Plan and apply step names an update's new formats too (one plan and one Apply cover both), so
+    the update note leaves its own plan line out (after_update_html planned=True)"""
+    au = st.get("after_update")
+    return f" and {_e(au.get('version'))}'s new formats" if isinstance(au, dict) and au.get("plan") else ""
+
+
+OLD_ROWS_SHOWN = 2
+
+
+def old_lists_html(rows, soon=None):
+    """Status' lists from before the update, as list items: their rows, or with more than OLD_ROWS_SHOWN one line that
+    opens to them (each keeps its Check again). soon: how many of their checks are running, queued or due by themselves"""
+    rows = list(rows or [])
+    if not rows:
+        return []
+    head = "<li class=th>From before the update <span class=mut>not counted above</span></li>"
+    if len(rows) <= OLD_ROWS_SHOWN:
+        return [head + "".join(rows)]
+    # 1.1.3 (STATUS-1): "by themselves" only while the service has them queued
+    how = ("checked again by themselves, then counted" if _int(soon) >= len(rows) else
+           f"{_int(soon)} checked again by themselves, the others when their check next runs" if _int(soon) else
+           "counted once their checks run again")
+    return [head + f"<li class='old oldfold'><details><summary>{plural(len(rows), 'list')} from the older version "
+            f"<span class=mut>{how}</span></summary>"
+            f"<ol class=todo>{''.join(rows)}</ol></details></li>"]
 
 
 def needs_you_html(st, hide=False):
@@ -2433,34 +2639,50 @@ def needs_you_html(st, hide=False):
     else:
         cls = "ok"
         day = st.get("sweep_day") or {}
-        ok = sum(1 for n, j in jobs.items() if j.get("enabled") and job_pill(n, j)[0] in ("ok", "findings"))
+        ok = sum(1 for n, j in jobs.items() if j.get("enabled") and job_pill(n, j)[0] in ("ok", "findings", "counted"))
         bits = ([f"{plural(ok, 'job')} OK"] if ok else []) + (
             [plural(_int(day.get("grabs")), "grab") + " in 24 h"] if _int(day.get("grabs")) else []) + (
             [f"{saved_words(strip['saved_gb_30d'])} saved in 30 days"] if strip.get("saved_gb_30d") else [])
         verdict = "<b>All good.</b> <span class=vsub>" + _e(" · ".join(bits) if bits else
                                                            "Nothing is waiting for you.") + "</span>"
+    # 5.1: while setup has steps left, its next one leads the hero (Hide on the banner hides it too)
+    lead = "" if cls == "ok" or st.get("setup_hidden") else setup_next_line(st)
+    # 1.1.3 (B1): Status has one green button, on its first next step: setup's (the line above, styled there), else
+    # the Plan and apply step here, else the update note's own (after_update_html, main=)
+    pri = "btn small" if lead else "btn pri"
     items = []
     if red:
         items.append(f"<li class='th bad'>Broken now <b>{len(red)}</b></li>" + "".join(red))
     if amber:
         # the amber rows (a stop that worked) keep their own buttons here; counted with the problems in the verdict
-        items.append(f"<li class='th prob'>{_e(FIX_STOPS_LABEL)} <b>{len(amber)}</b></li>" + "".join(amber))
-    if counts.get("old"):
-        items.append("<li class=th>From before the update <span class=mut>not counted above</span></li>"
-                     + "".join(counts["old"]))
+        items.append(f"<li class='th prob'>{_e(fix_stops_label(amber))} <b>{len(amber)}</b></li>" + "".join(amber))
+    if len(counts.get("old") or []) <= OLD_ROWS_SHOWN:
+        items += old_lists_html(counts.get("old"), counts.get("old_soon"))
     if waiting and not staged:
         # the wizard's first plan (or any plan made and not applied) is the step the About text names
-        items.append(f"<li class=th>{'After that' if items else 'Next step'}</li><li class=step><span class=tdw>"
+        items.append(f"<li class=th>{'After that' if items or lead else 'Next step'}</li><li class=step><span class=tdw>"
                      "<b>Plan and apply</b>: the plan "
                      f"({plural(waiting, 'change')}) is ready to read.<span class=ln>Nothing is changed until Apply is "
-                     "pressed and confirmed.</span></span><span class=tda><a class='btn small' href='/changes#plan'>Read the plan →</a>"
+                     f"pressed and confirmed.</span></span><span class=tda><a class='{pri}' href='/changes#plan'>Read the plan →</a>"
                      "</span></li>")
-    if staged:
-        items.append(f"<li class=th>{'After that' if items else 'Next step'}</li><li class=step><span class=tdw>"
+    ready = st.get("plan_ready") if isinstance(st.get("plan_ready"), dict) else {}
+    if staged and _int(ready.get("changes")):
+        # 1.1.3 (OPS-9): the plan holds them already: say how much Apply changes, not the staged count alone
+        items.append(f"<li class=th>{'After that' if items or lead else 'Next step'}</li><li class=step><span class=tdw>"
+                     f"<b>The plan is ready</b>: {plural(staged, 'staged change')}{step_update_words(st)}, "
+                     f"{plural(_int(ready['changes']), 'change')} in {plural(_int(ready.get('libraries')), 'library', 'libraries')}."
+                     "<span class=ln>Read it, then Apply. Nothing is changed until Apply is pressed and confirmed.</span>"
+                     f"</span><span class=tda><a class='{pri}' href='/changes#plan'>Read the plan →</a></span></li>")
+    elif staged:
+        items.append(f"<li class=th>{'After that' if items or lead else 'Next step'}</li><li class=step><span class=tdw>"
                      "<b>Plan and apply</b> the "
-                     f"{plural(staged, 'staged change')}.<span class=ln>The plan shows what each change would do in Radarr/Sonarr."
+                     f"{plural(staged, 'staged change')}{step_update_words(st)}.<span class=ln>The plan shows what each change would do in Radarr/Sonarr."
                      "</span><span class=ln>Nothing is changed until Apply is pressed and confirmed.</span></span><span class=tda><a "
-                     "class='btn small' href='/changes#plan'>Plan and apply →</a></span></li>")
+                     f"class='{pri}' href='/changes#plan'>Plan and apply →</a></span></li>")
+    if len(counts.get("old") or []) > OLD_ROWS_SHOWN:
+        # after the next step: right after an update nearly every list is one of these, and a wall of the same row
+        # hid the page's one green button
+        items += old_lists_html(counts["old"], counts.get("old_soon"))
     if broken and st.get("problems"):
         items.append("<li class='foot mut'>" + (
             "Each open problem was pushed once (reminders after 24 h and 72 h). A resolved message follows when its "
@@ -2472,8 +2694,6 @@ def needs_you_html(st, hide=False):
     late = [n for n, j in jobs.items() if job_overdue(n, j, st.get("now"))] if (n_more or n_dec) else []
     if late:
         more = f"<p class='mut vage'>{problems_age_words(st)}</p>" + more
-    # 5.1: while setup has steps left, its next one leads the hero (Hide on the banner hides it too)
-    lead = "" if cls == "ok" or st.get("setup_hidden") else setup_next_line(st)
     if lead and hide:
         lead = f"<div class=nsrow>{lead}{setup_hide_form(short=True)}</div>"
     if cls == "ok":            # S3: nothing needs you, said with the all-clear card
@@ -2500,10 +2720,12 @@ def summary_look(fl):
         probs.append(("prowlarr", "Prowlarr: " + plural(len(pe), "problem")))
     probs += [("clients", f"{c.get('client') or 'A download client'}: not read") for c in fl.get("clients_down") or []
               if isinstance(c, dict)]
+    probs += [("clients", f"{c}: {sev_count_words(b, w)}") for c, b, w in fl.get("clients_look") or []]
     if (fl.get("cloudflare") or {}).get("error"):
         probs.append(("other-apps", "Cloudflare cache: not read"))
     ix = _int((fl.get("prowlarr") or {}).get("indexers"))      # said apart, as Indexers' own badge (M28)
     bad = bool(fl.get("unreachable") or fl.get("clients_down") or (fl.get("prowlarr") or {}).get("health_errors")
+               or any(b for _c, b, _w in fl.get("clients_look") or [])
                or (fl.get("cloudflare") or {}).get("error")) or any(
         r["health_errors"] or r["danger"] for r in fl.get("rows") or [])
     return probs, bad, ix
@@ -2605,6 +2827,14 @@ def status_tiles(st):
         # 1.1.2 (R20-16): a pass from before an Apply that failed part way vouches for the settings as they were
         tile("/system/tasks#job-verify", "Config check", "check again", "passed before the failed Apply", "warn",
              "It passed before the last Apply, which failed part way: run it again to see where things stand.")
+    elif setup_waiting(vj.get("summary")):
+        part2 = setup_waiting(vj.get("summary")) == "part2"
+        tile("/changes", "Config check", "part 1 of 2 done" if part2 else "waits for Apply",
+             "one more plan and Apply" if part2 else "nothing is applied yet", "warn", setup_waiting_said(vj["summary"]))
+    elif vj.get("rc") not in (None, 0) and vj.get("down"):
+        # 1.1.3 (H-03): amber, as its row: the Apply worked, a library didn't answer the check after it
+        tile("/system/logs?job=verify&amp;level=error", "Config check", "not finished",
+             "couldn't reach " + ", ".join(str(x) for x in vj["down"]), "warn")
     elif vj.get("rc") not in (None, 0):
         # the reason in a few words (the row in Broken now says what to do)
         why = verify_reason([], plain_error(vj.get("summary") or ""))
@@ -2617,7 +2847,7 @@ def status_tiles(st):
         vw = verify_changed_words(verify_changed_now(st), st.get("verify_stale_at"))
         vparts = verify_changed_now(st)
         # R2 S05-05: a stamp from before 1.1.2 can't say what changed ("unknown"): never "settings changed"
-        vsub = (VERIFY_UNKNOWN_WORDS if not vparts or set(vparts) <= {"unknown"} else
+        vsub = ("something changed since it passed" if not vparts or set(vparts) <= {"unknown"} else
                 "Optimizearr updated since it passed" if "tool" in vparts
                 and set(vparts) <= {"tool", "data", "moves"} else
                 "rank data changed since it passed" if set(vparts) <= {"data", "moves"} else
@@ -2703,7 +2933,13 @@ def status_tiles(st):
             # 1.1.2 (R04-10, R19-16): the big number is Apps' own (its heading and the sidebar's Apps badge count
             # the same), the flagged indexers stay on the line under it
             n_look = look_count(probs, fl.get("unreachable"))
-            tile(_e(a0 if a0.startswith("/") else "/apps#" + urllib.parse.quote(a0, safe="-_.")), "Apps",
+            # 1.1.3 (STATUS-7): several things: Apps' list of them, where this number is (unless the one named isn't in
+            # it); one library: its row, opened
+            href_ = (a0 if a0.startswith("/") else
+                     "/apps#look" if n_look > 1 and any(str(a) == a0 for a, _ in probs) else
+                     fleet_lib_href(a0[2:]) if a0.startswith("i-") else
+                     "/apps#" + urllib.parse.quote(a0, safe="-_."))
+            tile(_e(href_), "Apps",
                  f"{n_look} to look at",
                  # review 8 (7): a comma between the phrases: " · " left its dot alone at a line's end (or start)
                  fit_names("", [apps_tile_words(worst, one, fl)] + ([ixs] if ixs else []), sep=", "),
@@ -2756,8 +2992,8 @@ def status_tiles(st):
         line = sched if not jobs else "all jobs off"
     whole = ("Failing: " if failing else "Need setup: " if setup else "With findings: ") + ", ".join(named)
     plain_ = line.replace("\u00a0", " ")        # the line as words, its no-break spaces (fit_names) as spaces
-    tile(f"/system/tasks#job-{_e(one_)}" if one_ else "/system/tasks?show=failed" if failing or setup
-         else "/system/tasks?show=findings" if found else "/system/tasks", "Tasks",
+    tile(f"/system/tasks#job-{_e(one_)}" if one_ else "/system/tasks?show=failed#jobs" if failing or setup
+         else "/system/tasks?show=findings#jobs" if found else "/system/tasks", "Tasks",
          f"{len(failing)} failing" if failing else
          f"{len(setup)} need{'s' if len(setup) == 1 else ''} setup" if setup else
          f"{len(found)} with findings" if found else "all OK" if ran else "not run yet",
@@ -2775,9 +3011,11 @@ def status_tiles(st):
     if isinstance(dl, dict):
         days = dl.get("days")
         tile("/trends", "Disk", f"{size_text(dl['free'])} free",
-             f"{weeks_text(days)} left at this rate" if days is not None else "not filling up",
+             f"{weeks_text(days)} left {pace_words(dl)}" if days is not None else
+             "no forecast yet" if dl.get("unknown") else "not filling up",
              "warn" if days is not None and days < DISK_SOON_DAYS else "",
-             f"{dl.get('lib')}: the library whose disk fills first, at the last 30 days' rate" if days is not None
+             (f"{dl.get('lib')}: the library whose disk fills first. {pace_long(dl)}" if dl.get("jump") else
+              f"{dl.get('lib')}: the library whose disk fills first, at the last 30 days' rate") if days is not None
              else "")
     if s.get("saved_gb_30d"):
         tile("/upgrades", "Space saved", saved_words(s["saved_gb_30d"]), "in the last 30 days")
@@ -2818,9 +3056,10 @@ def recent_searches(state_dir, n=RECENT_SEARCHES_MAX, tail=65536):
 
 
 def sweep_day_counts(state_dir, now):
-    """searches and grabs in the 24 h before now, from the tail of sweep-history.jsonl (bounded read)"""
+    """searches and grabs in the 24 h before now, from the tail of sweep-history.jsonl (bounded read). 1.1.3 (C-03): the
+    one place a page takes that count from; "grabs": None when a grab can't be known (known_grabs); "hour": those of the last hour, "lanes": {kind: searches}"""
     t = now if isinstance(now, datetime.datetime) else local_dt(now)
-    out = {"searches": 0, "grabs": 0}
+    out, results = {"searches": 0, "grabs": 0, "hour": 0, "lanes": {}}, []
     if not t:
         return out
     cut = t - datetime.timedelta(days=1)
@@ -2829,7 +3068,10 @@ def sweep_day_counts(state_dir, now):
         if not at or at < cut:
             break                                     # newest first: the rest are older
         out["searches"] += 1
-        out["grabs"] += r["result"] == "grabbed"
+        results.append(r["result"])
+        out["hour"] += at >= t - datetime.timedelta(hours=1)
+        out["lanes"][r["lane"]] = out["lanes"].get(r["lane"], 0) + 1
+    out["grabs"] = known_grabs(results)
     return out
 
 
@@ -2884,24 +3126,29 @@ def render_sweep_task(st):
     word, plain = sn["word"], " ".join(sn["reasons"])
     ro = sweep_report_only_now(sw)
     nxt = sweep_next_words(st, sn, "/system/tasks#job-sweep")
+    # A11: no grabs column when the log can't know of one
+    known = day.get("grabs") is not None
     said_ = (sw.get("reason") or sw.get("blocked") or ro or sn["wait_list"]) and not sn["stalled"]
     return ("<section id=job-sweep><h2>Upgrade search</h2>"
             + (f"<p class='warn swstall'>{sweep_lead_html(sn)}</p>" if sn["stalled"] else "") +
             "<table><tr><th>state</th><th>last search</th>"
-            "<th class=num>searches <span class=nw>(24 h)</span></th><th class=num>grabs <span class=nw>(24 h)</span></th><th>next</th><th><span class=sr>Actions</span></th></tr>"
+            "<th class=num>searches <span class=nw>(24 h)</span></th>"
+            + ("<th class=num>grabs <span class=nw>(24 h)</span></th>" if known else "")
+            + "<th>next</th><th><span class=sr>Actions</span></th></tr>"
             f"<tr><td><b class='{sweep_cls(state, sn['shown'])}'>{_e(sn['shown'])}</b></td>"
             f"<td>{when_cell(rs[0]['at'], now) if rs else '<span class=mut>none yet</span>'}</td>"
-            f"<td class=num>{_int(day.get('searches'))}</td><td class=num>{_int(day.get('grabs'))}</td>"
+            f"<td class=num>{_int(day.get('searches'))}</td>"
+            + (f"<td class=num>{_int(day['grabs'])}</td>" if known else "") +
             f"<td>{nxt}</td><td class=nw><a href='/search#sweep'>Upgrade search</a> · <a href='/system/logs?job=sweep'>log</a></td></tr>"
             # live review 2026-12-21 (system-9): why, on its own line across the table (in the state cell it wrapped
             # into a tall narrow column), from its cause: never the state's own words again. The stall line above
             # the table says the reasons when it shows; the row doesn't say them twice (1.1.2 layout check)
             + sweep_why_row(sn, plain if said_ else '',
-                            word == "held" or sn["check_config"])
+                            word == "held" or sn["check_config"], 6 if known else 5)
             + "</table></section>")
 
 
-def sweep_why_row(sn, plain, config_link=False):
+def sweep_why_row(sn, plain, config_link=False, cols=6):
     """Tasks' upgrade search: the reason it waits as one full-width row under its row, starting with the cause (the
     state's own words, "Waiting on a safety check:", taken off the front); "" when there is nothing to say"""
     why = str(plain or "").strip()
@@ -2912,7 +3159,7 @@ def sweep_why_row(sn, plain, config_link=False):
     link = " <a class=nw href='#job-verify'>See Config check ↓</a>" if config_link else ""
     if not why and not link:
         return ""
-    return f"<tr class=swwhy><td colspan=6 class=mut>{_e(why)}{link}</td></tr>"
+    return f"<tr class=swwhy><td colspan={cols} class=mut>{_e(why)}{link}</td></tr>"
 
 
 SEARCH_RESULT_WORDS = {"searched": "asked Radarr/Sonarr to search", "grabbed": "grabbed a better copy",
@@ -2975,6 +3222,7 @@ def sweep_reason_words(state, reason):
         return "off", "Off: it doesn't search until you turn it on.", ""
     if st == "stopping":
         return ("stopping", "Finishing its batch before the nightly config check." if "verify" in raw
+                else "Pausing for an Apply: it starts again by itself afterward." if raw == SWEEP_STOPS_FOR_APPLY
                 else "Finishing its current batch, then stopping.", "")
     if st == "error":
         if SWEEP_CONFIG_CHANGED_RX.match(raw):
@@ -2982,6 +3230,9 @@ def sweep_reason_words(state, reason):
             return "held", SWEEP_CONFIG_CHANGED_WORDS, raw
         mw = re.match(r"(?i:verify failed)(?: after Apply)?\s*\((.*)\)\s*\Z", raw, re.S)
         inner = mw.group(1).strip() if mw else raw
+        if setup_waiting(inner):
+            return ("held", "Held until setup is applied and the config check passes. " + setup_waiting_said(inner),
+                    inner)
         if inner.startswith("VERIFY FAILED"):
             why = verify_reason([], inner)
             return ("held", "Held: the config check failed, so the upgrade search waits until it passes."
@@ -3001,6 +3252,8 @@ def sweep_reason_words(state, reason):
             return "paused", _SWEEP_PAUSE_REASONS[raw], ""
         return ("paused", "Paused: the settings file has an error, so the upgrade search waits until it reads "
                 "again." if raw else "Paused.", raw)
+    if st == "waiting" and guard_plain(raw) != raw:
+        return sweep_reason_words(st, guard_plain(raw))[:2] + (raw,)       # the exact line is the detail (B10)
     if st == "waiting":
         m = re.fullmatch(r"restarts at (\d{1,2}:\d{2})", raw)
         if m:
@@ -3099,7 +3352,8 @@ def sweep_guard_waits(st):
 
 
 # the "waits when" words of a check the search waits on that has no row of its own in the Safety checks table
-SWEEP_WAITS_WHEN = {"indexers": "most of a library's indexers are failing"}
+SWEEP_WAITS_WHEN = {"indexers": "most of a library's indexers are failing",
+                    "cloudflare": "the cache is down, or a site is backing off"}
 # "binhex-radarr-disney: 3 of 5 indexers unavailable after failures (…)": arrtool's indexer guard, for its short name
 _INDEXER_WAIT_RX = re.compile(r"(\S+): \d+ of \d+ indexers (?:unavailable|backing off)")
 
@@ -3125,7 +3379,7 @@ def sweep_wait_list(st):
     raw = str(sw.get("reason") or "").strip()
     if str(sw.get("state") or "") == "waiting" and raw and not sweep_wait_unset(raw) \
             and sweep_reason_words("waiting", raw)[0] == "waiting on a safety check":
-        raw_ = _GUARD_LEAD_RX.sub("", raw)
+        raw_ = guard_plain(_GUARD_LEAD_RX.sub("", raw))
         out.append((guard_of(raw), _source_case(summary_text(raw_), raw_).rstrip("."), ""))
     elif str(sw.get("state") or "") == "waiting" and not raw and sw.get("waiting_on") in GUARD_WAIT_NAMES:
         # a wait known only by its check (no line kept): the check's name
@@ -3135,7 +3389,7 @@ def sweep_wait_list(st):
                 or str(g.get("guard") or "").startswith(("cache", "disk")):
             continue
         key = (str(g.get("guard") or "").split() or [""])[0].lower()
-        text = str(g.get("detail") or g.get("guard")).rstrip(".")
+        text = guard_plain(g.get("detail") or g.get("guard")).rstrip(".")
         if any(k == key or t == text for k, t, _ in out):
             continue
         out.append((key, text, ""))
@@ -3150,7 +3404,7 @@ def setup_wait_words(st, guards):
     said = [t for _k, t, _s in wl]
     for g in guards or []:
         k = (str(g.get("guard") or "").split() or [""])[0].lower() if isinstance(g, dict) else ""
-        t = str(g.get("detail") or g.get("guard")).rstrip(".") if isinstance(g, dict) else ""
+        t = guard_plain(g.get("detail") or g.get("guard")).rstrip(".") if isinstance(g, dict) else ""
         if k and k not in keys and g.get("state") not in ("ok", "n/a") and t not in said:
             said.append(t)                  # one reason once, whichever check's list it came from
             keys.add(k)
@@ -3333,9 +3587,10 @@ def sweep_pill(state, word=None):
 def sweep_progress_html(sw, day=None, eta=True):
     """N of M titles searched as a bar (the disk bars' look, not the browser's own meter), and at today's pace about
     how long the rest takes (eta False: the page's lead says it already, in days: one place, one unit)"""
-    total, done = _int(sw.get("targets")), _int(sw.get("done"))
+    # 1.1.3 (OPS-7): the bar is what this round searches; the titles it skips for now are a line of their own
+    done, left = _int(sw.get("done")), _int(sw.get("remaining"))
+    total = done + left
     pct = max(0, min(100, round(100 * done / total))) if total else 0
-    left = _int(sw.get("remaining"))
     per_h = _int((day or {}).get("searches")) / 24
     want_eta, eta = eta, ""
     if want_eta and left and per_h >= 0.5:
@@ -3343,7 +3598,22 @@ def sweep_progress_html(sw, day=None, eta=True):
         eta = f" · about {'%d h' % round(h) if h >= 1.5 else '%d min' % max(1, round(h * 60))} left at this pace"
     return (f"<span class=dbar role=img aria-label='{pct}% searched'><span class=d-ok style='--w:{pct}'></span>"
             # live review mobile-11: titles in this round through the library, not the searches the lead counts
-            f"</span>{_int(done):,} of {_int(total):,} titles searched this round · {left:,} remaining{eta}")
+            f"</span>{_int(done):,} of {_int(total):,} titles searched this round · {left:,} remaining{eta}"
+            + "".join(f"<br><span class=ln>{x}.</span>" for x in sweep_skipped_words(sw)))
+
+
+def sweep_skipped_words(sw):
+    """1.1.3 (OPS-7): the titles the upgrade search found but doesn't search now, a sentence per reason, HTML"""
+    met, held, rest = _int(sw.get("met")), _int(sw.get("held")), _int(sw.get("resting"))
+    n, again = met + held + rest, _int(sw.get("held_done"))
+    if not n:
+        return []
+    why = ([f"{met:,} already score what their profile asks for"] if met else []) + (
+        [f"{held:,} held by its guards (<a href='/fix?tab=suggestions#held'>see why</a>"
+         # PAGE-5: that list is longer than this number: it has the held titles searched before too
+         + (f"; that list also has {again:,} it searched before" if again else "") + ")"] if held else []) + (
+        [f"{rest:,} skipped for now"] if rest else [])
+    return [f"Not searched now: {n:,} more. " + ", ".join(why)]
 
 
 def stopped_now(word):
@@ -3369,6 +3639,8 @@ def held_cause(reason):
         return "down"
     if re.fullmatch(r"exit -?\d+", inner):
         return "crash"
+    if setup_waiting(inner):
+        return "setup"
     if SWEEP_CONFIG_CHANGED_RX.match(inner):
         return "changed"
     if (inner.startswith("VERIFY FAILED") or re.search(r"didn't score|test release|not applied|wasn't applied", inner)
@@ -3385,6 +3657,10 @@ def held_todo(reason):
         return (("/system/tasks#job-verify", "Check config again"),
                 "<p><b>What to do:</b> press Check config again. It only reads, and it also runs on its own tonight. "
                 f"If it finds a format or score that differs, {_HELD_CHANGES} shows it.</p>")
+    if cause == "setup":
+        return (("/changes", "Open Changes"),
+                "<p><b>What to do:</b> finish the first Apply: read the plan on Changes, then press Apply. The config "
+                "check runs right after it.</p>")
     if cause == "scores":
         return (("/changes#plan", "Open Changes"),
                 # live review: two short sentences, not a wall (layout check)
@@ -3463,7 +3739,8 @@ def render_sweep_block(st, libs=None, lead_said=False, cap=None, anchor=True):
     if sw.get("targets") is not None and not stopped_now(word) and not held_by_unset:
         out.append(f"<p class=swprog>{sweep_progress_html(sw, st.get('sweep_day'), eta=not lead_said)}</p>")
     elif sw.get("targets") is not None:
-        out.append(f"<p class=mut>{_int(sw.get('done')):,} of {_int(sw.get('targets')):,} titles searched so far.</p>")
+        out.append(f"<p class=mut>{_int(sw.get('done')):,} of {_int(sw.get('done')) + _int(sw.get('remaining')):,} titles searched so far."
+                   + "".join(f" <span class=ln>{x}.</span>" for x in sweep_skipped_words(sw)) + "</p>")
     if st.get("recent_searches"):
         out.append(render_recent_searches(st["recent_searches"], st.get("now"), libs))
     elif sw.get("searches"):
@@ -3505,6 +3782,22 @@ def upgrade_search_imports(up):
     return out
 
 
+def held_check_words(texts):
+    """one check's stored lines, alike but for their numbers, as one: "25–31 downloads queued (limit 20)" """
+    nums = [re.findall(r"\d[\d.,]*", t) for t in texts]
+
+    def span(vals):
+        if len(set(vals)) == 1:
+            return vals[0]
+        try:
+            ns = sorted(set(vals), key=lambda v: float(v.rstrip(".,").replace(",", "")))
+        except ValueError:
+            return "…"
+        return f"{ns[0].rstrip('.,')}–{ns[-1]}"
+    spans = iter([span([n[i] for n in nums]) for i in range(len(nums[0]))])
+    return re.sub(r"\d[\d.,]*", lambda m: next(spans), texts[0])
+
+
 def render_sweep_activity(sw):
     """Upgrade search: each library's searches and grabs over the last days (sweep_activity), and the days a safety
     check paused it"""
@@ -3512,21 +3805,25 @@ def render_sweep_activity(sw):
     if not (sw.get("libraries") or sw.get("held")):
         return ""
     imp = sw.get("imported") if isinstance(sw.get("imported"), dict) else {}
+    # A11: the grabs columns only when some library's log can know of a grab
+    known = any(v.get("grabbed") is not None and _int(v.get("searches")) for v in (sw.get("libraries") or {}).values())
     out = [f"<section id=searches-30d><h2>Last {_e(sw.get('days'))} days</h2><table><tr>"
-           "<th>library</th><th class=num>searches</th><th class=num>better copies grabbed (search log)</th>"
-           "<th class=num>grabbed per search</th>"
+           "<th>library</th><th class=num>searches</th>"
+           + ("<th class=num>better copies grabbed (search log)</th><th class=num>grabbed per search</th>"
+              if known else "")
            + ("<th class=num>upgrades imported after a search (Upgrades)</th>" if imp else "")
            + "<th class=num>titles left</th></tr>"]
     for n, v in sorted((sw.get("libraries") or {}).items()):
         s_, g_ = _int(v.get("searches")), _int(v.get("grabbed"))
-        rate = f"{g_ * 100 / s_:.0f}%" if s_ else "-"
+        seen = v.get("grabbed") is not None
+        rate = f"{g_ * 100 / s_:.0f}%" if s_ and seen else "-"
         ul_ = sw.get("upgrade_libs")
         # a library's fold on Upgrades exists only when the upgrade report lists it: no link to a missing place
         name_ = (f"<a href='{_e(upgrade_lib_href(n))}'>{_e(n)}</a>" if not isinstance(ul_, (list, set, tuple))
                  or n in ul_ else _e(n))
         out.append(f"<tr><td>{name_}</td>"
-                   f"<td class=num>{_e(v.get('searches'))}</td><td class=num>{_e(v.get('grabbed'))}</td>"
-                   f"<td class=num>{rate}</td>"
+                   f"<td class=num>{_e(v.get('searches'))}</td>"
+                   + (f"<td class=num>{g_ if seen else '-'}</td><td class=num>{rate}</td>" if known else "")
                    + (f"<td class=num>{_int((imp.get(n) or {}).get('upgrades')):,}</td>" if imp and n in imp else
                       "<td class=num>-</td>" if imp else "")
                    + f"<td class=num>{_e(v['remaining'] if v.get('remaining') is not None else '-')}</td></tr>")
@@ -3536,14 +3833,20 @@ def render_sweep_activity(sw):
         by = collections.OrderedDict()
         for d, g in sw["held"].items():
             for x in (g if isinstance(g, (list, tuple)) else [g]):
-                by.setdefault(str(x), []).append(day_label(d))
-        for guard, days in by.items():
-            head = f"Paused by the {_e(guard)} check on {_e(plural(len(days), 'day'))}"
+                # 1.1.3 (LIB-9): the same check with another count ("25 downloads queued", "31 …") is one line
+                by.setdefault(re.sub(r"\d[\d.,]*", "#", str(x)), []).append((str(x), day_label(d)))
+        for got in by.values():
+            guard, days = held_check_words([x for x, _d in got]), list(dict.fromkeys(d for _x, d in got))
+            head = (f"Paused: {_e(guard)}, on" if ": " in guard or guard.startswith("a check on ") else
+                    f"Paused by the {_e(guard)} check on") + f" {_e(plural(len(days), 'day'))}"
             out.append(f"<p>{head} ({_e(', '.join(days))})</p>" if len(days) <= 5 else
                        f"<details class=hfold><summary>{head}</summary><p class=mut>{_e(', '.join(days))}</p></details>")
-    out.append("<p class=mut>The search log sees only grabs made at once (a minimum-rank search). Radarr/Sonarr "
-               "grabs the rest later. <a href='/upgrades#per-library'>Upgrades</a> counts the imports within a few "
-               "days of a search, so its number differs.</p></section>")
+    out.append(("<p class=mut>The search log sees only grabs made at once (a minimum-rank search). Radarr/Sonarr "
+                "grabs the rest later. <a href='/upgrades#per-library'>Upgrades</a> counts the imports within a few "
+                "days of a search, so its number differs.</p>" if known else
+                "<p class=mut>Each search asks Radarr/Sonarr to look, and it grabs later on its own, so the search log "
+                "can't count grabs. <a href='/upgrades#per-library'>Upgrades</a> counts the imports within a few days "
+                "of a search.</p>") + "</section>")
     return "".join(out)
 
 
@@ -3561,6 +3864,29 @@ def give_up_skip(t, back, until=""):
                          aria=f"Skip in upgrade search for 90 days: {str(t.get('title') or '')[:200]}"), back, "small")
 
 
+def search_totals(activity):
+    """(searches, grabs, upgrades) over the libraries of the upgrade search's last days: grabs None when no library's
+    log can know of one, upgrades (imported after a search) None with no upgrade report to count them (A11)"""
+    act = activity if isinstance(activity, dict) else {}
+    libs = [v for v in (act.get("libraries") or {}).values() if isinstance(v, dict) and _int(v.get("searches"))]
+    grabs = [_int(v.get("grabbed")) for v in libs if v.get("grabbed") is not None]
+    if not sum(grabs) and len(grabs) < len(libs):
+        grabs = []                        # some library's grabs can't be known: no "0"
+    imp = act.get("imported") if isinstance(act.get("imported"), dict) else {}
+    ups = [_int(v.get("upgrades")) for v in imp.values() if isinstance(v, dict)]
+    return sum(_int(v.get("searches")) for v in libs), sum(grabs) if grabs else None, sum(ups) if ups else None
+
+
+def search_totals_words(activity):
+    """the Last days fold's own summary: "467 searches, 152 upgrades imported after them" (A11)"""
+    s_, g_, u_ = search_totals(activity)
+    out = plural(s_, "search", "searches")
+    if s_ and u_ is not None:
+        out += (f", {plural(u_, 'upgrade')} imported after {'it' if s_ == 1 else 'them'}" if u_ else
+                ", no upgrade imported after them yet")
+    return out + (f", {g_:,} grabbed" if s_ and g_ is not None else "")
+
+
 def search_summary_html(st, activity):
     """Upgrade search's plain answer: the state's own sentence (sweep_reason_words: the pill's word, said once), then,
     only while it goes on by itself, how often a search finds a better copy (with "that's normal"), titles left and
@@ -3574,12 +3900,7 @@ def search_summary_html(st, activity):
     head = plain.rstrip(".")
     if word == "searching":
         head = "Searching now"
-    libs_ = ((activity or {}).get("libraries") or {}) if isinstance(activity, dict) else {}
-    s_ = sum(_int(v.get("searches")) for v in libs_.values() if isinstance(v, dict))
-    g_ = sum(_int(v.get("grabbed")) for v in libs_.values() if isinstance(v, dict))
-    imp = (activity or {}).get("imported") if isinstance(activity, dict) else None
-    imp = imp if isinstance(imp, dict) else {}
-    u_ = sum(_int(v.get("upgrades")) for v in imp.values() if isinstance(v, dict))
+    s_, g_, u_ = search_totals(activity)
     bits = []
     # a check that isn't set up holds it until the owner acts: no pace or estimate either
     if not stopped_now(word) and not sweep_wait_unset(sw.get("reason") if state == "waiting" else ""):
@@ -3593,7 +3914,9 @@ def search_summary_html(st, activity):
             bits.append(f"{u_:,} upgrade{'' if u_ == 1 else 's'} imported within a few days of its searches "
                         "(Upgrades' count)")
         elif s_:
-            bits.append(f"{s_:,} searches in {_int((activity or {}).get('days')) or 30} days, no better copy found yet")
+            bits.append(f"{s_:,} searches in {_int((activity or {}).get('days')) or 30} days"
+                        + (", no better copy found yet" if g_ is not None else
+                           ", no upgrade imported after them yet" if u_ is not None else ""))
         left = _int(sw.get("remaining"))
         if sw.get("targets") is not None:
             per_h = _int(((st or {}).get("sweep_day") or {}).get("searches")) / 24
@@ -3644,7 +3967,8 @@ def render_safety(guards, sw):
     guards = guards or []
     static = any(str(g.get("detail") or "").startswith("static connection") for g in guards)
     waits = {"cache": "the cache is filling up", "mover": "the mover is running", "parity": "a parity check, sync or disk clear runs",
-             "queue": "the download queue is busy", "disk": "a watched disk is too full"}
+             "queue": "the download queue is busy", "disk": "a watched disk is too full",
+             "cloudflare": SWEEP_WAITS_WHEN["cloudflare"]}
 
     def detail(g):
         # a static connection's "can't run here" is said once, under the table, not on every row; a check with no
@@ -3658,7 +3982,7 @@ def render_safety(guards, sw):
             return GUARD_UNSET_WORDS
         if guard_unreadable(g):
             return GUARD_UNREAD_WORDS
-        return re.sub(r" \(None\)", "", str(friendly_error(d) or ""))
+        return re.sub(r" \(None\)", "", str(friendly_error(guard_plain(d)) or ""))
 
     def fix(g):
         # a check it can't read (no path set, or unreadable): straight to that check's choices
@@ -3698,7 +4022,8 @@ def render_safety(guards, sw):
                 rows += (f"<tr><td>{_e(k if k == 'indexers' else short)}</td><td>{guard_pill('wait')}</td>"
                          f"<td class=mut>{_e(SWEEP_WAITS_WHEN.get(k, 'it says no'))}</td>"
                          f"<td>{_e(text)}</td><td></td></tr>")
-        on_ = own[0][2] if own else sweep_reason_words("waiting", sw.get("reason"))[0]
+        unset = sweep_wait_unset(sw.get("reason"))      # not set up or not readable: its row above says so
+        on_ = own[0][2] if own else f"the {GUARD_WAIT_NAMES[unset]} check" if unset else "a safety check"
         rows += (f"<tr><td colspan=5 class=warn>upgrade search waiting on {_e(on_)} since "
                  f"{when_text(sw['waiting_since'])}</td></tr>")
     at = next((str(g.get("checked")) for g in guards if isinstance(g, dict) and g.get("checked")), "")
@@ -3846,12 +4171,17 @@ def guard_gaps_card(gaps, report_only=False, first=""):
     its own (R2 S10-14): every reason it is held, then the steps"""
     named = [GUARD_NAMES[str(g.get("guard"))] for g in gaps if str(g.get("guard")) in GUARD_NAMES]
     title = ("The upgrade search is waiting for the " + " and ".join(named)
-             + (" checks" if len(named) > 1 else " check") if named else
-             "The upgrade search waits on a check that isn't set up")
+             + (" checks" if len(named) > 1 else " check") if named else "The upgrade search is waiting")
+    # B10: a check with no setting to make (the Cloudflare cache is down, a queue can't be read) says what is wrong
+    others = [g for g in gaps if str(g.get("guard")) not in GUARD_NAMES]
+    cf = next((guard_plain(g.get("detail")) for g in others if guard_plain(g.get("detail")) in (CF_DOWN, CF_ODD)), "")
+    if others:
+        what = cf or "a safety check can't be read"
+        title += f", and {what}" if named else f": {what}"
     body = []
     if report_only:
         title = ("Not set up: the " + " and ".join(named) + (" checks" if len(named) > 1 else " check") if named
-                 else "A safety check isn't set up")
+                 else (cf[:1].upper() + cf[1:]) if cf else "A safety check can't be read")
         body.append("<p>The upgrade search is paused first by Report only (Settings → General). Once writers are "
                     "back on, it waits for this too:</p>")
     for g in gaps:
@@ -3859,10 +4189,20 @@ def guard_gaps_card(gaps, report_only=False, first=""):
         lead = f"<p><b>{_e(GUARD_NAMES[name].capitalize())} check</b></p>" if len(gaps) > 1 and name in GUARD_NAMES \
             else ""
         steps = GUARD_CARD_STEPS.get(name)
+        if steps is None and guard_plain(g.get("detail")) in (CF_DOWN, CF_ODD):
+            down = guard_plain(g["detail"]) == CF_DOWN
+            body.append(("<p>Is it running? " if down else "<p>Is its address right? ")
+                        + ("" if first else "The upgrade search goes on by itself once it can read the cache. ")
+                        + "<a class=nw href='/apps#other-apps'>Apps → Other apps</a></p><details class=hfold><summary>"
+                        f"The exact error</summary><p class=mut>{_e(arrtool.redact(str(g['detail'])))}</p></details>")
+            continue
         body.append(lead + ("<ol class=gsteps>" + "".join(f"<li>{x}</li>" for x in steps) + "</ol>" if steps else
                             f"<p>{_e(guard_gap_words(g))}</p>"))
     if first:
         body.insert(0, first)
+    if not named:                    # nothing to set there: the checks' own table
+        return (f"<section class='warn gaps'{' id=swnow' if first else ''}><h2>{_e(title)}</h2>{''.join(body)}"
+                "<p><a class='btn small' href='/search#safety'>Open Safety checks →</a></p></section>")
     return (f"<section class='warn gaps'{' id=swnow' if first else ''}><h2>{_e(title)}</h2>{''.join(body)}"
             "<p><a class='btn small' "
             f"href='{GUARD_SETUP_HREF}' title='Settings → General → Safety checks'>Open Safety checks →</a></p></section>")
@@ -3907,7 +4247,11 @@ def render(st, libs=None):
     hero = needs_you_html(st, hide=bool(open_))
     hero_next = "class=nextstep" in hero
     # after an update: plan and Apply, and the reports from before it (Run all out of date), until an Apply passes
-    out = [hero, after_update_html(st.get("after_update")), status_tiles(st)]
+    # 1.1.3 (B1): with a change staged the hero's step says the update's plan too, and holds the page's green button
+    in_step = "<li class=step>" in hero
+    out = [hero, after_update_html(st.get("after_update"), planned=in_step, main=not (hero_next or in_step),
+                                   jobs=st.get("jobs") or {}, now=st.get("now")),
+           status_tiles(st)]
     # the safety-check card below names the next step itself: the Setup banner (with no warning of its own) would
     # only say it a third time
     if banner and not (gaps and not setup_sweep_warning(cl, na=na)):
@@ -4048,8 +4392,9 @@ def sweep_status_line(st, back="/"):
     named = (f": {_e(said[0])}." if len(said) == 1 else ":</p><ul class=alist>" + "".join(
         f"<li>{_e(x)}</li>" for x in said) + "</ul><p>")
     lead = f"{_e(sn['lead'].split('. ')[0])}. " if sn["stalled"] else ""
+    done = "once it can read the cache" if said[0] in (CF_DOWN, CF_ODD) and len(said) == 1 else "when that is done"
     return (f"<section class='warn swnow' id=swnow><p>{lead}The upgrade search is waiting{since}{named} It goes on "
-            "by itself when that is done. <a class=nw href='/search#safety'>Safety checks →</a></p></section>")
+            f"by itself {done}. <a class=nw href='/search#safety'>Safety checks →</a></p></section>")
 
 
 # the first-run steps (Service.checklist keys) as a person reads them, why each matters, and what does it
@@ -4197,6 +4542,8 @@ def setup_action(key, st):
             return (f"<span class=stacts><a class=btn href='{guard_fix_href(gaps[0])}'>Fix the "
                     f"{_e(GUARD_NAMES[gaps[0]])} check →</a> <a href='/search#safety'>See them on Upgrade search</a>"
                     "</span>")
+        if not gaps:                 # nothing to set: the Cloudflare cache is down, a queue can't be read (B10)
+            return "<a class=btn href='/search#safety'>See the safety checks →</a>"
         return (f"<span class=stacts><a class=btn href='{GUARD_SETUP_HREF}'>Set them up →</a> "
                 "<a href='/search#safety'>See them on Upgrade search</a></span>")
     if key == "private trackers":

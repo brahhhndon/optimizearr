@@ -39,7 +39,7 @@ class Mislabeled(unittest.TestCase):
     def test_a_real_sdr_4k_file_still_is(self):
         it = {"id": 8, "title": "Real", "year": 2010}
         rows, _ = T.hdr_rows(Model(), [it], [(it, f(3840, 1600))])
-        self.assertEqual(rows[0]["problems"], ["SDR at 2160p: an HDR release likely exists"])
+        self.assertEqual(rows[0]["problems"], ["SDR at 2160p: the file has no HDR"])
 
 
 class FourKBySize(unittest.TestCase):

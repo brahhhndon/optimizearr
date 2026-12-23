@@ -27,7 +27,7 @@ class TasksTile(unittest.TestCase):
         t = tasks_tile(S.status_tiles({"jobs": jobs, "strip": {}}))
         self.assertIn("<b>1 with findings</b>", t)
         self.assertNotIn("all OK", t)
-        self.assertIn("href='/system/tasks?show=findings'", t)
+        self.assertIn("href='/system/tasks?show=findings#jobs'", t)
         self.assertIn("<a class='tile warn' ", t)          # review 2 (5): amber like Apps' "to look at", not red
         self.assertIn(S.job_label("drift")[0], t)
 

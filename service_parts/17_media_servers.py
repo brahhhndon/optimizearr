@@ -70,15 +70,16 @@ def ms_lib_label(lib, ls_for):
     return " · ".join(bits)
 
 
-def ms_ls_used(cfg, name, spelled=False):
+def ms_ls_used(cfg, name, spelled=False, leave_out=()):
     """{library ref, lower case: [Radarr/Sonarr libraries]} that Leaving Soon puts in its collection on this server
-    (spelled: the ref as the config spells it)"""
+    (spelled: the ref as the config spells it; leave_out: names that are no library here, which the card doesn't list:
+    APPS-6. A save's own check counts every entry)"""
     cfg = cfg if isinstance(cfg, dict) else {}
     ls = cfg.get("leaving_soon") if isinstance(cfg.get("leaving_soon"), dict) else {}
     libs = ls.get("libraries") if isinstance(ls.get("libraries"), dict) else {}
     out = {}
     for n, v in libs.items():
-        if str(n).startswith("_") or not isinstance(v, dict) or v.get("section") in (None, ""):
+        if str(n).startswith("_") or n in leave_out or not isinstance(v, dict) or v.get("section") in (None, ""):
             continue
         try:
             srv = arrtool.ls_lib_server(cfg, v)
@@ -642,6 +643,51 @@ def mode_words(mode, ladder=None, pack=None):
     if not w:
         return str(mode or "not in the config")
     return f"{w} ({ladder} ladder)" if mode == "tiered" and ladder and ladder not in LADDER_WORDS else w
+
+
+# 1.1.3 (U6-04): the rank pages (Ladder, Ranks, Preferences, Titles by style) when the only libraries this tool ranks
+# are Managed (4K) or Managed (anime): those ranks shown, read only, never "Make one Managed"
+PACK_RANK_ROLES = {"tier": "Release groups", "hdr": "HDR and Dolby Vision", "edition": "Editions", "audio": "Audio",
+                   "repack": "Repacks", "version": "Versions", "bonus": "Small bonuses", "penalty": "Lowered",
+                   "block": "Refused or pushed down"}
+
+
+def pack_ladders(svc):
+    """[{"library", "kind", "until", "rows": [(format, score, group)]}] for each Managed (4K) or (anime) library, best
+    first, from the config alone (its score overrides included); [] when the config doesn't build"""
+    out = []
+    try:
+        model = svc.load_model()
+        for n, c in model.c["instances"].items():
+            if not isinstance(c, dict) or c.get("mode") != "addon" or c.get("pack") not in KIND_WORDS:
+                continue
+            R = svc._built(model, n)[1]
+            role = {f.get("name"): f.get("role") for f in (((model.d.get("packs") or {}).get(c["pack"]) or {})
+                                                           .get("formats") or []) if isinstance(f, dict)}
+            rows = [(k, s, PACK_RANK_ROLES.get(role.get(k), "Language guards")) for k, s in R["scores"].items()
+                    if isinstance(s, int) and s]
+            out.append({"library": n, "kind": c["pack"], "until": R["thresholds"].get("cutoffFormatScore"),
+                        "rows": sorted(rows, key=lambda r: -r[1])})
+    except (arrtool.Abort, OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+    return out
+
+
+def no_managed_html(packs, shows, more=""):
+    """a rank page with no Managed library to show -> html. shows: what the page is for; packs: pack_ladders"""
+    if not packs:
+        return (f"<section class=empty><h2>No Managed library yet</h2><p>{shows} None is Managed yet. Make one Managed on "
+                f"<a href='/settings?tab=libraries'>Settings → Libraries</a>{more}.</p></section>")
+    out = [f"<section class=info><p>{shows} "
+           + " ".join(f"<b>{_e(p['library'])}</b> is {_e(KIND_WORDS[p['kind']])}: it uses TRaSH's "
+                      f"{'4K' if p['kind'] == 'uhd' else 'anime'} formats, which can't be reordered here." for p in packs)
+           + " Leave the type as it is: plain Managed is for 1080p films and series.</p></section>"]
+    for p in packs:
+        out.append(f"<section><h2>{_e(p['library'])}: what its formats score</h2><p class=mut>Read only. A release's score "
+                   "is the sum of the formats it matches.</p><table><tr><th>Format</th><th>Score</th><th>Kind</th></tr>"
+                   + "".join(f"<tr><td>{_e(k)}</td><td>{s:,}</td><td class=mut>{_e(g)}</td></tr>" for k, s, g in p["rows"])
+                   + "</table></section>")
+    return "".join(out)
 
 
 def inst_mode_words(i):
@@ -1229,6 +1275,12 @@ CONFIG_REF_WHERE = {
 }
 
 
+def leaving_soon_off(cfg):
+    """Leaving Soon isn't on: its entry for a library does nothing (the shipped example named radarr and sonarr there)"""
+    ls = (cfg or {}).get("leaving_soon") if isinstance(cfg, dict) else None
+    return isinstance(ls, dict) and ls.get("enabled") is not True
+
+
 def config_refs(cfg, name):
     """where the config names library name outside its own instances entry: ["queue_clean.protected_libraries",
     "leaving_soon.libraries.radarr", ...]. Only the fields that hold library names (the config check reads each one
@@ -1281,22 +1333,25 @@ def config_refs(cfg, name):
     return sorted(set(out))
 
 
-def config_refs_where(cfg, name):
-    """config_refs as [(words, link or None)], one per block, in config_refs' order"""
+def config_refs_where(cfg, name, removing=False):
+    """config_refs as [(words, link or None)], one per block, in config_refs' order. removing: what still stands in
+    Remove…'s way (1.1.3, E-01: a Leaving Soon that is off doesn't: Remove… takes its entry out too)"""
     out = []
     for r_ in config_refs(cfg, name):
         top = re.split(r"[.\[]", r_, 1)[0]
+        if removing and top == "leaving_soon" and leaving_soon_off(cfg):
+            continue
         w_ = CONFIG_REF_WHERE.get(top, (f"the {top.replace('_', ' ')} settings", None))
         if w_ not in out:
             out.append(w_)
     return out
 
 
-def config_refs_refusal(cfg, name, then="remove it here"):
+def config_refs_refusal(cfg, name, then="remove it here", removing=False):
     """Remove…'s refusal while another block of the config still names library name (config_refs), or "". Stop
     checking says the same; Add a library says it for a name a list still holds (a library added under it would
     take that setting on: a protected list, Leaving Soon...)"""
-    tops = [w_ for w_, _ in config_refs_where(cfg, name)]
+    tops = [w_ for w_, _ in config_refs_where(cfg, name, removing)]
     if not tops:
         return ""
     return f"{name} is still named in {', '.join(tops[:6])}: take it out there first, then {then} (nothing was changed)"
@@ -1527,13 +1582,15 @@ def instance_remove_mutation(f, cfg):
         raise ValueError("no such library")
     if sum(1 for k, v in insts.items() if config_library(k, v)) <= 1:
         raise ValueError("the last library can't be removed")
-    why = config_refs_refusal(cfg, name)
+    why = config_refs_refusal(cfg, name, removing=True)
     if why:
         raise ValueError(why)
     i = insts[name]
 
     def mutate(c):
         c["instances"].pop(name, None)
+        if leaving_soon_off(c) and isinstance(c["leaving_soon"].get("libraries"), dict):
+            c["leaving_soon"]["libraries"].pop(name, None)
     return mutate, (f"remove {name} ({APP_NAMES.get(i.get('app'), i.get('app') or '?')}, {inst_mode_words(i)}) from "
                     "Optimizearr's config. Every "
                     "job stops reading it: the upgrade search, queue checks, audits and reports. Nothing changes in "
@@ -2346,10 +2403,13 @@ def render_keep_fixed(v):
         dry = []
         if e.get("note"):
             dry.append(f"<p class=mut>{_e(e['note'])}</p>")
+        synced = k == "reject_blocklisted" and any(arrtool.prowlarr_synced(r.get("name")) for r in rows)
+        if synced:
+            dry.append(f"<p class=warn>{_e(arrtool.PROWLARR_REJECT_FIX)}.</p>")
         if e.get("stood_down"):
             dry.append("<p class=warn>Stopped for " + _e(", ".join(str(x) for x in e["stood_down"])) + ": something "
-                       f"changed its fixes back {arrtool.KEEP_FIXED_REVERTS} times. Turn it off and on again to start "
-                       "again.</p>")
+                       f"changed its fixes back {arrtool.KEEP_FIXED_REVERTS} times."
+                       + ("" if synced else " Turn it off and on again to start again.") + "</p>")
         if rows:
             dry.append("<details class='hmore flat'><summary>Dry run: " + _e(said) + "</summary><table><tr><th>where"
                        "</th><th>what</th><th>now → after</th><th>this run</th></tr>"
@@ -2476,6 +2536,10 @@ SWEEP_REPAIRS_WORDS = ("Also repairs and renames recent imports it finds mislabe
 SWEEP_REPAIRS_OFF_WORDS = "Doesn't repair recent imports: that is stopped in the config file."
 REPAIR_IMPORTS_SWEEP_WORDS = ("While the upgrade search is on, it does this too for the imports it finds, even with "
                               "this job off.")
+# 1.1.3 (CHG-6): the job doesn't run by itself while the upgrade search is on (Service.job_spec): what Tasks shows in
+# place of "off · turn on", and what Schedule adds
+REPAIRS_BY_SWEEP = {"does": "done by the upgrade search", "waits": "doesn't run while the upgrade search is on"}
+REPAIR_IMPORTS_WAITS_WORDS = "It doesn't run by itself while the upgrade search is on, so it isn't counted as on."
 # the one undo of a Schedule save, said the same on its plain confirm and its danger confirm
 SCHEDULE_UNDO = ("untick a job on Settings → Schedule and save, or <a href='/settings?tab=general#config-backups'>"
                  "Settings → General → Config backups</a> → Roll back… puts the schedule back as it was before this "
@@ -3143,7 +3207,7 @@ def sweep_pace_cell(sw, typed=None, lanes=None, libs=None):
 # owner's call: it changes what the upgrade search does, as the other sweep switches). The owner ticks it; an agent never does (AGENTS.md rule 8)
 SKIP_FILE_ONLY_WORDS = (
     "Ticked, the upgrade search skips a title the last audit found scored down by a format only a stored file can "
-    "carry (often your own format, such as one for MP4 files): a new copy would carry the same penalty, so searching "
+    "carry (often your own format, such as one for MP4 files): the same release would carry the same penalty, so searching "
     "again only loops. It uses the audit's list as it is. Run audit to refresh it. Unticked, those titles are "
     "searched as before from the next run. To end the loop for good, lower or remove that format's score.")
 
@@ -3251,6 +3315,6 @@ def variant_boxes(n, m):
     # 1.1.2 (backlog 45): which titles sit in each copy, and moving them, is on Titles by style
     which = (f" <a class=nw href='{_e(page_url(STYLES_PATH, lib=n))}'>Which titles are in each</a>"
              if have else "")
-    return (f"<div><input type=hidden name='vkshown~{_e(n)}' value=1>Per-title copies: {boxes}{ll}{which}</div>")
+    return (f"<div class=vkrow><input type=hidden name='vkshown~{_e(n)}' value=1><span>Per-title copies:</span> {boxes}{ll}{which}</div>")
 
 

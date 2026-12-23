@@ -69,8 +69,8 @@ class AppsBulk(unittest.TestCase):
         h = S.apps_look_words(rows, "#i-a", {"propers": "bulk-mm-propers"})
         # live review 2026-12-21 (system-6): the finding's short title first, as every other row, then the links
         first = S.check_words("propers")
-        self.assertEqual(h, f"{first} <a class=nw href='#bulk-mm-propers'>same fix ↑</a> <span class=nw>· "
-                            "<a href='#i-a'>details ↓</a></span>")
+        self.assertEqual(h, f"{first} <a class=nw href='#bulk-mm-propers'>same fix ↑</a>"
+                            "<span class=dsep> · </span><a class=nw href='#i-a'>details ↓</a>")
         self.assertEqual(S.apps_look_words(rows, "", {"propers": "bulk-mm-propers"}),
                          f"{first} <a class=nw href='#bulk-mm-propers'>same fix ↑</a>")
 

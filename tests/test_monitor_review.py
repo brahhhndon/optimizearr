@@ -343,7 +343,7 @@ class Rows(unittest.TestCase):
     def test_page_escapes_and_has_the_buttons(self):
         rows = [dict(r, ignored=False) for r in self.svc(self.REP)]
         S.PAGE_AUTH_FN = lambda: True
-        html = S.render_fix(rows, tab="all")
+        html = S.render_fix(rows, tab="suggestions")
         self.assertIn("Harbor &lt;Lights&gt;", html)
         self.assertNotIn("<Lights>", html)
         self.assertIn("Unmonitored but upgradable", html)

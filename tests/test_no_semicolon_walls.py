@@ -32,7 +32,6 @@ WORDS = "a short phrase of one setting or item (a few values), inside its own li
 ALLOWED = {
     "Handler._bulk_rename_post": (1, REFUSAL),
     "Handler._change_post": (3, FLASH),        # 3: the legacy Up/Down flash says what it staged, as Place does
-    "Handler._fix_bulk_act_post": (1, REFUSAL),
     "Handler._settings_post": (6, FLASH),
     "Service._ctier_edit": (1, REFUSAL),
     "Service._import_fix_rows": (1, FIX_DETAIL),
@@ -56,10 +55,13 @@ ALLOWED = {
     "Service.relabel_apply": (1, FLASH),
     "Service.remuxlabel_apply": (1, FLASH),
     "Service.replabel_apply": (1, FLASH),
-    "Service.replabel_argv": (1, FLASH + " (the refusal's rows left out, by library and why)"),
     "Service.reslabel_apply": (1, FLASH),
     "Service.stage_bulk": (1, REFUSAL),
     "Service.stage_import": (1, REFUSAL),
+    # 1.1.3: the one refusal of every bulk button (it took replabel_argv's and _fix_bulk_act_post's)
+    # 1.1.3: a guide row's facts, shown one a line by semi_lines
+    "guide_mark": (1, FIX_DETAIL),
+    "left_out_words": (1, FLASH + " (the rows a press leaves out, by library and why)"),
     "Service.stage_template": (1, REFUSAL),
     "Service.stage_trash_formats": (2, REFUSAL),
     "Service.undo_apply": (1, FLASH),
@@ -78,7 +80,7 @@ ALLOWED = {
     "host_guards_mutation": (1, JOURNAL),
     "journal_change_words": (1, JOURNAL),
     "list_text": (1, CELL),
-    "loop_verdict": (1, CELL),
+    "_loop_verdict_line": (1, CELL),
     "ls_keep_servers": (1, JOURNAL),
     "ls_libraries_mutation": (2, JOURNAL),
     "naming_undo_html": (1, FLASH + " (inline=True; the page's own Undo block is a <ul>)"),

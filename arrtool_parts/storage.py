@@ -154,6 +154,7 @@ def uhd_pack_fits(name, cfg):
     return is_4k_conf(name, {k: v for k, v in cfg.items() if k != "pack"})
 
 
+HDR_BLOCK_CF = "HDR/DV (block)"       # Managed's own format: -20000 for every HDR or Dolby Vision release
 UHD_PROFILE_RX = re.compile(r"(?i)4k|uhd|2160p?|ultra[- ]?hd")
 
 
@@ -178,6 +179,87 @@ def is_4k_conf(name, cfg):
 def is_4k(name, model=None):
     """a 4K library, by is_4k_conf on its config"""
     return is_4k_conf(name, (model.inst(name) or {}) if hasattr(model, "inst") else {})
+
+
+def _profile_resolutions(p):
+    """the resolutions a quality profile allows, from the arr's own record (its items) or the Apps check's row (its
+    "allowed" list) -> set; empty when none can be read"""
+    if isinstance(p.get("allowed"), list):
+        names = [q for a in p["allowed"] if isinstance(a, (list, tuple)) and len(a) == 2 
+                 for q in (a[1] if isinstance(a[1], (list, tuple)) and a[1] else [a[0]])]
+        return {quality_res(q) for q in names} - {0}
+    out = set()
+    for it in p.get("items") or []:
+        if not isinstance(it, dict) or not it.get("allowed"):
+            continue
+        for q in it.get("items") or [it]:
+            q = q.get("quality") if isinstance(q, dict) else None
+            if isinstance(q, dict):
+                r = q.get("resolution")
+                out.add(r if isinstance(r, int) and not isinstance(r, bool) and r else quality_res(q.get("name")))
+    return out - {0}
+
+
+def is_4k_profile(p):
+    """1.1.3: is this one quality profile for 4K? Yes when every quality it allows is 2160p, and when it is named so
+    ("Ultra-HD") and allows 2160p beside a lower fallback. A profile that allows everything ("Any") is not. With no
+    qualities to read, the name decides. p: the arr's record, or the Apps check's row"""
+    if not isinstance(p, dict):
+        return False
+    name, res = str(p.get("name") or ""), _profile_resolutions(p)
+    if res and (min(res) >= 2160 or max(res) < 2160):
+        return min(res) >= 2160
+    return bool(UHD_PROFILE_RX.search(name)) and "1080" not in name
+
+
+def left_out_4k(cfg, p):
+    """1.1.3 (the owner's decision of 2026-12-22): a 4K profile of a Managed library that score_profiles doesn't name
+    (nor its base, for a copy) is left alone even when it carries format scores: Managed's ranks are for 1080p and
+    refuse every HDR and Dolby Vision release. Plan, apply, verify and the page all ask this. cfg: the library's
+    config block"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    return cfg.get("mode") == "tiered" and is_4k_profile(p) and \
+        not scored_by_name(p.get("name"), cfg.get("score_profiles") if isinstance(cfg.get("score_profiles"), list)
+                           else [])
+
+
+def uhd_profile_notes(cfg, app, profiles, ops=None):
+    """1.1.3: what plan and verify say about a Managed library's 4K profiles -> [note]: one picked (HDR is refused
+    there), one left alone although it carries scores (why), one that still holds this tool's scores from an earlier
+    version, and (ops) the formats a left-alone profile scores that this plan changes: formats are shared by every
+    profile. Nothing for a library without a scored or picked 4K profile"""
+    if not isinstance(cfg, dict) or cfg.get("mode") != "tiered":
+        return []
+    arr = "Radarr" if app == "radarr" else "Sonarr"
+    out = []
+    for p in profiles or []:
+        if not is_4k_profile(p):
+            continue
+        name = p.get("name")
+        sc = {fi.get("name"): fi.get("score") for fi in p.get("formatItems") or [] if isinstance(fi, dict)
+              and fi.get("score")}
+        if not left_out_4k(cfg, p):
+            out.append(f"!! '{name}' is a 4K profile and it is picked: Managed's ranks are for 1080p, so every HDR and "
+                       f"Dolby Vision release is refused in it ('{HDR_BLOCK_CF}'). Untick it on Settings → Libraries "
+                       f"to leave it alone, and keep 4K in a {arr} of its own as Managed (4K)")
+            continue
+        if not sc:
+            continue
+        if HDR_BLOCK_CF in sc:
+            out.append(f"!! '{name}' is a 4K profile that this tool scored before: '{HDR_BLOCK_CF}' is still "
+                       f"{sc[HDR_BLOCK_CF]} there, so {arr} keeps refusing HDR and Dolby Vision in it. It isn't picked, so "
+                       "it is left alone now: its scores, minimum, cutoff and language stay as they are and nothing "
+                       f"is put back. To take HDR again, set '{HDR_BLOCK_CF}' to 0 in that profile in {arr}")
+        else:
+            out.append(f"'{name}' is left alone: it is a 4K profile and it isn't picked. Managed's ranks are for 1080p "
+                       "and would refuse every HDR and Dolby Vision release there. Its scores, minimum, cutoff and "
+                       "language stay as they are")
+        hit = [f"'{u['old_name']}'" for u in (ops or {}).get("cf_update") or [] if u.get("old_name") in sc] + \
+              [f"'{c['name']}' (deleted)" for c in (ops or {}).get("cf_delete") or [] if c.get("name") in sc]
+        if hit:
+            out.append(f"!! every profile shares the library's formats, so this plan still changes {len(hit)} that "
+                       f"'{name}' scores: {', '.join(hit[:8])}" + (f" and {len(hit) - 8} more" if len(hit) > 8 else ""))
+    return out
 
 
 def _arr_file_path(it, f):
@@ -282,6 +364,266 @@ def storage_space(app, files, profs, items):
             "by_variant": gb(by_var)}
 
 
+_PART_IN_NAME_RX = re.compile(r"(?<![a-z0-9])(?:cd|dis[ck]|part|pt)[ ._-]?(?:\d{1,2}|[ivx]{1,4})(?![a-z0-9])", re.I)
+_EP_TITLE_GENERIC_RX = re.compile(r"(?:pilot|premiere|finale|tba|tbd|(?:episode|chapter|part|ep)[\W_]*(?:\d+|[ivx]+|one|two|three))\Z")
+# 1.1.3 (SAFE-2, TOOL-2, TOOL-3): the words a release name may hold after the title and the year. A word that is in none
+# of these lists is a word this check doesn't understand, and a name with one is never called a second copy
+_COPY_QUALITY_RX = re.compile(r"(?<![a-z0-9])(?:" + "|".join((
+    r"(?:2160|1440|1080|720|576|540|480|360)[pi]", r"4k", r"uhd", r"sd", r"hd", r"fhd",
+    r"(?:uhd[ ._-]?)?(?:blu[ ._-]?ray|bd|br)(?:[ ._-]?(?:rip|remux|mux))?(?:[ ._-]?\d{2,3})?", r"remux", r"bdmv",
+    r"web(?:[ ._-]?(?:dl|rip|mux|cap))?", r"(?:dl|hd|uhd|hd[ ._-]?tv|tv|pd|ds|sat|dvb|dvd|vhs|cam)[ ._-]?rip", r"hdtv", r"pdtv",
+    r"sdtv", r"raw[ ._-]?hd", r"dvd(?:[ ._-]?(?:r|5|9|scr|remux))?", r"ntsc", r"pal", r"hd[ ._-]?dvd",
+    r"[xh][ ._-]?26[456]", r"hevc", r"avc", r"av1", r"vp9", r"vc[ ._-]?1", r"mpeg[ ._-]?[24]?", r"xvid", r"divx",
+    r"(?:8|10|12)[ ._-]?bits?", r"hi10p?", r"hdr(?:10)?(?:\+|plus)?", r"dv", r"dovi", r"dolby[ ._-]?vision", r"sdr", r"hlg", r"pq",
+    r"wcg", r"\d{2}[ ._-]?fps",
+    r"(?:dts(?:[ ._-]?(?:hd|x|es))?(?:[ ._-]?(?:ma|hra?))?|true[ ._-]?hd|atmos|e[ ._-]?ac[ ._-]?3|ac[ ._-]?3|ddp?a?|ddpa|dd\+|"
+    r"(?:he[ ._-]?)?aac|flac|l?pcm|opus|mp3|vorbis|ma)(?:[ ._-]?[1-9][ .][0-2](?:[ .][24])?)?",
+    r"[1-9]\.[0-2](?:\.[24])?(?:[ ._-]?ch)?", r"[268]ch", r"ch",
+    r"amzn", r"nf", r"dsnp", r"hmax", r"hulu", r"atvp", r"pcok", r"pmtp", r"itunes", r"crav",
+    r"proper\d?", r"repack\d?", r"rerip", r"internal", r"hybrid", r"read[ ._-]?nfo", r"v[2-4]",
+    r"(?:yts|yify)(?:[ .](?:mx|am|lt|ag|bz))?", r"rarbg", r"rartv", r"eztvx?(?:[ .](?:re|to|io))?", r"tgx", r"qxr", r"d-z0n3",
+    r"old", r"copy", r"backup")) + r")(?![a-z0-9])")
+_COPY_CUT_RX = re.compile(r"(?<![a-z0-9])(?:directors?|theatrical|extended|unrated|uncut|uncensored|censored|final|ultimate|special|"
+                          r"collectors?|anniversary|\d{1,3}(?:st|nd|rd|th)|remaster(?:ed)?|restored|restoration|criterion|imax|open|"
+                          r"matte|redux|noir|black|white|chrome|colou?ri[sz]ed|b ?(?:and|n) ?w|bw|3d|h?-?sbs|h?-?ou|half|workprint|"
+                          r"international|despecialized|fan|fanedit|edit|alternat(?:e|ive)|ending|rogue|assembly|recut|limited|"
+                          r"festival|diamond|signature|superbit|cut|edition|version|the|and)(?![a-z0-9])")
+_COPY_LANG_RX = re.compile(r"(?<![a-z0-9])(?:english|eng|french|truefrench|vostfr|vff|vfq|vf2?|vo|multi|dual(?:[ ._-]?audio)?|"
+                           r"german|deutsch|dl|italian|ita|spanish|espanol|castellano|latino|esp|spa|russian|rus|polish|pl|japanese|"
+                           r"jpn|korean|kor|chinese|mandarin|cantonese|chs|cht|hindi|tamil|telugu|nordic|swedish|danish|norwegian|"
+                           r"finnish|dutch|flemish|portuguese|dublado|turkish|arabic|hebrew|greek|czech|hungarian|thai|dub(?:bed)?|"
+                           r"sub(?:bed|s|titled)?|(?:hard|soft|multi)subs?)(?![a-z0-9])")
+_COPY_NOT_GROUP = frozenset("sample trailer trailers teaser featurette featurettes behindthescenes deleted deletedscenes interview "
+                            "interviews scene scenes short shorts other others extra extras bonus special specials commentary "
+                            "making makingof gag gagreel bloopers outtakes promo clip clips preview recap part pt cd disc disk "
+                            "vol volume sequel prequel reel intro".split())
+_COPY_SPAN_RX = re.compile(r"[\W_]*s(\d{1,4})[ ._-]?(e\d{1,4}(?:[ ._]?e\d{1,4}|-e?\d{1,4}|\s+-\s+e\d{1,4})*)(?![a-z0-9])")
+_COPY_ID_RX = re.compile(r"[\[{(]?(?<![a-z0-9])(?:(tmdb|tvdb|imdb)(?:id)?[-=_ :]?(tt\d{5,10}|\d{1,10})|(tt\d{7,10}))(?![a-z0-9])[\]})]?")
+
+
+def _name_key(x):
+    return re.sub(r"[\W_]+", "", str(x or "").casefold())
+
+
+def _copy_text(x):
+    """a name as this check compares it: no accents or apostrophes, small letters, "&" as "and\""""
+    x = "".join(c for c in unicodedata.normalize("NFKD", str(x or "")) if not unicodedata.combining(c))
+    return re.sub(r"[’‘'`´]", "", x).casefold().replace("&", " and ")
+
+
+def _after_title(name, title):
+    """what a name (as _copy_text gives it) says after the title it starts with, or None when it doesn't start with it.
+    A year at the end of the title isn't part of it; signs between the words don't count"""
+    want = re.sub(r"[\W_]+", "", _copy_text(re.sub(r"(?<=\S)\s*\(\d{4}\)\s*\Z", "", str(title or ""))))
+    i = 0
+    for c in want:
+        while i < len(name) and not name[i].isalnum():
+            i += 1
+        if i >= len(name) or name[i] != c:
+            return None
+        i += 1
+    return None if not want or name[i:i + 1].isalnum() else name[i:]
+
+
+def _copy_cuts(words):
+    """the words of a cut or edition as one comparable set: Directors Cut, Director's Edition -> {directors}"""
+    same = {"director": "directors", "collector": "collectors", "remaster": "remastered", "restoration": "restored"}
+    w = {same.get(x, x) for x in words}
+    return frozenset(w - {"cut", "edition", "version", "the", "and"} or w)
+
+
+def _copy_tail(t):
+    """the rest of a name, after its title, year and episodes -> (cut words, language words) or None when a word in it
+    isn't understood (an extra, a part, a sequel's name, a cut this check doesn't know)"""
+    codes = set()
+    # "[EN+JA]": the arr's own list of a file's audio languages
+    t = re.sub(r"\[([a-z]{2}(?:\+[a-z]{2})*)\]", lambda m: codes.update(m.group(1).split("+")) or " ", t)
+    q = _COPY_QUALITY_RX.search(t)
+    if q:                                    # the release group: "-GRP" at the end, or the last word of "(1080p x265 GRP)"
+        g = re.search(r"(?<=[\w\])])-([a-z0-9]*[a-z][a-z0-9]*)(?=\s*(?:\[[^\]]*\])?\s*\Z)", t) or \
+            re.search(r"(?<= )([a-z0-9]*[a-z][a-z0-9]*)(?=\)\s*(?:\[[^\]]*\])?\s*\Z)", t)
+        if g and g.start() > q.start() and g.group(1) not in _COPY_NOT_GROUP and not re.match(
+                r"(?:cd|dis[ck]|part|pt|vol)\d", g.group(1)) and not _COPY_CUT_RX.search(g.group(1)) and \
+                not _COPY_LANG_RX.search(g.group(1)):
+            t = t[:g.start()] + " " + t[g.end():]
+    t = _COPY_QUALITY_RX.sub(" ", t)
+    cuts, langs = _COPY_CUT_RX.findall(t), _COPY_LANG_RX.findall(t)
+    t = _COPY_LANG_RX.sub(" ", _COPY_CUT_RX.sub(" ", t))
+    return None if re.search(r"[^\W_]", t) else (_copy_cuts(cuts), frozenset(langs), frozenset(codes))
+
+
+def _copy_identity(name, movie, title, year, ids=None, cut=""):
+    """what a file's own name says it is, or None when it can't be read in full as this title: {"proof": the name gives
+    the title's year or id, "cuts", "langs", "codes", "eps": {(season, episode)}, "ep_title", "twin": the
+    title has a year in it, so another one has the same name}. The title must be the first words of the name and nothing
+    but the year may follow it"""
+    ids = ids or {}
+    m = re.search(r"\s*\((\d{4})\)\s*\Z", str(title or ""))
+    years = {y for y in (year, int(m.group(1)) if m and m.start() else None) if _plain_int(y) and y}
+    t, proof = _after_title(_copy_text(name), title), False
+    if t is None:
+        return None
+    for k, v, tt in _COPY_ID_RX.findall(t):
+        k, v = (k, v) if k else ("imdb", tt)
+        mine = str(ids.get(k) or "").lower()
+        if mine and mine != v:
+            return None
+        proof = proof or bool(mine)
+    t = re.sub(r"\{edition-([^}]*)\}", r" \1 ", _COPY_ID_RX.sub(" ", t))
+    y = re.match(r"[\W_]*((?:18|19|20)\d\d)(?![a-z0-9])", t)
+    if y:
+        if int(y.group(1)) not in years:
+            return None
+        t, proof = t[y.end():], True
+    out = {"proof": proof, "twin": bool(m and m.start()), "eps": frozenset(), "ep_title": ""}
+    if not movie:
+        sp = _COPY_SPAN_RX.match(t)
+        if not sp:
+            return None
+        nums = [int(x) for x in re.findall(r"\d+", sp.group(2))]
+        eps = set(nums[:1])
+        for a, b, dash in zip(nums, nums[1:], ["-" in x for x in re.findall(r"(?<=\d)[^\d]+(?=\d)", sp.group(2))]):
+            if b <= a or (b != a + 1 and not dash):
+                return None                      # "E01E05": the two, or all five? Not known
+            eps.update(range(a, b + 1))
+        out["eps"] = frozenset((int(sp.group(1)), e) for e in eps)
+        t = t[sp.end():]
+        ends = [x.start() for x in (re.search(r"\[", t), re.search(r"(?<![a-z0-9])\d{3,4}[pi](?![a-z0-9])", t)) if x]
+        q = None if ends else _COPY_QUALITY_RX.search(t)
+        end = min(ends) if ends else q.start() if q else len(t)
+        said = t[:end]
+        if re.search(r"[^\W_]", re.sub(r"(?<![a-z0-9])(?:proper|repack|internal|old|copy|backup)(?![a-z0-9])", " ", said)):
+            out["ep_title"], t = re.sub(r"[\W_]+", " ", said).strip(), t[end:]
+    tail = _copy_tail(t)
+    if tail is None:
+        return None
+    cuts, out["langs"], out["codes"] = tail
+    # the arr's own word for the kept file's cut, when its name doesn't say it
+    out["cuts"] = _copy_cuts(cuts | set(re.findall(r"[^\W_]+", _copy_text(cut)))) if cut else cuts
+    return out
+
+
+def second_copy_of(path, kept, movie, title="", year=None, ids=None, folder=None, cuts=None):
+    """1.1.3 (MEDIA-3, SAFE-2, TOOL-2, TOOL-3): the one place that decides whether a file is a second copy -> the kept
+    files (paths Radarr/Sonarr has for the same title) that hold all of it, or None: "may be your only copy". The owner may
+    remove a second copy, so every doubt is a None. A file is one only when its own name says so (_copy_identity):
+    - it starts with the title, and gives the title's year or id. An episode's may give the kept file's episode title
+      instead, unless that is one any show has ("Pilot") or the title itself has a year in it. A special always needs the
+      episode title;
+    - the same cut or edition and the same language words as the kept file, and no word this check doesn't know;
+    - an episode's: the kept files cover exactly its episodes, each one of a range, and none of them holds another;
+    - the folders between the title's folder and the file (folder) don't say something else.
+    ids: the title's {"tmdb", "tvdb", "imdb"}; cuts: {kept path: the arr's own edition of it}"""
+    path = str(path or "")
+    me = _copy_identity(os.path.splitext(os.path.basename(path))[0], movie, title, year, ids)
+    if me is None:
+        return None
+    special = any(s == 0 for s, _e in me["eps"])
+    if not me["proof"] and (me["twin"] or not me["ep_title"] or _EP_TITLE_GENERIC_RX.match(me["ep_title"])) or \
+            special and not me["ep_title"]:
+        return None
+    if folder:
+        parent = os.path.basename(str(folder).rstrip("/"))
+        rel = os.path.relpath(os.path.dirname(path), folder)
+        for d in [] if rel == "." else rel.split(os.sep):
+            if not movie and season_dir(d, parent) and not re.match(r"(?i)(?:extras|featurettes|subs)\Z", d):
+                n = re.search(r"(\d+)\Z", d)
+                if {s for s, _e in me["eps"]} != {int(n.group(1)) if n else 0}:
+                    return None
+                continue
+            it = _copy_identity(d, movie, title, year, ids)
+            if it is None or (it["eps"], it["cuts"]) != (me["eps"], me["cuts"]):
+                return None
+    fits = []
+    for k in kept:
+        if not k or k == path:
+            continue
+        o = _copy_identity(os.path.splitext(os.path.basename(k))[0], movie, title, year, ids, (cuts or {}).get(k) or "")
+        if o is None or (o["cuts"], o["langs"]) != (me["cuts"], me["langs"]) or \
+                o["codes"] and not me["codes"] <= o["codes"] or not o["eps"] <= me["eps"] or \
+                (me["ep_title"] and o["ep_title"] != me["ep_title"]) or \
+                (not me["ep_title"] and _PART_IN_NAME_RX.search(o["ep_title"])):
+            continue
+        if o["eps"] == me["eps"]:
+            return [k]
+        fits.append((k, o["eps"]))
+    out, left = [], set(me["eps"])
+    for k, eps in fits:
+        if eps & left:
+            out.append(k)
+            left -= eps
+    return None if left or not out else out
+
+
+def _copy_ids(it):
+    return {"tmdb": it.get("tmdbId"), "tvdb": it.get("tvdbId"), "imdb": it.get("imdbId")}
+
+
+def kept_refusal(src, kept):
+    """why the kept files can't stand in for src right now, or "": each is there, a file of its own (not a link to src,
+    not the same file under another name), not empty and no stub"""
+    try:
+        me = os.stat(src)
+    except OSError:
+        return "not there any more"
+    if not kept:
+        return "no kept copy is known: it may be your only copy"
+    for k in kept:
+        name = os.path.basename(str(k))
+        try:
+            st = os.lstat(k)
+        except OSError:
+            return f"the kept copy ({name}) is not there any more: this may be your only copy"
+        if (st.st_mode & 0o170000) != 0o100000:
+            return f"the kept copy ({name}) is a link or not a file: this may be your only copy"
+        if (st.st_dev, st.st_ino) == (me.st_dev, me.st_ino):
+            return f"the kept copy ({name}) is this same file under another name: moving it frees nothing"
+        if st.st_size <= 0:
+            return f"the kept copy ({name}) is empty: this may be your only copy"
+        if st.st_size * 20 < me.st_size:
+            return f"the kept copy ({name}) is far smaller than this file: this may be your only copy"
+    return ""
+
+
+def storage_untracked_why(rows, stats, per, tracked, lib_stat, pm):
+    """1.1.3 (MEDIA-3): say of each untracked file whether Radarr/Sonarr keeps another copy, on the row: "why" is
+    "second" (second_copy_of proved it: "kept" names that file and "kept_files" is every kept file it rests on, each seen
+    on the disk, no stub and not this same file), "not-matched" (a title has this folder, and no other copy was proven) or
+    "no-title" (no title has it); "owner" and "owner_id" name that title. "linked": the file has another hardlink, so
+    removing it frees nothing"""
+    titles, kept = {}, {}
+    for n, d in sorted(per.items()):
+        for it in d["items"]:
+            lp = _map_path(str(it.get("path") or "").rstrip("/"), pm) if isinstance(it, dict) and it.get("path") else None
+            if lp:
+                titles.setdefault(os.path.normpath(lp), []).append((n, it))
+    for p, (n, it, _f) in tracked.items():
+        if p in lib_stat and isinstance(it, dict):
+            kept.setdefault((n, it.get("id")), []).append(p)
+    for r in rows:
+        p = os.path.normpath(r["path"])
+        d = os.path.dirname(p)
+        while d not in titles and d != os.path.dirname(d):
+            d = os.path.dirname(d)
+        own = titles.get(d)
+        r["why"] = "not-matched" if own else "no-title"
+        if stats[r["path"]].st_nlink > 1:
+            r["linked"] = True
+        if not own:
+            continue
+        r["owner"], r["owner_id"] = own[0][0], own[0][1].get("id")
+        me = stats[r["path"]]
+        for n, it in own:
+            # a kept file far smaller than this one is a stub or a sample: no copy to rely on
+            ks = [k for k in kept.get((n, it.get("id"))) or [] if lib_stat[k].st_size * 20 >= me.st_size
+                  and lib_stat[k].st_size > 0 and (lib_stat[k].st_dev, lib_stat[k].st_ino) != (me.st_dev, me.st_ino)]
+            hit = second_copy_of(p, sorted(ks), per[n]["app"] == "radarr", it.get("title"), it.get("year"), _copy_ids(it), d,
+                                 {k: tracked[k][2].get("edition") for k in ks})
+            if hit:
+                r.update(why="second", kept=os.path.basename(hit[0]), kept_files=hit, owner=n, owner_id=it.get("id"))
+                break
+
+
 def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untracked_share=0.5, walker=None):
     """the file-system half: untracked video files under the root folders, library files with one link while a
     torrent file of the same name and size exists, and the recycle bins.
@@ -325,7 +667,7 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
     rep["roots"] = walk_roots
     skip = lambda name: name.lower() in STORAGE_SKIP_DIRS or name.lower() in _USENET_DIR_NAMES or \
         name in QUARANTINE_DIRS                       # files already quarantined are not "untracked" again
-    lib_stat = {}
+    lib_stat, loose = {}, {}
     for lr in walk_roots:
         owners = sorted({n for r, ns in roots.items() if r == lr or r.startswith(lr + os.sep) for n in ns})
         found, n_video = [], 0
@@ -339,6 +681,7 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
                 continue
             if st.st_size < STORAGE_MIN_BYTES or _STORAGE_EXTRA_NAME.search(os.path.splitext(os.path.basename(p))[0]):
                 continue
+            loose[p] = st
             found.append({"path": p, "instances": owners, "gb": round(st.st_size / 1e9, 2),
                           "age_days": round((now_ts - st.st_mtime) / 86400)})
         if len(found) > 10 and len(found) / max(n_video, 1) > max_untracked_share:
@@ -347,6 +690,7 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
             continue
         if not unread:
             rep["untracked"].extend(found)
+    storage_untracked_why(rep["untracked"], loose, per, tracked, lib_stat, pm)
     # not hardlinked: a library file with one link, and a torrent file with one link of the same name and size
     cands = {}
     for p, st in lib_stat.items():
@@ -678,6 +1022,20 @@ def integrity_durations(model):
             isinstance(v.get("duration"), (int, float)) and not isinstance(v.get("duration"), bool)}
 
 
+def storage_fs_kept(f, last):
+    """1.1.3 (A-02): a folder check that was put off (a parity check runs) has found nothing out: its record keeps the
+    last full check's lists and counts, with that check's own time ("kept_at"), instead of empty ones. f: this run's
+    fs; last: the report it replaces. No earlier full check: f as it is ("ran" false: not checked yet)"""
+    old = last.get("fs") if isinstance(last, dict) else None
+    if not isinstance(old, dict) or not isinstance(old.get("untracked"), list) or \
+            not isinstance(old.get("not_linked"), list):
+        return f
+    at = last.get("at") if old.get("ran") is not False else old.get("kept_at")
+    if not isinstance(at, str) or not at:
+        return f
+    return dict(old, ran=False, skipped=f["skipped"], kept_at=at)
+
+
 def cmd_storage_audit(model, args):
     """read-only: duplicates across instances, space by codec and profile variant and, with a storage block, the
     untracked and not-hardlinked files and the recycle bins. Never deletes, moves or renames anything."""
@@ -724,6 +1082,8 @@ def cmd_storage_audit(model, args):
     f = dict(fs, untracked=fs["untracked"][:2000], not_linked=fs["not_linked"][:2000],
              untracked_count=len(fs["untracked"]), untracked_gb=round(sum(x["gb"] for x in fs["untracked"]), 2),
              not_linked_count=len(fs["not_linked"]), not_linked_gb=round(sum(x["gb"] for x in fs["not_linked"]), 2))
+    if par_why:
+        f = storage_fs_kept(f, read_json_quiet(state_path(model, "storage-audit.json")))
     rep = {"at": now().isoformat(timespec="seconds"), "duplicates": dups, "copies_4k": copies, "space": space,
            "fs": f}
     write_json_atomic(state_path(model, "storage-audit.json"), rep)
@@ -759,11 +1119,17 @@ def cmd_storage_audit(model, args):
         for c in copies[:10]:
             print(f"  {c['title']} ({c['year']}): " + ", ".join(f"{x['instance']} {x['gb']:.1f} GB" for x in c["copies"]))
     if fs["skipped"]:
-        print(f"\nfile-system checks skipped: {fs['skipped']}")
+        print(f"\nfile-system checks skipped: {fs['skipped']}"
+              + (f"; the lists of {f['kept_at'][:16].replace('T', ' ')} are kept" if f.get("kept_at") else ""))
     else:
         print()
         for x in f["untracked"][:40]:
-            print(f"  UNTRACKED   {x['gb']:7.2f} GB {x['age_days']:5} d  {x['path']}")
+            print(f"  UNTRACKED   {x['gb']:7.2f} GB {x['age_days']:5} d  {x['path']}"
+                  + (f"  (second copy: {x['kept']} is kept)" if x.get("why") == "second" else "  (maybe the only copy)"))
+        if f["untracked"]:
+            two = [x for x in f["untracked"] if x.get("why") == "second"]
+            print(f"  of the untracked files: {len(two)} second cop{'y' if len(two) == 1 else 'ies'} "
+                  f"({sum(x['gb'] for x in two):.1f} GB), {len(f['untracked']) - len(two)} maybe the only copy")
         for x in f["not_linked"][:40]:
             print(f"  NO HARDLINK {x['gb']:7.2f} GB  {x['path']}  (torrent copy: {x['torrent']})")
             if x.get("why"):
@@ -779,7 +1145,7 @@ def cmd_storage_audit(model, args):
         if f["stopped"]:
             print(f"  STOPPED WALKING: {f['stopped']}")
         print(f"  {f['files_seen']} file(s) looked at")
-    found = bool(dups or f["untracked_count"] or f["not_linked_count"])
+    found = bool(dups or fs["ran"] and (f["untracked_count"] or f["not_linked_count"]))
     print(f"\nSTORAGE AUDIT: {len(dups)} duplicate(s), {n4k} 4K cop{'y' if n4k == 1 else 'ies'}, "
           + (f"{f['untracked_count']} untracked file(s) ({f['untracked_gb']:.1f} GB), {f['not_linked_count']} not "
              f"hardlinked ({f['not_linked_gb']:.1f} GB on disk twice)" if fs["ran"] else "file-system checks not run")
@@ -962,12 +1328,62 @@ def quarantine_candidates(model):
     fs = st.get("fs") if isinstance(st.get("fs"), dict) else {}
     for r in fs.get("untracked") or [] if isinstance(fs.get("untracked"), list) else []:
         if isinstance(r, dict) and isinstance(r.get("path"), str) and not inq(r["path"]):
-            out[quarantine_id(r["path"])] = {"path": r["path"], "gb": r.get("gb"), "source": "storage-audit"}
+            out[quarantine_id(r["path"])] = {"path": r["path"], "gb": r.get("gb"), "source": "storage-audit",
+                                             "why": untracked_why(r)}
+    listed = {os.path.normpath(c["path"]) for c in out.values()}         # what the storage check said of a file stands
     ta = read_json_quiet(state_path(model, "torrent-audit.json")) or {}
     for r in ta.get("orphans") or [] if isinstance(ta.get("orphans"), list) else []:
-        if isinstance(r, dict) and isinstance(r.get("path"), str) and not inq(r["path"]):
+        if isinstance(r, dict) and isinstance(r.get("path"), str) and not inq(r["path"]) and \
+                os.path.normpath(r["path"]) not in listed:
             out.setdefault(quarantine_id(r["path"]), {"path": r["path"], "gb": r.get("gb"), "source": "torrent-audit"})
     return out
+
+
+def untracked_why(r):
+    """what a storage-audit row says of its file. "second" only from a check that also says which kept files it rests on
+    ("kept_files"): an earlier one called other films, cuts and shows a second copy, so its word doesn't count ("")"""
+    w = str(r.get("why") or "")
+    return "" if w == "second" and not (isinstance(r.get("kept_files"), list) and r["kept_files"]) else w
+
+
+QUARANTINE_NOT_SECOND = {
+    "not-matched": "it may be your only copy: the storage check could not prove that Radarr/Sonarr keeps another one",
+    "no-title": "it may be your only copy: no Radarr/Sonarr title has its folder",
+    "": "it may be your only copy: the last storage check didn't look for another one. Press Check again on Storage first"}
+
+
+def quarantine_second(c, per, pm):
+    """is a file of the storage check a second copy, by that check and again by what Radarr/Sonarr and the disk say now
+    (per: quarantine_references' reads) -> (the kept files, "") or ([], why not)"""
+    if c.get("why") != "second":
+        return [], QUARANTINE_NOT_SECOND.get(c.get("why"), QUARANTINE_NOT_SECOND[""])
+    p = os.path.normpath(c["path"])
+    try:
+        st = os.lstat(p)
+    except OSError:
+        return [], "not there any more"
+    tracked, lib_stat = {}, {}
+    for n, d in per.items():
+        for it, f in d["files"]:
+            top = _map_path(str(it.get("path") or "").rstrip("/"), pm) if isinstance(it, dict) and it.get("path") else None
+            if not top or not _path_under(p, os.path.normpath(top)):
+                continue
+            ap = _arr_file_path(it, f)
+            lp = _map_path(ap, pm) if ap else None
+            if not lp:
+                continue
+            lp = os.path.normpath(lp)
+            try:
+                k = os.lstat(lp)
+            except OSError:
+                continue
+            if (k.st_mode & 0o170000) == 0o100000:
+                tracked[lp], lib_stat[lp] = (n, it, f), k
+    row = {"path": p}
+    storage_untracked_why([row], {p: st}, per, tracked, lib_stat, pm)
+    if row["why"] != "second":
+        return [], "it may be your only copy: Radarr/Sonarr has no second copy of it on the disk now"
+    return row["kept_files"], kept_refusal(p, row["kept_files"])
 
 
 def quarantine_id(path):
@@ -994,10 +1410,24 @@ ADD_TITLE_MATCHES = 10
 ADD_TITLE_UNDO = "remove it in Radarr/Sonarr (the title → Delete), and don't tick Delete files"
 
 
+# "{Series} Season 4", "{Series} Specials": a season's folder too, when {Series} is the parent folder's own name
+_NAMED_SEASON_DIR_RX = re.compile(r"^(.*\S)[ ._-]+(?:season[ ._-]?\d+|specials)\Z", re.I)
+
+
+def season_dir(name, parent):
+    """is a folder of this name, inside the folder parent, a season's: "Season 4", "Specials", or "Show Season 4" in
+    "Show (2001)" (never "Open Season 2006" in "Movies")"""
+    if _TITLE_SEASON_DIR_RX.match(name):
+        return True
+    m = _NAMED_SEASON_DIR_RX.match(name)
+    bare = lambda x: _name_key(re.sub(r"[\[({][^\])}]*[\])}]", "", str(x)))  # noqa: E731
+    return bool(m and bare(m.group(1)) and bare(m.group(1)) == bare(parent))
+
+
 def title_folder(path):
     """the folder a file belongs to as a title: /tv/Show/Season 1/x.mkv -> /tv/Show (the page's title_folder)"""
     d = os.path.dirname(str(path).rstrip("/"))
-    while _TITLE_SEASON_DIR_RX.match(os.path.basename(d)) and os.path.dirname(d) not in ("", "/"):
+    while os.path.dirname(d) not in ("", "/") and season_dir(os.path.basename(d), os.path.basename(os.path.dirname(d))):
         d = os.path.dirname(d)
     return d
 
@@ -1192,9 +1622,10 @@ def act_add_title(model, args, jpath, out):
                "Undo: " + ADD_TITLE_UNDO)
 
 
-def quarantine_references(model, clients, snap):
+def quarantine_references(model, clients, snap, per=None):
     """(every local path a torrent or an arr references, "") or (None, why): fails closed when an arr or the torrent
-    clients can't be read in full, or a path can't be mapped here"""
+    clients can't be read in full, or a path can't be mapped here. per (a dict): filled with what each arr answered,
+    {library: {"app", "items", "files"}}"""
     refs = set()
     conf = _storage_conf(model)
     if not conf:
@@ -1209,6 +1640,8 @@ def quarantine_references(model, clients, snap):
             items, files, _, _, _ = storage_read(cli, app)
         except Exception as e:
             return None, f"{n} could not be read ({redact(str(e))[:60]})"
+        if per is not None:
+            per[n] = {"app": app, "items": items, "files": files}
         for it, f in files:
             ap = _arr_file_path(it, f)
             lp = _map_path(ap, conf["path_map"]) if ap else None
@@ -1255,6 +1688,10 @@ def quarantine_move(row, journal, batch):
     src, dst = row["src"], row["dst"]
     if os.path.lexists(dst):
         return "something is already at its place in the quarantine"
+    if "kept_files" in row:              # a second copy: what it is a copy of, looked at once more right before the move
+        why = kept_refusal(src, row["kept_files"])
+        if why:
+            return why
     try:
         os.makedirs(os.path.dirname(dst), exist_ok=True)
     except OSError as e:
@@ -1415,12 +1852,19 @@ def act_quarantine(model, args, jpath, out, clients=None, snap=None, day=None):
         clients = connect(model)
     if snap is None:
         snap = qbit_snapshot(model, clients)
-    refs, why = quarantine_references(model, clients, snap)
+    per = {}
+    refs, why = quarantine_references(model, clients, snap, per)
     if refs is None:
         die(f"{why}: nothing was moved")
     day = day or f"{now():%Y%m%d}"
-    rows = [dict(quarantine_row(cands[x]["path"], conf["roots"], refs, day, forbid), source=cands[x]["source"])
-            for x in ids]
+    rows = []
+    for x in ids:
+        r = dict(quarantine_row(cands[x]["path"], conf["roots"], refs, day, forbid), source=cands[x]["source"])
+        if r["source"] == "storage-audit":             # only a second copy leaves the library, and never on an old word
+            r["kept_files"], why = quarantine_second(cands[x], per, _storage_conf(model)["path_map"])
+            if r["ok"] and why:
+                r.update(ok=False, why=why)
+        rows.append(r)
     rows = quarantine_with_sidecars(rows, conf["roots"], refs, day, forbid)
     if preview:
         return out(ok=True, preview={"do": do, "rows": rows, "cap": conf["max_per_confirm"]})
@@ -1758,7 +2202,12 @@ def stream_tracks(d):
         lang = str((s.get("tags") or {}).get("language") or "und")[:8] if isinstance(s.get("tags"), dict) else "und"
         kind = s.get("codec_type")
         if kind == "audio":
-            out["audio"].append({"lang": lang, "default": disp.get("default") == 1})
+            a = {"lang": lang, "default": disp.get("default") == 1}
+            # 1.1.3 (R-02): a commentary isn't the film's own audio in that language (only the yes is kept, no title)
+            if disp.get("comment") == 1 or re.search(r"\bcommentar", str(
+                    (s.get("tags") or {}).get("title") if isinstance(s.get("tags"), dict) else ""), re.I):
+                a["comment"] = True
+            out["audio"].append(a)
         elif kind == "subtitle":
             codec = str(s.get("codec_name") or "")[:40]
             out["subs"].append({"lang": lang, "codec": codec, "image_only": codec in IMAGE_SUB_CODECS,
@@ -1772,9 +2221,9 @@ def stream_tracks(d):
 
 
 def default_audio_lang(tracks):
-    """the language of the audio track flagged default (what a player picks), or None"""
+    """the language of the audio track flagged default (what a player picks), or None; never a commentary's"""
     for a in (tracks or {}).get("audio") or []:
-        if a.get("default"):
+        if a.get("default") and not a.get("comment"):
             return a.get("lang")
     return None
 
@@ -2092,7 +2541,7 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
 
 # ---------------------------------------------------------------- Replace corrupt file… (Checkrr's loop, one file)
 # From a To fix "Files that won't play" row: delete that one file through the arr, then search for its title (a
-# movie) or its season (a series), as one confirmed action. Off until integrity_scan.replace_corrupt; a danger
+# movie) or the episodes it held (a series; file_search_plan), as one confirmed action. Off until integrity_scan.replace_corrupt; a danger
 # confirm (the service and this code both check its tick box); one file a confirm; the finding, the file and the arr's
 # record checked again right before the delete; refused for a protected library and anything in a Usenet folder;
 # journaled step by step (the delete, then the search). Undo: the arr's Recycle Bin when one is set, else none.
@@ -2131,7 +2580,7 @@ def replace_corrupt_finding(model, n, item, file_id):
 
 def act_replace_corrupt(model, args, jpath, out):
     """Replace corrupt file…: --preview reads only (the confirm page); without it, the one file is deleted through
-    the arr and a search for its title (its season, Sonarr) is sent. Both are journaled, each its own row."""
+    the arr and a search for its movie or its episodes (file_search_plan) is sent. Both are journaled, each its own row."""
     n = args.instance
     cfg = model.inst(n) if n else None
     preview = bool(getattr(args, "preview", False))
@@ -2185,35 +2634,39 @@ def act_replace_corrupt(model, args, jpath, out):
     if app == "sonarr" and not _plain_int(season):
         die("that file has no season number in Radarr/Sonarr, so the search after it can't be one season: nothing was "
             "deleted")
-    search = safe_command_body(app, "search", args.item, season)
     mm = cli.get("/config/mediamanagement") or {}
+    plan = file_search_plan(cli, app, args.item, args.file, f, mm)       # before the delete: afterwards it can't be told
+    if plan["refused"]:
+        die(f"{plan['refused']} Nothing was deleted")
     recycle = str(mm.get("recycleBin") or "").strip() if isinstance(mm, dict) else ""
     name = os.path.basename(str(f.get("relativePath") or ap))[:200]
     label = (getattr(args, "title", None) or str(it.get("title") or "") or f"#{args.item}")[:120]
     if preview:
         pv = {"file": name, "path": lp, "kind": str(finding.get("kind") or ""),
               "error": str(finding.get("error") or "")[:300], "size": st.st_size, "recycle": recycle[:300],
-              "cap": REPLACE_CORRUPT_MAX, "season": season}
+              "cap": REPLACE_CORRUPT_MAX, "season": season, "search": plan["search"], "episodes": plan["episodes"],
+              "unmonitored": file_unmonitored(cli, app, args.item, plan["rows"], mm)}
         if isinstance(mm, dict) and _plain_int(mm.get("recycleBinCleanupDays")):
             pv["recycle_days"] = mm["recycleBinCleanupDays"]
         pv["freed"] = space_freed(model, [ap])
         pv["freed_words"] = space_freed_words(pv["freed"], recycle or None)
         return out(ok=True, preview=pv)
-    cli.replace_corrupt = {"delete": fpath, "search": search, "step": 0}
+    bind_file_search(cli, args.file, plan)
+    cli.replace_corrupt = {"delete": fpath, "search": plan["body"], "step": 0}
     cli.journal = _ActJournal(jpath, f"Replace corrupt file, step 1 of 2 (delete the file): {label}: {name}",
                               {"replace": "delete", "kind": str(finding.get("kind") or "")[:40]})
     cli.delete(fpath)
     cli.journal = _ActJournal(jpath, f"Replace corrupt file, step 2 of 2 (search): {label}" +
-                              (f" season {season}" if season is not None else ""), {"replace": "search"})
+                              (f" season {season}" if plan["search"] == "season" else
+                               f" {', '.join(plan['episodes'])}" if plan["episodes"] else ""), {"replace": "search"})
     try:
-        cli.post("/command", search)
+        cli.post("/command", plan["body"])
     except (RuntimeError, OSError) as e:
         return out(ok=False, message=f"{n}: deleted the corrupt file of {label}, but the search was not sent "
                                      f"({redact(str(e))[:120]}): search for it from its page")
     return out(ok=True, message=f"{n}: deleted the corrupt file of {label} ("
                                 + ("Radarr/Sonarr's Recycle Bin keeps it" if recycle else "no Recycle Bin: gone for good")
-                                + ") and searched for a new copy"
-                                + (f" of season {season}" if season is not None else "")
+                                + f") and searched for {file_search_words(plan)}"
                                 + ". The next integrity scan checks the new copy first.")
 
 
@@ -2419,6 +2872,26 @@ def _has_copy(app, it):
     return True if not isinstance(st, dict) else (st.get("episodeFileCount") or 0) > 0
 
 
+def keep_moot(cli, app, it, prof, files=None):
+    """does nothing replace this title's copy anyway (1.1.3), so a Keep suggestion would gain nothing? It isn't
+    monitored, its profile's upgrades are off, or every regular file is at the profile's upgrade-until score and
+    quality cutoff. files: a series' /episodefile list (a movie's scored record is read here). Unsure: False"""
+    if it.get("monitored") is False or (prof or {}).get("upgradeAllowed") is False:
+        return True
+    until = (prof or {}).get("cutoffFormatScore")
+    if not _cf_int(until):
+        return False
+    if app == "radarr":
+        try:
+            files = cli.get(f"/moviefile?movieId={it['id']}")
+        except Exception:                            # one read more, for the row only: unread, the row stays
+            return False
+    fs = [f for f in files or [] if isinstance(f, dict) and f.get("seasonNumber") != 0]
+    sc = _mr_scored(fs)
+    ranks, cut = profile_quality_ranks(prof)
+    return bool(sc and min(sc) >= until and _mr_meets(fs, ranks, cut))
+
+
 def watch_audit(model, clients, stats, now_ts=None):
     """-> {"rows": [...], "skipped": [...]}: EFFICIENT, KEEP and TRANSCODED 4K suggestions. Reads only. Suggestions
     are made for tiered libraries; a 4K library is only read, to suggest a 1080p copy in the tiered library."""
@@ -2426,18 +2899,19 @@ def watch_audit(model, clients, stats, now_ts=None):
     wa = watch_audit_conf(model)
     cut = now_ts - float(wa["unwatched_days"]) * 86400
     rules = [r for r in (wa.get("variant_rules") or []) if isinstance(r, dict) and r.get("stage") in VARIANT_RULE_STAGES]
-    lists, skipped = {}, []
+    lists, skipped, profs = {}, [], {}
     for n, (cli, app, ver) in sorted(clients.items()):
         cfg = model.inst(n) or {}
         is4k = is_4k(n, model)
         tiered = cfg.get("mode") == "tiered"
         try:
             items = cli.get("/movie" if app == "radarr" else "/series") or []
-            profiles = {p["id"]: p["name"] for p in (cli.get("/qualityprofile") or [])} if tiered or is4k else {}
+            full = {p["id"]: p for p in (cli.get("/qualityprofile") or [])} if tiered or is4k else {}
         except Exception as e:
             skipped.append(f"{n}: not read ({redact(str(e))[:80]})")
             continue
-        lists[n] = (app, items, profiles, cfg, is4k, tiered)
+        profs[n] = full
+        lists[n] = (app, items, {k: p["name"] for k, p in full.items()}, cfg, is4k, tiered)
     rows = []
 
     def row(kind, n, app, it, profile, w, gb, reclaim, **extra):
@@ -2458,7 +2932,10 @@ def watch_audit(model, clients, stats, now_ts=None):
         cli = clients[n][0]
         vars_on = set((cfg.get("features") or {}).get("variants") or [])
         unread = 0
+        small = small_file_profiles(model, n, profs[n].values())
+        small_styles = {"Efficient"} | {k for k, v in styles_of(cfg).items() if style_from(v) == "Efficient"}
         for it in items:
+            fs = None
             if app == "radarr":
                 mf = it.get("movieFile")
                 if not mf:
@@ -2492,7 +2969,11 @@ def watch_audit(model, clients, stats, now_ts=None):
                 if reclaim > 0:
                     row("efficient", n, app, it, profile, w, gb, reclaim, gbh=round(gbh, 2), variant="Efficient",
                         stageable="Efficient" in vars_on)
-            if w and (w.get("plays") or 0) >= wa["rewatch_plays"] and variant != "Keep" and listed != "Keep":
+            # 1.1.3: never against a small-files choice (Efficient, or a style built from it), nor where nothing
+            # would replace the copy anyway
+            if w and (w.get("plays") or 0) >= wa["rewatch_plays"] and variant != "Keep" and listed != "Keep" and \
+                    it.get("qualityProfileId") not in small and listed not in small_styles and \
+                    not keep_moot(cli, app, it, profs[n].get(it.get("qualityProfileId")), fs):
                 row("keep", n, app, it, profile, w, gb, 0, gbh=round(gbh, 2), variant="Keep",
                     stageable="Keep" in vars_on)
             for ri, rule in enumerate(rules):

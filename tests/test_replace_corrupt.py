@@ -180,7 +180,7 @@ class ReplacePage(unittest.TestCase):
         self.assertIn("<b>Undo:</b> none", t)
         self.assertIn("&lt;b&gt;bad", t)                                          # escaped
         t = S.confirm_flat(S.replace_corrupt_confirm_text({"title": "CleanTree", "instance": "rad"},
-                                           {"file": "x.mkv", "recycle": "/r", "season": 2}))
+                                           {"file": "x.mkv", "recycle": "/r", "search": "season", "season": 2}))
         self.assertIn("Recycle Bin", t)
         self.assertIn("season 2", t)
 

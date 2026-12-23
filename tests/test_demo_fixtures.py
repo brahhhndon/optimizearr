@@ -2,6 +2,7 @@
 log, counts and per-library folds come from one plan; a queue row opens its own title; a series library's Wanted
 lists episodes; Why not follows the title's own files; the rename preview is the title's own files; the Upgrades
 flags use arrtool's words; captures take the page's reduced-motion rules; --jellyfin says it needs --big."""
+import http.client
 import inspect
 import json
 import os
@@ -65,11 +66,36 @@ class DrivenShots(unittest.TestCase):
 
     def test_steps_are_known(self):
         driven = [s for s in M.SHOTS if len(s) > 5]
-        self.assertTrue({"jump-to.png", "organize-drag.png", "trends-chart.png", "tiers-suggested.png",
+        self.assertTrue({"jump-to.png", "ladder-drag.png", "trends-chart.png", "tiers-suggested.png",
                          "apps-recommendations.png", "leaving-soon-rules.png"} <= {s[0] for s in driven})
         for name, _p, _h, _t, _w, *steps in driven:
             for st in steps:
                 self.assertEqual(len(st) - 1, self.KINDS.get(st[0]), (name, st))
+
+    def test_every_shot_is_of_a_page_that_is_there(self):
+        """1.1.3 (S-03): two shots still pointed at the retired /tiers/organize, which redirects, and one dragged a
+        table that was gone"""
+        made, lib = "", os.path.join(M.ROOT, "ui", "js", "lib")       # what the page script adds: a grip, a live line
+        for f in sorted(os.listdir(lib)):
+            with open(os.path.join(lib, f), encoding="utf-8") as fh:
+                made += fh.read()
+        for name, path, _h, _t, _w, *steps in M.SHOTS + M.SOURCES:
+            c = http.client.HTTPConnection("127.0.0.1", DEMO.port, timeout=30)
+            self.addCleanup(c.close)
+            c.request("GET", path)
+            r = c.getresponse()
+            page = r.read().decode()
+            self.assertEqual(r.status, 200, (name, path, r.getheader("Location")))
+            for st in steps:
+                if st[0] == "wait":
+                    continue
+                for cls in re.findall(r"\.([\w-]+)", st[1]):
+                    self.assertTrue(re.search(r"class=[\"']?[^>\"']*\b%s\b" % re.escape(cls), page) or
+                                    re.search(r'(className =|class:) "%s"' % re.escape(cls), made), (name, st[1], cls))
+                for i in re.findall(r"#([\w-]+)", st[1]):
+                    self.assertRegex(page, r"id=[\"']?%s\b" % re.escape(i), (name, st[1]))
+                for k, v in re.findall(r"\[([\w-]+)=([\w-]+)\]", st[1]):
+                    self.assertRegex(page, r"\b%s=[\"']?%s\b" % (k, v), (name, st[1]))
 
     def test_drive_sends_only_input_and_reads(self):
         class Fake:

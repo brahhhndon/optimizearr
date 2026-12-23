@@ -268,6 +268,54 @@ class FullDisk(C.ServiceBase):
         svc.tick()
         self.assertNotIn("state not writable", svc.problems)
 
+    def test_a_file_written_rarely_stops_counting_once_the_disk_is_fine(self):
+        """1.1.3 (U8-03): after a full disk was fixed, "can't save its own state" stayed until a restart (the recent
+        fixes' save never said it worked again) or until that file's next write, days later"""
+        svc = self.service(jobs={})
+        svc.tick()
+        S.STATE_WRITE_ERRORS.clear()
+        real_open = open
+
+        def full(path, mode="r", *a, **k):
+            if any(c in mode for c in "wax+") and str(path).startswith(self.tmp):
+                raise OSError(28, "No space left on device", path)
+            return real_open(path, mode, *a, **k)
+        with mock.patch("builtins.open", full):
+            svc._recheck_save()
+            svc.log("import-check").write("x\n")
+            svc.request_stop()
+            svc.tick()
+            self.clock.advance(minutes=2)
+            svc.tick()                                        # tried, and still full
+            self.assertIn("state not writable", svc.problems)
+            self.assertGreaterEqual(len(S.STATE_WRITE_ERRORS), 3)
+            self.assertIn("full or read-only", S.disk_full_words(ValueError("x")))
+        svc._recheck_save()                                   # a good save says so itself
+        self.assertNotIn(svc.recheck_path, S.STATE_WRITE_ERRORS)
+        self.clock.advance(minutes=2)
+        svc.tick()                                            # the log and the stop file: nothing writes them again
+        self.assertEqual(S.STATE_WRITE_ERRORS, {})
+        self.assertNotIn("state not writable", svc.problems)
+        self.assertFalse(os.path.exists(svc.stop_file), "the check never makes the file itself")
+        self.assertEqual([f for d, _s, fs in os.walk(self.tmp) for f in fs if f == S.STATE_PROBE_NAME], [])
+
+    def test_a_file_only_its_own_permissions_block_stays(self):
+        p = os.path.join(self.tmp, "ro.json")
+        with open(p, "w") as fh:
+            fh.write("{}")
+        os.chmod(p, 0o400)
+        self.assertEqual(S.can_save_again(p), os.geteuid() == 0)      # root writes anything
+        os.chmod(p, 0o600)
+        self.assertTrue(S.can_save_again(p))
+        self.assertEqual(_testenv.read(p), "{}")
+        self.assertFalse(S.can_save_again(os.path.join(self.tmp, "gone", "x.log")))
+
+    def test_an_old_failed_save_is_not_blamed_for_another_failure(self):
+        S.note_write("/config/state/x.json", OSError(28, "No space left on device"))
+        self.assertIn("full or read-only", S.disk_full_words(ValueError("x")))
+        S.STATE_WRITE_AT["/config/state/x.json"] -= S.STATE_WRITE_RECENT + 1
+        self.assertEqual(S.disk_full_words(ValueError("x")), "")
+
     def test_recover_after_error_reschedules(self):
         svc = self.service(jobs={"drift": {"every_hours": 2}})
         svc.running, svc.next["drift"] = "drift", None

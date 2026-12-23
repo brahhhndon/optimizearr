@@ -79,12 +79,62 @@ def _answer(app, path, q):
     return None
 
 
+class LongShow:
+    """a made-up series of many episodes (id 9, seasons of 20) for a FakeArr("sonarr"). As Sonarr does, a file or a
+    history row costs time on every read (it works out each one's custom formats then): per_file and per_row seconds.
+    .asked: [(path, how many rows)], in the order they were answered. old: a Sonarr that ignores seriesIds and
+    episodeFileIds"""
+
+    def __init__(self, episodes=800, history=2500, per_file=0.0, per_row=0.0, old=False):
+        self.per_file, self.per_row, self.old, self.asked = per_file, per_row, old, []
+        self.files = [{"id": 5000 + i, "seriesId": 9, "seasonNumber": i // 20 + 1, "customFormatScore": 100,
+                       "relativePath": f"Season {i // 20 + 1:02d}/Long.Show.S{i // 20 + 1:02d}E{i % 20 + 1:02d}"
+                                       ".1080p.WEB.x265-GRP.mkv", "size": 1000000000, "qualityCutoffNotMet": False,
+                       "quality": {"quality": {"name": "WEBDL-1080p"}}} for i in range(episodes)]
+        self.eps = [{"id": 1000 + i, "seriesId": 9, "seasonNumber": i // 20 + 1, "episodeNumber": i % 20 + 1,
+                     "title": f"Part {i + 1}", "airDateUtc": "2015-01-01T00:00:00Z", "monitored": True,
+                     "hasFile": True, "episodeFileId": 5000 + i} for i in range(episodes)]
+        self.history = [{"id": i, "seriesId": 9, "episodeId": 1000 + i % episodes, "eventType": "grabbed",
+                         "date": f"2026-01-01T{i // 3600:02d}:{i // 60 % 60:02d}:{i % 60:02d}Z",
+                         "sourceTitle": f"Long.Show.{i}", "data": {}} for i in range(history)]
+        ns = sorted({f["seasonNumber"] for f in self.files})
+        self.series = dict(SERIES, title="Long Show", statistics={"sizeOnDisk": episodes * 10 ** 9,
+                                                                  "episodeFileCount": episodes, "episodeCount": episodes},
+                           seasons=[{"seasonNumber": n, "monitored": True, "statistics": {
+                               "episodeFileCount": 20, "episodeCount": 20, "sizeOnDisk": 20 * 10 ** 9}} for n in ns])
+
+    def answer(self, path, q):
+        if path == "/series/9":
+            return self.series
+        if path == "/series":
+            return [self.series]
+        out, each = None, 0.0
+        if path == "/episode":
+            out = self.eps
+        elif path == "/episodefile":
+            ids = {int(x) for x in q.get("episodeFileIds") or []}
+            out = self.files if "seriesId" in q or self.old else [f for f in self.files if f["id"] in ids]
+            each = self.per_file
+        elif path == "/history/series":
+            out, each = self.history, self.per_row
+        elif path == "/history" and "pageSize" in q:
+            rows = sorted(self.history, key=lambda r: r["date"], reverse=True)[:int(q["pageSize"][0])]
+            out = {"records": [dict(r, seriesId=3) for r in rows] if self.old else rows, "totalRecords": len(self.history)}
+            each = self.per_row
+        if out is None:
+            return None
+        n = len(out["records"]) if isinstance(out, dict) else len(out)
+        time.sleep(n * each)
+        self.asked.append((path, n))
+        return out
+
+
 class FakeArr:
     """one fake app: .url (no /api/v3), .hits (GET paths it answered), .delay ({path: seconds} before an answer),
-    .stop()"""
+    .long (a LongShow: its own answers and delays first), .stop()"""
 
-    def __init__(self, app):
-        self.app, self.hits, self.delay = app, [], {}
+    def __init__(self, app, long=None):
+        self.app, self.hits, self.delay, self.long = app, [], {}, long
         me = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -109,7 +159,10 @@ class FakeArr:
                 me.hits.append(path)
                 if me.delay.get(path):
                     time.sleep(me.delay[path])
-                body = _answer(me.app, path, urllib.parse.parse_qs(u.query))
+                q = urllib.parse.parse_qs(u.query)
+                body = me.long.answer(path, q) if me.long is not None else None
+                if body is None:
+                    body = _answer(me.app, path, q)
                 data = json.dumps(body).encode() if body is not None else b'{"message": "NotFound"}'
                 self.send_response(200 if body is not None else 404)
                 self.send_header("Content-Type", "application/json")
@@ -121,6 +174,55 @@ class FakeArr:
         self.srv.daemon_threads = True
         self.t = threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         self.t.start()
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def stop(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
+class LiveArr:
+    """a fake app that can be written to: arrtool's in-memory MemArr behind HTTP on 127.0.0.1, for tests that run plan,
+    Apply and the config check as real arrtool processes. .url, .mem (the state), .key (the one key it takes), .stop()"""
+
+    def __init__(self, mem, key=KEY):
+        self.mem, self.key, self.down = mem, key, False
+        me, lock = self, threading.Lock()
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _answer(self, code, body=None):
+                data = json.dumps(body).encode() if body is not None else b""
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def _do(self):
+                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if self.headers.get("X-Api-Key") != me.key:
+                    return self._answer(401)
+                if me.down:
+                    return self._answer(503, {"message": "down"})
+                path = re.sub(r"^/api/v\d+", "", self.path)
+                fn = getattr(me.mem, self.command.lower())
+                try:
+                    with lock:
+                        got = fn(path, json.loads(raw)) if self.command in ("POST", "PUT") else fn(path)
+                except KeyError:
+                    return self._answer(404, {"message": "NotFound"})
+                except RuntimeError as e:
+                    return self._answer(400, {"message": str(e)})
+                return self._answer(200, got)
+
+            do_GET = do_POST = do_PUT = do_DELETE = _do
+
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.srv.daemon_threads = True
+        threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
 
     def stop(self):

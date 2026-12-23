@@ -114,8 +114,10 @@ class FileNowHigher(B1.Base):
         self.assertIn("the file on disk", h)
         self.assertIn("+655", h)
         self.assertNotIn("1,865", h)
-        # at or above only: a file still under the copy it replaced stays "down"
-        self.assertEqual(S.loop_kind(["score went down"], S.loop_chain_pick(flagged(1800, old_now=1875))), "down")
+        # at or above only: a file still under the copy it replaced stays "down" (1.1.3: unless by less than the profile's
+        # own upgrade step)
+        self.assertEqual(S.loop_kind(["score went down"], S.loop_chain_pick(flagged(1700, old_now=1875))), "down")
+        self.assertEqual(S.loop_kind(["score went down"], S.loop_chain_pick(flagged(1800, old_now=1875))), "small")
         self.assertEqual(S.loop_kind(["score went down"], S.loop_chain_pick(flagged(1875, old_now=1875))), "fine")
         # R2-E (S07-02): Radarr/Sonarr's score from the time alone is never compared with this tool's
         self.assertEqual(S.loop_kind(["score went down"], S.loop_chain_pick(flagged(2530))), "down")

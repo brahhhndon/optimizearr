@@ -174,6 +174,18 @@ export function firstPick(pages, others, settled = true, exact = false) {
 }
 
 /**
+ * May Enter open the picked entry? Only when the list on screen was made for the text in the box now: right after
+ * fast typing it still shows the older text's answers, and Enter then goes to the Find page for what is typed (APPS-3).
+ * @param {number} active the picked entry, -1 for none
+ * @param {string} drawnFor the text the list was made for
+ * @param {string} typed the box's text now
+ * @returns {boolean}
+ */
+export function enterOpens(active, drawnFor, typed) {
+  return active >= 0 && drawnFor === typed.trim();
+}
+
+/**
  * The entry's name (or its last part, the tab's own name) is exactly the typed words.
  * @param {JumpEntry} e
  * @param {string} q
@@ -227,6 +239,8 @@ function jump(form, box) {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
   let active = -1;
+  /** the text the list on screen was made for: an entry opens only while the box still says it */
+  let drawnFor = "";
 
   /** @returns {HTMLAnchorElement[]} */
   function options() {
@@ -280,9 +294,9 @@ function jump(form, box) {
       a.append(t);
       if (r.sub) {
         const s = document.createElement("span");
-        s.className = "mut";
-        setText(s, ` ${r.sub}`);
-        a.append(s);
+        s.className = "mut libn"; // a library's name goes to the next line whole, never broken at its hyphen
+        setText(s, r.sub);
+        a.append(" ", s);
       }
       list.append(a);
     }
@@ -295,6 +309,7 @@ function jump(form, box) {
    */
   function draw(q, found, settled = found !== null) {
     list.replaceChildren();
+    drawnFor = q;
     const base = urlBase();
     if (found?.release && SAME_SITE.test(found.release)) {
       group("Release name", [{ text: "Explain how it scores", sub: "→ Explain", href: base + found.release }]);
@@ -348,6 +363,10 @@ function jump(form, box) {
 
   box.addEventListener("input", () => {
     clearTimeout(timer);
+    asked += 1; // an answer still on its way is for older text: it is dropped, and nothing of the old list stays picked
+    if (drawnFor !== box.value.trim()) {
+      pick(-1);
+    }
     timer = setTimeout(ask, WAIT_MS);
   });
   box.addEventListener("keydown", (ev) => {
@@ -359,11 +378,13 @@ function jump(form, box) {
         return;
       }
       ev.preventDefault();
-      pick(stepPick(active, ev.key, options().length));
+      if (drawnFor === box.value.trim()) {
+        pick(stepPick(active, ev.key, options().length));
+      }
     } else if (ev.key === "Escape" && !list.hidden) {
       ev.preventDefault();
       close();
-    } else if (ev.key === "Enter" && active >= 0 && !list.hidden) {
+    } else if (ev.key === "Enter" && !list.hidden && enterOpens(active, drawnFor, box.value)) {
       // a link picked: open it (no form is sent). Nothing picked: the form goes as it always has
       const href = options()[active]?.getAttribute("href") || "";
       if (SAME_SITE.test(href)) {

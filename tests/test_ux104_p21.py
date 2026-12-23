@@ -4,7 +4,7 @@
   "Folders are set now: the next run will check" once they are.
 - 1.F41: a season or title row with more than one codec shows "mixed", not "codec unknown".
 - 1.F42: a series' Folder on Copies is the series folder, also for "{Series} Season N" folders.
-- 1.F43: the Space hogs headline promises the upgrade search shrinks only the x264 it searches (Managed libraries).
+- 1.F43: the Space hogs headline tells the x264 the upgrade search covers (Managed libraries) from the rest.
 - 1.F44: the storage log and Copies count 4K copies by one rule (arrtool.storage_4k_pairs / storage_rows_uhd).
 - 1.F71: "Each season" counts movies as movies, not seasons; a series row without a season number says so.
 - 3.F4: Copies promises the Sonarr link only when a row has one; without a slug it links the library's address.
@@ -118,6 +118,20 @@ class HogRows(unittest.TestCase):
         self.assertIsNone(rows[0]["codec"])
         self.assertFalse(rows[0]["mixed"])
 
+    def test_all_shows_500_rows_a_page_and_names_the_csv(self):
+        """1.1.3 (C-02): "all" built every row in one page (44,000 files: 112 MB)"""
+        d = {"files": {"at": "x", "files": [mv(i) for i in range(1, 1202)]}, "libs": LIBS, "ov": {}}
+        for page, n in (("", 500), ("2", 500), ("3", 201)):
+            h = S._storage_hogs(d, {"per": "all", "page": page})
+            self.assertEqual(h.count("<tr") - 1, n, page)
+            self.assertIn(f"Page {page or 1} of 3", h)
+            self.assertIn("One page shows 500 rows at most, and the page numbers go through the rest. The CSV has every "
+                          "row (1,201).", words(h))
+            self.assertIn("per=all", h)
+        h = S._storage_hogs(dict(d, files={"at": "x", "files": d["files"]["files"][:500]}), {"per": "all"})
+        self.assertEqual(h.count("<tr") - 1, 500)
+        self.assertNotIn("rows at most", h)
+
     def test_demo_has_a_mixed_row(self):
         st, h = get(DEMO.port, "/storage?by=title&ro=1&per=all")
         self.assertIn(">mixed</span>", h)
@@ -144,10 +158,10 @@ class Headline(unittest.TestCase):
     def test_only_searched_x264_is_promised(self):
         files = [mv(1, size=10e9), mv(2, lib="radarr-ro", size=5e9), mv(3, codec="x265", size=1e9)]
         w = S.html.unescape(words(S.storage_hogs_summary(files, LIBS)))
-        self.assertIn("15 GB of it is x264: the upgrade search shrinks 10 GB of that over time, and 5 GB is in "
+        self.assertIn("15 GB of it is x264: 10 GB in libraries the upgrade search covers, and 5 GB in "
                       "libraries it doesn't search", w)
         w = words(S.storage_hogs_summary([mv(1)], LIBS))
-        self.assertIn("which the upgrade search shrinks over time", w)
+        self.assertIn("of it is x264, in libraries the upgrade search covers", w)
         w = S.html.unescape(words(S.storage_hogs_summary([mv(2, lib="radarr-ro")], LIBS)))
         self.assertIn("in libraries the upgrade search doesn't search", w)
         self.assertNotIn("shrinks", w)
@@ -156,8 +170,8 @@ class Headline(unittest.TestCase):
 
     def test_big_demo(self):
         st, h = get(DEMO.port, "/storage")
-        self.assertRegex(S.html.unescape(text(h)), r"the upgrade search shrinks [\d.]+ [GT]B of that over time, and "
-                                                   r"[\d.]+ [GT]B is in libraries it doesn't search")
+        self.assertRegex(S.html.unescape(text(h)), r"[\d.]+ [GT]B in libraries the upgrade search covers, and "
+                                                   r"[\d.]+ [GT]B in libraries it doesn't search")
 
 
 # ---------------------------------------------------------------- 7.F22, 2.F5 reasons
@@ -226,7 +240,7 @@ class Copies(unittest.TestCase):
         self.assertEqual(S.series_folder(rs), "/mnt/a/tv/Show")
 
     def test_title_folder_still_agrees_with_arrtool(self):
-        for p, want in (("/tv/Show/Show Season 5/x.mkv", "/tv/Show/Show Season 5"),
+        for p, want in (("/tv/Show/Show Season 5/x.mkv", "/tv/Show"),
                         ("/movies/Open Season 2006/f.mkv", "/movies/Open Season 2006"),
                         ("/movies/Open Season 2/f.mkv", "/movies/Open Season 2"),
                         ("/tv/Show/Season 5/x.mkv", "/tv/Show")):

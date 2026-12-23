@@ -17,7 +17,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
-from _bigdemo import REAL_CONNECT, M, S, big_demo, get, text  # noqa: E402
+from _bigdemo import REAL_CONNECT, M, S, big_demo, get, plain_names, text  # noqa: E402
 from test_demo_hermetic import LINT_EXTRA, PAGES  # noqa: E402
 from _csscheck import first_number  # noqa: E402
 
@@ -321,7 +321,7 @@ class ReadOnlyLibrariesSaid(unittest.TestCase):
         # what, the names as chips, then each fact a line (1.0.10: never one sentence)
         self.assertIn("4 libraries are set to Read only and left out:", t)
         for n in READ_ONLY:
-            self.assertIn(f"<li><span class=chip>{n}</span></li>", page)
+            self.assertIn(f"<li><span class=chip><bdi class=libn>{n}</bdi></span></li>", page)
         self.assertIn("Optimizearr never changes their formats, profiles or scores.", t)
         self.assertIn("To have Optimizearr manage one, change its type from Read only on Settings → Libraries", t)
         # nothing to apply: no table, so the count is the fold's name in step 2 (the note inside it)
@@ -329,7 +329,7 @@ class ReadOnlyLibrariesSaid(unittest.TestCase):
         self.assertNotIn("read-only librar", t)
         self.assertEqual(page.count("id=readonly"), 1)
         for n in READ_ONLY:                                     # and the plan's libraries leave them out
-            self.assertNotIn(f"<b>{n}</b> · ", page)
+            self.assertNotIn(f"<b>{n}</b> · ", plain_names(page))
 
     def test_apps_says_the_same_about_its_count(self):
         _, page = get(APPLIED.port, "/apps")
@@ -340,7 +340,7 @@ class ReadOnlyLibrariesSaid(unittest.TestCase):
         self.assertIn("The fix buttons on this page still work on them (each asks first).", t)
         # the names are chips (a list), not a sentence
         for n in ("radarr-4k", "radarr-docs", "sonarr-4k", "sonarr-kids"):
-            self.assertIn(f"<li><span class=chip>{n}</span></li>", page)
+            self.assertIn(f"<li><span class=chip><bdi class=libn>{n}</bdi></span></li>", page)
         # the fix buttons write to these libraries too: the line never says they aren't written
         note = text(re.search(r"<div class=sc-block id=readonly-count>.*?</div>", page, re.S).group(0))
         self.assertNotIn("never changed", note)
@@ -565,9 +565,9 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         # a 4K library with ten titles that have no 1080p copy
         self.assertRegex(t, r"radarr-4k \u2194 radarr 10 The ")
 
-    def test_scorecard_is_old_and_suggests_eight(self):
+    def test_scorecard_is_old_and_suggests_five(self):
         sc = _rd("scorecard.json")
-        self.assertEqual(sum(1 for r in sc["indexers"] if r.get("suggest") is not None), 8)
+        self.assertEqual(sum(1 for r in sc["indexers"] if r.get("suggest") is not None), 5)
         t = S.parse_iso(APPLIED.svc.jobs["scorecard"]["last"])
         self.assertAlmostEqual((M.NOW - t).total_seconds() / 3600, 19, delta=0.1)
         orbit = next(r for r in sc["indexers"] if r["indexer"] == "Orbit NZB")
@@ -575,9 +575,9 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         # no grab carries Optimizearr's own labels: they are given to files after import
         self.assertFalse(any(S.is_legacy_group(g["group"]) for g in sc["groups"]))
         page = text(get(APPLIED.port, "/indexers")[1])
-        self.assertIn("Orbit NZB fails many of its searches and is slow to answer and only 32% of its grabs import",
+        self.assertIn("Orbit NZB fails many of its searches and is slow to answer and only 28% of its grabs import",
                       page)
-        self.assertIn("Set the suggested priorities (7)", page)   # 8 suggested; DriftNZB is off in Prowlarr
+        self.assertIn("Set the suggested priorities (4)", page)   # one of the five has its number already
         self.assertIn("Harborline", page)
 
     def test_to_fix_has_every_kind_of_row(self):
@@ -653,7 +653,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertIn("Requests not in your media server yet (1 to do, 1 note)", area("requests"))
         # 1.0.8 (A14): a season's 5 episodes are one group row (7 rows before)
         t = area("size")
-        self.assertIn("Encodes far smaller than their group's norm (3)", t)
+        self.assertIn("Files far smaller than usual (3)", t)
         self.assertIn("S02 · 5 episodes", t)
         # 169 Keep ideas in two libraries with no Keep: one line each (1.0.4, 4.11)
         self.assertIn("Often-watched titles to protect (0 to do, 2 notes)", area("keep"))
@@ -710,7 +710,10 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertTrue(any("quiet hours" in str(h.get("wait")) for h in hist))
         t = text(get(APPLIED.port, "/search")[1])
         self.assertIn("Paused by the quiet hours check on 10 days", t)
-        self.assertIn("Searches in the last hour 6 no hourly cap config file", t)          # the caps table
+        # the caps table: the history's own counts, Now's number (1.1.3, C-03), not the hours-old report's
+        self.assertIn("Searches in the last hour 0 no hourly cap config file", t)
+        self.assertIn("0 searches in the last 24 h", t)
+        self.assertIn("Searches in the last 24 h 0 no overall cap", t)
         self.assertIn("NZBVault 720 1000 a day (72% used)", t)                            # near its daily limit
         st = _rd("storage-audit.json")
         self.assertEqual(len(st["copies_4k"]), 866)

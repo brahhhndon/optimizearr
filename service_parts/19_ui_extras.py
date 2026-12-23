@@ -17,6 +17,11 @@ WANTED_BG_LOCK_WAIT = 120      # seconds the background read waits for the apps
 WANTED_FIRST_WAIT = 110        # seconds the very first read (nothing to show yet) is waited for
 # 1.1.2: the title page and Explain (one arrtool lookup at a time, for memory)
 TITLE_TTL = 90                 # seconds a title page's title-info answer is reused (Read again reads it now)
+# 1.1.3: a title whose last read took this long (a very long series) is shown from that read at once, with its age, while
+# one background read gets it again; a quick one is just read. Past TITLE_STALE_MAX it is always read first
+TITLE_SLOW_SECS = 1.0
+TITLE_STALE_MAX = 86400
+TITLE_FAIL_TTL = 60            # seconds a failed background read is kept before the next view tries again
 EXPLAIN_TTL = 600              # seconds an Explain answer is reused, until the config, overlay or an Apply changes
 LOOKUP_WAIT = 10               # seconds a lookup waits for another one before it says busy
 LOOKUP_SHARE_WAIT = 130        # seconds a second request for the same lookup waits for the first one's answer
@@ -89,8 +94,8 @@ JOB_BLURB = {
                "an apply can be undone with this off too. Only reads Radarr and Sonarr."),
     "search-report": ("Search report", "Sums up what the upgrade search looked for and what it keeps not finding."),
     "hdr-audit": ("4K HDR check", "Checks 4K files for an HDR format your players handle."),
-    "group-audit": ("Release group check", "Finds files whose release group is stored wrong, or far smaller than "
-                    "their group's norm."),
+    "group-audit": ("Release group check", "Finds files whose release group is stored wrong, or that are far "
+                    "smaller than is usual for files like them."),
     "scorecard": ("Indexer scorecard", "Counts grabs, fakes and failures per indexer and release group."),
     "plex-check": ("Plex check", "Compares Plex with Radarr and Sonarr: missing items, old paths, lost watch state."),
     "plex-snapshot": ("Plex dates snapshot", "Records Plex's date added for every item, so an upgrade's date can be "
@@ -218,12 +223,13 @@ JOB_WORDS = {
     "search-report": "Only reads. Sums up what the upgrade search has been looking at: how big each list is, titles it "
                      "skipped, and titles it searched again and again without finding a better copy. It asks no "
                      "indexer anything. Shown under [[fix:search|To fix → Searched again and again]].",
-    "hdr-audit": "Only reads. Looks at your 4K files for HDR trouble: a file with no HDR where an HDR release "
-                 "probably exists, an HDR format many players handle badly, or a file labeled 4K that isn't. Listed "
+    "hdr-audit": "Only reads. Looks at your 4K files for HDR trouble: a file with no HDR "
+                 "(a note: it can't tell whether an HDR release exists), an HDR format many players handle badly, or a file labeled 4K that isn't. Listed "
                  "under [[fix:hdr|To fix → 4K HDR]].",
     "group-audit": "Only reads. Finds files whose release group Radarr/Sonarr stored wrong or not at all although the file "
-                   "name shows it ([[fix:group|To fix → Release group stored wrong]]), and files far smaller than "
-                   "their group's usual size ([[fix:size|To fix → Encodes far smaller than their group's norm]]).",
+                   "name shows it ([[fix:group|To fix → Release group stored wrong]]), and files far smaller "
+                   "than is usual for files like them: their own show, or the group's similar titles "
+                   "([[fix:size|To fix → Files far smaller than usual]]).",
     "scorecard": "Only reads. Counts, for each indexer and release group, how many grabs were imported, failed or "
                  "turned out fake. The counts are on [[indexers|Indexers]]. Groups that keep sending fakes are under "
                  "[[fix:lqcand|To fix → Groups that keep sending fakes]].",
@@ -248,7 +254,7 @@ JOB_WORDS = {
     "storage-audit": "Only reads. Finds titles kept in two libraries and the space each codec uses. With "
                      "[[folders|Settings → General → Folders]] filled in, it also walks your folders for files no app "
                      "knows and downloads kept beside their library copy. Results: [[storage|Storage]] and "
-                     "[[fix:storage|To fix → Duplicates and disk used twice]]. It never deletes, moves or renames "
+                     "[[fix:storage|To fix → Duplicates, disk used twice and files in no app]]. It never deletes, moves or renames "
                      "anything.",
     "watch-audit": "Only reads. Uses what people watched (from Tautulli, or Jellyfin's or Emby's own play data) to "
                    "suggest Keep this copy, Efficient and 4K changes. They wait under [[fix:watch|To fix → Storage "
@@ -595,7 +601,7 @@ def render_settings_changes(rep):
     for n, v in sorted(rep["instances"].items()):
         if not isinstance(v, dict):
             continue
-        last = {c.get("at") for c in v.get("changes") or [] if isinstance(c, dict)}
+        last = {c.get("at") for c in _lst(v.get("changes")) if isinstance(c, dict)}
         for c in v.get("recent") or [] if isinstance(v.get("recent"), list) else []:
             if not isinstance(c, dict):
                 continue
@@ -907,6 +913,8 @@ def render_seasons(res, back, libs=None, snoozed=(), season=None):
         if fe:
             for n in fe[1]:
                 file_of.setdefault((fe[0], n), f)
+    by_id = {f["id"]: f for f in files if _int(f.get("id")) > 0}     # Sonarr's own link, whatever the file is named
+    cut_short = _int(res.get("files_total")) > len(files)
     keys = sorted(set(seasons) | set(ep_by) | {k for k in file_by if k is not None}, key=lambda k: (k == 0, -k))
     if None in file_by:
         keys.append(None)
@@ -1012,11 +1020,13 @@ def render_seasons(res, back, libs=None, snoozed=(), season=None):
                                act_form(dict(ep, do="episode-releases", label="Interactive Search"), b,
                                         "small")]], "Search")
                 num = f"S{sn:02d}E{_int(e.get('episode')):02d}" if e.get("episode") is not None else f"S{sn:02d}"
-                f = file_of.get((sn, _int(e.get("episode")))) if e.get("has_file") else None
+                f = (by_id.get(e.get("file")) or file_of.get((sn, _int(e.get("episode"))))) if e.get("has_file") else None
                 tint = (" class=eps-miss" if word == "missing" else
                         " class=eps-cut" if word == "not at target yet" and cls != "mut" else "")
                 monc = (f"{mon_icon(True)}yes" if e.get("monitored") else f"{mon_icon(False)}no")
                 stc = "" if word == "has file" else f"<span class={cls}>{_e(word)}</span>"
+                if e.get("has_file") and f is None and cut_short:     # never an empty cell that reads as no file
+                    stc += " <span class=mut>file details not read</span>"
                 if word == "missing" and sn is not None:
                     # why this one is missing: Why not for its season (read-only)
                     stc += (f" <a class=mut href='{_e(page_url('/why-not', title=name[:200], season=sn))}'>Why?</a>")
@@ -1042,7 +1052,7 @@ def render_seasons(res, back, libs=None, snoozed=(), season=None):
     if len(eps) >= arrtool.TITLE_EPISODES_MAX:
         out.append(f"<p class=mut>The first {arrtool.TITLE_EPISODES_MAX} episodes.</p>")
     if _int(res.get("files_total")) > len(files):
-        out.append(f"<p class=mut>The first {len(files)} of {_int(res['files_total'])} files.</p>")
+        out.append(f"<p class=mut>File details for the newest {len(files)} of {_int(res['files_total'])} files.</p>")
     out.append("<p class=mut>Search asks Radarr/Sonarr for that one episode now. Interactive Search lists its releases to "
                "pick from (a minute or two). A season's Interactive Search lists season packs.</p></section>")
     return "".join(out)
@@ -1269,6 +1279,12 @@ def _reason_words(r):
     return r
 
 
+def when_date(at):
+    """a report's own date for "As of …": "Dec 20 21:05", escaped ("the last check" when it has none)"""
+    d = local_dt(at)
+    return _e(f"{d:%b} {d.day} {d:%H:%M}") if d else "the last check"
+
+
 def render_blocklist_report(rep, job=None):
     """Queue → Blocklist by reason (the blocklist-report job's last report): each library's blocklist counted by why it
     was blocked (queue cleaning's own reason when it removed it), entries from indexers no longer set up, and good
@@ -1282,8 +1298,11 @@ def render_blocklist_report(rep, job=None):
             "releases blocked only because their download stalled.", job, "/queue#q-blrep"), open_=False)
     inst = {str(k): v for k, v in (rep.get("instances") or {}).items() if isinstance(v, dict)} \
         if isinstance(rep.get("instances"), dict) else {}
+    # APPS-8: the list with Unblock… is named only when it is on the page (it has a row)
+    good = any(isinstance(v.get("stalled_good_tier"), list) and v["stalled_good_tier"] for v in inst.values())
     out = [f"<p class=mut>Read {when_text(rep.get('at'))}. Unblocking is your call: in Radarr/Sonarr (Activity → "
-           "Blocklist), or <b>Unblock…</b> on a good release above. This list changes nothing.</p>"]
+           "Blocklist)" + (", or under <a href='#q-blocklisted'>Good releases blocklisted for stalling</a>" if good
+                           else "") + ". This list changes nothing.</p>"]
     if not inst:
         out.append("<p class=mut>No library's blocklist could be read on that run. Check <a href='/apps'>Apps</a>, "
                    "then run it again.</p>")
@@ -1293,9 +1312,9 @@ def render_blocklist_report(rep, job=None):
         out.append("<p class=mut>Every library's blocklist is empty: nothing is blocked.</p>")
         return fold_section("q-blrep", title, "".join(out), count=0, open_=False)
     mine = any(str((x or [""])[0]).startswith("queue-clean: ") for v in inst.values()
-               for x in v.get("by_reason") or [] if isinstance(x, list))
+               for x in _lst(v.get("by_reason")) if isinstance(x, list))
     if not mine:
-        out.append("<p class=mut>None of these were blocked by queue cleaning (it has no removals on record), so "
+        out.append(f"<p class=mut>None of these were blocked by queue cleaning as of {when_date(rep.get('at'))}, so "
                    "each reason is Radarr/Sonarr's own message.</p>")
     stalls = sum(len(v.get("stalled_good_tier") or []) for v in inst.values() if isinstance(v.get("stalled_good_tier"), list))
     if stalls:
@@ -1311,11 +1330,11 @@ def render_blocklist_report(rep, job=None):
         v = inst[n]
         if not _int(v.get("count")):
             continue
-        reasons = [x for x in v.get("by_reason") or [] if isinstance(x, list) and len(x) == 2]
+        reasons = [x for x in _lst(v.get("by_reason")) if isinstance(x, list) and len(x) == 2]
         gone = {str(k): _int(c) for k, c in (v.get("indexer_gone") or {}).items()} \
             if isinstance(v.get("indexer_gone"), dict) else {}
         gone_n += sum(gone.values())
-        ixs = [x for x in v.get("by_indexer") or [] if isinstance(x, list) and len(x) == 2]
+        ixs = [x for x in _lst(v.get("by_indexer")) if isinstance(x, list) and len(x) == 2]
         trs.append(f"<tr><td>{_e(n)}<div class=mut>{plural(_int(v.get('count')), 'release')} blocked</div></td><td>"
                    # 1.0.10 (36): one reason, one indexer a line, never a run-on list
                    + ln_html(f"{_e(_reason_words(r))} <span class=mut>{_int(c):,}</span>" for r, c in reasons[:12])
@@ -1338,10 +1357,11 @@ def render_blocklist_report(rep, job=None):
     return fold_section("q-blrep", title, "".join(out), count=None if gone_n else total, open_=False)
 
 
-def render_removal_regret(rep, job=None):
+def render_removal_regret(rep, job=None, removing=False):
     """Queue → Removals you might regret (the removal-regret job's last report): each queue-cleaning removal against
     what the title imported afterwards; a regret is a removed release that scored higher than what finally came in.
-    Also how long each indexer's grabs lasted before queue cleaning removed them"""
+    Also how long each indexer's grabs lasted before queue cleaning removed them. removing: queue cleaning's removals
+    are on"""
     title = "Removals you might regret"
     rules = SCHEDULE_LINKS["qrules"]
     if not isinstance(rep, dict):
@@ -1353,8 +1373,12 @@ def render_removal_regret(rep, job=None):
     out = [f"<p class=mut>Read {when_text(rep.get('at'))}. A regret is a download queue cleaning removed that "
            "scored higher than the copy the title imported later. This list changes nothing.</p>"]
     if not _int(rep.get("removals")):
-        out.append("<p class=mut>Queue cleaning has removed nothing yet, so there is nothing to compare. This fills "
-                   "in after its removals are on (<a href='" + schedule_href("queue-clean") + "'>Settings → "
+        out.append(f"<p class=mut>Queue cleaning had removed nothing as of {when_date(rep.get('at'))}, so there was nothing "
+                   "to compare. Its removals are on: this report's next run compares what they took off.</p>" if removing
+                   else
+                   f"<p class=mut>Queue cleaning had removed nothing as of {when_date(rep.get('at'))}, so there was nothing "
+                   "to compare. This fills in after its removals are on (<a href='" + schedule_href("queue-clean")
+                   + "'>Settings → "
                    "Schedule</a>, Queue cleaning) and it has removed something.</p>")
         return fold_section("q-regret", title, "".join(out), count=0, open_=False)
     inst = {str(k): v for k, v in (rep.get("instances") or {}).items() if isinstance(v, dict)} \
@@ -1385,8 +1409,18 @@ def render_removal_regret(rep, job=None):
                                          "</th><th class=num>its score</th><th class=num>score of what came in</th>"
                                          "<th>removed</th></tr>", trs) + more_rows(len(rows), 100))
     else:
-        out.append(f"<p class=ok>None of {plural(n_rem, 'removal')} scored higher than what the title got later: "
-                   "queue cleaning's rules aren't costing you better copies.</p>")
+        # 1.1.3 (OPS-11): only a removal whose title got a copy later, both scores known, says anything
+        cmp_ = sum(1 for v in inst.values() for x in v.get("rows") or [] if isinstance(x, dict) and x.get("final")
+                   and _num_or_none(x.get("score")) is not None and _num_or_none(x.get("final_score")) is not None)
+        rest = n_rem - cmp_
+        if not cmp_:
+            out.append(f"<p class=mut>{plural(n_rem, 'download')} removed. None can be compared yet: no title has a later "
+                       "copy with a known score.</p>")
+        else:
+            out.append(f"<p class=ok>None of the {plural(cmp_, 'removal')} with a later copy scored higher than it: there, "
+                       "queue cleaning's rules didn't cost you a better copy.</p>"
+                       + (f"<p class=mut>{rest:,} more can't be compared yet: no later copy with a known score.</p>"
+                          if rest else ""))
     med = [(n, str(ix), h) for n, v in sorted(inst.items()) if isinstance(v.get("hours_to_removal_median"), dict)
            for ix, h in sorted(v["hours_to_removal_median"].items()) if _num_or_none(h) is not None]
     if med:
@@ -1448,8 +1482,13 @@ def render_backup_check(rep, job=None):
                        + ("" if ok else "<div class=mut>Make a new backup in Radarr/Sonarr (System → Backup), then Check "
                           "again.</div>") + "</td></tr>")
         out.append("</table>")
-    elif not rep.get("note"):
+    elif not rep.get("note") and not rep.get("archived"):
         out.append("<p class=mut>No app backup folder found under the appdata mount.</p>")
+    if rep.get("archived"):
+        k = len(rep["archived"])
+        out.append(f"<p class=mut>Not checked: {plural(k, 'archived copy', 'archived copies')} "
+                   f"({_e(', '.join(rep['archived'][:10]))}{' …' if k > 10 else ''}). No app runs there to make a new "
+                   "backup.</p>")
     if job:
         out.append(f"<div>{run_now_cell('backup-check', job, '/backups', 'Check again')}</div>")
     out.append("</section>")
@@ -1474,15 +1513,20 @@ def clean_backup_check(rep):
     if not isinstance(rep, dict):
         return None
     inst = {}
+    # 1.1.3 (CHG-7): archived copies are named under the table. A report from before that has them among its rows
+    arch = [str(x)[:100] for x in rep["archived"] if isinstance(x, str)] if isinstance(rep.get("archived"), list) else None
     for n, r in (rep.get("instances") or {}).items() if isinstance(rep.get("instances"), dict) else []:
         if isinstance(r, dict):
+            if "archived" not in rep and arrtool._archived_folder(n):
+                arch = (arch or []) + [str(n)[:100]]
+                continue
             inst[str(n)[:100]] = {"backup": str(r.get("backup") or "")[:200] or None, "ok": r.get("ok") is True,
                                   "made": str(r.get("made") or "")[:25], "result": _strs(r.get("result"))[:5],
                                   "size": r.get("size") if isinstance(r.get("size"), int) else None,
                                   "age_days": r.get("age_days") if isinstance(r.get("age_days"), (int, float)) and
                                   not isinstance(r.get("age_days"), bool) else None}
     return {"at": str(rep.get("at") or "")[:25] or None, "note": str(rep["note"])[:300] if rep.get("note") else None,
-            "instances": inst}
+            "instances": inst, "archived": arch or []}
 
 
 WANTED_TABS = collections.OrderedDict([("missing", "Missing"), ("cutoff", "Below cutoff"), ("calendar", "Calendar"),
@@ -1591,7 +1635,8 @@ def _cal_release(app, r):
 
 def _wanted_row_html(app, lib, r, back, libs, show_lib=False, show_date=True, future=False, also=()):
     """also: other libraries that hold the same release on the same day (the calendar on every library groups them
-    into this one row, its libraries as pills; 1.0.6 R7)"""
+    into this one row, its libraries as pills; 1.0.6 R7). A row whose file is on disk (the calendar lists those too)
+    says so with a link to its title, and has no search button (1.1.3, LIB-10)"""
     rid = row_id("w", lib, r.get("item"), r.get("ep_id") or "")
     yr = f" ({_int(r['year'])})" if r.get("year") else ""
     ep = ""
@@ -1607,6 +1652,10 @@ def _wanted_row_html(app, lib, r, back, libs, show_lib=False, show_date=True, fu
              + "</div>" if also else f"<div class=mut>{_e(lib)}</div>" if show_lib else "")
     cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) + ep + where)
     when = (f"<td>{wanted_date(r)}{kind}</td>" if show_date else f"<td>{_cal_release(app, r)}</td>")
+    if r.get("has_file") and not show_date:
+        ref = title_href(lib, r["item"]) if _int(r.get("item")) > 0 else ""
+        have = f"<a class='pill p-ok' href='{_e(ref)}'>have it</a>" if ref else "<span class='pill p-ok'>have it</span>"
+        return f"<tr id='{rid}'><td>{cell}</td>{when}<td class='act fx'><div class=acts>{have}</div></td></tr>"
     return (f"<tr id='{rid}'><td>{cell}</td>{when}<td class='act fx'><div class=acts>"
             f"{wanted_acts(app, lib, r, row_back(back, rid), libs, future)}</div></td></tr>")
 
@@ -1670,8 +1719,10 @@ def _wanted_group_head(lib, rows, back, libs, show_lib=False, future=False):
                                 "do": "search", "label": f"Search season {sn}"}, row_back(back, rid), "small")
                       for sn in nums[:WANTED_SEASON_BUTTONS])
     # R2 (S01-5): one row a show: how many, which episodes and which days ("6 episodes · S04E01–E06"; "Dec 14–19")
+    span = _wanted_ep_span(rows)
+    span = f"<span class=dsep> · </span><span class=nw>{span[3:]}</span>" if span else ""      # "S04E14–E50" never breaks at its dash
     cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) +
-                       f" <span class=mut>· {plural(len(rows), 'episode')}{_wanted_ep_span(rows)}</span>" +
+                       f" <span class=mut>· {plural(len(rows), 'episode')}{span}</span>" +
                        (f"<div class=mut>{_e(lib)}</div>" if show_lib else ""))
     return (f"<tr id='{rid}' class=grp><td>{cell}</td><td>{_wanted_day_span(rows)}</td><td class='act fx'>"
             f"<div class=acts>{act}</div></td></tr>")
@@ -1825,7 +1876,7 @@ def _cal_day(r):
 def _cal_group_key(app, r):
     """one release on one day, whichever library holds it (1.0.6 R7: grouped on the every-library calendar)"""
     return (app, str(r.get("title") or "").lower(), r.get("year"), r.get("season"), r.get("episode"),
-            str(r.get("date") or ""), str(r.get("kind") or ""))
+            str(r.get("date") or ""), str(r.get("kind") or ""), bool(r.get("has_file")))
 
 
 def calendar_shown_n(items, today=None):
@@ -1850,7 +1901,8 @@ def _calendar_html(items, back, libs, show_lib=False, today=None):
         by.setdefault(_cal_day(r), []).append((app, lib, r))
     z = zone_name()
     # nothing out yet: every row would say "not out yet" (no Search before it airs); said once instead
-    all_future = bool(by) and all(str(day) > today for day in by)
+    # (1.1.3, LIB-10: one already on disk says "have it" in the actions column, so the column stays)
+    all_future = bool(by) and all(str(day) > today for day in by) and not any(r.get("has_file") for _a, _l, r in items)
     zn = zone_note("Air times and days here")
     # V8: with the UTC note shown, the zone isn't said a second time
     intro = " ".join(x for x in (("24-hour clock." if zn else f"Times in {_e(z)}, 24-hour clock.") if z else "",
@@ -2309,7 +2361,7 @@ PROXY_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Fo
 APPLY_POST = "/changes/apply"
 # 1.1.1 A1: Apply's red confirm when the plan demotes files on disk (its FILES DEMOTED); the service and arrtool
 # (--confirm-demotions) both check it
-DEMOTIONS_TICK = "I read the files demoted: the upgrade search and RSS may replace them"
+DEMOTIONS_TICK = "I read the files demoted: the upgrade search or RSS may replace them"
 CONFIG_POST = "/settings/config"
 CONFIG_FORM_MAX = 16384          # bytes: Settings → Libraries with its profile tick boxes and library rows
 SETTINGS_POSTS = ("/settings/password", "/settings/key", "/settings/remove", "/settings/test", CONFIG_POST,
@@ -2461,6 +2513,8 @@ def script_form_refusal(path, f):
             return "days must be 0, 7, 30, 90 or forever"
         if f.get("id") == PRIVATE_TRACKERS_ID:
             return "this answer goes on to another page: press it on the page"
+        if str(f.get("id") or "").startswith(UPLOAD_CAP_ID):
+            return "this answer changes the page around it: press it on the page"
         if f.get("id") == PHONE_ALERTS_ID and f.get("days") != "forever":
             return "only No thanks"
         if "review" in f and not ((f.get("review") in FIX_AREAS or f.get("review") in FIX_REVIEW_TABS) and
@@ -2489,7 +2543,7 @@ def script_form_refusal(path, f):
     if path == RANK_PLACE_POST:
         # the hidden fields Up, Down and Place send (the place is a list, so it may be missing here); the handler
         # checks the whole form again (rank_place_refusal)
-        if f.get("do") not in RANK_PLACE_DO or not set(f) <= {"do", "instance", "key", "place", "from"}:
+        if f.get("do") not in RANK_PLACE_DO or not set(f) <= {"do", "instance", "key", "place", "from", "shown"}:
             return "only Up, Down and Place of one rank"
         return "" if f.get("from", "preferences") in ("preferences", "ladder") else "only Up, Down and Place of one rank"
     if path == LEGACY_POST:
@@ -3402,7 +3456,7 @@ RECHECK_ACTS = {
     "replabel-preview": ((), "a dry run"), "queue-bulk-preview": ((), "a dry run"),
     "undo": (("group-audit", "hdr-audit", "import-check"), ""), "relabel": (("group-audit",), ""),
     "reslabel": (("hdr-audit",), ""), "replabel": (("import-check", "group-audit"), ""),
-    "realow-preview": ((), "a dry run"), "realow": (("sub-audit",), ""),
+    "realow-preview": ((), "a dry run"), "realow": (("sub-audit", "import-check"), ""),
     "queue-bulk": ((), _QUEUE_MARKS), "search-undo-preview": ((), "a dry run"), "search-undo": ((), _QUEUE_MARKS),
     "fix-bulk": ((), "each command it sends is the single button, which queues its own re-check"),
 }
@@ -3581,14 +3635,14 @@ def run_all_row(ra, back="/system/tasks"):
         return ""
     olds = [x for x in (ra.get("old_jobs") or []) if isinstance(x, (list, tuple)) and len(x) == 2]
     new = [n for n in (ra.get("new") or []) if isinstance(n, str)]
-    named = update_job_lines(new, olds)
     if new:          # after an update: the same button, set of jobs and words as Status' update bar
         old = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, len(set(new) | {n for n, _ in olds}), "small pri")
     else:
         old = run_all_form(RUN_ALL_OLD, "Run all out of date", back, _int(ra.get("old")), "small pri")
     allc = run_all_form(RUN_ALL_CHECKS, "Run all checks", back, _int(ra.get("checks")))
     mins = _int(ra.get("minutes"))
-    return (f"<section class=runall id=run-all><h2>Run checks now</h2>{named}<div class=btnrow>{old} {allc}</div>"
+    return (f"<section class=runall id=run-all><h2>Run checks now</h2><div class=btnrow>{old} {allc}</div>"
+            + update_jobs_html(new, olds)
             # live review 2026-12-21 (system-10): one line of small print, not four (the job list is what the page
             # is for)
             # live re-check system-10: the small print is one paragraph, the estimate in a few words
@@ -3619,7 +3673,12 @@ def left_words(secs, known=True):
 
 BATCH_PILLS = {"waiting": "<span class='pill p-mut'>waiting</span>", "running": "<span class='pill p-run'>running</span>",
                "done": "<span class='pill p-ok'>done</span>", "failed": "<span class='pill p-bad'>failed</span>",
+               "findings": "<span class='pill p-warn'>findings</span>",
+               "needs setup": "<span class='pill p-find'>needs setup</span>",
                "not run": "<span class='pill p-mut'>not run</span>"}
+# a finished check's job_pill kind -> its state in the queue panel; every other kind is "done"
+BATCH_STATE_OF = {"failed": "failed", "findings": "findings", "old": "findings", "setup": "needs setup",
+                  "fixed": "needs setup"}
 
 
 def run_batch_head(rb):
@@ -3773,6 +3832,7 @@ def run_all_words(queued, skipped):
 
 
 UPDATE_RUN_LABEL = "Run new and out of date checks"
+UPDATE_LINES_OPEN = 5                 # more checks than this are folded in Status' update note
 AFTER_UPDATE_RERUN_TITLE = "Checks to run again"
 
 
@@ -3784,26 +3844,81 @@ def update_job_lines(new, olds):
     return f"<ul class='oodlist'>{''.join(lines)}</ul>" if lines else ""
 
 
-def after_update_html(au, back="/"):
+def update_jobs_html(new, olds):
+    """update_job_lines as Status and Tasks show it: more than UPDATE_LINES_OPEN checks are one closed fold (1.1.3,
+    STATUS-6: 23 names stood above Tasks' first row). A reason they all share is said once, on the fold's line"""
+    lines = update_job_lines(new, olds)
+    total = len(set(new) | {n for n, _ in olds})
+    if total <= UPDATE_LINES_OPEN or not lines:
+        return lines
+    why = {r for n, r in olds if n not in new}
+    if new or len(why) != 1:
+        return f"<details><summary>The {total} checks</summary>{lines}</details>"
+    r = why.pop()
+    names = "".join(f"<li><b>{_e(job_label(n)[0])}</b></li>" for n, _ in olds)
+    return (f"<details><summary>The {total} checks <span class=mut>out of date: {_e(OOD_WORDS.get(r, r))}</span>"
+            f"</summary><ul class='oodlist'>{names}</ul></details>")
+
+
+def update_when_words(total, due):
+    """when the listed checks run without a press (1.1.3, STATUS-1): "by themselves" only for the ones the service has
+    queued to run in the next minutes (due); the others at their next time on Tasks"""
+    if due >= total:
+        return "It runs again by itself." if total == 1 else "They run again by themselves, a minute apart."
+    if due:
+        return (f"{due} of the {total} {'runs' if due == 1 else 'run'} again by {'itself' if due == 1 else 'themselves'} "
+                "in the next minutes, " + ("the other at its" if total - due == 1 else "the others at their")
+                + " next time on Tasks.")
+    return f"{'It runs' if total == 1 else 'Each one runs'} at its next time on Tasks."
+
+
+UPDATE_LINE_MAX = 2                   # this many checks to run again are a plain line each, not a card
+
+
+def update_lines_html(new, olds, due, jobs, now, back="/"):
+    """1.1.3 (OPS-10): one or two checks to run again: a quiet line each, with when it runs by itself and Run it now"""
+    out = []
+    for n, why in [(n, None) for n in new] + [(n, r) for n, r in olds if n not in new]:
+        j = (jobs or {}).get(n) if isinstance((jobs or {}).get(n), dict) else {}
+        d = local_dt(j.get("next"))
+        when = ("It is running now." if j.get("running") else "It runs in a moment." if j.get("queued") else
+                "It runs again by itself in the next minutes." if n in due else
+                f"It runs {short_when(d, local_dt(now or time.time()))}." if d else "")
+        said = "is new and has not run yet" if why is None else f"is out of date: {OOD_WORDS.get(why, why)}"
+        # LOOK-2: a div: a browser ends a <p> where its form starts, and the button fell onto a line of its own
+        out.append(f"<div class='mut afterline'><span><b>{_e(job_label(n)[0])}</b> {_e(said)}. {_e(when)}</span>"
+                   + run_now_cell(n, j, back, "Run it now", "small") + "</div>")
+    return f"<div id=after-update>{''.join(out)}</div>"
+
+
+def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=None):
     """Status' notice after an update (Service.after_update): what to do, until the next Apply passes; and the
     Run all out of date button beside it. Review 6 (F2 2): titled by its cause. "Updated to <version>" only while the
     update is a cause (its plan line, or a check from before the update), else "Checks to run again" (after an Apply
-    or a settings change, the checks that only read are out of date: the notice still shows, its button reruns them)"""
+    or a settings change, the checks that only read are out of date: the notice still shows, its button reruns them).
+    1.1.3 (B1): planned: Status' Plan and apply step says the update's plan already, so its line is left out. main:
+    nothing above holds the page's green button, so the first step here does"""
     if not au:
         return ""
     new = [n for n in (au.get("new") or []) if isinstance(n, str)]
     olds = [x for x in (au.get("old_jobs") or []) if isinstance(x, (list, tuple)) and len(x) == 2]
     updated = bool(au.get("plan")) or any(r == "update" for _, r in olds) or (bool(au.get("old")) and not olds)
     out = [f"<h3>Updated to {_e(au.get('version'))}</h3>" if updated else f"<h3>{AFTER_UPDATE_RERUN_TITLE}</h3>"]
-    if au.get("plan"):
+    plan = bool(au.get("plan")) and not planned
+    if jobs is not None and not plan and 0 < len(set(new) | {n for n, _ in olds}) <= UPDATE_LINE_MAX:
+        return update_lines_html(new, olds, au.get("due") or [], jobs, now, back)
+    if plan:
         out.append("<p>Run plan and Apply so the new formats reach Radarr and Sonarr. "
-                   "<a class=nw href='/changes'>Changes to apply →</a></p>")
+                   f"<a class='{'btn pri nw' if main else 'nw'}' href='/changes'>Changes to apply →</a></p>")
     if au.get("old") or new:
         total = len(set(new) | {n for n, _ in olds}) if olds else len(new) + _int(au.get("old"))
-        btn = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, total, "small pri")
-        out.append("<p class=mut>These checks only read.</p><p class=mut>Each one is new or out of date: its line "
-                   "says why.</p><p class=mut>They run again by themselves, a minute apart. Or now, one after "
-                   f"another:</p>{update_job_lines(new, olds)}<div class=btnrow>{btn}</div>")
+        btn = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, total,
+                           "small pri" if main and not plan else "small")
+        lines = update_jobs_html(new, olds)
+        out.append("<p class=mut>These checks only read.</p><p class=mut>Each one is new or out of date"
+                   + (": its line says why" if lines else "") + ".</p><p class=mut>"
+                   + update_when_words(total, len(au.get("due") or [])) + " Or now"
+                   + (", one after another" if total > 1 else "") + f":</p>{lines}<div class=btnrow>{btn}</div>")
     wr = [n for n in (au.get("writers") or []) if isinstance(n, str)]
     if wr:
         # review 6 (F2 2): never a to-do. These run on their own schedule, the button leaves them out

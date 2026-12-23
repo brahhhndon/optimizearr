@@ -22,6 +22,8 @@ def invariants(model, name, R, cfs, profiles, qdefs_before=None, qdefs_after=Non
     cfg = model.inst(name)
     app = cfg["app"]
     fails += profile_settings_invariants(model, name, R, profiles)
+    # 1.1.3: a 4K profile nobody picked is left alone (left_out_4k), so none of the promises below are about it
+    profiles = [p for p in profiles or [] if not left_out_4k(cfg, p)]
     # every "in every scored profile" check below passes vacuously when no profile carries a score: then the
     # -10000 blocks score 0 and nothing ranks, so verify must not pass (it unlocks sweep --apply)
     if not any(any(fi.get("score") for fi in p.get("formatItems") or []) for p in profiles or []):
@@ -201,8 +203,9 @@ def own_format_room(model, name, foreign=None):
     of the x265 tier gap, the unknown-group x264 room (I4) and the block limit, less the ladder's own bonuses);
     formats: each own format with a positive score, from the config (custom_formats: plan and verify hold them to
     the room) or only in the arr (foreign: plan's foreign_scored rows, its highest score in a scored profile; nothing
-    holds those, so the page says when they pass it). left: room less every listed score. None where no limit applies
-    (not a Managed library) or the config doesn't build."""
+    holds those, so the page says when they pass it). A format only for a few titles (few_titles) is listed but left
+    out of used: no other title's release gets its points. left: room less used. None where no limit applies (not a
+    Managed library) or the config doesn't build. own_room_verdict says what it means"""
     try:
         if (model.inst(name) or {}).get("mode") != "tiered":
             return None
@@ -222,10 +225,163 @@ def own_format_room(model, name, foreign=None):
         sc = [p[1] for p in f.get("profiles") or () if isinstance(p, (list, tuple)) and len(p) == 2
               and isinstance(p[1], int)]
         if sc and max(sc) > 0:
-            rows.append({"name": str(f["name"]), "score": max(sc), "from": "arr"})
+            rec = own_format_recommend(f)
+            rows.append({"name": str(f["name"]), "score": max(sc), "from": "arr", "kept": f.get("kept") is True,
+                         "few_titles": f.get("few_titles") is True, "rec": rec[0], "why": rec[1],
+                         "holds": f["holds"] if isinstance(f.get("holds"), int) else None})
     rows.sort(key=lambda r: (-r["score"], r["name"].lower()))
-    used = sum(r["score"] for r in rows)
+    used = sum(r["score"] for r in rows if not r.get("few_titles"))
     return {"room": room, "used": used, "left": room - used, "formats": rows}
+
+
+X265_UNLISTED = "Zzqx"           # a group no list holds: a format that matches it goes by the codec, not the group
+
+
+def _x265_samples(app, source, group, codec="x265"):
+    """made-up release names for one source and group, in the two shapes the x265 groups use"""
+    when = "2020" if app == "radarr" else "S01E01"
+    out = [f"Sample.Film.{when}.1080p.{source}.{codec}-{group}",
+           f"Sample Film {when} (1080p {source} {codec} {'HEVC 10bit ' if codec == 'x265' else ''}AAC 5.1 {group})"]
+    return out + ([f"Sample.Film.{when}.1080p.WEB-DL.DDP5.1.{'H.265' if codec == 'x265' else 'H.264'}-{group}"]
+                  if source == "WEB-DL" else [])
+
+
+def x265_blocked(model, name, app, R, cf, score):
+    """1.1.3 (U4-02), read-only: does a format this tool didn't build, at this negative score, cancel the x265 ranks of a
+    Managed library (TRaSH's "x265 (HD)" at -10000)? Worked out from what it matches: made-up x265 releases, one per
+    rank, scored as the arr would. -> {"refused": ranks whose releases fall under the minimum, "ranks": ranks whose
+    points it takes away, "of": all of them}, or None: it doesn't go by x265, or most ranks still count and none is
+    refused"""
+    if R.get("mode") != "tiered" or not isinstance(cf, dict) or not isinstance(score, int) or score >= 0:
+        return None
+    own = [cf]
+    hit = lambda t: bool(evaluate(own, t, app, size_gib=2))      # noqa: E731
+    if not any(hit(a) and not hit(b) for src in ("BluRay", "WEB-DL", "WEBRip")
+               for a, b in zip(_x265_samples(app, src, X265_UNLISTED), _x265_samples(app, src, X265_UNLISTED, "x264"))):
+        return None
+    tiers = library_model(model, name).d.get("x265_tiers") or {}
+    ladder, S = list(R["cfs"].values()), R["scores"]
+    floor = R["thresholds"].get("minFormatScore")
+    floor = floor if isinstance(floor, int) else 0
+    refused = gone = of = 0
+    for t, rank in R["tier_cf"].items():
+        pts = S.get(rank)
+        if not isinstance(pts, int) or pts <= 0:
+            continue
+        of += 1
+        td = tiers.get(t) if isinstance(tiers.get(t), dict) else {}
+        src = {"web": "WEB-DL", "bluray": "BluRay"}.get(td.get("source"), "BluRay")
+        names = [g for g in td.get("names") or [] if isinstance(g, str)][:2] or [X265_UNLISTED]
+        rows = [x for g in names for x in _x265_samples(app, src, g) if hit(x)]
+        if not rows:
+            continue
+        gone += score <= -pts
+        totals = [sum(S.get(c, 0) for c in evaluate(ladder, x, app, size_gib=2)) for x in rows]
+        refused += max(totals + [pts]) + score < floor
+    return {"refused": refused, "ranks": gone, "of": of} if of and (refused or gone * 2 >= of) else None
+
+
+def x265_blocked_words(row, app):
+    """the one sentence plan and verify print for a format with x265_blocked, or None. row: a foreign_scored row"""
+    x = row.get("x265") if isinstance(row, dict) else None
+    if not isinstance(x, dict) or row.get("zeroed"):
+        return None
+    arr = "Radarr" if app == "radarr" else "Sonarr"
+    neg = [(p, s) for p, s in row.get("profiles") or [] if isinstance(s, int) and s < 0]
+    low = min([s for _p, s in neg] or [0])
+    where = ", ".join(f"'{p}'" for p, _s in neg[:3]) + (f" and {len(neg) - 3} more" if len(neg) > 3 else "")
+    what = (f"{arr} grabs no x265 release there" if x.get("refused") == x.get("of") else
+            f"{arr} refuses the x265 releases of {x['refused']} of the {x['of']} x265 ranks there" if x.get("refused") else
+            f"it takes away the points of {x['ranks']} of the {x['of']} x265 ranks there")
+    return (f"your format '{row['name']}' scores {low} in {where}, so {what}. Set it to 0: Stop scoring it on Changes "
+            "to apply, or do it in the profile")
+
+
+# names of TRaSH formats that rank release groups or codecs: what a plan from before 1.0.4 (no conditions in it) is
+# judged by
+FMT_LADDER_RX = re.compile(r"\btier\b|x26[45]|h\.?26[45]|hevc|\bhq\b", re.I)
+FMT_PATTERN_RX = re.compile(r"[\\(\[{|^$*+?]")      # a title match written as a regex, not a plain name
+
+
+def fmt_conds(f):
+    return [str(c) for c in f.get("conds") or [] if isinstance(c, str)][:4] if isinstance(f.get("conds"), list) else []
+
+
+def fmt_blocks_x265(f):
+    """1.1.3 (U4-02): does this format stop x265 releases (TRaSH's "x265 (HD)" at -10000)? The plan works it out
+    (x265_blocked). A plan from before 1.1.3 has no word on it: then an unscoped x265 format at -5000 or lower"""
+    if isinstance(f.get("x265"), dict):
+        return True
+    return f.get("kind") == "codec" and any(c.startswith("codec x265") for c in fmt_conds(f)) and any(
+        isinstance(p, list) and len(p) == 2 and isinstance(p[1], int) and p[1] <= -5000 for p in f.get("profiles") or [])
+
+
+def own_format_recommend(f):
+    """one format this tool didn't build -> (the recommended choice, keep | zero; why, in a few words). Read from
+    what it matches (the plan's kind and conds); a plan without them is judged from the name, and says so"""
+    scores = [p[1] for p in f.get("profiles") or [] if isinstance(p, list) and len(p) == 2
+              and isinstance(p[1], int) and not isinstance(p[1], bool)]
+    if scores and fmt_blocks_x265(f):
+        x = f.get("x265") if isinstance(f.get("x265"), dict) else {}
+        refused, of = [x[k] if isinstance(x.get(k), int) else 0 for k in ("refused", "of")]
+        some = refused if refused < of else 0
+        return "zero", (("it takes away the points of most x265 ranks, so they no longer count"
+                         if x and not refused else
+                         f"it refuses the x265 releases of {some} of {of} x265 ranks" if some else
+                         "it refuses x265, so no x265 release is ever grabbed")
+                        + "; this tool ranks x265 first, so the two work against each other")
+    if scores and all(s < 0 for s in scores):
+        return "keep", "it pushes these releases down, and this tool's rankings don't block them"
+    kind = f.get("kind")
+    conds = fmt_conds(f)
+    plain = [re.sub(r" \(required\)\Z", "", c) for c in conds if not c.startswith("not ")]
+    if kind == "scoped":
+        titles = [c[len("title matches "):] for c in plain if c.startswith("title matches ")][:2]
+        # 1.1.2 (F4-04): a pattern (a regex) stays under the row's Details, never in its sentence
+        titles = [t for t in titles if not FMT_PATTERN_RX.search(t)]
+        return "keep", (f"it only applies to titles matching {' and '.join(titles)}: your own pick for those" if titles
+                        else "it only applies to some titles (its pattern is under Details): your own pick for those")
+    if kind in ("groups", "codec"):
+        what = "release groups" if kind == "groups" else "codecs"
+        return "zero", f"it ranks {what}, which this tool's rank formats already do, so a match is counted twice"
+    if kind == "other":
+        return "keep", ("it adds points for something this tool doesn't rank"
+                        + (f" ({', '.join(plain[:2])})" if plain else ""))
+    if FMT_LADDER_RX.search(str(f.get("name") or "")):
+        return "zero", ("judged from its name only: names like this usually rank codecs or groups, which this "
+                        "tool's rank formats already do")
+    return "keep", "judged from its name only: it doesn't look like a codec or group ranking"
+
+
+OWN_CHOICE_WORDS = {"keep": "keep it scored as it is", "zero": "stop scoring it"}
+
+
+def own_room_verdict(r):
+    """1.1.3 (CHG-1), read-only: what own_format_room's numbers mean, the one answer Changes, Profiles, doctor and
+    verify give: {"warn", "over", "open", "kept", "few"}. few: formats only for a few titles (not in the sum); kept:
+    the ones only in the arr the owner decided to keep (his choice: a quiet note, never a warning); open: the ones
+    with no choice yet. warn: past the room with an open one among them. Formats of the config alone past the room
+    fail plan and verify by themselves (tiered_score_invariants), so they never need a warning here"""
+    r = r if isinstance(r, dict) else {}
+    left = r.get("left") if isinstance(r.get("left"), int) else 0
+    fs = [f for f in r.get("formats") or () if isinstance(f, dict) and f.get("name")]
+    arr = [f for f in fs if f.get("from") == "arr"]
+    few = [f for f in arr if f.get("few_titles") is True]
+    kept = [f for f in arr if f.get("kept") is True and f not in few]
+    open_ = [f for f in arr if f not in few and f not in kept]
+    return {"warn": left < 0 and bool(open_), "over": max(0, -left), "open": open_, "kept": kept, "few": few}
+
+
+def own_stop_words(f, who="it"):
+    """what Stop scoring one format would do to the files on disk, in words (holds: own_holds_count)"""
+    k, head = f.get("holds"), f"if you stop scoring {who}, "
+    if not isinstance(k, int) or isinstance(k, bool):
+        return head + ("some files may fall under the score where upgrades stop: how many isn't known (it needs the "
+                       "Library audit, then a new plan)")
+    if not k:
+        return head + "no file falls under the score where upgrades stop"
+    return head + (f"{k:,} file{'' if k == 1 else 's'} fall{'s' if k == 1 else ''} under the score where upgrades stop, "
+                   f"so upgrades start on {'it' if k == 1 else 'them'}")
 
 
 OWN_ROOM_LIST_MAX = 10      # formats named one a line in doctor's and verify's warning; the rest are counted
@@ -236,23 +392,35 @@ def own_room_warnings(name, r):
     own formats (own_format_room) go past its room and at least one of them is only in the arr (the config's own
     formats alone past the room already fail plan and verify). [] otherwise. Never a failure: nothing holds formats
     only in the arr, so this says what can happen and what to do"""
-    if not isinstance(r, dict) or not isinstance(r.get("left"), int) or r["left"] >= 0:
+    v = own_room_verdict(r)
+    if not v["warn"]:
         return []
-    fs = [f for f in r.get("formats") or () if isinstance(f, dict) and f.get("name")]
-    if not any(f.get("from") == "arr" for f in fs):
-        return []
+    fs = [f for f in r.get("formats") or () if isinstance(f, dict) and f.get("name") and f not in v["few"]]
     out = [f"{name}: your own formats can add more points than this library leaves room for",
            f"{name}: room for your own formats: {r.get('room')} points together",
            f"{name}: your own formats add up to {r.get('used')} points ({-r['left']} over)"]
     for f in fs[:OWN_ROOM_LIST_MAX]:
-        where = "only in Radarr/Sonarr" if f.get("from") == "arr" else "in the config"
+        where = ("in the config" if f.get("from") != "arr" else "only in Radarr/Sonarr"
+                 + (", kept by your choice" if f in v["kept"] else ""))
         out.append(f"{name}: '{f['name']}' adds {f.get('score')} ({where})")
     if len(fs) > OWN_ROOM_LIST_MAX:
         out.append(f"{name}: {len(fs) - OWN_ROOM_LIST_MAX} more format(s) add points too")
-    out += [f"{name}: a release could rank above one from a better rank",
-            f"{name}: to fix it, lower those formats' scores in Radarr/Sonarr's profile, or stop scoring them "
-            "(Stop scoring it on Changes)"]
+    out.append(f"{name}: a release could rank above one from a better rank")
+    for f in v["open"][:3]:
+        who = f"'{f['name']}'"
+        out.append(f"{name}: decide {who}: keep it or stop scoring it on Changes, or lower its score in Radarr/Sonarr"
+                   + (f" (recommended: {OWN_CHOICE_WORDS[f['rec']]})" if f.get("rec") in OWN_CHOICE_WORDS else ""))
+        out.append(f"{name}: {own_stop_words(f, who)}")
     return out
+
+
+def own_room_notes(name, r):
+    """1.1.3 (CHG-1): doctor's and verify's plain notes (never a warning): formats the owner keeps past the room"""
+    v = own_room_verdict(r)
+    if v["warn"] or not v["over"] or not v["kept"]:
+        return []
+    return [f"{name}: you keep " + ", ".join(f"'{f['name']}' (+{f.get('score')})" for f in v["kept"][:OWN_ROOM_LIST_MAX])
+            + f", past the {r.get('room')} points of room for your own formats: your choice, nothing to do"]
 
 
 def x265_levels(model, name, R):
@@ -1071,8 +1239,8 @@ def execute(model, cli, ops, R, log, readback=True):
     for p in [] if held else profiles:
         if p["name"] in R["delete_profiles"]:
             continue
-        if any(fi["score"] for fi in p["formatItems"]) or p["id"] in scored_before or \
-                scored_by_name(p["name"], want_scored):
+        if not left_out_4k(b.cfg, p) and (any(fi["score"] for fi in p["formatItems"]) or p["id"] in scored_before or
+                                          scored_by_name(p["name"], want_scored)):
             sc, th, fl = profile_target(R, p, b)
             ch = apply_profile(p, sc, th, fl, R)
         elif base_of(p["name"]) in settings:          # declared, not scored: its settings only (as plan does)

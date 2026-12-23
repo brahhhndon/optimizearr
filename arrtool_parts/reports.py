@@ -336,6 +336,7 @@ def cmd_audit(model, args):
             # the single Monitor… / Unmonitor… act on a protected library too, so its rows are listed as well
             rep += audit_monitor_review(model, n, cli, app, monrev)
             continue
+        read_at = now().isoformat(timespec="seconds")     # before the first read: what is imported later is newer
         live = read_live(cli, app)
         ops, R = plan_instance(model, n, app, live)
         f = invariants(model, n, R, live["cfs"], live["profiles"])
@@ -347,9 +348,11 @@ def cmd_audit(model, args):
                               profiles={p["id"]: p["name"] for p in live["profiles"]}, episode_files=ep_files,
                               remux=remux, file_lists=all_eps)
         # the profiles with Upgrades Allowed off, so the estimate leaves out files no upgrade can replace
-        snap[n] = {"app": app, "files": files,
+        snap[n] = {"app": app, "files": files, "read_at": read_at, "unsure": files_unsure(app, live["items"], files),
                    "noup_profiles": sorted(str(p.get("name")) for p in live["profiles"]
-                                           if p.get("upgradeAllowed") is False and p.get("name"))}
+                                           if p.get("upgradeAllowed") is False and p.get("name")),
+                   # 1.1.3 (PROB-6): the library's own scored formats, so a file is scored offline as the arr scores it
+                   "own": own_scored_formats(live, ops.get("foreign_scored"))}
         mism[n] = mismatch_report(n, app, mis, files, remux)
         # the whole count (rows are capped): a later audit --merge adds a library it leaves out from these
         by_t = {m["title"] for m in mis}
@@ -420,6 +423,10 @@ def cmd_audit(model, args):
     else:
         n_kept_titles = 0
     write_snapshot(model, "snapshot-files.json.gz", snap)
+    try:
+        rejudge_upgrades(model, {"at": now().isoformat(timespec="seconds"), "instances": snap})
+    except Exception as e:                       # the upgrade report's side of it: never stops the audit
+        rep.append(f"- replaced with worse not judged again: {redact(str(e))[:100]}")
     write_json_atomic(state_path(model, "mismatches.json"),
                       {"at": now().isoformat(timespec="seconds"), "instances": mism}, indent=1)
     write_json_atomic(state_path(model, FILE_ONLY_FILE),
@@ -435,6 +442,15 @@ def cmd_audit(model, args):
     # the page's one-line summary (Tasks marks a non-zero count as Findings)
     print(f"AUDIT: {n_mis} mis-scored file(s) in {len(mis_titles) + n_kept_titles} title(s)")
     return 0
+
+
+def files_unsure(app, items, files):
+    """the ids of the titles the app says have a file while this read listed none (a race with an import, an odd
+    answer): their files are "not known", never gone"""
+    have = {f.get("item") for f in files}
+    return sorted(it["id"] for it in items or [] if isinstance(it, dict) and _plain_int(it.get("id"))
+                  and it["id"] not in have and (it.get("hasFile") if app == "radarr" else
+                                                (it.get("statistics") or {}).get("episodeFileCount")))
 
 
 def audit_in_scope(model, args, n):
@@ -455,6 +471,8 @@ def audit_merge_kept(model, args, snap, mism, fonly, monrev, effref, rep, n_mis)
         insts = old.get("instances") if isinstance(old, dict) else None
         for n, v in (insts or {}).items() if isinstance(insts, dict) else ():
             if n in conf and n not in into and not audit_in_scope(model, args, n):
+                if into is snap and isinstance(v, dict) and not v.get("read_at"):
+                    v = dict(v, kept_at=str(old.get("at") or ""))      # its own time, never this run's
                 into[n] = v
                 kept.add(n)
     try:
@@ -486,6 +504,33 @@ def audit_merge_kept(model, args, snap, mism, fonly, monrev, effref, rep, n_mis)
 WHATIF_X264 = {"t1": "br1", "t2": "br2", "t3": "br3"}
 
 
+# the condition kinds this tool can judge offline (_spec_ok); a format with any other is never judged by guess
+OWN_SPEC_KINDS = frozenset(("ReleaseTitleSpecification", "ReleaseGroupSpecification", "SourceSpecification",
+                            "ResolutionSpecification", "QualityModifierSpecification", "SizeSpecification",
+                            "ReleaseTypeSpecification"))
+
+
+def own_scored_formats(live, foreign):
+    """1.1.3 (PROB-6): the formats this tool didn't build that a scored profile gives points (the plan's foreign_scored),
+    for the audit's snapshot: {"formats": [{"name", "specifications"}], "scores": {profile: {name: score}},
+    "unread": [names whose conditions can't be judged offline]}. The arr counts them on every file, so a file's score
+    without them is not the arr's score (an own "MP4" format at -500 is why the same release keeps coming back)"""
+    by = {c.get("name"): c for c in live.get("cfs") or [] if isinstance(c, dict)}
+    out = {"formats": [], "scores": {}, "unread": []}
+    for row in foreign or []:
+        nm = row.get("name") if isinstance(row, dict) else None
+        specs = [s for s in (by.get(nm) or {}).get("specifications") or [] if isinstance(s, dict)]
+        if not specs or any(s.get("implementation") not in OWN_SPEC_KINDS for s in specs):
+            if nm:
+                out["unread"].append(nm)
+            continue
+        out["formats"].append({"name": nm, "specifications": specs})
+        for prof, sc in row.get("profiles") or []:
+            if _cf_int(sc) and sc:
+                out["scores"].setdefault(str(prof), {})[nm] = sc
+    return out
+
+
 def snapshot_file(it, f, profiles):
     q = (f.get("quality") or {}).get("quality") or {}
     # tvdbId/tmdbId: the page stages overlay Keep/Efficient entries from these (ids only, nothing secret)
@@ -497,8 +542,13 @@ def snapshot_file(it, f, profiles):
             "scene": bool(f.get("sceneName")), "group": f.get("releaseGroup") or "", "size": f.get("size") or 0,
             "res": q.get("resolution") or 1080, "codec": file_codec(f), "monitored": it.get("monitored"),
             "profile": profiles.get(it.get("qualityProfileId"), ""), "src": file_source(f)}
+    if f.get("dateAdded"):
+        # which import it is (file_provenance): was it picked by hand? (the plan's FILES DEMOTED, what-if)
+        row.update(fid=f.get("id"), added=f["dateAdded"])
     if "remux" in json.dumps(f.get("quality") or {}).lower():
         row["remux"] = True            # audit's x264 size counts leave a Remux out, as relabel-lo / relabel-hq do
+    if reencode_suspect(row) and _cf_int(f.get("customFormatScore")):
+        row["arr_score"] = f["customFormatScore"]      # 1.1.3 (PROB-13): what the arr scores it, for its row
     return row
 
 
@@ -988,7 +1038,116 @@ def _whatif_score(builder, R, names, profile):
     v = variant_of(profile or "")
     if v and v in (R.get("variants") or []):
         sc.update(builder.variant_scores(R, v)[0])
-    return sum(sc.get(c, 0) for c in names)
+    # the owner's formats only in the arr (own_scored): their score in this very profile
+    own = R.get("own_scores") or {}
+    return sum(own[c].get(profile, 0) if c in own else sc.get(c, 0) for c in names)
+
+
+# 1.1.3 (CHG-2): the conditions a file's snapshot row can answer offline (a language, an indexer flag or an edition
+# it can't)
+OWN_OFFLINE_SPECS = ("ReleaseTitleSpecification", "ReleaseGroupSpecification", "ResolutionSpecification",
+                     "SizeSpecification")
+
+
+def own_scored(model, name, R, foreign):
+    """1.1.3 (CHG-2): R with the owner's formats that are only in Radarr/Sonarr (the plan's foreign_scored rows: what
+    each matches, its score per profile), so a file on disk is scored offline as the arr scores it. Only for scoring
+    files: nothing plans or shows this R. One the config or the plan stops scoring (zero_formats) counts 0.
+    -> (that R, R itself when there are none; [(format, why)] the ones that can't be counted here: "plan": the plan
+    kept no conditions (an older plan), "conditions": a condition the file list can't answer)"""
+    cfg = model.inst(name) or {}
+    zero = cfg.get("zero_formats") if isinstance(cfg.get("zero_formats"), list) else []
+    src = SRC_NAME.get(cfg.get("app"), {})
+    cfs, own, missing = collections.OrderedDict(R["cfs"]), {}, []
+    for f in foreign or ():
+        if not isinstance(f, dict) or not f.get("name") or f.get("zeroed") or f["name"] in zero or f["name"] in cfs:
+            continue
+        nm = str(f["name"])
+        ps = {str(p[0]): p[1] for p in f.get("profiles") or () if isinstance(p, (list, tuple)) and len(p) == 2
+              and isinstance(p[1], int) and not isinstance(p[1], bool) and p[1]}
+        if not ps:
+            continue
+        specs = f.get("specifications")
+        if not isinstance(specs, list) or not all(isinstance(s, dict) for s in specs):
+            missing.append((nm, "plan"))
+        elif not all(s.get("implementation") in OWN_OFFLINE_SPECS
+                     or s.get("implementation") == "SourceSpecification" and sval(s) in src
+                     or s.get("implementation") == "QualityModifierSpecification" and sval(s) == 5 for s in specs):
+            missing.append((nm, "conditions"))
+        else:
+            cfs[nm] = {"name": nm, "specifications": specs}
+            own[nm] = ps
+    return (dict(R, cfs=cfs, own_scores=own) if own else R), missing
+
+
+def plan_foreign(plan, name):
+    """a plan file's foreign_scored rows of one library ([] when it has none)"""
+    try:
+        rows = plan["instances"][name]["ops"].get("foreign_scored")
+    except (KeyError, TypeError, AttributeError):
+        return []
+    return [f for f in rows if isinstance(f, dict)] if isinstance(rows, list) else []
+
+
+def upgrades_stop_at(b, R, prof):
+    """the score where upgrades stop in one scored profile (a copy's or a style's own), None when it never upgrades
+    (a Keep copy)"""
+    v = variant_of(prof or "")
+    if v == "Keep":
+        return None
+    u = (R.get("thresholds") or {}).get("cutoffFormatScore")
+    if v:
+        u = (b.variant_scores(R, v)[1] or {}).get("cutoffFormatScore", u)
+    return u if isinstance(u, int) else None
+
+
+def own_holds_count(b, R, scored, noup=()):
+    """1.1.3 (CHG-1): {format: files} for each positive format of own_scored's R: the files that would fall under
+    the score where upgrades stop without its points. scored: [(the formats a file matches, profile, score)]; noup:
+    profiles that never upgrade"""
+    own, stop = R.get("own_scores") or {}, {}
+    out = {n: 0 for n, ps in own.items() if max(ps.values()) > 0}
+    for names, prof, score in scored:
+        mine = [n for n in names if n in out and own[n].get(prof, 0) > 0]
+        if not mine or prof in noup:
+            continue
+        if prof not in stop:
+            stop[prof] = upgrades_stop_at(b, R, prof)
+        if stop[prof] is None or score < stop[prof]:
+            continue
+        for n in mine:
+            out[n] += score - own[n][prof] < stop[prof]
+    return out
+
+
+def own_room_count(model, n, R, ops):
+    """doctor and verify: when own_room_verdict warns, how many files each undecided format holds at the score where
+    upgrades stop (own_holds_count), put on ops["own_room"]'s rows. Offline: the last audit's file list. Left unsaid
+    when that list is missing or a format can't be scored from it"""
+    v = own_room_verdict((ops or {}).get("own_room"))
+    if not v["warn"]:
+        return
+    try:
+        snap = read_snapshot(model.state_dir, "snapshot-files.json.gz")
+        lib = snap["instances"][n]
+        files = [f for f in lib["files"] if isinstance(f, dict)]
+        b = Builder(model, n)
+        Rm, missing = own_scored(model, n, R, ops.get("foreign_scored"))
+        if missing or len(files) > LADDER_FILES_MAX:
+            return
+        # only the files one of the formats matches can change: the rest are never scored
+        ready = {f["name"]: prepare_cfs([Rm["cfs"][f["name"]]]) for f in v["open"] if f["name"] in Rm["cfs"]}
+        few = [f for f in files if isinstance(f.get("size"), (int, float)) and any(evaluate(
+            c, str(f.get("name") or ""), lib.get("app"), filename=stored_file_name(f), group=str(f.get("group") or ""),
+            size_gib=f["size"] / 1024 ** 3, release_type=1, resolution=f.get("res") or 1080) for c in ready.values())]
+        m = ladder_file_matches(model, n, few, built=(b, Rm))
+        got = own_holds_count(b, Rm, [(m["sets"][i], p, _whatif_score(b, Rm, m["sets"][i], p)) for i, p in m["files"]],
+                              set(lib.get("noup_profiles") or ()))
+    except SNAPSHOT_READ_ERRORS + (KeyError, TypeError, AttributeError, Abort):
+        return
+    for f in v["open"]:
+        if f["name"] in got:
+            f["holds"] = got[f["name"]]
 
 
 def ladder_row_label(names, R):
@@ -1066,7 +1225,9 @@ def ladder_file_sums(b, R, matched):
         got = memo.get((i, prof))
         if got is None:
             names = sets[i]
-            got = memo[(i, prof)] = (ladder_row_label(names, R), _whatif_score(b, R, names, prof), prof)
+            own = R.get("own_scores")             # they add points, never a rank
+            got = memo[(i, prof)] = (ladder_row_label(names - set(own) if own else names, R),
+                                         _whatif_score(b, R, names, prof), prof)
         out.append(got)
     return out
 
@@ -1120,8 +1281,16 @@ def cmd_ladder_matches(model, args):
                                                              if isinstance(f.get("size"), (int, float))
                                                              and not isinstance(f["size"], bool)]):
             prior = None                 # another snapshot: matched in full
+    b = Builder(model, lib)
+    R = b.build()
+    if getattr(args, "plan", None):
+        try:
+            with open(args.plan, encoding="utf-8") as fh:
+                R = own_scored(model, lib, R, plan_foreign(json.load(fh), lib))[0]
+        except (OSError, ValueError):
+            pass                         # the page's own fingerprint then differs, and it says the count failed
     t0 = time.monotonic()
-    m = ladder_file_matches(model, lib, files, prior=prior)
+    m = ladder_file_matches(model, lib, files, built=(b, R), prior=prior)
     out = ladder_matches_to_json(m)
     out["at"] = snap.get("at") if isinstance(snap, dict) else None
     write_json_atomic(args.out, out)
@@ -1207,6 +1376,22 @@ def what_if(model, moves, state_dir=None, limit=200, library=None, places=None):
     return _what_if_rows(model, new, files, grabs, limit, library, [g for g, _ in moves], out)
 
 
+def _what_if_matcher(Ro, Rn):
+    """1.1.3 (N-01): match(title, app, **what evaluate takes) -> (the formats that match before the move, after it).
+    A format the move leaves as it is (most of them) is matched once for both, and the name is read once"""
+    was, now = Ro["cfs"], Rn["cfs"]
+    same = {k for k, c in was.items() if now.get(k) == c}
+    ready = PreparedCFs(
+        [(("=", n), g) for n, g in prepare_cfs(c for k, c in was.items() if k in same)] +
+        [(("<", n), g) for n, g in prepare_cfs(c for k, c in was.items() if k not in same)] +
+        [((">", n), g) for n, g in prepare_cfs(c for k, c in now.items() if k not in same)])
+
+    def match(title, app, **over):
+        got = evaluate(ready, title, app, **over)
+        return {n for side, n in got if side != ">"}, {n for side, n in got if side != "<"}
+    return match
+
+
 def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
     """what_if's rows: the files and grabs that name one of `groups` (or their alias regex), scored as `model` and
     as `new` build them; only changed rows are kept. out: the head of the answer, filled in"""
@@ -1217,13 +1402,14 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
     if not files and not grabs:
         out["notes"].append("no snapshot yet: it is written by audit (files) and groups-report (grabs); run one first")
     names = sorted(set((files or {}).get("instances", {})) | set((grabs or {}).get("instances", {})))
+    holds = demotion_holds(model)
     for n in names:
         cfg = model.inst(n)
         if not cfg or cfg["mode"] != "tiered" or (library is not None and n != library):
             continue
         bo, bn = Builder(model, n), Builder(new, n)
         Ro, Rn = bo.build(), bn.build()
-        co, cn = prepare_cfs(Ro["cfs"].values()), prepare_cfs(Rn["cfs"].values())
+        match = _what_if_matcher(Ro, Rn)
         app = cfg["app"]
         # *_changed: every row that changed (the lists keep the first `limit`, so the page can say how many more);
         # *_stacked: rows that would match two ranks at once after the move
@@ -1240,12 +1426,16 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
             res["counts"]["files_checked"] += 1
             kw = {"group": f["group"], "size_gib": f["size"] / 1024 ** 3, "release_type": 1, "resolution": f["res"],
                   "filename": stored_file_name(f)}
-            mo, mn = evaluate(co, f["name"], app, **kw), evaluate(cn, f["name"], app, **kw)
+            mo, mn = match(f["name"], app, **kw)
             so, sn = _whatif_score(bo, Ro, mo, f["profile"]), _whatif_score(bn, Rn, mn, f["profile"])
             if so == sn and _label(mo, Ro) == _label(mn, Rn):
                 continue
             if sn != so:                  # a tier label that changes at the same score is listed, not counted down
                 res["counts"]["files_up" if sn > so else "files_down"] += 1
+                if sn < so and demotion_hold(holds, n, f):      # 1.1.3 (CHG-3): the upgrade search leaves it
+                    res["counts"]["files_down_held"] = res["counts"].get("files_down_held", 0) + 1
+                elif sn < so and demotion_unread(holds, n, f):
+                    res["counts"]["files_down_unread"] = res["counts"].get("files_down_unread", 0) + 1
             if isinstance(until, int) and (so < until) != (sn < until):
                 res["counts"]["files_settled" if sn >= until else "files_unsettled"] += 1
             stack = _stacks(mn, Rn) and not _stacks(mo, Ro)
@@ -1259,7 +1449,7 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
             if not (hit.search(r["title"]) or hit.fullmatch(r["group"] or "")):
                 continue
             res["counts"]["grabs_checked"] += 1
-            mo, mn = evaluate(co, r["title"], app), evaluate(cn, r["title"], app)
+            mo, mn = match(r["title"], app)
             so, sn = _whatif_score(bo, Ro, mo, ""), _whatif_score(bn, Rn, mn, "")
             if so == sn and _label(mo, Ro) == _label(mn, Rn):
                 continue
@@ -1311,6 +1501,13 @@ def cmd_what_if(model, args):
     lib = getattr(args, "library", None)
     if lib is not None and not model.inst(lib):
         die(f"what-if: there is no library named {lib} in the config")
+    out = getattr(args, "out", None)
+    if out:
+        # 1.1.3 (N-01): the page's own run, so the page's process stays free to answer: the whole answer as JSON
+        write_json_atomic(out, what_if(model, moves, getattr(args, "state_dir", None), limit=args.limit, library=lib,
+                                       places=places))
+        print("  what-if written")
+        return 0
     r = what_if(model, moves, library=lib, places=places)
     if lib:
         print(f"  for {lib} only (its own rank {'place' if places else 'move'}: every other library keeps its ranks)")
@@ -1449,6 +1646,9 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
         app = cfg["app"]
         b = Builder(model, n)
         R = b.build()
+        # 1.1.3 (CHG-2): the owner's formats only in the arr score a file too (as the last plan read them)
+        R, own_missing = own_scored(model, n, R, plan_foreign(plan, n))
+        own, own_rows = set(R.get("own_scores") or ()), []
         cfs = None                       # prepared only when a file isn't in the cache
         fp = _formats_fingerprint(R, app)
         # round 2 (S12-O2): a digest of each format's definition. Formats changed since the cache (a group move
@@ -1509,8 +1709,10 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
                     table.append(list(key))
                 got = index[key]
             kept[sig] = got
-            label = _label(names, R)
+            label = _label(names - own if own else names, R)
             score = _whatif_score(b, R, names, prof)
+            if own & names:
+                own_rows.append((names, prof, score))
             mix[label] += 1
             # a profile with upgrades off that this plan doesn't turn on: nothing on it can upgrade
             stuck = prof in noup and not plan_turns_upgrades_on(R, prof)
@@ -1540,6 +1742,11 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
             "files": len(rows), "cutoff": cutoff, "moves": len(moves),
             # what the GB estimate measures from (x265 files at a ranked tier) and what it leaves out
             "ranked_x265": len(x265_sizes), "noup_files": noup_files,
+            # files each of the owner's formats holds at the score where upgrades stop (None: can't be told), and
+            # the formats no score here counts
+            "own_holds": None if own_missing or plan is None else own_holds_count(
+                b, R, own_rows, {p for p in noup if not plan_turns_upgrades_on(R, p)}),
+            "own_missing": [list(x) for x in own_missing],
             # in ladder order (the rank's own score, best first), "(no rank)" last; its score is kept for the page
             "mix": [{"tier": t, "files": c, "median_gb": round(_median(by_tier[t]) / 1e9, 2),
                      "score": R["scores"].get(t) if isinstance(R["scores"].get(t), int) else None}
@@ -1616,6 +1823,12 @@ def mismatch_cause(app, m):
     return "no_tier_match"
 
 
+def reencode_suspect(f):
+    """a snapshot row that is HEVC on disk while the name it is scored by says x264 only"""
+    return f.get("codec") == "x265" and bool(REENCODE_X264.search(f["name"] or "")) and \
+        not REENCODE_X265.search(f["name"] or "")
+
+
 def mismatch_report(n, app, mis, files, remux=None):
     """audit's mis-scored files grouped by cause, plus re-encode suspects (HEVC on disk, but the name the arr scores
     says x264: an in-place re-encode keeps the old name, so the file keeps scoring as x264 and the sweep keeps
@@ -1628,9 +1841,8 @@ def mismatch_report(n, app, mis, files, remux=None):
                      "x264_formats": m.get("x264_formats") or [], "score": m.get("score"),
                      "monitored": m.get("monitored")})
     reenc = [{"title": f["title"], "item": f.get("item"), "season": f.get("season"), "group": f["group"],
-              "name": f["name"]}
-             for f in files if f.get("codec") == "x265" and REENCODE_X264.search(f["name"] or "")
-             and not REENCODE_X265.search(f["name"] or "")]
+              "name": f["name"], "score": f.get("arr_score"), "size": f.get("size")}
+             for f in files if reencode_suspect(f)]
     counts = collections.Counter(r["cause"] for r in rows)
     remux = [{k: r.get(k) for k in ("title", "item", "file", "season", "name", "quality", "to", "why")}
              for r in remux or []]
@@ -1791,18 +2003,37 @@ def file_only_for_item(model, n, cli, app, it, files):
 
 def file_only_formats_words(row):
     return " and ".join(f"{a} ({b:+})" if _cf_int(b) else str(a) for a, b in
-                        (x for x in row.get("formats") or [] if isinstance(x, (list, tuple)) and len(x) == 2))
+                        (x for x in (row["formats"] if isinstance(row.get("formats"), list) else []) if isinstance(x, (list, tuple))
+                         and len(x) == 2))
+
+
+FILE_ONLY_LANG_RX = re.compile(r"language|dub|original|audio track", re.I)
+FILE_ONLY_BOX_RX = re.compile(r"(?<![A-Za-z0-9])(?:mp4|m4v|avi|wmv|container)(?![A-Za-z0-9])", re.I)
+FILE_ONLY_LQ_RX = re.compile(r"(?<![A-Za-z0-9])LQ(?![A-Za-z0-9])|low.quality", re.I)
 
 
 def file_only_words(app, row):
     """the plain lines why-not and the page say about one flagged file, one point per line"""
-    return [f"This file is scored down by {file_only_formats_words(row)}, which only a stored file can carry.",
-            f"A release scores {row.get('gap')} higher, so it looks like an upgrade, but the copy it brings would "
-            "carry the same penalty.",
-            "Searching can't fix it.",
-            f"If you don't mind what that format marks, change its score or remove it in "
-            f"{ {'radarr': 'Radarr', 'sonarr': 'Sonarr'}.get(app, 'Radarr/Sonarr')}. "
-            "That is your call."]
+    arr = {"radarr": "Radarr", "sonarr": "Sonarr"}.get(app, "Radarr/Sonarr")
+    fmts = row.get("formats") if isinstance(row.get("formats"), list) else []
+    names = " ".join(str(x[0]) for x in fmts if isinstance(x, (list, tuple)) and x)
+    out = [f"This file is scored down by {file_only_formats_words(row)}, which its release name doesn't show.",
+           f"Its own release scores {row.get('gap')} higher, so it looks like an upgrade, but grabbing the same release "
+           "again would carry the same penalty."]
+    if FILE_ONLY_LANG_RX.search(names):
+        # never "change the score": that format is what keeps dubs out of the whole library
+        return out + [f"Check the file's audio in {arr} or a player first: the penalty is about its language.",
+                      "If the audio is right, the file can stay as it is. Leave the format's score alone: it keeps "
+                      "wrong-language releases out of the whole library."]
+    if FILE_ONLY_BOX_RX.search(names):
+        out.append("An MKV from another group would not carry it: Interactive Search shows what there is.")
+    elif FILE_ONLY_LQ_RX.search(names):
+        out.append("A release from a group that isn't on that list would not carry it: Interactive Search shows what "
+                   "there is.")
+    else:
+        out.append("A different release may not carry it: Interactive Search shows what there is.")
+    return out + [f"Or change that format's score, or remove it, in {arr} if you don't mind what it marks.",
+                  "That is your call: the file can stay as it is."]
 
 
 def file_only_audit_lines(n, res):
@@ -1814,7 +2045,7 @@ def file_only_audit_lines(n, res):
         for r in res["rows"]:
             by.setdefault(r["title"], r)
         out = [f"- {FILE_ONLY_SECTION.lower()}: {len(res['rows'])} file(s) in {len(by)} title(s). A release scores "
-               "higher, but the copy it brings would carry the same penalty, so searching can't fix these "
+               "higher, but the same release again would carry the same penalty (a different one may not) "
                "(why-not --title explains one)"]
         out += [f"  - {t}: {file_only_formats_words(r)}, a release scores {r['gap']} higher"
                 for t, r in list(by.items())[:FILE_ONLY_TOP]]

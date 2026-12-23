@@ -215,6 +215,44 @@ class Truth(unittest.TestCase):
         self.assertEqual(S.title_row_stale(moved, ["x"], at="2026-12-20T04:00:00"), "a new copy was imported since")
         self.assertIn("class=stnote", S.stale_note_html("the file it names isn't on disk now", "2026-12-20T04:00:00"))
 
+    GONE = dict(TP.SERIES, episodes=[{"id": n, "season": 1, "episode": n, "monitored": True, "has_file": n == 3,
+                                      "cutoff_unmet": False} for n in (1, 2, 3)])
+
+    @staticmethod
+    def fx(n, area="loops", **kw):
+        return dict({"area": area, "what": f"Show S01E{n:02d}", "id": f"{area}:{n}", "fix": "Pick a release",
+                     "detail": "now x264"}, **kw)
+
+    def test_out_of_date_rows_never_say_needs_you(self):
+        """1.1.3 (A5): rows about episodes with no file now are counted out, folded, with no advice"""
+        ctx = {"fix": [self.fx(1), self.fx(2)], "report_at": {"upgrades": "2026-12-20T05:00:00"}}
+        self.assertFalse(S.title_state(self.GONE, ctx)["needs"])
+        h = S.render_title(self.GONE, ctx, [], LIBS, {})
+        self.assertNotIn("Needs you", h)
+        diag = h.split("<section id=diag>", 1)[1]
+        self.assertNotIn("<h3>To fix", diag)
+        fold = diag.split("<summary>Out of date (2)", 1)[1].split("</details>", 1)[0]
+        self.assertIn("those episodes have no file now", fold)
+        self.assertNotIn("Pick a release", diag)
+        ctx["fix"].append(self.fx(3))                                    # its file is there: that one still counts
+        self.assertTrue(S.title_state(self.GONE, ctx)["needs"])
+        h = S.render_title(self.GONE, ctx, [], LIBS, {})
+        self.assertIn("<h3>To fix <span class=mut>(1)", h)
+        self.assertIn("<summary>Out of date (2)", h)
+        self.assertEqual(h.count("Pick a release"), 1)
+
+    def test_a_gone_mismatch_never_says_needs_you(self):
+        ctx = {"mismatch": [{"item": 5, "name": "Heat.Old.Copy.x264-OLD.mkv", "now": 100, "should": 1800}]}
+        self.assertFalse(S.title_state(TP.TITLE, ctx)["needs"])
+        ctx["mismatch"][0]["name"] = TP.TITLE["files"][0]["name"]
+        self.assertTrue(S.title_state(TP.TITLE, ctx)["needs"])
+
+    def test_an_unmonitored_episodes_broken_file_still_needs_a_look(self):
+        ser = dict(self.GONE, episodes=[dict(e, monitored=False) for e in self.GONE["episodes"]])
+        for area, live in (("import", 1), ("loops", 1), ("unmonitored", 1), ("search", 0), ("at-quality", 0)):
+            got = S.title_fix_split(ser, {"fix": [self.fx(3, area)]})
+            self.assertEqual((len(got[0]), len(got[1])), (live, 1 - live), area)
+
     def test_report_text_and_queue_words(self):
         self.assertEqual(S.report_text("scores -9930 under target 1800"), "scores -9,930 under target 1,800")
         self.assertEqual(S.report_text("x265 Tier 8 compact (NeoNoir, HODL, EmHD"),

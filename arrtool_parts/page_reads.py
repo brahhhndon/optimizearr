@@ -398,7 +398,7 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
                 if (m.get("next") or 0) > now_ts:
                     t["snoozed"] = "you" if m.get("manual") else "sweep"     # the page's Unsnooze
                 if state.get(k):
-                    t["last_search"] = datetime.datetime.fromtimestamp(state[k]).strftime("%Y-%m-%d")
+                    t["last_search"] = datetime.datetime.fromtimestamp(state[k]).isoformat(timespec="seconds")
                 t["history"] = [{"at": h.get("at"), "result": h.get("result"), "release": h.get("release")}
                                 for h in hist if h.get("instance") == n and h.get("id") == r["id"]
                                 and str(h.get("season") if h.get("season") is not None else "") == str(r["season"])][-5:]
@@ -496,7 +496,7 @@ def cmd_why_not(model, args):
             if x["skip"]:
                 print(f"            skipped now: {x['skip']}")
             if x.get("last_search"):
-                print(f"            last searched by the sweep {x['last_search']}"
+                print(f"            last searched by the sweep {str(x['last_search'])[:16].replace('T', ' ')}"
                       + (f"; {x['streak']} empty search(es) in a row" if x["streak"] else ""))
             for h in x["history"]:
                 print(f"            {str(h['at'])[:10]} {h['result']}" + (f": {h['release']}" if h.get("release") else ""))
@@ -521,8 +521,11 @@ def cmd_why_not(model, args):
 
 
 # ================================================================= title-info (read-only: the page's /title)
-TITLE_FILES_MAX = 400
+TITLE_FILES_MAX = 3000          # as TITLE_EPISODES_MAX: past it the newest seasons' files are the ones sent
 TITLE_HISTORY_MAX = 15
+TITLE_CHUNK_OVER = 200          # a series with more files is read in TITLE_CHUNKS parts at once, by file id
+TITLE_CHUNKS = 4
+TITLE_CHUNK_IDS = 250           # file ids one read may name (about 5 KB of address; the arr's limit is 8 KB)
 
 
 def _mi_list(v):
@@ -544,7 +547,8 @@ def title_file_row(f):
             "name": os.path.basename(path.replace("\\", "/"))[:300], "relative": rel[:400], "path": path[:600],
             "scene": str(f.get("sceneName") or "")[:300],
             "season": f.get("seasonNumber") if _plain_int(f.get("seasonNumber")) else None,
-            "size": size, "quality": str(q.get("name") or "")[:60], "resolution": res[:20],
+            "size": size, "added": str(f.get("dateAdded") or "")[:25],
+            "quality": str(q.get("name") or "")[:60], "resolution": res[:20],
             "codec": file_codec(f), "video": str(mi.get("videoCodec") or "")[:30],
             "hdr": str(mi.get("videoDynamicRangeType") or "")[:30],
             "audio": (ac + (f" {ch}" if isinstance(ch, (int, float)) and not isinstance(ch, bool) else "")).strip()[:40],
@@ -575,22 +579,118 @@ def title_profile_best(model, n, prof):
     return best, best + extra
 
 
+class _ReadOnce:
+    """an arr client whose GETs are each sent once: Why not, run with title-info, asks for the same files again.
+    get keeps the answers; everything else is the client's own (its write_block included)"""
+
+    def __init__(self, cli):
+        self._cli, self._got = cli, {}
+
+    def __getattr__(self, name):
+        return getattr(self._cli, name)
+
+    def keep(self, path, value):
+        self._got[path] = value
+
+    def get(self, path):
+        if path not in self._got:
+            self._got[path] = self._cli.get(path)
+        return self._got[path]
+
+
+def _title_history_rows(cli, app, item_id):
+    """the arr's history rows for one title. A series: only its newest TITLE_HISTORY_MAX rows, one page of /history
+    with its id. Sonarr works out the custom formats of every row it sends, and a long series has thousands. A
+    Sonarr that doesn't know seriesIds answers other series' rows: then its whole history is read, as before"""
+    if app == "radarr":
+        h = cli.get(f"/history/movie?movieId={item_id}")
+    else:
+        try:
+            h = cli.get(f"/history?page=1&pageSize={TITLE_HISTORY_MAX}&sortKey=date&sortDirection=descending"
+                        f"&seriesIds={item_id}")
+        except RuntimeError:                 # an error answer (not known here): the old way. No answer: raised
+            h = None
+        rows = h.get("records") if isinstance(h, dict) else None
+        if isinstance(rows, list) and rows and all(isinstance(x, dict) and x.get("seriesId") == item_id for x in rows):
+            return rows
+        h = cli.get(f"/history/series?seriesId={item_id}")
+    return h.get("records") if isinstance(h, dict) else h
+
+
+def _title_files_raw(cli, app, item_id, count, episodes):
+    """one title's file records. A series with more than TITLE_CHUNK_OVER files is read in TITLE_CHUNKS parts at once,
+    by the file ids its episodes name: Sonarr works out every file's custom formats on each read, so one read of a
+    very long series takes many seconds. Any part that fails or doesn't answer exactly the files asked for: the one
+    whole read, as for every other title"""
+    whole = f"/moviefile?movieId={item_id}" if app == "radarr" else f"/episodefile?seriesId={item_id}"
+    if app == "sonarr" and count > TITLE_CHUNK_OVER:
+        try:
+            ids = sorted({e["episodeFileId"] for e in episodes() or [] if isinstance(e, dict)
+                          and _plain_int(e.get("episodeFileId")) and e["episodeFileId"] > 0})
+            size = min(TITLE_CHUNK_IDS, -(-len(ids) // TITLE_CHUNKS))
+            parts = [ids[i:i + size] for i in range(0, len(ids), size)] if len(ids) > TITLE_CHUNK_OVER else []
+            if parts:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=TITLE_CHUNKS) as ex:
+                    got = [f for part in ex.map(lambda p: cli.get(
+                        "/episodefile?" + "&".join(f"episodeFileIds={i}" for i in p)) or [], parts) for f in part]
+                if all(isinstance(f, dict) and f.get("seriesId") == item_id for f in got) and \
+                        sorted(f.get("id") for f in got) == ids:
+                    return got
+        except RuntimeError:                 # an error answer: the whole read below. No answer at all: raised
+            pass
+    return cli.get(whole) or []
+
+
+def _title_reads(cli, app, item_id, secs):
+    """everything a title's page needs from the arr, read together -> {"title", "profiles", "files", "history"
+    (, "episodes"): a function that gives the answer or raises what its read raised}. secs: gets how long each took
+    ({name: seconds}; for the slow-page log)"""
+    kind = "movie" if app == "radarr" else "series"
+    futs = {}
+
+    def timed(name, fn):
+        def run():
+            t = time.monotonic()
+            try:
+                return fn()
+            finally:
+                secs[name] = round(time.monotonic() - t, 2)
+        return run
+
+    def files():
+        it = futs["title"].result()          # an id the arr doesn't have: nothing more to read
+        st = it.get("statistics") if isinstance(it, dict) and isinstance(it.get("statistics"), dict) else {}
+        return timed("files", lambda: _title_files_raw(cli, app, item_id, _int0(st.get("episodeFileCount")),
+                                                       lambda: futs["episodes"].result()))()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex:
+        futs["title"] = ex.submit(timed("title", lambda: cli.get(f"/{kind}/{item_id}")))
+        futs["profiles"] = ex.submit(timed("profiles", lambda: cli.get("/qualityprofile")))
+        if app == "sonarr":
+            futs["episodes"] = ex.submit(timed("episodes", lambda: cli.get(f"/episode?seriesId={int(item_id)}")))
+        futs["history"] = ex.submit(timed("history", lambda: _title_history_rows(cli, app, item_id)))
+        futs["files"] = ex.submit(files)
+    return {k: f.result for k, f in futs.items()}
+
+
 def title_info(model, n, cli, app, item_id, why=False, ver=None):
     """one movie or series for the page's /title: the title, its profile, files with MediaInfo, seasons and the arr's
     recent history. Read-only (GETs only). why: also the why-not result for exactly this title"""
     kind = "movie" if app == "radarr" else "series"
+    secs, cli = {}, _ReadOnce(cli)
+    reads = _title_reads(cli, app, item_id, secs)
     try:
-        it = cli.get(f"/{kind}/{item_id}")
+        it = reads["title"]()
     except Exception as e:                   # the arr answers 404 for an id it doesn't have
         die(f"{n}: no {kind} with id {item_id} ({str(e)[:120]})")
     if not isinstance(it, dict) or it.get("id") != item_id:
         die(f"{n}: no {kind} with id {item_id}")
-    profs = {p.get("id"): p for p in cli.get("/qualityprofile") or [] if isinstance(p, dict)}
+    profs = {p.get("id"): p for p in reads["profiles"]() or [] if isinstance(p, dict)}
     prof = profs.get(it.get("qualityProfileId")) or {}
-    raw = cli.get(f"/moviefile?movieId={item_id}" if app == "radarr" else f"/episodefile?seriesId={item_id}") or []
-    raw = [f for f in raw if isinstance(f, dict)]
+    raw = [f for f in reads["files"]() if isinstance(f, dict)]
+    if app == "sonarr":
+        cli.keep(f"/episodefile?seriesId={item_id}", list(raw))      # read in parts: Why not doesn't read it again
     raw.sort(key=lambda f: (_int0(f.get("seasonNumber")), str(f.get("relativePath") or f.get("path") or "")))
-    files = [title_file_row(f) for f in raw[:TITLE_FILES_MAX]]
+    files = [title_file_row(f) for f in raw[-TITLE_FILES_MAX:]]
     st = it.get("statistics") if isinstance(it.get("statistics"), dict) else {}
     size = it.get("sizeOnDisk") if app == "radarr" else st.get("sizeOnDisk")
     if not isinstance(size, (int, float)) or isinstance(size, bool):
@@ -605,10 +705,10 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
                             "size": ss.get("sizeOnDisk") if isinstance(ss.get("sizeOnDisk"), (int, float)) else None})
     hist = []
     try:
-        h = cli.get(f"/history/movie?movieId={item_id}" if app == "radarr" else f"/history/series?seriesId={item_id}")
-        h = h.get("records") if isinstance(h, dict) else h
-        for r in sorted([x for x in h or [] if isinstance(x, dict)], key=lambda x: str(x.get("date") or ""),
-                        reverse=True)[:TITLE_HISTORY_MAX]:
+        h = reads["history"]()
+        evs = sorted([x for x in h or [] if isinstance(x, dict)], key=lambda x: str(x.get("date") or ""), reverse=True)
+        origins = replaced_origins(evs, app)
+        for i, r in enumerate(evs[:TITLE_HISTORY_MAX]):
             q = ((r.get("quality") or {}).get("quality") or {}) if isinstance(r.get("quality"), dict) else {}
             data = r.get("data") if isinstance(r.get("data"), dict) else {}
             row = {"date": str(r.get("date") or "")[:25], "event": str(r.get("eventType") or "")[:40],
@@ -620,6 +720,14 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
                 row["reason"] = str(data["reason"])[:40]
             if app == "sonarr" and _plain_int(r.get("episodeId")):
                 row["ep_id"] = r["episodeId"]
+            # 1.1.3 (LIB-8): the score the arr wrote down at the time ("score" is what it gives the row now)
+            if _hist_int(data.get("customFormatScore")) is not None:
+                row["then"] = _hist_int(data["customFormatScore"])
+            # 1.1.3 (LIB-1): the release a replaced file came from, and its score: a renamed file can score as another
+            # group (old_origin)
+            if i in origins and _cf_int(origins[i].get("customFormatScore")):
+                row["from"] = {"release": str(origins[i].get("sourceTitle") or "")[:300],
+                               "score": origins[i]["customFormatScore"]}
             hist.append(row)
     except Exception as e:                   # an older arr without the per-title history: the page says so
         hist = None
@@ -660,7 +768,10 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
     if why:
         if app == "radarr" and not it.get("movieFile") and raw:
             it = dict(it, movieFile=raw[0], hasFile=True)
+        t = time.monotonic()
         out["why_not"] = why_not(model, {n: (cli, app, ver)}, "", picks=[(n, it)])
+        secs["why"] = round(time.monotonic() - t, 2)
+    out["reads"] = secs                      # seconds each read took, for the page's slow-page log
     return out
 
 
@@ -671,15 +782,19 @@ def cmd_title_info(model, args):
         die(f"{n}: not a library in the config")
     if not _plain_int(args.item) or args.item <= 0:
         die("--item: Radarr/Sonarr's id for the title")
+    t = time.monotonic()
     found = connect(model, only=[n])
     if n not in found:
         die(f"{n}: not reachable")
+    con = round(time.monotonic() - t, 2)
     cli, app, ver = found[n][0], found[n][1], found[n][2] if len(found[n]) > 2 else None
     if app not in ("radarr", "sonarr"):
         die(f"{n}: not a Radarr or Sonarr")
     cli.write_block = "title-info only reads"         # nothing here may write, whatever the library's mode
     res = title_info(model, n, cli, app, args.item, getattr(args, "why_not", False), ver)
+    t = time.monotonic()
     res["poster"] = cache_poster(model, n, cli, args.item)
+    res["reads"] = dict(res.get("reads") or {}, connect=con, poster=round(time.monotonic() - t, 2))
     print(json.dumps(res), flush=True)
     return 0
 
@@ -743,7 +858,7 @@ def title_episodes(cli, item_id, raw_files):
                     "air": str(e.get("airDateUtc") or e.get("airDate") or "")[:25],
                     "monitored": bool(e.get("monitored")), "has_file": has,
                     "cutoff_unmet": bool(has and fid is not None and cut.get(fid)),
-                    "score": score.get(fid) if has and fid is not None else None})
+                    "score": score.get(fid) if has and fid is not None else None, "file": fid})
     out.sort(key=lambda x: (x["season"], x["episode"] if x["episode"] is not None else 10 ** 6, x["id"]))
     return out[:TITLE_EPISODES_MAX]
 
@@ -1223,12 +1338,16 @@ def cmd_backup_check(model, args):
         print("BACKUP CHECK: not run (" + out["note"] + ")")
         return 0
     dirs = backup_dirs_local(con)
+    # 1.1.3 (CHG-7): a folder the owner archived (_archived_folder, as discovery skips it) runs no app that could make
+    # a new backup: named, not checked. One the config names as a library is checked like any other
+    out["archived"] = sorted(n for n in dirs if _archived_folder(n) and n not in (model.c.get("instances") or {})
+                             and os.path.isdir(os.path.join(dirs[n], "Backups")))
     bad = 0
     os.makedirs(model.state_dir, exist_ok=True)
     work = tempfile.mkdtemp(prefix="backup-check-", dir=model.state_dir)
     try:
         for name, d in sorted(dirs.items()):
-            if not os.path.isdir(os.path.join(d, "Backups")):
+            if name in out["archived"] or not os.path.isdir(os.path.join(d, "Backups")):
                 continue
             zips = [p for sub in ("scheduled", "manual") for p in _glob.glob(os.path.join(d, "Backups", sub, "*.zip"))]
             rec = {"app": other_arr_app(name) or next((a for a in ("radarr", "sonarr", "prowlarr")
@@ -1256,6 +1375,8 @@ def cmd_backup_check(model, args):
     for name, r in out["instances"].items():
         state = "ok" if r.get("ok") else "PROBLEM: " + "; ".join(r.get("result") or [])
         print(f"  {name}: {r.get('backup') or '-'} {state}")
+    for name in out["archived"]:
+        print(f"  {name}: an archived copy, not checked")
     print(f"BACKUP CHECK: {len(out['instances'])} arr backup(s) checked, {bad} with a problem")
     return 1 if bad else 0
 
@@ -1898,7 +2019,8 @@ def profile_usage_rows(profiles, items):
             continue
         fis = [fi for fi in p.get("formatItems") or [] if isinstance(fi, dict) and fi.get("score")]
         rows.append({"name": str(p.get("name") or "")[:100], "titles": used.get(p.get("id"), 0), "scored": len(fis),
-                     "formats": [str(fi.get("name") or "")[:100] for fi in fis if fi.get("name")][:PROFILE_USAGE_FORMATS]})
+                     "formats": [str(fi.get("name") or "")[:100] for fi in fis if fi.get("name")][:PROFILE_USAGE_FORMATS],
+                     **({"uhd": True} if is_4k_profile(p) else {})})
     return sorted(rows, key=lambda r: (-r["titles"], r["name"].lower()))[:60]
 
 
@@ -1911,15 +2033,23 @@ def cmd_profile_usage(model, args):
             not all(INSTANCE_NAME_RX.match(n) and ".." not in n for n in names):
         die(f"--names: 1 to {PROFILE_USAGE_MAX} library names (letters, digits and . _ -), comma separated")
     out = {"at": now().isoformat(timespec="seconds"), "libraries": {}}
-    try:
-        disc = discover(model)                  # static: the configured addresses and keys; local/SSH: the appdata
-    except (Abort, Exception, SystemExit):      # noqa: BLE001  each library then says it couldn't be read
-        disc = {}
+    static = (model.c.get("connection") or {}).get("method") == "static"
+    disc, why = {}, {}
+    # 1.1.3 (E-02): a static config is read one library at a time, so one with no key never hides the others; the
+    # look around the appdata (local, SSH) is one look for all of them
+    for ask in ([[n] for n in names if n in (model.c.get("instances") or {})] if static else [None]):
+        model.discover_only = ask
+        try:
+            disc.update(discover(model))
+        except (Abort, Exception, SystemExit) as e:      # noqa: BLE001  that library then says why it couldn't be read
+            why.update({n: redact(str(e)) for n in ask or names})
+        finally:
+            model.discover_only = None
     for n in names:
         row = {"app": None, "profiles": [], "error": None}
         try:
             if n not in disc:
-                raise RuntimeError("not found: not in the config with an address and key, and not found by discovery")
+                raise RuntimeError(why.get(n) or "not found: not in the config with an address and key, and not found by discovery")
             base, st = _status_v3_or_v1(disc[n][0], disc[n][1], n)
             app = str(st.get("appName") or "").lower()
             cli = Client(base, disc[n][1], app, n, True, retry_waits=[], timeout=30)

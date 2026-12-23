@@ -9,6 +9,8 @@ def cli_parser():
     ap.add_argument("--overlay")
     ap.add_argument("--rank-moves", dest="rank_moves",
                     help="the owner's rank moves (default: rank-moves.json beside the config)")
+    ap.add_argument("--secrets", metavar="FILE",
+                    help="the page's saved keys (default: secrets.json beside the config); only read, never copied")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def p(name, **kw):
@@ -123,6 +125,9 @@ def cli_parser():
     sp.add_argument("--guid"); sp.add_argument("--indexer", type=int); sp.add_argument("--release")
     sp.add_argument("--guid-stdin", action="store_true", help="read --guid from stdin (the page: out of the argv)")
     sp.add_argument("--queue", type=int); sp.add_argument("--blocklist", action="store_true")
+    sp.add_argument("--keep-torrent", action="store_true", dest="keep_torrent",
+                    help="queue-remove: the torrent stays in the client with its files whatever a fresh check says (its "
+                         "confirm page said it stays)")
     sp.add_argument("--file", type=int); sp.add_argument("--after", choices=("search", "unmonitor"))
     sp.add_argument("--episode", type=int); sp.add_argument("--blk", type=int); sp.add_argument("--files")
     sp.add_argument("--rk"); sp.add_argument("--section"); sp.add_argument("--days", choices=SNOOZE_DAYS)
@@ -240,6 +245,10 @@ def cli_parser():
     sp.add_argument("--library", metavar="NAME", help="the move for this Managed library only (scores only it)")
     sp.add_argument("--place", action="append", metavar="RANK=PLACE",
                     help="1.1.1: place a shipped x265 rank in --library only: top, with:OTHER, slot:OTHER (1.1.2: OTHER's default score), or default")
+    sp.add_argument("--out", metavar="FILE", help="1.1.3: write the answer as JSON to FILE (the page's own run)")
+    sp.add_argument("--limit", type=int, default=200, help="with --out: the most files, and grabs, listed a library")
+    sp.add_argument("--state-dir", dest="state_dir", metavar="DIR", help="with --out: where the snapshots are "
+                                                                      "(default: the config's state folder)")
     sp = p("simulate", help="estimate, before apply: tier mix, upgrade candidates and GB saved (offline, only reads)")
     sp.add_argument("--plan", metavar="PLAN"); sp.add_argument("--json", action="store_true")
     sp.add_argument("--out", metavar="FILE", help="1.1.2: write the estimate as JSON to FILE (the page's own run)")
@@ -247,6 +256,8 @@ def cli_parser():
                                   "matches, for the page's Organize file counts")
     sp.add_argument("--library", required=True, metavar="NAME"); sp.add_argument("--out", required=True, metavar="FILE")
     sp.add_argument("--prior", metavar="FILE", help="an earlier answer for the same snapshot")
+    sp.add_argument("--plan", metavar="PLAN", help="1.1.3: the plan file that lists your formats only in Radarr/Sonarr, "
+                                                   "counted too")
     sp.add_argument("--state-dir", dest="state_dir", metavar="DIR", help="where the audit snapshot is (default: the "
                                                                       "config's state folder)")
     p("lookup-worker", help="only reads: the page's lookup process (title-info, explain, why-not, wanted), one JSON "
@@ -357,6 +368,7 @@ def run_parsed(a):
     is a STOP line on stderr, as before"""
     try:
         model = Model(a.data, a.config, a.overlay, moves_path=a.rank_moves)
+        model.secrets_file = secrets_file_arg(getattr(a, "secrets", None))
         lib_filter(model, a)
         if getattr(a, "url", None):
             draft_urls(model.c, a.url)
@@ -366,7 +378,7 @@ def run_parsed(a):
             draft_host(model.c, a.host)
         # keys saved on the page's Settings, into this run's environment only (the environment wins). Only here: a
         # Model the page builds in its own process must not take them, or its jobs would inherit stale keys.
-        apply_saved_keys(model.c, model.config_path)
+        apply_saved_keys(model.c, model.config_path, secrets=model.secrets_file)
         if a.cmd == "doctor" and a.fleet:
             a.cmd = "fleet"
         fn = {"doctor": cmd_doctor, "fleet": cmd_fleet, "plan": cmd_plan, "apply": cmd_apply, "verify": cmd_verify, "drift": cmd_drift,
@@ -455,7 +467,8 @@ def lookup_worker_args(req, libraries):
     inst = req.get("instance")
     if "instance" in req and (not isinstance(inst, str) or inst not in libraries):
         die("refused: instance is not a Radarr or Sonarr library in the config")
-    base = dict(cmd=cmd, config=None, data=None, overlay=None, rank_moves=None, only=None, exclude=None, app=None)
+    base = dict(cmd=cmd, config=None, data=None, overlay=None, rank_moves=None, secrets=None, only=None, exclude=None,
+                app=None)
     if cmd == "title-info":
         if not _lw_int(req["item"], 1, 999999999):
             die("refused: item is Radarr/Sonarr's id for the title")
@@ -506,6 +519,7 @@ def lookup_worker_answer(a, req, base_env):
     except Abort as e:
         return {"id": rid, "error": str(e)[:300]}
     ns.config, ns.data, ns.overlay, ns.rank_moves = a.config, a.data, a.overlay, a.rank_moves
+    ns.secrets = getattr(a, "secrets", None)
     os.environ.clear()                       # the environment a one-shot run starts with: no key a request before
     os.environ.update(base_env)              # this one put there (apply_saved_keys reads secrets.json again)
     out, err = io.StringIO(), io.StringIO()

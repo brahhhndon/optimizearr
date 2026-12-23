@@ -211,8 +211,9 @@ KEEP_FIXED_WHERE = "/settings?tab=rules&open=keep_fixed"
 KEEP_FIXED_INFO = {
     "reject_blocklisted": (
         "Reject Blocklisted Torrent Hashes on new indexers",
-        "turns on Reject Blocklisted Torrent Hashes While Grabbing for torrent indexers that have it off (new ones "
-        "Prowlarr adds), at each run",
+        "turns on Reject Blocklisted Torrent Hashes While Grabbing for torrent indexers that have it off, at each run. "
+        "On indexers from Prowlarr it doesn't last: Prowlarr sets it back on its next sync, and this switch then "
+        "leaves them alone",
         "Apps → Turn it on…", "Apps → Changed from this page"),
     "prefer_torrent": (
         "Prefer torrent while there is no Usenet client",
@@ -1312,7 +1313,7 @@ def media_lead(d, jobs, now=None, failed=False, card=False):
     bits = []
 
     def found_words(pc):
-        found = sum(_int(v) for v in (pc.get("counts") or {}).values())
+        found = ms_disagree_n(pc)
         return ("they agree" if not found else f"they disagree on {plural(found, 'item')}"), found
 
     if failed:
@@ -1323,6 +1324,7 @@ def media_lead(d, jobs, now=None, failed=False, card=False):
             when = rel_time(pc.get("at"), now)
             bits.append(f"The last good check{_e(' (' + when + ')' if when else '')} found {_e(words)}"
                         + (": <a href='/fix?area=plex'>see them on To fix</a>." if found else "."))
+            bits += [x for x in (ms_unmanaged_line(pc, sv),) if x]
     elif isinstance(pc, dict) and pc.get("error"):
         bits.append(f"<b>{_e(sv)} was not read</b> in the last check: the reason is under {_e(sv)} check below.")
     elif isinstance(pc, dict) and ms_none_compared(pc) and not found_words(pc)[1]:
@@ -1334,6 +1336,7 @@ def media_lead(d, jobs, now=None, failed=False, card=False):
         bits.append(f"<b>{_e(sv)}, Radarr and Sonarr agree</b>{_e(when)}." if not found else
                     f"<b>{_e(sv)}, Radarr and Sonarr disagree on {plural(found, 'item')}</b>{_e(when)}: "
                     "<a href='/fix?area=plex'>see them on To fix</a>.")
+        bits += [x for x in (ms_unmanaged_line(pc, sv),) if x]
     else:
         bits.append("<b>Not checked yet</b>: the " + _e((ms_cadence(jobs, "media-check", "weekly") + f" {sv} check")
                                                         .strip()) + f" compares {_e(sv)} with Radarr and Sonarr.")
@@ -1365,8 +1368,29 @@ def media_lead(d, jobs, now=None, failed=False, card=False):
 
 # a media server check's counts in the words To fix uses for the same rows (one name for each kind of row)
 MS_CHECK_COUNT_WORDS = {"missing": "not in {s}", "stale": "in {s} at a path no app has", "unmatched": "unmatched in {s}",
+                        "unmanaged": "played by {s}, in no Radarr/Sonarr",
                         "duplicates": "several versions in {s}", "watched_lost": "watched before, unwatched now",
                         "shared_ids": "sharing one id in {s}"}
+
+
+def ms_disagree_n(pc):
+    """1.1.3 (MEDIA-14): a check's rows to look at (To fix → Media server out of step): every count but the files the
+    server plays that no app has, which are space, not a disagreement"""
+    return sum(_int(v) for k, v in ((pc or {}).get("counts") or {}).items() if k != "unmanaged")
+
+
+def ms_unmanaged_line(pc, sv):
+    """the files a media server plays that no app has, as a sentence with its own link ('' for none)"""
+    n = _int(((pc or {}).get("counts") or {}).get("unmanaged"))
+    return (f"{plural(n, 'file')} {_e(sv)} plays {'is' if n == 1 else 'are'} in no app: "
+            "<a href='/fix?tab=storage'>see Storage ideas</a>.") if n else ""
+
+
+def ms_counts_line(found, sv):
+    """a check's counts, each part with the list that holds it"""
+    rest, un = {k: v for k, v in found.items() if k != "unmanaged"}, ms_unmanaged_line({"counts": found}, sv)
+    return (f"<p>{ms_counts_html(rest, sv)} · <a href='/fix?area=plex'>see them on To fix</a></p>" if rest else "") + (
+        f"<p>{un}</p>" if un else "")
 
 
 def ms_counts_html(found, sv):
@@ -1596,7 +1620,7 @@ def render_media(d, note="", err=""):
         out.append("<p class=mut>Nothing was compared: see the libraries below.</p>" if not found and
                    ms_none_compared(pc) else
                    f"<p class=ok>Clean: {_e(sv)}, Radarr and Sonarr agree.</p>" if not found else
-                   "<p>" + ms_counts_html(found, sv) + " · <a href='/fix?area=plex'>see them on To fix</a></p>")
+                   ms_counts_line(found, sv))
     else:
         out.append(f"<p class=mut>No {_e(sv)} check report yet: the "
                    + _e((ms_cadence(jobs, "media-check", "weekly") + f" {sv} check").strip())
@@ -1767,7 +1791,7 @@ def render_plex(d, cmd=None, note="", err=""):
         out.append("<p class=mut>Nothing was compared: see the libraries below.</p>" if not found and
                    ms_none_compared(pc) else
                    "<p class=ok>Clean: Plex, Radarr and Sonarr agree.</p>" if not found else
-                   "<p>" + ms_counts_html(found, "Plex") + " · <a href='/fix?area=plex'>see them on To fix</a></p>")
+                   ms_counts_line(found, "Plex"))
         if pc.get("instances"):
             out.append(ms_check_table(pc["instances"], "Plex", "plex"))
     else:
@@ -2875,12 +2899,14 @@ def settings_view(svc):
                  if isinstance(i.get("features") or {}, dict) else True,
                  "language_blocks": bool((i.get("features") or {}).get("language_blocks"))
                  if isinstance(i.get("features") or {}, dict) else False,
+                 "lang_any": i.get("app") == "radarr" and isinstance(i.get("features"), dict)
+                 and bool(i["features"].get("profile_language_any")),
                  "variants": _wiz_variants(i.get("features")),
                  "features_ok": isinstance(i.get("features", {}), dict),
                  # 3.8: Leaving Soon is on and lists it: Read only would make the settings stop loading
                  "ls_listed": ls_blocks_read_only(cfg, n),
                  # 3.13: where else the config names it (Remove… is refused until it is taken out there)
-                 "refs": config_refs_where(cfg, n)}
+                 "refs": config_refs_where(cfg, n, removing=True)}
              for n, i in sorted((cfg.get("instances") or {}).items()) if config_library(n, i)}
     for e in svc.pending_edits() if hasattr(svc, "pending_edits") else []:
         if e.get("kind") == "mode" and e.get("instance") in modes:       # the pick staged on Changes
@@ -2894,7 +2920,7 @@ def settings_view(svc):
     return {"jobs": sv["jobs"], "allowed_hosts": sv["allowed_hosts"], "notify": cfg.get("notify") or {},
             "ui_theme": sv.get("ui_theme", "dark"), "update_check": bool(sv.get("update_check")),
             "instances": insts, "static": static, "backups": svc.config_backups()[:10],
-            "staged": bool(svc.pending_edits()), "staged_n": len(svc.pending_edits() or []),
+            "staged": bool(svc.pending_edits()), "staged_n": staged_count(svc.pending_edits()),
             "verify_ok": svc.verify_ok() if hasattr(svc, "verify_ok") else True,
             "sweep": cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {},
             # 1.1.2: the libraries Schedule's "searched first" may pick (sweep.library_priority)
@@ -2945,6 +2971,7 @@ def settings_view(svc):
             "arr_roots": fleet_arr_roots(svc),
             "ms_datefix": ms_datefix_state(svc),
             "ls_libs": ls_library_rows(cfg),
+            "ls_stray": ls_stray_libraries(cfg),
             # 1.0.5 (D105): the protect-mode exceptions per read-only library, and names the lists hold besides
             "ro_exceptions": ro_exceptions_now(cfg),
             # C5 (1.0.8): when each Settings card was last saved from the page (since the service started)
@@ -3203,6 +3230,28 @@ def ls_library_rows(cfg):
     return out
 
 
+def ls_stray_libraries(cfg):
+    """1.1.3 (U2-01): the names leaving_soon.libraries has that are no library in the config (left from the example
+    file, or a library renamed by hand), in the config's order. The config check refuses Leaving Soon on while one is
+    there, so the Libraries table lists each with a Take it out box. Never a library that exists, whatever its type"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    ls = cfg.get("leaving_soon") if isinstance(cfg.get("leaving_soon"), dict) else {}
+    libs = ls.get("libraries") if isinstance(ls.get("libraries"), dict) else {}
+    insts = cfg.get("instances") if isinstance(cfg.get("instances"), dict) else {}
+    return [str(n) for n in libs if not str(n).startswith("_") and n not in insts]
+
+
+def ls_blocking_libraries(cfg):
+    """the libraries whose rules stop Leaving Soon from being turned on, as the config check refuses them: (names that
+    are no library in the config, Read only libraries)"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    ls = cfg.get("leaving_soon") if isinstance(cfg.get("leaving_soon"), dict) else {}
+    libs = ls.get("libraries") if isinstance(ls.get("libraries"), dict) else {}
+    insts = cfg.get("instances") if isinstance(cfg.get("instances"), dict) else {}
+    return ls_stray_libraries(cfg), [str(n) for n in libs if not str(n).startswith("_") and isinstance(
+        insts.get(n), dict) and insts[n].get("mode") == "protect"]
+
+
 def _ls_days_field(f, key, n, label, cur=None):
     """a days field of one Leaving Soon library row. cur: the config's value now, kept as it is when the form sends
     it back unchanged (the config file may hold 30.5 or 4000, which the model accepts), so one such row never
@@ -3226,7 +3275,8 @@ def _sections_has(sc, ref):
 def ls_libraries_mutation(f, cfg):
     """Settings → Rules → Leaving Soon → Libraries: each library's media server, its library there and the two rules
     that put a title in (srv~N, sec~N, wm~N, np~N for each library row the form sent). A blank library takes it out of
-    Leaving Soon (only when the config file gives it no other rule). The library is added to that server's sections
+    Leaving Soon (only when the config file gives it no other rule). stray~N=1 takes out the entry of a library that
+    isn't in the config (ls_stray_libraries). The library is added to that server's sections
     (the libraries this tool may change) when it isn't there, and the confirm page says so. Never a writer switch:
     leaving_soon.enabled and delete stay with their own buttons."""
     cfg = cfg if isinstance(cfg, dict) else {}
@@ -3244,6 +3294,11 @@ def ls_libraries_mutation(f, cfg):
     libs = dict(libs)
     adds = {}                                   # server -> library names added to its sections
     said = []
+    for n in ls_stray_libraries(cfg):
+        # 1.1.3 (U2-01): an entry for a library that isn't in the config, ticked to be taken out: only that entry
+        if f.get(f"stray~{n}") == "1":
+            libs.pop(n)
+            said.append(f"{n}: its rules taken out (there is no library called {n})")
     for n in sent:
         sec = str(f.get(f"sec~{n}") or "").strip()
         cur = libs.get(n) if isinstance(libs.get(n), dict) else None
@@ -3318,7 +3373,8 @@ def live_quality_profiles(svc):
         pr = v.get("profiles") if isinstance(v, dict) else None
         q = pr.get("quality") if isinstance(pr, dict) else None
         if isinstance(q, list):
-            rows = [{"name": str(p.get("name") or "")[:100], "scored": _int(p.get("scored"))}
+            rows = [{"name": str(p.get("name") or "")[:100], "scored": _int(p.get("scored")),
+                     **({"uhd": True} if arrtool.is_4k_profile(p) else {})}
                     for p in q[:60] if isinstance(p, dict) and p.get("name")]
             if rows:
                 out[n] = rows
@@ -4006,8 +4062,10 @@ def _render_config_tab(tab, v, auth):
         def tv(key, saved):
             """a field's value: what was typed (a refused save) or the saved one"""
             return str(typed.get(key, "")) if typed else saved
+        sweep_on = (jobs.get("sweep") or {}).get("enabled") is True
         for n in ["sweep"] + [j for j in JOB_ORDER if j in jobs]:
             spec = jobs.get(n) or {}
+            by_sweep = n == "repair-imports" and sweep_on           # 1.1.3 (CHG-6): as Service.job_spec has it
             on = spec.get("enabled") is True if n == "sweep" else spec.get("enabled") is not False
             ticked = (f"en_{n}" in typed) if typed else on
             ferr = (f"<div class='bad errbox ferr' role=alert>{_e(typed.get('_err'))}</div>"
@@ -4092,6 +4150,8 @@ def _render_config_tab(tab, v, auth):
             elif n in PAUSE_JOB_NEEDS and setup.get(n):
                 extra = (f"<div class=mut>{_e(PAUSE_JOB_SET_UP)}</div><details class=hfold><summary>Config file "
                          f"keys</summary><p class=mut><code>{_e(PAUSE_JOB_KEYS[n])}</code></p></details>")
+            if by_sweep:
+                extra += f"<div class=mut>{_e(REPAIR_IMPORTS_WAITS_WORDS)}</div>"
             if n == "repair-imports":
                 # 7.11: the libraries it renames files in, by name (the ones that aren't read only)
                 libs = [x for x, m in sorted((v.get("modes") or {}).items())
@@ -4143,6 +4203,7 @@ def _render_config_tab(tab, v, auth):
                 f"</div>{extra}</td>"
                 "<td class=when>"
                 f"{cell}</td></tr>{pace_row}")
+            on = on and not by_sweep                # from here on only counts: what runs by itself
             rows[grp + "#on"] = rows.get(grp + "#on", 0) + bool(on)
             if not on:
                 offs.setdefault(grp, []).append(n)       # C18 (1.0.8): named in the group's summary line
@@ -4246,7 +4307,7 @@ def _render_config_tab(tab, v, auth):
         nt = v.get("notify") or {}
         # 1.0.7: blank, it is filled in with the address this page was opened at (saved only by Save…)
         origin = v.get("page_origin") if not nt.get("base_url") else None
-        when_sec = ("<section><h2>When and how</h2>" + note + "<form method=post action='/settings/config'>"
+        when_sec = ("<section id=when-how><h2>When and how</h2>" + note + "<form method=post action='/settings/config'>"
                    "<input type=hidden name=section value=notify>"
                    f"<label>Status page address, for links in notifications <input name=base_url size=36 "
                    f"value='{_e(nt.get('base_url') or origin or '')}'>"
@@ -4333,7 +4394,7 @@ def _render_config_tab(tab, v, auth):
             "pattern='[A-Z][A-Z0-9_]{1,63}' autocomplete=off spellcheck=false></label></details>"
             + _pw_field() + "<div class=saverow><button>Add target…</button></div></form>"
             # S12: that it is asked for on the next page is said once, under Type; here only where it is kept
-            "<p class=mut>The URL itself is a secret: it is never changed anything in the settings. It is kept in "
+            "<p class=mut>The URL is a secret, so it is never saved in the settings file. It is kept in "
             "Optimizearr's saved keys (<a href='/settings?tab=keys'>Settings → Keys</a>), or set it on the container "
             "instead.</p></section>")
         out.append(what_sent_html(nt))
@@ -4424,7 +4485,9 @@ def _render_config_tab(tab, v, auth):
                             "gives the library's title rows its Stage button. The plan makes the copy of the profile "
                             "the first time a title moves into it, and scores it with the profile it is a copy of.",
                             "Quality profiles: tick the ones your titles use (\"formats scored\" counts the formats "
-                            "that already carry a score in it). Tick boxes appear once the Apps check has read the "
+                            "that already carry a score in it). A profile that already carries scores is scored "
+                            "without a tick too, except a 4K one in a Managed library: that is left alone unless you "
+                            "tick it. Tick boxes appear once the Apps check has read the "
                             "library. Before that, type the names, separated by commas.",
                             ("Address: blank uses the one found on this server. " if not v.get("static") else
                              "Address: where the library answers. ") +
@@ -4453,7 +4516,7 @@ def _render_config_tab(tab, v, auth):
         out.append("<section id=general-card><h2>General</h2>" + note + "<form method=post action='/settings/config'>"
                    "<input type=hidden name=section value=general>")
         cur = v.get("ui_theme") if v.get("ui_theme") in UI_THEMES else "dark"
-        out.append("<label>Theme <select name=ui_theme>" + "".join(
+        out.append("<label id=theme>Theme <select name=ui_theme>" + "".join(
             f"<option value={t}{' selected' if t == cur else ''}>{lbl}</option>"
             for t, lbl in (("dark", "Dark"), ("light", "Light"), ("auto", "Auto (follow the browser)"))) +
             "</select>" + help_line("Dark is the default. Auto turns light when the browser or system asks for it.") +
@@ -4606,6 +4669,7 @@ INTEGRATION_EDITORS = {
         ("max_removals", "int", "Most removals a run", (1, 500)),
         ("keep_in_client_indexers", "list", "Keep these seeding", 50),
         ("reset_on_progress", "bool", "Progress resets strikes", None),
+        ("min_progress_reset_pct", "int", "Progress to reset strikes (%)", (0, 100)),
         ("slow_days", "int", "Slow: time left over (days)", (0, 365)),
         ("stall_min_days", "int", "Stalled: idle for (days)", (0, 365)),
         ("ignore_above_gb", "int", "Leave alone over (GB)", (0, 100000)),
@@ -4715,6 +4779,8 @@ INTEGRATION_FIELD_HELP = {
     ("queue_clean", "keep_in_client_indexers"): "One indexer name a line, as Radarr and Sonarr name it (e.g. "
                                                 "MyTracker (Prowlarr)).",
     ("queue_clean", "reset_on_progress"): "A download that moved again starts its strikes from zero.",
+    ("queue_clean", "min_progress_reset_pct"): "How much of the download must arrive between two checks to start its "
+                                               "strikes again (0 = any progress).",
     ("queue_clean", "slow_days"): "A download counts as slow when its time left is over this many days (0 = never "
                                   "slow).",
     ("queue_clean", "stall_min_days"): "qBittorrent only: a stalled torrent also needs this many days with no "
@@ -4761,7 +4827,8 @@ URL_EXAMPLE_PORT = {"qbit": 8080, "transmission": 9091, "deluge": 8112, "rtorren
                     "sab": 8080, "nzbget": 6789, "tautulli": 8181, "prowlarr": 9696}
 # a long card's fields in groups: (heading, its fields' keys), in order
 INTEGRATION_FIELD_GROUPS = {"queue_clean": (
-    ("When a download counts as stuck", ("strikes", "min_hours", "reset_on_progress", "slow_days", "stall_min_days",
+    ("When a download counts as stuck", ("strikes", "min_hours", "reset_on_progress", "min_progress_reset_pct",
+                                         "slow_days", "stall_min_days",
                                          "ignore_above_gb", "unpack_wait_hours", "grab_loop_max")),
     ("Private trackers", ("keep_in_client_indexers",)),
     ("What may be removed", ("categories.stalled", "categories.slow", "categories.failed_import", "categories.fake",
@@ -5434,9 +5501,8 @@ def _integration_found(v):
 # why a scan can't run with the static connection, in words, and where to change it
 # a static connection: what this owner does first; the Unraid way (the Local method) after it, as a side note
 # V16: the connection type in plain words, as its select names the two choices, said once
-CONN_STATIC_WHY = ("{alt}: this server's connection type is Static (a fixed address per app), so it doesn't look "
-                   "around for {what}. On Unraid, switch it to Local (Unraid appdata folder) on Settings → General → "
-                   "Connection, and it finds them.")
+CONN_STATIC_WHY = ("{alt}: the connection type is Static (a fixed address per app), so it doesn't look for {what}. "
+                   "On Unraid, switch it to Local (Unraid appdata folder): Settings → General → Connection.")
 CONN_LINK = " <a href='/settings?tab=general#connection'>Set the connection →</a>"
 APPDATA_MOUNT = "/host/appdata"          # where the Unraid template mounts the appdata share (seed_config's default)
 

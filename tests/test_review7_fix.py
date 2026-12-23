@@ -119,8 +119,9 @@ class OrganizeProfiles(unittest.TestCase):
         self.assertIn("<tr><td>“1080p · Efficient”</td><td><span class='pill p-mut'>Efficient copy</span></td><td "
                       "class=num data-label='upgrades stop at'><b>4,800</b> today → <b>2,200</b> after Apply</td>", h)
         self.assertNotIn("Radarr/Sonarr has", h)
-        # 1.1.2 (R02-8): Run plan right in the staged box
-        self.assertIn("action='/changes/plan'><button class=pri>Run plan</button>", h)
+        # 1.1.2 (R02-8): the next step right in the staged box; 1.1.3 (B5): this demo's plan is done, so it is Apply's
+        self.assertRegex(h, r"<a class='btn pri' href='/changes'>Review and Apply \(\d+ changes\) →</a>")
+        self.assertIn("action='/changes/plan'><button class=pri>Run plan</button>", S.staged_run_plan_html())
 
 
 class SameScoreWords(unittest.TestCase):
@@ -148,7 +149,7 @@ class ErrorTail(unittest.TestCase):
     def test_broken_fix(self):
         # 1.1.2 (R04-1): To fix's Broken now is Status' own row: the name said once
         h = page("/fix", "broken")
-        self.assertIn("<b>sonarr-4k refused its key</b>. Or a proxy in front of it wants its own login.", h)
+        self.assertIn("<b><bdi class=libn>sonarr-4k</bdi> refused its key</b>. Or a proxy in front of it wants its own login.", h)
         self.assertNotIn("sonarr-4k · sonarr-4k", h)
         self.assertEqual(set(S.ERROR_TAIL_ALONE), {"key", "login"})
 
@@ -177,7 +178,8 @@ class EfficientMissing(unittest.TestCase):
 
     def test_demo(self):
         h = page("/storage")
-        self.assertIn("<b>sonarr-4k rows have no Stage: Efficient button.</b> sonarr-4k is a 4K library", h)
+        self.assertIn("<b><bdi class=libn>sonarr-4k</bdi> rows have no Stage: Efficient button.</b> Nothing to stage here: "
+                      "<bdi class=libn>sonarr-4k</bdi> is a 4K library", h)
         self.assertNotIn("Why sonarr-4k rows", h)
 
 

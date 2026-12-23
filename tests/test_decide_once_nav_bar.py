@@ -56,7 +56,7 @@ class TestDecideCount(unittest.TestCase):
     def test_fix_decide_line(self):
         h = S.fix_decide_line({"hdr": 5, "unmonitored": 400, "storage": 7})
         self.assertIn("id=to-decide data-count-decide='3'><b>3 lists to decide</b>", h)
-        self.assertIn("2 lists on Suggestions and 1 list on Storage ideas", h)
+        self.assertRegex(h, r"2 lists on Suggestions \(.*\) and 1 list on Storage ideas \(")
         self.assertEqual(S.fix_decide_line({"loops": 3}), "")
         self.assertIn("in what this filter shows", S.fix_decide_line({"hdr": 1}, filtered=True))
 

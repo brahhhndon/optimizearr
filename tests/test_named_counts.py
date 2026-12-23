@@ -103,6 +103,24 @@ class Badges(C.ServiceBase):
         self.assertEqual(svc.changes_badge(), (3, "warn", "3 changes planned, not applied yet: the plan's summary on "
                                                          "Changes lists them", "/changes"))
 
+    def test_a_plan_of_changes_all_unstaged_is_no_badge(self):
+        """1.1.3 (D-01): the menu said "19 changes planned, not applied yet" while Changes said nothing to apply"""
+        svc = self.service(jobs={})
+        svc.plan_tool_moved = lambda: False
+        svc.after_update = lambda: None
+        svc.pending_edits = lambda: []
+        svc.plan_result = {"rc": 0, "at": "2026-12-10T03:00:00", "changes": "19 change(s) planned",
+                           "edits": [{"kind": "score", "instance": "radarr", "key": "sev", "value": 5400}]}
+        svc.apply_result = {}
+        self.assertIsNone(svc.changes_badge())
+        cs = {"edits": [], "plan": dict(svc.plan_result, stale=True)}
+        self.assertIn("nothing to apply", S.top_answer(cs, cs["plan"], None, S.plan_freshness(cs, cs["plan"]), "")[1])
+        svc.plan_result["config_moved"] = True                      # the settings changed too: still a step to do
+        self.assertIn("out of date", svc.changes_badge()[2])
+        svc.plan_result.pop("config_moved")
+        svc.after_update = lambda: {"plan": True}                   # an update's own step still shows
+        self.assertIn("updated to", svc.changes_badge()[2])
+
     def test_changes_badge_one_step_says_so(self):
         svc = self.service(jobs={})
         svc.plan_result = {}
@@ -110,7 +128,7 @@ class Badges(C.ServiceBase):
         n, _c, words, href = svc.changes_badge()
         self.assertEqual(href, "/changes")   # 1.1.2 (S02-R2-10)
         self.assertEqual(n, 1)
-        self.assertEqual(words, f"1 step to do: updated to {T.VERSION}, so run plan and Apply")
+        self.assertEqual(words, f"1 step to do: updated to {T.VERSION}, so run plan, then Apply if it finds changes")
 
 
 if __name__ == "__main__":

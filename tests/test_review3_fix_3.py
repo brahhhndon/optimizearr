@@ -89,7 +89,7 @@ class ThemeShots(unittest.TestCase):
         import make as M
         shots = {x[0]: x for x in M.SHOTS}
         self.assertEqual(shots["fix.png"][4], 1280)
-        self.assertIn(("at", "section.ladder.organize"), shots["organize-drag.png"])
+        self.assertIn(("at", "p.lstatus"), shots["ladder-drag.png"])
         self.assertIn(("at", "section:has(> section.tchart)"), shots["trends-chart.png"])
 
 
@@ -181,7 +181,7 @@ class StagedPills(unittest.TestCase):
         rows = [{"group": "PixelGrp", "tier": "t2", "source": "TRaSH", "grabs": 6, "staged": "t2"}]
         self.assertIn("<span class='pill p-ok'>Staged: ", S.suggested_ranks_html(rows))
         src = _testenv.service_source()
-        self.assertIn("is applied'>Staged: move to ", src)
+        self.assertIn("is applied'>Staged: move ", src)
         self.assertFalse("'>staged: move to" in src)
 
 

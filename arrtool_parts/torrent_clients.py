@@ -1787,10 +1787,61 @@ def _xs_names(hashes, snap):
     return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
 
 
-def shared_payload_reason(t, snap):
+PARTIAL_EXT = ".!qB"                # qBittorrent's ending for an unfinished file on disk (its own setting)
+
+
+def _partial_payload(t, snap):
+    """1.1.3 (P-02, the owner's yes of 2026-12-22): the unfinished file of a single-file qBittorrent torrent, here, when
+    only that is on disk: qBittorrent names the finished file (its path isn't here) while the file it is writing has
+    .!qB after the name. None for anything else: another client, a finished torrent or one whose progress isn't known,
+    a path that is here (a broken symlink too), or a .!qB that is no regular file"""
+    prog = t.get("progress")
+    if id_kind(tid(t)) != "qbit" or isinstance(prog, bool) or not isinstance(prog, (int, float)) or prog >= 1:
+        return None
+    lp = _xseed_state(snap)["local"].get(str(t.get("hash") or "").lower())
+    if not lp or lp.endswith(PARTIAL_EXT) or os.path.lexists(lp):
+        return None
+    fp = lp + PARTIAL_EXT
+    return fp if os.path.isfile(fp) and not os.path.islink(fp) else None
+
+
+def _partial_place_reason(lp, fp, snap):
+    """why an unfinished file (fp, its finished name lp) may not go with its torrent because of where it is: a Usenet
+    download folder, or a folder that isn't a known torrent folder (qBittorrent's save paths, torrent_roots), both with
+    symlinks resolved. "" when its place is fine"""
+    # a Usenet client's own folders too, unless the torrents' path_map points at the same mount (then it is the whole
+    # share, and says nothing about one folder; a usenet folder inside it is refused by its name all the same)
+    maps = [os.path.normpath(str(v)) for pm in (snap.get("path_maps") or {}).values() for v in (pm or {}).values()]
+    forbid = [x for x in (os.path.normpath(str(r)) for r in snap.get("usenet_roots") or [])
+              if not any(_path_under(m, x) for m in maps)]
+    forbid += [os.path.realpath(x) for x in forbid]
+    for p in (lp, fp, os.path.realpath(lp), os.path.realpath(fp)):
+        if usenet_forbidden(p, forbid):
+            return "its unfinished file is in a Usenet folder"
+    roots = _xseed_state(snap)["roots"]
+    if not any(_path_under(fp, r) for r in roots) or \
+            not any(_path_under(os.path.realpath(fp), os.path.realpath(r)) for r in roots):
+        return "its unfinished file isn't in a known torrent download folder"
+    return ""
+
+
+def removal_shared_reason(t, snap):
+    """shared_payload_reason for the two removals that may take a torrent's files with it (Remove… on Queue, and queue
+    cleaning): the same, and an unfinished single-file torrent with only its .!qB file on disk is checked by that file
+    (_partial_payload), with every check of the finished one and its place (_partial_place_reason). The category
+    change and the torrent buttons (qbit_files_ok) keep using shared_payload_reason: nothing changes for them"""
+    fp = _partial_payload(t, snap)
+    if not fp:
+        return shared_payload_reason(t, snap)
+    return _partial_place_reason(fp[:-len(PARTIAL_EXT)], fp, snap) or shared_payload_reason(t, snap, partial=fp)
+
+
+def shared_payload_reason(t, snap, partial=None):
     """"" when the torrent's payload is known not to be shared with another torrent; else why it stays in the
     client. Fails closed: a path the client doesn't give, no path_map for its client, files not readable here, a
-    torrent folder that couldn't be walked or a torrent outside the path_map all mean "can't tell", so it stays."""
+    torrent folder that couldn't be walked or a torrent outside the path_map all mean "can't tell", so it stays.
+    partial: removal_shared_reason's unfinished file, checked in place of the finished one that isn't here yet; both
+    names are looked for in the other torrents' paths and in every symlink"""
     st = _xseed_state(snap)
     h = str(t.get("hash") or "").lower()
     kind = t.get("client_kind") or "qbit"
@@ -1808,12 +1859,12 @@ def shared_payload_reason(t, snap):
     lp = st["local"].get(h) or _local_payload(t, pm)
     if not lp:
         return f"its path is outside {pmn}, so a hardlinked cross-seed can't be ruled out"
-    if not os.path.exists(lp):
+    if not os.path.exists(partial or lp):
         # R22-04: the reason fills a narrow State cell on Queue: no path in it (a long path made the row 566 px tall)
         return "its files aren't readable here, so a hardlinked cross-seed can't be ruled out"
-    if os.path.islink(lp):
+    if os.path.islink(lp) or (partial and os.path.islink(partial)):
         return f"its payload here is a symlink ({lp}), so what it shares can't be ruled out"
-    others = _local_sharers(h, lp, st)
+    others = _local_sharers(h, lp, st) | (_local_sharers(h, partial, st) if partial else set())
     if others:
         return f"cross-seeded: {_xs_names(others, snap)} use{'s' if len(others) == 1 else ''} the same files here"
     others = [x for x in st["unmapped"] if x != h]
@@ -1822,21 +1873,23 @@ def shared_payload_reason(t, snap):
     idx, why = _xseed_index(st)
     if idx is None:
         return f"cross-seed check incomplete ({why})"
-    files = _payload_files(lp)
+    files = _payload_files(partial or lp)
     if files is None:
         return "its files could not all be read, so a hardlinked cross-seed can't be ruled out"
     for p, s in files:
         if s.st_nlink < 2:
             continue
         for o in idx.get((s.st_dev, s.st_ino), ()):
-            if not _path_under(o, lp):
+            if not _path_under(o, partial or lp):
                 owner = _owner_of(o, st)
                 return "cross-seeded: hardlinked with " + (_xs_names({owner}, snap) if owner and owner != h else o)
-    real = os.path.realpath(lp)
+        if partial:                             # no arr imports an unfinished file: its other link is somebody's
+            return "its unfinished file has a second hardlink outside the torrent folders"
+    reals = [os.path.realpath(x) for x in (lp, partial) if x]
     for link, target in getattr(idx, "links", ()):
         if _path_under(link, lp):
             continue                            # a link inside this payload itself
-        if _path_under(target, real) or _path_under(real, target):
+        if any(_path_under(target, real) or _path_under(real, target) for real in reals):
             owner = _owner_of(link, st)
             return "cross-seeded: symlinked from " + (_xs_names({owner}, snap) if owner and owner != h else link)
     return ""
@@ -2263,11 +2316,13 @@ def grab_loop_hint(app, said, why):
     return ""
 
 
-def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None, blocks=None):
+def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None, blocks=None, left=None, gone=None):
     """titles grabbed again and again without an import: {key: {title, grabs, failed, imported, releases, why, said,
     hint}}. A season pack's many rows count once (by downloadId). min_count: queue_clean.grab_loop_max (a fixed 3
     here made a lower setting do nothing). ours: {downloadId (upper): Optimizearr's removal reason}; blocks:
-    {downloadId (upper): the arr's last queue status message, as queue-clean saw it}. A loop whose movie or episodes
+    {downloadId (upper): the arr's last queue status message, as queue-clean saw it}. left: the downloads (upper)
+    that were in the queue at the last check; gone: {downloadId (upper): when a check first missed it}, added to here.
+    "last" on a loop is {why: when that last happened}, only where that is known. A loop whose movie or episodes
     were all imported after its last failed grab, by any download (a season pack too), is over and left out: it
     no longer stops a removal from searching again."""
     now_ts = now_ts or time.time()
@@ -2282,7 +2337,7 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
         e = r.get("eventType")
         return next((k for k, v in ht.items() if e in (k, v, str(v))), e)
     by_dl = collections.defaultdict(lambda: {"eps": set(), "item": None, "title": "", "src": "", "at": ""})
-    imported, failed = set(), {}
+    imported, failed, fail_at = set(), {}, {}
     got = {}                                  # movie or episode id -> its latest import, by any download
     for r in recs:
         e = et(r)
@@ -2306,10 +2361,18 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
             imported.add(dl)
         elif e == "downloadFailed":
             failed[dl] = str((r.get("data") or {}).get("message") or "")[:200]
+            fail_at[dl] = max(fail_at.get(dl, ""), at)
     q = {str(x).upper() for x in queued}
+    gone = {} if gone is None else gone
+    known = q | imported | set(failed) | set(ours)
+    for dl in known & set(gone):
+        del gone[dl]                          # back in the queue, or its history says what happened
+    for dl in set(left or ()) - known:
+        gone.setdefault(dl, utc_from_ts(now_ts).strftime("%Y-%m-%dT%H:%M:%SZ"))
     loops = collections.defaultdict(lambda: {"title": "", "grabs": 0, "failed": 0, "imported": 0, "releases": [],
                                              "downloads": [], "_rel": [], "_why": collections.Counter(),
-                                             "_items": set(), "_last_fail": "", "said": []})
+                                             "_items": set(), "_last_fail": "", "said": [],
+                                             "_when": collections.defaultdict(list)})
     for dl, d in by_dl.items():
         if d["item"] is None:
             continue
@@ -2323,7 +2386,9 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
             L["imported"] += 1
         elif dl not in q:
             L["failed"] += 1                  # grabbed, gone from the queue, never imported (or marked failed)
-            L["_why"][grab_loop_why(app, dl, failed.get(dl), ours)] += 1
+            w = grab_loop_why(app, dl, failed.get(dl), ours)
+            L["_why"][w] += 1
+            L["_when"][w].append((fail_at.get(dl) or gone.get(dl) or "", d["at"]))
             L["_last_fail"] = max(L["_last_fail"], d["at"])
         if d["src"]:
             L["_rel"].append((d["at"], d["src"]))
@@ -2338,6 +2403,11 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
             continue                          # imported since its last failed grab: over
         L["releases"] = [x[1] for x in sorted(L.pop("_rel"), key=lambda x: x[0], reverse=True)][:5]
         L["why"] = [[w, c] for w, c in L.pop("_why").most_common(5)]
+        # a download that left before a check could see it has no time of its own: grabbed after the last known loss,
+        # it may be the last one, so nothing is said
+        when = L.pop("_when")
+        L["last"] = {w: max(x[0] for x in when[w]) for w, _ in L["why"]
+                     if when[w] and max(x[0] for x in when[w]) >= max([x[1] for x in when[w] if not x[0]] or ["0"])}
         L["hint"] = grab_loop_hint(app, L["said"], L["why"])
         L["app_name"] = app.capitalize()
         L.pop("_items")
@@ -2355,6 +2425,39 @@ def loop_our_removals(model, days):
         if r.get("downloadId") and str(r.get("at") or "") >= cut:
             out[str(r["downloadId"]).upper()] = "queue-clean, " + str(r.get("category") or "?") + (
                 f" ({str(r.get('detail'))[:80]})" if r.get("detail") else "")
+    for e in page_queue_removals(model):
+        if str(e.get("at") or "") >= cut:
+            w_ = str(e.get("what"))
+            out[str(e["downloadId"]).upper()] = "the page's " + (
+                "Remove and blocklist…" if "+ blocklist" in w_ else
+                "Remove from the queue, keep the torrent…" if w_.startswith(
+                    "Remove from queue, keep the torrent") else "Remove…")
+    return out
+
+
+def torrents_we_left(model, torrents):
+    """1.1.3 (OPS-4): {hash (upper): {"at", "by" ("queue-clean" or "page"), "left" (the removal kept it in the client),
+    "why"}} for the torrents ({hash: row}) this tool took off an app's queue since they were added, newest removal
+    first in line. From the journals only: a torrent not in it was taken off by something else, or never was in a queue.
+    Reads only."""
+    have = {str(h).upper(): t for h, t in (torrents or {}).items()}
+    out = {}
+
+    def add(e, by, left, why):
+        h, at = str(e.get("downloadId") or "").upper(), _local_iso_ts(e.get("at"))
+        if h in have and at is not None and at >= float(have[h].get("added_on") or 0) and \
+                (h not in out or str(e["at"]) > out[h]["at"]):
+            out[h] = {"at": str(e["at"])[:19], "by": by, "left": bool(left), "why": str(why or "")[:200]}
+    for r in queue_clean_removals(model):
+        add(r, "queue-clean", r.get("left_in_client"), r.get("kept_why"))
+    for e in page_queue_removals(model):
+        add(e, "page", "removeFromClient=false" in str(e.get("path") or ""), "")
+    return out
+
+
+def page_queue_removals(model):
+    """the page's Remove… presses that worked: the rows of the actions journals, oldest first"""
+    out = []
     d = state_path(model, "journals")
     try:
         names = sorted(f for f in os.listdir(d) if re.fullmatch(r"actions-\d{8}\.jsonl", f))
@@ -2368,15 +2471,9 @@ def loop_our_removals(model, days):
                         e = json.loads(line)
                     except ValueError:
                         continue
-                    if not isinstance(e, dict) or e.get("phase") != "ok" or e.get("method") != "DELETE" or \
-                            not e.get("downloadId") or str(e.get("at") or "") < cut:
-                        continue
-                    if str(e.get("what") or "").startswith("Remove from queue"):
-                        w_ = str(e.get("what"))
-                        out[str(e["downloadId"]).upper()] = "the page's " + (
-                            "Remove and blocklist…" if "+ blocklist" in w_ else
-                            "Remove from the queue, keep the torrent…" if w_.startswith(
-                                "Remove from queue, keep the torrent") else "Remove…")
+                    if isinstance(e, dict) and e.get("phase") == "ok" and e.get("method") == "DELETE" and \
+                            e.get("downloadId") and str(e.get("what") or "").startswith("Remove from queue"):
+                        out.append(e)
         except OSError:
             continue
     return out
@@ -2480,9 +2577,11 @@ def qbit_lint(prefs, cats, snap, arr_dcs):
     if up is None and prefs:
         up = prefs.get("up_limit")
     if isinstance(up, (int, float)) and 0 < up < 50 * 1024:
-        F.append(finding("info", "qbit-upload", f"upload is capped at {up / 1024:.0f} KiB/s: stalls on public swarms "
-                         "are likely self-inflicted (peers choke leechers that don't upload)",
-                         "Leave it if intended; otherwise raise the cap"))
+        kib = max(1, round(up / 1024))
+        F.append(finding("info", "qbit-upload", f"upload is capped at {kib} KiB/s: public torrents often stall that "
+                         "way, as other peers send little to one that barely uploads",
+                         "Leave it if you set it on purpose. Otherwise raise it: Options → Speed → Global Rate Limits "
+                         "→ Upload (0 is no limit)", ref={"kib": kib}))
     if snap.get("connection_status") in ("firewalled", "disconnected"):
         F.append(finding("warn", "qbit-connection", f"qBittorrent is {snap['connection_status']}: stall strikes are "
                          "frozen until it connects", "Check the VPN and the forwarded port"))

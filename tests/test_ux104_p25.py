@@ -115,7 +115,7 @@ class DetailsOpenTheFold(unittest.TestCase):
 
     def test_details_link_carries_open(self):
         h = S.render_fleet(rep_with(), None, LIBS)
-        self.assertIn("<a href='/apps?open=radarr#i-radarr'>", h)      # 1.0.8 C3: the check's name links the fold
+        self.assertIn("<a class=nw href='/apps?open=radarr#i-radarr'>", h)      # 1.0.8 C3: the check's name links the fold
 
     def test_open_lib_opens_a_quiet_fold(self):
         h = S.render_fleet(rep_with(), None, LIBS)
@@ -297,7 +297,7 @@ class AppErrorServed(unittest.TestCase):
         box = self.box()
         self.assertIn("Answered with an error", text(box))
         self.assertRegex(box, r"<a href='http://[^']+/system/logs/files' target=_blank rel='noopener noreferrer'>"
-                              r"Open sonarr-anime&#x27;s logs ↗</a>")
+                              r"Open <bdi class=libn>sonarr-anime</bdi>&#x27;s logs ↗</a>")
         self.assertIn(">Check apps again</button>", box)          # review 6 (F2 5): one name
 
     def test_check_again_comes_back_to_apps(self):

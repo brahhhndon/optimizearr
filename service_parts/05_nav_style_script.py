@@ -71,6 +71,27 @@ NOT_FOUND_GUESS = {"/system": ("/system/tasks", "Tasks"), "/tasks": ("/system/ta
                    "/schedule": ("/settings?tab=schedule", "Settings → Schedule"),
                    "/backups/config": ("/settings?tab=general#config-backups", "Settings → General → Config backups")}
 
+# 1.1.3 (RANKS-7): the addresses only a form's POST answers (a confirm, a refusal, a result shown there): the browser's
+# Back asks for them again with a GET, which gets the page the form is on, never "Not found". Fixed addresses
+POST_ONLY_HOME = {"/changes/apply": "/changes#apply", "/backups/restore": "/backups", "/act": "/", "/act/search-now": "/",
+                  "/undo/run": "/undo", "/undo/search-run": "/undo", "/queue/remove-flagged": "/queue",
+                  "/relabel/run": "/fix", "/leaving-soon/delete": "/leaving-soon", "/naming/act": "/naming",
+                  "/mismatches/rename-bulk": "/mismatches", "/apps/apply-all": "/apps", "/apps/undo-all": "/apps",
+                  "/apps/recommendation": "/apps", "/problem/check-again": "/", "/status/hide-setup": "/",
+                  "/search/first": "/search", "/jobs/run": "/system/tasks", "/ui/width": "/", "/ui/theme": "/"}
+
+
+def post_only_home(path):
+    """the page a GET of a POST-only address goes to, or None for an address this service takes no POST at"""
+    if path in POST_ONLY_HOME:
+        return POST_ONLY_HOME[path]
+    if path in CHANGE_POSTS:
+        return "/changes"
+    if path in SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS + (WEBHOOK_POST, BUNDLE_POST):
+        return "/settings"
+    return "/fix" if path in ("/fix/ignore", BULK_HIDE_POST, FIX_BULK_ACT_POST, RESLABEL_POST, REPLABEL_POST,
+                              REMUX_POST, REALLOW_POST) else None
+
 
 def not_found_hint(path):
     """(href, label) of the page a mistyped address most likely meant: a fixed guess, or the same page without a
@@ -473,7 +494,7 @@ def release_name(name, tier=None):
 
 
 def size_bar(delta_gb, scale_gb=10.0, tip=True):
-    """a diverging size bar: smaller (a saving) grows left in emerald, bigger grows right in amber, from a center
+    """a diverging size bar: smaller (a saving) grows left in emerald, bigger grows right in gray, from a center
     line; its width is |delta| against scale_gb, at most 100%. tip False: no hover of its own (the caller's wrapper
     has the one title)"""
     if isinstance(delta_gb, bool) or not isinstance(delta_gb, (int, float)) or not scale_gb:
@@ -1142,6 +1163,25 @@ def cardify(body):
     return _CARD_TABLE_RX.sub(one, body)
 
 
+# the elements whose own text stays as it is: an option, a title and a chart's text hold no HTML element, code is copied
+# as it is, and a button is one line already (its words are flex items: a part of its own would lose the space before it)
+_LIBN_NOT = r"(?!</(?:option|title|textarea|script|style|code|pre|button|text|tspan|desc)>)"
+
+
+def lib_names_html(body, names):
+    """a library's name with a hyphen ("radarr-kids") in the page's text, in <bdi class=libn>: the browser may break a
+    plain hyphen, so a line ended "radarr-" and the next began "kids". In the bdi (an inline block) the whole name goes
+    to the next line first, and breaks only when it is wider than its place. Text only: never an attribute, an option,
+    a title, code, or a name that is part of a path or a longer word. names: the config's libraries"""
+    names = sorted({_e(n) for n in names if isinstance(n, str) and "-" in n}, key=len, reverse=True)
+    if not names or not isinstance(body, str):
+        return body
+    one = re.compile(r"(?<![\w/.-])(?:" + "|".join(map(re.escape, names)) + r")(?![\w/-]|\.\w)")
+    # a run of text between two tags, only where one of the names is in it (a plain look first: most runs have none)
+    return re.sub(r">([^<>]*-[^<>]*)(?=<)" + _LIBN_NOT,
+                  lambda m: ">" + one.sub(lambda n: f"<bdi class=libn>{n.group(0)}</bdi>", m.group(1)), body)
+
+
 _STICK_SECTION_RX = re.compile(r"<section\b[^>]*>.*?</section>", re.S)
 _STICK_TABLE_RX = re.compile(r"<table\b[^>]*>.*?</table>", re.S)
 STICK_MARK = "class='bulk inline stick'"
@@ -1166,8 +1206,9 @@ def stick_scrollers(body):
 # tables that share one column layout (Profiles, Leaving Soon, Templates), and Tasks' Running and queued (rq: its time
 # and source cells no longer push a phone sideways) (their own class kept)
 # (1.1.0) a data-oa mark the page script reads (data-oa=virt, trends, organize) rides along and is kept
+# (1.1.3) Torrent jobs' switches (swlist), a media server's Snapshot (snapt) and Titles by style (styl)
 # (1.1.1) Preferences' ladder (prefl: its Place select and button sat off a phone's right edge) and its lists (prefc)
-_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq|prefl|prefc))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
+_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq|prefl|prefc|swlist|snapt|styl))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
 
 
 def clear_url(path, keep=None):
@@ -1567,7 +1608,7 @@ def filter_queue(rep, q):
     keep = [r for r in rows if q.get("kind") != "delayed" and (not q.get("lib") or r.get("instance") == q["lib"]) and
             (not q.get("kind") or r.get("category") == q["kind"]) and
             (not q.get("proto") or r.get("protocol") == q["proto"]) and
-            _match(q.get("q"), r.get("title"), r.get("detail"), r.get("downloadId"), r.get("indexer"))]
+            _match(q.get("q"), r.get("title"), r.get("release"), r.get("detail"), r.get("downloadId"), r.get("indexer"))]
     # the pills pick the protocol (the category is the filter's own drop-down); each keeps the text, library and
     # category already chosen
     proto = q.get("proto") if q.get("proto") in ("usenet", "torrent") else ""
@@ -1582,8 +1623,63 @@ def filter_queue(rep, q):
           (not q.get("proto") or r.get("protocol") == q["proto"]) and
           _match(q.get("q"), r.get("title"), r.get("release"), r.get("downloadId"))] \
         if isinstance(rep.get("delayed"), list) else rep.get("delayed")
-    return dict(rep, rows=keep, delayed=dl), queue_filter_fold(
+    # APPS-1: the other lists take the same text, library and protocol. A list a filter can't narrow (a grab loop has no
+    # protocol, qBittorrent's own torrents no library, none of them a category) is left out while that filter is on,
+    # never shown whole as if it matched
+    kind, lib, prot = q.get("kind"), q.get("lib"), q.get("proto")
+
+    def some(key, ok, *fields):
+        v = rep.get(key)
+        if not isinstance(v, list):
+            return v
+        return [r for r in v if isinstance(r, dict) and _match(q.get("q"), *[
+            " ".join(_strs(r.get(f))) if isinstance(r.get(f), list) else r.get(f) for f in fields])] if ok else []
+    more = {
+        "normal": [r for r in some("normal", not kind, "title", "release") or [] if (not lib or r.get("instance") == lib)
+                   and (not prot or r.get("protocol") == prot)],
+        "grab_loops": [r for r in some("grab_loops", not kind and not prot, "title", "releases") or []
+                       if not lib or r.get("instance") == lib],
+        "arr_only": [r for r in some("arr_only", not kind and prot != "usenet", "name", "title", "downloadId") or []
+                     if not lib or r.get("instance") == lib],
+        "qb_only": some("qb_only", not kind and not lib and prot != "usenet", "name", "category") or [],
+        "tracker_errors": some("tracker_errors", not kind and not lib and prot != "usenet", "name", "message") or []}
+    # the run's own counts, of every row: a filter hides rows, it doesn't change what the run did (1.1.3, A7)
+    return dict(rep, rows=keep, delayed=dl, run_counts=queue_run_counts(rows),
+                flagged=sum(1 for r in rows if r.get("act") and not r.get("removed")), **more), queue_filter_fold(
         q, pills + filter_bar("/queue", q, libs, kinds, "category", {"proto": proto}))
+
+
+def queue_filter_on(q):
+    """is one of Queue's filters on (its text, library, category or protocol)?"""
+    return any((q or {}).get(k) for k in ("q", "lib", "kind", "proto"))
+
+
+def filter_queue_reports(blocked, regret, q):
+    """Queue's weekly reports under the page's filters (APPS-1) -> (the good releases blocked for stalling, the
+    blocklist by reason, the removals report). A library narrows all three. The text narrows the good releases; the
+    other two count by reason and by indexer, so a text, category or protocol filter leaves them out (None)"""
+    if not queue_filter_on(q):
+        return blocked, blocked, regret
+
+    def lib_only(rep):
+        inst = rep.get("instances") if isinstance(rep, dict) else None
+        if not q.get("lib") or not isinstance(inst, dict):
+            return rep
+        out = dict(rep, instances={k: v for k, v in inst.items() if k == q["lib"]})
+        if "removals" in rep:              # the report's own total is of every library
+            v = out["instances"].get(q["lib"])
+            out["removals"] = len(v["rows"]) if isinstance(v, dict) and isinstance(v.get("rows"), list) else 0
+        return out
+    good = lib_only(blocked)
+    if q.get("kind") or q.get("proto") == "usenet":          # they are stalled torrents, in no category
+        good = None
+    elif q.get("q") and isinstance(good, dict) and isinstance(good.get("instances"), dict):
+        good = dict(good, instances={k: dict(v, stalled_good_tier=[
+            x for x in v.get("stalled_good_tier") or [] if isinstance(x, dict) and _match(
+                q["q"], x.get("title"), x.get("release"))]) for k, v in good["instances"].items() if isinstance(v, dict)})
+    if q.get("q") or q.get("kind") or q.get("proto"):
+        return good, None, None
+    return good, lib_only(blocked), lib_only(regret)
 
 
 def queue_filter_fold(q, inner):
@@ -1605,7 +1701,7 @@ def filter_upgrades(rep, q):
         if q.get("lib") and n != q["lib"] or not isinstance(r, dict):
             continue
         fl = [it for it in r.get("flagged") or [] if isinstance(it, dict) and _match(
-            q.get("q"), it.get("title"), *[c.get("release") for c in it.get("chain") or [] if isinstance(c, dict)])]
+            q.get("q"), it.get("title"), *[c.get("release") for c in _lst(it.get("chain")) if isinstance(c, dict)])]
         out[n] = dict(r, flagged=fl)
     return dict(rep, instances=out), filter_bar("/upgrades", q, set(inst))
 
@@ -1742,6 +1838,10 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
             acts = upgrade_title_acts(r, libs, back)
             fix = (f"<div class=acts>{acts}</div>" if acts else "") + \
                 f"<div class=mut><a href='#needs'>{_e(UPGRADE_LOOP_HEAD)} ↑</a></div>"
+        # the same rank on both sides: the formats that came and went are the reason for the score change, as Status
+        # says it (1.1.3, A4: "+x265 Bluray source", a bonus, never a rank)
+        why_same = "" if not r.get("old_tier") or r["old_tier"] != r.get("tier") else ", ".join(
+            [m + str(x) for m, k in (("+", "gained"), ("−", "lost")) if isinstance(r.get(k), list) for x in r[k]])
         # a file that grew is a fact, not something that needs you: its words in the bar's slate (1.0.6)
         sdc = "ok" if sd is not None and sd < 0 else "sgrow" if sd is not None and sd > 0 else "mut"
         trs.append(
@@ -1750,8 +1850,9 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
             f"<td{sort_at(r['date'])}>{_e(rel_time(r['date'], now if now is not None else datetime.datetime.now()) or when_plain(r['date']))}</td>"
             # R2-E (S07-09): "no rank", as Replaced with worse and To fix say it, never "(no rank)"
             # live review (library-1): the rank cell keeps its chips whole (urank, 71-live-library.css)
-            f"<td class=urank>{tier_move(rank_words(r.get('old_tier')), rank_words(r.get('tier'))) or '-'}</td>"
-            f"<td class=num>" + (f"<span class={'bad' if down else 'ok' if scd else 'mut'}>{_e(signed(scd))}</span>"
+            f"<td class=urank>{tier_move(rank_words(r.get('old_tier')), rank_words(r.get('tier'))) or '-'}"
+            + (f"<div class=mut>{_e(why_same)}</div>" if why_same else "") + "</td>"
+            "<td class=num>" + (f"<span class={'bad' if down else 'ok' if scd else 'mut'}>{_e(signed(scd))}</span>"
                                  if scd is not None else "<span class=mut>new</span>" if r.get("change") == "new"
                                  else "-") + "</td>"
             "<td class=num>" + (f"<span class={sdc}>{_e(gb_signed(sd))}</span>{size_bar(sd)}" if sd is not None
@@ -2109,6 +2210,7 @@ JUMP_WORDS = {
     "/system/tasks": "jobs run now tasks", "/system/logs": "logs log output",
     "/system/about": "about support bundle version update", "/queue/strikes": "strikes stalled",
     "/activity": "history activity log what changed", "/help": "help keys docs",
+    "/settings?tab=keys": "api key token secret", "/settings?tab=import": "import from another tool decluttarr config file",
 }
 # Settings places pages already link to: (label, its fixed address, the words an owner may type)
 JUMP_SETTINGS = (
@@ -2124,21 +2226,59 @@ JUMP_SETTINGS = (
     ("Folders", "/settings?tab=general#folders", "path map"),
     ("Quarantine", "/settings?tab=general#quarantine", "expire days"),
     ("Page width", "/settings?tab=general#page-width", "full width wide"),
-    ("Queue cleaning rules", "/settings?tab=rules&open=queue_clean#int-queue_clean", "strikes stalled remove"),
-    ("Leaving Soon rules", "/settings?tab=rules&open=leaving_soon#int-leaving_soon", "grace delete"),
     ("Keep it fixed", "/settings?tab=rules&open=keep_fixed#int-keep_fixed", "fixed"),
-    ("Notification targets", "/settings?tab=notifications#notify-targets", "discord email notify"),
+    ("Notification targets", "/settings?tab=notifications#notify-targets",
+     "add a discord telegram ntfy gotify pushover slack apprise matrix email webhook notify alerts phone"),
     ("Webhooks", "/settings?tab=integrations#webhooks", "webhook"),
-    ("Plex", "/settings?tab=integrations&open=plex#int-plex", "plex token"),
-    ("Jellyfin", "/settings?tab=integrations&open=jellyfin#int-jellyfin", "jellyfin"),
-    ("Emby", "/settings?tab=integrations&open=emby#int-emby", "emby"),
-    ("Bazarr", "/settings?tab=integrations&open=bazarr#int-bazarr", "subtitles"),
-    ("Prowlarr", "/settings?tab=integrations&open=prowlarr#int-prowlarr", "indexers"),
-    ("Viewer", "/settings?tab=login#viewer", "read only viewer token"),
+    ("Viewer login", "/settings?tab=login#viewer", "read only viewer token"),
     ("Sessions", "/settings?tab=login#sessions", "log out"),
-    ("Read only libraries", "/settings?tab=libraries#ro-exceptions", "protect"),
-    ("Add a library", "/settings?tab=libraries#find", "new library instance"),
+    ("Read only libraries", "/settings?tab=libraries#ro-exceptions", "protect what may still reach them"),
+    ("Add or remove a library", "/settings?tab=libraries#find", "new library instance find libraries on this server add one by hand"),
+    # APPS-4: every other card and named fold. The Integrations and Rules cards join from their own lists (jump_cards);
+    # tests/test_fix113b_apps.py reads every tab and fails when a card's name finds nothing here
+    ("Theme", "/settings?tab=general#theme", "dark light auto colors"),
+    ("Update check and host names", "/settings?tab=general#general-card",
+     "general advanced new release other web addresses for this page reverse proxy"),
+    ("Password", "/settings?tab=login#password", "change page password"),
+    ("Forgot the password", "/settings?tab=login#lost-password", "lost reset forgot it"),
+    ("When and how", "/settings?tab=notifications#when-how",
+     "notifications quiet hours digest daily weekly status page address links"),
+    ("What gets sent", "/settings?tab=notifications#what-sent", "alerts events"),
+    ("Notification preview", "/settings?tab=notifications#notify-preview",
+     "show what a target would get daily digest weekly report"),
+    ("Delivery log", "/settings?tab=notifications#notify-log", "notifications sent failed"),
+    ("Muted alerts", "/settings?tab=notifications#mutes", "unmute hide"),
+    ("Time zone", "/settings?tab=schedule#tz", "tz timezone times are in utc clock set your"),
+    ("Look for apps on this server", "/settings?tab=integrations#find-apps",
+     "find detect suggest from radarr and sonarr"),
+    ("Cloudflare cache", "/settings?tab=integrations#cloudflare", "byparr flaresolverr solver cookies"),
+    ("Private trackers", "/settings?tab=rules&open=queue_clean#queue_clean-keep_in_client_indexers",
+     "keep seeding ratio"),
+    ("Leaving Soon libraries", "/settings?tab=rules&open=leaving_soon#ls-libraries", "collection server"),
+    ("Torrent jobs", "/settings?tab=rules#int-torrent_jobs", "tag space pause category moves on or off"),
+    ("Mover pause", "/settings?tab=rules&open=mover_pause#mover-pause", "unraid torrents stop"),
+    ("Ignored downloads", "/settings?tab=rules&open=ignored_downloads#ignored-downloads", "skip leave alone"),
+    ("Saved keys nothing uses", "/settings?tab=keys#unused-keys", "unused old key delete"),
 )
+# what an owner may type for an Integrations or Rules card besides its name and its group's name
+JUMP_CARD_WORDS = {
+    "qbit": "torrent", "transmission": "torrent", "deluge": "torrent", "rtorrent": "torrent rutorrent",
+    "sab": "usenet sab", "nzbget": "usenet", "plex": "token recently added dates", "jellyfin": "api key",
+    "emby": "api key", "tautulli": "watch history", "seerr": "requests", "bazarr": "subtitles",
+    "prowlarr": "indexers", "queue_clean": "strikes stalled remove stuck", "leaving_soon": "grace delete collection",
+    "quarantine": "files cap", "integrity_scan": "corrupt ffprobe", "detect_deletions": "missing refresh",
+    "fleet": "drop in files", "watch_audit": "unwatched rewatched", "sub_audit": "languages",
+}
+
+
+def jump_cards():
+    """every Integrations and Rules card as a Settings place: (its name, its address with it open, the words for it).
+    From the lists those tabs are drawn from, so a new card is found by its name without a line here"""
+    return [(INTEGRATION_EDITORS[b][0], f"/settings?tab={'rules' if g in RULES_GROUPS else 'integrations'}"
+             f"&open={b}#int-{b}", f"{JUMP_CARD_WORDS.get(b, '')} {g.lower()}".strip())
+            for g, blocks in INTEGRATION_GROUPS for b in blocks]
+
+
 _JUMP_CACHE = {}
 
 
@@ -2164,7 +2304,7 @@ def jump_index():
     add("Help", "/help")
     for k, t in SETTINGS_TABS:
         add(f"Settings › {t}", f"/settings?tab={k}", "settings")
-    for t, u, w in JUMP_SETTINGS:
+    for t, u, w in JUMP_SETTINGS + tuple(jump_cards()):
         add(f"Settings › {t}", u, w)
     d = tiers_data()
     ranks = []
@@ -2181,6 +2321,39 @@ def jump_index():
                     key=str.lower)
     return {"p": out, "j": [[n, job_label(n)[0]] for n in JOB_ORDER if schedule_job_known(n)], "g": " ".join(groups),
             "r": ranks}
+
+
+def jump_words(s):
+    """a text's words as the page script splits them (power-calc.mjs words): no accents, lower case, letters and digits"""
+    t = "".join(c for c in unicodedata.normalize("NFKD", str(s or "")) if not unicodedata.combining(c)).lower()
+    return re.findall(r"[^\W_]+", t)
+
+
+def jump_match(q, most=6):
+    """APPS-4: the pages, Settings places and Schedule rows that match what was typed, best first -> [(name, href)].
+    Find lists them as the jump box does (matchEntries): the name starts with it, then each typed word starts one of
+    the name's words, then of the name's and its keywords'. A word under 3 letters must be a whole word"""
+    w = jump_words(q)
+    if not w or len(str(q)) > 60:
+        return []
+    try:
+        ix = jump_index()
+    except Exception:                    # noqa: BLE001  no index: Find answers with titles only
+        return []
+    rows = [tuple(x) for x in ix["p"]] + [(f"Settings › Schedule › {t}", schedule_url(j), f"{j} job when runs")
+                                          for j, t in ix["j"]]
+
+    def hit(x, names):
+        return any(n == x if len(x) < 3 else n.startswith(x) for n in names)
+    joined, got = " ".join(w), []
+    for i, (label, href, more) in enumerate(rows):
+        name, tail = jump_words(label), " ".join(jump_words(label.split("›")[-1]))
+        starts = " ".join(name).startswith(joined) or tail.startswith(joined)
+        rank = 0 if starts and all(hit(x, name) for x in w) else 1 if all(hit(x, name) for x in w) else \
+            2 if all(hit(x, name + jump_words(more)) for x in w) else None
+        if rank is not None:
+            got.append((rank, i, label, href))
+    return [(label, href) for _r, _i, label, href in sorted(got)[:most]]
 
 
 JUMP_PATH = "/ui/api/jump"
@@ -2880,7 +3053,7 @@ def page_script(title, body, bare=False, script=True):
     return URL_BASE_META + tag if tag else ""
 
 
-_CMD_FLAGS = ("--config", "--overlay", "--data", "--rank-moves")
+_CMD_FLAGS = ("--config", "--overlay", "--data", "--rank-moves", "--secrets")
 
 
 def short_cmd(cmd):
@@ -3012,33 +3185,34 @@ FIX_AREA_CMD = {
 LANG_TAG_FIX = ("Play it: the audio is most likely right and only its label is wrong. Fix the label without "
                 "re-encoding (Advanced, below: mkvpropedit … --set language=eng), then Rescan files. Or Hide it.")
 # no audio track in a language you want: the only fix is another copy (Search now). {what}: movie, show or title
-LANG_AUDIO_FIX = ("No track in {want}: Search on the row looks for a copy that has one. If the {what} was made in "
-                  "this language, it is fine as it is: Hide it for good.")
+LANG_AUDIO_FIX = ("Press Search on the row: it looks for a copy with {want} audio. This file has no track in {want}. If the "
+                  "{what} was made in this language, Hide it for good.")
 # the language you want is in the file, behind another track: nothing to download, so no Search now. {who}: the
 # wanted languages found ("English"); with none, LANG_ORIG_NOT_FIRST_FIX
-LANG_NOT_FIRST_FIX = ("{who} is in the file, just not first. Nothing to download: {how} Then players start with "
-                      "{who}. Or pick it in the player's audio menu, or Hide it. Advanced (below): make it the first "
+LANG_NOT_FIRST_FIX = ("{how} Players then start with {who}: it is in the file already, just not first, so there is nothing to "
+                      "download. Or pick it in the player's audio menu, or Hide it. Advanced (below): make it the first "
                       "track with MKVToolNix, no re-encode.")
 # 1.0.6: where the preferred audio language is set, per media server (the ones the config sets up are named; with
 # none, all three). {who}: the wanted language
 LANG_SERVER_HOW = {
-    "plex": "in Plex, set each user's preferred audio language to {who} (Settings → Account → Languages → "
+    "plex": "In Plex, set each user's preferred audio language to {who} (Settings → Account → Languages → "
             "Automatically select audio and subtitle tracks, then Preferred audio language).",
-    "jellyfin": "in Jellyfin, set each user's audio language preference to {who} (the user's Settings → Playback → "
+    "jellyfin": "In Jellyfin, set each user's audio language preference to {who} (the user's Settings → Playback → "
                 "Audio language preference). Leave Play default audio track regardless of language off.",
-    "emby": "in Emby, set each user's preferred audio language to {who} (the user's Settings → Playback → Preferred "
+    "emby": "In Emby, set each user's preferred audio language to {who} (the user's Settings → Playback → Preferred "
             "audio language). Leave Play default audio track regardless of language off.",
 }
-LANG_SERVER_HOW_ANY = ("set {who} as the preferred audio language in your media server, for each user. Plex: Settings "
+LANG_SERVER_HOW_ANY = ("Set {who} as the preferred audio language in your media server, for each user. Plex: Settings "
                        "→ Account → Languages. Jellyfin or Emby: the user's Settings → Playback.")
 # the row's own button (relabel-replace): a new copy instead, for files with a legacy label
 # the same for a "No track in English" row of legacy-labeled files: Search now can't replace them (their label scores
 # them high), so the low score comes first
 REPLABEL_REASON_WORDS = arrtool.REPLABEL_REASON_WORDS   # first-track / no-language / small, in words
-LANG_RELABEL_MISSING_FIX = ("No track in {want}, and its legacy import label scores this file so high that a search "
-                            "won't replace it. Let the upgrade search replace… gives it a low score, so the upgrade "
-                            "search finds a copy with {want}. It downloads new files. The plan must be applied first. "
-                            "If the {what} was made in this language, it is fine as it is: Hide it for good.")
+LANG_RELABEL_MISSING_FIX = ("Press Let the upgrade search replace…: it gives this file a low score, so the upgrade search "
+                            "finds a copy with {want}. It downloads new files. The plan must be applied first. A plain "
+                            "search can't replace it: the file has no track in {want}, but its legacy import label "
+                            "scores it very high. If the {what} was made in this language, it is fine as it is: Hide it "
+                            "for good.")
 # the sentence those lines end on while a plan or staged change waits; nothing waits once it is applied (1.1.1:
 # drop_applied_first takes it out then)
 APPLIED_FIRST = " The plan must be applied first."
@@ -3049,7 +3223,7 @@ def drop_applied_first(text, waiting):
     return str(text) if waiting else str(text).replace(APPLIED_FIRST, "")
 
 
-# Encodes far smaller, a LEGACY265 file (relabel-replace --reason small)
+# Files far smaller than usual, a LEGACY265 file (relabel-replace --reason small)
 SIZE_RELABEL_FIX = (" Its legacy import label scores it so high that nothing replaces it: Let the upgrade search "
                     "replace it… gives it a low score instead, so the upgrade search finds a better copy at its "
                     "normal pace. Nothing is deleted now. The plan must be applied first.")
@@ -3163,7 +3337,7 @@ SUB_RELABEL_FIX = (" If Bazarr finds nothing, the upgrade search can replace thi
 
 
 def size_row_ident(r):
-    """an Encodes far smaller row's own part of its To fix id: the file's id in the arr (two files of one name, in two
+    """a Files far smaller than usual row's own part of its To fix id: the file's id in the arr (two files of one name, in two
     folders, are two rows), or its name / title from a report without one"""
     fid = r.get("file_id") if isinstance(r, dict) else None
     if isinstance(fid, int) and not isinstance(fid, bool) and fid > 0:
@@ -3177,10 +3351,27 @@ def replace_gate(row_id, k):
             "label": "Let the upgrade search replace it…" if k == 1 else f"Let the upgrade search replace these {k}…"}
 
 
-# V5: the two "just not first" blocks of Audio language say first how they differ
-LANG_FIRST_LEGACY_LEAD = ("Legacy-labeled files: their label scores them so high that no search replaces them "
-                          "(these rows have Let the upgrade search replace…). ")
-LANG_FIRST_PLAIN_LEAD = ("Files that score normally: Open the title for its files and searches. ")
+# 1.1.3 (G-05): every file of the row carries the low label already (an earlier Let the upgrade search replace…)
+LANG_MARKED_FIX = "{waits} Marked for replacement: {it} got a low score from an earlier press."
+DUB_COUNTED_THERE = ", so it is counted once, there."
+LANG_MARKED_WAITS = "Nothing to do here: the upgrade search looks for a new copy at its normal pace."
+# 1.1.3 (PROB-9): marked, and a guard of the upgrade search still holds it: that counts, with what lifts it
+LANG_MARKED_HELD = "The upgrade search won't replace it yet: {why} {how}"
+LANG_MARKED_ALLOW = "Press Allow an upgrade…, or replace the file yourself."
+LANG_MARKED_CHECK = "No press here lifts that: open the title and check it, or replace the file yourself."
+LANG_MARKED_SKIPPED = ("Nothing to do here: the upgrade search skips it for now, and looks for a new copy after that. Stop "
+                       "skipping on its title page lets it look sooner.")
+# 1.1.3 (TRUTH-3): the plan that held it is from before the update, when the low score itself counted as a drop
+LANG_MARKED_NEXT = ("Nothing to do here: the next upgrade-search plan decides. The last one is from before the update and "
+                    "held it for its lower score, which a low score from this press no longer does.")
+# 1.1.3 (PAGE-2): held as part of a compact collection by a plan from before the press, which took it out of that group
+LANG_MARKED_NEXT_PRESS = ("Nothing to do here: the next upgrade-search plan decides. The last one is from before this press and "
+                          "held it as part of a compact collection, which it no longer is.")
+LANG_MARKED_OFF = ("Turn the upgrade search on (Settings → Schedule): it is off, so nothing replaces this until it runs.")
+# V5: the two "just not first" blocks of Audio language say how they differ. 1.1.3 (FIX-9): each starts with what to do
+LANG_FIRST_LEGACY_LEAD = ("Change one player setting, or press Let the upgrade search replace… for new copies: these files' "
+                          "legacy label scores them so high that no search replaces them. ")
+LANG_FIRST_PLAIN_NOTE = " These files score normally: Open the title has its files and searches."
 LANG_RELABEL_FIX = (" To get a new copy instead, Let the upgrade search replace… gives these files a low score, so the "
                     "upgrade search replaces them at its normal pace. It downloads new files. The plan must be applied "
                     "first.")
@@ -3193,16 +3384,18 @@ def lang_server_how(cfg, who):
     if not have:
         return LANG_SERVER_HOW_ANY.format(who=who)
     parts = [LANG_SERVER_HOW[k].format(who=who) for k in have]
-    return " ".join([parts[0]] + ["And " + x for x in parts[1:]])
+    return " ".join([parts[0]] + ["And " + x[:1].lower() + x[1:] for x in parts[1:]])
 
 
 # the same when the track behind is the title's original language and no wanted one is in the file: a copy with a
 # wanted language would need a search, so that isn't ruled out
-LANG_ORIG_NOT_FIRST_FIX = ("The original language is in the file, just not first: pick it in your player's audio menu, "
-                           "or make it the first track with MKVToolNix (Advanced, below: no re-encode, nothing to "
-                           "download). Or Hide it.")
+LANG_ORIG_NOT_FIRST_FIX = ("Pick the original language in your player's audio menu: it is in the file, just not first. Or make "
+                           "it the first track with MKVToolNix (Advanced, below: no re-encode, nothing to download). "
+                           "Or Hide it.")
 # language_problem()'s three sentences (arrtool), read back into their parts for the plain words
-_LANG_FIRST_RX = re.compile(r"^(first|default) audio track is (\S+) \(([^)]*)\); players start with it\Z")
+_LANG_FIRST_RX = re.compile(r"^(first|default) audio track is (\S+) \(([^)]*)\); "
+                            r"(players start with it|which one plays first was not checked)\Z")
+LANG_FIRST_UNCHECKED = ", which one plays first not checked"      # 1.1.3 (R-02): no one read the tracks' default flag
 _LANG_MISSING_RX = re.compile(r"^audio is (?!tagged )(\S+); wanted (.+)\Z")
 _LANG_NAME_OF = {}
 
@@ -3264,7 +3457,8 @@ def lang_problem_words(text, wanted=("English",)):
         have = [lang_name(x) for x in allc]
         who = ", ".join(dict.fromkeys(w for w in wanted if w in have))
         which = "first" if m.group(1) == "first" else "default"
-        return "first", (f"the {which} audio track is {lang_name(m.group(2))} (tracks: {lang_words(allc)})"), who
+        return "first", (f"the {which} audio track is {lang_name(m.group(2))} (tracks: {lang_words(allc)})"
+                         + (LANG_FIRST_UNCHECKED if "not checked" in m.group(4) else "")), who
     m = _LANG_MISSING_RX.match(t)
     if m:
         return "missing", f"audio is {lang_words(m.group(1))}: no {m.group(2)} track", ""
@@ -3275,8 +3469,8 @@ def lang_problem_words(text, wanted=("English",)):
 # English)"): the codes as names, the "; " gone (review5-crowding)
 _LANG_IN_TEXT_RX = re.compile(r"\baudio is (?!tagged )([a-z]{2,3}(?:-[A-Za-z]{2,4})?(?:/[a-z]{2,3}(?:-[A-Za-z]{2,4})?)*)"
                               r"; wanted ([^()]+?)(?=\)|\Z)")
-_LANG_FIRST_IN_TEXT_RX = re.compile(r"\b(first|default) audio track is ([a-z]{2,3}) \(([a-z/-]*)\); players start with "
-                                    r"it")
+_LANG_FIRST_IN_TEXT_RX = re.compile(r"\b(first|default) audio track is ([a-z]{2,3}) \(([a-z/-]*)\); (players start with "
+                                    r"it|which one plays first was not checked)")
 
 
 def lang_text_words(text):
@@ -3285,7 +3479,7 @@ def lang_text_words(text):
     t = _LANG_IN_TEXT_RX.sub(lambda m: f"audio is {lang_words(m.group(1))}: no {m.group(2)} track", str(text or ""))
     return _LANG_FIRST_IN_TEXT_RX.sub(
         lambda m: (f"the {m.group(1)} audio track is {lang_name(m.group(2))} (tracks: "
-                   f"{lang_words([x for x in m.group(3).split('/') if x])}): players start with it"), t)
+                   f"{lang_words([x for x in m.group(3).split('/') if x])}): {m.group(4)}"), t)
 
 
 def language_fix_groups(ic, wanted, libs, broken=None):
@@ -3576,6 +3770,7 @@ SUMMARY_PREFIXES = (
     (re.compile(r"SAFETY STOP(?: \([^)]*\))?:\s*"), "Stopped itself, nothing removed: "),
     (re.compile(r"QUEUE CLEAN \(the page's (\d+)\): (\d+) removed, (\d+) skipped, (\d+) failed"),
      _queue_clean_page_words),
+    (re.compile(r"APPLY OK \(part 1 of 2\b.*", re.S), f"{PART1_DONE}. {PART1_NEXT}"),
     (re.compile(r"APPLY OK\b.*", re.S), "Applied: every change is in place and nothing is left to apply."),
     (re.compile(r"POST-APPLY CHECKS FAILED:?\s*"), "After Apply, a check failed: "),
     (re.compile(r"INVARIANTS FAIL on the planned state[^:]*:?\s*"),
@@ -3627,9 +3822,13 @@ def summary_text(text, semis=True):
     if mw:
         head = "Config check after Apply failed" if mw.group(1) else "Config check failed"
         t = mw.group(2).strip()
+        if setup_waiting(t):
+            return setup_waiting_said(t)
         if not t.startswith("VERIFY"):
             why = "it stopped on an error (exit %s)" % t[5:] if re.fullmatch(r"exit \d+", t) else summary_text(t)
             return plural_fix(f"{head}: the upgrade search waits. Why: {why}")
+    if setup_waiting(t):
+        return setup_waiting_said(t)
     # arrtool's two verify lines ("VERIFY PASSED - sweep unlocked ...", "VERIFY FAILED - the sweep is locked. Why: ...")
     # are the Config check's result here
     mv = re.match(r"VERIFY (PASSED|FAILED)\b(?:\s*-\s*)?", t)
@@ -3949,6 +4148,8 @@ _LIB_ANCHOR_RX = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}\Z")
 # PLEX_TOKEN (the Plex token) is not set" / "(the Seerr API key) is not set"
 _ERR_UNSET_RX = re.compile(r"environment variables? not set|\bno key for\b|environment variables? [A-Z][A-Z0-9_]{0,63}"
                            r"(?: \([^)]{0,80}\))? is not set|\(the [^()]{0,40}(?:key|token|password)\) is not set", re.I)
+# arrtool's missing_keys_words ("no key for sonarr (SONARR_API_KEY), tv (TV_API_KEY): save it …"): the libraries in it
+_NO_KEY_LIBS_RX = re.compile(r"(?:\bno key for |, )([A-Za-z0-9][A-Za-z0-9._-]{0,63}) \([A-Z][A-Z0-9_]{1,63}\)(?=[,:])")
 _ERR_EXPORT_RX = re.compile(r"\.?\s*Export (?:it|them) before running, or save the key on the page's Settings\.?", re.I)
 # a refused key: an HTTP 401/403 status (never a bare number: "GET /api/v3/movie/403: HTTP 404" is a title's id), or
 # the words for it. "api key" alone is not one: arrtool's "got a web page … check the API key" is a proxy or login page
@@ -4263,8 +4464,13 @@ def error_words(text, app=None, lib=None):
         head, tail, detail = clean, "", ""             # arrtool's own words already say it
         fix = f"<a href='{_e(keys)}'>Save it again on Settings → Keys</a>."
     elif kind == "unset":
-        head, tail = "No key is saved for it.", ""
-        fix = f"<a href='{_e(keys)}'>Save it on Settings → Keys</a>."
+        # 1.1.3 (E-01): which library, and the way out for one the owner doesn't have (the example names both apps)
+        libs_ = _NO_KEY_LIBS_RX.findall(clean)
+        names_ = " and ".join([", ".join(libs_[:-1]), libs_[-1]] if len(libs_) > 1 else libs_)
+        head, tail = f"No key is saved for {names_ or 'it'}.", ""
+        fix = f"<a href='{_e(keys)}'>Save it on Settings → Keys</a>" + (
+            f", or if you don't use {names_ if len(libs_) == 1 else 'one of them'}, <a href='/settings?tab=libraries"
+            f"#rmlib-{_e(libs_[0])}'>remove it on Settings → Libraries</a>." if libs_ else ".")
     elif kind == "setup":
         head, tail = "It needs the server's connection settings", ", and one is missing or wrong."
         fix = f"<a href='{CONN_FIX_HREF}'>Set the server address on Settings → General → Connection</a>."
@@ -4356,6 +4562,10 @@ _CFG_RULES = (
     (_CFG_LS_RO_RX,
      lambda m: f"{m.group(1)} is Read only and is in Leaving Soon's libraries (Settings → Rules): a library can't be "
                "both. Take it out there first."),
+    # 1.1.3 (U2-01): an entry left from the example file, or a library renamed by hand: where to take it out
+    (re.compile(r"^leaving_soon\.libraries names '([^']+)', not in the config's instances"),
+     lambda m: f"Leaving Soon has rules for {m.group(1)}, and there is no library called {m.group(1)}. Take it out "
+               "under Settings → Rules → Leaving Soon → Libraries, then turn Leaving Soon on."),
     (re.compile(r"^instance (\S+) mode must be tiered, ladder, addon or protect"),
      lambda m: f"library {m.group(1)}: its type must be Managed, Language guards only or Read only."),
     (re.compile(r"^instance (\S+) has unknown keys (\[.*\])"),
@@ -4553,30 +4763,32 @@ MISMATCH_CAUSE_SHORT = {"scores_as_x264": "name lacks x265/HEVC", "no_release_na
 # line)
 # To fix → broken imports: the advice for each kind of problem (the first one a file has decides its group)
 IMPORT_PROBLEM_FIX = (
-    (re.compile(r"^no runtime"), "Unreadable: Radarr/Sonarr couldn't read how long it runs. Play it. If it doesn't play, "
+    (re.compile(r"^the file is (empty|only [\d.]+ MB for)"), "Press Replace file…: it deletes this file and searches for a "
+                                                              "new copy (asks first). What is there can't be played."),
+    (re.compile(r"^no runtime"), "Play it: Radarr/Sonarr couldn't read how long it runs. If it doesn't play, "
                                  "Replace file… deletes it and searches for a new copy (asks first)."),
-    (re.compile(r"^no audio track"), "No sound: Radarr/Sonarr found no audio track. Play it. If it is silent, Replace "
+    (re.compile(r"^no audio track"), "Play it: Radarr/Sonarr found no audio track. If it is silent, Replace "
                                      "file… deletes it and searches for a new copy (asks first)."),
-    (re.compile(r"^runs \d+ min, expected"), "Shorter than its series and its season: play it to the end. If it "
+    (re.compile(r"^runs \d+ min, expected"), "Play it to the end: it is shorter than its series and its season. If it "
                                             "stops early, Replace file… deletes it and searches for a new copy (asks "
                                             "first). If it really is that short, Hide for good."),
-    (re.compile(r"Mbit/s overall"), "Small for its resolution, which may be fine (a compact x265 encode is): play "
-                                    "a minute of it. If it is blocky or blurry, Replace file… deletes it and searches "
+    (re.compile(r"Mbit/s overall"), "Play a minute of it: it is small for its resolution, which may be fine (a "
+                                    "compact x265 encode is). If it is blocky or blurry, Replace file… deletes it and searches "
                                     "for a new copy (asks first). If it looks fine, Hide it."),
-    (re.compile(r"^label(?:l)?ed \d+p but"), "Smaller video than its label: Radarr/Sonarr counts it as a higher resolution than "
-                                        "it is. Replace file… gets a real copy (asks first), or Hide it if it's fine "
-                                        "to keep."),
+    (re.compile(r"^label(?:l)?ed \d+p but"), "Press Replace file… for a real copy (asks first), or Hide it if it's fine to "
+                                        "keep. The video is smaller than its label: Radarr/Sonarr counts it as a higher "
+                                        "resolution than it is."),
 )
 IMPORT_FIX_DEFAULT = "Play it. If it is broken, Replace file… deletes it and searches for a new copy (asks first)."
 
 
 # each IMPORT_PROBLEM_FIX entry's short name and how bad it is (0 worst): the import check's groups, worst first
-IMPORT_PROBLEM_KINDS = ((0, "Unreadable"), (1, "No sound"), (4, "Shorter than expected"), (3, "Low bitrate"),
+IMPORT_PROBLEM_KINDS = ((-1, "Empty or far too small"), (0, "Unreadable"), (1, "No sound"), (4, "Shorter than expected"), (3, "Low bitrate"),
                         (2, "Smaller video than its label"))
 IMPORT_KIND_OTHER = (2, "Looks broken another way")
 IMPORT_KIND_RANK = {k: r for r, k in IMPORT_PROBLEM_KINDS + (IMPORT_KIND_OTHER,)}
 # a kind's fixed code in a group row's id (fix_group_rows): never its words, which may be reworded (N8)
-IMPORT_KIND_CODE = {"Unreadable": "unreadable", "No sound": "nosound", "Shorter than expected": "short",
+IMPORT_KIND_CODE = {"Empty or far too small": "empty", "Unreadable": "unreadable", "No sound": "nosound", "Shorter than expected": "short",
                     "Low bitrate": "lowrate", "Smaller video than its label": "smallvideo",
                     "Looks broken another way": "other"}
 
@@ -4735,10 +4947,9 @@ REMUX_MEANS = ("Radarr/Sonarr reads the title tag inside the MKV when it imports
                "treats it as one, although the grab and the file name say BluRay or WEB. The Remux tag is "
                "Radarr/Sonarr's label for the file, not what the file is. A file renamed since may carry the word in its name "
                "too.")
-REMUX_FIX = ("These files are labeled Remux by mistake. Safe to leave as they are: they play fine and only score as "
-             "a Remux. Fix the label… sets each file's quality to what it is and renames it. It lists the files and "
-             "asks first.")
-REMUX_FIX_NO = ("These files are labeled Remux by mistake. Safe to leave as they are: they play fine and only score "
+REMUX_FIX = ("Press Fix the label… to set each file's quality to what it is and rename it. It lists the files and asks "
+             "first. Or leave them: they are labeled Remux by mistake, but they play fine and only score as a Remux.")
+REMUX_FIX_NO = ("Safe to leave as they are: these files are labeled Remux by mistake, but they play fine and only score "
                 "as a Remux. No Fix the label… here: ")
 # the Command line fold under an area's advice: what the command does, its flags and config keys (never in the advice)
 FIX_CMD_FOLD = {
@@ -4767,10 +4978,11 @@ MISMATCH_CAUSE_FIX = {
                       "rest.",
     "name_lacks_group": "Rename these files so their name carries the release group: Rename… on the row, or the "
                         "Naming fix for the rest.",
-    "no_release_name": "Sonarr scores these from the file name: Rename… on the row puts the group and codec in it.",
-    "no_tier_match": "These names already carry the codec and the group, so renaming won't help. If you applied "
-                     "changes since the audit, run it again first (Check again on Mis-scored files). A file still "
-                     "listed after that needs its group placed in a rank (Ranks, then Changes).",
+    "no_release_name": "Press Rename… on the row: it puts the group and codec in the file name, which is what "
+                       "Sonarr scores these by.",
+    "no_tier_match": "Place the group in a rank (Ranks, then Changes). If you applied changes since the audit, run it "
+                     "again first (Check again on Mis-scored files). Renaming won't help: these names already carry the "
+                     "codec and the group.",
 }
 # the same causes when the row has no Rename… (the names already carry the group and codec, or the library can't be
 # renamed from the page): what helps instead, in G1's words on Mis-scored files (round 26, D3)
@@ -4781,8 +4993,8 @@ MISMATCH_NO_RENAME_FIX = {
                         "libraries it covers (it shows the new names and asks first). Or leave them: they still play "
                         "fine.",
     # review 6 (F2 3): the row's "What it means" already says there is no stored release name: not said twice
-    "no_release_name": "Renaming won't help. Open the title (each one named on the row) and use Replace file… there, "
-                       "or leave them: they still play fine.",
+    "no_release_name": "Open the title (each one named on the row) and use Replace file… there, or leave them: they "
+                       "still play fine. Renaming won't help.",
 }
 FIX_TITLES_SHOWN = 3          # a mis-scored row names up to this many titles; past it, the first two and "+N more"
 
@@ -4831,8 +5043,8 @@ RO_EXCEPTIONS_PLACE = "Settings → Libraries → Read only libraries"
 # x265 file matches no rank, when some of its names lack the codec (arrtool's cause only says the group is in the
 # name): renaming fixes those, not the rest
 MISMATCH_NO_RANK_MIXED_FIX = (
-    "Some of these names lack the codec: Rename… on their row in Mis-scored files adds it. The rest already carry the codec and the group, "
-    "so renaming won't help them. If you applied changes since the audit, run it again first (Check again on "
+    "Press Rename… on their row in Mis-scored files for the names that lack the codec. The rest already carry the codec and "
+    "the group, so renaming won't help them. If you applied changes since the audit, run it again first (Check again on "
     "Mis-scored files). A file still listed after that needs its group placed in a rank (Ranks, then Changes).")
 
 
@@ -4846,8 +5058,8 @@ def no_rank_split(rows):
 PROBLEM_AREA = {"drift found": "drift", "fleet problems": "health", "upgrade loops": "loops",
                 "new release groups": "newgroups"}
 _ONE_FILE_WORDS = (("Rename these files so their name carries", "Rename this file so its name carries"),
-                   ("These names already carry", "This name already carries"), ("Sonarr scores these from",
-                                                                                 "Sonarr scores it from"),
+                   ("these names already carry", "this name already carries"), ("Sonarr scores these by",
+                                                                                 "Sonarr scores it by"),
                    ("Or leave them: they still play fine", "Or leave it: it still plays fine"),
                    ("or leave them: they still play fine", "or leave it: it still plays fine"),
                    ("renaming won't help them", "renaming won't help it"), ("the Naming fix for the rest", "the Naming "

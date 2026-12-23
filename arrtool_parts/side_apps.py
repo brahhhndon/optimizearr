@@ -292,7 +292,7 @@ def cmd_act_send(model, args):
     _ActJournal.current_item = args.item if _plain_int(getattr(args, "item", None)) and cfg else None
     out = act_print                    # one JSON line, every string in it redacted
     jpath = state_path(model, "journals", f"actions-{now():%Y%m%d}.jsonl")
-    if getattr(args, "preview", False) and do not in PREVIEW_ACTIONS + ("delete-file",):
+    if getattr(args, "preview", False) and do not in PREVIEW_ACTIONS + ("delete-file", "queue-remove"):
         die(f"--preview is for {', '.join(PREVIEW_ACTIONS)} only")
     bulk_why = bulk_act_refusal(do, getattr(args, "bulk", None))
     if bulk_why or (getattr(args, "bulk", None) is not None and getattr(args, "preview", False)):
@@ -380,7 +380,7 @@ def cmd_act_send(model, args):
     if do in ("episode-search", "episode-releases") and cfg.get("app") != "sonarr":
         die("an episode is a Sonarr thing")
     if do == "subs":
-        conf = next((b for b in bazarr_confs(model) if n in (b.get("instances") or [])), None)
+        conf = bazarr_for(model, n)
         if not conf:
             die(f"no Bazarr follows {n}")
         movie = cfg["app"] == "radarr"
@@ -524,6 +524,9 @@ def cmd_act_send(model, args):
         # cross-seeds: a torrent whose files another torrent shares stays in the client and
         # only the arr's queue record goes; so does one whose client can't be read (fail safe)
         torrent, keep, from_client = queue_remove_keep(model, found, q, n)
+        if from_client and getattr(args, "keep_torrent", False):
+            # 1.1.3 (B-07): the confirm page said it stays in the client; it could go now, but nobody said yes to that
+            keep, from_client = QUEUE_REMOVE_KEPT_AS_SAID, False
         bl = bool(args.blocklist) and torrent
         not_bl = ""
         if bl and keep:
@@ -532,6 +535,13 @@ def cmd_act_send(model, args):
             if rf is not False:
                 bl, not_bl = False, ("; not blocklisted (Radarr/Sonarr's Remove Failed would delete it from the client)"
                                      if rf else "; not blocklisted (the client's Remove Failed setting is unknown)")
+        if getattr(args, "preview", False):
+            # 1.1.3 (B-07): the confirm page's facts, from the same checks the removal makes; nothing journaled or sent
+            return out(ok=True, preview={"protocol": str(q.get("protocol") or "unknown")[:20],
+                                         "release": str(q.get("title") or "?")[:160],
+                                         "client": str(q.get("downloadClient") or "")[:100],
+                                         "keep": keep or None, "from_client": from_client, "blocklist": bl,
+                                         "not_blocklisted": not_bl.lstrip("; ") or None})
         if from_client and not getattr(args, "understood", False):
             # 8a (2026-12-21): the red confirm's tick box; the service checks it too. Nothing is journaled or sent
             die(QUEUE_REMOVE_FILES_UNTICKED)
@@ -577,6 +587,14 @@ def cmd_act_send(model, args):
             if not ap and f.get("relativePath"):
                 it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{args.item}") or {}
                 ap = _arr_file_path(it, f)
+            if args.after == "search":
+                # 1.1.3: nothing looks for an unmonitored title after the one search, and Wanted doesn't list it;
+                # the confirm page also says exactly what is searched, or that nothing is deleted because the search
+                # couldn't reach every episode in the file
+                plan = file_search_plan(cli, app, args.item, args.file, f, mm0)
+                pv.update(search=plan["search"], episodes=plan["episodes"], season=plan["season"],
+                          refused=plan["refused"], one_episode=len(plan["episodes"]) == 1,
+                          unmonitored=file_unmonitored(cli, app, args.item, plan["rows"], mm0))
             pv["freed"] = space_freed(model, [ap]) if ap else {"unknown": "Radarr/Sonarr gave no path for it"}
             pv["freed_words"] = space_freed_words(pv["freed"], pv.get("recycle"))
             return out(ok=True, preview=pv)
@@ -595,6 +613,12 @@ def cmd_act_send(model, args):
         if not str(mm.get("recycleBin") or "").strip() and not getattr(args, "understood", False):
             die(f"{n} has no Recycle Bin set, so the file would be gone for good: tick the box on the confirm page "
                 "(or set a Recycle Bin in Radarr/Sonarr's Settings → Media Management). Nothing was deleted.")
+        # read before the delete: afterwards no episode names the file
+        plan = file_search_plan(cli, app, args.item, args.file, f, mm) if args.after == "search" else None
+        if plan and plan["refused"]:
+            die(f"{plan['refused']} Nothing was deleted")
+        if plan:
+            bind_file_search(cli, args.file, plan)
         cli.delete_file = fpath
         cli.journal = _ActJournal(jpath, f"Delete file{', blocklist its release' if grab else ''}, then {args.after}: "
                                          f"{label}: "
@@ -608,9 +632,8 @@ def cmd_act_send(model, args):
             cli.post(cli.history_failed, None)
             blocked = f"; blocklisted {grab['release'][:120] or 'its release'}"
         if args.after == "search":
-            cli.post("/command", safe_command_body(app, "search", args.item,
-                                                   f.get("seasonNumber") if app == "sonarr" else None))
-            then = "searching for a new one"
+            cli.post("/command", plan["body"])
+            then = f"searching for {file_search_words(plan)}"
         else:
             cli.monitor_target = f"/{'movie' if app == 'radarr' else 'series'}/{args.item}"
             set_monitored(cli, app, args.item, False, None, n, label)
@@ -625,6 +648,94 @@ def cmd_act_send(model, args):
     cli.post("/command", body)
     return out(ok=True, message=f"{n}: {'searching' if do == 'search' else 'refreshing'} {label}" +
                (f" season {args.season}" if args.season is not None and do == "search" else ""))
+
+
+def _file_episodes(cli, item, file_id):
+    """Sonarr's episodes in one file, each checked to be this series' and to name this file, in order; [] when it can't
+    be told"""
+    try:
+        eps = cli.get(f"/episode?episodeFileId={file_id}")
+    except Exception:                        # noqa: BLE001  file_search_plan decides what that means
+        return []
+    if not isinstance(eps, list) or not eps or not all(
+            isinstance(e, dict) and _plain_int(e.get("id")) and e.get("seriesId") == item and
+            e.get("episodeFileId") == file_id for e in eps):
+        return []
+    return sorted({e["id"]: e for e in eps}.values(), key=lambda e: (_int0(e.get("seasonNumber")),
+                                                                     _int0(e.get("episodeNumber")), e["id"]))
+
+
+def _season_search_reaches_all(cli, item, season, mm, rows):
+    """would Sonarr's SeasonSearch look for every episode of this file? It takes monitored episodes only, and "Unmonitor
+    Deleted Episodes" may turn them off before it starts. rows: the file's episodes, or [] (not known: then every
+    episode of the season must be monitored). True only when Sonarr says all of it plainly"""
+    if not isinstance(mm, dict) or mm.get("autoUnmonitorPreviouslyDownloadedEpisodes") is not False:
+        return False
+    try:
+        it = cli.get(f"/series/{item}")
+        if not rows:
+            rows = [e for e in cli.get(f"/episode?seriesId={item}&seasonNumber={season}")
+                    if e["seriesId"] == item and e["seasonNumber"] == season]
+        return it["monitored"] is True and bool(rows) and all(e["monitored"] is True for e in rows)
+    except Exception:                        # noqa: BLE001  not told plainly: no
+        return False
+
+
+def file_search_plan(cli, app, item, file_id, f, mm):
+    """what Replace file… searches for once this file (f: its record) is gone, read before its delete (afterwards no episode names it) ->
+    {"body": the one /command, "search": "movie" | "episodes" | "season", "episodes": ["S01E02", ...], "season",
+    "rows": Sonarr's episodes in the file, "refused": why nothing may be deleted, or None}.
+    Episodes: one EpisodeSearch with exactly the ids the file holds. Sonarr looks for each of those monitored or not
+    (EpisodeSearchService → EpisodeSearch with monitoredOnly false), while its SeasonSearch skips unmonitored ones. So
+    the season only stands in, when the ids can't be read or are too many, where it can't skip one of them"""
+    if app != "sonarr":
+        return {"body": safe_command_body(app, "search", item), "search": "movie", "episodes": [], "season": None,
+                "rows": [], "refused": None}
+    season, rows = f.get("seasonNumber"), _file_episodes(cli, item, file_id)
+    out = {"season": season, "rows": rows, "refused": None, "search": "episodes",
+           "episodes": [f"S{_int0(e.get('seasonNumber')):02d}E{_int0(e.get('episodeNumber')):02d}" for e in rows]}
+    if 1 <= len(rows) <= FILE_SEARCH_MAX:
+        return dict(out, body={"name": "EpisodeSearch", "episodeIds": [e["id"] for e in rows]})
+    out.update(search="season", body=safe_command_body(app, "search", item, season))
+    if not _plain_int(season) or not _season_search_reaches_all(cli, item, season, mm, rows):
+        why = (f"this file holds {len(rows)} episodes, more than the {FILE_SEARCH_MAX} this can search for by "
+               "episode" if rows else "Sonarr didn't say which episodes this file holds")
+        out["refused"] = (f"{why[0].upper()}{why[1:]}, and a search of the whole season skips episodes that aren't "
+                          "monitored, so a new copy might never be looked for. Use Interactive Search on the title's "
+                          "page instead, or delete the file in Sonarr.")
+    return out
+
+
+def bind_file_search(cli, file_id, plan):
+    """let the client send this file's EpisodeSearch of several episodes, once, after its delete (_file_search_write);
+    any other search needs no binding (one id, a season, a movie: the page's own search shapes)"""
+    several = plan["search"] == "episodes" and len(plan["rows"]) > 1
+    cli.file_search = {"file": file_id, "body": plan["body"]} if several else None
+
+
+def file_search_words(plan):
+    """what the search after a file's delete looks for: "a new copy of S01E01 and S01E02" """
+    if plan["search"] == "season":
+        return f"a new copy in all of season {plan['season']}"
+    eps = plan["episodes"]
+    return "a new copy" + (" of " + " and ".join(x for x in (", ".join(eps[:-1]), eps[-1]) if x) if eps else "")
+
+
+def file_unmonitored(cli, app, item, rows, mm):
+    """why nothing would look for this file's title once its one search after a delete is over -> "series", "episode"
+    (none of the file's episodes, rows, is monitored), "some" (not all of them), "movie" (not monitored now), "setting" (the arr stops monitoring it when its file is deleted: Media Management's
+    Unmonitor Deleted Episodes / Movies), or None (it is monitored, or that can't be read)"""
+    try:
+        it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{item}") or {}
+    except Exception:                        # noqa: BLE001  only words on the confirm page
+        it = {}
+    if isinstance(it, dict) and it.get("monitored") is False:
+        return "movie" if app == "radarr" else "series"
+    off = [e for e in rows if e.get("monitored") is False]
+    if off:
+        return "episode" if len(off) == len(rows) else "some"
+    key = "autoUnmonitorPreviouslyDownloaded" + ("Movies" if app == "radarr" else "Episodes")
+    return "setting" if isinstance(mm, dict) and mm.get(key) is True else None
 
 
 def side_conf_errors(c):
@@ -720,6 +831,7 @@ def needs_subs(f, item, wanted):
     audio is in, when it isn't a wanted one"""
     ok = _lang_set(wanted)
     langs = [x for x in audio_info(f.get("mediaInfo"))["languages"] if x not in UNKNOWN_LANG and x != "any"]
+    ok |= {c for c, nm in CREOLE_OF.items() if nm in wanted}      # a mistyped tag (import-check says so), not a dub
     if langs:      # "en-gb" counts as "en"
         return None if _lang_hit(langs, ok) else "/".join(langs)
     orig = ((item.get("originalLanguage") or {}).get("name") or "").strip()
@@ -735,6 +847,97 @@ def sub_row_extra(item, ok):
     known = orig and orig not in ("Unknown", "Original", "Any")
     return {"original": orig if known else None, "dub": bool(known and _lang_hit([orig.lower()], ok)),
             "slug": item.get("titleSlug")}
+
+
+# 1.1.3 (J-01): subtitle files beside a video ("Show - S01E01.en.srt", ".en.sdh.srt", ".English.forced.ass"), read from
+# the disk whether or not a Bazarr serves the library. Only a folder listing, only inside storage.path_map's folders
+SIDE_SUB_EXT = (".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx", ".sup", ".smi")
+SIDE_SUB_FLAGS = frozenset({"sdh", "forced", "hi", "cc", "default", "foreign"})
+
+
+def side_sub_reader(model):
+    """-> langs(item, file): the lowercase languages (as the names write them) of the subtitle files beside an arr's
+    file, a set (empty: none there), or None when it wasn't checked: no storage.path_map, a path outside it, a Usenet
+    folder, a folder that can't be read, or the video itself not seen there (then the folder isn't the right one).
+    A movie's folder with one video counts "<any name>.<lang>.srt" too. Lists folders, opens no file"""
+    sc = _storage_conf(model)
+    pm, vids = (sc or {}).get("path_map") or {}, tuple((sc or {}).get("video_ext") or STORAGE_VIDEO_EXT)
+    forbid, last = usenet_client_dirs(model.c) if pm else [], {}
+
+    def names(d):
+        if d not in last:
+            last.clear()                          # files come folder by folder: one listing is kept
+            try:
+                last[d] = os.listdir(d)
+            except OSError:
+                last[d] = None
+        return last[d]
+
+    def langs(it, f):
+        ap = _arr_file_path(it, f)
+        lp = _map_path(ap, pm) if ap and pm else None
+        if not lp:
+            return None
+        lp = os.path.normpath(lp)
+        if usenet_forbidden(lp, forbid):
+            return None
+        d, base = os.path.split(lp)
+        ls = names(d)
+        if ls is None or base not in ls:
+            return None
+        stem = os.path.splitext(base)[0].lower() + "."
+        alone = isinstance((f or {}).get("movieId"), int) and sum(x.lower().endswith(vids) for x in ls) == 1
+        out = set()
+        for x in ls:
+            low = x.lower()
+            root, ext = os.path.splitext(low)
+            if ext not in SIDE_SUB_EXT:
+                continue
+            if low.startswith(stem):
+                tags = root[len(stem):].split(".")
+            elif alone:
+                tags = root.split(".")[1:]
+            else:
+                continue
+            if {"forced", "foreign"} & set(tags):
+                continue            # only signs and foreign lines: not a subtitle for the whole film
+            out |= set([t for t in tags if t and t not in SIDE_SUB_FLAGS and not t.isdigit()][-1:])
+        return out
+    return langs
+
+
+def bazarr_serves(c, conf):
+    """(the libraries this Bazarr serves, True when that is worked out and not said). A block that names none
+    ("instances" left out) isn't one that serves none (1.1.3, J-01): the config's only Bazarr serves its only Radarr
+    and its only Sonarr (one Bazarr follows one of each). Several of an app, or several Bazarrs: nothing is guessed"""
+    ins = conf.get("instances")
+    if ins:
+        return [n for n in ins if isinstance(n, str)], False
+    c = getattr(c, "c", c)
+    if len(bazarr_confs(c)) != 1:
+        return [], False
+    by = collections.defaultdict(list)
+    for n, i in (c.get("instances") or {}).items() if isinstance(c.get("instances"), dict) else ():
+        if isinstance(i, dict) and i.get("app") in ("radarr", "sonarr"):
+            by[i["app"]].append(n)
+    out = [v[0] for _, v in sorted(by.items()) if len(v) == 1]
+    return out, bool(out)
+
+
+def bazarr_for(c, n):
+    """the Bazarr that serves library n (bazarr_serves), or None"""
+    return next((b for b in bazarr_confs(c) if n in bazarr_serves(c, b)[0]), None)
+
+
+def bazarr_fits(bc, app, items):
+    """True when the titles Bazarr lists are this library's own, by id and name: checked before a Bazarr that names
+    no library is read as this one's (another Radarr's ids would clear the wrong rows)"""
+    idk = "radarrId" if app == "radarr" else "sonarrSeriesId"
+    have = {it.get("id"): str(it.get("title") or "").casefold() for it in items if isinstance(it, dict)}
+    rows = [r for r in _bazarr_paged(bc, "/api/movies" if app == "radarr" else "/api/series") if isinstance(r, dict)
+            and r.get("title")]
+    same = sum(have.get(r.get(idk)) == str(r["title"]).casefold() for r in rows)
+    return bool(rows) and same >= 0.9 * len(rows)
 
 
 SUB_FILES_MAX = 50     # per-file entries a sub-audit row keeps (the rest counted in files_more)
@@ -1126,14 +1329,16 @@ def sub_audit(model, clients, make_bazarr=None):
     Bazarr) external. Read-only."""
     make_bazarr = make_bazarr or (lambda conf: SideClient("Bazarr", conf, header="X-API-KEY"))
     skip = set((model.c.get("sub_audit") or {}).get("skip_instances") or [])
-    baz, served = {}, {}
+    baz, served, guessed, side_of = {}, {}, set(), side_sub_reader(model)
     for conf in bazarr_confs(model):
         try:
             baz[conf["name"]] = {"client": make_bazarr(conf), "conf": conf}
         except RuntimeError as e:
             baz[conf["name"]] = {"error": str(e), "conf": conf}
-        for n in conf.get("instances") or []:
+        ns, said = bazarr_serves(model, conf)
+        for n in ns:
             served[n] = conf["name"]
+        guessed |= set(ns) if said else set()
     rep = {"at": now().isoformat(timespec="seconds"), "instances": {}, "bazarr": {}}
     for name, b in baz.items():
         rep["bazarr"][name] = {"error": b["error"]} if "error" in b else bazarr_report(b["client"])
@@ -1153,12 +1358,23 @@ def sub_audit(model, clients, make_bazarr=None):
         bname = served.get(n)
         bc = (baz.get(bname) or {}).get("client") if bname else None
         res = {"app": app, "languages": wanted, "bazarr": bname, "checked": 0, "need": 0, "embedded": 0,
-               "sidecar": 0, "missing": [], "note": None}
+               "sidecar": 0, "missing": [], "note": None,
+               # 1.1.3 (J-01): files whose subtitle files beside the video weren't checked (no Bazarr read them and the
+               # folder isn't readable here); each row says its own (side_unchecked)
+               "side_unchecked": 0}
         rep["instances"][n] = res
         if bname and not bc:
             res["note"] = f"{bname} not read ({baz[bname]['error'][:100]}): external subtitles are not counted"
         try:
             items = cli.get("/movie" if app == "radarr" else "/series") or []
+            if bc and n in guessed:
+                try:
+                    fits = bazarr_fits(bc, app, items)
+                except (RuntimeError, AttributeError, TypeError):
+                    fits = False
+                if not fits:
+                    bc = bname = res["bazarr"] = None
+            bz_read = bool(bc)
             if app == "radarr":
                 side, bz_rows = {}, None
                 if bc:
@@ -1166,6 +1382,7 @@ def sub_audit(model, clients, make_bazarr=None):
                         bz_rows = _bazarr_paged(bc, "/api/movies")
                         side = _sidecars(bz_rows, "radarrId")
                     except RuntimeError as e:
+                        bz_read = False
                         res["note"] = f"{bname}: {str(e)[:100]}; external subtitles are not counted"
                     if bz_rows is not None:
                         bazarr_extras(res, app, items, bc, bname, baz[bname]["conf"], baz[bname].get("profiles"),
@@ -1185,9 +1402,16 @@ def sub_audit(model, clients, make_bazarr=None):
                         elif _lang_hit(side.get(it.get("id"), set()), ok):
                             res["sidecar"] += 1
                         else:
+                            here = side_of(it, f)
+                            if here and _lang_hit(here, ok):
+                                res["sidecar"] += 1
+                                continue
+                            un = int(here is None and not bz_read)
+                            res["side_unchecked"] += un
                             ents, more = sub_file_entries([f])
                             res["missing"].append(dict({"title": it.get("title"), "year": it.get("year"),
                                                         "id": it.get("id"), "audio": aud, "files": 1, "seasons": [],
+                                                        "side_unchecked": un,
                                                         "subs": "/".join(subtitle_langs(f.get("mediaInfo"))) or "none",
                                                         "file_rows": ents, "files_more": more},
                                                        **sub_row_extra(it, ok)))
@@ -1210,6 +1434,7 @@ def sub_audit(model, clients, make_bazarr=None):
                         res["embedded"] += 1
                     else:
                         lack.append((f, aud))
+                bz_ok = bool(bc)
                 if lack and bc:
                     try:
                         eps = cli.get(f"/episode?seriesId={it['id']}") or []
@@ -1219,7 +1444,18 @@ def sub_audit(model, clients, make_bazarr=None):
                         res["sidecar"] += sum(1 for f, _ in lack if f.get("id") in have)
                         lack = [(f, a) for f, a in lack if f.get("id") not in have]
                     except (RuntimeError, AttributeError) as e:
+                        bz_ok = False
                         res["note"] = f"{bname}: {str(e)[:100]}; external subtitles are not counted"
+                un, still = 0, []
+                for f, a in lack:
+                    here = side_of(it, f)
+                    if here and _lang_hit(here, ok):
+                        res["sidecar"] += 1
+                        continue
+                    un += here is None and not bz_ok
+                    still.append((f, a))
+                lack = still
+                res["side_unchecked"] += un
                 if lack:
                     ents, more = sub_file_entries(sorted((f for f, _ in lack), key=lambda f: (
                         f.get("seasonNumber") if isinstance(f.get("seasonNumber"), int) else -1,
@@ -1228,7 +1464,7 @@ def sub_audit(model, clients, make_bazarr=None):
                                            "file_rows": ents, "files_more": more,
                                            "id": it.get("id"),
                                            "audio": collections.Counter(a for _, a in lack).most_common(1)[0][0],
-                                           "files": len(lack),
+                                           "files": len(lack), "side_unchecked": un,
                                            "seasons": sorted({f.get("seasonNumber") for f, _ in lack
                                                               if f.get("seasonNumber") is not None}),
                                            "subs": "/".join(sorted({x for f, _ in lack
@@ -1246,17 +1482,21 @@ def cmd_sub_audit(model, args):
     clients = connect(model, args.only)
     rep = sub_audit(model, clients)
     write_json_atomic(state_path(model, "sub-audit.json"), rep)
-    lacking = 0
+    lacking = unknown = 0
     for n, r in rep["instances"].items():
-        miss = sum(x["files"] for x in r["missing"])
+        un = r.get("side_unchecked") or 0
+        miss = sum(x["files"] for x in r["missing"]) - un
         lacking += miss
+        unknown += un
         print(f"\n## {n} ({'/'.join(r['languages'])}): {r['checked']} files; {r['need']} not in a wanted language: "
               f"{r['embedded']} with an embedded subtitle, {r['sidecar']} with an external one"
-              f"{' (' + r['bazarr'] + ')' if r['bazarr'] else ''}, {miss} with none")
+              f"{' (' + r['bazarr'] + ')' if r['bazarr'] else ''}, {miss} with none"
+              + (f", {un} not checked for a subtitle file beside the video" if un else ""))
         if r["note"]:
             print(f"  note: {r['note']}")
-        if not r["bazarr"] and r["need"]:
-            print("  note: no Bazarr is listed for this library, so external .srt files are not counted")
+        if un and not r["bazarr"]:
+            print("  note: no Bazarr is listed for this library and its media folder can't be read here "
+                  "(storage.path_map), so its .srt files were not checked")
         if r.get("bazarr_note"):
             print(f"  note: {r['bazarr_note']}")
         for x in (r.get("low_scores") or [])[:args.show]:
@@ -1294,7 +1534,8 @@ def cmd_sub_audit(model, args):
         for e in b.get("errors") or []:
             bad += 1
             print(f"  note: {e}")
-    print(f"\nSUB AUDIT: {lacking} file(s) with no subtitle in a wanted language; {bad} Bazarr finding(s). It only reads.")
+    print(f"\nSUB AUDIT: {lacking} file(s) with no subtitle in a wanted language; "
+          + (f"{unknown} not checked for a subtitle file; " if unknown else "") + f"{bad} Bazarr finding(s). It only reads.")
     return 1 if lacking or bad else 0
 
 
@@ -1335,12 +1576,36 @@ def seerr_requests(sc, days, now_ts=None):
 SEERR_MAX_PAGES = 200
 
 
+def request_seasons_state(eps, seasons, now_ts):
+    """1.1.3 (MEDIA-5): where a TV request's seasons stand, from Sonarr's own episode records -> {"have", "missing" (aired,
+    no file), "unmonitored" (still to come, and nothing will grab them), "coming", "next" (the first air date still to
+    come, or "")}; None when a requested season has no episode there (no claim)"""
+    out, dates, seen = {"have": 0, "missing": 0, "unmonitored": 0, "coming": 0, "next": ""}, [], set()
+    for e in eps or []:
+        if not isinstance(e, dict) or e.get("seasonNumber") not in seasons:
+            continue
+        seen.add(e["seasonNumber"])
+        air = _iso_ts(e.get("airDateUtc"))
+        if e.get("hasFile"):
+            out["have"] += 1
+        elif air is not None and air <= now_ts:
+            out["missing"] += 1
+        elif not e.get("monitored"):
+            out["unmonitored"] += 1
+        else:
+            out["coming"] += 1
+            if air is not None:
+                dates.append(air)
+    out["next"] = _day(min(dates)) if dates else ""
+    return out if seen == set(seasons) else None
+
+
 def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
     """one blocker per open Seerr request: Seerr itself (approval, failed send), the arr (not added, not monitored),
     the sweep's view (why-not), the queue, or Plex not showing a file the arr has"""
     now_ts = now_ts or time.time()
     reqs = seerr_requests(sc, days, now_ts)
-    lists, out = {}, []
+    lists, out, cli_of = {}, [], {n: c[0] for n, c in clients.items()}
     for n, (cli, app, ver) in sorted(clients.items()):
         try:
             lists[n] = (app, cli.get("/movie" if app == "radarr" else "/series") or [])
@@ -1405,6 +1670,21 @@ def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
                               "Plex on a schedule)")
             continue
         if app == "sonarr" and row["seasons"]:
+            at = request_seasons_state(_safe_get(cli_of[n], f"/episode?seriesId={it.get('id')}", []), row["seasons"], now_ts)
+            if at and at["coming"] and not at["missing"] and not at["unmonitored"]:
+                when = f"the next one airs {at['next']}" if at["next"] else "the next one has no air date yet"
+                if not at["have"]:
+                    # nothing to find yet, as a film that isn't released yet: a note, not a stuck request
+                    row.update(note="unaired", blocker=f"{n}: no episode has aired yet; " + when)
+                    continue
+                if row["media_status"] == "partially available":
+                    row.update(note="airing", blocker=f"{n} has every episode that has aired; {when}")
+                    continue
+            if at and at["unmonitored"] and not at["missing"]:
+                row["blocker"] = (f"{n}: {plural_n(at['unmonitored'], 'episode')} still to come "
+                                  f"{'is' if at['unmonitored'] == 1 else 'are'} not monitored, so nothing will grab "
+                                  f"{'it' if at['unmonitored'] == 1 else 'them'}")
+                continue
             st = {s.get("seasonNumber"): s.get("statistics") or {} for s in it.get("seasons") or []}
             done = [sn for sn in row["seasons"] if (st.get(sn) or {}).get("episodeFileCount") and
                     (st[sn].get("episodeFileCount") or 0) >= (st[sn].get("episodeCount") or 1)]

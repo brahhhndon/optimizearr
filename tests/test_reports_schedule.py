@@ -222,14 +222,14 @@ class RegretView(unittest.TestCase):
         rep = {"at": "x", "removals": 1, "instances": {"radarr": {"rows": [REGRET["instances"]["radarr"]["rows"][1]],
                                                                   "regrets": 0}}}
         h = S.render_removal_regret(rep, {})
-        self.assertIn("None of 1 removal scored higher", words(h))
+        self.assertIn("None of the 1 removal with a later copy scored higher", words(h))
 
     def test_empty_states(self):
         self.assertEqual(S.render_removal_regret(None, None), "")
         h = S.render_removal_regret(None, {"enabled": False})
         self.assertIn("No removal regret report yet.", words(h))
         h = S.render_removal_regret({"at": "x", "removals": 0, "instances": {}}, {})
-        self.assertIn("Queue cleaning has removed nothing yet, so there is nothing to compare", words(h))
+        self.assertIn("Queue cleaning had removed nothing as of the last check, so there was nothing to compare", words(h))
         self.assertNotIn("<table", h)
         h = S.render_removal_regret({"at": "x", "removals": 4, "instances": {}}, {})
         self.assertIn("no library's history could be read", h)

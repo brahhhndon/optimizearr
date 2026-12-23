@@ -370,7 +370,7 @@ class Page(SC.Page):
         self.assertIn("Recommended setup: your decisions", act)
         # declined: gone from the page
         page = self.req("GET", S.RECOMMEND_PATH, ck)[1].decode()
-        self.assertNotIn("value='indexers:suggested'", page)
+        self.assertNotIn("name=rec value='indexers:suggested'", page)
 
     def test_check_again_and_refusals(self):
         self.start()
@@ -404,6 +404,26 @@ class Page(SC.Page):
         code, _, h = self.req("POST", S.RECOMMEND_POST, self.html(ck), {"op": "recheck"})
         self.assertEqual(code, 303)
         self.assertTrue(h["Location"].startswith(S.RECOMMEND_PATH + "?new=1"))
+
+    def test_offer_again_exact_shape(self):
+        """APPS-2: Offer it again takes exactly op and id, works under Report only and never reaches an app"""
+        self.start()
+        ck = self.set_password()
+        self.prep()
+        rid = "apps:mm-propers"
+        S.decisions_record(self.svc.state_dir, [{"id": rid, "state": "declined", "fp": "a", "what": "Propers"}],
+                           self.svc.clock())
+        for bad in ([("op", "offer")], [("op", "offer"), ("id", rid), ("rec", "x")],
+                    [("op", "offer"), ("id", rid), ("id", rid)], [("op", "offer"), ("id", "<x>")]):
+            _c, _b, h = self.req("POST", S.RECOMMEND_POST, self.html(ck), bad)
+            self.assertIn("error=", h["Location"], bad)
+        self.assertIn(rid, S.decisions_read(self.svc.state_dir)[0]["items"])
+        self.svc.cfg["report_only"] = {"enabled": True}                   # it writes this page's own ledger only
+        code, _b, h = self.req("POST", S.RECOMMEND_POST, self.html(ck), [("op", "offer"), ("id", rid)])
+        self.assertEqual(code, 303)
+        self.assertIn("msg=", h["Location"])
+        self.assertNotIn(rid, S.decisions_read(self.svc.state_dir)[0]["items"])
+        self.assertEqual(self.ran, [])                                    # nothing reached an app
 
 
 class No4kLane(unittest.TestCase):

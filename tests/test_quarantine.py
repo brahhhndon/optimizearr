@@ -121,16 +121,20 @@ class Move(unittest.TestCase):
         self.stray = touch(os.path.join(self.root, "movies", "Old (2001)", "Old.2001.mkv"))
         self.kept = touch(os.path.join(self.root, "movies", "New (2020)", "New.2020.mkv"))
         self.usenet = touch(os.path.join(self.root, "usenet", "complete", "u.mkv"))
-        rep = {"fs": {"untracked": [{"path": p, "gb": 1.0} for p in (self.stray, self.kept, self.usenet)]}}
+        old = touch(os.path.join(self.root, "movies", "Old (2001)", "Old (2001) [1080p].mkv"))       # the stray is its second copy
+        rep = {"fs": {"untracked": [{"path": p, "gb": 1.0, "why": "second", "kept_files": [old]}
+                                    for p in (self.stray, self.kept, self.usenet)]}}
         I.wjson(T.state_path(self.m, "storage-audit.json"), rep)
         self.out = []
 
         class Arr:
             def get(_, path):
                 if path.startswith("/movie?") or path == "/movie":
-                    return [{"id": 1, "title": "New", "path": "/data/movies/New (2020)", "hasFile": True}]
+                    return [{"id": 1, "title": "New", "path": "/data/movies/New (2020)", "hasFile": True},
+                            {"id": 2, "title": "Old", "year": 2001, "path": "/data/movies/Old (2001)", "hasFile": True}]
                 if path.startswith("/moviefile"):
-                    return [{"id": 9, "movieId": 1, "path": "/data/movies/New (2020)/New.2020.mkv"}]
+                    return [{"id": 9, "movieId": 1, "path": "/data/movies/New (2020)/New.2020.mkv"},
+                            {"id": 8, "movieId": 2, "path": "/data/movies/Old (2001)/Old (2001) [1080p].mkv"}]
                 if path.startswith("/config/mediamanagement"):
                     return {}
                 return []
@@ -269,7 +273,8 @@ class Page(SC.Page):
         f = touch(os.path.join(root, "movies", "Old", "old.mkv"))
         os.makedirs(self.svc.state_dir, exist_ok=True)
         I.wjson(os.path.join(self.svc.state_dir, "storage-audit.json"),
-                {"fs": {"untracked": [{"path": f, "gb": 2.0, "instances": ["kr"], "age_days": 9}]}})
+                {"fs": {"untracked": [{"path": f, "gb": 2.0, "instances": ["kr"], "age_days": 9,
+                                       "why": "second", "kept": "new.mkv", "kept_files": ["/k"]}]}})
         items = [i for i in self.svc.fix_items() if i["area"] == "storage"]
         self.assertFalse(any(i.get("acts") for i in items))             # off: no button
         self.svc.cfg["quarantine"] = {"enabled": True, "roots": [root]}

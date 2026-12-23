@@ -33,7 +33,9 @@ lane on asks first). With no Managed 4K library the `hdr` lane is grayed: it wou
 
 **The fix lanes only search**, like the others: never a delete, a blocklist or a queue change, and never on a Read only
 library (`sweep.protected_libraries` gets the missing and cutoff lanes only). They read the latest `import-check` and
-`hdr-audit` reports, so they are only as fresh as those (daily and weekly). A file a search can't fix is listed,
+`hdr-audit` reports, so they are only as fresh as those (daily and weekly). To fix lists the SDR and generated-HDR
+files as notes, since the check can't tell whether an HDR release exists; the `hdr` lane still searches them when you
+give it a share. A file a search can't fix is listed,
 never searched, on **Upgrade search → Fix searches** with the reason; its title page has **Replace file…** (it
 deletes that one file and searches again, and asks first):
 
@@ -97,8 +99,10 @@ With [Tautulli](integrations.md#tautulli), or Jellyfin or Emby watch history, ti
 last. A title that keeps finding nothing rests for a while (it shows as skipped), and a title grabbed or searched
 recently waits. A title that looped (the upgrade report saw 2 or more imports that scored lower than the file they
 replaced, or brought back a copy it had before) rests 90 days from its last import: To fix → Replaced with worse, or back and forth files it
-as "rested: pick a release yourself if you care". **Stop skipping** wakes it, and the same loop never puts it back to
-sleep; your own Skip always stands. A Read only library is searched only if you list it in `sweep.protected_libraries`, and then only in
+as "rested: pick a release yourself if you care", unless its file is
+clearly worse than a copy it had: then it counts there. **Stop skipping** wakes it, and the same loop never puts it back to
+sleep; its title page says until when it rests, at the top and in **Why no upgrade?**.
+Your own Skip always stands. A Read only library is searched only if you list it in `sweep.protected_libraries`, and then only in
 the missing and cutoff lanes. A title whose quality profile has **Upgrades Allowed** off is never searched (a search
 couldn't replace its file). The plan turns it on for the profiles a Managed library scores, and for their Efficient and Lossless copies.
 It scores a Keep, Efficient or Lossless copy of a profile named in `score_profiles` with that profile.
@@ -107,7 +111,8 @@ Keep copies stay off on purpose.
 **What it never replaces (1.1.1).** The upgrade search never makes a library worse than you chose. A target is
 held, listed but never searched, when its file is already at the profile's until score, carries a block format
 (-10000; not when the arr's own quality says SDTV or DVD, or the name says XviD or DivX: that block is certain; nor when every block is a name match, a low-quality group or a dub or audio-description tag), came from a release you picked by hand (Interactive Search) or a manual import, scores more than one tier
-step lower than when it was grabbed (the scores moved, not the file), or belongs to a title that is mostly one compact
+step lower than when it was grabbed (the scores moved, or the file isn't what its release name said; the drop
+made by the low score of **Let the upgrade search replace…** doesn't count), or belongs to a title that is mostly one compact
 group on a Standard profile. `sweep --preview` lists what would go first and every held target with its guard and the
 counts (also in `state/sweep-preview.json`); `why-not` names the guard for one title. Each guard but the until score
 can be turned off in the config (`sweep.respect_blocked`, `respect_handpicked`, `respect_score_drift`,
@@ -152,7 +157,7 @@ Status' tile:
 | limit reached | the hourly or daily limit is used up; it goes on as older searches age out | gray |
 | waiting on a safety check | a check holds it (named: the download queue, the mover…); a cache, mover or parity check that isn't set up, or is set but can't be read (a missing mount), says so with its **Set up** button and won't clear by itself | amber |
 | paused | the config check runs or a plan is being applied, or the settings file has an error | amber |
-| stopping | it ends after its current batch | amber |
+| stopping | it ends after its current batch, or pauses for an Apply and then starts again by itself | amber |
 | held | the config check failed; **What to do** follows the cause: a format or score differs → **Open Changes**, run the plan and Apply; a library didn't answer → **Open Apps**; a key isn't saved → **Settings → Keys**; the check stopped on an error → its log. It starts again once the check passes (the Tasks row links to the Config check row) | amber: it waits on purpose, nothing broke |
 | error | it stopped on an error; it starts again after the next config check passes | red |
 | stopped by you | you pressed **Stop upgrade search**; it starts again after the next nightly config check | gray |
@@ -213,6 +218,9 @@ says where to turn it on; the first lines appear after its first batch.
 **Stop upgrade search** (on Upgrade search) ends it after the current batch. It starts again after the next nightly
 **Config check** passes, so it is a pause until tomorrow. To turn it off, untick it on **Settings → Schedule**.
 Nothing it already grabbed is undone.
+
+You don't need to stop it to apply a plan: **Apply…** asks it to pause, waits up to 5 minutes for it, and it starts again
+by itself once the config check passes. **Restore…** and the Naming fix still need it stopped.
 
 ## The settings most people change
 

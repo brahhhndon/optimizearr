@@ -64,8 +64,8 @@ class H6DiskNote(unittest.TestCase):
         # review 6 (F1-9): the demo's radarr has an Efficient copy, so only sonarr-4k's rows lack the button: the one
         # library's line names it (several libraries: their names, each one's reason folded under them)
         # review 7 (12): a statement, then its reason as its own sentence
-        self.assertIn("<p class=mut><b>sonarr-4k rows have no Stage: Efficient button.</b> sonarr-4k is a 4K "
-                      "library", h)
+        self.assertIn("<p class=mut><b><bdi class=libn>sonarr-4k</bdi> rows have no Stage: Efficient button.</b> "
+                      "Nothing to stage here: <bdi class=libn>sonarr-4k</bdi> is a 4K library", h)
         self.assertNotIn("No row here has a Stage: Efficient button", h)
         libs = {"radarr-4k": {"app": "radarr", "mode": "tiered"}, "sonarr-4k": {"app": "sonarr", "mode": "tiered"}}
         f = S.efficient_missing_html(["radarr-4k", "sonarr-4k"], libs, {})
@@ -146,7 +146,7 @@ class M21Wanted(unittest.TestCase):
         self.assertIn("Checked ", text(h))
 
     def test_library_tabs_count(self):
-        h = page(DEMO, "/wanted?tab=calendar")
+        h = re.sub(r"</?bdi[^>]*>", "", page(DEMO, "/wanted?tab=calendar"))
         self.assertRegex(h, r"radarr<span class=sr> </span><span class=c>\d+</span>")
         self.assertIn("div.hub.wtabs .c{", S.CSS)
 
@@ -274,7 +274,7 @@ class R7Upgrades(unittest.TestCase):
         self.assertRegex(h, r"More ways to fix (it|them) on To fix →")
 
     def test_calendar_groups_libraries(self):
-        h = page(DEMO, "/wanted?tab=calendar")
+        h = re.sub(r"</?bdi[^>]*>", "", page(DEMO, "/wanted?tab=calendar"))
         self.assertRegex(h, r"<div class=callibs><span class='pill lab'>sonarr[^<]*</span> <span class='pill lab'>"
                             r"sonarr[^<]*</span>")
 

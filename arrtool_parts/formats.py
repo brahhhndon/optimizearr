@@ -1793,7 +1793,8 @@ def _joined_optional(impl, pairs):
         return tuple(pairs)
     joined = "|".join(f"(?:{v})" for _, v in plain)
     try:
-        _rx(joined)
+        for v in [v for _, v in plain] + [joined]:      # each on its own too: a broken one never matches, joined or not
+            _rx(v)
     except re.error:
         return tuple(pairs)
     ids = {id(x) for x, _ in plain}

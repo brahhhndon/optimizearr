@@ -12,7 +12,8 @@ turns **Upgrades Allowed** on for the profiles a Managed library scores (a score
 upgrades). Keep copies stay off. `upgrade_allowed: false` below keeps one off. With Managed's language setting
 (`profile_language_any`) on, it also sets the language of every profile it scores to Any, so the language formats decide.
 That covers the named profiles, their Keep, Efficient and Lossless copies, and any profile that already carries format
-scores. The Profiles page shows both in its **Set by Optimizearr**
+scores, ticked or not: each gets the scores, the minimum and the cutoff too. One exception: a 4K profile you didn't
+name is left alone, because Managed's ranks are for 1080p and refuse HDR and Dolby Vision. The Profiles page shows both in its **Set by Optimizearr**
 column. It leaves a profile's cutoff,
 qualities and language otherwise, your delay profiles and Sonarr's release profiles alone. A library without
 these blocks is planned, applied and verified exactly as before. They are your settings, not this repo's: an
@@ -139,6 +140,9 @@ here) before you paste this, or the config won't load.
   allowed top-level entry. The custom-format "upgrade until" score stays with the library's `thresholds`
   ([Score thresholds](#score-thresholds-thresholds)). If you change
   `qualities` and the old cutoff isn't allowed any more, the plan stops and asks for `cutoff`.
+  The Profiles page checks the name when you press Stage, against what the last Apps check read (and the groups the
+  plan makes first): a name the profile won't have is refused there, in the open form, with the names to pick from.
+  Not read yet: it stages, and says the plan checks it.
 - `upgrade_allowed`: true or false. Without it, the plan turns **Upgrades Allowed** on for every profile a
   managed (tiered) library names in `score_profiles`, and their Lossless and Efficient copies, as a
   `PROFILE` line (`Upgrades Allowed: off -> on`): a scored profile with upgrades off never upgrades, and the

@@ -37,8 +37,9 @@ the quarantine is a separate button, off by default, never sooner than 7 days.
 already makes.
 
 - **Space hogs:** every library file, sortable: largest first, most GB per hour of run time, or files not in x265
-  yet, by library, with CSV and JSON. The headline promises the upgrade search shrinks only the x264 in libraries it
-  searches (Managed ones) and says how much sits in libraries it doesn't search. **Rows: Each season** adds up a
+  yet, by library, with CSV and JSON. The headline says how much of the x264 is in libraries the upgrade search covers
+  (Managed ones), how much is in libraries it doesn't search, and what all upgrades saved in 30 days and how much
+  of it came from its own searches, once they saved something. **Rows: Each season** adds up a
   series' files per season and lists a movie as one row (counted as movies, not seasons); a season or title whose
   files have more than one codec shows **mixed**. A text box filters by title, path, library, codec or quality, and the score
   column sorts too. Each row links to its title page and offers **Stage: Efficient (prefer smaller)** where that
@@ -72,10 +73,26 @@ already makes.
   no reading yet named, and the colors (green under 80% used, amber from 80%, red above 90%). The trend and the day
   each disk fills are on [Trends](trends.md#disk-forecast).
 
-The rest of the audit's findings land on **To fix → Storage ideas**: files stored twice, untracked files (each untracked title folder with **Add to** *library*…, the arr's own lookup
-to add it, nothing searched; not on Read only libraries), recent
+The rest of the audit's findings land on **To fix → Storage ideas**: files stored twice, untracked files, recent
 quarantine moves (with Move back…), and, with Tautulli (or Jellyfin's or Emby's watch history) connected, big titles
 nobody has watched in two years (`watch-audit`), with about how many GB each would give back as Efficient.
+
+An untracked file is in a library folder, but in no Radarr or Sonarr. Each row says what the Storage check found:
+
+- **Second copy:** the file's own name says it is the same movie or episodes, in the same cut, as a file Radarr or Sonarr
+  keeps, and that file is on the disk. The row names it. Only these count as space to free, and only these get **Quarantine…**.
+- **Not matched:** the title is in Radarr or Sonarr, but another copy of the file was not proven. It may be your only copy.
+  Often a special, or an episode numbered another way: use Manual Import.
+- **Not in any app:** no title has that folder, so it may be your only copy. **Add to** *library*… looks it up in the
+  arr and adds it (nothing is searched; not on Read only libraries).
+
+A title's files are one row for each of these. A row you hid before its season folders became one row, or before it was
+split this way, stays hidden. When only some of the older rows were hidden, the row shows.
+
+A file the check can't judge is never called a second copy: a sequel, another cut, a part, an extra, a name with no year
+(an episode's with no year and no episode title), or a name with a word the check doesn't know. The files a media server
+plays that are listed here are not
+listed again under *Played by your media server but in no Radarr or Sonarr*.
 
 ## Files stored twice
 
@@ -110,6 +127,8 @@ and the turn-on confirm say the same.
 - It refuses anything under `usenet/complete` or `usenet/incomplete` (and the folders `sab.path_map` or
   `nzbget.path_map` point at), anything outside the media roots, folders, symlinks, and any file an arr or a torrent
   still uses. If it can't read the arrs or the torrent client, it moves nothing.
+- A library file goes only when it is a proven second copy, checked again at the press. Right before the move the kept file
+  must still be there, be a file of its own and not be empty. The confirm names it.
 - A video's subtitle files beside it go with it, each checked the same way.
 - At most `quarantine.max_per_confirm` (20) files a press, each journaled before it moves.
 - **Undo:** To fix → Storage ideas → **Move back…** (the same button is beside the dated folder on Storage →

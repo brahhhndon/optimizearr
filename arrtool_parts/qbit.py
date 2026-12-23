@@ -274,7 +274,7 @@ def qbit_snapshot(model, clients, qb=None, readers=None):
     snap = {"configured": bool(ids), "ok": False, "why": "", "version": None,
             "connection_status": None, "torrents": {}, "arr_clients": dcs, "client": None, "clients": {},
             "label": " + ".join(client_label(i, many) for i in ids) or "qBittorrent", "path_maps": {},
-            "torrent_roots": [], "copies": {}}
+            "torrent_roots": [], "copies": {}, "usenet_roots": usenet_client_dirs(model.c)}
     if many:
         snap["many_qbit"], snap["ids"] = True, list(ids)
     if not snap["configured"]:
@@ -1242,7 +1242,10 @@ def qbit_check(do, t, snap, ctx):
         ids = qbit_skip_ids(files, ctx["conf"]["skip_patterns"], prios=TORRENT_FILE_PRIOS.get(kind))
         if not ids:
             return False, "no wanted file matches qbit_writes.skip_patterns", {}
-        return True, "", {"files": ids}
+        # 1.1.3 (MEDIA-11): the size of just those files (None: the client gave no size for one of them)
+        want = {x[0] for x in ids}
+        sz = [x.get("size") for k, x in enumerate(files) if isinstance(x, dict) and x.get("index", k) in want]
+        return True, "", {"files": ids, "size": sum(sz) if sz and all(_plain_int(x) for x in sz) else None}
     if do in ("qbit-tag-tracker", "qbit-tag-obsolete") and kind == "transmission" and not _qb_tags(t):
         return False, ("it has no label: its first label reads as its category (Radarr and Sonarr add theirs as one), so a "
                        "tag would read as its category"), {}
@@ -3398,7 +3401,8 @@ def qbit_candidates(snap, clients, conf, lookups=200, lib=None, model=None):
             budget -= 1
             ok, _, extra = qbit_check("qbit-skip-files", t, snap, ctx)
             if ok:
-                out["skip_files"].append(dict(qbit_summary(t), files=[x[2] for x in extra["files"]][:10]))
+                out["skip_files"].append(dict(qbit_summary(t), files=[x[2] for x in extra["files"]][:10],
+                                              skip_size=extra.get("size")))
     return out
 
 

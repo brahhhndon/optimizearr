@@ -65,7 +65,7 @@ function preview(sec) {
     if (asked.lib) {
       u.searchParams.set("library", asked.lib);
     } else {
-      u.searchParams.delete("library");
+      u.searchParams.set("library", "*"); // every library, said: the Ladder's form starts on its own one
     }
     stLink.href = u.toString();
     st.hidden = false;

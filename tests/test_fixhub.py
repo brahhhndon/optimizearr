@@ -58,9 +58,9 @@ class Hub(C.ServiceBase):
         page = S.render_fix(items)
         self.assertIn("Audio language", page)
         self.assertIn(">Hide this row:<", page)
-        self.assertEqual(svc.fix_counts(items)["hdr"], 2)
-        self.assertTrue(svc.summary()["to_fix"] >= 9)
-        self.assertIn('optimizearr_to_fix{area="hdr"} 2', svc.metrics())
+        self.assertEqual(svc.fix_counts(items)["hdr"], 1)            # 1.1.3: the plain SDR season is a note
+        self.assertTrue(svc.summary()["to_fix"] >= 8)
+        self.assertIn('optimizearr_to_fix{area="hdr"} 1', svc.metrics())
 
     def test_broken_and_language_split(self):
         svc = self.service(jobs={})
@@ -209,9 +209,19 @@ class SideAudits(Hub):
         svc = self.service(jobs={})
         self.side_reports()
         robots = " | ".join(svc.weekly_data()["robots"])
-        for s in ("files with no subtitle in your language: 5", "open Seerr requests not in your media server yet: 2",
+        # this older report has no Bazarr for a library, so nothing looked beside the videos: To fix counts none either
+        for s in ("files with no subtitle in your language: 0", "open Seerr requests not in your media server yet: 2",
                   "Usenet download client findings: 2"):
             self.assertIn(s, robots)
+        p = os.path.join(self.state, "sub-audit.json")
+        with open(p, encoding="utf-8") as fh:
+            d = json.load(fh)
+        for v in d["instances"].values():
+            for r in v["missing"]:
+                r["side_unchecked"] = 0
+        wj(self.state, "sub-audit.json", d)
+        self.assertIn("files with no subtitle in your language: 5",
+                      " | ".join(self.service(jobs={}).weekly_data()["robots"]))
 
     def test_jobs_are_read_only_and_listed(self):
         for j in ("sub-audit", "requests-audit", "usenet-audit"):
@@ -264,7 +274,7 @@ class StorageWatch(Hub):
         svc.cfg = {"instances": {"sonarr": {"app": "sonarr", "mode": "tiered"}}}
         # 1.0.4 (4.11): a library with no Keep gets one line for all its Keep ideas, shown and not counted
         row = next(i for i in svc.fix_items() if i["area"] == "keep")
-        self.assertIn("Keep isn't turned on for sonarr. Tick Keep for it on Settings → Libraries", row["fix"])
+        self.assertIn("Tick Keep for sonarr on Settings → Libraries", row["fix"])
         self.assertTrue(row["info"])
         acts = S.fix_actions(row, {}, None, "/fix")
         self.assertIn("href='/settings?tab=libraries#lib-sonarr'>Tick Keep on Settings →</a>", acts)
