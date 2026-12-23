@@ -1357,7 +1357,7 @@ def config_refs_where(cfg, name, removing=False):
     Remove…'s way (1.1.3, E-01: a Leaving Soon that is off doesn't: Remove… takes its entry out too)"""
     out = []
     for r_ in config_refs(cfg, name):
-        top = re.split(r"[.\[]", r_, 1)[0]
+        top = re.split(r"[.\[]", r_, maxsplit=1)[0]
         if removing and top == "leaving_soon" and leaving_soon_off(cfg):
             continue
         w_ = CONFIG_REF_WHERE.get(top, (f"the {top.replace('_', ' ')} settings", None))
