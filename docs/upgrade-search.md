@@ -75,6 +75,8 @@ rest of that row), and the `x264` and `cf_score` lanes skip every title the last
   unflagged episodes, in one episode search; it never sends a season search for that season, because Sonarr would
   search each episode inside it and take the flagged one again. With `sweep_min_tier` set the episode search still
   runs when no pack reaches that rank, so the unflagged episodes don't wait; Sonarr may grab one of them below it.
+  The names `mid`, `midweb` and `trusted265` ask for the rank above them: a release of that very rank isn't taken. A
+  season's search then grabs one release, and the season waits its usual 30 days.
   - A pack-first season can cost two searches (the interactive search, then the episode search), so it lets others go until
     `max_searches_per_hour` and `max_searches_per_day` have room for both. Every guard runs first, and right before
     each send the sweep checks again that the setting is still on, the audit's list still flags the same files and

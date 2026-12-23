@@ -361,6 +361,13 @@ class Nzbget(unittest.TestCase):
         self.assertIn("failed", kinds)
         self.assertIn("post_processing", kinds)
 
+    def test_every_post_processing_state_is_one(self):
+        states = ("QS_QUEUED", "QS_EXECUTING", "POST_UNPACK_RENAMING", "POST_DOWNLOAD_RENAMING", "PP_QUEUED", "UNPACKING")
+        groups = [dict(NG["listgroups"][0], NZBID=100 + i, Status=s) for i, s in enumerate(states + ("DOWNLOADING",))]
+        s = T.nzbget_snapshot(nzbget(dict(NG, listgroups=groups))[0], 7, now_ts=10 ** 9)
+        self.assertEqual([x["status"] for x in s["queue"]["slots"]], ["Downloading"])
+        self.assertEqual({x["status"] for x in s["history"] if x["nzo_id"].startswith("10")}, {"Running", "Extracting"})
+
     def test_refusals(self):
         ng, fo, _ = nzbget()
         for m in ("config", "editqueue", "pausedownload", "shutdown", "append", "scan"):

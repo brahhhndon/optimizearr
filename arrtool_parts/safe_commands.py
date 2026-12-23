@@ -1025,7 +1025,7 @@ def _fix_value_words(v):
 
 
 def _fix_tests(res, names):
-    """the test results (testall's list, or the ids pulled out of an error answer) -> (passed, [failing names])"""
+    """the test results (testall's list) -> (passed, [failing names])"""
     rows = [r for r in res if isinstance(r, dict)] if isinstance(res, list) else []
     bad = []
     for r in rows:
@@ -1357,10 +1357,13 @@ def act_fix(model, args, jpath, out):
         except RuntimeError as e:
             if not re.search(r"HTTP 400", str(e)):
                 die(fix_refused(where, e))
-            ids = [int(x) for x in re.findall(r'"id"\s*:\s*(\d+)\s*,\s*"isValid"\s*:\s*false', str(e))]
-            bad = [names.get(i, f"#{i}") for i in ids]
-            return out(ok=True, message=f"{where} tested its indexers: failing " + (", ".join(bad) if bad else
-                                                                                   "(some; see the app)"))
+            # one that fails makes the whole answer a 400, with every indexer's result in it
+            try:
+                res = json.loads(getattr(e, "answer", b"") or b"null")
+            except ValueError:
+                res = None
+            if not _fix_tests(res, names)[1]:
+                return out(ok=True, message=f"{where} tested its indexers: some are failing (see the app)")
         good, bad = _fix_tests(res, names)
         return out(ok=True, message=f"{where} tested its indexers: {good} passed" +
                    (f"; failing: {', '.join(bad)}" if bad else ""))

@@ -720,6 +720,9 @@ def plan_release_profiles(name, want, live):
         if ch:
             out.append({"id": r.get("id") if r else None, "name": e["name"], "body": new, "changes": ch})
     notes = []
+    if live.get("sizes_in_profiles") and any(o["id"] for o in out):          # Sonarr 5
+        notes.append("Sonarr 5: a release profile this plan changes keeps only one indexer. If you gave one several "
+                     "in Sonarr, set them there again after Apply")
     extra = [r for r in live["releaseprofiles"] if r.get("id") not in seen]
     if extra:
         notes.append(f"{len(extra)} release profile(s) not in the config, left as they are: "

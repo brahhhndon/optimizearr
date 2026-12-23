@@ -275,7 +275,9 @@ class RequestsAudit(Base):
         rows = {r["id"]: r for r in self.audit()["requests"]}
         self.assertEqual(sorted(rows), [1, 2, 3, 4, 5, 6])          # declined, completed, available and old: left out
         self.assertIn("due in the missing lane", rows[1]["blocker"])
-        self.assertIn("has the file; Plex hasn't shown it", rows[2]["blocker"])
+        self.assertIn("has the file; your media server hasn't shown it", rows[2]["blocker"])
+        self.model.c["jellyfin"] = {"url": "http://jellyfin:8096"}
+        self.assertIn("Jellyfin hasn't shown it", {r["id"]: r for r in self.audit()["requests"]}[2]["blocker"])
         self.assertIn("isn't monitored", rows[3]["blocker"])
         self.assertIn("no Radarr has it", rows[4]["blocker"])
         self.assertEqual((rows[4]["title"], rows[4]["year"]), ("Not Added Film", "2025"))

@@ -698,7 +698,8 @@ class Client:
                         raise RuntimeError(not_json_hint(method, path, raw, r.geturl())) from None
             except urllib.error.HTTPError as e:
                 if not (e.code in (502, 503, 504) and method == "GET" and wait is not None):
-                    body = e.read()[:400].decode(errors='replace')
+                    raw = e.read(1 << 20)
+                    body = raw[:400].decode(errors='replace')
                     hint = ""
                     if e.code == 400 and re.search(r"allowed[ _-]?hosts?|host.*not allowed|invalid host", body, re.I):
                         hint = " (the server refused this host name: add it to the app's allowed hosts, or use its IP)"
@@ -706,7 +707,9 @@ class Client:
                         hint = " (wrong API key, or a proxy in front wants its own login)"
                     elif 300 <= e.code < 400:
                         hint = f" ({e.msg})"                # a refused redirect: say why
-                    raise RuntimeError(f"{method} {path}: HTTP {e.code}{hint} {body}")
+                    err = RuntimeError(f"{method} {path}: HTTP {e.code}{hint} {body}")
+                    err.answer = raw                    # the whole answer, for "Test all indexers"; never printed
+                    raise err
                 why = f"HTTP {e.code}"
             except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as e:
                 reason = getattr(e, "reason", e)
