@@ -2,6 +2,7 @@
 them (.github/workflows/image.yml: release-check, and the image job before it publishes a new version).
 Offline. Run: python3 -m unittest tests.test_release -v"""
 import contextlib
+import datetime
 import io
 import os
 import re
@@ -21,6 +22,8 @@ import arrtool as T  # noqa: E402
 import release as R  # noqa: E402
 
 TOOL = 'import os\nVERSION = "1.2.0"\nPARTS = ("one",\n         "two")\nPARTS_SHA256 = "%s"\nprint(1)\n'
+LOG = "# Changelog\n\nHow versions work.\n\n## Version 1.1.0 (2026-01-02)\n\n- Old.\n"
+TODAY = datetime.date.today().isoformat()
 
 
 class Tree(unittest.TestCase):
@@ -32,6 +35,7 @@ class Tree(unittest.TestCase):
         self.put("arrtool.py", TOOL % ("0" * 64))
         self.put("arrtool_parts/one.py", "A = 1\n")
         self.put("arrtool_parts/two.py", "B = 2\n")
+        self.put("CHANGELOG.md", LOG)
 
     def put(self, name, text):
         path = os.path.join(self.root, *name.split("/"))
@@ -67,6 +71,7 @@ class Parts(Tree):
         self.assertEqual((rc, out.strip()), (0, "PARTS_SHA256 set"))
         self.assertEqual(self.get("arrtool.py"), TOOL % R.parts_sha(self.root))
         self.assertEqual(self.run_it("--parts")[1].strip(), "PARTS_SHA256 was right already")
+        self.put("CHANGELOG.md", LOG.replace("1.1.0", "1.2.0"))
         self.put("arrtool_parts/two.py", "B = 3\n")
         self.assertEqual(self.run_it("--check")[0], 1)
         self.run_it("--parts")
@@ -93,6 +98,94 @@ class Parts(Tree):
             self.assertEqual(self.get("arrtool.py"), text)
 
 
+class Notes(Tree):
+    def test_the_notes_become_the_versions_section(self):
+        self.put("changes/README.md", "the format\n")
+        self.put("changes/_intro.md", "What this release\nis about.\n")
+        self.put("changes/b.md", "**For contributors**\n\n- Dev.\n\n**Speed**\n\n- Fast.\n")
+        self.put("changes/a.md", "- **No group.** Two\n  lines.\n")
+        self.put("changes/c.md", "**Pages**\n- Clear.\n\n**Speed**\n- Faster.\n- Fastest.\n")
+        rc, out = self.run_it()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.get("CHANGELOG.md"), LOG.replace("## Version 1.1.0", f"""## Version 1.2.0 ({TODAY})
+
+What this release
+is about.
+
+- **No group.** Two
+  lines.
+
+**Speed**
+
+- Fast.
+- Faster.
+- Fastest.
+
+**Pages**
+
+- Clear.
+
+**For contributors**
+
+- Dev.
+
+## Version 1.1.0"""))
+        self.assertEqual(os.listdir(os.path.join(self.root, "changes")), ["README.md"])
+        self.assertEqual(self.run_it("--check"), (0, "ready to release\n"))
+        self.assertEqual(self.run_it()[0], 0)                       # again, with nothing left: nothing changes
+        self.assertEqual(self.run_it("--check")[0], 0)
+
+    def test_a_late_fix_joins_the_same_section_only_when_asked(self):
+        self.put("changes/_intro.md", "About.\n")
+        self.put("changes/a.md", "- One.\n\n**Speed**\n\n- Fast.\n\n**For contributors**\n\n- Dev.\n")
+        self.run_it()
+        self.put("changes/late.md", "**Speed**\n\n- Late.\n\n**New**\n\n- N.\n")
+        before = self.files()
+        self.assertEqual(self.run_it("--check")[0], 1)
+        rc, out = self.run_it()
+        self.assertEqual(rc, 1)
+        self.assertIn("--again", out)
+        self.assertEqual(self.files(), before)
+        self.assertEqual(self.run_it("--again")[0], 0)
+        self.assertIn(f"## Version 1.2.0 ({TODAY})\n\nAbout.\n\n- One.\n\n**Speed**\n\n- Fast.\n- Late.\n\n**New**\n\n- N.\n\n"
+                      "**For contributors**\n\n- Dev.\n\n## Version 1.1.0", self.get("CHANGELOG.md"))
+        self.assertEqual(self.run_it("--check")[0], 0)
+        # a section someone changed into another shape is left alone, and so is the note
+        self.put("CHANGELOG.md", self.get("CHANGELOG.md").replace("- One.", "- One.\n<details>"))
+        self.put("changes/late.md", "- L.\n")
+        before = self.files()
+        self.assertEqual(self.run_it("--again")[0], 1)
+        self.assertEqual(self.files(), before)
+
+    def test_a_bad_note_stops_it_before_anything_changes(self):
+        for name, text in (("a.md", "Just words.\n"), ("a.md", "- " + "x" * (R.MAX_NOTE + 1) + "\n"), ("a.md", ""),
+                           ("a.md", "**Speed**\n"), ("a.md", "## Version 9.9.9\n\n- X.\n"),
+                           ("_intro.md", "- An entry.\n"), ("_intro.md", "y" * (R.MAX_INTRO + 1))):
+            self.put("changes/" + name, text)
+            before = self.files()
+            self.assertEqual(self.run_it()[0], 1, text)
+            self.assertEqual(self.run_it("--check")[0], 1, text)
+            self.assertEqual(self.files(), before)
+            os.remove(os.path.join(self.root, "changes", name))
+
+    def test_a_version_with_nothing_said_about_it_isnt_ready(self):
+        self.assertEqual(self.run_it()[0], 1)
+        self.run_it("--parts")
+        rc, out = self.run_it("--check")
+        self.assertEqual(rc, 1)
+        self.assertIn("CHANGELOG.md has no section for 1.2.0", out)
+
+    def test_a_longer_version_number_isnt_this_one(self):
+        self.put("CHANGELOG.md", LOG.replace("1.1.0", "1.2.01").replace("Old", "Other"))
+        self.put("changes/a.md", "- One.\n")
+        self.assertEqual(self.run_it()[0], 0)
+        self.assertIn("## Version 1.2.01 (2026-01-02)\n\n- Other.", self.get("CHANGELOG.md"))
+
+    def test_the_notes_in_this_repository_can_be_joined(self):
+        intro, groups, paths = R.notes(ROOT)
+        self.assertEqual(bool(groups or intro), bool(paths))
+
+
 class OnlyForANewVersion(Tree):
     """--check --if-new-since REV: skipped only when git says VERSION at REV is the same"""
 
@@ -110,6 +203,7 @@ class OnlyForANewVersion(Tree):
 
     def test_a_new_version_without_the_steps_fails_and_with_them_passes(self):
         self.put("arrtool.py", self.get("arrtool.py").replace("1.2.0", "1.2.1"))
+        self.put("changes/a.md", "- One.\n")
         self.assertEqual(self.check(), 1)
         self.assertEqual(self.run_it()[0], 0)
         self.assertEqual(self.check(), 0)

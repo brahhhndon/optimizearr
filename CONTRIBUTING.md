@@ -330,7 +330,10 @@ python3 tools/numbers_table.py                        # --demo big, --json FILE
 
 ## Pull requests
 
-- Work on a branch, keep each PR to one change, and add a line to `CHANGELOG.md`.
+- Work on a branch and keep each PR to one change.
+- Add a note for the changelog, `changes/<topic>.md`, when someone using the page or the commands would notice the
+  change: one entry a thing, at most 300 characters, what is different and what they have to do.
+  [changes/README.md](changes/README.md) has the format. Don't edit `CHANGELOG.md` itself.
 - Say what changed for someone using the page or the commands.
 - Never include API keys, host names, IP addresses, library lists or watch history, in code, tests, screenshots or
   the PR text. Tests use made-up data.
@@ -348,7 +351,7 @@ the first public release:
   renamed without an alias, a different volume layout, a command that's gone), or a large rework. The maintainer
   decides when that is; a PR never bumps the major version on its own.
 
-Bump the version in the PR that should ship it, and head its `CHANGELOG.md` entry `## Version X.Y.Z: ...`.
+Bump the version in the PR that should ship it. `tools/release.py` then heads its part of `CHANGELOG.md`.
 A push to `main` with a version that isn't published yet tags the image `:vX.Y.Z` and makes the GitHub release.
 A fork kept private builds only `:latest` and the short-sha tag; it publishes versions once public.
 Changes merged without a bump ship in the next version.
@@ -356,11 +359,12 @@ Changes merged without a bump ship in the next version.
 **Before the release's last commit**, once `VERSION` has the new number, finish the files:
 
 ```bash
-python3 tools/release.py           # sets PARTS_SHA256
+python3 tools/release.py           # sets PARTS_SHA256, moves the notes in changes/ into CHANGELOG.md
 python3 tools/release.py --check   # changes nothing; exit 1 and a list while a step is missing
 ```
 
-Run it again after any later change to `arrtool_parts/`. CI's `release-check` job fails a pull request that changes
+Write `changes/_intro.md`, the release's opening paragraph, first. A later fix before the release is out brings its own
+note as usual: run `python3 tools/release.py --again`, which adds the notes to the same section. CI's `release-check` job fails a pull request that changes
 `VERSION` without it, and nothing is published for a new version until the same check passes on main.
 
 **The Unraid template is published by hand.** Unraid installs the copy in the `unraid-templates` repository, not

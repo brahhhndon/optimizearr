@@ -356,7 +356,10 @@ class ReleaseCheck(unittest.TestCase):
     def test_version_tag_and_changelog(self):
         import re
         self.assertRegex(T.VERSION, r"^\d+\.\d+\.\d+$")
-        self.assertIn(f"version {T.VERSION}", self.read("CHANGELOG.md").lower())
+        # between the version bump and tools/release.py the section is still notes in changes/; CI's release-check
+        # wants it joined (tests/test_release.py)
+        notes = [f for f in os.listdir(os.path.join(self.ROOT, "changes")) if f != "README.md"]
+        self.assertTrue(notes or f"version {T.VERSION}" in self.read("CHANGELOG.md").lower())
         wf = self.read(".github", "workflows", "image.yml")
         self.assertIn(":v${ver}", wf)
         self.assertIn("imagetools inspect", wf)              # a published version tag is never moved

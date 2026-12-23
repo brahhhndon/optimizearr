@@ -180,6 +180,8 @@ The page (service.py and `service_parts/`) writes only through the gates in docs
 - Every page or CSS change is checked in a browser with `python3 tools/layout_check.py` (CONTRIBUTING.md, Layout
   check); it must pass before a release.
 - Work on a branch; the maintainer merges.
+- A change someone would notice brings a short changelog note, `changes/<topic>.md` (changes/README.md). Never edit
+  `CHANGELOG.md` or `PARTS_SHA256` for a change: `tools/release.py` does both at a release.
 - Versions follow CONTRIBUTING.md: patch for fixes, minor for features. Never bump the major version unless the
   maintainer asks for it.
 
