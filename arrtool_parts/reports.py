@@ -222,6 +222,12 @@ def import_as_problems(it):
     return out
 
 
+def in_folder(path, folder):
+    """path is folder or inside it, whatever the slashes and the case (Windows paths too); False with no folder"""
+    p, top = (str(x or "").replace("\\", "/").rstrip("/").lower() + "/" for x in (path, folder))
+    return top != "/" and p.startswith(top)
+
+
 def import_as_plan(cli, app, download_id, target_id=None):
     """-> (rows, refusals, target title). A row is one file and the ManualImport entry it would send."""
     dl = urllib.parse.quote(str(download_id))
@@ -247,11 +253,25 @@ def import_as_plan(cli, app, download_id, target_id=None):
         bad = import_as_problems(it)
         if bad:
             refusals.append(f"{it.get('relativePath') or it.get('path')}: {'; '.join(bad)}")
-    again = cli.get(f"/manualimport?downloadId={dl}&{key}={int(target_id)}&filterExistingFiles=false") or []
+    # Sonarr 4 answers a read with seriesId with that series' LIBRARY files (the download id is ignored, no
+    # rejections), and importing those deletes them; Sonarr 5 and Radarr keep to the download. So Sonarr 4 (and a
+    # Sonarr whose version isn't known) is asked by download only: its first answer, when it names this series
+    by_download = app == "sonarr" and not sonarr_5(getattr(cli, "version", None))
+    again = first if by_download else \
+        cli.get(f"/manualimport?downloadId={dl}&{key}={int(target_id)}&filterExistingFiles=false") or []
+    listed = {it.get("path") for it in first}
+    home = str(item.get("path") or "")
     rows = []
     for it in again:
         bad = import_as_problems(it)
         name = it.get("relativePath") or it.get("path")
+        if by_download and (it.get("series") or {}).get("id") != int(target_id):
+            refusals.append(f"{name}: Sonarr doesn't match it to {label}, and Sonarr 4 can't be asked to from here: "
+                            "import it in Sonarr (Activity → Queue → Manual Import)")
+            continue
+        if not it.get("path") or it["path"] not in listed or in_folder(it["path"], home):
+            refusals.append(f"{name}: not a file of this download (it may be {label}'s own library file)")
+            continue
         if bad:
             refusals.append(f"{name} as {label}: {'; '.join(bad)}")
             continue

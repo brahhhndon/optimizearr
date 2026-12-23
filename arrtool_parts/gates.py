@@ -173,8 +173,11 @@ def version_gate(model, app, ver, status=None):
 def sizes_in_profiles(app, ver):
     """Sonarr 5+: quality size limits (minSize/maxSize/preferredSize) live on each profile's quality items, including
     the items inside a group, and GET /qualitydefinition carries no size keys (Sonarr migration 207; live 5.0.0.3041). docs/sonarr-v5.md"""
-    if app != "sonarr":
-        return False
+    return app == "sonarr" and sonarr_5(ver)
+
+
+def sonarr_5(ver):
+    """a Sonarr version of 5 or later; False for one that isn't known"""
     try:
         return int(str(ver or "").split(".")[0]) >= 5
     except ValueError:

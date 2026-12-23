@@ -1006,6 +1006,11 @@ class MemArr:
             return copy.deepcopy(getattr(self, "indexers", []))
         if p == "/manualimport":
             self.manualimport_calls = getattr(self, "manualimport_calls", 0) + 1
+            if self.app == "sonarr" and q.get("seriesId") and not sonarr_5(self.version):
+                # Sonarr 4 ignores the download id then and lists the show's own files, with no rejections
+                return [{"path": f.get("path"), "relativePath": f.get("relativePath"), "size": f.get("size"),
+                         "quality": f.get("quality"), "rejections": []}
+                        for f in getattr(self, "files", []) if f.get("seriesId") == int(q["seriesId"])]
             return copy.deepcopy((getattr(self, "manualimport", {}) or {}).get(q.get("downloadId"), []))
         if p == "/blocklist":
             bl = getattr(self, "blocklist", [])

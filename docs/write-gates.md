@@ -1054,7 +1054,9 @@ These may act on any library in the config, protect mode included, unless noted.
     Replace file… and Delete this copy…, it is allowed on a protected library.
 - Manual Import one needs-you download (`import-as --apply`, copy mode, its dry run on the confirm page; a Usenet
   download only when its download client in the arr is known to have Remove Completed off, checked by the page and
-  again by arrtool with `force_import_usenet_refusal`; `import` is never allowed on a protected library).
+  again by arrtool with `force_import_usenet_refusal`; `import` is never allowed on a protected library). Every file
+  must be in the app's list for that download and outside the title's own folder. Sonarr 4 is never asked with a
+  series id (it would list the show's library files, and importing those deletes them): only the show it matched.
 - **Force import…** (`act --do=force-import`), on the Queue page for a download the
   queue report marks `force_import`: one the arr blocked only as a sample (`Sample`, `SampleIndeterminate`) or as
   matched by id (`MatchedToMovieById`, `MatchedToSeriesById`). The confirm page is `--preview` (only reads): each
