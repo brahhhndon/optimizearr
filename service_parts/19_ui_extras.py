@@ -1100,16 +1100,17 @@ def now_playing_html(np):
 
 
 def _bare_title(t):
-    return re.sub(r"\s*\((?:19|20)\d\d\)\s*$", "", str(t or "")).strip().lower()
+    return re.sub(r"(?:\s*\((?:19|20)\d\d\))+\s*$", "", str(t or "")).strip().lower()
 
 
 def playing_now(np, title, year=None):
-    """the Plex, Jellyfin and Emby sessions playing this title now (by name, and year where both have one)"""
+    """the Plex, Jellyfin and Emby sessions playing this title now (by name, and a movie's year where both have one: an
+    episode's session may carry the episode's own year, never the series')"""
     if not isinstance(np, dict) or not title:
         return []
     want = _bare_title(title)
     return [s for s in np.get("sessions") or [] if isinstance(s, dict) and _bare_title(s.get("title")) == want and
-            not (year and s.get("year") and _int(s["year"]) != _int(year))]
+            not (year and s.get("year") and s.get("kind") != "episode" and _int(s["year"]) != _int(year))]
 
 
 PLAYING_WARN_ACTS = ("delete-file", "rename", "plex-fix-date", "ms-fix-date")
@@ -1123,7 +1124,13 @@ def with_playing_warning(body, f):
         np = NOW_PLAYING_FN(wait=True)
     except Exception:
         np = None
-    hits = playing_now(np, f.get("title"), f.get("year"))
+    # by the library's own name for the form's ids first: a button's title can say more than the name ("Heat (1995) in
+    # radarr", "Show · S02E01")
+    try:
+        name = TITLE_NAME_FN(f.get("instance"), f.get("item")) if f.get("instance") and f.get("item") else None
+    except Exception:                    # noqa: BLE001  no title index: the form's own title
+        name = None
+    hits = (playing_now(np, name, f.get("year")) if name else []) or playing_now(np, f.get("title"), f.get("year"))
     if not hits:
         return body
     where = " and ".join(sorted({str(s.get("server") or "Plex") for s in hits}))
