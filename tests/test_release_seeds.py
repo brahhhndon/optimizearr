@@ -7,9 +7,11 @@ Run: python3 -m unittest discover -s tests -v"""
 import os
 import re
 import sys
+import threading
 import time
 import unittest
 import urllib.parse
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -193,6 +195,29 @@ class Routes(PR.Base):
 
     def get(self, path):
         return self.req("GET", path, self.html(self.ck))
+
+    def test_a_slow_grab_shows_the_working_page_then_its_result(self):
+        S.PAGE_AUTH_FN = lambda: "password"
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+
+        def act(f):
+            gate.wait(10)
+            return {"ok": True, "message": "Grabbed a"}
+        with mock.patch.object(S, "ACT_WAIT_FIRST", 0.05), mock.patch.object(self.svc, "act", act):
+            for do in ("grab", "queue-grab"):
+                gate.clear()
+                code, _, h = self.req("POST", "/act", self.html(dict(self.ck, **self.origin)), {
+                    "do": do, "instance": "radarr", "item": "7", "confirmed": "1", "back": "/queue"})
+                self.assertEqual((code, h["Location"][:12]), (303, "/act/wait?t="), do)
+                self.assertIn("Working…", self.get(h["Location"])[1].decode())
+                gate.set()
+                for _ in range(100):
+                    if self.svc.act_peek(h["Location"][12:])["done"]:
+                        break
+                    time.sleep(0.02)
+                code, _, h = self.get(h["Location"])
+                self.assertEqual((code, h["Location"][:11]), (303, "/queue?msg="))
 
     def test_wait_page_sorts_and_filters(self):
         S.PAGE_AUTH_FN = lambda: "password"
