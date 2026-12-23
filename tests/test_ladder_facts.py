@@ -1,0 +1,375 @@
+"""What the Ladder does today, as facts a redraw must keep: what each row is and holds, what ▲ and ▼ stage on every
+kind of row, that every place a Move list offers stages, where the lines where upgrades stop are drawn, and an anime or
+4K library's own table. Each press is the page's own form, sent as a browser sends it. A fault known today is an
+expectedFailure with its reason: the fix turns it into a plain test. Offline, made-up names.
+Run: python3 -m unittest tests.test_ladder_facts -v"""
+import json
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import service as S  # noqa: E402
+import test_changes as CH  # noqa: E402
+from ladder_facts import KINDS, Ladder, lacks, read  # noqa: E402
+
+LIBS = ("sonarr", "radarr")
+
+
+class Served(CH.Base):
+    """the page over HTTP, with one rank of the owner's own in each library"""
+    req, origin = CH.Pages.req, CH.Pages.origin
+
+    def setUp(self):
+        super().setUp()
+        c = self.live_cfg()
+        for lib in LIBS:
+            c["instances"][lib]["custom_tiers"] = [{"name": "Mine", "groups": ["AAAx"], "codec": "x265", "score": 2600}]
+        self.write(c)
+        self.srv = S.make_server(self.svc, 0, "127.0.0.1")
+        self.port = self.srv.server_address[1]
+        _testenv.serve(self.srv)
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        super().tearDown()
+
+    def write(self, c):
+        with open(self.cpath, "w") as fh:
+            json.dump(c, fh)
+        self.svc.reload_if_changed()
+
+    def ladder(self, path):
+        code, body, _ = self.req("GET", path.split("#")[0])
+        self.assertEqual(code, 200, path)
+        return Ladder(body.decode())
+
+    def press(self, form, **typed):
+        """send a form as a browser does -> the page it lands on; a refusal fails the test"""
+        code, _, r = self.req("POST", form.action, form.sends(**typed), dict(self.origin, Accept="text/html"))
+        to = r.getheader("Location") or ""
+        self.assertEqual((code, "error=" in to), (303, False), (form.action, form.sends(**typed), to))
+        return self.ladder(to)
+
+    def staged(self):
+        """the staged changes, each as (what, whose, value)"""
+        return [(e["kind"], e.get("key"), e["value"]["score"] if e["kind"] == "ctier" else e.get("value"))
+                for e in self.svc.pending_edits()]
+
+    def there_and_back(self, lib, key, do):
+        """▲ then ▼ (or the other way round) on one row -> (its page before, after the first press, after the second;
+        None when the way back isn't offered)"""
+        self.svc.discard()
+        a = self.ladder("/ladder?lib=" + lib)
+        b = self.press(a.row(key).move(do))
+        back = b.row(key).move("down" if do == "up" else "up")
+        return a, b, self.press(back) if back else None
+
+
+class Rows(Served):
+    """what each row says of itself, and the controls it holds"""
+
+    def check(self, L):
+        self.assertTrue(L.rows)
+        self.assertEqual(len(set(L.keys())), len(L.rows))
+        self.assertEqual([r.id for r in L.rows], [S.ladder_row_id(r.key) for r in L.rows])
+        self.assertEqual({r.kind for r in L.rows} - set(KINDS), set())
+        self.assertEqual([r.score for r in L.rows], sorted((r.score for r in L.rows), reverse=True))      # best first
+        for r in L.rows:
+            self.assertEqual(lacks(r.text, r.name), [])
+            self.assertNotEqual(r.now, r.score, r.key)          # its score today only when it differs
+            typed = r.move("score")
+            shown = typed.typed["value"].replace(",", "") if typed else r.text.replace(",", "")
+            self.assertEqual(lacks(shown, str(r.score)), [], r.key)                                 # the score it shows
+        for lvl in {r.level for r in L.rows if r.level}:
+            self.assertEqual(len({r.score for r in L.rows if r.level == lvl}), 1, lvl)               # one score a level
+
+    def test_every_row_says_what_it_is(self):
+        for lib in LIBS:
+            L = self.ladder("/ladder?lib=" + lib)
+            self.check(L)
+            self.assertEqual({r.kind for r in L.rows}, set(KINDS), lib)       # this library has a row of every kind
+            self.assertEqual((L.staged_keys(), L.library), ([], lib))
+        L = self.press(L.row("qxr").move("place"), place="above:sev")
+        self.check(L)
+        self.assertEqual((L.row("qxr").now, L.row("qxr").score, L.row("qxr").staged), (3700, 4700, True))
+
+    CONTROLS = {"rank": {"up", "down", "place", "score"}, "legacy": {"up", "down", "place", "score"},
+                "own": {"up", "down", "place"}, "x264": {"score"}, "large": {"score"}, "none": set(), "lq": set()}
+
+    def test_no_control_is_lost(self):
+        """each kind's controls, their routes and exactly the fields they post (script_form_refusal checks the fields)"""
+        for lib in LIBS:
+            L = self.ladder("/ladder?lib=" + lib)
+            got = {k: set() for k in KINDS}
+            for r in L.rows:
+                got[r.kind] |= set(r.moves())
+                self.assertEqual(len(r.forms), len(r.moves()), r.key)         # no form this test doesn't know
+                self.assertEqual(r.tick, False if r.level else None, r.key)
+                route, back = {"rank": (S.RANK_PLACE_POST, "from"), "legacy": (S.LEGACY_STEP_POST, "back"),
+                               "own": (S.CTIER_POST, "back")}.get(r.kind, (None, None))
+                shown = str(r.score)
+                for do in ("up", "down"):
+                    f = r.move(do)
+                    if f:
+                        self.assertEqual((f.action, f.inplace, f.sends()), (route, True, {
+                            "do": do, "instance": lib, "key": r.key, back: "ladder", "shown": shown}))
+                f = r.move("place")
+                if f:
+                    self.assertEqual((f.action, f.inplace), (S.LEGACY_POST if r.kind == "legacy" else route, True))
+                    self.assertEqual(f.sends(place="x"), dict(
+                        {"instance": lib, "key": r.key, back: "ladder", "place": "x"},
+                        **({} if r.kind == "legacy" else {"do": "place"})))
+                f = r.move("score")
+                if f:
+                    self.assertEqual((f.action, f.inplace), ("/changes/score", True))
+                    self.assertEqual({k: v for k, v in f.sends(value="1").items() if k != "shown"},
+                                     {"instance": lib, "key": r.key, "back": "ladder", "value": "1"})
+            self.assertEqual(got, self.CONTROLS, lib)
+            self.assertEqual([k for k in L.keys("rank") if not L.row(k).moves()], [])
+
+
+class Arrows(Served):
+    """CHG-2: what ▲ and ▼ stage, on every kind of row that has them"""
+
+    def moves(self, kind):
+        for lib in LIBS:
+            for r in self.ladder("/ladder?lib=" + lib).rows:
+                for do in ("up", "down"):
+                    if r.kind == kind and r.move(do):
+                        yield lib, r.key, do
+
+    def passes_a_row(self, kind, bad=()):
+        n = 0
+        for lib, key, do in self.moves(kind):
+            if (key, do) in bad:
+                continue
+            with self.subTest(lib=lib, row=key, press=do):
+                a, b, _ = self.there_and_back(lib, key, do)
+                i, j = a.keys().index(key), b.keys().index(key)
+                self.assertTrue(j < i if do == "up" else j > i, f"row {i} -> {j}, {b.row(key).now} -> {b.row(key).score}")
+                self.assertTrue(b.row(key).staged)
+                n += 1
+        self.assertTrue(n)
+
+    def comes_back(self, kind):
+        n = 0
+        for lib, key, do in self.moves(kind):
+            with self.subTest(lib=lib, row=key, press=do):
+                a, _, c = self.there_and_back(lib, key, do)
+                self.assertIsNotNone(c, "no way back")
+                self.assertEqual((c.row(key).score, c.keys(), c.staged_keys()), (a.row(key).score, a.keys(), []))
+                n += 1
+        self.assertTrue(n)
+
+    def test_an_x265_rank_swaps_with_the_next_level(self):
+        for lib in LIBS:
+            for do, key, other in (("up", "qxr", "sartre"), ("down", "qxr", "taoe")):
+                self.svc.discard()
+                a = self.ladder("/ladder?lib=" + lib)
+                b = self.press(a.row(key).move(do))
+                self.assertEqual(self.staged(), [("place", x, "slot:" + y) for x, y in
+                                                 (((key, other), (other, key)) if do == "up" else ((other, key), (key, other)))])
+                self.assertEqual((b.row(key).score, b.row(other).score), (a.row(other).score, a.row(key).score))
+                self.assertEqual(b.staged_keys(), sorted((key, other)))       # no other row changes
+                self.assertEqual(len(b.staged_list), 1)                       # one change, one Unstage
+
+    def test_an_x265_rank_passes_a_row_and_comes_back_to_nothing_staged(self):
+        self.passes_a_row("rank")
+        for lib, key, do in self.moves("rank"):
+            with self.subTest(lib=lib, row=key, press=do):
+                a, _, c = self.there_and_back(lib, key, do)
+                self.assertEqual((c.keys(), self.staged()), (a.keys(), []))
+
+    def test_your_own_rank_passes_a_row_and_comes_back_to_its_score(self):
+        self.passes_a_row("own")
+        self.comes_back("own")
+
+    @unittest.expectedFailure
+    def test_your_own_rank_back_at_its_score_leaves_nothing_staged(self):
+        """▲ then ▼ on a rank of your own keeps a staged change to the score it has already"""
+        self.there_and_back("sonarr", "Mine", "up")
+        self.assertEqual(self.staged(), [])
+
+    def test_what_a_legacy_label_stages_today(self):
+        """the nearest place's score, whether or not a row is drawn between: the fix of CHG-2 changes these"""
+        got = {}
+        for lib in LIBS:
+            for _, key, do in [m for m in self.moves("legacy") if m[0] == lib]:
+                self.svc.discard()
+                a = self.ladder("/ladder?lib=" + lib)
+                b = self.press(a.row(key).move(do))
+                self.assertEqual(self.staged(), [("score", key, b.row(key).score)])
+                self.assertEqual(b.staged_keys(), [key])
+                got[lib, key, do] = (a.row(key).score, b.row(key).score)
+        self.assertEqual(got, {
+            ("sonarr", "legacy265", "down"): (5600, 5500), ("sonarr", "legacy264", "up"): (1990, 2100),
+            ("sonarr", "legacy264", "down"): (1990, 1700), ("sonarr", "legacy264lo", "up"): (1050, 1600),
+            ("sonarr", "legacy264lo", "down"): (1050, 500),
+            ("radarr", "legacy265", "down"): (5600, 5500), ("radarr", "legacy264hq", "up"): (2450, 2600),
+            ("radarr", "legacy264hq", "down"): (2450, 2350), ("radarr", "legacy264", "up"): (1990, 2100),
+            ("radarr", "legacy264", "down"): (1990, 1700), ("radarr", "legacy264lo", "up"): (1050, 1600),
+            ("radarr", "legacy264lo", "down"): (1050, 500)})
+
+    @unittest.expectedFailure
+    def test_a_legacy_label_passes_a_row(self):
+        """CHG-2: ▲ and ▼ step to the nearest score, not over the next drawn row, so the row can stay where it is"""
+        self.passes_a_row("legacy")
+
+    @unittest.expectedFailure
+    def test_a_legacy_label_comes_back(self):
+        """CHG-2: ▲ then ▼ never returns to the score it had, and leaves it staged"""
+        self.comes_back("legacy")
+
+
+class Places(Served):
+    """WHO-SMALL-4: a Move list offers only places that stage"""
+
+    def every_place(self, kind):
+        n = 0
+        for lib in LIBS:
+            self.svc.discard()
+            for r in [r for r in self.ladder("/ladder?lib=" + lib).rows if r.kind == kind]:
+                f = r.move("place")
+                for place, words, score in (f.places["place"] if f else ()):
+                    if place == S.RANK_PLACE_OWN or r.score == score:
+                        continue                                # "your own score…" stages nothing; the place it has now
+                    if place == "never" and r.score > score:
+                        continue                                # the known fault below
+                    with self.subTest(lib=lib, row=r.key, place=place):
+                        code, _, res = self.req("POST", f.action, f.sends(place=place), dict(self.origin, Accept="text/html"))
+                        self.assertEqual((code, "msg=" in res.getheader("Location")), (303, True), words)
+                        self.assertTrue(self.staged())
+                        self.svc.discard()
+                        n += 1
+        self.assertGreater(n, 3)
+
+    def test_every_place_an_x265_rank_is_offered_stages(self):
+        self.every_place("rank")
+
+    def test_every_place_a_legacy_label_is_offered_stages(self):
+        self.every_place("legacy")
+
+    @unittest.expectedFailure
+    def test_never_replaced_stages_for_a_label_over_the_line(self):
+        """a label that scores over the line where upgrades stop is offered "never replaced · 3,700", which stages
+        nothing ("at its default already")"""
+        r = self.ladder("/ladder?lib=sonarr").row("legacy265")
+        f = r.move("place")
+        if "never" in f.offers():
+            self.press(f, place="never")
+            self.assertTrue(self.staged())
+
+    def test_every_place_your_own_rank_is_offered_stages(self):
+        self.every_place("own")
+
+    def test_the_score_a_place_says_is_the_score_it_gets(self):
+        f = self.ladder("/ladder?lib=sonarr").row("qxr").move("place")
+        for place, words, score in f.places["place"]:
+            if place in ("above:prof", "with:sartre", "below:taoe"):
+                with self.subTest(place=place):
+                    self.assertEqual(lacks(words, score), [])
+                    self.assertEqual(self.press(f, place=place).row("qxr").score, score)
+                    self.svc.discard()
+
+
+class StopLines(Served):
+    """where the lines where upgrades stop are drawn"""
+
+    def in_place(self, L):
+        """each line is under every row that reaches it and over every row that doesn't"""
+        for x in L.lines:
+            self.assertEqual(x.above, [r.key for r in L.rows if r.score >= x.at], x.at)
+
+    def test_each_line_is_where_its_profiles_stop(self):
+        for lib in LIBS:
+            L = self.ladder("/ladder?lib=" + lib)
+            self.in_place(L)
+            stops = {p["until"] for p in L.profiles.values() if not p["never"]}
+            self.assertEqual({x.at for x in L.lines}, stops, lib)
+            self.assertEqual([x.after for x in L.lines], [False] * len(L.lines))
+            for x in L.lines:
+                self.assertEqual(lacks(x.text, x.at), [])
+                self.assertEqual({L.profiles[p]["until"] for p in x.profiles} - {x.at}, set())
+
+    def until(self, lib, score):
+        return self.press(self.ladder("/ladder?lib=" + lib).section("lband").form("/changes/profile"), until_score=score)
+
+    def test_a_staged_until_score_shows_on_its_profile(self):
+        for lib in LIBS:
+            L = self.until(lib, "4200")
+            self.assertEqual({p["until"] for p in L.profiles.values() if p["staged"] and not p["never"]}, {4200}, lib)
+            self.assertEqual(len(L.staged_list), 1)
+            self.assertIn("Careful: In " + lib + " the line where upgrades stop goes up from 3,700 to 4,200", L.said[0])
+            self.svc.discard()
+
+    @unittest.expectedFailure
+    def test_a_staged_until_score_draws_its_line(self):
+        """CHG-3: the lines are built from the live config, so a staged until score draws none: the table keeps the old
+        one alone while Profiles and the Careful line say the new one"""
+        for lib in LIBS:
+            L = self.until(lib, "4200")
+            self.in_place(L)
+            self.assertEqual([x.at for x in L.lines if x.at == 4200], [4200], lib)
+            self.svc.discard()
+
+
+class Packs(Served):
+    """an anime or 4K library has no ladder: its own formats and scores, to read"""
+
+    def test_a_pack_library_shows_its_own_table(self):
+        c = self.live_cfg()
+        for name, app, pack in (("made-up-anime", "sonarr", "anime"), ("made-up-uhd", "radarr", "uhd")):
+            c["instances"][name] = {"url": "http://made-up:1", "api_key_env": "MADE_UP_API_KEY", "app": app, "mode": "addon",
+                                    "pack": pack, "score_profiles": ["HD"]}
+        self.write(c)
+        packs = {p["library"]: p for p in S.pack_ladders(self.svc)}
+        for lib in ("made-up-anime", "made-up-uhd"):
+            with self.subTest(lib=lib):
+                L = self.ladder("/ladder?lib=" + lib)
+                self.assertEqual((L.tables, L.rows, L.lines, [f for f in L.main.forms if f.method == "post"]),
+                                 ([], [], [], []))
+                self.assertEqual(lacks(L.main.text, lib, "Read only"), [])
+                self.assertTrue(packs[lib]["rows"])
+                got = [(n.text, n.up.text) for n in L.main.walk() if n.up and n.text != n.up.text and
+                       n.text in {k for k, _, _ in packs[lib]["rows"]} and not n.links]
+                self.assertEqual([k for k, _ in got], [k for k, _, _ in packs[lib]["rows"]])      # best first, each once
+                self.assertEqual([k for (k, row), (_, s, kind) in zip(got, packs[lib]["rows"]) if lacks(row, s, kind)], [])
+                other = next(p for p in packs if p != lib)
+                self.assertEqual(lacks(L.main.text, other + ": what"), [other + ": what"])           # its own alone
+
+
+class TheReader(unittest.TestCase):
+    """ladder_facts itself: what it reads, and that it reads no class, tag or order of cells"""
+    PAGE = ("<main><{t} data-oa=ladder><{r} class={c} id=lr-a data-key='a&amp;b' data-kind=rank data-name=A data-score=5 "
+            "data-now='4' data-staged=''>{cells}</{r}><{r} data-cut=3 data-profiles='X | Y'><{d}>stop</{d}></{r}>"
+            "<{r} id=lr-c data-key=c data-kind=lq data-name=C data-score=-1><{d}>C</{d}></{r}></{t}></main>")
+    CELLS = ["<{d}>A</{d}>", "<{d}><form method=post action='/p' data-inplace><input type=hidden name=do value=up>"
+             "<button>▲</button></form></{d}>", "<{d}><form method=post action='/q'><select name=place><option value='' "
+             "selected disabled>pick</option><option value='top' data-score=9>top</option></select></form></{d}>"]
+
+    def facts(self, c, t, r, d, cells):
+        L = Ladder(self.PAGE.format(c=c, t=t, r=r, d=d, cells="".join(cells).format(d=d)))
+        a = L.rows[0]
+        return (L.keys(), a.kind, a.score, a.now, a.staged, a.moves(), a.move("up").sends(), a.move("place").offers(),
+                a.move("place").sends(place="top"), [(x.at, x.profiles, x.above) for x in L.lines])
+
+    def test_facts_only(self):
+        want = (["a&b", "c"], "rank", 5, 4, True, ["up", "place"], {"do": "up"}, ["top"], {"place": "top"},
+                [(3, ["X", "Y"], ["a&b"])])
+        self.assertEqual(self.facts("x", "table", "tr", "td", self.CELLS), want)
+        self.assertEqual(self.facts("other", "ol", "li", "div", self.CELLS[::-1]), want)
+
+    def test_it_says_what_is_missing(self):
+        L = Ladder(self.PAGE.format(c="x", t="table", r="tr", d="td", cells=""))
+        for bad in (lambda: L.row("zz"), lambda: L.section("zz"), lambda: read("<p>").form("/x")):
+            self.assertRaises(AssertionError, bad)
+        self.assertEqual(lacks("sonarr: 3,700", "sonarr", 3700, 42), ["42"])
+
+
+if __name__ == "__main__":
+    unittest.main()
