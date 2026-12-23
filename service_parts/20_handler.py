@@ -1307,7 +1307,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(res, indent=1), "application/json")
             body = render_why_not(res, title, season, self.service.flash.get(q.get("error", ""), ""),
                                   self.service.safe_overlay_choices(), self.service.libs(),
-                                  self.service.flash.get(q.get("msg", ""), ""))
+                                  self.service.flash.get(q.get("msg", ""), ""), idle=search_idle_words(self.service.sweep))
             if age >= 1:                       # from memory: how old, and Read again
                 body = body.replace("<div class=content>", "<div class=content><p class='mut wfresh'>Read "
                                     f"{int(age)} s ago · <a href='{_e(again)}&amp;fresh=1'>Read again</a></p>", 1)
@@ -1569,6 +1569,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   "text/html; charset=utf-8")
             if not v.get("library"):
                 v = dict(v, packs=pack_ladders(svc))
+            asked = q.get("lib") or q.get("instance")
+            if asked and asked != v.get("library"):
+                # an anime or 4K library: its own score table, never another library's ladder in its place
+                mine = [p for p in v.get("packs") or pack_ladders(svc) if p["library"] == asked]
+                v = dict(v, library=None, packs=mine) if mine else \
+                    dict(v, asked_note=no_ladder_words((svc.cfg or {}).get("instances"), asked, v.get("library")))
             return self._send(200, render_ladder(v, svc.flash.get(q.get("msg", ""), ""),
                                                  svc.flash.get(q.get("error", ""), ""), row=q.get("row"),
                                                  at=q.get("at")),
@@ -1610,6 +1616,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     pass                         # the plan's one number, as before
             else:
                 v = dict(v, packs=pack_ladders(svc))
+            v = dict(v, asked_note=no_ladder_words((svc.cfg or {}).get("instances"), q.get("lib"), v.get("library")))
             return self._send(200, render_preferences(v, svc.flash.get(q.get("msg", ""), ""),
                                                       svc.flash.get(q.get("error", ""), "")),
                               "text/html; charset=utf-8")
@@ -3873,6 +3880,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return to(2, err=" ".join(bad + good))
                 if go == "next":
                     svc.wizard_store(dict(svc.wizard_load(), step=3))
+                    svc.wizard_read_profiles(draft)
                     return to(3, " ".join(good))
                 return to(2, " ".join(good))
             if i == 5 and go in ("next", "back", "update"):
@@ -3967,6 +3975,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   "radarr works only on Radarr and Sonarr's Docker network, else use the LAN address): "
                                   + ", ".join(u for _n, u in quiet[:6]) + (" …" if len(quiet) > 6 else ""))
                 said3 = None
+                if i == 2:
+                    svc.wizard_read_profiles(draft)
                 if i == 3 and f.get("preset") == WIZ_PRESET_KEYS[0] and not draft.get("preset") and \
                         wiz_presets_offered(svc.cfg or {}) and wiz_first_preset_as_is(draft):
                     # 1.1.3 (B3): libraries picked, the first preset left ticked: it is what the draft starts from too

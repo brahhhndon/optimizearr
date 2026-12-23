@@ -1389,6 +1389,7 @@ def render_preferences(v, note="", err=""):
                    "<a href='/changes'>Changes</a>.</p>")
     lib = v.get("library")
     libs = v.get("libraries") or []
+    out.append(v.get("asked_note") or "")
     if len(libs) > 1:
         opts = "".join(f"<option{' selected' if n == lib else ''}>{_e(n)}</option>" for n in libs)
         out.append(f"<form class=filters method=get action='{PREFS_PATH}'><select name=lib aria-label=library>"

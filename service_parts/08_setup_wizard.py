@@ -2970,6 +2970,9 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
         total = sum(_int(x.get("changes")) for x in libs)
         what = (f"{plural(total, 'change')} in {', '.join(str(x.get('instance')) for x in libs[:6])}" if total
                 else "nothing to change")
+        # UI-FIRSTRUN-5.3: the first plan holds most of itself back until the file marker is live
+        if any(isinstance(x.get("rollout"), dict) and x["rollout"].get("held") for x in libs):
+            what += f". This is part 1 of 2: {PART1_NEXT[:1].lower() + PART1_NEXT[1:].rstrip('.')}"
         out.append(f"<section><h2>Next: review the plan on Changes</h2><p>The plan is ready: {_e(what)}. Read it and "
                    "its Estimate on Changes. Nothing changes until you press Apply there.</p>"
                    f"<p><a href='{WIZARD_MAP_PATH}'>{SETUP_MAP_WORDS} →</a></p>"

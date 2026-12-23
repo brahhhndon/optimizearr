@@ -399,6 +399,20 @@ REST_LABEL = "Resting: it went back and forth"
 REST_NEXT = "Pick a release yourself, or press Stop skipping."
 
 
+# the upgrade search's states a title's own answer must say: it searches nothing until something changes. Its ordinary
+# waits (between runs, quiet hours, a safety check) are the search working
+SEARCH_IDLE_WORDS = {"off": "off", "stopped by you": "stopped", "held": "held", "error": "stopped on an error",
+                     "paused": "paused"}
+
+
+def search_idle_words(sw):
+    """IMP-TITLE-4: "The upgrade search is off, so it isn't looking for one." for a title's answer, "" while it runs.
+    sw: Service.sweep ({"enabled", "state", "reason"})"""
+    sw = sw if isinstance(sw, dict) else {}
+    word = "off" if not sw.get("enabled") else sweep_reason_words(sw.get("state"), sw.get("reason"))[0]
+    return f"The upgrade search is {SEARCH_IDLE_WORDS[word]}, so it isn't looking." if word in SEARCH_IDLE_WORDS else ""
+
+
 def title_state(res, ctx=None):
     """a title's one verdict: {"key": a TITLE_STATES key, "label", "words": [plain sentences], "needs": bool}. One
     answer for the hero, the Why card and Diagnostics (they used to work out their own). Order: not out yet,
@@ -406,6 +420,7 @@ def title_state(res, ctx=None):
     unreachable (it is above the most the profile can give), at target, below target; "needs you" when To fix or a
     wrong score names it (an unreachable target needs you too: only a profile change ends it)"""
     ctx = ctx or {}
+    idle = str(ctx.get("search_idle") or "")        # search_idle_words: never "still looks" while it is off
     words, key, label, hint = [], "", "", False
     cut = title_cut(res)
     top = _score_int(res.get("profile_top"))
@@ -433,6 +448,11 @@ def title_state(res, ctx=None):
         stopped = f"holds it: {arrtool.SWEEP_GUARD_WORDS.get(guard['guard'], guard['guard'])} (see Diagnostics)"
     unmon = res.get("monitored") is False
     movie = res.get("app") != "sonarr"
+
+    def rest_words(at, n):
+        return (f"{at} of {n} episodes are at their target. Sonarr takes better releases of the rest when they come "
+                f"along. {idle}" if idle else
+                f"{at} of {n} episodes are at their target; the upgrade search works on the rest.")
     if movie:
         scores = [_score_int(f.get("score")) for f in res.get("files") or [] if isinstance(f, dict)
                   and _score_int(f.get("score")) is not None]
@@ -464,6 +484,7 @@ def title_state(res, ctx=None):
         key = "missing"
         words.append("No file on disk, and it isn't monitored: nothing looks for it until you monitor it." if unmon
                      else "No file on disk: Radarr looks for it on its own. " + RO_NO_SEARCH if ro
+                     else f"No file on disk: Radarr looks for it on its own. {idle}" if idle
                      else "No file on disk: Radarr and the upgrade search look for it.")
     elif not movie and s_eps and not has and not any(isinstance(f, dict) for f in res.get("files") or []):
         key = "missing"
@@ -474,6 +495,8 @@ def title_state(res, ctx=None):
             words.append("No episode file yet, and it isn't monitored: nothing looks for them until you monitor it.")
         elif ro:
             words.append("No episode file yet: Sonarr looks for them on its own. " + RO_NO_SEARCH)
+        elif idle:
+            words.append(f"No episode file yet: Sonarr looks for them on its own. {idle}")
         else:
             words.append("No episode file yet: Sonarr and the upgrade search look for them.")
     elif (movie and unmon) or (not movie and (unmon or (_eps_with_files(res) and all(
@@ -501,7 +524,7 @@ def title_state(res, ctx=None):
             key = "unreachable"
             words.append(f"Score {score:,} (target {cut:,})." if score is not None else f"Target {cut:,}.")
             words.append(f"The most its profile can give a release is {top:,}, so no release reaches the target"
-                         + ("." if ro else " and the upgrade search keeps looking."))
+                         + ("." if ro or idle else " and the upgrade search keeps looking."))
         elif cut and ro and score is not None:
             key = "below"
             words.append(f"Score {score:,} (target {cut:,}): Radarr upgrades it on its own. " + RO_NO_SEARCH)
@@ -515,6 +538,18 @@ def title_state(res, ctx=None):
             words.append(f"Score {score:,} (target {cut:,}): it {stopped}." if "snoozed" in lists else
                          f"Score {score:,} (target {cut:,}): the upgrade search {stopped}." if score is not None
                          else f"The upgrade search {stopped}.")
+        elif cut and score is not None and best is not None and score >= best and not any(
+                f.get("codec") == "x264" for f in res.get("files") or [] if isinstance(f, dict)):
+            # IMP-TITLE-4b: the search's own rule: at its profile's best rank there is nothing to search for
+            key, hint = "below", True
+            words.append(f"Score {score:,} (target {cut:,}): that is at or above its profile's best rank ({best:,}), so "
+                         "the upgrade search leaves it. Only a release with more bonus formats can replace it.")
+        elif cut and score is not None and idle:
+            key = "below"
+            words.append(f"Score {score:,} (target {cut:,}): Radarr takes a better release when one comes along. {idle}")
+            if soft:
+                words.append(soft)
+                hint = True
         elif cut and score is not None:
             key = "below"
             words.append(f"Score {score:,} (target {cut:,}): the upgrade search still looks for a better release.")
@@ -558,19 +593,17 @@ def title_state(res, ctx=None):
                     words.append(f"{at} of {len(eps)} episodes are at their target; {who} until "
                                  f"{_date(max(rests[s] for s in mine))}, because "
                                  f"{'it' if len(mine) == 1 else 'they'} went back and forth. " + REST_NEXT
-                                 + (" It works on the other seasons." if rest_ else ""))
+                                 + (f" {idle}" if idle else " It works on the other seasons." if rest_ else ""))
                 else:
                     key = "below"
-                    words.append(f"{at} of {len(eps)} episodes are at their target; the upgrade search works on the "
-                                 "rest.")
+                    words.append(rest_words(at, len(eps)))
             elif stopped:
                 key = "held"
                 words.append(f"{at} of {len(eps)} episodes are at their target; the upgrade search is skipping or "
                              "has stopped trying some of the rest (see Diagnostics).")
             else:
                 key = "below"
-                words.append(f"{at} of {len(eps)} episodes are at their target; the upgrade search works on the "
-                             "rest.")
+                words.append(rest_words(at, len(eps)))
                 if soft and sc_cut:
                     words.append(soft)
                     hint = True
@@ -1362,7 +1395,8 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     if isinstance(why, dict):
         ts = [t for t in why.get("titles") or [] if isinstance(t, dict)] if isinstance(why.get("titles"), list) \
             else []
-        wy += [why_not_card(t, libs, ov, back, buttons=False, link=False, state=st, lib=lib) for t in ts[:1]]
+        wy += [why_not_card(t, libs, ov, back, buttons=False, link=False, state=st, lib=lib,
+                            idle=ctx.get("search_idle") or "") for t in ts[:1]]
         age_ = report_age_words([rat.get("search"), rat.get("plan")])
         if ts and age_:
             # the card reads the arr now; its upgrade search facts come from the search's own report and the plan

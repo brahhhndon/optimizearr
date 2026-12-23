@@ -7418,6 +7418,7 @@ class Service:
         out["report_at"]["areas"] = {k: v for k, v in ats.items() if v}
         # 1.1.3 (LIB-5): a Read only library the owner let the upgrade search look in (its missing and cutoff lists)
         sw_ = (self.cfg or {}).get("sweep") if isinstance((self.cfg or {}).get("sweep"), dict) else {}
+        out["search_idle"] = search_idle_words(self.sweep)
         out["sweep_protected"] = lib in _strs(sw_.get("protected_libraries"))
         out["queue_marks"] = self.queue_marks(q.get("at"))
         out["grab_loop"] = grab_loop_of(q, lib, (self.libs().get(lib) or {}).get("app"), item)
@@ -8338,6 +8339,19 @@ class Service:
         with self.lock:
             self.profile_usage_cache = (now, names, res)
         return res
+
+    def wizard_read_profiles(self, draft):
+        """UI-FIRSTRUN-4: the profiles read as the wizard leaves step 2, so step 3 can say which libraries already
+        score formats of their own. Reads only, and only a help: step 4's own button reads them again and says what
+        failed, so nothing is raised here"""
+        cfg = self.cfg or {}
+        try:
+            names = [n for n, _a, _h in wizard_libraries(draft, cfg)][:arrtool.PROFILE_USAGE_MAX]
+            if names and wizard_host(draft, cfg) != "":
+                self.profile_usage(names, fresh=True, draft=wizard_draft_urls(draft, cfg),
+                                   host=wizard_host_arg(draft, cfg))
+        except (ValueError, BlockingIOError, RuntimeError, OSError, subprocess.SubprocessError):
+            pass
 
     def profile_usage_cached(self):
         with self.lock:

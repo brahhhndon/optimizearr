@@ -690,6 +690,19 @@ def no_managed_html(packs, shows, more=""):
     return "".join(out)
 
 
+def no_ladder_words(insts, asked, shown):
+    """WHO-ANIME-2: a rank page asked for a library it has no ladder for (an anime or 4K one, a Read only one, a name
+    that isn't there): why, and whose ladder is shown instead (HTML), or "" when it shows the one asked for"""
+    asked = str(asked or "")
+    if not asked or asked == shown or not arrtool.INSTANCE_NAME_RX.match(asked):
+        return ""
+    i = (insts or {}).get(asked)
+    why = (f"<b>{_e(asked)}</b> has no x265 ladder: it is {_e(inst_mode_words(i))}." if isinstance(i, dict) else
+           f"There is no library named <b>{_e(asked)}</b>.")
+    return (f"<section class=info id=noladder><p>{why}"
+            + (f" This is <b>{_e(shown)}</b>'s." if shown else "") + "</p></section>")
+
+
 def inst_mode_words(i):
     """mode_words of a library's config block"""
     i = i if isinstance(i, dict) else {}
