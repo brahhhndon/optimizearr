@@ -69,23 +69,23 @@ class Choices(Base):
         rep = {"at": "x", "give_up": [{"key": "sonarr:42:1", "lane": "upgrade", "streak": 6},
                                       {"key": "radarr:5:", "lane": "upgrade", "streak": 6}]}
         html = S.render_search(rep, ov)
-        self.assertEqual(html.count("Stage: Keep this copy"), 1)                         # not on the radarr row
+        self.assertEqual(html.count(">Stage: Keep this copy</button>"), 1)                         # not on the radarr row
         self.assertIn("name='item' value='42'", html)
         up = {"at": "x", "instances": {"sonarr": {"flagged": [{"title": "Bluey <Kids> S01E02", "item": 42,
                                                                "year": 2018, "flags": ["score went down"]}]},
                                        "radarr": {"flagged": [{"title": "Heat", "item": 5, "flags": ["x"]}]}}}
         html = S.render_upgrades(S.clean_report("upgrades", up), "", ov)
-        self.assertEqual(html.count("Stage: Prefer smaller"), 0)                # one copy: To fix's row has it
+        self.assertEqual(html.count(">Stage: Prefer smaller</button>"), 0)                # one copy: To fix's row has it
         self.assertIn("href='/fix?area=loops'", html)
         U.wj(os.path.join(self.sd, "upgrades.json"), up)
         U.wj(os.path.join(self.sd, "search-report.json"), rep)
         items = self.svc.fix_items()
         html = S.render_fix(items, ov=ov, tab="problems") + S.render_fix(items, ov=ov, tab="suggestions")
-        self.assertEqual(html.count("Stage: Keep this copy"), 2)                         # the loop and the give-up row
+        self.assertEqual(html.count(">Stage: Keep this copy</button>"), 2)                         # the loop and the give-up row
         why = json.loads(json.dumps(U.WHY))
         why["titles"][1].update(instance="sonarr", id=42)
         html = S.render_why_not(why, "x", ov=ov)
-        self.assertEqual(html.count("Stage: Keep this copy"), 1)                         # sonarr's card, not radarr's
+        self.assertEqual(html.count(">Stage: Keep this copy</button>"), 1)                         # sonarr's card, not radarr's
         assert_scripts_ok(self, html)
 
 

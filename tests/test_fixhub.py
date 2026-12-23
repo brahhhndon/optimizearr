@@ -1,6 +1,7 @@
 """The To fix hub: one list of everything that needs the owner, from every report. Offline.
 Run: python3 -m unittest discover -s tests -v"""
 import datetime, http.client, json, os, sys, unittest, urllib.parse
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -98,7 +99,12 @@ class Hub(C.ServiceBase):
         self.assertEqual([i["what"] for i in new], ["New Film (2020)"])
         self.assertEqual(got[-1][2], "low")
         self.assertIn("4K HDR: 1", got[-1][1])
-        self.assertTrue(any(i.get("new") for i in svc.fix_items()) is False)  # seen now
+        # new for two days (no longer only until the next scan), in the weekly report for seven, then not
+        marks = lambda k: [i["what"] for i in svc.fix_items() if i.get(k)]    # noqa: E731
+        for days, new, week in ((0, 1, 1), (1, 1, 1), (2, 0, 1), (5, 0, 0)):
+            self.clock.advance(days=days)
+            svc.fix_scan("hdr-audit")
+            self.assertEqual((marks("new"), marks("new_week")), (["New Film (2020)"] * new, ["New Film (2020)"] * week))
 
     def test_job_run_triggers_scan(self):
         svc = self.service(jobs={})
@@ -232,6 +238,21 @@ class SideAudits(Hub):
 
 
 class StorageWatch(Hub):
+    def test_a_series_copy_with_its_own_seasons_is_not_said_to_be_spare(self):
+        svc = self.service(jobs={})
+
+        def row(*only):
+            wj(self.state, "storage-audit.json", {"duplicates": [
+                {"app": "sonarr", "id": 7, "title": "Quarry Lane", "year": 2015, "copies": [
+                    dict({"instance": n, "gb": 9.0, "item": 1}, **({"only": o} if o else {}))
+                    for n, o in zip(("sonarr", "sonarr-b"), only)]}]})
+            return next(i for i in svc.fix_items() if i["area"] == "storage")
+        i = row("season 1 (8 files)", "season 4 (2 files)")
+        self.assertIn("only sonarr-b has season 4 (2 files)", i["detail"])
+        self.assertIn("Don't delete a whole copy", i["fix"])
+        self.assertIn("Keep sonarr-b:", row(None, "season 4 (2 files)")["fix"])
+        self.assertIn("Keep one copy", row(None, None)["fix"])
+
     def test_storage_and_watch_rows(self):
         svc = self.service(jobs={})
         wj(self.state, "storage-audit.json", {"duplicates": [
@@ -287,3 +308,111 @@ class StorageWatch(Hub):
         rep = S.clean_addedat_report({"rows": [{"title": "A", "source": "snapshot", "change": "renamed"},
                                                {"title": "B", "source": "snapshot"}]})
         self.assertEqual([r["change"] for r in rep["rows"]], ["renamed", None])
+
+
+class RowsOverTime(C.ServiceBase):
+    """what counts as new, what alerts, and what a Hide holds on to, from one scan to the next"""
+    state = property(lambda self: self.cfg["state_dir"])
+
+    def hdr(self, *titles):
+        wj(self.state, "hdr-audit.json", {"instances": {"radarr4k": {"rows": [
+            {"title": t, "year": 2020, "range": "DV", "group": "Y", "problems": [S.arrtool.HDR_FLAGS["DV"]]}
+            for t in titles]}}})
+
+    def listen(self, svc):
+        got = []
+        svc.notifier = lambda t, m, level=None, key=None: got.append((key, m))
+        return got
+
+    def test_first_finding_after_clean_scans_alerts(self):
+        svc = self.service(jobs={})
+        got = self.listen(svc)
+        for _ in range(3):
+            svc.fix_scan("hdr-audit")
+        self.hdr("Film A")
+        svc.fix_scan("hdr-audit")
+        self.assertEqual([k for k, _ in got], ["new to fix: hdr-audit"])
+
+    def test_each_check_has_its_own_baseline_again_after_an_update(self):
+        svc = self.service(jobs={})
+        got = self.listen(svc)
+        wj(self.state, "fleet.json", {"instances": {"radarr": {"health": [
+            {"type": "error", "source": "IndexerStatusCheck", "message": "x"}]}}})
+        svc.fix_scan("import-check")                                      # another check's scan is no baseline for this one
+        self.hdr("Film A")
+        svc.fix_scan("hdr-audit")
+        self.assertEqual((got, [i for i in svc.fix_items() if i["new"]]), ([], []))
+        self.hdr("Film A", "Film B")
+        with mock.patch.object(S, "RESULTS_REV", "another build"):
+            svc.fix_scan("import-check")
+            svc.fix_scan("hdr-audit")
+            self.assertEqual((got, [i for i in svc.fix_items() if i["new"]]), ([], []))
+            self.hdr("Film A", "Film B", "Film C")
+            svc.fix_scan("hdr-audit")
+        self.assertIn("Film C", got[0][1])
+
+    def test_what_the_daily_limit_holds_back_goes_to_the_digest_once_with_its_count(self):
+        svc = self.service(jobs={})
+        got = self.listen(svc)
+        svc.fix_scan("hdr-audit")
+        for n in range(1, 4):                                             # three findings, five hours apart
+            self.hdr(*"ABC"[:n])
+            svc.fix_scan("hdr-audit")
+            svc.fix_scan("hdr-audit")
+            self.clock.advance(hours=5)
+        self.assertEqual(len(got), 1)
+        self.assertEqual([d["news"]["by"] for d in svc.digest], [{"4K HDR": 2}])
+        svc.send_digest(self.clock())
+        self.assertIn("4K HDR: 2. First: B (2020); C (2020)", got[1][1])
+        self.assertEqual(svc.digest, [])
+
+    def test_two_problems_of_one_kind_hide_apart(self):
+        svc = self.service(jobs={})
+
+        def fleet(findings=(), lost=None, health=()):
+            wj(self.state, "fleet.json", {"instances": {"radarr": {"health": list(health), "file_loss": lost or {},
+               "findings": [dict({"sev": "danger", "fix": ""}, check=c, msg=m) for c, m in findings]}}})
+
+        def rows():
+            return [i for i in svc.fix_items() if i["area"] == "health"]
+        for kw in ({"findings": [("root-folder", "root folder /data/a is not accessible"),
+                                 ("root-folder", "root folder /data/b is not accessible")]},
+                   {"health": [{"type": "error", "source": "RemotePathMappingCheck", "message": m} for m in "xy"]}):
+            fleet(**kw)
+            self.assertEqual(len({i["id"] for i in rows()}), 2)
+            svc.ignore_fix(rows()[0]["id"], "forever")
+            self.assertEqual([i["ignored"] for i in rows()], [True, False])
+        lost = lambda n, at: fleet([("file-loss", f"{n} file(s) deleted")], {"newest_missing": at})   # noqa: E731
+        lost(25, "2026-12-01T10:00:00Z")
+        svc.ignore_fix(rows()[0]["id"], "forever")
+        lost(24, "2026-12-01T10:00:00Z")                                   # the same loss, read a day later
+        self.assertTrue(rows()[0]["ignored"])
+        lost(4000, "2026-12-09T10:00:00Z")
+        self.assertFalse(rows()[0]["ignored"])
+
+    def test_a_group_reads_as_staged_only_when_every_library_gets_it(self):
+        svc = self.service(jobs={})
+        wj(self.state, "groups-report.json", {"groups": [{"group": "NEWG", "grabs": 2}], "new": ["NEWG"]})
+        wj(self.state, "scorecard.json", {"lq_candidates": [{"group": "FAKEG", "why": "3 fakes"}]})
+
+        def staged(edits):
+            with mock.patch.object(svc, "pending_edits", lambda: edits):
+                return {i["what"]: bool(i.get("staged")) and "stage" not in i for i in svc.fix_items()
+                        if i["area"] in ("newgroups", "lqcand")}
+        move = {"kind": "move", "tier": "lq"}
+        self.assertEqual(staged([dict(move, group="NEWG", instance="radarr")]), {"NEWG": False, "FAKEG": False})
+        self.assertEqual(staged([dict(move, group="NEWG"), dict(move, group="FAKEG")]), {"NEWG": True, "FAKEG": True})
+
+    def test_an_unregistered_torrent_keeps_its_hide_when_its_category_changes(self):
+        svc = self.service(jobs={})
+        h = "a" * 40
+
+        def row(cat):
+            wj(self.state, "torrent-audit.json", {"qbit_candidates": {"unregistered": [
+                {"hash": h, "name": "Rel", "category": cat, "message": "unregistered"}]}})
+            return next(i for i in svc.fix_items() if h in i["id"])
+        row("radarr")
+        svc.ignored[f"torrents:radarr:unreg:{h}"] = "forever"               # a Hide from before this version
+        for cat in ("radarr", "radarr-done"):
+            r = row(cat)
+            self.assertEqual((r["ignored"], r["library"]), (True, None))

@@ -198,10 +198,55 @@ def ladder_order_options(model, lib, key):
     return out
 
 
-def ladder_order_ok(model, lib, places):
+class _TrialBuilder(arrtool.Builder):
+    """a Builder for the Ladder's many trial builds of one library's rank data (memo: a dict they share): the group
+    lists and their regexes, most of a build's time, are the same whatever place a rank has, so each is put together once"""
+
+    def __init__(self, model, lib, memo):
+        super().__init__(model, lib)
+        self.memo = memo
+
+    def _once(self, fn, names, *a):
+        key = (fn, names if isinstance(names, (str, frozenset)) else tuple(names)) + a
+        if key not in self.memo:
+            self.memo[key] = getattr(arrtool.Builder, fn)(self, names, *a)
+        return self.memo[key]
+
+    def name_regex(self, n):
+        return self._once("name_regex", n)
+
+    def names_regex(self, names, compact=False):
+        return self._once("names_regex", names, compact)
+
+    def utr_repost_regex(self, names):
+        return self._once("utr_repost_regex", names)
+
+    def utr_exclusion_regex(self, names, compact=False):
+        return self._once("utr_exclusion_regex", names, compact)
+
+    def group_regex(self, g):
+        return self._once("group_regex", g)
+
+    def group_alt(self, names):
+        return self._once("group_alt", frozenset(names))
+
+    def group_lists(self):
+        if "group_lists" not in self.memo:
+            self.memo["group_lists"] = super().group_lists()
+        return {t: list(x) for t, x in self.memo["group_lists"].items()}
+
+
+def ladder_broken(model, lib, memo):
+    """the ladder's promises (tiered_score_invariants) that lib's ladder breaks under this model"""
+    return set(arrtool.tiered_score_invariants(model, lib, _TrialBuilder(model, lib, memo).build()))
+
+
+def ladder_order_ok(model, lib, places, memo=None):
     """True when the ladder of lib with these rank_places changes ({rank: token or None}) keeps the ladder's
     promises (tiered_score_invariants) it keeps now: the swap ▲ and ▼ offer is checked so, so a button that would
-    only be refused isn't drawn (staging checks every change again)"""
+    only be refused isn't drawn (staging checks every change again). memo: a dict shared by the checks of one model's
+    ladder, so what they have in common is worked out once"""
+    memo = {} if memo is None else memo
     try:
         cur = dict(model.inst(lib) or {})
         rp = dict(arrtool.rank_places_of(cur))
@@ -212,20 +257,61 @@ def ladder_order_ok(model, lib, places):
                 rp[k] = v
         trial = copy.copy(model)
         trial.c = dict(model.c, instances=dict(model.c["instances"], **{lib: dict(cur, rank_places=rp)}))
-        before = set(arrtool.tiered_score_invariants(model, lib, arrtool.Builder(model, lib).build()))
-        after = set(arrtool.tiered_score_invariants(trial, lib, arrtool.Builder(trial, lib).build()))
-        return not (after - before)
+        if "now" not in memo:
+            memo["now"] = ladder_broken(model, lib, memo)
+        return not (ladder_broken(trial, lib, memo) - memo["now"])
     except (arrtool.Abort, KeyError, TypeError, ValueError, AttributeError):
         return False
 
 
-def ladder_steps(model, lib, opts_by_key):
+LADDER_PLACES_OK = collections.OrderedDict()      # {fingerprint of the library's config and rank data: {places: ok}}
+LADDER_PLACES_OK_MAX = 8
+
+
+def ladder_places_kept(model, lib, opts_by_key, memo=None):
+    """{rank: its places without the ones staging always refuses} for the Ladder's Place lists: a place that breaks one
+    of the ladder's promises (ladder_order_ok) is left out. The default place stays (it takes a place back off).
+    Worked out once per config and rank data: every place is a build of the ladder"""
+    try:
+        info = ladder_levels(model, lib)
+        fp = hashlib.sha256(json.dumps([lib, model.c, model.d_for(lib)], sort_keys=True, default=str).encode()).hexdigest()
+    except (arrtool.Abort, KeyError, TypeError, ValueError):
+        return opts_by_key
+    memo = {} if memo is None else memo
+    known = LADDER_PLACES_OK.get(fp)
+    if known is None:
+        known = LADDER_PLACES_OK[fp] = {}
+        while len(LADDER_PLACES_OK) > LADDER_PLACES_OK_MAX:
+            try:
+                LADDER_PLACES_OK.popitem(last=False)
+            except KeyError:                       # another page thread took the last one
+                break
+
+    def ok(k, tok):
+        if tok == "default":
+            return True
+        places = {k: tok}
+        if LADDER_ORDER_RX.match(tok):
+            where, t = tok.split(":", 1)
+            try:
+                places = ladder_order_places(info, ladder_reorder(info, [k], where, t))
+            except ValueError:
+                return False
+        at = tuple(sorted((x, str(y)) for x, y in places.items()))
+        if at not in known:
+            known[at] = ladder_order_ok(model, lib, places, memo)
+        return known[at]
+    return {k: [o for o in opts if ok(k, o[0])] for k, opts in opts_by_key.items()}
+
+
+def ladder_steps(model, lib, opts_by_key, memo=None):
     """{rank: (▲ place or None, ▼ place or None)}: each x265 rank's swap with the level above and below it, only
     where the swap keeps the ladder's promises (ladder_order_ok)"""
     try:
         info = ladder_levels(model, lib)
     except (arrtool.Abort, KeyError, TypeError, ValueError):
         return {}
+    memo = {} if memo is None else memo
     out = {}
     for k, opts in opts_by_key.items():
         pair = []
@@ -234,7 +320,7 @@ def ladder_steps(model, lib, opts_by_key):
             if st and LADDER_ORDER_RX.match(st[0]):
                 where, t = st[0].split(":", 1)
                 try:
-                    ok = ladder_order_ok(model, lib, ladder_order_places(info, ladder_reorder(info, [k], where, t)))
+                    ok = ladder_order_ok(model, lib, ladder_order_places(info, ladder_reorder(info, [k], where, t)), memo)
                 except ValueError:
                     ok = False
                 st = st if ok else None
@@ -482,14 +568,16 @@ def _ladder_copy_cols(R, b, cfg, rows):
 # the staged kinds that set a rank's score: a place, a score of the owner's own, their own rank
 LADDER_RANK_EDITS = ("place", "score", "ctier")
 # the routes that stage one (each says a rank it takes under the line where upgrades stop)
-LADDER_DROP_POSTS = (RANK_PLACE_POST, RANK_ORDER_POST, CTIER_POST, LEGACY_POST, LEGACY_STEP_POST, "/changes/score")
+LADDER_DROP_POSTS = (RANK_PLACE_POST, RANK_ORDER_POST, CTIER_POST, LEGACY_POST, LEGACY_STEP_POST, "/changes/score",
+                     "/changes/profile")
 
 
 def ladder_drops(base, after, lib, live=()):
     """1.1.3 (RANKS-1): the ranks of one Managed library that model `after` scores lower than model `base`, from at or
     above a profile's until score to under it: that profile was done with their files, and now they are upgrade
     targets. Each copy is compared by its own scores and its own until score; a profile that never upgrades has no
-    line. -> [{lib, cf, key, name, was, now, until, profiles, keeps, tie}], best first. keeps: some of its profiles never
+    line. A rank that keeps its score counts too when the line went up over it (raised: the line before; else None).
+    -> [{lib, cf, key, name, was, now, until, raised, profiles, keeps, tie}], best first. keeps: some of its profiles never
     upgrade; tie: (the rank that now stands at or above it, its name) when that rank can take the same level instead"""
     b, a = arrtool.Builder(base, lib), arrtool.Builder(after, lib)
     R, Ra, d = b.build(), a.build(), base.d_for(lib)
@@ -511,13 +599,14 @@ def ladder_drops(base, after, lib, live=()):
         s0, s1 = scores(0, b, R, p.get("copy")), scores(1, a, Ra, p.get("copy"))
         for r in rows:
             x, y = s0.get(r["cf"]), s1.get(r["cf"])
-            if num(x) and num(y) and y < x and x >= q["until"] and y < p["until"]:
-                out.setdefault((r["cf"], x, y, p["until"]), dict(
+            if num(x) and num(y) and x >= q["until"] and y < p["until"]:
+                raised = q["until"] if y >= x else None
+                out.setdefault((r["cf"], x, y, p["until"], raised), dict(
                     lib=lib, cf=r["cf"], key=r["key"], name=re.sub(r"\s*\([^()]*\)\Z", "", r["name"]) or r["name"],
-                    was=x, now=y, until=p["until"], profiles=[], keeps=any(z.get("never") for z in now_p),
+                    was=x, now=y, until=p["until"], raised=raised, profiles=[], keeps=any(z.get("never") for z in now_p),
                     tie=None))["profiles"].append(p["name"])
     for x in out.values():
-        if x["key"] not in R["tier_cf"]:
+        if x["key"] not in R["tier_cf"] or x["raised"] is not None:
             continue
         for r in rows:
             up = Ra["scores"].get(r["cf"])
@@ -530,10 +619,11 @@ def ladder_drops(base, after, lib, live=()):
 
 
 def ladder_staged_drops(svc, model, edits):
-    """ladder_drops of every library with a staged rank score, the live config against the staged one ([] when either
+    """ladder_drops of every library with a staged rank score or upgrade line, the live config against the staged one ([] when either
     doesn't build: the page says so on its own)"""
     libs = [n for n in dict.fromkeys(e.get("instance") for e in edits or () if isinstance(e, dict)
-                                     and e.get("kind") in LADDER_RANK_EDITS)
+                                     and (e.get("kind") in LADDER_RANK_EDITS or
+                                          e.get("kind") == "profile" and e.get("section") == THRESHOLD_SECTION))
             if (model.c["instances"].get(n) or {}).get("mode") == "tiered"]
     if not libs:
         return []
@@ -556,8 +646,11 @@ def ladder_drop_words(x, files=None):
             f"After Apply its {plural(files, 'file')} {'is an upgrade target' if files == 1 else 'are upgrade targets'}: "
             f"{'it' if files == 1 else 'they'} can be searched for and downloaded again." if has else
             "After Apply its files are upgrade targets: they can be searched for and downloaded again.")
-    return (f"{x['name']} drops from {fmt_n(x['was'])} to {fmt_n(x['now'])} in {x['lib']}, under the line where upgrades "
-            f"stop ({fmt_n(x['until'])} in {who}). {what}"
+    said = (f"{x['name']} drops from {fmt_n(x['was'])} to {fmt_n(x['now'])} in {x['lib']}, under the line where upgrades "
+            f"stop ({fmt_n(x['until'])} in {who})." if x.get("raised") is None else
+            f"In {x['lib']} the line where upgrades stop goes up from {fmt_n(x['raised'])} to {fmt_n(x['until'])} in "
+            f"{who}, over {x['name']} ({fmt_n(x['now'])}).")
+    return (f"{said} {what}"
             + (" Files in a profile that never upgrades stay." if x.get("keeps") and files != 0 else "")
             + (f" To avoid it, unstage this move and pick “same level as {x['name']}” in {x['tie'][1]}'s move to… list: "
                "both then have the same score, and neither replaces the other." if x.get("tie") else ""))
@@ -612,12 +705,16 @@ def _ladder_compute(svc, model, lib):
         lv = ladder_levels(m_, lib)["levels"]
     except (arrtool.Abort, KeyError, TypeError, ValueError):
         lv = []
-    steps = ladder_steps(m_, lib, {k: o for k, o in rank_opts.items() if o})
+    memo = {}
+    steps = ladder_steps(m_, lib, {k: o for k, o in rank_opts.items() if o}, memo)
+    rank_opts = ladder_places_kept(m_, lib, {k: o for k, o in rank_opts.items() if o}, memo)
     own_add = svc._organizer_own_add(model, lib)
     return {"steps": steps, "levels": lv, "level_of": {k: x[0] for x in lv for k in x}, "own": organizer_own(Rs, bs.custom_tiers()),
             "rows": rows, "cutoffs": cuts, "places": organizer_places(Ls), "gap": L["gap"],
             "rank_opts": {k: o for k, o in rank_opts.items() if o},
-            "rank_why": {k: rank_place_why(m_, lib, k) for k, o in rank_opts.items() if not o},
+            "rank_why": {r["key"]: rank_place_why(m_, lib, r["key"]) for r in rows
+                         if r.get("kind") == "rank" and not r.get("gone") and isinstance(r.get("key"), str)
+                         and not rank_opts.get(r["key"])},
             "score_keys": sorted(arrtool.score_override_keys(model.d, b.cfg) or ()),
             "own_scores": sorted(k for k in ov_s if isinstance(k, str)),
             "profiles": profs,
@@ -1456,7 +1553,9 @@ def render_ladder(v, note="", err="", row=None, at=None):
     conv = _ladder_conversion(v or {}, flash_html(note, err) if at_conv else "")
     if at_row:
         v = dict(v, flash_row=(rid, flash_html(note, err)))
+    out.append((v or {}).get("asked_note") or "")
     if not lib:
+        out.append(_ladder_chips(v or {}))
         out.append(no_managed_html((v or {}).get("packs"), "The ladder shows one Managed library."))
         out.append(conv)
         return page(LADDER_TITLE, "".join(out), current=LADDER_PATH)

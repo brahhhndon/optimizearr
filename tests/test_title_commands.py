@@ -370,19 +370,20 @@ class Snooze(Act):
         with self.assertRaises(T.Abort):
             self.run_act(do="unsnooze", item=99)                       # not snoozed
 
-    def test_refused_while_the_sweep_holds_its_lock(self):
+    def test_waits_in_the_inbox_while_the_sweep_holds_its_lock(self):
         lock = os.path.join(self.tmp, "sweep.lock")
         with open(lock, "w") as fh:
             fh.write(str(os.getpid()))                                  # a live process holds it
-        with self.assertRaises(T.Abort) as cm:
-            self.run_act(do="snooze", item=12, days="7")
-        self.assertIn("running now", str(cm.exception))
-        self.assertFalse(os.path.exists(os.path.join(self.tmp, "sweep-meta.json")))
+        res = self.run_act(do="snooze", item=12, days="7")
+        self.assertIn("The upgrade search is running", res["message"])
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "sweep-meta.json")))      # the search's own file
+        with open(os.path.join(self.tmp, T.SWEEP_INBOX_FILE)) as fh:
+            self.assertEqual([json.loads(x)["key"] for x in fh], ["kr:12:"])
         self.assertTrue(os.path.exists(lock))                           # never someone else's lock removed
         with open(lock, "w") as fh:
             fh.write("999999")                                          # a dead pid: a stale lock
-        self.run_act(do="snooze", item=12, days="7")
-        self.assertIn("kr:12:", self.meta())
+        self.run_act(do="snooze", item=13, days="7")
+        self.assertEqual({"kr:12:", "kr:13:"} & set(self.meta()), {"kr:12:", "kr:13:"})      # the one that waited too
 
 
 class LeavingSoonKeep(LS.Base):

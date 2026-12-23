@@ -157,7 +157,7 @@ docker logs optimizearr 2>&1 \
 <a id="install"></a>**Other ways to install:** [Docker Compose](docs/install.md#one-radarr--one-sonarr-any-docker-host) ·
 [TrueNAS](docs/install-truenas.md) · [Kubernetes / Helm](docs/kubernetes.md) ·
 [command line only](docs/install.md#command-line-only) · [Unraid without the wizard](docs/install.md#unraid) ·
-with an AI assistant ([AGENTS.md](AGENTS.md)). Image: `ghcr.io/brahhhndon/optimizearr` (amd64 and arm64).
+with an AI assistant ([the guide it follows](docs/assistant-guide.md), under the rules in [AGENTS.md](AGENTS.md)). Image: `ghcr.io/brahhhndon/optimizearr` (amd64 and arm64).
 
 ### 2. Run the setup wizard
 
@@ -226,7 +226,7 @@ Every gate and undo: [safety](docs/safety.md) · [write gates](docs/write-gates.
 | If you run | Optimizearr's part |
 |:---|:---|
 | Recyclarr, Configarr, Profilarr, Notifiarr's TRaSH sync<br><sub>Covers most, for one 1080p ladder</sub> | **Formats, scores, profiles, quality sizes.** Checked by the arr's parser; **Check for edits** every 6 hours; Keep / Efficient / Lossless per title |
-| Houndarr, Huntarr2, NewtArr, NeutArr, Nudgarr, Rangarr, Upgradinatorr, Cleanuparr's Seeker<br><sub>Covers all, for Radarr and Sonarr</sub> | **The upgrade search.** An x264 → x265 lane; waits for queue, disk, indexer limits, mover and parity |
+| Houndarr, Huntarr2, NewtArr, NeutArr, Nudgarr, Rangarr, Upgradinatorr, Cleanuparr's Seeker<br><sub>Covers their missing and upgrade searches, for Radarr and Sonarr</sub> | **The upgrade search.** An x264 → x265 lane; waits for queue, disk, indexer limits, mover and parity |
 | Cleanuparr, Decluttarr, Swaparr, qBitrr's queue rules<br><sub>Covers most; no µTorrent</sub> | **Queue cleaning.** Never touches Usenet data; waits for Unpackerr; cross-seeds checked before every removal |
 | qbit_manage<br><sub>Covers part</sub> | **Tracker, noHL and error tags, categories, mover pause, remove buttons**, in qBittorrent and, as far as each allows, Transmission, Deluge and rTorrent. Keep it for share-limit groups and scheduled clean-up |
 | Maintainerr, Janitorr<br><sub>Covers part / most</sub> | **Leaving Soon.** Fixed rules; each delete a capped button. Want unattended deletes or overlays? Keep Maintainerr |

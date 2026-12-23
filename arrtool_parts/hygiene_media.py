@@ -190,21 +190,24 @@ def _profile_top_res(p):
 
 
 def uhd_pairs(model):
-    """[(uhd instance, its 1080p sibling)]: each instance with "uhd": true and the same app's instance that is not uhd
+    """[(4K instance, its 1080p sibling)]: each 4K instance (is_4k_conf) and the same app's instance that is not 4K
     (the one marked "primary" when there are several). -> (pairs, notes)"""
     inst = {n: c for n, c in (model.c.get("instances") or {}).items() if isinstance(c, dict) and not n.startswith("_")}
     pairs, notes = [], []
     for n, c in sorted(inst.items()):
-        if not c.get("uhd"):
+        if not is_4k_conf(n, c) or c.get("archived"):
             continue
-        sib = [m for m, d in inst.items() if m != n and d.get("app") == c.get("app") and not d.get("uhd")
+        sib = [m for m, d in inst.items() if m != n and d.get("app") == c.get("app") and not is_4k_conf(m, d)
                and not d.get("archived")]
         if len(sib) > 1:
             sib = [m for m in sib if inst[m].get("primary")] or sib
         if len(sib) == 1:
             pairs.append((n, sib[0]))
         elif sib:
-            notes.append(f"{n}: more than one {c.get('app')} 1080p library and none marked primary: not paired")
+            notes.append(f"{n}: more than one {c.get('app')} 1080p library and none marked primary: not "
+                         "paired. Mark one with \"primary\": true in the config")
+        else:
+            notes.append(f"{n}: no 1080p {c.get('app')} library to compare it with")
     return pairs, notes
 
 
@@ -951,10 +954,10 @@ def ms_conf_errors(c):
         if u is not None and not (isinstance(u, str) and u.strip() and len(u) <= 100):
             errs.append(f"{kind}.user is the name of the {MS_LABEL[kind]} user items are read as (default: the "
                         "first administrator)")
-        for k in ("min_age_hours", "timeout"):
+        for k, zero, need in (("min_age_hours", True, "0 or more"), ("timeout", False, "above 0")):
             v = b.get(k)
-            if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0):
-                errs.append(f"{kind}.{k} must be a number above 0")
+            if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 or not (v or zero)):
+                errs.append(f"{kind}.{k} must be a number {need}")   # 0 hours: a file is checked as soon as it is added
     return errs
 
 
@@ -1303,13 +1306,14 @@ def ms_section_items(mc, sec):
 def ms_played(mc, sec):
     """{item id: {"last", "plays", "users", "series", "name", "series_name", "year"}} for every movie or episode of
     one library that some user has played: each enabled user's own played state (UserData: Played, PlayCount,
-    LastPlayedDate), summed over users. Only counts and dates are kept, never who. Raises RuntimeError when a user's
+    LastPlayedDate), summed over users. Every item is read, not only Filters=IsPlayed: that means watched to the end,
+    so it leaves out a film someone stopped halfway (and on Jellyfin 10.10 and 10.11 one they started again). Only counts and dates are kept, never who. Raises RuntimeError when a user's
     list can't be read: nothing is decided on half the plays."""
     typ = "Movie" if sec["type"] == "movie" else "Episode"
     out = {}
     for u in mc.users():
         for x in mc.user_items(str(u["Id"]), ParentId=sec["key"], Recursive="true", IncludeItemTypes=typ,
-                               Filters="IsPlayed", Fields="ProviderIds,ProductionYear", EnableUserData="true"):
+                               Fields="ProviderIds,ProductionYear", EnableUserData="true"):
             ud = x.get("UserData") if isinstance(x.get("UserData"), dict) else {}
             if not (ud.get("Played") or ud.get("PlayCount")):
                 continue
@@ -1319,6 +1323,7 @@ def ms_played(mc, sec):
                                                   "season": x.get("ParentIndexNumber")})
             lp = _ms_ts(ud.get("LastPlayedDate"))
             r["last"] = max(r["last"], lp or 0)
+            r["finished"] = r.get("finished", False) or bool(ud.get("Played"))
             r["undated"] = r.get("undated", False) or not lp        # played, but the server has no date for it
             pc = ud.get("PlayCount")
             r["plays"] += pc if isinstance(pc, int) and pc > 0 else 1
@@ -1435,14 +1440,17 @@ def ms_ls_section(mc, sec):
                     pr = played.get(str(m.get("Id"))) or {}
                     _ls_put(out, k, {"rk": str(m.get("Id")), "title": m.get("Name"),
                                      "last": pr.get("last") or None, "played": bool(pr),
+                                     "unfinished": bool(pr) and not pr.get("finished"),
                                      "added": _ms_ts(m.get("DateCreated"))})
         mc.no_ids[sec["key"]] = (sec.get("title"), "movie(s) with no tmdb id", none)
         return out
-    last, any_play, by_season = {}, set(), collections.defaultdict(dict)
+    last, any_play, finished, by_season = {}, set(), set(), collections.defaultdict(dict)
     for r in played.values():
         if r["series"]:
             last[r["series"]] = max(last.get(r["series"], 0), r["last"])
             any_play.add(r["series"])
+            if r.get("finished"):
+                finished.add(r["series"])
             ls_ms_season_play(by_season[r["series"]], r)
     none = 0
     for s in mc.items("/Items", IncludeItemTypes="Series", Fields="ProviderIds,DateCreated", **q):
@@ -1452,6 +1460,7 @@ def ms_ls_section(mc, sec):
             _ls_put(out, f"tvdb:{tv}", {"rk": str(s.get("Id")), "title": s.get("Name"),
                                         "last": last.get(str(s.get("Id"))) or None,
                                         "played": str(s.get("Id")) in any_play,
+                                        "unfinished": str(s.get("Id")) in any_play - finished,
                                         "added": _ms_ts(s.get("DateCreated")),
                                         "seasons_play": dict(by_season.get(str(s.get("Id"))) or {})})
     mc.no_ids[sec["key"]] = (sec.get("title"), "series with no tvdb id", none)
@@ -1971,11 +1980,7 @@ def _ms_addedat_run(model, args, kind, conf, mc, st, now_ts, days):
 def ms_addedat_undo(model, args):
     """restore what a media-addedat journal changed, where the server still holds the value it set; only items in a
     library <kind>.sections lists. Restored items are held until they are upgraded again."""
-    try:
-        with open(args.undo) as fh:
-            rows = [json.loads(x) for x in fh if x.strip()]
-    except (OSError, ValueError) as e:
-        die(f"cannot read the journal {args.undo}: {e}")
+    rows = undo_journal(args.undo)
     kinds = sorted({r.get("instance") for r in rows if isinstance(r, dict) and r.get("instance") in MS_KINDS})
     if not kinds:
         print("MEDIA ADDEDAT UNDO: no Jellyfin or Emby date edit in that journal")
@@ -2107,7 +2112,8 @@ def ms_refresh_one(model, kind, iid, jpath):
     mc = MediaServerClient(kind, conf)
     try:
         secs, _ = ms_resolve_sections(mc, conf)
-        anc = mc.get(f"/Items/{iid}/Ancestors")
+        # Jellyfin names the library among an item's parents only for a user, and an API key has none of its own
+        anc = mc.get(f"/Items/{iid}/Ancestors", **({"userId": mc.user_id()} if kind == "jellyfin" else {}))
         d = mc.get("/Items", Ids=iid, Recursive="true", Fields="ParentId")
     except (RuntimeError, Abort) as e:
         die(redact(e)[:200])

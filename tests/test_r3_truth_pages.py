@@ -49,11 +49,11 @@ class AppliedPlan(unittest.TestCase):
     """5 and 6"""
 
     def test_same_version_says_the_code_changed(self):
-        with mock.patch.object(S, "_file_fp", side_effect=lambda p, w: "f" * 64 if w == "sha" else None):
+        with mock.patch.object(S.arrtool, "tool_sha256", return_value="f" * 64):
             why = S.plan_tool_moved({"sha": "0" * 16, "version": S.arrtool.VERSION})
         self.assertEqual(why, f"Optimizearr's code changed (still version {S.arrtool.VERSION}) after this plan was "
                               "made")
-        with mock.patch.object(S, "_file_fp", side_effect=lambda p, w: "f" * 64 if w == "sha" else None):
+        with mock.patch.object(S.arrtool, "tool_sha256", return_value="f" * 64):
             why = S.plan_tool_moved({"sha": "0" * 16, "version": "1.0.2"})
         self.assertTrue(why.startswith("Optimizearr was updated (1.0.2 → "), why)
 
@@ -153,6 +153,18 @@ class UnmatchedDownload(Authed):
         acts = S.queue_acts(r, LIBS)
         self.assertTrue(acts)
         self.assertTrue(all(a["title"] == "Made.Up.Thing.2001.2160p.UHD-<GRP>" for a in acts))
+
+    def test_no_import_button_without_a_title_to_import_it_as(self):
+        # Import… imports as the title Radarr/Sonarr matched: with none it could only refuse
+        r = qrow(7, "needs_you", protocol="torrent", downloadId="ABC", title="", release="Made.Up.Thing.2001-GRP")
+        dos = [a["do"] for a in S.queue_acts(dict(r, movieId=5), LIBS)]
+        self.assertIn("import", dos)
+        r["movieId"] = None
+        self.assertEqual(S.queue_acts(r, LIBS), [])
+        h = text(S.render_queue({"at": "2026-12-09T03:00:00", "rows": [r], "normal": [], "delayed": [], "grab_loops": []},
+                                "report only", "cmd", import_cmd=lambda *a: "import-as CMD", libs=LIBS))
+        self.assertIn("Queue → Manual Import", h)            # the row says where instead
+        self.assertNotIn("import-as CMD", h)                 # and the command would need its title too
 
     def test_to_fix_row_named_by_its_release(self):
         i = {"area": "queue", "what": "?", "acts": [{"release": "Made.Up.Thing.2001.UHD-GRP"}]}

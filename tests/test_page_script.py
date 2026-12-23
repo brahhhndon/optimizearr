@@ -483,7 +483,7 @@ class RealPagesLoadNone(OX.Base):
         # the setup code box (no password yet)
         self.none(self.req("GET", "/settings?tab=login", self.html()), "setup code", "name=code")
         ck = self.set_password()
-        self.none(self.req("GET", "/login", self.html()), "login", "type=password")
+        self.none(self.req("GET", "/login?r=1", self.html()), "login", "type=password")
         self.none(self.req("GET", "/settings?tab=login", self.html(ck)), "password change", "type=password")
         # confirms: the viewer's token and password (typed on the confirm itself), a webhook's rotate, Log out
         for form, want in (({"action": "token-create"}, "name=confirmed value=1"),

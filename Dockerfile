@@ -25,8 +25,10 @@ LABEL net.unraid.docker.icon="https://raw.githubusercontent.com/brahhhndon/optim
 # compiled here, once: PYTHONDONTWRITEBYTECODE (below) and a read-only /app mean nothing is compiled at run time. The
 # service starts each job through arrtool_main.py, which imports arrtool, so its .pyc is used (a script run directly
 # is compiled again on every start). arrtool.py and service.py load their parts (arrtool_parts/, service_parts/) from
-# their .pyc files too
-RUN chmod 0755 /app/docker-entrypoint.sh && python3 -m py_compile /app/arrtool.py /app/arrtool_parts/*.py /app/arrtool_main.py /app/service.py /app/cfcache.py /app/statedb.py /app/service_parts/*.py
+# their .pyc files too. The import at the end stops the build when arrtool.py's PARTS_SHA256 doesn't name these parts
+# (there is no .git here, so the container would refuse to start): python3 tools/release.py --parts sets it
+RUN chmod 0755 /app/docker-entrypoint.sh && python3 -m py_compile /app/arrtool.py /app/arrtool_parts/*.py /app/arrtool_main.py /app/service.py /app/cfcache.py /app/statedb.py /app/service_parts/*.py \
+  && cd /tmp && PYTHONPATH=/app python3 -c "import arrtool"
 
 # Unraid's nobody:users by default; TZ UTC until you set yours (job times are local to it)
 ENV PUID=99 PGID=100 TZ=UTC HOME=/config PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
@@ -35,7 +37,7 @@ VOLUME /config
 EXPOSE 8484 8191
 
 HEALTHCHECK --interval=60s --timeout=15s --start-period=30s --retries=3 \
-  CMD python3 -c "import urllib.request; p = open('/tmp/optimizearr.port').read().strip(); urllib.request.urlopen('http://127.0.0.1:' + p + '/healthz?live=1', timeout=10)" || exit 1
+  CMD python3 -c "import urllib.request; import os; f = '/tmp/optimizearr.port'; a = open(f).read().strip() if os.path.exists(f) else '127.0.0.1:8484'; urllib.request.urlopen('http://' + a + '/healthz?live=1', timeout=10)" || exit 1
 
 # docker stop: the service writes sweep.stop and waits up to 60 s for the batch to end. Give it that long
 # (docker run --stop-timeout 70 / compose stop_grace_period: 70s); the default 10 s would cut it short.

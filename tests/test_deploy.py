@@ -7,6 +7,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
 
 CHART = os.path.join(ROOT, "deploy", "helm", "optimizearr")
 PLAIN = os.path.join(ROOT, "deploy", "kubernetes", "optimizearr.yaml")
@@ -148,7 +149,7 @@ class DeployTests(unittest.TestCase):
         wf = read(ROOT, ".github", "workflows", "image.yml")
         image = wf.split("\n  image:\n")[1]
         # 1.1.0: the page script's checks too; 1.1.3: every test shard and the check that they cover every module
-        self.assertIn("needs: [plan, test, test-all, js, lint, helm, image-check]", image)
+        self.assertIn("needs: [plan, test, test-all, js, lint, helm, release-check, image-check]", image)
         self.assertIn("group: image-${{ github.ref }}", image)
         self.assertIn("cancel-in-progress: false", image)
         jobs = re.findall(r"(?m)^  ([a-z-]+):\n((?:    .*\n|\n)+)", wf.split("\njobs:\n")[1])
@@ -178,7 +179,7 @@ class DeployTests(unittest.TestCase):
         self.assertIn("load: true", job)
         self.assertIn("tags: optimizearr:check", job)
         runs = [ln.strip() for ln in job.splitlines() if ln.strip().startswith("docker run ")]
-        self.assertEqual(len(runs), 3, runs)
+        self.assertEqual(len(runs), 4, runs)
         for ln in runs:
             self.assertIn("--rm --network none --entrypoint python3 optimizearr:check", ln)   # no network, no keys
             self.assertNotIn(" -e ", ln)
@@ -187,6 +188,9 @@ class DeployTests(unittest.TestCase):
         self.assertIn("service.page(", runs[0])
         self.assertTrue(runs[1].endswith("/app/arrtool_main.py --help > /dev/null"))
         self.assertTrue(runs[2].endswith("/app/service.py --help > /dev/null"))
+        # and one with a part changed refuses to start (the image has no .git)
+        self.assertIn("/app/arrtool_parts/gates.py", runs[3])
+        self.assertIn("r.returncode == 3", runs[3])
         # every top-level module the image ships is imported there
         df = read(ROOT, "Dockerfile")
         copy = next(ln for ln in df.splitlines() if ln.startswith("COPY arrtool.py"))
@@ -253,6 +257,43 @@ class DeployTests(unittest.TestCase):
         self.assertIn("EXPOSE 8484 8191", df)
         self.assertIn("VOLUME /config", df)
         self.assertIn('PORT_FILE = "/tmp/optimizearr.port"', _testenv.service_source())   # why /tmp is an emptyDir
+
+
+class HealthCheck(unittest.TestCase):
+    """the image's HEALTHCHECK, run as Docker runs it, against a page on one address"""
+
+    def test_the_page_is_asked_where_it_answers(self):
+        import http.server, subprocess, tempfile
+        cmd = re.search(r'HEALTHCHECK [^\n]*\n\s*CMD python3 -c "([^"]*)"', read(ROOT, "Dockerfile")).group(1)
+        asked = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        _testenv.serve(srv)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "port")
+            run = lambda c: subprocess.run([sys.executable, "-c", c.replace("/tmp/optimizearr.port", f)],   # noqa: E731
+                                           capture_output=True, timeout=30).returncode
+            with open(f, "w") as fh:
+                fh.write(f"127.0.0.1:{srv.server_address[1]}")
+            self.assertEqual(run(cmd), 0)
+            os.remove(f)                                          # a read-only container with no /tmp
+            self.assertEqual(run(cmd.replace(":8484", f":{srv.server_address[1]}")), 0)
+        self.assertEqual(asked, ["/healthz?live=1"] * 2)
+
+    def test_an_ipv6_bind_is_refused_by_the_config_check(self):
+        with self.assertRaises(ValueError):
+            S.service_config({"service": {"bind": "::"}})
+        self.assertEqual(S.service_config({"service": {"bind": "192.0.2.4"}})["bind"], "192.0.2.4")
 
 
 class DockerSocketNote(unittest.TestCase):
@@ -322,7 +363,9 @@ class Entrypoint(unittest.TestCase):
     its own owner differs, and never follows a link the service (which owns /config) could have planted. Run on a
     temp tree with stand-in chown/stat/id that log what would happen, so no root is needed."""
 
-    def run_entrypoint(self, owner="1:1"):
+    def run_entrypoint(self, owner="1:1", strays=None):
+        """strays: what find reports as owned by someone else, by path inside /config (None: the real find, where
+        every file is the test's own user, not 99:100)"""
         import shutil, subprocess, tempfile
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
@@ -337,7 +380,11 @@ class Entrypoint(unittest.TestCase):
         with open(os.path.join(cfg, "instances.json"), "w") as fh:
             fh.write("{}")
         log = os.path.join(tmp, "chown.log")
-        for name, body in (("chown", f'echo "$@" >> "{log}"'), ("stat", f'echo "{owner}"'), ("id", "echo 1000")):
+        cmds = [("chown", f'echo "$@" >> "{log}"'), ("stat", f'echo "{owner}"'), ("id", "echo 1000")]
+        if strays is not None:
+            cmds.append(("find", 'case "$1" in ' + "".join(
+                f'"{cfg}/{p}"*) echo "{cfg}/{p}/x";; ' for p in strays) + "esac"))
+        for name, body in cmds:
             p = os.path.join(bin_, name)
             with open(p, "w") as fh:
                 fh.write("#!/bin/sh\n" + body + "\n")
@@ -374,12 +421,19 @@ class Entrypoint(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(tmp, "c")))   # stopped before touching anything
 
     def test_each_path_is_checked_on_its_own(self):
-        _, _, calls = self.run_entrypoint(owner="99:100")
+        _, _, calls = self.run_entrypoint(owner="99:100", strays=())
         self.assertFalse([c for c in calls if c.startswith("-hR")], calls)   # nothing differs: no recursive chown
         src = read(ROOT, "docker-entrypoint.sh")
         for p in ("state", "pending", "secrets.json"):
-            self.assertIn(f'owner_differs "$C/{p}"', src)
+            self.assertRegex(src, rf'(owner|tree)_differs "\$C/{p}"')
         self.assertNotIn("chown -R", src)
+
+    def test_a_file_inside_with_another_owner_is_repaired(self):
+        """a command run as root in the container left a file inside: the folder's own owner is right"""
+        cfg, _, calls = self.run_entrypoint(owner="99:100", strays=("pending",))
+        self.assertIn(f"-hR 99:100 {os.path.join(cfg, 'pending')}", calls)
+        cfg, _, calls = self.run_entrypoint(owner="99:100")           # the real find, on files 99:100 doesn't own
+        self.assertIn(f"-hR 99:100 {os.path.join(cfg, 'pending')}", calls)
 
 
 if __name__ == "__main__":

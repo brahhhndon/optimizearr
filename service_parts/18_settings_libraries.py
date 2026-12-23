@@ -97,7 +97,7 @@ def libraries_profiles_cell(n, m, live):
 
         def box(i, p, copy_of=None):
             nm = p["name"]
-            lbl = (f"<label class=nw><input type=checkbox name='spk~{_e(n)}~{i}' value='{_e(nm)}'"
+            lbl = (f"<label class=nw><input type=checkbox aria-label='{_e(nm)}: {_e(n)}' name='spk~{_e(n)}~{i}' value='{_e(nm)}'"
                    f"{' checked' if nm in cur_sp else ''}> {_e(nm)}"
                    + (f" <span class=mut>({_e(plural(_int(p['scored']), 'format'))} scored)</span>"
                       if p.get("scored") else "") + "</label>")
@@ -138,7 +138,8 @@ def libraries_profiles_cell(n, m, live):
         if not ro and not other:
             # live review (system-17): an empty box on every row was a third of its height: one short link opens it
             # (the field still goes with the form, empty)
-            oth = f"<details class='hmore flat othadd'><summary>+ add a profile name</summary>{oth}</details>"
+            oth = (f"<details class='hmore flat othadd'><summary aria-label='+ add a profile name: {_e(n)}'>+ add a "
+                   f"profile name</summary>{oth}</details>")
         cell = f"<input type=hidden name='spshown~{_e(n)}' value=1>{''.join(parts)}{oth}"
     elif ro:
         cell = (f"<input type=hidden name='sp_{_e(n)}' value='{_e(', '.join(cur_sp))}'>"
@@ -581,7 +582,7 @@ def config_mutation(f, cfg):
             e = cur.get(n) or {}
             got = {"enabled": f.get(f"en_{n}") == "on"}
             if n != "sweep" and f"kind_{n}" in f:
-                got["timing"] = schedule_timing(n, f)
+                got["timing"] = schedule_timing(n, f, e)
             if n == "leaving-soon" and got["enabled"] and e.get("enabled") is not True and ls_needs_server(cfg):
                 raise ScheduleFieldError(ls_needs_server(cfg), n)
             if n == "queue-clean":
@@ -1703,7 +1704,7 @@ def page_write_html(run, kinds=None):
 
 
 # 1.1.2 (decision 13): every undo is one list, Undo (/undo)
-ALL_UNDOS = "<p class='mut allundo'><a href='/undo'>Every undo in one list → Undo</a></p>"
+ALL_UNDOS = "<p class='mut allundo'><a href='/undo'>Every undo in one list → All undos</a></p>"
 
 
 BACKUPS_OPEN = 5                    # backups listed open on Undo an apply; older ones fold under "N older backups"
@@ -3060,7 +3061,7 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
     runs_at = len(out)                    # C2 (1.0.8): the runs and their undo go here, at the top
     runs_listed = {f["journal"] for f in files or ()} if kind in HISTORY_RUN_KINDS else set()
     if kind == "undo":
-        out.append("<p class=allundo><a href='/undo'>Every undo in one list → Undo</a> <span class=mut>(Applies, runs, "
+        out.append("<p class=allundo><a href='/undo'>Every undo in one list → All undos</a> <span class=mut>(Applies, runs, "
                    "the Apps fix buttons, torrent and quarantine changes and config saves, newest first)</span></p>")
         out.append("<p class=mut>Every run this tool can put back: a button where the page has one, else the "
                    "command (a dry run first). An apply is rolled back with Restore… on <a class=nw href='/backups'>Changes → "
@@ -3133,10 +3134,11 @@ FIND_NONE_WORDS = {"Queue": "it's not in the queue", UPGRADE_FIND_LABEL: "not re
                    "Mis-scored files": "not mis-scored", "Mismatches": "not mis-scored", "To fix": "nothing on To fix"}
 
 
-def find_none_words(q, none, some, read=True):
+def find_none_words(q, none, some, read=True, known=True):
     """Find's line for the pages with nothing about the title, as a sentence: "Nothing about Dune needs you: it's not
     in the queue, not looping and not mis-scored." (some: other pages did find it). read False: no library audit has
-    read the libraries yet, so "nothing needs you" can't be said (R20-17): it says so, with the audit's Run now"""
+    read the libraries yet, so "nothing needs you" can't be said (R20-17): it says so, with the audit's Run now. known False: no title matched, so
+    it says the last audit doesn't hold it (a title with no file yet, or a name typed another way)"""
     if not read and not some:
         return (f"Optimizearr hasn't read your libraries yet, so it can't tell whether <b>{_e(q)}</b> needs you. "
                 f"<a href='{_e(page_url('/system/tasks'))}#job-audit'>Run the library audit →</a>")
@@ -3146,6 +3148,9 @@ def find_none_words(q, none, some, read=True):
     said = ws[0] if len(ws) == 1 else ", ".join(ws[:-1]) + " and " + ws[-1]
     if some:
         return _e(said[:1].upper() + said[1:] + ".")
+    if not known:
+        return (f"<b>{_e(q)}</b> isn't in the last library audit, which lists the titles that have a file. "
+                f"{_e(said[:1].upper() + said[1:])}.")
     return f"Nothing about <b>{_e(q)}</b> needs you: {_e(said)}."
 
 
@@ -3191,7 +3196,7 @@ def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit
     if none:
         # read: an audit has written its file list (find_titles answers ([], 0) without one, so titles can't tell)
         read = bool(audit_at or (titles and titles[0]))
-        out.append(f"<p class=mut>{find_none_words(q, none, bool(found or hits), read=read)}</p>")
+        out.append(f"<p class=mut>{find_none_words(q, none, bool(found or hits), read=read, known=bool(others or (titles and titles[0])))}</p>")
 
     def why(i):
         # the hit came from the row's detail (a file name, a release group), not its title: say so
@@ -5516,7 +5521,9 @@ def render_fleet_indexers(rep, total=None, suggested=None):
                      f"{'<span aria-hidden=true>⚠ </span><span class=sr>failing: </span>' if warn else ''}"
                      f"{ix_fail_cell(fails, _int(r.get('queries')) + _int(r.get('rss_queries')))}</td>",
             "queries": f"<td class=num>{_int(r.get('queries')) + _int(r.get('rss_queries')):,}</td>",
-            "grabs": f"<td class=num>{_int(r.get('grabs')):,}</td>",
+            "grabs": f"<td class=num>{_int(r.get('grabs')):,}"
+                     + (f" <span class=mut>({_int(r['failed_grabs']):,} failed)</span>" if _int(r.get("failed_grabs")) else "")
+                     + "</td>",
             "avg": f"<td class=num>{answer_time(r.get('avg_ms'))}</td>",
             "flags": f"<td>{indexer_flags_html(fl) or '<span class=mut>-</span>'}</td>",
             "act": f"<td class='act ixact'>{btns}</td>"}

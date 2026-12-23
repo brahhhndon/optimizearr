@@ -198,16 +198,41 @@ def arr_message(text):
     return redact(re.sub(r"\s+", " ", said or body))[:200]
 
 
+def _act_part_words(done):
+    """how a button's failure starts when earlier writes of it went through (the button's own words in
+    _ActJournal.part, else _ActJournal.sent_ok's count), or ''"""
+    if _ActJournal.part:
+        said = _ActJournal.part
+        if _ActJournal.in_doubt == "POST /command":         # the search itself may have been taken: don't deny it
+            said = said.split(", but nothing was searched")[0]
+        return f"Part of it went through: {said}; then "
+    return (f"Part of it went through: {plural_n(len(done), 'change')} {'was' if len(done) == 1 else 'were'} "
+            f"made first (the Activity log lists {'it' if len(done) == 1 else 'them'}); then " if done else "")
+
+
 def cmd_act(model, args):
     """cmd_act_send, with an app's refusal said as a STOP line: "{library} refused it: {its message} (POST
-    /command: HTTP 400)" instead of a crash, so the page shows the app's own words. Anything else is raised as it was."""
-    _ActJournal.sent_ok = []
+    /command: HTTP 400)" instead of a crash, so the page shows the app's own words. No answer at all after a write was
+    sent (or to it) says so too: the file may be deleted already. Anything else is raised as it was."""
+    _ActJournal.sent_ok, _ActJournal.in_doubt, _ActJournal.part = [], "", ""
     try:
         return cmd_act_send(model, args)
+    except NO_ANSWER_ERRORS as e:
+        done, doubt = _ActJournal.sent_ok, _ActJournal.in_doubt
+        if not (done or doubt):
+            raise                           # a read failed and nothing was sent
+        who = args.instance or "The app"
+        die(_act_part_words(done) + f"{who} didn't answer" + (
+            f", so it may or may not have done {'the next one' if done else 'it'}: look in {who} before pressing again"
+            if doubt else ", so the rest was not sent")
+            + f" ({redact((doubt + ': ' if doubt else '') + str(e) or type(e).__name__)[:200]})")
     except RuntimeError as e:
         t = str(e)
         code = re.search(r"\b(?:HTTP|status) ([45]\d\d)\b", t)
         if isinstance(e, Abort) or not code:
+            part = _act_part_words([])
+            if part and not isinstance(e, Abort):          # no answer at all: said in the exact error under the words
+                raise RuntimeError(part + t) from e
             raise
         who_m = _ACT_WHO_RX.match(t)
         who = args.instance or (who_m.group(1) if who_m else "The app")
@@ -217,8 +242,7 @@ def cmd_act(model, args):
         # a button that sends more than one write (Unblock and search: the unblock, then the search) may fail after an
         # earlier one went through: say so, never "refused it" alone, which reads as if nothing changed
         done = _ActJournal.sent_ok
-        first = (f"Part of it went through: {plural_n(len(done), 'change')} {'was' if len(done) == 1 else 'were'} "
-                 f"made first (the Activity log lists {'it' if len(done) == 1 else 'them'}); then " if done else "")
+        first = _act_part_words(done)
         if code.group(1) in ("502", "503", "504"):
             # a gateway's answer (a proxy, or the app starting up): the write may have been applied all the same
             die(first + f"{who} didn't answer clearly (a proxy in front of it, or it is starting up), so it may or may "
@@ -563,83 +587,13 @@ def cmd_act_send(model, args):
     if do == "queue-keep":
         return act_queue_keep(args, cli, app, n, label, jpath, out)
     if do == "delete-file":
-        if not _plain_int(args.file) or args.after not in ("search", "unmonitor"):
-            die("--file: Radarr/Sonarr's file id, and --after search or unmonitor")
-        fpath = f"/{'moviefile' if app == 'radarr' else 'episodefile'}/{args.file}"
-        f = cli.get(fpath) or {}
-        if f.get("movieId" if app == "radarr" else "seriesId") != args.item:
-            die("that file is not this title's any more; check again")
         if getattr(args, "preview", False):
-            # read-only, for the confirm page: whether "also blocklist the release" may be offered
-            bl = blocklist_release_check(cli, app, args.item, f) if args.after == "search" else \
-                {"ok": False, "why": "only with Replace file… (delete the file, then search)"}
-            mm0 = cli.get("/config/mediamanagement") or {}
-            sc = f.get("customFormatScore")
-            pv = {"file": os.path.basename(str(f.get("relativePath") or f.get("path") or ""))[:200], "blocklist": bl,
-                  "size": f.get("size") if _plain_int(f.get("size")) else None,
-                  # the file's score now, for the confirm page's "what you'd be replacing" (read with the file)
-                  "score": sc if isinstance(sc, int) and not isinstance(sc, bool) else None}
-            if isinstance(mm0, dict) and "recycleBin" in mm0:    # the confirm page words the delete by it
-                pv["recycle"] = str(mm0.get("recycleBin") or "").strip()[:300]
-                pv["recycle_days"] = mm0.get("recycleBinCleanupDays") if _plain_int(
-                    mm0.get("recycleBinCleanupDays")) else None
-            ap = f.get("path") or None              # the space it really frees (hardlinks, other copies)
-            if not ap and f.get("relativePath"):
-                it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{args.item}") or {}
-                ap = _arr_file_path(it, f)
-            if args.after == "search":
-                # 1.1.3: nothing looks for an unmonitored title after the one search, and Wanted doesn't list it;
-                # the confirm page also says exactly what is searched, or that nothing is deleted because the search
-                # couldn't reach every episode in the file
-                plan = file_search_plan(cli, app, args.item, args.file, f, mm0)
-                pv.update(search=plan["search"], episodes=plan["episodes"], season=plan["season"],
-                          refused=plan["refused"], one_episode=len(plan["episodes"]) == 1,
-                          unmonitored=file_unmonitored(cli, app, args.item, plan["rows"], mm0))
-            pv["freed"] = space_freed(model, [ap]) if ap else {"unknown": "Radarr/Sonarr gave no path for it"}
-            pv["freed_words"] = space_freed_words(pv["freed"], pv.get("recycle"))
-            return out(ok=True, preview=pv)
-        grab = None
-        if args.blocklist:
-            if args.after != "search":
-                die("--blocklist: only with --after search (a blocklisted release is replaced by a search): "
-                    "nothing was deleted")
-            grab = blocklist_release_check(cli, app, args.item, f)
-            if not grab["ok"]:
-                die(f"the release can't be blocklisted: {grab['why']}. Nothing was deleted")
-        if args.after == "search" and app == "sonarr" and not _plain_int(f.get("seasonNumber")):
-            die("that file has no season number in Radarr/Sonarr, so the search after it can't be one season: nothing "
-                "was deleted (delete it, then search, from Radarr/Sonarr)")
-        mm = cli.get("/config/mediamanagement") or {}
-        if not str(mm.get("recycleBin") or "").strip() and not getattr(args, "understood", False):
-            die(f"{n} has no Recycle Bin set, so the file would be gone for good: tick the box on the confirm page "
-                "(or set a Recycle Bin in Radarr/Sonarr's Settings → Media Management). Nothing was deleted.")
-        # read before the delete: afterwards no episode names the file
-        plan = file_search_plan(cli, app, args.item, args.file, f, mm) if args.after == "search" else None
-        if plan and plan["refused"]:
-            die(f"{plan['refused']} Nothing was deleted")
-        if plan:
-            bind_file_search(cli, args.file, plan)
-        cli.delete_file = fpath
-        cli.journal = _ActJournal(jpath, f"Delete file{', blocklist its release' if grab else ''}, then {args.after}: "
-                                         f"{label}: "
-                                         f"{os.path.basename(str(f.get('relativePath') or f.get('path') or ''))[:160]}")
-        cli.delete(fpath)
-        blocked = ""
-        if grab:
-            # marks that one grab failed: the arr blocklists the release. Radarr's and Sonarr's MarkAsFailed(id)
-            # publish the failure with no tracked download, so the download client and its files are not touched
-            cli.history_failed = f"/history/failed/{grab['history_id']}"
-            cli.post(cli.history_failed, None)
-            blocked = f"; blocklisted {grab['release'][:120] or 'its release'}"
-        if args.after == "search":
-            cli.post("/command", plan["body"])
-            then = f"searching for {file_search_words(plan)}"
-        else:
-            cli.monitor_target = f"/{'movie' if app == 'radarr' else 'series'}/{args.item}"
-            set_monitored(cli, app, args.item, False, None, n, label)
-            then = "unmonitored it here"
-        return out(ok=True, message=f"{n}: deleted the file of {label} (Radarr/Sonarr's recycle bin keeps it if one is set)"
-                                    f"{blocked}; {then}")
+            return act_delete_file(model, args, cli, app, n, label, jpath, out)
+        # one at a time: two presses at once, one a library, would each still see the other's copy and delete both
+        with _run_lock(state_path(model, "delete-file.lock"), wait=30) as mine:
+            if not mine:
+                die("another file is being deleted right now: nothing was deleted. Try again in a minute")
+            return act_delete_file(model, args, cli, app, n, label, jpath, out)
     body = safe_command_body(app, do, args.item, args.season)
     if not body:
         die(f"{do}: not a safe command for {app}")
@@ -648,6 +602,93 @@ def cmd_act_send(model, args):
     cli.post("/command", body)
     return out(ok=True, message=f"{n}: {'searching' if do == 'search' else 'refreshing'} {label}" +
                (f" season {args.season}" if args.season is not None and do == "search" else ""))
+
+
+def act_delete_file(model, args, cli, app, n, label, jpath, out):
+    """Delete this copy… and Replace file…: one file, checked against the other libraries now, then deleted"""
+    if not _plain_int(args.file) or args.after not in ("search", "unmonitor"):
+        die("--file: Radarr/Sonarr's file id, and --after search or unmonitor")
+    fpath = f"/{'moviefile' if app == 'radarr' else 'episodefile'}/{args.file}"
+    f = cli.get(fpath) or {}
+    if f.get("movieId" if app == "radarr" else "seriesId") != args.item:
+        die("that file is not this title's any more; check again")
+    copy = args.after == "unmonitor"            # Delete this copy…: only while another library has one
+    it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{args.item}") or {}
+    check = file_delete_check(model, cli, n, app, dict(it, id=args.item), f, copy)
+    if getattr(args, "preview", False):
+        # read-only, for the confirm page: whether "also blocklist the release" may be offered
+        bl = blocklist_release_check(cli, app, args.item, f) if args.after == "search" else \
+            {"ok": False, "why": "only with Replace file… (delete the file, then search)"}
+        mm0 = cli.get("/config/mediamanagement") or {}
+        sc = f.get("customFormatScore")
+        pv = {"file": os.path.basename(str(f.get("relativePath") or f.get("path") or ""))[:200], "blocklist": bl,
+              "size": f.get("size") if _plain_int(f.get("size")) else None,
+              # the file's score now, for the confirm page's "what you'd be replacing" (read with the file)
+              "score": sc if isinstance(sc, int) and not isinstance(sc, bool) else None}
+        if isinstance(mm0, dict) and "recycleBin" in mm0:    # the confirm page words the delete by it
+            pv["recycle"] = str(mm0.get("recycleBin") or "").strip()[:300]
+            pv["recycle_days"] = mm0.get("recycleBinCleanupDays") if _plain_int(
+                mm0.get("recycleBinCleanupDays")) else None
+        pv["kept"] = check["kept"]
+        ap = _arr_file_path(it, f)              # the space it really frees (hardlinks, other copies)
+        if args.after == "search":
+            # 1.1.3: nothing looks for an unmonitored title after the one search, and Wanted doesn't list it;
+            # the confirm page also says exactly what is searched, or that nothing is deleted because the search
+            # couldn't reach every episode in the file
+            plan = file_search_plan(cli, app, args.item, args.file, f, mm0)
+            pv.update(search=plan["search"], episodes=plan["episodes"], season=plan["season"],
+                      refused=plan["refused"], one_episode=len(plan["episodes"]) == 1,
+                      unmonitored=file_unmonitored(cli, app, args.item, plan["rows"], mm0))
+        pv["refused"] = check["refused"] or pv.get("refused") or None
+        pv["freed"] = space_freed(model, [ap]) if ap else {"unknown": "Radarr/Sonarr gave no path for it"}
+        pv["freed_words"] = space_freed_words(pv["freed"], pv.get("recycle"))
+        return out(ok=True, preview=pv)
+    grab = None
+    if args.blocklist:
+        if args.after != "search":
+            die("--blocklist: only with --after search (a blocklisted release is replaced by a search): "
+                "nothing was deleted")
+        grab = blocklist_release_check(cli, app, args.item, f)
+        if not grab["ok"]:
+            die(f"the release can't be blocklisted: {grab['why']}. Nothing was deleted")
+    if check["refused"]:
+        die(f"{check['refused']} Nothing was deleted")
+    if args.after == "search" and app == "sonarr" and not _plain_int(f.get("seasonNumber")):
+        die("that file has no season number in Radarr/Sonarr, so the search after it can't be one season: nothing "
+            "was deleted (delete it, then search, from Radarr/Sonarr)")
+    mm = cli.get("/config/mediamanagement") or {}
+    if not str(mm.get("recycleBin") or "").strip() and not getattr(args, "understood", False):
+        die(f"{n} has no Recycle Bin set, so the file would be gone for good: tick the box on the confirm page "
+            "(or set a Recycle Bin in Radarr/Sonarr's Settings → Media Management). Nothing was deleted.")
+    # read before the delete: afterwards no episode names the file
+    plan = file_search_plan(cli, app, args.item, args.file, f, mm) if args.after == "search" else None
+    if plan and plan["refused"]:
+        die(f"{plan['refused']} Nothing was deleted")
+    if plan:
+        bind_file_search(cli, args.file, plan)
+    cli.delete_file = fpath
+    cli.journal = _ActJournal(jpath, f"Delete file{', blocklist its release' if grab else ''}, then {args.after}: "
+                                     f"{label}: "
+                                     f"{os.path.basename(str(f.get('relativePath') or f.get('path') or ''))[:160]}")
+    cli.delete(fpath)
+    blocked = ""
+    if args.after == "search":
+        _ActJournal.part = "the file was deleted, but nothing was searched for (press Search now for a new copy)"
+    if grab:
+        # marks that one grab failed: the arr blocklists the release. Radarr's and Sonarr's MarkAsFailed(id)
+        # publish the failure with no tracked download, so the download client and its files are not touched
+        cli.history_failed = f"/history/failed/{grab['history_id']}"
+        cli.post(cli.history_failed, None)
+        blocked = f"; blocklisted {grab['release'][:120] or 'its release'}"
+    if args.after == "search":
+        cli.post("/command", plan["body"])
+        then = f"searching for {file_search_words(plan)}"
+    else:
+        cli.monitor_target = f"/{'movie' if app == 'radarr' else 'series'}/{args.item}"
+        set_monitored(cli, app, args.item, False, None, n, label)
+        then = "unmonitored it here"
+    return out(ok=True, message=f"{n}: deleted the file of {label} (Radarr/Sonarr's recycle bin keeps it if one is set)"
+                                f"{blocked}; {then}")
 
 
 def _file_episodes(cli, item, file_id):
@@ -810,14 +851,22 @@ def _lang_set(names):
     return out
 
 
-def subtitle_langs(mi):
-    """the embedded subtitle languages, lowercase: Radarr 7 / Sonarr 5 subtitleStreams[] first, then the flat
-    "subtitles" text ("eng/kor")"""
+def unknown_languages(names):
+    """the names of a wanted-languages list that mean no language here: every file would look wrong. A name as the
+    arrs write it, or a two- or three-letter code, is fine"""
+    return [str(x) for x in names if str(x).strip().title() not in ISO639_2
+            and not re.fullmatch(r"[A-Za-z]{2,3}", str(x).strip())]
+
+
+def subtitle_langs(mi, tracks=None, forced=False):
+    """the embedded subtitle languages, lowercase: Radarr 7 / Sonarr 5 subtitleStreams[] first, then the file check's
+    own read of the tracks (probed_tracks), then the flat "subtitles" text ("eng/kor"). A forced track has only the
+    signs and foreign lines, so it isn't a subtitle for the whole film and is left out (forced True: kept)"""
     mi = mi or {}
-    st = mi.get("subtitleStreams")
-    if isinstance(st, list) and st:
-        return [str(x.get("language") or "").strip().lower() for x in st
-                if isinstance(x, dict) and str(x.get("language") or "").strip()]
+    for st, k in ((mi.get("subtitleStreams"), "language"), ((tracks or {}).get("subs"), "lang")):
+        if isinstance(st, list) and st:
+            return [str(x.get(k) or "").strip().lower() for x in st if isinstance(x, dict)
+                    and (forced or not x.get("forced")) and str(x.get(k) or "").strip()]
     return [x.strip().lower() for x in re.split(r"[/,]", str(mi.get("subtitles") or "")) if x.strip()]
 
 
@@ -1119,12 +1168,12 @@ def _bazarr_paged(bc, path, **params):
 
 
 def _sidecars(rows, id_key):
-    """{arr id: {lowercase codes and names of the external subtitles Bazarr knows}} (embedded ones have no path)"""
+    """{arr id: {lowercase codes and names of the external, not forced subtitles Bazarr knows}} (embedded ones have no path)"""
     out = {}
     for r in rows:
         s = out.setdefault(r.get(id_key), set())
         for sub in r.get("subtitles") or []:
-            if isinstance(sub, dict) and sub.get("path"):
+            if isinstance(sub, dict) and sub.get("path") and not sub.get("forced"):    # forced: signs only
                 s |= {str(sub.get(k) or "").lower() for k in ("code2", "code3", "name") if sub.get(k)}
     return out
 
@@ -1330,6 +1379,7 @@ def sub_audit(model, clients, make_bazarr=None):
     make_bazarr = make_bazarr or (lambda conf: SideClient("Bazarr", conf, header="X-API-KEY"))
     skip = set((model.c.get("sub_audit") or {}).get("skip_instances") or [])
     baz, served, guessed, side_of = {}, {}, set(), side_sub_reader(model)
+    tracks_of = probed_tracks(model)
     for conf in bazarr_confs(model):
         try:
             baz[conf["name"]] = {"client": make_bazarr(conf), "conf": conf}
@@ -1397,7 +1447,7 @@ def sub_audit(model, clients, make_bazarr=None):
                         if not aud:
                             continue
                         res["need"] += 1
-                        if _lang_hit(subtitle_langs(f.get("mediaInfo")), ok):
+                        if _lang_hit(subtitle_langs(f.get("mediaInfo"), tracks_of(it, f)), ok):
                             res["embedded"] += 1
                         elif _lang_hit(side.get(it.get("id"), set()), ok):
                             res["sidecar"] += 1
@@ -1412,7 +1462,8 @@ def sub_audit(model, clients, make_bazarr=None):
                             res["missing"].append(dict({"title": it.get("title"), "year": it.get("year"),
                                                         "id": it.get("id"), "audio": aud, "files": 1, "seasons": [],
                                                         "side_unchecked": un,
-                                                        "subs": "/".join(subtitle_langs(f.get("mediaInfo"))) or "none",
+                                                        "subs": "/".join(subtitle_langs(f.get("mediaInfo"),
+                                                                                         tracks_of(it, f))) or "none",
                                                         "file_rows": ents, "files_more": more},
                                                        **sub_row_extra(it, ok)))
                 res["missing"].sort(key=lambda r: (-r["files"], str(r["title"])))
@@ -1430,7 +1481,7 @@ def sub_audit(model, clients, make_bazarr=None):
                     if not aud:
                         continue
                     res["need"] += 1
-                    if _lang_hit(subtitle_langs(f.get("mediaInfo")), ok):
+                    if _lang_hit(subtitle_langs(f.get("mediaInfo"), tracks_of(it, f)), ok):
                         res["embedded"] += 1
                     else:
                         lack.append((f, aud))
@@ -1468,21 +1519,40 @@ def sub_audit(model, clients, make_bazarr=None):
                                            "seasons": sorted({f.get("seasonNumber") for f, _ in lack
                                                               if f.get("seasonNumber") is not None}),
                                            "subs": "/".join(sorted({x for f, _ in lack
-                                                                    for x in subtitle_langs(f.get("mediaInfo"))}))
+                                                                    for x in subtitle_langs(f.get("mediaInfo"), tracks_of(it, f))}))
                                            or "none"})
         except Exception as e:                  # one library that can't be read mustn't stop the audit
             res["note"] = f"not read ({redact(str(e))[:100]}): its files were not checked"
+            res["unread"] = redact(str(e))[:200]
             continue
         res["missing"].sort(key=lambda r: (-r["files"], str(r["title"])))
     return rep
+
+
+def sub_audit_keep(model, rep, old):
+    """a library this run couldn't read keeps its last results, with their own date (kept_at), and is named: it never
+    looks as if every file had a subtitle"""
+    skip = set((model.c.get("sub_audit") or {}).get("skip_instances") or [])
+    unread = {n: why for n, why in unread_libraries(model).items() if n not in skip}
+    unread.update({n: r.pop("unread") for n, r in rep["instances"].items() if "unread" in r})
+    was = old.get("instances") if isinstance(old, dict) and isinstance(old.get("instances"), dict) else {}
+    for n in unread:
+        r = was.get(n)
+        if isinstance(r, dict) and isinstance(r.get("missing"), list) and isinstance(r.get("languages"), list):
+            rep["instances"][n] = dict(r, kept_at=str(r.get("kept_at") or old.get("at") or ""))
+    rep.update(not_read=sorted(unread), unread=unread)
 
 
 def cmd_sub_audit(model, args):
     banner(model, "sub-audit")
     clients = connect(model, args.only)
     rep = sub_audit(model, clients)
+    sub_audit_keep(model, rep, read_json_quiet(state_path(model, "sub-audit.json")))
     write_json_atomic(state_path(model, "sub-audit.json"), rep)
     lacking = unknown = 0
+    for n, why in rep["unread"].items():
+        print(f"\n## {n}: NOT READ: {why}" + (f"; its results from {rep['instances'][n]['kept_at'][:10]} are kept"
+                                             if (rep["instances"].get(n) or {}).get("kept_at") else ""))
     for n, r in rep["instances"].items():
         un = r.get("side_unchecked") or 0
         miss = sum(x["files"] for x in r["missing"]) - un
@@ -1535,8 +1605,10 @@ def cmd_sub_audit(model, args):
             bad += 1
             print(f"  note: {e}")
     print(f"\nSUB AUDIT: {lacking} file(s) with no subtitle in a wanted language; "
-          + (f"{unknown} not checked for a subtitle file; " if unknown else "") + f"{bad} Bazarr finding(s). It only reads.")
-    return 1 if lacking or bad else 0
+          + (f"{unknown} not checked for a subtitle file; " if unknown else "") + f"{bad} Bazarr finding(s)"
+          + not_read_words(rep["not_read"], [n for n in rep["not_read"] if (rep["instances"].get(n) or {}).get("kept_at")])
+          + ". It only reads.")
+    return 1 if lacking or bad or rep["not_read"] else 0
 
 
 # ---------------------------------------------------------------- requests-audit (Seerr / Overseerr / Jellyseerr)
@@ -1606,13 +1678,20 @@ def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
     now_ts = now_ts or time.time()
     reqs = seerr_requests(sc, days, now_ts)
     lists, out, cli_of = {}, [], {n: c[0] for n, c in clients.items()}
+    unread = unread_libraries(model)
     for n, (cli, app, ver) in sorted(clients.items()):
         try:
             lists[n] = (app, cli.get("/movie" if app == "radarr" else "/series") or [])
         except Exception as e:
             lists[n] = (app, None)
-            print(f"  note: {n} not read ({redact(str(e))[:80]}); its requests may show as not added")
+            unread[n] = redact(str(e))[:200]
+    for n, why in sorted(unread.items()):
+        print(f"  note: {n} not read ({why[:80]}); a request it may have is not called missing")
+    down = {a: [n for n in sorted(unread) if (lists.get(n) or (model.c["instances"][n].get("app"),))[0] == a]
+            for a in ("radarr", "sonarr")}
     lookups = 0
+    on = [v for k, v in LS_LABEL.items() if isinstance(model.c.get(k), dict)]
+    server = on[0] if len(on) == 1 else "your media server"
     for r in reqs:
         media = r.get("media") or {}
         kind = r.get("type") or media.get("mediaType")
@@ -1651,6 +1730,10 @@ def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
         if r.get("status") == 4:
             row["blocker"] = "Seerr could not send it to Radarr/Sonarr (request failed): retry it in Seerr"
             continue
+        if not hits and down[app]:
+            row.update(note="unread", blocker=f"not known: {', '.join(down[app])} couldn't be read, and no other "
+                                              f"{'Radarr' if app == 'radarr' else 'Sonarr'} has it")
+            continue
         if not hits:
             row["blocker"] = (f"approved, but no {'Radarr' if app == 'radarr' else 'Sonarr'} has it: Seerr's send "
                               "failed or the title was removed from Radarr/Sonarr")
@@ -1661,13 +1744,16 @@ def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
             picks = k4 or hits
         else:
             picks = [h for h in hits if not is_4k(h[0], model)] or hits
-        n, it = picks[0]
-        if not it.get("monitored"):
+        # the library that has the file, then one that looks for it: a spare copy elsewhere is not what's missing
+        n, it = max(picks, key=lambda h: (bool(h[1].get("hasFile") if app == "radarr" else
+                                               (h[1].get("statistics") or {}).get("episodeFileCount")),
+                                          bool(h[1].get("monitored"))))
+        if not it.get("monitored") and not (app == "radarr" and it.get("hasFile")):
             row["blocker"] = f"{n} has it but it isn't monitored"
             continue
         if app == "radarr" and it.get("hasFile"):
-            row["blocker"] = (f"{n} has the file; Plex hasn't shown it yet or Seerr hasn't synced (Seerr scans "
-                              "Plex on a schedule)")
+            row["blocker"] = (f"{n} has the file; {server} hasn't shown it yet or Seerr hasn't synced (Seerr scans "
+                              f"{server} on a schedule)")
             continue
         if app == "sonarr" and row["seasons"]:
             at = request_seasons_state(_safe_get(cli_of[n], f"/episode?seriesId={it.get('id')}", []), row["seasons"], now_ts)
@@ -1689,7 +1775,7 @@ def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
             done = [sn for sn in row["seasons"] if (st.get(sn) or {}).get("episodeFileCount") and
                     (st[sn].get("episodeFileCount") or 0) >= (st[sn].get("episodeCount") or 1)]
             if done and len(done) == len(row["seasons"]):
-                row["blocker"] = (f"{n} has every requested season; Plex hasn't shown them yet or Seerr hasn't "
+                row["blocker"] = (f"{n} has every requested season; {server} hasn't shown them yet or Seerr hasn't "
                                   "synced")
                 continue
         try:
@@ -1704,7 +1790,8 @@ def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
             if nm.get("reasons"):
                 row["detail"].append((f"S{x['season']} " if x["season"] != "" else "") +
                                      f"releases rejected for: {nm['reasons'][0][0][:90]}")
-    return {"at": now().isoformat(timespec="seconds"), "days": days, "requests": out}
+    return {"at": now().isoformat(timespec="seconds"), "days": days, "requests": out,
+            "not_read": sorted(unread), "unread": unread}
 
 
 def cmd_requests_audit(model, args):
@@ -1730,8 +1817,9 @@ def cmd_requests_audit(model, args):
         print(f"     WHY  {r['blocker']}")
         for d in r["detail"][:3]:
             print(f"          {d}")
-    print(f"\nREQUESTS AUDIT: {len(rep['requests'])} open request(s) from the last {rep['days']:g} days. It only reads.")
-    return 1 if rep["requests"] else 0
+    print(f"\nREQUESTS AUDIT: {len(rep['requests'])} open request(s) from the last {rep['days']:g} days"
+          f"{not_read_words(rep['not_read'])}. It only reads.")
+    return 1 if rep["requests"] or rep["not_read"] else 0
 
 
 # ---------------------------------------------------------------- usenet-audit (SABnzbd)
@@ -1781,8 +1869,11 @@ def sab_snapshot(sab, days=7):
     return snap
 
 
-def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6, now_ts=None, exists=os.path.exists):
-    """-> [{"kind", "text"}] from a SABnzbd snapshot plus the arrs' usenet queue rows and imported download ids"""
+def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6, now_ts=None, exists=os.path.exists,
+                    all_read=True, removed=None):
+    """-> [{"kind", "text"}] from a SABnzbd snapshot plus the arrs' usenet queue rows and imported download ids.
+    all_read False (a library couldn't be read, it may have imported it): nothing is called "no app imported it".
+    removed: {download id in lower case: why queue cleaning took it off the arr's queue}: no app will import those"""
     now_ts = now_ts or time.time()
     out = []
     q = snap.get("queue") or {}
@@ -1807,17 +1898,20 @@ def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6,
             fails[msg] += 1
         elif st in SAB_BUSY:
             busy.append(h)
-        elif st == "Completed" and h.get("category") not in (None, "", "*", "Default") and \
+        elif all_read and st == "Completed" and h.get("category") not in (None, "", "*", "Default") and \
                 h.get("nzo_id") not in imported and str(h.get("nzo_id") or "").lower() not in imported and (now_ts - (h.get("completed") or now_ts)) > stuck_hours * 3600:
             path = h.get("storage") or ""
             loc = _map_path(path, path_map) if path_map and path else None
             there = exists(loc) if loc else None
             if there is False:
                 continue                       # gone from complete/: imported by another route or cleaned by hand
+            size = _num_or_none(h.get("bytes"))
+            why = (removed or {}).get(str(h.get("nzo_id") or "").lower())
             out.append({"kind": "not_imported", "key": str(h.get("nzo_id") or h.get("name") or "")[:200],
                         "text": f"completed {int((now_ts - h['completed']) / 3600)} h ago "
                         f"and no app imported it: {h.get('name')} [{h.get('category')}]" +
-                        (" (still in complete/)" if there else "")})
+                        (f", {size / 1e9:.1f} GB" if size else "") + (" (still in complete/)" if there else ""),
+                        **({"removed": why} if why else {})})
     for msg, c in fails.most_common(8):
         out.append({"kind": "failed", "key": msg, "text": f"{c} failed download(s): {msg}"})
     if busy:
@@ -1975,7 +2069,7 @@ def cmd_usenet_audit(model, args):
     conf, snap = snaps[0][1], snaps[0][2]
     clients = connect(model, args.only)
     since = utc_from_ts(time.time() - (days + 1) * 86400).strftime("%Y-%m-%dT%H:%M:%SZ")
-    arr_q, imported = [], set()
+    arr_q, imported, unread = [], set(), unread_libraries(model)
     for n, (cli, app, ver) in sorted(clients.items()):
         try:
             for r in queue_read(cli, app).get("records") or []:
@@ -1986,7 +2080,9 @@ def cmd_usenet_audit(model, args):
                     imported.add(r["downloadId"])
                     imported.add(str(r["downloadId"]).lower())
         except Exception as e:
-            print(f"  note: {n} not read ({str(e)[:80]}); its imports are not counted")
+            unread[n] = redact(str(e))[:200]
+    for n, why in sorted(unread.items()):
+        print(f"  note: {n} not read ({why[:80]}); finished downloads no app imported are not listed this time")
     found = []
     pp = state_path(model, USENET_PROGRESS)
     prog = read_json_quiet(pp)
@@ -2002,10 +2098,13 @@ def cmd_usenet_audit(model, args):
         write_json_atomic(pp, new_prog)
     except OSError:
         pass
+    removed = {str(r["downloadId"]).lower(): str(r.get("category") or "a rule")
+               for r in queue_clean_removals(model) if r.get("downloadId")}
     for i, (label, c, s) in enumerate(snaps):
         pm = {k: v for k, v in (c.get("path_map") or {}).items() if not k.startswith("_")}
         # the arrs' stuck rows belong to no one client: listed once
-        for f in usenet_findings(s, arr_q if i == 0 else [], imported, pm, c.get("stuck_hours") or 6):
+        for f in usenet_findings(s, arr_q if i == 0 else [], imported, pm, c.get("stuck_hours") or 6,
+                                 all_read=not unread, removed=removed):
             if label != "SABnzbd" and f["kind"] != "arr_stuck":
                 f["text"] = (f["text"].replace("SABnzbd", label) if "SABnzbd" in f["text"] else
                              f"{label}: {f['text']}")
@@ -2015,7 +2114,7 @@ def cmd_usenet_audit(model, args):
     q = snap["queue"]
     rep = {"at": now().isoformat(timespec="seconds"), "version": snap["version"], "status": q.get("status"),
            "queue": len(q.get("slots") or []), "history": len(snap["history"]), "settings": snap["settings"],
-           "findings": found, "clients": [{"client": label, "version": s["version"], "status": s["queue"].get("status"),
+           "findings": found, "not_read": sorted(unread), "unread": unread, "clients": [{"client": label, "version": s["version"], "status": s["queue"].get("status"),
                                            "queue": len(s["queue"].get("slots") or []), "history": len(s["history"])}
                                           for label, c, s in snaps]}
     write_json_atomic(state_path(model, "usenet-audit.json"), rep)
@@ -2025,8 +2124,8 @@ def cmd_usenet_audit(model, args):
               f"{len(s['history'])} in the last {cdays[label]:g} days' history; {_sab_mb(sq.get('diskspace1')):.1f} GB free")
     for f in found:
         print(f"  {f['kind'].upper():16} {f['text']}")
-    print(f"\nUSENET AUDIT: {len(found)} finding(s). It only reads: nothing in {' or '.join(x[0] for x in snaps)} or the "
+    print(f"\nUSENET AUDIT: {len(found)} finding(s){not_read_words(rep['not_read'])}. It only reads: nothing in {' or '.join(x[0] for x in snaps)} or the "
           "usenet folders was changed.")
-    return 1 if found else 0
+    return 1 if found or unread else 0
 
 

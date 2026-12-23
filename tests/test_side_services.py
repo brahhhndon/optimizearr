@@ -1,6 +1,6 @@
 """Bazarr (sub-audit), Seerr (requests-audit) and SABnzbd (usenet-audit): read-only checks against fakes. Offline.
 Run: python3 -m unittest discover -s tests -v"""
-import copy, os, sys, time, unittest
+import copy, json, os, sys, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -109,6 +109,49 @@ class SubAudit(Base):
         m = {"subtitleStreams": [{"language": "eng"}, {"language": ""}], "subtitles": "fre"}
         self.assertEqual(T.subtitle_langs(m), ["eng"])
         self.assertEqual(T.subtitle_langs({"subtitles": "eng / kor"}), ["eng", "kor"])
+
+    def test_a_forced_track_is_not_a_subtitle_for_the_film(self):
+        one = {"subtitleStreams": [{"language": "eng", "forced": True}, {"language": "kor"}]}
+        self.assertEqual(T.subtitle_langs(one), ["kor"])
+        # the arr's flat list doesn't say; the file check's own read of the tracks does
+        self.assertEqual(T.subtitle_langs({"subtitles": "eng/kor"}, {"subs": [{"lang": "eng", "forced": True},
+                                                                              {"lang": "kor", "forced": False}]}), ["kor"])
+        self.bz.answers["/api/movies"]["data"][0]["subtitles"][0]["forced"] = True
+        self.radarr.files[-3]["mediaInfo"].update(subtitleStreams=[{"language": "eng", "forced": True}])
+        r = self.audit()["instances"]["radarr"]
+        self.assertEqual((r["embedded"], r["sidecar"]), (0, 0), r)
+        self.assertEqual(sorted(x["title"] for x in r["missing"]), ["Amelie", "Mystery", "Oldboy", "Parasite"])
+        # the write gate stays as careful as it was: such a file is not called one with no subtitle
+        self.assertIsNone(T.nosub_problem({"mediaInfo": dict(mi("kor"), **one)}, {"originalLanguage": {
+            "name": "Korean"}}, ["English"]))
+
+    def test_the_arrs_names_for_a_language_variant_are_known(self):
+        for name, tag in (("Portuguese (Brazil)", "por"), ("Spanish (Latino)", "spa")):
+            self.assertIsNone(T.needs_subs({"mediaInfo": mi(tag)}, {}, [name]), name)
+            self.assertIsNone(T.language_problem({"mediaInfo": mi(tag)}, {"originalLanguage": {"name": "English"}},
+                                                 [name]), name)
+        self.assertEqual(T.unknown_languages(["Portuguese (Brazil)", "spanish", "swa", "Klingonish"]), ["Klingonish"])
+
+    def test_a_library_that_is_down_keeps_its_last_results_and_is_named(self):
+        old = {"at": "2026-12-20T06:50:00", "instances": {"sonarr": {"languages": ["English"], "checked": 9, "need": 2,
+               "embedded": 0, "sidecar": 0, "bazarr": None, "note": None,
+               "missing": [{"title": "Old Show", "year": 2001, "files": 2, "audio": "kor", "subs": "none", "seasons": [1]}]}}}
+        p = T.state_path(self.model, "sub-audit.json")
+        T.write_json_atomic(p, old)
+        self.model.c.pop("bazarr")
+        self.clients.pop("sonarr")
+        self.model.unreachable_ro, self.model.connect_errors = ["sonarr"], {"sonarr": "HTTP 401"}
+        rc, out = self.run_cmd(T.cmd_sub_audit, show=40)
+        with open(p) as fh:
+            rep = json.load(fh)
+        self.assertEqual((rc, rep["not_read"], rep["unread"]), (1, ["sonarr"], {"sonarr": "HTTP 401"}))
+        self.assertEqual(rep["instances"]["sonarr"]["kept_at"], old["at"])
+        self.assertEqual(rep["instances"]["sonarr"]["missing"][0]["title"], "Old Show")
+        self.assertIn("1 library not read (sonarr)", out.strip().splitlines()[-1])
+        # still down at the next run: the date stays the one of the last good read
+        self.run_cmd(T.cmd_sub_audit, show=40)
+        with open(p) as fh:
+            self.assertEqual(json.load(fh)["instances"]["sonarr"]["kept_at"], old["at"])
 
     def test_per_instance_languages(self):
         self.model.c["sub_audit"] = {"languages": ["English"], "instances": {"radarr": ["Korean", "English"]}}
@@ -275,7 +318,9 @@ class RequestsAudit(Base):
         rows = {r["id"]: r for r in self.audit()["requests"]}
         self.assertEqual(sorted(rows), [1, 2, 3, 4, 5, 6])          # declined, completed, available and old: left out
         self.assertIn("due in the missing lane", rows[1]["blocker"])
-        self.assertIn("has the file; Plex hasn't shown it", rows[2]["blocker"])
+        self.assertIn("has the file; your media server hasn't shown it", rows[2]["blocker"])
+        self.model.c["jellyfin"] = {"url": "http://jellyfin:8096"}
+        self.assertIn("Jellyfin hasn't shown it", {r["id"]: r for r in self.audit()["requests"]}[2]["blocker"])
         self.assertIn("isn't monitored", rows[3]["blocker"])
         self.assertIn("no Radarr has it", rows[4]["blocker"])
         self.assertEqual((rows[4]["title"], rows[4]["year"]), ("Not Added Film", "2025"))
@@ -295,6 +340,26 @@ class RequestsAudit(Base):
             T.why_not = orig
         self.assertIn("could not be read", rows[1]["blocker"])
         self.assertEqual(rows[5]["blocker"], "waiting for approval in Seerr")
+
+    def test_a_radarr_that_is_down_makes_no_request_look_lost(self):
+        self.model.unreachable = ["radarr-x"]
+        self.model.c["instances"]["radarr-x"] = {"app": "radarr", "mode": "tiers"}
+        rep = self.audit()
+        r4 = next(r for r in rep["requests"] if r["id"] == 4)
+        self.assertEqual((r4["note"], rep["not_read"]), ("unread", ["radarr-x"]))
+        self.assertIn("radarr-x", r4["blocker"])
+        self.assertNotIn("was removed", r4["blocker"])
+
+    def test_a_request_is_judged_by_the_library_that_has_the_file(self):
+        # the first library by name has the film unmonitored, another one has its file
+        other = copy.deepcopy(self.radarr)
+        other.items = [dict(next(m for m in self.radarr.items if m["id"] == 1), tmdbId=1031, title="Ignored Film")]
+        self.clients["radarr-z"] = (other,) + tuple(self.clients["radarr"][1:])
+        self.model.c["instances"]["radarr-z"] = dict(self.model.c["instances"]["radarr"])
+        self.reqs = [req(3, "movie", 1031)]
+        rep = T.requests_audit(self.model, {k: self.clients[k] for k in ("radarr", "radarr-z")}, self.sc, days=60,
+                               now_ts=time.mktime((2026, 12, 6, 12, 0, 0, 0, 0, -1)))
+        self.assertIn("radarr-z has the file", rep["requests"][0]["blocker"])
 
     def test_series_with_every_season_on_disk(self):
         show = next(s for s in self.sonarr.items if s["title"] == "Silo")
@@ -354,6 +419,7 @@ class UsenetAudit(unittest.TestCase):
               "completed": NOW - 10 * 3600}]
         found = T.usenet_findings(self.snap(history=h), [], {"SABnzbd_nzo_b"}, now_ts=NOW)
         self.assertEqual([f["text"].split(": ")[-1] for f in found], ["A [tv]"])   # B imported, C young, D no category
+        self.assertEqual(T.usenet_findings(self.snap(history=h), [], set(), now_ts=NOW, all_read=False), [])
         pm = {"/downloads": "/mnt/usenet"}
         found = T.usenet_findings(self.snap(history=h), [], {"SABnzbd_nzo_b"}, pm, now_ts=NOW,
                                   exists=lambda p: False)
@@ -361,6 +427,13 @@ class UsenetAudit(unittest.TestCase):
         found = T.usenet_findings(self.snap(history=h), [], {"SABnzbd_nzo_b"}, pm, now_ts=NOW,
                                   exists=lambda p: p == "/mnt/usenet/complete/tv/A")
         self.assertIn("still in complete/", found[0]["text"])
+
+    def test_not_imported_says_its_size_and_who_took_it_off_the_queue(self):
+        h = [{"status": "Completed", "nzo_id": f"SABnzbd_nzo_{k}", "name": k, "category": "tv", "bytes": 14e9,
+              "completed": NOW - 10 * 3600} for k in ("A", "B")]
+        a, b = T.usenet_findings(self.snap(history=h), [], set(), now_ts=NOW, removed={"sabnzbd_nzo_a": "not_upgrade"})
+        self.assertEqual((a.get("removed"), b.get("removed")), ("not_upgrade", None))
+        self.assertIn("14.0 GB", b["text"])
 
     def test_arr_rows_stuck_on_import(self):
         rows = [{"instance": "sonarr", "title": "Show.S01", "protocol": "usenet", "trackedDownloadState": "importBlocked",

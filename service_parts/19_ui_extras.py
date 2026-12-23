@@ -859,18 +859,7 @@ def episode_state(e, today=None):
     return ("missing", "bad") if e.get("monitored") else ("missing (unmonitored)", "mut")
 
 
-_EP_RX = re.compile(r"S(\d{1,3})((?:[ ._-]?E\d{1,4})+)", re.I)
-
-
-def file_episodes(name):
-    """(season, [episode numbers]) a file's name says it holds (S01E02, S01E02E03, S01E02-E04), or None"""
-    m = _EP_RX.search(str(name or ""))
-    if not m:
-        return None
-    eps = [int(x) for x in re.findall(r"E(\d{1,4})", m.group(2), re.I)]
-    if len(eps) == 2 and "-" in m.group(2) and 0 < eps[1] - eps[0] < 50:
-        eps = list(range(eps[0], eps[1] + 1))
-    return int(m.group(1)), eps
+file_episodes = arrtool.name_episodes
 
 
 def file_pills(f):
@@ -1032,7 +1021,7 @@ def render_seasons(res, back, libs=None, snoozed=(), season=None):
                     stc += (f" <a class=mut href='{_e(page_url('/why-not', title=name[:200], season=sn))}'>Why?</a>")
                 rows.append(f"<tr id='{rid}'{tint}><td class=nw>{_e(num)}</td>"
                             f"<td class=ept>{_e(e.get('title') or '')}</td>"
-                            f"<td class='nw epa'>{wanted_date(str(e.get('air') or '')[:10]) if e.get('air') else '-'}</td>"
+                            f"<td class='nw epa'>{wanted_date(str(e['air'])) if e.get('air') else '-'}</td>"
                             + (f"<td class=epm>{monc}</td>" if mcol else "") +
                             f"<td class=epf>{stc}{file_pills(f)}</td>"
                             f"<td class='act fx'><div class=acts>{acts}</div></td></tr>")
@@ -1100,16 +1089,17 @@ def now_playing_html(np):
 
 
 def _bare_title(t):
-    return re.sub(r"\s*\((?:19|20)\d\d\)\s*$", "", str(t or "")).strip().lower()
+    return re.sub(r"(?:\s*\((?:19|20)\d\d\))+\s*$", "", str(t or "")).strip().lower()
 
 
 def playing_now(np, title, year=None):
-    """the Plex, Jellyfin and Emby sessions playing this title now (by name, and year where both have one)"""
+    """the Plex, Jellyfin and Emby sessions playing this title now (by name, and a movie's year where both have one: an
+    episode's session may carry the episode's own year, never the series')"""
     if not isinstance(np, dict) or not title:
         return []
     want = _bare_title(title)
     return [s for s in np.get("sessions") or [] if isinstance(s, dict) and _bare_title(s.get("title")) == want and
-            not (year and s.get("year") and _int(s["year"]) != _int(year))]
+            not (year and s.get("year") and s.get("kind") != "episode" and _int(s["year"]) != _int(year))]
 
 
 PLAYING_WARN_ACTS = ("delete-file", "rename", "plex-fix-date", "ms-fix-date")
@@ -1123,7 +1113,13 @@ def with_playing_warning(body, f):
         np = NOW_PLAYING_FN(wait=True)
     except Exception:
         np = None
-    hits = playing_now(np, f.get("title"), f.get("year"))
+    # by the library's own name for the form's ids first: a button's title can say more than the name ("Heat (1995) in
+    # radarr", "Show · S02E01")
+    try:
+        name = TITLE_NAME_FN(f.get("instance"), f.get("item")) if f.get("instance") and f.get("item") else None
+    except Exception:                    # noqa: BLE001  no title index: the form's own title
+        name = None
+    hits = (playing_now(np, name, f.get("year")) if name else []) or playing_now(np, f.get("title"), f.get("year"))
     if not hits:
         return body
     where = " and ".join(sorted({str(s.get("server") or "Plex") for s in hits}))
@@ -1252,7 +1248,7 @@ def render_load_report(rep, job=None):
         out.append("<p class=mut>No library is idle: each one grabbed something in the last 30 days, or has RSS "
                    "off already.</p>")
     out.append("<table><tr><th>library</th><th class=num>monitored titles</th><th>RSS check</th>"
-               "<th class=num>indexers with RSS on</th><th class=num>RSS calls a day</th>"
+               "<th class=num>indexers with RSS on</th><th class=num>RSS checks a day</th>"
                "<th class=num>grabs in 30 days</th><th>what to do</th></tr>")
     for n in sorted(inst):
         v = inst[n]
@@ -2290,7 +2286,7 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
     return page("Wanted", "".join(out), current="/wanted", tools=wanted_check_again(fresh))
 
 
-PORT_FILE = "/tmp/optimizearr.port"
+PORT_FILE = "/tmp/optimizearr.port"        # ADDRESS:PORT the page answers on inside the container
 # characters that start a new line or are invisible controls: kept out of values that reach a log line
 _LINE_BREAKS = {"\x7f", "\x85", "\u2028", "\u2029"}
 
@@ -3429,7 +3425,7 @@ RECHECK_ACTS = {
     "nzbget-resume": ((), "the Queue page reads the download client when it opens"),
     "monitor": ((), "the title's own page reads it from Radarr/Sonarr when it opens"),
     "unmonitor": ((), "the title's own page reads it from Radarr/Sonarr when it opens"),
-    "delete-file": (("audit",), ""), "unblock": ((), _ASKS_THE_ARR), "rename": (("audit",), ""),
+    "delete-file": (("audit", "storage-audit"), ""), "unblock": ((), _ASKS_THE_ARR), "rename": (("audit",), ""),
     "plex-refresh": (("plex-check",), ""), "plex-fix-date": (("plex-check",), ""),
     "ms-fix-date": (("media-check",), ""), "ms-refresh": (("media-check",), ""),
     "ls-keep": ((), "Leaving Soon shows the Keep at once. Its own job is a writer"),
@@ -3533,7 +3529,7 @@ for _p in ("/changes/format-choice", "/changes/move", "/changes/score", "/change
     RECHECK_POSTS[_p] = ((), _STAGES_ONLY)
 RECHECK_FIX_JOBS = {a: n for n, areas in FIX_SOURCES.items() for a in areas}     # To fix area -> its check
 RECHECK_FIX_JOBS["mislabeled-remux"] = "audit"     # the audit's mismatches report lists them (not an alerting area)
-_FIX_BACK_AREA_RX = re.compile(r"^/fix(?:/review)?\?(?:.*&)?area=([a-z]{1,20})(?:[&#].*)?\Z")
+_FIX_BACK_AREA_RX = re.compile(r"^/fix(?:/review)?\?(?:.*&)?area=([a-z-]{1,40})(?:[&#].*)?\Z")
 
 
 def fix_row_refs(ids, rows):

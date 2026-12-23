@@ -138,6 +138,8 @@ APPLY_WORDS = (
     (re.compile(r"(?:STOP:\s*)?BLOCKED before any write:\s*(.*?)(?:\s*Nothing was applied\.)?\Z", re.S),
      _apply_blocked_words),
     (re.compile(r"(?:STOP:\s*)?POST-APPLY CHECKS FAILED:?\s*(.*)", re.S), _apply_checks_words),
+    (re.compile(r"(?:STOP:\s*)?ended by SIGTERM before anything was written"),
+     "Nothing was applied: it was stopped before the first change."),
     (re.compile(r"refused: the upgrade search is running\b"),
      "Nothing was applied: the upgrade search was in the middle of a batch. Press Apply\u2026 again: it pauses the "
      "search first."),
@@ -431,7 +433,10 @@ def plan_tool_moved(tool):
     if not isinstance(tool, dict):
         return ""
     sha = tool.get("sha")
-    now = _file_fp(arrtool.TOOL_PATH, "sha")
+    try:
+        now = arrtool.tool_sha256()
+    except OSError:
+        now = None
     if isinstance(sha, str) and sha and now and now[:16] != sha:
         old, new = tool.get("version"), arrtool.VERSION
         if isinstance(old, str) and old and old == new:
@@ -685,9 +690,10 @@ def apply_failed_words(ap, when=None, pl=None):
     m = _APPLY_REQ_RX.search(body)
     lib = m.group(1) if m else ""
     app = arr_word(lib) if lib else "Radarr/Sonarr"
-    app = lib if app == "Radarr/Sonarr" else app
+    app = lib if lib and app == "Radarr/Sonarr" else app
     code = _ERR_HTTP_RX.search(body)
-    lost = bool(_APPLY_LOST_RX.search(body)) or ap.get("phase") == "unknown"
+    stopped = "ended by SIGTERM" in body         # the time limit or a container stop, part way
+    lost = stopped or bool(_APPLY_LOST_RX.search(body)) or ap.get("phase") == "unknown"
     if m and m.group(2) != "GET":
         what = next((w for k, w in APPLY_PATH_WORDS if m.group(3).startswith(k)), "a setting")
         ing = "deleting" if m.group(2) == "DELETE" else "saving"
@@ -695,7 +701,7 @@ def apply_failed_words(ap, when=None, pl=None):
                and not code else f"{app} returned an error" + (f" (HTTP {code.group(1)})" if code else "") +
                f" while {ing} {what}")
     else:
-        err = said_mid(error_words(body).head)
+        err = "it was stopped before it was done" if stopped else said_mid(error_words(body).head)
     where = f" in {lib}" if lib else ""
     now = plan_after_apply(pl, ap)
     if lost and not code:
@@ -2305,6 +2311,11 @@ def edit_digest(e):
     return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:12]
 
 
+def staged_digest(edits):
+    """a short fingerprint of the whole staged list, sent by Discard's confirm: only what it listed is discarded"""
+    return edit_digest(list(edits or ()))
+
+
 def unstage_fields(i, e, **extra):
     """the fields of one change's Unstage form: its index and its digest (plus extra, e.g. the Ladder's back)"""
     return dict({"index": i, "digest": edit_digest(e)}, **extra)
@@ -2736,7 +2747,8 @@ def apply_strip_html(cs, pl, pd, ests, n_warn):
 # 1.1.1 A1: the plan's FILES DEMOTED, as the page reads it from the plan file
 DEMOTION_CAUSE_WORDS = {"format changed": "a format matches it differently", "group moved": "its group moved rank",
                         "score override": "a score override", "title moved": "the title moves to another profile",
-                        "score changed": "a rank's score changed"}
+                        "score changed": "a rank's score changed",
+                        "until score raised": "the score where upgrades stop went up"}
 
 
 def plan_demotions_of(plan):
@@ -2754,6 +2766,8 @@ def plan_demotions_of(plan):
            "unchecked": [{"instance": str(u.get("instance") or ""), "why": str(u.get("why") or "")}
                          for u in dm.get("unchecked") or [] if isinstance(u, dict)], "instances": {}}
     for n, r in (dm.get("instances") or {}).items() if isinstance(dm.get("instances"), dict) else ():
+        if isinstance(r, dict) and _int(r.get("first_line")):
+            out.setdefault("first_line", {})[str(n)] = _int(r["first_line"])
         if not isinstance(r, dict) or not _int(r.get("demoted")):
             continue
         causes = {}
@@ -2775,6 +2789,16 @@ def plan_demotions(pd):
     run), else None. pd: plan_details()"""
     dm = (pd or {}).get("demotions") if isinstance(pd, dict) else None
     return dm if isinstance(dm, dict) and dm.get("needed") else None
+
+
+def first_line_html(pd):
+    """a library's first Apply sets the score where upgrades stop: how many of its files stand under it, said once per
+    library ("" for none). No tick: on a first Apply that is most of them, by design"""
+    dm = (pd or {}).get("demotions") if isinstance(pd, dict) else None
+    return "".join(f"<p class=warn>{_e(n)}: {plural(k, 'file')} {'scores' if k == 1 else 'score'} under the line where "
+                   "upgrades stop that this first Apply sets, so better releases can replace "
+                   f"{'it' if k == 1 else 'them'}.</p>"
+                   for n, k in ((dm or {}).get("first_line") or {}).items())
 
 
 def demotion_rank_words(name):
@@ -2823,7 +2847,10 @@ def render_demotions(dm, short=False):
     out = [f"<div class=bad id=demoted><p>⚠ <b>FILES DEMOTED: {plural(total, 'file')}</b>. Read every line before "
            "applying.</p>" if total else "<div class=bad id=demoted><p>⚠ <b>FILES DEMOTED: not checked</b>.</p>"]
     if total:
-        out.append("<p>After Apply these files score lower, so more releases count as an upgrade for them.</p>"
+        up = any("until score raised" in (r.get("causes") or {}) for r in (dm.get("instances") or {}).values())
+        out.append("<p>After Apply these files score lower" + (", or stand under a line where upgrades stop that went up"
+                                                               if up else "") +
+                   ", so more releases count as an upgrade for them.</p>"
                    + demotions_follow_html(dm) +
                    "<p>Not what you want? Don't apply: keep the titles (Keep), change the score or undo the rank move, "
                    "then run plan again.</p>")
@@ -3443,6 +3470,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                        "library's changes and what it printed</summary>")
         if pd.get("error"):
             out.append(f"<p class=bad>{_e(pd['error'])}</p>")
+        out.append("" if ref_fold else first_line_html(pd))
         # the formats this tool didn't build are chosen at the top: here one line while some are undecided
         # the formats of yours are one line in the summary and a fold after step 3: no second pointer here (S06-03)
         out.append("" if show_sum or fold_fmt else render_plan_summary(pd))
@@ -4268,7 +4296,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
             isinstance(r, dict) and r.get("reencode") for r in (whole_.get("instances") or {}).values()):
         bar = ""          # B28: nothing to filter: the all-clear without a filter bar under it
     out = [flash_html(note, err), stale, mismatches_lead(mm, libs, filt, full=full, before=before, at=mm.get("at")),
-           stale_report_html("audit", mm.get("at")), bar,
+           stale_report_html("audit", mm.get("at")), not_read_note(mm, q.get("lib")), bar,
            # an empty list has nothing to download
            export_links("/mismatches/export", q=q.get("q"), lib=q.get("lib"), kind=q.get("kind")) if n_listed else ""]
     sel_url = page_url("/mismatches", q=q.get("q"), lib=q.get("lib"), kind=q.get("kind"),
@@ -4390,7 +4418,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
                             f"<td class=act>{act}</td></tr>"))
             # one set of column widths for every cause's table (they line up in a library's card); the tick-box
             # column in every table of the card when any row in it has a tick box (filled in after the loop)
-            tables.append((len(out), trs, href))
+            tables.append((len(out), trs, href, k > min(len(rows), cap)))
             out.append("")
             if k > min(len(rows), cap):
                 out.append((f"<p class=mut>The first {min(len(rows), cap):,} of {k:,}: " if cap else
@@ -4411,14 +4439,16 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
         # M19: a section with one title to rename has its own Rename… on the row: no tick boxes, no Rename
         # selected… bar (a bulk bar for one row only repeats the row's button)
         anyt = last_tick is not None and len(seen) >= 2
-        for at_, trs_, href_ in tables:
+        for at_, trs_, href_, part_ in tables:
             if not trs_:
                 continue                # a cause past the first MM_SHOWN rows: its line says Show all
-            out[at_] = (f"<table>{MM_COLS if anyt else MM_COLS_NOSEL}<tr>"
+            # data-part: rows are missing here, so a heading's sort is the server's (quick-table.mjs)
+            out[at_] = (f"{'<div data-part>' if part_ else ''}<table>{MM_COLS if anyt else MM_COLS_NOSEL}<tr>"
                         + ("<th class=sel><span class=sr>Select</span></th>" if anyt else "") +
                         "".join(sort_th(h, h, srt, d, href_) for h in ("file", "group")) +
                         "<th>scores as now → should</th><th class=act><span class=sr>Actions</span></th></tr>"
-                        + "".join(a + (b if anyt else "") + c_ for a, b, c_ in trs_) + "</table>")
+                        + "".join(a + (b if anyt else "") + c_ for a, b, c_ in trs_) + "</table>"
+                        + ("</div>" if part_ else ""))
         if seen and anyt:
             # bulk-bar-placement: right under the last rows with tick boxes, before any cause fold without them
             out[last_tick] = bulk_rename_form(sel_url, sa, fid, n, len(seen))
@@ -4680,7 +4710,7 @@ def queue_act_cell(r, libs, marks, rid, q=None):
     back = row_back(queue_back_base(dict(q, open=cat if QUEUE_OPEN_RX.match(cat) else None)) if q is not None
                     else "/queue", rid)
     main, extra = acts, []
-    if r.get("category") == "needs_you" and acts:
+    if r.get("category") == "needs_you" and (acts or queue_untitled(r, marks)):
         # a download waiting for a person: Import… is the one button; removing it is under More. Without Import…, why
         imp = [a for a in acts if a.get("do") == "import"]
         main, extra = imp, [a for a in acts if a.get("do") != "import"]
@@ -5107,7 +5137,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
              (("once" if not apply_on else "Once") + " its strikes run out, it is removed" if strikes else
               ("it is removed" if not apply_on else "It is removed")) +
              (", blocklisted (torrents only)" if bl else ", not blocklisted") + (" and searched again" if search else "") +
-             ".")
+             # a private, cross-seeded or still seeding torrent only leaves the queue (its row's "kept in …")
+             (", unless its row says it is kept in the download client" if bl else "") + ".")
         if srt:
             rows = sorted(rows, key=QUEUE_SORTS[srt], reverse=d == "desc")
         else:
@@ -5162,9 +5193,11 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             # the command line only where the row has no Import… button doing the same job, and never where Import…
             # was withheld as unsafe (a Usenet download whose arr may delete it after import)
             r_acts = queue_acts(r, libs, marks)
-            no_imp = cat == "needs_you" and bool(r_acts) and not any(a.get("do") == "import" for a in r_acts)
+            no_title = queue_untitled(r, marks)
+            no_imp = cat == "needs_you" and (bool(r_acts) or no_title) and \
+                not any(a.get("do") == "import" for a in r_acts)
             ia = import_cmd(r.get("instance"), r.get("downloadId")) if import_cmd and cat == "needs_you" and \
-                not any(a.get("do") == "import" for a in r_acts) and not queue_import_withheld(r) else None
+                not no_title and not any(a.get("do") == "import" for a in r_acts) and not queue_import_withheld(r) else None
             ia_html = (f"<details><summary>Command line</summary><p class=mut>Imports it as the title Radarr/Sonarr "
                        f"matched, only when the match is the only problem. It shows the plan first, then add --apply.</p>"
                        f"<pre>{_e(ia)}</pre></details>") if ia else ""
@@ -5309,7 +5342,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
              # 1.1.2 live review (core-13): the list lives on To fix now, not on Upgrades
              Html(f"Titles that import and then keep being replaced are on <a href='/fix?area=loops'>To fix → "
                   f"{_e(LOOPS_NAME)}</a>.")],
-            lead=f"Titles grabbed 3 or more times in the last {_int((rep.get('settings') if isinstance(rep.get('settings'), dict) else {}).get('grab_loop_days')) or 7} "
+            lead=f"Titles grabbed {mx} or more times in the last {_int((rep.get('settings') if isinstance(rep.get('settings'), dict) else {}).get('grab_loop_days')) or 7} "
                  "days without an import. These are not downloads in "
                  "the queue now, so the count at the top leaves them out.") + common_html + fold_rows(
             ("queue", "loops"), loop_head, trs) + more_rows(len(rep["grab_loops"]), 100), count=len(rep["grab_loops"])))

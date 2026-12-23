@@ -388,6 +388,28 @@ class SonarrV5EndToEnd(unittest.TestCase):
         self.assertIsNone(T.restore_sizes_note("sonarr", {"version": "5.0.0"}, V5))
         self.assertIn("not restored", T.restore_sizes_note("sonarr", {"version": "5.0.0"}, "4.0.20"))
 
+    def test_a_release_profile_for_any_indexer_is_never_saved(self):
+        """Sonarr 5's v3 API turns indexerId 0 into a list that matches no indexer (Sonarr issue 9418)"""
+        live = {"releaseprofiles": [{"id": 1, "name": "a", "enabled": True, "required": [], "ignored": ["x"],
+                                     "indexerId": 0, "tags": []}],
+                "indexers": [{"id": 5, "name": "Example"}], "tags": [], "sizes_in_profiles": True}
+        for want in ([{"name": "a", "ignored": ["y"]}], [{"name": "new", "ignored": ["y"]}]):
+            with self.assertRaisesRegex(T.Abort, "9418"):
+                T.plan_release_profiles("sonarr", want, live)
+            self.assertTrue(T.plan_release_profiles("sonarr", want, dict(live, sizes_in_profiles=False))[0])
+        self.assertEqual(T.plan_release_profiles("sonarr", [{"name": "a", "ignored": ["x"]}], live)[0], [])
+        self.assertTrue(T.plan_release_profiles("sonarr", [{"name": "a", "ignored": ["y"], "indexer": "example"}],
+                                                live)[0])
+        # a restore skips it in words, and still restores the rest
+        self.sonarr.releaseprofile = [dict(live["releaseprofiles"][0], ignored=["z"]),
+                                      {"id": 2, "name": "b", "indexerId": 5, "ignored": ["z"]}]
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            T.restore_extra_profiles(self.sonarr, "sonarr", {"releaseprofile": [
+                live["releaseprofiles"][0], {"id": 2, "name": "b", "indexerId": 5, "ignored": ["q"]}]}, V5)
+        self.assertEqual([x["ignored"] for x in self.sonarr.releaseprofile], [["z"], ["q"]])
+        self.assertIn("release profile 'a' not restored", buf.getvalue())
+
     def test_lowering_a_profile_floor_fails_the_invariants(self):
         R = T.Builder(self.model, "sonarr").build()
         after = copy.deepcopy(self.before)

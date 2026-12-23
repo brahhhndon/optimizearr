@@ -43,7 +43,8 @@ already makes.
   series' files per season and lists a movie as one row (counted as movies, not seasons); a season or title whose
   files have more than one codec shows **mixed**. A text box filters by title, path, library, codec or quality, and the score
   column sorts too. Each row links to its title page and offers **Stage: Efficient (prefer smaller)** where that
-  library takes it, so the upgrade search looks for a smaller copy; a library whose rows have no such button says why
+  library takes it, so the upgrade search looks for a smaller copy while the file scores below Tier 7 (a
+  better-ranked file stays, however big); a library whose rows have no such button says why
   in one muted line above the list, each library's reason and the one thing to do folded under it (for example,
   tick Efficient on Settings → Libraries). Rows replaced since
   the audit are marked; Read only libraries are hidden unless you ask.
@@ -53,8 +54,12 @@ already makes.
   a pair, hidden until you press **Show the N pairs of an HD and a 4K copy**; the headline counts only titles kept
   twice at the same resolution (with the space the smaller copies take), and a shown pair says "HD + 4K: kept on
   purpose in both". A title in three libraries with two HD copies (or two 4K ones) is a real duplicate: it stays in
-  the headline, and only the smaller copy of the same resolution counts. For a movie, **Delete this copy…** removes one copy
-  through its arr (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there. A series pair
+  the headline, and only the smaller copy of the same resolution counts. A series is
+  compared by episode: only episodes both libraries hold count, a series split between libraries (other seasons in
+  each) isn't kept twice, and the seasons only the smaller copy has are named. For a movie, **Delete this copy…** removes one copy
+  through its arr (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there, after
+  reading that another library still has its own copy. One file that two libraries list is no second copy: the page
+  says so and has no button for it. A series pair
   has **Open the title** and **Open in Sonarr ↗** instead (the series page; **Open Sonarr ↗**, the library's own
   address, when an older storage report has no link to the series, and none when Apps doesn't know the address): a
   whole series is unmonitored and deleted in Sonarr. A series' Folder is the series folder, also when its season
@@ -75,7 +80,8 @@ already makes.
 
 The rest of the audit's findings land on **To fix → Storage ideas**: files stored twice, untracked files, recent
 quarantine moves (with Move back…), and, with Tautulli (or Jellyfin's or Emby's watch history) connected, big titles
-nobody has watched in two years (`watch-audit`), with about how many GB each would give back as Efficient.
+nobody has watched in two years (`watch-audit`; none when the watch history is younger than that), with about how many GB each would give back as Efficient (files Efficient would not
+replace are left out).
 
 An untracked file is in a library folder, but in no Radarr or Sonarr. Each row says what the Storage check found:
 
@@ -154,6 +160,7 @@ scheduled. Move back… can't bring these back.
 `integrity-scan` (off by default; Run now works) runs `ffprobe` on library files, newest imports first,
 `integrity_scan.files_per_run` (200) a run, remembering each file it checked. Files that won't open, have no
 duration or report decode errors go to To fix → *Files that won't play*, with **Replace file…** (delete it through
-the arr, then search; the Recycle Bin is the undo). Details: [commands.md](commands.md#files-and-storage).
+the arr, then search; the Recycle Bin is the undo). A library that is down, or whose folder isn't mounted, keeps what
+earlier runs found. Details: [commands.md](commands.md#files-and-storage).
 
 What each write here does, its gate and its undo: [safety.md](safety.md) and [write-gates.md](write-gates.md#files-on-disk).

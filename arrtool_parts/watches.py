@@ -325,6 +325,20 @@ def trash_value_rows(prev, specs, gone):
     return rows
 
 
+TRASH_VALUE_KINDS = ("regex_changed", "spec_added", "spec_removed", "file_gone")
+
+
+def trash_value_kept(rows, prev_rows):
+    """the value changes of earlier runs that this version doesn't have yet, each with the day it was seen (at) and the
+    version that saw it (ver): kept on the page until the update that brings them, and never "new" again"""
+    today = now().isoformat(timespec="seconds")
+    for r in rows:
+        r.update(at=today, ver=VERSION)
+    have = {(r["kind"], r["group"]) for r in rows}
+    return rows + [dict(r, kept=True) for r in prev_rows or [] if isinstance(r, dict) and r.get("kind") in TRASH_VALUE_KINDS
+                   and r.get("ver") == VERSION and (r["kind"], r.get("group")) not in have]
+
+
 def trash_acknowledged(model, row):
     """deliberate disagreements: trash_watch.acknowledged (group names or "kind:group" keys), and every x265 group
     TRaSH lists as LQ (the x265 tiers are this tool's own choice)"""
@@ -347,15 +361,16 @@ def cmd_trash_watch(model, args):
         seen = set(prev_rep.get("seen") or [])
         prev_specs = prev_rep.get("specs") if isinstance(prev_rep.get("specs"), dict) else None
     except (OSError, ValueError):
-        seen, prev_specs = None, None
-    rows += trash_value_rows(prev_specs, info["specs"], info["gone"])
+        seen, prev_specs, prev_rep = None, None, {}
+    rows += trash_value_kept(trash_value_rows(prev_specs, info["specs"], info["gone"]),
+                             prev_rep.get("rows") if isinstance(prev_rep.get("rows"), list) else None)
     group_files_owned(model, rows)
     for r in rows:
         r["ack"] = trash_acknowledged(model, r)
     live = [r for r in rows if not r["ack"]]
     keys = {f"{r['kind']}:{r['group'].lower()}" for r in rows}
     for r in rows:
-        r["new"] = not r["ack"] and (r["kind"] in ("regex_changed", "spec_added", "spec_removed", "file_gone") or
+        r["new"] = not r["ack"] and not r.get("kept") and (r["kind"] in TRASH_VALUE_KINDS or
                                      (seen is not None and f"{r['kind']}:{r['group'].lower()}" not in seen))
     if not rows and notes and len(notes) >= len(TRASH_FILES["lq"]) * 2:
         die("trash-watch: could not read the TRaSH lists: " + "; ".join(notes[:3]))
@@ -1587,6 +1602,7 @@ def file_loss(cli, app, days=7, now_ts=None):
     recs = history_since(cli, since, ["movieFileDeleted" if app == "radarr" else "episodeFileDeleted",
                                       "downloadIgnored"], inc)
     week, day, titles = collections.Counter(), collections.Counter(), collections.Counter()
+    newest = ""
     for r in recs:
         et = r.get("eventType")
         reason = "Ignored" if et in ("downloadIgnored", HISTORY_TYPES[app]["downloadIgnored"]) else \
@@ -1597,7 +1613,9 @@ def file_loss(cli, app, days=7, now_ts=None):
             day[reason] += 1
         if reason == "MissingFromDisk":
             titles[((r.get("movie") or r.get("series") or {}).get("title")) or "?"] += 1
-    return {"week": dict(week), "day": dict(day), "missing_titles": titles.most_common(10)}
+            newest = max(newest, str(r.get("date") or ""))
+    # newest_missing: the time of the last one, so To fix can tell a new loss from the one a Hide was for
+    return {"week": dict(week), "day": dict(day), "missing_titles": titles.most_common(10), "newest_missing": newest}
 
 
 def prowlarr_client(model, disc):
@@ -2577,15 +2595,14 @@ def history_rollup(model, n, app, cli, files, mis, items):
             "misscored": len(mis), "monitored": sum(1 for i in items if i.get("monitored")),
             "cutoff_unmet": total("/wanted/cutoff?page=1&pageSize=1"),
             "missing": total("/wanted/missing?page=1&pageSize=1"),
-            "free_bytes": max([r.get("freeSpace") or 0 for r in rf] or [0]) or None,
+            # 0 is a full disk; no reading at all (or a folder that isn't there) is None
+            "free_bytes": max([r["freeSpace"] for r in rf if isinstance(r.get("freeSpace"), (int, float))
+                               and r.get("accessible") is not False], default=None),
             "data_sha": model.tool_info().get("data_sha")}
     d = state_path(model, "history")
     os.makedirs(d, exist_ok=True)
     hpath, text = os.path.join(d, f"{now():%Y-%m}.jsonl"), json.dumps(line) + "\n"
-    with open(hpath, "a") as fh:
-        fh.write(text)
-        fh.flush()
-        off = fh.tell() - len(text.encode("utf-8"))
+    off = append_line(hpath, text)
     statedb.record_line(hpath, off, text)              # 1.1.0 dual write (quiet on a database error)
     months = sorted(f for f in os.listdir(d) if re.match(r"^\d{4}-\d{2}\.jsonl\Z", f))
     for f in months[:-HISTORY_KEEP_MONTHS]:

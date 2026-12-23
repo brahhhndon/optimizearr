@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""The steps a release needs done to its files. Standard library, no network; it never imports arrtool (a copy whose
+number is wrong refuses to start, and setting it is this script's job).
+
+  python3 tools/release.py           do them: set PARTS_SHA256 in arrtool.py to the sha of arrtool_parts/, and move the
+                                     notes in changes/ into CHANGELOG.md, under a new heading for VERSION
+  python3 tools/release.py --again   the same when CHANGELOG.md has VERSION's section already (a late fix before the
+                                     release is out): the notes join that section
+  python3 tools/release.py --parts   only PARTS_SHA256 (CI, right before it builds an image; or a copy without .git)
+  python3 tools/release.py --check   change nothing; exit 1 and say what is missing when a step wasn't done
+  python3 tools/release.py --check --if-new-since REV
+                                     the same, but only when VERSION differs from REV's (CI, on every run). A REV git
+                                     can't read counts as a new version: the check then runs
+
+An installed copy (the image, a downloaded release) has no .git, and arrtool.py refuses to start there unless
+PARTS_SHA256 names its parts. In a git checkout nobody sets it between releases (arrtool.py, _load_parts).
+
+A note is changes/<topic>.md, written with the change it tells about (changes/README.md has the format)."""
+import argparse
+import ast
+import datetime
+import hashlib
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+VERSION_RX = re.compile(r'^VERSION = "(\d+\.\d+\.\d+)"$', re.M)
+PARTS_RX = re.compile(r'^PARTS_SHA256 = "([^"\n]*)"$', re.M)
+INTRO = "_intro.md"                        # the release's opening paragraph
+LAST = "For contributors"                  # the group that closes a section
+MAX_NOTE, MAX_INTRO = 300, 600             # characters in one entry and in the intro: an owner reads all of them
+
+
+class Stop(Exception):
+    """what is wrong, in one sentence"""
+
+
+def read(path):
+    with open(path, encoding="utf-8", newline="") as fh:
+        return fh.read()
+
+
+def write(path, text):
+    """the whole file or none of it: written beside it, then renamed over it"""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="") as fh:
+        fh.write(text)
+    os.chmod(tmp, os.stat(path).st_mode & 0o777)
+    os.replace(tmp, path)
+
+
+def one(rx, text, what):
+    """the one match of rx in text -> its match object"""
+    found = list(rx.finditer(text))
+    if len(found) != 1:
+        raise Stop(f"arrtool.py should have one {what} line, and has {len(found)}")
+    return found[0]
+
+
+def version(text):
+    return one(VERSION_RX, text, 'VERSION = "X.Y.Z"').group(1)
+
+
+def parts_sha(root):
+    """the sha of root's parts, worked out as arrtool.parts_sha256 does (PARTS order, CRLF read as LF)"""
+    for node in ast.parse(read(os.path.join(root, "arrtool.py"))).body:
+        if isinstance(node, ast.Assign) and [getattr(t, "id", "") for t in node.targets] == ["PARTS"]:
+            names = ast.literal_eval(node.value)
+            break
+    else:
+        raise Stop("arrtool.py has no PARTS list")
+    h = hashlib.sha256()
+    for name in names:
+        with open(os.path.join(root, "arrtool_parts", name + ".py"), "rb") as fh:
+            h.update(fh.read().replace(b"\r\n", b"\n"))
+    return h.hexdigest()
+
+
+def set_parts(root):
+    """PARTS_SHA256 = the parts' sha, in root's arrtool.py -> True when the line changed"""
+    path = os.path.join(root, "arrtool.py")
+    text, sha = read(path), parts_sha(root)
+    m = one(PARTS_RX, text, 'PARTS_SHA256 = "..."')
+    if m.group(1) == sha:
+        return False
+    write(path, text[:m.start(1)] + sha + text[m.end(1):])
+    return True
+
+
+def blocks(text, where, limit=None):
+    """a note's (or a section's) entries -> [(group, [entry])], the group "" for entries under no **Group** line.
+    Anything but a group line, a "- " entry and its indented lines is refused, and so is an entry over the limit"""
+    out, group, entry = [], None, None
+    for n, line in enumerate(text.splitlines(), 1):
+        m = re.match(r"\*\*([^*]+)\*\*\Z", line)
+        if m:
+            group, entry = (m.group(1), []), None
+            out.append(group)
+        elif line.startswith("- ") and line[2:].strip():
+            if group is None:
+                group = ("", [])
+                out.append(group)
+            group[1].append(line)
+            entry = True
+        elif line.startswith("  ") and line.strip() and entry:
+            group[1][-1] += "\n" + line
+        elif line.strip():
+            raise Stop(f"{where}, line {n}: only **Group** lines, entries that start with \"- \" and their lines "
+                       "indented by two spaces")
+        else:
+            entry = None
+    for name, entries in out:
+        if not entries:
+            raise Stop(f"{where}: nothing under **{name}**")
+        for x in entries:
+            size = len(re.sub(r"\s+", " ", x[2:]))
+            if limit and size > limit:
+                raise Stop(f"{where}: an entry of {size} characters (at most {limit}): {x[2:60]}...")
+    return out
+
+
+def notes(root):
+    """changes/*.md but its README -> (the intro or "", [(group, [entry])] in file name order, [their paths])"""
+    folder = os.path.join(root, "changes")
+    names = sorted(f for f in (os.listdir(folder) if os.path.isdir(folder) else ())
+                   if f.endswith(".md") and f != "README.md")
+    intro, out = "", []
+    for f in names:
+        text = read(os.path.join(folder, f)).replace("\r\n", "\n")
+        if not text.strip():
+            raise Stop(f"changes/{f} is empty")
+        if f != INTRO:
+            out += blocks(text, "changes/" + f, MAX_NOTE)
+            continue
+        intro = text.strip()
+        if len(intro) > MAX_INTRO or re.search(r"(?m)^(#|- |\*\*)|\n\n", intro):
+            raise Stop(f"changes/{f}: one plain paragraph of at most {MAX_INTRO} characters")
+    return intro, out, [os.path.join(folder, f) for f in names]
+
+
+def merged(groups):
+    """one group a name: no name first, then as they came, LAST at the end"""
+    out = {"": []}
+    for name, entries in groups:
+        out.setdefault(name, []).extend(entries)
+    out[LAST] = out.pop(LAST, [])
+    return [(k, v) for k, v in out.items() if v]
+
+
+def section(head, intro, groups):
+    """one version's part of CHANGELOG.md, with the blank line that ends it"""
+    out = [head] + ([intro] if intro else [])
+    for name, entries in groups:
+        out += ([f"**{name}**"] if name else []) + ["\n".join(entries)]
+    return "\n\n".join(out) + "\n\n"
+
+
+def join_notes(root, again=False, today=None):
+    """-> (CHANGELOG.md's new text or None when there is nothing to join, [the notes' paths])"""
+    ver = version(read(os.path.join(root, "arrtool.py")))
+    log = read(os.path.join(root, "CHANGELOG.md"))
+    intro, groups, paths = notes(root)
+    old = re.search(rf"(?ms)^## Version {re.escape(ver)}\b(?!\.).*?(?=^## |\Z)", log)
+    if not paths:
+        if not old:
+            raise Stop(f"CHANGELOG.md has no section for {ver}, and changes/ holds no note to make one from")
+        return None, []
+    if old and not again:
+        raise Stop(f"CHANGELOG.md has a section for {ver} already. A new release: bump VERSION first. A late fix for "
+                   "this one, before it is out: run again with --again")
+    if not old:
+        first = re.search(r"(?m)^## Version ", log)
+        at = first.start() if first else len(log)
+        head = f"## Version {ver} ({(today or datetime.date.today()).isoformat()})"
+        return log[:at] + section(head, intro, merged(groups)) + log[at:], paths
+    head, _, body = old.group(0).partition("\n")
+    m = re.match(r"\s*((?!- |\*\*)[^\n]+(?:\n[^\n]+)*)", body)
+    was = m.group(1) if m else ""
+    have = blocks(body[m.end():] if m else body, f"CHANGELOG.md's section for {ver}")
+    if section(head, was, have).rstrip() != old.group(0).rstrip():
+        raise Stop(f"CHANGELOG.md's section for {ver} was changed by hand: add the notes to it by hand too")
+    return log[:old.start()] + section(head, intro or was, merged(have + groups)) + log[old.end():], paths
+
+
+def missing(root):
+    """the release steps root's files lack -> [sentence]"""
+    out = []
+    text = read(os.path.join(root, "arrtool.py"))
+    if one(PARTS_RX, text, 'PARTS_SHA256 = "..."').group(1) != parts_sha(root):
+        out.append("PARTS_SHA256 in arrtool.py isn't the sha of arrtool_parts/: a copy without .git (a downloaded "
+                   "release) would refuse to start")
+    ver = version(text)
+    if not re.search(rf"(?m)^## Version {re.escape(ver)} \(\d{{4}}-\d\d-\d\d\)$",
+                     read(os.path.join(root, "CHANGELOG.md"))):
+        out.append(f"CHANGELOG.md has no section for {ver}")
+    left = [os.path.basename(x) for x in notes(root)[2]]
+    if left:
+        out.append("notes in changes/ aren't in CHANGELOG.md yet: " + ", ".join(left))
+    return out
+
+
+def same_version_as(root, rev):
+    """whether arrtool.py's VERSION at rev is the one here. Anything git can't answer is "no" """
+    try:
+        r = subprocess.run(["git", "-C", root, "show", f"{rev}:arrtool.py"], stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, timeout=60)
+        old = VERSION_RX.findall(r.stdout.decode("utf-8", "replace")) if r.returncode == 0 else []
+    except (OSError, subprocess.SubprocessError):
+        old = []
+    return old == [version(read(os.path.join(root, "arrtool.py")))]
+
+
+def main(argv=None, root=ROOT):
+    ap = argparse.ArgumentParser(description="the steps a release needs done to its files")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--parts", action="store_true", help="only set PARTS_SHA256")
+    g.add_argument("--check", action="store_true", help="change nothing; exit 1 when a step is missing")
+    g.add_argument("--again", action="store_true", help="add the notes to VERSION's section, which exists already")
+    ap.add_argument("--if-new-since", metavar="REV", help="with --check: only when VERSION differs from REV's")
+    a = ap.parse_args(argv)
+    if a.if_new_since is not None and not a.check:
+        ap.error("--if-new-since goes with --check")
+    try:
+        if a.check:
+            if a.if_new_since is not None and same_version_as(root, a.if_new_since):
+                print(f"no new version since {a.if_new_since}: nothing to check")
+                return 0
+            bad = missing(root)
+            for x in bad:
+                print("not ready to release: " + x, file=sys.stderr)
+            if bad:
+                print("run: python3 tools/release.py, then commit what it changed", file=sys.stderr)
+                return 1
+            print("ready to release")
+            return 0
+        text, paths = (None, []) if a.parts else join_notes(root, a.again)     # stops before anything is changed
+        print("PARTS_SHA256 " + ("set" if set_parts(root) else "was right already"))
+        if text is not None:
+            write(os.path.join(root, "CHANGELOG.md"), text)
+            for x in paths:
+                os.remove(x)
+            print(f"{len(paths)} note(s) moved into CHANGELOG.md")
+        return 0
+    except (Stop, OSError, SyntaxError, ValueError) as e:
+        print(f"STOP: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

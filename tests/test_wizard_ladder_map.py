@@ -71,7 +71,7 @@ class MapInThePlan(RV.Base):
         ops, _ = T.plan_instance(self.model, "radarr", "radarr", live)
         by = {f["name"]: f for f in ops["ladder_map"]["formats"]}
         self.assertEqual(by["Quietbay unused"]["fate"], "deleted")
-        self.assertIn("unused", by["Quietbay unused"]["why"])
+        self.assertIn("score 0", by["Quietbay unused"]["why"])
         self.assertTrue(all(s[2] is None for s in by["Quietbay unused"]["scores"]))
 
     def test_read_only_library_has_no_map(self):
@@ -194,6 +194,12 @@ class MapPage(unittest.TestCase):
     def test_done_page_links_the_map(self):
         st = {"jobs": {}, "audit": {}, "checklist": []}
         h = S.render_wizard_done(st, {}, {}, [], ["radarr"], {"rc": 0, "libraries": []})
+        self.assertNotIn("part 1 of 2", h)
+        # UI-FIRSTRUN-5.3: the first plan is one of two, said where its change total is
+        lib = {"instance": "radarr", "changes": 1, "rollout": {"stage": "P1", "held": True}}
+        self.assertIn("part 1 of 2", S.render_wizard_done(st, {}, {}, [], ["radarr"], {"rc": 0, "libraries": [lib]}))
+        lib["rollout"]["held"] = False
+        self.assertNotIn("part 1 of 2", S.render_wizard_done(st, {}, {}, [], ["radarr"], {"rc": 0, "libraries": [lib]}))
         self.assertIn(f"href='{S.WIZARD_MAP_PATH}'", h)
 
 

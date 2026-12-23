@@ -129,6 +129,10 @@ def wizard_clean(raw, cfg=None):
         out["typed"] = {"step": ty["step"], "fields": {
             k: v for k, v in list(tf.items())[:400] if isinstance(k, str) and WIZ_TYPED_RX.match(k)
             and isinstance(v, str) and len(v) <= 5000 and not any(ord(c) < 32 and c not in "\r\n" for c in v)}}
+    if isinstance(raw.get("cfgfp"), str) and re.match(r"^[0-9a-f]{16}\Z", raw["cfgfp"]):
+        out["cfgfp"] = raw["cfgfp"]                   # the config the draft's answers were given over
+    if raw.get("restarted") in (True, "update"):
+        out["restarted"] = raw["restarted"]                       # the answers were dropped (WIZ_RESTARTED): to be said once
     d = raw.get("draft") if isinstance(raw.get("draft"), dict) else {}
     dr = {}
     libs = {}
@@ -279,6 +283,31 @@ def wizard_draft_from_config(cfg, no_trackers=False):
          "lossless": _wiz_cfg_lossless(cfg),
          "jobs": [n for n, _need in WIZARD_JOBS if _wiz_job_on(cfg, n)], "started": True}
     return wizard_clean({"draft": d})["draft"]
+
+
+# the config was changed somewhere else after the wizard's answers were given: saving them would put old settings back
+WIZ_RESTARTED = ("Your settings changed after you started this setup, so its earlier answers were dropped. Every step "
+                 "now shows your settings as they are.")
+# a draft an older version saved doesn't say which settings it was started over, so it can't be told
+WIZ_UPDATED = ("Optimizearr was updated after you started this setup, so its earlier answers were dropped. Every step "
+               "now shows your current settings.")
+
+
+def wiz_restarted_words(why):
+    """why the wizard's answers were dropped (the draft state's "restarted")"""
+    return WIZ_UPDATED if why == "update" else WIZ_RESTARTED
+
+
+def wizard_config_fp(cfg):
+    """a fingerprint of what the wizard sets, as the config has it now: each library's type, address and profiles, the
+    server, the apps' addresses, the trackers and the reports. Any other setting may change under a draft"""
+    def urls(b):
+        v = (cfg or {}).get(b)
+        return [x.get("url") for x in (v if isinstance(v, list) else [v]) if isinstance(x, dict)]
+    con = (cfg or {}).get("connection") if isinstance((cfg or {}).get("connection"), dict) else {}
+    what = [wizard_draft_from_config(cfg), {n: i.get("url") for n, i in _wiz_insts(cfg).items()},
+            {b: urls(b) for b in WIZARD_APP_BLOCKS}, con.get("method"), con.get("host")]
+    return hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 def _wiz_variants(feats):
@@ -741,13 +770,14 @@ def wizard_groups(draft, cfg, noted=False, saved_envs=(), usage=None, asked=()):
     {"modes": [(mode words, [library])] (every library's mode after Save, when a mode changes), "libs": [sentence],
     "caveats": [sentence] (what each new type does to the library's own formats, and the tools to stop first),
     "apps": [{app, url, env, envs, saved, login}], "trackers": [sentence], "reports": [report name],
-    "other": [sentence]}. saved_envs: the key variables that already have a key (saved on the page, on step 5, or
+    "other": [sentence], "was": [sentence] (a type, profile or tracker the config has now and Save changes or takes
+    out)}. saved_envs: the key variables that already have a key (saved on the page, on step 5, or
     set on the container); usage: the last Read the profiles (the formats a library already scores); asked: the
     download clients known to ask for a login (their optional login is then said as needed)"""
     cfg = cfg or {}
     items = wizard_word_items(draft, cfg, noted)
     g = {"modes": [], "libs": [], "caveats": [], "apps": [], "addrs": [], "trackers": [], "reports": [], "other": [],
-         "stay": []}
+         "stay": [], "was": []}
     try:
         new, _forms, err = wizard_preview(draft, cfg)
     except Exception:                                   # noqa: BLE001  the groups then say less
@@ -781,6 +811,21 @@ def wizard_groups(draft, cfg, noted=False, saved_envs=(), usage=None, asked=()):
         elif kind in ("uhd", "anime") and (kind, inst.get("app")) not in once:
             once.add((kind, inst.get("app")))
             g["caveats"].append(f"{KIND_WORDS[kind]}: " + " ".join(kind_caveats(kind, inst.get("app"))))
+    # what a setting the config has now loses or turns into: a list of how things end up doesn't show it
+    was, now = _wiz_insts(cfg), _wiz_insts(new if not err else cfg)
+    for n in sorted(set(was) & set(now)):
+        a, b = (lib_kind(x[n]) or x[n].get("mode") for x in (was, now))
+        if a != b:
+            g["was"].append(f"{n} changes type: " + " → ".join(
+                KIND_WORDS.get(m) or MODE_WORDS.get(m, str(m)) for m in (a, b)))
+        gone = [str(p) for p in was[n].get("score_profiles") or [] if p not in (now[n].get("score_profiles") or [])]
+        if gone:
+            g["was"].append(f"{n} stops using the quality profile{'s' if len(gone) != 1 else ''} {', '.join(gone)}")
+    kept = [((c or {}).get("queue_clean") or {}).get("keep_in_client_indexers") or [] for c in
+            (cfg, new if not err else cfg)]
+    gone = [str(t) for t in kept[0] if t not in kept[1]]
+    if gone:
+        g["was"].append(f"Taken off the private trackers: {', '.join(gone)}")
     slots = arrtool.secret_slots(new if not err else cfg)
     saved = set(saved_envs or ())
     for grp, text, data in items:
@@ -835,6 +880,9 @@ def wizard_groups_html(g):
         out.append("<h3 class=igrp>Libraries</h3><ul class=wwords>"
                    + "".join(f"<li><b>{_e(m)}</b>: {_wiz_names(ns)}</li>" for m, ns in g["modes"])
                    + "".join(f"<li>{_e(t)}</li>" for t in g["libs"]) + "</ul>")
+    if g.get("was"):
+        out.append("<h3 class=igrp>Different from now</h3><ul class=wwords>"
+                   + "".join(f"<li>{_e(t)}</li>" for t in g["was"]) + "</ul>")
     if g.get("caveats"):
         out.append("<h3 class=igrp>What these types do to your formats</h3><ul class=wwords>"
                    + "".join(f"<li>{_e(t)}</li>" for t in g["caveats"]) + "</ul>")
@@ -891,6 +939,7 @@ def wizard_groups_summary(g):
         out.append(f"Libraries: {plural(len(g['libs']), 'change')} (profiles, language guards)")
     elif not any(a.get("step") == 2 for a in g.get("addrs") or ()):
         out.append("Libraries: no change")
+    out += g.get("was") or []
     out += g.get("caveats") or []
     if g["apps"]:
         asked = [a["app"] for a in g["apps"] if a.get("login") == "asked"]
@@ -1725,7 +1774,8 @@ WIZ_LANG_NO = ("Mostly English (recommended)",
                "refused or score far lower, so one without the extra track wins. A Managed (anime) library keeps them "
                "allowed: the anime pack sets its own. The library's name never decides it.")
 WIZ_LANG_YES = ("I want dubs or dual-audio (anime, K\u2011drama…)",     # \u2011: a hyphen that never breaks the line
-                "Dubbed and dual-audio releases can be grabbed: the language guards are off, but two blocks stay "
+                "Dubbed and dual-audio releases are allowed, not preferred: they get no extra points, so a better-"
+                "scored English copy can replace one. The language guards are off, but two blocks stay "
                 "(Polish voice-overs, and releases tagged with another language's code). Use this when most of "
                 "what you watch isn't in English, or you want an English dub.",
                 "Polish voice-overs and releases tagged "
@@ -1874,7 +1924,7 @@ def _wiz_taste(draft, ctx):
     # what each library may be comes first (the one choice that differs per library), then Files, then Languages
     out = [wiz_presets_html(draft, cfg) + "<fieldset><legend>What may Optimizearr change in each library?</legend>",
            "",       # the help line: it depends on what is marked Suggested (below)
-           "<table class=wmodes><tr class=whead>"
+           "<div class=ox><table class=wmodes><tr class=whead>"
            "<th>Library</th>" + "".join(f"<th>{_e(h)}</th>" for h, _why in WIZ_PICK_IF) + "</tr>"]
     any_sugg = False
     usage = ctx.get("usage") if isinstance(ctx.get("usage"), dict) else None
@@ -1891,7 +1941,7 @@ def _wiz_taste(draft, ctx):
         want = _wt(ctx, f"mode~{n}", want) if _wt(ctx, f"mode~{n}", want) in WIZ_MODES else want
         lad = (insts.get(n) or {}).get("ladder") or _wiz_ladder(app, cfg)
         # the ladder a Managed library gets is the config's (the app's usual one); the choice just says Managed
-        radio_ = lambda val, label: (f"<label><input type=radio name='mode~{_e(n)}' value={val}"  # noqa: E731
+        radio_ = lambda val, label: (f"<label><input type=radio aria-label='{label}: {_e(n)}' name='mode~{_e(n)}' value={val}"  # noqa: E731
                                      f"{' checked' if want == val else ''}> {label}</label>")
         no_lad = "<span class=mut>not offered for this app here</span>"
         sg = wiz_suggest_here(n, app, here, cfg)
@@ -1908,7 +1958,8 @@ def _wiz_taste(draft, ctx):
                    f"<td data-label='Language guards only'>"
                    f"{radio_('addon', 'Language guards only') + pill('addon') if _wiz_ladder(app, cfg) else no_lad}</td>"
                    f"<td data-label=Managed>" + (
-                       f"<label class=mut><input type=radio name='mode~{_e(n)}' value=tiered disabled> Managed "
+                       f"<label class=mut><input type=radio aria-label='Managed: {_e(n)}' name='mode~{_e(n)}' "
+                       "value=tiered disabled> Managed "
                        f"<span class=wgray>{_e(WIZ_4K_GRAY)}</span></label>"
                        if four_k else radio_('tiered', 'Managed') + pill('tiered') if lad else no_lad) + "</td>"
                    f"<td data-label='{_e(KIND_WORDS[pk])}'>"
@@ -1923,7 +1974,7 @@ def _wiz_taste(draft, ctx):
             out.append(f"<tr class=wwhy><td></td><td colspan=4 class=mut>{_e(n)}: {_e(t)}</td></tr>")
     n_sg = wiz_suggest_count(draft, cfg) if any_sugg else 0
     out[1] = "<p class=help>" + _e(wiz_taste_lead(n_sg, any_sugg)) + "</p>"
-    out.append("</table>" + (f"<p><button name=go value=suggest>Use the suggestions ({n_sg})</button> <span class=mut>"
+    out.append("</table></div>" + (f"<p><button name=go value=suggest>Use the suggestions ({n_sg})</button> <span class=mut>"
                              f"Sets the {_e(plural(n_sg, 'library', 'libraries'))} marked Suggested; the others keep "
                              "their pick. Nothing is saved until the last step.</span></p>" if n_sg else "")
                # J9: the types explained once, in the fold (what to pick each for, and what it changes)
@@ -2915,8 +2966,8 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
                           if r.get("state") == "moved" else "") + "</li>" for r in need[:30]) + "</ul></section>")
     if managed is not None and not managed:
         # every library Read only: the plan has nothing to change, so it isn't the next step
-        out.append("<section class=warn><h2>Nothing is managed yet</h2><p>Every library is Read only, so the plan "
-                   "has nothing to change. When you want Optimizearr to set formats and scores, make one library "
+        out.append("<section class=info><h2>Optimizearr only watches</h2><p>Every library is Read only: its checks and "
+                   "reports run, and nothing is changed. When you want it to set formats and scores, make one library "
                    "Managed (<a href='/wizard?step=3'>wizard step 3</a>) and name its quality profile "
                    "(<a href='/wizard?step=4'>step 4</a>).</p></section>")
     elif plan.get("busy") or "rc" not in plan:
@@ -2929,6 +2980,9 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
         total = sum(_int(x.get("changes")) for x in libs)
         what = (f"{plural(total, 'change')} in {', '.join(str(x.get('instance')) for x in libs[:6])}" if total
                 else "nothing to change")
+        # UI-FIRSTRUN-5.3: the first plan holds most of itself back until the file marker is live
+        if any(isinstance(x.get("rollout"), dict) and x["rollout"].get("held") for x in libs):
+            what += f". This is part 1 of 2: {PART1_NEXT[:1].lower() + PART1_NEXT[1:].rstrip('.')}"
         out.append(f"<section><h2>Next: review the plan on Changes</h2><p>The plan is ready: {_e(what)}. Read it and "
                    "its Estimate on Changes. Nothing changes until you press Apply there.</p>"
                    f"<p><a href='{WIZARD_MAP_PATH}'>{SETUP_MAP_WORDS} →</a></p>"
@@ -2987,6 +3041,9 @@ def wizard_verify_section(st, state):
         else:
             nxt = f"The upgrade search is off: turn it on in {sched} when you want it."
         return f"<section class=ok id=wiz-verify><h2>Config check passed</h2><p>{nxt}</p></section>", False
+    if setup_waiting(v.get("summary")) == "none":
+        return (f"<section class=info id=wiz-verify><h2>No config check needed</h2><p>{NOTHING_TO_CHECK} It runs by "
+                "itself once you make one Managed and press Apply.</p></section>", False)
     if setup_waiting(v.get("summary")):
         return (f"<section class=info id=wiz-verify><h2>The config check waits for Apply</h2>"
                 f"<p>{_e(setup_waiting_said(v['summary']))} The check runs again by itself after Apply. The upgrade "
@@ -3800,7 +3857,7 @@ def support_bundle_html(on):
          # L9 (1.0.6): no file names in the words (the names stay on hover)
          Html("It never holds <span title='secrets.json'>your saved keys</span> or any key. Read it before you "
               "share it.")],
-        lead="A .zip for an issue report:") + f"<form method=post action='{BUNDLE_POST}'><label><input "
+        lead="A .zip for an issue report:") + f"<form method=post action='{BUNDLE_POST}' data-download><label><input "
             "type=checkbox name=titles> <span>Include library titles <span title='overlay.json'>(and your "
             "Keep / Efficient lists)</span></span></label> <button>Download "
             "support bundle</button></form><p class=mut>Then " + ext_link(ISSUES_URL, "open an issue on GitHub") + " and attach it.</p></section>")

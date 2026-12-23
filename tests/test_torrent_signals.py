@@ -94,6 +94,23 @@ class SpacePause(unittest.TestCase):
         rc, out = self.run_(10)                                    # still low, but off: start them
         self.assertEqual({p for p, _, _ in self.fake.posts}, {"torrents/start"})
 
+    def test_one_in_error_stays_held_and_a_finished_one_goes(self):
+        self.run_(10)
+        self.fake.torrents[H1]["state"] = "error"
+        self.fake.torrents[H2].update(state="stoppedUP", progress=1)
+        rc, out = self.run_(150)
+        with open(os.path.join(self.tmp, T.SPACE_PAUSE_STATE)) as fh:
+            self.assertEqual(list(json.load(fh)["paused"]), [H1])
+        self.assertIn("can't be started yet", out)
+        # the button leaves it held too, and says so
+        got = {}
+        T.act_space_resume(self.m, type("A", (), {"target": "space", "preview": False})(), os.path.join(self.tmp, "j.jsonl"),
+                           lambda **k: got.update(k), qb=QW.qb_client(self.fake))
+        self.assertIn("1 can't be started yet", got["message"])
+        self.fake.torrents[H1]["state"] = "stoppedDL"
+        self.run_(150)
+        self.assertEqual(self.fake.posts[-1][:2], ("torrents/start", {"hashes": H1}))
+
     def test_writes_off_holds_with_an_alert(self):
         self.run_(10)
         self.c["qbit_writes"]["enabled"] = False
@@ -183,6 +200,26 @@ class Signals(unittest.TestCase):
         err = [{"url": "https://t.example/a", "status": 4, "msg": "timed out"}]
         rows, _ = self.scan([QW.tor(H1, tracker="")], {H1: err}, {}, self.sconf(checks=1))
         self.assertEqual((rows[0]["signal"], rows[0]["tag"], rows[0]["ready"]), ("tracker_error", "issue", True))
+
+    def test_a_named_tracker_that_fails_is_listed_never_tagged(self):
+        # qBittorrent 5.1+ names a torrent's tracker whether it works or not
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        m = G7.Model({"qbit": {"url": "http://q"}, "qbit_writes": {"enabled": True, "signals": {"checks": 1,
+                                                                                                "nohl_tag": ""}}}, tmp)
+        fake = QW.FakeQbHttp(trackers={H1: [{"url": "https://tracker.example.org/a", "status": 4, "msg": "timed out"}]})
+        snap = {"ok": True, "torrents": {H1: QW.tor(H1)}, "clients": {"qbit": QW.qb_client(fake)}}
+        rc, out = quiet(T.qbit_signals_run, m, True, snap=snap)
+        self.assertEqual(fake.posts, [])
+        self.assertIn("1 tracker error", out)
+        self.assertIn(T.SIGNAL_NAMED_HOLD, out)
+
+    def test_one_not_looked_at_keeps_its_count(self):
+        seen = {H3: {"dead": 2}}
+        ts = [QW.tor(h, tracker="") for h in (H1, H2, H3)]
+        with mock.patch.object(T, "tracker_lookups", return_value=([ts[0]], {H2, H3}, H1)):
+            self.scan(ts, {}, seen)
+        self.assertEqual(seen, {H3: {"dead": 2}})
 
     def test_report_only_without_apply_and_tags_with_it(self):
         tmp = tempfile.mkdtemp()
@@ -389,6 +426,25 @@ class HardlinkWhy(unittest.TestCase):
         self.assertEqual(self.why(imp, b=self.st(mtime=1000.0 + 7200)), "torrent_rewritten")
         self.assertEqual(self.why(None), "no_history")
         self.assertEqual(self.why(imp), "unknown")
+
+    def test_an_import_is_found_after_a_rename(self):
+        # imported under its release name, renamed since: the reason is the import's, not "no history"
+        def rec(n, **data):
+            return {"movieId": n, "date": "1970-01-01T00:16:40Z",
+                    "data": dict({"droppedPath": "/data/torrents/Other/rel.mkv",
+                                  "importedPath": f"/data/movies/M/rel-{n}.mkv"}, **data)}
+
+        def why(recs, f):
+            cli = mock.Mock(get=lambda p: {"records": recs} if p.startswith("/history") else {"copyUsingHardlinks": True})
+            rows = [{"instance": "radarr", "path": "/lib/M/m.mkv", "torrent": "/dl/torrents/M/m.mkv"}]
+            it = {"id": 7, "path": "/movies/M"}
+            per = {"radarr": {"app": "radarr", "files": [(it, dict(f, id=70, path="/movies/M/m.mkv"))]}}
+            T.hardlink_reasons(rows, per, {"radarr": (cli,)}, {"/movies": "/lib"}, lst=lambda p: self.st())
+            return rows[0]["why_code"]
+        self.assertEqual(why([rec(8, fileId="70")], {}), "other_download")
+        self.assertEqual(why([rec(8)], {"originalFilePath": "Rel/rel.mkv"}), "other_download")
+        self.assertEqual(why([rec(7)], {}), "other_download")
+        self.assertEqual(why([rec(8)], {}), "no_history")
 
     def test_page_shows_the_reason_escaped(self):
         rs = [{"why": "<b>x</b>"}, {"why": "<b>x</b>"}, {"why": "other"}]

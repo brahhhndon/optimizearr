@@ -268,6 +268,93 @@ class TypedAndNotNow(W.Page):
         self.assertEqual(h["Location"], "/wizard?step=3")
 
 
+class ConfigChangedUnderTheDraft(W.Page):
+    """answers given over an older config never put its settings back"""
+    def change(self):
+        """what the owner does on Settings meanwhile: sonarr to Read only, a second profile for radarr"""
+        def mutate(c):
+            S.set_library_mode(c, "sonarr", "protect", None)
+            c["instances"]["radarr"]["score_profiles"] = ["Another Profile"]
+        self.assertTrue(self.svc.save_config(mutate, "a test"))
+
+    def live(self):
+        with open(self.svc.config_path) as fh:
+            i = json.load(fh)["instances"]
+        return i["sonarr"]["mode"], i["radarr"].get("score_profiles")
+
+    def said(self, h):
+        return self.svc.flash[re.search(r"(?:msg|error)=([0-9a-f]+)", h["Location"]).group(1)]
+
+    def test_done_with_nothing_to_change_keeps_no_draft(self):
+        self.start(W.local())
+        self.post({"step": "1", "go": "start"})
+        self.assertTrue(self.state()["draft"])
+        self.post({"step": "7", "go": "dismiss", "to": "setup"})
+        self.assertEqual(self.state()["draft"], {})
+
+    def test_an_old_draft_starts_again_from_the_config_and_says_so(self):
+        self.start(W.local())
+        self.post({"step": "1", "go": "start"})
+        self.post({"step": "6", "go": "dismiss", "job~torrent-audit": "on"})
+        self.assertIn("torrent-audit", self.state()["draft"]["jobs"])
+        self.change()
+        _, _, h = self.post({"step": "1", "go": "start"})
+        self.assertEqual(self.said(h), S.WIZ_RESTARTED)
+        self.assertEqual(S.wizard_forms(self.state()["draft"], self.svc.cfg), [])
+        self.assertEqual(self.live(), ("protect", ["Another Profile"]))
+
+    def test_a_draft_from_before_the_update_is_dropped_and_says_why(self):
+        """1.1.3's draft doesn't say what config it was started over: dropped, but nobody changed the settings"""
+        self.start(W.local())
+        self.post({"step": "1", "go": "start"})
+        st = self.svc.wizard_load()
+        with open(self.svc.wizard_path()) as fh:
+            raw = json.load(fh)
+        self.assertEqual(raw.pop("cfgfp"), st["cfgfp"])
+        with open(self.svc.wizard_path(), "w") as fh:
+            json.dump(raw, fh)
+        body = self.req("GET", "/wizard?step=3", self.h)[1].decode()
+        self.assertIn("Optimizearr was updated after you started this setup", body)
+        self.assertNotIn(S.WIZ_RESTARTED, body)
+        self.assertNotIn("was updated after", self.req("GET", "/wizard?step=3", self.h)[1].decode())
+
+    def test_a_save_from_an_open_page_is_refused(self):
+        self.start(W.local())
+        self.post({"step": "1", "go": "start"})
+        self.post({"step": "6", "go": "next", "job~backup": "on"})
+        self.change()
+        _, _, h = self.post({"step": "7", "go": "save", "confirmed": "1"})
+        self.assertIn(S.WIZ_RESTARTED, str(self.said(h)))
+        self.assertEqual(self.live(), ("protect", ["Another Profile"]))
+
+    def test_the_page_says_it_once(self):
+        self.start(W.local())
+        self.post({"step": "1", "go": "start"})
+        self.change()
+        self.assertIn(S.WIZ_RESTARTED, self.req("GET", "/wizard?step=3", self.h)[1].decode())
+        self.assertNotIn(S.WIZ_RESTARTED, self.req("GET", "/wizard?step=3", self.h)[1].decode())
+
+    def test_other_settings_may_change_under_a_draft(self):
+        self.start(W.local())
+        self.post({"step": "1", "go": "start"})
+        self.post({"step": "6", "go": "dismiss", "job~torrent-audit": "on"})
+        self.svc.save_config(lambda c: c["instances"]["radarr"].setdefault("score_overrides", {}).update(av1=-700), "a test")
+        self.post({"step": "1", "go": "start"})
+        self.assertIn("torrent-audit", self.state()["draft"]["jobs"])
+
+    def test_the_confirm_says_what_is_different_from_now(self):
+        cfg = W.local(queue_clean={"keep_in_client_indexers": ["Alpha", "Beta"]})
+        cfg["instances"]["radarr"]["score_profiles"] = ["First", "Second"]
+        d = S.wizard_draft_from_config(cfg)
+        d["libs"]["sonarr"]["mode"] = "protect"
+        d["libs"]["radarr"]["profiles"].pop()
+        d["tracker_list"] = ["Alpha"]
+        lines = S.wizard_groups_summary(S.wizard_groups(d, cfg))
+        for w in ("sonarr changes type: Managed → Read only", "radarr stops using the quality profile Second",
+                  "Taken off the private trackers: Beta"):
+            self.assertIn(w, lines)
+
+
 class OrphanKeys(W.Page):
     def test_a_key_for_an_app_not_in_the_config_is_removed_on_save(self):
         self.start(W.fixture())

@@ -9,6 +9,7 @@
 // match is a page, it is picked, so Enter opens it.
 
 import { setText } from "./dom.mjs";
+import { markLeaving } from "./live-pulse.mjs";
 import { getJSON, urlBase } from "./net.mjs";
 import { oneTimer, selectedFlags, stepPick, words } from "./power-calc.mjs";
 
@@ -389,6 +390,7 @@ function jump(form, box) {
       const href = options()[active]?.getAttribute("href") || "";
       if (SAME_SITE.test(href)) {
         ev.preventDefault();
+        markLeaving();
         window.location.assign(href);
       }
     }

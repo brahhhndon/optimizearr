@@ -53,36 +53,59 @@ def x265_share(line):
 
 def spark_svg(vals, label, w=140, h=26, fmt=None, days=None, key=None):
     """inline SVG, no JS: a polyline in currentColor with a <title> (fmt: how its first and last value read).
-    days: each value's day (YYYY-MM-DD), key: the series' name (misscored, cutoff, free): with them the SVG carries
-    its numbers as data-* for the page script's hover values and the Trends chart (power-trends.mjs)"""
+    days: each value's day (YYYY-MM-DD): the line has one point a day (that day's last value), placed by its date, and
+    a gap where a day has none. key: the series' name (misscored, cutoff, free): with both the SVG carries its numbers
+    as data-* for the page script's hover values and the Trends chart (power-trends.mjs)"""
     dd = list(days) if isinstance(days, (list, tuple)) and len(days) == len(vals) else None
     pairs = [(x, dd[i] if dd else "") for i, x in enumerate(vals)
              if isinstance(x, (int, float)) and not isinstance(x, bool)]
+    at = None                                  # each point's day number, when every value has a day
+    if dd:
+        try:
+            nums = [datetime.date.fromisoformat(str(d_)).toordinal() for _, d_ in pairs]
+        except ValueError:
+            nums = None
+        if nums is not None:
+            by_day = dict(zip(nums, pairs))    # the day's last value
+            at = sorted(by_day)
+            pairs = [by_day[k] for k in at]
     v = [x for x, _ in pairs]
     if len(v) < 2:
         return "<span class=mut>-</span>"
     lo, hi = min(v), max(v)
-    pts = " ".join(f"{i * (w - 2) / (len(v) - 1) + 1:.1f},{h - 2 - ((x - lo) / (hi - lo) if hi > lo else 0.5) * (h - 4):.1f}"
-                   for i, x in enumerate(v))
-    xy = [p.split(",") for p in pts.split()]
+    steps = [k - at[0] for k in at] if at else list(range(len(v)))
+    xy = [(f"{s * (w - 2) / steps[-1] + 1:.1f}", f"{h - 2 - ((x - lo) / (hi - lo) if hi > lo else 0.5) * (h - 4):.1f}")
+          for s, x in zip(steps, v)]
     y0 = xy[0][1]
-    area = f"{xy[0][0]},{h} " + pts + f" {xy[-1][0]},{h}"
+    runs = [[xy[0]]]                           # the days in a row: each run is a line of its own
+    for i in range(1, len(xy)):
+        if steps[i] - steps[i - 1] > 1:
+            runs.append([])
+        runs[-1].append(xy[i])
+    line = area = ""
+    for run in runs:
+        pts = " ".join(f"{x},{y}" for x, y in run)
+        line += (f"<polyline fill=none stroke=currentColor stroke-width=1.5 stroke-linejoin=round stroke-linecap=round "
+                 f"points='{pts}'/>")
+        if len(run) == 1:                      # one day on its own has no line: a dot
+            line += f"<circle cx={run[0][0]} cy={run[0][1]} r=1 fill=currentColor />"
+        else:
+            area += f"<polygon class=area points='{run[0][0]},{h} {pts} {run[-1][0]},{h}' fill='url(#@GID)'/>"
     # 1.0.6 (data viz 2): the area fades down (a gradient of currentColor, no color here), round line ends, no dashed
     # baseline under a flat line (it would sit on it), and the end dot ringed in the card's color
     gid = f"spk{next(_GAUGE_IDS)}"
     data = ""
     if key and re.match(r"^[a-z0-9]{1,20}\Z", str(key)):
-        days_ok = dd and all(re.match(r"^\d{4}-\d\d-\d\d\Z", str(d_)) for _, d_ in pairs)
+        days_ok = at and all(re.match(r"^\d{4}-\d\d-\d\d\Z", str(d_)) for _, d_ in pairs)
         data = (f" data-series={key} data-label='{_e(label)}' data-vals='"
                 + ",".join(f"{x:g}" if isinstance(x, float) else str(x) for x in v) + "'"
                 + (f" data-days='{','.join(d_ for _, d_ in pairs)}'" if days_ok else ""))
     return (f"<svg class=spark width={w} height={h} viewBox='0 0 {w} {h}' role=img{data}><title>{_e(label)}: "
             f"{_e((fmt or num_text)(v[0]))} → {_e((fmt or num_text)(v[-1]))}</title>"
             f"<defs><linearGradient id={gid} x1=0 y1=0 x2=0 y2=1><stop offset=0 class=sg0 /><stop offset=1 class=sg1 />"
-            f"</linearGradient></defs><polygon class=area points='{area}' fill='url(#{gid})'/>"
+            f"</linearGradient></defs>{area.replace('@GID', gid)}"
             + (f"<line class=base x1=1 y1={y0} x2={w - 1} y2={y0} />" if hi > lo else "") +
-            f"<polyline fill=none stroke=currentColor stroke-width=1.5 stroke-linejoin=round stroke-linecap=round "
-            f"points='{pts}'/><circle class=end cx={xy[-1][0]} cy={xy[-1][1]} r=2.2 /></svg>")
+            f"{line}<circle class=end cx={xy[-1][0]} cy={xy[-1][1]} r=2.2 /></svg>")
 
 
 def forecast_days(points, free=None):
@@ -175,9 +198,10 @@ def pace_long(v):
     return why + " The forecast uses only the days since."
 
 
-def trends(state_dir, days=90, now=None):
-    """per library series for /trends, /api/summary and /metrics"""
-    hist = load_history(state_dir, days, now)
+def trends(state_dir, days=90, now=None, only=None):
+    """per library series for /trends, /api/summary and /metrics. only: the libraries to read (Service.trends: the
+    config's own, so a removed one is left out)"""
+    hist = [r for r in load_history(state_dir, days, now) if only is None or r["instance"] in only]
     by = collections.OrderedDict()
     for r in hist:
         if now is not None and r["at"] > iso(now):       # a past week's report: nothing after its end
@@ -313,7 +337,7 @@ def backup_changed_first(bs, details):
     return out
 
 
-def weekly_numbers(state_dir, now):
+def weekly_numbers(state_dir, now, only=None):
     """per library, now vs the end of the week before (its last audit, the number that week's own page shows: 1.1.3,
     STATUS-3) and vs 28 days ago, from the audit history alone"""
     monday = datetime.datetime.combine(now.date() - datetime.timedelta(days=now.weekday()), datetime.time())
@@ -322,8 +346,10 @@ def weekly_numbers(state_dir, now):
         t = parse_iso(r.get("at"))
         if t is not None and t > now:                # a past week: nothing after its end
             continue
+        if only is not None and r["instance"] not in only:
+            continue
         by.setdefault(r["instance"], []).append(r)
-    libs, _ = trends(state_dir, 30, now)
+    libs, _ = trends(state_dir, 30, now, only)
     out = {}
     for n, rows in by.items():
         last = rows[-1]
@@ -349,14 +375,14 @@ def weekly_numbers(state_dir, now):
 WEEKS_AGO_MAX = 12
 
 
-def history_weeks_back(state_dir, now=None, skip=()):
+def history_weeks_back(state_dir, now=None, skip=(), only=None):
     """how many Monday-to-Sunday weeks before this one the audit history starts (0: it starts this week), or None
     with no history: the weekly report's "‹" stops at that week, not at an empty page (weekly_past reads each past
     week to its Sunday, so a week counted here has a history point). skip: library names left out (Read only)"""
     now = now or datetime.datetime.now()
     skip = set(skip or ())
     ats = [parse_iso(r.get("at")) for r in load_history(state_dir, 7 * (WEEKS_AGO_MAX + 2), now)
-           if r.get("instance") not in skip]
+           if r.get("instance") not in skip and (only is None or r.get("instance") in only)]
     ats = [t for t in ats if t is not None]
     if not ats:
         return None
@@ -423,7 +449,7 @@ def _weekly_count_delta(a, b):
 
 def _weekly_disk(v):
     """a library's "Disk full in" cell: the forecast, or why there is none"""
-    if v.get("days_left"):
+    if v.get("days_left") is not None:
         return weeks_text(v["days_left"]) + (f", {pace_words(v)}" if v.get("jump") else "")
     if "free" in v and not isinstance(v.get("free"), (int, float)):
         return "no free-space reading"          # no root folder reported free space in the last audit
@@ -449,12 +475,11 @@ def render_weekly(d, ago=0):
         lv = d["libraries"]
         # one x265 share on the page: the gauge, to one decimal, the number the headline and the push carry
         share = d.get("x265_pct") if isinstance(d.get("x265_pct"), (int, float)) else libs_x265_share(lv)
-        old = d.get("x265_pct_4w") if isinstance(d.get("x265_pct_4w"), (int, float)) else \
-            libs_x265_share({n: dict(v, x265_now=v.get("x265_4w")) for n, v in lv.items()})
+        moved = x265_share_change(lv)[1]
         cut = sum(_int(v.get("cutoff_now")) for v in lv.values())
         cut7 = [v.get("cutoff_7d") for v in lv.values() if isinstance(v.get("cutoff_7d"), (int, float))]
         dcut = cut - sum(cut7) if len(cut7) == len(lv) else None
-        under = (f"{share - old:+.1f} pts in 4 weeks".replace("-", "\u2212") if share is not None and old is not None else
+        under = (f"{moved:+.1f} pts in 4 weeks".replace("-", "\u2212") if share is not None and moved is not None else
                  "no 4-week point yet")
         tiles = [("Below your quality", f"{cut:,}", f"{_weekly_count_delta(dcut, 0)} since last week" if dcut is not None
                   else "titles to upgrade")]
@@ -551,7 +576,7 @@ def render_weekly(d, ago=0):
             return f"<li>{_e(x)}</li>"
         out.append("<section><h2>What the jobs did</h2><ul>" + "".join(did(i, x) for i, x in enumerate(d["robots"]))
                    + "</ul></section>")
-    fc = any(v.get("days_left") or v.get("cutoff_eta_days") for v in (d.get("libraries") or {}).values())
+    fc = any(v.get("days_left") is not None or v.get("cutoff_eta_days") for v in (d.get("libraries") or {}).values())
     out.append("<section class=mut>Built from the files the jobs already saved (audit history, upgrade, queue and "
                "search reports). No app was called."
                + (" Forecasts are straight lines." if fc else " Forecasts appear after about 2 weeks of history.")
@@ -851,6 +876,15 @@ def libs_x265_share(libs):
     return round(sum(x for x, _ in vals) / len(vals), 1)
 
 
+def x265_share_change(libs):
+    """(the x265 share four weeks ago, how many points it moved since) over the libraries with a point back then, on both
+    sides: a library added since is no drop. (None, None) with none"""
+    lv = {n: v for n, v in (libs or {}).items() if isinstance(v, dict) and isinstance(v.get("x265_4w"), (int, float))
+          and isinstance(v.get("x265_now"), (int, float))}
+    then = libs_x265_share({n: dict(v, x265_now=v["x265_4w"]) for n, v in lv.items()})
+    return (then, round(libs_x265_share(lv) - then, 1)) if then is not None else (None, None)
+
+
 def trends_span(libs, now=None):
     """the Trends history's real length -> (tile line, heading words): ("history since Dec 9, 5 days", "since Dec 9")
     or, with 90 days and more, ("90 days of history", "last 90 days")"""
@@ -890,7 +924,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
                                                   "audit", "/trends", ro_p))
     def left_html(v):
         # the forecast always shows: amber when under about six months, gray further out
-        if not v["days_left"]:
+        if v["days_left"] is None:
             return ""
         return (f"<div class={'warn' if v['days_left'] < 180 else 'mut'}>{weeks_text(v['days_left'])} left "
                 f"{pace_words(v)}</div>" + (f"<div class=mut>{_e(pace_long(v))}</div>" if v.get("jump") else ""))
@@ -972,7 +1006,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
         out.append(f"<p class=mut>Free space is one share for {_e(', '.join(ns))} (a user share's free space is the "
                    "sum across its disks).</p>")
     # the forecast footnote only under a forecast; before there is one, when it comes
-    fc = any(v.get("days_left") or v.get("burn") for v in libs.values())
+    fc = any(v.get("days_left") is not None or v.get("burn") for v in libs.values())
     out.append((CUTOFF_UNMET_LINE +
                 "<p class=mut>Forecasts are a straight line through the history above.</p>"
                 "<p class=mut>The line under each Below your quality count compares today with about 14 days ago."
@@ -1367,7 +1401,12 @@ LS_RULE_SHOWN = ("watched_more_than_days", "never_played_added_more_than_days", 
                  "keep_until_requester_watched", "require_all_users_watched", "sonarr_status",
                  "keep_franchise_watched_days", "min_size_gb", "disk_tiers", "order_by", "free_target_gb",
                  "free_target_percent", "max_per_run")
-LS_RULE_ADDS = ("watched_more_than_days", "never_played_added_more_than_days", "tag_schedules")
+
+
+# the rules whose value is a number
+LS_RULE_NUMBERS = arrtool.LEAVING_SOON_DAYS + ("keep_latest_episodes", "rating_below", "rating_above",
+                                               "keep_franchise_watched_days", "min_size_gb", "free_target_gb",
+                                               "free_target_percent", "max_per_run")
 
 
 def ls_rule_value(v):
@@ -1405,7 +1444,19 @@ def ls_days_text(t):
     return re.sub(r"\b(\d{1,6}) d\b", lambda m: ls_days_words(int(m.group(1))), str(t or ""))
 
 
-# a Leaving Soon rule as a sentence (its value in words); the rules that put a title in say "goes in"
+LS_ORDER_WORDS = {"activity": "The title played or added longest ago goes in first", "size": "The biggest title goes in first",
+                  "gbh": "The title with the most GB per hour goes in first"}
+
+
+def _ls_any(v, last=" or "):
+    """a rule's list of names in bold: "Horror", "a or b", "a, b or c" (last: the word before the last one)"""
+    names = [f"<b>{_e(str(x)[:60])}</b>" for x in (v if isinstance(v, (list, tuple)) else [v])][:30]
+    return last.join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+# a Leaving Soon rule as a true sentence (its value in words; "" for a switch that is off): the rules that put a title in
+# say "goes in", those that keep one out "stays out", those that let only some titles in "Only … can go in". Every key
+# of LS_RULE_SHOWN has one (a test)
 LS_RULE_SENTENCE = {
     "watched_more_than_days": lambda v: f"Watched over <b>{ls_days_words(v)}</b> ago → goes in",
     "never_played_added_more_than_days": lambda v: f"Never played, added over <b>{ls_days_words(v)}</b> ago → goes in",
@@ -1414,6 +1465,31 @@ LS_RULE_SENTENCE = {
     "not_requested_within_days": lambda v: f"Requested in the last <b>{ls_last_words(v)}</b> → stays out",
     "keep_latest_episodes": lambda v: f"The newest <b>{_int(v)}</b> episodes always stay",
     "max_per_run": lambda v: f"At most <b>{_int(v)}</b> titles a run",
+    "keep_requested_by": lambda v: f"Requested in Seerr by {_ls_any(v)} → stays out",
+    "skip_favorites": lambda v: "A user's favorite → stays out" if v else "",
+    "favorites_users": lambda v: f"Only the favorites of {_ls_any(v)} count",
+    "rating_below": lambda v: f"Only titles rated below <b>{_e(num_text(v))}</b> can go in",
+    "rating_above": lambda v: f"Only titles rated above <b>{_e(num_text(v))}</b> can go in",
+    "rating_source": lambda v: f"Ratings are read from <b>{_e(v)}</b>",
+    "genres_in": lambda v: f"Only titles with the genre {_ls_any(v)} can go in",
+    "genres_not_in": lambda v: f"With the genre {_ls_any(v)} → stays out",
+    "labels_in": lambda v: f"Only titles with the label {_ls_any(v)} can go in",
+    "labels_not_in": lambda v: f"With the label {_ls_any(v)} → stays out",
+    "resolution_in": lambda v: f"Only titles whose files are all {_ls_any(v)} can go in",
+    "video_codec_in": lambda v: f"Only titles whose files are all {_ls_any(v)} can go in",
+    "skip_in_playlists": lambda v: "In a playlist → stays out" if v else "",
+    "skip_in_collections": lambda v: "In another collection → stays out" if v else "",
+    "keep_tags": lambda v: f"Tagged {_ls_any(v)} in Radarr or Sonarr → stays out",
+    "skip_watchlisted": lambda v: "On a user's watchlist → stays out" if v else "",
+    "keep_until_requester_watched": lambda v: "Requested, and not watched by its requester yet → stays out" if v else "",
+    "require_all_users_watched": lambda v: ("Not watched by every user yet → stays out" if v == "all" else
+                                            f"Not watched by each of {_ls_any(v, ' and ')} yet → stays out"),
+    "sonarr_status": lambda v: "" if v == "any" else f"Only series Sonarr calls <b>{_e(v)}</b> can go in",
+    "keep_franchise_watched_days": lambda v: (f"Another movie of its collection played in the last "
+                                              f"<b>{ls_last_words(v)}</b> → stays out"),
+    "disk_tiers": lambda v: ", ".join(f"below <b>{_e(num_text(p))}%</b> free, the day rules go down to "
+                                     f"<b>{_e(ls_days_words(d))}</b>" for p, d in v).capitalize(),
+    "order_by": lambda v: LS_ORDER_WORDS.get(v, f"Order: <b>{_e(v)}</b>"),
     "min_size_gb": lambda v: f"Smaller than <b>{_e(v)} GB</b> → stays out",
     "free_target_gb": lambda v: f"Stops once <b>{_e(v)} GB</b> would be free",
     "free_target_percent": lambda v: f"Stops once <b>{_e(v)}%</b> would be free",
@@ -1422,22 +1498,23 @@ LS_RULE_SENTENCE = {
 
 
 def ls_rule_line(k, v):
-    """one rule as a sentence; a rule without its own sentence: its name, its value and what it does"""
+    """one rule as a sentence ("" for a switch that is off); a value its sentence can't read: its name and that value"""
     if k == "tag_schedules" and isinstance(v, dict) and v and all(
             isinstance(d, (int, float)) and not isinstance(d, bool) for d in v.values()):
         # H11: "Tagged kids-temp, added over 30 days ago → goes in" (the date added counts, as the rule judges it)
         return "<br>".join(f"Tagged <b>{_e(t)}</b>, added over <b>{ls_days_words(d)}</b> ago → goes in"
                            for t, d in list(v.items())[:20])
-    f = LS_RULE_SENTENCE.get(k)
-    if f and (k == "per_season" or isinstance(v, (int, float)) and not isinstance(v, bool)):
-        return f(v)
-    does = "goes in" if k in LS_RULE_ADDS else "stays out"
-    return f"{_e(LS_RULE_WORDS.get(k, k))}: <b>{_e(ls_rule_value(v)[:300])}</b> → {does}"
+    try:
+        if k in LS_RULE_NUMBERS and (isinstance(v, bool) or not isinstance(v, (int, float))):
+            raise ValueError(k)
+        return LS_RULE_SENTENCE[k](v)
+    except (KeyError, TypeError, ValueError):
+        return f"{_e(LS_RULE_WORDS.get(k, k))}: <b>{_e(ls_rule_value(v)[:300])}</b>"
 
 
 def ls_rules_section(rules):
     """Leaving Soon → Rules per library: what each library's rules are, read-only, one sentence a rule, folded. The
-    rules that put a title in say "goes in"; every other one only keeps titles out"""
+    rules that put a title in say "goes in"; every other one only narrows, orders or limits them"""
     if not isinstance(rules, dict) or not rules:
         return ""
     n_ = sum(1 for v in rules.values() if isinstance(v, dict))
@@ -1451,8 +1528,8 @@ def ls_rules_section(rules):
     for n, lib in sorted(rules.items()):
         if not isinstance(lib, dict):
             continue
-        lines = [f"<li title='{_e(k)}'>{ls_rule_line(k, lib[k])}</li>" for k in LS_RULE_SHOWN
-                 if lib.get(k) not in (None, [], {})]
+        said = [(k, ls_rule_line(k, lib[k])) for k in LS_RULE_SHOWN if lib.get(k) not in (None, [], {})]
+        lines = [f"<li title='{_e(k)}'>{x}</li>" for k, x in said if x]
         out.append(f"<h3>{_e(n)}</h3>" + (f"<ul class=lsr>{''.join(lines)}</ul>" if lines
                                           else "<p class=mut>No rule is set for this library yet.</p>"))
     return "".join(out) + "</details></section>"
@@ -1461,7 +1538,7 @@ def ls_rules_section(rules):
 def ls_shrink_cell(x):
     """efficient_first: the grace deadline cell of a title past its first grace period"""
     v = str(x.get("variant") or "")
-    head = ("<span class=ok>Efficient</span>: the upgrade search looks for a smaller copy" if v == "Efficient" else
+    head = ("<span class=ok>Efficient</span>: a smaller copy is looked for, unless it already ranks Tier 7 or better" if v == "Efficient" else
             "<b class=warn>stage as Efficient</b>")
     return f"{head}<br><span class=mut>final deadline {_date(x['deadline'])}</span>"
 
@@ -1620,7 +1697,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
                 if any(x.get("shrink") for x in lb["in"]):
                     out.append(help_list(
                         [Html("Tick them and <b>Stage selected: Efficient</b> above, then apply the plan on Changes."),
-                         "The upgrade search then looks for a smaller copy.",
+                         EFFICIENT_LIMIT_WORDS,
                          "The title leaves only at its final deadline if it is still not played."],
                         lead=Html("<b>Efficient first</b> (leaving_soon.efficient_first): these titles are past the "
                                   "first grace period.")))
@@ -2080,7 +2157,11 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
         nm = _int(p.get("media"))
         body = (f"<h2>{head}</h2><div class='banner bad' role=alert><b>There is no undo.</b> Seerr can't bring the "
                 "requests back.</div>")
-        does = (f"Seerr deletes its <b>{plural(p.get('requests'), 'request')}</b> for this title, then its "
+        held = [str(x) for x in p.get("held") or []]
+        does = (f"Seerr deletes its <b>{plural(p.get('requests'), '4K request' if p.get('uhd') else 'request')}</b> "
+                f"for this title. Its other requests and its entry stay: {_e(' and '.join(held))} may still have the "
+                "title." if held else
+                f"Seerr deletes its <b>{plural(p.get('requests'), 'request')}</b> for this title, then its "
                 f"<b>{nm}</b> media entr{'y' if nm == 1 else 'ies'} (Seerr's own Clear Data), so the title can be "
                 "requested again.")
         keeps = "Radarr, Sonarr and the files: nothing changes in them."
@@ -2135,8 +2216,10 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
             ticks += (f"<label class=tick><input type=checkbox name=no_recycle value=1 required> "
                       f"{_e(ls_no_recycle_tick(no_bin))}</label> ")
         if seerr_on:
+            both = any(r.get("elsewhere") for r in rows if isinstance(r, dict))
             ticks += ("<label class=tick><input type=checkbox name=seerr value=1> also clear its request in "
-                      "Seerr</label> ")
+                      "Seerr" + (" (a title another library still has keeps that library's request)" if both else "")
+                      + "</label> ")
         label = f"Delete {plural(len(rows), 'title')}"
     return render_confirm("Confirm", body, LS_DELETE_POST, {"op": op}, label, "/leaving-soon#past-grace", danger=True,
                           inputs=inputs + ticks, does=does, keeps=keeps, undo=undo, detail=detail or None)

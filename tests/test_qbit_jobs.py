@@ -345,8 +345,7 @@ class SignalsMore(unittest.TestCase):
     def test_lookup_cap(self):
         ts = [QW.tor(h, tracker="") for h in (H1, H2, H3)]
         rows, notes = self.scan(ts, self.sconf(nohl_tag=""), lookups=1)
-        self.assertTrue(any("2 torrent(s) with no working tracker not looked at this run" in x for x in notes),
-                        notes)
+        self.assertTrue(any("2 idle torrents not looked at this run" in x for x in notes), notes)
 
     def model(self, **sg):
         tmp = tempfile.mkdtemp()

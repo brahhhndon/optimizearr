@@ -9,6 +9,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
 
 SW = {"skip_keep": True, "skip_specials": True}
@@ -200,7 +201,18 @@ class LaneYield(unittest.TestCase):
         self.assertEqual(y["lanes"]["x264"]["suggest"], "")            # under 50 searches: says nothing
 
     def test_good_lane(self):
-        self.assertIn("raise its cap", T.lane_suggestion({"searches": 50, "earned": 20}))
+        self.assertIn("raise its cap", T.lane_suggestion({"searches": 50, "worked": 20}))
+
+    def test_a_season_search_counts_once(self):
+        # one season search that brought 20 episodes in is 1 search that worked, never 20
+        hist = [{"instance": "s", "id": i, "season": 1, "lane": "cutoff", "at": "2026-01-01T00:00:00"} for i in range(60)]
+        rows = [{"change": "up", "instance": "s", "item": 0, "season": 1, "key": e, "date": "2026-01-02T00:00:00",
+                 "old_size": 2e9, "size": 1e9} for e in range(20)]
+        v = T.sweep_yield(rows, hist)["lanes"]["cutoff"]
+        self.assertEqual((v["searches"], v["earned"], v["worked"]), (60, 20, 1))
+        self.assertIn("lower this lane's cap", v["suggest"])
+        self.assertIn("led to an import", S.lane_suggest_words(v))
+        self.assertEqual(S.lane_suggest_words({k: x for k, x in v.items() if k != "worked"}), "")     # an older report
 
 
 if __name__ == "__main__":

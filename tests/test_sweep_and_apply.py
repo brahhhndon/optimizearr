@@ -132,6 +132,20 @@ class SweepLock(RV.Base):
         back = next(p for p in self.radarr.profiles if p["name"] == gone["name"])
         self.assertEqual(sorted(m["id"] for m in self.radarr.items if m["qualityProfileId"] == back["id"]), users)
 
+    def test_restore_says_which_titles_the_arr_refused(self):
+        bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "test")
+        put = self.radarr.put
+
+        def busy(path, body):
+            if path == "/movie/editor":
+                raise RuntimeError("PUT /movie/editor: HTTP 503")
+            return put(path, body)
+        self.radarr.put = busy
+        rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=True, understood=True)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("restored, except the profile of 3 title(s)", out)
+        self.assertIn("Barbershop", out.split("not back in the profile they had then")[1])
+
     def test_restore_stops_on_an_error(self):
         bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "test")
 

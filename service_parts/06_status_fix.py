@@ -8,12 +8,14 @@ ALERT_FIX = {
     "mover pause: torrents still stopped": ("Torrents still stopped after the mover", "/queue", "Queue"),
     "space pause: torrents still stopped": ("Torrents still stopped after space ran low", "/queue", "Queue"),
     "state not writable": ("Optimizearr can't save its own state", "/system/about", "About"),
+    "state file damaged": ("Optimizearr's saved state was damaged", "/system/logs?job=service", "Service log"),
     "sweep stopped on an error": ("The upgrade search stopped", "/system/logs?job=sweep", "Its log"),
     "apply from the page failed": ("Apply failed", "/changes#plan", "Run plan again"),
     "page restore or rename failed": ("A restore or rename failed", "/activity", "Activity log"),
     "grab loops": ("Grab loops", "/queue", "Queue"),
     "upgrade loops": (LOOPS_NAME, "/upgrades", "Upgrades"),
     "drift found": ("Edits in Radarr or Sonarr", "/fix?area=drift", "To fix"),
+    "drift not checked": ("Radarr or Sonarr not checked for edits", "/apps", "Apps"),
     "fleet problems": ("App problems", "/apps", "Apps"),
     "service error": ("Optimizearr hit an error of its own", "/system/logs?job=service", "Service log"),
     "arr settings changed": ("Settings changed in Radarr/Sonarr", "/fix?area=settings", "To fix"),
@@ -35,11 +37,12 @@ _NEW_TO_FIX_RX = re.compile(r"^new to fix: ([a-z0-9-]{1,40})\Z")
 # a kind's name as a noun, for "fixed: Config check" (default: its words above without a trailing " failed")
 ALERT_NOUN = {"config unreadable": "Config file", "config refused": "Jobs refusing the config",
               "state not writable": "Saving its own state", "sweep stopped on an error": "Upgrade search",
-              "service error": "Scheduler error", "fleet problems": "App problems"}
+              "state file damaged": "Damaged saved state", "service error": "Scheduler error", "fleet problems": "App problems"}
 # what the owner does about each kind: the last sentence of its push and of its digest line
 ALERT_DO = {
     "verify failed": "Its log says which check failed.",
     "drift found": "Open To fix → Edits in Radarr or Sonarr to put them back, or keep them.",
+    "drift not checked": "It didn't answer. The next check looks again.",
     "fleet problems": "Open Apps.",
     "upgrade loops": "Open Upgrades to see which titles keep coming back.",
     "grab loops": "Open Queue to see which downloads keep coming back.",
@@ -992,8 +995,9 @@ def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, onl
         # what waits on Changes is said once, in the flash the press comes back with
     words = VARIANT_WORDS if short else VARIANT_BUTTON
     return "<div class=ovb>" + " ".join(post_form("/changes/overlay", dict(fields, variant=v),
-                                                   f"Stage: {words.get(v, variant_words(v))}",
-                                                   "small") for v in ov[instance]) + "</div>"
+                                                   f"Stage: {words.get(v, variant_words(v))}", "small",
+                                                   aria=f"Stage: {words.get(v, variant_words(v))}: {title}"
+                                                   if title else None) for v in ov[instance]) + "</div>"
 
 
 # a per-title exception as people read it (its value stays the overlay's variant name)
@@ -1272,12 +1276,13 @@ FIX_REVIEW_ALL_MAX = 100     # live review core-7: Review all … one by one for
                              # 2,052 cards; each section keeps its own Review one by one)
 
 
-FIX_NEW_TAB = "new"           # To fix's New tab: rows new since the last scan, from every tab
+FIX_NEW_TAB = "new"           # To fix's New tab: rows first seen in the last two days, from every tab
+FIX_NEW_S, FIX_NEW_WEEK_S = 2 * 86400, 7 * 86400     # how long a row is new; and for the weekly report's count
 # file findings about one title, and the report that found them: a newer import of that title makes the row stale
 FIX_RESOLVED_BY_IMPORT = {"loops": "upgrades", "import": "import-check", "language": "import-check", "hdr": "hdr",
                           "decode": "integrity", "dubbed": "subs", "subscore": "subs", "search": "search"}
 FIX_EMPTY = {"problems": "No problems right now. Suggestions and storage ideas are in the other tabs.",
-             "suggestions": "No suggestions right now.", FIX_NEW_TAB: "Nothing new since the last scan.",
+             "suggestions": "No suggestions right now.", FIX_NEW_TAB: "Nothing new in the last two days.",
              "storage": "No storage ideas right now. They come from the weekly storage and watch-history audits."}
 def fix_checked_state():
     """review 6 (F1-12): the empty Problems tab's facts: ("Last checked 3 h ago." as HTML (when_text), [the checks behind it that are
@@ -1497,10 +1502,10 @@ TITLE_BACK_RX = re.compile(r"^/title\?lib=[A-Za-z0-9%._~-]{1,100}&id=[1-9]\d{0,8
 # and cause)
 # a To fix page shown for one library and/or a text filter (the order page_url writes them in; percent-encoded only)
 FIX_LIB_BACK_RX = re.compile(r"^/fix\?(?=lib=|q=)(?:lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}&)?(?:q=[A-Za-z0-9%._~-]{1,1200}&)?"
-                             r"((?:tab|area)=[a-z]{1,20})\Z")
+                             r"((?:tab|area)=[a-z-]{1,40})\Z")
 MISMATCH_FILTER_BACK_RX = re.compile(r"^/mismatches\?(?=[a-z])(q=[A-Za-z0-9%._~-]{1,1200})?(&?lib=[A-Za-z0-9%._~-]{1,100})?"
                               r"(&?kind=[a-z0-9_]{1,40})?\Z")
-REVIEW_BACK_RX = re.compile(r"^/fix/review\?area=([a-z]{1,20})&i=\d{1,5}\Z")
+REVIEW_BACK_RX = re.compile(r"^/fix/review\?area=([a-z-]{1,40})&i=\d{1,5}\Z")
 # the Storage page's views: a button there comes back to the same view and library
 STORAGE_BACK_RX = re.compile(r"^/storage(\?view=(hogs|copies|quarantine|integrity)(&lib=[A-Za-z0-9%._~-]{1,100})?"
                              r"(&show4k=1)?)?\Z")
@@ -1533,7 +1538,7 @@ def act_back(b):
 # where Hide / Show again on To fix comes back to: the area or tab it was pressed on, with its sort and page (the
 # order page_url writes them in), so the owner stays where they were
 HIDE_BACK_RX = re.compile(r"^/fix\?(?:lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}&)?(?:q=[A-Za-z0-9%._~-]{1,1200}&)?"
-                          r"(?:area=([a-z]{1,20})|tab=([a-z]{1,20}))(&ignored=1)?"
+                          r"(?:area=([a-z-]{1,40})|tab=([a-z]{1,20}))(&ignored=1)?"
                           r"(&sort=(what|library|new|saving|suggested))?"
                           r"(&dir=desc)?(&page=[1-9]\d{0,3})?(&row=r-fix-[A-Za-z0-9_-]{1,76})?\Z")
 
@@ -2867,10 +2872,11 @@ def delete_file_bin(preview):
     return str(preview.get("recycle") or "").strip()
 
 
-def discard_confirm_text(staged):
-    """Changes → Discard staged changes…: what goes"""
-    return (f"<h2>Discard {plural(len(staged), 'staged change')}?</h2><ul>" +
-            "".join(f"<li>{_e(d)}</li>" for d in staged) + "</ul>" + confirm_lines(
+def discard_confirm_text(staged, moved=False):
+    """Changes → Discard staged changes…: what goes. moved: the list changed after this page showed it"""
+    return (f"<h2>Discard {plural(len(staged), 'staged change')}?</h2>" +
+            ("<p class=warn>The staged list changed while this page was open. Nothing was discarded yet: this is the "
+             "list now.</p>" if moved else "") + "<ul>" + "".join(f"<li>{_e(d)}</li>" for d in staged) + "</ul>" + confirm_lines(
                 does="These changes are taken off Changes. They were never applied.",
                 keeps="Your live settings, Radarr and Sonarr are not touched.",
                 undo="none. Stage them again to get them back.", detail="The folder is <code>/config/pending/</code>."))
@@ -2911,9 +2917,10 @@ def import_confirm_text(f, preview):
         detail=f"The import command's output:<pre>{_e(txt)}</pre>" if rows else "")
 
 
-def copies_kept_html(f, freed_said=False):
-    """Delete this copy…: the space it frees (unless the arr's preview said it) and which copies stay, from the
-    storage report"""
+def copies_kept_html(f, freed_said=False, live=None):
+    """Delete this copy…: the space it frees (unless the arr's preview said it) and which copies stay. live: the
+    preview's own list, read from the other libraries just now; without it (the preview couldn't be had) no copy is
+    called kept: the storage report can be a week old"""
     try:
         k = COPIES_KEPT_FN(str(f.get("instance") or ""), f.get("item"), f.get("file")) or {}
     except Exception:
@@ -2921,7 +2928,10 @@ def copies_kept_html(f, freed_said=False):
     bits = []
     if not freed_said and isinstance(k.get("frees"), (int, float)) and k["frees"] > 0:
         bits.append(f"Frees <b>{_e(size_text(k['frees']))}</b>.")
-    keeps = [x for x in k.get("keeps") or [] if isinstance(x, (list, tuple)) and len(x) == 3]
+    keeps = [x for x in live or [] if isinstance(x, (list, tuple)) and len(x) == 3]
+    if live is None:
+        bits.append("The other libraries couldn't be read just now. They are read again right before the delete, which "
+                    "stops when none of them has a copy.")
     if keeps:
         # B7: the quality ("Bluray-1080p") and the size never break at their hyphen or space on a phone
         bits.append("Keeps: " + "; ".join(f"<b>{_e(n)}</b>" + (f", <span class=nw>{_e(q)}</span>" if q else "")
@@ -3205,7 +3215,9 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             f"<h2>{head}</h2><p class=dlg-lead>In <b>{lib}</b>: <code>{_e(f.get('path') or '')}</code></p>{gap}{gone}"
             f"{extra}"
             + (f"<p>{_e(freed)}</p>" if isinstance(freed, str) and freed else "")
-            + (copies_kept_html(f, bool(isinstance(freed, str) and freed)) if f.get("after") == "unmonitor" else ""),
+            + (copies_kept_html(f, bool(isinstance(freed, str) and freed),
+                                preview.get("kept") if isinstance(preview, dict) else None)
+               if f.get("after") == "unmonitor" else ""),
             does=does, keeps=keeps, undo=undo)
     if do == "force-import":
         return force_import_confirm_text(f, preview if isinstance(preview, dict) else {})
@@ -3547,9 +3559,15 @@ def fix_named(i):
     return dict(i, what=rel[:200] or "Unmatched download")
 
 
+def queue_untitled(r, marks=None):
+    """a download still in the queue that Radarr/Sonarr matched to no title: it gets no buttons (each names a title),
+    so its row says where to import it by hand"""
+    return queue_item(r) is None and not r.get("removed") and not queue_mark(r, marks)
+
+
 def queue_acts(r, libs, marks=None):
-    """a queued download's buttons: Grab now (one held by a delay profile), Import… (a needs-you row on a library
-    that isn't protected; a Usenet one only with Remove Completed known off), Remove…, and for a torrent Remove and blocklist… (each asks first). None once the page has
+    """a queued download's buttons: Grab now (one held by a delay profile), Import… (a needs-you row with a title, on a
+    library that isn't protected; a Usenet one only with Remove Completed known off), Remove…, and for a torrent Remove and blocklist… (each asks first). None once the page has
     acted on it (marks)."""
     n = str(r.get("instance") or "")
     if r.get("removed") or n not in (libs or {}) or queue_mark(r, marks):
@@ -3561,7 +3579,7 @@ def queue_acts(r, libs, marks=None):
             not isinstance(item, bool) and item > 0 and isinstance(r.get("queue_id"), int) and \
             libs[n].get("app") in ("radarr", "sonarr"):
         out.append(dict(base, do="queue-grab", item=str(item), queue=str(r["queue_id"]), label="Grab now", pri=True))
-    if r.get("category") == "needs_you" and libs[n].get("mode") != "protect" and \
+    if r.get("category") == "needs_you" and libs[n].get("mode") != "protect" and queue_item(r) is not None and \
             re.match(r"^[A-Za-z0-9_.:-]{1,100}\Z", str(r.get("downloadId") or "")) and \
             (r.get("protocol") == "torrent" or r.get("remove_completed_off") is True):
         # a Usenet download only when its client in the arr has Remove Completed known off (arrtool checks again)
@@ -5135,6 +5153,32 @@ def fix_report_kind(job):
     return next((k for k, f in REPORTS.items() if f == f"{job}.json"), None)
 
 
+def report_lib_at(rep, lib):
+    """when a check's report read one library: a library that didn't answer the last run keeps its rows and their own
+    time (arrtool.keep_last), so nothing about it was looked at when the report was made"""
+    rep = rep if isinstance(rep, dict) else {}
+    v = rep["instances"].get(lib) if isinstance(rep.get("instances"), dict) else None
+    return str((v.get("kept_at") if isinstance(v, dict) else None) or rep.get("at") or "") or None
+
+
+def not_read_libs(rep):
+    """{library: when its rows are from} for the libraries that didn't answer a report's last run"""
+    insts = rep.get("instances") if isinstance(rep, dict) else None
+    return {str(n): report_lib_at(rep, n) for n, v in sorted(insts.items()) if isinstance(v, dict)
+            and v.get("not_read") is True} if isinstance(insts, dict) else {}
+
+
+def not_read_note(rep, only=None):
+    """a report page's line about the libraries that didn't answer its last run ("" when all did). only: the library
+    the page is filtered to"""
+    down = {n: at for n, at in not_read_libs(rep).items() if not only or n == only}
+    if not down:
+        return ""
+    return ("<section class=warn><p>Not read by the last check, because Radarr/Sonarr didn't answer: "
+            + ", ".join(f"{_e(n)} (its rows are from {when_text(at)})" for n, at in down.items())
+            + ".</p></section>")
+
+
 def fix_check_parts(area, back, cls="", report_at=None):
     """an area's "checked 10 h ago" and its Check again (or "checking now") -> (when, btn, job info). A list from before
     the update whose check can't run now (it is off) says where it is turned on instead of offering nothing (A7).
@@ -5867,8 +5911,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         + (f"<span class=mut> · {plural(tab_notes[t], 'note')}</span>" if not tabs[t] and tab_notes[t] else "") + "</a>"
         # live review core-15: every tab always, New too (0 in gray), so the bar never gains or loses a tab
         for t, (lbl, _) in FIX_TABS.items()) + (
-        f"<a href='{_e(page_url('/fix', tab=FIX_NEW_TAB))}'{' aria-current=page' if tab == FIX_NEW_TAB else ''} title='New since the "
-        f"last scan, in every tab'>New<span class=sr> </span><span class={fix_count_cls(new_n)}>{new_n}</span></a>") + \
+        f"<a href='{_e(page_url('/fix', tab=FIX_NEW_TAB))}'{' aria-current=page' if tab == FIX_NEW_TAB else ''} title='First seen in "
+        f"the last two days, in every tab'>New<span class=sr> </span><span class={fix_count_cls(new_n)}>{new_n}</span></a>") + \
         "</div>"
     # 1.0.8 (B2, item 7): one row of pills, in the tab's order, each with the count its heading says. On a tab a pill
     # jumps to its section on this page (at= opens a folded one); on one area's page it opens that area. The area
@@ -6479,7 +6523,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             out.insert(bulk_at, forms)
     if in_tab:
         # review 6: the rows' help and the download links only under rows (an empty list showed both)
-        out.append("<p class='mut endnote'>Hide only hides a row here. <b>new</b> = not there on the last scan. Every "
+        out.append("<p class='mut endnote'>Hide only hides a row here. <b>new</b> = first seen in the last two days. Every "
                    "button is logged in the <a href='/activity'>Activity log</a>.</p>")
         out.append(export_links("/fix/export", tab=None if area else tab, area=area))
     # the browser tab names the tab or area showing ("Storage ideas · To fix")
@@ -6551,8 +6595,8 @@ GLOSSARY = (
     ("Custom format and score", "A custom format is a rule in Radarr/Sonarr that matches release names (a group, a "
      "codec, a language). Each one adds points to a profile's score. Radarr/Sonarr grabs and upgrades to the release with "
      "the higher score."),
-    ("Cutoff", "The quality (and score) at which Radarr/Sonarr stops upgrading a title. Below it, the title is on Radarr/Sonarr's "
-     "Cutoff unmet list."),
+    ("Cutoff", "The quality at which Radarr/Sonarr stops upgrading a title for its quality. Below it, the title is on "
+     "Radarr/Sonarr's Cutoff unmet list. That list looks at the quality only: a file with a low score isn't on it."),
     # review 6 (F1-14): the quality cutoff only; Organize's count is the score cutoff, said there by name
     ("Below your quality", "What Trends calls Radarr/Sonarr's Cutoff unmet: titles whose file is still below the quality "
      "cutoff the profile wants. Radarr/Sonarr keeps looking for an upgrade to them. The Ladder counts something else: "

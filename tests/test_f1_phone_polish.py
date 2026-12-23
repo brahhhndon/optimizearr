@@ -29,7 +29,7 @@ def tearDownModule():
 
 
 def css():
-    return S.css_bytes()[0].decode()
+    return S.CSS
 
 
 def nested_has(sheet):

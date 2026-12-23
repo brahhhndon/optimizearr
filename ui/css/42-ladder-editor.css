@@ -111,7 +111,7 @@ table.lgrid .lowng{font-size:.85em}
 table.lgrid td.lact button.lever{padding:.1em .45em;min-height:0;font-size:.85em}
 form.lgroup{display:flex;flex-wrap:wrap;gap:.35em .6em;align-items:center;margin:.6em 0;padding:.45em .6em;
   border:1px solid var(--line2);border-radius:var(--r);font-size:.9em}
-form.lgroup select{max-width:18em}
+form.lgroup select{max-width:min(18em,100%)}
 form.lgroup .mut{flex-basis:100%;font-size:.92em}
 section.lprev{border:1px solid var(--accent);border-radius:var(--r);padding:.5em .8em;margin:0 0 .7em;font-size:.92em}
 section.lprev h2{margin:0 0 .3em;font-size:1.02em}

@@ -23,6 +23,10 @@ class Terminated(StopRequested):
     default of ending at once"""
 
 
+# set by apply and restore once they start writing: what a stop then has to say (cli.py prints it on a SIGTERM)
+PART_WAY = {"words": ""}
+
+
 def _on_sigterm(signum, frame):
     raise Terminated("SIGTERM")
 
@@ -173,8 +177,11 @@ def version_gate(model, app, ver, status=None):
 def sizes_in_profiles(app, ver):
     """Sonarr 5+: quality size limits (minSize/maxSize/preferredSize) live on each profile's quality items, including
     the items inside a group, and GET /qualitydefinition carries no size keys (Sonarr migration 207; live 5.0.0.3041). docs/sonarr-v5.md"""
-    if app != "sonarr":
-        return False
+    return app == "sonarr" and sonarr_5(ver)
+
+
+def sonarr_5(ver):
+    """a Sonarr version of 5 or later; False for one that isn't known"""
     try:
         return int(str(ver or "").split(".")[0]) >= 5
     except ValueError:
@@ -695,7 +702,8 @@ class Client:
                         raise RuntimeError(not_json_hint(method, path, raw, r.geturl())) from None
             except urllib.error.HTTPError as e:
                 if not (e.code in (502, 503, 504) and method == "GET" and wait is not None):
-                    body = e.read()[:400].decode(errors='replace')
+                    raw = e.read(1 << 20)
+                    body = raw[:400].decode(errors='replace')
                     hint = ""
                     if e.code == 400 and re.search(r"allowed[ _-]?hosts?|host.*not allowed|invalid host", body, re.I):
                         hint = " (the server refused this host name: add it to the app's allowed hosts, or use its IP)"
@@ -703,7 +711,9 @@ class Client:
                         hint = " (wrong API key, or a proxy in front wants its own login)"
                     elif 300 <= e.code < 400:
                         hint = f" ({e.msg})"                # a refused redirect: say why
-                    raise RuntimeError(f"{method} {path}: HTTP {e.code}{hint} {body}")
+                    err = RuntimeError(f"{method} {path}: HTTP {e.code}{hint} {body}")
+                    err.answer = raw                    # the whole answer, for "Test all indexers"; never printed
+                    raise err
                 why = f"HTTP {e.code}"
             except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as e:
                 reason = getattr(e, "reason", e)
@@ -737,6 +747,11 @@ class Client:
     def delete(self, p): return self._req("DELETE", p)
 
 
+# a request that got no answer (a time-out, a reset, a name that doesn't resolve): a write may have been applied all the
+# same. Never a plain OSError, which is this machine's own (a full disk)
+NO_ANSWER_ERRORS = (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError, socket.timeout)
+
+
 class Journal:
     def __init__(self, path):
         self.path = path
@@ -750,16 +765,44 @@ class Journal:
         new = not os.path.exists(self.path)
         line = json.dumps(dict({"at": now().isoformat(), "instance": inst, "method": method, "path": path,
                                 "body": body, "old": old}, **extra), default=str) + "\n"
-        with open(self.path, "a") as f:
-            f.write(line)
-            f.flush()
-            os.fsync(f.fileno())
-            off = f.tell() - len(line.encode("utf-8"))
+        off = append_line(self.path, line)
         if new:                                 # a new file's name is in its folder only once the folder is synced
             fsync_dir(os.path.dirname(self.path))
         # 1.1.0 dual write: the same row in the state database, committed before this returns (so an "attempt" row
         # is in both before the write is sent). Quiet on any database error: the file holds the row
         statedb.record_line(self.path, off, line)
+
+
+def undo_journal(path):
+    """the rows of a journal an undo reads (every undo uses this one reader). A last line cut off by a crash or a full
+    disk is left out and said; a damaged line anywhere else stops the undo. A write that was started and has no outcome
+    in the journal is named: it may have been applied"""
+    try:
+        with open(path, errors="replace") as fh:
+            lines = [(i, x) for i, x in enumerate(fh, 1) if x.strip()]
+    except OSError as e:
+        die(f"cannot read the journal {path}: {e}")
+    rows, waiting = [], {}
+    for i, x in lines:
+        try:
+            r = json.loads(x)
+        except ValueError:
+            r = None
+        if not isinstance(r, dict):
+            if i == lines[-1][0] and not x.endswith("\n"):   # every whole row ends in a line break
+                print(f"  the journal's last line (line {i}) is cut off: left out")
+                break
+            die(f"cannot read the journal {path}: line {i} is damaged, so nothing was undone")
+        rows.append(r)
+        k = (r.get("instance"), r.get("method"), r.get("path"))
+        if r.get("phase") == "attempt":
+            waiting[k] = r
+        elif r.get("phase"):
+            waiting.pop(k, None)
+    for n, method, p in list(waiting)[:20]:
+        print(f"  may have been applied: {n} {method} {p} was started and the journal has no outcome for it. Look at "
+              "it in its app")
+    return rows
 
 
 JOURNAL_BODY_MAX = 300         # a request body up to this size (as JSON) is journaled whole; a bigger one as a summary
@@ -840,6 +883,22 @@ def journaled_write(cli, journal, n, method, path, body, slim=None, old=None, **
         cli.journal = keep
     journal.write(n, method, path, slim, old, phase="ok", **extra)
     return out
+
+
+def append_line(path, text):
+    """add one JSONL row (text, with its line end) to a file and flush it to the disk -> the byte offset it starts at.
+    A last line with no line end (a full disk cut that write short) gets one first, so this row stays its own line and
+    can be read"""
+    data = text.encode("utf-8")
+    with open(path, "ab+") as f:
+        if f.seek(0, os.SEEK_END):
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                f.write(b"\n")
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+        return f.tell() - len(data)
 
 
 def fsync_dir(d):

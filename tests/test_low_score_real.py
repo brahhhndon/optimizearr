@@ -712,8 +712,6 @@ class Switch(unittest.TestCase):
         for want in ("`/fix/replace-real`", "relabel-real", "replace-real-", "sub_audit.low_score_real_groups",
                      "tool_set_label", "REALLOW_MAX"):
             self.assertIn(want, wg)
-        with open(os.path.join(ROOT, "AGENTS.md"), encoding="utf-8") as fh:
-            self.assertIn("sub_audit.low_score_real_groups", fh.read())
 
 
 if __name__ == "__main__":

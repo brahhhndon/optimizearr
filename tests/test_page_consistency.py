@@ -15,7 +15,7 @@ import test_title_page as P3  # noqa: E402
 from test_layout_responsive import media  # noqa: E402
 from test_ui import Server, wj  # noqa: E402
 
-CSS = S.css_bytes()[0].decode()
+CSS = S.CSS
 SRC = _testenv.service_source()
 
 

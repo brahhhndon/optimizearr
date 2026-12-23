@@ -130,6 +130,35 @@ class Delete(F.LsBase):
         self.assertEqual(rc, 2)
         self.assertIn("already deleted", why)
 
+    def test_a_folder_another_library_uses_is_never_deleted(self):
+        # Radarr's delete removes the whole folder and looks only at its own titles
+        uhd = self.others["radarr-4k"]
+        for path in ("/movies/Alpha", "/movies/Alpha/4k", "/movies"):
+            uhd.items = [dict(F.movie(7, "Alpha", 101), path=path,
+                              movieFile={"id": 70, "path": "/movies/Alpha/Alpha.2160p.mkv", "size": 5})]
+            rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
+            self.assertIn("radarr-4k keeps its files", res["preview"]["refused"][0]["why"], path)
+            rc, why, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+            self.assertEqual((rc, self.deletes(self.radarr)), (2, []), path)
+        # this machine sees the folder and the other library's file isn't in it: two apps, two "/movies"
+        d = os.path.join(self.tmp, "movies")
+        os.makedirs(os.path.join(d, "Alpha"))
+        self.cfg["storage"] = {"path_map": {"/movies": d}}
+        self.write_cfg()
+        uhd.items[0]["path"] = "/movies/Alpha"
+        open(os.path.join(d, "Alpha", "Alpha.2160p.mkv"), "w").close()
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
+        self.assertEqual(res["preview"]["rows"], [])
+        os.remove(os.path.join(d, "Alpha", "Alpha.2160p.mkv"))
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
+        self.assertEqual(len(res["preview"]["rows"]), 1)
+
+    def test_a_library_that_cannot_be_read_stops_the_delete(self):
+        del self.others["radarr-4k"]
+        rc, why, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (2, []))
+        self.assertIn("radarr-4k couldn't be read", why)
+
     def test_import_exclusion_from_the_config(self):
         self.cfg["leaving_soon"]["delete"]["add_import_exclusion"] = True
         self.write_cfg()
@@ -324,6 +353,23 @@ class PerSeason(F.LsBase):
         self.assertEqual(e["deleted_seasons"], [1])
         self.assertTrue(e["deleted_at"])
 
+    def test_a_season_leaving_soon_never_unmonitored_is_not_monitored_again(self):
+        """a delete that stopped after season 1 was unmonitored: season 2 was monitored all along"""
+        self.plex.show(51, "Show One", 501, NOW - 800 * DAY)
+        self.sonarr.items[0]["seasons"][0]["monitored"] = False
+        for ours, ok in (([1, 2], False), ([1], True)):
+            self.entry("sonarr", "tvdb:501", 1, "51", seasons=[1, 2], unmonitored_at=NOW - DAY, unmonitored_seasons=ours)
+            self.save_state()
+            both = {n: {"added": NOW - 900 * DAY, "last": NOW - 800 * DAY, "played": True} for n in (1, 2)}
+            with mock.patch.object(T, "ls_season_data", lambda *a: both), \
+                    mock.patch.object(T, "ls_last_played_now", lambda *a, **k: None):
+                rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+            self.assertEqual(rc == 0, ok, res)
+            if not ok:
+                self.assertIn("monitored again", res)
+        self.assertEqual(len(self.deletes(self.sonarr)), 3)
+        self.assertEqual(self.state()["instances"]["sonarr"]["entries"]["tvdb:501"]["unmonitored_seasons"], [1, 2])
+
     def _episodes(self):
         self.sonarr.episodes = [{"id": 900 + i, "seriesId": 1, "seasonNumber": sn, "monitored": True}
                                 for i, sn in enumerate((1, 1, 2))]
@@ -342,6 +388,8 @@ class PerSeason(F.LsBase):
         self.assertEqual(self.deletes(self.sonarr), [])
         self.assertEqual([f["seasonNumber"] for f in self.sonarr.files], [1, 1, 2])
         self.assertIn("still monitored", json.dumps(res))
+        # recorded at once: the next sync keeps the title in the list instead of dropping it as "not monitored"
+        self.assertTrue(self.state()["instances"]["sonarr"]["entries"]["tvdb:501"].get("unmonitored_at"))
 
     def test_season_already_unmonitored_with_monitored_episodes_says_the_fix(self):
         # review 1.0.9: the season's flag is already off, so no PUT changes it and Sonarr never sets its episodes;

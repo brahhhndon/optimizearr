@@ -21,12 +21,14 @@ guess, and the page labels every number an estimate.
 
 ## Trends
 
-**Trends** (`/trends`, Library in the sidebar) draws a line per library from each nightly audit (kept in
+**Trends** (`/trends`, Library in the sidebar) follows each library through its nightly audits (kept in
 `state/history/`, up to 90 days, and copied into the [state database](safety.md#the-state-database); Read only libraries aren't drawn, and the page says "Not checked" for them). It
 says how much history there really is (the Per library heading: "since Dec 9 · as of Dec 15", the history's last point
 said once there), and its Libraries tile counts the libraries scored and the Read only ones ("4 scored · 1 Read only").
 The Library audit card's age is the one Mis-scored files gives the same audit. Until a forecast can be drawn it says
-"Forecasts appear after about 2 weeks of history" instead of explaining one that isn't there:
+"Forecasts appear after about 2 weeks of history" instead of explaining one that isn't there. The x265 share is a
+percentage and a bar; mis-scored files, below your quality and free space each have a line, with one point a day (that
+day's last audit), and a gap where a day had none:
 
 - **x265 share,** with the codec mix: the number that should rise as the upgrade search works.
 - **Mis-scored files:** files whose names hide their codec or group ([why-not.md](why-not.md#the-naming-trap)); it
@@ -42,7 +44,8 @@ With the page script on, the chart adds more:
 - A larger chart sits above the table, with a toggle for each measure and each library.
 - Each library's button shows its line's color and dash, so lines don't rely on color alone.
 - The chart shows its top and bottom values, its first and last day and a caption of what it plots.
-- A library with no data for a chart is listed as "No data yet", never drawn as 0.
+- A library with no data for a chart is listed as "No data yet", never drawn as 0. One with no audit on a day is left
+  out of that day's values.
 
 Without script the page works as before.
 
@@ -66,7 +69,7 @@ full, that is a high alert ([notifications.md](notifications.md#levels)). The le
 ## Space saved
 
 The upgrade report pairs every import with the file it replaced and takes both sizes from the arr's history, so
-"saved" is measured, not estimated.
+"saved" is measured, not estimated. A file that holds several episodes counts once.
 
 - **Upgrades** (Library) has a line per library: space saved by upgrades in 7 and 30 days. Upgrades that made a
   file bigger (lossless audio, a larger encode) are counted apart and shown in amber, with a **File grew** filter,

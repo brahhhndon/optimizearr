@@ -73,8 +73,8 @@ its confirm page are) and a smaller **Discard staged changes…** beside it.
    audio; unticked, those movies are
    upgraded like the rest), the languages
    (**Mostly English**, recommended: a film in another language is still grabbed in its original language, while
-   dubbed releases are refused and dual-audio ones score far lower; or **I want dubs or dual-audio**, which turns the
-   language guards off),
+   dubbed releases are refused and dual-audio ones score far lower; or **I want dubs or dual-audio**, which allows
+   them, without extra points (a better-scored English copy can replace one), and turns the language guards off),
    and a type per library: **Read only**, **Language guards only**, **Managed**, and **Managed (4K)** (on a 4K
    library) or **Managed (anime)** (on any other), Read only picked and recommended. Each column says when to pick it
    (**What do these types do?** below says what each does), and a **Suggested** pill marks a choice per library from
@@ -143,8 +143,9 @@ its confirm page are) and a smaller **Discard staged changes…** beside it.
    change, **Done: back to Setup** closes the wizard as Not now does.
 
 The answers are kept in `state/wizard-draft.json` (names, addresses and choices only, never a key, a password or a
-cookie), so the wizard can be left and picked up again. A re-run starts from the config as it is and lists only what
-would change. Nothing reaches `instances.json` until **Save…**, which goes through a confirm page and the same
+cookie), so the wizard can be left and picked up again. When the settings it sets changed somewhere else since, those
+answers are dropped and every step says so: Save never puts an old setting back. A re-run starts from the config as it is and lists
+only what would change. Nothing reaches `instances.json` until **Save…**, which goes through a confirm page and the same
 config save as Settings: the model check, the old file kept in `state/config-backups`, and the reload. It never
 writes to an arr, applies a plan or turns on a writer. After Save it runs the Apps check, the library audit and Upgrades
 and makes a plan (all only read), then shows how many files would score wrong and why (Read only libraries aren't
@@ -201,7 +202,7 @@ Pages that belong together are one hub with tabs across the top:
 
 | Sidebar link | Tabs |
 |---|---|
-| Changes to apply | Changes · Undo an apply |
+| Changes to apply | Changes to apply · Undo an apply · All undos |
 | Upgrades | Upgrades · Upgrade search |
 | Mis-scored files | Files · Naming fix |
 | Trends | Trends · Weekly report |
@@ -422,7 +423,8 @@ Dictionarry differences, and titles that never find anything.
   counts the rows shown instead.
 - **Three tabs:** **Problems** (wrong now; only these count on the sidebar badge), **Suggestions**, and **Storage
   ideas** (duplicates, untracked files grouped by title folder with one Hide per folder, watch-history ideas,
-  qBittorrent torrents to tidy). A **New** tab lists what arrived since you last looked. **Library** (`/fix?lib=`)
+  qBittorrent torrents to tidy). A **New** tab lists what was first seen in the last two days (a check's
+  first run, and its first after an update, is what the next ones are compared with, so nothing in it counts as new). **Library** (`/fix?lib=`)
   shows one library's rows, on every tab; each tab then says *45 of 185* (the number in every library, the one the
   sidebar badge and Status count). A list from before the update is left out of its tab's number (in every tab) and
   said apart with its check's **Check again**.
@@ -714,7 +716,8 @@ Every change staged from any page waits here: a rank move, a score override, a d
 Efficient entry, a profile setting, a library made Managed, an import from another tool. Each staged row has **Unstage**
 (a move on the Ladder that shifts several ranks is one row, and Unstage takes all of it back; a later move of one of
 those ranks joins that row). After an Unstage, what is still staged is planned again by itself (only reads), and Apply
-waits for that plan. **Discard staged changes…** (a danger confirm that lists everything it throws away) drops them all. While changes are staged,
+waits for that plan. **Discard staged changes…** (a danger confirm that lists everything it throws away) drops them
+all. While Apply runs, what it is applying can't be unstaged or discarded. While changes are staged,
 Settings' Save buttons are off, with links to review or discard them.
 
 1. Press **Run plan** (it only reads). The page then leads with **one answer**, a single sentence for where things
@@ -812,7 +815,7 @@ Settings' Save buttons are off, with links to review or discard them.
 Apply is the page's only config write to the arrs (the other buttons are the single-title commands and fixes in
 [write-gates.md](write-gates.md), each behind its own confirm). It applies only the plan shown, refuses while the
 upgrade search runs, and a plan that deletes formats still carrying a score must be applied from the terminal (the
-page never passes `--confirm-deletes`). A plan with a `FILES DEMOTED` list (files on disk the new scores would turn
+page never passes `--confirm-deletes`). A plan with a `FILES DEMOTED` list (files on disk the new scores or a raised until score would turn
 into upgrade targets, or a check that couldn't run) shows the list on Changes, and Apply's confirm turns red with a
 tick box. The list says which files the upgrade search leaves (picked by hand, or scoring lower than when grabbed, by its
 last plan and the stored grab history), and how many it can't tell of; RSS has no such guard, so they still count and still need the tick.
@@ -846,7 +849,7 @@ label is placed against the ranks and its score worked out for you. Each format 
 library has now and where it comes from when that isn't the default (`x265 MeGusta · 3,700 now (placed with x265
 QxR) · default 650`; "varies by library" when your libraries differ, listed under the form).
 
-**Undo** (`/undo`, 1.1.2; **All undos** on Undo an apply) lists every undo the app offers, newest first: each
+**All undos** (`/undo`, 1.1.2; the third tab) lists every undo the app offers, newest first: each
 Apply's and Restore's **Undo this Apply…** / **Undo this Restore…** (Restore… of the backup it took first; with two
 libraries or more, one button that opens a page to pick the library, then that library's dry run and confirm), each
 run's **Undo this run…** (or its command, or "No undo" and why), an upgrade search run's **Undo this search run…**
@@ -1148,7 +1151,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
   for this library), and **Your own ranks** (add, change, remove, each through a confirm page). **Staged** (beside
   the ladder, under it on a narrow screen) lists every staged change in every library with Unstage, and **Review and
   plan…** opens Changes. When a staged change takes a rank from at or above a profile's **Upgrade until** score to under
-  it, a **Careful:** line there names the rank, both scores, the profiles and (once files are counted) how many files
+  it, or raises that score over it, a **Careful:** line there names the rank, both scores, the profiles and (once files are counted) how many files
   are upgrade targets after Apply, and the *same level as* choice that avoids it; the move's preview and the press's own result
   say it too. It warns, it never refuses. **Move a release group** starts on this library, with every library second in
   its list. Every press only stages; nothing reaches Radarr or Sonarr until plan and Apply. With script
@@ -1448,7 +1451,7 @@ button at all.
   import less than 40% of the time (called enabled only when the Apps check says so), and suggested priorities waiting
   (linking the button); it says "nothing to do here" only when none of these is left. Each table names where its
   numbers come from and when: the health table is the Apps check's (failed queries as a count and a share, queries
-  including RSS, the grabs Prowlarr counted; its flags and backoffs are the page's only ones, a backoff on an indexer
+  including RSS, the grabs Prowlarr counted and how many of them failed; its flags and backoffs are the page's only ones, a backoff on an indexer
   that is turned off gray), the Grab results by indexer table and the **All indexers** fold are the scorecard's (the
   grabs the arrs recorded, which differ from Prowlarr's count). When the Apps check has no indexer rows (it couldn't
   read Prowlarr), the scorecard's copy keeps its own flags and backoffs, marked as of then. The suggested priority
@@ -1461,7 +1464,7 @@ button at all.
   folded line of names, and libraries Prowlarr has no app for one line together. A row's buttons are named under the
   table only when a row has them; the toolbar's **Fakes on To fix** shows only while the scorecard found groups that
   keep sending fakes. **RSS load per library** (the weekly `load-report` job, on in a new config, off in an older one
-  until you turn it on; it only reads) lists each library's RSS check interval, indexers with RSS on, RSS calls a day
+  until you turn it on; it only reads) lists each library's RSS check interval, indexers with RSS on, RSS checks a day
   and grabs in 30 days, and names the idle ones (nothing grabbed while RSS runs): turn RSS off for those in the arr
   (Settings → Indexers → RSS Sync Interval 0); searches still work.
 - **Tasks and logs → Tasks** (`/system/tasks`) starts with how many jobs are on, then one line for each state, naming
@@ -1572,6 +1575,8 @@ The jobs in detail:
   every ten seconds while something runs. With script on, the list follows the jobs as they run, and the page
   reloads itself once one finishes.
   Refresh reloads it by hand. It only reads.
+- **A library that didn't answer:** the report keeps that library's rows from the last time it was read and says so on
+  the page and on the rows, and the check runs once more ten minutes later.
 - **Re-checks by themselves:** after a button that changes something in an app, or a Settings save, the page queues
   the check that only reads behind it a minute later (several presses in a row queue one run; a check already queued
   isn't queued twice): an Apps fix button the Apps check (and the indexer scorecard for Prowlarr's indexers), a To
@@ -1602,7 +1607,9 @@ The jobs in detail:
   backup-check, hygiene-audit and arr-settings run once when the container starts again if their time passed while
   it was down.
   - The other reports (scorecard, hdr-audit, storage-audit and the like) wait for their next time.
-  - Writers never catch up on their own.
+  - A check the stop itself cut short (or one asked for after a fix or an update that still waited) runs again after
+    the start, whichever it is. It counts as no failure and sends no alert.
+  - Writers never catch up on their own: one the stop cut short waits for its next time.
 - The service keeps running when its state disk is full or read-only: the problem shows on Status as
   **Optimizearr can't save its own state** (the alert is called "state not writable"; it is pushed) until it can write
   again. One service uses a state folder at a time: a second container on the same `/config` stops at start.
@@ -1933,7 +1940,7 @@ With a confirm page that says what will happen:
 | **Remove…** / **Remove and blocklist…** | Queue | A queued download (a torrent from its client too, unless it shares files with another torrent; a Usenet download is only dropped from the arr's queue, SABnzbd keeps it); blocklisting searches again. A torrent's confirm is red with a tick box | None |
 | **Remove from the queue, keep the torrent…** | Queue (torrents) | Only the arr's queue record; the torrent and its files stay in the client, nothing blocklisted, no search | None: Radarr/Sonarr may grab it again |
 | **Replace file…** | To fix (broken files), title pages | Deletes one file through the arr, then searches again (a series: exactly the episodes that file held, monitored or not). When it can't be sure each one is searched for, it deletes nothing. The confirm page names what is searched, and says when the title isn't monitored, so nothing looks for it after that one search | The arr's Recycle Bin |
-| **Delete this copy…** | Storage → Copies side by side (movies), duplicates | One file through the arr; the copy's title is then unmonitored there | The arr's Recycle Bin |
+| **Delete this copy…** | Storage → Copies side by side (movies), duplicates | One file through the arr; the copy's title is then unmonitored there. The other libraries are read right before it: nothing is deleted when none has a copy now, one lists the same file, or one can't be read | The arr's Recycle Bin |
 | **Import…** / **Force import…** | Queue | A needs-you or held download (above) | None |
 | **Unblock…** | Queue | One blocklist entry (with **Unblock and search**) | None |
 | **Allow an upgrade…** / **Allow upgrades for the ticked…** (1.1.1) | Why not, title pages (Diagnostics), To fix → Held by the upgrade search's guards | Lifts the guards that hold one title or season (hand-picked, score drift, compact collection; never the until score or a block-scored file) until its files change; amber, names the files. Only this tool's upgrade-search state | Hold again |
@@ -2015,7 +2022,7 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
   happens, What stays and Undo. Replace file… has **Interactive Search instead** beside Cancel, a link to the title
   page. On a phone the button is full width, Cancel under it.
 - **After a button**, the page you come back to shows what happened in a banner at its top, and a button on a row
-  further down comes back to that row with the table open. A slow button (Interactive Search, Import, Replace file…
+  further down comes back to that row with the table open. A slow button (Interactive Search, Grab, Import, Replace file…
   or Delete this copy…, the Queue's bulk removal) shows a **Working…** page that checks every 3 seconds.
 - **Tables** sort by clicking a column heading; the Queue and the Activity log have one-click filters; Interactive
   Search uses the arr apps' columns. Long sections fold: click a section's heading to close it, and a long table shows
@@ -2124,7 +2131,8 @@ Unraid folder next to the `/config` paths on a local (Unraid) connection.
 Once there is a login, every page, the API and `/metrics` need it:
 
 - by `/login`: a cookie that lasts 30 days; a page opened before logging in is opened again after it (a path of this
-  page only);
+  page only). A link clicked on another web site opens the page too: the login refreshes once, because the browser
+  holds the cookie back on that first request;
 - or by `Authorization: Bearer …` (scripts sending the header need no `Origin`). A bearer token alone reads pages and
   the API and can press Run now, Stop upgrade search and Hide; every other button (Apply, page commands, Settings, imports
   and every Changes POST) is same-origin only and needs the browser login.
@@ -2140,7 +2148,8 @@ set makes a new setup code, prints it to the container log and saves it in `stat
 1. Open `secrets.json` in the config folder (Unraid: `/mnt/user/appdata/optimizearr/secrets.json`) in a text editor.
    Stopping the container first is safest, so nothing writes the file while you edit it.
 2. Remove the whole `"page": {…}` entry, and the comma before or after it so the file is still valid JSON; leave every
-   other line (your saved keys and the session entries). A file that can't be read locks the page instead of opening it.
+   other line (your saved keys and the session entries). A file that can't be read locks the page instead of opening it; the login page then says so and why
+   (not valid JSON, or an owner other than the container's user), as do service.log and `/healthz`.
 3. Save the file and start the container (or leave it running).
 4. Open **Settings**: the page asks for a setup code. It is in the container log (`docker logs optimizearr`, or the
    Unraid Docker tab → the container's **Logs**) and in `state/setup-code.txt`.
@@ -2183,7 +2192,7 @@ one (a new token is there at once). Either one stops every dashboard that uses t
   has been checked in Chrome, Firefox and Safari. Plain HTTP always gets the full confirm page.
 - Open the page by the server's IP address. To use a host name instead (for example `tower.local`), list it in
   `service.allowed_hosts`. Other names get a 421, which stops another web page from reading it through DNS rebinding.
-- `"service": {"bind": "127.0.0.1"}` limits the page, and the Cloudflare cache on 8191 when it runs, to the host.
+- `"service": {"bind": "127.0.0.1"}` (an IPv4 address) limits the page, and the Cloudflare cache on 8191 when it runs, to the host.
 
 ### Single sign-on behind Authentik or Authelia (ForwardAuth)
 
@@ -2234,7 +2243,7 @@ Set `notify.ntfy_url` (or `notify.targets` for Gotify, Pushover, Telegram, Slack
 - **Digest**, one notification a day at `notify.digest_at` (08:00): edits in Radarr or Sonarr (drift), plus any low alert raised during `notify.quiet_hours`.
 
 A weekly report is sent at `notify.weekly_at` (`"Sun 09:00"`). Old audits, plans, journals and backups are removed
-after the nightly audit (`service.retention`; the newest backup of each library is always kept, and journals stay at
+after the nightly audit (`service.retention`; the newest backup of each library and its oldest one from before an Apply are always kept, and journals stay at
 least 30 days because Undo reads them).
 
 `notify.levels` moves a kind to another level (`{"drift found": "low"}`). The config check, the safety stop, the

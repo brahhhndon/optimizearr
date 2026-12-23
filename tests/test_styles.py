@@ -160,7 +160,7 @@ class PlanApplyVerify(unittest.TestCase):
         path, plan, out = self.plan()
         ops = plan["instances"]["sonarr"]["ops"]
         moves = {m["title"]: m["to"] for m in ops["moves"]}
-        self.assertEqual(moves.get("Example Sitcom"), "1080p" + T.SEP + "Cartoons")
+        self.assertEqual(moves.get("Example Sitcom (1999)"), "1080p" + T.SEP + "Cartoons")
         self.assertIn({"name": "1080p" + T.SEP + "Cartoons", "base": "1080p", "variant": "Cartoons"},
                       ops["profile_create"])
         rc, out = self.run_cmd(T.cmd_apply, planfile=path)

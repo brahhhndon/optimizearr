@@ -234,6 +234,25 @@ class ReplyShapes(Base):
         self.assertIn("HTTP 502", o.getvalue())
 
 
+class RecycleBin(Base):
+    def test_a_managed_recycle_bin_needs_a_usable_path_and_days(self):
+        good = {"manage": True, "path_template": "/data/recycle/{instance}/", "cleanup_days": 0}
+        for bad, word in (({"manage": True}, "path_template"), (dict(good, path_template="/x/{name}"), "path_template"),
+                          (dict(good, path_template="/x/{"), "path_template"),
+                          (dict(good, path_template=""), "path_template"),
+                          (dict(good, cleanup_days=None), "cleanup_days"), (dict(good, cleanup_days=-1), "cleanup_days"),
+                          (dict(good, cleanup_days="3"), "cleanup_days"), ("on", "recycle_bin")):
+            c = self.cfg()
+            c["decisions"]["recycle_bin"] = bad
+            with self.subTest(bad=bad), self.assertRaisesRegex(T.Abort, word):
+                self.model(c)
+        c = self.cfg()
+        c["decisions"]["recycle_bin"] = good
+        self.assertEqual(T.Builder(self.model(c), "radarr").build()["mediamanagement"]["recycleBin"], "/data/recycle/radarr/")
+        c["decisions"]["recycle_bin"] = {"manage": False}
+        self.model(c)
+
+
 class RestoreSnapshots(Base):
     def snap(self, **kw):
         s = {"instance": "radarr", "app": "radarr", "version": "6.0", "customformat": [], "qualityprofile": [],
@@ -247,7 +266,13 @@ class RestoreSnapshots(Base):
     def test_bad_snapshots_are_named(self):
         for s, word in ((["x"], "object"), (self.snap(instance="../x"), "instance"),
                         (self.snap(app="lidarr"), "lidarr"), (self.snap(customformat=None), "customformat"),
-                        (self.snap(**{"config/naming": []}), "config/naming"), (self.snap(profile_map=[]), "profile_map")):
+                        (self.snap(**{"config/naming": []}), "config/naming"), (self.snap(profile_map=[]), "profile_map"),
+                        # an id goes into a request's path
+                        (self.snap(**{"config/naming": {"id": "../host/1"}}), "settings id"),
+                        (self.snap(delayprofile=[{"id": "1/../2"}]), "delayprofile"),
+                        (self.snap(qualityprofile=[{"id": True, "name": "x"}]), "qualityprofile"),
+                        (self.snap(customformat=["x"]), "customformat"),
+                        (self.snap(profile_map={"1": "../2"}), "profile_map"), (self.snap(profile_map={"a": 2}), "profile_map")):
             with self.subTest(word=word):
                 self.assertIn(word, T.restore_snapshot_problem(s))
 

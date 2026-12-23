@@ -4,6 +4,7 @@ rules, deleteFiles only for payloads nothing else uses (cross-seeds and hardlink
 page's confirm with its tick box. Offline: a fake opener, temp folders with real hardlinks.
 Run: python3 -m unittest discover -s tests -v"""
 import argparse, io, json, os, shutil, subprocess, sys, tempfile, time, unittest, urllib.parse
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -314,6 +315,67 @@ class Act(unittest.TestCase):
         self.assertEqual([p[1] for p in self.fake.posts], [{"hashes": H1, "deleteFiles": "false"}])
         self.assertIn("1 left alone", self.out[-1]["message"])
 
+    UNREG = [{"url": "https://t.example/announce", "status": 4, "msg": "Unregistered torrent"}]
+    WORKS = [{"url": "https://t.example/announce", "status": 2, "msg": ""}]
+
+    def idle(self, n):
+        """n seeding torrents nobody downloads from, as qBittorrent 5.1 shows them: the tracker is always named"""
+        hs = [f"{i:040x}" for i in range(1, n + 1)]
+        self.fake.trackers = {h: self.WORKS for h in hs}
+        return hs, [tor(h, tracker="https://t.example/announce") for h in hs]
+
+    def test_unregistered_ones_are_found_among_many_idle_torrents(self):
+        hs, ts = self.idle(12)
+        bad = hs[9]
+        self.fake.trackers[bad] = self.UNREG
+        def scan(**kw):
+            return T.qbit_unreg_scan(self.snap(*ts), self.qb, lookups=5, seen=T.qbit_unreg_load(self.m), **kw)
+        # the reads go on where the last run stopped, so every torrent gets its turn
+        runs = []
+        for _ in range(3):
+            s = scan()
+            T.qbit_unreg_seen(self.m, s)
+            runs.append(list(s["unreg"]))
+        self.assertEqual(runs[:2], [[], [bad]])
+        self.assertEqual(runs[2], [bad])                              # and one seen before is read every run
+        os.remove(T.state_path(self.m, T.QBIT_UNREG_SEEN))
+        self.assertEqual(list(scan(named=[bad])["unreg"]), [bad])     # a button's own torrents always are
+
+    def test_the_client_says_whose_tracker_fails(self):
+        # qBittorrent 5.2+ (sync/maindata): only those are read, whatever their state
+        hs, ts = self.idle(3)
+        self.fake.trackers[hs[2]] = self.UNREG
+        ts[2]["state"] = "uploading"
+        snap = self.snap(*ts)
+        with mock.patch.object(self.qb, "get", wraps=self.qb.get) as get:
+            get.side_effect = lambda p, **kw: {"torrents": {h: {"has_tracker_error": h == hs[2],
+                                                               "has_other_announce_error": False} for h in hs}} \
+                if p == "sync/maindata" else mock.DEFAULT
+            s = T.qbit_unreg_scan(snap, self.qb)
+            self.assertEqual([c.kwargs["hash"] for c in get.call_args_list if c.args[0] == "torrents/trackers"], [hs[2]])
+        self.assertEqual((list(s["unreg"]), s["complete"]), ([hs[2]], True))
+
+    def test_a_tracker_that_worked_again_starts_the_wait_over(self):
+        hs, ts = self.idle(6)
+        old = int(time.time()) - 25 * 3600
+        T.write_json_atomic(T.state_path(self.m, T.QBIT_UNREG_SEEN), {hs[0]: old})
+        s = T.qbit_unreg_scan(self.snap(*ts), self.qb, lookups=2, seen=T.qbit_unreg_load(self.m))
+        self.assertFalse(s["complete"])                               # some weren't read, this one was
+        self.assertNotIn(hs[0], T.qbit_unreg_seen(self.m, s))
+        # one whose trackers can't be read keeps its time
+        T.write_json_atomic(T.state_path(self.m, T.QBIT_UNREG_SEEN), {hs[0]: old})
+        with mock.patch.object(self.qb, "get", side_effect=T.QbitError("down")):
+            s = T.qbit_unreg_scan(self.snap(*ts), self.qb, seen=T.qbit_unreg_load(self.m))
+        self.assertEqual(T.qbit_unreg_seen(self.m, s), {hs[0]: old})
+
+    def test_an_unregistered_torrent_is_not_a_working_one(self):
+        hs, ts = self.idle(5)
+        for h in hs[:2]:
+            self.fake.trackers[h] = self.UNREG
+        s = T.qbit_unreg_scan(self.snap(*ts), self.qb)
+        self.assertEqual(s["hosts"]["t.example"], {"unreg": 2, "working": 3, "unknown": 0})
+        self.assertIn("2 of 5", T.qbit_unreg_outages(s, 0.3)["t.example"])
+
     def test_caps(self):
         snap = self.snap(tor(H1), tor(H2), tor(H3), tor(H4))
         with self.assertRaises(T.Abort):
@@ -343,6 +405,48 @@ class Act(unittest.TestCase):
         # obsolete: no library link
         self.act("qbit-tag-obsolete", H1, snap)
         self.assertEqual(self.fake.posts[-1][1], {"hashes": H1, "tags": "obsolete"})
+
+    def test_an_undo_that_stops_half_way_can_go_on(self):
+        snap = self.snap(tor(H1), tor(H2), tor(H3))
+        self.act("qbit-tag-tracker", f"{H1},{H2},{H3}", snap)
+        batch, n, write = self.out[-1]["batch"], len(self.fake.posts), T.QbitWriter.write
+
+        def flaky(w, path, params, *a, **kw):
+            if params["hashes"] == H2:
+                raise T.QbitError("no answer")
+            return write(w, path, params, *a, **kw)
+        with mock.patch.object(T.QbitWriter, "write", flaky):
+            self.act("qbit-undo", batch, snap)
+        self.assertEqual([p[1]["hashes"] for p in self.fake.posts[n:]], [H1, H3])      # the others still go
+        self.assertFalse(self.out[-1]["ok"])
+        self.assertIn("T bbbb (no answer)", self.out[-1]["message"])
+        svc = S.Service.__new__(S.Service)
+        svc.clock = T.now
+        jdir = os.path.dirname(self.jpath)
+        self.assertEqual([r["hash"] for r in svc._undo_batches(jdir, "qbit", 14)[batch]], [H2])     # still offered
+        self.act("qbit-undo", batch, snap)
+        self.assertEqual([p[1]["hashes"] for p in self.fake.posts[n + 2:]], [H2])
+        self.assertTrue(self.out[-1]["ok"])
+        self.assertNotIn(batch, svc._undo_batches(jdir, "qbit", 14))
+        with self.assertRaises(T.Abort):
+            self.act("qbit-undo", batch, snap)
+
+    def test_an_undo_of_two_writes_is_done_only_after_both(self):
+        self.fake.files = {H1: [{"index": 0, "name": "M/M.mkv", "size": 4e9, "priority": 1},
+                                {"index": 1, "name": "M/M.nfo", "size": 10, "priority": 1},
+                                {"index": 2, "name": "M/sample.mkv", "size": 10, "priority": 6}]}
+        snap = self.snap(tor(H1, progress=0.4))
+        self.act("qbit-skip-files", H1, snap)
+        batch, write = self.out[-1]["batch"], T.QbitWriter.write
+
+        def flaky(w, path, params, *a, **kw):
+            if params["priority"] == "6":
+                raise T.QbitError("no answer")
+            return write(w, path, params, *a, **kw)
+        with mock.patch.object(T.QbitWriter, "write", flaky):
+            self.act("qbit-undo", batch, snap)
+        self.act("qbit-undo", batch, snap)
+        self.assertEqual(self.fake.posts[-1][1], {"hash": H1, "id": "2", "priority": "6"})
 
     def test_obsolete_needs_no_library_link(self):
         self.payload("T aaaa", link_to_lib=True)
@@ -471,7 +575,7 @@ class ToFix(SC.Page):
         self.assertEqual([a["do"] for a in acts], ["qbit-remove-done", "qbit-remove-done-files"])
         self.assertEqual(acts[0]["target"], f"{H1},{H2}")
         self.assertEqual(acts[1]["target"], H1)                       # only the one whose files may go
-        self.assertEqual([a["do"] for a in items[f"torrents:radarr:unreg:{H3}"]["acts"]],
+        self.assertEqual([a["do"] for a in next(i for k, i in items.items() if k.endswith(f":unreg:{H3}"))["acts"]],
                          ["qbit-recheck", "qbit-remove-unreg"])
 
 

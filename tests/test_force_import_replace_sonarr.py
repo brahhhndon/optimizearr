@@ -115,6 +115,17 @@ class ReplaceCorruptSonarr(BR.ReplaceCorrupt):
                      "/episode?episodeFileId=7": self.EPS,
                      "/config/mediamanagement": {"recycleBin": ""}}
 
+    other = False                       # the second Sonarr library answers
+
+    def test_a_file_another_library_lists_or_may_list_is_not_replaced(self):
+        self.c["instances"]["kr"]["app"] = "sonarr"
+        self.refused("kr couldn't be read")
+        self.other = True
+        self.kr = BR.fake_client("sonarr", {
+            "/series": [{"id": 3, "title": "CleanTree", "path": "/data/movies/CleanTree (2020)"}],
+            "/episodefile?seriesId=3": [dict(self.recs["/episodefile/7"], id=30, seriesId=3)]})
+        self.refused("kr lists this same file")
+
     def lp_sonarr(self):
         with open(os.path.join(self.state, "integrity-scan.json")) as fh:
             rep = json.load(fh)
@@ -125,7 +136,8 @@ class ReplaceCorruptSonarr(BR.ReplaceCorrupt):
 
     def run_act(self, cli, **kw):
         out = __import__("io").StringIO()
-        with mock.patch.object(T, "connect", lambda model, only=None, **k: {"rad": (cli, "sonarr", "4.0")}), \
+        with mock.patch.object(T, "connect", lambda model, only=None, **k: {
+                "rad": (cli, "sonarr", "4.0"), **({"kr": (self.kr, "sonarr", "4.0")} if self.other else {})}), \
                 mock.patch.object(sys, "stdout", out):
             T.cmd_act(self.model, BR.args(**kw))
         return json.loads(out.getvalue().strip().splitlines()[-1])

@@ -414,7 +414,7 @@ def run_parsed(a):
         print(f"\nSTOP: permission denied: {redact(e.filename or str(e))}. {permission_hint()}", file=sys.stderr)
         return 2
     except Terminated:
-        print("\nSTOP: ended by SIGTERM (what was done so far is saved)", file=sys.stderr)
+        print("\nSTOP: ended by SIGTERM " + (PART_WAY["words"] or "(what was done so far is saved)"), file=sys.stderr)
         return 143
 
 

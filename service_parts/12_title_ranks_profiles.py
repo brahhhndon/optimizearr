@@ -399,6 +399,22 @@ REST_LABEL = "Resting: it went back and forth"
 REST_NEXT = "Pick a release yourself, or press Stop skipping."
 
 
+# the upgrade search's states a title's own answer must say: it searches nothing until something changes. Its ordinary
+# waits (between runs, quiet hours, a safety check that will clear) are the search working
+SEARCH_IDLE_WORDS = {"off": "off", "stopped by you": "stopped", "held": "held", "error": "stopped on an error",
+                     "paused": "paused"}
+
+
+def search_idle_words(sw):
+    """IMP-TITLE-4: "The upgrade search is off, so it isn't looking for one." for a title's answer, "" while it runs.
+    sw: Service.sweep ({"enabled", "state", "reason"})"""
+    sw = sw if isinstance(sw, dict) else {}
+    word = "off" if not sw.get("enabled") else sweep_reason_words(sw.get("state"), sw.get("reason"))[0]
+    if word == "waiting on a safety check" and sweep_wait_unset(sw.get("reason")):
+        word = "held"                               # not set up, or it can't be read: that never clears by itself
+    return f"The upgrade search is {SEARCH_IDLE_WORDS[word]}, so it isn't looking." if word in SEARCH_IDLE_WORDS else ""
+
+
 def title_state(res, ctx=None):
     """a title's one verdict: {"key": a TITLE_STATES key, "label", "words": [plain sentences], "needs": bool}. One
     answer for the hero, the Why card and Diagnostics (they used to work out their own). Order: not out yet,
@@ -406,6 +422,7 @@ def title_state(res, ctx=None):
     unreachable (it is above the most the profile can give), at target, below target; "needs you" when To fix or a
     wrong score names it (an unreachable target needs you too: only a profile change ends it)"""
     ctx = ctx or {}
+    idle = str(ctx.get("search_idle") or "")        # search_idle_words: never "still looks" while it is off
     words, key, label, hint = [], "", "", False
     cut = title_cut(res)
     top = _score_int(res.get("profile_top"))
@@ -433,6 +450,11 @@ def title_state(res, ctx=None):
         stopped = f"holds it: {arrtool.SWEEP_GUARD_WORDS.get(guard['guard'], guard['guard'])} (see Diagnostics)"
     unmon = res.get("monitored") is False
     movie = res.get("app") != "sonarr"
+
+    def rest_words(at, n):
+        return (f"{at} of {n} episodes are at their target. Sonarr takes better releases of the rest when they come "
+                f"along. {idle}" if idle else
+                f"{at} of {n} episodes are at their target; the upgrade search works on the rest.")
     if movie:
         scores = [_score_int(f.get("score")) for f in res.get("files") or [] if isinstance(f, dict)
                   and _score_int(f.get("score")) is not None]
@@ -464,6 +486,7 @@ def title_state(res, ctx=None):
         key = "missing"
         words.append("No file on disk, and it isn't monitored: nothing looks for it until you monitor it." if unmon
                      else "No file on disk: Radarr looks for it on its own. " + RO_NO_SEARCH if ro
+                     else f"No file on disk: Radarr looks for it on its own. {idle}" if idle
                      else "No file on disk: Radarr and the upgrade search look for it.")
     elif not movie and s_eps and not has and not any(isinstance(f, dict) for f in res.get("files") or []):
         key = "missing"
@@ -474,6 +497,8 @@ def title_state(res, ctx=None):
             words.append("No episode file yet, and it isn't monitored: nothing looks for them until you monitor it.")
         elif ro:
             words.append("No episode file yet: Sonarr looks for them on its own. " + RO_NO_SEARCH)
+        elif idle:
+            words.append(f"No episode file yet: Sonarr looks for them on its own. {idle}")
         else:
             words.append("No episode file yet: Sonarr and the upgrade search look for them.")
     elif (movie and unmon) or (not movie and (unmon or (_eps_with_files(res) and all(
@@ -501,7 +526,7 @@ def title_state(res, ctx=None):
             key = "unreachable"
             words.append(f"Score {score:,} (target {cut:,})." if score is not None else f"Target {cut:,}.")
             words.append(f"The most its profile can give a release is {top:,}, so no release reaches the target"
-                         + ("." if ro else " and the upgrade search keeps looking."))
+                         + ("." if ro or idle else " and the upgrade search keeps looking."))
         elif cut and ro and score is not None:
             key = "below"
             words.append(f"Score {score:,} (target {cut:,}): Radarr upgrades it on its own. " + RO_NO_SEARCH)
@@ -515,6 +540,18 @@ def title_state(res, ctx=None):
             words.append(f"Score {score:,} (target {cut:,}): it {stopped}." if "snoozed" in lists else
                          f"Score {score:,} (target {cut:,}): the upgrade search {stopped}." if score is not None
                          else f"The upgrade search {stopped}.")
+        elif cut and score is not None and best is not None and score >= best and not any(
+                f.get("codec") == "x264" for f in res.get("files") or [] if isinstance(f, dict)):
+            # IMP-TITLE-4b: the search's own rule: at its profile's best rank there is nothing to search for
+            key, hint = "below", True
+            words.append(f"Score {score:,} (target {cut:,}): that is at or above its profile's best rank ({best:,}), so "
+                         "the upgrade search leaves it. Only a release with more bonus formats can replace it.")
+        elif cut and score is not None and idle:
+            key = "below"
+            words.append(f"Score {score:,} (target {cut:,}): Radarr takes a better release when one comes along. {idle}")
+            if soft:
+                words.append(soft)
+                hint = True
         elif cut and score is not None:
             key = "below"
             words.append(f"Score {score:,} (target {cut:,}): the upgrade search still looks for a better release.")
@@ -558,19 +595,17 @@ def title_state(res, ctx=None):
                     words.append(f"{at} of {len(eps)} episodes are at their target; {who} until "
                                  f"{_date(max(rests[s] for s in mine))}, because "
                                  f"{'it' if len(mine) == 1 else 'they'} went back and forth. " + REST_NEXT
-                                 + (" It works on the other seasons." if rest_ else ""))
+                                 + (f" {idle}" if idle else " It works on the other seasons." if rest_ else ""))
                 else:
                     key = "below"
-                    words.append(f"{at} of {len(eps)} episodes are at their target; the upgrade search works on the "
-                                 "rest.")
+                    words.append(rest_words(at, len(eps)))
             elif stopped:
                 key = "held"
                 words.append(f"{at} of {len(eps)} episodes are at their target; the upgrade search is skipping or "
                              "has stopped trying some of the rest (see Diagnostics).")
             else:
                 key = "below"
-                words.append(f"{at} of {len(eps)} episodes are at their target; the upgrade search works on the "
-                             "rest.")
+                words.append(rest_words(at, len(eps)))
                 if soft and sc_cut:
                     words.append(soft)
                     hint = True
@@ -1362,7 +1397,8 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     if isinstance(why, dict):
         ts = [t for t in why.get("titles") or [] if isinstance(t, dict)] if isinstance(why.get("titles"), list) \
             else []
-        wy += [why_not_card(t, libs, ov, back, buttons=False, link=False, state=st, lib=lib) for t in ts[:1]]
+        wy += [why_not_card(t, libs, ov, back, buttons=False, link=False, state=st, lib=lib,
+                            idle=ctx.get("search_idle") or "") for t in ts[:1]]
         age_ = report_age_words([rat.get("search"), rat.get("plan")])
         if ts and age_:
             # the card reads the arr now; its upgrade search facts come from the search's own report and the plan
@@ -1911,7 +1947,7 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview="", cuts=None, pac
                 if k in tie_of and tie_of[k] != k else
                 f"<span title='the first of ranks with the same score'>{k}</span>" if k in tie_of else str(k))
         if r.get("tier") not in LQ_ROW_WORDS and r.get("tier"):
-            name += (f" <a class='small edl nw' href='{_e(page_url(LADDER_PATH, lib=lib))}#"
+            name += (f" <a class='small edl nw' aria-label='Edit on Ladder: {_e(cf)}' href='{_e(page_url(LADDER_PATH, lib=lib))}#"
                      f"{_e(ladder_row_id(r['tier']))}'>Edit on Ladder →</a>")
         out.append(f"<tr><td class=num>{num_}</td><td class=lfull>{kind_pill}{name}{rung}</td>"
                    f"<td class=lfull><div class=chips>{chips or '<span class=mut>none</span>'}</div></td>"
@@ -2814,7 +2850,8 @@ def allowed_cell(allowed):
 
 def profile_resolution_html(lb, qps):
     """1.0.8: a warning under the quality profiles table for each allowed group that holds several resolutions (720p
-    and 1080p as one): the arr ranks them the same, so the format score alone decides. Only the profiles Apply scores,
+    and 1080p as one): the arr ranks them the same, so the format score alone decides. And one for a remux allowed
+    above the other 1080p qualities of a scored profile (it wins over every score). Only the profiles Apply scores,
     when there are any; read-only, it never changes a profile"""
     # the profiles Apply scores (profile_tool_sets), else every one (a Read only library, or nothing scored yet)
     scored = [p for p in qps if profile_tool_sets(lb, p)["scored"]]
@@ -2822,6 +2859,18 @@ def profile_resolution_html(lb, qps):
                                          stage=not lb.get("protected"))
           for p in scored or qps
           for g, r in arrtool.mixed_resolution_groups(p.get("allowed") if isinstance(p.get("allowed"), list) else [])]
+    ws = [("One rank for several resolutions:", w, "how-resolution-is-ranked", "How resolution is ranked") for w in ws]
+    # a remux allowed above the rest: only where Apply scores, and not where the owner listed the qualities or keeps
+    # the file (arrtool.remux_first_warnings says the same in the plan)
+    qp = (lb.get("want") or {}).get("quality_profiles")
+    qp = qp if isinstance(qp, dict) else {}
+    for p in scored:
+        name = str(p.get("name") or "")
+        own = qp.get(arrtool.base_of(name))
+        rq = arrtool.remux_first(p.get("allowed") if isinstance(p.get("allowed"), list) else [])
+        if rq and arrtool.variant_of(name) != "Keep" and not (isinstance(own, dict) and own.get("qualities")):
+            ws.append(("Remuxes win here:", arrtool.remux_first_words(lb.get("app"), name, rq),
+                       "remuxes-in-a-managed-profile", "Remuxes in a Managed profile"))
     if not ws:
         return ""
     # 1.0.10 (36): what the group does, what it leads to, how to change it: a line each, never one paragraph
@@ -2839,9 +2888,9 @@ def profile_resolution_html(lb, qps):
             return ln_html(_e(x) for x in out)
         return (ln_html(_e(x) for x in out[:2]) + "<details class='hmore flat'><summary>How to prefer one</summary>"
                 + ln_html(_e(x) for x in out[2:-1]) + "</details>" + ln_html(_e(x) for x in out[-1:]))
-    return "".join(f"<div class=pres><b class='warn ln'>One rank for several resolutions:</b>{shown(w)}"
-                   f"<a class=ln href='{_e(REPO_URL)}/blob/main/docs/tiers.md#how-resolution-is-ranked' target=_blank "
-                   "rel='noopener noreferrer'>How resolution is ranked ↗</a></div>" for w in ws[:6])
+    return "".join(f"<div class=pres><b class='warn ln'>{head}</b>{shown(w)}"
+                   f"<a class=ln href='{_e(REPO_URL)}/blob/main/docs/tiers.md#{at}' target=_blank "
+                   f"rel='noopener noreferrer'>{link} ↗</a></div>" for head, w, at, link in ws[:6])
 
 
 OWN_ROOM_FROM = {"config": "your config", "arr": "only in Radarr/Sonarr"}
@@ -3529,6 +3578,26 @@ def fix_seen_before(it, seen):
     if it.get("id") in seen:
         return True
     return any(w in seen for w in list(it.get("was") or ()) + list(it.get("members") or ()))
+
+
+def fix_first_seen(it, first):
+    """when a scan first met this To fix row ("first": {id: time}, kept a week; None: before that, or in its list's
+    baseline). Under an earlier id of its own too; a group row as its newest title"""
+    first = first if isinstance(first, dict) else {}
+    ts = [first[i] for i in [it.get("id"), *(it.get("was") or ()), *(it.get("members") or ())]
+          if isinstance(first.get(i), str)]
+    return max(ts) if ts else None
+
+
+def new_to_fix_words(by, first):
+    """the "new to fix" alert's line: how many rows in each list, and the first few by name"""
+    return "; ".join(f"{k}: {v}" for k, v in sorted(by.items(), key=lambda kv: -kv[1])) + ". First: " + \
+        "; ".join(str(x) for x in list(first)[:3]) + "."
+
+
+def text_id(text):
+    """a short, steady id for a problem told apart by its words"""
+    return hashlib.sha1(str(text).encode("utf-8", "replace")).hexdigest()[:10]
 
 
 def fix_group_key(it):

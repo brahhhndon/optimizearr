@@ -1,5 +1,5 @@
 """The docs and the in-app help name pages the way the sidebar does since the site map (#63), and docs/write-gates.md
-lists every small page write and every writer switch AGENTS.md must name.
+lists every small page write and every writer switch AGENTS.md rule 8 is about.
 Run: python3 -m unittest discover -s tests -v"""
 import glob, os, re, sys, unittest
 
@@ -9,6 +9,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, ROOT)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
+from test_docs_links import slug  # noqa: E402
 
 # page names the site map retired: History is the Activity log, Backups is Undo an apply, Search is Upgrade search,
 # Dictionarry is a Ranks tab, About sits under Tasks and logs, Move back… is on To fix → Storage ideas, the Tier
@@ -63,6 +64,13 @@ class WriteGatesComplete(unittest.TestCase):
     def setUp(self):
         self.gates = _read("docs", "write-gates.md")
 
+    def test_the_index_links_every_section_once(self):
+        """an ordinary change is made with only its own sections read, so none may be missing from the index
+        (tests/test_docs_links.py checks that each link leads to a heading)"""
+        index = self.gates.split("\n## Index\n", 1)[1].split("\n## ", 1)[0]
+        heads = [h for h in re.findall(r"(?m)^##+ (.+)$", self.gates) if h != "Index"]
+        self.assertEqual(re.findall(r"\]\(#([^)]+)\)", index), [slug(h) for h in heads])
+
     def test_every_settings_post_and_setup_hide_is_listed(self):
         for path in tuple(S.SETTINGS_POSTS) + (S.SETUP_HIDE_POST,):
             if path == S.CONFIG_POST:
@@ -82,50 +90,46 @@ class WriteGatesComplete(unittest.TestCase):
     def test_protected_library_category_move_is_documented(self):
         self.assertRegex(self.gates, r"allows only the one queue\s+`DELETE` shape, and the bound post-import category move")
 
-    def test_agents_names_the_category_and_quarantine_switches(self):
-        agents = _read("AGENTS.md")
-        rule8 = agents.split("8. **The owner presses every button.**", 1)[1].split("\n## ", 1)[0]
-        for key in ("queue_clean.change_category", "qbit_writes.remove_files_to_quarantine"):
-            self.assertIn(f"`{key}`", rule8)
-
-    def test_agents_rule8_and_the_writer_switch_lists_agree(self):
-        """AGENTS.md rule 8 names every switch in service.WRITER_SWITCH_KEYS (by its dotted name, a `block.part.*`
-        wildcard, or a bare key name it lists, such as `allow_protected`), every dotted switch rule 8 names is in
-        WRITER_SWITCH_KEYS (the Schedule's jobs, sweep.repair_quality and sweep.skip_file_only have their own checks), and Roll back's
-        words cover exactly the same switches"""
-        rule8 = _read("AGENTS.md").split("8. **The owner presses every button.**", 1)[1].split("\n## ", 1)[0]
-        named = set(re.findall(r"`([a-z_][a-z0-9_.*-]*)`", rule8))
-        keys = {f"{b}.{k}" for b, k in S.WRITER_SWITCH_KEYS}
-        for key in sorted(keys):
-            parts = key.split(".")
-            bare = parts[-1] in named and parts[-1] != "enabled"     # "a job's `enabled`" doesn't name a block's
-            ok = key in named or bare or any(
-                n.endswith(".*") and key.startswith(n[:-1]) for n in named)
-            self.assertTrue(ok, f"AGENTS.md rule 8 doesn't name the writer switch {key}")
-        # sweep.skip_file_only (1.0.10) is no writer: it only makes the upgrade search skip titles (the Schedule's tick)
-        # service.fetch_metadata_gate and service.confirm_dialog (1.1.0) are page security settings, not writer switches:
-        # rule 8 names them so an agent never loosens or sets them
-        # the upgrade search's fix lanes (sweep.lanes.<lane>, searches a day) are writers like sweep.repair_quality, with
-        # their own checks: a number, not a switch, so the Schedule's danger confirm (sweep_lanes_turning_on) and Roll
-        # back's (writers_turned_on) read them apart from WRITER_SWITCH_KEYS, and an import never proposes one
-        # the upgrade search's guards (1.1.1) are on unless set to false: turning one off is the owner's (rule 8 says
-        # never set one false), and no page field writes them
-        own_checks = {"sweep.repair_quality", "sweep.skip_file_only", "service.fetch_metadata_gate",
-                      "sweep.respect_handpicked", "sweep.respect_score_drift", "sweep.respect_compact_collections",
-                      "sweep.respect_blocked",
-                      "service.confirm_dialog", "sweep.lanes.language", "sweep.lanes.hdr", "sweep.lanes.badfile"}
-        for n in sorted(named):
-            if "." not in n or n.startswith("service.jobs.") or n in own_checks:
-                continue
-            if n.endswith(".*"):
-                self.assertTrue(any(k.startswith(n[:-1]) for k in keys), n)
-            else:
-                self.assertIn(n, keys, f"AGENTS.md rule 8 names {n}, but WRITER_SWITCH_KEYS doesn't list it")
+    def test_the_writer_switch_section_and_the_code_lists_agree(self):
+        """docs/write-gates.md, "Writer switches", names every switch in the code's lists by its dotted name, and
+        names nothing the code doesn't list but the five with their own checks. Roll back's words cover the same ones"""
+        named = set(re.findall(r"`((?:[a-z_]+\.)[a-z0-9_.-]+|report_only)`",
+                               self.gates.split("\n## Writer switches\n", 1)[1].split("\n## ", 1)[0]))
+        code = {f"{b}.{k}" for b, k in S.WRITER_SWITCH_KEYS} | \
+            {f"service.jobs.{j}.enabled" for j in S.SCHEDULE_WRITERS} | \
+            {f"service.jobs.{j}.apply" for j in S.APPLY_JOBS} | \
+            {f"sweep.lanes.{k}" for k in S.SWEEP_FIX_LANES} | \
+            {f"sweep.{k}" for k in S.arrtool.SWEEP_GUARD_KEYS.values()}
+        # three names the config check refuses (test_docs_sync allows no such dotted key in a doc): said in words there
+        refused = ["leaving_soon.allow_protected", "queue_clean.allow_protected", "queue_clean.apply"]
+        self.assertEqual(sorted(code - named), refused, "in the code's lists, not in docs/write-gates.md")
+        self.assertEqual(named - code, set(self.OWN_CHECKS))
         self.assertEqual(set(S.ROLLBACK_SWITCH_WORDS), set(S.WRITER_SWITCH_KEYS))
-        # each fix lane rule 8 names is one the page knows, and each has its danger confirm's words
-        for L in S.SWEEP_FIX_LANES:
-            self.assertIn(f"sweep.lanes.{L}", named)
-            self.assertIn(f"sweep.lanes.{L}", S.SCHEDULE_WRITER_DOES)
+        for k in S.SWEEP_FIX_LANES:                      # each fix lane has its danger confirm's words
+            self.assertIn(f"sweep.lanes.{k}", S.SCHEDULE_WRITER_DOES)
+
+    # switches in none of the code's lists: sweep.skip_file_only is no writer (it only skips titles), the two
+    # service.* ones are the page's security settings, and Roll back's confirm reads the other two on their own
+    OWN_CHECKS = ("report_only", "service.confirm_dialog", "service.fetch_metadata_gate", "sweep.repair_quality",
+                  "sweep.skip_file_only")
+
+    def test_agents_rule8_points_at_every_list_and_names_the_rest(self):
+        """AGENTS.md rule 8 is a principle and the names of the code's lists: each list it names exists in the file it
+        gives, and a switch in no list is named in the rule itself"""
+        rule8 = _read("AGENTS.md").split("8. **The owner presses every button.**", 1)[1].split("\n## ", 1)[0]
+        flat = re.sub(r"\s+", " ", rule8)
+        for name, path in (("WRITER_SWITCH_KEYS", "service_parts/14_settings.py"),
+                           ("SCHEDULE_WRITERS", "service_parts/17_media_servers.py"),
+                           ("APPLY_JOBS", "service_parts/01_helpers.py"),
+                           ("SWEEP_FIX_LANES", "service_parts/10_queue_storage.py"),
+                           ("SWEEP_GUARD_KEYS", "arrtool_parts/sweep.py")):
+            self.assertRegex(flat, rf"`{name}` \({re.escape(path)}")
+            self.assertRegex(_read(*path.split("/")), rf"(?m)^{name} = ")
+        for key in self.OWN_CHECKS:
+            self.assertIn(f"`{key}`", rule8)
+        for say in ("never turns a writer on or a guard off", "never presses a page button", "ticks a tick box",
+                    "never runs script in the page", "when unsure, it is one"):
+            self.assertIn(say, flat)
 
 
 if __name__ == "__main__":

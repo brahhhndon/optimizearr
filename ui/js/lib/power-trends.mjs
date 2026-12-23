@@ -9,11 +9,14 @@ import {
   andList,
   chartKey,
   chartRange,
+  dayNumber,
+  dayOf,
   EVERY_LIBRARY,
   midValue,
+  nearestAt,
   nearestIndex,
   parseVals,
-  polyPoints,
+  polyRuns,
   sameLines,
   valueText,
 } from "./power-calc.mjs";
@@ -45,7 +48,7 @@ function lineClass(i) {
   return `tcl c${k % COLORS}${d ? ` d${d}` : ""}`;
 }
 
-/** @typedef {{ lib: string, series: string, vals: number[], days: string[] }} Line */
+/** @typedef {{ lib: string, series: string, vals: number[], at: number[] }} Line one value a day, at its dayNumber */
 
 /**
  * @param {string} day YYYY-MM-DD
@@ -81,8 +84,9 @@ function showTip(near, text) {
 function hoverSpark(svg) {
   const vals = parseVals(svg.getAttribute("data-vals"));
   const days = (svg.getAttribute("data-days") || "").split(",");
-  const poly = svg.querySelector("polyline");
-  if (!(poly instanceof SVGPolylineElement) || poly.points.length !== vals.length || vals.length < 2) {
+  // one polyline for each run of days in a row
+  const pts = [...svg.querySelectorAll("polyline")].flatMap((p) => Array.from(p.points));
+  if (pts.length !== vals.length || vals.length < 2) {
     return;
   }
   const series = svg.getAttribute("data-series") || "";
@@ -96,7 +100,7 @@ function hoverSpark(svg) {
   /** @param {number} i */
   const mark = (i) => {
     at = i;
-    const p = poly.points.getItem(i);
+    const p = pts[i];
     dot.setAttribute("cx", String(p.x));
     dot.setAttribute("cy", String(p.y));
     dot.style.display = "";
@@ -110,7 +114,12 @@ function hoverSpark(svg) {
   svg.setAttribute("tabindex", "0");
   svg.addEventListener("pointermove", (ev) => {
     const r = svg.getBoundingClientRect();
-    mark(nearestIndex(vals.length, r.width, ev.clientX - r.left));
+    mark(
+      nearestAt(
+        pts.map((p) => p.x),
+        ((ev.clientX - r.left) / (r.width || 1)) * (svg.viewBox.baseVal.width || r.width),
+      ),
+    );
   });
   svg.addEventListener("pointerleave", leave);
   svg.addEventListener("focus", () => mark(at));
@@ -225,7 +234,9 @@ function bigChart(table, lines, pageLibs) {
 
   /** @type {Line[]} */
   let shown = [];
-  let n = 0;
+  // the chart's first and last day, over every line shown
+  let from = 0;
+  let to = 0;
   const cross = svgEl("line", { class: "tccross", y1: "0", y2: String(H), x1: "0", x2: "0" });
   const REST = "Point at the chart for each day's values.";
 
@@ -233,7 +244,8 @@ function bigChart(table, lines, pageLibs) {
     const key = chartKey(lines, kind, pageLibs);
     shown = lines.filter((l) => l.series === kind && on.has(l.lib));
     svg.replaceChildren();
-    n = Math.max(0, ...shown.map((l) => l.vals.length));
+    from = Math.min(...shown.map((l) => l.at[0]));
+    to = Math.max(...shown.map((l) => l.at[l.at.length - 1]));
     const { lo, hi } = chartRange(
       shown.flatMap((l) => l.vals),
       kind,
@@ -244,34 +256,25 @@ function bigChart(table, lines, pageLibs) {
     }
     const g = svgEl("g", { transform: `translate(0 ${PAD})` });
     for (const l of shown) {
-      g.append(
-        svgEl("polyline", {
-          class: lineClass(libs.indexOf(l.lib)),
-          points: polyPoints(l.vals, lo, hi, W, H - 2 * PAD, n),
-          fill: "none",
-        }),
-      );
+      for (const points of polyRuns(l.vals, l.at, from, to, lo, hi, W, H - 2 * PAD)) {
+        g.append(svgEl("polyline", { class: lineClass(libs.indexOf(l.lib)), points, fill: "none" }));
+      }
     }
     svg.append(g);
     cross.setAttribute("visibility", "hidden");
     svg.append(cross);
-    // the longest line's days: the others end on the same last day
-    const days = shown.reduce(
-      (a, l) => (l.days.length === l.vals.length && l.days.length > a.length ? l.days : a),
-      [""],
-    );
-    const from = dayText(days[0]);
-    const to = dayText(days[days.length - 1]);
+    const first = shown.length ? dayText(dayOf(from)) : "";
+    const last = shown.length ? dayText(dayOf(to)) : "";
     setText(h, `Chart: ${SERIES_TITLE[kind].toLowerCase()} per library`);
     // a count of files says so once, on the top label; free space already ends in its unit
     setText(yHi, shown.length ? `${valueText(hi, kind)}${kind === "free" ? "" : " files"}` : "");
     setText(yMid, shown.length ? valueText(midValue(lo, hi), kind) : "");
     setText(yLo, shown.length ? valueText(lo, kind) : "");
-    setText(xFrom, shown.length ? from : "");
-    setText(xTo, shown.length ? to : "");
+    setText(xFrom, first);
+    setText(xTo, last);
     const said = [];
     if (shown.length) {
-      said.push(`${SERIES_TITLE[kind]} per library${from && to ? `, ${from} to ${to}` : ""}.`);
+      said.push(`${SERIES_TITLE[kind]} per library, ${first} to ${last}.`);
       for (const same of sameLines(shown)) {
         said.push(`${andList(same)}: the same every day, so their lines are drawn on top of each other.`);
       }
@@ -329,25 +332,23 @@ function bigChart(table, lines, pageLibs) {
   });
 
   svg.addEventListener("pointermove", (ev) => {
-    if (!shown.length || n < 1) {
+    if (!shown.length) {
       return;
     }
     const r = svg.getBoundingClientRect();
-    const i = nearestIndex(n, r.width, ev.clientX - r.left);
-    const x = n > 1 ? (i / (n - 1)) * W : W / 2;
+    const i = nearestIndex(to - from + 1, r.width, ev.clientX - r.left);
+    const x = to > from ? (i / (to - from)) * W : W / 2;
     cross.setAttribute("x1", String(x));
     cross.setAttribute("x2", String(x));
     cross.setAttribute("visibility", "visible");
     const parts = [];
-    let day = "";
     for (const l of shown) {
-      const j = i - (n - l.vals.length);
+      const j = l.at.indexOf(from + i); // a library with no audit that day is left out
       if (j >= 0) {
         parts.push(`${l.lib} ${valueText(l.vals[j], kind)}`);
-        day = day || (l.days.length === l.vals.length ? dayText(l.days[j]) : "");
       }
     }
-    setText(read, `${day ? `${day}: ` : ""}${parts.join(" · ")}`);
+    setText(read, `${dayText(dayOf(from + i))}: ${parts.join(" · ") || "no audit that day"}`);
   });
   svg.addEventListener("pointerleave", () => {
     cross.setAttribute("visibility", "hidden");
@@ -369,13 +370,14 @@ if (table instanceof HTMLTableElement && first?.namespaceURI) {
     }
     hoverSpark(svg);
     const vals = parseVals(svg.getAttribute("data-vals"));
+    const at = (svg.getAttribute("data-days") || "").split(",").map(dayNumber);
     const series = svg.getAttribute("data-series") || "";
-    if (vals.length >= 2 && series in SERIES_WORDS) {
+    if (vals.length >= 2 && at.length === vals.length && at.every(Number.isFinite) && series in SERIES_WORDS) {
       lines.push({
         lib: svg.closest("tr[data-lib]")?.getAttribute("data-lib") || EVERY_LIBRARY,
         series,
         vals,
-        days: (svg.getAttribute("data-days") || "").split(","),
+        at,
       });
     }
   }

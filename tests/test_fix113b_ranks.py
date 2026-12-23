@@ -107,6 +107,16 @@ class R1UnderTheLine(Page):
         self.assertNotIn("unstage", pv)                                # nothing is staged yet
         self.assertEqual(self.staged(), [])
 
+    def test_a_raised_line_over_a_rank_is_said_too(self):
+        """1.1.4: the rank keeps its score, but the line where upgrades stop goes up over it"""
+        h = self.follow(self.post("/changes/profile", {"section": "thresholds", "instance": "sonarr",
+                                                       "until_score": "5200", "from": "ladder"})[2])[1]
+        self.assertTrue(self.staged())
+        got = S.ladder_staged_drops(self.svc, self.svc.load_model(), self.staged())
+        self.assertIn(("x265 QxR", 3700, 3700, 3700, 5200), [(x["name"], x["was"], x["now"], x["raised"], x["until"])
+                                                              for x in got])
+        self.assertIn("Careful: In sonarr the line where upgrades stop goes up from 3,700 to 5,200", h)
+
     def test_a_rank_already_said_is_not_said_again(self):
         self.press()
         before = S.ladder_staged_drops(self.svc, self.svc.load_model(), self.staged())

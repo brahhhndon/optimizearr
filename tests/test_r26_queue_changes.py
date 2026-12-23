@@ -60,10 +60,6 @@ class QueueRows(unittest.TestCase):
                       S.queue_keep_words(USENET, "radarr"))
         self.assertEqual(S.queue_keep_words(FAKE, "radarr"), "")
 
-    def test_e2_the_arr_report_row_carries_its_size(self):
-        src = TSRC
-        self.assertIn('"size": sum(_qnum(x.get("size")) for x in rs)}', src)
-
     def test_e3_the_fake_intro_fits_movies_and_episodes(self):
         self.assertIn("episode or film was out", T.QUEUE_CATEGORIES["fake"][3])
         self.assertNotIn("days before the episode aired", T.QUEUE_CATEGORIES["fake"][3])
@@ -259,7 +255,7 @@ class Round26Check(unittest.TestCase):
         self.assertIn("@media (max-width:760px){div.offbtn{display:flex;flex-direction:column", S.CSS)
 
     def test_qc2_why_has_room_and_the_size_is_said_once(self):
-        css = S.css_bytes()[0].decode()
+        css = S.CSS
         self.assertIn("col.qc-dl{width:21%}col.qc-lib{width:10%}", css)
         self.assertIn("col.qc-act{width:300px}col.qc-st{width:180px}", css)   # 1.0.7: "held by the delay profile" fits
         row = dict(SAMPLE, detail="Sample (the file is 5.4 GB)")
@@ -269,7 +265,7 @@ class Round26Check(unittest.TestCase):
         self.assertNotIn("(the file is 5.4 GB)", h)
 
     def test_qc3_apply_table_widths(self):
-        css = S.css_bytes()[0].decode()
+        css = S.CSS
         self.assertIn("table.applytab col.c-pr{width:8%}table.applytab col.c-ot{width:8%}", css)
         self.assertIn("table.applytab col.c-sp{width:18%}", css)
         self.assertIn("@media (min-width:1100px){table.applytab td:nth-child(6){white-space:nowrap}}", css)
@@ -295,7 +291,7 @@ class Round26Check(unittest.TestCase):
         self.assertIn("<span class=nw>queue-clean</span> <span class=nw>--apply</span>",
                       S.cmd_block("python3 /app/arrtool.py --config /config/instances.json --overlay "
                                   "/config/overlay.json queue-clean --apply"))
-        css = S.css_bytes()[0].decode()
+        css = S.CSS
         self.assertIn("table:has(>colgroup.qcols) td.act a.ib::after{content:none}", css)
         self.assertIn("form.filters:has(>select~select)>select{order:2;flex:1 1 calc(50% - 4px)}", css)
 
@@ -303,7 +299,7 @@ class Round26Check(unittest.TestCase):
         self.assertNotIn("last two columns", SRC)
         h = S.render_apply_form({"apply": {}, "plan_details": {}, "edits": []}, {"at": AT}, short=True)
         self.assertIn("<span class='mut bhint'>a confirm page comes next · <a href='#summary' class=nw>", h)
-        css = S.css_bytes()[0].decode()
+        css = S.CSS
         self.assertTrue("span.bhint{display:block" in css)
         self.assertTrue("details:is(.planlib,.estimate)>summary{font-size:14px;font-weight:400;padding-left:17px;"
                         "text-indent:-17px}" in css)

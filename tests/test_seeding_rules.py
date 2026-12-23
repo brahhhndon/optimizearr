@@ -50,6 +50,56 @@ class AndMode(unittest.TestCase):
         self.assertEqual(T.qbit_writes_conf_errors({"qbit_writes": {"seed_goal_and": ["private", "t.example"]}}), [])
 
 
+class AllLimits(unittest.TestCase):
+    """qBittorrent 5.3: a torrent, its category or the app can say every limit that is set must be met"""
+    GLOB = {"ratio": None, "minutes": None, "inactive": None, "share_limits_mode": "MatchAny",
+            "categories": {"tv": {"share_limits_mode": "MatchAll", "ratio_limit": 3.0}, "tv/kids": {}, "films": {}}}
+
+    def done(self, glob=None, **kw):
+        return T.qbit_seed_done(tor(**kw), self.GLOB if glob is None else glob) == ""
+
+    def test_mode_of_the_torrent_its_category_then_the_app(self):
+        self.assertTrue(self.done(share_limits_mode="MatchAny"))
+        self.assertFalse(self.done(share_limits_mode="MatchAll"))
+        self.assertTrue(self.done(share_limits_mode="MatchAll", seeding_time=73 * 3600))
+        self.assertFalse(self.done(share_limits_mode="Default", category="tv"))
+        self.assertFalse(self.done(share_limits_mode="Default", category="tv/kids"))          # its parent's
+        self.assertTrue(self.done(share_limits_mode="Default", category="films"))
+        self.assertFalse(self.done(dict(self.GLOB, share_limits_mode="MatchAll"), share_limits_mode="Default"))
+
+    def test_only_limits_that_are_set_count_the_inactive_one_too(self):
+        kw = dict(share_limits_mode="MatchAll", seeding_time_limit=-1)
+        self.assertTrue(self.done(**kw))
+        self.assertFalse(self.done(inactive_seeding_time_limit=60, last_activity=time.time() - 60, **kw))
+        self.assertTrue(self.done(inactive_seeding_time_limit=60, last_activity=time.time() - 7200, **kw))
+        self.assertFalse(self.done(inactive_seeding_time_limit=60, **kw))                     # can't be told
+
+    def test_unreadable_is_not_done(self):
+        self.assertFalse(self.done({}, share_limits_mode="Default"))
+        self.assertFalse(self.done(dict(self.GLOB, categories=None), share_limits_mode="Default", category="films"))
+        self.assertFalse(self.done(share_limits_mode="SomethingNew"))
+
+    def test_a_category_can_set_the_limit_itself(self):
+        t = tor(ratio_limit=-2, seeding_time_limit=-2, category="tv/kids", share_limits_mode="MatchAny")
+        self.assertEqual(T.qbit_share_goal(t, self.GLOB), (3.0, None))
+        self.assertIs(T.qb_has_seed_limit(t, self.GLOB), True)
+        self.assertIs(T.qb_has_seed_limit(dict(t, category="films"), self.GLOB), False)
+        self.assertIsNone(T.qb_has_seed_limit(t, {"categories": None}))
+
+    def test_client_reads_the_mode_and_categories_only_on_5_3(self):
+        class Qb(T.QbitClient):
+            def _get_json(self, path, *a, **kw):
+                asked.append(path)
+                return prefs if path == "app/preferences" else {"tv": {"share_limits_mode": "MatchAll"}}
+        prefs, asked = {"max_ratio_enabled": True, "max_ratio": 1.5}, []
+        self.assertEqual(Qb("http://qb.example").share_limits(), {"ratio": 1.5, "minutes": None, "action": "stop"})
+        self.assertEqual(asked, ["app/preferences"])
+        prefs["share_limits_mode"] = "MatchAny"
+        g = Qb("http://qb.example").share_limits()
+        self.assertEqual((g["share_limits_mode"], g["categories"]["tv"]["share_limits_mode"]), ("MatchAny", "MatchAll"))
+        self.assertIn("categories", Qb("http://qb.example").seed_prefs())
+
+
 class Fallback(unittest.TestCase):
     def test_used_only_without_a_goal(self):
         fb = {H: (1.0, None, "PrivIdx (Prowlarr)")}
@@ -75,6 +125,26 @@ class Fallback(unittest.TestCase):
                 raise AssertionError(path)
         got = T.seed_fallback({"radarr": (Cli(), "radarr", "6")})
         self.assertEqual(got, {H: (1.5, 4320, "PrivIdx (Prowlarr)")})
+
+    def test_a_season_pack_needs_sonarrs_own_goal_for_packs(self):
+        # Sonarr 4+: seedCriteria.seasonPackSeedTime (v5 also a ratio) beside the normal goal
+        class Cli:
+            def get(self, path):
+                if path == "/indexer":
+                    return [{"name": "PT", "fields": [
+                        {"name": "seedCriteria.seedRatio", "value": 1.0}, {"name": "seedCriteria.seedTime", "value": 60},
+                        {"name": "seedCriteria.seasonPackSeedTime", "value": 7200}]}]
+                return [{"downloadId": H.upper(), "sourceTitle": "Show.S01.1080p.WEB.x265-GRP", "data": {"indexer": "PT"}},
+                        {"downloadId": "B" * 40, "sourceTitle": "Show.S01E02.1080p.WEB.x265-GRP", "data": {"indexer": "PT"}}]
+        got = T.seed_fallback({"sonarr": (Cli(), "sonarr", "4")})
+        self.assertEqual(got, {H: (1.0, 7200, "PT"), "b" * 40: (1.0, 60, "PT")})
+        # queue cleaning: 2 hours seeded is enough for the episode, not for the pack
+        snap, get = {"configured": True, "ok": True}, T.seed_targets_once(Cli())
+        t = {"private": False, "progress": 1, "ratio": 2.0, "seeding_time": 7200}
+        for name, kept in (("Show.S01.1080p.WEB.x265-GRP", True), ("Show.S01E02.1080p.WEB.x265-GRP", False),
+                           ("Show.2026-01-31.1080p.WEB.x265-GRP", False), ("renamed by hand", True)):
+            why = T.torrent_keep_reason("PT", dict(t, name=name), snap, {"private_indexers": {}}, get)
+            self.assertEqual(why == "below the indexer's seed target", kept, name)
 
     def test_unreadable_adds_nothing(self):
         class Bad:

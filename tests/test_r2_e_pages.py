@@ -100,7 +100,7 @@ class StorageFolds(unittest.TestCase):
         h = S.render_storage(d, {})
         self.assertEqual(h.count("class='mut hogm'"), 25)
         self.assertIn("radarr · x264 · 1,965 points", h)
-        self.assertIn("<summary>File details</summary>", h)
+        self.assertIn(">File details</summary>", h)
         css = S.CSS
         self.assertIn("table.hogs.cards tr>td:not(:first-child):not(.act){display:none}", css)
 

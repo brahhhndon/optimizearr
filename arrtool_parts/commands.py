@@ -460,8 +460,10 @@ def cmd_doctor(model, args):
         if app in ("radarr", "sonarr"):
             # 1.0.8: a profile group of several resolutions (720p and 1080p as one): a warning, never a write
             sp = (model.inst(n) or {}).get("score_profiles")
-            for w in profile_resolution_warnings(app, _safe_get(cli, "/qualityprofile", []) or [],
-                                                 [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None):
+            qps = _safe_get(cli, "/qualityprofile", []) or []
+            for w in profile_resolution_warnings(app, qps, [x for x in sp if isinstance(x, str)]
+                                                 if isinstance(sp, list) else None) + \
+                    remux_first_warnings(model.inst(n), app, qps):
                 print(f"  profile {n:30} WARNING: {w}")
     bad += [unreachable_hint(model, n) for n in getattr(model, "unreachable", [])]
     ro_down = list(getattr(model, "unreachable_ro", None) or [])
@@ -658,7 +660,8 @@ def describe_deletes(plan, n_read):
 # --confirm-demotions. No snapshot (or a library missing from it): the check couldn't run, and apply needs the same
 # flag (fail closed). Only reads: the snapshot and what plan already read.
 DEMOTION_EXAMPLES = 5            # examples shown per cause and library
-DEMOTION_CAUSES = ("format changed", "group moved", "score override", "title moved", "score changed")
+DEMOTION_CAUSES = ("format changed", "group moved", "score override", "title moved", "score changed",
+                   "until score raised")
 DEMOTION_SCORE_OPS = ("cf_create", "cf_update", "cf_delete", "profile_create", "profile_update", "profile_delete",
                       "moves")
 
@@ -804,7 +807,10 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
     they were at or over their profile's until score and fall under it, or they fall under a rank score they were at
     or over, or to one upgrade step (the profile's minUpgradeFormatScore) under it from less than that (a release of
     that rank is an upgrade now and wasn't before). A file only counts while it stays under
-    the until score and its profile (after the plan) allows upgrades. -> dict with counts, causes and examples"""
+    the until score and its profile (after the plan) allows upgrades. A file whose score doesn't drop counts too when
+    the until score rose over it (1.1.4); on a library's first Apply nearly every file can be one, so there they are
+    only said ("first_line"). -> dict with counts, causes and examples"""
+    first = never_set_up(model, n, R, live)
     by_id0 = {p.get("id"): p for p in live.get("profiles") or [] if isinstance(p, dict)}
     by_name0 = {p.get("name"): p for p in by_id0.values()}
     by_id1 = {p.get("id"): p for p in profiles_after or [] if isinstance(p, dict)}
@@ -863,14 +869,16 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
                                 else -sc0.get(c.get("id"), 0)) for c in cfs0
                                if c.get("id") not in same or sc0.get(c.get("id"), 0) != sc1.get(c.get("id"), 0)] + \
                 [(c, sc1.get(c.get("id"), 0)) for c in fresh]
-        if sum(d for c, d in delta_cache[pk] if d and _prepared_matches(ready[id(c)], ctx, app)) >= 0:
+        until0, until1 = p0.get("cutoffFormatScore") or 0, p1.get("cutoffFormatScore") or 0
+        if until1 <= until0 and sum(d for c, d in delta_cache[pk]
+                                    if d and _prepared_matches(ready[id(c)], ctx, app)) >= 0:
             continue
         m0 = {c.get("id") for c in cfs0 if _prepared_matches(ready[id(c)], ctx, app)}
         m1 = {i for i in m0 if i in same} | {c.get("id") for c in fresh if _prepared_matches(ready[id(c)], ctx, app)}
         s0, s1 = sum(sc0.get(i, 0) for i in m0), sum(sc1.get(i, 0) for i in m1)
-        if s1 >= s0:
+        raised = s1 >= s0
+        if raised and not s0 >= until0:
             continue
-        until0, until1 = p0.get("cutoffFormatScore") or 0, p1.get("cutoffFormatScore") or 0
         # 1.1.1 (scoring 25): a rank's bare release replaces a file only when it is the upgrade step over it, so a
         # drop that brings a rank within one step (a 2125 file to 2085 under Tier 7's 2200, step 100) makes a target
         # too, though it passes no rank score
@@ -880,7 +888,12 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
         if p1.get("upgradeAllowed") is False:
             out["no_upgrade"] += 1               # never replaced: not a target
             continue
-        if m0 != m1:
+        if raised and first:
+            out["first_line"] = out.get("first_line", 0) + 1
+            continue
+        if raised:
+            cause = "title moved" if item in moved else "until score raised"
+        elif m0 != m1:
             cause = "group moved" if str(f.get("group") or "").lower() in lib_moves else "format changed"
         elif item in moved:
             cause = "title moved"
@@ -957,10 +970,13 @@ def describe_demotions(dem):
     for u in dem.get("unchecked") or []:
         L.append(f"  !! {u['instance']:30} NOT CHECKED: {u['why']}")
     for n, r in dem.get("instances", {}).items():
+        if r.get("first_line"):
+            L.append(f"  {n:33} {r['first_line']} file(s) score under the until score this first Apply sets: better "
+                     "releases can replace them")
         if not r["demoted"]:
             continue
-        L.append(f"  !! {n:30} {r['demoted']} of {r['files_checked']} file(s) would score lower, so more releases "
-                 "count as an upgrade for them")
+        L.append(f"  !! {n:30} {r['demoted']} of {r['files_checked']} file(s) would score lower or fall under a raised "
+                 "until score, so more releases count as an upgrade for them")
         for g, k in (r.get("held") or {}).items():
             L.append(f"     {k} of them {DEMOTION_HELD_WORDS[g]}: the upgrade search leaves them, RSS may still replace "
                      "them")
@@ -1043,6 +1059,8 @@ def plan_stale_part(plan, model):
 
 def cmd_apply(model, args):
     banner(model, "apply")
+    report_only_gate("apply")          # before verified.json is dropped and a backup written for nothing
+    PART_WAY["words"] = "before anything was written. Nothing was applied."
     if getattr(args, "only", None):
         die("apply writes exactly what the plan holds and does not take --only (it was ignored before): make the "
             "plan with plan --only NAME ..., then apply that plan")
@@ -1127,6 +1145,8 @@ def cmd_apply(model, args):
     bdir = backup(model, {n: clients[n] for n in names}, "pre-apply")
     journal = SummaryJournal(os.path.join(bdir, "journal.jsonl"))   # ids, names, fields: never a full record
     logf = open(os.path.join(bdir, "apply.log"), "w")
+    undo = f"restore with: python3 {os.path.basename(TOOL_PATH)} restore {bdir} --apply --understood"
+    PART_WAY["words"] = f"part-way through the apply: plan and apply again, or {undo}"
 
     def log(s):
         print(s, flush=True)
@@ -1151,9 +1171,13 @@ def cmd_apply(model, args):
             if ops.get("unmonitor"):
                 ls_mark_unmonitored(model, n, ops["unmonitor"])
         except Exception as e:
-            log(f"STOPPED on {n}: {e}\nrestore with: python3 {os.path.basename(TOOL_PATH)} restore {bdir} --apply --understood")
+            log(f"STOPPED on {n}: {e}\n{undo}")
             logf.close()
             return 1
+        except BaseException as e:             # a stop signal or Ctrl-C between two writes: say it, then end as asked
+            log(f"STOPPED part-way on {n} ({type(e).__name__}): plan and apply again, or {undo}")
+            logf.close()
+            raise
         live = read_live(cli, app)
         f = invariants(model, n, R, live["cfs"], live["profiles"], profiles_before=live_profiles[n])
         f += resource_invariants(n, R, live)
@@ -1180,7 +1204,7 @@ def cmd_apply(model, args):
         print("\nPOST-APPLY CHECKS FAILED:")
         for f in fails:
             print("  - " + f)
-        print(f"restore with: python3 {os.path.basename(TOOL_PATH)} restore {bdir} --apply --understood")
+        print(undo)
         return 1
     write_json_atomic(state_path(model, "applied.json"),
                       dict({"at": now().isoformat(), "desired_hash": desired_hash(model), "backup": bdir},
@@ -1251,6 +1275,28 @@ def verify_cases(model, name, app, base):
               (f"{w}.1080p.HULU.WEBRip.DDP5.1.x264-FLUX", {hulu}, {top, good, "Streaming service"}),
               (f"{w}.1080p.HULU.WEB-DL.DDP5.1.H.264-RandomGrp", set(), {hulu})]
     return c
+
+
+def plain_test_title(items, R):
+    """the library title verify builds its release names from: letters and spaces only, and no word one of the formats
+    looks for (a series called "Peacock" would match a streaming service's format in every case). None: no such title"""
+    rx = []
+    for v in {sval(s) for c in R["cfs"].values() for s in c.get("specifications") or ()
+              if s.get("implementation") == "ReleaseTitleSpecification" and not s.get("negate")
+              and isinstance(sval(s), str)}:
+        try:
+            rx.append(_rx(v))
+        except re.error:                   # an own format's pattern Python can't read
+            pass
+    # the frame around the title in every case; what matches it matches with any title
+    neutral = {r for r in rx if r.search("Zzyzx.S01E01.")}
+    for x in items:
+        t = x.get("title") or ""
+        if re.match(r"^[A-Za-z][A-Za-z ]{2,40}\Z", t) and \
+                not ({w.lower() for w in t.split()} & {"ghost", "silence", "prof", "kira", "panda", "lion"}) and \
+                not any(r.search(t.replace(" ", ".") + ".S01E01.") for r in rx if r not in neutral):
+            return x
+    return None
 
 
 def regression_cases(model, name, app, base):
@@ -1585,18 +1631,17 @@ def cmd_verify(model, args):
         sp = model.inst(n).get("score_profiles")
         warns += [f"{n}: {w}" for w in profile_resolution_warnings(
             app, live["profiles"], [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None)]
+        warns += [f"{n}: {w}" for w in remux_first_warnings(model.inst(n), app, live["profiles"])]
         warns += [f"{n}: {w.lstrip('! ')}" for w in uhd_profile_notes(model.inst(n), app, live["profiles"])
                   if w.startswith("!!")]
         lib = live["items"]
-        it = next((x for x in lib if re.match(r"^[A-Za-z][A-Za-z ]{2,40}\Z", x.get("title") or "")
-                   and not ({w.lower() for w in x["title"].split()} & {"ghost", "silence", "prof", "kira", "panda", "lion"})),
-                  None)
+        it = plain_test_title(lib, R)
         if not it:
             what = "movie" if app == "radarr" else "series"
             inconclusive.append(
                 f"{n}: no plain library title to test with ({len(lib)} {what} in the library). verify asks Radarr/Sonarr's "
                 f"own parser about release names built from one {what} you have, so it can't run on "
-                + ("an empty library" if not lib else "titles that aren't plain letters and spaces")
+                + ("an empty library" if not lib else "titles that aren't plain letters and spaces, or that hold a word a format looks for")
                 + f": add one {what} with a plain English title (e.g. from Add New, unmonitored is fine) and run "
                 "verify again")
             continue
@@ -1665,13 +1710,15 @@ def cmd_verify(model, args):
             (getattr(model, "connect_errors", None) or {}).get(n) or "not reachable", lib_app_name(model, n)))
     has_managed = any(isinstance(ic, dict) and ic.get("mode") != "protect"
                       for ic in (model.c.get("instances") or {}).values())
+    nothing_to_check = False
     if not checks and not fails and not inconclusive and not waiting and not (not args.only and sweep_protected(model) and
                                                               not has_managed):
-        # 0 checks is a failure: it says why, never a bare VERIFY FAILED
-        fails.append("no library answered, so nothing was checked" if ro_down and not clients else
-                     "no library is Managed yet, so there is nothing to check: make one Managed on Settings → "
-                     "Libraries (plan and Apply), then check again" if not has_managed else
-                     "no Managed library was read, so nothing was checked")
+        # 0 checks is a failure: it says why, never a bare VERIFY FAILED. Not when no library is Managed and at least
+        # one answered: a setup that only watches has nothing to check (below; no pass, the sweep stays locked)
+        nothing_to_check = not has_managed and bool(clients)
+        if not nothing_to_check:
+            fails.append("no library answered, so nothing was checked" if ro_down and not clients else
+                         "no Managed library was read, so nothing was checked")
     if not args.only:
         # 1.1.1: the config review for the page's To fix (config-review.json); it only reads, says nothing here and
         # never changes verify's verdict
@@ -1704,6 +1751,12 @@ def cmd_verify(model, args):
         lock_sweep(model)
         print(f"VERIFY WAITING - the sweep is locked until setup is applied: {setup_waiting_line(waiting)}. "
               "Next: plan, then apply")
+        return 1
+    if nothing_to_check:
+        # neither passed nor failed: locked exactly as after a failure, and no verified.json
+        lock_sweep(model)
+        print("VERIFY NOT NEEDED - the sweep stays locked: no library is Managed, so there is nothing to check. For "
+              "better files, make one Managed on Settings → Libraries, then plan and Apply")
         return 1
     if fails or inconclusive or (not checks and not search_only):
         # an earlier pass must not keep the sweep unlocked once a verify fails
@@ -1777,10 +1830,16 @@ DRIFT_BY_LIBRARY = "  by library: "
 DRIFT_LIB_RESULTS = ("clean", "found edits", "not reachable", "key refused")
 
 
-def writer_suspect_line(n, app, back, times):
+def writer_suspect_line(n, app, back, times, guards=()):
     """drift's line for what came back after being fixed: another tool syncing the library, or (1.1.2, 56) a hand
     edit in the arr, which the next Apply puts back. The page reads its start ("<lib>: another tool is probably
-    writing", DRIFT_WRITER_RX), so that stays"""
+    writing", DRIFT_WRITER_RX), so that stays. guards: a Language guards only library's own formats: its other tool is
+    there on purpose, so it is kept and given these"""
+    if guards:
+        return (f"{n}: another tool is probably writing this library: {', '.join(back[:4])}"
+                f"{' …' if len(back) > 4 else ''} came back after being fixed ({times} times). Keep that tool, and add these "
+                f"guard formats to its config with their scores, or to what its score reset leaves alone: {', '.join(guards)}. "
+                f"Or it was changed by hand in {arr_word_of(app)}: the next Apply puts Optimizearr's value back.")
     return (f"{n}: another tool is probably writing this library: {', '.join(back[:4])}"
             f"{' …' if len(back) > 4 else ''} came back after being fixed ({times} times). If a tool syncs it, stop "
             f"its schedule for this library. Or it was changed by hand in {arr_word_of(app)}: the next Apply puts "
@@ -1834,7 +1893,9 @@ def cmd_drift(model, args):
         back = writer_suspects(hist, n, drift_keys(ops))
         if back:
             problems.append(writer_suspect_line(n, model.inst(n).get("app"), back,
-                                                max(hist[n][k]['episodes'] for k in back)))
+                                                max(hist[n][k]['episodes'] for k in back),
+                                                sorted(R["cfs"]) if model.inst(n).get("mode") == "addon"
+                                                and not model.inst(n).get("pack") else ()))
         problems += f
         by_lib[n] = "clean" if len(problems) == before else "found edits"
     write_json_atomic(hp, hist)

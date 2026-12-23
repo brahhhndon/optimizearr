@@ -96,7 +96,8 @@ Checked live on Sonarr 5.0.0.3041 (a fresh install, not a real library):
 - `plan` + `apply` + `verify` + `drift`: formats created, size floors raised in every profile and nothing else
   changed, no drift, and 53 parser checks against v5's `/parse` with no failures.
 - `restore <pre-apply dir> --apply --understood` put profiles, formats, sizes, naming, media management, delay and release
-  profiles back exactly.
+  profiles back exactly, as the v3 API reads them. That API can't show one fault: a release profile for **any** indexer
+  is stored as one that matches none (Sonarr issue 9418), so since 1.1.4 `plan` refuses to save one and `restore` skips it.
 
 Not run live: queue records for multi-episode downloads and `plex-addedat` after an upgrade, which need an indexer,
 a download client and a real upgrade. Both are covered offline by the MemArr tests built from Sonarr 5's source.

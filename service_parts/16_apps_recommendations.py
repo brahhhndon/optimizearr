@@ -250,19 +250,32 @@ def rec_parts_on(cfg, libs):
         except Exception:                     # noqa: BLE001  an odd config: not on
             return False
     q = writes("queue-clean")
+    mine = [c for n, c in (libs or {}).items() if isinstance(c, dict) and c.get("app") in ("radarr", "sonarr")
+            and c.get("mode") != "protect" and not is_archived(n, libs)]
     return {"queue": q,
             # Report only holds the upgrade search's searches too, as job_write_state holds queue cleaning's
             "search": isinstance(jobs.get("sweep"), dict) and jobs["sweep"].get("enabled") is True
             and not arrtool.report_only_conf_on(cfg),
-            "formats": any(isinstance(c, dict) and c.get("app") in ("radarr", "sonarr") and c.get("mode") != "protect"
-                           and not is_archived(n, libs) for n, c in (libs or {}).items()),
+            # a Language guards only library is made to share its app with another format tool: no overlap
+            "formats": any(lib_kind(c) != "addon" for c in mine),
+            "guards": any(lib_kind(c) == "addon" for c in mine),
             "torrents": q or any(writes(n) for n in ("qbit-tag", "qbit-signals", "qbit-category"))}
 
 
-def app_recs(cfg, libs, queue_rep, snaps, seen, drift_summary="", hidden=(), now=None):
+# a Language guards only library beside another format tool: keep the tool, and give it the guards
+REC_GUARDS_KEEP = "Keep it for your Language guards only libraries."
+REC_GUARDS_HOW = {
+    "profilarr": "Profilarr has no list of formats to leave alone: each sync of a profile sets the guards to 0 until the next "
+                 "Apply. Add these formats to its database with their scores, or leave that profile out of its sync:"}
+REC_GUARDS_HOW_ANY = ("Add these guard formats to its config with their scores, or to what its score reset leaves alone, or "
+                      "each sync may set them to 0:")
+
+
+def app_recs(cfg, libs, queue_rep, snaps, seen, drift_summary="", hidden=(), now=None, guards=None):
     """Apps → Recommendations -> {"shown": [card], "hidden": [card], "quiet": [name]}. A recognized tool is shown when
     a part of Optimizearr it overlaps is on, or a warning it can cause is seen now (Notifiarr only then); a warning
     seen with no tool recognized for it gets the generic card. hidden: the keys the owner marked "this is mine".
+    guards: {a Language guards only library: its guard formats' names}, for a format tool's card (keep it, add these).
     card: {key, name, what, how, guide, note, found, warns: [(id, label, href, seen words)], change, instead, seen}"""
     days = _int(((queue_rep or {}).get("settings") or {}).get("grab_loop_days")) if isinstance(queue_rep, dict) \
         and isinstance(queue_rep.get("settings"), dict) else 0
@@ -291,7 +304,13 @@ def app_recs(cfg, libs, queue_rep, snaps, seen, drift_summary="", hidden=(), now
         # the parts it overlaps here: the one a warning is seen for first, then the ones that are on; the card's
         # Overlaps here and its "Or keep it, and turn … off" links name the same parts, one link each
         both = list(dict.fromkeys(seen_roles + overlap))
-        return {"key": k, "name": t["name"], "what": t["what"], "how": t["how"], "guide": t.get("guide") or "",
+        keep, only = [], False
+        if "formats" in roles and on["guards"]:
+            only = not on["formats"]                       # nothing is Managed: the tool stays, whole
+            keep = [f"{REC_GUARDS_KEEP} {REC_GUARDS_HOW.get(k, REC_GUARDS_HOW_ANY)}"] + [
+                f"{n}: {', '.join(v)}" for n, v in sorted((guards or {}).items()) if v]
+        return {"keep": keep, "keep_only": only,
+                "key": k, "name": t["name"], "what": t["what"], "how": t["how"], "guide": t.get("guide") or "",
                 "note": t.get("note") or "", "found": found_by, "warns": warns, "seen": seen_any, "now": is_now,
                 "parts": [REC_ROLES[r]["part"] for r in both],
                 "change": list(dict.fromkeys(REC_ROLES[r]["change"] for r in roles)),
@@ -306,7 +325,7 @@ def app_recs(cfg, libs, queue_rep, snaps, seen, drift_summary="", hidden=(), now
         covered |= set(t["roles"])
         if k in hidden:
             hid.append(c)
-        elif c["seen"] or (c["parts"] and not t.get("evidence_only")):
+        elif c["seen"] or ((c["parts"] or c["keep"]) and not t.get("evidence_only")):
             shown.append(c)
         else:
             quiet.append(t["name"])
@@ -340,20 +359,23 @@ def rec_card_html(c):
     body.append("<p><b>Warnings it can cause:</b></p><ul class=alist>" + "".join(
         f"<li><a href='{_e(href)}'>{_e(label)}</a>" + (f"<div class=warn>{_e(seen)}</div>" if seen else "") + "</li>"
         for _w, label, href, seen in c["warns"]) + "</ul>")
+    if c.get("keep"):
+        body.append("<p><b class=ln>Language guards only libraries:</b>" + ln_html(_e(x) for x in c["keep"]) + "</p>")
     ch = c["change"] if isinstance(c["change"], list) else [c["change"]]
-    # 1.0.10 (36): one change a line (span.ln), never one paragraph
-    body.append("<p><b class=ln>Turning it off would change:</b>" + ln_html(_e(x) for x in ch) + "</p>")
-    who = "How:" if k in REC_UNKNOWN else f"How, in {c['name']}:"
-    guide = (" " + ext_link(REC_GUIDE + "#" + c["guide"], "Switching guide")) if c["guide"] else ""
-    body.append(f"<p><b>{_e(who)}</b> {_e(c['how'])}{guide}</p>")
-    inst = list(dict.fromkeys(tuple(x) for x in c["instead"]))
-    if inst:
-        body.append("<p>" + ln_html(f"<a href='{_e(h)}'>{_e(w)} →</a>" for w, h in inst) + "</p>")
-    off = [str(x) for x in c.get("off") or []]
-    if off:
-        # a part that is off already has nothing to turn off on this side: said so, one a line
-        body.append("<p class=mut>" + "<br>".join(_e(REC_OFF_WORDS.get(x, "")) for x in off
-                                                  if REC_OFF_WORDS.get(x)) + "</p>")
+    if not c.get("keep_only"):              # nothing here is Managed: never told to turn it off
+        # 1.0.10 (36): one change a line (span.ln), never one paragraph
+        body.append("<p><b class=ln>Turning it off would change:</b>" + ln_html(_e(x) for x in ch) + "</p>")
+        who = "How:" if k in REC_UNKNOWN else f"How, in {c['name']}:"
+        guide = (" " + ext_link(REC_GUIDE + "#" + c["guide"], "Switching guide")) if c["guide"] else ""
+        body.append(f"<p><b>{_e(who)}</b> {_e(c['how'])}{guide}</p>")
+        inst = list(dict.fromkeys(tuple(x) for x in c["instead"]))
+        if inst:
+            body.append("<p>" + ln_html(f"<a href='{_e(h)}'>{_e(w)} →</a>" for w, h in inst) + "</p>")
+        off = [str(x) for x in c.get("off") or []]
+        if off:
+            # a part that is off already has nothing to turn off on this side: said so, one a line
+            body.append("<p class=mut>" + "<br>".join(_e(REC_OFF_WORDS.get(x, "")) for x in off
+                                                      if REC_OFF_WORDS.get(x)) + "</p>")
     if c["note"]:
         body.append(f"<p class=warn>{_e(c['note'])}</p>")
     body.append("<div class=pline>" + post_form(REC_POST, {"key": k, "hide": "1"}, "This is mine, stop telling me",
@@ -694,8 +716,7 @@ def ls_libraries_html(v):
         def num(key, val, n=n):
             # a value the config file set outside the page's whole 1-3650 days (30.5, 4000) is shown and sent back as
             # it is, so the browser doesn't refuse the form for it (the save keeps an unchanged value)
-            odd = val is not None and not (isinstance(val, int) and LS_PAGE_DAYS[0] <= val <= LS_PAGE_DAYS[1])
-            lim = " step=any" if odd else f" min={LS_PAGE_DAYS[0]} max={LS_PAGE_DAYS[1]}"
+            lim = number_limits(*LS_PAGE_DAYS, val)
             return (f"<input type=number name='{key}~{_e(n)}'{lim} "
                     f"value='{_e('' if val is None else val)}' aria-label='{_e(n)}: {LS_PAGE_DAY_WORDS[key]}'>")
         # K9: one line in the Library column; the rules' names and config keys only inside the fold
@@ -1083,7 +1104,7 @@ def _integration_list_card(name, cur, keys, arr_libs, checks, switches=None, fol
                               + help_line(f"One folder a line, e.g. /downloads = /mnt/user/downloads. Blank: {title} "
                                           "sees the same paths as this machine.") + "</label>")
             else:
-                extra = (f" type=number min={lim[0]} max={lim[1]}" + default_placeholder(dv)) if kind == "int" else ""
+                extra = (" type=number" + number_limits(*lim, val) + default_placeholder(dv)) if kind == "int" else ""
                 fields.append(f"<label>{_e(label)} <input name='{_e(key)}' value='{_e('' if val is None else val)}' "
                               f"size={40 if kind == 'url' else 8}{extra}>"
                               + help_line(integration_field_help(name, key, kind, dv)) + "</label>")

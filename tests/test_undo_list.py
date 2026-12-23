@@ -55,7 +55,7 @@ class UndoList(LE.Pages):
         code, body, _ = self.req("GET", "/undo")
         h = body.decode()
         self.assertEqual(code, 200)
-        self.assertIn("Undo</h1>", h)
+        self.assertIn("All undos</h1>", h)
         t = text(h)
         # each kind, with what it undoes
         self.assertIn("Apply: 1 change in radarr", t)
@@ -127,7 +127,7 @@ class UndoList(LE.Pages):
         self.assertIn("href='/undo'", S.ALL_UNDOS)
         self.assertEqual(S.PAGE_TOOLS["Undo an apply"][0][0], "/undo")
         h = self.req("GET", "/activity?kind=undo")[1].decode()
-        self.assertIn("<a href='/undo'>Every undo in one list → Undo</a>", h)
+        self.assertIn("<a href='/undo'>Every undo in one list → All undos</a>", h)
 
 
 class UpgradeSearchRuns(LE.Pages):

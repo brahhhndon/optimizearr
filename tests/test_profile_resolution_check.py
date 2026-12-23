@@ -64,7 +64,63 @@ class Unit(unittest.TestCase):
         self.assertNotIn("stage", T.mixed_resolution_words("radarr", "HD", "WEB", [1080, 720], stage=False))
 
 
+REMUX = [("Remux-1080p", None), ("1080p", ("WEBDL-1080p", "Bluray-1080p")), ("HDTV-720p", None)]
+
+
+class RemuxFirst(unittest.TestCase):
+    """WHO-BEGINNER-1: quality comes before score, so a remux ranked above the 1080p group wins over every x265"""
+
+    def prof(self, name="HD-1080p", **kw):
+        """Radarr's stock HD-1080p, lowest first"""
+        return dict({"id": 1, "name": name, "cutoff": 7, "formatItems": [], "items": [
+            q(9, "HDTV-1080p", 1080), {"id": 1002, "name": "WEB 1080p", "allowed": True, "items": [
+                q(15, "WEBRip-1080p", 1080), q(3, "WEBDL-1080p", 1080)]},
+            q(7, "Bluray-1080p", 1080), q(30, "Remux-1080p", 1080)]}, **kw)
+
+    def test_where_the_remux_stands(self):
+        self.assertEqual(T.remux_first(REMUX), "Remux-1080p")
+        self.assertEqual(T.remux_first([["Bluray-1080p Remux", None], ["Bluray-1080p", None]]), "Bluray-1080p Remux")
+        self.assertEqual(T.remux_first([("HD", ("Remux-1080p", "Bluray-1080p"))]), "")          # the score decides
+        self.assertEqual(T.remux_first([("Bluray-1080p", None), ("Remux-1080p", None)]), "")    # below: never preferred
+        self.assertEqual(T.remux_first([("Remux-1080p", None)]), "")                            # remuxes only: meant
+        self.assertEqual(T.remux_first([("Remux-2160p", None), ("Bluray-1080p", None)]), "")
+        self.assertEqual(T.remux_first([None, "x", ()]), "")
+
+    def test_which_profiles(self):
+        cfg = {"mode": "tiered", "score_profiles": ["HD-1080p"]}
+        p = self.prof()
+        T.merge_qualities(p)                                # as Apply leaves it: the remux still above the group
+        self.assertEqual(len(T.remux_first_warnings(cfg, "radarr", [p])), 1)
+        said = lambda c, *ps: T.remux_first_warnings(c, "radarr", list(ps))
+        self.assertEqual(len(said(cfg, self.prof("HD-1080p" + T.SEP + "Efficient"))), 1)
+        self.assertEqual(said(cfg, self.prof("HD-1080p" + T.SEP + "Keep"), self.prof("Another")), [])
+        self.assertEqual(said(dict(cfg, mode="addon"), p) + said(dict(cfg, mode="ladder"), p), [])
+        self.assertEqual(said(dict(cfg, quality_profiles={"HD-1080p": {"qualities": ["Remux-1080p"]}}), p), [])
+
+    def test_the_page_says_it_where_the_plan_does(self):
+        lib = ProfilesPage.lib(self, score=["HD"])
+        lib["live"]["quality"] = [{"name": "HD", "cutoff": "1080p", "upgrades": True, "allowed": REMUX}]
+        self.assertIn("Remuxes win here:", S.render_profiles({"libraries": [lib]}))
+        lib["want"] = {"quality_profiles": {"HD": {"qualities": ["Remux-1080p", "Bluray-1080p"]}}}
+        self.assertNotIn("Remuxes win here:", S.render_profiles({"libraries": [lib]}))
+        lib = ProfilesPage.lib(self, protected=True)
+        lib["live"]["quality"] = [{"name": "HD", "cutoff": "1080p", "upgrades": True, "allowed": REMUX}]
+        self.assertNotIn("Remuxes win here:", S.render_profiles({"libraries": [lib]}))
+
+
 class Commands(RV.Base):
+    def test_plan_and_verify_say_a_remux_comes_first(self):
+        p = self.radarr.profiles[0]
+        p["items"] = RemuxFirst.prof(self)["items"]
+        p["cutoff"] = 7
+        path, _plan, out = self.plan()
+        self.assertIn("allows Remux-1080p above the other 1080p qualities", out)
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path)
+        self.assertEqual(rc, 0, out)
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertIn(f"  warn  radarr: quality profile '{p['name']}' allows Remux-1080p above", out)
+        self.assertIn("VERIFY PASSED", out)                 # a warning, never a failure
+
     def mix(self):
         p = self.sonarr.profiles[0]
         p["items"] = mixed_items()

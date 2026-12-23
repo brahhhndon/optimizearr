@@ -36,7 +36,7 @@ class Stylesheet(PA.Base):
         self.assertEqual((code, sh["Content-Type"]), (200, "text/css; charset=utf-8"))
         self.assertIn("immutable", sh["Cache-Control"])
         self.assertIn("max-age=31536000", sh["Cache-Control"])
-        self.assertEqual(sheet.decode(), S.CSS)
+        self.assertEqual(sheet, S.css_bytes()[0])
         self.assertEqual(self.req("GET", href, {"If-None-Match": sh["ETag"]})[0], 304)
         for bad in ("/ui/site.000000000000.css", "/ui/site.css", "/ui/site.../x.css", href[:-4] + "0.css"):
             self.assertEqual(self.req("GET", bad)[0], 404, bad)
@@ -242,7 +242,7 @@ class LoginNext(PA.Base):
         self.set_password()
         code, _, h = self.req("GET", "/queue?lib=cleantree", {"Accept": "text/html"})
         self.assertEqual((code, h["Location"]), (303, "/login?next=/queue%3Flib%3Dcleantree"))
-        login = self.req("GET", h["Location"], {"Accept": "text/html"})[1].decode()
+        login = self.req("GET", h["Location"] + "&r=1", {"Accept": "text/html"})[1].decode()
         self.assertIn("<input type=hidden name=next value='/queue?lib=cleantree'>", login)
         code, _, h = self.req("POST", "/login", self.html(), {"token": PA.PW, "next": "/queue?lib=cleantree"})
         self.assertEqual((code, h["Location"]), (303, "/queue?lib=cleantree"))

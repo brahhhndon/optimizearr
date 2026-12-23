@@ -1164,7 +1164,7 @@ def render_organizer(v, note="", err=""):
         extra += organizer_moves_html(r, v)
         if r["kind"] in ("rank", "legacy", "own", "x264") and not r.get("gone") and (r.get("key") or r.get("cf")):
             # 1.1.2 (F4-07, F6-1): the one editor: every rank's row on the Ladder
-            extra += (f" <a class='small edl nw' href='{_e(page_url(LADDER_PATH, lib=lib))}#"
+            extra += (f" <a class='small edl nw' aria-label='Edit on Ladder: {_e(r['name'])}' href='{_e(page_url(LADDER_PATH, lib=lib))}#"
                       f"{_e(ladder_row_id(r.get('key') or r['cf']))}'>Edit on Ladder →</a>")
         kind = ORGANIZE_KIND_WORDS.get(r["kind"], r["kind"])
         cls = " class=own" if r["kind"] in ("own", "legacy") else ""
@@ -1285,7 +1285,7 @@ def _prefs_ladder(v):
                    f"{_e(ladder_row_id(r.get('key')))}'>Unstage on the Ladder →</a>")
         # 1.1.2 (the owner's decision 1 of 2026-12-21): Preferences only reads its ladder; a rank moves on the Ladder
         # (the Edit on Ladder link), its one rank editor
-        edl = (f" <a class='small edl nw' href='{_e(page_url(LADDER_PATH, lib=lib))}#"
+        edl = (f" <a class='small edl nw' aria-label='Edit on Ladder: {_e(r['name'])}' href='{_e(page_url(LADDER_PATH, lib=lib))}#"
                f"{_e(ladder_row_id(r.get('key') or r.get('cf') or r['name']))}'>Edit on Ladder →</a>"
                if r.get("key") or r.get("cf") else "")
         rid = f" id='{_e(pref_row_id(r['key']))}'" if r.get("key") else ""
@@ -1389,6 +1389,7 @@ def render_preferences(v, note="", err=""):
                    "<a href='/changes'>Changes</a>.</p>")
     lib = v.get("library")
     libs = v.get("libraries") or []
+    out.append(v.get("asked_note") or "")
     if len(libs) > 1:
         opts = "".join(f"<option{' selected' if n == lib else ''}>{_e(n)}</option>" for n in libs)
         out.append(f"<form class=filters method=get action='{PREFS_PATH}'><select name=lib aria-label=library>"

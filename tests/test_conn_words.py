@@ -205,6 +205,29 @@ class ActRefusal(unittest.TestCase):
             j.write("radarr", "POST", "/command", None, phase="error", error="HTTP 400")
             self.assertEqual(T._ActJournal.sent_ok, ["DELETE /blocklist/12"])
 
+    def test_no_answer_after_the_delete_says_so(self):
+        # Replace file: the file is deleted, then the search gets no answer. The owner must learn the file is gone
+        import tempfile, os
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        def send(steps):
+            def run(model, args):
+                j = T._ActJournal(os.path.join(d, "j.jsonl"), "Replace")
+                for m, p, ph in steps:
+                    j.write("radarr", m, p, None, phase="attempt")
+                    j.write("radarr", m, p, None, phase=ph)
+                raise TimeoutError("timed out")
+            with mock.patch.object(T, "cmd_act_send", side_effect=run):
+                with self.assertRaises(T.Abort) as cm:
+                    T.cmd_act(None, SimpleNamespace(instance="radarr", do="file-delete"))
+            return str(cm.exception)
+        delete = ("DELETE", "/moviefile/5", "ok")
+        msg = send([delete, ("POST", "/command", "unknown")])
+        self.assertTrue(msg.startswith("Part of it went through: 1 change was made first"), msg)
+        self.assertIn("may or may not have done the next one", msg)
+        self.assertIn("the rest was not sent", send([delete]))              # a read in between failed
+        self.assertIn("may or may not have done it", send([("POST", "/command", "unknown")]))
+
     def test_other_errors_pass_through(self):
         for err in (ConnectionError("POST /command: reset"), T.Abort("radarr: not a library in the config")):
             with mock.patch.object(T, "cmd_act_send", side_effect=err):

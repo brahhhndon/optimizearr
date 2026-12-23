@@ -27,7 +27,7 @@ class Sidebar(unittest.TestCase):
         self.assertIn(("/activity", "Activity log"), S.NAV)
         # the snapshots before Apply are Changes' second tab
         self.assertIn("<a href='/backups' aria-current=page>Undo an apply</a>", S.hub_tabs("Undo an apply"))
-        self.assertEqual(re.findall(r"href='([^']+)'", S.hub_tabs("Changes")), ["/changes", "/backups"])
+        self.assertEqual(re.findall(r"href='([^']+)'", S.hub_tabs("Changes")), ["/changes", "/backups", "/undo"])
         self.assertEqual(S.hub_tabs("Help"), "")
         self.assertIn("href='/help'", S.HEADER_LINKS)
         # 1.0.7: Queue has one more tab, Strikes

@@ -133,10 +133,10 @@
   "naming": {
    "sonarr_episode": "{Series Title} - S{season:00}E{episode:00} - {Episode CleanTitle:90} [{Quality Full}]{[MediaInfo AudioCodec}{ MediaInfo AudioChannels]}{[MediaInfo VideoDynamicRangeType]}[{MediaInfo VideoCodec}]{-Release Group}",
    "sonarr_daily": "{Series Title} - {Air-Date} - {Episode CleanTitle:90} [{Quality Full}]{[MediaInfo AudioCodec}{ MediaInfo AudioChannels]}{[MediaInfo VideoDynamicRangeType]}[{MediaInfo VideoCodec}]{-Release Group}",
-   "sonarr_anime": "{Series Title} - S{season:00}E{episode:00} - {absolute:000} - {Episode CleanTitle:90} [{Quality Full}]{[MediaInfo AudioCodec}{ MediaInfo AudioChannels]}{[MediaInfo VideoDynamicRangeType]}[{MediaInfo VideoCodec}]{-Release Group}",
+   "sonarr_anime": "{Series Title} - S{season:00}E{episode:00} - {absolute:000} - {Episode CleanTitle:90} [{Quality Full}]{[MediaInfo AudioCodec}{ MediaInfo AudioChannels]}{MediaInfo AudioLanguages}{[MediaInfo VideoDynamicRangeType]}[{MediaInfo VideoCodec} {MediaInfo VideoBitDepth}bit]{-Release Group}",
    "radarr_movie": "{Movie Title} ({Release Year}) {edition-{Edition Tags}} [{Quality Full}]{[MediaInfo AudioCodec}{ MediaInfo AudioChannels]}{[MediaInfo VideoDynamicRangeType]}[{MediaInfo VideoCodec}]{-Release Group}",
    "preset": "none",
-   "_why": "Codec + group in every file name so custom formats score files the way they score releases; audio, HDR type and (anime) the absolute number as TRaSH's naming guide, never its {Custom Formats} token. Applied only by rename-apply --set-format (or the Naming fix page).",
+   "_why": "Codec + group in every file name so custom formats score files the way they score releases; audio, HDR type and (anime) the absolute number, audio languages and bit depth as TRaSH's naming guide, never its {Custom Formats} token. Applied only by rename-apply --set-format (or the Naming fix page).",
    "_preset_why": "Folder names for new titles with your media server's id, as TRaSH's naming guide: plex ({tmdb-…} / {tvdb-…}), jellyfin ([tmdbid-…] / [tvdbid-…]), emby ([tmdb-…] / [tvdb-…]), or none (the arr's folder format stays). Existing folders are not moved. radarr_folder / sonarr_series_folder set one by hand."
   },
   "recycle_bin": {

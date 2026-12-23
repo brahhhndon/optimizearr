@@ -1,6 +1,6 @@
 """Round 16, the action pages: each page and tab opens with a one-line plain answer, the long parts fold, and repeated
 sentences are said once. These pin the structure, not the wording."""
-import os
+import datetime, os
 import sys
 import unittest
 
@@ -63,6 +63,17 @@ class PlainAnswers(unittest.TestCase):
         self.assertIn("<b>Dune</b>", h)
         self.assertNotIn("Not on", h)
 
+    def test_find_never_clears_a_title_the_audit_has_not_seen(self):
+        """IMP-TITLE-5d"""
+        h = S.find_none_words("Dune", ["Queue", "To fix"], False, known=False)
+        self.assertNotIn("needs you", h)
+        self.assertIn("isn't in the last library audit", h)
+        now = datetime.datetime.now()
+        counts = [("Queue", "/queue", 0)]
+        self.assertIn("isn't in the last library audit", S.render_find("dune", [], counts, titles=([], 0), audit_at=now))
+        hit = {"title": "Dune", "year": 2021, "lib": "radarr", "item": 1, "app": "radarr"}
+        self.assertIn("needs you", S.render_find("dune", [], counts, titles=([hit], 1), audit_at=now))
+
 
 class GiveUpAndSearch(unittest.TestCase):
     def test_give_up_offers_one_skip_button(self):
@@ -123,9 +134,11 @@ class Storage(unittest.TestCase):
 
     def test_copies_kept_names_what_stays(self):
         old = S.COPIES_KEPT_FN
-        S.COPIES_KEPT_FN = lambda i, it, f: {"frees": 10e9, "keeps": [("radarr-4k", "Bluray-2160p", 61e9)]}
+        S.COPIES_KEPT_FN = lambda i, it, f: {"frees": 10e9}
         try:
-            h = S.copies_kept_html({"instance": "radarr", "item": 1, "file": 2})
+            h = S.copies_kept_html({"instance": "radarr", "item": 1, "file": 2}, live=[["radarr-4k", "Bluray-2160p", 61e9]])
+            # the other libraries couldn't be read: no copy is called kept
+            self.assertNotIn("Keeps:", S.copies_kept_html({"instance": "radarr", "item": 1, "file": 2}))
         finally:
             S.COPIES_KEPT_FN = old
         self.assertIn("Keeps:", h)

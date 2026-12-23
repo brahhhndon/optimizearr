@@ -12,6 +12,7 @@ import {
   sizeWords,
   takesOf,
 } from "../../../ui/js/lib/quick-bulk.mjs";
+import { pressCounts } from "../../../ui/js/lib/ladder-edit.mjs";
 import { COPYABLE, copyText } from "../../../ui/js/lib/quick-copy.mjs";
 import {
   AUTO_GO,
@@ -27,6 +28,7 @@ import { FLASH_FLAGS, withoutFlash } from "../../../ui/js/lib/quick-menus.mjs";
 import {
   columnNumeric,
   compareKeys,
+  filterNote,
   filterTerms,
   flipDir,
   hrefWithQ,
@@ -324,4 +326,17 @@ test("a button that is off says why, buttons with the same reason together", () 
       "Not for the ticked rows: Search the ticked, Unmonitor the ticked.",
     ],
   );
+});
+
+test("an emptied filter box says the page doesn't hold the whole list", () => {
+  assert.equal(filterNote("", "dune", 1, 1), "Press Enter to see the whole list.");
+  assert.equal(filterNote("dune", "dune", 1, 1), "");
+  assert.equal(filterNote("", "", 46, 46), "");
+  assert.match(filterNote("du", "", 3, 46), /^Showing 3 of 46 rows/);
+});
+
+test("a held Alt+arrow stages one move, and none while the last is on its way", () => {
+  assert.equal(pressCounts({ repeat: false }, { dataset: {} }), true);
+  assert.equal(pressCounts({ repeat: true }, { dataset: {} }), false);
+  assert.equal(pressCounts({ repeat: false }, { dataset: { busy: "1" } }), false);
 });

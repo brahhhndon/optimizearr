@@ -71,13 +71,14 @@ class ImportsPerSearchIsARatio(unittest.TestCase):
         self.assertEqual(S.per_search_words(8, 1), "8 per search")
         rep = {"days": 30, "instances": {"sonarr": {"app": "sonarr", "imports": 20, "counts": {"up": 19}, "sweep": {
             "searches": 3, "upgrades": 19, "yield_days": 3, "lanes": {
-                "cf_score": {"searches": 2, "earned": 11, "rate": 5.5},
-                "missing": {"searches": 1, "earned": 8, "rate": 8.0}}}}}}
+                "cf_score": {"searches": 2, "earned": 11, "worked": 1, "rate": 0.5},
+                "missing": {"searches": 1, "earned": 8, "worked": 1, "rate": 1.0}}}}}}
         h = S.render_upgrades(rep)
         self.assertNotIn("550.0%", h)
         self.assertNotIn("800.0%", h)
-        self.assertIn("imports per search", h)
-        self.assertIn("<div class=v>5.5</div>", h)
+        self.assertIn("led to an import", h)                     # 1.1.4: the searches that worked, never over 100%
+        self.assertIn("1 (50%)", h)
+        self.assertIn("<div class=v>11</div>", h)
         self.assertIn("One season search can import a whole season", h)
         self.assertIn("(6.3 per search)", h)
 

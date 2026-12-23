@@ -452,11 +452,125 @@ class ActConfirmed(Act):
         self.assertEqual(w, [("DELETE", "/moviefile/7", None),
                              ("POST", "/command", {"name": "MoviesSearch", "movieIds": [12]})])
         c.sent.clear()
-        self.run_act({"kr": (c, "radarr", "5.0")}, do="delete-file", file=7, after="unmonitor")
+        # Delete this copy…: another library has the title with a file
+        other = self.lib("/hd/Parasite/Parasite.mkv", 9)
+        self.model.c["instances"]["b"] = {"app": "radarr", "mode": "protect"}
+        recs["/movie/12"].update(tmdbId=496243, path="/kr/Parasite")
+        self.run_act({"kr": (c, "radarr", "5.0"), "b": (other, "radarr", "5.0")}, do="delete-file", file=7,
+                     after="unmonitor")
         self.assertEqual([x[:2] for x in c.sent if x[0] != "GET"], [("DELETE", "/moviefile/7"), ("PUT", "/movie/12")])
         with self.assertRaises(T.Abort):                                   # another title's file
             self.run_act({"kr": (c, "radarr", "5.0")}, do="delete-file", file=7, item=99, after="search")
         self.assertIn("Delete file, then search: Parasite: Parasite.mkv", json.dumps(self.journal()))
+
+    def lib(self, path, size, fid=7, item=12, fails=False):
+        """one Radarr that keeps state: Parasite with this file (None: no file), its folder the file's"""
+        c = client(safe=False)
+        c.file = {"id": fid, "movieId": item, "path": path, "size": size,
+                  "quality": {"quality": {"name": "Bluray-1080p"}}} if path else None
+
+        def send(m, p, d):
+            c.sent.append((m, p, json.loads(d) if d else None))
+            if fails:
+                raise RuntimeError("HTTP 500")
+            mv = {"id": item, "title": "Parasite", "tmdbId": 496243, "monitored": True, "hasFile": bool(c.file),
+                  "path": os.path.dirname(path or "/x/Parasite/p.mkv")}
+            if c.file:
+                mv["movieFile"] = c.file
+            if m == "DELETE":
+                c.file = None
+            return json.loads(json.dumps({"/movie": [mv], f"/movie/{item}": mv, f"/moviefile/{fid}": c.file,
+                                          "/config/mediamanagement": {"recycleBin": "/bin"}}.get(p))) if m == "GET" else {}
+        c._send = send
+        return c
+
+    def two(self, a, b):
+        self.model.c["instances"]["b"] = {"app": "radarr", "mode": "protect"}
+        return {"kr": (a, "radarr", "5.0"), "b": (b, "radarr", "5.0")}
+
+    def test_delete_this_copy_needs_another_copy_now(self):
+        # A's copy goes, then B's: at the second press no other library has one, whatever the storage report says
+        a, b = self.lib("/kr/P/p.mkv", 9), self.lib("/b/P/p2.mkv", 8, fid=70, item=30)
+        libs = self.two(a, b)
+        pv = self.run_act(libs, do="delete-file", file=70, item=30, instance="b", after="unmonitor", preview=True)
+        self.assertEqual((pv["preview"]["kept"], pv["preview"]["refused"]), ([["kr", "Bluray-1080p", 9]], None))
+        self.run_act(libs, do="delete-file", file=7, after="unmonitor")
+        self.assertIsNone(a.file)
+        pv = self.run_act(libs, do="delete-file", file=70, item=30, instance="b", after="unmonitor", preview=True)
+        self.assertEqual(pv["preview"]["kept"], [])
+        self.assertIn("may be your only copy", pv["preview"]["refused"])
+        with self.assertRaises(T.Abort) as cm:
+            self.run_act(libs, do="delete-file", file=70, item=30, instance="b", after="unmonitor")
+        self.assertIn("may be your only copy. Nothing was deleted", str(cm.exception))
+        self.assertTrue(b.file)
+
+    def test_a_copy_whose_file_is_not_on_the_disk_is_no_copy(self):
+        d = os.path.join(self.tmp, "media")
+        for x in ("kr", "b"):
+            os.makedirs(os.path.join(d, x))
+        with open(os.path.join(d, "kr", "p.mkv"), "w") as fh:
+            fh.write("x" * 9)
+        self.model.c["storage"] = {"path_map": {"/m": d}}
+        a, b = self.lib("/m/kr/p.mkv", 9), self.lib("/m/b/p2.mkv", 8, fid=70, item=30)
+        with self.assertRaises(T.Abort) as cm:
+            self.run_act(self.two(a, b), do="delete-file", file=7, after="unmonitor")
+        self.assertIn("b lists a copy of it, but that file isn't on the disk", str(cm.exception))
+        self.assertTrue(a.file)
+        with open(os.path.join(d, "b", "p2.mkv"), "w") as fh:
+            fh.write("x" * 8)
+        self.run_act(self.two(a, b), do="delete-file", file=7, after="unmonitor")
+        self.assertIsNone(a.file)
+
+    def test_one_file_is_deleted_at_a_time(self):
+        """two presses at once, one a library, would each still see the other's copy"""
+        a, b = self.lib("/kr/P/p.mkv", 9), self.lib("/b/P/p2.mkv", 8, fid=70, item=30)
+        real = T._run_lock
+        with real(T.state_path(self.model, "delete-file.lock")) as held, \
+                mock.patch.object(T, "_run_lock", lambda p, wait=0: real(p)):
+            self.assertTrue(held)
+            with self.assertRaises(T.Abort) as cm:
+                self.run_act(self.two(a, b), do="delete-file", file=7, after="unmonitor")
+            self.assertIn("nothing was deleted", str(cm.exception))
+            self.assertTrue(a.file)
+            self.run_act(self.two(a, b), do="delete-file", file=7, after="unmonitor", preview=True)     # only a look
+        self.run_act(self.two(a, b), do="delete-file", file=7, after="unmonitor")
+        self.assertIsNone(a.file)
+
+    def test_delete_file_refuses_a_file_another_library_lists_too(self):
+        for path, size, want in (("/kr/P/p.mkv", 9, "b lists this same file"),
+                                 ("/other/P/p.mkv", 9, "can't be told from here")):
+            for after in ("unmonitor", "search"):
+                a, b = self.lib("/kr/P/p.mkv", 9), self.lib(path, size, fid=70, item=30)
+                with self.assertRaises(T.Abort) as cm:
+                    self.run_act(self.two(a, b), do="delete-file", file=7, after=after)
+                self.assertIn(want, str(cm.exception))
+                self.assertEqual([x for x in a.sent if x[0] != "GET"], [])
+
+    def test_delete_file_refuses_when_another_library_cannot_be_read(self):
+        a, b = self.lib("/kr/P/p.mkv", 9), self.lib("/b/P/p2.mkv", 8, fid=70, item=30, fails=True)
+        libs = self.two(a, b)
+        for clients in (libs, {"kr": libs["kr"]}):                   # it answers with an error, or not at all
+            with self.assertRaises(T.Abort) as cm:
+                self.run_act(clients, do="delete-file", file=7, after="unmonitor")
+            self.assertIn("b couldn't be read", str(cm.exception))
+        self.assertTrue(a.file)
+
+    def test_a_hardlink_is_a_copy_of_its_own_and_one_mount_seen_twice_is_not(self):
+        d = os.path.join(self.tmp, "media")
+        for x in ("kr", "b"):
+            os.makedirs(os.path.join(d, x))
+        with open(os.path.join(d, "kr", "p.mkv"), "w") as fh:
+            fh.write("x" * 9)
+        os.link(os.path.join(d, "kr", "p.mkv"), os.path.join(d, "b", "p.mkv"))
+        os.symlink(os.path.join(d, "kr"), os.path.join(d, "again"))
+        self.model.c["storage"] = {"path_map": {"/m": d}}
+        a, b = self.lib("/m/kr/p.mkv", 9), self.lib("/m/again/p.mkv", 9, fid=70, item=30)
+        with self.assertRaises(T.Abort) as cm:                       # another path, the same file once links are followed
+            self.run_act(self.two(a, b), do="delete-file", file=7, after="unmonitor")
+        self.assertIn("lists this same file", str(cm.exception))
+        b = self.lib("/m/b/p.mkv", 9, fid=70, item=30)
+        self.run_act(self.two(a, b), do="delete-file", file=7, after="unmonitor")
+        self.assertIsNone(a.file)
 
     def test_delete_file_with_no_recycle_bin_needs_the_tick(self):
         recs = {"/moviefile/7": {"id": 7, "movieId": 12, "relativePath": "Parasite.mkv"},

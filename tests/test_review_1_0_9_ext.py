@@ -320,6 +320,7 @@ class Recommendations(unittest.TestCase):
         self.assertIn('job["writers"]', inspect.getsource(S.Service.run_job))
         svc.jobs = {"drift": {"rc": 1, "summary": S.summary_of(out), "writers": ["radarr", "sonarr"]}}
         svc.drift_stale = lambda: False
+        svc.guard_formats = lambda libs: {}
         captured = {}
         orig = S.app_recs
         try:

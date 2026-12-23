@@ -53,13 +53,18 @@ class PhoneBar(unittest.TestCase):
 class Signals(B1.Base):
     """FIX-2"""
 
-    def row(self, on=False, tick=False, buttons=False):
+    def row(self, on=False, tick=False, buttons=False, held=()):
         svc = self.service(jobs={"qbit-signals": {"enabled": on, "apply": tick}})
         svc.cfg = dict(svc.cfg, qbit={"url": "http://q:8080"}, qbit_writes={"enabled": buttons})
         wj(self.state, T.SIGNALS_STATE, {"last": {"at": "2026-12-12T08:00:00", "rows": [
-            {"hash": c * 40, "name": "Made Up", "signal": "dead", "tag": "dead", "ready": c == "a", "has": False}
-            for c in "ab"]}})
+            {"hash": c * 40, "name": "Made Up", "signal": "dead", "tag": "dead", "ready": c == "a", "has": False,
+             **({"held": T.SIGNAL_NAMED_HOLD} if c in held else {})} for c in "ab"]}})
         return next(i for i in svc.fix_items() if i["id"].endswith("signal:dead"))
+
+    def test_one_only_listed_is_not_promised_a_tag(self):
+        d = self.row(on=True, tick=True, buttons=True, held="b")["detail"]
+        self.assertIn("1 only listed, never tagged by the job", d)
+        self.assertNotIn("still being counted", d)
 
     def test_only_the_tick_is_off(self):
         r = self.row(on=True, tick=False, buttons=True)

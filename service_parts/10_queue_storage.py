@@ -573,8 +573,8 @@ def _storage_hogs(d, q):
                         "the File integrity scan, else the title's runtime). A high one is a big file for its length.",
                         # r7 review: what Efficient does is said here, in the note (it was a stray line of its own
                         # above the table)
-                        "Stage: Efficient makes a title prefer smaller files: the upgrade search asks for a smaller "
-                        "copy (Changes → plan → Apply).",
+                        "Stage: Efficient makes a title prefer smaller files (Changes → plan → Apply). " +
+                        EFFICIENT_LIMIT_WORDS,
                         "A row marked replaced had a newer file imported after this list was made. The next "
                         "storage report drops it.",
                         # live review (library-8): why Trends' file count can be a little different
@@ -709,7 +709,7 @@ def hog_phone_lines(r, bits, hrs, by):
     det = [x for x in (wrap_name(os.path.basename(str(r.get("path")))) if r.get("path") and by == "file" else "",
                        _e(r.get("quality") or ""), bits, f"{_e(hrs)} h" if hrs != "-" else "") if x]
     return (f" <span class='hogsz nw'>{_gb2(r['size'])}</span><div class='mut hogm'>{meta}</div>"
-            + ("<details class='hogx mut'><summary>File details</summary>"
+            + (f"<details class='hogx mut'><summary aria-label='File details: {_e(r.get('title'))}'>File details</summary>"
                + "".join(f"<div>{x}</div>" for x in det) + "</details>" if det else ""))
 
 
@@ -784,6 +784,11 @@ def storage_hogs_summary(files, libs=None, saved=None, all_saved=None):
             "now, see <a href='/fix?tab=storage'>Storage ideas →</a></p>")
 
 
+# what Efficient can't do, said wherever a page offers it for space: it stops at Tier 7's score (tiers.json variants)
+EFFICIENT_LIMIT_WORDS = ("The upgrade search then looks for a smaller copy only while the file scores below Efficient's "
+                         "stop, Tier 7's score. A better-ranked file stays, however big.")
+
+
 def efficient_missing_html(ns, libs, ov, none_here=False):
     """Space hogs: the libraries whose rows can't get Stage: Efficient, in one muted line (not using Efficient is
     often a choice, not a problem). One library: its sentence and its link. Several: their names on one line, each
@@ -791,8 +796,7 @@ def efficient_missing_html(ns, libs, ov, none_here=False):
     (review 5) instead of naming libraries as if other rows had one"""
     if not ns:
         return ""
-    more = (" Efficient asks the upgrade search for a smaller copy: a file that already has the best rank its "
-            "profile asks for is never searched again, however big.")
+    more = " " + EFFICIENT_LIMIT_WORDS
     if len(ns) == 1:
         n = ns[0]
         words, href_, link_words, _w = variant_unavailable(n, "Efficient", libs, ov)
@@ -954,31 +958,65 @@ def copies_is_4k_pair(g):
     return marks.count(True) == 1 and marks.count(False) == 1
 
 
-def copies_same_kind(g):
-    """the libraries of a copies group that are not the biggest of their resolution (HD or 4K): the copies kept twice
-    at the same resolution, smallest first. [] for a 1080p + 4K pair"""
+def copies_twice(g):
+    """{library: (its files a bigger copy holds too, its files no other copy at its resolution holds)} for the
+    libraries of a copies group that are not the biggest of their resolution (HD or 4K). A movie's file is always
+    held; a series may be split, with other seasons in each library"""
     marks = copies_uhd_marks(g)
-    out = []
+    out = {}
     for kind in (False, True):
         ns = sorted((n for n in g["copies"] if marks[n] == kind), key=lambda n: copies_bytes(g, n))
-        out += ns[:-1]
-    return sorted(out, key=lambda n: copies_bytes(g, n))
+        eps = {n: [(r.get("season"), os.path.basename(str(r.get("path") or ""))) for r in g["copies"][n]] for n in ns}
+        for n in ns[:-1]:
+            # one file two libraries list is no second copy: nothing comes back for it
+            rs = [r for r in g["copies"][n] if ns[-1] not in (r.get("shared") or ())]
+            if g.get("app") != "sonarr":
+                out[n] = (rs, [])
+                continue
+            eps[n] = [(r.get("season"), os.path.basename(str(r.get("path") or ""))) for r in rs]
+            both = arrtool.files_kept_twice(eps[n], eps[ns[-1]])
+            any_ = arrtool.files_kept_twice(eps[n], [x for o in ns if o != n for x in eps[o]])
+            out[n] = ([r for r, t in zip(rs, both) if t], [e for e, t in zip(eps[n], any_) if not t])
+    return out
+
+
+def copies_same_kind(g):
+    """the libraries of a copies group that are not the biggest of their resolution (HD or 4K) and hold something the
+    biggest holds too: the copies kept twice at the same resolution, smallest first. [] for a 1080p + 4K pair, and
+    for a series whose libraries hold different episodes"""
+    return sorted((n for n, (both, _own) in copies_twice(g).items() if both), key=lambda n: copies_bytes(g, n))
+
+
+def copies_twice_bytes(g, n):
+    """the bytes of library n's files that the biggest copy at its resolution holds too"""
+    return sum(_int(r.get("size")) for r in copies_twice(g).get(n, ((), ()))[0])
+
+
+COPIES_SPLIT_WORDS = "different episodes in each: nothing is kept twice"
 
 
 def copies_back(g):
     """the space the headline and the 'back' column count: a pair's HD copy (only when the pair is shown), else only
     the copies kept twice at the same resolution (a 1080p beside a 4K in a three-library title doesn't count)"""
-    return copies_reclaim(g) if copies_is_4k_pair(g) else sum(copies_bytes(g, n) for n in copies_same_kind(g))
+    return copies_reclaim(g) if copies_is_4k_pair(g) else sum(copies_twice_bytes(g, n) for n in copies_same_kind(g))
 
 
 def copies_smaller_words(g):
     """'Delete the radarr copy: 17.0 GB back' (the copies kept twice at the same resolution, not the biggest one of
     each), '' when nothing comes back. A series has no one-press delete here (one confirm per file): '22.2 GB back if
     the sonarr copy goes (a whole series is deleted in Sonarr)'"""
+    twice = copies_twice(g)
     each = copies_same_kind(g)
-    back = sum(copies_bytes(g, n) for n in each)
+    back = sum(copies_twice_bytes(g, n) for n in each)
+    if twice and not each and g.get("app") == "sonarr":
+        return COPIES_SPLIT_WORDS
     if not back or not each:
         return ""
+    own = [f"only {n} has {arrtool.season_files_words(eps)}" for n, (_both, eps) in twice.items() if eps]
+    if any(r.get("shared") for n in each for r in g["copies"][n]):
+        own.append("some are one file that two libraries list")
+    if own:
+        return f"{_gb2(back)} is kept twice; {', '.join(own)}: don't delete the whole copy"
     which = f"the {', '.join(each)} cop{'y' if len(each) == 1 else 'ies'}"
     if g.get("app") == "sonarr":
         return (f"{_gb2(back)} back if {which} {'goes' if len(each) == 1 else 'go'} (a whole series is deleted in "
@@ -1070,6 +1108,13 @@ def _storage_copies(d, q):
     lib = q.get("lib") if q.get("lib") in lib_all else ""
     fq = filter_q(q.get("q"))
     groups = storage_copies(sf["files"], lib)
+    # one file that two libraries list is no second copy: said in one line, never counted, no button
+    one = [g for g in groups if all(r.get("shared") for rs in g["copies"].values() for r in rs)]
+    groups = [g for g in groups if g not in one] if one else groups
+    one_words = (f"{plural(len(one), 'title')} {'is' if len(one) == 1 else 'are'} one file listed by two libraries, not a "
+                 f"second copy: {', '.join(_row_title(dict(g, season=None)) for g in one[:5])}"
+                 f"{' and more' if len(one) > 5 else ''}. Deleting it in one library would delete the other's file too."
+                 ) if one else ""
     # the space you'd get back by keeping only the biggest copy comes first (a 4K next to a 1080p frees the 1080p)
     groups.sort(key=lambda g: (-copies_back(g), -g["bytes"]))
     groups = row_filter(groups, fq, ("title", lambda g: " ".join(g["copies"])))
@@ -1084,6 +1129,9 @@ def _storage_copies(d, q):
     n4k = len(pairs)
     if not show4k:
         groups = same
+    # a series with other seasons in each library stays in the list, and is not counted as kept twice
+    split = [g for g in same if not copies_same_kind(g)]
+    same = [g for g in same if copies_same_kind(g)]
     pages = max(1, -(-len(groups) // COPIES_PAGE))
     p = min(max(1, _int(q.get("page", 1)) or 1), pages)
     back = page_url("/storage", view="copies", lib=lib, show4k="1" if show4k else None)
@@ -1098,10 +1146,13 @@ def _storage_copies(d, q):
     pair_words = f"{plural(n4k, 'pair')} of an HD and a 4K copy"
     choice = (f" <a href='{_e(t4k)}'>Hide the {pair_words}</a> (kept on purpose in both)." if show4k and n4k else
               f" <a href='{_e(t4k)}'>Show the {pair_words}</a>: usually kept on purpose." if n4k else "")
+    if split:
+        choice = (f" {plural(len(split), 'series', 'series')} {'is' if len(split) == 1 else 'are'} split between "
+                  "libraries, with different episodes in each." + choice)
     lead = (f"<p class=pans><b>{plural(len(same), 'title')} kept twice at the same resolution</b>"
             + (f".<br>Deleting the smaller copy of each would free about {_e(size_text(back_all))}" if back_all else "")
             + f".{choice}</p>" if same else
-            f"<p class=pans>No title is kept twice at the same resolution.{choice}</p>" if n4k else "")
+            f"<p class=pans>No title is kept twice at the same resolution.{choice}</p>" if n4k or split else "")
     if not groups and not fq and not lib:
         # A13: nothing to filter: no filter row, the one sentence in the calm dashed card (as Quarantine and
         # Integrity have), the HD + 4K pairs' link with it
@@ -1109,8 +1160,10 @@ def _storage_copies(d, q):
         h2 = ("No title is kept twice at the same resolution" if n4k else "No title has files in two libraries")
         return (f"<section class=empty><span class=eic style='--ic:url(/ui/{ic}.svg)' aria-hidden=true></span>"
                 f"<h2>{h2}</h2>" + (f"<p>{choice.strip()}</p>" if choice else
-                                    f"<p>From the storage report, {_e(when_plain(sf.get('at')))}.</p>") + "</section>")
-    out = [lead, "<form method=get action='/storage' class=filters><input type=hidden name=view value=copies>"
+                                    f"<p>From the storage report, {_e(when_plain(sf.get('at')))}.</p>")
+                + (f"<p>{_e(one_words)}</p>" if one_words else "") + "</section>")
+    out = [lead + (f"<p class=mut>{_e(one_words)}</p>" if one_words else ""),
+           "<form method=get action='/storage' class=filters><input type=hidden name=view value=copies>"
            + ("<input type=hidden name=show4k value=1>" if show4k else "")
            + "".join(f"<input type=hidden name={k} value='{_e(v)}'>" for k, v in (("sort", srt), ("dir", dd)) if srt)
            + q_input(fq, "filter by title or library") + " "
@@ -1161,7 +1214,7 @@ def _storage_copies(d, q):
         head = "<tr><th><span class=sr>Select</span></th>" + "".join(
             f"<th>{title_link(n, n, g['copies'][n][0].get('item'), libs)}"
             # G7: a suggestion, so the blue finding pill p-note (amber means "needs you")
-            + (f"<div><span class='pill p-note'>smaller: {_gb2(copies_bytes(g, n))} back</span></div>"
+            + (f"<div><span class='pill p-note'>smaller: {_gb2(copies_twice_bytes(g, n))} back</span></div>"
                if n in smaller else "") + "</th>" for n in names) + "</tr>"
         if g["app"] == "radarr":
             cols = {n: max(rs, key=lambda r: _int(r.get("size"))) for n, rs in g["copies"].items()}
@@ -1175,6 +1228,8 @@ def _storage_copies(d, q):
                 n = str(r.get("lib"))
                 if n not in libs or _int(r.get("item")) <= 0 or _int(r.get("file")) <= 0:
                     return "<span class=mut>not in this tool's config</span>" if n not in libs else ""
+                if isinstance(r.get("shared"), list) and r["shared"]:
+                    return f"<span class=mut>the same file as in {_e(', '.join(str(x) for x in r['shared']))}</span>"
                 # every copy's button has the red outline: each deletes a file (H2). The blue "smaller: N GB back"
                 # pill in the column head alone marks the suggested copy (the same gate and confirm page either way)
                 return act_form({"do": "delete-file", "instance": n, "item": str(_int(r["item"])),
@@ -1208,11 +1263,11 @@ def _storage_copies(d, q):
         # the first three open
         # G7: "radarr 12.8 GB" never breaks between the library and its size on a phone
         sizes = " vs ".join(f"<span class=nw>{_e(n)} {_gb2(copies_bytes(g, n))}</span>" for n in names)
-        back_gb = copies_back(g)
+        words = copies_smaller_words(g)
         pair = copies_is_4k_pair(g)
         # 1.0.6 L8: the dot after the title is hidden on a phone, where the sizes start their own line
         head_html = (f"{_e(_row_title(dict(g, season=None)))} <span class='mut cph'><span class=cpsep>· </span>{sizes}"
-                     + (f" · {_e(COPIES_PAIR_WORDS)}" if pair else f" · {_e(copies_smaller_words(g))}" if back_gb else "")
+                     + (f" · {_e(COPIES_PAIR_WORDS)}" if pair else f" · {_e(words)}" if words else "")
                      + "</span>")
         # every comparison folded: the summary table above is the list; a title opens its own
         fid = f"cp-{g['app']}-{_int(g['id'])}"
@@ -1416,6 +1471,11 @@ def _storage_integrity(d, q):
         out.append(f"<section class={cls}><p>{head}{body}</p></section>")
         if not checked_any:
             return "".join(out)
+    gone = [f"{_e(n)} ({_int(v.get('unreadable'))} of {plural(v.get('files'), 'file')} not there)"
+            for n, v in sorted(per.items()) if isinstance(v, dict) and _int(v.get("unreadable"))]
+    if gone:
+        out.append(f"<section class=warn><p>The last run couldn't read the folder of {', '.join(gone)}. Is it mounted? "
+                   "What earlier runs found is kept.</p></section>")
 
     def bar(done, total):
         pct = int(100 * done / total) if total else 0
@@ -2135,7 +2195,8 @@ def loop_explain_link(it, pick, n=None):
     # live review (library-23): say what the count counts
     words = "Explain both" if len(names) == 2 else f"Explain the {len(names)} releases"
     href = page_url("/explain", titles="\n".join(names), instance=n or None)
-    return (f"<a class=fexp href='{_e(href)}' title='How each release scores, side by side'>{words}</a>")
+    of = f" aria-label='{words}: {_e(it['title'])}'" if isinstance(it, dict) and it.get("title") else ""
+    return f"<a class=fexp href='{_e(href)}'{of} title='How each release scores, side by side'>{words}</a>"
 
 
 def loop_pair_html(pick):
@@ -2322,16 +2383,17 @@ def per_search_words(imports, searches):
 
 def lane_suggest_words(v):
     """a lane's suggestion in words (the report's own words name a config key): "" when there are too few searches
-    to say, or the lane is neither poor nor good"""
-    if not (isinstance(v, dict) and v.get("suggest")):
+    to say, or the lane is neither poor nor good. It goes by the searches that led to an import ("worked"), never by
+    the episodes they brought: a report from before those were counted says nothing"""
+    if not (isinstance(v, dict) and v.get("suggest") and "worked" in v):
         return ""
     rate = v.get("rate")
     if not isinstance(rate, (int, float)) or isinstance(rate, bool):
         return ""
     if rate < 0.02:
-        return "Under 1 import in 50 searches: give this kind fewer searches a day, and the rest to one that imports."
+        return "Under 1 search in 50 led to an import: give this kind fewer searches a day, and the rest to one that imports."
     if rate >= 0.2:
-        return "1 import in 5 searches or better: this kind earns its searches. It can take more if your indexers allow."
+        return "1 search in 5 or more led to an import: this kind earns its searches. It can take more if your indexers allow."
     return ""
 
 
@@ -2525,7 +2587,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                                             "30 days, and how much better each new file scored.", "upgrade-report",
                                             "/upgrades"))
     out = [flash_html(note, err), stale_report_html("upgrade-report", rep.get("at")),
-           "", bar]
+           "", not_read_note(rep, (q or {}).get("lib")), bar]
     insts = rep["instances"]
     qq = q or {}
     searching = bool(qq.get("q"))
@@ -2667,17 +2729,16 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             lrows = [(k, v) for k, v in lanes.items() if isinstance(v, dict) and _int(v.get("searches"))]
             if lrows:
                 lane_tip = lane_tip or any(lane_suggest_words(v) for _, v in lrows)
-                # live review (library-7): imports per search is a ratio (a season search imports many episodes),
-                # never a percentage over 100
-                sec.append("<table><tr><th>kind of search</th><th class=num>searches</th><th class=num>imports</th>"
-                           "<th class=num>imports per search</th><th>suggestion</th></tr>" + "".join(
+                # the searches that led to an import, and the imports beside them: a season search imports many
+                # episodes, so the imports alone say nothing about how often a search works
+                sec.append("<table><tr><th>kind of search</th><th class=num>searches</th>"
+                           "<th class=num>led to an import</th><th class=num>imports</th><th>suggestion</th></tr>" + "".join(
                                f"<tr><td>{_e(SWEEP_LANE_WORDS.get(k) or LANE_WORDS.get(k) or ('not recorded' if k == '?' else k))}"
                                f"</td><td class=num>{_int(v.get('searches')):,}</td>"
-                               f"<td class=num>{_int(v.get('earned')):,}</td><td class=num>"
-                               + (_e(f"{v['rate']:,.2f}".rstrip("0").rstrip(".") if v["rate"] else "0")
-                                  if isinstance(v.get("rate"), (int, float)) and not isinstance(v.get("rate"), bool)
-                                  else "")
-                               + f"</td><td>{_e(lane_suggest_words(v))}</td></tr>" for k, v in lrows) + "</table>"
+                               "<td class=num>" + (f"{_int(v['worked']):,} "
+                                                   f"({_int(v['worked']) * 100 / _int(v['searches']):.0f}%)"
+                                                   if "worked" in v else "?")
+                               + f"</td><td class=num>{_int(v.get('earned')):,}</td><td>{_e(lane_suggest_words(v))}</td></tr>" for k, v in lrows) + "</table>"
                            + ("<p class=mut>One season search can import a whole season, so a kind can import more "
                               "episodes than it made searches.</p>" if r.get("app") == "sonarr" or any(
                                   _int(v.get("earned")) > _int(v.get("searches")) for _, v in lrows) else ""))
@@ -3341,7 +3402,8 @@ def render_trash(rep, ack_list=None, note="", err="", open_kind=None, view=None)
             key = f"{kind}:{r['group'].lower()}"
             btn += trash_ack_form(key, True) if TRASH_ACK_RX.match(key) else ""
             body.append(f"<tr><td>{'<b>new</b> ' if r.get('new') else ''}{_e(r['group'])}</td>"
-                        f"<td>{_e(r.get('note') or '')}<div class=mut>TRaSH: {_e(', '.join(_strs(r.get('trash'))))}" +
+                        f"<td>{'TRaSH changed this ' + when_text(r['at']) + ': ' if kind in TRASH_NOTHING_TO_DO and r.get('at') else ''}"
+                        f"{_e(r.get('note') or '')}<div class=mut>TRaSH: {_e(', '.join(_strs(r.get('trash'))))}" +
                         # R19-11: the ranks in words, as the Dictionarry rows say them ("x264 Tier 3", not a list key)
                         (f" · yours: {_e(', '.join(dict.fromkeys(rank_pos_words([x]) for x in rank_in_effect(r.get('ours')))))}"
                          if r.get("ours") else "") +

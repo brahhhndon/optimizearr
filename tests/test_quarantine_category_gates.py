@@ -29,7 +29,39 @@ class RemoveToQuarantine(QW.Act):
         for f in ("movie.mkv", os.path.join("Subs", "en.srt")):
             with open(os.path.join(d, f), "w") as fh:
                 fh.write("x" * 50)
+        self.fake.files[H1] = [{"name": f"{name}/{f}", "size": 50, "progress": 1, "priority": 1}
+                               for f in ("movie.mkv", "Subs/en.srt")]
         return d
+
+    def in_quarantine(self):
+        return sorted(f for _, _, fs in os.walk(os.path.join(self.tmp, T.QUARANTINE_DIR)) for f in fs)
+
+    def test_only_the_torrents_own_files_move(self):
+        # a torrent with no top folder: its content path is the save folder, with someone else's files in it
+        d = self.move_folder("T aaaa")
+        self.fake.files[H1] = [{"name": "movie.mkv", "size": 50, "progress": 1, "priority": 1},
+                               {"name": "skipped.nfo", "size": 5, "progress": 0, "priority": 0}]
+        self.act("qbit-remove-done-files", H1, self.snap(QW.tor(H1)), understood=True)
+        self.assertEqual(self.in_quarantine(), ["movie.mkv"])
+        self.assertTrue(os.path.isfile(os.path.join(d, "Subs", "en.srt")))
+
+    def test_a_list_that_doesnt_match_or_cant_be_read_keeps_the_files(self):
+        d = self.move_folder("T aaaa")
+        for files in ([], [{"name": "T aaaa/other.mkv", "size": 50, "progress": 1, "priority": 1}],
+                      [{"name": "../movie.mkv", "size": 50, "progress": 1, "priority": 1}]):
+            self.fake.files[H1] = files
+            self.act("qbit-remove-done-files", H1, self.snap(QW.tor(H1)), preview=True)
+            row = self.out[-1]["preview"]["rows"][0]
+            self.assertEqual((row["ok"], row["delete_files"], row["quarantine_files"]), (True, False, 0), files)
+        self.assertTrue(os.path.isfile(os.path.join(d, "movie.mkv")))
+
+    def test_one_file_in_a_folder(self):
+        # qBittorrent's content path of a one-file torrent is the file itself, folder or not
+        self.move_folder("T aaaa")
+        self.fake.files[H1] = self.fake.files[H1][:1]
+        self.act("qbit-remove-done-files", H1, self.snap(QW.tor(H1, content_path="/data/torrents/T aaaa/movie.mkv")),
+                 understood=True)
+        self.assertEqual(self.in_quarantine(), ["movie.mkv"])
 
     def test_torrent_only_then_files_to_the_quarantine_and_undo(self):
         d = self.move_folder("T aaaa")
@@ -233,7 +265,9 @@ class Refresh(MS.Base):
                 if x is None:
                     return 404, {}
                 if method == "GET" and parts[2] == "Ancestors":
-                    return 200, [{"Id": x["_lib"]}, {"Id": "1" * 32}]
+                    # without a user Jellyfin lists the folders on disk, never the library
+                    lib = [{"Id": x["_lib"]}] if self.KIND == "emby" or q.get("userId") else []
+                    return 200, lib + [{"Id": "1" * 32}]
                 if method == "POST" and parts[2] == "Refresh":
                     ms.writes.append((method, p, dict(q), body))
                     return 204, None

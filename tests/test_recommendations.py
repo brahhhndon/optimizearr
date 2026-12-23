@@ -172,6 +172,25 @@ class Pick(unittest.TestCase):
                               hidden=["decluttarr"])
         self.assertEqual(([c["key"] for c in r["shown"]], [c["key"] for c in r["hidden"]]), ([], ["decluttarr"]))
 
+    def test_a_guards_only_library_keeps_its_format_tool(self):
+        libs = {"radarr-a": {"app": "radarr", "mode": "addon"}}
+        note = {"radarr-a": snap({"name": "Recyclarr"}, {"name": "Profilarr"})}
+        r = S.app_recs({}, libs, None, note, None, guards={"radarr-a": ["Foreign dub (RU/UA)"]})
+        self.assertEqual([c["key"] for c in r["shown"]], ["recyclarr", "profilarr"])
+        for c in r["shown"]:
+            h = S.rec_card_html(c)
+            self.assertIn("Keep it", h)
+            self.assertIn("radarr-a: Foreign dub (RU/UA)", h)
+            for bad in (S.REC_TOOLS[c["key"]]["how"], "Turning it off would change", "set those libraries to Read only"):
+                self.assertNotIn(S._e(bad), h)
+        # a Managed library beside it: that one still has to go from the tool's config, and the guards are said too
+        c = S.app_recs({}, dict(LIBS, **libs, x={"app": "radarr", "mode": "tiered"}), None, note, None)["shown"][0]
+        h = S.rec_card_html(c)
+        self.assertIn("Take each Managed library out", h)
+        self.assertIn("Keep it", h)
+        # a pack library is Optimizearr's own formats: an overlap, as before
+        self.assertTrue(S.rec_parts_on({}, {"r": {"app": "radarr", "mode": "addon", "pack": "uhd"}})["formats"])
+
     def test_managed_library_and_archived_copies(self):
         self.assertTrue(S.rec_parts_on({}, LIBS)["formats"])
         self.assertFalse(S.rec_parts_on({}, {"radarr-a": {"app": "radarr", "mode": "protect"},

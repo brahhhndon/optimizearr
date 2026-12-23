@@ -1693,8 +1693,7 @@ def cmd_repair_quality(model, args):
 
 def repair_quality_undo(model, args):
     """put back the quality a repair-quality run replaced, for each file still as the run left it, then rename them"""
-    with open(args.undo) as fh:
-        rows = [json.loads(x) for x in fh if x.strip()]
+    rows = undo_journal(args.undo)
     rows = [r for r in rows if r.get("method") == "PUT" and r.get("path") in QUALITY_EDITOR_PATHS
             and not str(r.get("kind") or "").startswith(RESLABEL_KIND)       # fix-resolution-label has its own undo
             and r.get("phase") in ("ok", "unknown") and isinstance(r.get("old"), dict)
@@ -2004,12 +2003,7 @@ def reslabel_undo(model, args):
     changed since stays): the same editor shape, journaled first (res-label-undo-….jsonl). Only that run's own rows
     (kind RESLABEL_KIND): a repair-quality journal is undone with repair-quality --undo. At most RESLABEL_MAX files a
     run (the page's cap per confirm, as the run it undoes); the rest are counted, for another run"""
-    try:
-        with open(args.undo) as fh:
-            rows = [json.loads(x) for x in fh if x.strip()]
-    except (OSError, ValueError) as e:
-        die(f"cannot read the journal {args.undo}: {e}")
-    rows = [r for r in rows if isinstance(r, dict)]
+    rows = undo_journal(args.undo)
     rows = [r for r in rows if r.get("kind") == RESLABEL_KIND and r.get("method") == "PUT"
             and r.get("path") in QUALITY_EDITOR_PATHS and r.get("phase") in ("ok", "unknown")
             and isinstance(r.get("old"), dict) and isinstance(r.get("body"), dict)
@@ -2505,11 +2499,7 @@ def replabel_undo(model, args):
     """put back the label a relabel-replace run replaced, for each file still at LEGACYREPLACE (one upgraded or changed
     since stays): write_label's shape, journaled first (replace-label-undo-….jsonl). Only that run's own rows (kind
     REPLABEL_KIND), only back to a legacy label. At most REPLABEL_MAX files a run; the rest are counted"""
-    try:
-        with open(args.undo) as fh:
-            rows = [json.loads(x) for x in fh if x.strip()]
-    except (OSError, ValueError) as e:
-        die(f"cannot read the journal {args.undo}: {e}")
+    rows = undo_journal(args.undo)
     _, label = replace_label(model)
     rows = [r for r in rows if isinstance(r, dict) and r.get("kind") == REPLABEL_KIND and r.get("method") == "PUT"
             and r.get("phase") in ("ok", "unknown") and isinstance(r.get("old"), dict)
@@ -2633,13 +2623,14 @@ def dub_problem(f, item, wanted):
 
 def nosub_problem(f, item, wanted):
     """the "no-subtitle" reason's check: the title was first made in a language that isn't wanted, no audio track is
-    a wanted one, and no subtitle in the file is (an external one, Bazarr's, is checked by relabel-real itself)"""
+    a wanted one, and no subtitle in the file is (a forced one counts here, so such a file is left as it is; an
+    external one, Bazarr's, is checked by relabel-real itself)"""
     orig = _orig_lang(item)
     ok = _lang_set(list(wanted))
     if not orig or _lang_hit([orig.lower()], ok):
         return None
     aud = needs_subs(f, item, wanted)
-    if not aud or _lang_hit(subtitle_langs((f or {}).get("mediaInfo")), ok):
+    if not aud or _lang_hit(subtitle_langs((f or {}).get("mediaInfo"), forced=True), ok):
         return None
     return f"original {orig}; audio {aud}; no subtitle in {'/'.join(wanted)} in the file"
 
@@ -2955,11 +2946,7 @@ def realow_undo(model, args):
     LEGACYREPLACE (one upgraded or changed since stays): write_label's shape, journaled first
     (replace-real-undo-….jsonl). Only that run's own rows (kind REALLOW_KIND). At most REALLOW_UNDO_MAX files a run;
     the rest are counted. A protected library is left as it is"""
-    try:
-        with open(args.undo) as fh:
-            rows = [json.loads(x) for x in fh if x.strip()]
-    except (OSError, ValueError) as e:
-        die(f"cannot read the journal {args.undo}: {e}")
+    rows = undo_journal(args.undo)
     _, label = replace_label(model)
     rows = [r for r in rows if isinstance(r, dict) and r.get("kind") == REALLOW_KIND and r.get("method") == "PUT"
             and r.get("phase") in ("ok", "unknown") and isinstance(r.get("old"), dict)
@@ -3104,8 +3091,7 @@ def cmd_label_fragments(model, args):
 
 def cmd_undo_labels(model, args):
     banner(model, "undo-labels")
-    with open(args.journal) as fh:
-        rows = [json.loads(x) for x in fh if x.strip()]
+    rows = undo_journal(args.journal)
     unknown = [r for r in rows if r.get("phase") == "unknown" and (not args.only or r.get("instance") in args.only)]
     for r in unknown:
         print(f"  unknown outcome: {r.get('instance')} {r.get('method')} {r.get('path')} got no answer "

@@ -172,6 +172,28 @@ class RejectBlocklisted(KFBase):
         with self.assertRaises(T.Abort):
             self.rad.put("/indexer/3", dict(T.fix_set(rec, "fields." + T.REJECT_BLOCKLISTED_FIELD, True), priority=1))
 
+    def test_no_answer_keeps_what_was_set_and_goes_on(self):
+        # the second indexer's change times out: the first one stays recorded as this switch's own (so a revert of it
+        # counts), the report is written and the other switches run
+        self.cfg["keep_fixed"]["prefer_torrent"] = True
+        orig = AB.FakeApp._send.__get__(self.rad)
+        def lost(method, path, data):
+            if (method, path) in self.lose:
+                raise TimeoutError("timed out")
+            return orig(method, path, data)
+        self.lose = {("PUT", "/indexer/4")}
+        with mock.patch.object(AB.FakeApp, "_send", lambda s, *a: lost(*a) if s is self.rad else None):
+            rep = self.run_kf()
+        e = rep["switches"]["reject_blocklisted"]
+        self.assertEqual({r["id"]: r["state"] for r in e["rows"]}, {3: "set", 4: "error"})
+        self.assertEqual(list(T.kf_load(self.model)["switches"]["reject_blocklisted"]["items"]), ["rad:3"])
+        self.assertEqual(self.rad.records["/delayprofile/1"]["preferredProtocol"], "torrent")
+        # an app that doesn't answer the read is a row, not a crash
+        self.lose = {("GET", "/indexer")}
+        with mock.patch.object(AB.FakeApp, "_send", lambda s, *a: lost(*a) if s is self.rad else None):
+            rep = self.run_kf()
+        self.assertEqual(rep["switches"]["reject_blocklisted"]["rows"][0]["state"], "error")
+
     def test_cap_per_run(self):
         for i in range(10, 70):
             self.rad.records[f"/indexer/{i}"] = AB.indexer(i, f"X{i}")
@@ -458,7 +480,7 @@ class Files(KFBase):
 
 
 class ServiceSide(unittest.TestCase):
-    """the switches on the page: red confirm, writer-switch lists, AGENTS.md, Roll back's words, the job"""
+    """the switches on the page: red confirm, writer-switch lists, write-gates.md, Roll back's words, the job"""
     def test_every_switch_is_a_page_writer_switch(self):
         for s in T.KEEP_FIXED_SWITCHES:
             key = f"keep_fixed.{s}"
@@ -469,12 +491,6 @@ class ServiceSide(unittest.TestCase):
             self.assertIn(("keep_fixed", s), S.WRITER_SWITCH_KEYS)
             self.assertIn(("keep_fixed", s), S.ROLLBACK_SWITCH_WORDS)
             self.assertFalse(S.page_switch_on({}, key))
-
-    def test_agents_rule8_names_each_switch(self):
-        with open(os.path.join(ROOT, "AGENTS.md")) as fh:
-            rule8 = fh.read().split("8. **The owner presses every button.**", 1)[1].split("\n## ", 1)[0]
-        for s in T.KEEP_FIXED_SWITCHES:
-            self.assertIn(f"`keep_fixed.{s}`", rule8)
 
     def test_write_gates_lists_them(self):
         with open(os.path.join(ROOT, "docs", "write-gates.md")) as fh:

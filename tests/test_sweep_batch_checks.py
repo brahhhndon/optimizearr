@@ -127,6 +127,127 @@ class Batch(_Sweep):
         self.assertLess(m["next"], time.time() + 8 * 86400)
 
 
+class PlanGoesStale(_Sweep):
+    """a run's list can be hours old: what changed since is read again right before each search"""
+
+    def test_a_file_that_came_in_after_the_plan_is_not_searched(self):
+        def picked(_plan):                              # Barbershop's file is swapped by hand once the list is made
+            f = next(f for f in self.radarr.files if f["movieId"] == 3)
+            f["id"] = 999
+        out = self.sweep(plan_hook=picked)
+        self.assertEqual(self.calls, ["radarr:1:"], out)
+        self.assertIn("files changed since this run's list was made: radarr Barbershop", out)
+        with open(self.st_path) as fh:
+            self.assertNotIn("radarr:3:", json.load(fh))              # not searched, not counted
+
+    def test_files_that_cannot_be_read_again_are_not_searched(self):
+        real = self.radarr.get
+
+        def get(p):
+            if p == "/movie/3":
+                raise RuntimeError("HTTP 500")
+            return real(p)
+        with mock.patch.object(self.radarr, "get", get):
+            out = self.sweep()
+        self.assertEqual(self.calls, ["radarr:1:"], out)
+
+    def test_a_skip_pressed_during_the_batch_counts(self):
+        def search(model, cli, app, r, near):
+            self.calls.append(T.target_key(r))
+            T.sweep_snooze(self.model, "radarr", "radarr", 1, None, "forever", "Fast Five",
+                           os.path.join(self.tmp, "actions.jsonl"))
+            return "searched", False, True
+        out = self.sweep(search=search)
+        self.assertEqual(self.calls, ["radarr:3:"], out)
+        self.assertIn("not searched, you skipped it: radarr Fast Five", out)
+        self.assertEqual(T.load_meta(self.model)["radarr:1:"]["next"], T.SNOOZE_FOREVER)
+        self.assertIn("radarr:3:", T.load_meta(self.model))           # and the run's own notes are kept
+
+
+class CountsSearches(_Sweep):
+    def test_a_second_search_of_one_title_in_a_day_counts(self):
+        t, st, meta = time.time(), {}, {}
+        for back, hot in ((7200, None), (3000, t + 9), (60, t + 9)):
+            T.note_searches(st, "radarr:1:", t - back)
+            T.note_turn(meta.setdefault("radarr:1:", {}), "missing", t - back, hot)
+        self.assertEqual((T.searches_today(st), T.searches_last_hour(st)), (3, 2))
+        self.assertEqual((T.lane_count_today(meta, "missing"), T.lane_count_today(meta, "x264")), (3, 0))
+        self.assertEqual(T.hot_retries_today(meta), 2)
+        self.assertEqual(st["radarr:1:"], t - 60)
+        T.note_searches(st, "radarr:1:", t + 2 * 86400)               # two days on: the old ones are gone
+        self.assertEqual(list(st), ["radarr:1:"])
+        p = os.path.join(self.tmp, "s.json")
+        T.write_json_atomic(p, dict(st, **{"radarr:1:@5.000": 5.0}))
+        self.assertTrue(T.load_sweep_state(p))                        # still a file every version reads
+
+    def test_an_anime_season_costs_its_episodes_on_sonarr_4(self):
+        r = {"instance": "sonarr", "app": "sonarr", "id": 1, "season": 1, "lane": "cutoff", "anime": True,
+             "episodes": [1, 2, 3, 4], "file_ids": [1]}
+        aired, later = "2026-01-01T00:00:00Z", "2999-01-01T00:00:00Z"
+        self.sonarr.episodes = [{"id": i, "seriesId": 1, "seasonNumber": s, "monitored": m, "airDateUtc": a}
+                                for i, s, m, a in ((1, 1, True, aired), (2, 1, True, aired), (3, 1, False, aired),
+                                                   (4, 1, True, later), (5, 2, True, aired))]
+        cost = lambda row: T.search_cost(self.model, self.sonarr, "sonarr", dict(row))
+        self.assertEqual(cost(r), 3)                                  # the season, and its two aired monitored ones
+        self.assertEqual(cost(dict(r, episodes=[1, 2])), 1)           # by episode: no season search
+        self.assertEqual(cost(dict(r, anime=False)), 1)
+        self.sonarr.version = "5.0.0.1"
+        self.assertEqual(cost(r), 1)
+
+    def test_one_that_does_not_fit_lets_the_others_go_first(self):
+        self.seed_state(1)
+        with mock.patch.object(T, "search_cost", lambda m, c, a, r: 2 if r["id"] == 3 else 1):
+            out = self.sweep(max_searches_per_day=2)
+        self.assertEqual(self.calls, ["radarr:1:"], out)
+
+    def test_one_that_costs_more_than_the_cap_still_gets_its_turn(self):
+        with mock.patch.object(T, "search_cost", lambda m, c, a, r: 2):
+            out = self.sweep(max_searches_per_day=1)
+        self.assertEqual(self.calls, ["radarr:3:"], out)
+
+    def test_a_timed_out_interactive_search_is_sent_once_and_counted(self):
+        sent = []
+
+        class Slow(T.Client):
+            def _send(self, method, path, data):
+                sent.append((path, self.timeout, list(self.retry_waits)))
+                raise TimeoutError("timed out")
+        cli = Slow("http://arr.example", "k", "radarr", "radarr", True)
+
+        def search(model, c, app, r, near):
+            self.calls.append(T.target_key(r))
+            return T.search_min_tier(model, cli, app, r, "qxr", near)
+        out = self.sweep(search=search)
+        self.assertEqual([(p, w) for p, _t, w in sent], [("/release?movieId=3", []), ("/release?movieId=1", [])], out)
+        self.assertTrue(cli.retry_waits)                              # only for that one call
+        with open(self.st_path) as fh:
+            self.assertEqual(T.searches_today(json.load(fh)), 2)
+
+
+class CleanEnds(_Sweep):
+    def test_a_stop_during_the_first_reads_is_a_clean_end(self):
+        self.ready()
+        stop = os.path.join(self.model.state_dir, "sweep.stop")
+        open(stop, "w").close()
+        with mock.patch.object(T, "sweep_plan", side_effect=T.StopRequested("GET /movie: HTTP 502")):
+            rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=None, max_batches=1)
+        self.assertEqual(rc, 0, out)
+        self.assertFalse(os.path.exists(stop))
+        with mock.patch.object(T, "sweep_plan", side_effect=T.Terminated("SIGTERM")):
+            with self.assertRaises(T.Terminated):
+                self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=None, max_batches=1)
+
+    def test_a_run_says_when_nothing_is_left(self):
+        out = self.sweep()
+        self.assertIn(T.SWEEP_NOTHING_LEFT, out)
+        rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=None, max_batches=1)
+        self.assertIn(T.SWEEP_NOTHING_LEFT, out)
+        self.seed_state(0)
+        os.remove(T.state_path(self.model, "sweep-meta.json"))
+        rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=1, pause=None, max_batches=1)
+        self.assertNotIn(T.SWEEP_NOTHING_LEFT, out)                   # one still waits for its turn
+
+
 class SweepCrossSeed(_Sweep):
     def setUp(self):
         super().setUp()

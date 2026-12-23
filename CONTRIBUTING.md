@@ -5,10 +5,12 @@ Thanks for helping. Bug reports, wrong-tier reports and pull requests are all we
 ## Rules for code
 
 The rules every change follows, whether a person or an AI assistant writes it, live in one place:
-[AGENTS.md](AGENTS.md), under "Page writes" and "Working on the code", and
-[docs/write-gates.md](docs/write-gates.md) for every write the tool makes. Read both before you write code. The
-short version: Python 3.9 standard library only, every page works with JavaScript off (the page script, below, only
-makes it quicker), every write behind its own exact-shape gate, fail closed, and tests with every change.
+[AGENTS.md](AGENTS.md), under "Page writes" and "Working on the code", and [docs/write-gates.md](docs/write-gates.md)
+for every write the tool makes. Read AGENTS.md before you write code, and of write-gates.md the top part and the
+sections your change touches: all of it when a gate, a journal or page security changes. The short version: no outside
+Python package without the maintainer's yes, code that still runs on Python 3.9 (3.12 is the approved floor, once it
+is built), Settings, every write, every confirm and the login work with JavaScript off, every write behind its own
+exact-shape gate, fail closed, and tests with every change.
 
 ### arrtool's files
 
@@ -19,8 +21,12 @@ arrtool is one module kept in several files (1.1.0):
 - Each part runs in arrtool's own namespace, in the order of `PARTS`. So `arrtool.X` and
   `mock.patch("arrtool.X")` reach every call, as before.
 - A new part goes in `PARTS`. Code that runs at load time must come after the names it uses.
-- After changing a part, `tests/test_arrtool_parts.py` prints the new `PARTS_SHA256` to paste. It keeps
-  arrtool.py's own sha (a plan's fingerprint) moving with the parts.
+- `PARTS_SHA256` (in arrtool.py) is the checksum of the parts. **Never set it by hand or in an ordinary change.** A git
+  checkout works it out at start and uses that number in a plan's fingerprint and the results' revision, so a plan
+  made before you edited a part is still refused. An installed copy has no `.git` (the image, a downloaded release)
+  and refuses to start when the number doesn't match its parts. `tools/release.py` sets it at a release (Versions,
+  below), and CI sets it in its own checkout right before it builds an image. For a copy you made without `.git`
+  (`git archive`, a Docker build of your own between releases), run `python3 tools/release.py --parts` in it.
 - A test that reads arrtool's source reads `_testenv.arrtool_source()`, every file joined, never the top file alone.
 
 ### Where the service's code lives
@@ -79,12 +85,14 @@ Regression corpus: `python3 tools/import_corpus.py trash` refreshes `tests/corpu
 
 ## Page script
 
-From 1.1.0 most pages load a little JavaScript. The page must still work fully without it: the server builds every
-page, and every action is still a link or a form. Script only makes that quicker.
+From 1.1.0 most pages load a little JavaScript. Settings, every write, every confirm and the login must still work
+without it: the server builds those pages, and every action is still a link or a form. A tool that only shows, sorts,
+filters, compares or draws may need script. Confirm, login and secret pages load none.
 
 **Where it lives**
 - First-party modules are in `ui/js` (`app.mjs` is the entry; the rest under `lib/`). Plain ES modules with JSDoc
-  types and `// @ts-check` on the first line. No build step: the browser loads the files as they are.
+  types and `// @ts-check` on the first line. No build step today: the browser loads the files as they are. One may be
+  proposed only with a comparison on a real page (AGENTS.md, "Page script").
 - service serves only the files named in `JS_FILES`, at `/ui/js/<hash>/<name>`, cached for a year. A new module
   goes in `JS_FILES` (a test checks the list matches the folder). Import other modules by relative path only
   (`./lib/net.mjs`), never a bare name.
@@ -112,9 +120,10 @@ hash instead):
 with its own caps: `SSE_MAX`, `SSE_PER_ADDRESS`, `SSE_LIFETIME`). `postForm` posts
 only to a route in its `JS_POSTS`, which must equal `JS_POSTS` in `service_parts/19_ui_extras.py` (a test compares them), and sends the
 `X-Optimizearr-Fetch` header. The server refuses any script request to another route, and any script request that
-carries `confirmed` or `understood`. A route joins `JS_POSTS` only in a reviewed change, and never one that writes to
-an app, a download client, a media server, a file or the config, a confirm, a writer switch or a danger confirm. The
-one exception, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (`SEARCH_NOW_POST`).
+carries `confirmed` or `understood`. A route joins `JS_POSTS` only in a reviewed change. A command
+that is already one click may join, one item at a time, except Grab. Never a command that has a confirm page, a writer
+switch or a danger confirm, nor any other write to an app, a download client, a media server, a file or the config.
+Today the list holds one app write, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (`SEARCH_NOW_POST`).
 It takes only Search now of one title, one season or one episode in one library and runs `/act`'s own code (`Handler._act_post`). `/act` itself
 never joins, and `JS_APP_WRITES` names this route so the tests fail for any other app write. A
 route that joins also gets its in-place shape in `script_form_refusal` (`service_parts/19_ui_extras.py`): the server refuses a script's
@@ -158,7 +167,9 @@ If a *file* scores differently from its release, its name probably lacks the cod
 not a regex bug. See [docs/diagnostics.md](docs/diagnostics.md).
 
 Tiers are one person's taste in encoders. A different preference belongs in your own config (`score_overrides`), not
-in `data/tiers.json`.
+in the ranks `data/tiers.json` ships. x265 first stays the default and keeps its checks; a library may choose a ladder
+that isn't x265 first (x264 first, remux first...), and a new opt-in pack may be proposed from a named, licensed source
+at a pinned commit, with tests. Neither changes a score in an existing library.
 
 ## Refreshing TRaSH's formats for Templates
 
@@ -324,7 +335,10 @@ python3 tools/numbers_table.py                        # --demo big, --json FILE
 
 ## Pull requests
 
-- Work on a branch, keep each PR to one change, and add a line to `CHANGELOG.md`.
+- Work on a branch and keep each PR to one change.
+- Add a note for the changelog, `changes/<topic>.md`, when someone using the page or the commands would notice the
+  change: one entry a thing, at most 300 characters, what is different and what they have to do.
+  [changes/README.md](changes/README.md) has the format. Don't edit `CHANGELOG.md` itself.
 - Say what changed for someone using the page or the commands.
 - Never include API keys, host names, IP addresses, library lists or watch history, in code, tests, screenshots or
   the PR text. Tests use made-up data.
@@ -342,10 +356,21 @@ the first public release:
   renamed without an alias, a different volume layout, a command that's gone), or a large rework. The maintainer
   decides when that is; a PR never bumps the major version on its own.
 
-Bump the version in the PR that should ship it, and head its `CHANGELOG.md` entry `## Version X.Y.Z: ...`.
+Bump the version in the PR that should ship it. `tools/release.py` then heads its part of `CHANGELOG.md`.
 A push to `main` with a version that isn't published yet tags the image `:vX.Y.Z` and makes the GitHub release.
 A fork kept private builds only `:latest` and the short-sha tag; it publishes versions once public.
 Changes merged without a bump ship in the next version.
+
+**Before the release's last commit**, once `VERSION` has the new number, finish the files:
+
+```bash
+python3 tools/release.py           # sets PARTS_SHA256, moves the notes in changes/ into CHANGELOG.md
+python3 tools/release.py --check   # changes nothing; exit 1 and a list while a step is missing
+```
+
+Write `changes/_intro.md`, the release's opening paragraph, first. A later fix before the release is out brings its own
+note as usual: run `python3 tools/release.py --again`, which adds the notes to the same section. CI's `release-check` job fails a pull request that changes
+`VERSION` without it, and nothing is published for a new version until the same check passes on main.
 
 **The Unraid template is published by hand.** Unraid installs the copy in the `unraid-templates` repository, not
 `unraid/optimizearr.xml` here. At every release, run:

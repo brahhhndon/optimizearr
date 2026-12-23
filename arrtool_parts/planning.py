@@ -261,6 +261,10 @@ DELAY_NEW = {"enableUsenet": True, "enableTorrent": True, "preferredProtocol": "
              "minimumCustomFormatScore": 0}
 # Sonarr /api/v3/releaseprofile: name is the match key, never changed
 RELEASE_FIELDS = {"enabled": "enabled", "required": "required", "ignored": "ignored", "indexer": "indexerId"}
+# Sonarr 5 keeps a list of indexers; its v3 API turns indexerId 0 ("any") into [0], which matches no indexer
+# (Sonarr issue 9418), and still answers 0 on a read, so nothing would show it
+ANY_INDEXER_V5 = ("it is for any indexer, and Sonarr 5 would save it as one that matches no indexer, so it would "
+                  "silently stop working (Sonarr issue 9418)")
 RELEASE_NEW = {"enabled": True, "required": [], "ignored": [], "indexerId": 0}
 
 
@@ -479,6 +483,56 @@ def profile_resolution_warnings(app, profiles, names=None):
         allowed = [(n, m) for n, a, m in quality_layout([x for x in p.get("items") or [] if isinstance(x, dict)])
                    if a]
         out += [mixed_resolution_words(app, p.get("name"), g, r) for g, r in mixed_resolution_groups(allowed)]
+    return out
+
+
+def remux_first(allowed):
+    """a 1080p remux quality a profile allows above its other 1080p qualities -> its name, or "". allowed: as
+    mixed_resolution_groups takes it, highest first. Radarr and Sonarr compare quality before score, so there a remux
+    wins over every encode whatever it scores. "" when it shares their group (the score decides) or ranks below them"""
+    found = ""
+    for a in allowed or []:
+        if not isinstance(a, (list, tuple)) or not a:
+            continue
+        names = [str(q) for q in (a[1] if len(a) > 1 and isinstance(a[1], (list, tuple)) and a[1] else [a[0]])]
+        hd = [n for n in names if quality_res(n) == 1080]
+        if any("remux" not in n.lower() for n in hd):
+            return found
+        found = found or (hd[0] if hd else "")
+    return ""
+
+
+def remux_first_words(app, profile, quality, stage=True):
+    """one plain warning for remux_first: what it does, and the owner's way out (this tool never turns a quality off
+    on its own). stage: as mixed_resolution_words"""
+    arr = {"radarr": "Radarr", "sonarr": "Sonarr"}.get(app, str(app).capitalize())
+    return (f"quality profile '{profile}' allows {quality} above the other 1080p qualities, and {arr} compares quality "
+            "before score: for a title it still looks for, a remux wins over every x265 and x264 encode, and no encode "
+            f"replaces it later. For small files, open {arr} → Settings → Profiles → {profile} and untick {quality}" +
+            (" (or stage the allowed qualities on Profiles)" if stage else "") + ". A title that only exists as a remux "
+            "is then not taken. Optimizearr never turns it off on its own")
+
+
+def remux_first_warnings(cfg, app, profiles):
+    """remux_first_words for the profiles a Managed library scores. Not for a Keep copy (it keeps the file it has), a
+    4K profile left alone, or a profile whose qualities the owner listed in the config (quality_profiles)"""
+    if not isinstance(cfg, dict) or cfg.get("mode") != "tiered":
+        return []
+    listed = {n for n, s in (cfg.get("quality_profiles") or {}).items() if isinstance(s, dict) and s.get("qualities")} \
+        if isinstance(cfg.get("quality_profiles"), dict) else set()
+    sp = [x for x in cfg.get("score_profiles") or [] if isinstance(x, str)] \
+        if isinstance(cfg.get("score_profiles"), list) else []
+    out = []
+    for p in profiles or []:
+        name = str((p or {}).get("name") or "") if isinstance(p, dict) else ""
+        if not name or base_of(name) in listed or variant_of(name) == "Keep" or left_out_4k(cfg, p) or not (
+                scored_by_name(name, sp) or any(isinstance(fi, dict) and fi.get("score")
+                                                for fi in p.get("formatItems") or [])):
+            continue
+        q = remux_first([(n, m) for n, a, m in quality_layout([x for x in p.get("items") or [] if isinstance(x, dict)])
+                         if a])
+        if q:
+            out.append(remux_first_words(app, name, q))
     return out
 
 
@@ -717,9 +771,15 @@ def plan_release_profiles(name, want, live):
                 die(f"{name}: new release profile '{e['name']}' needs a required or ignored term (Sonarr refuses one "
                     "without)")
             ch = [f"{k}: (new) {new[k]}" for k in ("enabled", "required", "ignored", "indexerId", "tags")]
+        if ch and live.get("sizes_in_profiles") and not new.get("indexerId"):
+            die(f"{name}: release profile '{e['name']}' can't be saved: {ANY_INDEXER_V5}. Name one indexer for it, or take "
+                "it out of release_profiles and set it in Sonarr")
         if ch:
             out.append({"id": r.get("id") if r else None, "name": e["name"], "body": new, "changes": ch})
     notes = []
+    if live.get("sizes_in_profiles") and any(o["id"] for o in out):          # Sonarr 5
+        notes.append("Sonarr 5: a release profile this plan changes keeps only one indexer. If you gave one several "
+                     "in Sonarr, set them there again after Apply")
     extra = [r for r in live["releaseprofiles"] if r.get("id") not in seen]
     if extra:
         notes.append(f"{len(extra)} release profile(s) not in the config, left as they are: "
@@ -1440,16 +1500,20 @@ def setup_done_mark(model, names):
         write_json_atomic(state_path(model, SETUP_DONE_FILE), {"done": dict(old, **new)})
 
 
+def never_set_up(model, name, R, live):
+    """no full Apply on record (setup_done_mark) and none of this tool's rank formats live (a library set up before the
+    record has them)"""
+    want = set((R.get("tier_cf") or {}).values()) or set(R.get("cfs") or {})
+    return name not in setup_done_libraries(model) and \
+        not want & {c.get("name") for c in live.get("cfs") or [] if isinstance(c, dict)}
+
+
 def setup_waiting(model, name, R, live, ops):
     """why a Managed library can't match its desired state yet, by design: "first" (nothing applied yet) or "part2"
-    (the file marker's round 1 is applied, round 2 isn't), else None. Fail closed: only a library with no full Apply on
-    record (setup_done_mark) and none of this tool's rank formats (one set up before the record has them); and between
-    the rounds only while live is exactly what round 1's Apply left (rollout_held_changes)"""
+    (the file marker's round 1 is applied, round 2 isn't), else None. Fail closed: only a library that was never set up
+    (never_set_up); and between the rounds only while live is exactly what round 1's Apply left (rollout_held_changes)"""
     ro = ops.get("rollout") or {}
-    if name in setup_done_libraries(model) or not (count_ops(ops) or ro.get("held")):
-        return None
-    want = set((R.get("tier_cf") or {}).values()) or set(R.get("cfs") or {})
-    if want & {c.get("name") for c in live.get("cfs") or [] if isinstance(c, dict)}:
+    if not (count_ops(ops) or ro.get("held")) or not never_set_up(model, name, R, live):
         return None
     if ro.get("stage") == "P1":
         return "part2" if not ro.get("update") and rollout_held_changes(model, name, live, R) is None else None
@@ -1719,7 +1783,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
     # formats the tool didn't build: deleted only with decisions.delete_unmanaged_formats, never one named in
     # keep_formats; a common name ('1080p', 'IMAX', 'NF') only when its conditions look like the format it replaces
     unmanaged_ok = bool(model.decision("delete_unmanaged_formats"))
-    held = {"keep": [], "off": [], "shape": []}
+    held = {"keep": [], "off": [], "shape": [], "names": []}
     addon = R["mode"] == "addon"        # add-on libraries: never delete or rewrite a format the tool didn't build
     for n in R["delete_cfs"]:           # the owner's own list: first, so a cleanup name held below can't hide it
         c = by_name.get(n)
@@ -1803,14 +1867,19 @@ def plan_instance(model, name, app, live, rollout_check=None):
                 held["keep"].append(c["name"])
             elif not unmanaged_ok:
                 held["off"].append(c["name"])
+            elif c.get("includeCustomFormatWhenRenaming"):
+                held["names"].append(c["name"])
             else:
-                ops["cf_delete"].append({"id": c["id"], "name": c["name"], "why": "unused (score 0 in every profile)"})
+                ops["cf_delete"].append({"id": c["id"], "name": c["name"], "why": "score 0 in every profile"})
     if held["off"]:
         ops["notes"].append(f"not deleted (decisions.delete_unmanaged_formats is off): {len(held['off'])} format(s) the "
                             "tool doesn't use: " + ", ".join(repr(n) for n in sorted(held["off"])))
     if held["shape"]:
         ops["notes"].append("not deleted (its conditions aren't the old format of that name; yours?): "
                             + ", ".join(repr(n) for n in sorted(held["shape"])))
+    if held["names"]:
+        ops["notes"].append("not deleted (Include Custom Format when Renaming is on, so file names may use it): "
+                            + ", ".join(repr(n) for n in sorted(held["names"])))
     if held["keep"]:
         ops["notes"].append("kept (keep_formats): " + ", ".join(repr(n) for n in sorted(held["keep"])))
     # ---- profiles
@@ -1857,6 +1926,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
         sc, th, fl = profile_target(R, q, b)
         after_sc[p["name"]] = sc
         ch = apply_profile(q, sc, th, fl, R)
+        ops["notes"] += ["!! " + w for w in remux_first_warnings(b.cfg, app, [q])]
         if R.get("pack") and q.get("upgradeAllowed") is False and variant_of(q.get("name") or "") != "Keep":
             # a pack leaves Upgrades Allowed as it is: said here, so the owner knows its scores upgrade nothing
             ops["notes"].append(f"'{q.get('name')}' has Upgrades Allowed off: its new scores never upgrade a file "
@@ -2049,28 +2119,65 @@ def plan_instance(model, name, app, live, rollout_check=None):
 OVERLAY_ID_KEY = {"sonarr": "tvdbId", "radarr": "tmdbId"}
 
 
-def resolve_overlay(model, name, series, app="sonarr"):
-    """-> {seriesId or movieId: variant} for the Keep/Efficient/Standard lists (an entry by its tvdbId on Sonarr, its
-    tmdbId on Radarr, else title + year, then title alone); fail closed on unresolved titles."""
+def overlay_entry_words(e, idk):
+    """an overlay entry as the notes name it: "Title (year)", or its id when it has no title"""
+    return f"{e['title']} ({e.get('year')})" if e.get("title") else f"{idk} {e.get(idk)}"
+
+
+def overlay_lists(model, name, idk):
+    """[(list, its entries)] of one library's overlay; STOP on an entry nothing can be looked up by (a hand edit)"""
     ov = ((model.o.get("instances") or {}).get(name) or {}).get("variants") or {}
-    idk = OVERLAY_ID_KEY.get(app, "tvdbId")
-    by_tvdb = {s.get(idk): s for s in series if s.get(idk)}
-    by_ty = collections.defaultdict(list)
-    by_t = collections.defaultdict(list)
-    for s in series:
-        by_ty[(s["title"].lower(), s.get("year"))].append(s)
-        by_t[s["title"].lower()].append(s)
-    out, unresolved = {}, []
+    if not isinstance(ov, dict):
+        die(f"overlay.json: {name}'s \"variants\" must be an object of lists")
+    out = []
     for v, lst in ov.items():
+        if str(v).startswith("_"):
+            continue
+        if not isinstance(lst, list):
+            die(f"overlay.json: {name}'s {v} must be a list of entries")
+        for i, e in enumerate(lst, 1):
+            t = e.get("title") if isinstance(e, dict) else None
+            if not isinstance(e, dict) or not (isinstance(t, str) and t.strip() or t is None and e.get(idk)):
+                die(f"overlay.json: {name}'s {v} list, entry {i} ({str(e)[:80]}) needs a title, e.g. "
+                    f'{{"title": "Example Show", "year": 2005}} (or a {idk})')
+        out.append((v, lst))
+    return out
+
+
+def overlay_finder(items, idk):
+    """-> find(entry): the one title of the library an overlay entry names, or None. By its pinned id; else by title
+    and year; else by title alone when the entry has no year or one at most a year off (release years differ by one
+    between sources). A pinned id never falls back to a title that has another id: that is a different title of the
+    same name"""
+    by_id = {s.get(idk): s for s in items if s.get(idk)}
+    by_t = collections.defaultdict(list)
+    for s in items:
+        by_t[str(s.get("title") or "").lower()].append(s)
+
+    def find(e):
+        if e.get(idk) and e[idk] in by_id:
+            return by_id[e[idk]]
+        same = by_t.get(str(e.get("title") or "").lower()) or [] if e.get("title") else []
+        y = e.get("year")
+        c = [s for s in same if s.get("year") == y]
+        if len(c) != 1:
+            c = same if len(same) == 1 and (not _cf_int(y) or not _cf_int(same[0].get("year")) or
+                                            abs(same[0]["year"] - y) <= 1) else []
+        return c[0] if c and not (e.get(idk) and c[0].get(idk)) else None
+    return find
+
+
+def resolve_overlay(model, name, series, app="sonarr"):
+    """-> {seriesId or movieId: variant} for the Keep/Efficient/Standard lists (overlay_finder), and the entries that
+    name no title of the library: the caller fails closed on those"""
+    idk = OVERLAY_ID_KEY.get(app, "tvdbId")
+    find = overlay_finder(series, idk)
+    out, unresolved = {}, []
+    for v, lst in overlay_lists(model, name, idk):
         for e in lst:
-            s = by_tvdb.get(e.get(idk)) if e.get(idk) else None
+            s = find(e)
             if s is None:
-                c = by_ty.get((e["title"].lower(), e.get("year"))) or []
-                if len(c) != 1:
-                    c = by_t.get(e["title"].lower()) or []
-                s = c[0] if len(c) == 1 else None
-            if s is None:
-                unresolved.append(f"{e['title']} ({e.get('year')})")
+                unresolved.append(overlay_entry_words(e, idk))
             else:
                 out[s["id"]] = v
     return out, unresolved
@@ -2135,7 +2242,8 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
         return bool(p) and p["name"] not in gone and not left_out_4k(model.inst(name), p) and (any(fi["score"] for fi in p["formatItems"])
                                                       or scored_by_name(p["name"], want_scored))
     def label(it):
-        return it["title"] if app == "sonarr" else f"{it['title']} ({it.get('year')})"
+        y = f" ({it['year']})" if it.get("year") else ""        # Sonarr puts it in some titles itself
+        return it["title"] + ("" if it["title"].endswith(y) else y)
 
     # Radarr's Lossless copy goes by the file (evidence): an x264 file with a lossless track. -> "Lossless", None (any
     # other analyzed file) or False (no file, or not analyzed yet: no evidence either way, so it doesn't move)

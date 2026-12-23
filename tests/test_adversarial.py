@@ -68,7 +68,7 @@ class OverlayOnlyAdds(Base):
         self.assertFalse([m for m in moves if m["from"] in (KEEP, EFF) and m["to"] == "1080p"], moves)
         self.assertIn("your Keep and Efficient lists only add titles", out)
         # an added title still moves in
-        self.assertTrue(any(m["title"] == "Example Sitcom" and m["to"] == EFF for m in moves), moves)
+        self.assertTrue(any(m["title"] == "Example Sitcom (1999)" and m["to"] == EFF for m in moves), moves)
 
     def test_standard_list_is_the_way_out(self):
         silo = next(s for s in self.sonarr.items if s["title"] == "Silo")
@@ -92,7 +92,7 @@ class OverlayFailClosed(Base):
         self.assertFalse([m for m in moves if m["id"] == top["id"]], moves)
         self.assertIn("OUTBOUND MOVES SUPPRESSED", out)
         # moves INTO a variant still happen (Example Sitcom -> Efficient)
-        self.assertTrue(any(m["title"] == "Example Sitcom" and m["to"] == EFF for m in moves))
+        self.assertTrue(any(m["title"] == "Example Sitcom (1999)" and m["to"] == EFF for m in moves))
 
     def test_missing_overlay_block_is_not_a_mass_move(self):
         # overlay file exists but has no block for this instance (e.g. the instance folder was renamed)
@@ -133,6 +133,49 @@ class OverlayFailClosed(Base):
         ids = {m["id"] for m in plan["instances"][self.sonarr_name()]["ops"]["moves"]}
         self.assertFalse(ids & {7, 8})
         self.assertIn("overlay titles not found live", out)
+
+
+    def with_entries(self, **lists):
+        I.wjson(self.overlay, {"schema": 1, "instances": {self.sonarr_name(): {"variants": lists}}})
+        self.model = T.Model(config_path=I.CONFIG, overlay_path=self.overlay)
+        self.model.state_dir = os.path.join(self.tmp, "state")
+
+    def test_an_old_entry_never_takes_another_title_of_the_same_name(self):
+        """the library's Silo is from 2023; an entry for another Silo (its year, or an id that is gone) is not it"""
+        silo = next(s for s in self.sonarr.items if s["title"] == "Silo")
+        silo["tvdbId"] = 5
+        for lst in ("Keep", "Standard"):
+            for e in ({"title": "Silo", "year": 1989}, {"title": "Silo", "year": 1989, "tvdbId": 77},
+                      {"title": "Silo", "year": 2023, "tvdbId": 77}, {"title": "Silo", "tvdbId": 77}):
+                with self.subTest(lst=lst, e=e):
+                    self.with_entries(**{lst: [e]})
+                    _, plan, out = self.plan()
+                    moves = plan["instances"][self.sonarr_name()]["ops"]["moves"]
+                    self.assertFalse([m for m in moves if m["id"] == silo["id"]], moves)
+                    self.assertIn("overlay titles not found live", out)
+                    self.run_cmd(T.cmd_overlay_pin, apply=True)
+                    kept = load(self.overlay)["instances"][self.sonarr_name()]["variants"][lst][0]
+                    self.assertEqual(kept.get("tvdbId"), e.get("tvdbId"))          # overlay-pin finds it the same way
+
+    def test_a_year_one_off_and_no_year_still_find_the_title(self):
+        silo = next(s for s in self.sonarr.items if s["title"] == "Silo")
+        for e in ({"title": "Silo", "year": 2022}, {"title": "silo"}, {"title": "Silo", "year": 1989, "tvdbId": 5}):
+            silo["tvdbId"] = 5
+            with self.subTest(e=e):
+                self.with_entries(Keep=[e])
+                _, plan, _ = self.plan()
+                got = [m for m in plan["instances"][self.sonarr_name()]["ops"]["moves"] if m["id"] == silo["id"]]
+                self.assertEqual([(m["title"], m["to"]) for m in got], [("Silo (2023)", KEEP)])
+
+    def test_an_entry_nothing_can_be_looked_up_by_is_named(self):
+        for bad in (["Silo"], [{"year": 2023}], [{"title": 5}], {"title": "Silo"}):
+            with self.subTest(bad=bad):
+                self.with_entries(Keep=bad)
+                for fn in (T.cmd_plan, T.cmd_overlay_pin):
+                    with self.assertRaisesRegex(T.Abort, "overlay.json: sonarr's Keep"):
+                        self.run_cmd(fn, apply=False)
+        self.with_entries(Keep=[{"tvdbId": 99}])               # an id alone is an entry; this one isn't in the library
+        self.assertIn("'tvdbId 99'", self.plan()[2])
 
 
 class ApplyRobustness(Base):
@@ -185,6 +228,63 @@ class ApplyRobustness(Base):
             self.assertEqual(a["map"], b["map"], n)
             self.assertEqual(a["qd"], b["qd"], n)
             self.assertEqual(a["mm"], b["mm"], n)
+
+    def test_a_stop_signal_mid_apply_says_part_way_and_how_to_go_back(self):
+        path, _, _ = self.plan()
+        put, n = self.radarr.put, []
+
+        def stop(p, body):
+            n.append(p)
+            if len(n) == 3:
+                raise T.Terminated("SIGTERM")
+            return put(p, body)
+        self.radarr.put = stop
+        with self.assertRaises(T.Terminated):
+            self.run_cmd(T.cmd_apply, planfile=path)
+        bdir = next(d for d in os.listdir(self.model.state_dir) if d.startswith("pre-apply-"))
+        with open(os.path.join(self.model.state_dir, bdir, "apply.log")) as fh:
+            log = fh.read()
+        for words in (log, T.PART_WAY["words"]):               # the log, and what the command ends with
+            self.assertIn("part-way", words)
+            self.assertIn(f"{bdir} --apply --understood", words)
+        self.radarr.put = put
+
+        def stop_delete(p):
+            raise T.Terminated("SIGTERM")
+        self.radarr.put, self.radarr.delete = lambda p, b: stop_delete(p), stop_delete
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), self.assertRaises(T.Terminated):
+            T.cmd_restore(self.model, type("A", (), {"dir": os.path.join(self.model.state_dir, bdir), "apply": True,
+                                                     "understood": True, "only": None})())
+        self.assertIn("RESTORE STOPPED", buf.getvalue())
+        self.assertIn("part-way through the restore", T.PART_WAY["words"])
+
+    def test_report_only_refuses_before_anything_is_touched(self):
+        path, _, _ = self.plan()
+        self.assertEqual(self.run_cmd(T.cmd_apply, planfile=path)[0], 0)
+        self.assertEqual(self.run_cmd(T.cmd_verify)[0], 0)
+        bdir = next(os.path.join(self.model.state_dir, d) for d in os.listdir(self.model.state_dir)
+                    if d.startswith("pre-apply-"))
+        self.radarr.profiles[0]["cutoffFormatScore"] = 1
+        path, _, _ = self.plan()
+        before = sorted(os.listdir(self.model.state_dir))
+        T.REPORT_ONLY["on"] = True
+        for fn, kw in ((T.cmd_apply, {"planfile": path}), (T.cmd_restore, {"dir": bdir, "apply": True,
+                                                                           "understood": True})):
+            with self.assertRaisesRegex(T.Abort, "BLOCKED"):
+                self.run_cmd(fn, **kw)
+        self.assertEqual(sorted(os.listdir(self.model.state_dir)), before)      # verified.json kept, no new backup
+        self.assertIn("verified.json", before)
+        self.assertEqual(self.run_cmd(T.cmd_restore, dir=bdir, apply=False)[0], 0)       # the dry run only reads
+
+    def test_verify_picks_a_title_no_format_looks_for(self):
+        self.sonarr.items.insert(0, {"id": 50, "title": "Peacock", "year": 2001, "qualityProfileId": 1,
+                                     "monitored": True, "runtime": 30})
+        path, _, _ = self.plan()
+        self.assertEqual(self.run_cmd(T.cmd_apply, planfile=path)[0], 0)
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("sonarr (test title: Example Keep Show)", out)
 
     def test_injected_protected_instance_in_plan_is_refused(self):
         path, plan, _ = self.plan()

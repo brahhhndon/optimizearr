@@ -51,6 +51,30 @@ class SummaryJournalShape(unittest.TestCase):
         self.assertEqual(json.loads(raw)["body"], {"indexerId": 3})
 
 
+class CutShort(unittest.TestCase):
+    """a full disk cut the last row short: the next one is still a row of its own"""
+
+    def test_the_row_after_a_cut_one_can_be_read(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, tmp, True)
+        model = type("M", (), {"c": {"state_dir": tmp}, "state_dir": tmp})()
+        j = T.Journal(os.path.join(tmp, "journals", "x-20260101-000000.jsonl")) if os.makedirs(
+            os.path.join(tmp, "journals")) is None else None
+        sweep = os.path.join(tmp, "sweep-history.jsonl")
+        for path, write in ((j.path, lambda n: j.write("radarr", "PUT", f"/movie/{n}", {}, phase="attempt")),
+                            (sweep, lambda n: T.log_sweep(model, {"path": f"/movie/{n}"}))):
+            with mock.patch.object(T, "state_path", lambda m, name: os.path.join(tmp, name)):
+                write(1)
+                with open(path, "a") as fh:
+                    fh.write('{"at": "2026-01-01T0')
+                write(2)
+                write(3)
+            with open(path) as fh:
+                lines = fh.read().splitlines()
+            self.assertEqual(len(lines), 4)
+            self.assertEqual([json.loads(lines[i])["path"] for i in (0, 2, 3)], ["/movie/1", "/movie/2", "/movie/3"])
+
+
 class JournaledWrite(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

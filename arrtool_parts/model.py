@@ -339,6 +339,20 @@ class Model:
         badf = [k for k in (c.get("fleet") or {}) if not k.startswith("_") and k not in KNOWN_FLEET_KEYS]
         if badf:
             die(f"config: unknown fleet key(s) {sorted(badf)}")
+        rb = (c.get("decisions") or {}).get("recycle_bin")
+        if rb is not None and not isinstance(rb, dict):
+            die('config: decisions.recycle_bin must be an object, e.g. {"manage": false}')
+        if (rb or {}).get("manage"):
+            tpl, days = rb.get("path_template"), rb.get("cleanup_days")
+            try:
+                ok = isinstance(tpl, str) and bool(tpl.strip()) and isinstance(tpl.format(instance="x"), str)
+            except (KeyError, IndexError, ValueError, AttributeError):
+                ok = False
+            if not ok:
+                die('config: decisions.recycle_bin.manage is on, so path_template must be a folder path with {instance} '
+                    'as its only placeholder, e.g. "/data/recycle/{instance}/"')
+            if not isinstance(days, int) or isinstance(days, bool) or days < 0:
+                die("config: decisions.recycle_bin.manage is on, so cleanup_days must be a whole number from 0 up")
         for k in sorted(OLD_DECISIONS & set(c.get("decisions") or {})):
             print(f"note: config decisions.{k} is an old name that does nothing now; remove it", file=sys.stderr)
         if not isinstance(c.get("instances"), dict):
@@ -745,7 +759,7 @@ class Model:
         dsha = sha256_file(self.data_path)
         if moves:
             dsha = hashlib.sha256((dsha + sha256_file(moves)).encode()).hexdigest()
-        return {"tool": TOOL_PATH, "version": VERSION, "sha": sha256_file(TOOL_PATH)[:16],
+        return {"tool": TOOL_PATH, "version": VERSION, "sha": tool_sha256()[:16],
                 "data": self.data_path, "data_version": self.d.get("version"), "data_sha": dsha[:16],
                 "rank_moves": moves, "rank_moves_count": len(rank_moves_flat(self.rank_moves)),
                 "config": self.config_path, "config_sha": sha256_file(self.config_path)[:16],

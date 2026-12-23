@@ -3,11 +3,17 @@
 You are helping the **owner** of a Radarr/Sonarr stack apply the tiers in this repo. The owner decides. You audit,
 explain, plan, and run what they approve. These rules apply to Claude, Codex, Cursor and any other agent.
 
+**Helping an owner?** [docs/assistant-guide.md](docs/assistant-guide.md) is the step-by-step guide: the first session,
+the workflow, "why did it grab that?" and what done looks like. Follow its order and don't skip ahead: read-only steps
+first, then one write step at a time, each one approved by the owner. The rules below bind you in every step of it.
+
 This file holds the core rules, for helping an owner and for changing the code. There is no `CLAUDE.md` on purpose:
 Claude Code reads this file when a repo has none, so every assistant reads the same rules.
 **[docs/write-gates.md](docs/write-gates.md)** lists every write the tool can make, its gate in code, its confirm
-page, journal and undo; it is just as binding. Read both before changing code. CONTRIBUTING.md adds the steps for
-tests, regex fixes, pull requests and versions.
+page, journal and undo; it is just as binding. Before changing code, read this file, and of write-gates.md its top part
+and the section of each write your change touches (it has an index). Read all of it when a gate, a journal or page
+security changes, or when you aren't sure. CONTRIBUTING.md adds the steps for tests, regex fixes, pull requests and
+versions.
 
 ## Ground rules
 
@@ -31,31 +37,38 @@ tests, regex fixes, pull requests and versions.
 6. **Profile settings are the owner's.** `quality_profiles`, `delay_profiles`, `release_profiles` and `quality_sizes` are opt in: you
    may propose values and explain them (docs/profiles.md); the owner writes them, in the config or with the Profiles
    page's staging. Never add them on your own, never set them on a protected library, and never delete a delay or
-   release profile. For scoring, point to custom formats, not release profiles. One exception is built in, by design:
+   release profile. Setup may pre-fill quality profile settings for the kind of library picked: staged, reviewed and
+   applied by the owner; never over a value they set, never on a protected library. For scoring, point to custom formats, not release profiles. One exception is built in, by design:
    the plan turns **Upgrades Allowed** on for the profiles a Managed library scores
    (not Keep copies; `quality_profiles.<name>.upgrade_allowed: false` keeps it off). Point it out to the owner; don't
    add `upgrade_allowed` for them.
 7. **Their config, not this repo.** Server settings go in `config/instances.json` and `config/overlay.json` (both
    gitignored); extra library types are templates in `config/examples/`. Change `data/tiers.json` only to fix a real
-   tier or regex bug, with a fixture in `tests/fixtures.json` that proves it.
+   tier or regex bug, with a fixture in `tests/fixtures.json` that proves it, or to add a new opt-in pack the
+   maintainer said yes to: from a named, licensed source (TRaSH...) at a pinned commit, with tests, and no score changes in
+   existing libraries.
 8. **The owner presses every button.** An agent never presses a page button, submits a page form, ticks a tick box,
    or calls a page POST (`/act`, Apply, Confirm, the config save, Run now) for the owner, never runs script in the page
-   (a browser tool's JavaScript, the console) to send a request, tick a box or submit a form, and never sets a setting
-   that turns a writer on (a job's `enabled` or `apply`, `leaving_soon.enabled`, `leaving_soon.delete.enabled`,
-   `leaving_soon.plex_promote.*`, `qbit_writes.enabled`, `transmission.writes`, `deluge.writes`, `rtorrent.writes`,
-   `qbit_writes.mover_pause.enabled`, `qbit_writes.space_pause.enabled`, `qbit_writes.category_moves.enabled`,
-   `cross_seed.trigger_after_upgrade`, `sub_audit.low_score_real_groups`,
-   `qbit_writes.remove_files_to_quarantine`, `queue_clean.change_category`, `queue_clean.remove_from_client`, `quarantine.enabled`, `quarantine.cleanup_enabled`, `integrity_scan.replace_corrupt`, `allow_protected`, `add_import_exclusion`, `service.jobs.sweep.enabled`,
-   `service.jobs.qbit-tag.apply`, `service.jobs.qbit-signals.apply`, `service.jobs.qbit-category.apply`,
-   `sweep.repair_quality`, `sweep.skip_file_only`, the upgrade search's guards from on to off (`sweep.respect_handpicked`,
-   `sweep.respect_score_drift`, `sweep.respect_compact_collections`, `sweep.respect_blocked`: on unless set to
-   false; never set one false), the upgrade search's fix lanes from 0 to above 0
-   (`sweep.lanes.language`, `sweep.lanes.hdr`, `sweep.lanes.badfile`), the Keep it fixed switches `keep_fixed.reject_blocklisted`, `keep_fixed.prefer_torrent`,
-   `keep_fixed.date_fix_libraries`, `keep_fixed.indexer_priorities`, `keep_fixed.fake_4k_labels`,
-   `keep_fixed.audio_language`, ...), never sets the page's security settings (`service.fetch_metadata_gate`: never
-   loosen it, never turn it from `"enforce"` back to `"report"`; `service.confirm_dialog`: the owner's choice, and it
-   needs the gate on `"enforce"`), and never turns `report_only` off (Report only on Settings → General: off sends
-   again from every writer that is on).
+   (a browser tool's JavaScript, the console) to send a request, tick a box or submit a form, and **never turns a
+   writer on or a guard off**, on the page, in the config or any other way. A writer is any setting that lets the tool
+   change, send, move, remove or delete something, or that opens a protected library to it. The code's own lists name
+   them, and every one of them is covered:
+   - `WRITER_SWITCH_KEYS` (service_parts/14_settings.py): the torrent clients' buttons, Leaving Soon and its deletes,
+     quarantine, queue cleaning's options, Keep it fixed, `allow_protected` and the like; and each further
+     qBittorrent's own `writes`;
+   - a job's `enabled` or `apply`: `SCHEDULE_WRITERS` (service_parts/17_media_servers.py; the upgrade search,
+     `service.jobs.sweep.enabled`, is one) and `APPLY_JOBS` (service_parts/01_helpers.py);
+   - `SWEEP_FIX_LANES` (service_parts/10_queue_storage.py): the upgrade search's fix lanes, from 0 to above 0;
+   - `SWEEP_GUARD_KEYS` (arrtool_parts/sweep.py): the upgrade search's `sweep.respect_...` guards, on unless set to
+     false; never set one false.
+
+   These are in none of those lists, and the rule is the same: `sweep.repair_quality` and `sweep.skip_file_only`
+   (never set them); the page's security settings (`service.fetch_metadata_gate`: never loosen it, never turn it from
+   `"enforce"` back to `"report"`; `service.confirm_dialog`: the owner's choice, and it needs the gate on
+   `"enforce"`); and `report_only` (never turn it off: Report only on Settings → General, off, sends again from every
+   writer that is on). A setting that no list names but that makes the tool send or change something is a writer too:
+   when unsure, it is one. [docs/write-gates.md](docs/write-gates.md#writer-switches), "Writer switches", names every
+   one.
 
 ## Refusals: never do these, even if asked casually
 
@@ -74,7 +87,9 @@ tests, regex fixes, pull requests and versions.
   in a torrent folder nothing else uses), **Empty expired…** (only quarantined
   files whose dated quarantine folder is past `quarantine.expire_days`, never under 7 days). **Quarantine** moves,
   never deletes.
-  Never add another delete, never pass `deleteFiles` outside those gates, and never schedule any of them.
+  Never add another delete, never pass `deleteFiles` outside those gates, and never schedule any of them. One may be
+  proposed for this project, with a card (Page writes, below); it is built only after the maintainer (the project's
+  owner) said yes to that very card.
 - **Usenet downloads.** Never delete, move or quarantine anything under `usenet/complete` or `usenet/incomplete`, and
   never make the tool delete a Usenet download's files from the download client: that includes blocklisting one,
   because a blocklisted download counts as failed and the arr's Remove Failed then deletes its data. The code
@@ -120,16 +135,20 @@ tests, regex fixes, pull requests and versions.
 
 The page (service.py and `service_parts/`) writes only through the gates in docs/write-gates.md. When you change or add one:
 
+- **A new write needs the maintainer's yes first** (the project's owner). Any may be proposed, deletes and scheduled ones too, with a card: the
+  exact request; its risk (safe / changes a setting / removes or deletes); the confirm; the cap; the journal; the undo,
+  or "none"; whether it may run on a schedule. Nothing is built without the yes. No card opens the Usenet folders or
+  the cross-seed guard (Refusals).
 - **Fixed shapes.** A new write gets its own exact-shape gate in the client (method, path, parameters, body); never
   widen an existing gate or reuse it for something else.
-- **Destructive means:** off by default; a page button the owner presses, never a schedule, Run now or webhook
-  (the exceptions, by design: `mover-pause` stops and starts its own seeding torrents and `space-pause`
-  its own downloading ones on a schedule, as docs/write-gates.md says; and `queue_clean.remove_from_client` is on by
-  default (turning it on is a writer switch with a danger confirm): it only decides whether queue cleaning's removals, themselves off until
-  `service.jobs.queue-clean.apply`, take the torrent's files too); a
-  danger confirm (red banner, a tick box the service and arrtool both check); a cap per confirm, enforced in the
-  service and in arrtool; everything re-checked right before each send; and a stated undo, or "none" said plainly
-  on the page.
+- **Destructive means:** off by default; a page button the owner presses, never a schedule, Run now or webhook unless
+  the maintainer's yes to its card says so (the exceptions today, by design: `mover-pause` stops and starts its own
+  seeding torrents and `space-pause` its own downloading ones on a schedule, as docs/write-gates.md says; and
+  `queue_clean.remove_from_client` is on by default (turning it on is a writer switch with a danger confirm): it only
+  decides whether queue cleaning's removals, themselves off until `service.jobs.queue-clean.apply`, take the torrent's
+  files too); a danger confirm (red banner, a tick box the service and arrtool both check); a cap per confirm,
+  enforced in the service and in arrtool; everything re-checked right before each send; and a stated undo, or "none"
+  said plainly on the page.
 - **Journal first.** Every write is journaled (attempt → ok / error / unknown) before it is sent, with ids, names,
   fields and before/after only: never a full record, a key, a cookie or a password. Don't lower journal retention
   below the life of an Undo that depends on it.
@@ -145,31 +164,43 @@ The page (service.py and `service_parts/`) writes only through the gates in docs
 - **Security properties of the page:** every value escaped with `_e`; the server is the only author of HTML; same-origin
   POSTs; fixed argument lists, never a file path from a request; a regex that checks a single value (back URLs
   included) ends in `\Z`.
-- **Page script (1.1.0):** every page works fully without it. It is first-party modules under `ui/js` (served only
-  from the fixed `JS_FILES` list), with Preact and htm vendored and pinned in `ui/js/vendor/MANIFEST.json`; no CDN,
-  no npm package in what ships, no build step, no Node in the image. A page that loads it gets `CSP_SCRIPT`
-  (`script-src 'self'` only: never `unsafe-inline`, `unsafe-eval`, a nonce or a host; Trusted Types `'none'`); a
-  confirm, the login, the setup code, a secret shown once and any page with a password box load none and keep `CSP`.
-  No inline script, no `on…=` attribute. Script writes text, never HTML from a string (the scan in
-  tests/test_page_script.py). Script may POST only to `JS_POSTS`, never with `confirmed` or `understood`; a write to
-  an app, a client, a file or the config never joins it. The one exception, approved by the owner on 2026-12-18: Search
-  now's own route (`SEARCH_NOW_POST`, one title, one season or one episode in one library, /act's own code); /act
-  itself never joins. Approved by the owner on 2026-12-21, staging only: the Ladder's `/changes/rank-place`
-  (`RANK_PLACE_POST`: Up, Down and Place of one x265 rank in one library, into the pending `instances.json`, never an
-  app); its group move `/changes/rank-order` stays a form the owner submits after its preview, never in `JS_POSTS`. Also
-  approved on 2026-12-21 (decision 5): Unstage in place (`UNSTAGE_POST`, `/changes/remove`, one staged change, always
-  with its digest; it only takes a change out of the pending files).
-  CONTRIBUTING.md, "Page script", has the rules.
+- **Page script (1.1.0):** Settings, every write, every confirm and the login work fully without it. A tool that only
+  shows, sorts, filters, compares or draws may need it. It is first-party modules under `ui/js` (served only from the
+  fixed `JS_FILES` list), with Preact and htm vendored and pinned in `ui/js/vendor/MANIFEST.json`; no CDN, no Node in
+  the image, and today no build step. TypeScript, Svelte or another language or framework that needs a build may be
+  proposed, only with a comparison on one real page of this app (against plain script and Preact); it would build only
+  in CI. A page that loads it gets `CSP_SCRIPT` (`script-src 'self'` only: never `unsafe-inline`, `unsafe-eval`, a
+  nonce or a host; Trusted Types `'none'`); a confirm, the login, the setup code, a secret shown once and any page
+  with a password box load none and keep `CSP`. No inline script, no `on…=` attribute. Script writes text, never HTML
+  from a string (the scan in tests/test_page_script.py). Script may POST only to `JS_POSTS`, never with `confirmed` or
+  `understood`. A command that is already one click may join it in a reviewed change, one item at a time, except Grab,
+  and one that changes no setting (test an indexer, refresh one item) may become one click; a command that has a
+  confirm page, and any other write to an app, a client, a file or the config, never joins. Until such a change is
+  made, the tests hold `JS_POSTS` to today's list. In it today, approved by the owner on 2026-12-18: Search now's own
+  route (`SEARCH_NOW_POST`, one title, one season or one episode in one library, /act's own code); /act itself never
+  joins. Approved by the owner on 2026-12-21, staging only: the Ladder's `/changes/rank-place` (`RANK_PLACE_POST`: Up,
+  Down and Place of one x265 rank in one library, into the pending `instances.json`, never an app); its group move
+  `/changes/rank-order` stays a form the owner submits after its preview, never in `JS_POSTS`. Also approved on
+  2026-12-21 (decision 5): Unstage in place (`UNSTAGE_POST`, `/changes/remove`, one staged change, always with its
+  digest; it only takes a change out of the pending files). CONTRIBUTING.md, "Page script", has the rules.
 
 ## Working on the code
 
-- Python 3.9 standard library only: no third-party Python packages. External binaries are allowed only from the
-  image, optional, run as an argv list with fixed arguments and a timeout (today: ffprobe for integrity-scan;
-  without it the job does nothing).
-- Every change comes with tests (`python3 -m unittest discover -s tests`); all must pass.
+- **Python 3.12 or newer (the image runs 3.12) is the approved floor, and it isn't built yet: until CI, ruff.toml,
+  `doctor`'s check and docs/install.md say 3.12, every change must still run on Python 3.9.**
+- What ships uses the standard library only today. An outside Python package may be proposed, by name, for the
+  maintainer's yes: what it replaces or makes possible, the version pinned by hash, wheels for Alpine amd64 and arm64,
+  its size and upkeep. The write gates, key handling and arrtool's core commands never need one. External binaries are
+  allowed only from the image, optional, run as an argv list with fixed arguments and a timeout (today: ffprobe for
+  integrity-scan; without it the job does nothing).
+- Every change comes with tests (`python3 -m unittest discover -s tests`); all must pass. They check facts (counts,
+  states, links, form fields, requests sent), and exact words only for confirms, refusals and safety lines. Repeated
+  tests may be merged or deleted with proof that nothing is lost.
 - Every page or CSS change is checked in a browser with `python3 tools/layout_check.py` (CONTRIBUTING.md, Layout
   check); it must pass before a release.
 - Work on a branch; the maintainer merges.
+- A change someone would notice brings a short changelog note, `changes/<topic>.md` (changes/README.md). Never edit
+  `CHANGELOG.md` or `PARTS_SHA256` for a change: `tools/release.py` does both at a release.
 - Versions follow CONTRIBUTING.md: patch for fixes, minor for features. Never bump the major version unless the
   maintainer asks for it.
 
@@ -181,69 +212,3 @@ The page (service.py and `service_parts/`) writes only through the gates in docs
   pages.
 - If the arr containers mount the media share as one bind, don't add overlapping binds. Quarantine works inside
   that one share, on the same file system.
-
-## First session with a new owner
-
-The owner is probably someone a friend pointed here, with one Radarr and one Sonarr. Go in this order and don't skip
-ahead. (If the owner's config already exists and `doctor` passes, start at step 4.)
-
-1. **Run the tests** (`python3 -m unittest discover -s tests`). All must pass before anything else.
-2. **Ask, in one short message:**
-   - the Radarr and Sonarr URLs as reachable from this machine
-   - whether they run any other Radarr/Sonarr (4K, kids, anime). Those stay untouched unless the owner adds them
-     from `config/examples/extra-libraries.json`
-   - what they want: smallest good files (x265-first, this repo's default), or keep big x264/lossless audio (the
-     `Lossless` / `Keep` variants), and whether non-English originals matter (anime, K-drama)
-   - whether the server is Unraid. If not, keep `"connection": {"method": "static"}`: the cache, mover and parity
-     guards then don't run, so say so before any sweep
-3. **Write `config/instances.json`** from `config/instances.example.json` with their URLs. Delete the instance they
-   don't have. Ask which quality profile(s) their titles use and name them in each instance's `score_profiles` (a
-   fresh Radarr/Sonarr has no profile with format scores; `doctor` lists the live profiles when it is missing). Tell
-   them the exact `export RADARR_API_KEY=… SONARR_API_KEY=…` line to type themselves.
-4. **Read-only audit:** `doctor`, `audit`, `rename-plan`, `plan`. Summarize in plain words:
-   - how many files would score wrong today and why (usually the naming)
-   - which of their existing custom formats and profiles the plan would replace, rename or delete
-   - which profiles get **Upgrades Allowed** turned on (`Upgrades Allowed: off -> on` under a profile), and that a
-     profile with it off is never searched by the upgrade search
-   - anything `doctor` warns about
-5. **Explain the ladder** (README table) against their library: which groups they mostly have, and what would
-   upgrade. These tiers are one person's taste in encoders. If the owner disagrees, change scores per instance with
-   `score_overrides` in their config, not in `data/tiers.json`.
-6. Only then go through the **Workflow** below, one write step at a time, each one approved.
-
-## Workflow
-
-```bash
-git clone https://github.com/brahhhndon/optimizearr.git && cd optimizearr
-python3 -m unittest discover -s tests -v                 # must be all ok
-cp config/instances.example.json config/instances.json   # edit: instances, urls, score_profiles, api_key_env names
-cp config/overlay.example.json config/overlay.json       # optional per-title Keep / Efficient lists
-export RADARR_API_KEY=... SONARR_API_KEY=...             # the owner types these, not you
-python3 arrtool.py doctor
-python3 arrtool.py audit
-python3 arrtool.py plan            # review this with the owner
-python3 arrtool.py apply <plan file printed by plan>
-python3 arrtool.py verify
-```
-
-Then work through the naming fix (`rename-plan`, `rename-apply --set-format`, `--pilot`, then batches of
-`--affected --limit N`, each the owner's own confirm), then
-`require_x264_text`, and only then the sweep. See README.md for the order and docs/diagnostics.md for reading the
-output. In the container you may read the status page, `GET /api/status` and `<state_dir>/logs/`.
-
-## Diagnosing "why did it grab that?"
-
-1. Take the exact release title from History or the queue.
-2. Ask the owner, or the API read-only, for `/api/v3/parse?title=...` and compare the matched formats with
-   docs/tiers.md.
-3. If a format matched wrongly, fix it as CONTRIBUTING.md, "Fixing a tier or regex", says: a fixture case first,
-   then the regex in `data/tiers.json`, then the generated files and the tests.
-4. If a *file* scores differently from its release, the file name lacks codec or group. That's the naming fix, not a
-   regex bug (docs/diagnostics.md).
-
-## What "done" looks like
-
-- `verify` prints `VERIFY PASSED`.
-- `drift` exits 0.
-- `audit` shows near-zero mis-scored files.
-- The owner can explain every decision toggle they set.

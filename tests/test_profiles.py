@@ -207,6 +207,10 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("cutoff: 1080p -> Bluray-1080p", out)
         self.assertEqual(len(ops["delay_profiles"]), 2)
         self.assertEqual(len(ops["release_profiles"]), 2)
+        self.assertNotIn("keeps only one indexer", out)
+        live = dict(T.read_live(self.sonarr, "sonarr"), sizes_in_profiles=True)       # Sonarr 5
+        self.assertIn("keeps only one indexer", " ".join(T.plan_release_profiles(
+            "sonarr", [dict(RELEASES[0], indexer="NZBgeek"), RELEASES[1]], live)[1]))
         self.assertTrue({"/delayprofile", "/releaseprofile", "/qualityprofile"} <= T.planned_write_paths(ops))
         self.assertNotIn("delay_profiles", json.loads(raw)["instances"]["radarr"]["ops"])   # not configured there
         rc, out = self.run_cmd(T.cmd_apply, planfile=pf)

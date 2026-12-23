@@ -398,7 +398,7 @@ class Login(ST.D.HttpBase):
 
     def test_login_page_lost_password_steps_and_viewer_line(self):
         self.start_pw()
-        body = self.req("GET", "/login", {"Accept": "text/html"})[1].decode()
+        body = self.req("GET", "/login?r=1", {"Accept": "text/html"})[1].decode()
         lost = body[body.index("Lost your password?"):]
         self.assertIn("<ol class=help>", lost)
         self.assertIn('Delete only the "page" entry', text(lost))

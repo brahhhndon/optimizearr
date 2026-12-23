@@ -432,7 +432,11 @@ class Http(D.HttpBase):
             body = inspect.getsource(fn)
             self.assertNotIn("connect(", body)
             self.assertNotIn("Client(", body)
-            self.assertIn("save_meta(", body)
+            self.assertIn("sweep_meta_change(", body)
+        body = inspect.getsource(T.sweep_meta_change)            # the one place both save through
+        self.assertNotIn("connect(", body)
+        self.assertNotIn("Client(", body)
+        self.assertIn("save_meta(", body)
         self.assertTrue(set(T.BULK_REPORT_ONLY_OK) <= set(S.ACT_REPORT_ONLY_OK))
 
     def test_report_only_lets_only_skip_through(self):

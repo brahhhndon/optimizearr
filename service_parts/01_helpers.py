@@ -122,7 +122,7 @@ CONFIRM_ACTS = arrtool.CONFIRM_ACTIONS + ("import",)    # these show a confirm p
 # the buttons that can take a while (an Interactive Search asks every indexer; an import or a delete waits on the
 # arr): the press answers within ACT_WAIT_FIRST seconds, and a "Working…" page reloads itself until the result is in
 SLOW_ACTS = ("releases", "episode-releases", "import", "search", "episode-search", "delete-file", "replace-corrupt",
-             "force-import")
+             "force-import", "grab", "queue-grab")
 ACT_WAIT_FIRST = 2.0           # seconds the POST waits for a slow button before it shows the Working… page
 ACT_WAIT_PATH = "/act/wait"
 ACT_WAIT_KEEP = 900            # seconds a finished result can still be shown (an Interactive Search's list)
@@ -137,6 +137,8 @@ ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (Radarr/Sonarr
                   "force-import": ("Radarr/Sonarr is importing the download (copy: the download stays)", "up to a minute"),
                   "search": ("Sending the search to Radarr/Sonarr", "a few seconds"),
                   "episode-search": ("Sending the search to Radarr/Sonarr", "a few seconds"),
+                  "grab": ("Radarr/Sonarr is sending the release to your download client", "a few seconds"),
+                  "queue-grab": ("Radarr/Sonarr is sending the release to your download client", "a few seconds"),
                   "delete-file": ("Radarr/Sonarr is deleting the file", "a few seconds"),
                   "replace-corrupt": ("Radarr/Sonarr is deleting the corrupt file, then searching for a new copy",
                                       "a few seconds"),
@@ -436,6 +438,11 @@ def tool_garbled_words(cmd, button=None, wrote=False):
 
 # Run plan and Apply, as a refusal names them ("Run plan is running: wait for it to finish")
 PLAN_APPLY_WORDS = {"plan": "Run plan", "apply": "Apply"}
+# a staged change can't be taken back, and the config can't be saved, while Apply puts those very changes live
+APPLY_HOLDS_STAGED = ("Apply is running, and it is putting the staged changes live now. Nothing was taken off the list. "
+                      "Wait for it to finish, then look at Changes")
+APPLY_HOLDS_CONFIG = ("Apply is running, and it saves the same config file when it ends. Nothing was saved. Wait for it "
+                      "to finish, then save again")
 
 
 def import_refused_words(source):
@@ -452,7 +459,7 @@ def busy_words(what, n=None):
 
 
 ACT_WAIT_NAMES = {"releases": "Interactive Search", "episode-releases": "Interactive Search", "import": "Import",
-                  "search": "Search now", "episode-search": "Search now",
+                  "search": "Search now", "episode-search": "Search now", "grab": "Grab", "queue-grab": "Grab now",
                   "queue-bulk-preview": "Remove the flagged downloads", "queue-bulk": "Remove the flagged downloads",
                   "undo-preview": "Undo this run", "undo": "Undo this run",
                   "search-undo-preview": "Undo this search run", "search-undo": "Undo this search run", "relabel-preview": "Relabel files",
@@ -743,9 +750,18 @@ LOG_KEEP = 3
 ALERT_EVERY = 86400
 APPLY_SWEEP_WAIT = 5 * 60      # an Apply waits this long for the upgrade search to pause, then applies nothing (1.1.3)
 SWEEP_STOPS_FOR_APPLY = "ending its batch for an Apply"
+# the search's reason after a start on a damaged service.json (1.1.4): whether the owner had stopped it is lost
+SWEEP_STATE_LOST = "Optimizearr's saved state was damaged. Resumes after the next nightly config check passes"
 GUARD_WAIT_ALERT = 12 * 3600
+VERIFY_SWEEP_WAIT = 15 * 60    # the config check waits this long for it, then the search is ended (1.1.4)
+STOPPED_RCS = (-15, -9, 143, 137)      # a job the service's own stop ended: the runner's -15, or arrtool's own 143
+QUEUE_FIRST_JOBS = ("mover-pause", "space-pause")      # queued before the waiting reports: their minutes count
 SHUTDOWN_WAIT = 60
 IDLE_WAIT = 20                 # seconds between two looks of the main loop when no job can start (loop_wait)
+# a report's own words for a library that didn't answer (arrtool.not_read_words, need_an_answer), and how long after it
+# the check runs once more: an app that restarts at night is back by then
+NOT_READ_RX = re.compile(r"\b\d+ librar(?:y|ies) not read \(|\bno library answered \(")
+NOT_READ_AGAIN = datetime.timedelta(minutes=10)
 SIDE_RETRY = datetime.timedelta(hours=1)        # a tick side task (digest, weekly report...) that failed: try again
 CLOCK_BACK_SLACK = datetime.timedelta(minutes=5)  # the clock read this much earlier than the last tick: it went back
 GUARDS_TTL = 60          # seconds the status page reuses a guard reading
@@ -1027,9 +1043,9 @@ def _service_config(cfg):
     # the address the page listens on, and what the optional OPTIMIZEARR_TOKEN protects
     out["bind"] = sv.get("bind", "0.0.0.0")
     try:
-        ipaddress.ip_address(out["bind"])
+        ipaddress.IPv4Address(out["bind"])             # the page's server is IPv4 only: "::" would fail at its start
     except (TypeError, ValueError):
-        raise ValueError("service.bind must be an IP address such as 0.0.0.0 (all) or 127.0.0.1")
+        raise ValueError("service.bind must be an IPv4 address such as 0.0.0.0 (all) or 127.0.0.1")
     # what a login (the page password or OPTIMIZEARR_TOKEN) protects: every page ("all", the default), or only the
     # actions ("post": the pages stay readable by anyone who can reach them). /healthz is always open.
     out["token_for"] = sv.get("token_for", "all")
@@ -1443,7 +1459,8 @@ LEVEL_RANK = {"digest": 0, "low": 1, "resolved": 1, "high": 2}
 ALERT_LEVELS = {"verify failed": "high", "queue clean safety stop": "high", "config unreadable": "high",
                 "config refused": "high",
                 "sweep stopped on an error": "high", "fleet problems": "high", "disk running out": "high",
-                "drift found": "digest", "state not writable": "high", "service error": "high",
+                "drift found": "digest", "drift not checked": "digest", "state not writable": "high", "service error": "high",
+                "state file damaged": "high",
                 "mover pause: torrents still stopped": "high", "space pause: torrents still stopped": "high",
                 "apply from the page failed": "high"}
 RESOLVED_BY_CHECK = {k for k, v in ALERT_LEVELS.items() if v == "high"}   # a check resolves each of these
@@ -1481,8 +1498,11 @@ def tool_json(text):
 def setup_waiting(summary):
     """1.1.3: arrtool's "VERIFY WAITING" / "DRIFT WAITING" line (a library that never had its first full Apply has
     nothing to pass yet): "part2" when part 1 of the first Apply is done somewhere, "first" when nothing is applied
-    yet, else "". Never a failure and never a pass: the upgrade search stays locked"""
+    yet, "none" for its "VERIFY NOT NEEDED" (no library is Managed: nothing to check), else "". Never a failure and
+    never a pass: the upgrade search stays locked"""
     t = str(summary or "")
+    if t.startswith("VERIFY NOT NEEDED"):
+        return "none"
     if not re.match(r"(?:VERIFY|DRIFT) WAITING\b", t):
         return ""
     return "part2" if "part 1 of 2 applied" in t else "first"
@@ -1490,13 +1510,15 @@ def setup_waiting(summary):
 
 PART1_DONE = "Part 1 of 2 done"
 PART1_NEXT = "The first Apply has two parts. One more plan and Apply sets the formats and scores."
+NOTHING_TO_CHECK = "No library is Managed, so there is nothing to check."
 NOT_APPLIED_YET = "Not applied yet: read the plan on Changes, then press Apply."
 
 
 def setup_waiting_said(summary):
     """setup_waiting as one or two sentences ("" when it isn't one)"""
     w = setup_waiting(summary)
-    return f"{PART1_DONE}. {PART1_NEXT}" if w == "part2" else NOT_APPLIED_YET if w else ""
+    return f"{PART1_DONE}. {PART1_NEXT}" if w == "part2" else NOTHING_TO_CHECK if w == "none" else \
+        NOT_APPLIED_YET if w else ""
 
 
 def subs_unchecked(v, r):
@@ -1535,7 +1557,7 @@ def apply_outcome(ap):
         return None
     if ap["rc"] != 0 or ap.get("promote_error"):
         return "write"
-    if ap.get("verify_rc") in (0, None):
+    if ap.get("verify_rc") in (0, None) or setup_waiting(ap.get("verify_summary")) == "none":
         return "ok"
     if setup_waiting(ap.get("verify_summary")):
         return "ok" if apply_wait_over(ap) else "waiting"
@@ -1602,6 +1624,23 @@ def config_stamp(path):
     """what tells a changed config apart: nanosecond mtime, inode and size (two saves in one second differ too)"""
     st = os.stat(path)
     return (st.st_mtime_ns, st.st_ino, st.st_size)
+
+
+def live_target(path):
+    """the file a config save replaces: path, or what it links to (a config kept in a Git folder), so a save never
+    turns the link into a file of its own. A link to anything but a regular file of this app's user is refused"""
+    if not os.path.islink(path):
+        return path
+    real = os.path.realpath(path)
+    try:
+        st = os.lstat(real)
+        fine = stat.S_ISREG(st.st_mode) and os.geteuid() in (0, st.st_uid)
+    except OSError:
+        fine = False
+    if not fine:
+        raise ValueError(f"{os.path.basename(path)} is a link to {real}, which isn't a file this app's user owns: change "
+                         "that file yourself, or put a plain file in the link's place. Nothing was changed")
+    return real
 
 
 # a Settings form drawn from an older config or an older set of staged changes than the file and Changes hold now
@@ -2110,7 +2149,8 @@ def _journal_time(stem):
 
 def retention_plan(state_dir, ret, now):
     """paths the retention rules remove: audit-*.md past audits_days, plan-*.json past plans_days, journals past
-    journals_days, and backup folders beyond the newest backups_keep, never the newest backup of any library.
+    journals_days, and backup folders beyond the newest backups_keep, never the newest backup of any library nor the
+    oldest one saved before an Apply (the way back to how the library was: docs/install.md, Uninstall).
     Only names this tool writes (label-YYYYmmdd-HHMMSS) are ever considered."""
     out = []
     try:
@@ -2132,7 +2172,7 @@ def retention_plan(state_dir, ret, now):
         elif ext is None and os.path.isdir(path):
             backups.append((ts, path))
     backups.sort(reverse=True)
-    newest_of = {}
+    newest_of, oldest_of = {}, {}
     for ts, path in backups:
         try:
             libs = [x[:-5] for x in os.listdir(path) if x.endswith(".json") and not x.startswith("journal")]
@@ -2140,7 +2180,9 @@ def retention_plan(state_dir, ret, now):
             libs = []
         for lib in libs:
             newest_of.setdefault(lib, path)
-    keep = {p for _, p in backups[:int(ret["backups_keep"])]} | set(newest_of.values())
+            if os.path.basename(path).startswith("pre-apply-"):
+                oldest_of[lib] = path
+    keep = {p for _, p in backups[:int(ret["backups_keep"])]} | set(newest_of.values()) | set(oldest_of.values())
     out += [p for _, p in backups if p not in keep]
     jd = os.path.join(state_dir, "journals")
     try:
@@ -2269,6 +2311,17 @@ SUBS_UNCHECKED = "subtitle files beside the video were not checked"
 SUBS_UNCHECKED_FIX = ("Look in its folder first: it may have a subtitle file already. No Bazarr covers this library and its media "
                       "folder can't be read here. To have them checked, set Folders on Settings → "
                       "General, or name the libraries your Bazarr serves (\"instances\" of its block in the config file).")
+
+
+def bazarr_idle_words(cfg):
+    """what to do about a Bazarr that is set up but serves no library (it names none, and which it serves can't be
+    told: arrtool.bazarr_serves), "" when there is none"""
+    idle = [b for b in arrtool.bazarr_confs(type("M", (), {"c": cfg or {}})()) if isinstance(b, dict)
+            and not arrtool.bazarr_serves(cfg or {}, b)[0]]
+    return ("" if not idle else f"Your Bazarr{' (' + str(idle[0].get('name')) + ')' if len(idle) > 1 else ''} names no "
+            "library: tick the ones it serves on its card (Settings → Integrations → Bazarr).")
+
+
 FIX_FACT_LABEL = "Good to know, not counted"
 
 
@@ -2910,7 +2963,7 @@ def summary_of(lines):
     for line in reversed(lines):
         if line.startswith(SUMMARY_STARTS):
             return SECRET_RX.sub("[redacted]", line.strip())[:200]
-    marks = ("VERIFY PASSED", "VERIFY FAILED", "VERIFY WAITING", "DRIFT WAITING", "DRIFT:", "no drift", "POST-APPLY CHECKS FAILED", "GROUPS REPORT:", "STOP:", "DOCTOR",
+    marks = ("VERIFY PASSED", "VERIFY FAILED", "VERIFY WAITING", "VERIFY NOT NEEDED", "DRIFT WAITING", "DRIFT:", "no drift", "POST-APPLY CHECKS FAILED", "GROUPS REPORT:", "STOP:", "DOCTOR",
              "report:", "repaired", "sweep run finished")
     lines = list(lines)
     for i in range(len(lines) - 1, -1, -1):
@@ -2931,6 +2984,11 @@ def only_unreachable(summary):
     s = s[len("DRIFT:"):] if s.startswith("DRIFT:") else s
     items = [x.strip() for x in s.split(";") if x.strip()]
     return bool(items) and all("not reachable" in x for x in items)
+
+
+# a job's last line when the app it needs didn't answer at all (off, restarting): not a refusal, not a wrong answer
+NO_ANSWER_RX = re.compile(r"connection refused|timed out|timeout|connection reset|remote end closed|no route to host|"
+                          r"name or service not known|temporary failure in name|HTTP 50[234]\b|not reachable", re.I)
 
 
 _VERIFY_DOWN_RX = re.compile(r"^\s*FAIL\s+([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): configured but not reachable\s*\Z")

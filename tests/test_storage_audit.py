@@ -3,6 +3,7 @@
 Run: python3 -m unittest discover -s tests -v"""
 import copy, io, json, os, sys, time, unittest
 from contextlib import redirect_stdout
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -110,6 +111,19 @@ class Duplicates(StorageBase):
         self.assertTrue(all(c["path"] for c in d["copies"]))
         self.assertIn("DUPLICATES (1)", out)
 
+    def test_one_file_in_two_libraries_is_no_second_copy(self):
+        f = next(x for x in self.radarr.files if x["movieId"] == self.radarr.items[1]["id"])
+        self.disney.items = [dict(self.radarr.items[1], id=9)]
+        self.disney.files = [dict(f, id=90, movieId=9)]
+        rc, out, rep = self.audit()
+        d = rep["duplicates"][0]
+        self.assertTrue(d["one_file"])
+        self.assertEqual((d["gb"], [c["shared"] for c in d["copies"]]), (9.0, [["radarr-archive"], ["radarr"]]))
+        self.assertIn("no second copy", out)
+        rows = [r for r in T.read_storage_files(self.model.state_dir)["files"] if r.get("shared")]
+        self.assertEqual(sorted((r["lib"], r["shared"]) for r in rows),
+                         [("radarr", ["radarr-archive"]), ("radarr-archive", ["radarr"])])
+
     def test_same_series_by_tvdb(self):
         self.sonarr4 = T.MemArr("sonarr", [], [], [], version="4.0.20",
                                 items=[{"id": 5, "title": "Example Keep Show", "year": 2002, "tvdbId": 1001,
@@ -119,6 +133,27 @@ class Duplicates(StorageBase):
         rc, out, rep = self.audit()
         self.assertEqual([(d["app"], d["id"]) for d in rep["duplicates"]], [("sonarr", 1001)])
         self.assertEqual(rc, 1)
+
+    def test_a_series_split_between_libraries_is_no_duplicate(self):
+        def per(a, b):
+            return {n: {"app": "sonarr", "items": [{"id": 1, "title": "Quarry Lane", "year": 2015, "tvdbId": 777}],
+                        "files": [({"id": 1}, {"id": k, "size": 1e9, "seasonNumber": s, "relativePath":
+                                               f"Season {s}/Quarry Lane - S{s:02d}E{e:02d}{x}.mkv"})
+                                  for k, (s, e, x) in enumerate(eps)]} for n, eps in (("sonarr", a), ("sonarr-b", b))}
+        one, two = [(1, 1, ""), (1, 2, "")], [(2, 1, ""), (2, 2, "")]
+        self.assertEqual(T.storage_duplicates(per(one, two)), ([], []))
+        (d,), _ = T.storage_duplicates(per(one, one[1:] + two))
+        self.assertEqual([c.get("only") for c in d["copies"]], ["season 1 (1 file)", "season 2 (2 files)"])
+        self.assertNotIn("names", d["copies"][0])
+        # a double episode against its two single files is the same episodes
+        (d,), _ = T.storage_duplicates(per(one, [(1, 1, "-E02")]))
+        self.assertEqual([c.get("only") for c in d["copies"]], [None, None])
+
+    def test_a_file_whose_episodes_are_not_known_counts_as_kept_twice(self):
+        self.assertEqual(T.files_kept_twice([(1, "Quarry Lane - 001.mkv"), (4, "x.mkv")], [(1, "S01E09.mkv")]),
+                         [True, False])
+        self.assertEqual(T.files_kept_twice([(None, "a.mkv")], [(1, "S01E01.mkv")]), [True])
+        self.assertEqual(T.files_kept_twice([(1, "S01E01.mkv")], [(None, "a.mkv")]), [True])
 
 
 class Space(StorageBase):
@@ -223,6 +258,20 @@ class FileSystem(StorageBase):
         rc, out, rep = self.audit()
         self.assertEqual(rep["fs"]["untracked"], [])
         self.assertIn("radarr-archive not read", out)
+
+    def test_a_read_only_library_that_is_down_is_not_read_either(self):
+        mk(os.path.join(self.md, "media", "movies", "Stray (2001)", "Stray (2001).mkv"), 60 * MB)
+        for k in ("unreachable", "unreachable_ro"):
+            up = {n: c for n, c in self.clients.items() if n != "radarr-archive"}
+
+            def connect(model, only=None):
+                model.unreachable, model.unreachable_ro = [], []
+                setattr(model, k, ["radarr-archive"])
+                return up
+            with mock.patch.object(T, "connect", connect):
+                rc, out, rep = self.audit()
+            self.assertEqual(rep["fs"]["untracked"], [], k)
+            self.assertIn("radarr-archive not read", " ".join(rep["fs"]["notes"]), k)
 
     def test_wrong_path_map_reports_nothing(self):
         for i in range(12):

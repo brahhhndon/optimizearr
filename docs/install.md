@@ -284,7 +284,7 @@ Notifications, Login, General with the Connection and Config backups, Import set
 
 ## The image
 
-The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.1.3`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.1.4`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
 
 ## Only the formats: Recyclarr, Configarr or Profilarr
 
@@ -293,7 +293,7 @@ python3 tools/generate.py           # writes dist/: TRaSH-layout CF JSON, config
 ```
 
 - **Configarr:** paste `dist/configarr/<app>.yml`. The definitions are inline, so you don't need a custom guide repo.
-- **Recyclarr:** add this repo as a custom guide source, then use `dist/recyclarr/<app>.yml`. See [docs/FAQ.md](FAQ.md).
+- **Recyclarr:** give it a copy of `dist/docs/json/<app>/cf` as a local folder (`type: custom-formats`), then use `dist/recyclarr/<app>.yml`. The lines are in [docs/FAQ.md](FAQ.md#how-do-i-point-recyclarr-at-this-repo).
 - **Profilarr:** `dist/profilarr/` is a Profilarr v2 database (pcd.json + ops). Copy it into a repo of its own and add that in Profilarr. See [docs/kubernetes.md](kubernetes.md#profilarr).
 - **No rollout gate here, so upgrades come off.** Each export says so at the top (a comment, or the description in `pcd.json`). The exports carry the size rules and the `File on disk` marker in one import: a sync gives file-only Large x264 and the size sweet spot straight away, nothing checks first that your arr tells a file from a release (Optimizearr's plan does, in two rounds), and nothing lists the files whose score drops (Optimizearr's plan does, `FILES DEMOTED`). So from 1.1.1 every exported profile imports with **upgrades off** (`allowed: false` in the Recyclarr and Configarr files, `upgrades_allowed` 0 in Profilarr's): check the new scores in Radarr/Sonarr's file list first, then turn upgrades on yourself (never on the Keep profile). Before 1.1.1 the exports turned them on.
 - **What you give up without Optimizearr itself:** Lossless, Keep and Efficient profile moves, size floors, the naming fix, queue review and the upgrade search. Those need the tool, not just its exported formats.

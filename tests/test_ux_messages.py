@@ -52,6 +52,16 @@ class Flash(unittest.TestCase):
                     "/fix?area=queue\r\nSet-Cookie: x", None):
             self.assertEqual(S.hide_back(bad), "/fix")
 
+    def test_every_area_comes_back_to_itself(self):
+        for a in S.FIX_AREAS:
+            self.assertEqual(S.hide_back(f"/fix?area={a}"), f"/fix?area={a}")
+            self.assertEqual(S.act_back(f"/fix/review?area={a}&i=1"), f"/fix/review?area={a}&i=1")
+            if f"/fix?area={a}" in S.FIX_BACKS:
+                self.assertEqual(S.act_back(f"/fix?lib=radarr&area={a}"), f"/fix?lib=radarr&area={a}")
+
+    def test_config_check_link_works_on_a_filtered_tasks_page(self):
+        self.assertIn("href='/system/tasks#job-verify'", S.sweep_why_row({"shown": ""}, "held", True))
+
     def test_run_now_words_on_tasks(self):
         self.assertNotIn("Watch it on Tasks", S.run_now_words("audit", "audit queued", "/system/tasks#jobs"))
         self.assertIn("Watch it on Tasks", S.run_now_words("audit", "audit queued", "/storage"))

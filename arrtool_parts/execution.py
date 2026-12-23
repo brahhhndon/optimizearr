@@ -1006,6 +1006,11 @@ class MemArr:
             return copy.deepcopy(getattr(self, "indexers", []))
         if p == "/manualimport":
             self.manualimport_calls = getattr(self, "manualimport_calls", 0) + 1
+            if self.app == "sonarr" and q.get("seriesId") and not sonarr_5(self.version):
+                # Sonarr 4 ignores the download id then and lists the show's own files, with no rejections
+                return [{"path": f.get("path"), "relativePath": f.get("relativePath"), "size": f.get("size"),
+                         "quality": f.get("quality"), "rejections": []}
+                        for f in getattr(self, "files", []) if f.get("seriesId") == int(q["seriesId"])]
             return copy.deepcopy((getattr(self, "manualimport", {}) or {}).get(q.get("downloadId"), []))
         if p == "/blocklist":
             bl = getattr(self, "blocklist", [])
@@ -1042,7 +1047,12 @@ class MemArr:
             return [copy.deepcopy(r) for r in self.history if r.get("seriesId") == int(q["seriesId"])]
         m = re.match(r"/(movie|series)/(\d+)$", p)
         if m:
-            return copy.deepcopy(self.items[self._find(self.items, int(m.group(2)), "GET", path)])
+            it = copy.deepcopy(self.items[self._find(self.items, int(m.group(2)), "GET", path)])
+            if m.group(1) == "movie" and "movieFile" not in it:         # like the arr: with its file
+                f = next((copy.deepcopy(f) for f in self.files if f.get("movieId") == it["id"]), None)
+                if f:
+                    it["movieFile"] = f
+            return it
         if p == "/customformat/schema":
             return [{"implementation": "SizeSpecification", "fields": [{"name": "min"}, {"name": "max"}]}]
         if p.startswith("/rename"):
@@ -1444,14 +1454,14 @@ def desired_parts(model):
 
 def desired_hash(model):
     return stable_hash({"data": _desired_data(model), "config": model.c, "overlay": model.o,
-                        "tool": sha256_file(TOOL_PATH)})
+                        "tool": tool_sha256()})
 
 
 def desired_hash_parts(model):
     """desired_hash's inputs, each hashed alone, for verified.json: a page can then say which one changed since the
     check passed (an update or rebuild, the rank data, the owner's rank moves, the settings). Only an explanation:
     the sweep's gate compares desired_hash itself, as strictly as before"""
-    return {"tool": sha256_file(TOOL_PATH), "data": stable_hash(_desired_data(model)),
+    return {"tool": tool_sha256(), "data": stable_hash(_desired_data(model)),
             "moves": stable_hash(getattr(model, "rank_moves", None) or None), "config": stable_hash(model.c),
             "overlay": stable_hash(model.o)}
 

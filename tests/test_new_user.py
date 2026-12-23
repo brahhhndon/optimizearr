@@ -349,6 +349,39 @@ class SetupStaysDone(NewUser):
         self.assertIn("parity", s[2])
 
 
+class OnlyWatch(NewUser):
+    """UI-FIRSTRUN-1: every library Read only is a finished setup, not a broken one"""
+
+    def setUp(self):
+        super().setUp()
+        self.svc = self.service({"radarr": self.lib("radarr", self.radarr.url, mode="protect")})
+        self.svc.save_key("RADARR_API_KEY", R_KEY)
+
+    def test_the_config_check_is_not_needed_and_the_search_stays_locked(self):
+        verified = os.path.join(self.tmp, "state", "verified.json")
+        with open(verified, "w") as fh:
+            fh.write("{}")                                       # from a time when a library was Managed
+        for _ in range(3):
+            self.assertEqual(self.svc.run_job("verify"), 1)
+        self.assertIn("VERIFY NOT NEEDED", self.svc.jobs["verify"]["summary"])
+        self.assertEqual((self.sent, self.svc.problems), ([], {}))
+        self.assertFalse(S.job_failing("verify", self.svc.jobs["verify"]))
+        self.assertFalse(os.path.exists(verified))
+        self.assertFalse(self.svc.verify_ok())
+        self.assertTrue(self.svc.sweep["blocked"])
+        self.assertEqual(self.radarr.mem.writes, [])
+        st = self.svc.status()
+        self.assertFalse({"VERIFY PASSED", "sweep enabled"} & set(S.setup_left(st)))
+        h = S.render(st)
+        self.assertNotIn("Config check failed", h)
+        self.assertNotIn("Review the plan and apply it", h)
+        self.assertIn("not needed", h)
+
+    def test_a_search_of_read_only_libraries_still_needs_its_pass(self):
+        self.svc.cfg["sweep"]["protected_libraries"] = ["radarr"]
+        self.assertFalse({"VERIFY PASSED", "sweep enabled"} & set(self.svc.setup_not_needed()))
+
+
 class OnlyRadarr(NewUser):
     """E-01, E-02: the example names a Sonarr this user doesn't have"""
 

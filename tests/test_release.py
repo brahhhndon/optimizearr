@@ -1,0 +1,240 @@
+"""tools/release.py: the steps a release needs done to its files, and the checks in CI that stop a release without
+them (.github/workflows/image.yml: release-check, and the image job before it publishes a new version).
+Offline. Run: python3 -m unittest tests.test_release -v"""
+import contextlib
+import datetime
+import io
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import _testenv  # noqa: E402  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import release as R  # noqa: E402
+
+TOOL = 'import os\nVERSION = "1.2.0"\nPARTS = ("one",\n         "two")\nPARTS_SHA256 = "%s"\nprint(1)\n'
+LOG = "# Changelog\n\nHow versions work.\n\n## Version 1.1.0 (2026-01-02)\n\n- Old.\n"
+TODAY = datetime.date.today().isoformat()
+
+
+class Tree(unittest.TestCase):
+    """a small made-up tree with arrtool.py's three lines"""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.put("arrtool.py", TOOL % ("0" * 64))
+        self.put("arrtool_parts/one.py", "A = 1\n")
+        self.put("arrtool_parts/two.py", "B = 2\n")
+        self.put("CHANGELOG.md", LOG)
+
+    def put(self, name, text):
+        path = os.path.join(self.root, *name.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+
+    def get(self, name):
+        return _testenv.read(os.path.join(self.root, *name.split("/")))
+
+    def files(self):
+        return {os.path.relpath(os.path.join(d, f), self.root): self.get(os.path.relpath(os.path.join(d, f), self.root))
+                for d, dirs, fs in os.walk(self.root) for f in fs if ".git" not in d.split(os.sep)}
+
+    def run_it(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            rc = R.main(list(argv), root=self.root)
+        return rc, out.getvalue()
+
+    def git(self, *argv):
+        subprocess.run(["git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@example.test",
+                        "-c", "commit.gpgsign=false"] + list(argv), check=True, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
+
+
+class Parts(Tree):
+    def test_it_is_the_number_arrtool_works_out(self):
+        self.assertEqual(R.parts_sha(ROOT), T.parts_sha256())
+
+    def test_parts_sets_that_one_line(self):
+        rc, out = self.run_it("--parts")
+        self.assertEqual((rc, out.strip()), (0, "PARTS_SHA256 set"))
+        self.assertEqual(self.get("arrtool.py"), TOOL % R.parts_sha(self.root))
+        self.assertEqual(self.run_it("--parts")[1].strip(), "PARTS_SHA256 was right already")
+        self.put("CHANGELOG.md", LOG.replace("1.1.0", "1.2.0"))
+        self.put("arrtool_parts/two.py", "B = 3\n")
+        self.assertEqual(self.run_it("--check")[0], 1)
+        self.run_it("--parts")
+        self.assertEqual(self.run_it("--check")[0], 0)
+
+    def test_line_ends_dont_change_it(self):
+        sha = R.parts_sha(self.root)
+        self.put("arrtool_parts/two.py", "B = 2\r\n")
+        self.assertEqual(R.parts_sha(self.root), sha)
+
+    def test_check_changes_nothing_and_says_what_is_missing(self):
+        before = self.files()
+        rc, out = self.run_it("--check")
+        self.assertEqual(rc, 1)
+        self.assertIn("PARTS_SHA256", out)
+        self.assertEqual(self.files(), before)
+
+    def test_a_file_it_cant_read_right_stops_it(self):
+        for text in (TOOL.replace("PARTS_SHA256", "OTHER") % "", (TOOL + 'PARTS_SHA256 = "x"\n') % "",
+                     TOOL.replace("VERSION", "V") % "", TOOL.replace('"two"', '"gone"') % ""):
+            self.put("arrtool.py", text)
+            for argv in (["--check"], ["--check", "--if-new-since", "HEAD"]):
+                self.assertEqual(self.run_it(*argv)[0], 1, text)
+            self.assertEqual(self.get("arrtool.py"), text)
+
+
+class Notes(Tree):
+    def test_the_notes_become_the_versions_section(self):
+        self.put("changes/README.md", "the format\n")
+        self.put("changes/_intro.md", "What this release\nis about.\n")
+        self.put("changes/b.md", "**For contributors**\n\n- Dev.\n\n**Speed**\n\n- Fast.\n")
+        self.put("changes/a.md", "- **No group.** Two\n  lines.\n")
+        self.put("changes/c.md", "**Pages**\n- Clear.\n\n**Speed**\n- Faster.\n- Fastest.\n")
+        rc, out = self.run_it()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.get("CHANGELOG.md"), LOG.replace("## Version 1.1.0", f"""## Version 1.2.0 ({TODAY})
+
+What this release
+is about.
+
+- **No group.** Two
+  lines.
+
+**Speed**
+
+- Fast.
+- Faster.
+- Fastest.
+
+**Pages**
+
+- Clear.
+
+**For contributors**
+
+- Dev.
+
+## Version 1.1.0"""))
+        self.assertEqual(os.listdir(os.path.join(self.root, "changes")), ["README.md"])
+        self.assertEqual(self.run_it("--check"), (0, "ready to release\n"))
+        self.assertEqual(self.run_it()[0], 0)                       # again, with nothing left: nothing changes
+        self.assertEqual(self.run_it("--check")[0], 0)
+
+    def test_a_late_fix_joins_the_same_section_only_when_asked(self):
+        self.put("changes/_intro.md", "About.\n")
+        self.put("changes/a.md", "- One.\n\n**Speed**\n\n- Fast.\n\n**For contributors**\n\n- Dev.\n")
+        self.run_it()
+        self.put("changes/late.md", "**Speed**\n\n- Late.\n\n**New**\n\n- N.\n")
+        before = self.files()
+        self.assertEqual(self.run_it("--check")[0], 1)
+        rc, out = self.run_it()
+        self.assertEqual(rc, 1)
+        self.assertIn("--again", out)
+        self.assertEqual(self.files(), before)
+        self.assertEqual(self.run_it("--again")[0], 0)
+        self.assertIn(f"## Version 1.2.0 ({TODAY})\n\nAbout.\n\n- One.\n\n**Speed**\n\n- Fast.\n- Late.\n\n**New**\n\n- N.\n\n"
+                      "**For contributors**\n\n- Dev.\n\n## Version 1.1.0", self.get("CHANGELOG.md"))
+        self.assertEqual(self.run_it("--check")[0], 0)
+        # a section someone changed into another shape is left alone, and so is the note
+        self.put("CHANGELOG.md", self.get("CHANGELOG.md").replace("- One.", "- One.\n<details>"))
+        self.put("changes/late.md", "- L.\n")
+        before = self.files()
+        self.assertEqual(self.run_it("--again")[0], 1)
+        self.assertEqual(self.files(), before)
+
+    def test_a_bad_note_stops_it_before_anything_changes(self):
+        for name, text in (("a.md", "Just words.\n"), ("a.md", "- " + "x" * (R.MAX_NOTE + 1) + "\n"), ("a.md", ""),
+                           ("a.md", "**Speed**\n"), ("a.md", "## Version 9.9.9\n\n- X.\n"),
+                           ("_intro.md", "- An entry.\n"), ("_intro.md", "y" * (R.MAX_INTRO + 1))):
+            self.put("changes/" + name, text)
+            before = self.files()
+            self.assertEqual(self.run_it()[0], 1, text)
+            self.assertEqual(self.run_it("--check")[0], 1, text)
+            self.assertEqual(self.files(), before)
+            os.remove(os.path.join(self.root, "changes", name))
+
+    def test_a_version_with_nothing_said_about_it_isnt_ready(self):
+        self.assertEqual(self.run_it()[0], 1)
+        self.run_it("--parts")
+        rc, out = self.run_it("--check")
+        self.assertEqual(rc, 1)
+        self.assertIn("CHANGELOG.md has no section for 1.2.0", out)
+
+    def test_a_longer_version_number_isnt_this_one(self):
+        self.put("CHANGELOG.md", LOG.replace("1.1.0", "1.2.01").replace("Old", "Other"))
+        self.put("changes/a.md", "- One.\n")
+        self.assertEqual(self.run_it()[0], 0)
+        self.assertIn("## Version 1.2.01 (2026-01-02)\n\n- Other.", self.get("CHANGELOG.md"))
+
+    def test_the_notes_in_this_repository_can_be_joined(self):
+        intro, groups, paths = R.notes(ROOT)
+        self.assertEqual(bool(groups or intro), bool(paths))
+
+
+class OnlyForANewVersion(Tree):
+    """--check --if-new-since REV: skipped only when git says VERSION at REV is the same"""
+
+    def setUp(self):
+        super().setUp()
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "one")
+
+    def check(self, rev="HEAD"):
+        return self.run_it("--check", "--if-new-since", rev)[0]
+
+    def test_the_same_version_is_not_checked(self):
+        self.assertEqual(self.check(), 0)
+
+    def test_a_new_version_without_the_steps_fails_and_with_them_passes(self):
+        self.put("arrtool.py", self.get("arrtool.py").replace("1.2.0", "1.2.1"))
+        self.put("changes/a.md", "- One.\n")
+        self.assertEqual(self.check(), 1)
+        self.assertEqual(self.run_it()[0], 0)
+        self.assertEqual(self.check(), 0)
+
+    def test_a_commit_git_cant_read_is_checked(self):
+        self.assertEqual(self.check("HEAD^1"), 1)
+
+
+class Workflow(unittest.TestCase):
+    def setUp(self):
+        self.wf = _testenv.read(os.path.join(ROOT, ".github", "workflows", "image.yml"))
+        self.jobs = dict(re.findall(r"(?m)^  ([a-z-]+):\n((?:(?:    .*| *#.*)\n|\n)+)", self.wf.split("\njobs:\n", 1)[1]))
+
+    def test_every_run_checks_a_new_version_against_the_commit_before(self):
+        job = self.jobs["release-check"]
+        self.assertIn("run: python3 tools/release.py --check --if-new-since HEAD^1\n", job)
+        self.assertIn("fetch-depth: 2 ", job)
+        self.assertNotRegex(job, r"(?m)^    if:")
+        self.assertIn("needs.release-check.result == 'success'", self.jobs["image"])
+
+    def test_nothing_new_is_pushed_before_the_check(self):
+        job = self.jobs["image"]
+        check = "if: steps.meta.outputs.release == 'true'\n        run: python3 tools/release.py --check\n"
+        self.assertEqual(job.count(check), 1)
+        self.assertLess(job.index(check), job.index("tools/release.py --parts"))     # the committed number is judged
+        self.assertLess(job.index("tools/release.py --parts"), job.index("docker/build-push-action"))
+
+    def test_the_checked_image_gets_the_number_the_same_way(self):
+        job = self.jobs["image-check"]
+        self.assertLess(job.index("run: python3 tools/release.py --parts\n"), job.index("docker/build-push-action"))
+
+
+if __name__ == "__main__":
+    unittest.main()

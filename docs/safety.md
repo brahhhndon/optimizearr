@@ -120,12 +120,11 @@ with title links, a type filter and an **Last night** filter (20:00–08:00, wit
 do while I slept?". Below it, each journal with its undo; **Undo** lists every run that can still be undone.
 
 Journals are kept at least 30 days, because Undo reads them (`service.retention` removes older ones after the
-nightly audit; the newest backup of each library is always kept).
+nightly audit; the newest backup of each library and its oldest one from before an Apply are always kept).
 
 ## Every undo
 
-From 1.1.2 the page lists them all in one place: **Undo** (`/undo`, linked from Undo an apply's **All undos** and
-from Activity log → Undo), newest first, each row with what it undoes, when, and its own button (which shows what goes
+From 1.1.2 the page lists them all in one place: **All undos** (`/undo`, the third tab of Changes to apply), newest first, each row with what it undoes, when, and its own button (which shows what goes
 back and asks first), or "No undo" and why.
 
 | What changed | Undo |

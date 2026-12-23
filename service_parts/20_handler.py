@@ -11,6 +11,31 @@ def slow_page_path(raw):
     return _SLOW_PATH_RX.sub("?", p)[:120]
 
 
+class _ClientWriter:
+    """the reply's socket, noting when the browser went away: that error is nobody's failure. The same error from a
+    child process or an app never passes here"""
+
+    def __init__(self, raw):
+        self._raw, self.gone = raw, False
+
+    def write(self, data):
+        try:
+            return self._raw.write(data)
+        except OSError:
+            self.gone = True
+            raise
+
+    def flush(self):
+        try:
+            return self._raw.flush()
+        except OSError:
+            self.gone = True
+            raise
+
+    def __getattr__(self, name):
+        return getattr(self._raw, name)
+
+
 APP_READ_WORDS = {"wait": "waiting for another lookup", "connect": "connecting", "title": "title",
                   "profiles": "profiles", "files": "files", "episodes": "episodes", "history": "history",
                   "why": "why no upgrade", "poster": "poster"}
@@ -57,6 +82,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def setup(self):
         super().setup()
+        self.wfile = _ClientWriter(self.wfile)
         # the request line and headers must arrive within HEADER_DEADLINE in all (the 30 s timeout is per read)
         self._header_timer = threading.Timer(HEADER_DEADLINE, self._too_slow)
         self._header_timer.daemon = True
@@ -69,8 +95,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except OSError:
             pass
 
+    def _client_gone(self, e):
+        """this request's error is only that its browser closed the connection while the answer was sent"""
+        if isinstance(e, OSError) and getattr(self.wfile, "gone", False):
+            self.close_connection = True
+            return True
+        return False
+
     def handle_one_request(self):
-        self._t0 = self._app_reads = None
+        self._t0 = self._app_reads = self._act_words = None
         try:
             super().handle_one_request()
         finally:
@@ -87,12 +120,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         (never the query, which can hold a title or a search), the seconds, what the service was running, and
         on a title page which of Radarr/Sonarr's reads took the time (1.1.3; fixed names, never a title or a host)"""
         try:
-            path = slow_page_path(self.path)
+            path = arrtool.redact(slow_page_path(self.path))       # a webhook's path holds its secret
             if path in SLOW_LOG_SKIP:    # round 3: held open on purpose (a stream), never a slow page
                 return
             busy = self.service.busy_now() if self.service is not None else []
             self.service.log("service").write(
-                f"{self.service.clock():%m-%d %H:%M} slow page: {str(self.command or '?')[:8]} {path} {took:.1f} s "
+                f"{self.service.clock():%m-%d %H:%M} slow page: {str(self.command or '?')[:8]} {path}{getattr(self, '_act_words', None) or ''} {took:.1f} s "
                 f"while: {', '.join(busy) if busy else 'nothing else running'}"
                 f"{app_reads_words(getattr(self, '_app_reads', None))}\n")
         except Exception:                # noqa: BLE001  the log line is a note: a failure never hurts the reply
@@ -385,6 +418,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return "admin"
         if self._forward_user():
             return "admin"
+        # the page's own login before a header: a proxy may add an "Authorization: Bearer" of its own to every request
+        role = self._cookie_role()
+        if role:
+            return role
         given = self._given_token()
         vt = svc.viewer_state().get("token")
         if not svc.token and not vt:
@@ -399,13 +436,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return None
             if role:
                 return role
-        for part in (self.headers.get("Cookie") or "").split(";"):
-            k, _, v = part.strip().partition("=")
-            if k == SESSION_COOKIE:
-                role = self._session_role(v)
-                if role:
-                    return role
         return None
+
+    def _cookies(self):
+        """the session cookies this request came with"""
+        got = [part.strip().partition("=") for part in (self.headers.get("Cookie") or "").split(";")]
+        return [v for k, _, v in got if k == SESSION_COOKIE]
+
+    def _cookie_role(self):
+        """"admin" or "viewer" for a valid session cookie, or None"""
+        return next((r for r in map(self._session_role, self._cookies()) if r), None)
 
     def _remember_lib(self, path, q):
         """the library filter a page last showed, kept per page in a cookie (only a library in the config, by the
@@ -442,16 +482,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return lib, filter_q((bq.get("q") or [""])[0])
 
     def _confirm_session(self):
-        """who a confirm token or What if's limit is for: a digest of the credentials this request came with (the
-        session cookie, a header token, the ForwardAuth user), and the peer on a page with no login. Never the
-        credential itself"""
-        parts = [self._forward_user() or "", self._given_token() or ""]
-        for part in (self.headers.get("Cookie") or "").split(";"):
-            k, _, v = part.strip().partition("=")
-            if k == SESSION_COOKIE:
-                parts.append(v)
+        """who a confirm token or What if's limit is for: a digest of the credential that let this request in, in
+        _role's order (the ForwardAuth user, the session cookie, a header token), and the peer on a page with no login.
+        Never the credential itself"""
+        user = self._forward_user()
+        cookie = next((v for v in self._cookies() if self._session_role(v)), "")
+        parts = ["user", user] if user else ["cookie", cookie] if cookie else ["token", self._given_token() or ""]
         if not self.service.auth_on():
-            parts.append(self._peer())
+            parts += [*self._cookies(), self._peer()]
         return hashlib.sha256("\0".join(parts).encode("utf-8", "replace")).hexdigest()
 
     def _ctok(self, route, fields, typed=()):
@@ -549,8 +587,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             tp = None
         if tp and peer_in(peer, tp["nets"]):
             fwd = [x.strip() for x in ",".join(self.headers.get_all("X-Forwarded-For") or []).split(",") if x.strip()]
-            if fwd and len(fwd[-1]) <= 64 and re.fullmatch(r"[0-9A-Fa-f:.]+", fwd[-1]):
-                return fwd[-1]
+            # some proxies write the port too (1.2.3.4:5678, [2001:db8::1]:5678): the address alone is the source
+            m = re.fullmatch(r"\[([0-9A-Fa-f:.]+)\](?::\d{1,5})?|(\d{1,3}(?:\.\d{1,3}){3}):\d{1,5}", fwd[-1][:64]) \
+                if fwd else None
+            try:
+                return str(ipaddress.ip_address((m.group(1) or m.group(2)) if m else fwd[-1])) if fwd else peer
+            except ValueError:
+                return peer
         return peer
 
     def _note_proxy(self):
@@ -586,7 +629,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self._send(401, f"this page needs the token: send Authorization: Bearer <{TOKEN_ENV}>, or log in "
                                "at /login\n", extra={"WWW-Authenticate": "Bearer"})
 
+    def _login_again(self, nxt):
+        """a link on another web site: the browser holds the session cookie back (SameSite=Strict), so a logged-in owner
+        would land on the login. One refresh from this page's own address sends the cookie; r=1: never twice"""
+        to = "/login?r=1" + ("&next=" + urllib.parse.quote(nxt, safe="/") if nxt and nxt != "/" else "")
+        return self._send(200, "<!doctype html><html lang=en><head><meta charset=utf-8><title>Log in</title></head><body>"
+                               f"<p><a href='{_e(to)}'>Log in</a></p></body></html>", "text/html; charset=utf-8",
+                          extra={"Refresh": f"0; url={self._url_base()}{to}"})
+
     def _login_page(self, error="", note="", nxt=None, code=None, lost_open=False):
+        broken = "" if self.service.token else self.service.store_problem()
+        if broken:
+            # the right password would fail too: never "that isn't right"
+            error, note, code = ("No password can be checked now. secrets.json, the file your password and saved keys are "
+                                 f"in, can't be read: {broken}. Fix that and your password works again."), "", \
+                code or (401 if self.command == "POST" else 200)
+            lost_open = False         # its steps make a new password: not what is wrong here
         if self.service.token:
             lost = token_lost_html()
         else:
@@ -666,8 +724,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             return self._get()
         except Exception as e:           # one bad report file or input: an error page, not a dropped connection
+            if self._client_gone(e):
+                return None
             try:
-                self.service.log("service").write(f"page {urllib.parse.urlparse(self.path).path} failed: "
+                self.service.log("service").write(f"{self.service.clock():%m-%d %H:%M} page {urllib.parse.urlparse(self.path).path} failed: "
                                                   f"{arrtool.redact(repr(e))}\n")
                 if "text/html" in (self.headers.get("Accept") or "") and getattr(self, "_readable", False):
                     try:
@@ -703,13 +763,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if getattr(self.service, "config_error", None):
                 # no login here: a fixed text, never the parser's message or the config's path
                 why = ("alive; " if ok else "") + "the config can't be read (see the status page or service.log)"
+            if self.service.store_problem():         # words only: a restart can't mend the file
+                why += "; secrets.json can't be read, so the page is locked (service.log says why)"
             return self._send(200 if ok else 503, why + "\n")
         if path == "/login":
             if not self.service.auth_on():
                 return self._send(303, "no login", extra={"Location": "/"})
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            nxt = login_next((q.get("next") or [None])[0])
+            again = q.get("r") == ["1"]
+            if again and self._cookie_role():
+                return self._send(303, "logged in already", extra={"Location": nxt or "/"})
+            if not again and not self._cookies() and "out" not in q and self.command == "GET" and \
+                    "text/html" in (self.headers.get("Accept") or ""):
+                return self._login_again(nxt)
             return self._login_page(note="Logged out. Every session ended: each browser has to log in again."
-                                    if q.get("out") == ["1"] else "", nxt=(q.get("next") or [None])[0])
+                                    if q.get("out") == ["1"] else "", nxt=nxt)
         # 1.1.2 (R07-08): the library a Ranks, Ladder or Preferences page shows, for its tab row and sidebar links
         PAGE_PREFS.lib = request_lib(urllib.parse.urlparse(self.path).query) if path in LIB_KEEP_PATHS else None
         cm = CSS_PATH_RX.match(path)
@@ -864,7 +933,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             mm_at = (self.service.mismatches() or {}).get("at")
             unchecked = (self.service._safe_mismatch_counts() or {}).get("unchecked")
             unchecked = unchecked if isinstance(unchecked, dict) else {}
-            return self._send(200, render_trends(*trends(self.service.state_dir),
+            return self._send(200, render_trends(*self.service.trends(),
                                                  sweep_activity(self.service.state_dir, recheck_days=(self.service.cfg.get("sweep") or {}).get("recheck_days", 30)),
                                                  render_status_audit(self.service.audit_numbers(), jobs.get("audit"),
                                                                      at=mm_at, unchecked=unchecked),
@@ -916,10 +985,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   "text/html; charset=utf-8")
             step = int(q["step"]) if _WIZ_STEP_RX.match(q.get("step", "")) else state.get("step") or 1
             ctx = svc.wizard_context()
+            msg_ = svc.flash.get(q.get("msg", ""), "")
+            restarted = state.pop("restarted", False)
+            if restarted:
+                svc.wizard_store(dict(state, draft=draft))
+                msg_ = wiz_restarted_words(restarted)
             ty = state.get("typed") or {}
             if ty.get("step") == step and q.get("error"):
                 ctx["typed"] = ty.get("fields") or {}        # what was typed on the step the server just refused
-            return self._send(200, render_wizard(step, draft, ctx, svc.flash.get(q.get("msg", ""), ""),
+            return self._send(200, render_wizard(step, draft, ctx, msg_,
                                                  svc.flash.get(q.get("error", ""), "")), "text/html; charset=utf-8")
         if path == "/system/tasks":
             st = self.service.status()
@@ -1303,7 +1377,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(res, indent=1), "application/json")
             body = render_why_not(res, title, season, self.service.flash.get(q.get("error", ""), ""),
                                   self.service.safe_overlay_choices(), self.service.libs(),
-                                  self.service.flash.get(q.get("msg", ""), ""))
+                                  self.service.flash.get(q.get("msg", ""), ""), idle=search_idle_words(self.service.sweep))
             if age >= 1:                       # from memory: how old, and Read again
                 body = body.replace("<div class=content>", "<div class=content><p class='mut wfresh'>Read "
                                     f"{int(age)} s ago · <a href='{_e(again)}&amp;fresh=1'>Read again</a></p>", 1)
@@ -1536,7 +1610,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == ORGANIZE_PATH:
             # 1.1.2 (the owner's decision 1 of 2026-12-21): Organize is retired; the Ladder is the rank editor. An old
             # link or bookmark lands there, its library (a checked name), its open rank and its result kept
-            return self._send(303, "moved to the Ladder", extra={"Location": self._url_base() + organize_to_ladder(q)})
+            return self._send(303, "moved to the Ladder", extra={"Location": organize_to_ladder(q)})
         if path == LADDER_PATH:
             # 1.1.2 preview: one library's whole ladder on one page (service_parts/24_ladder_editor.py); offline, and
             # it scores files only on "Count files" (files=1), once per audit snapshot and config
@@ -1565,6 +1639,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   "text/html; charset=utf-8")
             if not v.get("library"):
                 v = dict(v, packs=pack_ladders(svc))
+            asked = q.get("lib") or q.get("instance")
+            if asked and asked != v.get("library"):
+                # an anime or 4K library: its own score table, never another library's ladder in its place
+                mine = [p for p in v.get("packs") or pack_ladders(svc) if p["library"] == asked]
+                v = dict(v, library=None, packs=mine) if mine else \
+                    dict(v, asked_note=no_ladder_words((svc.cfg or {}).get("instances"), asked, v.get("library")))
             return self._send(200, render_ladder(v, svc.flash.get(q.get("msg", ""), ""),
                                                  svc.flash.get(q.get("error", ""), ""), row=q.get("row"),
                                                  at=q.get("at")),
@@ -1606,6 +1686,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     pass                         # the plan's one number, as before
             else:
                 v = dict(v, packs=pack_ladders(svc))
+            v = dict(v, asked_note=no_ladder_words((svc.cfg or {}).get("instances"), q.get("lib"), v.get("library")))
             return self._send(200, render_preferences(v, svc.flash.get(q.get("msg", ""), ""),
                                                       svc.flash.get(q.get("error", ""), "")),
                               "text/html; charset=utf-8")
@@ -2128,9 +2209,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             return self._post()
         except Exception as e:           # an action that fails answers 500 (logged, redacted), not a dropped connection
+            if self._client_gone(e):
+                return None               # the answer was being sent: the action itself is over
             try:
                 where = arrtool.redact(urllib.parse.urlparse(self.path).path)
-                self.service.log("service").write(f"action {where} failed: "
+                self.service.log("service").write(f"{self.service.clock():%m-%d %H:%M} action {where} failed: "
                                                   f"{arrtool.redact(repr(e))}\n")
                 full = disk_full_words(e)
                 if "text/html" in (self.headers.get("Accept") or "") and getattr(self, "_admin_ok", False):
@@ -2263,6 +2346,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(400, f"{arrtool.redact(e)}\n")
             given, nxt = f.get("token", ""), login_next(f.get("next"))
             html_ = "text/html" in (self.headers.get("Accept") or "")
+            if not svc.token and svc.store_problem():
+                return self._login_page(nxt=nxt)          # says why; no wrong answer is counted
             ok = self._login_check(given)
             if ok is None:
                 if html_:
@@ -2655,6 +2740,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._js_reply(False, e)
             return self._send(400, f"{arrtool.redact(e)}\n")
         back = act_back(f.get("back"))
+        if re.fullmatch(r"[a-z-]{2,30}", str(f.get("do"))):       # for the slow-page log: button and library only
+            lib = str(f.get("instance") or "")
+            self._act_words = f" ({f['do']}{' in ' + lib if lib in svc.libs() else ''})"
         if search_now and search_now_refusal(f):          # _script_shape_gate checked it too: never anything else
             return self._js_reply(False, f"Press this button with the page reloaded: {search_now_refusal(f)}. "
                                          "Nothing was done.", 403)
@@ -2720,8 +2808,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 elif do == "delete-file":
                     f.pop("blocklist", None)                 # only the confirm page's own tick box sets it
                     preview = svc.delete_file_preview(f)
-                    if isinstance(preview, dict) and preview.get("refused") and f.get("after") == "search":
-                        # the search after it could miss an episode in this file: arrtool refuses it, so no button
+                    if isinstance(preview, dict) and preview.get("refused"):
+                        # the search after it could miss an episode in this file, or it is another library's file or the
+                        # only copy: arrtool refuses it, so no button
                         raise ValueError(f"{str(preview['refused'])[:400]} Nothing was deleted.")
                 self._readable = True
                 act_text = with_playing_warning(act_confirm_text(
@@ -3742,9 +3831,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(303, "ok", extra={"Location": loc})
         try:
             state, draft = svc.wizard_current()
+            restarted = state.pop("restarted", False)
+            if restarted and go not in ("dismiss", "start"):
+                # what this button sends was picked over settings that changed since: said, and nothing of it kept
+                svc.wizard_store(dict(state, draft=draft))
+                return to(i, err=wiz_restarted_words(restarted))
+            if go == "dismiss" and (restarted or f.get("to") == "setup"):
+                draft = {}                    # answers that change nothing (or were dropped) aren't kept for later
             if go == "dismiss":
                 # Not now keeps this page's edits, as Back does (what isn't valid stays as it was)
-                if svc.auth_on() and 2 <= i <= 6 and any(k != "step" and k != "go" for k in f):
+                if draft and svc.auth_on() and 2 <= i <= 6 and any(k != "step" and k != "go" for k in f):
                     try:
                         draft = wizard_update(i, f, draft, svc.wizard_context())
                     except ValueError:
@@ -3762,7 +3858,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # does, and whether staged changes will hold up its Save
                 first = 1
                 svc.wizard_store(dict(state, draft=keep, dismissed=False, done_at=None, step=first))
-                return to(first)
+                return to(first, wiz_restarted_words(restarted) if restarted else None)
             if not svc.auth_on():
                 return to(1, err="set the page's password first (step 1)")
             ctx = svc.wizard_context()
@@ -3862,6 +3958,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return to(2, err=" ".join(bad + good))
                 if go == "next":
                     svc.wizard_store(dict(svc.wizard_load(), step=3))
+                    svc.wizard_read_profiles(draft)
                     return to(3, " ".join(good))
                 return to(2, " ".join(good))
             if i == 5 and go in ("next", "back", "update"):
@@ -3956,6 +4053,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   "radarr works only on Radarr and Sonarr's Docker network, else use the LAN address): "
                                   + ", ".join(u for _n, u in quiet[:6]) + (" …" if len(quiet) > 6 else ""))
                 said3 = None
+                if i == 2:
+                    svc.wizard_read_profiles(draft)
                 if i == 3 and f.get("preset") == WIZ_PRESET_KEYS[0] and not draft.get("preset") and \
                         wiz_presets_offered(svc.cfg or {}) and wiz_first_preset_as_is(draft):
                     # 1.1.3 (B3): libraries picked, the first preset left ticked: it is what the draft starts from too
@@ -5394,19 +5493,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                        or WIZARD_STEP_BACK_RX.match(str(f.get("back") or ""))) else None
                 if bk:
                     dest = bk
-                if f.get("confirmed") != "1":
-                    staged = staged_words(svc.changes_status()["edits"])
+                with svc.pending_lock:
+                    was = svc.pending_edits()
+                    # a list that changed since the confirm showed it is shown again, never discarded unseen. A press
+                    # with no digest (a script's own POST) discards what there is, as before
+                    moved = "list" in f and f["list"] != staged_digest(was)
+                    if f.get("confirmed") == "1" and not moved:
+                        svc.discard()
+                if f.get("confirmed") != "1" or moved:
+                    staged = staged_words(was)
                     if not staged:
                         raise ValueError("Nothing is staged, so there is nothing to discard.")
                     if "text/html" not in (self.headers.get("Accept") or ""):
-                        raise ValueError("send confirmed=1 to discard every staged change")
+                        raise ValueError(UNSTAGE_MOVED if moved else
+                                         "send confirmed=1 to discard every staged change")
                     self._readable = True        # the sidebar's badges and pills, as every other confirm has them
                     return self._send(200, render_confirm(
-                        "Discard staged changes", discard_confirm_text(staged), "/changes/discard",
-                        {"back": bk} if bk else {}, "Discard staged changes", bk or "/changes", tone="warn"),
+                        "Discard staged changes", discard_confirm_text(staged, moved), "/changes/discard",
+                        dict({"back": bk} if bk else {}, list=staged_digest(was)), "Discard staged changes", bk or "/changes", tone="warn"),
                         "text/html; charset=utf-8")
-                n_ = staged_count(svc.pending_edits())
-                svc.discard()
+                n_ = staged_count(was)
                 if bk:
                     msg = "Staged changes discarded: every save here works again."
                 else:

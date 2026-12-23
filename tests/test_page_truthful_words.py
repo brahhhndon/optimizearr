@@ -146,7 +146,7 @@ class WizardDone(unittest.TestCase):
     def test_nothing_managed_skips_the_plan(self):
         st = {"jobs": {}, "checklist": [["config edited", False, "make one library Managed"]]}
         h = S.render_wizard_done(st, {}, None, [], managed=[])
-        self.assertIn("Nothing is managed yet", h)
+        self.assertIn("Every library is Read only", h)
         self.assertNotIn("Open Changes", h)
         self.assertIn("make one library Managed", h)                        # why the step is still open
         self.assertIn("Open Changes", S.render_wizard_done(st, {}, None, [], managed=["radarr"]))

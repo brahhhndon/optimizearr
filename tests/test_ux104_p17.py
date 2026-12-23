@@ -193,7 +193,7 @@ class Flagged(unittest.TestCase):
                       S.upgrade_chain_html(loop(kinds=("up", "down", "same", "?", "up")), "radarr"))
         # 1.1.2 (F4-01): the chain and its key are on To fix's row; Upgrades' row keeps its one Explain
         page = S.render_upgrades(report([loop()]))
-        self.assertEqual(page.count("Explain the 3 releases") + page.count("Explain the 4 releases"), 1)
+        self.assertEqual(page.count(">Explain the 3 releases</a>") + page.count(">Explain the 4 releases</a>"), 1)
 
     def test_one_library_grew_the_library(self):
         sp = {"30": {"sized": 2, "saved": -3_000_000_000, "grew": 1, "grew_bytes": 4e9}}
@@ -277,8 +277,8 @@ class LanesAndMoves(unittest.TestCase):
     """3.4 / 7.F16"""
 
     def test_lane_words_and_no_dead_link(self):
-        lanes = {"x264": {"searches": 300, "earned": 80, "rate": 0.27, "suggest": "raise its cap"},
-                 "cf_score": {"searches": 300, "earned": 2, "rate": 0.0067, "suggest": "lower this lane's cap"}}
+        lanes = {"x264": {"searches": 300, "earned": 80, "worked": 80, "rate": 0.27, "suggest": "raise its cap"},
+                 "cf_score": {"searches": 300, "earned": 2, "worked": 2, "rate": 0.0067, "suggest": "lower this lane's cap"}}
         h = S.render_upgrades(report(lanes=lanes))
         self.assertIn("x264 files</", h)
         self.assertIn("x265 below its best rank</", h)

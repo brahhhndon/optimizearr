@@ -38,11 +38,11 @@ class LineEnds(unittest.TestCase):
                 fh.write(data.replace(b"\n", b"\r\n"))
             files.append(q)
         with mock.patch.object(T, "PART_FILES", tuple(files)):
-            self.assertEqual(T.parts_sha256(), T.PARTS_SHA256)
+            self.assertEqual(T.parts_sha256(), T.PARTS_SHA)
             # a real change still changes the sha
             with open(files[0], "ab") as fh:
                 fh.write(b"# x\r\n")
-            self.assertNotEqual(T.parts_sha256(), T.PARTS_SHA256)
+            self.assertNotEqual(T.parts_sha256(), T.PARTS_SHA)
 
 
 if __name__ == "__main__":

@@ -79,7 +79,7 @@ import signal
 
 import statedb  # noqa: E402  the state database (1.1.0): journals, Trends, snapshots, Find; files stay the record
 
-VERSION = "1.1.3"
+VERSION = "1.1.4"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)
 SEP = " · "
@@ -103,16 +103,17 @@ def now():
 # globals are what they were (as modules of their own, the parts would look names up in themselves, and a patch of
 # arrtool.X would miss their calls). A part's compiled .pyc is used as an imported module's is; the image compiles
 # them at build time. gates.py holds the write gates (the arr client, Report only, the journal), the version gate and
-# protect mode's refusals. PARTS_SHA256 is the sha of the parts' text, so arrtool.py's own sha (tool_info, a plan's
-# fingerprint, the page's "Optimizearr was updated") changes whenever a part does: _load_parts refuses to run parts
-# that don't match it, and tests/test_arrtool_parts.py prints the new value.
+# protect mode's refusals. PARTS_SHA256 is the sha of the release's parts, set by tools/release.py when a release is
+# made: an installed copy refuses to run parts that don't match it (_load_parts). A git checkout, where parts change
+# between releases, works its number out at start instead. Either way PARTS_SHA is the sha of the parts that run, and
+# tool_sha256() (tool_info, a plan's fingerprint, the page's "Optimizearr was updated") changes whenever one does.
 PARTS = ("model", "formats", "gates", "connect", "planning", "execution", "commands", "file_fixes", "reports", "sweep",
          "page_reads", "queue_clean", "qbit", "torrent_clients", "torrent_reports", "plex", "leaving_soon", "watches",
          "safe_commands", "side_apps", "storage", "hygiene_media", "keys", "importers", "extras",
          "monitor_review", "config_review", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")
 PART_FILES = tuple(os.path.join(PARTS_DIR, p + ".py") for p in PARTS)
-PARTS_SHA256 = "cb46489f266882de6bbc3fba1f29e8660262ee535307d540696fff45a36da005"
+PARTS_SHA256 = "b28371bc2534351a94c7c0f49913c3810debd2bc13793141c60ec6eb6a2d9bf1"
 
 
 def parts_sha256():
@@ -128,7 +129,26 @@ def parts_sha256():
 
 PARTS_MISMATCH = ("Optimizearr can't start: the files in arrtool_parts/ don't match this arrtool.py (a part was changed "
                   "or copied without the rest). Install the whole release again (every file, the same version).\n"
-                  "Developers: after editing a part, set PARTS_SHA256 = \"{sha}\" in arrtool.py.")
+                  "Developers: a git checkout needs no number. For a copy without .git, python3 tools/release.py "
+                  "--parts sets PARTS_SHA256 = \"{sha}\" in arrtool.py.")
+
+
+def git_checkout(root):
+    """whether root itself is the top of a git checkout: its .git is a folder with HEAD, objects and refs, or (a
+    worktree) a file that names a git folder with a HEAD. A parent folder's .git doesn't count (an install kept inside
+    someone's own repository is still an install), and anything unreadable or half there is no"""
+    g = os.path.join(root, ".git")
+    try:
+        if os.path.isdir(g):
+            return os.path.isfile(os.path.join(g, "HEAD")) and all(
+                os.path.isdir(os.path.join(g, d)) for d in ("objects", "refs"))
+        with open(g, encoding="utf-8") as fh:
+            line = fh.read(4096).strip()
+        if not line.startswith("gitdir: ") or "\n" in line:
+            return False
+        return os.path.isfile(os.path.join(root, line[len("gitdir: "):], "HEAD"))
+    except (OSError, ValueError):
+        return False
 
 
 def cant_start_lines(msg):
@@ -140,12 +160,12 @@ def cant_start_lines(msg):
 
 
 def _load_parts():
-    """fail closed: a part that isn't the one PARTS_SHA256 names never runs (arrtool.py's own sha, which the plan's
-    fingerprint, the verify stamp and the page's "was updated" notice read, then covers every part). The text is read
+    """fail closed: outside a git checkout, a part that isn't the one PARTS_SHA256 names never runs. -> the sha of the
+    parts that run (PARTS_SHA), which tool_sha256 puts in the plan's fingerprint and the verify stamp. The text is read
     to hash it; the code still comes from a part's .pyc when it is current"""
     import importlib.machinery
     sha = parts_sha256()
-    if sha != PARTS_SHA256:
+    if sha != PARTS_SHA256 and not git_checkout(TOOL_DIR):
         msg = PARTS_MISMATCH.format(sha=sha)
         if __name__ == "__main__":
             for line in cant_start_lines(msg):
@@ -155,9 +175,17 @@ def _load_parts():
     for path in PART_FILES:
         name = "arrtool_parts." + os.path.basename(path)[:-3]
         exec(importlib.machinery.SourceFileLoader(name, path).get_code(name), globals())
+    return sha
 
 
-_load_parts()
+PARTS_SHA = _load_parts()
+
+
+def tool_sha256():
+    """the fingerprint of the code that runs: arrtool.py's own sha when PARTS_SHA256 in it names the parts that run
+    (every installed copy, and a checkout of a release: the same number on both), else that sha and theirs together"""
+    sha = sha256_file(TOOL_PATH)
+    return sha if PARTS_SHA == PARTS_SHA256 else hashlib.sha256((sha + PARTS_SHA).encode()).hexdigest()
 
 
 def run_script():

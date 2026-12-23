@@ -10,6 +10,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 
+# what the next release says (changes/) is held to the same words as what is out
+CHANGELOGS = [os.path.join(ROOT, "CHANGELOG.md")] + sorted(glob.glob(os.path.join(ROOT, "changes", "*.md")))
 DOCS = [os.path.join(ROOT, f) for f in ("README.md", "AGENTS.md", "CONTRIBUTING.md", "SECURITY.md")] + \
     sorted(glob.glob(os.path.join(ROOT, "docs", "*.md")))
 SCHEMA = _testenv.load_json(os.path.join(ROOT, "config", "schema", "instances.schema.json"))
@@ -282,7 +284,7 @@ class DownloadClientDocs(unittest.TestCase):
         stale = ("torrent clients other than\nqBittorrent", "torrent clients other than qBittorrent",
                  "tested against fakes only (qBittorrent", "They stay Read only", "Torrent clients it writes to | qBittorrent |",
                  "the three in the middle are Read only")
-        for path in DOCS + [os.path.join(ROOT, "CHANGELOG.md")]:
+        for path in DOCS + CHANGELOGS:
             text = _testenv.read(path)
             for phrase in stale:
                 self.assertNotIn(phrase, text, os.path.relpath(path, ROOT))
@@ -351,8 +353,8 @@ class PageLabelsInDocs(unittest.TestCase):
             self.assertIn("**" + name, doc, name)
 
     def test_old_names_are_gone(self):
-        for f in ("docs/status-page.md", "CHANGELOG.md", "docs/install.md"):
-            text = _testenv.read(os.path.join(ROOT, f))
+        for f in [os.path.join(ROOT, "docs", x) for x in ("status-page.md", "install.md")] + CHANGELOGS:
+            text = _testenv.read(f)
             for old in ("Written by jobs", "Check for edits in the arrs", "Host /var/run (read-only)"):
                 self.assertNotIn(old, text, f)
 

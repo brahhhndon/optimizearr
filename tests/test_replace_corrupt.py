@@ -47,6 +47,7 @@ class ReplaceCorrupt(unittest.TestCase):
                   "storage": {"path_map": {"/data": self.media}},
                   "integrity_scan": {"replace_corrupt": True}}
         self.model = FakeModel(self.c, self.state)
+        self.kr = fake_client("radarr", {"/movie": []})
         self.finding()
         self.recs = {"/moviefile/7": {"id": 7, "movieId": 12, "path": "/data/movies/CleanTree (2020)/CleanTree.mkv",
                                       "relativePath": "CleanTree.mkv", "size": 1000},
@@ -66,7 +67,8 @@ class ReplaceCorrupt(unittest.TestCase):
 
     def run_act(self, cli, **kw):
         out = io.StringIO()
-        with mock.patch.object(T, "connect", lambda model, only=None, **k: {"rad": (cli, "radarr", "5.0")}), \
+        with mock.patch.object(T, "connect", lambda model, only=None, **k: {
+                "rad": (cli, "radarr", "5.0"), **({"kr": (self.kr, "radarr", "5.0")} if self.kr else {})}), \
                 mock.patch.object(sys, "stdout", out):
             T.cmd_act(self.model, args(**kw))
         return json.loads(out.getvalue().strip().splitlines()[-1])
@@ -124,6 +126,13 @@ class ReplaceCorrupt(unittest.TestCase):
         with open(self.lp, "ab") as fh:                                          # changed since the probe
             fh.write(b"more")
         self.refused("changed since the integrity scan")
+
+    def test_a_file_another_library_lists_or_may_list_is_not_replaced(self):
+        self.kr = fake_client("radarr", {"/movie": [{"id": 3, "title": "CleanTree", "path": "/data/movies/CleanTree (2020)",
+                                                     "movieFile": dict(self.recs["/moviefile/7"], id=30)}]})
+        self.refused("kr lists this same file")
+        self.kr = None
+        self.refused("kr couldn't be read")
 
     def test_usenet_file_is_never_replaced(self):
         d = os.path.join(self.media, "usenet", "complete")

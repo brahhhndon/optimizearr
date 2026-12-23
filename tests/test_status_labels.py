@@ -205,7 +205,8 @@ class Labels(unittest.TestCase):
         h = S.render_find("dune", [], [("Queue", "/queue?q=dune", 0)], {}, ([], 0), audit_at="2026-12-01")
         self.assertNotIn("On other pages", h)
         self.assertNotIn("<h2>To fix", h)
-        self.assertIn("Nothing about <b>dune</b> needs you: it&#x27;s not in the queue and nothing on To fix.", h)
+        self.assertIn("<b>dune</b> isn't in the last library audit", h)
+        self.assertIn("It&#x27;s not in the queue and nothing on To fix.", h)
         self.assertIn("Why hasn't <b>Dune</b>", h)
 
 

@@ -431,6 +431,28 @@ class Render(unittest.TestCase):
         self.assertEqual(S.with_playing_warning(body, {"do": "search", "title": "Heat"}), body)
         self.assertEqual(S.with_playing_warning(body, {"do": "rename", "title": "Other"}), body)
 
+    def test_playing_warning_with_each_buttons_own_title(self):
+        # what the buttons send: Copies' delete, a season pack's, an episode's, a series named with its year
+        S.NOW_PLAYING_FN = lambda wait=False: {"plex": True, "sessions": [
+            {"kind": "movie", "title": "Alpha", "year": 1995},
+            {"kind": "episode", "title": "Bravo", "year": 2015, "season": 2, "episode": 1},
+            {"kind": "episode", "title": "Charlie (2004)", "season": 1, "episode": 1}]}
+        names = {("films", 1): "Alpha (1995)", ("shows", 2): "Bravo (2010)", ("shows", 3): "Charlie (2004) (2004)"}
+        was = S.TITLE_NAME_FN
+        S.TITLE_NAME_FN = lambda lib, item: names.get((lib, int(item)))
+        self.addCleanup(lambda: (setattr(S, "NOW_PLAYING_FN", lambda wait=False: None), setattr(S, "TITLE_NAME_FN", was)))
+        body = "<h2>Delete the file?</h2><p>x</p>"
+        for lib, item, title in (("films", "1", "Alpha (1995) in films"), ("shows", "2", "Bravo \u00b7 S02E01"),
+                                 ("shows", "2", "Bravo S02"), ("shows", "3", "Charlie (2004) \u00b7 S01E01"),
+                                 ("gone", "9", "Alpha (1995)")):
+            w = S.with_playing_warning(body, {"do": "delete-file", "instance": lib, "item": item, "title": title})
+            self.assertIn("Playing on Plex right now", w, title)
+        self.assertEqual(S.with_playing_warning(body, {"do": "delete-file", "instance": "films", "item": "7",
+                                                       "title": "Delta in films"}), body)
+        np = S.NOW_PLAYING_FN()
+        self.assertTrue(S.playing_now(np, "Bravo", 2010))        # an episode's session has the episode's own year
+        self.assertFalse(S.playing_now(np, "Alpha", 2020))       # another movie of the same name
+
     def test_wanted_page(self):
         d = {"instance": "radarr", "app": "radarr", "page": 1, "page_size": 50, "at": "2026-12-08T10:00:00",
              "errors": ["calendar: <boom>"],

@@ -21,6 +21,18 @@ def fake_model(naming, own=None):
     return types.SimpleNamespace(dec={"naming": naming}, inst=lambda n: {"naming": own} if own else {})
 
 
+class AnimeNames(unittest.TestCase):
+    def test_a_new_setup_keeps_languages_and_bit_depth(self):
+        """WHO-ANIME-7: both score in the anime pack and were lost with the rename; a config that has a format of its
+        own keeps it (nobody is asked to rename again)"""
+        with open(os.path.join(S.HERE, "config", "instances.example.json"), encoding="utf-8") as fh:
+            nm = json.load(fh)["decisions"]["naming"]
+        fmt = T.naming_target(fake_model(nm), "sonarr", {})["animeEpisodeFormat"]
+        self.assertIn("{MediaInfo AudioLanguages}", fmt)
+        self.assertIn("{MediaInfo VideoBitDepth}bit", fmt)
+        self.assertEqual(T.naming_target(fake_model(FILES), "sonarr", {})["animeEpisodeFormat"], FILES["sonarr_anime"])
+
+
 class Presets(unittest.TestCase):
     def test_none_keeps_the_folders(self):
         for nm in (FILES, dict(FILES, preset="none")):

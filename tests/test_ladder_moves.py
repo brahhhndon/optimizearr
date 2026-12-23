@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -95,6 +96,46 @@ class Reorder(CH.Base):
         self.assertIn("<optgroup label='Just above'>", row)
         self.assertIn("<optgroup label='Just below'>", row)
         self.assertIn("<optgroup label='Same level as (a tie)'>", row)
+
+
+class PlacesKept(CH.Base):
+    def test_every_place_the_ladder_offers_can_be_staged(self):
+        """WHO-SMALL-4: Tier 6, Tier 7 and the compact ranks were offered places staging always refused"""
+        c = self.live_cfg()
+        libs = [n for n, i in c["instances"].items() if i.get("mode") == "tiered"]
+        self.assertIn("sonarr", libs)
+        for lib in libs:
+            v = S.ladder_view(self.svc, lib)
+            offered = {(k, t) for k, o in v["rank_opts"].items() for t, _, _ in o if t != "default"}
+            self.assertTrue(offered)
+            self.assertIn(("qxr", "above:prof"), offered)                       # the good ones are still there
+            for k, t in sorted(offered):
+                with self.subTest(lib=lib, rank=k, place=t):
+                    self.svc.stage_rank_place(k, lib, "place", place=t)
+                    self.svc.discard()
+            full = {(k, t) for k in v["rank_opts"] for t, _, _ in S.rank_place_options(self.svc.load_model(), lib, k)}
+            left_out = full - offered - {(k, "default") for k in v["rank_opts"]}
+            self.assertTrue([x for x in left_out if x[0] == "tigole"], left_out)
+            for k, t in sorted(left_out):
+                with self.subTest(lib=lib, rank=k, refused=t), self.assertRaises(ValueError):
+                    self.svc.stage_rank_place(k, lib, "place", place=t)
+                    self.svc.discard()
+
+
+class TrialBuild(CH.Base):
+    def test_the_shared_parts_change_no_build_and_the_ladder_as_it_is_is_built_once(self):
+        """the Ladder checks well over a hundred places on a page: each is one build, never two"""
+        m = self.svc.load_model()
+        for lib in [n for n, i in self.live_cfg()["instances"].items() if i.get("mode") == "tiered"]:
+            memo = {}
+            for _ in range(2):
+                self.assertEqual(S._TrialBuilder(m, lib, memo).build(), S.arrtool.Builder(m, lib).build())
+        opts = {k: S.rank_place_options(m, "sonarr", k) for k in ("qxr", "tigole")}
+        S.LADDER_PLACES_OK.clear()
+        built, real = [], S.arrtool.Builder.build
+        with mock.patch.object(S.arrtool.Builder, "build", lambda b: built.append(1) or real(b)):
+            S.ladder_places_kept(m, "sonarr", opts)
+        self.assertLessEqual(len(built), sum(len(o) for o in opts.values()) + 1)
 
 
 class Steps(CH.Base):
