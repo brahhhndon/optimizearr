@@ -148,6 +148,11 @@ class TitleVerdict(unittest.TestCase):
             h = S.why_not_sentence({"targets": [dict(t["targets"][0], skip="searched in the last 30 days")]},
                                    idle=ctx["search_idle"])
             self.assertNotIn("Its next turn", h)
+        # a wait on a check that isn't set up never clears by itself
+        why = "cannot check the mover (connection.mover_log is not set)"
+        self.assertEqual(S.sweep_wait_unset(why), "mover")
+        self.assertEqual(S.search_idle_words({"enabled": True, "state": "waiting", "reason": why}),
+                         S.search_idle_words({"enabled": True, "state": "error", "reason": "verify failed (x)"}))
         # its ordinary waits are the search working
         for sw in ({"enabled": True, "state": "running"}, {"enabled": True, "state": "waiting", "reason": "mover running"},
                    {"enabled": True, "state": "stopped", "reason": "ended cleanly"}):

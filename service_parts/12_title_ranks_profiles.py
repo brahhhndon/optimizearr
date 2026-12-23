@@ -400,7 +400,7 @@ REST_NEXT = "Pick a release yourself, or press Stop skipping."
 
 
 # the upgrade search's states a title's own answer must say: it searches nothing until something changes. Its ordinary
-# waits (between runs, quiet hours, a safety check) are the search working
+# waits (between runs, quiet hours, a safety check that will clear) are the search working
 SEARCH_IDLE_WORDS = {"off": "off", "stopped by you": "stopped", "held": "held", "error": "stopped on an error",
                      "paused": "paused"}
 
@@ -410,6 +410,8 @@ def search_idle_words(sw):
     sw: Service.sweep ({"enabled", "state", "reason"})"""
     sw = sw if isinstance(sw, dict) else {}
     word = "off" if not sw.get("enabled") else sweep_reason_words(sw.get("state"), sw.get("reason"))[0]
+    if word == "waiting on a safety check" and sweep_wait_unset(sw.get("reason")):
+        word = "held"                               # not set up, or it can't be read: that never clears by itself
     return f"The upgrade search is {SEARCH_IDLE_WORDS[word]}, so it isn't looking." if word in SEARCH_IDLE_WORDS else ""
 
 
