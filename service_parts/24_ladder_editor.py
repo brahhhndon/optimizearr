@@ -198,10 +198,55 @@ def ladder_order_options(model, lib, key):
     return out
 
 
-def ladder_order_ok(model, lib, places):
+class _TrialBuilder(arrtool.Builder):
+    """a Builder for the Ladder's many trial builds of one library's rank data (memo: a dict they share): the group
+    lists and their regexes, most of a build's time, are the same whatever place a rank has, so each is put together once"""
+
+    def __init__(self, model, lib, memo):
+        super().__init__(model, lib)
+        self.memo = memo
+
+    def _once(self, fn, names, *a):
+        key = (fn, names if isinstance(names, (str, frozenset)) else tuple(names)) + a
+        if key not in self.memo:
+            self.memo[key] = getattr(arrtool.Builder, fn)(self, names, *a)
+        return self.memo[key]
+
+    def name_regex(self, n):
+        return self._once("name_regex", n)
+
+    def names_regex(self, names, compact=False):
+        return self._once("names_regex", names, compact)
+
+    def utr_repost_regex(self, names):
+        return self._once("utr_repost_regex", names)
+
+    def utr_exclusion_regex(self, names, compact=False):
+        return self._once("utr_exclusion_regex", names, compact)
+
+    def group_regex(self, g):
+        return self._once("group_regex", g)
+
+    def group_alt(self, names):
+        return self._once("group_alt", frozenset(names))
+
+    def group_lists(self):
+        if "group_lists" not in self.memo:
+            self.memo["group_lists"] = super().group_lists()
+        return {t: list(x) for t, x in self.memo["group_lists"].items()}
+
+
+def ladder_broken(model, lib, memo):
+    """the ladder's promises (tiered_score_invariants) that lib's ladder breaks under this model"""
+    return set(arrtool.tiered_score_invariants(model, lib, _TrialBuilder(model, lib, memo).build()))
+
+
+def ladder_order_ok(model, lib, places, memo=None):
     """True when the ladder of lib with these rank_places changes ({rank: token or None}) keeps the ladder's
     promises (tiered_score_invariants) it keeps now: the swap ▲ and ▼ offer is checked so, so a button that would
-    only be refused isn't drawn (staging checks every change again)"""
+    only be refused isn't drawn (staging checks every change again). memo: a dict shared by the checks of one model's
+    ladder, so what they have in common is worked out once"""
+    memo = {} if memo is None else memo
     try:
         cur = dict(model.inst(lib) or {})
         rp = dict(arrtool.rank_places_of(cur))
@@ -212,9 +257,9 @@ def ladder_order_ok(model, lib, places):
                 rp[k] = v
         trial = copy.copy(model)
         trial.c = dict(model.c, instances=dict(model.c["instances"], **{lib: dict(cur, rank_places=rp)}))
-        before = set(arrtool.tiered_score_invariants(model, lib, arrtool.Builder(model, lib).build()))
-        after = set(arrtool.tiered_score_invariants(trial, lib, arrtool.Builder(trial, lib).build()))
-        return not (after - before)
+        if "now" not in memo:
+            memo["now"] = ladder_broken(model, lib, memo)
+        return not (ladder_broken(trial, lib, memo) - memo["now"])
     except (arrtool.Abort, KeyError, TypeError, ValueError, AttributeError):
         return False
 
@@ -223,7 +268,7 @@ LADDER_PLACES_OK = collections.OrderedDict()      # {fingerprint of the library'
 LADDER_PLACES_OK_MAX = 8
 
 
-def ladder_places_kept(model, lib, opts_by_key):
+def ladder_places_kept(model, lib, opts_by_key, memo=None):
     """{rank: its places without the ones staging always refuses} for the Ladder's Place lists: a place that breaks one
     of the ladder's promises (ladder_order_ok) is left out. The default place stays (it takes a place back off).
     Worked out once per config and rank data: every place is a build of the ladder"""
@@ -232,6 +277,7 @@ def ladder_places_kept(model, lib, opts_by_key):
         fp = hashlib.sha256(json.dumps([lib, model.c, model.d_for(lib)], sort_keys=True, default=str).encode()).hexdigest()
     except (arrtool.Abort, KeyError, TypeError, ValueError):
         return opts_by_key
+    memo = {} if memo is None else memo
     known = LADDER_PLACES_OK.get(fp)
     if known is None:
         known = LADDER_PLACES_OK[fp] = {}
@@ -253,18 +299,19 @@ def ladder_places_kept(model, lib, opts_by_key):
                 return False
         at = tuple(sorted((x, str(y)) for x, y in places.items()))
         if at not in known:
-            known[at] = ladder_order_ok(model, lib, places)
+            known[at] = ladder_order_ok(model, lib, places, memo)
         return known[at]
     return {k: [o for o in opts if ok(k, o[0])] for k, opts in opts_by_key.items()}
 
 
-def ladder_steps(model, lib, opts_by_key):
+def ladder_steps(model, lib, opts_by_key, memo=None):
     """{rank: (▲ place or None, ▼ place or None)}: each x265 rank's swap with the level above and below it, only
     where the swap keeps the ladder's promises (ladder_order_ok)"""
     try:
         info = ladder_levels(model, lib)
     except (arrtool.Abort, KeyError, TypeError, ValueError):
         return {}
+    memo = {} if memo is None else memo
     out = {}
     for k, opts in opts_by_key.items():
         pair = []
@@ -273,7 +320,7 @@ def ladder_steps(model, lib, opts_by_key):
             if st and LADDER_ORDER_RX.match(st[0]):
                 where, t = st[0].split(":", 1)
                 try:
-                    ok = ladder_order_ok(model, lib, ladder_order_places(info, ladder_reorder(info, [k], where, t)))
+                    ok = ladder_order_ok(model, lib, ladder_order_places(info, ladder_reorder(info, [k], where, t)), memo)
                 except ValueError:
                     ok = False
                 st = st if ok else None
@@ -658,8 +705,9 @@ def _ladder_compute(svc, model, lib):
         lv = ladder_levels(m_, lib)["levels"]
     except (arrtool.Abort, KeyError, TypeError, ValueError):
         lv = []
-    steps = ladder_steps(m_, lib, {k: o for k, o in rank_opts.items() if o})
-    rank_opts = ladder_places_kept(m_, lib, {k: o for k, o in rank_opts.items() if o})
+    memo = {}
+    steps = ladder_steps(m_, lib, {k: o for k, o in rank_opts.items() if o}, memo)
+    rank_opts = ladder_places_kept(m_, lib, {k: o for k, o in rank_opts.items() if o}, memo)
     own_add = svc._organizer_own_add(model, lib)
     return {"steps": steps, "levels": lv, "level_of": {k: x[0] for x in lv for k in x}, "own": organizer_own(Rs, bs.custom_tiers()),
             "rows": rows, "cutoffs": cuts, "places": organizer_places(Ls), "gap": L["gap"],

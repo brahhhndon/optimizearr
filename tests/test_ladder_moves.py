@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -119,6 +120,22 @@ class PlacesKept(CH.Base):
                 with self.subTest(lib=lib, rank=k, refused=t), self.assertRaises(ValueError):
                     self.svc.stage_rank_place(k, lib, "place", place=t)
                     self.svc.discard()
+
+
+class TrialBuild(CH.Base):
+    def test_the_shared_parts_change_no_build_and_the_ladder_as_it_is_is_built_once(self):
+        """the Ladder checks well over a hundred places on a page: each is one build, never two"""
+        m = self.svc.load_model()
+        for lib in [n for n, i in self.live_cfg()["instances"].items() if i.get("mode") == "tiered"]:
+            memo = {}
+            for _ in range(2):
+                self.assertEqual(S._TrialBuilder(m, lib, memo).build(), S.arrtool.Builder(m, lib).build())
+        opts = {k: S.rank_place_options(m, "sonarr", k) for k in ("qxr", "tigole")}
+        S.LADDER_PLACES_OK.clear()
+        built, real = [], S.arrtool.Builder.build
+        with mock.patch.object(S.arrtool.Builder, "build", lambda b: built.append(1) or real(b)):
+            S.ladder_places_kept(m, "sonarr", opts)
+        self.assertLessEqual(len(built), sum(len(o) for o in opts.values()) + 1)
 
 
 class Steps(CH.Base):
