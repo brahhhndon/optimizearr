@@ -864,7 +864,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             mm_at = (self.service.mismatches() or {}).get("at")
             unchecked = (self.service._safe_mismatch_counts() or {}).get("unchecked")
             unchecked = unchecked if isinstance(unchecked, dict) else {}
-            return self._send(200, render_trends(*trends(self.service.state_dir),
+            return self._send(200, render_trends(*self.service.trends(),
                                                  sweep_activity(self.service.state_dir, recheck_days=(self.service.cfg.get("sweep") or {}).get("recheck_days", 30)),
                                                  render_status_audit(self.service.audit_numbers(), jobs.get("audit"),
                                                                      at=mm_at, unchecked=unchecked),

@@ -45,7 +45,7 @@ ALLOWED = {
     "Service.disk_check": (1, ALERT + " (problem_lines)"),
     "Service.fix_bulk_send": (1, FLASH),
     "Service._fix_items_build": (2, FIX_DETAIL),
-    "Service.fix_scan": (2, ALERT),
+    "new_to_fix_words": (2, ALERT),
     "Service.keep_fixed_after": (1, ALERT),
     "Service.keep_fixed_date_fix": (2, JOURNAL),
     "Service.ls_delete_preview": (1, REFUSAL),

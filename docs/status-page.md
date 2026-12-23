@@ -422,7 +422,8 @@ Dictionarry differences, and titles that never find anything.
   counts the rows shown instead.
 - **Three tabs:** **Problems** (wrong now; only these count on the sidebar badge), **Suggestions**, and **Storage
   ideas** (duplicates, untracked files grouped by title folder with one Hide per folder, watch-history ideas,
-  qBittorrent torrents to tidy). A **New** tab lists what arrived since you last looked. **Library** (`/fix?lib=`)
+  qBittorrent torrents to tidy). A **New** tab lists what was first seen in the last two days (a check's
+  first run, and its first after an update, is what the next ones are compared with, so nothing in it counts as new). **Library** (`/fix?lib=`)
   shows one library's rows, on every tab; each tab then says *45 of 185* (the number in every library, the one the
   sidebar badge and Status count). A list from before the update is left out of its tab's number (in every tab) and
   said apart with its check's **Check again**.
@@ -2236,7 +2237,7 @@ Set `notify.ntfy_url` (or `notify.targets` for Gotify, Pushover, Telegram, Slack
 - **Digest**, one notification a day at `notify.digest_at` (08:00): edits in Radarr or Sonarr (drift), plus any low alert raised during `notify.quiet_hours`.
 
 A weekly report is sent at `notify.weekly_at` (`"Sun 09:00"`). Old audits, plans, journals and backups are removed
-after the nightly audit (`service.retention`; the newest backup of each library is always kept, and journals stay at
+after the nightly audit (`service.retention`; the newest backup of each library and its oldest one from before an Apply are always kept, and journals stay at
 least 30 days because Undo reads them).
 
 `notify.levels` moves a kind to another level (`{"drift found": "low"}`). The config check, the safety stop, the

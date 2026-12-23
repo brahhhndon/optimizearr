@@ -3531,6 +3531,26 @@ def fix_seen_before(it, seen):
     return any(w in seen for w in list(it.get("was") or ()) + list(it.get("members") or ()))
 
 
+def fix_first_seen(it, first):
+    """when a scan first met this To fix row ("first": {id: time}, kept a week; None: before that, or in its list's
+    baseline). Under an earlier id of its own too; a group row as its newest title"""
+    first = first if isinstance(first, dict) else {}
+    ts = [first[i] for i in [it.get("id"), *(it.get("was") or ()), *(it.get("members") or ())]
+          if isinstance(first.get(i), str)]
+    return max(ts) if ts else None
+
+
+def new_to_fix_words(by, first):
+    """the "new to fix" alert's line: how many rows in each list, and the first few by name"""
+    return "; ".join(f"{k}: {v}" for k, v in sorted(by.items(), key=lambda kv: -kv[1])) + ". First: " + \
+        "; ".join(str(x) for x in list(first)[:3]) + "."
+
+
+def text_id(text):
+    """a short, steady id for a problem told apart by its words"""
+    return hashlib.sha1(str(text).encode("utf-8", "replace")).hexdigest()[:10]
+
+
 def fix_group_key(it):
     """a row's advice band, as a short key for "Select all N in this group" (?select_all=<area>:<key>): page-only,
     never stored, so it may follow the words (a band is the rows that share their advice)"""

@@ -2113,7 +2113,8 @@ def _journal_time(stem):
 
 def retention_plan(state_dir, ret, now):
     """paths the retention rules remove: audit-*.md past audits_days, plan-*.json past plans_days, journals past
-    journals_days, and backup folders beyond the newest backups_keep, never the newest backup of any library.
+    journals_days, and backup folders beyond the newest backups_keep, never the newest backup of any library nor the
+    oldest one saved before an Apply (the way back to how the library was: docs/install.md, Uninstall).
     Only names this tool writes (label-YYYYmmdd-HHMMSS) are ever considered."""
     out = []
     try:
@@ -2135,7 +2136,7 @@ def retention_plan(state_dir, ret, now):
         elif ext is None and os.path.isdir(path):
             backups.append((ts, path))
     backups.sort(reverse=True)
-    newest_of = {}
+    newest_of, oldest_of = {}, {}
     for ts, path in backups:
         try:
             libs = [x[:-5] for x in os.listdir(path) if x.endswith(".json") and not x.startswith("journal")]
@@ -2143,7 +2144,9 @@ def retention_plan(state_dir, ret, now):
             libs = []
         for lib in libs:
             newest_of.setdefault(lib, path)
-    keep = {p for _, p in backups[:int(ret["backups_keep"])]} | set(newest_of.values())
+            if os.path.basename(path).startswith("pre-apply-"):
+                oldest_of[lib] = path
+    keep = {p for _, p in backups[:int(ret["backups_keep"])]} | set(newest_of.values()) | set(oldest_of.values())
     out += [p for _, p in backups if p not in keep]
     jd = os.path.join(state_dir, "journals")
     try:

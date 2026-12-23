@@ -175,9 +175,10 @@ def pace_long(v):
     return why + " The forecast uses only the days since."
 
 
-def trends(state_dir, days=90, now=None):
-    """per library series for /trends, /api/summary and /metrics"""
-    hist = load_history(state_dir, days, now)
+def trends(state_dir, days=90, now=None, only=None):
+    """per library series for /trends, /api/summary and /metrics. only: the libraries to read (Service.trends: the
+    config's own, so a removed one is left out)"""
+    hist = [r for r in load_history(state_dir, days, now) if only is None or r["instance"] in only]
     by = collections.OrderedDict()
     for r in hist:
         if now is not None and r["at"] > iso(now):       # a past week's report: nothing after its end
@@ -313,7 +314,7 @@ def backup_changed_first(bs, details):
     return out
 
 
-def weekly_numbers(state_dir, now):
+def weekly_numbers(state_dir, now, only=None):
     """per library, now vs the end of the week before (its last audit, the number that week's own page shows: 1.1.3,
     STATUS-3) and vs 28 days ago, from the audit history alone"""
     monday = datetime.datetime.combine(now.date() - datetime.timedelta(days=now.weekday()), datetime.time())
@@ -322,8 +323,10 @@ def weekly_numbers(state_dir, now):
         t = parse_iso(r.get("at"))
         if t is not None and t > now:                # a past week: nothing after its end
             continue
+        if only is not None and r["instance"] not in only:
+            continue
         by.setdefault(r["instance"], []).append(r)
-    libs, _ = trends(state_dir, 30, now)
+    libs, _ = trends(state_dir, 30, now, only)
     out = {}
     for n, rows in by.items():
         last = rows[-1]
@@ -349,14 +352,14 @@ def weekly_numbers(state_dir, now):
 WEEKS_AGO_MAX = 12
 
 
-def history_weeks_back(state_dir, now=None, skip=()):
+def history_weeks_back(state_dir, now=None, skip=(), only=None):
     """how many Monday-to-Sunday weeks before this one the audit history starts (0: it starts this week), or None
     with no history: the weekly report's "‹" stops at that week, not at an empty page (weekly_past reads each past
     week to its Sunday, so a week counted here has a history point). skip: library names left out (Read only)"""
     now = now or datetime.datetime.now()
     skip = set(skip or ())
     ats = [parse_iso(r.get("at")) for r in load_history(state_dir, 7 * (WEEKS_AGO_MAX + 2), now)
-           if r.get("instance") not in skip]
+           if r.get("instance") not in skip and (only is None or r.get("instance") in only)]
     ats = [t for t in ats if t is not None]
     if not ats:
         return None
@@ -423,7 +426,7 @@ def _weekly_count_delta(a, b):
 
 def _weekly_disk(v):
     """a library's "Disk full in" cell: the forecast, or why there is none"""
-    if v.get("days_left"):
+    if v.get("days_left") is not None:
         return weeks_text(v["days_left"]) + (f", {pace_words(v)}" if v.get("jump") else "")
     if "free" in v and not isinstance(v.get("free"), (int, float)):
         return "no free-space reading"          # no root folder reported free space in the last audit
@@ -449,12 +452,11 @@ def render_weekly(d, ago=0):
         lv = d["libraries"]
         # one x265 share on the page: the gauge, to one decimal, the number the headline and the push carry
         share = d.get("x265_pct") if isinstance(d.get("x265_pct"), (int, float)) else libs_x265_share(lv)
-        old = d.get("x265_pct_4w") if isinstance(d.get("x265_pct_4w"), (int, float)) else \
-            libs_x265_share({n: dict(v, x265_now=v.get("x265_4w")) for n, v in lv.items()})
+        moved = x265_share_change(lv)[1]
         cut = sum(_int(v.get("cutoff_now")) for v in lv.values())
         cut7 = [v.get("cutoff_7d") for v in lv.values() if isinstance(v.get("cutoff_7d"), (int, float))]
         dcut = cut - sum(cut7) if len(cut7) == len(lv) else None
-        under = (f"{share - old:+.1f} pts in 4 weeks".replace("-", "\u2212") if share is not None and old is not None else
+        under = (f"{moved:+.1f} pts in 4 weeks".replace("-", "\u2212") if share is not None and moved is not None else
                  "no 4-week point yet")
         tiles = [("Below your quality", f"{cut:,}", f"{_weekly_count_delta(dcut, 0)} since last week" if dcut is not None
                   else "titles to upgrade")]
@@ -551,7 +553,7 @@ def render_weekly(d, ago=0):
             return f"<li>{_e(x)}</li>"
         out.append("<section><h2>What the jobs did</h2><ul>" + "".join(did(i, x) for i, x in enumerate(d["robots"]))
                    + "</ul></section>")
-    fc = any(v.get("days_left") or v.get("cutoff_eta_days") for v in (d.get("libraries") or {}).values())
+    fc = any(v.get("days_left") is not None or v.get("cutoff_eta_days") for v in (d.get("libraries") or {}).values())
     out.append("<section class=mut>Built from the files the jobs already saved (audit history, upgrade, queue and "
                "search reports). No app was called."
                + (" Forecasts are straight lines." if fc else " Forecasts appear after about 2 weeks of history.")
@@ -851,6 +853,15 @@ def libs_x265_share(libs):
     return round(sum(x for x, _ in vals) / len(vals), 1)
 
 
+def x265_share_change(libs):
+    """(the x265 share four weeks ago, how many points it moved since) over the libraries with a point back then, on both
+    sides: a library added since is no drop. (None, None) with none"""
+    lv = {n: v for n, v in (libs or {}).items() if isinstance(v, dict) and isinstance(v.get("x265_4w"), (int, float))
+          and isinstance(v.get("x265_now"), (int, float))}
+    then = libs_x265_share({n: dict(v, x265_now=v["x265_4w"]) for n, v in lv.items()})
+    return (then, round(libs_x265_share(lv) - then, 1)) if then is not None else (None, None)
+
+
 def trends_span(libs, now=None):
     """the Trends history's real length -> (tile line, heading words): ("history since Dec 9, 5 days", "since Dec 9")
     or, with 90 days and more, ("90 days of history", "last 90 days")"""
@@ -890,7 +901,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
                                                   "audit", "/trends", ro_p))
     def left_html(v):
         # the forecast always shows: amber when under about six months, gray further out
-        if not v["days_left"]:
+        if v["days_left"] is None:
             return ""
         return (f"<div class={'warn' if v['days_left'] < 180 else 'mut'}>{weeks_text(v['days_left'])} left "
                 f"{pace_words(v)}</div>" + (f"<div class=mut>{_e(pace_long(v))}</div>" if v.get("jump") else ""))
@@ -972,7 +983,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
         out.append(f"<p class=mut>Free space is one share for {_e(', '.join(ns))} (a user share's free space is the "
                    "sum across its disks).</p>")
     # the forecast footnote only under a forecast; before there is one, when it comes
-    fc = any(v.get("days_left") or v.get("burn") for v in libs.values())
+    fc = any(v.get("days_left") is not None or v.get("burn") for v in libs.values())
     out.append((CUTOFF_UNMET_LINE +
                 "<p class=mut>Forecasts are a straight line through the history above.</p>"
                 "<p class=mut>The line under each Below your quality count compares today with about 14 days ago."

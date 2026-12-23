@@ -243,7 +243,7 @@ class Retention(unittest.TestCase):
     def ts(now, days):
         return f"{now - datetime.timedelta(days=days):%Y%m%d-%H%M%S}"
 
-    def test_plan_keeps_recent_and_newest_backup_per_library(self):
+    def test_plan_keeps_recent_and_newest_and_oldest_backup_per_library(self):
         t = lambda d: self.ts(self.now, d)
         old_audit = self.touch(f"audit-{t(61)}.md")
         self.touch(f"audit-{t(59)}.md")
@@ -255,12 +255,14 @@ class Retention(unittest.TestCase):
         self.touch("journals", f"queue-{t(10)}.jsonl")
         # 3 backups of radarr, one (oldest) that alone holds sonarr-kids
         b_kids = self.touch(f"pre-apply-{t(90)}", "sonarr-kids.json")
-        b_old = self.touch(f"pre-apply-{t(80)}", "radarr.json")
+        b_first = self.touch(f"pre-apply-{t(80)}", "radarr.json")         # the one docs/install.md says to go back to
+        b_old = self.touch(f"pre-apply-{t(70)}", "radarr.json")
         self.touch(f"pre-apply-{t(5)}", "radarr.json")
         self.touch(f"backup-{t(1)}", "radarr.json")
         plan = S.retention_plan(self.d, dict(S.RETENTION_DEFAULT, backups_keep=2), self.now)
         self.assertEqual(plan, sorted([old_audit, old_plan, old_j, os.path.dirname(b_old)]))
         self.assertNotIn(os.path.dirname(b_kids), plan)
+        self.assertNotIn(os.path.dirname(b_first), plan)
 
     def test_config_validation(self):
         self.assertIsNone(S.service_config({"service": {"retention": False}})["retention"])
@@ -337,6 +339,45 @@ class Weekly(C.ServiceBase):
         self.assertTrue(os.path.exists(os.path.join(self.state, "reports", f"{w['week']}.html")))
         self.assertEqual(got[0][2], "low")
         self.assertIn("http://tower:8484/report/weekly", got[0][1])
+
+    def write(self, now, rows):
+        """rows: (library, days ago, x265 files, x264 files, free bytes)"""
+        d = os.path.join(self.state, "history")
+        os.makedirs(d, exist_ok=True)
+        for n, back, x265, x264, free in sorted(rows, key=lambda r: -r[1]):
+            at = now - datetime.timedelta(days=back)
+            with open(os.path.join(d, f"{at:%Y-%m}.jsonl"), "a") as fh:
+                fh.write(json.dumps(hist_line(n, at.isoformat(timespec="seconds"), x265, x264, 4, 1, free)) + "\n")
+
+    def test_a_library_added_since_is_no_drop(self):
+        svc = self.service(jobs={})
+        self.write(svc.clock(), [("radarr", 28, 80, 20, 5e12), ("radarr", 0, 80, 20, 5e12), ("sonarr", 0, 10, 90, 5e12)])
+        w = svc.weekly_data()
+        self.assertEqual((w["x265_pct"], w["x265_pct_4w"]), (45.0, 80.0))
+        self.assertIn("+0.0 pts in 4 weeks", w["headline"])
+        self.assertIn("+0.0 pts in 4 weeks", S.render_weekly(w))
+
+    def test_a_removed_library_counts_nowhere(self):
+        svc = self.service(jobs={})
+        self.clock.t = datetime.datetime.now()
+        self.write(self.clock(), [r for i in range(6) for r in (("radarr", i, 80, 20, 9e12),
+                                                                ("gone", i + 1, 15, 85, 1e11 + i * 3e10))])
+        s = svc.summary()
+        self.assertEqual(([x["name"] for x in s["libraries"]], s["x265_pct"], s["misscored"]), (["radarr"], 80.0, 4))
+        self.assertEqual(list(svc.weekly_data()["libraries"]), ["radarr"])
+        svc.disk_check()
+        self.assertNotIn("disk running out", svc.problems)
+
+    def test_a_full_disk_is_no_disk_that_is_not_filling_up(self):
+        v = {"days_left": 0.0, "free": 0, "history_ok": True}
+        self.assertEqual(S._weekly_disk(v), S.weeks_text(0.0))
+        svc = self.service(jobs={})
+        self.clock.t = datetime.datetime.now()
+        self.write(self.clock(), [("radarr", i, 80, 20, i * 1e11) for i in range(5)])
+        libs, shared = svc.trends()
+        self.assertEqual(libs["radarr"]["days_left"], 0.0)
+        self.assertIn(f"{S.weeks_text(0.0)} left", S.render_trends(libs, shared))
+        self.assertEqual(S.disk_left(libs)["days"], 0.0)
 
     def test_schedule_fires_once_a_week(self):
         svc = self.service(jobs={})

@@ -108,6 +108,9 @@ class Service:
         self.logs = {}
         self.jobs = {n: dict((st.get("jobs") or {}).get(n) or {}) for n in JOB_ORDER}
         self.alerts = dict(st.get("alerts") or {})
+        # what each low alert last said (a second one within its day goes to the digest only when it says more)
+        self.alert_said = {k: v for k, v in (st.get("alert_said") or {}).items() if k in self.alerts} \
+            if isinstance(st.get("alert_said"), dict) else {}
         self.problems = dict(st.get("problems") or {})
         # the version that wrote the state: a different one (or none, from before 1.0.4) over results that exist is
         # an update. Its time is kept, so results without this version's "ver" stamp show as from before the update
@@ -1021,19 +1024,31 @@ class Service:
     def quiet(self, now):
         return arrtool.in_quiet_hours((self.cfg.get("notify") or {}).get("quiet_hours"), now)
 
-    def _to_digest(self, now, key, msg):
-        self.digest = [d for d in self.digest if d.get("key") != key] + [{"at": iso(now), "key": key, "msg": msg[:400]}]
+    def _to_digest(self, now, key, msg, news=None, add=False):
+        """msg waits for the daily digest, one entry a key. add: it joins what already waits under that key (more news),
+        its counts added up when both have them (news: fix_scan's {"by", "first"}); else it takes its place"""
+        old = next((d for d in self.digest if d.get("key") == key), None) if add else None
+        if old and news and isinstance(old.get("news"), dict):
+            by = collections.Counter(old["news"].get("by") or {})
+            by.update(news["by"])
+            news = {"by": dict(by), "first": (list(old["news"].get("first") or []) + news["first"])[:3]}
+            msg = arrtool.redact(new_to_fix_words(by, news["first"]))
+        elif old:
+            msg = "\n".join(dict.fromkeys(str(old.get("msg") or "").split("\n") + msg.split("\n")))
+        self.digest = [d for d in self.digest if d.get("key") != key] + [
+            dict({"at": iso(now), "key": key, "msg": msg[:1600 if old else 400]}, **({"news": news} if news else {}))]
 
-    def alert(self, key, msg, level=None, again=False):
+    def alert(self, key, msg, level=None, again=False, news=None):
         """a high alert opens a problem: one push, reminders at 24 h and 72 h, then the digest only, and a
         'resolved' push when its check passes again. Low alerts push at most once a day per key; digest alerts
         (and low ones in notify.quiet_hours) wait for the daily digest. The bookkeeping is under self.lock (the
         page's threads read and save it); the push goes out after the lock is released. again: the check found
-        something new while its problem is open (the Apps check): pushed now, the reminders' clock unchanged."""
+        something new while its problem is open (the Apps check): pushed now, the reminders' clock unchanged. A low
+        one held back by the once-a-day limit waits for the digest, unless it says the same again. news: _to_digest"""
         with self._quiet_lock():
-            return self._alert(key, msg, level, again)
+            return self._alert(key, msg, level, again, news)
 
-    def _alert(self, key, msg, level=None, again=False):
+    def _alert(self, key, msg, level=None, again=False, news=None):
         now = self.clock()
         level = self.alert_level(key, level)
         msg = arrtool.redact(msg)
@@ -1072,13 +1087,21 @@ class Service:
         else:
             last = parse_iso(self.alerts.get(key))
             if last and (now - last).total_seconds() < ALERT_EVERY and key not in EVERY_RUN_ALERTS:
+                # a wait or a failure that is still the same is no news: only what a check newly found
+                if not key.startswith(("sweep waiting", "job failed: ")) and \
+                        self.alert_said.get(key) != msg[:400]:
+                    self.alert_said[key] = msg[:400]
+                    self.log("service").write(f"{now:%m-%d %H:%M} for the digest: {key}: {msg}\n")
+                    self._to_digest(now, key, msg, news, add=key != "drift found")    # drift: how it stands now
+                    self.save()
                 return False
+            self.alert_said[key] = msg[:400]
         self.alerts[key] = iso(now)
         self.log("service").write(f"{now:%m-%d %H:%M} ALERT {key}: {msg}\n")
         if level == "high once":
             level = "high"
         if level == "digest" or (level == "low" and self.quiet(now)):
-            self._to_digest(now, key, msg)
+            self._to_digest(now, key, msg, news, add=key in EVERY_RUN_ALERTS or bool(news))
             if getattr(self.notifier, "__func__", None) is Service._ntfy and \
                     any(any(str(key).startswith(p) for p in target_only(t) or ())
                         for t in (self.cfg.get("notify") or {}).get("targets") or [] if isinstance(t, dict)):
@@ -1244,11 +1267,24 @@ class Service:
         self.state_size = tree_size(self.state_dir)
         return gone
 
+    def history_libs(self):
+        """the libraries the audit history is read for: the config's own (a removed library's lines stay in the files,
+        but it counts nowhere and alerts nothing). None (every one) for a config that lists none"""
+        insts = (self.cfg or {}).get("instances")
+        return set(insts) if isinstance(insts, dict) and insts else None
+
+    def trends(self, days=90, now=None):
+        """trends() over the libraries the config has now"""
+        return trends(self.state_dir, days, now, only=self.history_libs())
+
     def disk_check(self):
         """alert when a library's free space runs out within notify.disk_days (14) at the 30-day rate"""
         days = float((self.cfg.get("notify") or {}).get("disk_days") or 14)
         try:
-            libs, _ = trends(self.state_dir, 30, now=self.clock())
+            libs, _ = self.trends(30, now=self.clock())
+            # a Read only library isn't audited: its old readings are no forecast
+            ro = set(read_only_libs(self.cfg)[0])
+            libs = {n: v for n, v in libs.items() if n not in ro}
         except Exception:
             return
         low = sorted((v["days_left"], n) for n, v in libs.items()
@@ -1357,6 +1393,7 @@ class Service:
             ifor = getattr(self, "ignored_for", None) or {}
             self.ignored_for = {k: v for k, v in ifor.items() if k in self.ignored}
             data = {"jobs": self.jobs, "alerts": self.alerts, "problems": self.problems, "digest": self.digest,
+                    "alert_said": self.alert_said,
                     "last_digest": self.last_digest, "last_weekly": self.last_weekly, "ignored": self.ignored,
                     "ignored_for": self.ignored_for, "folder_hides": getattr(self, "folder_hides", None),
                     "update_check": self.update_info, "tool_version": arrtool.VERSION,
@@ -13501,14 +13538,18 @@ class Service:
             if isinstance(rep.get("groups"), list) else []
         return rep
 
+    def staged_groups(self):
+        """{group in lower case: the rank it is staged for in every library} from the moves on Changes. A move for one
+        library only is left out: the other libraries still ask"""
+        return {str(e.get("group") or "").lower(): e.get("tier") for e in self.pending_edits()
+                if isinstance(e, dict) and e.get("kind") == "move" and not e.get("instance")}
+
     def guide_views(self, tr=None, dw=None):
         """guide_view over the last TRaSH and Dictionarry reports, the staged moves and the ranks in use ->
         f("trash" or "dict", row)"""
         tr = (self.report("trash") or {}) if tr is None else tr
         dw = (self.report("dict") or {}) if dw is None else dw
-        # a move for one library only leaves the others as they are: the row still asks
-        moves = {str(e.get("group") or "").lower(): e.get("tier") for e in self.pending_edits()
-                 if isinstance(e, dict) and e.get("kind") == "move" and not e.get("instance")}
+        moves = self.staged_groups()
         try:
             now_ = self.live_tier_data()
         except (arrtool.Abort, OSError, ValueError, TypeError, AttributeError, KeyError):
@@ -13528,8 +13569,7 @@ class Service:
             return []
         rows = arrtool.unplaced_suggestions(d, self.groups(), self.report("trash"),
                                             read_json_or_none(os.path.join(self.state_dir, "known-groups.json")))
-        moves = {str(e.get("group") or "").lower(): e.get("tier") for e in self.pending_edits()
-                 if isinstance(e, dict) and e.get("kind") == "move"}
+        moves = self.staged_groups()
         for r in rows:
             r["staged"] = moves.get(r["group"].lower())
         return rows
@@ -13546,7 +13586,7 @@ class Service:
         now = self.clock()
         ver = self.read_verified()
         va = parse_iso(ver.get("at"))
-        libs, _ = trends(self.state_dir, 30)
+        libs, _ = self.trends(30)
         # the same 24 h count as Status' tile and Tasks (sweep-history), not the lanes' calendar-day tally
         today = sweep_day_counts(self.state_dir, now)["searches"]
         q = self.report("queue") or {}
@@ -13649,7 +13689,7 @@ class Service:
         then = cur - datetime.timedelta(weeks=weeks_ago)
         sunday = then.date() + datetime.timedelta(days=6 - then.weekday())
         now = min(cur, datetime.datetime.combine(sunday, datetime.time(23, 59, 59)))
-        every = weekly_numbers(self.state_dir, now)
+        every = weekly_numbers(self.state_dir, now, only=self.history_libs())
         # the current week's rule: a Read only library isn't checked, so it is never in a share (the weeks compare)
         ro, _ = read_only_libs(self.cfg)
         libs = {n: v for n, v in every.items() if n not in set(ro)}
@@ -13658,12 +13698,12 @@ class Service:
                 "not_checked": [n for n in ro if n not in libs],
                 # the audit ran that week, on Read only libraries alone: not an empty week
                 "only_read_only": bool(every) and not libs,
-                "weeks_back": history_weeks_back(self.state_dir, cur, skip=ro)}
+                "weeks_back": history_weeks_back(self.state_dir, cur, skip=ro, only=self.history_libs())}
 
     def weekly_data(self, now=None):
         """the weekly report as data; /report/weekly renders it, the Sunday push carries the headline"""
         now = now or self.clock()
-        libs = weekly_numbers(self.state_dir, now)
+        libs = weekly_numbers(self.state_dir, now, only=self.history_libs())
         _ro_now, _ = read_only_libs(self.cfg)
         libs = {n: v for n, v in libs.items() if n not in set(_ro_now)}       # not checked, never a share
         up = self.report("upgrades") or {}
@@ -13711,7 +13751,7 @@ class Service:
                 return f"{nf:,} in {plural(n, 'group')}" if nf else f"{plural(n, 'group')}"
             return f"{n:,}"
         needs = [f"{FIX_AREAS[a]}: {need_count(a, n)}" + (f" ({k} new this week)" if (k := sum(
-            1 for x in items if x["area"] == a and x.get("new") and fix_row_live(x))) else "")   # TRUTH-4: of the count
+            1 for x in items if x["area"] == a and x.get("new_week") and fix_row_live(x))) else "")   # TRUTH-4: of the count
                  + (" (from before the update, not counted)" if a in old_dec or a in old_prob else "")
                  for a, n in fixc.items()]
         needs_areas = list(fixc)
@@ -13799,17 +13839,12 @@ class Service:
             robots.append(f"indexers (30 days, share of grabs imported): best {ranked[0].get('indexer')} "
                           f"{ranked[0]['success']}%, worst {ranked[-1].get('indexer')} {ranked[-1]['success']}%")
             links.append("/indexers")
-        files = sum(v.get("files") or 0 for v in libs.values())
-        share = round(sum((v["x265_now"] or 0) * (v.get("files") or 0) for v in libs.values()) / files, 1) \
-            if files else None
-        then_files = sum(v.get("files") or 0 for v in libs.values() if v.get("x265_4w") is not None)
-        then = round(sum(v["x265_4w"] * (v.get("files") or 0) for v in libs.values() if v.get("x265_4w") is not None)
-                     / then_files, 1) if then_files else None
+        share, (then, moved) = libs_x265_share(libs), x265_share_change(libs)
         y, w, _ = now.isocalendar()
         ro, managed = read_only_libs(self.cfg)
         ro = [n for n in ro if n not in libs]
         # Read only libraries aren't audited: "not checked", never a 0 or "no history yet" that reads as pending
-        head = (f"x265 {share}%" + (f" ({share - then:+.1f} pts in 4 weeks)" if share is not None and then is not None
+        head = (f"x265 {share}%" + (f" ({moved:+.1f} pts in 4 weeks)" if moved is not None
                                     else "") if share is not None else
                 "x265 not checked (every library is Read only)" if ro and not managed else "no audit history yet")
         head += (f" · {plural(cnt.get('up', 0), 'upgrade')} in {up_days} days"
@@ -13823,7 +13858,7 @@ class Service:
                 "robots": robots,
                 "upgrades": dict(cnt),
                 "upgrades_days": up_days, "robot_links": links, "saved_7d": sum(wsaved) if wsaved else None,
-                "weeks_back": history_weeks_back(self.state_dir, now, skip=_ro_now)}
+                "weeks_back": history_weeks_back(self.state_dir, now, skip=_ro_now, only=self.history_libs())}
 
     def weekly_message(self, d):
         """the weekly push's (title, body) from weekly_data()"""
@@ -14078,7 +14113,8 @@ class Service:
                 if str(h.get("type")).lower() == "error":
                     src = str(h.get("source") or "")
                     hm = health_message(h.get("message"))
-                    it_ = add("health", n, f"h:{h.get('source')}", src or "health",
+                    # the id names the very problem (its words too): hiding one never hides another of its kind
+                    it_ = add("health", n, f"h:{h.get('source')}:{text_id(hm)}", src or "health",
                               hm, f"Open {n} ↗: its System → Status page shows this message. "
                               "Fix the cause there, then check again on Apps.", link="/apps",
                               means=CHECK_MEANS.get(src), arr_path=open_path("arr", src))
@@ -14090,7 +14126,12 @@ class Service:
             for f in v.get("findings") or []:
                 if f.get("sev") == "danger":
                     ck = str(f.get("check") or "")
-                    add("health", n, f"f:{f.get('check')}", ck or "finding", str(f.get("msg") or ""),
+                    msg = str(f.get("msg") or "")
+                    # a loss of files is one event (its newest missing file), whatever the count reads at each check;
+                    # /health's error text differs from try to try
+                    lost = v.get("file_loss") if isinstance(v.get("file_loss"), dict) else {}
+                    one = str(lost.get("newest_missing") or "") if ck == "file-loss" else ck if ck == "health" else ""
+                    add("health", n, f"f:{ck}:{text_id(one or msg)}", ck or "finding", msg,
                         str(f.get("fix") or ""), link="/apps", means=CHECK_MEANS.get(ck),
                         arr_path=open_path("arr", ck))
         for r in fleet_client_rows(fl):          # 1.1.3 (APPS-1): a download client's own dangers, as a library's
@@ -14098,7 +14139,7 @@ class Service:
                 if f.get("sev") == "danger":
                     ck = str(f.get("check") or "")
                     msg = str(f.get("msg") or "")
-                    add("health", None, f"c:{ck}:" + hashlib.sha1(msg.encode("utf-8", "replace")).hexdigest()[:10],
+                    add("health", None, f"c:{ck}:{text_id(msg)}",
                         # with several servers of one client the finding names its own already
                         ck or "finding", msg if msg.startswith(f"{r.get('client')}: ") else f"{r.get('client')}: {msg}",
                         str(f.get("fix") or ""), link="/apps#clients",
@@ -14383,8 +14424,7 @@ class Service:
         detail = {str(r.get("group") or "").lower(): r for r in g.get("groups") or []
                   if isinstance(g.get("groups"), list) and isinstance(r, dict)}
         # a group already staged on Changes is marked "staged", and no longer counted (as a resolved row)
-        moves = {str(e.get("group") or "").lower(): e.get("tier") for e in self.pending_edits()
-                 if isinstance(e, dict) and e.get("kind") == "move"}
+        moves = self.staged_groups()
         # a codec, audio or language tag the report took for a group (AC3, BR, ENG) is no group to place; the most
         # grabbed come first
         newg = [x.get("group") if isinstance(x, dict) else str(x)
@@ -14422,6 +14462,9 @@ class Service:
                     "Stage it as LQ, blocked (it is never grabbed again), or leave it.", link="/indexers",
                     stage={"action": "/changes/move", "fields": {"group": str(r["group"]), "tier": "lq"},
                            "label": LQ_STAGE})
+                if str(r["group"]).lower() in moves:
+                    items[-1]["staged"] = staged_rank_words(moves[str(r["group"]).lower()])
+                    items[-1].pop("stage", None)
         srcs = [("plex", "Plex", self.report("plex") or {})]
         mc = read_json_or_none(os.path.join(self.state_dir, arrtool.MS_CHECK_REPORT))
         for kind in arrtool.MS_KINDS:            # media-check.json: Jellyfin and Emby, one report each
@@ -14679,7 +14722,19 @@ class Service:
         gid = gs.get("id") if isinstance(gs, dict) else None
         if it["ignored"] and isinstance(gid, str) and gid and self.ignored.get(gid) == until:
             it["ignored_with_group"] = True
-        it["new"] = not fix_seen_before(it, seen) and bool(seen)
+        t = parse_iso(fix_first_seen(it, self.fix_seen.get("first")))
+        age = (now - t).total_seconds() if t else None
+        # a row no scan has met yet: new, unless its check's rows are still to become the baseline (_fix_based)
+        fresh = age is None and not fix_seen_before(it, seen) and self._fix_based(it["area"])
+        it["new"] = fresh or (age is not None and age < FIX_NEW_S)
+        it["new_week"] = fresh or (age is not None and age < FIX_NEW_WEEK_S)
+
+    def _fix_based(self, area, job=None):
+        """has this To fix list a baseline from this version: its check (job, or any that feeds the area) has been
+        scanned since the last update? Before that its rows are what was there all along, not news"""
+        base = self.fix_seen.get("base") if isinstance(self.fix_seen.get("base"), dict) else {}
+        jobs = [job] if job else [n for n, areas in FIX_SOURCES.items() if area in areas] or ["-"]
+        return any(base.get(n) == RESULTS_REV for n in jobs)
 
     def fix_row_hide_for(self, items):
         """1.1.2 (67): a hidden row tied to one file (hide_for: Replaced with worse's newest import) stays hidden only
@@ -16113,10 +16168,15 @@ class Service:
                         dict({"do": "qbit-remove-unreg", "target": r["hash"], "label": "Remove…"}, **cl)] + \
                        ([dict({"do": "qbit-remove-unreg-files", "target": r["hash"], "label": "Remove with files…"},
                               **cl)] if r.get("files_ok") else [])
-            add("torrents", r.get("category"), f"unreg:{r['hash']}", str(r.get("name") or r["hash"]),
+            # its category is no library, and it can change: the hash alone is the id ("was": the ids it had by category)
+            end = f":unreg:{r['hash']}"
+            was = [i for i in [*self.ignored, *(self.fix_seen.get("ids") or [])]
+                   if str(i).startswith("torrents:") and str(i).endswith(end)]
+            it_ = add("torrents", None, end[1:], str(r.get("name") or r["hash"]),
                 f"tracker: {r.get('message') or 'unregistered'}" + (f"; {r['why']}" if r.get("why") else ""),
                 "Remove it (with its files only where nothing else uses them): the tracker dropped it." + off + offc([r]),
                 acts=acts)
+            it_["was"] = [i for i in dict.fromkeys(was) if i != it_["id"]]
         outs = [r for r in cand.get("unreg_outages") or [] if isinstance(r, dict)] \
             if isinstance(cand.get("unreg_outages"), list) else []
         for r in outs:
@@ -16368,23 +16428,34 @@ class Service:
 
     def fix_scan(self, job=None):
         """after a job: alert (low) on items new since the last scan, in the areas that job feeds and that no other
-        alert covers. The first scan is the baseline: nothing alerts."""
+        alert covers. A check's first scan, and its first after an update, is that list's baseline: nothing alerts.
+        Rows that came after it keep the time they were first seen (the new mark, the New tab and the weekly count)"""
         items = self.fix_items()
         ids = {i["id"] for i in items}
-        first = not self.fix_seen.get("ids")
         prev = set(self.fix_seen.get("ids") or [])
+        now = self.clock()
         areas = set(FIX_SOURCES.get(job, ())) if job else set(FIX_AREAS) - FIX_ALERTED
         # a note (info: shown, not counted) is no new finding
         new = [i for i in items if not fix_seen_before(i, prev) and i["area"] in areas and not i["ignored"]
                and not i.get("info") and not fix_row_fact(i)]
+        news = [i for i in new if self._fix_based(i["area"], job)]
+        first, cut = {}, iso(now - datetime.timedelta(seconds=FIX_NEW_WEEK_S))
+        for i in items:
+            t = fix_first_seen(i, self.fix_seen.get("first"))
+            if not t and not fix_seen_before(i, prev) and \
+                    self._fix_based(i["area"], job if job and i["area"] in areas else None):
+                t = iso(now)
+            if t and t > cut:
+                first[i["id"]] = t
+        base = dict(self.fix_seen.get("base") or {})
+        base.update({n: RESULTS_REV for n in ([job] if job else FIX_SOURCES)}, **{"-": RESULTS_REV})
         # whole: the folder rows a later check may split (_folder_was); a scan without it is from before 1.1.3
-        self.fix_seen = {"ids": sorted(ids), "at": iso(self.clock()), "whole": sorted(
+        self.fix_seen = {"ids": sorted(ids), "at": iso(now), "first": first, "base": base, "whole": sorted(
             {i["was_dirs"]["folder"] for i in items if (i.get("was_dirs") or {}).get("whole")})}
-        if new and not first:
-            by = collections.Counter(FIX_AREAS[i["area"]] for i in new)
-            msg = "; ".join(f"{k}: {v}" for k, v in by.most_common()) + ". First: " + \
-                "; ".join(f"{i['what']}" for i in new[:3]) + "."
-            self.alert(f"new to fix: {job or 'scan'}", msg, "low")
+        if news:
+            by = collections.Counter(FIX_AREAS[i["area"]] for i in news)
+            self.alert(f"new to fix: {job or 'scan'}", new_to_fix_words(by, [i["what"] for i in news]), "low",
+                       news={"by": dict(by), "first": [str(i["what"]) for i in news[:3]]})
         self.save()
         return new
 
@@ -16994,7 +17065,7 @@ class Service:
         c = getattr(self, "_nav_disk", None)
         if c is None or len(c) < 3 or c[2] != key or time.monotonic() - c[0] > NAV_FOOT_DISK_S:
             try:
-                d = disk_left(trends(self.state_dir, 30)[0])
+                d = disk_left(self.trends(30)[0])
             except Exception:
                 d = None
             c = self._nav_disk = (time.monotonic(), d, key)
@@ -17062,7 +17133,7 @@ class Service:
             c = getattr(self, "_guards_cache", None)
             guards = c[1][0] if c and isinstance(c[1], tuple) else []
         try:
-            libs = trends(self.state_dir, 30)[0]
+            libs = self.trends(30)[0]
         except Exception:
             libs = {}
         cfg = self.cfg or {}
@@ -17248,7 +17319,7 @@ class Service:
             "guards": guards,
             "disk": self.disk_space(guards),
             "audit": self.audit_numbers(),
-            "codec": {n: v.get("codec") for n, v in trends(self.state_dir, 30)[0].items()},
+            "codec": {n: v.get("codec") for n, v in self.trends(30)[0].items()},
             "disk_left": self.disk_left_cached(),
             "strip": self._safe_summary(),
             "groups": self.groups(),
@@ -17474,6 +17545,8 @@ def digest_line(key, msg):
     lines = [x.strip() for x in t.split("\n") if x.strip()]
     if len(lines) > 1:
         do = alert_do(k)
+        if not k.startswith(_PUSH_AS_IS):
+            lines = [plain_error(x) for x in lines]
         return (f"- {alert_title(k)}:" + "".join(f"\n  · {plural_fix(x)[:200]}" for x in lines[:8])
                 + (f"\n  {do}" if do else ""))
     return f"- {alert_title(k)}: {alert_push_text(k, lines[0] if lines else '')[:300]}"
