@@ -305,8 +305,34 @@ class FirstPasswordRace(Base):
         self.assertFalse(self.svc.check_password(PW))
 
 
+@contextlib.contextmanager
+def not_permitted(path):
+    """this file can't be read, as another user's can't: a chmod says nothing to root, which CI's container runs as"""
+    real_open, real_access = open, os.access
+
+    def refused(name, *a, **k):
+        if name == path:
+            raise PermissionError(13, "Permission denied", path)
+        return real_open(name, *a, **k)
+    with mock.patch("builtins.open", refused), \
+            mock.patch.object(os, "access", lambda name, *a, **k: name != path and real_access(name, *a, **k)):
+        yield
+
+
 class SavedLoginUnreadable(Base):
     """secrets.json damaged by an edit, or owned by someone else: locked, and said as that, never "wrong password" """
+
+    def locked_and_said(self, word):
+        for code, body, h in (self.req("GET", "/login"), self.req("POST", "/login", self.html(), {"token": PW})):
+            self.assertIn(word, body.decode())
+            self.assertNotIn("Set-Cookie", h)
+            self.assertNotIn("password isn't right", body.decode())
+        self.assertEqual(self.req("GET", "/")[0], 401)                 # still locked
+        code, body, _ = self.req("GET", "/healthz")
+        self.assertEqual(code, 200)
+        self.assertIn("secrets.json", body.decode())
+        for _ in range(2):
+            self.svc._note_store(self.svc.clock())
 
     def test_the_right_password_is_never_called_wrong(self):
         self.start()
@@ -314,25 +340,15 @@ class SavedLoginUnreadable(Base):
         with open(self.svc.secrets_path) as fh:
             good = fh.read()
 
-        def broken():
-            with open(self.svc.secrets_path, "w") as fh:
-                fh.write(good[:-1] + ",}")
-        for spoil, word in ((broken, "valid JSON"), (lambda: os.chmod(self.svc.secrets_path, 0), "PUID")):
-            spoil()
-            for code, body, h in (self.req("GET", "/login"), self.req("POST", "/login", self.html(), {"token": PW})):
-                self.assertIn(word, body.decode())
-                self.assertNotIn("Set-Cookie", h)
-                self.assertNotIn("password isn't right", body.decode())
-            self.assertEqual(self.req("GET", "/")[0], 401)                 # still locked
-            code, body, _ = self.req("GET", "/healthz")
-            self.assertEqual(code, 200)
-            self.assertIn("secrets.json", body.decode())
-            for _ in range(2):
-                self.svc._note_store(self.svc.clock())
-            os.chmod(self.svc.secrets_path, 0o600)
-            with open(self.svc.secrets_path, "w") as fh:
-                fh.write(good)
-            self.svc._note_store(self.svc.clock())
+        with open(self.svc.secrets_path, "w") as fh:
+            fh.write(good[:-1] + ",}")
+        self.locked_and_said("valid JSON")
+        with open(self.svc.secrets_path, "w") as fh:
+            fh.write(good)
+        self.svc._note_store(self.svc.clock())
+        with not_permitted(self.svc.secrets_path):
+            self.locked_and_said("PUID")
+        self.svc._note_store(self.svc.clock())
         with open(self.svc.log("service").path) as fh:
             self.assertEqual(fh.read().count("secrets.json can't be read:"), 2)      # once for each
         self.assertEqual(self.req("POST", "/login", self.html(), {"token": PW})[0], 303)
