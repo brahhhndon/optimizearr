@@ -1953,6 +1953,9 @@ MOVER_PAUSE_STATE = "mover-pause.json"
 MOVER_PAUSE_GRACE_MIN = 5            # minutes after the scheduled start before an idle mover counts as done
 MOVER_PAUSE_SEEDING = ("uploading", "stalledUP")
 MOVER_PAUSE_STOPPED = ("pausedUP", "stoppedUP")
+MOVER_PAUSE_INCOMPLETE = ("pausedDL", "stoppedDL")       # a recheck found pieces missing: not this job's to start again
+SEED_LIMIT_KEYS = ("max_ratio_enabled", "max_ratio", "max_seeding_time_enabled", "max_seeding_time",
+                   "max_inactive_seeding_time_enabled", "max_inactive_seeding_time")     # what qb_seed_limit_reached reads
 MOVER_PAUSE_RUN_MIN = 15             # the job's own schedule: how long a stopped torrent waits for the next look
 # states that show a held torrent runs again (someone started it). Anything else (checking, missing files, an error,
 # moving) says nothing about that: it stays held
@@ -2530,10 +2533,12 @@ def _held_row(rows, held, h):
 def mover_pause_resume(model, st, rows, cls, paths, jpath, batch, why, unread=None, only=None, unsure=None):
     """start the held torrents (only: just these) their client still shows as stopped -> (started, failed, dropped,
     off). A held torrent that is gone, or that runs again (someone started it), is dropped from the list; one in
-    another state stays (held_split); one whose client's writes are off (off) stays held, and so does one whose client
-    can't be read now (unread: neither started nor dropped) or that gave no answer (unsure, a list to fill)."""
+    another state stays (held_split), but one left incomplete (MOVER_PAUSE_INCOMPLETE) is dropped too; one whose
+    client's writes are off (off) stays held, and so does one whose client can't be read now (unread: neither started
+    nor dropped) or that gave no answer (unsure, a list to fill)."""
     held = st.get("paused") or {}
-    go, dropped, _waiting = held_split(held, rows, held_unread(held, unread), MOVER_PAUSE_STOPPED)
+    go, dropped, _waiting = held_split(held, rows, held_unread(held, unread), MOVER_PAUSE_STOPPED,
+                                       MOVER_PAUSE_INCOMPLETE)
     if only is not None:
         go, dropped = [h for h in go if h in only], []
     if not go:
@@ -2568,16 +2573,33 @@ def _seed_prefs(cls):
     return prefs
 
 
-def mover_pause_idle_soon(rows, held, cls, now_ts):
+def mover_dropped_words(dropped, rows, held):
+    """(words, words): the torrents dropped because they are gone or run again, and those a recheck left incomplete"""
+    part = [h for h in dropped if str((rows.get(h) or {}).get("state")) in MOVER_PAUSE_INCOMPLETE]
+    n = len(dropped) - len(part)
+    return (f"{plural_n(n, 'torrent')} no longer held (gone, or started by hand)" if n else "",
+            f"{plural_n(len(part), 'torrent')} no longer held: stopped with pieces missing, so not started. Look in "
+            f"{pause_clients_words(part, rows, held)}" if part else "")
+
+
+def mover_pause_idle_soon(rows, held, cls, now_ts, saved=None):
     """the held qBittorrent torrents whose inactive seeding time limit runs out before the next run looks: it goes on
-    counting while a torrent is stopped, and an arr removes a stopped torrent past its goal, files and all"""
+    counting while a torrent is stopped, and an arr removes a stopped torrent past its goal, files and all.
+    saved: {client id: the limits read when they were stopped}, for a client that doesn't give them now.
+    -> (hashes, why, in words)"""
     go, _d, _w = held_split(held, rows, (), MOVER_PAUSE_STOPPED)
     go = [h for h in go if (rows[h].get("client_kind") or "qbit") == "qbit"]
     if not go:
-        return []
+        return [], ""
     prefs = _seed_prefs({k: v for k, v in cls.items() if k in {tid(rows[h]) for h in go}})
     later = now_ts + (MOVER_PAUSE_RUN_MIN + 5) * 60
-    return [h for h in go if qb_seed_limit_reached(rows[h], prefs.get(tid(rows[h])), later) is not False]
+    for k, p in prefs.items():
+        old = (saved or {}).get(k) if isinstance(saved, dict) else None
+        prefs[k] = old if p is None and isinstance(old, dict) else p
+    met = {h: qb_seed_limit_reached(rows[h], prefs.get(tid(rows[h])), later) for h in go}
+    return [h for h in go if met[h] is not False], (
+        "their seeding limits can't be read, and an idle limit runs on while they are stopped" if None in met.values()
+        else "their idle seeding limit runs on while they are stopped")
 
 
 def _removed_when_done(model, hashes, rows, remove_completed):
@@ -2636,9 +2658,9 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
         done = mstate == "idle" and (wstart is None or when >= wstart + datetime.timedelta(
             minutes=MOVER_PAUSE_GRACE_MIN)) and not (in_lead and nxt != wstart)
         overdue = held_overdue(held, when, conf["max_pause_hours"])
-        early = [] if done or overdue else mover_pause_idle_soon(rows, held, cls, _when_ts(when))
+        early, why = ([], "") if done or overdue else mover_pause_idle_soon(rows, held, cls, _when_ts(when),
+                                                                            st.get("limits"))
         if early and _removed_when_done(model, early, rows, remove_completed) is not False:
-            why = "their idle seeding limit runs on while they are stopped"
             if not apply:
                 lines.append(f"would start {plural_n(len(early), 'torrent')} early ({why})")
             elif qw["any"]:
@@ -2664,8 +2686,8 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
                                                                 unread, unsure=unsure)
                 if unsure:
                     lines.append(f"  no answer to starting {plural_n(len(unsure), 'torrent')}: the next run looks again")
-                line, alert = waiting_words(held_split(held, rows, stuck, MOVER_PAUSE_STOPPED)[2], rows, held, when,
-                                            conf["max_pause_hours"], "MOVER PAUSE")
+                waiting = held_split(held, rows, stuck, MOVER_PAUSE_STOPPED, MOVER_PAUSE_INCOMPLETE)[2]
+                line, alert = waiting_words(waiting, rows, held, when, conf["max_pause_hours"], "MOVER PAUSE")
                 if line:
                     lines.append(line)
                     rc = 1 if alert else rc
@@ -2678,8 +2700,7 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
                     rc = 1
                 if sent:
                     lines.append(f"MOVER PAUSE: started {plural_n(len(sent), 'torrent')} again ({why})")
-                if dropped:
-                    lines.append(f"  {plural_n(len(dropped), 'torrent')} no longer held (gone, or started by hand)")
+                lines += [f"  {x}" for x in mover_dropped_words(dropped, rows, held) if x]
                 if failed:
                     who = pause_clients_words(failed, rows, held)
                     lines.append(f"MOVER PAUSE RESUME FAILED: {who} refused to start "
@@ -2760,6 +2781,8 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
                     if tid(rows[h]) != "qbit":            # the server it is in: started there again, nowhere else
                         held[h]["client"] = tid(rows[h])
                 st["window"] = nxt.isoformat(timespec="minutes")
+                # the limits alone (the preferences hold passwords), for a run that can't read them again
+                st["limits"] = {k: {x: p[x] for x in SEED_LIMIT_KEYS if x in p} for k, p in prefs.items() if p}
                 mover_pause_save(model, st)
                 unsure = []
                 sent, failed, off = _pause_send(cls, paths, qw["kinds"], j, True, 0, go, "mover-pause", rows, batch,
@@ -2812,13 +2835,12 @@ def act_mover_resume(model, args, jpath, out, qb=None):
         sent, failed, dropped, off = mover_pause_resume(model, st, rows, cls, paths, jpath, batch,
                                                         "Start the torrents paused for the mover… on To fix", unread,
                                                         unsure=unsure)
-        waiting = held_split(held, rows, stuck, MOVER_PAUSE_STOPPED)[2]
+        waiting = held_split(held, rows, stuck, MOVER_PAUSE_STOPPED, MOVER_PAUSE_INCOMPLETE)[2]
         if not held:
             st["window"] = None
         mover_pause_save(model, st)
-    msg = f"started {plural_n(len(sent), 'torrent')} mover-pause had stopped"
-    if dropped:
-        msg += f"; {len(dropped)} no longer held (gone, or started by hand)"
+    msg = "; ".join([f"started {plural_n(len(sent), 'torrent')} mover-pause had stopped"] +
+                    [x for x in mover_dropped_words(dropped, rows, held) if x])
     return out(ok=True, message=msg + _resume_left_words(rows, held, failed, off, stuck, unread, waiting, unsure))
 
 

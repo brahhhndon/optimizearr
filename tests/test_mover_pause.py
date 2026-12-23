@@ -309,6 +309,37 @@ class Run(unittest.TestCase):
         self.assertEqual((rc, fake.posts[-1][:2]), (0, ("torrents/start", {"hashes": H2})), out)
         self.assertEqual(self.state()["paused"], {})
 
+    def test_an_idle_limit_that_cant_be_read_now_is_the_one_read_at_the_stop(self):
+        def ts(*a):
+            return DT(*a).timestamp()
+        prefs = {"max_ratio_enabled": False, "max_seeding_time_enabled": False, "web_ui_password": "x" * 9,
+                 "max_inactive_seeding_time_enabled": True, "max_inactive_seeding_time": 60}
+        fake = FakeQb([QW.tor(H2, last_activity=ts(2026, 12, 9, 2, 45))], prefs=prefs)        # 60 idle minutes: 03:45
+        self.run_(DT(2026, 12, 9, 2, 50), fake=fake, rc_on=True)
+        self.assertEqual(list(self.state()["paused"]), [H2])
+        self.assertNotIn("web_ui_password", json.dumps(self.state()))
+        with mock.patch.object(T, "_seed_prefs", lambda cls: {k: None for k in cls}):
+            self.run_(DT(2026, 12, 9, 3, 15), fake=fake, mover="running", rc_on=True)
+            self.assertEqual(len(fake.posts), 1)                      # far from its limit: the mover still has it
+            st = self.state()
+            limits = st.pop("limits")
+            with open(os.path.join(self.tmp, T.MOVER_PAUSE_STATE), "w") as fh:
+                json.dump(st, fh)
+            rc, out = self.run_(DT(2026, 12, 9, 3, 15), fake=fake, mover="running", apply=False, rc_on=True)
+            self.assertIn("their seeding limits can't be read", out)         # never knew them: says so
+            with open(os.path.join(self.tmp, T.MOVER_PAUSE_STATE), "w") as fh:
+                json.dump(dict(st, limits=limits), fh)
+            rc, out = self.run_(DT(2026, 12, 9, 3, 30), fake=fake, mover="running", rc_on=True)
+            self.assertEqual(fake.posts[-1][0], "torrents/start", out)
+
+    def test_one_a_recheck_left_incomplete_is_let_go_not_started(self):
+        self.run_(DT(2026, 12, 9, 2, 50))
+        self.fake.torrents[H1]["state"] = "stoppedDL"
+        rc, out = self.run_(DT(2026, 12, 9, 3, 30))
+        self.assertEqual((rc, self.fake.posts[-1][:2]), (0, ("torrents/start", {"hashes": H2})), out)
+        self.assertEqual(self.state()["paused"], {})
+        self.assertIn("stopped with pieces missing, so not started", out)
+
     def test_resume_button(self):
         self.run_(DT(2026, 12, 9, 2, 50))
         got = {}
