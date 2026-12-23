@@ -431,7 +431,10 @@ def plan_tool_moved(tool):
     if not isinstance(tool, dict):
         return ""
     sha = tool.get("sha")
-    now = _file_fp(arrtool.TOOL_PATH, "sha")
+    try:
+        now = arrtool.tool_sha256()
+    except OSError:
+        now = None
     if isinstance(sha, str) and sha and now and now[:16] != sha:
         old, new = tool.get("version"), arrtool.VERSION
         if isinstance(old, str) and old and old == new:

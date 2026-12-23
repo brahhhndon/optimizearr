@@ -745,7 +745,7 @@ class Model:
         dsha = sha256_file(self.data_path)
         if moves:
             dsha = hashlib.sha256((dsha + sha256_file(moves)).encode()).hexdigest()
-        return {"tool": TOOL_PATH, "version": VERSION, "sha": sha256_file(TOOL_PATH)[:16],
+        return {"tool": TOOL_PATH, "version": VERSION, "sha": tool_sha256()[:16],
                 "data": self.data_path, "data_version": self.d.get("version"), "data_sha": dsha[:16],
                 "rank_moves": moves, "rank_moves_count": len(rank_moves_flat(self.rank_moves)),
                 "config": self.config_path, "config_sha": sha256_file(self.config_path)[:16],

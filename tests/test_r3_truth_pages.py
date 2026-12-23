@@ -49,11 +49,11 @@ class AppliedPlan(unittest.TestCase):
     """5 and 6"""
 
     def test_same_version_says_the_code_changed(self):
-        with mock.patch.object(S, "_file_fp", side_effect=lambda p, w: "f" * 64 if w == "sha" else None):
+        with mock.patch.object(S.arrtool, "tool_sha256", return_value="f" * 64):
             why = S.plan_tool_moved({"sha": "0" * 16, "version": S.arrtool.VERSION})
         self.assertEqual(why, f"Optimizearr's code changed (still version {S.arrtool.VERSION}) after this plan was "
                               "made")
-        with mock.patch.object(S, "_file_fp", side_effect=lambda p, w: "f" * 64 if w == "sha" else None):
+        with mock.patch.object(S.arrtool, "tool_sha256", return_value="f" * 64):
             why = S.plan_tool_moved({"sha": "0" * 16, "version": "1.0.2"})
         self.assertTrue(why.startswith("Optimizearr was updated (1.0.2 → "), why)
 

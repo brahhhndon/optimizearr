@@ -25,8 +25,10 @@ LABEL net.unraid.docker.icon="https://raw.githubusercontent.com/brahhhndon/optim
 # compiled here, once: PYTHONDONTWRITEBYTECODE (below) and a read-only /app mean nothing is compiled at run time. The
 # service starts each job through arrtool_main.py, which imports arrtool, so its .pyc is used (a script run directly
 # is compiled again on every start). arrtool.py and service.py load their parts (arrtool_parts/, service_parts/) from
-# their .pyc files too
-RUN chmod 0755 /app/docker-entrypoint.sh && python3 -m py_compile /app/arrtool.py /app/arrtool_parts/*.py /app/arrtool_main.py /app/service.py /app/cfcache.py /app/statedb.py /app/service_parts/*.py
+# their .pyc files too. The import at the end stops the build when arrtool.py's PARTS_SHA256 doesn't name these parts
+# (there is no .git here, so the container would refuse to start): python3 tools/release.py --parts sets it
+RUN chmod 0755 /app/docker-entrypoint.sh && python3 -m py_compile /app/arrtool.py /app/arrtool_parts/*.py /app/arrtool_main.py /app/service.py /app/cfcache.py /app/statedb.py /app/service_parts/*.py \
+  && cd /tmp && PYTHONPATH=/app python3 -c "import arrtool"
 
 # Unraid's nobody:users by default; TZ UTC until you set yours (job times are local to it)
 ENV PUID=99 PGID=100 TZ=UTC HOME=/config PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1

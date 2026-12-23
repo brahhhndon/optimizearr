@@ -1444,14 +1444,14 @@ def desired_parts(model):
 
 def desired_hash(model):
     return stable_hash({"data": _desired_data(model), "config": model.c, "overlay": model.o,
-                        "tool": sha256_file(TOOL_PATH)})
+                        "tool": tool_sha256()})
 
 
 def desired_hash_parts(model):
     """desired_hash's inputs, each hashed alone, for verified.json: a page can then say which one changed since the
     check passed (an update or rebuild, the rank data, the owner's rank moves, the settings). Only an explanation:
     the sweep's gate compares desired_hash itself, as strictly as before"""
-    return {"tool": sha256_file(TOOL_PATH), "data": stable_hash(_desired_data(model)),
+    return {"tool": tool_sha256(), "data": stable_hash(_desired_data(model)),
             "moves": stable_hash(getattr(model, "rank_moves", None) or None), "config": stable_hash(model.c),
             "overlay": stable_hash(model.o)}
 

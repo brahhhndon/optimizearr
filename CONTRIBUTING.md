@@ -21,8 +21,12 @@ arrtool is one module kept in several files (1.1.0):
 - Each part runs in arrtool's own namespace, in the order of `PARTS`. So `arrtool.X` and
   `mock.patch("arrtool.X")` reach every call, as before.
 - A new part goes in `PARTS`. Code that runs at load time must come after the names it uses.
-- After changing a part, `tests/test_arrtool_parts.py` prints the new `PARTS_SHA256` to paste. It keeps
-  arrtool.py's own sha (a plan's fingerprint) moving with the parts.
+- `PARTS_SHA256` (in arrtool.py) is the checksum of the parts. **Never set it by hand or in an ordinary change.** A git
+  checkout works it out at start and uses that number in a plan's fingerprint and the results' revision, so a plan
+  made before you edited a part is still refused. An installed copy has no `.git` (the image, a downloaded release)
+  and refuses to start when the number doesn't match its parts. `tools/release.py` sets it at a release (Versions,
+  below), and CI sets it in its own checkout right before it builds an image. For a copy you made without `.git`
+  (`git archive`, a Docker build of your own between releases), run `python3 tools/release.py --parts` in it.
 - A test that reads arrtool's source reads `_testenv.arrtool_source()`, every file joined, never the top file alone.
 
 ### Where the service's code lives
@@ -348,6 +352,16 @@ Bump the version in the PR that should ship it, and head its `CHANGELOG.md` entr
 A push to `main` with a version that isn't published yet tags the image `:vX.Y.Z` and makes the GitHub release.
 A fork kept private builds only `:latest` and the short-sha tag; it publishes versions once public.
 Changes merged without a bump ship in the next version.
+
+**Before the release's last commit**, once `VERSION` has the new number, finish the files:
+
+```bash
+python3 tools/release.py           # sets PARTS_SHA256
+python3 tools/release.py --check   # changes nothing; exit 1 and a list while a step is missing
+```
+
+Run it again after any later change to `arrtool_parts/`. CI's `release-check` job fails a pull request that changes
+`VERSION` without it, and nothing is published for a new version until the same check passes on main.
 
 **The Unraid template is published by hand.** Unraid installs the copy in the `unraid-templates` repository, not
 `unraid/optimizearr.xml` here. At every release, run:

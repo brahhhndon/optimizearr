@@ -478,7 +478,7 @@ RESULTS_CHANGED_IN = "1.1.3"
 def results_revision():
     """the revision of the code that makes the reports: this version's number and a sha of arrtool's parts and the
     shipped rank data. It moves by itself when either changes, so two builds with one version number are told apart"""
-    h = hashlib.sha256(arrtool.PARTS_SHA256.encode())
+    h = hashlib.sha256(arrtool.PARTS_SHA.encode())
     try:
         with open(IMAGE_TIERS, "rb") as fh:
             h.update(fh.read().replace(b"\r\n", b"\n"))

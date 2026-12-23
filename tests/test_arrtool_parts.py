@@ -6,7 +6,8 @@ its own namespace. These checks keep it one module:
   test whose patch missed could send for real);
 - every name a part uses is defined in some part, arrtool.py or the builtins, and every import in arrtool.py is used
   (ruff can't see across the files: ruff.toml leaves F821 to this test for the parts, and F401 for arrtool.py);
-- PARTS_SHA256 is the parts' sha, so arrtool.py's own sha (tool_info, a plan's fingerprint) changes with any part;
+- the fingerprint (tool_info, a plan's, the verify stamp) changes with any part, and an installed copy whose parts
+  don't match PARTS_SHA256 refuses to start; a git checkout works the number out itself;
 - the image copies the parts and compiles them, and arrtool loads them from their .pyc without compiling.
 Run: python3 -m unittest tests.test_arrtool_parts -v"""
 import builtins
@@ -27,6 +28,8 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import release  # noqa: E402
 
 MODULE_NAMES = {"__name__", "__doc__", "__file__", "__spec__", "__loader__", "__package__", "__builtins__",
                 "__cached__", "__annotations__"}
@@ -137,26 +140,37 @@ class OneModule(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 T.report_only_gate("PUT /x")
 
-    def test_the_parts_sha_is_current(self):
-        sha = parts_sha()
-        self.assertEqual(T.PARTS_SHA256, sha, f'a part changed: set PARTS_SHA256 = "{sha}" in arrtool.py')
+    def test_the_running_parts_sha_is_the_parts(self):
+        self.assertEqual(T.PARTS_SHA, parts_sha())
         with open(T.__file__, encoding="utf-8") as fh:
-            self.assertIn(f'\nPARTS_SHA256 = "{sha}"\n', fh.read())    # in arrtool.py's text: its own sha moves
+            self.assertRegex(fh.read(), r'(?m)^PARTS_SHA256 = "[0-9a-f]{64}"$')     # set at release (tools/release.py)
 
 
 class PartsHash(unittest.TestCase):
-    """code review 1.1.0 (arrtool 1): arrtool refuses to run parts that don't match PARTS_SHA256, so arrtool.py's own
-    sha (tool_info, a plan's fingerprint, the verify stamp) covers every part. Each case runs a copy of the tool in a
-    child process"""
+    """an installed copy (no .git: the image, a downloaded release) refuses to run parts that don't match
+    PARTS_SHA256 (code review 1.1.0, arrtool 1); a git checkout works the number out at start. In both the fingerprint
+    covers every part. Each case runs a copy of the tool in a child process"""
 
-    def copy_tool(self):
+    def copy_tool(self, sha=None):
+        """an installed copy, PARTS_SHA256 set as a release sets it, or to sha"""
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         for f in ("arrtool.py", "arrtool_main.py", "statedb.py"):
             shutil.copy(os.path.join(ROOT, f), d)
         shutil.copytree(T.PARTS_DIR, os.path.join(d, "arrtool_parts"),
                         ignore=shutil.ignore_patterns("__pycache__"))
+        release.set_parts(d)
+        if sha is not None:
+            tool = os.path.join(d, "arrtool.py")
+            src = _testenv.read(tool)
+            self.assertIn(f'PARTS_SHA256 = "{T.PARTS_SHA}"', src)
+            with open(tool, "w", encoding="utf-8") as fh:
+                fh.write(src.replace(f'PARTS_SHA256 = "{T.PARTS_SHA}"', f'PARTS_SHA256 = "{sha}"'))
         return d
+
+    def checkout(self, d):
+        """d becomes the top of a git checkout"""
+        subprocess.run(["git", "init", "-q", d], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def run_tool(self, d, *argv):
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
@@ -168,11 +182,8 @@ class PartsHash(unittest.TestCase):
         with open(path, "a", encoding="utf-8") as fh:
             fh.write("\n# edited by hand\n")
 
-    def test_a_changed_part_refuses_to_run(self):
-        d = self.copy_tool()
-        r = self.run_tool(d, "-c", "import arrtool; print(arrtool.VERSION)")
-        self.assertEqual(r.returncode, 0, r.stderr)          # the copy as shipped runs
-        self.edit_part(d)
+    def refuses(self, d):
+        """both entry points stop with 3 and say what to do, and an import (the service's) fails -> the last stderr"""
         for argv in (("arrtool.py", "--help"), ("arrtool_main.py", "--help")):
             r = self.run_tool(d, *argv)
             # code review 2 (H2): 3, "failed", from both entry points: never 1, which drift and groups-report use
@@ -188,12 +199,82 @@ class PartsHash(unittest.TestCase):
         r = self.run_tool(d, "-c", "import arrtool")           # the service imports it: the import fails too
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("ImportError: Optimizearr can't start", r.stderr)
-        # the message names the value a developer sets after editing a part
-        h = hashlib.sha256()
-        for p in T.PARTS:
-            with open(os.path.join(d, "arrtool_parts", p + ".py"), "rb") as fh:
-                h.update(fh.read())
-        self.assertIn(f'PARTS_SHA256 = "{h.hexdigest()}"', r.stderr)
+        return r.stderr
+
+    def fingerprint(self, d):
+        r = self.run_tool(d, "-c", "import arrtool; print(arrtool.tool_sha256(), arrtool.PARTS_SHA)")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.split()
+
+    def test_an_installed_copy_with_a_changed_part_refuses_to_run(self):
+        d = self.copy_tool()
+        self.assertEqual(self.fingerprint(d)[1], T.PARTS_SHA)          # the copy as released runs
+        self.edit_part(d)
+        # the message names the value the release script sets
+        self.assertIn(f'PARTS_SHA256 = "{release.parts_sha(d)}"', self.refuses(d))
+        os.remove(os.path.join(d, "arrtool_parts", "gates.py"))        # a part missing: no start either
+        self.assertNotEqual(self.run_tool(d, "arrtool_main.py", "--help").returncode, 0)
+
+    def test_an_installed_copy_with_a_wrong_or_empty_number_refuses_to_run(self):
+        """the parts are whole; only the number is wrong (a release made without tools/release.py), or unset"""
+        for sha in ("0" * 64, ""):
+            self.refuses(self.copy_tool(sha))
+
+    def test_a_git_checkout_works_the_number_out(self):
+        for sha in (None, "0" * 64, ""):
+            d = self.copy_tool(sha)
+            self.checkout(d)
+            before = self.fingerprint(d)
+            self.assertEqual(before[1], T.PARTS_SHA)
+            self.edit_part(d)
+            self.assertEqual(self.run_tool(d, "arrtool_main.py", "--help").returncode, 0)
+            after = self.fingerprint(d)
+            self.assertEqual(after[1], release.parts_sha(d))
+            self.assertNotEqual(before[0], after[0])     # a plan made before the edit is refused, with no number set
+        shutil.rmtree(os.path.join(d, ".git"))           # the same files as an install: refused
+        self.refuses(d)
+
+    def test_a_worktree_is_a_checkout(self):
+        d, main = self.copy_tool("0" * 64), tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, main, True)
+        gitdir = os.path.join(main, "worktrees", "x")
+        os.makedirs(gitdir)
+        with open(os.path.join(d, ".git"), "w") as fh:
+            fh.write(f"gitdir: {gitdir}\n")
+        self.refuses(d)                                  # it names a folder that is no git folder
+        with open(os.path.join(gitdir, "HEAD"), "w") as fh:
+            fh.write("ref: refs/heads/x\n")
+        self.fingerprint(d)
+
+    def test_only_a_real_git_folder_of_its_own_counts(self):
+        """anything short of a checkout's own .git is an install, and refuses"""
+        def empty_dir(d):
+            os.makedirs(os.path.join(d, ".git"))
+
+        def empty_file(d):
+            open(os.path.join(d, ".git"), "w").close()
+
+        def binary_file(d):
+            with open(os.path.join(d, ".git"), "wb") as fh:
+                fh.write(b"gitdir: \xff\xfe\0")
+
+        def head_only(d):
+            empty_dir(d)
+            with open(os.path.join(d, ".git", "HEAD"), "w") as fh:
+                fh.write("ref: refs/heads/main\n")
+
+        for make in (empty_dir, empty_file, binary_file, head_only):
+            d = self.copy_tool("0" * 64)
+            make(d)
+            self.assertFalse(T.git_checkout(d), make.__name__)
+        self.refuses(d)
+        top = tempfile.mkdtemp()                         # an install kept inside someone's own repository
+        self.addCleanup(shutil.rmtree, top, True)
+        self.checkout(top)
+        d = os.path.join(top, "app")
+        shutil.copytree(self.copy_tool("0" * 64), d)
+        self.assertTrue(T.git_checkout(top))
+        self.refuses(d)
 
     def test_any_import_failure_exits_3_with_one_stop_line(self):
         """code review 2 (H2): arrtool_main.py's import failing for any other reason (statedb missing, a part that
@@ -207,29 +288,37 @@ class PartsHash(unittest.TestCase):
         self.assertIn("Install the whole release again", last)
         self.assertNotIn("usage", r.stdout.lower())
 
-    def test_the_tool_sha_changes_when_a_part_does(self):
+    def test_a_release_has_one_fingerprint_installed_or_checked_out(self):
         d = self.copy_tool()
-        probe = "import arrtool; print(arrtool.sha256_file(arrtool.TOOL_PATH))"
-        before = self.run_tool(d, "-c", probe)
-        self.assertEqual(before.returncode, 0, before.stderr)
+        installed = self.fingerprint(d)
+        self.assertEqual(installed[0], T.sha256_file(os.path.join(d, "arrtool.py")))    # as every version before
+        self.checkout(d)
+        self.assertEqual(self.fingerprint(d), installed)
         self.edit_part(d)
-        h = hashlib.sha256()
-        for p in T.PARTS:
-            with open(os.path.join(d, "arrtool_parts", p + ".py"), "rb") as fh:
-                h.update(fh.read())
-        tool = os.path.join(d, "arrtool.py")
-        with open(tool, encoding="utf-8") as fh:
-            src = fh.read()
-        with open(tool, "w", encoding="utf-8") as fh:
-            fh.write(src.replace(f'PARTS_SHA256 = "{T.PARTS_SHA256}"', f'PARTS_SHA256 = "{h.hexdigest()}"'))
-        after = self.run_tool(d, "-c", probe)
-        self.assertEqual(after.returncode, 0, after.stderr)      # the constant set: it runs again
-        self.assertNotEqual(before.stdout.strip(), after.stdout.strip())
+        release.set_parts(d)                             # the next release: another number
+        self.assertNotEqual(self.fingerprint(d)[0], installed[0])
+
+    def test_the_plan_and_the_verify_stamp_use_the_fingerprint(self):
+        """a plan made by other parts is refused, and the upgrade search waits for a new config check, with
+        arrtool.py itself unchanged (tool_info, desired_hash, desired_hash_parts)"""
+        m = types.SimpleNamespace(d={}, c={}, o={}, rank_moves=None, moves_path=None, data_path=T.TOOL_PATH,
+                                  config_path=T.TOOL_PATH, overlay_path=T.TOOL_PATH)
+        def seen():
+            return T.Model.tool_info(m)["sha"], T.desired_hash(m), T.desired_hash_parts(m)["tool"]
+        before = seen()
+        plan = {"tool": T.Model.tool_info(m), "desired_hash": T.desired_hash(m)}
+        m.tool_info = lambda: T.Model.tool_info(m)
+        self.assertEqual(T.plan_stale_part(plan, m), "")
+        with mock.patch.object(T, "PARTS_SHA", "0" * 64):
+            for a, b in zip(before, seen()):
+                self.assertNotEqual(a, b)
+            self.assertEqual(T.plan_stale_part(plan, m), "tool")
 
     def test_the_check_is_in_the_loader(self):
         src = inspect.getsource(T._load_parts)
         self.assertLess(src.index("parts_sha256()"), src.index("exec("))     # hashed before any part runs
-        self.assertEqual(T.parts_sha256(), T.PARTS_SHA256)
+        self.assertLess(src.index("raise ImportError"), src.index("exec("))
+        self.assertEqual(T.parts_sha256(), T.PARTS_SHA)
 
 
 class Names(unittest.TestCase):
@@ -263,6 +352,41 @@ class Image(unittest.TestCase):
         self.assertIn("COPY arrtool_parts/ ./arrtool_parts/", df)
         comp = next(ln for ln in df if "py_compile" in ln)
         self.assertIn("/app/arrtool.py /app/arrtool_parts/*.py", comp)
+
+    def test_what_the_image_holds_starts_only_with_the_number_set(self):
+        """the files the Dockerfile copies, in a folder with no .git, as /app is: released, both programs start and the
+        page's module loads; with the number not set, the import the Dockerfile's build ends with fails"""
+        app = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, app, True)
+        df = _testenv.read(os.path.join(ROOT, "Dockerfile"))
+        for ln in df.splitlines():
+            if not ln.startswith("COPY "):
+                continue
+            *srcs, dst = ln.split()[1:]
+            for s in srcs:
+                to = os.path.normpath(os.path.join(app, dst))
+                if s.endswith("/"):
+                    shutil.copytree(os.path.join(ROOT, s), to, ignore=shutil.ignore_patterns("__pycache__"))
+                else:
+                    os.makedirs(to, exist_ok=True)
+                    shutil.copy(os.path.join(ROOT, s), to)
+        self.assertFalse(os.path.exists(os.path.join(app, ".git")))
+        self.assertIn(".git/", _testenv.read(os.path.join(ROOT, ".dockerignore")).splitlines())
+        self.assertIn('PYTHONPATH=/app python3 -c "import arrtool"', df)
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+
+        def start(*argv):
+            return subprocess.run([sys.executable] + list(argv), cwd=app, env=env, capture_output=True, text=True,
+                                  timeout=120)
+        release.set_parts(app)
+        for argv in (("-c", "import service"), ("arrtool_main.py", "--help"), ("service.py", "--help")):
+            r = start(*argv)
+            self.assertEqual(r.returncode, 0, (argv, r.stderr))
+        with open(os.path.join(app, "arrtool_parts", "gates.py"), "a") as fh:
+            fh.write("# changed\n")
+        self.assertNotEqual(start("-c", "import arrtool").returncode, 0)
+        self.assertNotEqual(start("service.py", "--help").returncode, 0)
+        self.assertEqual(start("arrtool_main.py", "--help").returncode, 3)
 
     def test_the_parts_load_from_their_pyc(self):
         # in a child with its own bytecode cache: once compiled (as the image's build does), importing arrtool

@@ -148,7 +148,7 @@ class DeployTests(unittest.TestCase):
         wf = read(ROOT, ".github", "workflows", "image.yml")
         image = wf.split("\n  image:\n")[1]
         # 1.1.0: the page script's checks too; 1.1.3: every test shard and the check that they cover every module
-        self.assertIn("needs: [plan, test, test-all, js, lint, helm, image-check]", image)
+        self.assertIn("needs: [plan, test, test-all, js, lint, helm, release-check, image-check]", image)
         self.assertIn("group: image-${{ github.ref }}", image)
         self.assertIn("cancel-in-progress: false", image)
         jobs = re.findall(r"(?m)^  ([a-z-]+):\n((?:    .*\n|\n)+)", wf.split("\njobs:\n")[1])
@@ -178,7 +178,7 @@ class DeployTests(unittest.TestCase):
         self.assertIn("load: true", job)
         self.assertIn("tags: optimizearr:check", job)
         runs = [ln.strip() for ln in job.splitlines() if ln.strip().startswith("docker run ")]
-        self.assertEqual(len(runs), 3, runs)
+        self.assertEqual(len(runs), 4, runs)
         for ln in runs:
             self.assertIn("--rm --network none --entrypoint python3 optimizearr:check", ln)   # no network, no keys
             self.assertNotIn(" -e ", ln)
@@ -187,6 +187,9 @@ class DeployTests(unittest.TestCase):
         self.assertIn("service.page(", runs[0])
         self.assertTrue(runs[1].endswith("/app/arrtool_main.py --help > /dev/null"))
         self.assertTrue(runs[2].endswith("/app/service.py --help > /dev/null"))
+        # and one with a part changed refuses to start (the image has no .git)
+        self.assertIn("/app/arrtool_parts/gates.py", runs[3])
+        self.assertIn("r.returncode == 3", runs[3])
         # every top-level module the image ships is imported there
         df = read(ROOT, "Dockerfile")
         copy = next(ln for ln in df.splitlines() if ln.startswith("COPY arrtool.py"))

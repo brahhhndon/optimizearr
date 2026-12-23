@@ -93,7 +93,7 @@ class ReportsOfAnotherBuild(R.Base):
 
     def test_the_revision_moves_with_the_code_and_the_rank_data(self):
         self.assertEqual(S.results_revision(), S.RESULTS_REV)
-        with mock.patch.object(T, "PARTS_SHA256", "0" * 64):
+        with mock.patch.object(T, "PARTS_SHA", "0" * 64):
             self.assertNotEqual(S.results_revision(), S.RESULTS_REV)
         other = os.path.join(self.cfg["state_dir"], "tiers-other.json")
         with open(other, "w") as fh:

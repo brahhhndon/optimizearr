@@ -368,7 +368,7 @@ class Bulk(PR.Base):
 
 class ToolFingerprint(unittest.TestCase):
     def tool(self, **over):
-        t = {"version": "1.0.2", "sha": T.sha256_file(T.TOOL_PATH)[:16], "data": S.IMAGE_TIERS,
+        t = {"version": "1.0.2", "sha": T.tool_sha256()[:16], "data": S.IMAGE_TIERS,
              "data_sha": T.sha256_file(S.IMAGE_TIERS)[:16], "data_version": 1, "rank_moves": None}
         t.update(over)
         return t

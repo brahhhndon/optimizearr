@@ -155,6 +155,20 @@ jobs:
           python3 -m pip install --no-cache-dir --disable-pip-version-check --require-hashes -r /tmp/ruff-req.txt
           ruff --version && ruff check .
 
+  # a new version is released only from files tools/release.py finished: arrtool.py's PARTS_SHA256 names its parts, or a
+  # downloaded copy of the release would refuse to start. Checked when VERSION differs from the commit before (a pull
+  # request's base, main's last commit); the image job checks again before it publishes a new version
+  release-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false   # nothing later needs git's copy of the token
+          fetch-depth: 2               # the commit before, to see whether VERSION changed
+      - name: a new version is ready to release
+        run: python3 tools/release.py --check --if-new-since HEAD^1
+
   # every run (pull request, push to main, manual): build the image for both platforms without pushing, and start it,
   # so a Dockerfile or COPY mistake shows up before main and never reaches :latest. The image job needs this one
   # and has no condition that could skip it, so a skipped check never skips (or lets through) the publish
@@ -165,6 +179,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false   # nothing later needs git's copy of the token
+      # the image has no .git, so arrtool.py starts there only when PARTS_SHA256 names its parts. Between releases the
+      # committed number is the last release's: set it in this checkout, from the very files the image is built from
+      - name: the parts' checksum, for the image
+        run: python3 tools/release.py --parts
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
@@ -188,6 +206,7 @@ jobs:
           docker run --rm --network none --entrypoint python3 optimizearr:check -c "import service, arrtool, arrtool_main, cfcache, statedb; assert service.js_bundle()['files'] and service.script_html(); assert service.load_css(); assert service.page('Queue', '<p>x</p>'); print('image imports ok', arrtool.VERSION)"
           docker run --rm --network none --entrypoint python3 optimizearr:check /app/arrtool_main.py --help > /dev/null
           docker run --rm --network none --entrypoint python3 optimizearr:check /app/service.py --help > /dev/null
+          docker run --rm --network none --entrypoint python3 optimizearr:check -c "import subprocess, sys; open('/app/arrtool_parts/gates.py', 'a').write('# changed'); r = subprocess.run([sys.executable, '/app/arrtool_main.py', '--help'], stderr=subprocess.PIPE, text=True); assert r.returncode == 3 and 'STOP: Optimizearr can\'t start' in r.stderr, r; print('a changed part refuses to start')"
 
   helm:
     runs-on: ubuntu-latest
@@ -216,7 +235,7 @@ jobs:
   # which plan reads on main after the merge (every job of a run checks out the same commit)
   tested-tree:
     name: tested tree ${{ needs.plan.outputs.tree }}
-    needs: [plan, test, test-all, js, lint, helm, image-check]
+    needs: [plan, test, test-all, js, lint, helm, release-check, image-check]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -230,14 +249,15 @@ jobs:
           test "${#TREE}" -eq 40
 
   image:
-    needs: [plan, test, test-all, js, lint, helm, image-check]
+    needs: [plan, test, test-all, js, lint, helm, release-check, image-check]
     # main only: a manual run from another branch must not push :latest. The status function is there because skipped
     # shards would skip this job too, so every needed result is asked for by name: test-all passes only when every
     # shard did, or when they were skipped with plan's proof
     if: >-
       !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
       && needs.test-all.result == 'success' && needs.js.result == 'success' && needs.lint.result == 'success'
-      && needs.helm.result == 'success' && needs.image-check.result == 'success'
+      && needs.helm.result == 'success' && needs.release-check.result == 'success'
+      && needs.image-check.result == 'success'
       && (needs.test.result == 'success' || (needs.test.result == 'skipped'
       && needs.plan.result == 'success' && needs.plan.outputs.tested == 'true'))
     runs-on: ubuntu-latest
@@ -287,6 +307,15 @@ jobs:
           fi
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
           echo "version=${ver}" >> "$GITHUB_OUTPUT"
+      # before anything is pushed: a version nobody has yet comes only from finished files (release-check compared with
+      # one commit; this asks GitHub and the registry). The GitHub release's own download is this commit as it is
+      - name: a new version is ready to release
+        if: steps.meta.outputs.release == 'true'
+        run: python3 tools/release.py --check
+      # the image has no .git, so arrtool.py starts there only when PARTS_SHA256 names its parts. Between releases the
+      # committed number is the last release's: set it in this checkout, from the very files the image is built from
+      - name: the parts' checksum, for the image
+        run: python3 tools/release.py --parts
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
