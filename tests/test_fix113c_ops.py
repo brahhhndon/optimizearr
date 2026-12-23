@@ -159,7 +159,7 @@ class CountedOnce(unittest.TestCase):
         self.assertIsNone(f("audit", {"summary": "3 mis-scored files"}, {}))        # To fix can't be read
         self.assertIsNone(f("fleet", {"summary": "2 warnings"}, {}))
         self.assertIsNone(f("scorecard", {"summary": "1 flagged Prowlarr indexer(s)"}, {}))
-        self.assertIsNone(f("queue-clean", {"summary": "4 flagged"}, {a: {"todo": 9, "rows": 9} for a in S.FIX_AREAS}))
+        self.assertIsNone(f("queue-clean", {"summary": "4 flagged"}, {a: {"todo": 3, "rows": 3} for a in S.FIX_AREAS}))
         j = {"rc": 1, "last": "2026-12-20T03:00:00", "summary": "FLEET: 0 danger(s), 2 warning(s)", "enabled": True}
         self.assertEqual(S.job_pill("fleet", j)[0], "findings")
         kind, html = S.job_pill("fleet", dict(j, counted="apps"))

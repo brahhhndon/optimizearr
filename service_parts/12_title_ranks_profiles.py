@@ -1470,11 +1470,11 @@ def suggested_ranks_html(rows, show_all=False, q="", lib=None, ladder=None):
             if not stage:
                 act = ""
                 if r.get("staged"):
-                    why.append(f"staged: {tier_word(r['staged'])}")
+                    why.append(f"staged: {staged_rank_words(r['staged'])}")
             elif r.get("staged"):
                 # a pill that says itself what it is (a phone card has no column label for it); one staged look
                 # everywhere, To fix's green one with its dot (review 3, B9)
-                act = f"<td class=act><span class='pill p-ok'>Staged: {_e(tier_word(r['staged']))}</span></td>"
+                act = f"<td class=act><span class='pill p-ok'>Staged: {_e(staged_rank_words(r['staged']))}</span></td>"
             else:
                 # review 4 (B10): the button names what it stages, as the green "Staged: x264 Tier 2" pill does
                 lbl = LQ_STAGE if r["tier"] == "lq" else f"Stage: {tier_word(r['tier'])}"
@@ -3586,6 +3586,12 @@ def group_detail(details):
     return "; ".join(details[:2]) + (f"; +{len(details) - 2} more" if len(details) > 2 else "")
 
 
+# what the upgrade search does with a title marked for replacement (Service.mark_state): one, several
+MARK_STATE_WORDS = (("waits", ("waits for the upgrade search", "wait for the upgrade search")),
+                    ("held", ("is held (its row says why)", "are held (each row says why)")),
+                    ("off", ("waits until the upgrade search is turned on", "wait until the upgrade search is turned on")))
+
+
 def fix_group_row(gid, ms, cfg=None):
     """one group row from its member rows (fix_group_rows): its words by the group's kind, the members' ids, and, when
     every member has Let the upgrade search replace…, one button for them all: the same gate (REPLABEL_POST), named by
@@ -3607,9 +3613,12 @@ def fix_group_row(gid, ms, cfg=None):
         who = str(gs.get("who") or "")
         g["what"] = f"{plural(n, 'title')}: {who} is in the file, just not first"
         # 1.1.3 (G-05): how many of them wait for the upgrade search already
-        done = sum(1 for m in ms if isinstance(m.get("marked"), list) and m["marked"][0] >= m["marked"][1])
+        # (TRUTH-2) and how many it holds, or none while it is off: mark_state is each row's own answer
+        done = collections.Counter(m.get("mark_state") or "waits" for m in ms if isinstance(m.get("marked"), list)
+                                   and m["marked"][0] >= m["marked"][1])
         if done:
-            g["detail"] = f"{done} of them already marked for replacement: waiting for the upgrade search"
+            said = [f"{done[k]} {w[done[k] != 1]}" for k, w in MARK_STATE_WORDS if done[k]]
+            g["detail"] = f"{sum(done.values())} of them already marked for replacement: {', '.join(said)}"
         g["fix"] = LANG_NOT_FIRST_FIX.format(who=who, how=lang_server_how(cfg or {}, who))
         g["members_noun"] = "title"
     elif kind == "first-legacy":

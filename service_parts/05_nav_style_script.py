@@ -3361,6 +3361,9 @@ LANG_MARKED_ALLOW = "Press Allow an upgrade…, or replace the file yourself."
 LANG_MARKED_CHECK = "No press here lifts that: open the title and check it, or replace the file yourself."
 LANG_MARKED_SKIPPED = ("Nothing to do here: the upgrade search skips it for now, and looks for a new copy after that. Stop "
                        "skipping on its title page lets it look sooner.")
+# 1.1.3 (TRUTH-3): the plan that held it is from before the update, when the low score itself counted as a drop
+LANG_MARKED_NEXT = ("Nothing to do here: the next upgrade-search plan decides. The last one is from before the update and "
+                    "held it for its lower score, which a low score from this press no longer does.")
 LANG_MARKED_OFF = ("Turn the upgrade search on (Settings → Schedule): it is off, so nothing replaces this until it runs.")
 # V5: the two "just not first" blocks of Audio language say how they differ. 1.1.3 (FIX-9): each starts with what to do
 LANG_FIRST_LEGACY_LEAD = ("Change one player setting, or press Let the upgrade search replace… for new copies: these files' "

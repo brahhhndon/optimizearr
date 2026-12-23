@@ -1985,6 +1985,14 @@ def tier_word(t):
     return TIER_LABELS.get(t) or f"x265 {t}"
 
 
+STAGED_BACK_WORDS = "back to this version's rank"
+
+
+def staged_rank_words(t):
+    """where a staged move puts a group, for a Staged pill: the rank's name, or (SAME-7) back to this version's own"""
+    return STAGED_BACK_WORDS if t == arrtool.RANK_SHIPPED else tier_word(t)
+
+
 def rank_order(keys):
     """rank keys best first, by their shipped score (one order for every rank list on the page); LQ and no rank last"""
     sc = tiers_data().get("scores") or {}

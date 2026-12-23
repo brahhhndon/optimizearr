@@ -366,7 +366,7 @@ def history_weeks_back(state_dir, now=None, skip=()):
 WEEKS_AGO_RX = re.compile(r"^(?:[1-9]|1[0-2])\Z")       # 1..WEEKS_AGO_MAX
 
 
-UPGRADE_KIND_WORDS = (("up", "better"), ("same", "at the same score"), ("new", "new"), ("down", "worse"))
+UPGRADE_KIND_WORDS = (("up", "better"), ("same", "at the same score"), ("new", "new"), ("down", "scored lower"))
 
 
 def week_label(week):

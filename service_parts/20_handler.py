@@ -836,6 +836,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             cs = dict(cs, plan_wait=changes_plan_wait(self.service), lib_health=changes_lib_health(
                 self.service.report("fleet"), allowed_versions(self.service.cfg)), sweep_on=self.service.sweep_job_on(),
                 setup_done=self.service.setup_done())      # 1.1.3 (CHG-4, CHG-5)
+            if isinstance(cs.get("plan_details"), dict) and cs["plan_details"].get("foreign"):
+                cs["plan_details"] = dict(cs["plan_details"], own_over=self.service.own_rooms_over(cs["plan_details"]))
             pick = q.get("decision") if q.get("decision") in (ch.get("decisions") or ()) else None
             # the applied card names Setup's next step on its button: read only when that card shows (at the top, or
             # in step 3 under a newer plan)

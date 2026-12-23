@@ -1195,8 +1195,11 @@ class Service:
                      if v.get("days_left") is not None and v["days_left"] < days)
         if low:
             old = [n for _d, n in low[:6] if libs[n].get("pace") == "before"]
-            self.alert("disk running out", "; ".join(f"{n}: about {d:.0f} days left" for d, n in low[:6]) +
-                       " at the last 30 days' rate (linear; a share's free space is the sum across its disks). "
+            # 1.1.3 (SAME-2): each library's own pace, in the words the Disk tile, Trends and the weekly report use
+            self.alert("disk running out", "; ".join(
+                f"{n}: about {d:.0f} day{'' if f'{d:.0f}' == '1' else 's'} left "
+                + (pace_words(libs[n]) if libs[n].get("pace") else DISK_PACE) for d, n in low[:6]) +
+                       " (a straight line; a share's free space is the sum across its disks). "
                        + (f"{', '.join(old)}: free space jumped up lately, so this is the pace from before that, with "
                           "today's free space. " if old else "")
                        + "Free some space, or let the upgrade search shrink files (Storage).")
@@ -10092,6 +10095,18 @@ class Service:
                       "manages": managed_here(b.cfg, R)}
         return out
 
+    def own_rooms_over(self, pd):
+        """1.1.3 (SAME-12): {library: points} where the owner's formats with no choice yet pass the library's room, by the
+        verdict Profiles, doctor and verify give (arrtool.own_room_verdict). Read-only; {} when it can't be worked out"""
+        names = sorted({str(f.get("instance")) for f in (pd or {}).get("foreign") or [] if isinstance(f, dict)}
+                       & set((self.cfg or {}).get("instances") or {}))
+        out = {}
+        for n, r in (self.own_format_rooms(names) if names else {}).items():
+            v = arrtool.own_room_verdict(r)
+            if v["warn"]:
+                out[n] = v["over"]
+        return out
+
     def own_format_rooms(self, names):
         """1.1.0 (backlog 29), read-only: {library: arrtool.own_format_room} for the Managed libraries names, from the
         config as it is now and the formats only in the arr that the last good plan read ("plan": False when there
@@ -10335,14 +10350,16 @@ class Service:
         # blocked ones (the owner's own action) come first, never cut in file order without a word
         eligible = [r for r in rows if isinstance(r, dict) and r.get("guard") not in (None, "until")
                     and self._act_ok(str(r.get("instance"))) and _int(r.get("id")) > 0]
-        # 1.1.3 (MEDIA-8): then the ones held for their scores alone, so the line that counts them counts them all
-        eligible.sort(key=lambda r: 0 if r.get("guard") == "blocked" else 1 if HELD_MOVED in str(r.get("why") or "") else 2)
+        # 1.1.3 (TRUTH-5): then a file that isn't what was grabbed, and last the ones held for their scores alone: past
+        # the cap those go first, and the line that counts them is told how many
+        eligible.sort(key=held_order)
         made = []
         for r in eligible:
             kw = held_fix_row(str(r["instance"]), libs, r, ov, sfrom)
             if kw:
                 made.append((str(r["instance"]), kw))
         cut = held_cut_note(min(len(made), HELD_FIX_MAX), len(made))
+        moved_cut = collections.Counter(n for n, kw in made[HELD_FIX_MAX:] if HELD_MOVED in str(kw.get("detail") or ""))
         for n, kw in made[:HELD_FIX_MAX]:
             no_ = kw.pop("allow_no", None)
             item_ = _int(str(kw["ident"]).split(":")[0])
@@ -10352,7 +10369,7 @@ class Service:
             if no_ and isinstance(it_, dict):
                 it_["allow_no"] = no_         # 1.1.3 (FIX-8): why it takes no Allow an upgrade…
             if cut and isinstance(it_, dict):
-                it_["cut_note"] = cut
+                it_["cut_note"], it_["moved_cut"] = cut, dict(moved_cut)
             k += 1
 
     def report(self, kind):
@@ -13559,7 +13576,7 @@ class Service:
                 return f"{nf:,} in {plural(n, 'group')}" if nf else f"{plural(n, 'group')}"
             return f"{n:,}"
         needs = [f"{FIX_AREAS[a]}: {need_count(a, n)}" + (f" ({k} new this week)" if (k := sum(
-            1 for x in items if x["area"] == a and not x["ignored"] and x.get("new"))) else "")
+            1 for x in items if x["area"] == a and x.get("new") and fix_row_live(x))) else "")   # TRUTH-4: of the count
                  + (" (from before the update, not counted)" if a in old_dec or a in old_prob else "")
                  for a, n in fixc.items()]
         needs_areas = list(fixc)
@@ -13604,7 +13621,11 @@ class Service:
             robots.append(f"files with no subtitle in your language: {nosub}")
             links.append("")
         if rq:
-            robots.append(f"open Seerr requests not in your media server yet: {len(rq.get('requests') or [])}")
+            # 1.1.3 (SAME-8): To fix's number for the same requests, and where the rest are
+            n_rq, n_do = len(rq.get("requests") or []), _int(fixc.get("requests"))
+            robots.append(f"open Seerr requests not in your media server yet: {n_rq:,}" + (
+                f". {n_do or 'None'} to look at on To fix. The rest aren't released yet, are up to date, or were hidden"
+                if n_do < n_rq else ""))
             links.append("")
         if us:
             robots.append(f"Usenet download client findings: {len(us.get('findings') or [])}")
@@ -13620,16 +13641,20 @@ class Service:
                 return _int(v) if isinstance(v, int) and not isinstance(v, bool) else \
                     len(fsr.get(k)) if isinstance(fsr.get(k), list) else 0
             fsk = folders_skipped(sto)           # 1.1.3 (A-02): never "0 untracked files" for folders not looked in
+            n_sto = _int(fixc.get("storage"))
             robots.append(f"storage: {plural(len(sto.get('duplicates') or []), 'duplicate')}, "
                           + (f"{plural(fs_count('untracked'), 'untracked file')}, "
                              f"{fs_count('not_linked')} not hardlinked" + (
                                  f" (folders last checked {when_plain(fsk[2])})" if fsk else "")
-                             if not fsk or fsk[2] else "folders not checked"))
+                             if not fsk or fsk[2] else "folders not checked")
+                          + (f", in the report. On To fix: {plural(n_sto, 'row')}" if n_sto else ""))
             links.append("/storage")
         if wat and isinstance(wat.get("totals"), dict):
             t = wat["totals"]
+            n_w = _int(fixc.get("watch")) + _int(fixc.get("keep"))
             robots.append(f"watch history: {_int(t.get('efficient'))} for Efficient "
-                          f"(about {t.get('gb_reclaimable')} GB), {_int(t.get('keep'))} for Keep")
+                          f"(about {t.get('gb_reclaimable')} GB), {_int(t.get('keep'))} for Keep"
+                          + (f", in the report. On To fix: {plural(n_w, 'row')}" if n_w else ""))
             links.append("")
         sc = self.report("scorecard") or {}
         ranked = [r for r in sc.get("indexers") or [] if isinstance(r, dict) and isinstance(r.get("success"), int)
@@ -14251,7 +14276,7 @@ class Service:
                 filed=f"Placed in {pl_} by an Apply after this check ran. The next check leaves it out."
                 if pl_ else None)
             if str(name).lower() in moves:
-                items[-1]["staged"] = tier_word(moves[str(name).lower()])
+                items[-1]["staged"] = staged_rank_words(moves[str(name).lower()])
                 items[-1].pop("stage", None)
         sc = self.report("scorecard") or {}
         for r in sc.get("lq_candidates") or [] if isinstance(sc.get("lq_candidates"), list) else []:
@@ -14593,6 +14618,7 @@ class Service:
             words, waits, allow = self.marked_state(it["library"], (self.libs().get(it["library"]) or {}).get("app"),
                                                     item_, it.get("what"), seas)
             out[it["id"]] = waits
+            it["mark_state"] = "waits" if waits else "held" if self.sweep_job_on() else "off"
             it["fix"] = LANG_MARKED_FIX.format(it="its file" if n == 1 else "its files", waits=words)
             if allow:
                 it["acts"] = [dict(allow[0], pri=True)] + allow[1:] + list(it.get("acts") or [])
@@ -14607,12 +14633,17 @@ class Service:
     def marked_state(self, lib, app, item, title, seasons):
         """1.1.3 (PROB-9, PROB-11): what the upgrade search does with a title whose files have the low score -> (words,
         True when it only waits for its turn, [the Allow an upgrade… buttons]). By the last plan's holds (search_holds):
-        a guard that holds it means it never comes, so that is said and counted"""
+        a guard that holds it means it never comes, so that is said and counted. A plan from before the update held such
+        a file for the low score itself (TRUTH-3): then the next plan decides, and no press is asked for"""
         if not self.sweep_job_on():
             return LANG_MARKED_OFF, False, []
         keys = [f"{lib}:{item}:{s}" for s in (seasons or [""])]
         holds = self.search_holds()
         hit = [k for k in keys if k in holds]
+        if hit and self.sweep_plan_old():
+            hit = [k for k in hit if any(h[0] != "drift" for h in holds[k])]
+            if not hit:
+                return LANG_MARKED_NEXT, True, []
         if not hit:
             sk = self.sweep_skipped_keys()
             skipped = all(k in sk for k in keys) or f"{lib}:{item}:{arrtool.SERIES_SKIP_SEASON}" in sk
@@ -14625,6 +14656,15 @@ class Service:
         why = held_words(holds[hit[0]][0][1] or arrtool.SWEEP_GUARD_WORDS.get(holds[hit[0]][0][0], "a guard holds it"))
         return LANG_MARKED_HELD.format(why=why.rstrip(".") + ".",
                                        how=LANG_MARKED_ALLOW if acts else LANG_MARKED_CHECK), False, acts
+
+    def sweep_plan_old(self):
+        """is the last upgrade-search plan (sweep-preview.json) from before the last update of this tool?"""
+        def read():
+            pv = read_json_or_none(os.path.join(self.state_dir, arrtool.SWEEP_PREVIEW_FILE))
+            at = _iso_epoch(pv.get("at")) if isinstance(pv, dict) else None
+            up = _iso_epoch(getattr(self, "ver_changed_at", None))
+            return at is not None and up is not None and at < up
+        return self._req_once(("sweep-plan-old",), read)
 
     def search_holds(self):
         """{sweep key: [[guard, words], ...]}: what the upgrade search's guards held in its last plan
@@ -16300,6 +16340,7 @@ class Service:
             look = apps_look(self.report("fleet"), self.libs())
             for n in found:
                 jobs[n]["counted"] = findings_counted(n, jobs[n], tally, len(look[0]), look[2])
+                jobs[n]["left_out"] = fix_left_out(tally, findings_areas(n))      # SAME-4: To fix's uncounted rows
         except Exception:                    # noqa: BLE001  an odd report: they stay "Findings", never hidden
             for n in found:
                 jobs[n]["counted"] = None

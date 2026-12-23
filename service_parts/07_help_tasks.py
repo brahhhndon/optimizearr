@@ -700,6 +700,15 @@ def findings_areas(name):
     return (m.group(1),) if m else ()
 
 
+def queue_found_n(summary):
+    """how many downloads queue-clean's summary line reports as something to look at: the ones it flagged, or the ones it
+    would remove and the ones that need you"""
+    s = str(summary or "")
+    m = re.search(r"\b(\d+) flagged", s)
+    return int(m.group(1)) if m else sum(int(x) for x in re.findall(
+        r"\b(\d+) (?:download\(s\) would be removed|need you\b)", s))
+
+
 def findings_counted(name, j, tally, apps=0, indexers=0):
     """1.1.3 (OPS-6): where a report job's findings are already counted, so Status and Tasks don't count them a second
     time: "fix" (rows on To fix, in its Problems or its lists to decide), "settled" (To fix has its rows, every one
@@ -708,8 +717,9 @@ def findings_counted(name, j, tally, apps=0, indexers=0):
     summ = str((j or {}).get("summary") or "")
     if name == "fleet":
         return "apps" if _int(apps) or _int(indexers) else None
-    if name == "queue-clean" and re.search(r"\b[1-9]\d* (?:flagged|download\(s\) would be removed)", summ):
-        return None                                  # removals it only reports: on Queue alone
+    if name == "queue-clean" and queue_found_n(summ) > sum(_int(((tally or {}).get(a) or {}).get("rows"))
+                                                            for a in findings_areas(name)):
+        return None                                  # some of what it reports is on Queue alone
     if name == "scorecard" and re.search(r"\b[1-9]\d* flagged Prowlarr", summ):
         if not _int(indexers):
             return None
@@ -1620,7 +1630,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
             nt = nt.replace("{raw}", "", 1)
         return (f"<tr id='job-{_e(n)}'{' class=failing' if kind == 'failed' else ''}><td>{task_name_html(n, tail, j) if view is not None else job_name_html(n, tail=tail, short=log_links)}{log}</td>"
                 f"<td>{pill}{result}{nt}"
-                f"{job_findings_link(n, kind, fix_counts, j.get('summary') or '')}{report_todo_note(n, kind, j, fix_counts)}"
+                f"{job_findings_link(n, kind, fix_counts, j.get('summary') or '', j.get('left_out'))}{report_todo_note(n, kind, j, fix_counts)}"
                 f"{old_result_html(n, j) if kind == 'old' else ood_row_html(n, j, kind)}"
                 + verify_changed_html(n, j)
                 + "</td>" + ("" if short else f"<td{sort_at(j.get('last'))}>{when_cell(j.get('last'), now)}</td>"
@@ -1648,7 +1658,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
               "the writers.",
               "Writers: the jobs that can change something. Off: the jobs not turned on.",
               "Run all checks runs only the jobs that are on and only read, so its number is smaller.",
-              "Findings: the report found something to look at that no other number counts. The job itself worked.",
+              "Findings: the report found something to look at that no other number counts, or not all of it. The job itself worked.",
               "Done: the report worked, and what it found is counted where you handle it (To fix, Apps or Indexers)."]
     if n_old:
         legend.append("Out of date: from before the update, the last Apply or a settings change. The Out of date "

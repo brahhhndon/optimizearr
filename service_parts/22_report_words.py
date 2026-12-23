@@ -160,11 +160,32 @@ FIX_AREA_SHORT = {"import": "broken files", "language": "audio language", "missc
                   "subs": "subtitles", "tags": "tags", "torrents": "torrents", "storage": "storage"}
 
 
-def job_findings_link(n, kind, counts=None, summary=""):
+FIX_LEFT_OUT = (("notes", "note", "notes"), ("filed", "filed as fine", "filed as fine"), ("staged", "staged", "staged"),
+                ("hidden", "hidden", "hidden"), ("resolved", "resolved since", "resolved since"))
+
+
+def fix_left_out(tally, areas):
+    """1.1.3 (SAME-4): {kind: n} of To fix's rows in areas that its number leaves out (fix_area_tally's kinds)"""
+    c = {k: sum(_int(((tally or {}).get(a) or {}).get(k)) for a in areas) for k, *_w in FIX_LEFT_OUT}
+    return {k: v for k, v in c.items() if v}
+
+
+def fix_fewer_words(first, total, left):
+    """why To fix's number (total) is under a report's own (first): what isn't counted, and rows that hold several"""
+    left = left if isinstance(left, dict) else {}
+    parts = [f"{_int(left.get(k)):,} {one if _int(left.get(k)) == 1 else many}" for k, one, many in FIX_LEFT_OUT
+             if _int(left.get(k))]
+    several = "a row can hold several" if total + sum(_int(v) for v in left.values()) < first else ""
+    said = (", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else parts[0]) + (
+        " isn't counted" if sum(_int(v) for v in left.values()) == 1 else " aren't counted") if parts else ""
+    return f"Not {first:,}: " + (", and ".join(x for x in (several, said) if x) or "a row can hold several")
+
+
+def job_findings_link(n, kind, counts=None, summary="", left=None):
     """Tasks: a job that found something links to where its findings are fixed (its To fix section). counts: To fix's
     {area: n}; with them the link goes to the first of its areas that has rows and says how many rows To fix holds
     (a report counts files, To fix rows), or to its own page (the scorecard's flagged indexers: Indexers) when
-    To fix holds none"""
+    To fix holds none. left: fix_left_out's rows that number leaves out"""
     areas = FIX_SOURCES.get(n)
     if kind not in ("findings", "counted"):
         return ""
@@ -183,9 +204,15 @@ def job_findings_link(n, kind, counts=None, summary=""):
             # so the rest don't read as lost
             m = re.match(r"\D{0,40}?(\d[\d,]*)", summary_text(summary) if summary else "")
             first = _int(m.group(1).replace(",", "")) if m else 0
-            why = (f"<div class=mut title='To fix counts rows: one row can hold several files, and rows you hid or "
-                   f"ignored aren&#x27;t counted'>Not {first:,}: a row can hold several</div>"
+            why = (f"<div class=mut title='To fix counts the rows to do: one row can hold several files. Notes and rows "
+                   f"that are filed as fine, staged, hidden or resolved since the check aren&#x27;t counted'>"
+                   f"{_e(fix_fewer_words(first, total, left))}</div>"
                    if first > total else "")
+            if n == "queue-clean":          # SAME-6: one download a row; the others are flagged on Queue alone
+                first = queue_found_n(summary)
+                rest = first - total - sum(_int(v) for v in (left or {}).values())
+                why = (f"<div class=mut>The other {rest:,} {'is' if rest == 1 else 'are'} on <a href='/queue'>Queue</a> "
+                       "alone</div>" if rest > 0 else "")
             return (f"<div><a href='{_e('/fix?area=' + have[0])}'>{plural(total, 'row')} on To fix →</a>{parts}"
                     f"</div>{why}")
         page_ = FINDINGS_LINK.get(n) or REPORT_COUNT_RX.get(n, (None, ""))[1]

@@ -2187,7 +2187,7 @@ FIX_AREAS = collections.OrderedDict([
     ("effrefuse", "Efficient would refuse its own file"),
     ("mislabeled-remux", "Encodes Radarr/Sonarr holds as Remux"),
     ("import", "Files that look broken · import check"), ("language", "Audio language"), ("hdr", "4K HDR"),
-    ("group", "Release group stored wrong"), ("size", "Encodes far smaller than their group's norm"),
+    ("group", "Release group stored wrong"), ("size", "Encodes far smaller than usual"),
     ("fileonly", arrtool.FILE_ONLY_SECTION),
     ("unmonitored", "Unmonitored but upgradable"), ("at-quality", "At your quality and still monitored"),
     ("loops", LOOPS_NAME), ("newgroups", "New release groups to place"),

@@ -94,8 +94,8 @@ JOB_BLURB = {
                "an apply can be undone with this off too. Only reads Radarr and Sonarr."),
     "search-report": ("Search report", "Sums up what the upgrade search looked for and what it keeps not finding."),
     "hdr-audit": ("4K HDR check", "Checks 4K files for an HDR format your players handle."),
-    "group-audit": ("Release group check", "Finds files whose release group is stored wrong, or far smaller than "
-                    "their group's norm."),
+    "group-audit": ("Release group check", "Finds files whose release group is stored wrong, or that are far "
+                    "smaller than is usual for files like them."),
     "scorecard": ("Indexer scorecard", "Counts grabs, fakes and failures per indexer and release group."),
     "plex-check": ("Plex check", "Compares Plex with Radarr and Sonarr: missing items, old paths, lost watch state."),
     "plex-snapshot": ("Plex dates snapshot", "Records Plex's date added for every item, so an upgrade's date can be "
@@ -223,12 +223,13 @@ JOB_WORDS = {
     "search-report": "Only reads. Sums up what the upgrade search has been looking at: how big each list is, titles it "
                      "skipped, and titles it searched again and again without finding a better copy. It asks no "
                      "indexer anything. Shown under [[fix:search|To fix → Searched again and again]].",
-    "hdr-audit": "Only reads. Looks at your 4K files for HDR trouble: a file with no HDR where an HDR release "
-                 "probably exists, an HDR format many players handle badly, or a file labeled 4K that isn't. Listed "
+    "hdr-audit": "Only reads. Looks at your 4K files for HDR trouble: a file with no HDR "
+                 "(a note: it can't tell whether an HDR release exists), an HDR format many players handle badly, or a file labeled 4K that isn't. Listed "
                  "under [[fix:hdr|To fix → 4K HDR]].",
     "group-audit": "Only reads. Finds files whose release group Radarr/Sonarr stored wrong or not at all although the file "
-                   "name shows it ([[fix:group|To fix → Release group stored wrong]]), and files far smaller than "
-                   "their group's usual size ([[fix:size|To fix → Encodes far smaller than their group's norm]]).",
+                   "name shows it ([[fix:group|To fix → Release group stored wrong]]), and files far smaller "
+                   "than is usual for files like them: their own show, or the group's similar titles "
+                   "([[fix:size|To fix → Encodes far smaller than usual]]).",
     "scorecard": "Only reads. Counts, for each indexer and release group, how many grabs were imported, failed or "
                  "turned out fake. The counts are on [[indexers|Indexers]]. Groups that keep sending fakes are under "
                  "[[fix:lqcand|To fix → Groups that keep sending fakes]].",

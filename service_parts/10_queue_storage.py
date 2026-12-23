@@ -775,7 +775,7 @@ def storage_hogs_summary(files, libs=None, saved=None, all_saved=None):
     shrink = shrink[2:] + ".<br>" if shrink.startswith("; ") else ""
     if saved and mine and saved[1] == 30 and all_saved and all_saved >= saved[0]:
         # 1.1.3 (MEDIA-13): Status' number and this one, in one sentence
-        shrink += (f"All upgrades saved {_e(size_text(all_saved))} in 30 days. Of that, {_e(size_text(saved[0]))} came from "
+        shrink += (f"Replacements saved {_e(size_text(all_saved))} in 30 days, net. Of that, {_e(size_text(saved[0]))} came from "
                    "this app's own searches.<br>")
     elif saved and mine:
         shrink += f"The upgrades after its searches saved {_e(size_text(saved[0]))} in {plural(saved[1], 'day')}.<br>"
@@ -2382,14 +2382,22 @@ def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None):
     return "<p class='mut ufunnel'>" + " → ".join(steps) + ".</p>"
 
 
-def upgrade_need_row(n, r, it, pick, flags, k, libs, back):
-    """one compact Replaced with worse row on Upgrades (F4-01): the title and its library, the verdict, the rank and
+def upgrade_need_row(n, r, it, pick, flags, k, libs, back, fix=None):
+    """fix: To fix's own row for the title (upgrades_loops_tally), so both pages give one advice: its first button, filled
+    or not, and what it says first (SAME-1: a grab loop, a release that keeps coming back, a rest). None: the report alone.
+    one compact Replaced with worse row on Upgrades (F4-01): the title and its library, the verdict, the rank and
     score before → now, and its one recommended button with Explain (the release names are there)"""
     rid = row_id("u", n, it.get("item"), it.get("title"))
     b = row_back(back, rid)
     acts = [a for a in upgrade_acts(n, r.get("app"), it, libs)]
-    btn = act_form(acts[0], b, "small pri rowpri" if k not in LOOP_FILED_KINDS else "small") \
-        if acts and k != "gone" else ""
+    lead, notes = k not in LOOP_FILED_KINDS, []
+    if isinstance(fix, dict) and isinstance(fix.get("chain"), dict):
+        fi, ch = loop_row_item(fix)[0], fix["chain"]
+        acts = [a for a in fi.get("acts") or [] if isinstance(a, dict)] or acts
+        lead = bool(acts and acts[0].get("pri"))
+        notes = [grab_loop_html(ch.get("grab_loop"))] + [_e(x) for x in (
+            loop_rest_words(ch), loop_again_words(ch), str(ch.get("marked_held") or "")) if x]
+    btn = act_form(acts[0], b, "small pri rowpri" if lead else "small") if acts and k != "gone" else ""
     exp = loop_explain_link(it, pick, n)
     leg = bool(pick.get("legacy")) and pick.get("change") == "down"
     src = loop_score_sources(pick)
@@ -2417,6 +2425,7 @@ def upgrade_need_row(n, r, it, pick, flags, k, libs, back):
     return (f"<tr id='{rid}' class='urow f-{LOOP_TONE.get(k, 'quiet')}'><td>"
             f"{title_link(it.get('title') or '?', n, it.get('item'), libs)} <span class='pill lab'>{_e(n)}</span>"
             + (f" {LEGACY_CHIP}" if leg else "")
+            + "".join(f"<div class=uverd>{x}</div>" for x in notes if x)
             + f"<div class='mut uverd'>{loop_verdict(flags, pick)}</div></td>"
             f"<td><span class=ubn><span class=mut>Before</span> {before}</span> "
             f"<span class=ubn><span class=mut>Now</span> {after} {delta}</span></td>"
@@ -2426,7 +2435,7 @@ def upgrade_need_row(n, r, it, pick, flags, k, libs, back):
 def upgrades_loops_tally(svc, q):
     """Upgrades' Replaced with worse counts from To fix (Service.fix_area_tally's "loops", under the page's library
     filter as To fix filters) with the ids of its rows still to do (R2-E, S07-03), so the list shows the rows To fix
-    counts. None when To fix can't be read"""
+    counts, and the rows themselves ("rows": {id: row}), so each title gets To fix's advice. None when To fix can't be read"""
     lib = q.get("lib") if FIX_LIB_RX.match(str(q.get("lib") or "")) else None
     t = svc.fix_area_tally(("loops",), lib).get("loops")
     if not isinstance(t, dict):
@@ -2435,7 +2444,7 @@ def upgrades_loops_tally(svc, q):
         items = svc.fix_items()
     except Exception:                        # noqa: BLE001  the counts alone, as before
         return t
-    return dict(t, ids=frozenset(i["id"] for i in items if i.get("area") == "loops" and fix_row_live(i)
+    return dict(t, rows={i["id"]: i for i in items if i.get("area") == "loops"}, ids=frozenset(i["id"] for i in items if i.get("area") == "loops" and fix_row_live(i)
                                  and (not lib or fix_lib_match(i, lib))))
 
 
@@ -2505,7 +2514,8 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                      + "</p>")
         # F4-01 / F1-04: the list is To fix's (where every row has all its buttons): here the newest few as compact
         # rows, each with its one button and Explain (the release names are there), then the way to the rest
-        rows_h = [upgrade_need_row(n, r, it, pick, flags, k, libs, ubase) for n, r, it, pick, flags, k in
+        fixrows = lt.get("rows") if lt is not None and isinstance(lt.get("rows"), dict) else {}
+        rows_h = [upgrade_need_row(n, r, it, pick, flags, k, libs, ubase, fixrows.get(upgrade_loop_fix_id(n, it))) for n, r, it, pick, flags, k in
                   frows[:UPGRADE_NEEDS_ROWS]]
         fix_href = page_url("/fix", lib=qq.get("lib") or None, q=qq.get("q") or None, area="loops") + "#loops"
         # R2-E (S07-03): the button counts To fix's to-do rows (the number To fix opens on), "more" what isn't shown
@@ -3125,13 +3135,13 @@ def guide_mark(it, view):
     if view["words"]:
         it["detail"] = " ".join([str(it.get("detail") or "").rstrip(".") + "."] + view["words"])
     if view["staged"]:
-        it["staged"] = tier_word(view["staged"])
+        it["staged"] = staged_rank_words(view["staged"])
     elif view["note"]:
         it["info"] = True
 
 
 def guide_staged_html(view):
-    return f"<a class='pill' href='/changes'>Staged: {_e(tier_word(view['staged']))}, waits for Apply</a>"
+    return f"<a class='pill' href='/changes'>Staged: {_e(staged_rank_words(view['staged']))}, waits for Apply</a>"
 
 
 def render_dict(rep, note="", err="", view=None):

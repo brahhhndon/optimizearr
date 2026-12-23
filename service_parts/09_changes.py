@@ -1467,7 +1467,8 @@ def render_plan_summary(pd, words=False):
                    f"{'carries' if len(fo) == 1 else 'carry'} a score (optional)</summary><p class=mut>Those points "
                    "add to the rank scores, so a release can be counted twice (a TRaSH or Recyclarr set left in "
                    "place does this). "
-                   + ("Leaving them is safe: the plan keeps them as they are. " if not fmt_x265_left(pd) else
+                   + (own_over_html(pd) + " " if own_over_html(pd) and not fmt_x265_left(pd) else
+                      "Leaving them is safe: the plan keeps them as they are. " if not fmt_x265_left(pd) else
                       f"The plan keeps them as they are, but {_e(', '.join(x[1] for x in fmt_x265_left(pd)[:3]))} stops "
                       "x265 releases. ") + "Set them to 0 in "
                    "Radarr/Sonarr, turn the other sync tool off for this library, or press Keep it scored as it is on Changes "
@@ -1869,11 +1870,31 @@ def fmt_x265_left(pd, staged=None):
             if fmt_blocks_x265(f) and fmt_now(f, staged or {}, n) == "later"]
 
 
+def own_over_words(pd):
+    """1.1.3 (SAME-12): "together 3,830 points over the room in films" while open ones pass a library's room (Profiles
+    warns there: own_over, Service.own_rooms_over), else "" """
+    o = (pd or {}).get("own_over") if isinstance(pd, dict) else None
+    o = [(str(n), _int(v)) for n, v in sorted(o.items()) if _int(v) > 0] if isinstance(o, dict) else []
+    return "together " + ", ".join(f"{plural(v, 'point')} over the room in {n}" for n, v in o[:3]) + (
+        f" and {plural(len(o) - 3, 'more library', 'more libraries')}" if len(o) > 3 else "") if o else ""
+
+
+def own_over_html(pd, one=False):
+    """the same as a sentence, with where Profiles says it; "" while they fit"""
+    w = own_over_words(pd)
+    if not w:
+        return ""
+    it = "it is" if one else "they are"
+    return (f"Leaving {'it' if one else 'them'} changes nothing, but {it} {_e(w)}, so a release {'it matches' if one else 'they match'} "
+            "could rank above a better one. See <a href='/profiles'>Profiles</a>.")
+
+
 def fmt_safe_words(pd, staged=None):
     """"leaving them is safe", or what isn't"""
     left = fmt_x265_left(pd, staged)
     if not left:
-        return "leaving them is safe"
+        over = own_over_words(pd)
+        return over or "leaving them is safe"
     return f"decide {left[0][1]}: it stops x265" if len(left) == 1 else f"decide {len(left)}: they stop x265"
 
 
@@ -2062,9 +2083,11 @@ def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top="", bulk=
            f"still {'scores' if one else 'score'} releases.</li>"
            + (f"<li><b>Decide {_e(', '.join(x[1] for x in stops[:3]))}:</b> {'it stops' if len(stops) == 1 else 'they stop'} "
               "x265 releases, which this tool ranks first. The plan leaves it unless you press Stop scoring it. "
-              "Leaving the others is safe.</li><li>" if stops and not one else
+              + ("Leaving the others is safe.</li><li>" if not own_over_words(pd) else
+                 f"All of them are {_e(own_over_words(pd))} (<a href='/profiles'>Profiles</a>).</li><li>") if stops and not one else
               "<li><b>Decide this one:</b> it stops x265 releases, which this tool ranks first. The plan leaves it unless "
               "you press Stop scoring it.</li><li>" if stops else
+              f"<li>{own_over_html(pd, one)}</li><li>" if own_over_html(pd, one) else
               f"<li><b>Leaving {'it' if one else 'them'} is safe:</b> the "
               f"plan keeps {'it' if one else 'them'} as {'it is' if one else 'they are'}.</li><li>") + "One that ranks release "
            "groups or codecs counts a release twice beside this tool's ranks (a TRaSH or Recyclarr set left in place "

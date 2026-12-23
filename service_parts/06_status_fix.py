@@ -560,6 +560,10 @@ def verify_list_html(ew):
 
 _QSTOP_SAID_RX = re.compile(r"(\d+) of ([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})'s downloads at once \(the limit is (\d+)\)\Z")
 _DISK_LEFT_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (about \d+ days? left)\Z")
+DISK_PACE = "at the last 30 days' rate"
+_DISK_PACE_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (about \d+ days? left (?:at the last 30 days' rate|"
+                           r"at the pace (?:before|since) free space jumped))\Z")
+_DISK_JUMP_RX = re.compile(r"\. ([^.;]+(?:\.[^.; ]+)*: free space jumped up lately, [^.]*\.)")
 
 
 def problem_lines(key, ew, msg):
@@ -580,11 +584,18 @@ def problem_lines(key, ew, msg):
                     [(x.group(2), f"{plural(int(x.group(1)), 'download')} (the limit is {x.group(3)})")
                      for x in parts])
     if k == "disk running out":
+        # 1.1.3 (SAME-2): each library with its own pace, then what the text says of a jump in free space
+        note = _DISK_JUMP_RX.search(str(msg or ""))
+        note = [(None, note.group(1))] if note else []
+        parts = [_DISK_PACE_RX.match(x.strip()) for x in str(msg or "").partition(" (a straight line;")[0].split("; ")]
+        if len(parts) > 1 and all(parts):
+            return "Running out of space:", [(m.group(1), m.group(2)) for m in parts] + note
+        # an alert opened before 1.1.3's new text: one pace for all
         head, sep, rest = str(msg or "").partition(" at the last 30 days' rate")
         parts = [_DISK_LEFT_RX.match(x.strip()) for x in head.split("; ")]
         if sep and len(parts) > 1 and all(parts):
-            return ("Running out at the last 30 days' rate:",
-                    [(m.group(1), m.group(2)) for m in parts])
+            return ("Running out of space:" if note else "Running out at the last 30 days' rate:",
+                    [(m.group(1), m.group(2)) for m in parts] + note)
     return "", []
 
 
@@ -3706,8 +3717,21 @@ def held_cut_note(shown, total):
     """1.1.1: Held by the upgrade search's guards past its cap: how many it shows of how many ('' when all show)"""
     if _int(total) <= _int(shown):
         return ""
-    return (f"Showing the first {_int(shown):,} of {_int(total):,} held titles, the blocked ones first. The rest show "
+    return (f"Showing the first {_int(shown):,} of {_int(total):,} held titles, the blocked ones first and the ones held "
+            "only because scores moved last. The rest show "
             "here as these are handled.")
+
+
+def held_order(r):
+    """1.1.3 (TRUTH-5): a held row's place, most worth a look first: blocked, a file that isn't what was grabbed, the
+    other guards, and last the ones held only because the scores moved (nothing to look at)"""
+    holds = [h for h in (r.get("holds") if isinstance(r.get("holds"), list) else []) if isinstance(h, list) and len(h) == 2]
+    holds = holds or [[r.get("guard"), r.get("why")]]
+    if any(g == "blocked" for g, _w in holds):
+        return 0
+    if any(g == "drift" and HELD_MOVED not in str(w or "") for g, w in holds):
+        return 1
+    return 3 if all(g == "drift" for g, _w in holds) else 2
 
 
 def section_cut_notes(rows):
@@ -3743,10 +3767,14 @@ def held_lang_words(r):
                                 where="then Manage Episodes" if app == "Sonarr" else "then its Files tab")
 
 
-def held_moved_line(rows, q=""):
+def held_moved_line(rows, q="", lib=None):
     """Held by the upgrade search's guards: how many of its rows are held because the scores changed since the grab, with
-    the link to just those ('' for none). The number is the list's own: the link filters by the words it counts"""
-    n = sum(1 for r in rows or [] if isinstance(r, dict) and HELD_MOVED in str(r.get("detail") or ""))
+    the link to just those ('' for none). The number is the list's own: the link filters by the words it counts. The ones
+    past the list's cap (moved_cut) are counted too, and said"""
+    n = here = sum(1 for r in rows or [] if isinstance(r, dict) and HELD_MOVED in str(r.get("detail") or ""))
+    if not q:
+        cut = next((r["moved_cut"] for r in rows or [] if isinstance(r, dict) and isinstance(r.get("moved_cut"), dict)), {})
+        n += sum(_int(v) for k, v in cut.items() if not lib or k == lib)
     if not n:
         return ""
     if q:
@@ -3755,8 +3783,10 @@ def held_moved_line(rows, q=""):
                 if q == HELD_MOVED else "")
     return (f"<p><b>{plural(n, 'title')}</b> {'is' if n == 1 else 'are'} held because the scores changed after "
             f"{'its file was' if n == 1 else 'their files were'} grabbed, so the upgrade search leaves "
-            f"{'it' if n == 1 else 'them'} alone. <a href='{_e(page_url('/fix', area='held', q=HELD_MOVED))}'>See "
-            f"{'it' if n == 1 else 'just those'} →</a></p>")
+            f"{'it' if n == 1 else 'them'} alone." + (f" {here:,} of them {'is' if here == 1 else 'are'} in this list."
+                                                      if here < n else "")
+            + (f" <a href='{_e(page_url('/fix', area='held', q=HELD_MOVED))}'>See {'it' if n == 1 else 'just those'} →</a>"
+               if here else "") + "</p>")
 
 
 def held_words(w):
@@ -6119,7 +6149,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             mis_n += fix_queue_split_line(rows)
         mis_n += section_cut_notes(rows)
         if a == "held":
-            mis_n += held_moved_line(rows, q)
+            mis_n += held_moved_line(rows, q, lib)
         kinds_ = fix_kinds_line(a, ordered, cap, p, srt, lambda n, a=a, ig=ig: page_url(
             "/fix", area=a, ignored=ig, page=n if n > 1 else "")) if area else fix_kinds_line(a, ordered, 0, 1, srt)
         out.append(f"<section{cls} id='{_e(a)}'><details{' open' if open_ else ''}><summary><h2>{_e(lbl)} "
@@ -6181,7 +6211,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                         "scan</span> <span class=mut>A newer file arrived.<br>This row goes at the next check.</span>")
             if i.get("staged"):
                 new += (f" <a class='pill p-ok' href='/changes' title='Staged on Changes: it is placed when that change "
-                        f"is applied'>Staged: move to {_e(i['staged'])}</a>")
+                        f"is applied'>Staged: move {'' if i['staged'] == STAGED_BACK_WORDS else 'to '}{_e(i['staged'])}</a>")
             ign, hide = "", ""
             if i["ignored"]:
                 until = i.get("ignored_until")
