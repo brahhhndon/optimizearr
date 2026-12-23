@@ -2956,8 +2956,8 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
                           if r.get("state") == "moved" else "") + "</li>" for r in need[:30]) + "</ul></section>")
     if managed is not None and not managed:
         # every library Read only: the plan has nothing to change, so it isn't the next step
-        out.append("<section class=warn><h2>Nothing is managed yet</h2><p>Every library is Read only, so the plan "
-                   "has nothing to change. When you want Optimizearr to set formats and scores, make one library "
+        out.append("<section class=info><h2>Optimizearr only watches</h2><p>Every library is Read only: its checks and "
+                   "reports run, and nothing is changed. When you want it to set formats and scores, make one library "
                    "Managed (<a href='/wizard?step=3'>wizard step 3</a>) and name its quality profile "
                    "(<a href='/wizard?step=4'>step 4</a>).</p></section>")
     elif plan.get("busy") or "rc" not in plan:
@@ -3028,6 +3028,9 @@ def wizard_verify_section(st, state):
         else:
             nxt = f"The upgrade search is off: turn it on in {sched} when you want it."
         return f"<section class=ok id=wiz-verify><h2>Config check passed</h2><p>{nxt}</p></section>", False
+    if setup_waiting(v.get("summary")) == "none":
+        return (f"<section class=info id=wiz-verify><h2>No config check needed</h2><p>{NOTHING_TO_CHECK} It runs by "
+                "itself once you make one Managed and press Apply.</p></section>", False)
     if setup_waiting(v.get("summary")):
         return (f"<section class=info id=wiz-verify><h2>The config check waits for Apply</h2>"
                 f"<p>{_e(setup_waiting_said(v['summary']))} The check runs again by itself after Apply. The upgrade "

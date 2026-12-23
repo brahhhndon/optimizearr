@@ -1613,7 +1613,8 @@ class Service:
                 self._block(f"verify failed ({summ or 'exit ' + str(rc)})")
                 if setup_waiting(summ):
                     # 1.1.3 (U3-02): setup isn't applied yet: the search stays locked, and nothing failed
-                    self.resolve("verify failed", "setup isn't applied yet")
+                    self.resolve("verify failed", "no library is Managed" if setup_waiting(summ) == "none" else
+                                 "setup isn't applied yet")
                 elif getattr(self, "verify_quiet_once", False):
                     # the setup wizard's first check, before any check passed: said on its done page, not pushed
                     self.log("service").write(f"{end:%m-%d %H:%M} the setup wizard's config check didn't pass yet "
@@ -6451,7 +6452,8 @@ class Service:
             self._block(f"verify failed after Apply ({summ or 'exit ' + str(rc)})")
             down = verify_unreachable_only(rc, lines)
             if setup_waiting(summ):
-                self.resolve("verify failed", "setup isn't applied yet")
+                self.resolve("verify failed", "no library is Managed" if setup_waiting(summ) == "none" else
+                             "setup isn't applied yet")
             else:
                 # 1.1.3 (H-03): the Apply itself worked, so this is the one problem and the one push, and it says so
                 said = applied_down_words(down) if down else f"{APPLIED_CHECK_LEAD}: {verify_reason(lines, summ)}"
@@ -13046,6 +13048,8 @@ class Service:
         c = self.cfg or {}
         if c.get("_seeded_by"):
             return True
+        if self.wizard_load().get("done_at"):
+            return False                   # the wizard was saved: this setup is the owner's answer, Read only too
         inst = c.get("instances") or {}
         urls = sorted(str((v or {}).get("url") or "") for v in inst.values() if isinstance(v, dict))
         # the shipped example copied as is. Its urls are also right for arrs on a shared Docker network, so it counts
@@ -17016,6 +17020,13 @@ class Service:
             why = SETUP_NOT_MANAGED + ": this step serves the x265 ladder's scores, and your own naming stays"
             out["naming fixed"] = why
             out["x264 text required"] = why
+        if insts and all(i.get("mode") in (None, "protect") for i in insts) and not self.config_unedited():
+            # a setup that only watches is a finished one: no plan to apply, and nothing for the search. Not when
+            # sweep.protected_libraries names a library: that search waits for a passing config check
+            sw = (self.cfg or {}).get("sweep") if isinstance((self.cfg or {}).get("sweep"), dict) else {}
+            if not sw.get("protected_libraries"):
+                out["VERIFY PASSED"] = SETUP_NOT_MANAGED + ": there is nothing to plan or apply"
+                out["sweep enabled"] = SETUP_NOT_MANAGED + ": the upgrade search works in Managed libraries"
         return out
 
     def private_trackers_answered(self):

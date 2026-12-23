@@ -9,3 +9,5 @@
 - **A staged change for a library you took out of the config** is named in words, with what to do, instead of an
   error page.
 - **Hide on To fix keeps your place on every list**, and "See Config check" works on a filtered Tasks page.
+- **A setup that only watches is finished.** With every library Read only, the config check says "not needed" instead of
+  failing, and Setup no longer asks for a plan and an Apply. The upgrade search stays locked.

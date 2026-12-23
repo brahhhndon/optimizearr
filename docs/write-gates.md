@@ -328,7 +328,8 @@ everywhere.
   written and the sweep stays locked exactly as after a failure. It is only said for a library that has no rank format
   and no full Apply or passing verify on record (`library-setup.json` in the state folder), and between the rounds
   only while live is what round 1 left. A hand edit, a failed marker check (X9), a score that breaks a rank rule or an
-  app that doesn't answer is still `VERIFY FAILED`. After round 1 the page queues the second **plan** by itself (a
+  app that doesn't answer is still `VERIFY FAILED`. With no Managed library at all and at least one that answered,
+  `verify` says `VERIFY NOT NEEDED`: exit 1, no `verified.json`, the sweep locked, the same as waiting. After round 1 the page queues the second **plan** by itself (a
   plan only reads); the second Apply is the owner's button, as every Apply is.
 - **verify X9** (every tiered library with `file_marker` on): a. `File on disk` exists with the exact condition at 0 in
   every scored profile; b. up to 3 stored files list it; c. one listed-group x264 1080p file lists `x264 kept (listed

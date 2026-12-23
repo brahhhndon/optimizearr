@@ -848,7 +848,7 @@ def _job_pill(name, j, rc, counts=None):
         return "ok", "<span class='pill p-ok'>OK</span>"
     if rc == 1 and setup_waiting(j.get("summary")):
         # 1.1.3: nothing failed: the first Apply isn't finished (its part 2, or all of it)
-        w = "part 1 of 2 done" if setup_waiting(j.get("summary")) == "part2" else "waits for Apply"
+        w = {"part2": "part 1 of 2 done", "none": "not needed"}.get(setup_waiting(j.get("summary")), "waits for Apply")
         return "waiting", (f"<span class='pill p-mut' title='{_e(setup_waiting_said(j.get('summary')))}'>{w}</span>")
     fails = _int(j.get("fails"))
     # rc 1 with the job's own headline is "found something" whatever "fails" holds (1.0.1 stored some as failures);
@@ -2827,6 +2827,8 @@ def status_tiles(st):
         # 1.1.2 (R20-16): a pass from before an Apply that failed part way vouches for the settings as they were
         tile("/system/tasks#job-verify", "Config check", "check again", "passed before the failed Apply", "warn",
              "It passed before the last Apply, which failed part way: run it again to see where things stand.")
+    elif setup_waiting(vj.get("summary")) == "none":
+        tile("/settings?tab=libraries", "Config check", "not needed", "no library is Managed", "", NOTHING_TO_CHECK)
     elif setup_waiting(vj.get("summary")):
         part2 = setup_waiting(vj.get("summary")) == "part2"
         tile("/changes", "Config check", "part 1 of 2 done" if part2 else "waits for Apply",
@@ -3230,6 +3232,8 @@ def sweep_reason_words(state, reason):
             return "held", SWEEP_CONFIG_CHANGED_WORDS, raw
         mw = re.match(r"(?i:verify failed)(?: after Apply)?\s*\((.*)\)\s*\Z", raw, re.S)
         inner = mw.group(1).strip() if mw else raw
+        if setup_waiting(inner) == "none":
+            return "held", "Held: it searches in Managed libraries, and none is Managed.", inner
         if setup_waiting(inner):
             return ("held", "Held until setup is applied and the config check passes. " + setup_waiting_said(inner),
                     inner)
@@ -3640,7 +3644,7 @@ def held_cause(reason):
     if re.fullmatch(r"exit -?\d+", inner):
         return "crash"
     if setup_waiting(inner):
-        return "setup"
+        return "unmanaged" if setup_waiting(inner) == "none" else "setup"
     if SWEEP_CONFIG_CHANGED_RX.match(inner):
         return "changed"
     if (inner.startswith("VERIFY FAILED") or re.search(r"didn't score|test release|not applied|wasn't applied", inner)
@@ -3657,6 +3661,10 @@ def held_todo(reason):
         return (("/system/tasks#job-verify", "Check config again"),
                 "<p><b>What to do:</b> press Check config again. It only reads, and it also runs on its own tonight. "
                 f"If it finds a format or score that differs, {_HELD_CHANGES} shows it.</p>")
+    if cause == "unmanaged":
+        return (("/settings?tab=libraries", "Open Settings → Libraries"),
+                "<p><b>What to do:</b> nothing, if you only want to watch. For better files, make a library Managed, "
+                "then read its plan on Changes and press Apply.</p>")
     if cause == "setup":
         return (("/changes", "Open Changes"),
                 "<p><b>What to do:</b> finish the first Apply: read the plan on Changes, then press Apply. The config "

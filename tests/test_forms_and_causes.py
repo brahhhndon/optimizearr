@@ -146,13 +146,18 @@ class ReadOnlyLibrariesAreSaid(Tmp):
         self.assertIn("plan: no library could be read", out)
         self.assertIn("refused the key", out)
 
-    def test_verify_with_every_library_read_only_says_make_one_managed(self):
+    def test_verify_with_every_library_read_only_has_nothing_to_check(self):
         ok = {"http://h:7878/api/v3": {"appName": "Radarr", "version": "5.2.0"},
               "http://h:8989/api/v3": {"appName": "Sonarr", "version": "4.0.15"}}
         rc, out = self.run_cmd(T.cmd_verify, self.read_only(), ok)
+        self.assertEqual(rc, 1)                              # never a pass: the sweep stays locked
+        self.assertIn("VERIFY NOT NEEDED - the sweep stays locked: no library is Managed", out)
+        self.assertNotIn("VERIFY FAILED", out)
+        self.assertFalse(os.path.exists(os.path.join(self.read_only().state_dir, "verified.json")))
+        # one that couldn't be read at all is still a failure
+        rc, out = self.run_cmd(T.cmd_verify, self.read_only(), {})
         self.assertEqual(rc, 1)
-        self.assertIn("Why: no library is Managed yet", out)
-        self.assertIn("Settings → Libraries", out)
+        self.assertIn("Why: no library answered", out)
 
     def test_wrong_app_in_a_key_test(self):
         slot = {"kind": "arr", "label": "radarr API key", "url": "http://h:7878", "app": "radarr"}
