@@ -471,7 +471,7 @@ class ToFix(SC.Page):
         self.assertEqual([a["do"] for a in acts], ["qbit-remove-done", "qbit-remove-done-files"])
         self.assertEqual(acts[0]["target"], f"{H1},{H2}")
         self.assertEqual(acts[1]["target"], H1)                       # only the one whose files may go
-        self.assertEqual([a["do"] for a in items[f"torrents:radarr:unreg:{H3}"]["acts"]],
+        self.assertEqual([a["do"] for a in next(i for k, i in items.items() if k.endswith(f":unreg:{H3}"))["acts"]],
                          ["qbit-recheck", "qbit-remove-unreg"])
 
 

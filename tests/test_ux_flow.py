@@ -178,11 +178,11 @@ class FixResolvedAndNew(C.ServiceBase):
                  {"id": "hdr:radarr:b", "area": "hdr", "library": "radarr", "what": "B", "detail": "", "fix": "g",
                   "ignored": False, "new": False}]
         h = S.render_fix(items, tab="new")
-        self.assertIn("aria-current=page title='New since the last scan, in every tab'>New<span class=sr> </span><span class=c>1</span>", h)
+        self.assertIn("aria-current=page title='First seen in the last two days, in every tab'>New<span class=sr> </span><span class=c>1</span>", h)
         self.assertIn(">A<", h.replace("</a>", "<"))
         self.assertNotIn(">B<", h.replace("</a>", "<"))
         self.assertIn("/fix?tab=new", S.FIX_BACKS)
-        self.assertIn("Nothing new since", S.render_fix(items[1:], tab="new"))
+        self.assertIn("Nothing new in the last two days.", S.render_fix(items[1:], tab="new"))
 
 
 FILES = [{"lib": "radarr", "app": "radarr", "item": 1, "title": "Interstellar", "year": 2014, "size": 17e9,

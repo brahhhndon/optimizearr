@@ -336,7 +336,7 @@ class ConfigTheme(VR.Base):
     def test_login_page_follows_the_cookie(self):
         self.go(ui_theme="light")
         self.set_password()
-        page = self.req("GET", "/login", {"Cookie": "oa_theme=auto", "Accept": "text/html"})[1].decode()
+        page = self.req("GET", "/login?r=1", {"Cookie": "oa_theme=auto", "Accept": "text/html"})[1].decode()
         self.assertEqual(html_theme(page), "auto")
         self.assertNotIn("class=thm", page)                                 # a bare page has no header
 
