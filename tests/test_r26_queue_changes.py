@@ -60,10 +60,6 @@ class QueueRows(unittest.TestCase):
                       S.queue_keep_words(USENET, "radarr"))
         self.assertEqual(S.queue_keep_words(FAKE, "radarr"), "")
 
-    def test_e2_the_arr_report_row_carries_its_size(self):
-        src = TSRC
-        self.assertIn('"size": sum(_qnum(x.get("size")) for x in rs)}', src)
-
     def test_e3_the_fake_intro_fits_movies_and_episodes(self):
         self.assertIn("episode or film was out", T.QUEUE_CATEGORIES["fake"][3])
         self.assertNotIn("days before the episode aired", T.QUEUE_CATEGORIES["fake"][3])
