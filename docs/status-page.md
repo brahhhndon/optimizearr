@@ -1448,7 +1448,7 @@ button at all.
   import less than 40% of the time (called enabled only when the Apps check says so), and suggested priorities waiting
   (linking the button); it says "nothing to do here" only when none of these is left. Each table names where its
   numbers come from and when: the health table is the Apps check's (failed queries as a count and a share, queries
-  including RSS, the grabs Prowlarr counted; its flags and backoffs are the page's only ones, a backoff on an indexer
+  including RSS, the grabs Prowlarr counted and how many of them failed; its flags and backoffs are the page's only ones, a backoff on an indexer
   that is turned off gray), the Grab results by indexer table and the **All indexers** fold are the scorecard's (the
   grabs the arrs recorded, which differ from Prowlarr's count). When the Apps check has no indexer rows (it couldn't
   read Prowlarr), the scorecard's copy keeps its own flags and backoffs, marked as of then. The suggested priority
@@ -1461,7 +1461,7 @@ button at all.
   folded line of names, and libraries Prowlarr has no app for one line together. A row's buttons are named under the
   table only when a row has them; the toolbar's **Fakes on To fix** shows only while the scorecard found groups that
   keep sending fakes. **RSS load per library** (the weekly `load-report` job, on in a new config, off in an older one
-  until you turn it on; it only reads) lists each library's RSS check interval, indexers with RSS on, RSS calls a day
+  until you turn it on; it only reads) lists each library's RSS check interval, indexers with RSS on, RSS checks a day
   and grabs in 30 days, and names the idle ones (nothing grabbed while RSS runs): turn RSS off for those in the arr
   (Settings → Indexers → RSS Sync Interval 0); searches still work.
 - **Tasks and logs → Tasks** (`/system/tasks`) starts with how many jobs are on, then one line for each state, naming

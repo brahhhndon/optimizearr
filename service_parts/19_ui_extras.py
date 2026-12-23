@@ -1252,7 +1252,7 @@ def render_load_report(rep, job=None):
         out.append("<p class=mut>No library is idle: each one grabbed something in the last 30 days, or has RSS "
                    "off already.</p>")
     out.append("<table><tr><th>library</th><th class=num>monitored titles</th><th>RSS check</th>"
-               "<th class=num>indexers with RSS on</th><th class=num>RSS calls a day</th>"
+               "<th class=num>indexers with RSS on</th><th class=num>RSS checks a day</th>"
                "<th class=num>grabs in 30 days</th><th>what to do</th></tr>")
     for n in sorted(inst):
         v = inst[n]

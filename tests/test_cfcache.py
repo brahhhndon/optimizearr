@@ -424,8 +424,19 @@ class AuditFixes(CacheBase):
             time.sleep(1.1)
             return None
         svc._try_cache = slow_check
-        code, _ = svc.handle_v1({"cmd": "request.get", "url": self.fake.page, "maxTimeout": 1})
+        with self.assertLogs(CF.log, "WARNING") as logs:
+            code, _ = svc.handle_v1({"cmd": "request.get", "url": self.fake.page, "maxTimeout": 1})
         self.assertEqual((code, self.fake.calls), (408, 0))
+        self.assertEqual((svc.state.counters["wait_timeouts"], len(logs.output)), (1, 1))
+        self.assertIn("127.0.0.1 timed out waiting", logs.output[0])
+
+    def test_no_free_browser_in_time_is_logged_and_counted(self):
+        svc = self.svc()
+        while svc.state.solve_slots.acquire(blocking=False):
+            pass
+        with self.assertLogs(CF.log, "WARNING"):
+            code, _ = svc.handle_v1({"cmd": "request.get", "url": self.fake.page, "maxTimeout": 1})
+        self.assertEqual((code, self.fake.calls, svc.state.counters["wait_timeouts"]), (408, 0, 1))
 
     def test_post_check_keeps_the_port_and_returns_no_homepage(self):
         svc = self.svc()

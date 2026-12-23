@@ -110,6 +110,7 @@ class Sources(unittest.TestCase):
         self.assertRegex(t, r"\d+ grabs Radarr and Sonarr recorded in the last 30 days")
         self.assertNotIn("30.0 days", t)
         self.assertIn("grabs Prowlarr counted", t)
+        self.assertRegex(t, r"\d+ \(\d+ failed\)")      # Prowlarr's grabs, and how many failed
         self.assertIn("queries (including RSS)", t)
         # the fold's flags and backoff are left to the newer Apps check's table: one source for them
         self.assertIn("Flags and backoffs are in the table above, from the newer Apps check.", t)

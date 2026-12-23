@@ -5516,7 +5516,9 @@ def render_fleet_indexers(rep, total=None, suggested=None):
                      f"{'<span aria-hidden=true>⚠ </span><span class=sr>failing: </span>' if warn else ''}"
                      f"{ix_fail_cell(fails, _int(r.get('queries')) + _int(r.get('rss_queries')))}</td>",
             "queries": f"<td class=num>{_int(r.get('queries')) + _int(r.get('rss_queries')):,}</td>",
-            "grabs": f"<td class=num>{_int(r.get('grabs')):,}</td>",
+            "grabs": f"<td class=num>{_int(r.get('grabs')):,}"
+                     + (f" <span class=mut>({_int(r['failed_grabs']):,} failed)</span>" if _int(r.get("failed_grabs")) else "")
+                     + "</td>",
             "avg": f"<td class=num>{answer_time(r.get('avg_ms'))}</td>",
             "flags": f"<td>{indexer_flags_html(fl) or '<span class=mut>-</span>'}</td>",
             "act": f"<td class='act ixact'>{btns}</td>"}
