@@ -65,7 +65,7 @@ class Profiles(unittest.TestCase):
             {"name": "1080p · Efficient · Keep", "copy": "Keep", "keep": True, "never": True}], "cutoffs": []}
         L = Ladder(S._ladder_band(v))
         band = L.section("lband")
-        self.assertFalse("open" in band)                       # folded until asked for
+        self.assertFalse(L.shown("lband"))                     # folded until asked for
         self.assertEqual(L.profiles, {
             "1080p · Efficient": {"until": 2200, "until-now": None, "min": -1000, "step": 100, "copy": None,
                                   "never": False, "staged": False},

@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 import test_changes as CH  # noqa: E402
+from ladder_facts import Ladder, lacks, read  # noqa: E402
 
 HTML = {"Accept": "text/html"}
 
@@ -66,25 +67,25 @@ class Pages(CH.Base):
         # 1.1.2 (the owner's decision 1 of 2026-12-21): Organize is the Ladder; its rows and chips live there
         code, _, r = self.req("GET", "/tiers/organize?lib=sonarr")
         self.assertEqual((code, r.getheader("Location")), (303, "/ladder?lib=sonarr"))
-        h = self.get("/ladder?lib=sonarr")
-        self.assertRegex(h, r"<tr (?:role=row )?id='lr-megusta'")
+        L = Ladder(self.get("/ladder?lib=sonarr"))
+        r = L.row("megusta")
+        self.assertEqual(r.id, "lr-megusta")
         # the group count, a chip on the name line: it opens the rank's groups under Move a release group (1.1.2)
         # ranks-10 (1.1.2): it opens the rank's groups right under its name, each filling in Move a release group
-        self.assertIn("<details class=lgd><summary class='gchip mut' title='Its groups, to move one'>1 group</summary>", h)
-        self.assertIn("<a class=chip href='/ladder?lib=sonarr&amp;group=MeGusta#lmove'", h)
-        self.assertNotIn("as shipped", h)
-        self.assertNotIn("this version&#x27;s place", h)
+        self.assertEqual([h for h in r.hrefs if h.endswith("#lmove")], ["/ladder?lib=sonarr&group=MeGusta#lmove"])
+        self.assertEqual(lacks(r.text, "1 group", "MeGusta"), [])
+        retired = ["as shipped", "this version's place"]
+        self.assertEqual(lacks(L.main.spoken, *retired), retired)
 
     def test_place_lists_one_entry_per_score_in_words(self):
-        h = self.get("/ladder?lib=sonarr")
-        sel = re.findall(r"<select name=place (?:required )?aria-label='[^']*MeGusta[^']*'[^>]*>(.*?)</select>", h, re.S)
-        self.assertTrue(sel, "MeGusta's Place list")
-        vals = re.findall(r"<option value='([^']*)'", sel[0])
+        f = Ladder(self.get("/ladder?lib=sonarr")).row("megusta").move("place")
         # 1.1.2: one entry a place (just above, just below and same level as a rank may share a score)
-        self.assertEqual(len(vals), len(set(vals)), vals)
-        self.assertNotIn("as shipped", sel[0])
-        self.assertEqual(vals[0], "")                                     # the disabled "pick a place…"
-        self.assertTrue(all(v for v in vals[1:]), vals)
+        self.assertTrue(f.offers())
+        self.assertEqual(len(f.offers()), len(set(f.offers())), f.offers())
+        self.assertTrue(all(f.offers()), f.offers())                      # each a place, never blank
+        self.assertEqual([w for _, w, _ in f.places["place"] if "as shipped" in w], [])
+        self.assertFalse(f.picked["place"])                               # none picked until the owner picks
+        self.assertEqual(lacks(f.labels["place"].get("aria-label"), "MeGusta"), [])
 
     def test_a_press_without_script_lands_at_its_row_with_plain_words(self):
         code, _, r = self.req("POST", S.RANK_PLACE_POST, {"do": "place", "instance": "sonarr", "key": "megusta",
@@ -92,11 +93,11 @@ class Pages(CH.Base):
         self.assertEqual(code, 303)
         loc = r.getheader("Location")
         self.assertTrue(loc.endswith("#lr-megusta"), loc)
-        body = self.get(loc.split("#")[0])
+        L = Ladder(self.get(loc.split("#")[0]))
         # round 2 (S02-R2-03): the plan queues itself, said instead of "Nothing changes until you plan"
-        self.assertIn("Staged: x265 MeGusta goes from 650 to 5,700 (at the top), sonarr only. Planning now (only reads "
-                      "Radarr and Sonarr)", body)
-        self.assertNotIn("instances.json", body[body.index("id=msg"):body.index("id=msg") + 600])
+        self.assertEqual(lacks(L.said[0], "Staged", "x265 MeGusta", 650, 5700, "at the top", "sonarr only", "Planning now",
+                               "instances.json"), ["instances.json"])
+        self.assertEqual((L.row("megusta").now, L.row("megusta").score), (650, 5700))
         # from Preferences: back at the Preferences row
         code, _, r = self.req("POST", S.RANK_PLACE_POST, {"do": "down", "instance": "sonarr", "key": "megusta",
                                                           "from": "preferences"}, dict(self.origin, **HTML))
@@ -120,11 +121,9 @@ class Pages(CH.Base):
 
     def test_run_plan_where_the_change_was_staged(self):
         self.svc.stage_rank_place("megusta", "sonarr", "place", "top")
-        for path in ("/ladder?lib=sonarr",):
-            h = self.get(path)
-            self.assertIn("<form class='inline runplan' method=post action='/changes/plan'><button class=pri>Run "
-                          "plan</button></form>", h, path)
-            self.assertNotRegex(h, r"<p>[^<]*<form class='inline runplan'")   # never a form inside a <p>
+        f = Ladder(self.get("/ladder?lib=sonarr")).section("staged").form("/changes/plan")
+        self.assertEqual((f.method, f.sends(), [b.text for b in f.buttons]), ("post", {}, ["Run plan"]))
+        self.assertEqual([n for n in f.node.over() if n.tag == "p"], [])      # never a form inside a <p>
         h = S.organize_staged_html("sonarr", 1, ["x"], counting=True)
         self.assertIn("Counting the files after the staged changes (a few seconds). This page updates by itself.", h)
         self.assertIn("action='/changes/plan'", h)

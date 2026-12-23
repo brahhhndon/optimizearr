@@ -304,6 +304,11 @@ class Ladder(Node):
             raise AssertionError(f"{len(got)} sections named {sid}, not one")
         return got[0]
 
+    def shown(self, sid):
+        """whether a tool is in view as the page opens: no closed fold is, or holds, it"""
+        n = self.section(sid)
+        return all("open" in x for x in [n, *n.over()] if x.tag == "details")
+
     def has(self, sid):
         return bool(self.all(id=sid) or self.all(data_ladder=sid))
 

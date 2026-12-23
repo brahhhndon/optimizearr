@@ -30,6 +30,7 @@ import make as M  # noqa: E402
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_changes as CH  # noqa: E402
+from ladder_facts import Ladder, lacks, read  # noqa: E402
 
 # the routes that stage a rank change: a group's rank, a rank's place or order, a legacy label's place, your own ranks
 # and the conversion of an old full copy of the tier data into rank moves (1.1.2: moved from Changes)
@@ -157,29 +158,26 @@ class Demo(unittest.TestCase):
         self.assertRegex(h, r"href='/ladder\?group=[A-Za-z0-9._+-]+&amp;tier=lq#lmove'")
 
     def test_the_ladder_move_form_is_filled_in_by_a_get(self):
-        _, _, h = self.req("/ladder?lib=sonarr&group=NTb&tier=t2&library=sonarr")
-        sec = h[h.index("<section id=lmove"):]
-        sec = sec[:sec.index("</section>")]
-        self.assertIn("<input type=hidden name=back value='ladder'><input type=hidden name=lib value='sonarr'>", sec)
-        self.assertIn("value='NTb'", sec)
-        self.assertIn("<option value='t2' selected>", sec)
-        self.assertIn("<option value='sonarr' selected>in sonarr only</option>", sec)
-        self.assertIn("/what-if?group=NTb&amp;tier=t2&amp;lib=sonarr", sec)
-        _, _, h = self.req("/ladder?lib=sonarr&group=NTb&tier=shipped")
-        self.assertIn("<option value='shipped' selected>", h)
-        self.assertNotIn("<option value='' selected disabled>pick a rank", h[h.index("<section id=lmove"):])
+        def move(q):
+            sec = Ladder(self.req("/ladder?lib=sonarr" + q)[2]).section("lmove")
+            return sec.form("/changes/move"), sec
+        f, sec = move("&group=NTb&tier=t2&library=sonarr")
+        self.assertEqual(f.sends(), {"group": "NTb", "tier": "t2", "library": "sonarr", "back": "ladder", "lib": "sonarr"})
+        self.assertTrue("/what-if?group=NTb&tier=t2&lib=sonarr" in sec.hrefs)
+        self.assertEqual(move("&group=NTb&tier=shipped")[0].picked["tier"], "shipped")
         # odd values are left out, never echoed
-        _, _, h = self.req("/ladder?lib=sonarr&group=%3Cb%3E&tier=zz&library=nope")
-        sec = h[h.index("<section id=lmove"):]
-        sec = sec[:sec.index("</section>")]
-        self.assertIn("value=''", sec)
-        self.assertNotIn("&lt;b&gt;", sec)
-        self.assertIn("<option value='sonarr' selected>in sonarr only", sec)     # 1.1.3: this page's library
+        f, sec = move("&group=%3Cb%3E&tier=zz&library=nope")
+        self.assertEqual(f.typed["group"], "")
+        self.assertFalse(f.picked["tier"])
+        self.assertEqual([x for x in ("<b>", "zz", "nope") if x in sec.spoken or x in str(f.sends())], [])
+        self.assertEqual(f.picked["library"], "sonarr")                          # 1.1.3: this page's library
         # the suggested ranks and the rank moves in use stage from here, back to the Ladder
-        _, _, h = self.req("/ladder?lib=radarr")
-        if "id=suggested-ranks" in h:
-            self.assertIn("<input type=hidden name='back' value='ladder'><input type=hidden name='lib' "
-                          "value='radarr'>", h[h.index("id=suggested-ranks"):])
+        L = Ladder(self.req("/ladder?lib=radarr")[2])
+        for sid in ("suggested-ranks", "ranks-in-use"):
+            if L.has(sid):
+                self.assertEqual({(f.hidden["back"], f.hidden["lib"]) for f in L.section(sid).forms_to("/changes/move")}
+                                 - {("ladder", "radarr")}, set(), sid)
+        self.assertTrue(L.section("suggested-ranks").forms_to("/changes/move"))
 
     def test_a_library_without_a_ladder_is_never_shown_another_one_silently(self):
         """WHO-ANIME-2: an anime library's own link showed the first Managed library's ladder, and said nothing"""
@@ -193,16 +191,18 @@ class Demo(unittest.TestCase):
         self.svc.reload_if_changed()
         self.assertFalse(self.svc.config_error)
         _, _, h = self.req("/ladder?lib=made-up-anime")
-        self.assertIn("made-up-anime: what its formats score", re.sub(r"<[^>]+>", "", h))
-        self.assertNotIn("id='lr-", h)                                    # no row of another library's ladder
-        self.assertIn("/ladder?lib=radarr", h)                            # the way to the ones that have one
+        L = Ladder(h)
+        self.assertEqual(lacks(L.main.text, "made-up-anime: what its formats score"), [])
+        self.assertEqual((L.tables, L.rows), ([], []))                    # no row of another library's ladder
+        self.assertTrue("/ladder?lib=radarr" in L.main.hrefs)             # the way to the ones that have one
         for path in ("/ladder", "/preferences"):
             _, _, h = self.req(path + "?lib=made-up-archive")
-            self.assertIn("made-up-archive has no x265 ladder", re.sub(r"<[^>]+>", "", h))
-            _, _, h = self.req(path + "?lib=nowhere")
-            self.assertIn("There is no library named nowhere", re.sub(r"<[^>]+>", "", h))
+            note, = read(h).all(id="noladder")
+            self.assertIn("made-up-archive has no x265 ladder", note.text)       # a refusal: its exact words
+            note, = read(self.req(path + "?lib=nowhere")[2]).all(id="noladder")
+            self.assertIn("There is no library named nowhere", note.text)
             for ok in ("", "?lib=sonarr"):
-                self.assertNotIn("id=noladder", self.req(path + ok)[2])
+                self.assertEqual(read(self.req(path + ok)[2]).all(id="noladder"), [])
 
     def test_stage_from_the_ladder_lands_back_there(self):
         st, hd, _ = self.req("/changes/move", {"group": "NTb", "tier": "t2", "library": "", "back": "ladder",
@@ -213,9 +213,8 @@ class Demo(unittest.TestCase):
         self.assertTrue(loc.endswith("#lmove"), loc)
         self.assertTrue(any(e.get("kind") == "move" and e.get("group") == "NTb" and e.get("tier") == "t2"
                             for e in self.svc.pending_edits()))
-        _, _, h = self.req(loc.split("#")[0])
-        sec = h[h.index("<section id=lmove"):]
-        self.assertIn("Staged", sec[:sec.index("</form>")])
+        said, at = Ladder(self.req(loc.split("#")[0])[2]).said
+        self.assertEqual((at, lacks(said, "Staged", "NTb")), ("lmove", []))
         # a refusal comes back to the same section; a back that isn't the Ladder's library is not followed
         st, hd, _ = self.req("/changes/move", {"group": "NTb", "tier": "zz", "back": "ladder", "lib": "//evil"})
         self.assertEqual(st, 303)
@@ -230,24 +229,10 @@ def old_copy(svc):
         json.dump(T.apply_moves(d, [("ZZOWN", "sev")]), fh)
 
 
-def row(h, key):
-    """the Ladder's table row of one rank"""
-    i = h.index(f"<tr id='{S.ladder_row_id(key)}'")
-    return h[i:h.index("</tr>", i)]
-
-
-def section(h, sid):
-    i = h.index(f"<section id={sid}")
-    return h[i:h.index("</section>", i)]
-
-
-PILL = "class='pill p-run lstg'"
-
-
 class Conversion(CH.Base):
     """Stage the conversion on the Ladder, and the Staged badge on every row a pending change touches"""
     def ladder(self, lib="sonarr"):
-        return S.render_ladder(S.ladder_view(self.svc, lib))
+        return Ladder(S.render_ladder(S.ladder_view(self.svc, lib)))
 
     def apply(self):
         """what Apply does to the files once its command ran: the staged files are live, the old copy retired, and the
@@ -263,53 +248,47 @@ class Conversion(CH.Base):
 
     def test_only_the_ladder_has_stage_the_conversion(self):
         old_copy(self.svc)
-        h = self.ladder()
-        sec = section(h, "convert")
-        self.assertIn("Your rank moves are in an old full copy", sec)
-        self.assertIn("every difference is one of your moves", sec)       # the same explanation as on Changes
-        self.assertIn("action='/changes/convert-tiers'", sec)
-        self.assertIn("<input type=hidden name='back' value='ladder'><input type=hidden name='lib' value='sonarr'>",
-                      sec)
-        self.assertNotIn(PILL, h)                                          # nothing staged yet
+        L = self.ladder()
+        sec = L.section("convert")
+        # the same explanation as on Changes
+        self.assertEqual(lacks(sec.text, "an old full copy", "every difference is one of your moves"), [])
+        self.assertEqual([(f.action, f.hidden) for f in sec.forms],
+                         [("/changes/convert-tiers", {"back": "ladder", "lib": "sonarr"})])
+        self.assertEqual(L.staged_keys(), [])                              # nothing staged yet
         cs = self.svc.changes_status()
         ch = S.render_changes(cs, self.svc.change_choices())
-        self.assertNotIn("action='/changes/convert-tiers'", ch)
-        self.assertIn("href='/ladder#convert'", ch)
+        self.assertEqual(read(ch).forms_to("/changes/convert-tiers"), [])
+        self.assertTrue("/ladder#convert" in read(ch).hrefs)
         rk = S.ranks_in_use_html(self.svc.tiers_source(), None, None, self.svc.rank_moves_view(),
                                  self.svc.conversion_view())
-        self.assertIn("Convert it on the <a href='/ladder#convert'>Ladder</a>", rk)
+        self.assertTrue("/ladder#convert" in read(rk).hrefs)
         # no old copy: no section
         os.remove(self.svc.tiers_copy)
-        self.assertNotIn("<section id=convert", self.ladder())
+        self.assertFalse(self.ladder().has("convert"))
 
     def test_the_conversion_shows_staged_until_apply(self):
         old_copy(self.svc)
         self.assertEqual(self.svc.stage_conversion(), 1)
-        h = self.ladder()
-        sec = section(h, "convert")
-        self.assertIn("Converting your old tiers copy " + S.ladder_staged_pill(), sec)
-        self.assertIn("It waits for plan and Apply on <a href='/changes'>Changes</a>", sec)
-        self.assertNotIn("action='/changes/convert-tiers'", sec)
-        self.assertIn("action='/changes/remove'", sec)                    # its own Unstage, with the digest
-        self.assertIn("name='digest'", sec)
-        self.assertIn(PILL, row(h, "sev"))                                 # the rank the conversion moves ZZOWN to
-        self.assertIn("title='Staged: it waits for plan and Apply on Changes'", row(h, "sev"))
-        self.assertIn(" class=lstaged>", row(h, "sev"))
-        self.assertNotIn(PILL, row(h, "qxr"))                              # a rank it doesn't touch
+        L = self.ladder()
+        sec = L.section("convert")
+        self.assertEqual(lacks(sec.text, "staged", "waits for plan and Apply"), [])
+        self.assertEqual([f.action for f in sec.forms], ["/changes/remove"])   # its own Unstage, with the digest
+        self.assertRegex(sec.forms[0].hidden["digest"], r"\A[0-9a-f]{12}\Z")
+        self.assertTrue("/changes" in sec.hrefs)
+        self.assertEqual(L.staged_keys(), ["sev"])          # the rank the conversion moves ZZOWN to, no other
+        self.assertEqual(lacks(L.row("sev").spoken, "Staged: it waits for plan and Apply on Changes"), [])
         self.apply()
-        h = self.ladder()
-        self.assertNotIn(PILL, h)
-        self.assertNotIn("<section id=convert", h)
-        self.assertNotRegex(h, r"<tr[^>]*class=lstaged")
+        L = self.ladder()
+        self.assertEqual((L.staged_keys(), L.has("convert")), ([], False))
 
     def test_unstage_takes_the_badge_away(self):
         old_copy(self.svc)
         self.svc.stage_conversion()
-        self.assertIn(PILL, self.ladder())
+        self.assertEqual(self.ladder().staged_keys(), ["sev"])
         self.svc.unstage(0)
-        h = self.ladder()
-        self.assertNotIn(PILL, h)
-        self.assertIn("action='/changes/convert-tiers'", section(h, "convert"))
+        L = self.ladder()
+        self.assertEqual((L.staged_keys(), [f.action for f in L.section("convert").forms]),
+                         ([], ["/changes/convert-tiers"]))
 
     def test_every_staged_ladder_change_shows_on_its_rows_until_apply(self):
         self.svc.stage_ladder_score("megusta", "sonarr", "3600")                       # a score
@@ -318,49 +297,46 @@ class Conversion(CH.Base):
         self.svc.stage({"kind": "move", "group": "GRiMM", "tier": "t1"})               # and one out of a rank
         e = S.profile_form_edit({"section": "thresholds", "instance": "sonarr", "until_score": "4321"})
         self.svc.stage(S.profile_stage_merge(e, self.svc.profile_entry_staged("sonarr", "thresholds", e["match"])))
-        h = self.ladder()
-        for k in ("megusta", "qxr", "sev", "mid"):
-            self.assertIn(PILL, row(h, k), k)
-        band = h[h.index("<details id=lband class=lband open>"):]          # ranks-6: the profiles' fold opens on a staged one
-        band = band[:band.index("</table>")]
-        self.assertIn(PILL, band)                                          # the profile the thresholds change
-        self.assertNotIn(PILL, S.render_ladder(S.ladder_view(self.svc, "radarr")).split("<aside")[0]
-                         .split("<details id=lband class=lband>")[1].split("</table>")[0])  # another library's profiles: not staged
+        L = self.ladder()
+        self.assertEqual({"megusta", "qxr", "sev", "mid"} - set(L.staged_keys()), set())
+        self.assertEqual([r.key for r in L.rows if r.staged != (S.LADDER_STAGED_WORDS in r.spoken)], [])     # said on each, only there
+        self.assertTrue(L.shown("lband"))                                  # ranks-6: the profiles' fold opens on a staged one
+        self.assertTrue(any(p["staged"] and p["until"] == 4321 for p in L.profiles.values()), L.profiles)
+        other = self.ladder("radarr")                                      # another library's profiles: not staged
+        self.assertEqual(([p["staged"] for p in other.profiles.values() if p["staged"]], other.shown("lband")), ([], False))
         self.apply()
-        h = self.ladder()
-        self.assertNotIn(PILL, h)
-        self.assertNotRegex(h, r"<tr[^>]*class=lstaged")
+        L = self.ladder()
+        self.assertEqual((L.staged_keys(), [p for p, x in L.profiles.items() if x["staged"]]), ([], []))
 
     def test_order_and_unstage(self):
         before = self.ladder()
-        self.assertNotIn(PILL, before)
+        self.assertEqual(before.staged_keys(), [])
         self.svc.stage_rank_place("qxr", "sonarr", "up")                # ▲ swaps QxR with Sartre: both rows
-        h = self.ladder()
-        self.assertIn(PILL, row(h, "qxr"))
-        self.assertIn(PILL, row(h, "sartre"))
-        self.assertNotIn(PILL, row(h, "megusta"))
+        L = self.ladder()
+        self.assertEqual(L.staged_keys(), ["qxr", "sartre"])
+        self.assertEqual((L.row("qxr").score, L.row("sartre").score), (L.row("sartre").now, L.row("qxr").now))
         self.svc.unstage(0)                                             # 1.1.3 (Q-01): one move, both rows back
-        self.assertNotIn(PILL, self.ladder())
+        L = self.ladder()
+        self.assertEqual((L.staged_keys(), L.keys()), ([], before.keys()))
 
 
 class ConversionPost(Demo):
     def test_stage_the_conversion_from_the_ladder_lands_back_there(self):
         old_copy(self.svc)
         self.svc.discard()             # the demo's staged moves would bring the conversion with them on a page load
-        _, _, h = self.req("/ladder?lib=sonarr")
-        self.assertIn("action='/changes/convert-tiers'", section(h, "convert"))
+        L = Ladder(self.req("/ladder?lib=sonarr")[2])
+        self.assertTrue(L.section("convert").form("/changes/convert-tiers"))
         for p in ("/changes", "/tiers"):
-            self.assertNotIn("action='/changes/convert-tiers'", self.req(p)[2], p)
+            self.assertEqual(read(self.req(p)[2]).forms_to("/changes/convert-tiers"), [], p)
         st, hd, _ = self.req(S.CONVERT_POST, {"back": "ladder", "lib": "sonarr"})
         self.assertEqual(st, 303)
         loc = hd["Location"]
         self.assertTrue(loc.startswith("/ladder?lib=sonarr&at=convert&msg="), loc)
         self.assertTrue(loc.endswith("#convert"), loc)
         self.assertTrue(any(e.get("kind") == "convert" for e in self.svc.pending_edits()))
-        _, _, h = self.req(loc.split("#")[0])
-        sec = section(h, "convert")
-        self.assertIn("Staged the conversion with", sec)                    # the result in the section
-        self.assertIn(PILL, sec)
+        L = Ladder(self.req(loc.split("#")[0])[2])
+        self.assertEqual((L.said[1], lacks(L.said[0], "Staged the conversion")), ("convert", []))   # in the section
+        self.assertEqual([f.action for f in L.section("convert").forms], ["/changes/remove"])
         # again: refused, back in the same section; a lib that isn't a name is not followed
         st, hd, _ = self.req(S.CONVERT_POST, {"back": "ladder", "lib": "//evil"})
         self.assertEqual(st, 303)
@@ -374,8 +350,7 @@ class Units(unittest.TestCase):
         self.assertNotIn("<form", h)
         self.assertIn("href='/ladder?lib=radarr&amp;group=NTb&amp;tier=t2&amp;library=%2A#lmove'", h)
         h = S.suggested_ranks_html(rows, lib="radarr", ladder="radarr")
-        self.assertIn("action='/changes/move'", h)
-        self.assertIn("<input type=hidden name='back' value='ladder'>", h)
+        self.assertEqual(read(h).form("/changes/move").hidden["back"], "ladder")
         mv = {"rows": [{"group": "NTb", "to": "t1", "shipped_now": ["t2"]},
                        {"group": "EVO", "to": "lq", "library": "sonarr", "shipped_now": []}]}
         h = S.ranks_in_use_html("moves", None, moves=mv)
@@ -383,8 +358,8 @@ class Units(unittest.TestCase):
         self.assertIn("href='/ladder?group=NTb&amp;tier=shipped#lmove'", h)
         self.assertIn("href='/ladder?lib=sonarr&amp;group=EVO&amp;tier=shipped&amp;library=sonarr#lmove'", h)
         h = S.ranks_in_use_html("moves", None, moves=mv, ladder="sonarr", short=True)
-        self.assertEqual(h.count("action='/changes/move'"), 2)
-        self.assertIn("<input type=hidden name='library' value='sonarr'>", h)
+        self.assertEqual([(f.hidden["group"], f.hidden.get("library", "")) for f in read(h).forms_to("/changes/move")],
+                         [("NTb", ""), ("EVO", "sonarr")])
         self.assertEqual(S.ranks_in_use_html("moves", None, moves={"rows": []}, ladder="sonarr", short=True), "")
 
     def test_whatif_link_is_set_by_script_as_url_parameters(self):
