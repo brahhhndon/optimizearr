@@ -138,12 +138,12 @@ class SecondCopy(unittest.TestCase):
     def test_only_a_proven_copy_is_second(self):
         tv = "/tv/Harbor/Season 1/"
         kept = [tv + "Harbor - S01E01 - Pilot [WEB].mkv", tv + "Harbor - S01E02 - Tide [WEB].mkv", tv + "Harbor - S00E03 - Reel.mkv"]
-        for name, want in (("Harbor - S01E01 - Pilot.mkv", True), ("harbor.s01e01.720p.mkv", True),
-                           ("Harbor - S01E01E02 - Pilot + Tide.mkv", False), ("harbor.s01e01e02.mkv", True),
+        for name, want in (("Harbor - S01E02 - Tide.mkv", True), ("Harbor - S01E01 - Pilot.mkv", False), ("harbor.2001.s01e01.720p.mkv", True), ("harbor.s01e01.720p.mkv", False),
+                           ("Harbor - S01E01E02 - Pilot + Tide.mkv", False), ("harbor.2001.s01e01e02.mkv", True),
                            ("Harbor - S01E01 - Another Story.mkv", False), ("harbor.S01E02E03.mkv", False),
                            ("harbor.S01E01-03.mkv", False), ("Harbor - S00E03 - Reel.avi", True), ("harbor.s00e03.mkv", False),
                            ("Harbor making of.mkv", False)):
-            self.assertEqual(bool(T.second_copy_of(tv + name, kept, False)), want, name)
+            self.assertEqual(bool(T.second_copy_of(tv + name, kept, False, "Harbor", 2001)), want, name)
         mv = "/m/The Harbor (2001)/"
         for name, want in (("The.Harbor.2001.1080p.mkv", True), ("The Harbor (1974).mkv", False), ("The Harbor cd1.mkv", False),
                            ("Bonus Reel.mkv", False), ("The Harbor (2001) Part 2.mkv", False)):
@@ -183,9 +183,9 @@ class Strays(Page):
 
     def test_only_a_second_copy_is_space_to_free(self):
         rows = self.rows("storage", storage_audit=self.fs(
-            ("/media/movies/Harbor (2001)/old.mkv", dict(self.OWN, why="second", kept="new.mkv")),
+            ("/media/movies/Harbor (2001)/old.mkv", dict(self.OWN, why="second", kept="new.mkv", kept_files=["/k"])),
             ("/media/movies/Harbor (2001)/odd.mkv", dict(self.OWN, why="not-matched")),
-            ("/media/movies/Twice (2002)/seeding.mkv", dict(self.OWN, why="second", kept="t.mkv", linked=True)),
+            ("/media/movies/Twice (2002)/seeding.mkv", dict(self.OWN, why="second", kept="t.mkv", kept_files=["/k"], linked=True)),
             ("/media/movies/Lost (1999)/only.mkv", {"why": "no-title"})))
         by = {(i["what"], i["kind"]): i for i in rows}
         self.assertEqual(len(by), 4)
@@ -208,7 +208,7 @@ class Strays(Page):
             i, = self.rows("storage", storage_audit=self.fs(("/media/movies/Lost (1999)/only.mkv", dict(kw, why=why))))
             return [a["do"] for a in i.get("acts") or [] if a["do"] == "add-title"]
         self.assertEqual(adds("no-title"), ["add-title"])
-        self.assertEqual((adds("not-matched", **self.OWN), adds("second", kept="x.mkv", **self.OWN)), ([], []))
+        self.assertEqual((adds("not-matched", **self.OWN), adds("second", kept="x.mkv", kept_files=["/k"], **self.OWN)), ([], []))
 
     def test_an_older_report_never_says_delete(self):
         i, = self.rows("storage", storage_audit=self.fs(("/media/movies/Lost (1999)/only.mkv", {})))
@@ -238,7 +238,7 @@ class Strays(Page):
         wj(svc.state_dir, "storage-audit.json", self.fs(("/media/movies/Harbor (2001)/old.mkv", {})))
         a, = [i for i in svc.fix_items() if i["area"] == "storage"]
         svc.ignored[a["id"]] = "forever"
-        wj(svc.state_dir, "storage-audit.json", self.fs(("/media/movies/Harbor (2001)/old.mkv", dict(self.OWN, why="second", kept="n"))))
+        wj(svc.state_dir, "storage-audit.json", self.fs(("/media/movies/Harbor (2001)/old.mkv", dict(self.OWN, why="second", kept="n", kept_files=["/k"]))))
         b, = [i for i in svc.fix_items() if i["area"] == "storage"]
         self.assertNotEqual(a["id"], b["id"])
         self.assertTrue(b["ignored"])

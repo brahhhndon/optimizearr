@@ -2765,7 +2765,8 @@ def plan_demotions_of(plan):
                                     "causes": causes,
                                     # 1.1.3 (CHG-3): how many of them the upgrade search's guards hold, by guard
                                     "held": {g: _int(k) for g, k in r["held"].items() if g in arrtool.DEMOTION_HELD_WORDS
-                                             and _int(k) > 0} if isinstance(r.get("held"), dict) else {}}
+                                             and _int(k) > 0} if isinstance(r.get("held"), dict) else {},
+                                    "held_unread": _int(r.get("held_unread"))}
     return out
 
 
@@ -2790,8 +2791,12 @@ def demotions_follow_html(dm):
         by.update(r.get("held") or {})
     held = sum(by.values())
     arr = "<p>Radarr's or Sonarr's own RSS has no such guard: it may still replace {} with releases the new scores rank higher.</p>"
+    k_ = sum(_int(r.get("held_unread")) for r in (dm.get("instances") or {}).values())
+    unread = (f"<p>Whether {'it was' if total == 1 else plural(k_, 'file') + (' of these was' if k_ == 1 else ' of these were')} "
+              "picked by hand isn't known: the upgrade search leaves such a file alone. Run audit and the upgrade search's "
+              "preview, then plan again, to know.</p>" if k_ else "")
     if not held:
-        return "<p>The upgrade search and RSS may replace them with releases the new scores rank higher.</p>"
+        return "<p>The upgrade search and RSS may replace them with releases the new scores rank higher.</p>" + unread
     why = " and ".join(f"{plural(k, 'file')} {arrtool.DEMOTION_HELD_WORDS[g]}" for g, k in by.items())
     see = "<a href='/fix?area=held'>Held by the upgrade search's guards →</a>"
     if held >= total:
@@ -2799,7 +2804,7 @@ def demotions_follow_html(dm):
         return (f"<p><b>The upgrade search leaves {it} alone:</b> {_e(why)}.</p>" + arr.format(it)
                 + f"<p>To let the search replace {it}, allow it there: {see}</p>")
     return (f"<p><b>The upgrade search leaves {plural(held, 'file')} of these alone:</b> {_e(why)}. {see}</p>"
-            f"<p>It may replace the other {total - held:,}.</p>" + arr.format("any of them"))
+            f"<p>It may replace the other {total - held:,}.</p>" + arr.format("any of them")) + unread
 
 
 def demotion_example_words(x):

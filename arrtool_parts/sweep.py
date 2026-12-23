@@ -885,15 +885,43 @@ def file_not_as_named(f, release):
     return words(fres, fcod), words(rres, rcod)
 
 
+def labels_before(model, n):
+    """{file id: the release group it had before the low score} for one library, from the journals of relabel-replace and
+    relabel-real (the newest press of a file wins). Reads only"""
+    out, d = {}, state_path(model, "journals")
+    try:
+        names = [x for x in os.listdir(d) if re.fullmatch(r"replace-(?:label|real)-\d{8}-\d{6}\.jsonl", x)]
+    except OSError:
+        return out
+    for x in sorted(names, key=lambda x: x[-21:]):
+        try:
+            with open(os.path.join(d, x), encoding="utf-8", errors="replace") as fh:
+                lines = fh.readlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(r, dict) and r.get("instance") == n and r.get("phase") in ("ok", "unknown") and \
+                    r.get("kind") in (REPLABEL_KIND, REALLOW_KIND) and isinstance(r.get("old"), dict) and \
+                    r["old"].get("releaseGroup"):
+                out[r.get("file")] = str(r["old"]["releaseGroup"]).strip()
+    return out
+
+
 def label_cost_reader(model, n, app, R=None):
     """1.1.3 (PROB-1): what the tool's own replace label (tool_set_label: Let the upgrade search replace…) costs a file, so
     the score-drift guard can leave out exactly that: a function (file, its release name, its profile's name) -> points.
     Both sides are scored offline the same way (this library's formats, the same name, size and resolution), once with
-    the label as the group and once with the group the release name says, so only the label differs. 0 for every other
-    file, in a library that isn't Managed, and when the name says no group (then the guard stays as it is)"""
+    the label as the group and once with the group the file had before it, so only the label differs: a drop the file
+    had already (another group in its name than its release says) is no part of it (SAFE-1). That group is the one the
+    press's journal says (labels_before), else the one in the file's own name. 0 for every other file, in a library that
+    isn't Managed, and when neither says a group (then the guard stays as it is)"""
     if (model.inst(n) or {}).get("mode") != "tiered" or model.protected(n):
         return lambda f, release, pname: 0
-    kept = {}
+    kept, before = {}, {}
 
     def cost(f, release, pname):
         label = str(f.get("releaseGroup") or "").strip()
@@ -901,8 +929,11 @@ def label_cost_reader(model, n, app, R=None):
             return 0
         name = _base_name(f.get("relativePath") or f.get("path"))
         title = str(f.get("sceneName") or release or ARR_MEDIA_EXT_RX.sub("", name) or "")
-        group = next((g for g in (_parse_ctx(release_title(x)).get("group") for x in (release, f.get("sceneName"), name)
-                                  if x) if g and not tool_set_label(model, g)), "")
+        if not before:
+            before["by"] = labels_before(model, n)
+        group = before["by"].get(f.get("id")) or _parse_ctx(release_title(name)).get("group") or ""
+        if tool_set_label(model, group):
+            group = ""
         size = f.get("size")
         if not title or not group or not isinstance(size, (int, float)) or isinstance(size, bool) or size <= 0:
             return 0
@@ -1471,8 +1502,9 @@ def label_holds_reader(model, n, cli, app, profs, label):
     """1.1.3 (PROB-1): for the dry runs of relabel-real and relabel-replace, which guards would still hold a file once it
     has the low score: a function (file, its title's record) -> [[guard, words], ...] ([] when none does), or None when
     this library's grab history was never read (then nobody knows yet, and no history is read for it here). Reads only.
-    The guards look at the file as it is now, so the drop the label will make is not in it; the owner's Allow an
-    upgrade… for the same files counts"""
+    The guards look at the file as it is now, so the drop the label will make is not in it (another file of the season
+    that has the low score already is judged without its drop, as the search does); the owner's Allow an upgrade… for
+    the same files counts"""
     sw = model.c.get("sweep") or {}
     if not isinstance(load_provenance(model).get(n), dict) and \
             any(sweep_guards_on(sw)[g] for g in ("handpicked", "drift")):
@@ -1480,6 +1512,7 @@ def label_holds_reader(model, n, cli, app, profs, label):
     index = read_provenance(model, {n: (cli, app, None)}, sw).get(n)
     R = Builder(model, n).build()
     ctx = {"sw": sw, "prov": index, "compact_names": {R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)}}
+    cost = label_cost_reader(model, n, app, R)
     meta = read_json_quiet(state_path(model, "sweep-meta.json"))
     series = {}
 
@@ -1495,6 +1528,7 @@ def label_holds_reader(model, n, cli, app, profs, label):
             f = dict(f, **(movie_files(cli, [iid]).get(iid) or {}))
             title_files = [f]
         mine = dict(f, releaseGroup=label)            # no longer a file of its compact group
+        ctx["label_cost"] = lambda g, release, pname: 0 if g.get("id") == f.get("id") else cost(g, release, pname)
         title_files = [mine if x is f or x.get("id") == f.get("id") else x for x in title_files]
         season_files = [x for x in title_files if app == "radarr" or x.get("seasonNumber") == sn]
         prof = profs.get(it.get("qualityProfileId")) or {}

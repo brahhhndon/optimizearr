@@ -542,6 +542,9 @@ def snapshot_file(it, f, profiles):
             "scene": bool(f.get("sceneName")), "group": f.get("releaseGroup") or "", "size": f.get("size") or 0,
             "res": q.get("resolution") or 1080, "codec": file_codec(f), "monitored": it.get("monitored"),
             "profile": profiles.get(it.get("qualityProfileId"), ""), "src": file_source(f)}
+    if f.get("dateAdded"):
+        # which import it is (file_provenance): was it picked by hand? (the plan's FILES DEMOTED, what-if)
+        row.update(fid=f.get("id"), added=f["dateAdded"])
     if "remux" in json.dumps(f.get("quality") or {}).lower():
         row["remux"] = True            # audit's x264 size counts leave a Remux out, as relabel-lo / relabel-hq do
     if reencode_suspect(row) and _cf_int(f.get("customFormatScore")):
@@ -1431,6 +1434,8 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
                 res["counts"]["files_up" if sn > so else "files_down"] += 1
                 if sn < so and demotion_hold(holds, n, f):      # 1.1.3 (CHG-3): the upgrade search leaves it
                     res["counts"]["files_down_held"] = res["counts"].get("files_down_held", 0) + 1
+                elif sn < so and demotion_unread(holds, n, f):
+                    res["counts"]["files_down_unread"] = res["counts"].get("files_down_unread", 0) + 1
             if isinstance(until, int) and (so < until) != (sn < until):
                 res["counts"]["files_settled" if sn >= until else "files_unsettled"] += 1
             stack = _stacks(mn, Rn) and not _stacks(mo, Ro)

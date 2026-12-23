@@ -3248,6 +3248,15 @@ def act_confirm_text(f, preview=None, naming_todo=None):
     return f"<p>{_e(do)}</p>"
 
 
+def kept_copy_html(r):
+    """1.1.3 (SAFE-3): in a quarantine confirm's row, the file Radarr or Sonarr keeps that this one is a second copy of"""
+    ks = [str(k) for k in r.get("kept_files") or []] if isinstance(r.get("kept_files"), list) else []
+    if not ks or not r.get("ok"):
+        return ""
+    more = f" and {plural(len(ks) - 1, 'more file')}" if len(ks) > 1 else ""
+    return f"<div class=mut>Kept: {wrap_path(short_path(ks[0]))}{more}</div>"
+
+
 def client_confirm_text(f, p):
     """the confirm page of a torrent client button or a quarantine move: every torrent or file as read just now, what
     happens to it, and why one is left alone. A ConfirmText: the three lines ride in .slots"""
@@ -3283,9 +3292,10 @@ def client_confirm_text(f, p):
         intro = ("" if back else
                  "<div class='banner bad' role=alert><b>These files leave the library folders.</b> Each is moved (one "
                  "rename on the same disk, never copied) into the quarantine folder at the top of its media folder, "
-                 "keeping its path below that.</div>")
+                 "keeping its path below that. A library file goes only while the copy Radarr or Sonarr keeps is on the disk: "
+                 "it is looked at again right before the move.</div>")
         tab = "<table><tr><th>file</th><th>to</th><th>size</th><th>result</th></tr>" + "".join(
-            f"<tr><td>{wrap_path(short_path(r.get('src')))}</td><td class=mut>{wrap_path(short_path(r.get('dst') or ''))}</td>"
+            f"<tr><td>{wrap_path(short_path(r.get('src')))}{kept_copy_html(r)}</td><td class=mut>{wrap_path(short_path(r.get('dst') or ''))}</td>"
             f"<td>{_gb(r.get('size')) if _int(r.get('size')) > 0 else ''}</td><td>{'moved' if r.get('ok') else 'left alone: ' + _e(r.get('why'))}"
             + (" <span class=mut>(its subtitle: goes with it)</span>" if r.get("sidecar_of") else "")
             + "</td></tr>" for r in rows) + "</table>"

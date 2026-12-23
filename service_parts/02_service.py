@@ -15487,7 +15487,7 @@ class Service:
             hint = self._plex_stray_why() if k == "untracked" and any("why" not in r for r in rows) else {}
             for r in rows:
                 # 1.1.3 (MEDIA-3): a proven second copy and a file that may be the only one are never one row
-                w = str(r.get("why") or hint.get(os.path.normpath(str(r["path"]))) or "") if k == "untracked" else ""
+                w = str(arrtool.untracked_why(r) or hint.get(os.path.normpath(str(r["path"]))) or "") if k == "untracked" else ""
                 by.setdefault((title_folder(str(r["path"])), w if w in UNTRACKED_WHY else ""), []).append(r)
             for (folder, why_), rs in by.items():
                 libs = sorted({str(x) for r in rs for x in ([r["instance"]] if r.get("instance") else

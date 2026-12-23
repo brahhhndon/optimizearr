@@ -241,7 +241,8 @@ def unmanaged_rows(found, titles):
         t = titles.get(d)
         # 1.1.3 (MEDIA-3): "second" by the Storage check's own rule, so the two never disagree about one file
         why = "no-title" if t is None else "second" if second_copy_of(
-            path, t["files"], it["kind"] == "movie", t.get("title") or it.get("title"), t.get("year")) else "not-matched"
+            path, t["files"], it["kind"] == "movie", t.get("title") or it.get("title"), t.get("year"), t.get("ids"), d,
+            t.get("cuts")) else "not-matched"
         r = rows.setdefault((it["section"], it["title"], why), {
             "section": it["section"], "section_key": it["section_key"], "title": it["title"], "why": why,
             "year": it["year"] if it["kind"] == "movie" else it.get("show_year"),
@@ -291,7 +292,8 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
         for item in lib:
             if isinstance(item, dict) and item.get("path"):
                 titles.setdefault(str(item["path"]).rstrip("/"), {"instance": n, "id": item.get("id"), "files": [],
-                                                                  "title": item.get("title"), "year": item.get("year")})
+                                                                  "title": item.get("title"), "year": item.get("year"),
+                                                                  "ids": _copy_ids(item), "cuts": {}})
         for item, f in iter_files(cli, app, lib):
             path = f.get("path") or ""
             if not path:
@@ -302,6 +304,8 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None):
             t_ = titles.get(str(item.get("path") or "").rstrip("/"))
             if t_ is not None:
                 t_["files"].append(path)
+                if f.get("edition"):
+                    t_["cuts"][path] = f["edition"]
             count += 1
             if not covered or not _under(path, plex_roots):
                 continue

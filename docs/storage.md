@@ -79,14 +79,15 @@ nobody has watched in two years (`watch-audit`), with about how many GB each wou
 
 An untracked file is in a library folder, but in no Radarr or Sonarr. Each row says what the Storage check found:
 
-- **Second copy:** Radarr or Sonarr keeps another file for the same movie or episode, and that file is on the disk. The
-  row names it. Only these count as space to free, and only these get **Quarantine…**.
-- **Not matched:** the title is in Radarr or Sonarr, but no other copy of the file was found. It may be your only copy.
+- **Second copy:** the file's own name says it is the same movie or episodes, in the same cut, as a file Radarr or Sonarr
+  keeps, and that file is on the disk. The row names it. Only these count as space to free, and only these get **Quarantine…**.
+- **Not matched:** the title is in Radarr or Sonarr, but another copy of the file was not proven. It may be your only copy.
   Often a special, or an episode numbered another way: use Manual Import.
 - **Not in any app:** no title has that folder, so it may be your only copy. **Add to** *library*… looks it up in the
   arr and adds it (nothing is searched; not on Read only libraries).
 
-A file the check can't judge is never called a second copy. The files a media server plays that are listed here are not
+A file the check can't judge is never called a second copy: a sequel, another cut, a part, an extra, a name with no year
+(an episode's with no year and no episode title), or a name with a word the check doesn't know. The files a media server plays that are listed here are not
 listed again under *Played by your media server but in no Radarr or Sonarr*.
 
 ## Files stored twice
@@ -122,6 +123,8 @@ and the turn-on confirm say the same.
 - It refuses anything under `usenet/complete` or `usenet/incomplete` (and the folders `sab.path_map` or
   `nzbget.path_map` point at), anything outside the media roots, folders, symlinks, and any file an arr or a torrent
   still uses. If it can't read the arrs or the torrent client, it moves nothing.
+- A library file goes only when it is a proven second copy, checked again at the press. Right before the move the kept file
+  must still be there, be a file of its own and not be empty. The confirm names it.
 - A video's subtitle files beside it go with it, each checked the same way.
 - At most `quarantine.max_per_confirm` (20) files a press, each journaled before it moves.
 - **Undo:** To fix → Storage ideas → **Move back…** (the same button is beside the dated folder on Storage →

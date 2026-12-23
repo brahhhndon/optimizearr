@@ -1702,16 +1702,20 @@ REMOVED_TOGETHER_MIN = 5               # this many gone between two checks: one 
 
 def queue_gone_load(prev, days, t_now):
     """1.1.3 (APPS-5): from the last queue report: ({library: downloads then in its queue}, {library: {downloadId:
-    when a check first missed it}}, the last `days` days). A queue the last run didn't read whole says nothing."""
+    when a check first missed it}}, the last `days` days). A queue the last run didn't read whole says nothing. A
+    release that only waits (a delay profile) has no download id and stands under its queue record's number: it was
+    never a download, so it can't be one that left"""
+    waits = lambda x: re.fullmatch(r"\d{1,12}", str(x)) is not None  # noqa: E731
     prev = prev if isinstance(prev, dict) else {}
     libs = {str(n) for n in prev.get("queued_libs") or []} if isinstance(prev.get("queued_libs"), list) else set()
     left = {n: set() for n in libs}
     for x in prev.get("queued") or [] if isinstance(prev.get("queued"), list) else []:
-        if isinstance(x, dict) and x.get("instance") in left and x.get("downloadId"):
+        if isinstance(x, dict) and x.get("instance") in left and x.get("downloadId") and \
+                not waits(x["downloadId"]):
             left[x["instance"]].add(str(x["downloadId"]).upper())
     cut = utc_from_ts(t_now - days * 86400).strftime("%Y-%m-%dT%H:%M:%SZ")
     gone = prev.get("gone") if isinstance(prev.get("gone"), dict) else {}
-    return left, {str(n): {str(k): v for k, v in m.items() if isinstance(v, str) and v >= cut}
+    return left, {str(n): {str(k): v for k, v in m.items() if isinstance(v, str) and v >= cut and not waits(k)}
                   for n, m in gone.items() if isinstance(m, dict)}
 
 
