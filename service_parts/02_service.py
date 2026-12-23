@@ -1395,7 +1395,9 @@ class Service:
             sw["proc"] = None
             if rc == 0:
                 sw["state"], sw["reason"] = "stopped", "ended cleanly"
-                sw["restart_at"] = now + datetime.timedelta(seconds=self.sweep_pause)
+                idle = any(arrtool.SWEEP_NOTHING_LEFT in str(x) for x in lines[-5:])
+                sw["restart_at"] = now + datetime.timedelta(
+                    seconds=max(self.sweep_pause, arrtool.SWEEP_IDLE_SECS if idle else 0))
             else:
                 why = next((x for x in reversed(lines) if "STOP:" in x), None) or (lines[-1] if lines else f"exit {rc}")
                 self._block(why.strip())

@@ -99,8 +99,8 @@ class SweepLockRace(unittest.TestCase):
 
 
 class SweepTakesTheLockFirst(unittest.TestCase):
-    """the sweep reads its snoozes only once it holds the lock: a Snooze made before then is read, one made after is
-    refused, none is written over"""
+    """the sweep reads its snoozes only once it holds the lock: a Snooze made before then is read, one made after goes to
+    the inbox the run takes in, none is written over"""
     def test_meta_is_read_under_the_lock(self):
         d = tmpdir(self)
         m = FakeModel(d)
@@ -121,20 +121,47 @@ class SweepTakesTheLockFirst(unittest.TestCase):
         with mock.patch.object(T, "_cmd_sweep", lambda model, args: T.sweep_lock_holder(model)):
             self.assertIsNone(T.cmd_sweep(m, type("A", (), {"apply": False, "probe": None})()))
 
-    def test_snooze_while_a_run_holds_it_is_refused_and_kept(self):
+    def test_snooze_while_a_run_holds_it_is_taken_in_by_the_run(self):
         d = tmpdir(self)
         m = FakeModel(d)
         jpath = os.path.join(d, "journals", "actions-x.jsonl")
         T.sweep_snooze(m, "kr", "radarr", 12, None, "forever", "Movie", jpath)
         h = T.take_sweep_lock(T.state_path(m, "sweep.lock"), lambda held: "busy")
-        with self.assertRaises(T.Abort):
-            T.sweep_snooze(m, "kr", "radarr", 13, None, "7", "Other", jpath)
+        running = T.load_meta(m)                                   # what the run keeps in memory
+        msg = T.sweep_snooze(m, "kr", "radarr", 13, None, "7", "Other", jpath)
+        self.assertIn("before its next search", msg)
+        self.assertNotIn("kr:13:", T.load_meta(m))                 # not written behind the run's back
+        with self.assertRaises(T.Abort):                           # the same refusals as with no run
+            T.sweep_snooze(m, "kr", "radarr", 14, None, None, "Third", jpath)
+        T.sweep_snooze(m, "kr", "radarr", 12, None, None, "Movie", jpath)
+        T.sweep_snooze(m, "kr", "radarr", 12, None, "30", "Movie", jpath)      # in the order they were pressed
+        self.assertEqual(T.take_sweep_inbox(m, running), 3)
+        self.assertEqual(T.take_sweep_inbox(m, running), 0)
+        self.assertEqual((running["kr:12:"]["manual"], running["kr:13:"]["manual"]), ("30", "7"))
+        r = {"instance": "kr", "app": "radarr", "id": 13, "season": "", "lane": "x264"}
+        self.assertEqual(T.owner_skips(running, r), "you skipped it")
+        self.assertEqual(T.owner_skips(running, dict(r, id=99)), "")
+        self.assertEqual(T.owner_skips(running, dict(r, id=99, allowed=["compact"])), "you ended its allow")
         h.release()
         meta = T.load_meta(m)
-        self.assertEqual(meta["kr:12:"]["next"], T.SNOOZE_FOREVER)
+        self.assertEqual(meta["kr:13:"]["manual"], "7")
+        self.assertGreater(meta["kr:12:"]["next"], 0)
         with open(jpath) as fh:
             phases = [json.loads(x)["phase"] for x in fh]
-        self.assertEqual(phases, ["attempt", "ok"])                 # the refused one wrote nothing
+        self.assertEqual(phases, ["attempt", "ok"] * 4)             # the refused one wrote nothing
+
+    def test_a_press_as_the_run_ends_is_not_left_in_the_inbox(self):
+        """the run let go of the lock between the press finding it busy and its line being written"""
+        m = FakeModel(tmpdir(self))
+        h = T.take_sweep_lock(T.state_path(m, "sweep.lock"), lambda held: "busy")
+        real = T._sweep_inbox
+
+        def ends(model):
+            h.release()
+            return real(model)
+        with mock.patch.object(T, "_sweep_inbox", ends):
+            T.sweep_snooze(m, "kr", "radarr", 13, None, "7", "Other", os.path.join(m.state_dir, "j.jsonl"))
+        self.assertEqual(T.load_meta(m)["kr:13:"]["manual"], "7")
 
 
 class OwnerStateNeverEmpty(unittest.TestCase):

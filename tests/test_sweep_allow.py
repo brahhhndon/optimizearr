@@ -1,7 +1,7 @@
 """1.1.1: Allow an upgrade… (act --do=sweep-allow) and Hold again (sweep-hold): the owner's release
 of one target the upgrade search's guards hold. The allow lifts only the guards it names (hand-picked, score drift,
-compact collection), never the until score or a block-scored file, ends by itself once the files change, is refused
-while a sweep holds its lock, is journaled, and its page confirm is amber, names the files and escapes them.
+compact collection), never the until score or a block-scored file, ends by itself once the files change, goes
+to the running search's inbox while one runs, is journaled, and its page confirm is amber, names the files and escapes them.
 Offline; made-up titles only. Run: python3 -m unittest tests.test_sweep_allow -v"""
 import json, os, re, subprocess, sys, time, unittest
 from unittest import mock
@@ -138,15 +138,19 @@ class StateWrite(unittest.TestCase):
             T.sweep_allow(self.m, "radarr", "radarr", 5, None, "0123456789abcdef-compact.compact", "M", self.j)
         self.assertFalse(os.path.exists(T.state_path(self.m, "sweep-meta.json")))
 
-    def test_refused_while_a_sweep_holds_its_lock(self):
+    def test_while_a_sweep_runs_it_goes_to_the_inbox(self):
         h = T.take_sweep_lock(T.state_path(self.m, "sweep.lock"), lambda held: "busy")
         try:
-            with self.assertRaises(T.Abort):
-                T.sweep_allow(self.m, "radarr", "radarr", 5, None, self.KEY, "M", self.j)
+            T.sweep_allow(self.m, "radarr", "radarr", 5, None, self.KEY, "M", self.j)
+            self.assertFalse(os.path.exists(T.state_path(self.m, "sweep-meta.json")))
+            with self.assertRaises(T.Abort):                      # a bad key is refused as always
+                T.sweep_allow(self.m, "radarr", "radarr", 5, None, "0123456789abcdef-until", "M", self.j)
+            meta = T.load_meta(self.m)
+            T.take_sweep_inbox(self.m, meta)
         finally:
             h.release()
-        self.assertFalse(os.path.exists(T.state_path(self.m, "sweep-meta.json")))
-        self.assertFalse(os.path.exists(self.j))                  # nothing journaled: nothing tried
+        self.assertEqual(T.sweep_allow_of(meta["radarr:5:"])["guards"], ["handpicked", "compact"])
+        self.assertEqual([r["phase"] for r in self.journal()], ["attempt", "ok"])
 
     def test_journal_says_error_when_the_state_cant_be_saved(self):
         with mock.patch.object(T, "save_meta", side_effect=OSError("disk full")):

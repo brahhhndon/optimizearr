@@ -2360,7 +2360,7 @@ def search_pack_first(model, cli, r, near, recheck):
     why = recheck()
     if why:
         raise PackFirstHeld(why)
-    allr = cli.get(f"/release?seriesId={r['id']}&seasonNumber={r['season']}") or []
+    allr = release_search(cli, f"/release?seriesId={r['id']}&seasonNumber={r['season']}", r)
     if near is not None and rank_min is not None:
         note_near_misses(near, target_key(r), allr, lm, rank_min)
     # "approved", as search_min_tier: a release with only temporary rejections is not grabbed over the arr's wait

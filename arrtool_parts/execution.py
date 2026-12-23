@@ -1047,7 +1047,12 @@ class MemArr:
             return [copy.deepcopy(r) for r in self.history if r.get("seriesId") == int(q["seriesId"])]
         m = re.match(r"/(movie|series)/(\d+)$", p)
         if m:
-            return copy.deepcopy(self.items[self._find(self.items, int(m.group(2)), "GET", path)])
+            it = copy.deepcopy(self.items[self._find(self.items, int(m.group(2)), "GET", path)])
+            if m.group(1) == "movie" and "movieFile" not in it:         # like the arr: with its file
+                f = next((copy.deepcopy(f) for f in self.files if f.get("movieId") == it["id"]), None)
+                if f:
+                    it["movieFile"] = f
+            return it
         if p == "/customformat/schema":
             return [{"implementation": "SizeSpecification", "fields": [{"name": "min"}, {"name": "max"}]}]
         if p.startswith("/rename"):

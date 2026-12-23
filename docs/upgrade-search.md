@@ -14,7 +14,9 @@ off (0) until you give one searches a day: on **Settings → Schedule**, on the 
 language*, *4K HDR fix*, *Broken files*; blank or 0 is off, up to 5,000), or in the config file. Turning one on from
 off asks first on the Schedule's red confirm, like a job that changes things; raising, lowering or turning one off is
 an ordinary save. Their searches count toward the same pace and caps as the rest (quiet hours, titles a batch,
-`max_searches_per_day`). A title is in one lane only, the first in this table that has it:
+`max_searches_per_day`). A title (a season, on Sonarr) is in one lane only, the first in this table that has it. So a
+season another lane lists, holds or rests is not in `missing`, even with an episode missing: Sonarr's own RSS still
+grabs it, or search it yourself:
 
 | Lane | Kind | What is in it | Default a day |
 |---|---|---|---:|
@@ -73,7 +75,7 @@ rest of that row), and the `x264` and `cf_score` lanes skip every title the last
   unflagged episodes, in one episode search; it never sends a season search for that season, because Sonarr would
   search each episode inside it and take the flagged one again. With `sweep_min_tier` set the episode search still
   runs when no pack reaches that rank, so the unflagged episodes don't wait; Sonarr may grab one of them below it.
-  - A pack-first season can cost two searches (the interactive search, then the episode search), so it waits until
+  - A pack-first season can cost two searches (the interactive search, then the episode search), so it lets others go until
     `max_searches_per_hour` and `max_searches_per_day` have room for both. Every guard runs first, and right before
     each send the sweep checks again that the setting is still on, the audit's list still flags the same files and
     the season's files haven't changed; if anything changed, it sends nothing and tries next run.
@@ -91,12 +93,25 @@ The `x264` lane is unchanged by the size rules in 1.0.9: every x265 Tier 7 relea
 `sweep --preview` lists every lane, the fix lanes too while they are off (each row "off until you give it searches a
 day"), and the files a search can't fix. The `search-report` job (05:45) puts the same on **Upgrade search**.
 
+**Whose turn.** Within a lane, titles the search never searched go first, then the one it searched longest ago, so
+every title gets a turn before any gets a second one. Among those the lane's own order counts (biggest gain, lowest
+bitrate).
+
+A season with 3 or more missing episodes gets one season search. Sonarr may then also take a pack that scores above the
+episodes you have, so a season holding files the guards protect is searched by episode instead, two at a time.
+
 **Pace.** Every `sweep.pause` seconds (900, so every 15 minutes) it searches up to `sweep.batch` titles (5), taken
 from the lanes until each lane's daily share is used. With the defaults that is at most 20 an hour. The x264 lane has
-no daily share of its own, so `max_searches_per_hour` and `max_searches_per_day` are what hold it back.
+no daily share of its own, so `max_searches_per_hour` and `max_searches_per_day` are what hold it back. They count searches: a retry counts again,
+and on Sonarr 4 a season search for a series of type Anime counts one for the season and one for each aired episode,
+because Sonarr sends that many. A target that doesn't fit what is left lets others go first. When nothing is left to
+search, the next run starts after an hour.
+
+Right before each search the title's files are read again. When they changed since the run's list was made (you picked
+a release meanwhile, say), it isn't searched until the next list.
 
 With [Tautulli](integrations.md#tautulli), or Jellyfin or Emby watch history, titles watched in the last 90 days go first and never-watched ones
-last. A title that keeps finding nothing rests for a while (it shows as skipped), and a title grabbed or searched
+last, among titles searched equally long ago. A title that keeps finding nothing rests for a while (it shows as skipped), and a title grabbed or searched
 recently waits. A title that looped (the upgrade report saw 2 or more imports that scored lower than the file they
 replaced, or brought back a copy it had before) rests 90 days from its last import: To fix → Replaced with worse, or back and forth files it
 as "rested: pick a release yourself if you care", unless its file is
@@ -126,7 +141,8 @@ download could replace and the guards it lifts, for that title (or season) only:
 it was grabbed, a compact collection. Never the until score or a block-scored file. Live-action titles the arr
 grabbed in a compact group by itself (a season of Cobra Kai, say) are the usual case. The release lasts until the
 title's files change: an upgrade, a new pick or a re-import is guarded again by itself. **Hold again** ends it sooner.
-Only this tool's own `sweep-meta.json` changes; refused while the upgrade search is running.
+Only this tool's own `sweep-meta.json` changes. A running search takes a Skip, Stop skipping or an allow in before its
+next search; a title you let through goes on its list at the next run.
 
 ## When it waits
 

@@ -94,6 +94,7 @@ class ProtectedSweep(RV.Base):
     def setUp(self):
         super().setUp()
         self.disney.wanted_missing_records = [movie(7), movie(8, isAvailable=False)]
+        self.disney.items.append(movie(7))
 
     def rows(self, listed):
         sw = {"protected_libraries": ["radarr-archive"]} if listed else {}

@@ -969,19 +969,20 @@ These may act on any library in the config, protect mode included, unless noted.
   lists).
 - **Leaving Soon Keep** (no arr or Plex call: holds the title out in Leaving Soon's own state and stages it as Keep in
   pending overlay.json; the hold ends once the title is in Keep).
-- **Skip in upgrade search** (snooze: 7, 30, 90 days or for good) and **Stop skipping** (unsnooze) one upgrade-search target (only `sweep-meta.json`; refused
-  while a sweep holds its lock). The sweep takes its lock before it reads `sweep-meta.json`, so a snooze is never
-  written over. Keep and Skip in upgrade search journal attempt, then ok or error once the state file is saved.
+- **Skip in upgrade search** (snooze: 7, 30, 90 days or for good) and **Stop skipping** (unsnooze) one upgrade-search target (only `sweep-meta.json`,
+  `sweep_meta_change`). The sweep takes its lock before it reads `sweep-meta.json`. While a run holds it, the change
+  goes to `sweep-inbox.jsonl` (one line, under the inbox's own lock), and the run takes it in before each search and
+  while it waits, then empties the inbox: a snooze is never written over, and a title just skipped is not searched. Keep and Skip in upgrade search journal attempt, then ok or error once the state file is saved.
 - **Skip the whole series** (7, 30, 90 days or for good) and **Stop skipping the series** on a Sonarr series' title
   page (`act --do=snooze-series` / `unsnooze-series`, `sweep_snooze_series`): exactly one
   key, `<library>:<seriesId>:*`, in `sweep-meta.json`, never an arr call; Sonarr only, no season. Its own gate in
-  service (`_act_args`: a Sonarr library, no season, days one of `SNOOZE_DAYS`) and in arrtool; refused while a
-  sweep holds its lock; journaled like Skip in upgrade search. While it is set `plan_skip` skips every season of the series (series
+  service (`_act_args`: a Sonarr library, no season, days one of `SNOOZE_DAYS`) and in arrtool;
+  taken in by a running sweep and journaled like Skip in upgrade search. While it is set `plan_skip` skips every season of the series (series
   wins); each season's own skip is left as it is, so Stop skipping the series wakes only the series key. Undo: Stop
   skipping the series.
 - **Hold again** (`act --do=sweep-hold`, 1.1.1): the undo of **Allow an upgrade…** (below): it
-  removes that one target's allow from `sweep-meta.json`, so its guards hold it again. No arr call, refused while a
-  sweep holds its lock, journaled like Skip in upgrade search. It works while Report only is on (it only puts the
+  removes that one target's allow from `sweep-meta.json`, so its guards hold it again. No arr call; taken in by a
+  running sweep (before its next search) and journaled like Skip in upgrade search. It works while Report only is on (it only puts the
   guards back).
 - An unreadable `sweep-meta.json` or `leaving-soon-state.json` stops every run that would use it (the sweep, a
   Skip in upgrade search, leaving-soon, ls-keep, plan's unmonitor step); it is never taken as empty and written back, which would lose
@@ -1104,8 +1105,8 @@ These may act on any library in the config, protect mode included, unless noted.
   in `\Z`); a key in the first press's form is dropped. The sweep reads the allow under its lock (`plan_skip`,
   `sweep_allow_apply`): a guard it names is skipped for that key while the target's files have the fingerprint it was
   made for; the first guard left still holds it. Once the files change (an upgrade, a new hand-pick, a re-import),
-  the allow is void and the apply run drops it, so the new file is guarded again. Refused while a sweep holds its
-  lock; journaled attempt → ok / error (`sweep`, `STATE`, `sweep-meta.json <key>`); refused while Report only is on.
+  the allow is void and the apply run drops it, so the new file is guarded again. A running sweep takes it in as it
+  does a Skip (the target joins its next list); journaled attempt → ok / error (`sweep`, `STATE`, `sweep-meta.json <key>`); refused while Report only is on.
   Any library in the config, Read only included, as Skip in upgrade search. Where: Why not's target table, the title
   page's Diagnostics (Upgrade search) and To fix → **Held by the upgrade search's guards**. Never a schedule, Run now
   or webhook; not in `JS_POSTS`. Undo: **Hold again**, before a download starts; a file already replaced stays

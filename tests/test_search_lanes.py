@@ -44,6 +44,25 @@ def pix(i, name, limit=None, unit=0):
     return {"id": i, "name": name, "enable": True, "fields": f}
 
 
+class FailedGrab(unittest.TestCase):
+    """a grab whose download failed, with nothing imported from it, is an empty search"""
+
+    def streak(self, *history):
+        t = time.time()
+        iso = T.utc_from_ts(t - 1800).strftime("%Y-%m-%dT%H:%M:%SZ")
+        cli = T.MemArr("radarr", history=[{"id": i, "movieId": 5, "eventType": e, "downloadId": d, "date": iso}
+                                          for i, (e, d) in enumerate(history)])
+        meta = {"radarr:5:": {"lane": "missing", "pending": t - 4000, "streak": 1}}
+        T.settle_snoozes(meta, {"radarr": (cli, "radarr", "6")}, {"snooze_after": 9}, t)
+        return meta["radarr:5:"]["streak"]
+
+    def test_failed_and_nothing_came_in(self):
+        self.assertEqual(self.streak(("grabbed", "A"), ("downloadFailed", "a")), 2)
+        self.assertEqual(self.streak(("grabbed", "A")), 0)
+        self.assertEqual(self.streak(("grabbed", "A"), ("downloadFailed", "A"), ("grabbed", "B")), 0)
+        self.assertEqual(self.streak(("grabbed", "A"), ("downloadFailed", "A"), ("downloadFolderImported", "A")), 0)
+
+
 # ---------------------------------------------------------------- lanes
 class Lanes(RV.Base):
     def test_defaults_and_overrides(self):
@@ -51,6 +70,12 @@ class Lanes(RV.Base):
         L = T.sweep_lanes({"lanes": {"missing": 0, "cutoff": 7, "_about": "x"}})
         self.assertEqual((L["missing"], L["cutoff"], L["x264"]), (0, 7, None))
         self.assertNotIn("_about", L)
+
+    def test_every_title_gets_a_turn_before_a_second_one(self):
+        t = time.time()
+        rows = [{"instance": "radarr", "id": i, "season": "", "lane": "x264", "gbh": i} for i in range(1, 6)]
+        state = {"radarr:1:": t - 40 * 86400, "radarr:2:": t - 90 * 86400, "radarr:5:": t - 80 * 86400}
+        self.assertEqual([r["id"] for r in T.fair_order(T.rank_lane(rows, "x264"), state)], [3, 4, 2, 5, 1])
 
     def test_plan_one_lane_per_title_in_lane_order(self):
         self.radarr.wanted_cutoff_records = [{"id": 1, "title": "Fast Five", "qualityProfileId": 1}]

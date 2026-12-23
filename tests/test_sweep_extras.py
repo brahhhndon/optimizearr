@@ -202,10 +202,6 @@ class SeriesSkip(unittest.TestCase):
             T.sweep_snooze_series(self.m, "sonarr", "sonarr", 5, "3", "S", self.j)          # SNOOZE_DAYS only
         with self.assertRaises(T.Abort):
             T.sweep_snooze_series(self.m, "sonarr", "sonarr", 5, None, "S", self.j)         # not skipped
-        h = T.take_sweep_lock(T.state_path(self.m, "sweep.lock"), lambda held: "busy")
-        with self.assertRaises(T.Abort):
-            T.sweep_snooze_series(self.m, "sonarr", "sonarr", 5, "7", "S", self.j)          # a sweep runs
-        h.release()
         self.assertFalse(os.path.exists(T.state_path(self.m, "sweep-meta.json")))
         self.assertIn("snooze-series", T.SAFE_ACTIONS)
         self.assertNotIn("snooze-series", T.CONFIRM_ACTIONS)
