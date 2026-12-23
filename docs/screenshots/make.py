@@ -4406,8 +4406,8 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
         stage_changes(svc)
         applied_before(sd)
     svc.import_preview("decluttarr", DEMO_IMPORT, {})
-    SCRUB[:] = ([(os.path.join(tmp, "appdata"), "/host/appdata")] if unraid else []) + [(tmp, "/config"),
-                                                                                          (ROOT, "/app")]
+    SCRUB[:] = ([(os.path.join(tmp, "appdata"), "/host/appdata")] if unraid else []) + [
+        (tmp, "/config"), (ROOT, "/app"), (sys.executable, "python3")]
     svc.demo_scrub = list(SCRUB)                  # this demo's own (two demos served at once keep theirs)
     if broken:
         make_broken(svc)

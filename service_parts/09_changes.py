@@ -1304,7 +1304,7 @@ def held_short(t):
         m = rx.match(t)
         if m:
             return words(m)
-    first = re.split(r"[:.;]", t, 1)[0].strip()
+    first = re.split(r"[:.;]", t, maxsplit=1)[0].strip()
     return (first[:57] + "…") if len(first) > 58 else (first[:1].lower() + first[1:])
 
 

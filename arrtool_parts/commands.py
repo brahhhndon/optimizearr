@@ -351,8 +351,8 @@ def cmd_doctor(model, args):
     banner(model, "doctor")
     bad = []
     print(f"  python  {sys.version.split()[0]}")
-    if sys.version_info < (3, 9):
-        bad.append("Python 3.9+ required")
+    if old_python(sys.version_info):       # arrtool.py refuses at start already: doctor never says OK on one either
+        bad.append(old_python(sys.version_info))
     for n, cfg in model.c["instances"].items():
         print(f"  config  {n:30} {cfg['app']:7} {cfg['mode']}")
     for blk in sorted(LIST_OK_SECTIONS):          # Bazarr, SABnzbd, NZBGet: each server, by its name (config only)

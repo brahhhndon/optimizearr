@@ -1,4 +1,4 @@
-"""Live download clients for the live reader and writer tests (test harness only; Python 3.9 standard library).
+"""Live download clients for the live reader and writer tests (test harness only; Python standard library).
 
     python3 tests/live/harness.py up       # make the test torrents, start the clients, add every torrent to each
     python3 tests/live/harness.py status   # what each client holds, through arrtool's own readers

@@ -8,9 +8,8 @@ The rules every change follows, whether a person or an AI assistant writes it, l
 [AGENTS.md](AGENTS.md), under "Page writes" and "Working on the code", and [docs/write-gates.md](docs/write-gates.md)
 for every write the tool makes. Read AGENTS.md before you write code, and of write-gates.md the top part and the
 sections your change touches: all of it when a gate, a journal or page security changes. The short version: no outside
-Python package without the maintainer's yes, code that still runs on Python 3.9 (3.12 is the approved floor, once it
-is built), Settings, every write, every confirm and the login work with JavaScript off, every write behind its own
-exact-shape gate, fail closed, and tests with every change.
+Python package without the maintainer's yes, Python 3.14 as the floor, Settings, every write, every confirm and the
+login work with JavaScript off, every write behind its own exact-shape gate, fail closed, and tests with every change.
 
 ### arrtool's files
 
@@ -60,7 +59,7 @@ python3 -m unittest tests.test_display -v
 A change to a download-client reader or writer also needs the opt-in live tests against real clients in Docker
 (`OPTIMIZEARR_LIVE=1`; see [docs/download-clients.md](docs/download-clients.md#live-tests)).
 
-CI runs the suite on Python 3.9 and 3.12, and once more on 3.12 with `OPTIMIZEARR_STATE_DB=1` (the state database on,
+CI runs the suite on Python 3.14 twice, the second time with `OPTIMIZEARR_STATE_DB=1` (the state database on,
 as an owner's container runs it), each leg in 4 shards (`tools/test_shards.py`, balanced by
 `tests/shard_times.json`; a module the file doesn't list still runs, weighed at the median). A final job fails
 unless every module in tests/ ran in exactly one shard and every shard passed. Refresh the timings after a big change

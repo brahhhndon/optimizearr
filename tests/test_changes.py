@@ -2,7 +2,7 @@
 prints the one command that applies, promotes and verifies. Nothing here writes to an arr. Also: explain (the arr's
 own /parse), the mismatch report, and the editable tiers copy. Run from the tool folder:
     python3 -m unittest discover -s tests -v"""
-import http.client, json, os, shutil, subprocess, sys, unittest, urllib.parse
+import http.client, json, os, shlex, shutil, subprocess, sys, unittest, urllib.parse
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -167,7 +167,7 @@ class PlanAndCommand(Base):
         self.assertTrue(verify.endswith("verify"), cmd)
         self.assertIn(f"--config {self.cpath}", verify)
         self.assertNotIn("--data", verify)
-        self.assertEqual(cmd.split(" && ")[0].split()[0], "python3")
+        self.assertEqual(shlex.split(cmd)[0], sys.executable)      # outside a container: the Python this page runs on
         st = self.svc.changes_status()
         self.assertEqual(st["plan"]["changes"], "3 change(s) planned")
         self.assertFalse(st["plan"]["stale"])
@@ -188,6 +188,7 @@ class PlanAndCommand(Base):
         self.svc.svc["exec_prefix"] = "docker exec -u 99:100 optimizearr"
         cmd = self.svc.apply_command()
         self.assertTrue(cmd.startswith("docker exec -u 99:100 optimizearr sh -c '"), cmd)
+        self.assertEqual(shlex.split(shlex.split(cmd)[-1])[0], "python3")      # the container's own Python
         self.runner.run = lambda *a, **k: (1, ["STOP: no"])
         self.svc.run_plan()
         self.assertIsNone(self.svc.apply_command())

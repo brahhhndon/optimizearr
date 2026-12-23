@@ -6390,6 +6390,11 @@ class Service:
             return f"docker exec -u {os.getuid()}:{os.getgid()} {container_name()}"
         return ""
 
+    def shown_python(self):
+        """the Python a pasted command starts: `python3` inside the container (its own), else the one this service runs
+        on: a computer's `python3` can be older than arrtool needs"""
+        return "python3" if self.exec_prefix() else sys.executable or "python3"
+
     def wrap(self, steps):
         """one copy-paste line: the steps joined with &&, inside `docker exec ... sh -c` when in the container"""
         line = " && ".join(" ".join(shlex.quote(a) for a in st) for st in steps)
@@ -6439,7 +6444,7 @@ class Service:
                 ("overlay.json" in promote and not os.path.exists(pr.get("overlay") or "")) or \
                 (arrtool.RANK_MOVES_FILE in promote and not os.path.exists(pr.get("moves") or "")):
             return None                                   # its copy of the staged files is gone
-        py = "python3"
+        py = self.shown_python()
         steps = [[py, ARRTOOL] + self.flags(pr["config"], pr["data"], pr.get("overlay"), pr.get("moves")) +
                  ["apply", pr["file"]] + (["--confirm-deletes"] if pr.get("confirm_deletes") else []) +
                  (["--confirm-demotions"] if pr.get("confirm_demotions") or plan_demotions(self.plan_details())
@@ -10469,7 +10474,7 @@ class Service:
     def mismatch_commands(self, n, cause, rows):
         """the command line for a cause, folded once per library: only what the page has no button for (the naming
         fix itself is the Naming fix page; every write stays the owner's to run)"""
-        arr = lambda *a: self.wrap([["python3", ARRTOOL] + self.flags() + list(a)])  # noqa: E731
+        arr = lambda *a: self.wrap([[self.shown_python(), ARRTOOL] + self.flags() + list(a)])  # noqa: E731
         if cause in ("scores_as_x264", "name_lacks_group", "no_tier_match"):
             return [(MISMATCH_REPAIR_WORDS, arr("repair-names", "--only", n))]
         if cause == "no_release_name":
@@ -12020,7 +12025,7 @@ class Service:
         return {"ok": not errs, "message": msg + " Each removal is in the Activity log (Queue cleaning)."}
 
     def queue_clean_command(self):
-        return self.wrap([["python3", ARRTOOL] + self.flags() + ["queue-clean", "--apply"]])
+        return self.wrap([[self.shown_python(), ARRTOOL] + self.flags() + ["queue-clean", "--apply"]])
 
     @staticmethod
     def _run_act(args, timeout, stdin=None):
@@ -12726,8 +12731,8 @@ class Service:
         inst = (self.cfg.get("instances") or {}).get(instance) if isinstance(instance, str) else None
         if not inst or inst.get("mode") == "protect" or not download_id:
             return None
-        return self.wrap([["python3", ARRTOOL] + self.flags() + ["import-as", "--instance", instance,
-                                                                  "--download", str(download_id)]])
+        return self.wrap([[self.shown_python(), ARRTOOL] + self.flags() + ["import-as", "--instance", instance,
+                                                                             "--download", str(download_id)]])
 
     def explain_batch(self, titles, instance=None, offline=False, app=None, wait=0):
         """several release names at once (up to 50), read-only; offline = this tool's formats only, no arr call;
@@ -17481,7 +17486,7 @@ class Service:
         return off
 
     def cli_line(self, args):
-        return self.wrap([["python3", ARRTOOL] + self.flags() + list(args)])
+        return self.wrap([[self.shown_python(), ARRTOOL] + self.flags() + list(args)])
 
     def _log_tail(self, name):
         """round 3: tail() of logs/<name>.log, read again only when the file changed (its time, size or inode): Status

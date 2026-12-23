@@ -461,7 +461,7 @@ def legacy_labels_html(v, flash=None):
         # 1.1.2 (the owner's decision 1 of 2026-12-21): Ranks only reads; the label is placed on the Ladder
         out.append(f"<tr><td>{name}</td><td><div class=lgsc>{'<br>'.join(cells)}</div></td>"
                    # 1.0.10 (36): where it sits, what replaces it and what doesn't: a line each
-                   f"<td>{ln_html(_e(x) for x in re.split(r'(?<=:) |; ', str(r['where']), 2))}</td></tr>")
+                   f"<td>{ln_html(_e(x) for x in re.split(r'(?<=:) |; ', str(r['where']), maxsplit=2))}</td></tr>")
     out.append("</table>")
     pre, at = v.get("preset") or [], v.get("preset_at")
     if at:
