@@ -362,6 +362,13 @@ class UsenetAudit(unittest.TestCase):
                                   exists=lambda p: p == "/mnt/usenet/complete/tv/A")
         self.assertIn("still in complete/", found[0]["text"])
 
+    def test_not_imported_says_its_size_and_who_took_it_off_the_queue(self):
+        h = [{"status": "Completed", "nzo_id": f"SABnzbd_nzo_{k}", "name": k, "category": "tv", "bytes": 14e9,
+              "completed": NOW - 10 * 3600} for k in ("A", "B")]
+        a, b = T.usenet_findings(self.snap(history=h), [], set(), now_ts=NOW, removed={"sabnzbd_nzo_a": "not_upgrade"})
+        self.assertEqual((a.get("removed"), b.get("removed")), ("not_upgrade", None))
+        self.assertIn("14.0 GB", b["text"])
+
     def test_arr_rows_stuck_on_import(self):
         rows = [{"instance": "sonarr", "title": "Show.S01", "protocol": "usenet", "trackedDownloadState": "importBlocked",
                  "trackedDownloadStatus": "warning", "statusMessages": [{"messages": ["No files found"]}]},

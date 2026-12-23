@@ -1781,8 +1781,10 @@ def sab_snapshot(sab, days=7):
     return snap
 
 
-def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6, now_ts=None, exists=os.path.exists):
-    """-> [{"kind", "text"}] from a SABnzbd snapshot plus the arrs' usenet queue rows and imported download ids"""
+def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6, now_ts=None, exists=os.path.exists,
+                    removed=None):
+    """-> [{"kind", "text"}] from a SABnzbd snapshot plus the arrs' usenet queue rows and imported download ids.
+    removed: {download id in lower case: why queue cleaning took it off the arr's queue}: no app will import those"""
     now_ts = now_ts or time.time()
     out = []
     q = snap.get("queue") or {}
@@ -1814,10 +1816,13 @@ def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6,
             there = exists(loc) if loc else None
             if there is False:
                 continue                       # gone from complete/: imported by another route or cleaned by hand
+            size = _num_or_none(h.get("bytes"))
+            why = (removed or {}).get(str(h.get("nzo_id") or "").lower())
             out.append({"kind": "not_imported", "key": str(h.get("nzo_id") or h.get("name") or "")[:200],
                         "text": f"completed {int((now_ts - h['completed']) / 3600)} h ago "
                         f"and no app imported it: {h.get('name')} [{h.get('category')}]" +
-                        (" (still in complete/)" if there else "")})
+                        (f", {size / 1e9:.1f} GB" if size else "") + (" (still in complete/)" if there else ""),
+                        **({"removed": why} if why else {})})
     for msg, c in fails.most_common(8):
         out.append({"kind": "failed", "key": msg, "text": f"{c} failed download(s): {msg}"})
     if busy:
@@ -2002,10 +2007,13 @@ def cmd_usenet_audit(model, args):
         write_json_atomic(pp, new_prog)
     except OSError:
         pass
+    removed = {str(r["downloadId"]).lower(): str(r.get("category") or "a rule")
+               for r in queue_clean_removals(model) if r.get("downloadId")}
     for i, (label, c, s) in enumerate(snaps):
         pm = {k: v for k, v in (c.get("path_map") or {}).items() if not k.startswith("_")}
         # the arrs' stuck rows belong to no one client: listed once
-        for f in usenet_findings(s, arr_q if i == 0 else [], imported, pm, c.get("stuck_hours") or 6):
+        for f in usenet_findings(s, arr_q if i == 0 else [], imported, pm, c.get("stuck_hours") or 6,
+                                 removed=removed):
             if label != "SABnzbd" and f["kind"] != "arr_stuck":
                 f["text"] = (f["text"].replace("SABnzbd", label) if "SABnzbd" in f["text"] else
                              f"{label}: {f['text']}")
