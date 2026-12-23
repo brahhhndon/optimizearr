@@ -1041,6 +1041,10 @@ These may act on any library in the config, protect mode included, unless noted.
   The confirm page names the episodes or the season that is searched. It says when the title or some of its episodes
   aren't monitored, or won't be once the file is gone:
   nothing looks for it after that one search, and it isn't on Wanted. arrtool reads the arr's Recycle Bin first and refuses without the confirm's tick box when there is none.
+  - **The other libraries are read right before the delete** (1.1.4, `file_delete_check`, at the confirm page too): it
+    is refused when another library of that app lists this same file (compared through `storage.path_map` with links
+    followed; a hardlink is a file of its own) or can't be read. **Delete this copy…** is also refused when no other
+    library has a copy now; the confirm's "Keeps:" names only copies read then, never the storage report's.
   - **Also blocklist the release** (`--blocklist`, Replace file… only): one more tick box on that confirm,
     shown only when `blocklist_release_check` (it only reads, run for the confirm page) finds in the arr's history the
     import of this file and the grab with the same download id, and that grab was a torrent. Refused in code, and
@@ -1554,6 +1558,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     unmonitored it, not on a protected library unless `allow_protected`.
   - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
     or is outside the arr's root folders.
+  - It refuses a title (whole or per season) when any other configured library has files in the same folder, inside it or
+    around it, or can't be read (1.1.4, `folder_delete_refusal`): the arr deletes the whole folder and checks only its
+    own titles.
   - Per season, the seasons are unmonitored before their files are deleted.
   - One title's error is reported and the batch goes on; never widen that to skip a refusal.
   - `Client._ls_delete_write` allows only `DELETE /movie/<id>?deleteFiles=true&addImportExclusion=<bool>`,
@@ -2206,7 +2213,8 @@ it wrongly.
   - Right before the delete it checks again: the last integrity-scan report lists this file (instance, item, file id)
     as `zero_duration` or `decode_errors` (never a "couldn't check"), the cache holds the same failure with the same
     size and mtime as the file on disk now, the arr's record is that title's and maps (`storage.path_map`) to that
-    path, and its size matches. Refused on a protected library and for a file in a Usenet folder (any `usenet`
+    path, its size matches, and no other library of that app lists the same file or fails to answer
+    (`file_delete_check`). Refused on a protected library and for a file in a Usenet folder (any `usenet`
     component, `sab`/`nzbget` `path_map`, the real path too).
   - `Client._replace_corrupt_write` allows only `DELETE /moviefile/<id>` or `/episodefile/<id>` (the one path,
     no body, once), then the one search body it built (`MoviesSearch` for the movie, `EpisodeSearch` for the

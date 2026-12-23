@@ -2911,9 +2911,10 @@ def import_confirm_text(f, preview):
         detail=f"The import command's output:<pre>{_e(txt)}</pre>" if rows else "")
 
 
-def copies_kept_html(f, freed_said=False):
-    """Delete this copy…: the space it frees (unless the arr's preview said it) and which copies stay, from the
-    storage report"""
+def copies_kept_html(f, freed_said=False, live=None):
+    """Delete this copy…: the space it frees (unless the arr's preview said it) and which copies stay. live: the
+    preview's own list, read from the other libraries just now; without it (the preview couldn't be had) no copy is
+    called kept: the storage report can be a week old"""
     try:
         k = COPIES_KEPT_FN(str(f.get("instance") or ""), f.get("item"), f.get("file")) or {}
     except Exception:
@@ -2921,7 +2922,10 @@ def copies_kept_html(f, freed_said=False):
     bits = []
     if not freed_said and isinstance(k.get("frees"), (int, float)) and k["frees"] > 0:
         bits.append(f"Frees <b>{_e(size_text(k['frees']))}</b>.")
-    keeps = [x for x in k.get("keeps") or [] if isinstance(x, (list, tuple)) and len(x) == 3]
+    keeps = [x for x in live or [] if isinstance(x, (list, tuple)) and len(x) == 3]
+    if live is None:
+        bits.append("Which other library still has a copy couldn't be read just now. It is read again right before the "
+                    "delete, which stops if none has one.")
     if keeps:
         # B7: the quality ("Bluray-1080p") and the size never break at their hyphen or space on a phone
         bits.append("Keeps: " + "; ".join(f"<b>{_e(n)}</b>" + (f", <span class=nw>{_e(q)}</span>" if q else "")
@@ -3205,7 +3209,9 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             f"<h2>{head}</h2><p class=dlg-lead>In <b>{lib}</b>: <code>{_e(f.get('path') or '')}</code></p>{gap}{gone}"
             f"{extra}"
             + (f"<p>{_e(freed)}</p>" if isinstance(freed, str) and freed else "")
-            + (copies_kept_html(f, bool(isinstance(freed, str) and freed)) if f.get("after") == "unmonitor" else ""),
+            + (copies_kept_html(f, bool(isinstance(freed, str) and freed),
+                                preview.get("kept") if isinstance(preview, dict) else None)
+               if f.get("after") == "unmonitor" else ""),
             does=does, keeps=keeps, undo=undo)
     if do == "force-import":
         return force_import_confirm_text(f, preview if isinstance(preview, dict) else {})

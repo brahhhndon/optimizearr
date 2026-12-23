@@ -3429,7 +3429,7 @@ RECHECK_ACTS = {
     "nzbget-resume": ((), "the Queue page reads the download client when it opens"),
     "monitor": ((), "the title's own page reads it from Radarr/Sonarr when it opens"),
     "unmonitor": ((), "the title's own page reads it from Radarr/Sonarr when it opens"),
-    "delete-file": (("audit",), ""), "unblock": ((), _ASKS_THE_ARR), "rename": (("audit",), ""),
+    "delete-file": (("audit", "storage-audit"), ""), "unblock": ((), _ASKS_THE_ARR), "rename": (("audit",), ""),
     "plex-refresh": (("plex-check",), ""), "plex-fix-date": (("plex-check",), ""),
     "ms-fix-date": (("media-check",), ""), "ms-refresh": (("media-check",), ""),
     "ls-keep": ((), "Leaving Soon shows the Keep at once. Its own job is a writer"),

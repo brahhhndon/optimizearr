@@ -2886,7 +2886,7 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
     now_ts = time.time()
     st = read_ls_state(model)
     clients, comps, watch, seerr, window = _ls_recheck(model, conf, names, sels, now_ts)
-    rows, refused = [], []
+    rows, refused, others = [], [], {}
     for n, k in sels:
         inst = st["instances"].get(n) or {}
         e = (inst.get("entries") or {}).get(k)
@@ -2897,6 +2897,12 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
             refused.append({"instance": n, "key": k, "title": title, "why": why})
             continue
         d = comps[n]["del_cands"][k]
+        if n not in others:
+            others[n] = others_now(model, n)               # every other library, read now
+        why = folder_delete_refusal(model, d.get("path") or "", *others[n])
+        if why:
+            refused.append({"instance": n, "key": k, "title": title, "why": why})
+            continue
         rows.append({"instance": n, "key": k, "id": d["id"], "title": title, "year": d.get("year"),
                      "size": d.get("size"), "path": d.get("path"), "seasons": ls_entry_seasons(e, d),
                      "app": comps[n]["app"]})

@@ -1070,6 +1070,13 @@ def _storage_copies(d, q):
     lib = q.get("lib") if q.get("lib") in lib_all else ""
     fq = filter_q(q.get("q"))
     groups = storage_copies(sf["files"], lib)
+    # one file that two libraries list is no second copy: said in one line, never counted, no button
+    one = [g for g in groups if all(r.get("shared") for rs in g["copies"].values() for r in rs)]
+    groups = [g for g in groups if g not in one] if one else groups
+    one_words = (f"{plural(len(one), 'title')} {'is' if len(one) == 1 else 'are'} one file listed by two libraries, not a "
+                 f"second copy: {', '.join(_row_title(dict(g, season=None)) for g in one[:5])}"
+                 f"{' and more' if len(one) > 5 else ''}. Deleting it in one library would delete the other's file too."
+                 ) if one else ""
     # the space you'd get back by keeping only the biggest copy comes first (a 4K next to a 1080p frees the 1080p)
     groups.sort(key=lambda g: (-copies_back(g), -g["bytes"]))
     groups = row_filter(groups, fq, ("title", lambda g: " ".join(g["copies"])))
@@ -1109,8 +1116,10 @@ def _storage_copies(d, q):
         h2 = ("No title is kept twice at the same resolution" if n4k else "No title has files in two libraries")
         return (f"<section class=empty><span class=eic style='--ic:url(/ui/{ic}.svg)' aria-hidden=true></span>"
                 f"<h2>{h2}</h2>" + (f"<p>{choice.strip()}</p>" if choice else
-                                    f"<p>From the storage report, {_e(when_plain(sf.get('at')))}.</p>") + "</section>")
-    out = [lead, "<form method=get action='/storage' class=filters><input type=hidden name=view value=copies>"
+                                    f"<p>From the storage report, {_e(when_plain(sf.get('at')))}.</p>")
+                + (f"<p>{_e(one_words)}</p>" if one_words else "") + "</section>")
+    out = [lead + (f"<p class=mut>{_e(one_words)}</p>" if one_words else ""),
+           "<form method=get action='/storage' class=filters><input type=hidden name=view value=copies>"
            + ("<input type=hidden name=show4k value=1>" if show4k else "")
            + "".join(f"<input type=hidden name={k} value='{_e(v)}'>" for k, v in (("sort", srt), ("dir", dd)) if srt)
            + q_input(fq, "filter by title or library") + " "
@@ -1175,6 +1184,8 @@ def _storage_copies(d, q):
                 n = str(r.get("lib"))
                 if n not in libs or _int(r.get("item")) <= 0 or _int(r.get("file")) <= 0:
                     return "<span class=mut>not in this tool's config</span>" if n not in libs else ""
+                if isinstance(r.get("shared"), list) and r["shared"]:
+                    return f"<span class=mut>the same file as in {_e(', '.join(str(x) for x in r['shared']))}</span>"
                 # every copy's button has the red outline: each deletes a file (H2). The blue "smaller: N GB back"
                 # pill in the column head alone marks the suggested copy (the same gate and confirm page either way)
                 return act_form({"do": "delete-file", "instance": n, "item": str(_int(r["item"])),

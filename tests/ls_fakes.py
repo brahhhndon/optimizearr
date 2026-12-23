@@ -161,6 +161,8 @@ class LsBase(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.radarr, self.sonarr = FakeArr("radarr"), FakeArr("sonarr")
+        # the config's other libraries, empty: a delete reads each one first (a test may add a title, or drop one)
+        self.others = {n: FakeArr(c["app"]) for n, c in cfg["instances"].items() if n not in ("radarr", "sonarr")}
         self.radarr.roots, self.sonarr.roots = [{"path": "/movies"}], [{"path": "/tv"}]   # the delete checks the folder
         for i, (t, tmdb) in enumerate([("Alpha", 101), ("Bravo", 102), ("Charlie", 103), ("Delta", 104)], start=1):
             self.radarr.items.append(movie(i, t, tmdb, size=i * 1e9))
@@ -204,7 +206,8 @@ class LsBase(unittest.TestCase):
 
     def clients(self):
         return {"radarr": (FakeClient(self.radarr, "radarr"), "radarr", "5.0.0"),
-                "sonarr": (FakeClient(self.sonarr, "sonarr"), "sonarr", "4.0.0")}
+                "sonarr": (FakeClient(self.sonarr, "sonarr"), "sonarr", "4.0.0"),
+                **{n: (FakeClient(f, n), f.app, "5.0.0") for n, f in self.others.items()}}
 
     @contextlib.contextmanager
     def patched(self):

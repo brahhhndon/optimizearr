@@ -10402,25 +10402,12 @@ class Service:
         return ix_acted_over(rep, ia) if kind == "fleet" and ia else rep
 
     def copies_kept(self, inst, item, file):
-        """Delete this copy…'s confirm words, from storage-audit's file list (no arr call): the file's size and the
-        other libraries' copies of the same title that stay -> {"frees": bytes or None, "keeps": [(library, quality,
-        bytes)]}, or {} when the list doesn't have it"""
-        d = self.storage_files() or {}
-        rows = [r for r in d.get("files") or [] if isinstance(r, dict)]
-        me = next((r for r in rows if r.get("lib") == inst and _int(r.get("item")) == _int(item)
-                   and _int(r.get("file")) == _int(file)), None)
-        if not me:
-            return {}
-        k = "tmdb" if me.get("app") == "radarr" else "tvdb"
-        tid = me.get(k)
-        by = collections.OrderedDict()
-        if isinstance(tid, int) and tid > 0:
-            for r in rows:
-                if r.get("app") == me.get("app") and r.get(k) == tid and r.get("lib") != inst:
-                    by.setdefault(str(r.get("lib")), []).append(r)
-        keeps = [(n, str(max(rs, key=lambda r: _int(r.get("size"))).get("quality") or ""),
-                  sum(_int(r.get("size")) for r in rs)) for n, rs in by.items()]
-        return {"frees": me.get("size") if isinstance(me.get("size"), (int, float)) else None, "keeps": keeps[:4]}
+        """Delete this copy…'s confirm words from storage-audit's file list (no arr call) -> {"frees": the file's bytes
+        or None}, or {} when the list doesn't have it. Which copies stay is arrtool's to say (file_delete_check): the
+        list can be a week old"""
+        me = next((r for r in (self.storage_files() or {}).get("files") or [] if isinstance(r, dict) and
+                   r.get("lib") == inst and _int(r.get("item")) == _int(item) and _int(r.get("file")) == _int(file)), None)
+        return {"frees": me.get("size") if isinstance(me.get("size"), (int, float)) else None} if me else {}
 
     def storage_files(self):
         """storage-audit's file list (storage-files.json.gz), read again only when the file changed"""
@@ -10455,6 +10442,14 @@ class Service:
         if getattr(self, "_storage_files_cache", None) and used is not None and time.monotonic() - used > idle:
             self._storage_files_cache = None
 
+    def deleted_since(self, at):
+        """{(library, title id)}: the titles a file of was deleted from this page after `at` (a report's time)"""
+        at = local_dt(at)
+        with self.lock:
+            fixes = [e for e in getattr(self, "recent_fixes", None) or () if e.get("do") == "delete-file"]
+        return {(e.get("scope"), _int(e.get("item"))) for e in fixes
+                if at and (local_dt(e.get("at")) or at) > at and _int(e.get("item")) > 0}
+
     def storage_page(self, view):
         """the Storage page's data (read-only: report files and, for the quarantine view, a listing of the quarantine
         folders). No arr call."""
@@ -10463,6 +10458,11 @@ class Service:
                "setup": "" if arrtool.storage_set((self.cfg or {}).get("storage")) else setup_snippet("storage")}
         if view in ("hogs", "copies"):
             out["files"] = self.storage_files()
+            gone = self.deleted_since((out["files"] or {}).get("at"))
+            if gone:                                 # a movie whose file was deleted here since: off the page at once
+                out["files"] = dict(out["files"], files=[
+                    r for r in out["files"]["files"] if r.get("app") != "radarr" or
+                    (r.get("lib"), _int(r.get("item"))) not in gone])
             out["arrs"] = self.arr_links()           # Copies: a series' Open in Sonarr ↗
             ov = self.safe_overlay_choices()
             out["ov"] = {n: ["Efficient"] for n, vs in ov.items() if "Efficient" in vs}     # Stage: Efficient only
@@ -15621,14 +15621,26 @@ class Service:
     def _storage_fix_items(self, add):
         """storage-audit and watch-audit rows for the To fix page (suggestions: nothing is removed for you)"""
         st = self.report("storage") or {}
+        gone = self.deleted_since(st.get("at"))
         for d in st.get("duplicates") or [] if isinstance(st.get("duplicates"), list) else []:
             if not isinstance(d, dict):
                 continue
             cps = [c for c in d.get("copies") or [] if isinstance(c, dict)] if isinstance(d.get("copies"), list) else []
+            if d.get("app") == "radarr" and any((c.get("instance"), _int(c.get("item"))) in gone for c in cps):
+                cps = [c for c in cps if (c.get("instance"), _int(c.get("item"))) not in gone]
+                if len(cps) < 2:
+                    continue                 # a copy was deleted here since the report: no second one is left
+            if d.get("one_file") is True:
+                add("storage", None, f"dup:{d.get('app')}:{d.get('id')}", _title(d),
+                    "one file, listed by " + " and ".join(str(c.get("instance")) for c in cps) +
+                    ": there is no second copy",
+                    "Nothing to delete: deleting it in one library deletes the other's file too. To keep it in one library "
+                    "only, remove the title from the other in Radarr/Sonarr, without its files.", acts=[])
+                continue
             acts = []
             for c in cps:
                 ci = str(c.get("instance") or "")
-                if not self._act_ok(ci) or _int(c.get("item")) <= 0:
+                if not self._act_ok(ci) or _int(c.get("item")) <= 0 or c.get("shared"):
                     continue
                 base = {"instance": ci, "item": str(_int(c["item"])), "title": f"{_title(d)} in {ci}"[:200]}
                 if d.get("app") == "radarr" and _int(c.get("file")) > 0:

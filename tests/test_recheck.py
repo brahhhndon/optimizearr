@@ -101,8 +101,9 @@ class Table(unittest.TestCase):
                         self.assertFalse(set(got) & set(writers), (kind, key, got))
 
     def test_jobs_for_a_to_fix_button_add_its_area(self):
-        self.assertEqual(S.recheck_jobs("act", "delete-file", back="/fix?area=hdr"), ("audit", "hdr-audit"))
-        self.assertEqual(S.recheck_jobs("act", "delete-file", back="/fix?tab=problems"), ("audit",))
+        self.assertEqual(S.recheck_jobs("act", "delete-file", back="/fix?area=hdr"),
+                         ("audit", "storage-audit", "hdr-audit"))
+        self.assertEqual(S.recheck_jobs("act", "delete-file", back="/fix?tab=problems"), ("audit", "storage-audit"))
         # a button with no re-check of its own gains none from where it was pressed
         self.assertEqual(S.recheck_jobs("act", "search", back="/fix?area=hdr"), ())
         self.assertEqual(S.recheck_jobs("section", "integration", block="qbit"), ("torrent-audit",))

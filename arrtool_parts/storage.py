@@ -270,6 +270,144 @@ def _arr_file_path(it, f):
     return None
 
 
+# 1.1.4: before anything deletes a file or a title's folder, the other libraries are read now. Two libraries can list one
+# file or one folder (a 4K library on the same share), and a copy the storage report still names may be gone since.
+def others_now(model, n, app=None):
+    """every other configured library's titles, read now -> ({library: (client, app, titles)}, [the ones that couldn't be
+    read]). app: that app's libraries only"""
+    waits, model.probe_waits = getattr(model, "probe_waits", None), []          # a library that is down: said at once
+    try:
+        found = connect(model)
+    finally:
+        model.probe_waits = waits
+    unread = [x for x, c in (model.c.get("instances") or {}).items()
+              if x != n and x not in found and (app is None or (c or {}).get("app") == app)]
+    out = {}
+    for x, (cli, a, _v) in sorted(found.items()):
+        if x == n or app not in (None, a):
+            continue
+        try:
+            items = cli.get("/movie" if a == "radarr" else "/series")
+        except Exception:                        # noqa: BLE001  not read: the caller refuses and names it
+            items = None
+        if isinstance(items, list):
+            out[x] = (cli, a, [i for i in items if isinstance(i, dict)])
+        else:
+            unread.append(x)
+    return out, sorted(unread)
+
+
+def _both_paths(sc, p):
+    """an arr path as the arr writes it and, through storage.path_map, the real one on this machine (links followed)"""
+    p = os.path.normpath(str(p))
+    lp = _map_path(p, sc["path_map"]) if sc else None
+    return {p} | ({os.path.realpath(lp)} if lp else set())
+
+
+def _paths_meet(a, b):
+    """is a path of a the same as one of b, inside it or around it?"""
+    return any(_path_under(x, y) or _path_under(y, x) for x in a for y in b)
+
+
+def _title_files(cli, app, it):
+    """[(arr path, file record)] of one title, as its app lists them now"""
+    if app == "radarr":
+        fs = [it["movieFile"]] if isinstance(it.get("movieFile"), dict) else \
+            cli.get(f"/moviefile?movieId={int(it['id'])}") if it.get("hasFile") else []
+    else:
+        fs = cli.get(f"/episodefile?seriesId={int(it['id'])}")
+    return [(_arr_file_path(it, f), f) for f in fs or [] if isinstance(f, dict)]
+
+
+def same_file(sc, a, b):
+    """are two libraries' files, each (arr path, size), one file on the disk? "yes", "" (no) or "unsure". A hardlink is a
+    file of its own (deleting one name keeps the other), so one inode counts only when it has one name"""
+    (pa, sa), (pb, sb) = a, b
+    if not pa or not pb:
+        return "unsure"
+    if _both_paths(sc, pa) & _both_paths(sc, pb):
+        return "yes"
+    la, lb = (_map_path(str(x), sc["path_map"]) if sc else None for x in (pa, pb))
+    if la and lb:
+        try:
+            x, y = os.stat(la), os.stat(lb)
+        except OSError:
+            return ""
+        return "yes" if (x.st_dev, x.st_ino) == (y.st_dev, y.st_ino) and x.st_nlink == 1 else ""
+    return "unsure" if sa and sa == sb and os.path.basename(str(pa)) == os.path.basename(str(pb)) else ""
+
+
+def file_delete_check(model, cli, n, app, it, f, copy=False):
+    """what the app's other libraries say, read now, before one file of title it goes -> {"refused": why not ("" when it
+    may), "kept": [[library, quality, bytes]]}. Refused when another library lists this same file or can't be read; for
+    Delete this copy… (copy) also when no other library has a copy of all of it now"""
+    others, unread = others_now(model, n, app)
+    sc, key, ap = _storage_conf(model), WATCH_ID[app], _arr_file_path(it, f)
+    mine = _both_paths(sc, ap) if ap else set()
+    eps = {(e.get("seasonNumber"), e.get("episodeNumber")) for e in _file_episodes(cli, it.get("id"), f.get("id"))} \
+        if copy and app == "sonarr" else set()
+    shared, unsure, kept = [], [], []
+    for x, (c, _a, items) in others.items():
+        try:
+            for o in items:
+                twin = bool(it.get(key)) and o.get(key) == it[key]
+                if not twin and not (mine and o.get("path") and _paths_meet(mine, _both_paths(sc, o["path"]))):
+                    continue
+                fs = _title_files(c, app, o)
+                said = [same_file(sc, (ap, f.get("size")), (p, g.get("size"))) for p, g in fs]
+                (shared if "yes" in said else unsure if "unsure" in said else []).append(x)
+                own = {g.get("id"): g for (_p, g), s in zip(fs, said) if not s}
+                if not twin or not own or not copy:
+                    continue
+                if app == "sonarr":
+                    have = {(e.get("seasonNumber"), e.get("episodeNumber")) for e in c.get(f"/episode?seriesId={int(o['id'])}")
+                            or [] if isinstance(e, dict) and e.get("episodeFileId") in own}
+                    if not eps or not eps <= have:
+                        continue
+                big = max(own.values(), key=lambda g: g.get("size") or 0)
+                q = ((big.get("quality") or {}).get("quality") or {}) if isinstance(big.get("quality"), dict) else {}
+                kept.append([x, str(q.get("name") or "")[:60], sum(g.get("size") or 0 for g in own.values())])
+        except Exception:                        # noqa: BLE001  half read: not read
+            unread.append(x)
+    why = ""
+    if shared:
+        why = f"{', '.join(shared)} lists this same file, so deleting it here would delete that library's file too."
+    elif unread:
+        why = (f"{', '.join(sorted(set(unread)))} couldn't be read just now, and it may list this same file" +
+               (" or no longer have its copy." if copy else "."))
+    elif unsure:
+        why = (f"{', '.join(unsure)} has a file of the same name and size, and it can't be told from here whether it is this "
+               "same file: set the storage folders first (Settings, storage.path_map).")
+    elif copy and not kept:
+        why = "No other library has a copy of it now, so this may be your only copy."
+    return {"refused": why, "kept": kept}
+
+
+def folder_delete_refusal(model, path, others, unread):
+    """why a title's folder (or files in it) must not be deleted because of the other libraries (others_now), or "": one
+    has files of its own in it, inside it or around it, or couldn't be read"""
+    if unread:
+        return f"{', '.join(unread)} couldn't be read, and it may use the same folder"
+    sc = _storage_conf(model)
+    mine = _both_paths(sc, path)
+    lp = _map_path(str(path), sc["path_map"]) if sc else None
+    here = bool(lp) and os.path.isdir(lp)
+    for x, (cli, app, items) in others.items():
+        for o in items:
+            if not o.get("path") or not _paths_meet(mine, _both_paths(sc, o["path"])):
+                continue
+            try:
+                fs = [p for p, _f in _title_files(cli, app, o)]
+            except Exception:                    # noqa: BLE001
+                return f"{x} couldn't be read, and it may use the same folder"
+            # two apps can each call another folder "/movies": when this machine sees the folder and none of the other
+            # library's files are in it, it is another one
+            seen = [_map_path(str(p), sc["path_map"]) if p and here else None for p in fs]
+            if any(p is None or os.path.lexists(p) for p in seen):
+                return f"{x} keeps its files of {str(o.get('title') or '?')[:80]} in the same folder"
+    return ""
+
+
 STORAGE_ITEM_DROP = ("images", "alternateTitles", "overview", "ratings", "genres", "seasons", "movieFile",
                      "collection", "keywords", "certification", "remotePoster", "addOptions")
 STORAGE_FILE_DROP = ("customFormats", "languages", "qualityCutoffNotMet")
@@ -315,10 +453,37 @@ def storage_read(cli, app, chunk=200):
     return items, files, profs, roots, rb
 
 
-def storage_duplicates(per, model=None):
+def storage_shared(per, sc):
+    """1.1.4: the files two libraries list as one file on the disk (same_file) -> {(library, file id): [the other
+    libraries]}. Compared within one title id, or on one path"""
+    by, out = collections.defaultdict(list), collections.defaultdict(set)
+    for n, d in sorted(per.items()):
+        for it, f in d["files"]:
+            p = _arr_file_path(it, f) if isinstance(f, dict) else None
+            if p:
+                k = (it or {}).get(WATCH_ID.get(d["app"]))
+                row = (n, f, p)
+                for g in ({("id", d["app"], k, f.get("seasonNumber"))} if k else set()) | {("path", p)}:
+                    by[g].append(row)
+    for rows in by.values():
+        if len({r[0] for r in rows}) < 2:
+            continue
+        for i, (n, f, p) in enumerate(rows):
+            for m, g, q in rows[i + 1:]:
+                # one file has one size (two apps can each call another folder "/movies")
+                if m != n and f.get("size") == g.get("size") and \
+                        same_file(sc, (p, f.get("size")), (q, g.get("size"))) == "yes":
+                    out[(n, f.get("id"))].add(m)
+                    out[(m, g.get("id"))].add(n)
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def storage_duplicates(per, model=None, shared=None):
     """per: {instance: {"app", "items", "files"}} -> (duplicates, 4K copies). The same tmdbId (Radarr) or tvdbId
     (Sonarr) with files in two instances. Two non-4K (or two 4K) instances: a duplicate. A 4K instance (is_4k) next to a
-    non-4K one is expected: a 4K copy."""
+    non-4K one is expected: a 4K copy. shared (storage_shared): a copy with a file another library lists too says so
+    ("shared": those libraries), and a duplicate where nothing else is left is "one_file": no second copy at all"""
+    shared = shared or {}
     groups = collections.defaultdict(list)
     for n, d in sorted(per.items()):
         key = "tmdbId" if d["app"] == "radarr" else "tvdbId"
@@ -335,6 +500,9 @@ def storage_duplicates(per, model=None):
                                           "path": it.get("path"), "gb": round(size[it["id"]] / 1e9, 2),
                                           "item": it.get("id"),
                                           "file": fids[it["id"]][0] if len(fids[it["id"]]) == 1 else None})
+            both = sorted({x for i in fids[it["id"]] for x in shared.get((n, i)) or ()})
+            if both:
+                groups[(d["app"], k)][-1].update(shared=both, whole=all(shared.get((n, i)) for i in fids[it["id"]]))
     dups, copies = [], []
     for (app, k), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], str(kv[0][1]))):
         if len(rows) < 2:
@@ -344,7 +512,10 @@ def storage_duplicates(per, model=None):
         base = {"app": app, "id": k, "title": rows[0]["title"], "year": rows[0]["year"]}
         for side in (hd, uhd):
             if len(side) >= 2:
-                dups.append(dict(base, copies=side, gb=round(sum(r["gb"] for r in side), 2)))
+                one = all(r.get("whole") for r in side)
+                dups.append(dict(base, copies=side, gb=round(max(r["gb"] for r in side) if one else
+                                                             sum(r["gb"] for r in side), 2),
+                                 **({"one_file": True} if one else {})))
         if hd and uhd:
             copies.append(dict(base, copies=hd + uhd, gb_4k=round(sum(r["gb"] for r in uhd), 2)))
     return dups, copies
@@ -1053,11 +1224,12 @@ def cmd_storage_audit(model, args):
             continue
         per[n] = {"app": app, "items": items, "files": files, "profiles": profs, "roots": roots,
                   "recycle_bin": rb, "error": None}
-    for n in getattr(model, "unreachable", None) or []:
+    for n in list(getattr(model, "unreachable", None) or []) + list(getattr(model, "unreachable_ro", None) or []):
         if n not in per and model.inst(n):
             per[n] = {"app": model.inst(n)["app"], "items": [], "files": [], "profiles": {}, "roots": [],
                       "recycle_bin": None, "error": "not reachable"}
-    dups, copies = storage_duplicates(per, model)
+    shared = storage_shared(per, conf)
+    dups, copies = storage_duplicates(per, model, shared)
     space = {n: storage_space(d["app"], d["files"], d["profiles"], d["items"]) for n, d in per.items()
              if not d["error"]}
     fs = {"ran": False, "skipped": None, "untracked": [], "not_linked": [], "recycle_bins": {}, "notes": [],
@@ -1094,6 +1266,8 @@ def cmd_storage_audit(model, args):
         for r in frows:                  # the 4K rule's fallback for a file whose resolution is unknown
             if k4.get(r.get("lib")):
                 r["lib_4k"] = True
+            if shared.get((r.get("lib"), r.get("file"))):
+                r["shared"] = shared[(r["lib"], r["file"])]
         write_storage_files(model, frows)
     except OSError as e:
         print(f"  note: {STORAGE_FILES} not written ({e.strerror or type(e).__name__})")
@@ -1108,7 +1282,8 @@ def cmd_storage_audit(model, args):
         print(f"\nDUPLICATES ({len(dups)}): the same title with files in two libraries")
         for d in dups[:40]:
             print(f"  {d['title']} ({d['year']}) [{d['app']} {d['id']}], {d['gb']:.1f} GB: " +
-                  "; ".join(f"{c['instance']} {c['gb']:.1f} GB {c['path']}" for c in d["copies"]))
+                  "; ".join(f"{c['instance']} {c['gb']:.1f} GB {c['path']}" for c in d["copies"]) +
+                  ("  (one file, listed by each of them: no second copy)" if d.get("one_file") else ""))
     if pairs:
         print(f"\n4K COPIES ({n4k}, expected): {sum(c['copies'][c['uhd']] for c in pairs) / 1e9:.1f} GB in the 4K "
               "copies")
@@ -2630,6 +2805,9 @@ def act_replace_corrupt(model, args, jpath, out):
     if _plain_int(f.get("size")) and f["size"] != st.st_size:
         die("Radarr/Sonarr lists another size for that file than the one on disk: refresh the title, then run "
             "integrity-scan again. Nothing was deleted")
+    why = file_delete_check(model, cli, n, app, dict(it, id=args.item), f)["refused"]
+    if why:
+        die(f"{why} Nothing was deleted")
     season = f.get("seasonNumber") if app == "sonarr" else None
     if app == "sonarr" and not _plain_int(season):
         die("that file has no season number in Radarr/Sonarr, so the search after it can't be one season: nothing was "

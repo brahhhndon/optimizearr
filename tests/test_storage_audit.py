@@ -3,6 +3,7 @@
 Run: python3 -m unittest discover -s tests -v"""
 import copy, io, json, os, sys, time, unittest
 from contextlib import redirect_stdout
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -109,6 +110,19 @@ class Duplicates(StorageBase):
         self.assertEqual({c["instance"]: c["gb"] for c in d["copies"]}, {"radarr": 9.0, "radarr-archive": 5.0})
         self.assertTrue(all(c["path"] for c in d["copies"]))
         self.assertIn("DUPLICATES (1)", out)
+
+    def test_one_file_in_two_libraries_is_no_second_copy(self):
+        f = next(x for x in self.radarr.files if x["movieId"] == self.radarr.items[1]["id"])
+        self.disney.items = [dict(self.radarr.items[1], id=9)]
+        self.disney.files = [dict(f, id=90, movieId=9)]
+        rc, out, rep = self.audit()
+        d = rep["duplicates"][0]
+        self.assertTrue(d["one_file"])
+        self.assertEqual((d["gb"], [c["shared"] for c in d["copies"]]), (9.0, [["radarr-archive"], ["radarr"]]))
+        self.assertIn("no second copy", out)
+        rows = [r for r in T.read_storage_files(self.model.state_dir)["files"] if r.get("shared")]
+        self.assertEqual(sorted((r["lib"], r["shared"]) for r in rows),
+                         [("radarr", ["radarr-archive"]), ("radarr-archive", ["radarr"])])
 
     def test_same_series_by_tvdb(self):
         self.sonarr4 = T.MemArr("sonarr", [], [], [], version="4.0.20",
@@ -223,6 +237,20 @@ class FileSystem(StorageBase):
         rc, out, rep = self.audit()
         self.assertEqual(rep["fs"]["untracked"], [])
         self.assertIn("radarr-archive not read", out)
+
+    def test_a_read_only_library_that_is_down_is_not_read_either(self):
+        mk(os.path.join(self.md, "media", "movies", "Stray (2001)", "Stray (2001).mkv"), 60 * MB)
+        for k in ("unreachable", "unreachable_ro"):
+            up = {n: c for n, c in self.clients.items() if n != "radarr-archive"}
+
+            def connect(model, only=None):
+                model.unreachable, model.unreachable_ro = [], []
+                setattr(model, k, ["radarr-archive"])
+                return up
+            with mock.patch.object(T, "connect", connect):
+                rc, out, rep = self.audit()
+            self.assertEqual(rep["fs"]["untracked"], [], k)
+            self.assertIn("radarr-archive not read", " ".join(rep["fs"]["notes"]), k)
 
     def test_wrong_path_map_reports_nothing(self):
         for i in range(12):

@@ -569,6 +569,9 @@ def cmd_act_send(model, args):
         f = cli.get(fpath) or {}
         if f.get("movieId" if app == "radarr" else "seriesId") != args.item:
             die("that file is not this title's any more; check again")
+        copy = args.after == "unmonitor"            # Delete this copy…: only while another library has one
+        it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{args.item}") or {}
+        check = file_delete_check(model, cli, n, app, dict(it, id=args.item), f, copy)
         if getattr(args, "preview", False):
             # read-only, for the confirm page: whether "also blocklist the release" may be offered
             bl = blocklist_release_check(cli, app, args.item, f) if args.after == "search" else \
@@ -583,10 +586,8 @@ def cmd_act_send(model, args):
                 pv["recycle"] = str(mm0.get("recycleBin") or "").strip()[:300]
                 pv["recycle_days"] = mm0.get("recycleBinCleanupDays") if _plain_int(
                     mm0.get("recycleBinCleanupDays")) else None
-            ap = f.get("path") or None              # the space it really frees (hardlinks, other copies)
-            if not ap and f.get("relativePath"):
-                it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{args.item}") or {}
-                ap = _arr_file_path(it, f)
+            pv["kept"] = check["kept"]
+            ap = _arr_file_path(it, f)              # the space it really frees (hardlinks, other copies)
             if args.after == "search":
                 # 1.1.3: nothing looks for an unmonitored title after the one search, and Wanted doesn't list it;
                 # the confirm page also says exactly what is searched, or that nothing is deleted because the search
@@ -595,6 +596,7 @@ def cmd_act_send(model, args):
                 pv.update(search=plan["search"], episodes=plan["episodes"], season=plan["season"],
                           refused=plan["refused"], one_episode=len(plan["episodes"]) == 1,
                           unmonitored=file_unmonitored(cli, app, args.item, plan["rows"], mm0))
+            pv["refused"] = check["refused"] or pv.get("refused") or None
             pv["freed"] = space_freed(model, [ap]) if ap else {"unknown": "Radarr/Sonarr gave no path for it"}
             pv["freed_words"] = space_freed_words(pv["freed"], pv.get("recycle"))
             return out(ok=True, preview=pv)
@@ -606,6 +608,8 @@ def cmd_act_send(model, args):
             grab = blocklist_release_check(cli, app, args.item, f)
             if not grab["ok"]:
                 die(f"the release can't be blocklisted: {grab['why']}. Nothing was deleted")
+        if check["refused"]:
+            die(f"{check['refused']} Nothing was deleted")
         if args.after == "search" and app == "sonarr" and not _plain_int(f.get("seasonNumber")):
             die("that file has no season number in Radarr/Sonarr, so the search after it can't be one season: nothing "
                 "was deleted (delete it, then search, from Radarr/Sonarr)")

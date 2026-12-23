@@ -123,9 +123,11 @@ class Storage(unittest.TestCase):
 
     def test_copies_kept_names_what_stays(self):
         old = S.COPIES_KEPT_FN
-        S.COPIES_KEPT_FN = lambda i, it, f: {"frees": 10e9, "keeps": [("radarr-4k", "Bluray-2160p", 61e9)]}
+        S.COPIES_KEPT_FN = lambda i, it, f: {"frees": 10e9}
         try:
-            h = S.copies_kept_html({"instance": "radarr", "item": 1, "file": 2})
+            h = S.copies_kept_html({"instance": "radarr", "item": 1, "file": 2}, live=[["radarr-4k", "Bluray-2160p", 61e9]])
+            # the other libraries couldn't be read: no copy is called kept
+            self.assertNotIn("Keeps:", S.copies_kept_html({"instance": "radarr", "item": 1, "file": 2}))
         finally:
             S.COPIES_KEPT_FN = old
         self.assertIn("Keeps:", h)
