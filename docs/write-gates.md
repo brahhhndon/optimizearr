@@ -331,7 +331,8 @@ everywhere.
   written and the sweep stays locked exactly as after a failure. It is only said for a library that has no rank format
   and no full Apply or passing verify on record (`library-setup.json` in the state folder), and between the rounds
   only while live is what round 1 left. A hand edit, a failed marker check (X9), a score that breaks a rank rule or an
-  app that doesn't answer is still `VERIFY FAILED`. After round 1 the page queues the second **plan** by itself (a
+  app that doesn't answer is still `VERIFY FAILED`. With no Managed library at all and at least one that answered,
+  `verify` says `VERIFY NOT NEEDED`: exit 1, no `verified.json`, the sweep locked, the same as waiting. After round 1 the page queues the second **plan** by itself (a
   plan only reads); the second Apply is the owner's button, as every Apply is.
 - **verify X9** (every tiered library with `file_marker` on): a. `File on disk` exists with the exact condition at 0 in
   every scored profile; b. up to 3 stored files list it; c. one listed-group x264 1080p file lists `x264 kept (listed
@@ -356,7 +357,8 @@ everywhere.
   page's own single-use token, 1.1.0: Page security → "Big confirms need their confirm page"), is refused while a
   staged change sets one of the same keys
   (`Service._staged_clash`; any other save goes ahead and the staged files are made again from the new config, the
-  last plan marked out of date), must pass `service_config` and the arrtool model check before anything is written,
+  last plan marked out of date), is refused while a running Apply will put its own `instances.json` in place
+  (`Service._apply_holds`; Report only **on** never waits), must pass `service_config` and the arrtool model check before anything is written,
   keeps the old file in `state/config-backups/`, and never touches an arr. A library's Type on Settings → Libraries:
   **managed → Read only** is saved at once as this same save (backup, model check; the plan has nothing to do for a
   Read only library, and its formats stay in the arr), taking out any mode change staged for that library first (and
@@ -2586,6 +2588,9 @@ starting app said it, and the arr may have applied the write.
   `TOKEN_MIN` (16 characters) gets a warning on the status page.
 - **Changes to apply → Discard staged changes…** (`POST /changes/discard`) throws away every staged change only with `confirmed=1`, after
   an amber confirm page that lists them; a same-origin POST without the confirm gets 400 (a bearer token alone gets 403).
+  The confirm carries a digest of the list it shows (`list`): a list that changed since is shown again, nothing discarded.
+  While Apply runs, Discard and an Unstage of a change it applies are refused (`APPLY_HOLDS_STAGED`): that change goes
+  live anyway. While Apply only waits, Discard works and Apply then refuses.
 - **"A person pressed this" (Fetch Metadata, 1.1.0).** A confirmed POST is one whose form carries `confirmed=1` or
   `understood=1` (a danger tick box). Where the browser sends Fetch Metadata
   (`Sec-Fetch-*`: HTTPS and localhost; plain HTTP on a LAN address gets none), `_press_gate` in `_post` judges it

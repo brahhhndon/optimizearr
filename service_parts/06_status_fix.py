@@ -1501,10 +1501,10 @@ TITLE_BACK_RX = re.compile(r"^/title\?lib=[A-Za-z0-9%._~-]{1,100}&id=[1-9]\d{0,8
 # and cause)
 # a To fix page shown for one library and/or a text filter (the order page_url writes them in; percent-encoded only)
 FIX_LIB_BACK_RX = re.compile(r"^/fix\?(?=lib=|q=)(?:lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}&)?(?:q=[A-Za-z0-9%._~-]{1,1200}&)?"
-                             r"((?:tab|area)=[a-z]{1,20})\Z")
+                             r"((?:tab|area)=[a-z-]{1,40})\Z")
 MISMATCH_FILTER_BACK_RX = re.compile(r"^/mismatches\?(?=[a-z])(q=[A-Za-z0-9%._~-]{1,1200})?(&?lib=[A-Za-z0-9%._~-]{1,100})?"
                               r"(&?kind=[a-z0-9_]{1,40})?\Z")
-REVIEW_BACK_RX = re.compile(r"^/fix/review\?area=([a-z]{1,20})&i=\d{1,5}\Z")
+REVIEW_BACK_RX = re.compile(r"^/fix/review\?area=([a-z-]{1,40})&i=\d{1,5}\Z")
 # the Storage page's views: a button there comes back to the same view and library
 STORAGE_BACK_RX = re.compile(r"^/storage(\?view=(hogs|copies|quarantine|integrity)(&lib=[A-Za-z0-9%._~-]{1,100})?"
                              r"(&show4k=1)?)?\Z")
@@ -1537,7 +1537,7 @@ def act_back(b):
 # where Hide / Show again on To fix comes back to: the area or tab it was pressed on, with its sort and page (the
 # order page_url writes them in), so the owner stays where they were
 HIDE_BACK_RX = re.compile(r"^/fix\?(?:lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}&)?(?:q=[A-Za-z0-9%._~-]{1,1200}&)?"
-                          r"(?:area=([a-z]{1,20})|tab=([a-z]{1,20}))(&ignored=1)?"
+                          r"(?:area=([a-z-]{1,40})|tab=([a-z]{1,20}))(&ignored=1)?"
                           r"(&sort=(what|library|new|saving|suggested))?"
                           r"(&dir=desc)?(&page=[1-9]\d{0,3})?(&row=r-fix-[A-Za-z0-9_-]{1,76})?\Z")
 
@@ -2871,10 +2871,11 @@ def delete_file_bin(preview):
     return str(preview.get("recycle") or "").strip()
 
 
-def discard_confirm_text(staged):
-    """Changes → Discard staged changes…: what goes"""
-    return (f"<h2>Discard {plural(len(staged), 'staged change')}?</h2><ul>" +
-            "".join(f"<li>{_e(d)}</li>" for d in staged) + "</ul>" + confirm_lines(
+def discard_confirm_text(staged, moved=False):
+    """Changes → Discard staged changes…: what goes. moved: the list changed after this page showed it"""
+    return (f"<h2>Discard {plural(len(staged), 'staged change')}?</h2>" +
+            ("<p class=warn>The staged list changed while this page was open. Nothing was discarded yet: this is the "
+             "list now.</p>" if moved else "") + "<ul>" + "".join(f"<li>{_e(d)}</li>" for d in staged) + "</ul>" + confirm_lines(
                 does="These changes are taken off Changes. They were never applied.",
                 keeps="Your live settings, Radarr and Sonarr are not touched.",
                 undo="none. Stage them again to get them back.", detail="The folder is <code>/config/pending/</code>."))

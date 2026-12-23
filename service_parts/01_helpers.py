@@ -438,6 +438,11 @@ def tool_garbled_words(cmd, button=None, wrote=False):
 
 # Run plan and Apply, as a refusal names them ("Run plan is running: wait for it to finish")
 PLAN_APPLY_WORDS = {"plan": "Run plan", "apply": "Apply"}
+# a staged change can't be taken back, and the config can't be saved, while Apply puts those very changes live
+APPLY_HOLDS_STAGED = ("Apply is running, and it is putting the staged changes live now. Nothing was taken off the list. "
+                      "Wait for it to finish, then look at Changes")
+APPLY_HOLDS_CONFIG = ("Apply is running, and it writes the same config file when it ends. Nothing was saved. Wait for it "
+                      "to finish, then save again")
 
 
 def import_refused_words(source):
@@ -1486,8 +1491,11 @@ def tool_json(text):
 def setup_waiting(summary):
     """1.1.3: arrtool's "VERIFY WAITING" / "DRIFT WAITING" line (a library that never had its first full Apply has
     nothing to pass yet): "part2" when part 1 of the first Apply is done somewhere, "first" when nothing is applied
-    yet, else "". Never a failure and never a pass: the upgrade search stays locked"""
+    yet, "none" for its "VERIFY NOT NEEDED" (no library is Managed: nothing to check), else "". Never a failure and
+    never a pass: the upgrade search stays locked"""
     t = str(summary or "")
+    if t.startswith("VERIFY NOT NEEDED"):
+        return "none"
     if not re.match(r"(?:VERIFY|DRIFT) WAITING\b", t):
         return ""
     return "part2" if "part 1 of 2 applied" in t else "first"
@@ -1495,13 +1503,15 @@ def setup_waiting(summary):
 
 PART1_DONE = "Part 1 of 2 done"
 PART1_NEXT = "The first Apply has two parts. One more plan and Apply sets the formats and scores."
+NOTHING_TO_CHECK = "No library is Managed, so there is nothing to check."
 NOT_APPLIED_YET = "Not applied yet: read the plan on Changes, then press Apply."
 
 
 def setup_waiting_said(summary):
     """setup_waiting as one or two sentences ("" when it isn't one)"""
     w = setup_waiting(summary)
-    return f"{PART1_DONE}. {PART1_NEXT}" if w == "part2" else NOT_APPLIED_YET if w else ""
+    return f"{PART1_DONE}. {PART1_NEXT}" if w == "part2" else NOTHING_TO_CHECK if w == "none" else \
+        NOT_APPLIED_YET if w else ""
 
 
 def subs_unchecked(v, r):
@@ -1540,7 +1550,7 @@ def apply_outcome(ap):
         return None
     if ap["rc"] != 0 or ap.get("promote_error"):
         return "write"
-    if ap.get("verify_rc") in (0, None):
+    if ap.get("verify_rc") in (0, None) or setup_waiting(ap.get("verify_summary")) == "none":
         return "ok"
     if setup_waiting(ap.get("verify_summary")):
         return "ok" if apply_wait_over(ap) else "waiting"
@@ -2935,7 +2945,7 @@ def summary_of(lines):
     for line in reversed(lines):
         if line.startswith(SUMMARY_STARTS):
             return SECRET_RX.sub("[redacted]", line.strip())[:200]
-    marks = ("VERIFY PASSED", "VERIFY FAILED", "VERIFY WAITING", "DRIFT WAITING", "DRIFT:", "no drift", "POST-APPLY CHECKS FAILED", "GROUPS REPORT:", "STOP:", "DOCTOR",
+    marks = ("VERIFY PASSED", "VERIFY FAILED", "VERIFY WAITING", "VERIFY NOT NEEDED", "DRIFT WAITING", "DRIFT:", "no drift", "POST-APPLY CHECKS FAILED", "GROUPS REPORT:", "STOP:", "DOCTOR",
              "report:", "repaired", "sweep run finished")
     lines = list(lines)
     for i in range(len(lines) - 1, -1, -1):

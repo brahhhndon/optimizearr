@@ -2311,6 +2311,11 @@ def edit_digest(e):
     return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:12]
 
 
+def staged_digest(edits):
+    """a short fingerprint of the whole staged list, sent by Discard's confirm: only what it listed is discarded"""
+    return edit_digest(list(edits or ()))
+
+
 def unstage_fields(i, e, **extra):
     """the fields of one change's Unstage form: its index and its digest (plus extra, e.g. the Ladder's back)"""
     return dict({"index": i, "digest": edit_digest(e)}, **extra)

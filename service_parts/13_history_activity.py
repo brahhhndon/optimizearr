@@ -1472,7 +1472,7 @@ def ls_rules_section(rules):
 def ls_shrink_cell(x):
     """efficient_first: the grace deadline cell of a title past its first grace period"""
     v = str(x.get("variant") or "")
-    head = ("<span class=ok>Efficient</span>: the upgrade search looks for a smaller copy" if v == "Efficient" else
+    head = ("<span class=ok>Efficient</span>: a smaller copy is looked for, unless it already ranks Tier 7 or better" if v == "Efficient" else
             "<b class=warn>stage as Efficient</b>")
     return f"{head}<br><span class=mut>final deadline {_date(x['deadline'])}</span>"
 
@@ -1631,7 +1631,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
                 if any(x.get("shrink") for x in lb["in"]):
                     out.append(help_list(
                         [Html("Tick them and <b>Stage selected: Efficient</b> above, then apply the plan on Changes."),
-                         "The upgrade search then looks for a smaller copy.",
+                         EFFICIENT_LIMIT_WORDS,
                          "The title leaves only at its final deadline if it is still not played."],
                         lead=Html("<b>Efficient first</b> (leaving_soon.efficient_first): these titles are past the "
                                   "first grace period.")))

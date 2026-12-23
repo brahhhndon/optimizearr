@@ -1713,7 +1713,8 @@ class Service:
                 self._block(f"verify failed ({summ or 'exit ' + str(rc)})")
                 if setup_waiting(summ):
                     # 1.1.3 (U3-02): setup isn't applied yet: the search stays locked, and nothing failed
-                    self.resolve("verify failed", "setup isn't applied yet")
+                    self.resolve("verify failed", "no library is Managed" if setup_waiting(summ) == "none" else
+                                 "setup isn't applied yet")
                 elif getattr(self, "verify_quiet_once", False):
                     # the setup wizard's first check, before any check passed: said on its done page, not pushed
                     self.log("service").write(f"{end:%m-%d %H:%M} the setup wizard's config check didn't pass yet "
@@ -2353,6 +2354,15 @@ class Service:
         data = self._read_json(self.tiers_copy) if moves is None else \
             arrtool.apply_rank_moves(self._read_json(IMAGE_TIERS), moves)[0]
         cfg = self._read_json(self.config_path)
+        insts = cfg.get("instances") if isinstance(cfg.get("instances"), dict) else {}
+        for e in edits:
+            # a library taken out by hand under a staged change (a move and a Keep / Efficient entry lay on without it)
+            names = list(e.get("instances") or {}) if e["kind"] == "import" else \
+                [e["instance"]] if e.get("instance") and e["kind"] not in ("overlay", "move") else []
+            gone = next((n for n in names if n not in insts), None)
+            if gone:
+                raise ValueError(f"a staged change is for {gone}, which is not in the config any more. Unstage it on "
+                                 f"Changes first ({describe_edit(e)}), or discard them all when there are several")
         for e in edits:
             if e["kind"] in ("move", "convert"):
                 continue
@@ -3454,8 +3464,14 @@ class Service:
             raise ValueError("that change breaks a scoring rule: " + "; ".join(sorted(new)))
         # the tier data follows from the rank moves (or is the old copy, unchanged): the moves are compared, not it
         same_moves = _same_json(moves, live_moves)
-        if not edits or (cfg == live_cfg and ov == live_ov and same_moves and not converting):
-            self.discard()
+        nothing = not edits or (cfg == live_cfg and ov == live_ov and same_moves and not converting)
+        if self.running == "apply":
+            # a change of the plan being applied goes live whatever this list says: it can't be taken off it now
+            keep = set() if nothing else {self._edit_key(e) for e in edits}
+            if any(self._edit_key(e) not in keep for e in (self.plan_result or {}).get("edits") or []):
+                raise ValueError(APPLY_HOLDS_STAGED)
+        if nothing:
+            self._drop_pending()
             return
         for name, new, changed in ((arrtool.RANK_MOVES_FILE, moves, moves is not None and (not same_moves or converting)),
                                    ("instances.json", cfg, cfg != live_cfg), ("overlay.json", ov, ov != live_ov)):
@@ -3480,6 +3496,14 @@ class Service:
             return set()
 
     def discard(self):
+        """the owner's Discard: refused while Apply runs (what it applies goes live anyway). While Apply only waits it
+        works, and Apply then refuses: there is no plan for it any more"""
+        with self.pending_lock:
+            if self.running == "apply" and self.pending_edits():
+                raise ValueError(APPLY_HOLDS_STAGED)
+            self._drop_pending()
+
+    def _drop_pending(self):
         with self.pending_lock:
             shutil.rmtree(self.pending_dir, ignore_errors=True)
 
@@ -4182,6 +4206,12 @@ class Service:
         except OSError:
             return None
 
+    def _apply_holds(self, name):
+        """ValueError while the running Apply will put its own copy of this config file in place: it leaves a file that
+        changed since alone, so the scores would be live and the config not"""
+        if self.running == "apply" and name in ((self.plan_result or {}).get("promote") or []):
+            raise ValueError(APPLY_HOLDS_CONFIG)
+
     def save_config(self, mutate, what, allow_corrupt_cur=False, expect_stamp=None):
         """change Optimizearr's own config from the page: mutate(cfg) edits a copy; the result must pass the same
         checks as at start (service block and the arrtool model) before anything is written. The old file is kept
@@ -4225,6 +4255,8 @@ class Service:
                     raise ValueError(STALE_SETTINGS) from None
                 if not corrupt and new == cur:
                     return False
+                if not (arrtool.report_only_conf_on(new) and not arrtool.report_only_conf_on(cur or {})):
+                    self._apply_holds("instances.json")          # turning Report only on is never held up
                 if edits:
                     # only a save that sets what a staged change sets waits for it; any other save
                     # goes ahead, and the staged files are made again from the new config below
@@ -5403,6 +5435,7 @@ class Service:
                     if same:
                         self._fix_journal(what, fix, "error", "nothing changed", file=arrtool.RANK_MOVES_FILE)
                         return f"Nothing changed: the rank moves already match {name}."
+                    self._apply_holds(arrtool.RANK_MOVES_FILE)
                     self.moves_model_check(doc)
                     if raw is not None:
                         saved = self._keep_config_copy(raw, "rank-moves", self.clock())
@@ -5577,7 +5610,7 @@ class Service:
         except (OSError, ValueError):
             return False
         if same:
-            self.discard()
+            self._drop_pending()
             self.log("service").write(f"{self.clock():%m-%d %H:%M} staged change is now live; pending cleared\n")
         return same
 
@@ -6625,7 +6658,8 @@ class Service:
             self._block(f"verify failed after Apply ({summ or 'exit ' + str(rc)})")
             down = verify_unreachable_only(rc, lines)
             if setup_waiting(summ):
-                self.resolve("verify failed", "setup isn't applied yet")
+                self.resolve("verify failed", "no library is Managed" if setup_waiting(summ) == "none" else
+                             "setup isn't applied yet")
             else:
                 # 1.1.3 (H-03): the Apply itself worked, so this is the one problem and the one push, and it says so
                 said = applied_down_words(down) if down else f"{APPLIED_CHECK_LEAD}: {verify_reason(lines, summ)}"
@@ -6644,7 +6678,8 @@ class Service:
         self.running = "apply"            # tick() set it already, under the lock; a direct call sets it here
         self.apply_started = start
         try:
-            why = self.apply_refusal(plan_id, at_run=True) or self.demotions_refusal(dm_ok)
+            with self.pending_lock:           # a Discard or a save that began before this ends first, and is seen here
+                why = self.apply_refusal(plan_id, at_run=True) or self.demotions_refusal(dm_ok)
             if why:
                 p_, d_ = split_said(why)
                 res.update(rc=None, summary="refused: " + p_ + (f" ({d_})" if d_ else ""))
@@ -7589,6 +7624,7 @@ class Service:
         out["report_at"]["areas"] = {k: v for k, v in ats.items() if v}
         # 1.1.3 (LIB-5): a Read only library the owner let the upgrade search look in (its missing and cutoff lists)
         sw_ = (self.cfg or {}).get("sweep") if isinstance((self.cfg or {}).get("sweep"), dict) else {}
+        out["search_idle"] = search_idle_words(self.sweep)
         out["sweep_protected"] = lib in _strs(sw_.get("protected_libraries"))
         out["queue_marks"] = self.queue_marks(q.get("at"))
         out["grab_loop"] = grab_loop_of(q, lib, (self.libs().get(lib) or {}).get("app"), item)
@@ -8522,6 +8558,19 @@ class Service:
             self.profile_usage_cache = (now, names, res)
         return res
 
+    def wizard_read_profiles(self, draft):
+        """UI-FIRSTRUN-4: the profiles read as the wizard leaves step 2, so step 3 can say which libraries already
+        score formats of their own. Reads only, and only a help: step 4's own button reads them again and says what
+        failed, so nothing is raised here"""
+        cfg = self.cfg or {}
+        try:
+            names = [n for n, _a, _h in wizard_libraries(draft, cfg)][:arrtool.PROFILE_USAGE_MAX]
+            if names and wizard_host(draft, cfg) != "":
+                self.profile_usage(names, fresh=True, draft=wizard_draft_urls(draft, cfg),
+                                   host=wizard_host_arg(draft, cfg))
+        except (ValueError, BlockingIOError, RuntimeError, OSError, subprocess.SubprocessError):
+            pass
+
     def profile_usage_cached(self):
         with self.lock:
             hit = self.profile_usage_cache
@@ -8540,8 +8589,13 @@ class Service:
         return wizard_clean(raw, self.cfg if isinstance(self.cfg, dict) else None)
 
     def wizard_store(self, d):
-        """write the wizard's state, cleaned first: only this page's own state file"""
+        """write the wizard's state, cleaned first: only this page's own state file. A draft keeps the fingerprint of
+        the config it was started over (wizard_config_fp)"""
         d = wizard_clean(d, self.cfg if isinstance(self.cfg, dict) else None)
+        if not d["draft"].get("started"):
+            d.pop("cfgfp", None)
+        elif not d.get("cfgfp"):
+            d["cfgfp"] = wizard_config_fp(self.cfg or {})
         with self.wizard_lock:
             tmp = self.wizard_path() + ".tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
@@ -8574,10 +8628,16 @@ class Service:
         return h
 
     def wizard_current(self):
-        """(state, draft): the saved draft once the wizard was started, else one that says what the config says now"""
+        """(state, draft): the saved draft once the wizard was started, else one that says what the config says now. A
+        draft whose config changed since is dropped, so Save never puts old settings back; "restarted" in the state
+        then says so until the wizard's page or button has said it"""
         st = self.wizard_load()
         d = st.get("draft") or {}
-        if not d.get("started"):
+        if d.get("started") and st.get("cfgfp") != wizard_config_fp(self.cfg or {}):
+            st = {k: v for k, v in st.items() if k not in ("cfgfp", "typed", "warned")}
+            d = wizard_draft_from_config(self.cfg or {}, PRIVATE_TRACKERS_ID in (self.ignored or {}))
+            st = self.wizard_store(dict(st, draft=d, restarted=True))
+        elif not d.get("started"):
             d = wizard_draft_from_config(self.cfg or {}, PRIVATE_TRACKERS_ID in (self.ignored or {}))
         return st, d
 
@@ -8707,6 +8767,8 @@ class Service:
             raise ValueError("nothing to change: the config already says all of this")
 
         def mutate(c):
+            if d.get("cfgfp") and wizard_config_fp(c) != d["cfgfp"]:
+                raise ValueError(WIZ_RESTARTED)       # a hand edit or another tab's save since the page was read
             for f in forms:
                 m, _what = config_mutation(f, c)
                 m(c)
@@ -8739,7 +8801,7 @@ class Service:
         except ValueError:
             pass
         d = dict(d, done_at=iso(self.clock()), dismissed=False, draft={}, step=1, started=started, appkeys=[],
-                 warned=[], typed=None)
+                 warned=[], typed=None, restarted=None)
         self.wizard_store(d)
         return changed
 
@@ -13218,6 +13280,8 @@ class Service:
         c = self.cfg or {}
         if c.get("_seeded_by"):
             return True
+        if self.wizard_load().get("done_at"):
+            return False                   # the wizard was saved: this setup is the owner's answer, Read only too
         inst = c.get("instances") or {}
         urls = sorted(str((v or {}).get("url") or "") for v in inst.values() if isinstance(v, dict))
         # the shipped example copied as is. Its urls are also right for arrs on a shared Docker network, so it counts
@@ -17256,6 +17320,13 @@ class Service:
             why = SETUP_NOT_MANAGED + ": this step serves the x265 ladder's scores, and your own naming stays"
             out["naming fixed"] = why
             out["x264 text required"] = why
+        if insts and all(i.get("mode") in (None, "protect") for i in insts) and not self.config_unedited():
+            # a setup that only watches is a finished one: no plan to apply, and nothing for the search. Not when
+            # sweep.protected_libraries names a library: that search waits for a passing config check
+            sw = (self.cfg or {}).get("sweep") if isinstance((self.cfg or {}).get("sweep"), dict) else {}
+            if not sw.get("protected_libraries"):
+                out["VERIFY PASSED"] = SETUP_NOT_MANAGED + ": there is nothing to plan or apply"
+                out["sweep enabled"] = SETUP_NOT_MANAGED + ": the upgrade search works in Managed libraries"
         return out
 
     def private_trackers_answered(self):

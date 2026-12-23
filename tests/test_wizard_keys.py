@@ -123,6 +123,23 @@ class WizardKeys(KeysBase):
         self.post(S.WIZARD_POST, {"step": "4", "go": "profiles"})
         self.assertEqual(seen[-1].get("radarr"), TYPED)
 
+    def test_step_3_says_what_the_profiles_already_score(self):
+        """UI-FIRSTRUN-4: the profiles are read as step 2 is left, so the warning is there when the type is picked"""
+        usage = {"libraries": {"radarr-archive": {"app": "radarr", "error": None, "profiles": [
+            {"name": "HD", "titles": 9, "formats": ["HD Bluray Tier 01", "Remux Tier 01"]}]}}}
+        self.svc.explain_runner = lambda args: subprocess.CompletedProcess(args, 0, json.dumps(usage) + "\n", "")
+        code, _, h = self.go(go="next", **{"url~radarr": TYPED, "key~radarr": "k" * 32})
+        self.assertTrue(h["Location"].startswith("/wizard?step=3"), h["Location"])
+        page = self.req("GET", "/wizard?step=3", self.ck)[1].decode()
+        self.assertIn("already score 2 formats of their own (HD Bluray Tier 01, Remux Tier 01)", page)
+
+    def test_a_failed_read_never_stops_step_2(self):
+        def fails(args):
+            raise subprocess.TimeoutExpired(args, 1)
+        self.svc.explain_runner = fails
+        code, _, h = self.go(go="next", **{"url~radarr": TYPED, "key~radarr": "k" * 32})
+        self.assertTrue(h["Location"].startswith("/wizard?step=3&msg="), h["Location"])
+
     def test_step_bar_is_amber_while_a_key_is_missing(self):
         page = self.req("GET", "/wizard?step=3", self.ck)[1].decode()
         self.assertIn("class=warnst", page)

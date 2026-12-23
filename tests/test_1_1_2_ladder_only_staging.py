@@ -181,6 +181,29 @@ class Demo(unittest.TestCase):
             self.assertIn("<input type=hidden name='back' value='ladder'><input type=hidden name='lib' "
                           "value='radarr'>", h[h.index("id=suggested-ranks"):])
 
+    def test_a_library_without_a_ladder_is_never_shown_another_one_silently(self):
+        """WHO-ANIME-2: an anime library's own link showed the first Managed library's ladder, and said nothing"""
+        with open(self.svc.config_path, encoding="utf-8") as fh:
+            c = json.load(fh)
+        lib = {"url": "http://made-up:1", "api_key_env": "MADE_UP_API_KEY"}
+        c["instances"]["made-up-anime"] = dict(lib, app="sonarr", mode="addon", pack="anime", score_profiles=["HD"])
+        c["instances"]["made-up-archive"] = dict(lib, app="radarr", mode="protect")
+        with open(self.svc.config_path, "w", encoding="utf-8") as fh:
+            json.dump(c, fh)
+        self.svc.reload_if_changed()
+        self.assertFalse(self.svc.config_error)
+        _, _, h = self.req("/ladder?lib=made-up-anime")
+        self.assertIn("made-up-anime: what its formats score", re.sub(r"<[^>]+>", "", h))
+        self.assertNotIn("id='lr-", h)                                    # no row of another library's ladder
+        self.assertIn("/ladder?lib=radarr", h)                            # the way to the ones that have one
+        for path in ("/ladder", "/preferences"):
+            _, _, h = self.req(path + "?lib=made-up-archive")
+            self.assertIn("made-up-archive has no x265 ladder", re.sub(r"<[^>]+>", "", h))
+            _, _, h = self.req(path + "?lib=nowhere")
+            self.assertIn("There is no library named nowhere", re.sub(r"<[^>]+>", "", h))
+            for ok in ("", "?lib=sonarr"):
+                self.assertNotIn("id=noladder", self.req(path + ok)[2])
+
     def test_stage_from_the_ladder_lands_back_there(self):
         st, hd, _ = self.req("/changes/move", {"group": "NTb", "tier": "t2", "library": "", "back": "ladder",
                                                "lib": "sonarr"})

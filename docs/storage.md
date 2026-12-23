@@ -43,7 +43,8 @@ already makes.
   series' files per season and lists a movie as one row (counted as movies, not seasons); a season or title whose
   files have more than one codec shows **mixed**. A text box filters by title, path, library, codec or quality, and the score
   column sorts too. Each row links to its title page and offers **Stage: Efficient (prefer smaller)** where that
-  library takes it, so the upgrade search looks for a smaller copy; a library whose rows have no such button says why
+  library takes it, so the upgrade search looks for a smaller copy while the file scores below Tier 7 (a
+  better-ranked file stays, however big); a library whose rows have no such button says why
   in one muted line above the list, each library's reason and the one thing to do folded under it (for example,
   tick Efficient on Settings → Libraries). Rows replaced since
   the audit are marked; Read only libraries are hidden unless you ask.
@@ -77,7 +78,8 @@ already makes.
 
 The rest of the audit's findings land on **To fix → Storage ideas**: files stored twice, untracked files, recent
 quarantine moves (with Move back…), and, with Tautulli (or Jellyfin's or Emby's watch history) connected, big titles
-nobody has watched in two years (`watch-audit`; none when the watch history is younger than that), with about how many GB each would give back as Efficient.
+nobody has watched in two years (`watch-audit`; none when the watch history is younger than that), with about how many GB each would give back as Efficient (files Efficient would not
+replace are left out).
 
 An untracked file is in a library folder, but in no Radarr or Sonarr. Each row says what the Storage check found:
 

@@ -3533,7 +3533,7 @@ for _p in ("/changes/format-choice", "/changes/move", "/changes/score", "/change
     RECHECK_POSTS[_p] = ((), _STAGES_ONLY)
 RECHECK_FIX_JOBS = {a: n for n, areas in FIX_SOURCES.items() for a in areas}     # To fix area -> its check
 RECHECK_FIX_JOBS["mislabeled-remux"] = "audit"     # the audit's mismatches report lists them (not an alerting area)
-_FIX_BACK_AREA_RX = re.compile(r"^/fix(?:/review)?\?(?:.*&)?area=([a-z]{1,20})(?:[&#].*)?\Z")
+_FIX_BACK_AREA_RX = re.compile(r"^/fix(?:/review)?\?(?:.*&)?area=([a-z-]{1,40})(?:[&#].*)?\Z")
 
 
 def fix_row_refs(ids, rows):

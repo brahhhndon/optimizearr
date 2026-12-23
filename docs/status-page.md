@@ -143,8 +143,9 @@ its confirm page are) and a smaller **Discard staged changes…** beside it.
    change, **Done: back to Setup** closes the wizard as Not now does.
 
 The answers are kept in `state/wizard-draft.json` (names, addresses and choices only, never a key, a password or a
-cookie), so the wizard can be left and picked up again. A re-run starts from the config as it is and lists only what
-would change. Nothing reaches `instances.json` until **Save…**, which goes through a confirm page and the same
+cookie), so the wizard can be left and picked up again. When the settings it sets changed somewhere else since, those
+answers are dropped and every step says so: Save never puts an old setting back. A re-run starts from the config as it is and lists
+only what would change. Nothing reaches `instances.json` until **Save…**, which goes through a confirm page and the same
 config save as Settings: the model check, the old file kept in `state/config-backups`, and the reload. It never
 writes to an arr, applies a plan or turns on a writer. After Save it runs the Apps check, the library audit and Upgrades
 and makes a plan (all only read), then shows how many files would score wrong and why (Read only libraries aren't
@@ -715,7 +716,8 @@ Every change staged from any page waits here: a rank move, a score override, a d
 Efficient entry, a profile setting, a library made Managed, an import from another tool. Each staged row has **Unstage**
 (a move on the Ladder that shifts several ranks is one row, and Unstage takes all of it back; a later move of one of
 those ranks joins that row). After an Unstage, what is still staged is planned again by itself (only reads), and Apply
-waits for that plan. **Discard staged changes…** (a danger confirm that lists everything it throws away) drops them all. While changes are staged,
+waits for that plan. **Discard staged changes…** (a danger confirm that lists everything it throws away) drops them
+all. While Apply runs, what it is applying can't be unstaged or discarded. While changes are staged,
 Settings' Save buttons are off, with links to review or discard them.
 
 1. Press **Run plan** (it only reads). The page then leads with **one answer**, a single sentence for where things

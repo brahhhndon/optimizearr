@@ -985,10 +985,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   "text/html; charset=utf-8")
             step = int(q["step"]) if _WIZ_STEP_RX.match(q.get("step", "")) else state.get("step") or 1
             ctx = svc.wizard_context()
+            msg_ = svc.flash.get(q.get("msg", ""), "")
+            if state.pop("restarted", False):
+                svc.wizard_store(dict(state, draft=draft))
+                msg_ = WIZ_RESTARTED
             ty = state.get("typed") or {}
             if ty.get("step") == step and q.get("error"):
                 ctx["typed"] = ty.get("fields") or {}        # what was typed on the step the server just refused
-            return self._send(200, render_wizard(step, draft, ctx, svc.flash.get(q.get("msg", ""), ""),
+            return self._send(200, render_wizard(step, draft, ctx, msg_,
                                                  svc.flash.get(q.get("error", ""), "")), "text/html; charset=utf-8")
         if path == "/system/tasks":
             st = self.service.status()
@@ -1372,7 +1376,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(res, indent=1), "application/json")
             body = render_why_not(res, title, season, self.service.flash.get(q.get("error", ""), ""),
                                   self.service.safe_overlay_choices(), self.service.libs(),
-                                  self.service.flash.get(q.get("msg", ""), ""))
+                                  self.service.flash.get(q.get("msg", ""), ""), idle=search_idle_words(self.service.sweep))
             if age >= 1:                       # from memory: how old, and Read again
                 body = body.replace("<div class=content>", "<div class=content><p class='mut wfresh'>Read "
                                     f"{int(age)} s ago · <a href='{_e(again)}&amp;fresh=1'>Read again</a></p>", 1)
@@ -1634,6 +1638,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   "text/html; charset=utf-8")
             if not v.get("library"):
                 v = dict(v, packs=pack_ladders(svc))
+            asked = q.get("lib") or q.get("instance")
+            if asked and asked != v.get("library"):
+                # an anime or 4K library: its own score table, never another library's ladder in its place
+                mine = [p for p in v.get("packs") or pack_ladders(svc) if p["library"] == asked]
+                v = dict(v, library=None, packs=mine) if mine else \
+                    dict(v, asked_note=no_ladder_words((svc.cfg or {}).get("instances"), asked, v.get("library")))
             return self._send(200, render_ladder(v, svc.flash.get(q.get("msg", ""), ""),
                                                  svc.flash.get(q.get("error", ""), ""), row=q.get("row"),
                                                  at=q.get("at")),
@@ -1675,6 +1685,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     pass                         # the plan's one number, as before
             else:
                 v = dict(v, packs=pack_ladders(svc))
+            v = dict(v, asked_note=no_ladder_words((svc.cfg or {}).get("instances"), q.get("lib"), v.get("library")))
             return self._send(200, render_preferences(v, svc.flash.get(q.get("msg", ""), ""),
                                                       svc.flash.get(q.get("error", ""), "")),
                               "text/html; charset=utf-8")
@@ -3819,9 +3830,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(303, "ok", extra={"Location": loc})
         try:
             state, draft = svc.wizard_current()
+            restarted = state.pop("restarted", False)
+            if restarted and go not in ("dismiss", "start"):
+                # what this button sends was picked over settings that changed since: said, and nothing of it kept
+                svc.wizard_store(dict(state, draft=draft))
+                return to(i, err=WIZ_RESTARTED)
+            if go == "dismiss" and (restarted or f.get("to") == "setup"):
+                draft = {}                    # answers that change nothing (or were dropped) aren't kept for later
             if go == "dismiss":
                 # Not now keeps this page's edits, as Back does (what isn't valid stays as it was)
-                if svc.auth_on() and 2 <= i <= 6 and any(k != "step" and k != "go" for k in f):
+                if draft and svc.auth_on() and 2 <= i <= 6 and any(k != "step" and k != "go" for k in f):
                     try:
                         draft = wizard_update(i, f, draft, svc.wizard_context())
                     except ValueError:
@@ -3839,7 +3857,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # does, and whether staged changes will hold up its Save
                 first = 1
                 svc.wizard_store(dict(state, draft=keep, dismissed=False, done_at=None, step=first))
-                return to(first)
+                return to(first, WIZ_RESTARTED if restarted else None)
             if not svc.auth_on():
                 return to(1, err="set the page's password first (step 1)")
             ctx = svc.wizard_context()
@@ -3939,6 +3957,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return to(2, err=" ".join(bad + good))
                 if go == "next":
                     svc.wizard_store(dict(svc.wizard_load(), step=3))
+                    svc.wizard_read_profiles(draft)
                     return to(3, " ".join(good))
                 return to(2, " ".join(good))
             if i == 5 and go in ("next", "back", "update"):
@@ -4033,6 +4052,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   "radarr works only on Radarr and Sonarr's Docker network, else use the LAN address): "
                                   + ", ".join(u for _n, u in quiet[:6]) + (" …" if len(quiet) > 6 else ""))
                 said3 = None
+                if i == 2:
+                    svc.wizard_read_profiles(draft)
                 if i == 3 and f.get("preset") == WIZ_PRESET_KEYS[0] and not draft.get("preset") and \
                         wiz_presets_offered(svc.cfg or {}) and wiz_first_preset_as_is(draft):
                     # 1.1.3 (B3): libraries picked, the first preset left ticked: it is what the draft starts from too
@@ -5471,19 +5492,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                        or WIZARD_STEP_BACK_RX.match(str(f.get("back") or ""))) else None
                 if bk:
                     dest = bk
-                if f.get("confirmed") != "1":
-                    staged = staged_words(svc.changes_status()["edits"])
+                with svc.pending_lock:
+                    was = svc.pending_edits()
+                    # a list that changed since the confirm showed it is shown again, never discarded unseen. A press
+                    # with no digest (a script's own POST) discards what there is, as before
+                    moved = "list" in f and f["list"] != staged_digest(was)
+                    if f.get("confirmed") == "1" and not moved:
+                        svc.discard()
+                if f.get("confirmed") != "1" or moved:
+                    staged = staged_words(was)
                     if not staged:
                         raise ValueError("Nothing is staged, so there is nothing to discard.")
                     if "text/html" not in (self.headers.get("Accept") or ""):
-                        raise ValueError("send confirmed=1 to discard every staged change")
+                        raise ValueError(UNSTAGE_MOVED if moved else
+                                         "send confirmed=1 to discard every staged change")
                     self._readable = True        # the sidebar's badges and pills, as every other confirm has them
                     return self._send(200, render_confirm(
-                        "Discard staged changes", discard_confirm_text(staged), "/changes/discard",
-                        {"back": bk} if bk else {}, "Discard staged changes", bk or "/changes", tone="warn"),
+                        "Discard staged changes", discard_confirm_text(staged, moved), "/changes/discard",
+                        dict({"back": bk} if bk else {}, list=staged_digest(was)), "Discard staged changes", bk or "/changes", tone="warn"),
                         "text/html; charset=utf-8")
-                n_ = staged_count(svc.pending_edits())
-                svc.discard()
+                n_ = staged_count(was)
                 if bk:
                     msg = "Staged changes discarded: every save here works again."
                 else:

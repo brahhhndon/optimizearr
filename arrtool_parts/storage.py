@@ -3183,24 +3183,34 @@ def keep_moot(cli, app, it, prof, files=None):
     return bool(sc and min(sc) >= until and _mr_meets(fs, ranks, cut))
 
 
-def efficient_moot(cli, app, it, profs, files=None):
-    """would Efficient replace nothing of this title (1.1.4)? Every regular file already scores Efficient's own
-    upgrade-until score or more, at its quality cutoff, in each Efficient profile of the library. Unsure: False"""
+def efficient_settled(cli, app, it, prof, eff, effs, files=None):
+    """the ids of a title's files the Efficient copy would not replace: at or over the score where Efficient stops, and
+    at the quality cutoff. An Efficient copy asks for a smaller file only below that score, so staging frees nothing
+    there. eff: (its scores, its until score) from Builder.variant_scores, as the next Apply writes it. effs: the
+    library's Efficient profiles as they are now; a file settled in all of them counts too. files: as keep_moot.
+    Unsure: not in it"""
     if app == "radarr":
         try:
             files = cli.get(f"/moviefile?movieId={it['id']}")
-        except Exception:                            # one read more, for the row only: unread, the row stays
-            return False
-    fs = [f for f in files or [] if isinstance(f, dict) and f.get("seasonNumber") != 0]
-    if not profs or not fs or any(not isinstance(f.get("customFormats"), list) for f in fs):
-        return False
-    for p in profs:
-        until, sc = p.get("cutoffFormatScore"), profile_format_scores(p)
-        ranks, cut = profile_quality_ranks(p)
-        if not _cf_int(until) or not _mr_meets(fs, ranks, cut) or \
-                min(sum(sc.get(c.get("name"), 0) for c in f["customFormats"] if isinstance(c, dict)) for f in fs) < until:
-            return False
-    return True
+        except Exception:                            # unread: the row stays as it was
+            return set()
+    sc, stop = eff
+    ranks, cut = profile_quality_ranks(prof)
+    now_ = profile_format_scores(prof or {})
+    live = [(p.get("cutoffFormatScore"), profile_format_scores(p), profile_quality_ranks(p)) for p in effs]
+    out = set()
+    for f in files or []:
+        if not isinstance(f, dict):
+            continue
+        s, fmts = _mr_int(f.get("customFormatScore")), f.get("customFormats")
+        names = [c.get("name") for c in fmts or [] if isinstance(c, dict)]
+        built = _cf_int(stop) and s is not None and _mr_meets([f], ranks, cut) and \
+            s + sum(sc[x] - (_mr_int(now_.get(x)) or 0) for x in names if x in sc) >= stop
+        if built or (live and isinstance(fmts, list) and all(
+                _cf_int(until) and _mr_meets([f], *rc) and sum(psc.get(x, 0) for x in names) >= until
+                for until, psc, rc in live)):
+            out.add(f.get("id"))
+    return out
 
 
 def watch_audit(model, clients, stats, now_ts=None, since=None):
@@ -3253,6 +3263,9 @@ def watch_audit(model, clients, stats, now_ts=None, since=None):
         unread = 0
         small = small_file_profiles(model, n, profs[n].values())
         effs = [p for p in profs[n].values() if variant_of(p.get("name")) == "Efficient"]
+        b = Builder(model, n)
+        esc, eth, _f = b.variant_scores(b.build(), "Efficient")
+        eff = (esc, eth.get("cutoffFormatScore"))
         small_styles = {"Efficient"} | {k for k, v in styles_of(cfg).items() if style_from(v) == "Efficient"}
         for it in items:
             fs = None
@@ -3279,14 +3292,25 @@ def watch_audit(model, clients, stats, now_ts=None, since=None):
             listed = _overlay_variant(model, n, app, it)
             w = _watch_lookup(stats, app, it.get("title"), it.get("year"))
             gbh = gb / hrs if hrs else 0
+
+            def replaceable():
+                """the files an Efficient copy could replace"""
+                done = efficient_settled(cli, app, it, profs[n].get(it.get("qualityProfileId")), eff, effs, fs)
+                return [f for f in fs or [] if f.get("id") not in done] if app == "sonarr" else \
+                    [] if done else [it["movieFile"]]
+
+            def back(files):
+                """the GB an Efficient copy of these files would give back"""
+                return sum((f.get("size") or 0) / 1e9 - runtime_hours(f.get("mediaInfo"), it.get("runtime")) *
+                           wa["efficient_gbh"] for f in files)
             added = _iso_ts(it.get("added"))
             # unwatched for the whole window, and in the library that long: a title added last week isn't
             # "not watched in 730 days"
             if not young and variant in (None, "Lossless") and listed not in ("Keep", "Efficient") and \
                     (not w or (w.get("last") or 0) < cut) and (added is None or added < cut) and hrs and \
                     gbh > wa["min_gbh"]:
-                reclaim = gb - hrs * wa["efficient_gbh"]
-                if reclaim > 0 and not efficient_moot(cli, app, it, effs, fs):
+                reclaim = back(replaceable())
+                if reclaim > 0:
                     row("efficient", n, app, it, profile, w, gb, reclaim, gbh=round(gbh, 2), variant="Efficient",
                         stageable="Efficient" in vars_on)
             # 1.1.3: never against a small-files choice (Efficient, or a style built from it), nor where nothing
@@ -3303,10 +3327,12 @@ def watch_audit(model, clients, stats, now_ts=None, since=None):
                 # already there, or (for Efficient) kept by the owner: a Keep title is never suggested as Efficient
                 if variant == target or listed == target or (target == "Efficient" and "Keep" in (variant, listed)):
                     continue
-                if variant_rule_match(rule, w, gb, gbh, added, now_ts) and \
-                        not history_too_young(since, rule["when"].get("unwatched_days") or 0, now_ts) and \
-                        not (target == "Efficient" and efficient_moot(cli, app, it, effs, fs)):
-                    reclaim = max(0.0, gb - hrs * wa["efficient_gbh"]) if target == "Efficient" and hrs else 0
+                if not variant_rule_match(rule, w, gb, gbh, added, now_ts) or \
+                        history_too_young(since, rule["when"].get("unwatched_days") or 0, now_ts):
+                    continue
+                left = replaceable() if target == "Efficient" else []
+                if target != "Efficient" or left:                # nothing an Efficient copy would replace: no row
+                    reclaim = max(0.0, back(left)) if hrs else 0
                     row("rule", n, app, it, profile, w, gb, reclaim, gbh=round(gbh, 2), variant=target,
                         stageable=target in vars_on, rule=rule.get("name") or f"rule {ri + 1}", rule_index=ri)
         if unread:

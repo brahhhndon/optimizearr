@@ -15,6 +15,7 @@ and none of these delete anything.
 | **"… refused its key"** (HTTP 401) | The app answered, but didn't accept the API key | Copy the key again from the app (Settings → General → Security → API Key) and paste it on **Settings → Keys**; it is tested at once |
 | **"… isn't answering"** (connection refused or timed out; `doctor`: `configured but not reachable`) | Nothing answered at that address from inside the container | Check the app is running, then its address on **Settings → Libraries**: the server's LAN IP and port (`http://192.168.1.10:7878`), not `localhost` |
 | **"Config check failed"** (`VERIFY FAILED`) | A test release no longer scores the way your config expects, most often because a format or score was edited in Radarr or Sonarr. Nothing is deleted; the upgrade search waits | Press **Check for edits** on Status, then **Run plan** and **Apply…** on Changes to apply. Why it waits: [upgrade-search.md](upgrade-search.md#when-it-waits) |
+| **Config check "not needed"** (`VERIFY NOT NEEDED`) | No library is Managed, so there is nothing to check | Nothing, if you only want to watch. The upgrade search stays off. For better files, make a library Managed on Settings → Libraries, then plan and Apply |
 | **"Upgrade search: waiting on …"** | Normal. It names the safety check (queue, mover, parity, cache, quiet hours) and starts again by itself | Nothing, unless it says a check "couldn't check": then open **Settings → General → Safety checks** |
 | **"Plan is out of date"** (`this plan was made with a different tool (1.0.5 -> 1.0.6)` / `rank data` / `config` / `overlay`, or `… changed since the plan was made`) | Something changed after the plan was made, so Apply won't use it | Press **Run plan** again on Changes to apply |
 | **"Optimizearr can't save its own state"** (the alert "state not writable"; `doctor`: `state_dir … is not writable`) | The config folder belongs to another user, or the disk is full or read-only | Set `PUID`/`PGID` to the folder's owner (Unraid: 99 and 100) or free space; jobs resume by themselves |
@@ -216,7 +217,8 @@ change its score or remove it in the arr, and the loop ends.
 ### Naming presets and folder names
 
 The example `decisions.naming` follows TRaSH's naming guide without its `{Custom Formats}` token: `{Episode
-CleanTitle:90}`, the audio codec and channels, the HDR type, and (anime) the absolute number, besides the quality, the
+CleanTitle:90}`, the audio codec and channels, the HDR type, and (anime) the absolute number, audio
+languages and bit depth (in the example since 1.1.4; a config made before keeps its own format), besides the quality, the
 video codec and the release group the scoring needs. `decisions.naming.preset` (or a library's own `naming.preset`)
 picks the folder format for **new** titles with your media server's id in it, so the server matches by id:
 

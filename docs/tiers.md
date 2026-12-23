@@ -195,6 +195,15 @@ decides and a higher-scoring 720p release is taken over a 1080p one. `doctor`, `
 a scored profile groups several resolutions; the fix is in the profile (take the qualities out of the group, highest
 on top), never a score, and Optimizearr changes a profile only when you stage `quality_profiles`.
 
+### Remuxes in a Managed profile
+
+Radarr's own `HD-1080p` profile allows `Remux-1080p`. A Managed plan puts WEB, Bluray and HDTV 1080p in one group, where
+the score decides, and leaves the remux quality above it. So for a title Radarr still looks for, a remux wins over
+every encode, whatever the scores, and no encode replaces it later. The plan, `verify`, `doctor` and the Profiles page
+warn about it. For small files, untick the remux quality in that profile in Radarr, or stage the allowed qualities on
+Profiles; a title that only exists as a remux is then not taken. If you want remuxes, list the qualities under
+`quality_profiles` and the warning goes away.
+
 ## Size floors
 
 With the `size_floor` feature, minimum sizes for HDTV-1080p, WEBDL-1080p, WEBRip-1080p, Bluray-1080p are raised to 10 MB/min where they are lower. By default the tool never lowers a floor (Radarr ships Bluray-1080p at 25). The `size_floor_exact` decision sets every listed quality to exactly the floor, lowering stricter ones; leave it off unless you want small x265 Bluray encodes.

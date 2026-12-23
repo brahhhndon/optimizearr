@@ -122,6 +122,47 @@ class TitleVerdict(unittest.TestCase):
         self.assertNotIn("still looks", h)
         self.assertIn("skipped in the upgrade search", h)
 
+    def test_a_search_that_is_off_is_not_looking(self):
+        """IMP-TITLE-4: off is a new setup's state, and the page said the search still looks"""
+        for sw, word in (({"enabled": False, "state": "off"}, "is off"),
+                         ({"enabled": True, "state": "stopped", "reason": "stopped from the status page"}, "is stopped"),
+                         ({"enabled": True, "state": "error", "reason": "verify failed (VERIFY FAILED - 1)"}, "is held")):
+            ctx = {"search_idle": S.search_idle_words(sw)}
+            for res in (self.RES, dict(self.RES, files=[]), dict(self.RES, cutoff_score=9000, profile_top=7000),
+                        {"app": "sonarr", "cutoff_score": 5600, "episodes": [
+                            {"season": 1, "episode": 1, "has_file": True, "monitored": True, "score": 100}]},
+                        {"app": "sonarr", "episodes": [{"season": 1, "episode": 1, "has_file": False, "monitored": True,
+                                                        "air": "2020-01-01"}]}):
+                with self.subTest(word=word, res=res):
+                    h = S.title_verdict_html(res, ctx)
+                    for wrong in ("still looks", "upgrade search look", "works on the rest", "keeps looking"):
+                        self.assertNotIn(wrong, h)
+            self.assertIn(f"The upgrade search {word}", S.title_verdict_html(self.RES, ctx))
+            t = {"targets": [{"lane": "x264", "lane_per_day": 10, "last_search": "2026-12-20T10:00:00",
+                              "plan": {"position": 25, "eligible": 90, "at": "2026-12-21T10:00:00"}}]}
+            self.assertIn("so the next try is", S.why_not_sentence(t))
+            h = S.why_not_sentence(t, idle=ctx["search_idle"])
+            self.assertNotIn("next try", h)
+            self.assertNotIn("25th", h)
+            self.assertIn(f"The upgrade search {word}", h)
+            h = S.why_not_sentence({"targets": [dict(t["targets"][0], skip="searched in the last 30 days")]},
+                                   idle=ctx["search_idle"])
+            self.assertNotIn("Its next turn", h)
+        # its ordinary waits are the search working
+        for sw in ({"enabled": True, "state": "running"}, {"enabled": True, "state": "waiting", "reason": "mover running"},
+                   {"enabled": True, "state": "stopped", "reason": "ended cleanly"}):
+            self.assertEqual(S.search_idle_words(sw), "")
+
+    def test_at_the_best_rank_only_bonus_formats_are_left(self):
+        """IMP-TITLE-4b: the search itself says there is nothing to upgrade to there"""
+        res = dict(self.RES, files=[{"score": 5360, "codec": "x265"}], profile_best=5200, profile_top=6000)
+        h = S.title_verdict_html(res, {})
+        self.assertNotIn("still looks", h)
+        self.assertIn("bonus formats", h)
+        # an x264 file has a search of its own, and a file under the best rank is still looked for
+        self.assertIn("still looks", S.title_verdict_html(dict(res, files=[{"score": 5360, "codec": "x264"}]), {}))
+        self.assertIn("still looks", S.title_verdict_html(dict(res, files=[{"score": 5100, "codec": "x265"}]), {}))
+
     def test_nothing_stopped_keeps_the_old_sentence(self):
         self.assertIn("still looks for a better release", S.title_verdict_html(self.RES, {}))
 

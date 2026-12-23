@@ -2111,7 +2111,7 @@ def ordinal(n):
     return f"{n}{suf}"
 
 
-def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib=""):
+def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="", idle=""):
     """one Why not title as a section: its verdict, buttons, file(s), notes and each sweep target with what holds it,
     its search history, near misses and plan position. buttons=False on /title (its toolbar has them). state: the
     title page's own verdict (title_state): the card then ends with the same answer as the page's hero"""
@@ -2126,7 +2126,7 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="")
     # two rows, each named: what acts on the arr now, and what only stages a change on Changes
     stage = (overlay_buttons(ov, t.get("instance"), t.get("id"), str(t.get("title") or ""), t.get("year"))
              if buttons else "")
-    out.append(f"<section{'' if buttons else ' id=whynot'}><h2>{head}</h2>{why_not_sentence(t, bool(btns), state, lib)}"
+    out.append(f"<section{'' if buttons else ' id=whynot'}><h2>{head}</h2>{why_not_sentence(t, bool(btns), state, lib, idle)}"
                + (f"<div class=wnrow><span class=wnk>Act now</span><div class=acts>{btns}</div></div>" if btns else "")
                + (f"<div class=wnrow><span class=wnk>Stage on Changes</span>{stage}</div>" if stage else ""))
     f = t.get("file")
@@ -2328,12 +2328,13 @@ def why_not_missing_count(x):
     return int(m.group(1)) if m else 0
 
 
-def why_not_sentence(t, buttons=False, state=None, lib=""):
+def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
     """a Why not card's answer as plain sentences: when it was last searched and what came of it, what holds it, its
     place in line and about when the next try is, then what to do: "Nothing to do" only for a normal wait; a title
     skipped by you or resting, or not monitored, names the button that changes it; one off the list says why. The
     table stays under Details. state: the title page's verdict (title_state): its words and next step close the card
-    instead, so the page gives one answer"""
+    instead, so the page gives one answer. idle: search_idle_words, "" while the upgrade search runs: with it, no
+    place in line and no next try is named"""
     tg = [x for x in t.get("targets") or [] if isinstance(x, dict)] if isinstance(t.get("targets"), list) else []
     close = (" ".join(diag_link(_e(w)) for w in state["words"]) + " " + title_state_tail(state, lib)) if state else ""
     unmon = ("It isn't monitored, so Radarr/Sonarr won't grab a better copy for it: press <b>Monitor…</b> to change that."
@@ -2361,7 +2362,10 @@ def why_not_sentence(t, buttons=False, state=None, lib=""):
             bits.append(f"{where} has {plural(miss, 'missing episode')}.")
         pl = x.get("plan") if isinstance(x.get("plan"), dict) else {}
         pos, per = pl.get("position"), x.get("lane_per_day")
-        if isinstance(pos, int) and pos > 0 and not x.get("skip"):
+        if idle and not x.get("skip"):
+            if not state or idle not in " ".join(state["words"]):
+                bits.append(f"{_e(idle)} See <a href='/search'>Upgrade search</a>.")
+        elif isinstance(pos, int) and pos > 0 and not x.get("skip"):
             of = f" of {_int(pl.get('eligible')):,}" if pl.get("eligible") is not None else ""
             nxt = ""
             if isinstance(per, int) and per > 0:
@@ -2379,6 +2383,9 @@ def why_not_sentence(t, buttons=False, state=None, lib=""):
                 held = "" if state else "Pick a release yourself, or press <b>Stop skipping</b> under Details."
             elif again and x.get("last_search") and state and any(REST_NEXT in w for w in state["words"]):
                 pass                       # the rest below says until when; no second date
+            elif again and idle:
+                if not state or idle not in " ".join(state["words"]):
+                    bits.append(f"{_e(idle)} See <a href='/search'>Upgrade search</a>.")
             elif again and x.get("last_search"):
                 bits.append(f"Its next turn comes {_e(again.group(1))} days after that search.")
             else:
@@ -2409,7 +2416,7 @@ def why_not_sentence(t, buttons=False, state=None, lib=""):
     return f"<p class=pans>{' '.join(f'<span class=ln>{b}</span>' for b in bits)}</p>"
 
 
-def render_why_not(res, title="", season=None, err="", ov=None, libs=None, note=""):
+def render_why_not(res, title="", season=None, err="", ov=None, libs=None, note="", idle=""):
     """/why-not: one card per matching title: file(s), notes, each sweep target with what holds it, its search
     history, near misses and plan position, and the verdict"""
     out = [why_not_form(title, season)]
@@ -2430,7 +2437,7 @@ def render_why_not(res, title="", season=None, err="", ov=None, libs=None, note=
         out.append(f"<section class=mut>No movie or series matches “{_e(res.get('query') or title)}”"
                    f"{' (with that year)' if '(' in str(res.get('query') or title) else ''}.</section>")
     for t in titles:
-        out.append(why_not_card(t, libs, ov, back) + why_not_file_only_html(t))
+        out.append(why_not_card(t, libs, ov, back, idle=idle) + why_not_file_only_html(t))
     if res.get("sweep_waiting"):
         word, plain, _d = sweep_reason_words("waiting", res["sweep_waiting"])
         out.append(f"<section class={'mut' if word in SWEEP_NORMAL_WAITS else 'warn'}>The upgrade search's last "

@@ -460,8 +460,10 @@ def cmd_doctor(model, args):
         if app in ("radarr", "sonarr"):
             # 1.0.8: a profile group of several resolutions (720p and 1080p as one): a warning, never a write
             sp = (model.inst(n) or {}).get("score_profiles")
-            for w in profile_resolution_warnings(app, _safe_get(cli, "/qualityprofile", []) or [],
-                                                 [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None):
+            qps = _safe_get(cli, "/qualityprofile", []) or []
+            for w in profile_resolution_warnings(app, qps, [x for x in sp if isinstance(x, str)]
+                                                 if isinstance(sp, list) else None) + \
+                    remux_first_warnings(model.inst(n), app, qps):
                 print(f"  profile {n:30} WARNING: {w}")
     bad += [unreachable_hint(model, n) for n in getattr(model, "unreachable", [])]
     ro_down = list(getattr(model, "unreachable_ro", None) or [])
@@ -1629,6 +1631,7 @@ def cmd_verify(model, args):
         sp = model.inst(n).get("score_profiles")
         warns += [f"{n}: {w}" for w in profile_resolution_warnings(
             app, live["profiles"], [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None)]
+        warns += [f"{n}: {w}" for w in remux_first_warnings(model.inst(n), app, live["profiles"])]
         warns += [f"{n}: {w.lstrip('! ')}" for w in uhd_profile_notes(model.inst(n), app, live["profiles"])
                   if w.startswith("!!")]
         lib = live["items"]
@@ -1707,13 +1710,15 @@ def cmd_verify(model, args):
             (getattr(model, "connect_errors", None) or {}).get(n) or "not reachable", lib_app_name(model, n)))
     has_managed = any(isinstance(ic, dict) and ic.get("mode") != "protect"
                       for ic in (model.c.get("instances") or {}).values())
+    nothing_to_check = False
     if not checks and not fails and not inconclusive and not waiting and not (not args.only and sweep_protected(model) and
                                                               not has_managed):
-        # 0 checks is a failure: it says why, never a bare VERIFY FAILED
-        fails.append("no library answered, so nothing was checked" if ro_down and not clients else
-                     "no library is Managed yet, so there is nothing to check: make one Managed on Settings → "
-                     "Libraries (plan and Apply), then check again" if not has_managed else
-                     "no Managed library was read, so nothing was checked")
+        # 0 checks is a failure: it says why, never a bare VERIFY FAILED. Not when no library is Managed and at least
+        # one answered: a setup that only watches has nothing to check (below; no pass, the sweep stays locked)
+        nothing_to_check = not has_managed and bool(clients)
+        if not nothing_to_check:
+            fails.append("no library answered, so nothing was checked" if ro_down and not clients else
+                         "no Managed library was read, so nothing was checked")
     if not args.only:
         # 1.1.1: the config review for the page's To fix (config-review.json); it only reads, says nothing here and
         # never changes verify's verdict
@@ -1746,6 +1751,12 @@ def cmd_verify(model, args):
         lock_sweep(model)
         print(f"VERIFY WAITING - the sweep is locked until setup is applied: {setup_waiting_line(waiting)}. "
               "Next: plan, then apply")
+        return 1
+    if nothing_to_check:
+        # neither passed nor failed: locked exactly as after a failure, and no verified.json
+        lock_sweep(model)
+        print("VERIFY NOT NEEDED - the sweep stays locked: no library is Managed, so there is nothing to check. For "
+              "better files, make one Managed on Settings → Libraries, then plan and Apply")
         return 1
     if fails or inconclusive or (not checks and not search_only):
         # an earlier pass must not keep the sweep unlocked once a verify fails
