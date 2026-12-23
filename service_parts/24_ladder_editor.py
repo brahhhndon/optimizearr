@@ -1623,6 +1623,47 @@ def render_ladder(v, note="", err="", row=None, at=None):
                 refresh=ORGANIZE_REFRESH_S if counting or planning else False)
 
 
+def ladder_get(handler, q):
+    """GET /ladder: the page of one library's ladder. handler: the request's Handler; q: the address's fields, whole
+    (one value a name). It only reads: a press posts to a staging route and comes back here"""
+    # one library's whole ladder on one page; offline, and it scores files only on "Count files" (files=1), once per audit snapshot and config
+    svc = handler.service
+    # 1.1.2 (decisions 2 and 12): a group move's preview (k= ticked ranks, to=), or a row's "Every
+    # library…" (its Move form's fields as a GET: instance, key, place, every=1). Read only
+    lib_ = q.get("lib") or q.get("instance") or q.get("library") or None
+    ticked = urllib.parse.parse_qs(urllib.parse.urlparse(handler.path).query).get("k") or []
+    if q.get("every") == "1" and q.get("key") and "to" not in q:
+        ticked, to_ = [q["key"]], q.get("place") or ""
+    else:
+        to_ = q.get("to") or ""
+    try:
+        v = ladder_view(svc, lib_, q.get("files") == "1")
+        if v.get("library") and (ticked or "to" in q or q.get("every") == "1"):
+            v = dict(v, ticked=ticked[:LADDER_GROUP_MAX],
+                     preview=ladder_preview(svc, v["library"], ticked, to_, q.get("every") == "1"))
+        v = dict(v, open=str(q.get("open") or "")[:40], th_open=q.get("th") == "1")
+        if v.get("library"):
+            # 1.1.2: Move a release group, the suggested ranks and the rank moves in use (the one place a
+            # rank change is staged); group=, tier=, library= fill the form in, a GET that stages nothing
+            v = dict(v, move=ladder_move_view(svc, q, v["library"], v.get("rows")))
+    except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
+        return handler._send(200, page(LADDER_TITLE, f"<section class=warn><p>Can't build the ladder: "
+                                       f"{_e(arrtool.redact(e))}</p></section>", current=LADDER_PATH),
+                             "text/html; charset=utf-8")
+    if not v.get("library"):
+        v = dict(v, packs=pack_ladders(svc))
+    asked = q.get("lib") or q.get("instance")
+    if asked and asked != v.get("library"):
+        # an anime or 4K library: its own score table, never another library's ladder in its place
+        mine = [p for p in v.get("packs") or pack_ladders(svc) if p["library"] == asked]
+        v = dict(v, library=None, packs=mine) if mine else \
+            dict(v, asked_note=no_ladder_words((svc.cfg or {}).get("instances"), asked, v.get("library")))
+    return handler._send(200, render_ladder(v, svc.flash.get(q.get("msg", ""), ""),
+                                            svc.flash.get(q.get("error", ""), ""), row=q.get("row"),
+                                            at=q.get("at")),
+                         "text/html; charset=utf-8")
+
+
 # ---- 1.1.2 (the owner's decision of 2026-12-21): the Ladder is the only place a rank change is staged
 # A release group's rank (the same POST /changes/move, its one shape: group, tier, library; back=ladder and lib only say
 # where the press lands), the suggested ranks and taking a move of yours out ("this version's rank") are all here now.
