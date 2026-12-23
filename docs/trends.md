@@ -66,7 +66,7 @@ full, that is a high alert ([notifications.md](notifications.md#levels)). The le
 ## Space saved
 
 The upgrade report pairs every import with the file it replaced and takes both sizes from the arr's history, so
-"saved" is measured, not estimated.
+"saved" is measured, not estimated. A file that holds several episodes counts once.
 
 - **Upgrades** (Library) has a line per library: space saved by upgrades in 7 and 30 days. Upgrades that made a
   file bigger (lossless audio, a larger encode) are counted apart and shown in amber, with a **File grew** filter,
