@@ -117,6 +117,10 @@ class StableIds(Base):
         self.assertEqual(S.report_lib_at(rep, "sonarr"), "2026-12-15T10:00:00")
         self.assertIn("radarr", S.not_read_note(rep))
         self.assertEqual(S.not_read_note(rep, "sonarr"), "")
+        up = {"at": "2026-12-15T10:00:00", "days": 30, "instances": {"radarr": {
+            "kept_at": "2026-12-14T10:00:00", "not_read": True, "counts": {"up": 1}, "imports": 1}}}
+        self.assertIn("Not read by the last check", S.render_upgrades(up))
+        self.assertNotIn("Not read by the last check", S.render_upgrades(up, q={"lib": "sonarr"}))
 
     def test_arrtool_usenet_findings_carry_a_key(self):
         snap = {"queue": {"paused": True, "slots": []}, "history": [

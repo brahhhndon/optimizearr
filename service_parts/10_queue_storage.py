@@ -2526,7 +2526,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                                             "30 days, and how much better each new file scored.", "upgrade-report",
                                             "/upgrades"))
     out = [flash_html(note, err), stale_report_html("upgrade-report", rep.get("at")),
-           not_read_note(rep, (q or {}).get("lib")), bar]
+           "", not_read_note(rep, (q or {}).get("lib")), bar]
     insts = rep["instances"]
     qq = q or {}
     searching = bool(qq.get("q"))
