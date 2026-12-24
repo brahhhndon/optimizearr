@@ -8,5 +8,9 @@
   theirs.
 - **A run that was stopped no longer takes its own titles for yours.** Titles an older version marked that way stay as
   they are.
-- **A delete without a clear answer is looked up**, and the result says what is known. The delete page names the
-  monitored Radarr collections that can bring a movie back.
+- **A play that is running, or was stopped halfway, keeps a title at the last check before a delete**, whoever is
+  watching. That check reads the plays again and never uses saved ones.
+- **A delete without a clear answer is looked up**, and only Radarr's or Sonarr's own answer counts as gone. The delete
+  page names the monitored Radarr collections that can bring a movie back.
+- **What can't be read keeps the title.** A playlist, collection or tag list that Jellyfin or Emby cuts short stops the
+  run, and a tag without a name keeps its title. A series whose history can't be read stays; the run goes on.
