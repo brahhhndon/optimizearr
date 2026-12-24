@@ -259,6 +259,22 @@ class OneMove(CH.Base):
         self.svc.unstage(1)
         self.assertEqual((self.svc.pending_edits(), self.scores()), ([], live))
 
+    def test_a_move_that_joins_one_of_every_library_names_them(self):
+        """CODE-8: its Unstage takes the move back in each of them, said once. A move in one library leaves the others'"""
+        self.svc.stage_rank_order("radarr", ["sev"], "above:prof", every=True)
+        libs = list(dict.fromkeys(e["instance"] for e in self.svc.pending_edits()))
+        self.assertGreater(len(libs), 1)
+        done = "; ".join(self.svc.stage_rank_order("radarr", ["sartre"], "above:prof", every=True))
+        self.assertIn(S.MOVE_JOINED + f", in {S.names_words(libs)}.", done)
+        self.assertEqual((done.count(S.MOVE_JOINED), S.staged_count(self.svc.pending_edits())), (1, 1))
+        self.svc.discard()
+        self.svc.stage_rank_order("radarr", ["sev"], "above:prof", every=True)
+        done = self.svc.stage_rank_place("sartre", "radarr", "up")[0]
+        self.assertTrue(done.endswith(S.MOVE_JOINED + "."), done)
+        edits = self.svc.pending_edits()
+        self.svc.unstage(next(i for i, e in enumerate(edits) if e["instance"] == "radarr"))
+        self.assertEqual(list(dict.fromkeys(e["instance"] for e in self.svc.pending_edits())), [n for n in libs if n != "radarr"])
+
     def test_moves_apart_from_each_other_stay_two_lines(self):
         live = self.scores()
         self.svc.stage_rank_place("sev", "radarr", "up")

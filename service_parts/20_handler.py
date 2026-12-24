@@ -5404,7 +5404,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     msg = rank_place_staged_words(str(f["key"]), inst, was, now, f.get("place"),
                                                   plan=staged_plan_words(svc.queue_plan_staged()))
                     if MOVE_JOINED in str(done):
-                        msg += " " + MOVE_JOINED
+                        msg += " " + MOVE_JOINED + str(done).partition(MOVE_JOINED)[2]
                     self._rank_reply = rank_inplace_reply(svc, f, f["key"], was, now)
                     fixkey = "changes_review"
                 f = {}

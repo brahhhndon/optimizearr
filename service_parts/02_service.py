@@ -9377,11 +9377,13 @@ class Service:
             self._write_pending(before) if before else None
             raise
         words = []
+        said = {move_joined_words(edits, n, {e["key"] for e in ed}): n for n, ed, _, _ in plan if n in joined}
+        said = {n: w for w, n in said.items()}         # one line in several libraries: said once, at the last of them
         for n, ed, fin, why in plan:
             if ed:
                 moved = ", ".join(f"{tier_word(k)} {fmt_n(fin.get(k))}" for k in keys if k in fin)
                 words.append(f"{n}: {moved}" + (f" ({plural(len(ed), 'rank')} take a new place)" if len(ed) > 1
-                                                  else "") + (". " + MOVE_JOINED if n in joined else ""))
+                                                  else "") + (". " + said[n] if n in said else ""))
             elif why:
                 words.append(f"{n}: {why}")
         return words

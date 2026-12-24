@@ -1819,7 +1819,14 @@ def describe_edit(e):
 # 1.1.3 (Q-01): the ranks one move of the Ladder shifts are one staged change each in the list, and one row on the page:
 # the same "press" on each says they belong together, so Unstage never takes half a swap back (two ranks tied, one
 # lowered). A later move that shifts one of them joins it: neither can be taken back without the other
-MOVE_JOINED = "It builds on a move staged before it: they are one line, and Unstage takes both back."
+MOVE_JOINED = "It builds on a move staged before it: they are one line, and Unstage takes both back"
+
+
+def move_joined_words(edits, lib, keys):
+    """MOVE_JOINED for library lib's move of `keys`, naming every library Unstage changes when there is more than one"""
+    marks = {e.get("press") for e in edits if e.get("kind") == "place" and e.get("instance") == lib and e.get("key") in keys}
+    libs = list(dict.fromkeys(e["instance"] for e in edits if e.get("press") and e["press"] in marks))
+    return MOVE_JOINED + (f", in {names_words(libs)}." if len(libs) > 1 else ".")
 
 
 def link_places(before, edits, lib, keys):
