@@ -268,7 +268,7 @@ class WritesThatSurviveKills(C.ServiceBase):
     def test_quick_saves_do_not_push_out_older_config_backups(self):
         svc = self.service({})
         first = svc._keep_config_copy('{"n": 0}', "instances", self.clock() - datetime.timedelta(days=2))
-        row = [svc._keep_config_copy('{"n": 1}', "instances", self.clock()) for _ in range(30)]
+        row = [svc._keep_config_copy('{"n": 1}', "instances", self.clock() + datetime.timedelta(seconds=i)) for i in range(30)]
         kept = sorted(os.listdir(os.path.join(self.cfg["state_dir"], "config-backups")))
         self.assertEqual(kept, [first, row[0]] + row[-20:])
 
