@@ -307,8 +307,8 @@ class NoLadderOnChanges(unittest.TestCase):
 
     def test_the_note_on_ranks_settings_and_setup(self):
         self.assertIn("this tool's ranking of release groups, best first", S.LADDER_NOTE)
-        self.assertIn("<a href='/tiers'>Ranks</a>", S.LADDER_NOTE)
-        self.assertIn(S.LADDER_NOTE_HERE, S.render_tiers({}))           # on Ranks itself, no "see Ranks" (1.0.6 M26)
+        self.assertIn("<a href='/ladder'>Ladder</a>", S.LADDER_NOTE)
+        self.assertNotIn("href='/ladder'", S.LADDER_NOTE_HERE)           # on the Ladder itself, no "see the Ladder"
         self.assertIn(S.LADDER_NOTE, S.MODE_HELP)                              # Settings → Libraries
         self.assertIn(S.LADDER_NOTE, S.kinds_help(pick=False))                 # the wizard's types
         g = dict(S.GLOSSARY)["Ladder"]

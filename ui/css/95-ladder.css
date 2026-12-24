@@ -4,7 +4,9 @@
 .ledit,.lmain{min-width:0}
 .lmain{container-type:inline-size;container-name:lmain}
 /** the tabs and the library switcher: links in one row, sideways on a phone */
-div.hub.ltabs{margin:0 0 .6rem}
+div.hub[aria-label='Ladder pages']:has(+:is(.lchips,.ledit,.subtabs)){margin:0 0 .6rem}
+/** Other guides: its pages under the tabs, as Templates' own kinds */
+div.qf.subtabs{margin:0 0 .8rem}
 .lchips{display:flex;gap:.35rem;flex-wrap:wrap;margin:0 0 .6rem}
 .lchips .lchip{display:inline-flex;align-items:center;gap:.3rem;padding:.2rem .7rem;border:1px solid var(--line2);
   border-radius:999px;text-decoration:none;color:var(--text);white-space:nowrap;font-size:var(--fs-meta)}
@@ -156,8 +158,8 @@ ol.lplist li.lpmv{color:var(--accent)}
 section.lprev p{margin:.3rem 0}
 
 /** ---- the Groups tab, and Your ranks and formats */
-:is(.lmove,.ladds,.lpreset) h2,.ledit :is(#suggested-ranks,#ranks-in-use) h2{margin:.2rem 0 .3rem;font-size:var(--fs-card)}
-.ledit :is(.ladds,.lpreset,#suggested-ranks,#ranks-in-use,details.lsug){margin-top:.8rem}
+:is(.lmove,.ladds,.lpreset) h2{margin:.2rem 0 .3rem;font-size:var(--fs-card)}
+.ledit :is(.ladds,.lpreset,.lscores,section.wipv,#lgroups,#legacy,#suggested-ranks,#ranks-in-use,details.lsug){margin-top:.8rem}
 .lmove form.frow{display:flex;flex-wrap:wrap;gap:.35rem .6rem;align-items:center}
 .lmove form.frow .ctl{display:flex;flex-wrap:wrap;gap:.35rem .5rem;align-items:center}
 .lmove form.frow select{max-width:30rem}
@@ -165,8 +167,8 @@ section.lprev p{margin:.3rem 0}
 .lmove form.frow .ctl label.lmto>select[name=tier]{width:auto;min-width:200px;max-width:min(30rem,100%)}
 label.lmto{display:inline-flex;gap:.4rem;align-items:center}
 ul.lgroups{margin:.3rem 0;padding:0;list-style:none}
-ul.lgroups li{padding:.2rem 0;line-height:1.9}
-ul.lgroups li>b{margin-right:.4rem}
+ul.lgroups li{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .3rem;padding:.3rem 0}
+ul.lgroups li>b{margin-right:.3rem}
 details.lsug #suggested-ranks>h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .lpreset ul{margin:.2rem 0 .4rem}
 /** a format's name with its points under it, Keep and Stop in columns of their own, so they line up row to row */
@@ -250,12 +252,5 @@ html:has(.lstagedp:not(.lsempty)){scroll-padding-bottom:5rem}
   html:has(.lstagedp:not(.lsempty)){scroll-padding-bottom:calc(64px + 5rem)}
 }
 
-/** ---- Ranks draws the line where upgrades stop on its own table: one amber dashed line, dotted after Apply */
-section.ladder table tr.lcut>td{padding:.1em .45em;border-bottom:0;border-top:2px dashed var(--amber);font-size:.86em;
-  white-space:normal}
-section.ladder table tr.lcut.ghost>td{border-top-style:dotted;opacity:.85}
-section.ladder table tr.lcut .lcutl{color:var(--amber)}
-@media (max-width:760px){section.ladder table.cards tr.lcut>td{flex:1 1 100%;min-width:0;max-width:100%;
-  overflow-wrap:anywhere}}
 /** Profiles' score thresholds only read; the link to the Ladder's form under the table */
 div.pfth>p.pthl{margin:.4em 0 .7em}

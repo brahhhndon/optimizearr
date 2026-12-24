@@ -296,7 +296,7 @@ One failed check on a stuck or stalled download. After the number of strikes the
 
 ## TRaSH Guides
 
-A popular community set of custom formats and scores. TRaSH compare (Ranks) compares its lists with this tool's. Nothing is copied from the network.
+A popular community set of custom formats and scores. TRaSH compare (Ladder → Other guides) compares its lists with this tool's. Nothing is copied from the network.
 
 ## Upgrade search
 

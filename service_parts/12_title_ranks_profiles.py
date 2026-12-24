@@ -1447,7 +1447,6 @@ def tier_samples(app):
     return _SAMPLES[app]
 
 
-LADDER_CHIPS = 24
 SUGGEST_SHOWN = 25
 
 
@@ -1487,7 +1486,7 @@ def suggested_ranks_html(rows, show_all=False, q="", lib=None, ladder=None):
                 Html("Stage puts the move in the Staged list (every library). Plan, read and Apply it on "
                      "<a href='/changes'>Changes</a>. Or leave a group unranked: that is fine, a group nothing ranks "
                      "scores 0.") if ladder else
-                Html(f"Stage on the <a href='{_e(page_url(LADDER_PATH, lib=lib or None))}#suggested-ranks'>Ladder</a>: "
+                Html(f"Stage on the <a href='{_e(page_url(LADDER_PATH, lib=lib or None, tab='groups'))}#suggested-ranks'>Ladder</a>: "
                      "this page only reads. Or leave a group unranked: that is fine, a group nothing ranks scores 0.")],
                more=["Only x264 Tier 1 to 3 and LQ, blocked (never grabbed) are suggested: the guides' x265 lists "
                      "don't follow this ladder's order, so an x265 rank is always your call (What if shows what a "
@@ -1538,7 +1537,7 @@ def suggested_ranks_html(rows, show_all=False, q="", lib=None, ladder=None):
     else:
         out.append("<p class='mut emptyl'>None of these groups was grabbed lately: nothing here needs you.</p>")
     if len(main) > len(shown):
-        out.append(f"<p class=mut><a href='{_e(page_url(LADDER_PATH if ladder else '/tiers', sug='all', q=low or None, lib=ladder or lib or None))}#suggested-ranks'>"
+        out.append(f"<p class=mut><a href='{_e(page_url(LADDER_PATH, lib=ladder or lib or None, tab='groups', sug='all', q=low or None))}#suggested-ranks'>"
                    f"Show all {len(main)}</a></p>")
     if rest:
         out.append(f"<details class=hfold><summary>{plural(len(rest), 'more group')}: never grabbed, or a name that "
@@ -1743,230 +1742,17 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, 
     return "".join(out)
 
 
-def suggested_ranks_line(rows, q="", lib=None):
-    """Ranks' one line about the suggested ranks (1.1.2, ranks-19): the list itself, with its Stage buttons, is on the
-    Ladder only; this says how many there are (and how many match the page's search) and links there. '' when there is
-    nothing to suggest"""
-    if not rows:
-        return ""
-    total = len(rows)
-    low = str(q or "").strip()[:60].lower()
-    grabbed = sum(1 for r in rows if _int(r.get("grabs")) > 0 and not noise_group(r.get("group")))
-    hit = [r for r in rows if low in str(r.get("group") or "").lower()] if low else rows
-    what = (f"{len(hit)} of {total} match “{q.strip()[:60]}”" if low else
-            f"{plural(total, 'release group')} your ranks don't place" + (f", {grabbed} grabbed lately" if grabbed
-                                                                           else ""))
-    return (f"<p class='mut sugline' id=suggested-ranks><b>Suggested ranks</b>: {_e(what)}. "
-            f"<a class=nw href='{_e(page_url(LADDER_PATH, lib=lib or None))}#suggested-ranks'>See and stage them on "
-            "the Ladder →</a></p>")
-
-
-TIERS_BACK_RX = re.compile(r"^/tiers(?:\?lib=" + arrtool.INSTANCE_NAME_RX.pattern[:-2] + r")?\Z")
-
-
 def whatif_stage_into(preview, lib, libs):
-    """1.1.2: under Ranks' inline What if answer, a link to the Ladder's Move a release group (the one place a rank
-    change is staged, the owner's decision of 2026-12-21), hidden: the page script sets its group and rank from the box
-    (URL parameters, never HTML) and shows it under an answer. It stages nothing: Stage is pressed on the Ladder.
-    Without script it stays hidden and the chips open What if, as before"""
+    """1.1.2: under the inline What if answer (the Ladder's Groups tab), a link to Move a release group, hidden: the page
+    script sets its group and rank from the box (URL parameters, never HTML) and shows it under an answer. It stages
+    nothing: Stage move is pressed in that form. Without script it stays hidden"""
     if not preview or not preview.endswith("</section>"):
         return preview
     one = lib if lib and len(libs) > 1 and lib in libs else ""
     link = (f"<p class=wistage data-oa=wistage hidden><a class=btn href='{_e(ladder_move_href(lib=lib or None, library=one or None))}'>"
-            "Stage this move on the Ladder →</a> <span class=mut>fills the move in there. Nothing is staged until "
+            "Stage this move →</a> <span class=mut>fills it in under Move a release group. Nothing is staged until "
             "you press Stage move</span></p>")
     return preview[:-len("</section>")] + link + "</section>"
-
-
-def render_tiers(d, q="", err="", app=None, ranks="", preview="", cuts=None, packs=None):
-    """/tiers: the Tier Ladder, offline. Every tier the library uses, highest score first, its groups as chips (each
-    opens What if for that group) and its format's score in each variant profile. ranks: ranks_in_use_html.
-    preview: whatif_preview_html (shown by the page script only). cuts (ranks-9): the Ladder's cutoff lines
-    (ladder_cut_lines), each drawn where the Standard score drops under it, as the Ladder draws it"""
-    q = (q or "").strip()[:60]
-    lib = d.get("library") if d else None
-    opts = "".join(f"<option{' selected' if n == lib else ''}>{_e(n)}</option>" for n in (d or {}).get("libraries")
-                   or [])
-    out = [f"<section class=warn><p>{_e(err)}</p></section>" if err else "",
-           "<form class=filters method=get action='/tiers'><input type=search name=q maxlength=60 value='"
-           f"{_e(q)}' placeholder='find a group, rank or format' aria-label='find a group, rank or format'>"
-           + (f"<select name=lib aria-label=library>{opts}</select>" if opts else "") + "<button>Filter</button>"
-            + (" <a href='/tiers'>Clear</a>" if q else "") + "</form>", LADDER_NOTE_HERE]
-    if not d or not d.get("rows"):
-        out.append(no_managed_html(packs, "The ladder is built for a Managed library.",
-                                   " (or <a href='/wizard?step=3'>wizard step 3</a>)") + ranks)
-        return page("Rank ladder", "".join(out), current="/tiers")
-    allv = list(d.get("variants") or [])
-    # only the library's own copies get a column (Per-title copies on Settings → Libraries); the rest fold below
-    vs = [v for v in allv if v in d["own"]] if isinstance(d.get("own"), list) else allv
-    others = [v for v in allv if v not in vs]
-    profs = [p for p in d.get("profiles") or [] if isinstance(p, str)]
-    notes = d.get("notes") or {}
-    out.append(tiers_lead(d, lib, vs))
-    # 1.1.2 (the owner's decision 1 of 2026-12-21): Ranks only reads; each library's ranks move on its Ladder
-    elibs = [n for n in (d.get("libraries") or []) if isinstance(n, str)] or ([lib] if lib else [])
-    # ranks-16: one link, to the library this page shows (the library select above picks it)
-    if elibs:
-        out.append("<p class='mut tedl'>This page only reads. "
-                   f"<a href='{_e(page_url(LADDER_PATH, lib=lib or elibs[0]))}'>Edit on the Ladder →</a></p>")
-    # R5 (1.0.6): the reading guide folded (closed), so the ladder itself starts on the first screen of a phone. E32:
-    # the notes on one library and Organize are in it too: the page opens on two lines. B12 (1.1.0 review): the
-    # studio note (OWN_ARR_NOTE) is on What if, under More about this, not printed twice
-    guide = help_list(
-        ["A file scores its rank's format plus the smaller formats: source, service, audio, repack."]
-        + tiers_notes(d, vs)
-        + [Html(f"To change a rank in one library only, place it or type its score on the <a href='"
-                f"{_e(page_url(LADDER_PATH, lib=lib))}'>Ladder</a>. It moves every group in that rank."),
-           Html("Your legacy labels, your own ranks and the cutoff, placed by score, with file counts before and "
-                f"after a staged change: <a href='{_e(page_url(LADDER_PATH, lib=lib))}'>Ladder →</a>")],
-        lead=Html(f"Library <b>{_e(lib)}</b>: its ranks and its score overrides, from the rank data and your config "
-                  "(no app call)."))
-    if notes and any(notes.get(v) for v in vs):
-        guide += ("<ul class=mut>" + "".join(f"<li><b>{_e(v)}</b>: {_e(notes[v])}</li>" for v in vs if notes.get(v))
-                  + "</ul>")
-    out.append(f"<details class='hfold ladguide'><summary>How to read the ladder</summary>{guide}</details>")
-    out.append(whatif_stage_into(preview, lib, (d or {}).get("libraries") or []))
-    low = q.lower()
-    samples = tier_samples(app) if app else {}
-    # the ladder rail: each rank's Standard score as a rung, against the top score, in its ladder color
-    top = max([x for x in ((r.get("scores") or {}).get("Standard") for r in d["rows"])
-               if isinstance(x, (int, float)) and not isinstance(x, bool)] or [0])
-    # no sample for any rank (the samples file missing): no Explain column and no legend line about it
-    explain = any(samples.get(str(r.get("cf"))) for r in d["rows"])
-    def col_head(v, names):
-        # the column's kind, and the profile it stands for under it (more than one: the first, the rest on hover);
-        # the space before <br> keeps the two apart in a phone card's label ("Standard 1080p")
-        if not names:
-            return f"<th class=num>{_e(v)}</th>"
-        more = f" +{len(names) - 1}" if len(names) > 1 else ""
-        # r6 checks: the profile's name may break after its " · " (never inside "1080p" or before the dot), so four
-        # copies' columns leave the groups their room at 1280 (whole names squeezed them to 115px)
-        # review 8 (7): a copy's profile named "<base> · <kind>" shows only its base under the kind ("Efficient" over
-        # "1080p"): the kind said twice wrapped as "1080p ·" / "Efficient". Its whole name is on hover
-        shown = names[0][:-len(f" · {v}")] if names[0].endswith(f" · {v}") and len(names[0]) > len(f" · {v}") \
-            else names[0]
-        return (f"<th class=num title='{_e(', '.join(names))}'>{_e(v)} <br><span class=mut>"
-                f"{_e(shown).replace(' · ', chr(0xa0) + '· ')}{more}</span></th>")
-    names_of = {v: ladder_variant_names(v, profs) for v in vs}
-
-    def score_key(v, names):
-        # H10: a phone card shows the scores as one line ("Standard 5,200 · Keep 5,200"): the column's kind as its
-        # own short label, the profile(s) it stands for on hover
-        return f" data-k='{_e(v)}'" + (f" title='{_e(v + ': ' + ', '.join(names))}'" if names else "")
-    # M26 (1.0.6): what the bar under each rank means, its colors named once
-    legend = ("<p class='mut ladleg'>Scores are points. A bold score differs from Standard. A bold 0 means no points there. "
-              "No sample means no example file in your library.</p>"
-              # review5-crowding: the bar's legend on its own line (one 259-character block was a wall)
-              "<p class='mut ladleg ladbar'>The bar under a rank: its Standard score against the top one. Its color: "
-              "<span class=nw><i class=lt-t1></i><i class=lt-t3></i><i class=lt-t6></i> x265, best to lower</span> · "
-              "<span class=nw><i class=lt-x1></i><i class=lt-x3></i> x264</span> · "
-              "<span class=nw><i class=lt-tbad></i> blocked (low quality)</span></p>")
-    # 1.1.2 (F1-05): the score matrix folded to one line with its counts (open while a filter is on); each rank links
-    # to its row on the Ladder, the one place its score changes
-    nr = len(d["rows"])
-    # ranks-16 (1.1.2): open, the page's main content on the first screen
-    out.append(f"<section class='ladder fold'><details open><summary><h2>Ranks and scores "
-               f"<span class=mut>· {_e(plural(nr, 'rank'))} in {_e(lib)}"
-               + (f" · {_e(plural(len(vs) + 1, 'profile column'))}" if vs else "") + "</span></h2></summary>"
-               + legend + "<table><tr><th class=num>#</th><th>rank</th><th>groups</th>"
-               + col_head("Standard", profs) +
-               "".join(col_head(v, names_of[v]) for v in vs) +
-               ("<th class=act><span class=sr>Actions</span></th>" if explain else "") + "</tr>")
-    shown = 0
-    sole = (d or {}).get("sole") or {}
-    # B20: ranks next to each other with the same Standard score are a tie: the arr won't replace one with the other,
-    # so their numbers say so ("= 7"), not an order that isn't there
-    tie_of, ties = {}, False
-    for k, r in enumerate(d["rows"], 1):
-        p_ = (d["rows"][k - 2].get("scores") or {}).get("Standard") if k > 1 else None
-        s_ = (r.get("scores") or {}).get("Standard")
-        if k > 1 and isinstance(s_, (int, float)) and not isinstance(s_, bool) and s_ == p_:
-            tie_of[k] = tie_of.get(k - 1, k - 1)
-            tie_of.setdefault(k - 1, tie_of[k])
-            ties = True
-    # ranks-9 (1.1.2): the Ladder's "Upgrades stop at" lines (one amber dashed line, the Ladder's own row), each above
-    # the first rank under it; none while a filter hides ranks (a line between two shown ranks would mislead)
-    cut_q = [] if low else list(cuts or ())
-    ncols = 4 + len(vs) + (1 if explain else 0)
-    for k, r in enumerate(d["rows"], 1):
-        gs = [str(g) for g in r.get("groups") or []]
-        hit = [g for g in gs if low and low in g.lower()]
-        if low and not hit and low not in str(r.get("tier")).lower() and low not in str(r.get("cf")).lower():
-            continue
-        shown += 1
-        std_ = (r.get("scores") or {}).get("Standard")
-        while cut_q and isinstance(std_, int) and not isinstance(std_, bool) and std_ < cut_q[0]["at"]:
-            out.append(_ladder_cut_row(cut_q.pop(0), {}, ncols))
-
-        def chip(g):
-            # only a name What if can take opens it; another entry (a pattern such as de[42]) is shown, not linked
-            if not WHATIF_GROUP_RX.match(g):
-                return (f"<span class='chip' title='Matched by a pattern, not a group name: What if moves one "
-                        f"group at a time'>{_e(g)}</span>")
-            if g.lower() in sole:
-                # the only group in its rank: no move is possible, so no What if link (it would refuse every rank)
-                # 1.1.2 (S10-05): the score is set on the Ladder now: the chip opens that rank's row there
-                why = f"{g} is the only group in {sole[g.lower()]}, so it can't be moved. Set that rank's score on the Ladder"
-                if r.get("tier") and r.get("tier") not in LQ_ROW_WORDS:
-                    return (f"<a class='chip{' on' if g in hit else ''}' href='{_e(page_url(LADDER_PATH, lib=lib))}#"
-                            f"{_e(ladder_row_id(r['tier']))}' title='{_e(why)}'>{_e(g)}</a>")
-                return f"<span class='chip{' on' if g in hit else ''}' title='{_e(why)}'>{_e(g)}</span>"
-            # 1.1.2 (S02-R2-09): What if opens with this page's library picked
-            return (f"<a class='chip{' on' if g in hit else ''}' href='{_e(page_url('/what-if', group=g, lib=lib))}' "
-                    f"title='What if {_e(g)} had another rank?'>{_e(g)}</a>")
-        first = [g for g in gs if g in hit] + [g for g in gs if g not in hit]
-        chips = "".join(chip(g) for g in first[:LADDER_CHIPS])
-        if len(first) > LADDER_CHIPS:
-            # H9: the fold is a chip of its own; the rest are its siblings, shown by CSS while it is open, so they
-            # flow on in the same row (no block of their own), and the chip then says "fewer" at the end of the row
-            chips += (f"<details class=more><summary><span class=mc>{len(first) - LADDER_CHIPS} more</span>"
-                      "<span class=mo>fewer</span></summary></details>"
-                      + "".join(chip(g) for g in first[LADDER_CHIPS:]))
-        sc = r.get("scores") or {}
-        std = sc.get("Standard")
-        cells = "".join(f"<td class='num sc{' diff' if sc.get(v) != std else ' dim'}'{score_key(v, names_of[v])}>"
-                        f"{_e(fmt_n(sc.get(v)))}</td>" for v in vs)
-        tok = ladder_token(r.get("tier"))
-        w = (round(max(0.0, std) / top * 100, 1) if isinstance(std, (int, float)) and not isinstance(std, bool)
-             and top > 0 else 0)
-        rung = f"<span class='rung lt-{tok}' aria-hidden=true><span style='--w:{w:g}'></span></span>"
-        sample = samples.get(str(r.get("cf")))
-        # M26 (1.0.6): the word shows beside the icon at every width (class lab), as it does on a phone
-        ex = (f"<a href='{_e(page_url('/explain', title=sample, instance=lib))}' "
-              + icon_btn_html('Explain', 'explain', 'a sample release: ' + sample).replace("class=ib ", "class='ib lab' ", 1)
-              + "</a>") if sample else \
-            "<span class=mut>no sample</span>"   # B20: said, so the column stays aligned and isn't read as missing
-        cf, kind = str(r.get("cf") or ""), str(r.get("kind") or "")
-        # the format's own name already starts with its codec ('x265 Prof'): no second 'x265' and no internal id
-        kind_pill = (f"<span class='pill p-mut'>{_e(kind)}</span> " if kind and not cf.lower().startswith(kind.lower())
-                     else "")
-        name = f"<span class='t tier lt-{tok}'>{_e(cf)}</span>"
-        if r.get("tier") in LQ_ROW_WORDS:       # "LQ, blocked", not "blocked LQ"; the format's name on hover
-            kind_pill, name = "", (f"<span class='t tier lt-{tok}' title='format: {_e(cf)}'>"
-                                   f"{_e(LQ_ROW_WORDS[r['tier']])}</span>")
-        num_ = (f"<span title='same score as #{tie_of[k]}: Radarr/Sonarr treats them as equal'>= {tie_of[k]}</span>"
-                if k in tie_of and tie_of[k] != k else
-                f"<span title='the first of ranks with the same score'>{k}</span>" if k in tie_of else str(k))
-        if r.get("tier") not in LQ_ROW_WORDS and r.get("tier"):
-            name += (f" <a class='small edl nw' aria-label='Edit on Ladder: {_e(cf)}' href='{_e(page_url(LADDER_PATH, lib=lib))}#"
-                     f"{_e(ladder_row_id(r['tier']))}'>Edit on Ladder →</a>")
-        out.append(f"<tr><td class=num>{num_}</td><td class=lfull>{kind_pill}{name}{rung}</td>"
-                   f"<td class=lfull><div class=chips>{chips or '<span class=mut>none</span>'}</div></td>"
-                   f"<td class='num sc'{score_key('Standard', profs)}>{_e(fmt_n(std))}</td>{cells}"
-                   + (f"<td class=act>{ex}</td>" if explain else "") + "</tr>")
-    out.extend(_ladder_cut_row(c, {}, ncols) for c in cut_q)
-    out.append("</table>" + ("" if shown else f"<p class='mut emptyl'>Nothing matches “{_e(q)}”.</p>") +
-               help_list(["A group chip opens What if for that group."] +
-                           (["“= 7”: the same score as rank 7. Radarr/Sonarr treats ranks with the same score as equal: it "
-                             "won't replace a file of one with a release of the other."] if ties else []) +
-                           (["A bold score in a variant's column differs from Standard's: that variant scores this "
-                             "rank differently.", "A bold 0 means that variant gives no points for this rank."]
-                            if vs else []) +
-                           (["Explain parses a sample release with Radarr/Sonarr.",
-                             "“No sample” means the tool has no example release name for that format."]
-                            if explain else [])) + ladder_other_variants(d, others, notes)
-               + "</details></section>" + ranks)
-    return page("Rank ladder", "".join(out), current="/tiers")
 
 
 def ladder_other_variants(d, others, notes):
@@ -3075,7 +2861,7 @@ def profiles_lib_links(lb):
     n = lb["instance"]
     links = []
     if lb.get("mode") == "tiered":
-        links += [(page_url(LADDER_PATH, lib=n), "Ladder"), (page_url(PREFS_PATH, lib=n), "Preferences"),
+        links += [(page_url(LADDER_PATH, lib=n), "Ladder"), (page_url(PREFS_PATH, lib=n), "Styles"),
                   (page_url(STYLES_PATH, lib=n), "Titles by style")]
     links.append(("/changes", "Changes"))
     return (f"<p class='mut pflinks'><b>{_e(n)}</b> · "

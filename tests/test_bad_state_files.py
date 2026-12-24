@@ -101,7 +101,7 @@ class PendingShapes(Demo):
                 os.makedirs(os.path.dirname(p), exist_ok=True)
                 with open(p, "w") as fh:
                     fh.write(v)
-                self.assert_ok(["/", "/fix", "/changes", "/settings", "/tiers", "/system/tasks", "/api/status",
+                self.assert_ok(["/", "/fix", "/changes", "/settings", "/ladder?tab=groups", "/system/tasks", "/api/status",
                                 "/api/changes"])
                 st, _, body = self.post("/changes/discard", {})         # the confirm page (or "nothing is staged")
                 self.assertIn(st, (200, 303), body[:300])
@@ -177,7 +177,7 @@ class ConfigShapes(unittest.TestCase, Pages):
         for key, value in (("decisions", None), ("decisions", "x"), ("ladders", 5), ("leaving_soon", "x")):
             with self.subTest(key=key, value=value):
                 self.service(key, value)
-                self.assert_ok(["/", "/settings?tab=general", "/settings", "/leaving-soon", "/tiers",
+                self.assert_ok(["/", "/settings?tab=general", "/settings", "/leaving-soon", "/ladder?tab=groups",
                                 "/trends", "/system/tasks", "/system/about", "/search", "/setup", "/api/status"])
                 self.assertIn("must be an object", self.get("/")[2])
                 self.assertIn(S.CFG_FILE_LEAD, html.unescape(self.get("/changes")[2]))   # its worded refusal
@@ -212,7 +212,7 @@ class EstimateInTheBackground(Demo):
             st, _, body = self.get("/changes")
             self.assertEqual(st, 200)
             self.assertIn("Not made yet", body)
-            self.assertEqual(self.get("/tiers")[0], 200)
+            self.assertEqual(self.get("/ladder?tab=groups")[0], 200)
             self.assertEqual(self.svc.simulate(), {"pending": True})
 
     def test_the_plan_job_makes_it_and_a_restart_reads_it_back(self):
@@ -342,8 +342,8 @@ class ReportShapes(Demo):
         cases = [
             ("mismatches.json", '"x"', fix + ["/mismatches"]),
             ("mismatches.json", "5", fix + ["/mismatches"]),
-            ("groups-report.json", '"x"', fix + ["/tiers"]),
-            ("groups-report.json", '{"groups": 5}', fix + ["/tiers"]),
+            ("groups-report.json", '"x"', fix + ["/ladder?tab=groups"]),
+            ("groups-report.json", '{"groups": 5}', fix + ["/ladder?tab=groups"]),
             ("snapshot-files.json.gz", '"x"', fix + ["/changes"]),
             ("snapshot-files.json.gz", "[]", fix + ["/changes"]),
             ("snapshot-files.json.gz", '{"instances": {"radarr": {"files": 1.5}, "sonarr": 3}}', fix),

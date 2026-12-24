@@ -80,32 +80,6 @@ class TierSamples(unittest.TestCase):
         with mock.patch.object(S, "SAMPLES_PATH", os.path.join(ROOT, "no-such-file.json")):
             self.assertEqual(S.tier_samples("radarr"), {})
 
-    def test_ladder_shows_explain_with_samples(self):
-        html = S.render_tiers(ladder(), app="radarr")
-        self.assertIn("/explain?title=", html)
-        self.assertIn("Explain parses a sample release", html)
-        self.assertRegex(html, r"<th[^>]*class=act>")
-
-    def test_a_rank_without_a_sample_gets_an_empty_cell_when_others_have_one(self):
-        rows = ladder()["rows"] + [{"tier": "zz", "cf": "No such format", "groups": ["Z"], "scores": {"Standard": 1}}]
-        html = S.render_tiers(ladder(rows), app="radarr")
-        self.assertEqual(len(re.findall(r"<td[^>]*class=act>", html)), 3)
-        self.assertEqual(html.count("/explain?title="), 2)
-
-    def test_ladder_drops_the_column_and_legend_without_samples(self):
-        with mock.patch.object(S, "tier_samples", lambda app: {}):
-            html = S.render_tiers(ladder(), app="radarr")
-        self.assertNotIn("/explain?title=", html)
-        self.assertNotIn("Explain parses", html)
-        self.assertNotRegex(html, r"<t[hd][^>]*class=act>")
-        self.assertIn("x265 Prof", html)
-
-    def test_big_demo_ranks_have_explain_links(self):
-        st, html = demo_get("/tiers")
-        self.assertEqual(st, 200)
-        self.assertIn("/explain?title=", html)
-        self.assertIn("Explain parses a sample release", html)
-
 
 class MediaNotConnected(unittest.TestCase):
     """8.F1"""

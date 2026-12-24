@@ -69,7 +69,7 @@ const GROUP_RX = /^[\w.&+-]{1,40}$/u;
 
 /**
  * The server's index as jump entries: its pages and Settings places, each job's Schedule row, each rank and
- * release group (Ranks with it typed in). Anything that isn't one of this site's own paths is left out.
+ * release group (the Ladder's Groups with it typed in). Anything that isn't one of this site's own paths is left out.
  * @param {JumpIndex | null | undefined} ix
  * @returns {JumpEntry[]}
  */
@@ -95,12 +95,22 @@ export function indexEntries(ix) {
   }
   for (const r of Array.isArray(ix.r) ? ix.r : []) {
     if (typeof r === "string" && r) {
-      out.push({ label: r, href: `/tiers?q=${encodeURIComponent(r)}`, words: "rank", sub: "rank → Ranks" });
+      out.push({
+        label: r,
+        href: `/ladder?tab=groups&q=${encodeURIComponent(r)}`,
+        words: "rank",
+        sub: "rank → Ladder",
+      });
     }
   }
   for (const g of typeof ix.g === "string" ? ix.g.split(" ") : []) {
     if (GROUP_RX.test(g)) {
-      out.push({ label: g, href: `/tiers?q=${encodeURIComponent(g)}`, words: "group", sub: "release group → Ranks" });
+      out.push({
+        label: g,
+        href: `/ladder?tab=groups&q=${encodeURIComponent(g)}`,
+        words: "group",
+        sub: "release group → Ladder",
+      });
     }
   }
   return out;
@@ -214,7 +224,7 @@ function jump(form, box) {
         .then((ix) => {
           const all = indexEntries(/** @type {JumpIndex} */ (ix));
           if (all.length) {
-            pages = all.concat(pages); // the index first: its labels name the hub ("Ranks › Organize")
+            pages = all.concat(pages); // the index first: its labels name the hub ("Ladder › Groups")
           }
         })
         .catch(() => {

@@ -114,33 +114,6 @@ class Pages(CH.Base):
         self.assertEqual(code, 200, path)
         return body.decode()
 
-    def test_ranks_draws_the_ladders_cut_line(self):
-        """ranks-9: the same lines as the Ladder, each above the first rank scoring under it"""
-        lines = S.ladder_cut_lines(self.svc, "radarr")
-        self.assertTrue(lines)
-        h = self.get("/tiers?lib=radarr")
-        lad = self.get("/ladder?lib=radarr")
-        def cuts(page):
-            return [(int(n.get("data-cut")), n.get("data-profiles")) for n in read(page).all(data_cut=True)]
-        self.assertEqual(cuts(h), cuts(lad))
-        self.assertEqual([at for at, _ in cuts(h)], [c["at"] for c in lines])
-        L = Ladder(lad)
-        self.assertEqual([(L.row(k).score, k in L.lines[0].above) for k in ("qxr", "taoe")], [(3700, True), (3200, False)])
-        # above the first rank under it: qxr is 3,700 (at the line), taoe 3,200 (under it)
-        tbl = h.split("<section class='ladder fold'>")[1]
-        cut = tbl.index("data-cut=3700")
-        self.assertLess(tbl.index("x265 QxR"), cut)
-        self.assertLess(cut, tbl.index("x265 Tier 5"))
-        self.assertIn("Upgrades stop at <b>3,700</b>", tbl)
-        # a filter hides ranks: no line
-        self.assertNotIn("class='lcut", self.get("/tiers?lib=radarr&q=MeGusta"))
-
-    def test_css_is_the_ladders(self):
-        with open(os.path.join(ROOT, "ui", "css", "95-ladder.css"), encoding="utf-8") as fh:
-            c = fh.read()
-        self.assertIn("section.ladder table tr.lcut>td{padding:.1em .45em;border-bottom:0;border-top:2px dashed "
-                      "var(--amber)", c)
-
     def test_ladder_threshold_press_lands_on_the_open_form(self):
         code, _, r = self.req("POST", "/changes/profile",
                               {"section": "thresholds", "instance": "radarr", "until_score": "4200", "back": "ladder"},

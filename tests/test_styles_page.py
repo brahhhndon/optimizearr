@@ -98,7 +98,7 @@ class Page(Base):
     def test_page(self):
         h = S.render_styles(self.svc.styles_view("sonarr", "Keep"))
         self.assertIn("<title>", h)
-        self.assertIn("aria-label='Preferences pages'", h)                 # Preferences' second tab
+        self.assertIn("aria-label='Styles pages'", h)                      # Styles' second tab
         self.assertIn("<a href='/styles' aria-current=page>Titles by style</a>", h)
         self.assertIn("Bluey &lt;Kids&gt;", h)
         self.assertNotIn("Bluey <Kids>", h)
@@ -139,7 +139,7 @@ class Page(Base):
             self.assertNotIn(bad, h)
 
     def test_links_to_it(self):
-        self.assertIn(("/styles", "Titles by style"), dict((h, t) for h, _, t in S.HUB_TABS)["/preferences"])
+        self.assertIn(("/styles", "Titles by style"), dict((h, t) for h, _, t in S.HUB_TABS)["/styles/about"])
         self.assertIn("/styles", S.NAV_PAGES)
         self.cfg["instances"]["sonarr"]["styles"] = {"Cartoons": {"from": "Efficient"}}
         h = S.render_preferences(self.svc.preferences_view("sonarr"))

@@ -3,7 +3,7 @@
 - ▲ and ▼ swap with the rank above or below, never a tie;
 - a group move with a preview (a GET that stages nothing), staged as one change by RANK_ORDER_POST's exact shape;
 - "In every Managed library": the same place in each Managed library with the ranks, the rest skipped and said;
-- /tiers/organize redirects to the Ladder; Ranks and Preferences only read; AGENTS.md names /changes/rank-place.
+- /tiers/organize redirects to the Ladder; Styles only reads; AGENTS.md names /changes/rank-place.
 Everything only stages (the pending files), never an arr. Offline: the test config (made-up names).
 Run: python3 -m unittest tests.test_ladder_moves -v"""
 import json
@@ -400,20 +400,12 @@ class Pages(CH.Base):
         code, _, r = self.req("GET", "/tiers/organize")
         self.assertEqual(r.getheader("Location"), "/ladder")
 
-    def test_ranks_reads_only(self):
-        P = self.page("/tiers?lib=sonarr")
-        self.assertEqual({f.action for f in P.forms if f.method == "post"} & {
+    def test_styles_reads_only(self):
+        P = self.page("/styles/about?lib=sonarr")
+        self.assertEqual({f.action for f in P.main.forms if f.method == "post"} & {
             S.LEGACY_POST, S.RANK_PLACE_POST, S.LEGACY_STEP_POST, S.CTIER_POST, "/changes/score", S.RANK_ORDER_POST},
             set())
-        # ranks-16: one link to edit them, this library's (the legacy labels' own line names the Ladder too)
-        self.assertEqual([a.href for a in P.main.links if a.href.startswith("/ladder") and "Edit on the Ladder" in a.text],
-                         ["/ladder?lib=sonarr"])
-        self.assertEqual([x for x in P.hrefs if x.startswith("/tiers/organize")], [])
-
-    def test_preferences_has_no_ordering_controls(self):
-        P = self.page("/preferences?lib=sonarr")
-        self.assertEqual(P.forms_to(S.RANK_PLACE_POST), [])
-        self.assertTrue("/ladder?lib=sonarr#lr-qxr" in P.hrefs)
+        self.assertTrue("/ladder?lib=sonarr" in P.section("ladder").hrefs)
         self.assertTrue(P.has("lists"))                        # its own settings stay: the lists, the guards
         self.assertEqual([x for x in P.hrefs if x.startswith("/tiers/organize")], [])
 

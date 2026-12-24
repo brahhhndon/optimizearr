@@ -279,7 +279,7 @@ class Pages(CH.Base):
         for lib in [n for n, c in self.svc.cfg["instances"].items() if c.get("mode") == "tiered"]:
             with self.subTest(lib=lib):
                 ids = {n.get("id") for n in Ladder(self.get(f"/ladder?lib={lib}")).all(id=True)}
-                for path in (f"/tiers?lib={lib}", f"/preferences?lib={lib}"):     # 1.1.2: Organize is the Ladder
+                for path in (f"/ladder?lib={lib}&tab=own", f"/ladder?lib={lib}&tab=groups", f"/styles/about?lib={lib}"):
                     want = {x.split("#", 1)[1] for x in read(self.get(path)).hrefs if x.startswith(f"/ladder?lib={lib}#")}
                     self.assertEqual(want - ids, set(), path)
 
@@ -323,13 +323,6 @@ class Pages(CH.Base):
         self.svc.stage_rank_place("megusta", "sonarr", "place", "top")
         w = S.describe_edit(self.svc.pending_edits()[0])
         self.assertEqual(lacks(w, "x265 MeGusta", "instances.json", "rank_places"), ["instances.json", "rank_places"])
-
-    def test_preferences_shows_a_staged_score(self):
-        self.svc.stage({"kind": "score", "instance": "sonarr", "key": "megusta", "value": "800"})
-        row, = read(self.get("/preferences?lib=sonarr")).all(id="pr-megusta")
-        self.assertEqual(lacks(row.text, "staged", "800"), [])
-        self.assertEqual([a.href for a in row.links if "Unstage" in a.text], ["/ladder?lib=sonarr#lr-megusta"])
-        self.assertEqual(row.forms, [])
 
 
 class TopPlace(CH.Base):

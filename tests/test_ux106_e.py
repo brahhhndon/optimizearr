@@ -107,15 +107,6 @@ class Indexers(unittest.TestCase):
         self.assertIn("<td class='act ixact'></td></tr>", fl)
 
 
-class Ranks(unittest.TestCase):
-    def test_m26_l9_r5_ladder(self):
-        h = page("/tiers")
-        self.assertNotIn("(see <a href='/tiers'>Ranks</a>)", h)
-        self.assertIn("class='mut ladleg'", h)
-        self.assertIn("<details class='hfold ladguide'><summary>How to read the ladder", h)
-        self.assertIn("class='ib lab'", h)
-
-
 class Profiles(unittest.TestCase):
     def test_p2_4_lead_and_fold(self):
         h = page("/profiles")

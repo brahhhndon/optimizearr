@@ -134,7 +134,7 @@ test("pages: a name that starts with it first, then a word, then anywhere; each 
   const pages = [
     { label: "Status", href: "/" },
     { label: "To fix", href: "/fix" },
-    { label: "Ranks → Organize", href: "/tiers/organize" },
+    { label: "Ladder → Organize", href: "/ladder?tab=own" },
     { label: "Find a title", href: "/find" },
     { label: "Settings → Notifications", href: "/settings?tab=notify" },
     { label: "Fix again", href: "/fix" },
@@ -145,7 +145,7 @@ test("pages: a name that starts with it first, then a word, then anywhere; each 
   );
   assert.deepEqual(
     matchPages(pages, "org", 5).map((p) => p.href),
-    ["/tiers/organize"],
+    ["/ladder?tab=own"],
   );
   assert.deepEqual(
     matchPages(pages, "notif", 5).map((p) => p.href),

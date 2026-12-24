@@ -1,7 +1,6 @@
-"""1.1.1 (backlog 44): Preferences, the owner's taste in one place: a Managed library's ladder best first (rank
-places and own scores marked, the until line), its lists (Standard, Keep, Efficient, Lossless, the owner's styles)
-with what each does and how many titles each holds, and the upgrade search's guards, shown and never switched. Its only
-buttons are existing staging (a rank's Place). Offline.
+"""1.1.1 (backlog 44): Styles (/styles/about; Preferences until 1.1.5), a Managed library's ladder in two lines with
+where upgrades stop, its lists (Standard, Keep, Efficient, Lossless, the owner's styles)
+with what each does and how many titles each holds, and the upgrade search's guards, shown and never switched. It only reads. Offline.
 Run: python3 -m unittest discover -s tests -v"""
 import os, re, sys, unittest
 
@@ -49,19 +48,16 @@ class View(OS_.Base):
     def test_the_page(self):
         h = S.render_preferences(self.svc.preferences_view("sonarr"))
         self.assertIn("<title>", h)
-        self.assertIn("Upgrades stop here.", h)
+        self.assertIn("Upgrades stop at", h)
         self.assertIn("Style Cartoons", h)
-        self.assertIn("placed at the top: over every rank", h)
-        # 1.1.2 (the owner's decision 1 of 2026-12-21): Preferences only reads; ranks move on the Ladder. The guards
-        # are shown, never a switch: no form posts at all (the library picker is a GET)
+        # ranks move on the Ladder. The guards are shown, never a switch: no form posts at all (the library picker is a
+        # GET)
         self.assertNotIn(f"action='{S.RANK_PLACE_POST}'", h)
-        self.assertIn("Edit on Ladder →", h)
+        self.assertIn("href='/ladder?lib=sonarr'", h)
         posts = set(re.findall(r"<form[^>]*method=post[^>]*action='([^']+)'", h))
         self.assertEqual(posts, set())
         self.assertNotIn("respect_compact_collections=", h)
         self.assertIn("(sweep.respect_compact_collections)", h)
-        # a phone gets one card per rank, the Place form under it (it sat off the right edge as a wide table)
-        self.assertIn("<table class='cards prefl'>", h)
         self.assertIn("<table class='cards prefc'>", h)
         self.assertNotIn("<script>", h)
         self.assertNotIn(" onclick", h)
@@ -79,9 +75,9 @@ class View(OS_.Base):
         self.assertIn("No Managed library yet", h)
 
     def test_sidebar_and_help(self):
-        self.assertIn(("/preferences", "Preferences"), S.NAV)
-        self.assertIn("preferences", S.UI_ICONS)
-        self.assertIn("/preferences", S.HELP_PAGE_WORDS)
+        self.assertIn((S.PREFS_PATH, "Styles"), S.NAV)
+        self.assertIn(S.nav_icon(S.PREFS_PATH), S.UI_ICONS)
+        self.assertIn(S.PREFS_PATH, S.HELP_PAGE_WORDS)
 
 
 if __name__ == "__main__":

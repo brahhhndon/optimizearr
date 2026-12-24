@@ -235,10 +235,6 @@ class Marks(unittest.TestCase):
         self.assertIn("<div class=wipo aria-live=polite>" + S.WHATIF_EXAMPLE + "</div>", h)
         # one Managed library: no library field (What if's own rule)
         self.assertNotIn("name=lib", S.whatif_preview_html(["prof"], None, "radarr", ["radarr"]))
-        self.assertIn("PREVIEW-HERE", S.render_tiers(
-            {"library": "radarr", "libraries": ["radarr"], "rows": [{"tier": "prof", "cf": "x265 Prof",
-                                                                      "scores": {"Standard": 100}, "groups": []}],
-             "variants": ["Standard"], "own": ["Standard"], "profiles": []}, preview="PREVIEW-HERE"))
 
     def test_script_paths_with_a_dash(self):
         b = S.js_bundle()

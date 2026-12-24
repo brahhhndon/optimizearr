@@ -42,17 +42,6 @@ class Pages(CH.Base):
         self.assertEqual(code, 200, path)
         return body.decode()
 
-    def test_ranks_folds_the_matrix_and_the_legacy_labels(self):
-        h = self.get("/tiers?lib=sonarr")
-        self.assertIn("<section class='ladder fold'><details open><summary><h2>Ranks and scores <span class=mut>· ", h)  # ranks-16: open
-        self.assertIn("<section id=legacy class='legacy fold'><details><summary><h2>Legacy labels", h)
-        self.assertIn("placed on the Ladder", h)
-        # every rank row links to its own row on the Ladder
-        self.assertIn("href='/ladder?lib=sonarr#lr-megusta'>Edit on Ladder →</a>", h)
-        self.assertIn("place it or type its score on the <a href='/ladder?lib=sonarr'>Ladder</a>", h)
-        # a filter opens the matrix
-        self.assertIn("<section class='ladder fold'><details open>", self.get("/tiers?lib=sonarr&q=MeGusta"))
-
     def test_legacy_labels_open_only_after_a_press_there(self):
         code, _, r = self.req("POST", S.LEGACY_POST, {"key": "legacy264", "instance": "sonarr", "place": "above:mid"},
                               dict(self.origin, **HTML))
@@ -98,18 +87,18 @@ class Pages(CH.Base):
         self.assertEqual(lacks(L.said[0], "Staged", "x265 MeGusta", 650, 5700, "at the top", "sonarr only", "Planning now",
                                "instances.json"), ["instances.json"])
         self.assertEqual((L.row("megusta").now, L.row("megusta").score), (650, 5700))
-        # from Preferences: back at the Preferences row
+        # an old Preferences page still open (1.1.5: it is Styles): the row on the Ladder
         code, _, r = self.req("POST", S.RANK_PLACE_POST, {"do": "down", "instance": "sonarr", "key": "megusta",
                                                           "from": "preferences"}, dict(self.origin, **HTML))
         self.assertEqual(code, 303)
-        self.assertIn("#pr-megusta", r.getheader("Location"))
+        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=sonarr&row=megusta&.*#lr-megusta\Z")
 
     def test_your_own_score_goes_to_the_ladder_score_box(self):
         code, _, r = self.req("POST", S.RANK_PLACE_POST, {"do": "place", "instance": "sonarr", "key": "megusta",
                                                           "place": "own"}, dict(self.origin, **HTML))
         self.assertEqual(code, 303)
         loc = r.getheader("Location")
-        self.assertRegex(loc, r"^/ladder\?lib=sonarr&msg=[0-9a-f]{12}#lr-megusta\Z")
+        self.assertRegex(loc, r"^/ladder\?lib=sonarr&row=megusta&msg=[0-9a-f]{12}#lr-megusta\Z")
 
     def test_one_cause_when_nothing_can_be_placed(self):
         self.svc.stage({"kind": "score", "instance": "sonarr", "key": "megusta", "value": "900"})
@@ -128,12 +117,10 @@ class Pages(CH.Base):
         self.assertIn("Counting the files after the staged changes (a few seconds). This page updates by itself.", h)
         self.assertIn("action='/changes/plan'", h)
 
-    def test_preferences_says_where_upgrades_stop_and_links_rows(self):
-        h = self.get("/preferences?lib=sonarr")
+    def test_styles_says_where_upgrades_stop(self):
+        h = self.get("/styles/about?lib=sonarr")
         self.assertIn("staged on the <a href='/ladder?lib=sonarr&amp;th=1#lband'>Ladder</a>, next to its cutoff line", h)  # ranks-15
         self.assertNotIn("as shipped", h)
-        self.assertIn("href='/ladder?lib=sonarr#lr-megusta'>Edit on Ladder →</a>", h)
-        self.assertRegex(h, r"<tr (?:role=row )?id='pr-megusta'>")
 
     def test_prefs_until_today_and_after_apply(self):
         v = {"until": 3700, "gap": 300, "cutoffs": [

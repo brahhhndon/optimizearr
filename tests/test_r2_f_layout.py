@@ -82,12 +82,12 @@ class SectionChips(unittest.TestCase):
         self.assertEqual(text, "A very long heading that keeps on going…")
         self.assertIsNone(n)
 
-    def test_the_ranks_row(self):
+    def test_a_heading_s_muted_words_and_count(self):
         body = ("<section id=legacy class='legacy fold'><details><summary><h2>Legacy labels <span class=mut>· 5 labels"
                 " · placed on the Ladder</span></h2></summary></details></section>"
                 "<section id=suggested-ranks><h2>Suggested ranks (18)</h2></section>"
                 "<section id=ranks-in-use><h2>Ranks in use</h2></section>")
-        h = S.auto_section_index("Rank ladder", body)
+        h = S.auto_section_index(next(t for t, n in S.INDEX_PAGES.items() if n <= 3), body)
         self.assertIn(">Legacy labels <b class=c>5</b></a>", h)
         self.assertNotIn("placed on the", h)
 

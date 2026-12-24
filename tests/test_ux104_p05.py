@@ -430,7 +430,7 @@ class SharedHelper(unittest.TestCase):
         self.assertIn('Delete only the "page" entry', t)
         self.assertIn("Keep the commas valid", t)
         self.assertIn("Your saved keys stay", t)
-        self.assertIn("The new setup code is in the log", t)
+        self.assertIn("enter the new setup code with a new password", t)
         self.assertIn(S.VIEWER_LOST_WORDS, t)
         self.assertNotIn(S.VIEWER_LOST_WORDS, text(S.lost_password_html("/config/state/s", viewer_line=False)))
 

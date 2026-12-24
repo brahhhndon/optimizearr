@@ -1,8 +1,8 @@
 // @ts-check
-// Ranks: a What if preview on the ladder page. The server puts What if's form in the page, hidden; script shows it
-// and answers it in place from GET /api/what-if (read only: the last audit's files and the last release-group
-// report's grabs, scored with the group moved; nothing is staged or sent). A group chip fills in its group. The
-// full What if page is a link away, and with script off the chips open it as before.
+// The Ladder's Groups tab: a What if preview (on Ranks until 1.1.5). The server puts What if's form in the page, hidden,
+// with the group that Move a release group names; script shows it and answers it in place from GET /api/what-if (read
+// only: the last audit's files and the last release-group report's grabs, scored with the group moved; nothing is
+// staged or sent). The full What if page is a link away, and a tab of its own with script off.
 // 1.1.2: under an answer, a link to the Ladder's Move a release group (the server's hidden link in the section): its
 // group and rank are set from the box as URL parameters and it shows. It stages nothing: the Ladder is the one place a
 // rank change is staged (the owner's decision of 2026-12-21), and the owner presses Stage move there.
@@ -173,27 +173,6 @@ function preview(sec) {
     clearTimeout(timer);
     ask();
   });
-  // a group chip on the ladder fills in its group (a click with Ctrl, Cmd or Shift opens What if, as before)
-  for (const chip of document.querySelectorAll("main a.chip[href]")) {
-    const href = chip.getAttribute("href") || "";
-    const m = /[?&]group=([^&#]+)/.exec(href);
-    if (!m || !href.split("?")[0].endsWith("/what-if")) {
-      continue;
-    }
-    chip.addEventListener("click", (ev) => {
-      const e = /** @type {MouseEvent} */ (ev);
-      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) {
-        return;
-      }
-      e.preventDefault();
-      group.value = decodeURIComponent(m[1].replace(/\+/g, " "));
-      sec.scrollIntoView({ block: "nearest" });
-      tier.focus();
-      if (tier.value) {
-        ask();
-      }
-    });
-  }
 }
 
 const sec = document.querySelector("section[data-oa=whatif]");

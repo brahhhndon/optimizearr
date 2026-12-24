@@ -224,12 +224,6 @@ class Links(unittest.TestCase):
         self.assertIn("/ladder?lib=radarr#lr-legacy264'>Ladder →",
                       S.staged_edit_links({"kind": "place", "instance": "radarr", "key": "legacy264", "value": 1}))
 
-    def test_tiers_back_is_one_shape(self):
-        for ok in ("/tiers", "/tiers?lib=radarr", "/tiers?lib=sonarr-4k"):
-            self.assertTrue(S.TIERS_BACK_RX.match(ok), ok)
-        for bad in ("/tiers?lib=a&q=b", "/tiers#x", "//evil", "/tiers?lib=a\n", "/changes"):
-            self.assertFalse(S.TIERS_BACK_RX.match(bad), bad)
-
     def test_whatif_stage_form_is_hidden_in_the_section(self):
         pv = "<section class=wipv data-oa=whatif hidden><form class=whatif></form></section>"
         h = S.whatif_stage_into(pv, "radarr", ["radarr", "sonarr"])

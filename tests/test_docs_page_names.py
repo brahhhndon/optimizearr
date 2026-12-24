@@ -54,10 +54,10 @@ class DocsPageNames(unittest.TestCase):
 
     def test_help_and_messages_use_the_sidebar_names(self):
         src = _testenv.service_source()
-        for old in ("TRaSH compare (Profiles)", "(Changes page)", "the Backups page lists", "Ranks → Organize",
+        for old in ("TRaSH compare (Profiles)", "TRaSH compare (Ranks)", "(Changes page)", "the Backups page lists", "Ranks → Organize",
                     "Ladder (preview)", "href='/tiers/organize'"):
             self.assertNotIn(old, src)
-        self.assertIn("TRaSH compare (Ranks)", src)
+        self.assertIn("TRaSH compare (Ladder → Other guides)", src)
 
 
 class WriteGatesComplete(unittest.TestCase):

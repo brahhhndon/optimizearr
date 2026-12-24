@@ -73,9 +73,9 @@ class KeepLib(unittest.TestCase):
         st, page = get(DEMO.port, "/ladder?lib=sonarr")              # 1.1.2: Organize is the Ladder
         self.assertEqual(st, 200)
         self.assertIn("href='/what-if?lib=sonarr'", page)
-        self.assertIn("href='/preferences?lib=sonarr'", page)
+        self.assertIn("href='/styles/about?lib=sonarr'", page)
         st, page = get(DEMO.port, "/queue?lib=sonarr")
-        self.assertNotIn("href='/preferences?lib=sonarr'", page)
+        self.assertNotIn("href='/styles/about?lib=sonarr'", page)
 
     def test_a_bad_lib_is_never_carried(self):
         st, page = get(DEMO.port, "/ladder?lib=%3Cx%3E")

@@ -3609,7 +3609,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
     # which release-group ranks are in use is the Rank ladder's: here only a line when the old copy differs
     if cs.get("tiers_diff"):
         out.append(f"<p class=mut>Your old tiers copy differs from this tool's ranks in "
-                   f"{plural(len(cs['tiers_diff']), 'group')}: <a href='/tiers#ranks-in-use'>Ranks →</a></p>")
+                   f"{plural(len(cs['tiers_diff']), 'group')}: <a href='/ladder?tab=groups#ranks-in-use'>Ranks in use →</a></p>")
     ap = cs.get("apply") or {}
     # 1.1.2 (S02-R2-04): the jobs this page shows running or waiting, for the page script: once the pulse lists none
     # of them, it loads the page again (a job that ended while this page was drawn never moves the pulse's state)
@@ -4391,7 +4391,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
                           if before else
                           ["A group ranked only for another source or resolution matches no rank here: Explain on the "
                            "row shows which.",
-                           "If the group should have a rank, place it on <a href='/tiers'>Ranks</a>."])
+                           "If the group should have a rank, place it on the <a href='/ladder?tab=groups'>Ladder</a>."])
                 out.append("".join(f"<p>{x}</p>" for x in heads))
             trs, ticks = [], False
             cap = ROW_CAP if left is None else min(ROW_CAP, left)

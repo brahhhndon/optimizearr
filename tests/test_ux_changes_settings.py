@@ -1,4 +1,4 @@
-"""Round-2 review, batch 7: Changes, Profiles, What if, Rank ladder, TRaSH and Templates, Settings, Setup, the wizard
+"""Round-2 review, batch 7: Changes, Profiles, What if, TRaSH and Templates, Settings, Setup, the wizard
 and Login. Made-up names only. Run from the tool folder: python3 -m unittest discover -s tests -v"""
 import os, re, sys, unittest
 
@@ -207,16 +207,6 @@ class LadderAndTrash(unittest.TestCase):
         self.assertIn("Nothing to do.", html)
         self.assertIn("<section class='fold' id='t-conflict'><details open>", html)   # the first opens
         self.assertIn("<section class='fold' id='t-new_lq'><details>", html)          # the rest fold, counted
-
-    def test_ladder_commas_and_a_reason_without_explain(self):
-        d = {"library": "radarr", "libraries": ["radarr"], "variants": [], "rows": [
-            {"tier": "prof", "cf": "x265 Prof", "kind": "x265", "groups": ["Fjordrip"], "scores": {"Standard": 5200}}]}
-        html = S.render_tiers(d)
-        self.assertIn("<div class=v>5,200</div>", html)
-        # no sample for any rank: no Explain column at all (8.1), and never a dash
-        self.assertNotIn("class=act>", html)
-        self.assertNotIn("Explain parses", html)
-        self.assertNotIn(">—</span>", html)
 
 
 def sched_view(**kw):

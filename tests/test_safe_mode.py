@@ -171,7 +171,7 @@ class SafeModePage(SafeBase, D.HttpBase):
 
     def test_every_page_has_the_banner(self):
         for path in ("/", "/fix", "/changes", "/settings", "/settings?tab=general", "/settings?tab=schedule",
-                     "/system/tasks", "/system/logs", "/system/about", "/activity", "/apps", "/tiers"):
+                     "/system/tasks", "/system/logs", "/system/about", "/activity", "/apps", "/ladder"):
             code, body, _ = self.req("GET", path, self.html())
             page = body.decode()
             # /changes can't read a library from the stand-in config: its own "cannot load the config" page

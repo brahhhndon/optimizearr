@@ -29,7 +29,7 @@ class PageWords(unittest.TestCase):
         self.assertIn("Probably fine", " ".join(S.PAGE_INTRO["Upgrades"]))
 
     def test_help_where(self):
-        self.assertIn("on the Ladder", S.HELP_PAGE_WORDS["/tiers"])      # 1.1.2: Organize is the Ladder
+        self.assertIn("release group", S.HELP_PAGE_WORDS["/ladder"])
         self.assertIn("Recommendations", S.HELP_PAGE_WORDS["/apps"])
         self.assertIn("running and queued", S.HELP_PAGE_WORDS["/system/tasks"])
 

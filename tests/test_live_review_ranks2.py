@@ -38,10 +38,13 @@ class RanksCopiesAgreeWithTheLadder(C.ServiceBase):
             {"name": base}, {"name": f"{base} · Efficient"}]}}}} if k == "fleet" else real(k, *a, **kw))
         d = svc.tier_ladder("radarr")
         self.assertIn("Efficient", d["own"])
-        h = S.render_tiers(d, "", "", "radarr")
-        self.assertIn(">Efficient <br>", h)                               # its own column
-        self.assertNotRegex(h, r"Per-title copies off in [^:<]+: [^<]*Efficient")
-        self.assertIn("no profile it scores is one of them", h)
+        # 1.1.5: its own column in the Ladder's score table; Styles lists it as off no more
+        h = read(S._ladder_scores({"library": "radarr", "scores": d}))
+        self.assertIn("Efficient", [th.text for th in h.all("th")])
+        off = read(S.render_preferences(dict(svc.preferences_view("radarr"), ladder=d))).all(id="lists")[0].all("summary")
+        off = [s.text for s in off if "copies off in" in s.text]
+        self.assertTrue(off)
+        self.assertNotIn("Efficient", off[0])
 
 
 class CutLineSaysTheFilesUnderIt(unittest.TestCase):
@@ -72,7 +75,7 @@ class CutLineSaysTheFilesUnderIt(unittest.TestCase):
 
 
 class PreferencesSummarizesTheLadder(unittest.TestCase):
-    """ranks-9: Preferences showed the whole rank table with Edit on Ladder on all 23 rows"""
+    """ranks-9: Styles (Preferences until 1.1.5) says the ladder in two lines"""
 
     def view(self, **kw):
         rows = [{"name": f"R{i}", "kind": "rank", "key": f"r{i}", "cf": f"R{i}", "score": 5000 - i * 100}
@@ -80,25 +83,17 @@ class PreferencesSummarizesTheLadder(unittest.TestCase):
         rows[1]["place"] = "at the top"
         return dict({"library": "radarr", "until": 4700, "rows": rows, "gap": 300}, **kw)
 
-    def test_a_summary_and_the_table_folded(self):
-        h = S.prefs_ladder_summary(self.view())
-        self.assertIn("<p class=prefsum><span class=ln>5 ranks, best first: R1, R2, R3 …</span> <span class=ln>1 "
-                      "rank has a place, a score or a rank of yours.</span></p>", h)
-        self.assertIn("<details class='hfold prefall'><summary>Every rank, best first <span class=mut>(5)</span>"
-                      "</summary><table class=prefl>", h)
-        self.assertIn("Edit on Ladder →", h)                                # still the way to each row
-        self.assertIn("<details class='hfold prefall' open>", S.prefs_ladder_summary(self.view(), True))
-        v = self.view()
-        v["rows"][0]["staged"] = "score 5,200"
-        self.assertIn("<details class='hfold prefall' open>", S.prefs_ladder_summary(v))
+    def test_a_summary_and_no_table(self):
+        h = read(S.prefs_ladder_summary(self.view()))
+        self.assertEqual(lacks(h.text, "5 ranks", "R1, R2, R3 …", "1 rank has a place"), [])
+        self.assertEqual((h.all("table"), h.forms), ([], []))              # 1.1.5: the ranks are the Ladder's alone
         v = self.view()
         v["rows"][1].pop("place")
-        self.assertIn("Every rank has its default place and score.", S.prefs_ladder_summary(v))
+        self.assertEqual(lacks(S.prefs_ladder_summary(v), "Every rank has its default place"), [])
 
     def test_the_page_uses_it(self):
         h = S.render_preferences(dict(self.view(), libraries=["radarr"], copies=[]))
-        self.assertIn("<p class=prefsum>", h)
-        self.assertLess(h.index("<p class=prefsum>"), h.index("<table class='cards prefl'>"))
+        self.assertIn(S.prefs_ladder_summary(self.view()), h)
 
 
 class StagedPanelNamesTheStepLeft(unittest.TestCase):
