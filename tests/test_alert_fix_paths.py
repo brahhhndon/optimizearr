@@ -305,7 +305,10 @@ class TitlePage(unittest.TestCase):
         self.assertEqual(S.title_ladder_gauge(res), "")                  # a movie: the verdict line says it
         ser = {"app": "sonarr", "cutoff": "WEB 1080p", "cutoff_score": 5600,
                "episodes": [{"has_file": True}, {"has_file": True, "cutoff_unmet": True}]}
-        self.assertEqual(S.title_goal_words(ser), "upgrade until WEB 1080p · score target 5,600 · 1 of 2 episodes there")
+        self.assertEqual(S.title_goal_words(ser), "upgrade until WEB 1080p")      # no score known: none is claimed
+        scored = {**ser, "episodes": [{"has_file": True, "score": 5600},
+                                      {"has_file": True, "score": 4800, "cutoff_unmet": True}]}
+        self.assertIn("score target 5,600 · 1 of 2", S.title_goal_words(scored))
         g = S.title_ladder_gauge(ser)
         self.assertIn("aria-label='50% 1 of 2 at target'", g)   # read as one line (no file scores known)
         self.assertIn(">1 of 2</text>", g)                            # drawn on two: inside the arc, then below it

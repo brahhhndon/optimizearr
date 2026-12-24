@@ -76,11 +76,11 @@ class WhatToDoFold(unittest.TestCase):
 
 class TabletLadder(unittest.TestCase):
     def test_one_row_up_to_720(self):
-        """1.1.5's Ladder: a rank is one line of three places (name, score, the fold's arrow) on a tablet too, its text
+        """1.1.5's Ladder: a rank is one line (place, name, score, the fold's arrow) on a tablet too, its text
         may grow, and a finger gets 2.75rem (44px) for each control in the fold"""
         css = read("ui", "css", "95-ladder.css")
         part = css[css.index("@container lmain (max-width:720px){"):]
-        self.assertIn("grid-template-columns:minmax(0,1fr) auto 1rem;", part)
+        self.assertIn("grid-template-columns:1.15rem minmax(0,1fr) auto 1rem;", part)
         self.assertIn("details.lfold>summary{height:3.4rem;", part)
         touch = part[part.index("@media (pointer:coarse),(max-width:760px){"):]
         self.assertIn("input:not([type=checkbox])),details.lsd li button{min-height:2.75rem}", touch)
