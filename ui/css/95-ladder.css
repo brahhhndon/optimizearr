@@ -109,7 +109,7 @@ details.ladv{margin:.35rem 0 0}
 details.ladv form{display:inline-flex;gap:.35rem;align-items:center;margin:.35rem 0 0}
 details.ladv input[name=value]{width:6rem;text-align:right}
 /** a level's ranks, one under another in its row's fold */
-p.lvlp{margin:0;padding:.7rem .9rem 0 3.25rem;font-size:var(--fs-meta)}
+p.lvlp{margin:0;max-width:none;padding:.7rem .9rem 0 3.25rem;font-size:var(--fs-meta)}
 .lrk{margin:.6rem 0 0 3.25rem;border-top:1px solid var(--line)}
 .lrk>.lrkn{margin:0;padding:.5rem 0 0;color:var(--mut);font-size:var(--fs-meta)}
 .lrk>.lrkn b{color:var(--hi)}

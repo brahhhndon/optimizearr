@@ -1791,8 +1791,9 @@ def _ladder_preview_html(v):
     lib = v["library"]
     back = f"<a class=small href='{_e(page_url(LADDER_PATH, lib=lib))}'>Cancel</a>"
     if pv.get("error") and not pv.get("order"):
-        return (f"<section id=lprev class='lprev warn' aria-label='Move preview'><p>{_e(pv['error'])}</p>"
-                f"<p>{back}</p></section>")
+        return ("<section id=lprev class='lprev warn' aria-label='Move preview'>"
+                + "".join(f"<p>{_e(x)}</p>" for x in re.split(r"(?<=\.) (?=[A-Z])", str(pv["error"])))
+                + f"<p>{back}</p></section>")
     lis = []
     for k, name, now, after, moved in pv.get("order") or ():
         ch = isinstance(now, int) and isinstance(after, int) and now != after
