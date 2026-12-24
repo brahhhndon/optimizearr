@@ -236,7 +236,7 @@ class Block(CH.Base):
         # 1.1.2 (the owner's decision 1 of 2026-12-21): Ranks only reads; a label is placed and the preset staged
         # on the Ladder
         self.assertNotIn("<form", h)
-        self.assertIn("<li><a href='/ladder?lib=radarr#lpreset'>for radarr</a></li>", h)
+        self.assertIn("<li><a href='/ladder?lib=radarr&amp;tab=own#lpreset'>for radarr</a></li>", h)
         self.assertIn("radarr-disney 1,550 <span class=mut>your override</span>", h)
         self.assertIn("Not listed: radarr-4k, radarr-archive, sonarr-4k, sonarr-cartoons", h)
         self.assertIn("Prefer legacy files over low ranks", h)
