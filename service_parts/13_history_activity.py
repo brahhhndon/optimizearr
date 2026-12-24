@@ -1459,8 +1459,9 @@ def _ls_any(v, last=" or "):
 # of LS_RULE_SHOWN has one (a test)
 LS_RULE_SENTENCE = {
     "watched_more_than_days": lambda v: f"Watched over <b>{ls_days_words(v)}</b> ago → goes in",
-    "never_played_added_more_than_days": lambda v: f"Never played, added over <b>{ls_days_words(v)}</b> ago → goes in",
-    "min_age_days": lambda v: f"Added in the last <b>{ls_last_words(v)}</b> → stays out",
+    "never_played_added_more_than_days": lambda v: (f"Never played, and its files came over "
+                                                    f"<b>{ls_days_words(v)}</b> ago → goes in"),
+    "min_age_days": lambda v: f"Added, or its files came, in the last <b>{ls_last_words(v)}</b> → stays out",
     "exclude_played_within_days": lambda v: f"Played in the last <b>{ls_last_words(v)}</b> → stays out",
     "not_requested_within_days": lambda v: f"Requested in the last <b>{ls_last_words(v)}</b> → stays out",
     "keep_latest_episodes": lambda v: f"The newest <b>{_int(v)}</b> episodes always stay",
@@ -1478,13 +1479,15 @@ LS_RULE_SENTENCE = {
     "resolution_in": lambda v: f"Only titles whose files are all {_ls_any(v)} can go in",
     "video_codec_in": lambda v: f"Only titles whose files are all {_ls_any(v)} can go in",
     "skip_in_playlists": lambda v: "In a playlist → stays out" if v else "",
-    "skip_in_collections": lambda v: "In another collection → stays out" if v else "",
+    "skip_in_collections": lambda v: (f"In the collection {_ls_any(v)} → stays out" if isinstance(v, (list, tuple)) and v
+                                        else "In another collection → stays out" if v else ""),
     "keep_tags": lambda v: f"Tagged {_ls_any(v)} in Radarr or Sonarr → stays out",
     "skip_watchlisted": lambda v: "On a user's watchlist → stays out" if v else "",
     "keep_until_requester_watched": lambda v: "Requested, and not watched by its requester yet → stays out" if v else "",
     "require_all_users_watched": lambda v: ("Not watched by every user yet → stays out" if v == "all" else
                                             f"Not watched by each of {_ls_any(v, ' and ')} yet → stays out"),
-    "sonarr_status": lambda v: "" if v == "any" else f"Only series Sonarr calls <b>{_e(v)}</b> can go in",
+    "sonarr_status": lambda v: {"any": "", "ended": "Only series that have <b>ended</b> can go in",
+                                "continuing": "Only series that <b>haven't ended</b> can go in"}[v],
     "keep_franchise_watched_days": lambda v: (f"Another movie of its collection played in the last "
                                               f"<b>{ls_last_words(v)}</b> → stays out"),
     "disk_tiers": lambda v: ", ".join(f"below <b>{_e(num_text(p))}%</b> free, the day rules go down to "
@@ -1501,8 +1504,8 @@ def ls_rule_line(k, v):
     """one rule as a sentence ("" for a switch that is off); a value its sentence can't read: its name and that value"""
     if k == "tag_schedules" and isinstance(v, dict) and v and all(
             isinstance(d, (int, float)) and not isinstance(d, bool) for d in v.values()):
-        # H11: "Tagged kids-temp, added over 30 days ago → goes in" (the date added counts, as the rule judges it)
-        return "<br>".join(f"Tagged <b>{_e(t)}</b>, added over <b>{ls_days_words(d)}</b> ago → goes in"
+        # H11: "Tagged kids-temp, and its files came over 30 days ago → goes in" (the files' date, never before the add)
+        return "<br>".join(f"Tagged <b>{_e(t)}</b>, and its files came over <b>{ls_days_words(d)}</b> ago → goes in"
                            for t, d in list(v.items())[:20])
     try:
         if k in LS_RULE_NUMBERS and (isinstance(v, bool) or not isinstance(v, (int, float))):
@@ -2147,6 +2150,23 @@ def ls_no_recycle_tick(names):
             f"{'has' if one else 'have'} no Recycle Bin: {'its' if one else 'their'} files are gone for good")
 
 
+def ls_added_again_note(rows, excluded):
+    """the delete confirm's words on what may bring a title back while import exclusions are off: a monitored Radarr
+    collection, by name, and import lists"""
+    rows = [r for r in rows if isinstance(r, dict) and not r.get("seasons")]
+    if excluded or not rows:
+        return ""
+    cols = [r for r in rows if r.get("collection")]
+    out = "".join(f"<li>{_e(r.get('title'))}: in the monitored collection <b>{_e(r['collection'])}</b></li>" for r in cols)
+    unread = any("collection" in r and r["collection"] is None for r in rows)
+    return ((f"<p class=warn>Radarr can add {plural(len(cols), 'movie')} below again and download "
+             f"{'it' if len(cols) == 1 else 'them'}:</p><ul>{out}</ul>" if cols else "")
+            + ("<p class=warn>Radarr's collections couldn't be read: a movie in a monitored one can be added again.</p>"
+               if unread else "")
+            + f"<p>An import list can also add a title again. To stop {'both' if cols or unread else 'that'}, turn on "
+              "<code>leaving_soon.delete.add_import_exclusion</code> first.</p>")
+
+
 def render_ls_delete_confirm(op, p, sels, seerr_on):
     """the danger confirm for Delete ticked… (op delete) or the confirm for Clear in Seerr… (op seerr), from
     ls-delete --preview, through render_confirm (the extra tick boxes ride in its inputs). The tick boxes are checked
@@ -2190,6 +2210,7 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
                    "those files are gone for good." if no_bin else "") + "</div>"
                 f"<table><tr><th>title</th><th>what</th><th>size</th><th>path</th></tr>{trs}</table>"
                 f"<p>Total: <b>{_gb(p.get('total'))}</b></p>"
+                + ls_added_again_note(rows, p.get("import_exclusion"))
                 + (f"<p>{_e(arrtool.space_freed_words(p['freed'], any(rec.values())))}</p>"
                    if isinstance(p.get("freed"), dict) else "")
                 + f"<ul>{bins}</ul>"

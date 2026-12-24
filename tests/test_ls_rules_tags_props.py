@@ -121,11 +121,12 @@ class Plex(unittest.TestCase):
             def paged(self, path, **kw):
                 return {"/library/sections/1/all": [{"ratingKey": "11"}], "/playlists/70/items":
                         [{"ratingKey": "300", "grandparentRatingKey": "21"}, {"ratingKey": "12"}],
+                        "/playlists/71/items": [{"ratingKey": "15"}],                       # a smart one counts too
                         "/library/collections/51/children": [{"ratingKey": "13"}],
                         "/library/collections/50/children": [{"ratingKey": "14"}]}.get(path, [])
         sec = {"key": "1", "type": "movie", "title": "Movies"}
         self.assertEqual(T.ls_plex_labels(PC(), sec, ["old", "gone"]), {"old": {"11"}, "gone": set()})
-        self.assertEqual(T.ls_plex_playlists(PC()), {"21", "12"})
+        self.assertEqual(T.ls_plex_playlists(PC()), {"21", "12", "15"})
         self.assertEqual(T.ls_plex_other_collections(PC(), sec, True, "Leaving Soon"), {"13": "Kids"})
         self.assertEqual(T.ls_plex_other_collections(PC(), sec, ["other"], "Leaving Soon"), {})
 

@@ -2054,7 +2054,9 @@ TAUTULLI_KEYS = {"url", "api_key_env", "days", "recent_days", "timeout"}
 WATCH_TTL = 6 * 3600
 
 
-WATCH_KEY_VERSION = 3     # bumped when the cached keys change (3: a Plex item's own key too): older caches are read again from Tautulli
+# bumped when the cached plays change (3: a Plex item's own key too; 4: archived users' plays, and where a Jellyfin or
+# Emby history starts): older caches are read again
+WATCH_KEY_VERSION = 4
 _SHOW_YEAR = re.compile(r"\s*\(\d{4}\)\s*$")     # the year Sonarr adds to a series title that Plex may not have
 
 
@@ -2068,8 +2070,10 @@ def _watch_key(kind, title, year=None):
 
 
 def _tautulli_rows(conf, days, now_ts, extra=None):
-    """yields get_history pages (lists of rows) from the last `days` (None: all of it). The key comes only from the environment, is
-    added to the redaction list and is never in an error message."""
+    """yields get_history pages (lists of rows) from the last `days` (None: all of it). Plays by archived users and in
+    archived libraries count too: Tautulli 2.19 leaves them out unless asked, and an older one ignores the question.
+    An answer without its list, or one that stops short of its own total, raises: it is never "no plays". The key comes
+    only from the environment, is added to the redaction list and is never in an error message."""
     key = os.environ.get(conf["api_key_env"]) or ""
     if not key:
         raise RuntimeError(f"environment variable {conf['api_key_env']} (the Tautulli API key) is not set")
@@ -2079,7 +2083,7 @@ def _tautulli_rows(conf, days, now_ts, extra=None):
     while True:
         # Tautulli takes its key only as a query parameter; this request goes to your own server and is never logged
         q = urllib.parse.urlencode(dict({"apikey": key, "cmd": "get_history", "length": 1000, "start": start,
-                                         "order_column": "date", "order_dir": "desc"}, **after, **(extra or {})))
+                                         "include_archived": 1, "order_column": "date", "order_dir": "desc"}, **after, **(extra or {})))
         try:
             # the key is in the query: a redirect to another host, or https -> http, is refused
             with _SIDE_OPENER.open(conf["url"].rstrip("/") + "/api/v2?" + q, timeout=conf.get("timeout") or 60) as r:
@@ -2094,11 +2098,15 @@ def _tautulli_rows(conf, days, now_ts, extra=None):
             raise RuntimeError(f"Tautulli: HTTP {e.code}") from None
         except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
             raise RuntimeError("Tautulli: " + redact(str(e)).replace(key, "[redacted]")) from None
-        rows = data.get("data") or []
+        rows, total = data.get("data"), data.get("recordsFiltered")
+        if not isinstance(rows, list):
+            raise RuntimeError("Tautulli: the answer has no list of plays")
         yield rows
         start += len(rows)
-        if not rows or len(rows) < 1000 or start >= (data.get("recordsFiltered") or 0):
+        if start >= total if _plain_int(total) else len(rows) < 1000:
             return
+        if not rows:
+            raise RuntimeError(f"Tautulli: its history stopped at {start} of {total} plays")
 
 
 def _history_key(h):

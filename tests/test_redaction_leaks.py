@@ -82,7 +82,7 @@ class TautulliPaging(unittest.TestCase):
 
         class PC:
             def get(self, path):
-                return {"Metadata": [] if path.endswith("/children") else [{"lastViewedAt": None}]}
+                return {"Metadata": [{"index": 1}] if path.endswith("/children") else [{"lastViewedAt": None}]}
         m = argparse.Namespace(c={"tautulli": {"url": "http://t", "api_key_env": "X"}})
         with mock.patch.object(T, "ls_server", lambda conf, n: "plex"), \
                 mock.patch.object(T, "ls_client", lambda model, srv: PC()), \

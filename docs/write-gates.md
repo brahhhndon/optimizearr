@@ -1596,6 +1596,7 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     server and Tautulli), not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon
     unmonitored it, and never on a protected library (one can't be in Leaving Soon, so `allow_protected` has no
     effect). The plays that last read finds are judged too (1.1.4): one from before it entered can also end a match.
+    An item or season the media server doesn't list any more is unknown, not unplayed: it is refused (1.1.6).
   - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
     or is outside the arr's root folders.
   - It refuses a title (whole or per season) when any other configured library has files in the same folder, inside it or
@@ -1603,6 +1604,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     own titles.
   - Per season, the seasons are unmonitored before their files are deleted.
   - One title's error is reported and the batch goes on; never widen that to skip a refusal.
+  - No clear answer to a delete (1.1.6): the record is read once (GET). Gone counts as deleted; else the result says it
+    may or may not have been deleted. It is never sent again by itself.
   - `Client._ls_delete_write` allows only `DELETE /movie/<id>?deleteFiles=true&addImportExclusion=<bool>`,
     `DELETE /series/<id>?deleteFiles=true&addImportListExclusion=<bool>` and `DELETE /episodefile/<id>`, each path
     once and only the ones that run named. Never reuse the gate for anything else.
@@ -1654,7 +1657,7 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     `media-addedat --undo JOURNAL --apply`.
   - The Leaving Soon collection (above).
   - Watch history comes from the server's own per-user played state: cached as hashed keys and counts only (no
-    titles, no user names) and never sent anywhere. `watch_history: false` turns it off.
+    titles, no user names) and never sent anywhere. `watch_history: false` turns it off for `watch-audit`.
 
 ### Undo a media-server run (the page's "Undo this run…")
 
@@ -1680,7 +1683,8 @@ an undo (`…-undo-…` journal).
   refuses without it, and arrtool refuses `--undo --page --apply` without `--understood` before it reads anything.
   The plain CLI `--undo JOURNAL --apply` is unchanged.
 - Right before each change the item is read again; one that changed since (by hand, or the server) is left alone.
-  The items put back are held (the jobs leave them until the title changes again); a quality label put back is not
+  The items put back are held (the jobs leave them until the title changes again). Not a Leaving Soon title put back in
+  its collection: the next sync takes it out again while it still isn't a match. A quality label put back is not
   held: the arr's label goes back through the quality editor's shape (Set the quality label from To fix, below).
 - Undo of the undo: none by button. The undo's journal is on the Activity log; run the job again to redo a title's
   date once it is upgraded again, or let the Leaving Soon rules pick a title again after a rules change.
