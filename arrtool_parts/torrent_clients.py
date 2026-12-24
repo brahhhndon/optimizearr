@@ -13,6 +13,10 @@ class TorrentClientError(QbitError):
     qBittorrent fails closed on these too."""
 
 
+class TorrentUnprovenError(TorrentClientError):
+    """1.1.6 (X1-6): the client answered, but not that the write was done: journaled unknown, never ok"""
+
+
 class TorrentPartialError(TorrentClientError):
     """a write of several calls of which some landed: journaled ok for those, so it is never invisible to Undo.
     hashes: the torrents a landed (or unanswered) call touched"""
@@ -433,6 +437,11 @@ class TransmissionClient(_TorrentReader):
                 "action": "stop"}
 
 
+def _byte_count(v):
+    """a whole number of bytes, of any size (_plain_int stops at 2 GB)"""
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+
+
 class DelugeClient(_TorrentReader):
     """Deluge Web UI JSON-RPC (POST /json): auth.login with the web password (a _session_id cookie), then
     web.update_ui for the list, core.get_torrent_status for one torrent. The web UI must already be connected to its
@@ -546,7 +555,15 @@ class DelugeClient(_TorrentReader):
     def _row(h, t):
         st, name = str(t.get("state") or ""), t.get("name")
         meta = bool(t.get("total_size"))
-        done = (t.get("progress") or 0) >= 100 or bool(t.get("is_finished"))
+        pct = t.get("progress") or 0
+        done = pct >= 100 or bool(t.get("is_finished"))
+        if st in ("Error", "Moving"):
+            # 1.1.6 (X1-4): Deluge 2 says 100% in these states whatever is there: what is left says how far it is (not
+            # known: not finished)
+            left, want = t.get("total_remaining"), t.get("total_wanted")
+            ok = _byte_count(left) and _byte_count(want) and want > 0 and 0 <= left <= want
+            done = ok and left == 0 and t.get("is_finished") is not False
+            pct = 100 if done else min(99.9, 100 * (want - left) / want) if ok else 0
         state = _dl_state(done, (t.get("download_payload_rate") or 0) > 0, (t.get("upload_payload_rate") or 0) > 0,
                           paused=st == "Paused", checking=st == "Checking", queued=st == "Queued", meta=meta)
         if st == "Error":
@@ -558,7 +575,7 @@ class DelugeClient(_TorrentReader):
         sp = str(t.get("download_location") or t.get("save_path") or "").rstrip("/")
         priv, tst = t.get("private"), t.get("time_since_transfer")
         return {"hash": str(t.get("hash") or h).lower(), "name": name, "state": state,
-                "progress": (t.get("progress") or 0) / 100, "private": priv if isinstance(priv, bool) and meta else None,
+                "progress": pct / 100, "private": priv if isinstance(priv, bool) and meta else None,
                 "tracker": "" if re.match(r"(error|warning)\b", ts, re.I) or QB_UNREGISTERED.search(ts) else
                 (t.get("tracker_host") or ts or ""),
                 "category": t.get("label") or None, "save_path": sp,
@@ -619,6 +636,22 @@ class DelugeClient(_TorrentReader):
         pr = t.get("file_priorities") or []
         return [{"name": f.get("path"), "size": f.get("size"), "priority": pr[i] if i < len(pr) else 1}
                 for i, f in enumerate(t.get("files") or []) if isinstance(f, dict)]
+
+    def all_files(self):
+        """1.1.6 (X1-2): {hash: (its save folder, [(path under it, size, priority)])} of every torrent, in one read:
+        where the files really are. Deluge's name is only a label: it can be set by hand"""
+        d = self.call("core.get_torrents_status", {}, ["files", "file_priorities", "download_location", "save_path"])
+        if not isinstance(d, dict):
+            raise TorrentClientError("Deluge core.get_torrents_status did not return a torrent list")
+        out = {}
+        for h, t in d.items():
+            t = t if isinstance(t, dict) else {}
+            pr = t.get("file_priorities") if isinstance(t.get("file_priorities"), (list, tuple)) else []
+            fs = [f if isinstance(f, dict) else {} for f in t.get("files") or []]
+            out[str(h).lower()] = (str(t.get("download_location") or t.get("save_path") or ""),
+                                   [(f.get("path"), f.get("size"), pr[i] if i < len(pr) else 1)
+                                    for i, f in enumerate(fs)])
+        return out
 
     LINT_KEYS = ["add_paused", "stop_seed_at_ratio", "stop_seed_ratio", "remove_seed_at_ratio", "move_completed"]
 
@@ -1159,7 +1192,8 @@ class _DlWriterMixin:
                 done += 1
         except (urllib.error.HTTPError, TorrentClientError) as e:
             err = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else redact(str(e))[:120]
-            lost = not isinstance(e, urllib.error.HTTPError) and "not reachable" in str(e)
+            lost = not isinstance(e, urllib.error.HTTPError) and (isinstance(e, TorrentUnprovenError) or
+                                                                  "not reachable" in str(e))
             if done:
                 # some calls landed (one torrent or file after another): journaled ok for what may have changed, the
                 # call without an answer included, so Undo, mover-pause and space-pause see it; the caller is told
@@ -1337,7 +1371,10 @@ class DelugeWriter(_DlWriterMixin, DelugeClient):
     def send(self, method, params):
         if self.cookie is None:
             self.login()
-        self._rpc(method, list(params), write_ok=True)
+        ans = self._rpc(method, list(params), write_ok=True)[0]
+        # 1.1.6 (X1-6): Deluge answers a remove with true; the other writes answer null
+        if method == "core.remove_torrent" and ans is not True:
+            raise TorrentUnprovenError("Deluge didn't say the torrent was removed: look in Deluge")
 
     def native(self, path, p):
         if path == "torrents/delete":
@@ -1895,6 +1932,61 @@ def shared_payload_reason(t, snap, partial=None):
         if any(_path_under(target, real) or _path_under(real, target) for real in reals):
             owner = _owner_of(link, st)
             return "cross-seeded: symlinked from " + (_xs_names({owner}, snap) if owner and owner != h else link)
+    return _deluge_files_reason(t, snap, st, partial or lp, files)
+
+
+def _deluge_files_reason(t, snap, st, lp, here):
+    """1.1.6 (X1-2): "" when Deluge's own file lists prove that the payload at lp is all of this torrent and that no
+    Deluge torrent uses it; else why it stays. A Deluge torrent's name is only a label, so the path built from it may
+    not exist, or hold one file of several. Every torrent of a Deluge is asked, whichever client t is in. A file that
+    isn't here can't be this payload's unless it has the size of one of its files: then nobody can tell. here:
+    _payload_files(lp)"""
+    h = str(t.get("hash") or "").lower()
+    rows = [(o, x) for o, x in torrent_rows_all(snap) if x.get("client_kind") == "deluge"]
+    if not rows:
+        return ""
+    if "deluge_files" not in st:
+        try:
+            st["deluge_files"] = _snap_client(snap, rows[0][1]).all_files()
+        except (QbitError, PermissionError, AttributeError, TypeError, ValueError):
+            st["deluge_files"] = None
+    lists = st["deluge_files"]
+    if lists is None:
+        return "Deluge's file lists couldn't be read, so a shared file can't be ruled out"
+    pm = (snap.get("path_maps") or {}).get("deluge")
+    ids = {(s.st_dev, s.st_ino) for _, s in here}
+    sizes = {s.st_size for _, s in here if s.st_size}
+    if t.get("client_kind") == "deluge":
+        sizes |= {z for _, z, _ in lists.get(h, ("", []))[1] if z and _byte_count(z)}
+    for o, x in sorted(rows, key=lambda r: r[0] != h):           # its own files first
+        save, files = lists.get(o, ("", []))
+        who = "its own files" if o == h else f"the files of {_xs_names({o}, snap)}"
+        if not files:
+            if o != h and x.get("has_metadata") is False:
+                continue                                         # a magnet link with no file list yet: no files
+            return f"Deluge gives no list of {who}, so a shared file can't be ruled out"
+        for name, size, prio in files:
+            p = _map_path(f"{save.rstrip('/')}/{name}", pm) if save and name and isinstance(name, str) else None
+            if not p:
+                return f"Deluge gives no path here for {who}, so a shared file can't be ruled out"
+            p = os.path.normpath(p)
+            if o == h:
+                if not _path_under(p, lp) and not _path_under(p + PARTIAL_EXT, lp):
+                    return "Deluge keeps some of its files outside the folder its name says, and those weren't checked"
+                continue
+            if _path_under(p, lp):
+                return f"cross-seeded: {_xs_names({o}, snap)} uses the same files"
+            if _byte_count(size) and size not in sizes:
+                continue                                         # no file of this payload has that size
+            try:
+                s = os.stat(p)
+            except OSError:
+                if prio == 0:
+                    continue                                     # a skipped file is never written
+                return (f"{_xs_names({o}, snap)} has a file in Deluge that isn't here, the size of one of these, so a "
+                        "shared file can't be ruled out")
+            if (s.st_dev, s.st_ino) in ids:
+                return f"cross-seeded: {_xs_names({o}, snap)} uses the same files"
     return ""
 
 

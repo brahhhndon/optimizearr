@@ -312,7 +312,9 @@ parity check.
   `daemon.get_version` (Deluge 2; `daemon.info` on 1.3). Deluge keeps only a torrent's latest tracker status, and
   libtorrent's retry message ("skipping tracker announce (unreachable)") replaces a tracker's "Unregistered torrent"
   until its next announce, so an unregistered Deluge torrent is seen only some of the time. A deleted payload keeps
-  showing as Seeding until Deluge next reads the files.
+  showing as Seeding until Deluge next reads the files. A torrent's name is only a label, so before files go with a
+  torrent every Deluge torrent's file list is read (`core.get_torrents_status`), and what can't be told apart stays.
+  In Error, Deluge says 100% whatever is there: what is left to download counts instead.
 - **rTorrent:** XML-RPC, either through the web server's `/RPC2` (as ruTorrent and the arrs reach it) or straight
   to rTorrent's SCGI port (`scgi://host:port`). Ratios come back ×1000. The category is `d.custom1`, URL-decoded.
   Each torrent's trackers come in the same `d.multicall2` (a nested `t.multicall`), so its working tracker is named

@@ -135,6 +135,7 @@ class LabelMoves(_Tmp):
             fh.write("x")
         snap = {"ok": True, "torrents": {H1: t}, "path_maps": {"deluge": {"/data/torrents": self.tmp}}, "clients": {"deluge": W.de_client(W.FakeDe(options={
             "seeding": {"apply_move_completed": True, "move_completed": True}}))}}
+        snap["clients"]["deluge"].all_files = lambda: {H1: (t["save_path"], [(t["name"], 1, 1)])}
         self.assertTrue(T.label_move_block(t, snap, "seeding"))
         self.assertTrue(T.label_move_block(t, snap, "nope"))
         self.assertEqual(T.label_move_block(t, snap, "sonarr"), "")

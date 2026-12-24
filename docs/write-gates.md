@@ -1852,7 +1852,8 @@ it wrongly.
     several) and fails part way is journaled `ok` for what landed (the unanswered call counted in), with
     `partial` and the files and hashes cut to those, so Undo sees it; mover-pause and space-pause keep exactly the
     torrents that changed (`TorrentPartialError`).
-  - Journaled like qBittorrent's (attempt → ok / error / unknown; no answer is unknown), `app` the client's kind, the
+  - Journaled like qBittorrent's (attempt → ok / error / unknown; no answer is unknown, and so is a remove Deluge
+    answers with anything but true), `app` the client's kind, the
     operation and the calls sent (hashes, labels, file indexes, limits), the same `qbit_summary` plus `client`; never
     a password, cookie or session id. Mover-pause's and space-pause's state files record each held torrent's client,
     and their start goes back to that client only, while its switch is on (else the torrent stays held and the run
@@ -1911,6 +1912,10 @@ it wrongly.
   - `deleteFiles=true` only when the payload is not cross-seeded, none of its files has another hardlink, and it sits
     inside a known torrent download folder (qBittorrent's save paths, `torrent_roots`), not in or above an arr root
     folder, is no file an arr lists, has no symlink on or in it, and is in no Usenet or `sab`/`nzbget` `path_map` folder.
+    With a Deluge, its own file lists must prove it too (1.1.6): every file of the torrent sits under the path that was
+    checked, and no file of any other Deluge torrent does (a Deluge name is only a label). A list that can't be read, or
+    another torrent's file that isn't here and has the size of one of these, keeps the files. The same check
+    stands before Remove… on Queue, queue cleaning and a category move.
     Anything unread or unmapped keeps the files. The code re-checks at send time and falls back to removing the
     torrent only. Tag obsolete refuses a payload in the library the same way. Remove with files is a danger confirm.
   - **Remove with files into the quarantine** (`qbit_writes.remove_files_to_quarantine`: unset means on whenever
