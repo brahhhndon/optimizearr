@@ -712,6 +712,55 @@ class AnUpdatesChanges(C.ServiceBase):
         self.assertIn("radarr", hold)
         self.assertNotIn("no passing config check yet", hold)
 
+    EDITS = ["  by library: radarr found edits, sonarr waits for Apply", "DRIFT:", "  radarr: 1 difference(s) from desired state"]
+
+    def run_one(self, svc, name, rc, lines):
+        self.runner.rcs[name], self.runner.lines = rc, dict(getattr(self.runner, "lines", None) or {}, **{name: lines})
+        self.clock.advance(hours=1)
+        svc.run_job(name)
+
+    def test_the_check_for_edits_never_ends_a_failed_config_check(self):
+        """R2-2: drift tests no release names, so it can't know that failure is over"""
+        svc = self.service(jobs={"verify": {"at": "03:30"}, "drift": {"every_hours": 6}})
+        self.run_one(svc, "verify", 1, ["  [FAIL] Movie.2020.1080p.BluRay.x264-DON", "VERIFY FAILED - the sweep stays locked."])
+        self.run_one(svc, "drift", 1, self.DRIFT)
+        self.assertIn("verify failed", svc.problems)
+        self.assertEqual(self.sent, ["Optimizearr: Config check failed"])
+        self.assertNotIn(S.UPDATE_ALERT, svc.problems_now())
+        self.run_one(svc, "verify", 1, self.VERIFY)                  # its own check says it is over
+        self.assertEqual(svc.problems, {})
+        self.assertIn(S.UPDATE_ALERT, svc.problems_now())
+        self.assertIn("Optimizearr: This version has changes to apply", self.sent)
+
+    def test_edits_found_after_the_update_are_said_in_red(self):
+        """R2-3: never "nobody edited Radarr or Sonarr" beside a newer check that found edits"""
+        svc = self.updated()
+        self.run_one(svc, "drift", 1, self.EDITS)
+        self.assertNotIn(S.UPDATE_ALERT, svc.problems_now())
+        red, amber = self.broken(svc)
+        self.assertEqual((len(red), len(amber)), (1, 0))
+        t = self.words(S.render(svc.status()))
+        self.assertNotIn("nobody edited", t)
+        self.assertIn("Edits in Radarr or Sonarr", self.words("".join(red)))
+        self.assertIn("removals paused", svc.queue_apply_hold())
+        self.assertEqual(svc.problems, {})                           # the row follows the checks: nothing to close
+        self.run_one(svc, "drift", 1, self.DRIFT)                    # put back by hand: only the update again
+        self.assertEqual(list(svc.problems_now()), [S.UPDATE_ALERT])
+        self.run_one(svc, "drift", 1, ["DRIFT:", "  radarr: not reachable"])      # no answer is no edit
+        self.assertEqual(list(svc.problems_now()), [S.UPDATE_ALERT])
+
+    def test_the_removals_really_wait_when_the_check_for_edits_finds_the_update_first(self):
+        """R2-4: the last config check, from before the update, still says passed"""
+        svc = self.service(jobs={"verify": {"at": "03:30"}, "drift": {"every_hours": 6}, "queue-clean": {"enabled": True, "apply": True}})
+        self.run_one(svc, "verify", 0, ["VERIFY PASSED"])
+        self.assertIsNone(svc.queue_apply_hold())
+        self.run_one(svc, "drift", 1, self.DRIFT)
+        self.assertIn("queue removals stay paused", self.words(S.render(svc.status())))
+        self.assertIn(f"removals paused: {self.SAID}", svc.queue_apply_hold())
+        self.run_one(svc, "verify", 0, ["VERIFY PASSED"])            # after the Apply
+        self.assertIsNone(svc.queue_apply_hold())
+        self.assertEqual(svc.problems_now(), {})
+
     def test_no_check_ever_passed_keeps_its_own_words(self):
         svc = self.service(jobs={"queue-clean": {"enabled": True, "apply": True}})
         self.assertIn("no passing config check yet", svc.queue_apply_hold())

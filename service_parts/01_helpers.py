@@ -1509,6 +1509,7 @@ def tool_json(text):
 # arrtool's update_waiting_line, on its "VERIFY WAITING" and "DRIFT WAITING" lines
 UPDATE_WAITING_RX = re.compile(r"\bOptimizearr (\d[\w.+-]{0,30}) has (\d+ changes?) to apply in (\d+ librar(?:y|ies))\b")
 UPDATE_ALERT = "update to apply"           # the alert's key, and the amber row on Status and To fix
+EDITS_ALERT = "edits beside the update"    # the red row in its place once a newer check for edits found some
 SWEEP_NO_RESUME = "The nightly config check is off, so nothing starts it again: turn that check on under Settings → Schedule"
 UPDATE_LOCKED = "The upgrade search stays locked and queue removals stay paused until the config check passes."
 # has the running service a plan that Apply would take as it is? (Service.plan_waiting). Else the first step is Run plan

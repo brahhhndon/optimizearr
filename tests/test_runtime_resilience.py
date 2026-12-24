@@ -210,6 +210,17 @@ class StopWhileStarting(C.ServiceBase):
                                    execv=lambda *a: calls.append(a), sleep=lambda s: None)
         self.assertEqual((rc, calls), (0, []))
 
+    def test_a_stop_in_the_last_instant_before_a_restart_is_not_lost(self):
+        """1.1.6: the signals are held before the look at the flag, so one that lands in between is seen or waits"""
+        svc, execs = mock.Mock(signaled=False), []
+
+        def hold(on):
+            svc.signaled = True                         # it landed right before the hold
+        with mock.patch("sys.stdout"), mock.patch.object(S, "hold_stop_signals", hold), \
+                mock.patch.object(S.os, "execv", lambda *a: execs.append(a)):
+            rc = S.restart_service(svc, mock.Mock(), mock.Mock(), [], execv=S.os.execv, sleep=lambda s: None)
+        self.assertEqual((rc, execs), (0, []))
+
 
 class StopMidway(C.ServiceBase):
     def test_a_plan_ended_by_the_stop_keeps_the_last_one_and_runs_again(self):

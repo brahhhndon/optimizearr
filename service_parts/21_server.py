@@ -549,11 +549,11 @@ def restart_service(svc, srv, lock, argv, execv=os.execv, sleep=time.sleep):
         lock.close()
     print("the config loads again: restarting to leave safe mode", flush=True)
     args = list(sys.argv[1:] if argv is None else argv)
+    if execv is os.execv:                      # (a test's stand-in stays in this process)
+        hold_stop_signals(True)                # before the look: a stop after it waits for the new start's handlers
     if getattr(svc, "signaled", False):        # stopped meanwhile: end, never start over
         print("stopped", flush=True)
         return 0
-    if execv is os.execv:                      # (a test's stand-in stays in this process)
-        hold_stop_signals(True)
     execv(sys.executable, [sys.executable, os.path.abspath(__file__)] + args)
     return 0                                   # only when execv is a test's stand-in
 

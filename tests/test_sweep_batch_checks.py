@@ -291,7 +291,9 @@ class CountsSearches(_Sweep):
 
     def test_a_search_that_never_arrived_does_not_count(self):
         for e in (RuntimeError("POST /command: HTTP 400 no"), RuntimeError("POST /command: HTTP 401 (wrong API key)"),
-                  ConnectionRefusedError("refused"), T.urllib.error.URLError(T.socket.gaierror("no such host"))):
+                  ConnectionRefusedError("refused"), T.urllib.error.URLError(T.socket.gaierror("no such host")),
+                  T.urllib.error.URLError(OSError(T.errno.EHOSTUNREACH, "No route to host")),
+                  T.urllib.error.URLError(OSError(T.errno.ENETUNREACH, "Network is unreachable"))):
             with self.subTest(str(e)):
                 sent, out = self.sent_with(e)
                 self.assertEqual((len(sent), self.counted()), (2, 0), out)

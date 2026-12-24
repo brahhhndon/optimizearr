@@ -16,6 +16,7 @@ ALERT_FIX = {
     "upgrade loops": (LOOPS_NAME, "/upgrades", "Upgrades"),
     UPDATE_ALERT: ("This version has changes to apply", "/changes", "Changes"),
     "drift found": ("Edits in Radarr or Sonarr", "/fix?area=drift", "To fix"),
+    EDITS_ALERT: ("Edits in Radarr or Sonarr", "/fix?area=drift", "To fix"),
     "drift not checked": ("Radarr or Sonarr not checked for edits", "/apps", "Apps"),
     "fleet problems": ("App problems", "/apps", "Apps"),
     "service error": ("Optimizearr hit an error of its own", "/system/logs?job=service", "Service log"),
@@ -266,7 +267,7 @@ def alert_fix_html(key, msg=None):
 # when they failed too (all read-only, each once per RUN_NOW_EVERY); a fixed name, never a job from the request
 RECHECK_APPS = "recheck-apps"
 # an open problem's own check: its row's Run again runs this job (never the Apps check for every problem)
-PROBLEM_JOB = {"verify failed": "verify", "fleet problems": "fleet", "drift found": "drift"}
+PROBLEM_JOB = {"verify failed": "verify", "fleet problems": "fleet", "drift found": "drift", EDITS_ALERT: "drift"}
 # a problem that is its job's failure said in more words: Status shows one row for both
 PROBLEM_OF_JOB = {"queue clean safety stop": "queue-clean", "fleet problems": "fleet"}
 RUN_AGAIN_WORDS = {"verify": "Check config again", "fleet": "Check apps again", "drift": "Check for edits again",
@@ -457,6 +458,8 @@ def problem_words(key, msg):
             "They came with the update: nobody edited Radarr or Sonarr. " + UPDATE_LOCKED[:-1]
         return ErrorWords("said", said, ".", _e(update_first_step()).replace(
             "on Changes", "on <a href='/changes#plan'>Changes</a>", 1), "")
+    if k == EDITS_ALERT:
+        return ErrorWords("said", text.rstrip("."), ".", _e(ALERT_DO["drift found"]), "")
     if k == "verify failed" and text.startswith(APPLIED_DOWN_LEAD):
         # the changes are in: only the check is left, so its button is Check config again, never Run plan again
         said, _, wait = text.partition(" (not responding). ")

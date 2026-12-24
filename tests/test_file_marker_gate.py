@@ -566,10 +566,84 @@ class AnUpdateIsSaid(Base):
             return r
         return get
 
-    def test_the_same_config_with_a_new_setting_saved_beside_it(self):
+    def test_a_setting_that_makes_no_format_leaves_the_proof(self):
+        """every block of the config is on one side or the other, so a new one has to be placed"""
+        self.assertEqual(set(T.MATCH_CONFIG_USED) | set(T.MATCH_CONFIG_LEFT_OUT), T.KNOWN_CONFIG_KEYS)
+        self.assertFalse(set(T.MATCH_CONFIG_USED) & set(T.MATCH_CONFIG_LEFT_OUT))
         self.update()
-        self.model.c["service"] = {"port": 1234}                     # makes no format: still only the update
+        plan = self.plan_ops(self.run_cmd(T.cmd_plan)[1])
+        was = T.match_inputs(self.model)["config"]
+        c, lib = self.model.c, self.model.c["instances"]["radarr"]
+        for d, keys in ((c, T.MATCH_CONFIG_LEFT_OUT), (lib, T.MATCH_LIBRARY_LEFT_OUT),
+                        (c.setdefault("decisions", {}), T.MATCH_DECISIONS_LEFT_OUT), (c, ("_comment",)), (lib, ("_comment",))):
+            for k in keys:
+                with self.subTest(k), mock.patch.dict(d, {k: {"made_up": 1}}):
+                    self.assertEqual(T.match_inputs(self.model)["config"], was)
+        new = {k: {"made_up": 1} for k in T.MATCH_CONFIG_LEFT_OUT if k not in ("schema", "state_dir", "connection", "sweep")}
+        c.update(new, sweep={"max_searches_per_day": 7})
         self.assertIn("VERIFY WAITING", self.check(T.cmd_verify))
+        self.assertIn("DRIFT WAITING", self.check(T.cmd_drift))
+        self.assertEqual(self.plan_ops(self.run_cmd(T.cmd_plan)[1]), plan)       # and the plan is the same one
+
+    def test_a_setting_that_can_change_formats_scores_profiles_or_naming_ends_the_proof(self):
+        self.update()
+        c, lib = self.model.c, self.model.c["instances"]["radarr"]
+        ladder = {k: list(reversed(v)) if isinstance(v, list) else v for k, v in c["ladders"].items()}
+        for d, new in ((c, {"ladders": ladder}), (c, {"brand_new_block": {}}),
+                       (c, {"decisions": dict(c.get("decisions") or {}, require_x264_text=True, size_floor_exact=True)}),
+                       (c["instances"], {"radarr-new": {"app": "radarr", "mode": "protect", "url": "http://127.0.0.1:1"}}),
+                       (lib, {"score_overrides": {"lq": -5000}}), (lib, {"naming": {"movie": "x"}}), (lib, {"url": "http://127.0.0.1:2"}),
+                       (lib, {"thresholds": {"minFormatScore": 1}}), (lib, {"features": {}}), (lib, {"keep_formats": ["LQ"]})):
+            with self.subTest(str(list(new))):
+                was = T.match_inputs(self.model)["config"]
+                with mock.patch.dict(d, new):
+                    self.assertNotEqual(T.match_inputs(self.model)["config"], was)
+        with mock.patch.dict(lib, {"score_overrides": {"lq": -5000}}):
+            self.assertIn("VERIFY FAILED", self.check(T.cmd_verify))
+
+    def waits(self, change=None):
+        """update_waiting's answer for the plan of now, with `change` made to its ops first"""
+        live = T.read_live(self.mem, "radarr")
+        ops, R = T.plan_instance(self.model, "radarr", "radarr", live)
+        self.assertTrue(T.count_ops(ops))
+        ops.update(change or {})
+        return T.update_waiting(self.model, "radarr", "radarr", live, ops, R)
+
+    def test_a_held_plan_needs_everything_unchanged(self):
+        """a plan between the marker's rounds doesn't say what it holds back: an edit it wouldn't name counts too"""
+        self.update()
+        held = {"rollout": {"stage": "P1", "held": True, "held_formats": 1}}
+        self.assertTrue(self.waits(held))
+        self.mem.cfs.append({"id": 9999, "name": "Made by hand", "includeCustomFormatWhenRenaming": False, "specifications": [
+            T.spec("made up", "ReleaseTitleSpecification", r"\bMADEUP\b", required=True)]})
+        self.mem.profiles[0]["formatItems"].append({"format": 9999, "name": "Made by hand", "score": 0})
+        self.assertTrue(self.waits())                                # beside the update, touched by neither
+        self.assertIsNone(self.waits(held))
+
+    def test_a_title_or_a_whole_profile_is_never_an_update(self):
+        self.update()
+        self.assertTrue(self.waits())
+        for k in ("moves", "unmonitor", "profile_create", "profile_delete"):
+            with self.subTest(k):
+                ops = {k: [{"id": 1, "name": "made up", "title": "made up", "from": "a", "to": "b"}]}
+                with mock.patch.object(T, "simulate_state", return_value=mock.Mock(cfs=[], profiles=[])), \
+                        mock.patch.object(T, "invariants", return_value=[]), \
+                        mock.patch.object(T, "resource_invariants", return_value=[]):
+                    self.assertTrue(self.waits())
+                    self.assertIsNone(self.waits(ops))
+
+    def test_a_title_list_or_a_rank_move_is_no_update(self):
+        self.update()
+        self.assertTrue(self.waits())
+        for at in ("o", "rank_moves"):
+            with self.subTest(at), mock.patch.object(self.model, at, {"made_up": {"1": "x"}}, create=True):
+                self.assertIsNone(self.waits())
+
+    def test_an_update_that_breaks_a_rank_rule_fails(self):
+        self.update()
+        with mock.patch.dict(self.model.d["scores"], {"t3": self.model.d["scores"]["t1"] + 500}):
+            self.assertTrue(self.waits()["fails"])
+            self.assertIn("VERIFY FAILED", self.check(T.cmd_verify))
 
     def test_a_hand_edit_beside_the_update_fails(self):
         self.update()

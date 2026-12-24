@@ -512,9 +512,11 @@ class Service:
         if getattr(self, "config_error", None):
             return "removals paused: " + self.config_error
         last = self.jobs.get("verify") or {}
-        if update_waiting_words(last.get("summary")):
-            # 1.1.6 (S2-1): a check did pass: what is missing is the Apply for this version
-            return f"removals paused: {setup_waiting_said(last['summary'])} They start again once the config check passes"
+        # 1.1.6 (S2-1): a check did pass: what is missing is the Apply for this version. The check for edits can find that
+        # first (the search off: the config check isn't run again by itself after an update)
+        up = last.get("summary") if update_waiting_words(last.get("summary")) else (self.update_waits_now() or {}).get("msg")
+        if up:
+            return f"removals paused: {setup_waiting_said(up)} They start again once the config check passes"
         if last.get("rc") not in (0, None) and not setup_waiting(last.get("summary")):
             # the open problem's words name the libraries; the check's own last line often doesn't
             said = str((self.problems.get("verify failed") or {}).get("msg") or "").partition(". The upgrade search waits")[0]
@@ -1415,8 +1417,8 @@ class Service:
         """a copy of the open problems, taken under the lock: a page or report thread iterating the live dict while a
         job thread alerts raised: the dictionary changed size during iteration"""
         with self.lock:
-            up = self.update_waits_now()
-            return dict(self.problems, **({UPDATE_ALERT: up} if up else {}))
+            up, ed = self.update_waits_now(), self.edits_beside_update()
+            return dict(self.problems, **({UPDATE_ALERT: up} if up else {}), **({EDITS_ALERT: ed} if ed else {}))
 
     def jobs_now(self):
         """a copy of the jobs' last results, taken under the lock (run_job swaps a job's result in under it)"""
@@ -1881,8 +1883,12 @@ class Service:
 
     def _update_waits(self, summ):
         """1.1.6 (C8-2, S3-2): a check found only this version's own changes, not applied yet: one alert a version, at
-        normal level, and no problem of its own (problems_now shows it, amber). The search stays locked"""
-        self.resolve("verify failed", "only this version's own changes are left to apply")
+        normal level, and no problem of its own (problems_now shows it, amber). The search stays locked. A config
+        check's own failure is over only when a config check says so: the check for edits tests no release names"""
+        if summ.startswith("VERIFY WAITING"):
+            self.resolve("verify failed", "only this version's own changes are left to apply")
+        elif "verify failed" in self.problems or job_failing("verify", self.jobs.get("verify") or {}):
+            return
         said = f"{setup_waiting_said(summ)} {UPDATE_LOCKED}"
         ver = UPDATE_WAITING_RX.search(summ).group(1)
         if f"Optimizearr {ver} " not in str(self.alert_said.get(UPDATE_ALERT) or ""):
@@ -1891,15 +1897,30 @@ class Service:
 
     def update_waits_now(self):
         """the newest config check or check for edits that found only this version's own changes to apply, as an open
-        problem's {"since", "msg"}, or None: not once the other one passed after it, nor beside a failed config check"""
+        problem's {"since", "msg"}, or None: not once the other one passed after it, nor beside a failed config check or
+        edits found since (edits_beside_update)"""
         v, d = self.jobs.get("verify") or {}, self.jobs.get("drift") or {}
-        if job_failing("verify", v):
+        if job_failing("verify", v) or self.edits_beside_update():
             return None
         for j, other in ((v, d), (d, v)):
             if update_waiting_words(j.get("summary")) and not (
                     other.get("rc") == 0 and str(other.get("last") or "") > str(j.get("last") or "")):
                 return {"since": j.get("last"), "msg": str(j["summary"])}
         return None
+
+    def edits_beside_update(self):
+        """the check for edits, newer than a config check that found only this version's own changes, found edits too:
+        an open problem's {"since", "msg"}, red until the next check of either kind says otherwise, else None"""
+        v, d = self.jobs.get("verify") or {}, self.jobs.get("drift") or {}
+        summ = str(d.get("summary") or "")
+        libs = d.get("libraries") if isinstance(d.get("libraries"), dict) else {}
+        if not (update_waiting_words(v.get("summary")) and d.get("rc") == 1 and summ.startswith("DRIFT:") and
+                str(d.get("last") or "") > str(v.get("last") or "")) or \
+                only_unreachable(summ) and "edits" not in libs.values():
+            return None
+        where = " and ".join(sorted(n for n, r in libs.items() if r == "edits")[:3]) or "Radarr or Sonarr"
+        return {"since": d.get("last"), "msg": f"A person or another tool changed something in {where}, beside this "
+                                               "version's own changes. The upgrade search and queue removals stay paused"}
 
     def _job_stopped(self, name, start, end, took):
         """the service's own stop (a restart, a backup, an update) ended the job: no failure, no alert. A read-only

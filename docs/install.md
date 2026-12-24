@@ -323,8 +323,8 @@ the top of the [changelog](../CHANGELOG.md).
 2. If the page opens in safe mode, the older version doesn't know a setting you saved since. Use **Roll back…** on the
    config backup from before that save, or take the setting out of `instances.json`.
 3. Radarr and Sonarr keep the formats and scores the newer version applied. To take those back too, **Restore…** the
-   newest pre-apply backup from before the update (**Changes to apply → Undo an apply**), or run a plan with the older
-   version, read it and Apply.
+   first pre-apply backup made after the update (**Changes to apply → Undo an apply**): it holds what the app had right
+   before the newer version's first Apply. Or run a plan with the older version, read it and Apply.
 
 Settings an older version refuses, if you use them:
 

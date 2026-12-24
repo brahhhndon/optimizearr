@@ -3242,15 +3242,16 @@ def search_cost(model, cli, app, r):
 
 def search_went_out(e):
     """whether a search that ended in e may have run, so the sweep counts it: no answer, a cut or unreadable one, or a
-    5xx (a gateway's, or the arr's own part way). Not when nothing arrived (refused, no such host, a bad certificate),
-    the app said no (3xx, 4xx) or a gate here did"""
+    5xx (a gateway's, or the arr's own part way). Not when nothing arrived (refused, no such host, its host is off, a bad
+    certificate), the app said no (3xx, 4xx) or a gate here did"""
     if isinstance(e, StopRequested):
         return isinstance(e, Terminated)                # else a stop during a retry wait: nothing had arrived
     if isinstance(e, Abort):
         return False
     if isinstance(e, NO_ANSWER_ERRORS):
-        return not isinstance(getattr(e, "reason", e), (ConnectionRefusedError, socket.gaierror,
-                                                        ssl.SSLCertVerificationError))
+        why = getattr(e, "reason", e)
+        return not isinstance(why, (ConnectionRefusedError, socket.gaierror, ssl.SSLCertVerificationError)) and \
+            getattr(why, "errno", None) not in (errno.EHOSTUNREACH, errno.ENETUNREACH, errno.EHOSTDOWN)
     if isinstance(e, RuntimeError):
         m = re.match(r"(?:GET|POST) \S{1,400}: HTTP (\d{3})\b", str(e))
         return not m or m.group(1)[0] == "5"

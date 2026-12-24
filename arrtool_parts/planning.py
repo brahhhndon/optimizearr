@@ -1528,8 +1528,20 @@ def setup_waiting_line(waiting):
 # 1.1.6: what each library looked like the last time it matched the desired state (after an Apply, or a clean config
 # check or check for edits), and what that state was made from. It proves whether a difference is only this version's own
 LAST_MATCH_FILE = "last-match.json"
-# config blocks no format, score, profile or size is made from: saving one never hides an update's proof
-MATCH_CONFIG_LEFT_OUT = ("service", "notify", "sweep", "queue_clean", "report_only")
+# the config a format, score, profile, size or naming is made from is "instances", "ladders" and "decisions". Every other
+# block is listed here: saving one never hides an update's proof. A new block belongs in one of the two (a test asks); one
+# in neither counts as a change (fail closed)
+MATCH_CONFIG_USED = ("instances", "ladders", "decisions")
+MATCH_CONFIG_LEFT_OUT = (
+    "schema", "state_dir", "connection", "service", "notify", "report_only", "sweep", "queue_clean", "quality_repair",
+    "keep_fixed", "leaving_soon", "quarantine", "integrity_scan", "import_check", "watch_audit", "sub_audit", "arr_settings",
+    "detect_deletions", "trash_watch", "ignored_downloads", "storage", "fleet", "cloudflare", "prowlarr", "unpackerr",
+    "cross_seed", "plex", "jellyfin", "emby", "tautulli", "bazarr", "seerr", "sab", "nzbget", "qbit", "qbit_writes",
+    "transmission", "deluge", "rtorrent")
+# the same inside a library and "decisions": what only the search, the rename and label commands, the pages or the config
+# check's own test names read. A library's url stays in: its own rank moves hold for one server
+MATCH_LIBRARY_LEFT_OUT = ("api_key_env", "discovery_url", "archived", "lo_label_cap", "group_relabel", "verify_cases")
+MATCH_DECISIONS_LEFT_OUT = ("sweep_min_tier", "allow_untested_arr_versions")
 
 
 def live_things(live):
@@ -1546,11 +1558,22 @@ def live_things(live):
     return out
 
 
+def match_config(c):
+    """the config `c` without what makes no format, score, profile, size or naming (MATCH_CONFIG_LEFT_OUT and the two
+    lists after it, and "_comment" keys)"""
+    def less(d, out):
+        return {k: v for k, v in d.items() if k not in out and not str(k).startswith("_")} if isinstance(d, dict) else d
+    c = less(c, MATCH_CONFIG_LEFT_OUT)
+    if isinstance(c.get("instances"), dict):
+        c["instances"] = {k: less(v, MATCH_LIBRARY_LEFT_OUT) for k, v in less(c["instances"], ()).items()}
+    if "decisions" in c:
+        c["decisions"] = less(c["decisions"], MATCH_DECISIONS_LEFT_OUT)
+    return c
+
+
 def match_inputs(model):
-    """what the desired state is made from, for LAST_MATCH_FILE: desired_hash_parts, the config without
-    MATCH_CONFIG_LEFT_OUT"""
-    return dict(desired_hash_parts(model), config=stable_hash(
-        {k: v for k, v in model.c.items() if k not in MATCH_CONFIG_LEFT_OUT}))
+    """what the desired state is made from, for LAST_MATCH_FILE: desired_hash_parts, with match_config's config"""
+    return dict(desired_hash_parts(model), config=stable_hash(match_config(model.c)))
 
 
 def last_match(model, name):

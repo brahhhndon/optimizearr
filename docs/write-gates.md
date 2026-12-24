@@ -338,10 +338,12 @@ everywhere.
   `verify` says `VERIFY WAITING - the sweep is locked until you apply: Optimizearr X has N changes to apply in M
   libraries`, and `drift` says `DRIFT WAITING`. Both still exit 1, `verified.json` is taken away and the sweep and the
   queue removals stay held, exactly as after a failure. It is only said when it is proven (`last-match.json` in the state
-  folder, written after an Apply, a passing verify or a clean drift): the config (without the page's own blocks), the
+  folder, written after an Apply, a passing verify or a clean drift): the config (only what can change a
+  format, a score, a profile or naming: the libraries, `ladders` and `decisions`; not, say, a changed schedule), the
   title lists and the rank moves are the ones of the last match, the tool or its data isn't, and every format, profile
   and setting to change is still exactly as it was then. With no record, or with anything changed in the app, it is
-  `VERIFY FAILED` and `DRIFT:` as before. The first update to 1.1.6 has no record yet, so it can still say failed once.
+  `VERIFY FAILED` and `DRIFT:` as before. A drift that finds only the update never closes a failed config check, and
+  one that finds edits after the config check takes the update's row away and says the edits in red. The first update to 1.1.6 has no record yet, so it can still say failed once.
 - **An empty library locks only its own searches (1.1.6).** A Managed library with no title in it is tested with a
   made-up one, the same cases with the same pass (Sonarr 4 lists a name's formats without a series). Where the app's
   parser lists no format at all without a title it has, those cases can't run. Then, and only then, `verify` still
