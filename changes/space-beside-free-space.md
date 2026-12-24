@@ -9,7 +9,7 @@
 - **The disk forecast waits for a week of nightly audits.** It used to speak after three, and could halve in two nights.
   The "disk running out" alert doesn't wait: the pages then show the same early estimate and call it early.
 - **The "disk running out" alert also comes for a disk that is nearly full** (under 50 GB, or 5% of a small disk),
-  without any trend. It no longer ends because readings are missing.
+  without any trend. A missing reading no longer ends it, and a library that joins an open alert is pushed at once.
 - **The weekly report no longer ranks indexers that are turned off in Prowlarr.**
 - **New numbers for dashboards:** `free_change_gb_30d` and `recycle_bins_gb` in `/api/summary`, and the same two in
   `/metrics`.

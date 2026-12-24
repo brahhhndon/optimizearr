@@ -838,30 +838,49 @@ RESIZE_SHARE = 0.01                 # the disk's total size changed: by this sha
 RESIZE_BYTES = 20 * 10 ** 9         # share's total moves a little every day)
 
 
+RESIZE_STILL_NIGHTS = 3             # a real disk's total stays the same to the byte: so many nights must show it...
+RESIZE_STEPS = 2                    # ...with at most so many steps in the readings
+
+
+def size_steps(totals):
+    """1.1.8 (RCB-1): where a disk was really added, removed or replaced -> ([index], drifts). totals: each night's total
+    bytes, None when not known. A clear step only: one big change of a total that otherwise stands still. A total that
+    moves along with use, by however little (a ZFS dataset's is its own files plus the pool's free space), drifts: no step in it"""
+    known = [(i, t) for i, t in enumerate(totals) if isinstance(t, (int, float)) and t > 0]
+    steps, still, small = [], 0, 0
+    for (_i, a), (k, b) in zip(known, known[1:]):
+        if a == b:
+            still += 1
+        elif abs(b - a) >= max(RESIZE_BYTES, RESIZE_SHARE * a):
+            steps.append(k)
+        else:
+            small += 1
+    drifts = small > 0 or len(steps) > RESIZE_STEPS
+    return ([] if drifts or still < RESIZE_STILL_NIGHTS else steps), drifts
+
+
 def disk_breaks(points):
     """1.1.8: where a disk's readings [(unix time, free bytes, total bytes or None)] stop being one line -> [(index,
-    kind)]. "size": the total changed (a disk added, removed or replaced). "up": free space jumped up (free_jumps: a
-    wiped pool or a big clean-up; a disk added, when the total isn't known). "down": free space dropped at once and a
-    total isn't known on both sides (perhaps a disk removed); with one total on both sides a drop is real use"""
+    kind)]. "size": a disk was added, removed or replaced (size_steps). "up": free space jumped up (free_jumps: a
+    wiped pool or a big clean-up; a disk added, when the total isn't known). "down": free space dropped at once and the
+    total can't say why (perhaps a disk removed); with one total on both sides, or one that drifts, a drop is real use"""
     pts = [(p[0], p[1]) for p in points]
     tot = [p[2] if len(p) > 2 and isinstance(p[2], (int, float)) and p[2] > 0 else None for p in points]
-    ups = set(free_jumps(pts))
+    ups, (steps, drifts) = set(free_jumps(pts)), size_steps(tot)
     per_day = [(b[1] - a[1]) / max(1.0, (b[0] - a[0]) / 86400) for a, b in zip(pts, pts[1:])]
     # a night without a total: the one before it counts, when the next known one is the same (R3-4)
-    size, ahead = lambda a, b: abs(b - a) >= max(RESIZE_BYTES, RESIZE_SHARE * a), None                  # noqa: E731
-    after = [None] * len(tot)
+    after, ahead = [None] * len(tot), None
     for i in range(len(tot) - 1, -1, -1):
         after[i] = ahead = tot[i] if tot[i] is not None else ahead
     out, was = [], tot[0] if tot else None
     for i in range(1, len(pts)):
-        known = was is not None and after[i] is not None and (tot[i] is not None or not size(was, after[i]))
-        changed = was is not None and tot[i] is not None and size(was, tot[i])
+        same = was is not None and after[i] is not None and abs(after[i] - was) < max(RESIZE_BYTES, RESIZE_SHARE * was)
         was = tot[i] if tot[i] is not None else was
-        if changed:
+        if i in steps:
             out.append((i, "size"))
         elif i in ups:
             out.append((i, "up"))
-        elif not known and -per_day[i - 1] >= max(JUMP_BYTES, DROP_SHARE * pts[i - 1][1]):
+        elif not (same or drifts) and -per_day[i - 1] >= max(JUMP_BYTES, DROP_SHARE * pts[i - 1][1]):
             rest = sorted(abs(d) for k, d in enumerate(per_day) if k != i - 1)
             if rest and -per_day[i - 1] > JUMP_TIMES * rest[len(rest) // 2]:
                 out.append((i, "down"))
@@ -877,8 +896,8 @@ def _day_words(s):
     return f"{d:%b} {d.day}" + (f" {d.year}" if d.year != now().year else "")
 
 
-SPACE_WHY = ("Free space can go down even though replacements saved space: a replaced file keeps taking up room while it is in "
-             "a Recycle Bin or still seeding, and new downloads fill the disk too. A new disk or a clean-up adds free space.")
+SPACE_WHY = ("Free space can go down even though replacements saved space: a replaced file takes up room until it leaves "
+             "the Recycle Bin and stops seeding, and new downloads fill the disk too.")
 
 
 def free_readings(state_dir, since):

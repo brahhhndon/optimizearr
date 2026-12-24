@@ -97,7 +97,8 @@ class ForecastAfterAJump(unittest.TestCase):
             self.assertEqual((fc["pace"], fc["kind"], fc["days"]), ("before", "size", days))
             self.assertIn("total size changed", S.pace_long(fc))
         # a small disk added, too little to stand out in the free space, still shows in the total
-        self.assertEqual(S.disk_breaks([(0, 5 * TB, 10 * TB), (DAY, 5.15 * TB, 10.2 * TB)]), [(1, "size")])
+        still = [(i * DAY, 5 * TB, 10 * TB) for i in range(4)]
+        self.assertEqual(S.disk_breaks(still + [(4 * DAY, 5.15 * TB, 10.2 * TB)]), [(4, "size")])
         # with one total on both sides, a big drop is real use: it stays in the line
         used = [(t, y, 40 * TB) for t, y in old + fall(old[-1][1] - 5 * TB, 0.2 * TB, 3, at=20 * DAY)]
         self.assertEqual(S.disk_forecast(used)["pace"], "recent")
@@ -137,6 +138,23 @@ class ForecastAfterAJump(unittest.TestCase):
         self.assertIsNone(first(rows((9000, 20, 20, T_), (4600, 20, 20, 16000))))
         self.assertEqual(first(rows((9000, 20, 20, T_), (4600, 500, 10, 16000))), 23)             # 1.1.7: 25
 
+    def test_a_total_that_drifts_is_no_disk_removed(self):
+        """RCB-1: a ZFS dataset's total falls with what other datasets write: 1.1.7's own nights, and use, not a size change"""
+        for start, per, first in ((6000, 250, 12), (3000, 150, 8)):
+            pts = [(i * DAY, (start - per * i) * 1e9, (start + 500 - per * i) * 1e9) for i in range(first)]
+            self.assertEqual(S.disk_breaks(pts), [])
+            self.assertLess(S.early_forecast(pts)["days"], 14)
+            self.assertGreaterEqual(S.early_forecast(pts[:-1])["days"], 14)
+        # quiet nights that move the total a little, then one big write: no clear step either, so use
+        pts = [(i * DAY, (5000 - i * 0.01) * 1e9, (8000 - i * 0.01) * 1e9) for i in range(6)] + [(6 * DAY, 3.5 * TB, 6.5 * TB)]
+        self.assertEqual(S.disk_breaks(pts), [])
+        self.assertEqual(S.early_forecast(pts)["days"], S._early_rule([p[:2] for p in pts])["days"])
+        # a disk's total stands still: there one step is a disk removed, also with a missing total beside it
+        old = [(i * DAY, (9000 - 20 * i) * 1e9, 20 * TB) for i in range(8)]
+        for gap in ([], [(8 * DAY, 4.8 * TB, None)]):
+            pts = old + gap + [(9 * DAY, 4.78 * TB, 16 * TB), (10 * DAY, 4.76 * TB, 16 * TB)]
+            self.assertGreater(S.early_forecast(pts)["days"], 200)
+
     def test_words(self):
         self.assertIn("(early estimate, from 3 nights)", S.pace_words({"pace": "after", "nights": 3}))
         self.assertNotIn("early", S.pace_words({"pace": "recent", "nights": 26}))
@@ -150,14 +168,15 @@ class ForecastAfterAJump(unittest.TestCase):
 class OneForecastEverywhere(R.Base):
     """OPS-1: the pages, the alert, /api/summary; OPS-12: the backlog's pace"""
 
-    def write(self, free, cut=None):
+    def write(self, free, cut=None, lib="radarr", total=None):
         now = self.clock()
         n = len(free)
         os.makedirs(os.path.join(self.cfg["state_dir"], "history"), exist_ok=True)
         for i, f in enumerate(free):
             at = now - datetime.timedelta(days=n - 1 - i, minutes=1)
             with open(os.path.join(self.cfg["state_dir"], "history", f"{at:%Y-%m}.jsonl"), "a") as fh:
-                fh.write(json.dumps(hist_line("radarr", S.iso(at), 50, 50, 0, cut[i] if cut else 5, f)) + "\n")
+                fh.write(json.dumps(dict(hist_line(lib, S.iso(at), 50, 50, 0, cut[i] if cut else 5, f),
+                                         total_bytes=total[i] if isinstance(total, list) else total)) + "\n")
 
     def test_the_alert_after_a_jump(self):
         self.write([2.4 * TB - 0.1 * TB * i for i in range(22)] + [1.2 * TB])     # 0.3 TB left, then 0.9 TB more
@@ -181,9 +200,9 @@ class OneForecastEverywhere(R.Base):
     def said(self):
         return (self.svc.problems.get("disk running out") or {}).get("msg", "")
 
-    def fresh(self, free, cut=None):
+    def fresh(self, free, cut=None, total=None):
         shutil.rmtree(os.path.join(self.cfg["state_dir"], "history"), ignore_errors=True)
-        self.write(free, cut)
+        self.write(free, cut, total=total)
         self.svc._nav_disk = None
         self.svc.disk_check()
 
@@ -223,20 +242,66 @@ class OneForecastEverywhere(R.Base):
 
     def test_a_disk_nearly_full_needs_no_trend(self):
         """R3-1: from its free space alone, on the first night; it ends only well above the line"""
-        self.fresh([45e9])
+        self.fresh([45e9], total=TB)
         self.assertIn("radarr: 45\xa0GB free, nearly full. Free some space", self.said())
         self.assertIn("nearly full", S.status_tiles(self.svc.status()))
-        self.assertIn("nearly full", S.render_trends(*self.svc.trends()))
+        trends = S.render_trends(*self.svc.trends())
+        self.assertIn("nearly full", trends)
+        self.assertIn("45\xa0GB<br>", trends)                         # not "0.0 TB"
         two = self.said().replace("radarr: ", "tv: about 2 days left at this rate; radarr: ", 1)
         self.assertEqual([n for n, _w in S.problem_lines("disk running out", None, two)[1]], ["tv", "radarr"])
         self.assertEqual(S.DISK_NAMES_RX.findall(two), ["tv", "radarr"])
-        self.fresh([60e9] * 4)
+        self.fresh([60e9] * 4, total=TB)
         self.assertIn("nearly full", self.said())
-        self.fresh([90e9] * 4)
+        self.fresh([90e9] * 4, total=TB)
         self.assertFalse(self.said())
         self.assertFalse(S.disk_low(45e9, 500e9))                    # a small disk: 5% of it is the line
         self.assertTrue(S.disk_low(20e9, 500e9))
-        self.assertFalse(S.disk_low(None))
+        self.assertFalse(S.disk_low(None, TB))
+
+    def test_a_missing_total_makes_nothing_nearly_full(self):
+        """RCB-3: the last known total counts; with none at all only a disk that surely is nearly full"""
+        self.fresh([45e9] * 5, total=[200e9] * 4 + [None])           # 22% free
+        self.assertFalse(self.said())
+        self.fresh([45e9] * 5)
+        self.assertFalse(self.said())
+        self.fresh([45e9] * 5, total=[TB] * 4 + [None])
+        self.assertIn("nearly full", self.said())
+        self.fresh([90e9] * 5, total=TB)
+        self.assertFalse(self.said())
+        self.fresh([5.49e9])                                         # a real Sonarr that lists only "/": no total
+        self.assertIn("nearly full", self.said())
+        self.fresh([5.49e9, 16e9])
+        self.assertFalse(self.said())
+        self.fresh([2 * TB, 45e9])                                   # it had 2 TB free, so it is no small disk
+        self.assertIn("nearly full", self.said())
+
+    def test_nearly_full_waits_for_a_reading_and_ends_at_the_first_with_room(self):
+        """RCB-4, RCB-5"""
+        self.fresh([45e9] * 5, total=TB)
+        self.fresh([45e9] * 5 + [None], total=TB)                    # the root folder reports no free space
+        self.assertTrue(self.said())
+        self.fresh([45e9] * 5 + [None, 3 * TB], total=4 * TB)
+        self.assertFalse(self.said())
+        self.fresh([45e9], total=TB)
+        self.assertTrue(self.said())
+        self.fresh([45e9, 0.5 * TB], total=TB)                       # a new setup: two readings, no forecast yet
+        self.assertFalse(self.said())
+
+    def test_a_library_the_open_alert_did_not_name_is_pushed(self):
+        """RCB-2: one always nearly full never silences another; one already named isn't pushed again, but for the reminders"""
+        now, told, night = self.clock(), [], 0
+        with mock.patch.object(self.svc, "history_libs", return_value={"radarr", "sonarr"}), \
+                mock.patch.object(self.svc, "_send", side_effect=lambda _t, m, lv, *_a: told.append((night, lv, m))), \
+                mock.patch.object(self, "clock", side_effect=lambda: now + datetime.timedelta(days=night)), \
+                mock.patch.object(self.svc, "clock", side_effect=lambda: now + datetime.timedelta(days=night)):
+            for night in range(26):
+                self.write([45e9], total=TB)
+                self.write([(2000 - 60 * night) * 1e9], lib="sonarr", total=9 * TB)
+                self.svc.disk_check()
+        self.assertEqual([n for n, _l, _m in told], [0, 1, 3, 20])
+        self.assertIn("sonarr: about 13 days left", told[-1][2])
+        self.assertEqual({lv for _n, lv, _m in told}, {"high"})
 
     def test_a_big_disk_added_ends_the_alert(self):
         self.write([3.0 * TB - 0.1 * TB * i for i in range(22)] + [20 * TB])
