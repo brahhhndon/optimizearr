@@ -368,6 +368,33 @@ class UnclearAdds(Base):
         self.assertEqual(self.state()["instances"]["radarr"]["entries"]["tmdb:102"]["status"], "removed")
         self.no_arr_writes()
 
+    def back_again(self):
+        """Bravo was in, was played, left, matches again, and its new add was done but answered 504"""
+        played = self.plex.items["12"]
+        self.run_ls(apply=True, only=["radarr"])
+        for at in (NOW - DAY, None):
+            time.sleep(1.1)
+            played["lastViewedAt"] = at
+            back = self.unclear("PUT") if at is None else None
+            self.run_ls(apply=True, only=["radarr"])
+            self.assertEqual(self.plex.members(), {"11", "12"} if at is None else {"11"})
+        back()
+        return played
+
+    def test_an_unclear_add_of_a_title_that_left_before(self):
+        self.back_again()
+        rc, out = self.run_ls(apply=True, only=["radarr"])           # it still matches: this tool's, never the owner's
+        self.assertEqual(rc, 0, out)
+        e = self.state()["instances"]["radarr"]["entries"]["tmdb:102"]
+        self.assertEqual(e["status"], "in", out)
+        self.assertGreater(e["deadline"], e["entered"])
+
+    def test_an_unclear_add_of_a_title_that_left_before_is_taken_out(self):
+        self.back_again()["lastViewedAt"] = NOW - DAY
+        rc, out = self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.plex.members(), {"11"}, out)
+
 
 class Sync(Base):
     def test_apply_creates_the_collection_and_records_entry(self):
