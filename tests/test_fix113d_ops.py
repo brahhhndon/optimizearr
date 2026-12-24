@@ -15,7 +15,7 @@ import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
-import test_fix113c_prob as PROB  # noqa: E402
+import test_fix_rows as PROB  # noqa: E402
 import test_r113_b_offers as OFF  # noqa: E402
 import test_recheck as R  # noqa: E402
 from test_fixhub import wj  # noqa: E402
@@ -351,7 +351,7 @@ class StagedBack(unittest.TestCase):
         self.assertIn("Staged: move to x264 Tier 1", text(S.render_fix([dict(row, staged="x264 Tier 1")], area="trash")))
 
 
-class UpgradesSaysWhatToFixSays(PROB.B1.Base):
+class UpgradesSaysWhatToFixSays(PROB.Base):
     """SAME-1"""
     REL, rows = PROB.LoopRows.REL, PROB.LoopRows.rows
     BAD = PROB.title(PROB.link(5, PROB.LoopRows.REL, 0, 1800), now_score=0)

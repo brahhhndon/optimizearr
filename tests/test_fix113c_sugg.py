@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
-import test_b1_fix_rows as B1  # noqa: E402
+import test_fix_rows as B1  # noqa: E402
 import test_adversarial as RV  # noqa: E402
 from test_fixhub import wj  # noqa: E402
 

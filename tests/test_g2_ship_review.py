@@ -23,7 +23,7 @@ import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
-import test_b1_fix_rows as B1  # noqa: E402
+import test_fix_rows as B1  # noqa: E402
 import test_changes as CH  # noqa: E402
 import test_integration as I  # noqa: E402
 import test_low_score_real as LR  # noqa: E402
