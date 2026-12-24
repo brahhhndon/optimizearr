@@ -1363,14 +1363,8 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     if qs:
         marks = ctx.get("queue_marks") or {}
         # the download's tier, score and Explain (why it was grabbed starts here), and a delay profile's hold
-        d.append("<h3 id=queue>In the queue</h3><table><tr><th>download</th><th>state</th><th class=act><span class=sr>Actions</span></th></tr>" + "".join(
-            f"<tr><td>{_e(r.get('release') or r.get('title'))}<div>{proto_pill(r.get('protocol'))}"
-            + (f" {tier_chip(r['tier'])}" if isinstance(r.get("tier"), str) and r["tier"] else "")
-            + (f" {score_pill(r.get('score'))}" if r.get("score") is not None else "") + "</div></td>"
-            f"<td>{_e(queue_mark(r, marks) or ('held by a delay profile' if r.get('queue_id') and not r.get('category') and str(r.get('status') or '') in arrtool.QUEUE_GRAB_STATES else str(r.get('category') or r.get('status') or '').replace('_', ' ')))}"
-            f"<div class=mut>{_e(str(r.get('detail') or '')[:200])}</div></td><td class='act fx'><div class=acts>"
-            + "".join(act_form(a, back, "pri" if a.get("pri") else "") for a in queue_acts(r, libs, marks))
-            + queue_explain_words(r) + "</div></td></tr>" for r in qs[:20]) + "</table>")
+        d.append("<h3 id=queue>In the queue</h3><table><tr><th>download</th><th>state</th><th class=act><span class=sr>Actions</span></th></tr>"
+                 + title_queue_rows(qs[:20], libs, marks, back) + "</table>")
     sr, up = ctx.get("search") or [], ctx.get("upgrades") or []
     hd = [r for r in ctx.get("held") or [] if isinstance(r, dict)]
     if sr or up or hd:

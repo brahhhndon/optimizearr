@@ -54,9 +54,10 @@ def strike_when(r, hold, at=None):
     return "after " + " and ".join(parts) if parts else "on the next run that counts it"
 
 
-def strikes_left_words(rows, on, at=None):
+def strikes_left_words(rows, on, at=None, leaves=""):
     """1.1.5: when queue cleaning takes a season's waiting downloads off, one line for them all ("Removed in about 2 to
-    5 h"), counted as strike_when counts each. on: removals are on. "" when a row has no strikes to count"""
+    5 h"), counted as strike_when counts each. on: removals are on. leaves: whose queue they leave while the download itself
+    stays in the client ("Sonarr": "Would leave Sonarr's queue in about …"). "" when a row has no strikes to count"""
     hours, short = [], []
     for r in rows:
         first, now = local_dt(r.get("first_seen")), local_dt(at)
@@ -68,7 +69,8 @@ def strikes_left_words(rows, on, at=None):
             return ""
         hours.append(max(0.0, need - (now - first).total_seconds() / 3600) if need else 0.0)
     lo, hi = (int(-(-x // 1)) for x in (min(hours), max(hours)))
-    lead, more = "Removed" if on else "Would be removed", max(short)
+    lead, more = ("Leaves" if on else "Would leave") + f" {leaves}'s queue" if leaves else \
+        "Removed" if on else "Would be removed", max(short)
     if not hi and not more:
         return f"{lead} on the next run that counts them"
     when = f" in about {f'{lo} to ' if 0 < lo < hi else ''}{hi} h" if hi else ""
@@ -2610,6 +2612,7 @@ def upgrade_need_row(n, r, it, pick, flags, k, libs, back, fix=None, sub=False):
 
 SEASON_GROUP_MIN = 3            # this many rows of one season are one row on Queue and Upgrades (1.1.5)
 SEASON_SEARCH_HINT = "Sonarr searches for this season now. It may grab one season pack instead of single episodes"
+SEASON_SEARCH_SHORT = "Starts now. May grab one season pack."
 UPGRADE_SEASON_WORDS = {"down": "replaced with a lower-scoring copy", "loop": "going back and forth",
                       "x264": "x265 replaced by x264", "other": "to look at", "gone": "with no file now"}
 
@@ -2699,6 +2702,8 @@ def upgrade_season_rows(rows, libs, back, fixrows):
     if firsts and n in (libs or {}):
         act = act_form(season_search_act(n, item, name, sn, SEASON_SEARCH_HINT, plain=set(firsts) == {"episode-search"}),
                        row_back(back, rid), "small pri rowpri" if tone != "quiet" else "small")
+        if set(firsts) == {"episode-search"}:        # PIC-7: said, not only on hover: a phone has none
+            act += f"<div class='mut usea'>{SEASON_SEARCH_SHORT}</div>"
     return (f"<tr id='{rid}' class='urow ugrp f-{tone}'><td>{title_link(f'{name} S{sn:02d}', n, item, libs)} "
             f"<span class='pill lab'>{_e(n)}</span><div class=uverd>{plural(len(rows), 'episode')}"
             f"{_e(_wanted_ep_span(eps))}</div><div class='mut uverd'>{_e(words)}</div></td>"
@@ -2750,7 +2755,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
     # R2-E (S07-03): To fix's own rows for these titles (their ids, from the page's handler): the list, the lead and
     # the button count the titles still to do, the one number To fix and Status say
     live_ids = lt.get("ids") if lt is not None and isinstance(lt.get("ids"), (set, frozenset)) else None
-    live_kinds, split = collections.Counter(), collections.Counter()
+    live_kinds, split, live_names = collections.Counter(), collections.Counter(), set()
     leg_live = 0
     for n, r in insts.items():
         for it in upgrade_flagged(r):
@@ -2770,6 +2775,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                       "fine" if k in LOOP_FILED_KINDS else "worse" if live else "rest"] += 1
             if live:
                 live_kinds[upgrade_flag_kind(it)] += 1
+                live_names.add((n, _int(it.get("item")) or str(it.get("title"))))
             if (fkind == "real" and leg) or (fkind == "legacy" and not leg):
                 continue
             if not live and fkind != "legacy" and not searching:
@@ -2935,7 +2941,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
         out[2] = upgrades_summary_html(rep, insts, nflag, dict(filt, within=qq.get("within") or "",
                                                                show=qq.get("show") or ""), now,
                                        todo=upgrade_todo_info(lt, nflag, live_kinds if live_ids is not None else None,
-                                                              bool(needs)))
+                                                              bool(needs), len(live_names)))
     out += [needs, render_upgrade_titles(rep, q or {}, libs, now)]
     if lib_secs and not searching:
         # each library's numbers, under one heading (a search shows only the imports it matches, never totals)
@@ -2981,13 +2987,14 @@ UPGRADE_NOT_TODO_WORDS = (("resolved", "resolved since the scan"), ("filed", "fi
                           ("staged", "staged"), ("grouped", "counted in a group row"), ("notes", "notes"))
 
 
-def upgrade_todo_info(lt, nflag, kinds=None, section=True):
+def upgrade_todo_info(lt, nflag, kinds=None, section=True, titles=0):
     """R2-E (S07-03): what Upgrades' lead says about Replaced with worse: To fix's to-do count (lt: fix_area_tally's
     loops counts; None: the report's count stands in), where the report's other titles went, the to-do rows' kinds
-    (None when they aren't known apart) and whether the section is on the page (its link)"""
+    (None when they aren't known apart) and whether the section is on the page (its link). titles: how many movies and
+    shows those rows are of (0: not counted)"""
     if lt is None:
-        return {"todo": nflag, "others": [], "kinds": kinds, "section": section}
-    return {"todo": _int(lt.get("todo")), "kinds": kinds, "section": section,
+        return {"todo": nflag, "others": [], "kinds": kinds, "section": section, "titles": titles}
+    return {"todo": _int(lt.get("todo")), "kinds": kinds, "section": section, "titles": titles,
             "others": [(_int(lt.get(k)), w) for k, w in UPGRADE_NOT_TODO_WORDS if _int(lt.get(k))]}
 
 
@@ -3008,7 +3015,10 @@ def upgrade_todo_words(info, kinds_all, see):
         rest = f" ({others[0][0]:,} more {'was' if others[0][0] == 1 else 'were'} {others[0][1]})"
     elif others:
         rest = f" ({n_other:,} more: " + ", ".join(f"{n:,} {w}" for n, w in others) + ")"
-    return (f"{count_words(todo, 'title')} to look at{rest}" + (f": {_e(kw)}." if kw else ".")
+    # PIC-26: a show's episodes are one title: "16 files in 2 titles to look at"
+    names = _int(info.get("titles"))
+    what = f"{count_words(todo, 'file')} in {count_words(names, 'title')}" if 0 < names < todo else count_words(todo, "title")
+    return (f"{what} to look at{rest}" + (f": {_e(kw)}." if kw else ".")
             + (see if info.get("section", True) else ""))
 
 

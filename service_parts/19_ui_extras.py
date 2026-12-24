@@ -1826,10 +1826,12 @@ def season_search_act(lib, item, title, sn, hint="", plain=True):
     return dict(act, hint=hint) if hint and plain else act
 
 
-def season_fold(lis, cols, what):
-    """the row under a season's row: its own rows as a folded list ("Show the 15 episodes"), no script. A list, not a
-    table inside the table: a nested table keeps the whole list from being a phone's cards"""
-    return (f"<tr class=wgx><td colspan={cols}><details class=wgm><summary>Show the {plural(len(lis), what)}</summary>"
+def season_fold(lis, cols, what, hint=""):
+    """the row under a season's row: its own rows as a folded list ("The 15 episodes"), no script. A list, not a
+    table inside the table: a nested table keeps the whole list from being a phone's cards. hint: what is in there,
+    after the count"""
+    hint = f" <span class=mut>· {_e(hint)}</span>" if hint else ""
+    return (f"<tr class=wgx><td colspan={cols}><details class=wgm><summary>The {plural(len(lis), what)}{hint}</summary>"
             f"<ul class=wgt>{''.join(lis)}</ul></details></td></tr>")
 
 
@@ -1946,7 +1948,7 @@ def _wanted_group_eps(lib, grp, back, libs, future=False):
     if len(grp) <= WANTED_GROUP_SHOWN + (1 if WANTED_GROUP_SHOWN else 0):
         return "".join(_wanted_ep_row(lib, x, back, libs, future) for x in grp)
     rest = [_wanted_ep_li(lib, x, back, libs, future) for x in grp[WANTED_GROUP_SHOWN:]]
-    word = f"Show {len(rest):,} more episodes" if WANTED_GROUP_SHOWN else f"Show the {len(rest):,} episodes"
+    word = f"Show {len(rest):,} more episodes" if WANTED_GROUP_SHOWN else f"The {len(rest):,} episodes"
     # a list, not a table inside the table: a nested table keeps the whole list from being a phone's cards
     return ("".join(_wanted_ep_row(lib, x, back, libs, future) for x in grp[:WANTED_GROUP_SHOWN])
             + f"<tr class=wgx><td colspan=3><details class=wgm><summary>{word}</summary>"
