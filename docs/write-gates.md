@@ -1653,7 +1653,7 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     replaceAllMetadata=false&replaceAllImages=false`; Emby: the same names capitalized plus `Recursive=true`), only
     for the one id `ms_refresh_one` bound (`MediaServerClient.refresh_id`) after reading its ancestors and finding a
     library `<server>.sections` lists. Journaled (attempt → ok / error / unknown), rate-limited like every page
-    command. Undo: none, it only rescans. (Emby's parameter names are from its API docs, not checked on a live Emby.)
+    command. Undo: none, it only rescans. (Checked once on Jellyfin 12.4 and Emby 4.10.)
   - **One item's DateCreated** (`media-addedat --apply`, and `ms-fix-date`): `POST /Items/<id>` with the item's own
     full DTO read just before, only `DateCreated` changed, never later than now, matched by provider ids only (never
     a title; an id two items share is skipped), journaled and read back: every other field must read back
@@ -1858,7 +1858,7 @@ it wrongly.
     `torrent-stop` / `torrent-start` (`ids`; mover-pause and space-pause alone), `torrent-verify` (one id),
     `torrent-set` with one id and exactly one of: `labels` (Tag by tracker, Tag obsolete, signal tags and their Undo:
     the torrent's labels read again right before the send, only the one tag added or taken off, never its first
-    label, which the arrs use as its category; a torrent with no label is refused, since a tag would become its
+    label nor the one the arrs use as its category; a torrent with no label is refused, since a tag would become its
     category), `files-unwanted` / `files-wanted` (file indexes; Skip unwanted files changes only wanted files, which
     Undo makes wanted again), or `seedRatioMode` + `seedIdleMode` (0 global, 1 own, 2 unlimited) with
     `seedRatioLimit` / `seedIdleLimit` only for mode 1 (Seed without limit: 2 / 2; Undo the modes and limits before).

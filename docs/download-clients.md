@@ -11,8 +11,8 @@ are only read.
 > **Commands in this guide:** in the container, run a command like this (here `doctor`; `-u` is your PUID:PGID): `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor`. Most commands have a page button; [commands.md](commands.md) says where.
 
 qBittorrent, SABnzbd, Transmission, Deluge and rTorrent are tested against live servers (the torrent clients with
-the [live tests](#live-tests): Transmission 4.1.4, Deluge 2.2.0, rTorrent 0.16.28, qBittorrent 5.3.1); NZBGet against
-fakes only.
+the [live tests](#live-tests): Transmission 4.1.4, Deluge 2.2.0, rTorrent 0.16.28, qBittorrent 5.3.1). Reading and
+**Remove with files** were also checked once on Transmission 4.0.6. NZBGet has only been tested against made-up answers.
 Before you let anything remove, read what the jobs that only read report: the **Queue** page (queue cleaning in report
 mode), **To fix → Storage ideas** (`torrent-audit`) and **To fix** (`usenet-audit`). From a terminal: `torrent-audit`,
 `queue-clean`, `usenet-audit`.
@@ -144,7 +144,7 @@ A torrent in two clients at once is left alone.
 | Remove with files | yes | yes | yes | only with quarantine on (rTorrent can't delete files; the files go into the quarantine) |
 | Recheck | yes | yes | yes | yes |
 | Skip unwanted files + Undo | yes | yes | yes (Undo only while unfinished: a Deluge 2.2 bug) | yes |
-| Tag by tracker, Tag obsolete, signal tags + Undo | yes | yes (labels; the first label stays, it is the arrs' category) | no tags | no tags |
+| Tag by tracker, Tag obsolete, signal tags + Undo | yes | yes (labels; the first label and the arrs' own category label stay) | no tags | no tags |
 | Seed without limit + Undo | yes | yes | ratio only | no per-torrent limits |
 | Category moves + Undo | yes | no categories | yes (existing labels) | yes (existing ruTorrent labels) |
 | Mover pause, space pause + Start the torrents paused for … | yes | yes | yes | yes (Stop = stop and close, as ruTorrent) |
@@ -305,8 +305,12 @@ parity check.
   failed; neither is retried.
 - **Transmission:** POST JSON to `<url>/transmission/rpc`. The first answer is HTTP 409 with an
   `X-Transmission-Session-Id` header; the request is sent once more with that header. `isPrivate` counts only once
-  the metadata is in (`metadataPercentComplete` 1). The category is the first label, or else the last folder of
-  `downloadDir` (the arrs put their category there as a subfolder).
+  the metadata is in (`metadataPercentComplete` 1). The category is the label Radarr's, Sonarr's or Lidarr's own
+  Transmission client is set to use, wherever it is among the labels. Without one it is the first label, or else the
+  last folder of `downloadDir` (the arrs put their category there as a subfolder). An ignored category matches any
+  label. Before 4.1 a name like `Harbor: Two?` is `Harbor_ Two_` on disk: for such names the path comes from the
+  torrent's own file list. A tracker's second address in the same tier is only a backup, so it doesn't count as a
+  working tracker. A different tracker in the tier does, until it has answered itself.
 - **Deluge:** POST JSON-RPC to `<url>/json`. `auth.login` returns a `_session_id` cookie, which goes with every
   later call. The torrent list comes from `web.update_ui`. The category is the Label plugin's `label`. The version is
   `daemon.get_version` (Deluge 2; `daemon.info` on 1.3). Deluge keeps only a torrent's latest tracker status, and
