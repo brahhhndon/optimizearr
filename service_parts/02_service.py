@@ -9855,9 +9855,11 @@ class Service:
 
     @staticmethod
     def _organizer_counts(scored):
-        """the file counts Organize shows, from ladder_file_sums: per row label, per (profile, score), and the total"""
+        """the file counts Organize shows, from ladder_file_sums: per row label, per (profile, score), per (label,
+        profile, score) (1.1.8: the Ladder's zones go by each file's own profile), and the total"""
         return {"labels": collections.Counter(lb for lb, _, _ in scored),
-                "scores": collections.Counter((pr, sc) for _, sc, pr in scored), "total": len(scored)}
+                "scores": collections.Counter((pr, sc) for _, sc, pr in scored),
+                "by": collections.Counter((lb, pr, sc) for lb, sc, pr in scored), "total": len(scored)}
 
     def _organizer_now(self, model, lib, snap_t):
         """Organize's live half: _organizer_side for the live Model, which formats each snapshot file matches (kept by
@@ -10062,6 +10064,10 @@ class Service:
                 "levels": L_["levels"], "files_total": now["total"], "files_at": live.get("files_at"),
                 "fleet_at": (fl_ or {}).get("at"), "staged": side is not None,
                 "own_missing": live.get("own_missing") or [],
+                # 1.1.8: every file by (label, profile, score), now and with the staged changes (None while they are
+                # counted), and how many files the audit listed (more than files_total when the count was cut)
+                "files_by": dict(now["by"]), "files_by_after": dict(fa["by"]) if fa is not None else None,
+                "files_of": (live.get("matched") or {}).get("of"),
                 "own": copy.deepcopy(s_["own"])}
 
     # -- Preferences (1.1.1, backlog 44): the owner's taste in one place, read only; its buttons are existing staging

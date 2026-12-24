@@ -425,8 +425,9 @@ def legacy_labels_html(v, flash=None):
          Html("Here is where each label sits on <b>" + _e(lib) + "</b>'s ladder. Move one on the <a href='"
               + _e(page_url(LADDER_PATH, lib=lib)) + "'>Ladder</a> tab (Move it). Prefer legacy files over low ranks, "
               "below, places them at once.")],
-        more=[f"A release replaces a file only when it scores at least {fmt_n(v['gap'])} more. A file at "
-              f"{fmt_n(v['cutoff'])} (the cutoff) is never replaced.",
+        more=[f"A release replaces a file of the same quality only when it scores at least {fmt_n(v['gap'])} more. A "
+              f"file at {fmt_n(v['cutoff'])} (the cutoff) is never replaced once it also has the quality its profile "
+              "asks for.",
               "Just above a rank: that rank's releases don't replace the file, the next rank up's do. Just below: "
               "that rank's releases replace it, the rank under it doesn't. The default: this version's own score."]
         + ([f"A LEGACY264 file over the Large x264 size scores as Large x264 ({fmt_n(v['large'])}), whatever "
@@ -707,6 +708,14 @@ def profile_apply_thresholds(th, variants, name):
     return out
 
 
+def ladder_plan_scores(p, sp):
+    """1.1.8: does the plan score this live profile (a row of the Apps check) in a Managed library whose score_profiles is
+    sp: named there, a copy of a named one, or already carrying a format score, and never a 4K profile the config
+    doesn't name. The plan's own rule (planning, profile_tool_sets), so a second profile's files are counted too"""
+    return (arrtool.scored_by_name(p.get("name"), sp) or _int(p.get("scored")) > 0) and \
+        not arrtool.left_out_4k({"mode": "tiered", "score_profiles": sp}, p)
+
+
 def organizer_cutoffs(fleet, lib, cfg, R, d, before_apply=False):
     """the cutoff lines across one library's ladder: [{arr, apply, profiles, read, differs}], best first. arr: the
     score the arr stops upgrading at (cutoffFormatScore, from the last Apps check; the config's own when it hasn't
@@ -722,7 +731,7 @@ def organizer_cutoffs(fleet, lib, cfg, R, d, before_apply=False):
 
     def apply_of(name):
         return profile_apply_thresholds(R.get("thresholds"), d.get("variants"), name).get("cutoffFormatScore", th)
-    matched = [p for p in live if arrtool.base_of(p["name"]) in sp]
+    matched = [p for p in live if ladder_plan_scores(p, sp)]
     # a Keep copy never upgrades (Apply keeps its Upgrades Allowed off), nor does a profile with it off that Apply
     # won't turn on (the owner's own upgrade_allowed): no cutoff line, and its files are no upgrade candidates. A
     # scored profile with it off today that the next Apply turns on keeps its line (final review 1.0.9 L3)
@@ -986,15 +995,17 @@ def prefs_until_html(v):
     stop at 5,600 today; 3,700 after the next Apply'), from the cutoff lines Organize draws (v["cutoffs"]); the plan's
     one number when there are none. The numbers are staged on the Ladder only (ranks-15, 1.1.2)"""
     cuts = [c for c in v.get("cutoffs") or () if isinstance(c, dict) and isinstance(c.get("arr"), int)]
-    gap = f"A release replaces a file only when it scores at least {_e(fmt_n(v.get('gap')))} more."
+    # 1.1.8: quality first: Radarr and Sonarr take a better quality whatever it scores until the profile's own is reached
+    gap = (f"A release of the same quality replaces a file only when it scores at least {_e(fmt_n(v.get('gap')))} more. A "
+           "better quality (1080p over 720p) replaces a file under the quality its profile asks for, whatever it scores.")
     # 1.1.2 (owner decision 3): where they are changed, a line of its own (one fact a line)
     # ranks-15 (1.1.2): the Ladder, where the same form sits next to the cutoff line
     where = ("<p class=mut>The upgrade-until score, the minimum and the step are staged on the "
              f"<a href='{_e(threshold_ladder_href(v.get('library') or None))}'>Ladder</a>, next to where "
              "upgrades stop, then applied on Changes.</p>")
     if not cuts:
-        return (f"<p>Upgrades stop at <b>{_e(fmt_n(v.get('until')))}</b> points: a file at or above it is never "
-                f"replaced. {gap}</p>{where}")
+        return (f"<p>Upgrades stop at <b>{_e(fmt_n(v.get('until')))}</b> points: a file at or above it is not "
+                f"replaced by score. {gap}</p>{where}")
     lis = []
     for c in cuts:
         if c.get("read") and c.get("differs"):
@@ -1005,7 +1016,7 @@ def prefs_until_html(v):
         else:
             w = f"Upgrades stop at <b>{_e(fmt_n(c['arr']))}</b>"
         lis.append(f"<li>{w} · {_org_who_html(c)}</li>")
-    return (f"<ul class=prefu>{''.join(lis)}</ul><p class=mut>A file at or above its line is never replaced. {gap}</p>"
+    return (f"<ul class=prefu>{''.join(lis)}</ul><p class=mut>A file at or above its line is not replaced by score. {gap}</p>"
             + where)
 
 

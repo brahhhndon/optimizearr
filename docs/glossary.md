@@ -296,7 +296,7 @@ One SQLite file in the state folder (optimizearr.db). It holds the journals, the
 
 ## Stop line
 
-The line across the Ladder where upgrades stop, a profile's upgrade until score. Nothing replaces a file on a rank at or above it. Move line picks the rank to stop at.
+The line across the Ladder where upgrades stop, a profile's upgrade until score. Once a file has the quality its profile asks for, nothing replaces it on a rank at or above the line. Move line picks the rank to stop at.
 
 ## Strike
 

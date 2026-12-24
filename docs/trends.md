@@ -16,8 +16,10 @@ on one page and on your phone. Before any of it, **Estimate** works out from you
 
 **Changes to apply → Estimate** (`arrtool.py simulate`) takes the x264 files an x265 encode would replace and works
 out roughly how many GB that frees, from the median file sizes in your own library. It reads the last audit's
-snapshot, calls no API and changes nothing. With fewer than 5 files on either side it says "unknown" rather than
-guess, and the page labels every number an estimate.
+snapshot, calls no API and changes nothing. It counts the files the upgrade search would take: monitored, under their own
+profile's line where upgrades stop, and either x264 or far enough under the best rank (`sweep.cf_score_min_gain`). The
+search's guards (a file you picked by hand, for one) aren't asked, so the search can take fewer. With fewer than 5
+files on either side it says "unknown" rather than guess, and the page labels every number an estimate.
 
 ## Trends
 

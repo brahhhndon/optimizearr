@@ -183,7 +183,8 @@ Each one:
   opens to upgrades again, is listed by library and cause
   with examples. It says how many the upgrade search's guards hold; those still count, since RSS may replace
   them. `apply PLAN --confirm-demotions` is needed when it lists any, or says `NOT CHECKED` (no audit yet:
-  run `audit`, then plan again). `apply` scores them again and refuses a plan whose list differs from what it finds.
+  run `audit`, then plan again). When the plan turns Upgrades Allowed on in a profile, the block says how many of its
+  files stand under its until score, so better releases can replace them; that is only said and needs no flag. `apply` scores them again and refuses a plan whose list differs from what it finds.
   `apply PLAN --confirm-deletes` is needed when `FORMAT DELETES` has a `!!` line.
 
 Instance modes (the page's names first): **Managed** `tiered`, **Managed, own ladder** `ladder`, **Read only** `protect` (add `"rename": true` for a rename-only library) and **Language guards only** `addon` (only adds the language guards); the table is in [install.md](install.md#configuration-files). An `addon` library can also select an opt-in preset pack, `"pack": "uhd"` (2160p HDR / Dolby Vision / Atmos) or `"pack": "anime"` (TRaSH's anime tiers): the tool then adds that pack's TRaSH formats and scores too, through the same plan, apply and verify. Read [the pack notes](tiers.md#4k-and-anime-packs-opt-in) before turning one on. See [docs/diagnostics.md](diagnostics.md). Changes are listed in [CHANGELOG.md](../CHANGELOG.md).

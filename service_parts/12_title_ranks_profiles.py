@@ -606,7 +606,8 @@ def title_state(res, ctx=None):
             # IMP-TITLE-4b: the search's own rule: at its profile's best rank there is nothing to search for
             key, hint = "below", True
             words.append(f"Score {score:,} (target {cut:,}): that is at or above its profile's best rank ({best:,}), so "
-                         "the upgrade search leaves it. Only a release with more bonus formats can replace it.")
+                         "the upgrade search leaves it. Only a better quality or a release with more bonus formats can "
+                         "replace it.")
         elif cut and score is not None and idle:
             key = "below"
             words.append(f"Score {score:,} (target {cut:,}): Radarr still grabs better releases. {idle}")
@@ -1692,12 +1693,13 @@ def conversion_html(cv):
             "</div></section>")
 
 
-def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, lib=None, staged=0):
+def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, lib=None, staged=0, back=()):
     """on the Ladder's Groups tab: which release-group ranks are in use (this version's, with the owner's rank moves
     on top, or an old full copy in /config), each move with this version's rank (and a note when that rank changed
     since the move), and where an old copy differs, with the commands to make it the repo's. lib: the
     Ladder's library: each move's Stage (back to this version's rank, /changes/move back=ladder) returns to it.
-    staged: the group moves waiting for Apply (PIC-20)"""
+    staged: the group moves waiting for Apply (PIC-20). back: the (group, library or "") already staged to go back:
+    said on the row, with no button that would stage it again (1.1.8)"""
     # the heading says "in use" once
     src = {"image": "the ones that came with this version (no rank moves saved" + (f", {staged} staged)" if staged else ")"),
            "moves": "the ones that came with this version, with your rank moves on top (/config/rank-moves.json"
@@ -1744,10 +1746,13 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, 
                         "Your move still wins")
             else:
                 note = ""
+            gone = (str(r["group"]).lower(), at or "") in back
+            if gone:
+                note = "going back: it waits for plan and Apply on Changes" + (f" ({note})" if note else "")
             lbl_ = "Stage: every library's rank" if at else "Stage: this version's rank"
             aria_ = (f"Stage {r['group']} in {at} back to the rank every library uses" if at else
                      f"Stage {r['group']} back to this version's rank")
-            act = post_form("/changes/move", dict({"group": r["group"], "tier": arrtool.RANK_SHIPPED},
+            act = "" if gone else post_form("/changes/move", dict({"group": r["group"], "tier": arrtool.RANK_SHIPPED},
                                                   **({"library": at} if at else {}), back=LADDER_BACK, lib=lib),
                             lbl_, "small", aria=aria_)
             out.append(f"<tr><td>{_e(r['group'])}</td>" +

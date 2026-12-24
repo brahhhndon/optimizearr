@@ -1045,7 +1045,7 @@ def _stacks(names, R):
 def _whatif_score(builder, R, names, profile):
     sc = dict(R["scores"])
     v = variant_of(profile or "")
-    if v and v in (R.get("variants") or []):
+    if v:                    # by its name, as the plan scores it (profile_target), also with that copy off (1.1.8)
         sc.update(builder.variant_scores(R, v)[0])
     # the owner's formats only in the arr (own_scored): their score in this very profile
     own = R.get("own_scores") or {}
@@ -1112,6 +1112,28 @@ def upgrades_stop_at(b, R, prof):
     return u if isinstance(u, int) else None
 
 
+def best_rank_score(b, R, prof):
+    """the best score a rank gives in one scored profile (a copy's or a style's own scores): what the upgrade search
+    measures a file against (sweep._tier_best). None when no rank scores there"""
+    sc = dict(R["scores"])
+    v = variant_of(prof or "")
+    if v:
+        sc.update(b.variant_scores(R, v)[0])
+    got = [sc[c] for c in best_tier_names(R) if _cf_int(sc.get(c))]
+    return max(got) if got else None
+
+
+def search_lane(f, score, stop, best, min_gain):
+    """1.1.8: the lane of the upgrade search one file of the audit's list is for ("x264", "cf_score") or None, by the
+    search's own rules (sweep._item_targets): under its profile's own line where upgrades stop (stop), an x264 file, or
+    any other whose profile's best rank (best) scores at least min_gain more. Its guards aren't asked here"""
+    if stop is not None and score >= stop:
+        return None
+    if re.search(r"264|avc", str(f.get("codec") or ""), re.I):
+        return "x264"
+    return "cf_score" if best is not None and best - score >= min_gain else None
+
+
 def own_holds_count(b, R, scored, noup=()):
     """1.1.3 (CHG-1): {format: files} for each positive format of own_scored's R: the files that would fall under
     the score where upgrades stop without its points. scored: [(the formats a file matches, profile, score)]; noup:
@@ -1173,6 +1195,11 @@ def ladder_row_label(names, R):
 LADDER_FILES_MAX = 50000         # files one library's Organize counts read from the audit snapshot
 
 
+def ladder_counted_words(n, of):
+    """how many files a count holds, in words: "the first 50,000 of 103,011 files" when it was cut"""
+    return f"the first {n:,} of {of:,} files" if of > n else f"{n:,} file{'' if n == 1 else 's'}"
+
+
 def ladder_file_scores(model, name, files):
     """[(row label, score, profile)] for each file of Managed library `name` (the audit snapshot's file dicts), scored
     offline with the library's formats as `model` builds them (no arr call). A file the snapshot can't describe (no
@@ -1187,11 +1214,18 @@ def ladder_cf_specs(R):
     return {c.get("name"): json.dumps(c.get("specifications"), sort_keys=True, default=str) for c in R["cfs"].values()}
 
 
+def ladder_countable(files):
+    """the snapshot's files a count can score: the ones with a size"""
+    return [f for f in files or [] if isinstance(f, dict) and isinstance(f.get("size"), (int, float))
+            and not isinstance(f["size"], bool)]
+
+
 def ladder_file_matches(model, name, files, built=None, prior=None):
     """1.1.2: the slow half of ladder_file_scores, kept apart so a score or a place change is only a sum: which formats
     each file matches (it depends on the formats' definitions, never their scores). -> {"fp": _formats_fingerprint,
     "specs": ladder_cf_specs, "sets": [frozenset of format names] (each distinct set once), "files": [(index into
-    sets, profile)]} in ladder_file_scores's file order. prior: an earlier result for the same files (the live
+    sets, profile)], "of": the files there are: more than "files" when LADDER_FILES_MAX cut the count} in
+    ladder_file_scores's file order. prior: an earlier result for the same files (the live
     formats): only the formats whose definitions differ, or are new, are evaluated again; a format in both with the
     same definition keeps its answer, which is the same answer (each format matches a file on its own)"""
     b, R = built or (Builder(model, name), None)
@@ -1207,9 +1241,8 @@ def ladder_file_matches(model, name, files, built=None, prior=None):
         same, todo, old_sets, old_files = set(), list(R["cfs"].values()), None, None
     cfs = prepare_cfs(todo)                          # one file list, many evaluations (1.1.2)
     sets, index, out = [], {}, []
-    for f in (files or [])[:LADDER_FILES_MAX]:
-        if not isinstance(f, dict) or not isinstance(f.get("size"), (int, float)) or isinstance(f["size"], bool):
-            continue
+    files = ladder_countable(files)
+    for f in files[:LADDER_FILES_MAX]:
         prof = str(f.get("profile") or "")
         res = f.get("res") if isinstance(f.get("res"), int) and not isinstance(f.get("res"), bool) else 1080
         names = evaluate(cfs, str(f.get("name") or ""), app, filename=stored_file_name(f),
@@ -1223,7 +1256,7 @@ def ladder_file_matches(model, name, files, built=None, prior=None):
             i = index[k] = len(sets)
             sets.append(k)
         out.append((i, prof))
-    return {"fp": _formats_fingerprint(R, app), "specs": specs, "sets": sets, "files": out, "app": app}
+    return {"fp": _formats_fingerprint(R, app), "specs": specs, "sets": sets, "files": out, "app": app, "of": len(files)}
 
 
 def ladder_file_sums(b, R, matched):
@@ -1245,7 +1278,7 @@ def ladder_file_sums(b, R, matched):
 
 def ladder_matches_to_json(m):
     """ladder_file_matches's answer as JSON can hold it: each format set a sorted list, each file a [set, profile]"""
-    return {"fp": m.get("fp"), "specs": m.get("specs") or {}, "app": m.get("app"),
+    return {"fp": m.get("fp"), "specs": m.get("specs") or {}, "app": m.get("app"), "of": m.get("of"),
             "sets": [sorted(str(n) for n in s) for s in m.get("sets") or []],
             "files": [[int(i), str(p)] for i, p in m.get("files") or []]}
 
@@ -1265,7 +1298,8 @@ def ladder_matches_from_json(d):
                 and 0 <= x[0] < len(sets) and isinstance(x[1], str)):
             raise ValueError("the file counts' answer has another shape")
         files.append((x[0], x[1]))
-    return {"fp": d.get("fp"), "specs": d["specs"], "sets": sets, "files": files, "app": d.get("app")}
+    return {"fp": d.get("fp"), "specs": d["specs"], "sets": sets, "files": files, "app": d.get("app"),
+            "of": d["of"] if _cf_int(d.get("of")) else len(files)}
 
 
 def cmd_ladder_matches(model, args):
@@ -1288,9 +1322,7 @@ def cmd_ladder_matches(model, args):
                 prior = ladder_matches_from_json(json.load(fh))
         except (OSError, ValueError):
             prior = None                 # matched in full instead
-        if prior is not None and len(prior["files"]) != len([f for f in files[:LADDER_FILES_MAX]
-                                                             if isinstance(f.get("size"), (int, float))
-                                                             and not isinstance(f["size"], bool)]):
+        if prior is not None and len(prior["files"]) != len(ladder_countable(files)[:LADDER_FILES_MAX]):
             prior = None                 # another snapshot: matched in full
     b = Builder(model, lib)
     R = b.build()
@@ -1305,7 +1337,7 @@ def cmd_ladder_matches(model, args):
     out = ladder_matches_to_json(m)
     out["at"] = snap.get("at") if isinstance(snap, dict) else None
     write_json_atomic(args.out, out)
-    print(f"  file counts written: {len(m['files'])} files of {lib}, {len(m['sets'])} format sets, "
+    print(f"  file counts written: {ladder_counted_words(len(m['files']), m['of'])} of {lib}, {len(m['sets'])} format sets, "
           f"{time.monotonic() - t0:.1f} s")
     return 0
 
@@ -1665,6 +1697,8 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
            "plan": os.path.basename(plan_path) if plan is not None and plan_path else None,
            "notes": notes, "instances": {}}
     cache = _read_estimate_cache(state_dir) if use_cache and files else {}
+    sw = model.c.get("sweep") if isinstance(model.c.get("sweep"), dict) else {}
+    min_gain, skip_sp = sw.get("cf_score_min_gain", 500), sw.get("skip_specials")
     new_cache = {}
     for n in sorted(((files or {}).get("instances") or {})):
         cfg = model.inst(n)
@@ -1704,7 +1738,8 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
         lib_files = lib.get("files") if isinstance(lib, dict) and isinstance(lib.get("files"), list) else []
         noup = {str(x) for x in lib.get("noup_profiles") or []} \
             if isinstance(lib, dict) and isinstance(lib.get("noup_profiles"), list) else set()
-        noup_files = 0
+        noup_files = unmon_files = 0
+        ends = {}                        # {profile: (where its upgrades stop, its best rank's score)}
         for f in lib_files:
             if not isinstance(f, dict) or not isinstance(f.get("size"), (int, float)) or isinstance(f["size"], bool):
                 continue
@@ -1745,16 +1780,24 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
             stuck = prof in noup and not plan_turns_upgrades_on(R, prof)
             if stuck:
                 noup_files += 1
-            rows.append({"label": label, "score": score, "size": f["size"], "codec": f.get("codec") or "",
-                         "keep": variant_of(prof) == "Keep" or stuck, "x265": label in R["tier_cf"].values()})
+            if prof not in ends:
+                ends[prof] = upgrades_stop_at(b, R, prof), best_rank_score(b, R, prof)
+            stop, best = ends[prof]
+            # 1.1.8: the files the upgrade search takes, by its own rules: each against its own profile's line, a LQ or
+            # unranked x265 file too, and none it never looks for (not monitored, a special it skips)
+            lane = None if stuck or variant_of(prof) == "Keep" else search_lane(f, score, stop, best, min_gain)
+            if lane and (f.get("monitored") is False or skip_sp and f.get("season") == 0):
+                unmon_files += 1
+                lane = None
+            rows.append({"label": label, "size": f["size"], "lane": lane, "x265": label in R["tier_cf"].values(),
+                         "done": score >= (stop if stop is not None else cutoff) if isinstance(cutoff, int) else False})
         by_tier = collections.defaultdict(list)
         for r in rows:
             by_tier[r["label"]].append(r["size"])
         x265_sizes = [r["size"] for r in rows if r["x265"]]
         lanes = {}
-        x264 = [r for r in rows if not r["keep"] and not r["x265"] and re.search(r"264|avc", r["codec"], re.I)]
-        low = [r for r in rows if not r["keep"] and r["x265"] and isinstance(cutoff, int) and r["score"] < cutoff]
-        good = [r["size"] for r in rows if r["x265"] and isinstance(cutoff, int) and r["score"] >= cutoff]
+        x264, low = ([r for r in rows if r["lane"] == ln] for ln in ("x264", "cf_score"))
+        good = [r["size"] for r in rows if r["x265"] and r["done"]]
         for lane, cands, target in (("x264", x264, x265_sizes), ("cf_score", low, good)):
             gb = None
             src = [r["size"] for r in cands]
@@ -1768,7 +1811,8 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
         out["instances"][n] = {
             "files": len(rows), "cutoff": cutoff, "moves": len(moves),
             # what the GB estimate measures from (x265 files at a ranked tier) and what it leaves out
-            "ranked_x265": len(x265_sizes), "noup_files": noup_files,
+            # (unmon_files: they would be taken, but the search never looks for them)
+            "ranked_x265": len(x265_sizes), "noup_files": noup_files, "unmon_files": unmon_files,
             # files each of the owner's formats holds at the score where upgrades stop (None: can't be told), and
             # the formats no score here counts
             "own_holds": None if own_missing or plan is None else own_holds_count(
@@ -1816,6 +1860,9 @@ def cmd_simulate(model, args):
         if res.get("noup_files"):
             print(f"  {res['noup_files']} file(s) on profiles with upgrades off (not turned on by this config) are "
                   "not counted as upgrade candidates")
+        if res.get("unmon_files"):
+            print(f"  {res['unmon_files']} file(s) that could upgrade are not monitored, or are specials the upgrade "
+                  "search skips: not counted")
         for lane in UPGRADE_LANES:          # the fix lanes look at problems, not at the tier mix
             ln = res["lanes"].get(lane) or {}
             if ln.get("files") is None:
