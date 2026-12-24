@@ -115,7 +115,7 @@ class IntegrityOrder(Base):
             per["r"]["files"].append(({"id": i + 1, "title": f"M{i}"}, {"id": i + 1, "path": f"/d/m{i}.mkv"}))
 
         def run(args, **kw):
-            return subprocess.CompletedProcess(args, 0, '{"format": {"duration": "%s"}}' % (0 if "m1" in args[-1] else 9), "")
+            return subprocess.CompletedProcess(args, 0, '{"format": {"duration": "%s"}}' % (0 if os.path.basename(args[-1]) == "m1.mkv" else 9), "")
         rep, cache = T.integrity_scan(per, {"/d": d}, {}, "ffprobe", dict(T.INTEGRITY_DEFAULTS), run)
         self.assertEqual(len(rep["failures"]), 1)
         os.rename(d, d + "-away")
