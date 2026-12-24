@@ -725,9 +725,12 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
 Every change staged from any page waits here: a rank move, a score override, a decision, a Keep this copy or
 Efficient entry, a profile setting, a library made Managed, an import from another tool. Each staged row has **Unstage**
 (a move on the Ladder that shifts several ranks is one row, and Unstage takes all of it back; a later move of one of
-those ranks joins that row). After an Unstage, what is still staged is planned again by itself (only reads), and Apply
+those ranks, or a score of your own for one, joins that row). A change to what the config has already is not staged.
+**Use all N recommendations** stages all of them, or none when one is refused.
+After an Unstage, what is still staged is planned again by itself (only reads), and Apply
 waits for that plan. **Discard staged changes…** (a danger confirm that lists everything it throws away) drops them
-all. While Apply runs, what it is applying can't be unstaged or discarded. While changes are staged,
+all. While Apply runs, what it is applying can't be unstaged or discarded; when it is done that leaves the list, and a
+change staged meanwhile stays. While changes are staged,
 Settings' Save buttons are off, with links to review or discard them.
 
 1. Press **Run plan** (it only reads). The page then leads with **one answer**, a single sentence for where things
@@ -1175,7 +1178,9 @@ back to the page it was opened from and its library (with a **disk use →** lin
   - **Staged** is the bar at the bottom of the window, with every library's staged changes, **Unstage** for each and
     **Run plan** (**Review and Apply** once the plan is done). A move in every library is one entry, and its Unstage
     takes all of it back. A **Careful:** line over the
-    table warns when a staged change puts a rank under the line.
+    table warns when a staged change puts a rank under the line, or leaves two ranks on the same score that you didn't
+    put on the same level. The message after a stage or an Unstage says it too. A score you type for a moved rank goes
+    over its place: clear the box and the rank is back at that place.
   - **Profiles** (below the table) lists where upgrades stop, the minimum score and the step for each profile, stages
     new ones, and has **Show each rank's score per profile**.
 - **Ladder → Groups:** **Move a release group** (with What if beside it); **Release groups by rank**, every group with a

@@ -5258,10 +5258,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         svc = self.service
         dest, msg, fixkey = "/changes", "", ""
         f = {}
-        drops0 = None
+        drops0 = ties0 = None
         try:
             if path in LADDER_DROP_POSTS:        # 1.1.3 (RANKS-1): what was under the line before this press
                 drops0 = ladder_staged_drops(svc, svc.load_model(), svc.pending_edits())
+            if path in LADDER_DROP_POSTS + ("/changes/remove",):       # 1.1.8 (X4-1): and which ranks were tied
+                ties0 = ladder_staged_ties(svc, svc.load_model(), svc.pending_edits())
             if path == BULK_POST:
                 got = self._form(BULK_FORM_MAX, pairs=True)
                 f = dict(got)
@@ -5542,7 +5544,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                        + plan_after_stage(svc, away=True)[1])                                  # S06-04
             elif path == FMTKEEP_POST:
                 # one format's choice, "all" of a library's foreign formats kept, or the recommended choice for every
-                # undecided one: each staged and checked alone. The press lands back on its own row
+                # undecided one: all of them or none (stage_all). The press lands back on its own row
                 inst, choice = f.get("instance"), f.get("choice")
                 pd = svc.plan_details() or {}
                 dest = ladder_dest(f, key="") or "/changes?at=formats#formats"
@@ -5551,8 +5553,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if not picks:
                         raise ValueError("nothing left to decide: every format the last plan lists has a choice "
                                          "(Run plan again to look)")
-                    for n_, nm, c_ in picks:
-                        svc.stage({"kind": "fmtkeep", "instance": n_, "name": nm, "choice": c_})
+                    svc.stage_all([{"kind": "fmtkeep", "instance": n_, "name": nm, "choice": c_} for n_, nm, c_ in picks])
                     k_ = sum(c_ == "keep" for _, _, c_ in picks)
                     pw_ = plan_after_stage(svc, bool(ladder_dest(f, key="")))[1]     # S06-04: once, after the loop
                     msg = (f"Staged the recommendations for {plural(len(picks), 'format')}: {k_} kept scored as "
@@ -5571,8 +5572,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if not names:                    # a page left open since a re-plan: nothing is staged, and it says so
                         raise ValueError(f"nothing left to keep for {inst}: the last plan lists no other format of "
                                          "its own to keep (Run plan again to look)")
-                    for nm in names:
-                        svc.stage({"kind": "fmtkeep", "instance": inst, "name": nm, "choice": choice})
+                    svc.stage_all([{"kind": "fmtkeep", "instance": inst, "name": nm, "choice": choice} for nm in names])
                     msg = (f"Staged: {plural(len(names), 'format choice')} for {inst}. "
                            + plan_after_stage(svc, bool(ladder_dest(f, key="")))[1])            # S06-04
                 else:
@@ -5726,6 +5726,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 msg += ladder_drops_said(svc, drops0)
             except (ValueError, arrtool.Abort, OSError):
                 pass                             # the change is staged: the Ladder's Staged list says it again
+        if ties0 is not None and msg.startswith(("Staged", "Unstaged")):
+            try:
+                msg += ladder_ties_said(svc, ties0)
+            except (ValueError, arrtool.Abort, OSError):
+                pass
         if self._script():
             # 1.1.0: a staging button in place: its words, and Changes, where the staged change waits
             return self._js_reply(True, msg or "Staged on Changes.", link={"href": "/changes", "label": "Changes"},

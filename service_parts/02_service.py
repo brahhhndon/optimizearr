@@ -2480,6 +2480,7 @@ class Service:
             if gone:
                 raise ValueError(f"a staged change is for {gone}, which is not in the config any more. Unstage it on "
                                  f"Changes first ({describe_edit(e)}), or discard them all when there are several")
+        scored = []
         for e in edits:
             if e["kind"] in ("move", "convert"):
                 continue
@@ -2489,6 +2490,7 @@ class Service:
                     ov.pop(e["key"], None)
                 else:
                     ov[e["key"]] = e["value"]
+                    scored.append((e["instance"], e["key"]))
             elif e["kind"] == "decision":
                 cfg["decisions"][e["key"]]["enabled"] = bool(e["enabled"])
             elif e["kind"] == "profile":
@@ -2519,12 +2521,34 @@ class Service:
                 lst = [x for x in tw.get("acknowledged") or [] if str(x).lower() != e["key"]] \
                     if isinstance(tw.get("acknowledged"), list) else []
                 tw["acknowledged"] = lst + ([e["key"]] if e["on"] else [])
+        for lib, key in scored:
+            # 1.1.8 (X4-1): a library can't set one rank both ways, so a staged score of the owner's own stands in for the
+            # rank's place, live or staged. The place stays where it is, so it is back once the score is cleared
+            ic = cfg["instances"][lib]
+            if key in arrtool.rank_places_of(ic):
+                rp = collections.OrderedDict((k, v) for k, v in ic["rank_places"].items() if k != key)
+                if rp:
+                    ic["rank_places"] = rp
+                else:
+                    ic.pop("rank_places")
         return data, cfg
 
     def stage(self, edit):
         """add or replace one edit, check the result loads and builds, write the pending files. ValueError if not."""
         with self.pending_lock:
             return self._stage(edit)
+
+    def stage_all(self, edits):
+        """1.1.8 (C10-3): several changes of one press, all or none: nothing else (a Discard in another tab) comes between
+        them, and one that is refused leaves the list as it was"""
+        with self.pending_lock:
+            before = self.pending_edits()
+            try:
+                for e in edits:
+                    self.stage(e)
+            except Exception:
+                self._write_pending(before)
+                raise
 
     def stage_one(self, edit):
         """1.1.2 (R05-01): Changes' own forms (Move a group, Score override, Decision, Stage: Keep this copy): stage()
@@ -2652,10 +2676,12 @@ class Service:
             out.note = (f"Unstaged: {describe_edit(gone[-1]) if gone else 'the earlier change'}. It stays as it is "
                         "now, so nothing is staged for it.")
             return out
-        if k == "score" and edit.get("value") is not None:
-            # 1.1.2 (R05-05): a score typed for a rank that has a place (live or staged) takes the place off in the
-            # same step, all or none (stage_rank_own's rule: a library can't set one rank both ways)
-            edits = self._score_takes_place_off(before, edits, edit)
+        if not single and k in ("place", "score") and self._same_staged(base, edits):
+            # 1.1.8 (X4-4): the Ladder's own presses too: what is so already is never a line on the list
+            self._write_pending(base)
+            out = StagedEdits(base)
+            out.nothing = True
+            return out
         if k == "move":
             # a move (back to this version's rank too) must not leave another saved move unused: putting a group back
             # in a rank can make another move the one that empties it
@@ -2687,23 +2713,6 @@ class Service:
                 _same_json(self.materialize_moves(a), self.materialize_moves(b))
         except Exception:                    # noqa: BLE001  unsure: the change is staged and checked as always
             return False
-
-    def _score_takes_place_off(self, before, edits, edit):
-        """edits with the place of edit's rank taken off when it has one in its library (live: a staged place-off
-        edit; staged only: that edit dropped). The caller writes the list once: all or none"""
-        inst, key = edit.get("instance"), edit.get("key")
-        try:
-            staged_cfg = self.materialize(before)[1]["instances"].get(inst) or {}
-            live_cfg = (self.load_model().inst(inst) or {})
-        except Exception:                    # noqa: BLE001  the model check in _write_pending has the last word
-            return edits
-        if key not in arrtool.rank_places_of(staged_cfg):
-            return edits
-        rest = [e for e in edits if self._edit_key(e) != ("place", "", inst, key)]
-        if key in arrtool.rank_places_of(live_cfg):
-            rest = [e for e in rest if e is not edit] + [{"kind": "place", "instance": inst, "key": key, "value": None},
-                                                         edit]
-        return rest
 
     def _stage_gap_words(self, edits, edit):
         """gap_words for the rank this score or place edit touches, on the staged ladder of its library ("" when it
@@ -3553,21 +3562,24 @@ class Service:
         cfg = self.materialize(edits)[1]
         ov = self.materialize_overlay(edits)
         moves = self.materialize_moves(edits)
-        tmpdir = os.path.join(self.pending_dir, ".check")
-        os.makedirs(tmpdir, exist_ok=True)
+        # 1.1.8 (C10-1): a folder of its own for each check. A page that loads and a press check at the same moment, and in
+        # one shared folder each read, or deleted, the other's files
+        tmpdir = tempfile.mkdtemp(prefix="optimizearr-staged-")
         cpath, opath = os.path.join(tmpdir, "instances.json"), os.path.join(tmpdir, "overlay.json")
         mpath = os.path.join(tmpdir, arrtool.RANK_MOVES_FILE)
-        self._write_json(cpath, cfg)
-        self._write_json(opath, ov)
-        if moves is not None:
-            self._write_json(mpath, arrtool.rank_moves_to_save(moves))
         try:
+            self._write_json(cpath, cfg)
+            self._write_json(opath, ov)
+            if moves is not None:
+                self._write_json(mpath, arrtool.rank_moves_to_save(moves))
             return arrtool.Model(data_path=IMAGE_TIERS if moves is not None else self.tiers_copy, config_path=cpath,
                                  overlay_path=opath, moves_path=mpath if moves is not None else False)
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
 
-    def _write_pending(self, edits):
+    def _write_pending(self, edits, applied=False):
+        """check what the edits make and write the pending files (none: they go). applied: Apply itself takes off what it
+        has just put in place, which nothing else may do while it runs"""
         cfg = self.materialize(edits)[1]
         ov = self.materialize_overlay(edits)
         moves = self.materialize_moves(edits)
@@ -3594,7 +3606,7 @@ class Service:
         # the tier data follows from the rank moves (or is the old copy, unchanged): the moves are compared, not it
         same_moves = _same_json(moves, live_moves)
         nothing = not edits or (cfg == live_cfg and ov == live_ov and same_moves and not converting)
-        if self.running == "apply":
+        if self.running == "apply" and not applied:
             # a change of the plan being applied goes live whatever this list says: it can't be taken off it now
             keep = set() if nothing else {self._edit_key(e) for e in edits}
             if any(self._edit_key(e) not in keep for e in (self.plan_result or {}).get("edits") or []):
@@ -5770,10 +5782,36 @@ class Service:
         return {n: os.path.join(self.pending_dir, n) for n in PENDING_FILES
                 if os.path.exists(os.path.join(self.pending_dir, n))}
 
-    def pending_promoted(self):
-        """after the generated command copied the pending files into place, the pending change is done"""
+    def pending_promoted(self, applied=()):
+        """after the generated command copied the pending files into place, the pending change is done. applied: the changes
+        of the plan Apply has just put in place; those go off the list even when something else was staged meanwhile"""
         with self.pending_lock:
-            return self._pending_promoted()
+            return self._pending_promoted() or self._drop_applied(applied)
+
+    def _drop_applied(self, applied):
+        """1.1.8 (C10-2, G5-2): take off the list each change of the applied plan that is still as it was planned and that
+        the live files hold now (without it the list makes the same config), so it never reads as "not applied yet".
+        -> True when some went; the caller holds pending_lock"""
+        def plain(e):
+            return {k: v for k, v in e.items() if k not in ("press", "home")}      # what links or words it, not what it sets
+        edits = self.pending_edits()
+        done = [plain(e) for e in applied or () if isinstance(e, dict)]
+        left = list(edits)
+        for e in edits if done else ():
+            rest = [x for x in left if x is not e]
+            if plain(e) in done and self._same_staged(left, rest):
+                left = rest
+        if len(left) == len(edits):
+            return False
+        try:
+            self._write_pending(left, applied=True)
+        except (ValueError, OSError, arrtool.Abort) as e:
+            self.log("service").write(f"{self.clock():%m-%d %H:%M} the applied changes stay on the staged list: "
+                                      f"{arrtool.redact(e)[:200]}\n")
+            return False
+        self.log("service").write(f"{self.clock():%m-%d %H:%M} {plural(len(edits) - len(left), 'staged change')} now live and "
+                                  f"off the list; {len(left)} staged since\n")
+        return True
 
     def _pending_promoted(self):
         files = self.pending_files()
@@ -6960,6 +6998,7 @@ class Service:
                 except (OSError, ValueError) as e:
                     res["promote_error"] = arrtool.redact(f"copying the staged files into place failed: {e}")[:300]
                     self.log("apply").write(f"PROMOTE FAILED: {res['promote_error']}\n")
+                live_now = pr.get("edits") if not res.get("promote_error") else ()
                 vstart, vt0 = self.clock(), self.mono()
                 vrc, vlines = self._run_limited("verify", self.flags(self.config_path) + ["verify"])
                 vtook = round(self.mono() - vt0, 1)
@@ -6972,7 +7011,7 @@ class Service:
                     with self.lock:
                         self.recheck_wait["verify"] = iso(vstart)
                     self._recheck_save()
-                    self.pending_promoted()
+                    self.pending_promoted(live_now)
                     vrc = vlines = None
                 else:
                     res.update(verify_rc=vrc, verify_summary=summary_of(vlines))
@@ -6981,7 +7020,7 @@ class Service:
                     res["verify_down"] = down     # 1.1.2 (65): the check failed only because these didn't answer
                 if vlines is not None:
                     self._record_verify(vstart, vrc, vlines, vtook)
-                    self.pending_promoted()
+                    self.pending_promoted(live_now)
                 if vrc != 0 and isinstance(self.plan_result, dict):
                     # 1.1.2 (S06-01): the check after this Apply failed: what the other libraries matched is no
                     # longer known, so the next plan reads every library
@@ -9488,6 +9527,8 @@ class Service:
                 refuse_moved_step(tier_word(key), shown, cur)
             if do == "place":
                 st = next(((t, v) for t, _, v in opts if t == place), None)
+                if st is None and place == "default" and cur == (m.d_for(instance).get("scores") or {}).get(key):
+                    raise ValueError(f"{tier_word(key)} is at its default place already. Nothing was staged.")
                 if st is None:
                     raise ValueError("Place: pick one of the places in the list. Nothing was staged.")
             else:
@@ -9529,6 +9570,9 @@ class Service:
             live_p = arrtool.rank_places_of(live.inst(e["instance"]) or {}).get(e["key"])
             if e["value"] != live_p:
                 edits.append(e)              # the same as live: the staged one (if any) just goes
+        if [e for e in edits if e not in before] == [e for e in before if e not in edits] == []:
+            raise ValueError("Nothing was staged: " + ("those ranks stand" if len(keys) > 1 else
+                                                       f"{tier_word(keys[0])} stands") + " there already.")
         joined = set()                       # 1.1.3 (Q-01): the libraries where it builds on an earlier staged move
         for n, ed, _, _ in plan:
             if ed:
@@ -9587,17 +9631,8 @@ class Service:
             cur = arrtool.Builder(m, instance).scores().get(key)
             if not isinstance(cur, int) or isinstance(cur, bool):
                 raise ValueError(STALE_FORM)
-            try:
-                if key in arrtool.rank_places_of(model.inst(instance)):
-                    self._stage({"kind": "place", "instance": instance, "key": key, "value": None})
-                else:                            # only a staged place: it comes off the list
-                    self._write_pending([e for e in self.pending_edits()
-                                         if self._edit_key(e) != ("place", "", instance, key)])
-                edit = {"kind": "score", "instance": instance, "key": key, "value": cur}
-                self._stage(edit)
-            except (ValueError, arrtool.Abort):
-                self._write_pending(before)
-                raise
+            edit = {"kind": "score", "instance": instance, "key": key, "value": cur}
+            self._stage(edit)
             return describe_edit(edit), cur
 
     def stage_ladder_score(self, key, instance, value):
@@ -9629,22 +9664,17 @@ class Service:
                 # round 2 (S03-05): the same number pins nothing new (a placed rank would lose its place and its ▲▼
                 # for no change); "your own score…" in its Move list pins it on purpose
                 raise ValueError(f"Nothing staged: {score_key_word(key)} already scores {fmt_n(cur)} in {instance}.")
-            try:
-                if not v and key not in ov_l:
-                    # only a staged score of yours: it comes off the list
-                    self._write_pending([e for e in before if self._edit_key(e) != ("score", "", instance, key)])
-                    return f"{instance}: {score_key_word(key)} back to its place", cur
-                if v and key in arrtool.rank_places_of(cfg_s):
-                    if key in arrtool.rank_places_of(model.inst(instance) or {}):
-                        self._stage({"kind": "place", "instance": instance, "key": key, "value": None})
-                    else:                        # only a staged place: it comes off the list
-                        self._write_pending([e for e in self.pending_edits()
-                                             if self._edit_key(e) != ("place", "", instance, key)])
-                edit = {"kind": "score", "instance": instance, "key": key, "value": v or None}
-                edits = self._stage(edit)
-            except (ValueError, arrtool.Abort):
-                self._write_pending(before)
-                raise
+            rest = [e for e in before if self._edit_key(e) != ("score", "", instance, key)]
+            if len(rest) < len(before):
+                # only a staged score of yours, cleared, or (1.1.8, X4-4) the score it has without it typed back: it comes
+                # off the list, and a place it stood in for is back
+                m0 = self._staged_model(rest) if rest else model
+                was = arrtool.Builder(m0, instance).scores().get(key)
+                if (int(v) == was) if v else key not in ov_l:
+                    self._write_pending(rest)
+                    return f"{instance}: {score_key_word(key)} back to " + (fmt_n(was) if v else "its place"), cur
+            edit = {"kind": "score", "instance": instance, "key": key, "value": v or None}
+            edits = self._stage(edit)
             mine = [x for x in edits if self._edit_key(x) == self._edit_key(edit)]
             return describe_edit(mine[-1] if mine else edit), cur
 
@@ -9696,6 +9726,10 @@ class Service:
                     else:
                         e = {"kind": "score", "instance": n, "key": key, "value": v, "place": place}
                     edits = self._stage(dict(e, home=home))
+                    if getattr(edits, "nothing", False):       # 1.1.8 (X4-4): the score it has without a staged change
+                        out.append(f"{n}: {score_key_word(key)} back to {fmt_n(v)}, as it is now" if (n, key) in staged else
+                                   f"{n}: {score_key_word(key)} is at {fmt_n(v)} already")
+                        continue
                     mine = [x for x in edits if self._edit_key(x) == self._edit_key(e)]
                     out.append(describe_edit(mine[-1]) if mine else describe_edit(e))
             except (ValueError, arrtool.Abort):

@@ -110,7 +110,7 @@ def rank_place_refusal(f):
 def rank_place_options(model, lib, key):
     """[(place token, words, score)] the places shipped x265 rank `key` may take in Managed library lib, best first:
     at the top (over every rank, never under the until score), with each other rank (one per score; a rank that is
-    placed itself can't be a target), and this version's own score ("default"). [] when the rank can't be placed
+    placed itself can't be a target), and this version's own score ("default"; not for a rank that stands there). [] when the rank can't be placed
     there: not an x265 rank of its ladder, a score of the owner's own (score_overrides), or another rank placed with it"""
     b = arrtool.Builder(model, lib)
     cfg = b.cfg
@@ -134,9 +134,13 @@ def rank_place_options(model, lib, key):
         # 1.1.2 (R05-07): the rank's whole level name, as a legacy label's list says it ("with x265 Tier 7 (all
         # three rows)"), so a cut name never stands for several ranks
         out.append((f"with:{t}", "with " + rank_level_name(b.d, t), s[t]))
-    if isinstance(default, int) and default != top:
+    if isinstance(default, int) and default != top and (default != s.get(key) or key in places):
         # 1.1.2 (R21-04): one entry a score: its default place only where it isn't the top already
+        # 1.1.8 (X4-4): nor where the rank stands there: it would change nothing
         out.append(("default", "its default place", default))
+    # 1.1.8 (X4-3): another rank has that score now (its swap partner, one at the top too): the choice says the tie
+    out = [(t, w + next((f", same level as {tier_word(x)}" for x in lad if x != key and s.get(x) == v), "")
+            if t in ("default", arrtool.RANK_PLACE_TOP) and v != s.get(key) else w, v) for t, w, v in out]
     out = [o for o in out if isinstance(o[2], int) and not isinstance(o[2], bool)]
     out.sort(key=lambda o: -o[2])
     # round 2 (S03-06): "top" is over every other rank, which can be under where this rank sits now (a rank level
@@ -147,7 +151,8 @@ def rank_place_options(model, lib, key):
         if top == cur and rest:
             out = rest
         elif top < cur:
-            out = [(t, "top, lower than now", v) if t == arrtool.RANK_PLACE_TOP else (t, w, v) for t, w, v in out]
+            out = [(t, w.replace("top, never replaced", "top, lower than now"), v) if t == arrtool.RANK_PLACE_TOP else
+                   (t, w, v) for t, w, v in out]
     # 1.1.2 (the owner's decision 2 of 2026-12-21): just above or just below each other level, no tie (ladder_reorder)
     return out + ladder_order_options(model, lib, key)
 
@@ -1537,11 +1542,20 @@ def link_places(before, edits, lib, keys):
 
 def linked_edits(edits, i):
     """the indexes of the staged changes that go with number i (itself, and the rest of the same Ladder move, in every
-    library it was staged in)"""
-    e = edits[i]
-    p = e.get("press") if isinstance(e, dict) and e.get("kind") == "place" else None
-    return [j for j, x in enumerate(edits) if j == i or
-            (p and isinstance(x, dict) and x.get("kind") == "place" and x.get("press") == p)]
+    library it was staged in). 1.1.8 (X4-1): and a score of the owner's own with the place it stands in for, so Unstage
+    never takes back half of the swap that place is in"""
+    def marks(e):
+        if not isinstance(e, dict) or e.get("kind") not in ("place", "score") or \
+                e["kind"] == "score" and e.get("value") is None:
+            return set()
+        return {("rank", e.get("instance"), e.get("key"))} | ({("press", e["press"])} if e.get("press") else set())
+    got, mine = {i}, marks(edits[i])
+    while True:
+        more = {j for j, x in enumerate(edits) if j not in got and marks(x) & mine}
+        if not more:
+            return sorted(got)
+        got |= more
+        mine = mine.union(*(marks(edits[j]) for j in more))
 
 
 def staged_rows(edits):
@@ -1558,6 +1572,9 @@ def staged_rows(edits):
 
 def describe_row(es):
     """one row of staged_rows in words"""
+    own = {(e.get("instance"), e.get("key")) for e in es if e.get("kind") == "score"}
+    # 1.1.8 (X4-1): a place that a score of the owner's own stands in for isn't in force: the score is said
+    es = [e for e in es if e.get("kind") != "place" or (e.get("instance"), e.get("key")) not in own]
     if len(es) == 1:
         return describe_edit(es[0])
     libs = list(dict.fromkeys(e.get("instance") for e in es))
@@ -1576,7 +1593,7 @@ def describe_row(es):
     if len(by) == 2 and all(by.get(str(v)[5:]) == "slot:" + k for k, v in by.items()):
         a, b = by
         return f"{lib}: {tier_word(a)} and {tier_word(b)} swap places, in {lib} only"
-    each = [tier_word(k) + (" back to its default place" if v is None else
+    each = [tier_word(k) + (" back to its default place" if v is None else f" at your own score, {fmt_n(v)}" if (lib, k) in own else
                             " " + arrtool.rank_place_words(tiers_data(), v)) for k, v in by.items()]
     return (f"{lib}: {', '.join(each[:-1])} and {each[-1]}, in {lib} only (moved together: Unstage takes back all "
             f"{len(each)})")

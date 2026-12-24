@@ -258,7 +258,8 @@ class OwnScore(CH.Base):
         self.svc.stage_rank_place("megusta", "sonarr", "place", "with:qxr")
         done, now = self.svc.stage_rank_own("megusta", "sonarr")
         self.assertEqual(now, 3700)
-        self.assertEqual(staged_place(self.svc), "none")
+        # 1.1.8 (X4-1): the place stays with the score that stands in for it (one line), and is not in the config
+        self.assertEqual((staged_place(self.svc), S.staged_count(self.svc.pending_edits())), ("with:qxr", 1))
         ic = self.instances()
         self.assertNotIn("megusta", ic.get("rank_places") or {})
         self.assertEqual(ic["score_overrides"]["megusta"], 3700)
@@ -274,7 +275,7 @@ class OwnScore(CH.Base):
             json.dump(c, fh)
         _, now = self.svc.stage_rank_own("megusta", "sonarr")
         self.assertEqual(now, 3700)
-        self.assertEqual(staged_place(self.svc), None)          # a staged removal of the live place
+        self.assertEqual(staged_place(self.svc), "none")        # 1.1.8: no line of its own, the score says it
         ic = self.instances()
         self.assertNotIn("megusta", ic.get("rank_places") or {})
         self.assertEqual(ic["score_overrides"]["megusta"], 3700)
