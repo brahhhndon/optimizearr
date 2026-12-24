@@ -11,6 +11,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
+import test_adversarial as RV  # noqa: E402
 import test_runtime_resilience as R3  # noqa: E402
 import test_sweep_extras as B5  # noqa: E402
 
@@ -411,6 +412,308 @@ class TriggerCommand(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("CROSS-SEED TRIGGER (dry run): 1 import(s)", out)
         self.assertIn("the trigger is off (cross_seed.trigger_after_upgrade)", out)
+
+
+H = 3600
+
+
+def _iso(t):
+    return T.utc_from_ts(t).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class _Arr(T.MemArr):
+    """MemArr that keeps its commands as the real one does (their start and end; 404 once forgotten)"""
+    clock = 0
+
+    def post(self, path, body):
+        out = super().post(path, body)
+        if path == "/command":
+            self.table = getattr(self, "table", {})
+            self.table[out["id"]] = {"id": out["id"], "name": body["name"], "status": "completed",
+                                     "started": _iso(self.clock + 20), "ended": _iso(self.clock + 95)}
+        return out
+
+    def get(self, path):
+        self.reads = getattr(self, "reads", []) + [path]
+        if path in getattr(self, "say", {}):
+            v = self.say[path]
+            if isinstance(v, Exception):
+                raise v
+            return v
+        if path.startswith("/history/since") and getattr(self, "hist", None) is not None:
+            if isinstance(self.hist, Exception):
+                raise self.hist
+            return self.hist
+        if path.startswith("/command/"):
+            c = getattr(self, "table", {}).get(int(path.rsplit("/", 1)[1]))
+            if not c:
+                raise RuntimeError(f"GET {path}: HTTP 404 not found")
+            return dict(c)
+        return super().get(path)
+
+    def ev(self, kind, t, item, dl, title, score=None, gb=None, eps=((None, None),), src="Search", **data):
+        for sn, e in eps:
+            d = dict(data, **({"releaseSource": src} if kind == "grabbed" and src else {}))
+            if score is not None:
+                d["customFormatScore"] = str(score)
+            if gb:
+                d["size"] = str(int(gb * 1e9))
+            r = {"id": self.nid(), "eventType": kind, "date": _iso(t), "downloadId": dl, "sourceTitle": title, "data": d}
+            r.update({"movieId": item} if self.app == "radarr" else
+                     {"seriesId": item, "episodeId": sn * 100 + e, "episode": {"seasonNumber": sn, "episodeNumber": e}})
+            self.history.append(r)
+
+
+class SearchResults(RV.Base):
+    """state/search-results.jsonl: what each search ended with, tied to its own command"""
+
+    def setUp(self):
+        super().setUp()
+        self.t0 = float(int(time.time() - 9 * 86400))
+        self.ra, self.so = _Arr("radarr", version="6.0.0"), _Arr("sonarr", version="4.0.0")
+        self.ra.history, self.so.history = [], []
+        self.cl = {"radarr": (self.ra, "radarr", "6.0.0"), "sonarr": (self.so, "sonarr", "4.0.0")}
+        self.path = os.path.join(self.model.state_dir, T.RESULTS_FILE)
+
+    def search(self, app, i, season="", lane="x264", was=25, at=0, result="searched", release=None, cmd=True, **row):
+        """one search of a title, sent and noted as the upgrade search does, `at` seconds after t0"""
+        cli = self.cl[app][0]
+        cli.clock = self.t0 + at
+        r = dict({"instance": app, "id": i, "title": "Example", "season": season, "lane": lane, "score": was,
+                  "episodes": None, "reason": lane}, **row)
+        if result == "searched":
+            T.search_target(self.model, cli, app, r, {})
+        if not cmd:
+            r["cmd"] = None
+        with mock.patch.object(T, "utcnow", lambda: T.utc_from_ts(cli.clock)):
+            T.log_search(self.model, r, app, result, release)
+        return cli.clock + 60
+
+    def rows(self):
+        if not os.path.exists(self.path):
+            return []
+        with open(self.path) as fh:
+            return [json.loads(x) for x in fh if x.strip()]
+
+    def settle(self, dt, clients=None, daily=True, **kw):
+        n = T.settle_results(self.model, self.cl if clients is None else clients, daily=daily,
+                             now_ts=self.t0 + dt, **kw)
+        have, _ = T.load_results(self.model)
+        return n, {(k[1], k[2]): v for k, v in have.items()}
+
+    def test_each_search_gets_its_own_result(self):
+        ra, so, x265 = self.ra, self.so, "Example.1080p.BluRay.x265-Prof"
+        t = self.search("radarr", 1)
+        ra.ev("grabbed", t, 1, "AAAAAAAA00000001", x265, 4700, 5)
+        ra.ev("movieFileDeleted", t + H, 1, None, "/movies/old.mkv", 25, 4, reason="Upgrade")
+        ra.ev("downloadFolderImported", t + H + 1, 1, "AAAAAAAA00000001", x265, 4700, 5, importedPath="/m/1")
+        t = self.search("radarr", 2, at=200)                                 # an x264 file again
+        ra.ev("grabbed", t, 2, "b2", "Example.1080p.WEB-DL.H.264-GRP", 30, 6)
+        ra.ev("downloadFolderImported", t + H, 2, "b2", "Example.1080p.WEB-DL.H.264-GRP", 30, 6, importedPath="/m/2")
+        self.search("radarr", 3, at=400)                                     # nothing
+        t = self.search("radarr", 4, at=600)                                 # its only download failed
+        ra.ev("grabbed", t, 4, "d4", x265, 4700, 7)
+        ra.ev("downloadFailed", t + 2 * H, 4, "d4", x265)
+        t = self.search("radarr", 5, at=800)                                 # never came
+        ra.ev("grabbed", t, 5, "e5", x265, 4700, 7)
+        t = self.search("radarr", 6, at=1000, lane="missing", was=None)      # held back by a delay profile
+        ra.ev("grabbed", t + 9 * H, 6, "f6", x265, 3900, 4)
+        ra.ev("downloadFolderImported", t + 10 * H, 6, "f6", x265, 3900, 4, importedPath="/m/6")
+        t = self.search("radarr", 7, at=1200)                                # another's grab: RSS, a pick by hand
+        ra.ev("grabbed", t, 7, "g7", x265, 4700, 3, src="Rss")
+        ra.ev("grabbed", t, 7, "h7", x265, 4700, 3, src="InteractiveSearch")
+        eps = [(1, e) for e in range(1, 11)]
+        t = self.search("sonarr", 20, 1, at=1400)                            # a season pack
+        so.ev("grabbed", t, 20, "p20", "Example.S01.1080p.x265-Prof", 4900, 14, eps)
+        for sn, e in eps:
+            so.ev("episodeFileDeleted", t + H + e, 20, None, f"/tv/S01E{e:02d}.mkv", 25, 2, [(sn, e)], reason="Upgrade")
+            so.ev("downloadFolderImported", t + H + e, 20, "p20", "Example.S01.1080p.x265-Prof", 4900, 1.4, [(sn, e)],
+                  importedPath=f"/t/{e}")
+        _n, r = self.settle(5 * 86400)
+        self.assertEqual({k[0]: v["result"] for k, v in r.items()},
+                         {1: "better", 2: "other", 3: "nothing", 4: "lost", 5: "lost", 6: "better", 7: "nothing",
+                          20: "better"})
+        self.assertEqual((r[1, ""]["dl"], r[1, ""]["gb"], r[1, ""]["gb_was"], r[1, ""]["score"], r[1, ""]["tie"]),
+                         (["00000001"], 5.0, 4.0, 4700, "command"))
+        self.assertEqual((r[6, ""]["tie"], r[4, ""]["failed"]), ("later", 1))
+        self.assertEqual((r[20, 1]["files"], r[20, 1]["x265"], r[20, 1]["gb_was"], r[20, 1]["grabs"]), (10, 10, 20.0, 1))
+
+    def test_a_result_changes_as_its_download_does(self):
+        t = self.search("radarr", 1)
+        self.ra.ev("grabbed", t, 1, "a1", "Example.1080p.x265-Prof", 4700, 5)
+        self.assertEqual(self.settle(2 * H)[1][1, ""]["result"], "coming")
+        self.assertEqual(self.settle(3 * H)[0], 0)                            # nothing new: nothing written
+        self.assertEqual(self.settle(5 * 86400)[1][1, ""]["result"], "lost")
+        self.ra.ev("downloadFolderImported", t + 6 * 86400, 1, "a1", "Example.1080p.x265-Prof", 4700, 5, importedPath="/m")
+        self.assertEqual(self.settle(7 * 86400)[1][1, ""]["result"], "better")
+        self.assertEqual(len(self.rows()), 3)
+        self.assertEqual(sum(p.startswith("/command/") for p in self.ra.reads), 1)      # its end is kept: asked once
+
+    def test_no_answer_or_an_odd_one_is_unknown_never_nothing(self):
+        self.search("radarr", 1)
+        cid = next(iter(self.ra.table))
+        for kind, odd in (("cmd", OSError("down")), ("cmd", None), ("cmd", []), ("cmd", {}),
+                          ("cmd", {"id": cid + 1, "status": "completed"}), ("cmd", {"id": cid, "status": 3}),
+                          ("cmd", {"id": cid, "status": "completed"}),
+                          ("cmd", {"id": cid, "status": "failed", "started": _iso(self.t0), "ended": _iso(self.t0 + 9)}),
+                          ("cmd", {"id": cid, "status": "completed", "result": "unsuccessful",
+                                   "started": _iso(self.t0), "ended": _iso(self.t0 + 9)}),
+                          ("hist", OSError("down")), ("hist", {}), ("hist", {"records": None}), ("hist", "x"),
+                          ("hist", [None])):
+            with self.subTest(kind=kind, odd=str(odd)):
+                if os.path.exists(self.path):
+                    os.remove(self.path)
+                self.ra.say = {f"/command/{cid}": odd} if kind == "cmd" else {}
+                self.ra.hist = odd if kind == "hist" else None
+                _n, r = self.settle(2 * H)
+                self.assertEqual(r[1, ""]["result"], "unknown")
+                self.assertTrue(r[1, ""]["why"])
+        self.ra.say, self.ra.hist = {}, None                                 # answered later: the row is put right
+        self.assertEqual(self.settle(3 * H)[1][1, ""]["result"], "nothing")
+
+    def test_a_command_the_arr_forgot_or_never_numbered(self):
+        t = self.search("radarr", 1)
+        self.search("radarr", 2, at=200, cmd=False)
+        self.search("radarr", 3, at=400)
+        self.ra.ev("grabbed", t, 1, "a1", "Example.1080p.x265-Prof", 4700, 5)
+        self.ra.table = {}
+        _n, r = self.settle(3 * 86400)
+        self.assertEqual({k[0]: (v["result"], v["tie"]) for k, v in r.items()},
+                         {1: ("coming", "time"), 2: ("unknown", "time"), 3: ("unknown", "time")})
+
+    def test_a_search_that_still_runs_waits_a_day(self):
+        self.search("radarr", 1)
+        next(iter(self.ra.table.values())).update(status="started", ended=None)
+        self.assertEqual(self.settle(2 * H), (0, {}))
+        self.assertEqual(self.settle(25 * H)[1][1, ""]["result"], "unknown")
+
+    def test_a_grab_that_cannot_be_told_apart(self):
+        t = self.search("radarr", 1)
+        self.ra.ev("grabbed", t, 1, "", "Example.1080p.x265-Prof", 4700, 5)
+        self.assertEqual(self.settle(2 * H)[1][1, ""]["result"], "unknown")
+
+    def test_one_download_counts_for_one_search(self):
+        both = [(1, 1), (2, 1)]
+        t = self.search("sonarr", 30, 1)
+        self.search("sonarr", 30, 2, at=10)
+        self.so.ev("grabbed", t, 30, "SABnzbd_nzo_aaaaaaaa", "Example.S01-S02.x265-Prof", 4900, 9, both)
+        _n, r = self.settle(2 * H)
+        self.assertEqual((r[30, 1]["result"], r[30, 2]["result"]), ("coming", "nothing"))
+        self.assertEqual(r[30, 1]["dl"], ["aaaaaaaa"])                       # the last 8: SABnzbd's all start alike
+
+    def test_the_searches_own_pick(self):
+        name = "Example.1080p.BluRay.x265-Prof"
+        self.search("radarr", 1, result="grabbed", release=name)
+        self.ra.ev("grabbed", self.t0 - 5, 1, "a1", name, 4700, 5, src="InteractiveSearch")
+        self.search("radarr", 2, at=200, result="nothing")
+        self.search("radarr", 3, at=400, result="nothing", answered=False)
+        _n, r = self.settle(2 * H)
+        self.assertEqual([r[i, ""]["result"] for i in (1, 2, 3)], ["coming", "nothing", "unknown"])
+
+    def test_an_answer_that_is_no_list_of_releases(self):
+        r = {}
+        self.ra.say = {"/release?movieId=1": {"error": "x"}}
+        T.release_search(self.ra, "/release?movieId=1", r)
+        self.assertIs(r["answered"], False)
+
+    def test_a_library_not_reached(self):
+        self.search("radarr", 1)
+        self.assertEqual(self.settle(2 * H, clients={}), (0, {}))            # --only another library
+        self.assertEqual(self.settle(2 * H, clients={}, absent=True)[1][1, ""]["result"], "unknown")
+        self.assertEqual(self.settle(3 * H)[1][1, ""]["result"], "nothing")
+
+    def test_the_file_survives_a_cut_line_and_stays_small(self):
+        self.search("radarr", 1)
+        self.settle(2 * H)
+        with open(self.path, "a") as fh:
+            fh.write('{"at": "2026-12-01T00:0')                               # a hard stop in mid-write
+        self.search("radarr", 2, at=200)
+        _n, r = self.settle(3 * H)
+        self.assertEqual({k[0] for k in r}, {1, 2})
+        old = dict(self.rows_ok()[0], at="2020-01-01T00:00:00Z")
+        with open(self.path, "a") as fh:
+            fh.write((json.dumps(old) + "\n") * 300)
+        self.search("radarr", 3, at=400)
+        self.settle(4 * H)
+        self.assertEqual(sorted(x["id"] for x in self.rows()), [1, 2, 3])     # rewritten: only what counts
+        with mock.patch.object(T, "RESULTS_MAX", 2):
+            with open(self.path, "a") as fh:
+                fh.write("x\n" * 200)
+            self.search("radarr", 4, at=600)
+            self.settle(5 * H)
+        self.assertEqual(sorted(x["id"] for x in self.rows()), [3, 4])
+
+    def rows_ok(self):
+        return list(T.load_results(self.model)[0].values())
+
+    def test_no_other_reader_sees_the_rows(self):
+        self.search("radarr", 1)
+        hist = T.load_sweep_history(T.state_path(self.model, "sweep-history.jsonl"))
+        self.settle(2 * H)
+        self.assertEqual(T.load_sweep_history(T.state_path(self.model, "sweep-history.jsonl")), hist)
+        self.assertEqual(len(hist), 1)
+        root = os.path.dirname(HERE)
+        for d in ("service_parts", "."):
+            for f in os.listdir(os.path.join(root, d)):
+                if f.endswith(".py") and (d != "." or f in ("service.py", "statedb.py")):
+                    with open(os.path.join(root, d, f), encoding="utf-8") as fh:
+                        self.assertNotIn("search-results", fh.read(), f)      # no page shows it yet
+
+    def test_what_it_reads(self):
+        """one read a search, once, and three a library each time (four once a file came); no write, no indexer"""
+        for i in range(1, 11):
+            self.search("radarr", i, at=i * 10)
+        sent, self.ra.reads = len(self.ra.writes), []
+        self.settle(2 * H, daily=False)
+        self.assertEqual((sum(p.startswith("/command/") for p in self.ra.reads), len(self.ra.reads)), (10, 13))
+        self.ra.reads = []
+        self.settle(5 * H, daily=False)                                      # the running search asks no second time
+        self.assertEqual((self.ra.reads, len(self.ra.writes)), ([], sent))
+
+    def test_a_fault_never_ends_the_run_but_a_refused_write_does(self):
+        out = io.StringIO()
+        with mock.patch.object(T, "settle_results", side_effect=ValueError("x")), redirect_stdout(out):
+            self.assertEqual(T.settle_results_quietly(self.model, {}), 0)
+        self.assertIn("search results not written", out.getvalue())
+        with mock.patch.object(T, "settle_results", side_effect=T.Abort("no")), self.assertRaises(T.Abort):
+            T.settle_results_quietly(self.model, {})
+
+
+class ResultsOfARun(_Sweep):
+    def history(self):
+        with open(os.path.join(self.model.state_dir, "sweep-history.jsonl")) as fh:
+            return [json.loads(x) for x in fh]
+
+    def test_a_search_keeps_its_commands_number_and_the_old_score(self):
+        self.sweep(search=T.search_target)
+        rows = [r for r in self.history() if r.get("result") == "searched"]
+        self.assertTrue(rows)
+        for r in rows:
+            self.assertIsInstance(r["cmd"], int)
+            self.assertIn("was", r)
+
+    def test_a_search_with_no_clear_answer_is_in_the_history(self):
+        def search(model, cli, app, r, near):
+            r["asked"] = True
+            raise RuntimeError("timed out")
+        self.sweep(search=search)
+        self.assertEqual({(r["result"], r["cmd"]) for r in self.history()}, {("searched", None)})
+
+    def test_results_are_settled_while_the_search_waits(self):
+        got = []
+
+        def stop(*_a, **_k):
+            open(os.path.join(self.model.state_dir, "sweep.stop"), "w").close()
+        with mock.patch.object(T, "sweep_guards", lambda *a: "queue: 99 downloads"), mock.patch.object(T, "nap", stop), \
+                mock.patch.object(T, "settle_results", lambda *a, **k: got.append(k) or 0):
+            self.sweep()
+        self.assertEqual((self.calls, got), ([], [{}]))                       # held: no search, the results still
+
+    def test_the_daily_report_settles_them_with_the_search_off(self):
+        got = []
+        with mock.patch.object(T, "settle_results", lambda *a, **k: got.append(k) or 0):
+            self.run_cmd(T.cmd_upgrade_report, days=30, loop_min=2, json=False, only=None)
+        self.assertEqual(got, [{"daily": True, "absent": True}])
 
 
 if __name__ == "__main__":

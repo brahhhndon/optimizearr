@@ -355,6 +355,20 @@ class Reports(RV.Base):
         self.assertEqual(rep["lanes"]["x264"]["today"], 1)
         self.assertEqual(rep["lanes"]["cf_score"]["today"], 0)
 
+    def test_a_held_seasons_missing_episodes_are_listed_under_the_season(self):
+        t = time.time()
+        T.write_json_atomic(T.state_path(self.model, "sweep-meta.json"), {
+            "_data_sha": self.model.tool_info()["data_sha"],
+            "sonarr:1:1": {"lane": "x264", "streak": 5, "next": t + 86400, "manual": "30"},
+            "sonarr:1:1:missing": {"lane": "missing", "streak": 6, "next": t + 9 * 86400},
+            "sonarr:1:2:missing": {"lane": "missing", "streak": 1, "next": t + 86400}})
+        self.model._pcli = None
+        rc, out = self.run_cmd(T.cmd_search_report)
+        self.assertEqual(rc, 0, out)
+        rep = T.load_json(T.state_path(self.model, "search-report.json"), "x")
+        self.assertEqual([(r["key"], r["manual"]) for r in rep["snoozed"]], [("sonarr:1:1", True), ("sonarr:1:2", False)])
+        self.assertEqual([r["key"] for r in rep["give_up"]], ["sonarr:1:1"])
+
     def test_load_report_flags_idle_library(self):
         self.radarr.config_indexer = {"rssSyncInterval": 60}
         self.radarr.indexers = [{"id": 1, "name": "A", "enableRss": True}, {"id": 2, "name": "B", "enableRss": True}]
