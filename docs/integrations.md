@@ -369,7 +369,7 @@ Metrics:
 
 - `optimizearr_to_fix{area}`: items on the To fix page;
 - `optimizearr_up`, `optimizearr_verify_age_hours`, `optimizearr_searches_24h`, `optimizearr_queue_needs_you`, `optimizearr_upgrades_7d`, `optimizearr_space_saved_30d_bytes`, `optimizearr_free_change_30d_bytes`, `optimizearr_recycle_bins_bytes`, `optimizearr_open_alerts`, `optimizearr_open_problems`;
-- per `library`: `files`, `x265_ratio` (0–1), `misscored`, `cutoff_unmet`, `free_bytes` (to the byte), `disk_days_left` (at the last 30 days' rate, or the rate around a jump up in free space; absent while the disk isn't filling, or before a week of nightly audits);
+- per `library`: `files`, `x265_ratio` (0–1), `misscored`, `cutoff_unmet`, `free_bytes` (to the byte), `disk_days_left` (at the last 30 days' rate, or the rate around a jump up in free space; absent while the disk isn't filling, or before a week of nightly audits), `disk_days_left_early` (the early estimate, only while it is under `notify.disk_days` and the shorter one);
 - per job (the label is `job`; Prometheus stores it as `exported_job`, because the scrape job's own `job` label wins):
   `job_last_rc`, `job_fails` (1 when its last run failed, as the page counts it), `job_last_run_timestamp_seconds`;
 - `optimizearr_info{version}`: always 1, the version in its label.

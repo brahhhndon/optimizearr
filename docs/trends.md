@@ -57,8 +57,12 @@ Without script the chart across libraries isn't drawn; everything else works.
 From the free-space points of each library (several libraries on one share are forecast once), a straight line
 over the last 30 days gives the days until the disk is full at the current rate. It needs a
 week of nightly audits (seven nights; where the audit runs less often, three audits over two weeks), because the
-first few nights swing too much. Before that it says there is no forecast yet, and the alert waits too. It says
+first few nights swing too much. Before that it says there is no forecast yet. It says
 nothing while free space isn't shrinking.
+
+**The alert doesn't wait.** It also goes by an early estimate from three readings over two days, counted from the last
+jump, so a disk that fills fast is told about at once. While that estimate is under `notify.disk_days` and shorter
+than the careful one, every page shows it too and says "early estimate, from 3 nights". It can still swing.
 
 **After a jump** the line starts again from that day, so a disk that was added, removed or replaced never reads as a
 trend. A jump is a change of the disk's total size, or free space that goes up far more than it usually changes in a
@@ -66,10 +70,13 @@ day (a wiped pool, a big clean-up). The audit keeps the total size since 1.1.8, 
 readings without it, a sudden drop of a tenth of the free space or more counts as a jump too. Until
 there are enough nights after it (a week again), the forecast is the pace from before the jump with today's free space. The page
 says which pace it used ("at the pace before free space jumped"). Status, Trends, the weekly report, the alert,
-`/api/summary` and `/metrics` all use this one forecast.
+`/api/summary` and `/metrics` all use this one forecast; the early estimate has its own field there
+(`days_left_early`, `optimizearr_disk_days_left_early`).
 
 When the forecast (not always the 30-day rate, see above) puts a disk under `notify.disk_days` (14) days from
-full, that is a high alert ([notifications.md](notifications.md#levels)). The levers that free space are gathered in
+full, that is a high alert ([notifications.md](notifications.md#levels)). A disk with under 50 GB free (on a small
+disk: under 5% of its size, when that is known) gives the same alert without any trend: "nearly full". The alert ends
+when enough readings say otherwise, never because readings are missing. The levers that free space are gathered in
 [storage.md](storage.md); Leaving Soon's `disk_tiers` shorten its day rules as the disk fills
 ([leaving-soon.md](leaving-soon.md)).
 
@@ -88,11 +95,12 @@ The upgrade report pairs every import with the file it replaced and takes both s
 report and the `upgrade-report` command show two more numbers:
 
 - **The change in free space over the same days,** from the nightly audits, each disk once. "Not known" when the
-  history doesn't go back that far or a disk had no reading. When a disk was added, removed, replaced or wiped in that
-  time, the count starts after it, and the line says so. The disks of Read only libraries aren't read.
+  history doesn't go back that far or a disk had no reading (it names the library). When a disk was added, removed,
+  replaced or wiped in that time, every disk is counted from after it, and the line says so. The disks of Read only
+  libraries aren't read.
 - **What the Recycle Bins hold,** from the last Storage check (it needs `storage.path_map`), with its date.
 
-They differ because a replaced file keeps its room while it is in a Recycle Bin or still seeding, and because new
+Free space can go down even though space was saved: a replaced file keeps taking up room while it is in a Recycle Bin or still seeding, and new
 downloads and other files use the same disk.
 
 ## Weekly report

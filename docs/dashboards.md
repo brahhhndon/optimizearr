@@ -57,7 +57,7 @@ One flat JSON object. A number is `null` until the job that feeds it has run onc
 | `to_fix_by_area` | object | the same, per area (`problem`, `queue`, `misscored`, `import` …); an area with nothing in it may be missing |
 | `failing_jobs` | list of text | jobs whose last run failed, by job id (`fleet`, `plex-check`): a stable id |
 | `failing_jobs_text` | list of text | the same jobs by the names the page uses (`Apps check`, `Plex check`) |
-| `libraries` | list | per library: `name`, `x265_pct`, `misscored`, `cutoff_unmet`, `files`, `free_gb`, `free_bytes`, `days_left` (days until the disk is full at the last 30 days' rate; null while it isn't filling, or before a week of nightly audits), `days_left_pace` (`recent`, or after a jump in free space or a change of the disk's size `before` / `after`: the pace from before or since it) |
+| `libraries` | list | per library: `name`, `x265_pct`, `misscored`, `cutoff_unmet`, `files`, `free_gb`, `free_bytes`, `days_left` (days until the disk is full at the last 30 days' rate; null while it isn't filling, or before a week of nightly audits), `days_left_pace` (`recent`, or after a jump in free space or a change of the disk's size `before` / `after`: the pace from before or since it), `days_left_early` (the early estimate from fewer nights, only while it is under `notify.disk_days` and shorter than `days_left`) |
 | `not_checked` | list | the Read only libraries the audit doesn't score, by name (the same list as `/api/weekly`'s); empty when every library is scored |
 
 Read only libraries aren't audited, so they add nothing to `misscored`, `cutoff_unmet`, `x265_pct` or `libraries`;
