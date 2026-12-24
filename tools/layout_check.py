@@ -177,9 +177,9 @@ DEFAULT_DEMOS = ("normal", "big", "realistic")
 # To fix states changed, so only the pages those states reach are looked at again (about a minute, not three more).
 # --crawl crawls them from / like the others
 # (1.1.1) and Upgrades, whose looping titles are a long list there (make.py's long_flagged: the page script's windowed
-# list, its toolbar over the rows), and Preferences, a library's ladder (its Place forms as phone cards)
+# list, its toolbar over the rows), and Styles, a library's lists
 DEMO_PAGES = {"realistic": ["/", "/fix", "/fix?area=problem", "/fix?area=drift", "/system/tasks", "/system/logs",
-                            "/changes", "/apps", "/indexers", "/upgrades", "/preferences?lib=radarr"]}
+                            "/changes", "/apps", "/indexers", "/upgrades", "/styles/about?lib=radarr"]}
 MAX_PAGES = 400              # per demo
 PER_SHAPE = 15               # pages per path and set of query keys (/title?lib=&id= has thousands)
 
@@ -240,8 +240,8 @@ ALLOWLIST = [
      "where to find a key in its app: fixed steps, one short sentence in a narrow cell"),
     ("wall", r"^/system/about", r"details#lost-password > ol\.help > li" + _N + r"\Z",
      "the lost-password fold's fixed steps"),
-    ("wall", r"^/tiers", r"section#legacy > (?:ul\.help > li|div\.lgpre > p\.mut)" + _N + r"\Z",
-     "Ranks' fixed explanation of legacy labels and the low-ranks preset"),
+    ("wall", r"^/ladder", r"section#legacy > ul\.help > li" + _N + r"\Z",
+     "the Ladder's fixed explanation of legacy labels"),
     # --- a job's description where jobs are set
     ("wall", r"^/(?:settings|media|plex)", r"tr(?:#job-[\w-]+)?" + _N + r" > td" + _N + r" > div\.v > div\.mut" + _N +
      r"\Z",

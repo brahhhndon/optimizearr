@@ -41,13 +41,13 @@ STATES = {"": "normal", "folds-open": "normal", "script-off": "normal", "empty":
           "applied": "applied", "first-run": "first-run"}
 
 _DESK_PAGES = ["/", "/fix", "/fix?tab=suggestions", "/queue", "/changes", "/wanted", "/upgrades", "/mismatches",
-               "/storage", "/trends", "/tiers", "/tiers/organize?lib=radarr", "/what-if", "/profiles", "/media",
+               "/storage", "/trends", "/ladder?tab=groups", "/ladder?lib=radarr", "/what-if", "/profiles", "/media",
                "/leaving-soon", "/setup", "/wizard?map=1", "/apps", "/indexers", "/system/tasks", "/activity",
                "/settings?tab=general", "/settings?tab=schedule", "/settings?tab=rules", "/system/about", "/search",
                "/help"]
-_PHONE_PAGES = ["/", "/fix", "/queue", "/changes", "/upgrades", "/storage", "/trends", "/tiers/organize?lib=radarr",
+_PHONE_PAGES = ["/", "/fix", "/queue", "/changes", "/upgrades", "/storage", "/trends", "/ladder?lib=radarr",
                 "/profiles", "/setup", "/system/tasks", "/settings?tab=general"]
-_LIGHT_PAGES = ["/", "/fix", "/changes", "/tiers/organize?lib=radarr", "/profiles", "/trends", "/storage",
+_LIGHT_PAGES = ["/", "/fix", "/changes", "/ladder?lib=radarr", "/profiles", "/trends", "/storage",
                 "/settings?tab=general"]
 # the states beyond the plain page: (tag, page, state)
 _STATE_SHOTS = [
@@ -76,7 +76,7 @@ def shot(tag, path, state=""):
 
 # 1.1.5: the pages its redesign changes, in both widths and both themes; the Ladder also for each library, with
 # nothing staged (applied) and with the page script off
-_REDESIGN_PAGES = ["/ladder?lib=radarr", "/ladder?lib=sonarr", "/tiers", "/preferences", "/queue", "/upgrades",
+_REDESIGN_PAGES = ["/ladder?lib=radarr", "/ladder?lib=sonarr", "/ladder?lib=radarr&tab=groups", "/ladder?lib=radarr&tab=own", "/styles/about", "/queue", "/upgrades",
                    "/title?lib=sonarr&id=105", "/settings?tab=login", "/wizard?step=1", "/login?r=1"]
 _ALL_TAGS = ("desk", "phone", "light", "phone-light")
 _REDESIGN_SHOTS = (

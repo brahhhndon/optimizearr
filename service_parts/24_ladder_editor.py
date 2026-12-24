@@ -30,10 +30,12 @@
 #   Files cells under it added up) and data-below-wait (now, after) while one is counted.
 # - A profile (in #lband), on one element of its row (its min cell today): data-profile, data-until, data-until-now
 #   (today's, when it differs), data-min, data-step, data-copy, data-never (it never upgrades), data-staged.
-# - The tabs (LADDER_TABS, tab=): each tool below is on one of them (LADDER_TAB_OF); on the Ladder tab an old link's id
+# - The tabs (LADDER_TABS, tab=), the first of the Ladder's row of tabs (HUB_TABS, which page() draws): each tool below is on one of them (LADDER_TAB_OF); on the Ladder tab an old link's id
 #   for a tool of another tab is a line with a link there, which the script follows.
 # - The tools, by id, which old links use too: lband (Profiles), lprev (a move's preview), lgroup (the group move),
-#   lmove (Move a release group), suggested-ranks, ranks-in-use, own, ladd (your formats), lpreset, convert. With no id:
+#   lmove (Move a release group), lgroups (Release groups by rank), suggested-ranks, ranks-in-use, own, ladd (your
+#   formats), legacy (Legacy labels), lpreset, convert; lscores (each rank's score per profile) is there only with
+#   scores=1. With no id:
 #   data-ladder=staged (the Staged list; each press data-change=<library>, empty for several) and
 #   data-ladder=files (what the file counts are).
 # - The preview: a rank data-key, data-score, data-now, data-moved; a library data-lib with data-ranks (how many take a
@@ -89,15 +91,37 @@ def ladder_dest(f, key=None):
         return None
     inst = str(f.get("instance") or f.get("lib") or "")
     k = str(f.get("key") or "") if key is None else str(key)
-    if not k and "choice" in f:              # Keep or Stop scoring one of your formats: back to that list
+    if not k and ("choice" in f or "preset" in f):
+        # Keep or Stop scoring one of your formats, or the legacy labels' preset: back to that tab
         return page_url(LADDER_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None, tab="own")
     # round 2 (S03-15): row= names the row, so the press's result (a refusal too) shows at that row
-    url = page_url(LADDER_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None,
-                   row=ladder_row_id(k)[3:] if k else None)
-    return url + ("#" + ladder_row_id(k) if k else "")
+    return ladder_row_url(inst, k)
 
 
 LADDER_ROW_RX = re.compile(r"^[a-z0-9_-]{1,60}\Z")
+
+
+def ladder_row_url(lib, key=None):
+    """the Ladder for a library (a checked name, else the first one) with one row's fold open: where a press on a rank or
+    label that names no page of its own lands, its result in that row"""
+    k = str(key or "")
+    return page_url(LADDER_PATH, lib=lib if arrtool.INSTANCE_NAME_RX.match(str(lib or "")) else None,
+                    row=ladder_row_id(k)[3:] if k else None) + ("#" + ladder_row_id(k) if k else "")
+
+
+def ladder_unstage_dest(f, referer, host):
+    """where an Unstage without script lands: the Ladder's tab it was pressed on, read from the request's own Referer (this
+    host's Ladder only, and only one of LADDER_TABS), since the form's fields say the library and nothing else. None when
+    the form isn't the Ladder's"""
+    dest = ladder_dest(f, key="")
+    came = changes_came_from(referer, host, LADDER_PATH) if dest else None
+    if not came:
+        return dest
+    q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(came).query))
+    lib = str(f.get("lib") or "")
+    tab = ladder_tab(q)
+    return page_url(LADDER_PATH, lib=lib if arrtool.INSTANCE_NAME_RX.match(lib) else None,
+                    tab=tab if tab != LADDER_TABS[0][0] else None)
 
 
 # ---- 1.1.2 (the owner's decisions 2 and 12 of 2026-12-21): just above or just below a rank, group moves, every library
@@ -906,19 +930,6 @@ def _ladder_cached(svc, model, lib):
     return svc._view_cached("ladder", lib, (stamp, pf), lambda: _ladder_compute(svc, model, lib))
 
 
-def ladder_cut_lines(svc, lib):
-    """ranks-9 (1.1.2): the Ladder's own cutoff lines for one Managed library (the same cache, so Ranks draws the
-    lines the Ladder draws: one a score, naming every profile that stops there, and where the next Apply moves one,
-    its line after Apply), best first; [] for a library that isn't Managed or a ladder that can't be built"""
-    try:
-        model = svc.load_model()
-        if (model.c["instances"].get(lib) or {}).get("mode") != "tiered":
-            return []
-        return _org_cut_lines(_ladder_cached(svc, model, lib).get("cutoffs") or [])
-    except (arrtool.Abort, OSError, ValueError, KeyError, TypeError, AttributeError):
-        return []
-
-
 def ladder_view(svc, lib=None, count=False):
     """the Ladder page's data: the Managed libraries, every staged change with its index (for Unstage), and for one
     library its ladder (_ladder_compute, cached by the files it reads, pending.json included) and its cached file
@@ -978,7 +989,7 @@ def ladder_view(svc, lib=None, count=False):
         out["moves_from"] = []
     got = _ladder_cached(svc, model, lib)
     try:
-        # Ranks' "Prefer legacy files over low ranks" preset, on the Ladder now that Ranks only reads (1.1.2)
+        # the "Prefer legacy files over low ranks" preset (1.1.2)
         lg = svc.legacy_view(lib)
         preset = {"rows": [x for x in lg.get("preset") or () if x[0] == lib], "at": lg.get("preset_at"),
                   "cfs": {x["key"]: x["name"] for x in lg.get("labels") or ()}}
@@ -1060,7 +1071,9 @@ def _ladder_band(v):
             + (f"<div{_ladder_hook(flash='lband')}>{v['flash_band']}</div>" if v.get("flash_band") else "") +
             "<div class=lprofw><table class=lprof><thead><tr><th>profile in " + _e(arr_word(v.get("library") or "")) + "</th><th>copy</th>"
             "<th class=num>upgrades stop at</th><th class=num>min score</th><th class=num>min upgrade step</th></tr>"
-            f"</thead><tbody>{''.join(rows)}</tbody></table></div>{threshold_quick_form(v.get('library'), bool(v.get('th_set')))}</details>")
+            f"</thead><tbody>{''.join(rows)}</tbody></table></div>{threshold_quick_form(v.get('library'), bool(v.get('th_set')))}"
+            f"<p><a href='{_e(page_url(LADDER_PATH, lib=v.get('library'), scores=1))}#{LADDER_SCORES_ID}'>Show each rank's score "
+            "per profile →</a></p></details>")
 
 
 # round 2 (S03-05): a whole number from -20000 to 20000 (stage()'s range), or blank
@@ -1398,18 +1411,6 @@ def _ladder_level_words(names):
     return " ".join(same) if len(same) > 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def _ladder_cut_row(c, v, cols):
-    """the line where upgrades stop as Ranks' own table draws it (R3-S03-07), over `cols` columns: no counts there"""
-    who = _e(" | ".join(c.get("profiles") or ()))
-    tag = (" <span class='pill p-warn'>after Apply</span>" if c.get("ghost") else
-           " <span class='pill p-mut'>today</span>" if c.get("read") and c.get("differs") else "")
-    return (f"<tr class='lcut{' ghost' if c.get('ghost') else ''}' data-cut={_int(c['at'])}"
-            f"{data_counts(after=c['at']) if c.get('ghost') else ''} data-profiles='{who}'><td colspan={cols}>"
-            f"<span class=lcutl title='{_e(', '.join(c.get('profiles') or ()))}'>Upgrades stop at "
-            f"<b>{_e(fmt_n(c['at']))}</b>{tag} · {_org_who_html(c)}"
-            + (" <span class=mut>(from your config)</span>" if c.get("config") else "") + "</span></td></tr>")
-
-
 def _ladder_line_row(c, v, main=False):
     """one line across the ladder: where upgrades stop, for which profiles, and (with counted files) how many files sit
     under it today and with the staged changes. main: the line the zones split at, with Move line; every other line (a
@@ -1534,7 +1535,8 @@ def _ladder_name_html(name, gs=()):
 
 
 def _ladder_groups_part(r, v, gs):
-    """a rank's groups in its fold: each fills in Move a release group (a GET), and the link to its line on Ranks"""
+    """a rank's groups in its fold: each fills in Move a release group (a GET), the link to its line on the Groups tab and
+    Explain for a sample release of the rank"""
     if r["kind"] not in ("rank", "x264"):
         return ""
     lib = v["library"]
@@ -1545,7 +1547,16 @@ def _ladder_groups_part(r, v, gs):
             + (f"<div class=lgdl>{chips}" + (f" <span class=mut>and {_e(plural(len(gs) - LADDER_GROUPS_SHOWN, 'more group'))}</span>"
                                              if len(gs) > LADDER_GROUPS_SHOWN else "")
                + "</div><p class=mut>Pick one to move it to another rank.</p>" if chips else "")
-            + f"<a class=nw href='{_e(page_url('/tiers', lib=lib, q=r['cf']))}'>Its groups on Ranks →</a></div>")
+            + f"<a class=nw href='{_e(page_url(LADDER_PATH, lib=lib, tab='groups', q=r['cf']))}#{LADDER_GROUPS_ID}'>All its "
+              "groups →</a>" + _ladder_explain(v, r["cf"], " ") + "</div>")
+
+
+def _ladder_explain(v, cf, before=""):
+    """the link that explains a sample release of a format, "" when this version has no sample for it"""
+    sample = ((v.get("move") or {}).get("samples") or {}).get(str(cf))
+    return (f"{before}<a class=nw href='{_e(page_url('/explain', title=sample, instance=v['library']))}' "
+            f"title='{_e('a sample release: ' + sample)}' aria-label='{_e('Explain a sample release of ' + str(cf))}'>"
+            "Explain a sample</a>") if sample else ""
 
 
 def _ladder_panel(r, v, gs):
@@ -1827,12 +1838,15 @@ def _ladder_preview_html(v):
 
 
 def _ladder_preset(v):
-    """Ranks' "Prefer legacy files over low ranks" preset for this library (LEGACY_POST preset=low, back=ladder)"""
+    """the "Prefer legacy files over low ranks" preset for this library (LEGACY_POST preset=low, back=ladder)"""
     pre = (v.get("preset") or {})
     rows, at = pre.get("rows") or [], pre.get("at")
-    if not at or not rows:
+    if not at:
         return ""
     lib = v["library"]
+    if not rows:
+        return ("<section class=lpreset id='lpreset'><h2>Prefer legacy files over low ranks</h2><p class=mut>Nothing to "
+                f"stage: LEGACY264, LEGACY264HQ and LEGACY265 already rank above {_e(at)} here.</p></section>")
     # 1.1.3 (CHG-10): with every file counted and none on these labels, staging would do nothing: said, not offered
     fl, cfs = v.get("files") or {}, pre.get("cfs") or {}
     counted = fl.get("total") and not (fl.get("now_counting") or fl.get("now_stale") or fl.get("count_error"))
@@ -1842,7 +1856,8 @@ def _ladder_preset(v):
     lines = "".join(f"<li>{_e(score_key_word(k))} {_e(fmt_n(a))} → {_e(fmt_n(b))}</li>" for _, k, a, b in rows)
     return (f"<section class=lpreset id='lpreset'><h2>Prefer legacy files over low ranks</h2><p class=mut>Keeps "
             f"LEGACY264, LEGACY264HQ and LEGACY265 files against {_e(at)} and every lower rank: each label that scores "
-            f"less is staged just above that rank.</p><p class=mut>It would stage:</p><ul>{lines}</ul>"
+            "less is staged just above that rank, and only a release ranked higher replaces the file. Low-bitrate files "
+            f"(LEGACY264LO) are still replaced as today.</p><p class=mut>It would stage:</p><ul>{lines}</ul>"
             + post_form(LEGACY_POST, {"preset": "low", "instance": lib, "back": LADDER_BACK}, f"Stage for {lib}",
                         "small", aria=f"Stage the preset for {lib}") + "</section>")
 
@@ -1932,28 +1947,27 @@ def _ladder_staged(v):
     return "".join(out)
 
 
-# 1.1.5: the page's tabs (tab=): the ladder, and the tools that were under its table. One more is one more line here and
-# its sections in _ladder_tab_html
+# 1.1.5: the page's own tabs (tab=): the ladder, and the tools that were under its table. One more is one more line here, its
+# sections in _ladder_tab_html and its line in HUB_TABS (05_nav_style_script.py), which holds the whole row of tabs
 LADDER_TABS = (("ladder", "Ladder"), ("groups", "Groups"), ("own", "Your ranks and formats"))
 # the ids old links go to (/ladder?lib=...#own) and the tab each is on now
 LADDER_TAB_OF = {"lmove": "groups", "suggested-ranks": "groups", "ranks-in-use": "groups", "own": "own", "ladd": "own",
-                 "lpreset": "own"}
+                 "lpreset": "own", "legacy": "own"}
 
 
 def ladder_tab(q):
-    """the tab an address opens: tab=, else the one that holds what an older link asks for"""
+    """the tab an address opens: tab=, else the one that holds what an older link asks for (Ranks' own too, /tiers: q,
+    its search, and at=legacy)"""
     if q.get("tab") in dict(LADDER_TABS):
         return q["tab"]
-    if q.get("at") == "move" or q.get("groups") == "1" or q.get("sug") or q.get("group") or q.get("tier"):
+    if q.get("at") == "move" or q.get("groups") == "1" or q.get("sug") or q.get("group") or q.get("tier") or q.get("q"):
         return "groups"
-    return "own" if q.get("open") else LADDER_TABS[0][0]
+    return "own" if q.get("open") or q.get("at") == "legacy" else LADDER_TABS[0][0]
 
 
-def _ladder_tabs(v):
-    lib, on = v["library"], v.get("tab") or LADDER_TABS[0][0]
-    return ("<div class='hub ltabs' role=navigation aria-label='Ladder pages'>" + "".join(
-        f"<a href='{_e(page_url(LADDER_PATH, lib=lib, tab=t if t != LADDER_TABS[0][0] else None))}'"
-        f"{' aria-current=page' if t == on else ''}>{_e(w)}</a>" for t, w in LADDER_TABS) + "</div>")
+def ladder_tab_path(tab):
+    """a tab's address with no library, as HUB_TABS holds it"""
+    return LADDER_PATH + (f"?tab={tab}" if tab in dict(LADDER_TABS) and tab != LADDER_TABS[0][0] else "")
 
 
 def _ladder_old_anchors(v):
@@ -2007,18 +2021,56 @@ def _ladder_files_line(v):
                else "") + "</p>")
 
 
-def _ladder_tab_html(v, flash_move=""):
+LADDER_SCORES_ID = "lscores"
+
+
+def _ladder_scores(v):
+    """scores=1 (1.1.5, from Ranks): each rank's score in the library's own profiles and in each per-title copy, side by
+    side, with what each copy changes. It only reads; the link is in the Profiles fold, and nothing of it is on the
+    page without scores=1"""
+    d = v.get("scores")
+    if not d or not d.get("rows"):
+        return ""
+    lib, profs = v["library"], [p for p in d.get("profiles") or [] if isinstance(p, str)]
+    vs = [x for x in d.get("variants") or [] if x in (d.get("own") or ())]
+    notes = d.get("notes") or {}
+    names = {x: ladder_variant_names(x, profs) for x in vs}
+
+    def head(x, ns):
+        return "<th class=num" + (f" title='{_e(', '.join(ns))}'" if ns else "") + f">{_e(x)}</th>"
+    trs = []
+    for r in d["rows"]:
+        sc = r.get("scores") or {}
+        std = sc.get("Standard")
+        trs.append(f"<tr><td>{_e(LQ_ROW_WORDS.get(r.get('tier')) or r.get('cf'))}</td><td class=num>{_e(fmt_n(std))}</td>"
+                   + "".join(f"<td class=num>{f'<b>{_e(fmt_n(sc.get(x)))}</b>' if sc.get(x) != std else _e(fmt_n(sc.get(x)))}"
+                             "</td>" for x in vs) + "</tr>")
+    says = [f"{x} is for titles on {', '.join(names[x][:2]) or 'its ' + x + ' copy'}"
+            + (f": {str(notes[x]).rstrip('.')}." if notes.get(x) else ".") for x in vs]
+    return (f"<section id={LADDER_SCORES_ID} class=lscores><h2>Each rank's score per profile</h2>{tiers_lead(d, lib, vs)}"
+            f"<table><thead><tr><th>rank</th>{head('Standard', profs)}{''.join(head(x, names[x]) for x in vs)}</tr></thead>"
+            f"<tbody>{''.join(trs)}</tbody></table>"
+            + help_list(says + (["A bold score differs from Standard's. A bold 0 gives no points for that rank."] if vs else [])
+                        + ["As your config is now: staged changes aren't in it."])
+            + f"<p><a href='{_e(page_url(LADDER_PATH, lib=lib))}'>Hide this table</a></p></section>")
+
+
+def _ladder_tab_html(v, flash_move="", flash_legacy=None):
     """the shown tab's sections"""
     tab = v.get("tab") or LADDER_TABS[0][0]
     if tab == "groups":
-        return _ladder_move(v, flash_move) + _ladder_suggest_and_moves(v)
+        move, by_rank = _ladder_move(v, flash_move) + (v.get("whatif") or ""), _ladder_by_rank(v)
+        # a search's answer comes first
+        return (by_rank + move if (v.get("move") or {}).get("q") else move + by_rank) + _ladder_suggest_and_moves(v)
     if tab == "own":
-        # Organize's "Your own ranks" (add, change, remove: each through its confirm page), here since 1.1.2
-        return organizer_own_html(v) + _ladder_adds(v) + _ladder_preset(v)
+        # Organize's "Your own ranks" (add, change, remove: each through its confirm page), here since 1.1.2, and Ranks'
+        # Legacy labels (1.1.5)
+        return (organizer_own_html(v) + _ladder_adds(v) + legacy_labels_html(v.get("legacy"), flash_legacy)
+                + _ladder_preset(v))
     lib = v["library"]
     return "".join([
         _ladder_preview_html(v), f"<div class=lcard><p class=llead>{_ladder_sentence(v)}</p>{_ladder_files_line(v)}</div>",
-        _ladder_careful(v), _ladder_table(v), _ladder_old_anchors(v),
+        _ladder_careful(v), _ladder_table(v), _ladder_scores(v), _ladder_old_anchors(v),
         "<div class=ltools>", _ladder_group_bar(v), _ladder_band(v), help_list([], more=[
             f"A release replaces a file only when it scores at least {fmt_n(v.get('gap'))} more, and only below the line "
             "where upgrades stop.",
@@ -2085,9 +2137,11 @@ def render_ladder(v, note="", err="", row=None, at=None):
     at_move = v["tab"] == "groups" and at == "move" and bool(lib and (v or {}).get("move") and (note or err)) and not at_row
     # a press of Stage the conversion (or its Unstage): its result in that section
     at_conv = at == LADDER_CONVERT_ID and bool((v or {}).get("conversion") and (note or err)) and not at_row
+    # at=legacy (Ranks' own link, 1.1.5): the Legacy labels fold open, a press's result in it
+    at_legacy = v["tab"] == "own" and at == "legacy" and bool((v.get("legacy") or {}).get("labels"))
     # 1.1.5: a press of the thresholds' form (th=1#lband): its result in the Profiles fold the address goes to
     at_band = bool(first and lib and v.get("th_open") and v.get("profiles") and (note or err)) and not (at_row or at_conv)
-    out = [] if at_row or at_move or at_conv or at_band else [flash_html(note, err)]
+    out = [] if at_row or at_move or at_conv or at_band or at_legacy else [flash_html(note, err)]
     conv = _ladder_conversion(v or {}, flash_html(note, err) if at_conv else "")
     v["open_row"] = rid                      # row=: that row's fold is open, with the press's result in it
     if at_row:
@@ -2100,18 +2154,19 @@ def render_ladder(v, note="", err="", row=None, at=None):
         return page(LADDER_TITLE, "".join(out), current=LADDER_PATH)
     if at_band:
         v = dict(v, flash_band=flash_html(note, err))
-    out.append(_ladder_tabs(v) + _ladder_chips(v))
+    out.append(_ladder_chips(v))
     if v.get("stage_error"):
         out.append(f"<section class=warn><p>The staged changes can't be shown: {_e(v['stage_error'])}</p></section>")
     fl = v.get("files")
-    main = conv + _ladder_tab_html(v, flash_html(note, err) if at_move else "") + _ladder_staged(v)
+    main = (conv + _ladder_tab_html(v, flash_html(note, err) if at_move else "", (note, err) if at_legacy else None)
+            + _ladder_staged(v))
     out.append(f"<div class=ledit><div class=lmain>{main}</div></div>")
     counting = bool(fl and fl.get("counting") and not fl.get("count_error"))
     # 1.1.3 (B5): "Planning…" gives way to Review and Apply by itself, as Changes does
     planning = (v.get("plan_state") or {}).get("step") in ("planning", "applying")
     if planning:
         out.append(f"<div hidden data-busy='{'plan' if v['plan_state']['step'] == 'planning' else 'apply'}'></div>")
-    return page(LADDER_TITLE, "".join(out), current=LADDER_PATH,
+    return page(LADDER_TITLE, "".join(out), current=ladder_tab_path(v["tab"]),
                 refresh=ORGANIZE_REFRESH_S if counting or planning else False)
 
 
@@ -2139,6 +2194,8 @@ def ladder_get(handler, q):
             # 1.1.2: Move a release group, the suggested ranks and the rank moves in use (the one place a
             # rank change is staged); group=, tier=, library= fill the form in, a GET that stages nothing
             v = dict(v, move=ladder_move_view(svc, q, v["library"], v.get("rows")))
+            PAGE_PREFS.lib = v["library"]        # the tabs and the sidebar keep the library this page shows (lib_href)
+            v = dict(v, **ladder_tab_view(svc, q, v))
     except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
         return handler._send(200, page(LADDER_TITLE, f"<section class=warn><p>Can't build the ladder: "
                                        f"{_e(arrtool.redact(e))}</p></section>", current=LADDER_PATH),
@@ -2160,9 +2217,10 @@ def ladder_get(handler, q):
 # ---- 1.1.2 (the owner's decision of 2026-12-21): the Ladder is the only place a rank change is staged
 # A release group's rank (the same POST /changes/move, its one shape: group, tier, library; back=ladder and lib only say
 # where the press lands), the suggested ranks and taking a move of yours out ("this version's rank") are all here now.
-# Ranks, Preferences, What if, Changes, To fix, TRaSH and Dictionarry only read: each links here, the move filled in by
+# Styles, What if, Changes, To fix, TRaSH and Dictionarry only read: each links here, the move filled in by
 # a GET (ladder_move_href), and nothing is staged until the owner presses Stage on the Ladder.
 LADDER_MOVE_ID = "lmove"
+LADDER_GROUPS_ID = "lgroups"
 LADDER_GROUPS_SHOWN = 60                  # chips a rank shows under Release groups by rank
 LADDER_EVERY = "*"                        # library=* in the Ladder's address: the move form starts on every library
 LADDER_SHIPPED_WORDS = "this version's rank (takes your move out)"
@@ -2211,16 +2269,41 @@ def ladder_move_view(svc, q, lib, rows=None):
     one = str(q.get("library") or (LADDER_EVERY if (g or t) and not q.get("lib") else lib) or "")
     one = one if one in libs else "" if one == LADDER_EVERY or lib not in libs else lib
     try:
-        rows = (svc.tier_ladder(lib) or {}).get("rows") or []
+        td = svc.tier_ladder(lib) or {}
     except (arrtool.Abort, OSError, ValueError, KeyError, TypeError):
-        rows = []
+        td = {}
+    rows = [r for r in td.get("rows") or [] if isinstance(r, dict)]
     groups = [(str(r.get("tier") or ""), str(r.get("cf") or r.get("tier") or ""),
                [str(x) for x in r.get("groups") or () if WHATIF_GROUP_RX.match(str(x))])
-              for r in rows if isinstance(r, dict) and r.get("groups")]
+              for r in rows if r.get("groups")]
+    # 1.1.5 (from Ranks): a sample release of each format, for its Explain link
+    app = (((getattr(svc, "cfg", None) or {}).get("instances") or {}).get(lib) or {}).get("app")
     return {"tiers": tiers, "libs": libs, "group": g, "tier": t, "one": one,
             "now": svc.whatif_now(g, one or None) if g else "", "groups": [x for x in groups if x[2]],
             "suggest": svc.rank_suggestions(), "sug_all": q.get("sug") == "all", "moves": svc.rank_moves_view(),
-            "source": svc.tiers_source(), "show_groups": q.get("groups") == "1"}
+            "source": svc.tiers_source(), "show_groups": q.get("groups") == "1", "ladder": td,
+            "samples": tier_samples(app) if app else {}, "q": str(q.get("q") or "").strip()[:60]}
+
+
+def ladder_tab_view(svc, q, v):
+    """what only one tab shows, read only when it is the one shown (1.1.5, Ranks and its pieces): Groups: What if's form
+    (the page script answers it in place) and an old full copy's differences; Your ranks and formats: the legacy labels;
+    the Ladder with scores=1: each rank's score per profile"""
+    lib, m = v["library"], v["move"]
+    out = {}
+    try:
+        if v["tab"] == "groups":
+            wi = whatif_preview_html(rank_order(svc.whatif_tiers()), None, lib, m["libs"], group=m["group"],
+                                     tier=m["tier"]) if m["ladder"].get("rows") else ""
+            out = {"whatif": whatif_stage_into(wi, lib, m["libs"]), "copy_diff": svc.tiers_diff(),
+                   "copy_cmds": svc.upstream_commands() if svc.tiers_legacy() else None, "copy_conv": svc.conversion_view()}
+        elif v["tab"] == "own":
+            out = {"legacy": svc.legacy_view(lib)}
+        elif q.get("scores") == "1":
+            out = {"scores": m["ladder"]}
+    except (arrtool.Abort, OSError, ValueError, KeyError, TypeError):
+        pass                                     # that piece is left out, as Ranks did
+    return out
 
 
 def ladder_groups_id(tier):
@@ -2228,8 +2311,7 @@ def ladder_groups_id(tier):
 
 
 def _ladder_move(v, flash=""):
-    """the Move a release group section: the form (POST /changes/move, back=ladder), What if for the move typed in,
-    and each rank's groups as chips, each filling the form in"""
+    """the Move a release group section: the form (POST /changes/move, back=ladder) and What if for the move typed in"""
     m = v.get("move")
     lib = v.get("library")
     if not m or not lib:
@@ -2253,39 +2335,80 @@ def _ladder_move(v, flash=""):
            f"<p class=mut>Gives one release group a new rank: in {_e(lib)} only, or in every library (one "
            "library's own move wins there). It joins the Staged list. Nothing reaches the apps until you plan and Apply."
            "</p>", form]
-    if m["group"] and m["tier"] and not shipped:
-        out.append(f"<p class=mut><a href='{_e(page_url('/what-if', group=m['group'], tier=m['tier'], lib=m['one'] or None))}'>"
+    if m["group"] and not shipped:
+        # 1.1.5: with no rank picked yet too, as a group on Ranks opened What if
+        out.append(f"<p class=mut><a href='{_e(page_url('/what-if', group=m['group'], tier=m['tier'] or None, lib=m['one'] or None))}'>"
                    f"What would moving {_e(m['group'])} change? What if →</a> (it only reads)</p>")
-    if m["groups"]:
-        items = []
-        for tier, cf, gs in m["groups"]:
-            chips = "".join(f"<a class=chip href='{_e(ladder_move_href(g, lib=lib, library=m['one'] or LADDER_EVERY))}' "
-                            f"title='Move {_e(g)} to another rank'>{_e(g)}</a>" for g in gs[:LADDER_GROUPS_SHOWN])
-            more = (f" <span class=mut>and {_e(plural(len(gs) - LADDER_GROUPS_SHOWN, 'more group'))}: type one "
-                    "above</span>" if len(gs) > LADDER_GROUPS_SHOWN else "")
-            items.append(f"<li id='{_e(ladder_groups_id(tier))}'><b>{_e(cf)}</b> {chips}{more}</li>")
-        out.append(f"<details class=hfold{' open' if m.get('show_groups') else ''}><summary>Release groups by rank "
-                   f"({_e(plural(sum(len(x[2]) for x in m['groups']), 'group'))})</summary><p class=mut>A group "
-                   "fills in the form above: pick its new rank there and press Stage move.</p>"
-                   f"<ul class=lgroups>{''.join(items)}</ul></details>")
     out.append("</section>")
     return "".join(out)
 
 
+def _ladder_by_rank(v):
+    """Release groups by rank (1.1.5: Ranks' own list): every group of every rank this library uses, best first, none cut
+    off, with a search over groups, ranks and formats (q=, a GET). A group fills in Move a release group; an entry that is
+    a pattern only shows; the only group of a rank goes to that rank's row, since it can't be moved. Folded until a
+    search, groups=1 or the owner opens it"""
+    m, lib = v.get("move"), v.get("library")
+    d = (m or {}).get("ladder") or {}
+    rows = [r for r in d.get("rows") or [] if isinstance(r, dict)]
+    if not lib or not rows:
+        return ""
+    q, sole = m.get("q") or "", d.get("sole") or {}
+    low = q.lower()
+
+    def chip(g, tier):
+        on = " on" if low and low in g.lower() else ""
+        if not WHATIF_GROUP_RX.match(g):
+            return f"<span class='chip{on}' title='Matched by a pattern, not a group name: only a name can be moved'>{_e(g)}</span>"
+        if g.lower() in sole:
+            why = f"{g} is the only group in {sole[g.lower()]}, so it can't be moved. Move that rank or set its score"
+            if tier and tier not in LQ_ROW_WORDS:
+                return (f"<a class='chip{on}' href='{_e(page_url(LADDER_PATH, lib=lib, row=ladder_row_id(tier)[3:]))}#"
+                        f"{_e(ladder_row_id(tier))}' title='{_e(why)}'>{_e(g)}</a>")
+            return f"<span class='chip{on}' title='{_e(why)}'>{_e(g)}</span>"
+        return (f"<a class='chip{on}' href='{_e(ladder_move_href(g, lib=lib, library=m['one'] or LADDER_EVERY))}' "
+                f"title='Move {_e(g)} to another rank'>{_e(g)}</a>")
+    items, total = [], 0
+    for r in rows:
+        tier, cf, gs = str(r.get("tier") or ""), str(r.get("cf") or r.get("tier") or ""), [str(g) for g in r.get("groups") or ()]
+        total += len(gs)
+        hit = [g for g in gs if low and low in g.lower()]
+        if low and not hit and low not in tier.lower() and low not in cf.lower():
+            continue
+        name = LQ_ROW_WORDS.get(tier)
+        name = f"<b title='format: {_e(cf)}'>{_e(name)}</b>" if name else f"<b>{_e(cf)}</b>"
+        chips = "".join(chip(g, tier) for g in hit + [g for g in gs if g not in hit]) or "<span class=mut>no groups</span>"
+        items.append(f"<li id='{_e(ladder_groups_id(tier))}'>{name} {chips}{_ladder_explain(v, cf, ' ')}</li>")
+    find = ("<form class=filters method=get action='/ladder'>"
+            f"<input type=hidden name=lib value='{_e(lib)}'><input type=hidden name=tab value=groups>"
+            f"<input type=search name=q maxlength=60 value='{_e(q)}' placeholder='find a group, rank or format' "
+            "aria-label='find a group, rank or format'><button>Find</button>"
+            + (f" <a href='{_e(page_url(LADDER_PATH, lib=lib, tab='groups'))}'>Clear</a>" if q else "") + "</form>")
+    body = (f"<ul class=lgroups>{''.join(items)}</ul>" if items else f"<p class='mut emptyl'>Nothing matches “{_e(q)}”.</p>")
+    return (f"<section id={LADDER_GROUPS_ID} aria-label='Release groups by rank'><h2>Release groups by rank</h2>{LADDER_NOTE_HERE}"
+            f"{find}<details class=hfold{' open' if low or m.get('show_groups') else ''}><summary>"
+            + _e(f"{len(items)} of {len(rows)} ranks match “{q}”" if low else
+                 f"{plural(total, 'group')} in {plural(len(rows), 'rank')} of {lib}")
+            + "</summary><p class=mut>A group fills in Move a release group on this page: pick its new rank there and press Stage "
+              f"move.</p>{body}{help_list([], more=tiers_notes(d, []))}</details></section>")
+
+
 def _ladder_suggest_and_moves(v):
     """the suggested ranks (Stage: /changes/move for every library, back=ladder) and the rank moves in use (Stage:
-    this version's rank), from Ranks, which only reads now"""
+    this version's rank), with how an old full copy differs. The search over the groups narrows the suggestions too"""
     m = v.get("move")
     lib = v.get("library")
     if not m or not lib:
         return ""
-    sug = suggested_ranks_html(m["suggest"], m["sug_all"], "", lib, ladder=lib)
+    sug = suggested_ranks_html(m["suggest"], m["sug_all"], m.get("q") or "", lib, ladder=lib)
     if sug:
         # ranks-19 (1.1.2): one copy (Ranks links here), folded to its heading and count; open after Show all
-        n = len(m["suggest"] or ())
-        sug = (f"<details class='hfold lsug'{' open' if m['sug_all'] else ''}><summary>Suggested ranks "
+        n, low = len(m["suggest"] or ()), (m.get("q") or "").lower()
+        hit = low and any(low in str(r.get("group") or "").lower() for r in m["suggest"])
+        sug = (f"<details class='hfold lsug'{' open' if m['sug_all'] or hit else ''}><summary>Suggested ranks "
                f"<span class=mut>({_e(fmt_n(n))}: groups your ranks don't place)</span></summary>{sug}</details>")
-    return sug + ranks_in_use_html(m["source"], None, None, m["moves"], None, ladder=lib, short=True)
+    return sug + ranks_in_use_html(m["source"], v.get("copy_diff"), v.get("copy_cmds"), m["moves"], v.get("copy_conv"),
+                                   ladder=lib)
 
 
 def ladder_stage_link(group, tier, label, cls="small"):

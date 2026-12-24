@@ -9222,7 +9222,7 @@ class Service:
         model = self.load_model()
         labels = legacy_label_keys(model.d)
         if key not in labels:
-            raise ValueError("Label: pick one of the legacy labels on Ranks.")
+            raise ValueError("Label: pick one of the legacy labels on the Ladder.")
         if key in LEGACY_FIXED_KEYS:
             raise ValueError(f"{labels[key][1]} marks files to be replaced: its score stays below every rank, so it "
                              "has no place to pick. Nothing was staged.")
@@ -9267,7 +9267,7 @@ class Service:
         model = self.load_model()
         labels = legacy_label_keys(model.d)
         if key not in labels:
-            raise ValueError("Label: pick one of the legacy labels on Ranks. Nothing was staged.")
+            raise ValueError("Label: pick one of the legacy labels on the Ladder. Nothing was staged.")
         if key in LEGACY_FIXED_KEYS:
             raise ValueError(f"{labels[key][1]} marks files to be replaced: its score stays below every rank, so it "
                              "has no place to move to. Nothing was staged.")

@@ -3471,7 +3471,7 @@ def render_dict(rep, note="", err="", view=None):
 TRASH_KIND_NEXT = {
     "conflict": "<a class=nw href='{w}'>Open What if →</a>",
     "lq_vs_ranked": "<a class=nw href='{w}'>Open What if →</a> <span class=mut>see what its files score</span>",
-    "hdr_list": "<a href='/tiers'>Review on Ranks →</a>",
+    "hdr_list": "<a href='/ladder?tab=groups'>Review on the Ladder →</a>",
     "regex_changed": "<span class=mut>reaches you with the next release of this tool. Nothing to do.</span>",
     "spec_added": "<span class=mut>reaches you with the next release of this tool. Nothing to do.</span>",
     "spec_removed": "<span class=mut>reaches you with the next release of this tool. Nothing to do.</span>",
