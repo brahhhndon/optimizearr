@@ -514,9 +514,8 @@ def title_state(res, ctx=None):
     movie = res.get("app") != "sonarr"
 
     def rest_words(at, n):
-        return (f"{at} of {n} {aired}episodes are at their target. Sonarr takes better releases of the rest when they come "
-                f"along. {idle}" if idle else
-                f"{at} of {n} {aired}episodes are at their target; the upgrade search works on the rest.")
+        return (f"{at} of {n} {aired}episodes are at their target. Sonarr still grabs better releases of the rest. {idle}"
+                if idle else f"{at} of {n} {aired}episodes are at their target; the upgrade search works on the rest.")
     if movie:
         scores = [_score_int(f.get("score")) for f in res.get("files") or [] if isinstance(f, dict)
                   and _score_int(f.get("score")) is not None]
@@ -610,7 +609,7 @@ def title_state(res, ctx=None):
                          "the upgrade search leaves it. Only a release with more bonus formats can replace it.")
         elif cut and score is not None and idle:
             key = "below"
-            words.append(f"Score {score:,} (target {cut:,}): Radarr takes a better release when one comes along. {idle}")
+            words.append(f"Score {score:,} (target {cut:,}): Radarr still grabs better releases. {idle}")
             if soft:
                 words.append(soft)
                 hint = True
@@ -694,21 +693,21 @@ def title_state(res, ctx=None):
 
 
 def title_queue_words(queue):
-    """R22-08: the title's downloads in the queue, as the hero's next step ("2 downloads stuck in the queue"), '' when
+    """R22-08: the title's downloads in the queue, as the hero's next step ("2 downloads stuck: see In the queue"), '' when
     there are none. A row queue-clean flagged (stalled, failed, slow…) counts as stuck"""
     rows = [r for r in queue or [] if isinstance(r, dict)]
     if not rows:
         return ""
     stuck = [r for r in rows if r.get("category")]
     if stuck:
-        return (f"<b class=warn>{plural(len(stuck), 'download')} stuck in the queue</b>: see "
+        return (f"<b class=warn>{plural(len(stuck), 'download')} stuck</b>: see "
                 "<a href='#queue'>In the queue</a> below.")
     return f"{plural(len(rows), 'download')} in the queue: see <a href='#queue'>In the queue</a> below."
 
 
 def title_state_tail(st, lib="", queue=None):
     """what the owner does next, after the verdict's sentences (hero and Why card). queue: the title's queue rows
-    (title_context's): "N downloads stuck in the queue" instead of "Nothing to do." """
+    (title_context's): "N downloads stuck" instead of "Nothing to do." """
     if st["key"] == "unreachable":
         return ("<b class=warn>Needs you:</b> lower its target score (upgrade until) on <a href='"
                 + _e(page_url("/profiles", lib=lib or None) + (f"#lib-{lib}" if lib else ""))

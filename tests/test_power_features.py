@@ -1,5 +1,5 @@
 """1.1.0 PR 8, the power features: what the server adds for them. The jump-to box's read (GET /ui/api/find: login,
-read only, its shape), the marks the page script reads (Organize's data-score / data-move / data-cut, the sparks'
+read only, its shape), the marks the page script reads (the sparks'
 data-vals, the long lists' data-oa=virt, Ranks' hidden What if preview) and that every page still carries no script
 of its own and works the same without it. The script itself: dev/js/test/power-calc.test.mjs.
 Run: python3 -m unittest tests.test_power_features -v"""

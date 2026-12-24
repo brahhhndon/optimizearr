@@ -257,7 +257,7 @@ class Truth(unittest.TestCase):
         self.assertEqual(S.report_text("scores -9930 under target 1800"), "scores -9,930 under target 1,800")
         self.assertEqual(S.report_text("x265 Tier 8 compact (NeoNoir, HODL, EmHD"),
                          "x265 Tier 8 compact (NeoNoir, HODL, EmHD…)")
-        self.assertIn("stuck in the queue", S.title_queue_words([{"category": "stalled"}]))
+        self.assertIn("1 download stuck</b>: see <a href='#queue'>In the queue</a>", S.title_queue_words([{"category": "stalled"}]))
         self.assertEqual(S.title_queue_words([]), "")
 
     def test_closed_seasons_are_not_rendered(self):
