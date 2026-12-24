@@ -1314,34 +1314,58 @@ class Service:
 
     def trends(self, days=90, now=None):
         """trends() over the libraries the config has now"""
-        return trends(self.state_dir, days, now, only=self.history_libs())
+        return trends(self.state_dir, days, now, only=self.history_libs(), soon=self.disk_soon())
+
+    def disk_soon(self):
+        """notify.disk_days: a disk forecast to be full within this many days is alerted"""
+        return float((self.cfg.get("notify") or {}).get("disk_days") or DISK_SOON)
 
     def disk_check(self):
-        """alert when a library's free space runs out within notify.disk_days (14) at the 30-day rate"""
-        days = float((self.cfg.get("notify") or {}).get("disk_days") or 14)
+        """alert when a library's disk runs out within notify.disk_days (14), by the careful forecast or the early one
+        (early_forecast: never later than 1.1.7), or is nearly full by its free space alone (disk_low). 1.1.8 (R3-1):
+        an open alert is resolved only when each library it was about has enough readings that say otherwise, or is no
+        longer in the config or Managed; too few readings leave it as it is"""
+        key, days = "disk running out", self.disk_soon()
         try:
             libs, _ = self.trends(30, now=self.clock())
             # a Read only library isn't audited: its old readings are no forecast
-            ro = set(read_only_libs(self.cfg)[0])
+            ro, have = set(read_only_libs(self.cfg)[0]), self.history_libs()
             libs = {n: v for n, v in libs.items() if n not in ro}
         except Exception:
             return
-        low = sorted((v["days_left"], n) for n, v in libs.items()
-                     if v.get("days_left") is not None and v["days_left"] < days)
+        p = self.problems.get(key)
+        held = set()
+        if p:                                    # an alert from before 1.1.8 names its libraries only in its text
+            held = set(p.get("libs") or DISK_NAMES_RX.findall(str(p.get("msg") or "")) or libs)
+        low = []
+        for n, v in libs.items():
+            v = forecast_shown(v)
+            if v.get("days_left") is not None and v["days_left"] < days:
+                low.append((v["days_left"], n, v))
+            elif v.get("low") or n in held and disk_low(v.get("free_now"), v.get("total_now"), 1.5):
+                low.append((0, n, dict(v, days_left=None)))
+        low.sort(key=lambda x: x[:2])
+        named = {n for _d, n, _v in low}
+        wait = {n for n in held - named - ro if (have is None or n in have) and not (
+            libs.get(n) and libs[n].get("judged", libs[n].get("days_left") is not None or bool(libs[n].get("pace"))))}
         if low:
-            old = [n for _d, n in low[:6] if libs[n].get("pace") == "before"]
+            old = [n for _d, n, v in low[:6] if v.get("days_left") is not None and v.get("pace") == "before"]
+            line = any(v.get("days_left") is not None for _d, _n, v in low[:6])
             # 1.1.3 (SAME-2): each library's own pace, in the words the Disk tile, Trends and the weekly report use
-            self.alert("disk running out", "; ".join(
-                f"{n}: about {d:.0f} day{'' if f'{d:.0f}' == '1' else 's'} left "
-                + (pace_words(libs[n]) if libs[n].get("pace") else DISK_PACE) for d, n in low[:6]) +
-                       " (a straight line; a share's free space is the sum across its disks). "
+            self.alert(key, "; ".join(
+                f"{n}: {size_text(v['free_now'])} free, nearly full" if v.get("days_left") is None else
+                f"{n}: {disk_time(d) if d < 13.5 else f'about {d:.0f} days'} left "
+                + (pace_words(v) if v.get("pace") else DISK_PACE) for d, n, v in low[:6]) +
+                       (" (a straight line; a share's free space is the sum across its disks). " if line else ". ")
                        + (f"{', '.join(old)}: free space jumped lately, so this is the pace from before that, with "
                           "today's free space. " if old else "")
                        + "Free some space, or let the upgrade search shrink files (Storage).")
-        elif any(v.get("days_left") is not None or v.get("pace") for v in libs.values()):
-            self.resolve("disk running out", "the forecast is above " + f"{days:g} days")
-        else:                                    # 1.1.8: no forecast says nothing about the disk
-            self.resolve("disk running out", "there are too few nightly readings for a forecast now")
+            p, names = self.problems.get(key), sorted(named | wait)
+            if p is not None and p.get("libs") != names:
+                p["libs"] = names
+                self.save()
+        elif not wait:
+            self.resolve(key, f"no disk is forecast to fill within {days:g} days, and none is nearly full")
 
     def space_beside(self, days=(7, 30), lib=None):
         """1.1.8: what stands beside "space saved": the change in free space over the upgrade report's own days (up to
@@ -14092,7 +14116,9 @@ class Service:
                                "free_gb": round(v["free_now"] / 1e9) if v["free_now"] is not None else None,
                                "free_bytes": v["free_now"], "days_left": v["days_left"],
                                # the pace behind days_left: recent, or after / before a jump up in free space
-                               "days_left_pace": v.get("pace")} for n, v in libs.items()],
+                               "days_left_pace": v.get("pace"),
+                               # 1.1.8: the early estimate the pages and the alert say while it is the shorter one
+                               "days_left_early": (v.get("early") or {}).get("days")} for n, v in libs.items()],
                 "not_checked": not_checked}
 
     def metrics(self):
@@ -14139,6 +14165,9 @@ class Service:
         m("disk_days_left", "days until the library's disk is full at the last 30 days' rate, or the rate around a jump in free space "
           "(absent: not filling, or too few nights to say)",
           "gauge", [({"library": x["name"]}, x.get("days_left")) for x in libs])
+        m("disk_days_left_early", "the early estimate from fewer nights, only while it puts the disk within notify.disk_days "
+          "of full and is shorter than disk_days_left", "gauge",
+          [({"library": x["name"]}, x.get("days_left_early")) for x in libs])
         m("info", "this Optimizearr's version (the value is always 1)", "gauge", [({"version": arrtool.VERSION}, 1)])
         m("job_last_rc", "exit code of each job's last run", "gauge",
           [({"job": n}, j.get("rc")) for n, j in sorted(self.jobs_now().items()) if isinstance(j, dict)])
@@ -14158,7 +14187,7 @@ class Service:
         then = cur - datetime.timedelta(weeks=weeks_ago)
         sunday = then.date() + datetime.timedelta(days=6 - then.weekday())
         now = min(cur, datetime.datetime.combine(sunday, datetime.time(23, 59, 59)))
-        every = weekly_numbers(self.state_dir, now, only=self.history_libs())
+        every = weekly_numbers(self.state_dir, now, only=self.history_libs(), soon=self.disk_soon())
         # the current week's rule: a Read only library isn't checked, so it is never in a share (the weeks compare)
         ro, _ = read_only_libs(self.cfg)
         libs = {n: v for n, v in every.items() if n not in set(ro)}
@@ -14172,7 +14201,7 @@ class Service:
     def weekly_data(self, now=None):
         """the weekly report as data; /report/weekly renders it, the Sunday push carries the headline"""
         now = now or self.clock()
-        libs = weekly_numbers(self.state_dir, now, only=self.history_libs())
+        libs = weekly_numbers(self.state_dir, now, only=self.history_libs(), soon=self.disk_soon())
         _ro_now, _ = read_only_libs(self.cfg)
         libs = {n: v for n, v in libs.items() if n not in set(_ro_now)}       # not checked, never a share
         up = self.report("upgrades") or {}

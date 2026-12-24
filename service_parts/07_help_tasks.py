@@ -3041,12 +3041,12 @@ def status_tiles(st):
     if isinstance(dl, dict):
         days = dl.get("days")
         tile("/trends", "Disk", f"{size_text(dl['free'])} free",
-             f"{weeks_text(days)} left {pace_words(dl)}" if days is not None else
-             "no forecast yet" if dl.get("unknown") else "not filling up",
-             "warn" if days is not None and days < DISK_SOON_DAYS else "",
+             f"{disk_time(days)} left {pace_words(dl)}" if days is not None else
+             "nearly full" if dl.get("low") else "no forecast yet" if dl.get("unknown") else "not filling up",
+             "warn" if dl.get("low") or days is not None and days < DISK_SOON_DAYS else "",
              (f"{dl.get('lib')}: the library whose disk fills first. {pace_long(dl)}" if dl.get("jump") else
               f"{dl.get('lib')}: the library whose disk fills first, at the last 30 days' rate") if days is not None
-             else "")
+             else "", whole=True)
     if s.get("saved_gb_30d"):
         # 1.1.8: the free space over the same days and the Recycle Bins beside it, and why on hover
         sb = st.get("space_beside")

@@ -421,13 +421,13 @@ class Weekly(C.ServiceBase):
 
     def test_a_full_disk_is_no_disk_that_is_not_filling_up(self):
         v = {"days_left": 0.0, "free": 0, "history_ok": True}
-        self.assertEqual(S._weekly_disk(v), S.weeks_text(0.0))
+        self.assertEqual(S._weekly_disk(v), S.disk_time(0.0))
         svc = self.service(jobs={})
         self.clock.t = datetime.datetime.now()
         self.write(self.clock(), [("radarr", i, 80, 20, i * 1e11) for i in range(8)])
         libs, shared = svc.trends()
         self.assertEqual(libs["radarr"]["days_left"], 0.0)
-        self.assertIn(f"{S.weeks_text(0.0)} left", S.render_trends(libs, shared))
+        self.assertIn(f"{S.disk_time(0.0)} left", S.render_trends(libs, shared))
         self.assertEqual(S.disk_left(libs)["days"], 0.0)
 
     def test_schedule_fires_once_a_week(self):

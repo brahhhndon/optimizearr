@@ -267,11 +267,47 @@ class Pages(C.ServiceBase):
         self.assertEqual((c["bytes"], c["kind"]), (None, "up"))
         self.assertIn("not known yet", S.free_change_words(c))
 
-    def test_no_forecast_does_not_say_the_disk_is_fine(self):
-        svc, _now = self.beside([100, 90, 80])
-        with mock.patch.object(svc, "resolve") as res:
-            svc.disk_check()
-        self.assertIn("too few nightly readings", res.call_args[0][1])
+    def two_disks(self, a, b, silent=0):
+        """free GB a night for two libraries on disks of their own; b has no reading in the last `silent` nights"""
+        svc, now = self.beside([1])
+        for f in os.listdir(os.path.join(self.state, "history")):
+            os.remove(os.path.join(self.state, "history", f))
+        for n, free in (("radarr", a), ("sonarr", b)):
+            for i, f in enumerate(free[:len(free) - silent] if n == "sonarr" else free):
+                at = now - datetime.timedelta(days=len(free) - 1 - i, minutes=1)
+                with open(os.path.join(self.state, "history", f"{at:%Y-%m}.jsonl"), "a") as fh:
+                    fh.write(json.dumps(P5.hist_line(n, at.isoformat(timespec="seconds"), 50, 50, 0, 5, f * 1e9)) + "\n")
+        return S.free_change(self.state, 30, now), now
+
+    def test_a_disk_without_a_reading_makes_it_not_known(self):
+        """R3-2: named, never left out; a library that shares a disk that was read is no gap"""
+        a = [9000 - 100 * i for i in range(33)]
+        c, now = self.two_disks(a, [20000] * 33, silent=5)
+        self.assertIsNone(c["bytes"])
+        day = S.day_label((now - datetime.timedelta(days=5)).isoformat())
+        self.assertEqual(S.free_change_words(c), f"not known (no reading of sonarr since {day})")
+        self.assertEqual(self.two_disks(a, a, silent=5)[0]["bytes"], -3000e9)
+
+    def test_a_jump_on_one_disk_starts_every_disk_there(self):
+        """R3-3: one period: the other disk's use before that day isn't put in it"""
+        a = [5000 - 20 * i for i in range(28)]
+        a += [a[-1] + 4000 - 20 * i for i in range(5)]
+        c, now = self.two_disks(a, [20000 - 100 * i for i in range(33)])
+        self.assertEqual((c["bytes"], c["jump"]), (-480e9, (now - datetime.timedelta(days=4)).date().isoformat()))
+
+    def test_one_jump_is_said_once(self):
+        """R4-5"""
+        c = {"bytes": -112e9, "since": None, "jump": "2026-12-20", "kind": "size"}
+        ws = S.space_beside_words({"free": {"7": c, "30": dict(c)}, "bins": None})[0]
+        self.assertTrue(ws.startswith("Free space over the same time: 112.0 GB less since Dec 20"), ws)
+        self.assertEqual(ws.count("total size"), 1)
+        ws = S.space_beside_words({"free": {"7": {"bytes": -5e9}, "30": {"bytes": -5e9}}, "bins": None})[0]
+        self.assertIn("7 days, 5.0 GB less · 30 days, 5.0 GB less", ws)
+
+    def test_why_free_space_goes_down_stands_by_itself(self):
+        """R4-4"""
+        self.assertTrue(S.SPACE_WHY.startswith("Free space can go down even though replacements saved space: a replaced file"))
+        self.assertNotIn("and the Recycle Bins: ", S.render_weekly(self.beside([9, 8])[0].weekly_data()))
 
     def test_summary_and_weekly_carry_space_saved(self):
         svc = self.service(jobs={})

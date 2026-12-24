@@ -847,10 +847,17 @@ def disk_breaks(points):
     tot = [p[2] if len(p) > 2 and isinstance(p[2], (int, float)) and p[2] > 0 else None for p in points]
     ups = set(free_jumps(pts))
     per_day = [(b[1] - a[1]) / max(1.0, (b[0] - a[0]) / 86400) for a, b in zip(pts, pts[1:])]
-    out = []
+    # a night without a total: the one before it counts, when the next known one is the same (R3-4)
+    size, ahead = lambda a, b: abs(b - a) >= max(RESIZE_BYTES, RESIZE_SHARE * a), None                  # noqa: E731
+    after = [None] * len(tot)
+    for i in range(len(tot) - 1, -1, -1):
+        after[i] = ahead = tot[i] if tot[i] is not None else ahead
+    out, was = [], tot[0] if tot else None
     for i in range(1, len(pts)):
-        known = tot[i - 1] is not None and tot[i] is not None
-        if known and abs(tot[i] - tot[i - 1]) >= max(RESIZE_BYTES, RESIZE_SHARE * tot[i - 1]):
+        known = was is not None and after[i] is not None and (tot[i] is not None or not size(was, after[i]))
+        changed = was is not None and tot[i] is not None and size(was, tot[i])
+        was = tot[i] if tot[i] is not None else was
+        if changed:
             out.append((i, "size"))
         elif i in ups:
             out.append((i, "up"))
@@ -870,8 +877,8 @@ def _day_words(s):
     return f"{d:%b} {d.day}" + (f" {d.year}" if d.year != now().year else "")
 
 
-SPACE_WHY = ("They can differ. A replaced file keeps its room while it is in a Recycle Bin or still seeding. New downloads "
-             "and other files on the disk use space too, and a new disk or a clean-up adds some.")
+SPACE_WHY = ("Free space can go down even though replacements saved space: a replaced file keeps taking up room while it is in "
+             "a Recycle Bin or still seeding, and new downloads fill the disk too. A new disk or a clean-up adds free space.")
 
 
 def free_readings(state_dir, since):
@@ -907,39 +914,62 @@ def free_readings(state_dir, since):
     return by
 
 
+FREE_BACK_DAYS = 40                 # a library last read within this many days still has a disk to count
+
+
 def free_change(state_dir, days, end, only=None):
     """1.1.8: how much the free space changed in the `days` before `end` (local time), from the audit history:
     {"bytes", "since", "jump", "kind"}. A disk added, removed, replaced or wiped in that time (disk_breaks) is no space
-    won or used: the count starts after it, jump is its day and kind what happened (bytes None: no reading since).
-    Each disk counts once (same_disk_groups). bytes None: not known, because a disk has no reading near the start or
-    the end; since: then the day of the first reading, when the history starts too late, or None. only: the libraries
-    to read"""
+    won or used: every disk is then counted from after it, jump is its day and kind what happened (bytes None: no
+    reading since). Each disk counts once (same_disk_groups). bytes None: not known, because a disk has no reading near
+    the start or the end; since: then the day of the first reading, when the history starts too late, or None; unread:
+    the libraries whose own disk has no reading near the end, with the day of the last. only: the libraries to read"""
+    day = lambda t: f"{t:%Y-%m-%d}"                                                                # noqa: E731
     start, slack = end - datetime.timedelta(days=days), max(1.5, days / 10)
-    by = {n: rows for n, rows in free_readings(state_dir, start - datetime.timedelta(days=10)).items()
-          if only is None or n in only}
+    reach = start - datetime.timedelta(days=10)
+    every = {n: rows for n, rows in free_readings(state_dir, min(reach, end - datetime.timedelta(days=FREE_BACK_DAYS))).items()
+             if only is None or n in only}
+    by = {n: got for n, rows in every.items() if (got := [r for r in rows if r[0] >= reach])}
 
     def near(rows, when, slack_days):
         i = min(range(len(rows)), key=lambda k: abs(rows[k][0] - when))
         return i if abs(rows[i][0] - when) <= datetime.timedelta(days=slack_days) else None
     ends = {n: i for n, rows in by.items() if (i := near(rows, end, 1.5)) is not None}
+    unread = {}
+    for n, rows in every.items():                # not read lately: its disk is counted only if a library that was shares it
+        t, f, _tot = min(rows, key=lambda r: (r[0] > end, abs(r[0] - end)))
+        if n not in ends and t <= end and not any(
+                (i := near(every[x], t, 1)) is not None and
+                abs(every[x][i][1] - f) <= max(SAME_DISK_BYTES, SAME_DISK_SHARE * max(f, every[x][i][1])) for x in ends):
+            unread[n] = day(t)
+    if unread and ends:
+        return {"bytes": None, "since": None, "unread": unread}
     free = {n: by[n][i][1] for n, i in ends.items()}
     full = sorted(n for n, f in free.items() if f <= 0)              # same_disk_groups leaves a full disk out
     disks = [ns for _f, ns in same_disk_groups(free)] + ([full] if full else [])
-    total, jump, kind, early = 0, None, None, False
+    parts, last = [], None
     for ns in disks:
         n, i0 = next(((n, i) for n in ns if (i := near(by[n], start, slack)) is not None), (None, None))
         if n is None:
             first = min(by[x][0][0] for x in ns)
-            return {"bytes": None, "since": f"{first:%Y-%m-%d}" if first > start else None}
+            return {"bytes": None, "since": day(first) if first > start else None}
         rows = by[n][:ends[n] + 1]
         br = [(i, k) for i, k in disk_breaks([(t.timestamp(), f, tot) for t, f, tot in rows]) if i > i0]
         if br:
-            i0, day = br[-1][0], f"{rows[br[-1][0]][0]:%Y-%m-%d}"
-            early = early or i0 == ends[n]
-            if jump is None or day > jump:
-                jump, kind = day, br[-1][1]
-        total += free[n] - rows[i0][1]
-    return {"bytes": total if disks and not early else None, "since": None, "jump": jump, "kind": kind}
+            i0 = br[-1][0]
+            if last is None or rows[i0][0] > last[0]:
+                last = (rows[i0][0], br[-1][1], i0 == ends[n])
+        parts.append((rows, i0, free[n]))
+    total = 0
+    for rows, i0, now_free in parts:             # R3-3: one period for every disk, from the last jump on any of them
+        if last:
+            i = near(rows, last[0], 1.5)
+            if i is None:
+                return {"bytes": None, "since": None, "jump": day(last[0]), "kind": last[1]}
+            i0 = max(i0, i)
+        total += now_free - rows[i0][1]
+    return {"bytes": total if disks and not (last and last[2]) else None, "since": None,
+            "jump": day(last[0]) if last else None, "kind": last[1] if last else None}
 
 
 def recycle_bins_total(rep, lib=None):
@@ -983,6 +1013,9 @@ def free_change_words(c, short=False):
         return free_change_words({"bytes": b}) + f" since {_day_words(j)}" + ("" if short else f", when {why}")
     if b is None and short:
         return "not known"
+    if b is None and c and c.get("unread"):
+        return "not known (no reading of " + ", ".join(
+            f"{n} since {_day_words(d)}" for n, d in sorted(c["unread"].items())[:6]) + ")"
     if b is None:
         since = c.get("since") if isinstance(c, dict) else None
         return f"not known (first reading {_day_words(since)})" if since else "not known (no reading)"
@@ -1018,7 +1051,10 @@ def space_beside_words(sb, days=None):
     out = []
     if ds:
         head = "Free space" + (" on its disk" if sb.get("lib") else "") + " over the same "
-        out.append(head + (f"{ds[0]} days: {free_change_words(free[ds[0]])}" if len(ds) == 1 else
+        said = {free_change_words(free[d]) for d in ds}
+        # R4-5: one jump (or one reason it isn't known) for every window is said once
+        once = len(ds) > 1 and len(said) == 1 and all(free[d].get("jump") or free[d].get("bytes") is None for d in ds)
+        out.append(head + (f"time: {said.pop()}" if once else f"{ds[0]} days: {free_change_words(free[ds[0]])}" if len(ds) == 1 else
                            "time: " + " · ".join(f"{d} days, {free_change_words(free[d])}" for d in ds)) + ".")
     out.append(("Its Recycle Bin holds: " if sb.get("lib") else "The Recycle Bins hold: ") + recycle_bins_words(sb.get("bins")) + ".")
     return out

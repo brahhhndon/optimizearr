@@ -584,7 +584,9 @@ _QSTOP_SAID_RX = re.compile(r"(\d+) of ([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})'s dow
 _DISK_LEFT_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (about \d+ days? left)\Z")
 DISK_PACE = "at the last 30 days' rate"
 _DISK_PACE_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (about \d+ days? left (?:at the last 30 days' rate|"
-                           r"at the pace (?:before|since) free space jumped))\Z")
+                           r"at this rate|at the pace (?:before|since) free space jumped)"
+                           r"(?: \(early estimate, from \d+ nights?\))?|[\d.,]+\s[KMGT]?B free, nearly full)\Z")
+DISK_NAMES_RX = re.compile(r"(?:^|; )([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (?:about \d+ days? left|[\d.,]+\s[KMGT]?B free)")
 _DISK_JUMP_RX = re.compile(r"\. ([^.;]+(?:\.[^.; ]+)*: free space jumped (?:up )?lately, [^.]*\.)")
 
 
@@ -609,7 +611,8 @@ def problem_lines(key, ew, msg):
         # 1.1.3 (SAME-2): each library with its own pace, then what the text says of a jump in free space
         note = _DISK_JUMP_RX.search(str(msg or ""))
         note = [(None, note.group(1))] if note else []
-        parts = [_DISK_PACE_RX.match(x.strip()) for x in str(msg or "").partition(" (a straight line;")[0].split("; ")]
+        parts = [_DISK_PACE_RX.match(x.strip()) for x in 
+                 re.split(r" \(a straight line;|\. Free some space", str(msg or ""))[0].split("; ")]
         if len(parts) > 1 and all(parts):
             return "Running out of space:", [(m.group(1), m.group(2)) for m in parts] + note
         # an alert opened before 1.1.3's new text: one pace for all

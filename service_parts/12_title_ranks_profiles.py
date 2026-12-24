@@ -65,6 +65,13 @@ def weeks_text(days):
     return f"about {w} week{'' if w == 1 else 's'}"
 
 
+def disk_time(days):
+    """how long a disk lasts, as every page and the alert say it: in days under two weeks ("about 4 days"), else weeks"""
+    if not isinstance(days, (int, float)) or round(days) >= 14:
+        return weeks_text(days)
+    return f"about {days:.0f} day{'' if f'{days:.0f}' == '1' else 's'}"
+
+
 NAV_FOOT_DISK_S = 300      # the sidebar foot's free space is read again after this long
 DISK_SOON_DAYS = 180       # Trends' forecast turns amber under about six months; Status' Disk tile says the same
 
@@ -76,12 +83,16 @@ def disk_left(libs):
     rows = [(n, v) for n, v in (libs or {}).items() if isinstance(v.get("free_now"), (int, float))]
     if not rows:
         return None
+    rows = [(n, forecast_shown(v)) for n, v in rows]
     soon = [(v["days_left"], n, v) for n, v in rows if v.get("days_left") is not None]
+    full = [(v["free_now"], n) for n, v in rows if v.get("low") and v.get("days_left") is None]
+    if full and not (soon and min(soon, key=lambda x: x[:2])[0] < DISK_SOON):
+        return {"lib": min(full)[1], "free": min(full)[0], "days": None, "low": True}      # 1.1.8: nearly full by itself
     if soon:
         d, n, v = min(soon, key=lambda x: x[:2])
         return {"lib": n, "free": v["free_now"], "days": d, "pace": v.get("pace"), "jump": v.get("jump"),
-                "kind": v.get("kind")} \
-            if v.get("jump") else {"lib": n, "free": v["free_now"], "days": d}
+                "kind": v.get("kind"), "nights": v.get("nights")} \
+            if v.get("jump") or v.get("nights") else {"lib": n, "free": v["free_now"], "days": d}
     n, v = min(rows, key=lambda x: (x[1]["free_now"], x[0]))
     # 1.1.3 (OPS-1): with a trends() row that has no pace at all there is no forecast yet, which isn't "not filling up"
     return dict({"lib": n, "free": v["free_now"], "days": None}, **({"unknown": True} if "pace" in v and

@@ -6,6 +6,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import time
@@ -101,7 +102,44 @@ class ForecastAfterAJump(unittest.TestCase):
         used = [(t, y, 40 * TB) for t, y in old + fall(old[-1][1] - 5 * TB, 0.2 * TB, 3, at=20 * DAY)]
         self.assertEqual(S.disk_forecast(used)["pace"], "recent")
 
+    def test_a_night_without_the_total_hides_no_disk(self):
+        """R3-4: the last known total counts; with the same one on both sides of the gap a drop is real use"""
+        old = [(t, y, 40 * TB) for t, y in fall(10 * TB, 0.02 * TB, 8)]
+        gone = old + [(8 * DAY, 9.6 * TB, None), (9 * DAY, 9.58 * TB, 36 * TB), (10 * DAY, 9.56 * TB, 36 * TB)]
+        self.assertEqual(S.disk_breaks(gone), [(9, "size")])
+        self.assertEqual(S.disk_breaks(old + [(8 * DAY, 5 * TB, None), (9 * DAY, 4.98 * TB, 40 * TB)]), [])
+
+    def test_the_alert_is_never_later_than_in_1_1_7(self):
+        """R3-1: the night of the first alert (under 14 days), night by night; 1.1.7's own nights beside it"""
+        G = 1e9
+
+        def rows(*parts):                                             # (first, a night, nights, total)
+            out = []
+            for first, per, n, tot in parts:
+                out += [(first * G - per * G * i, tot and tot * G) for i in range(n)]
+            return [(i * DAY, f, t) for i, (f, t) in enumerate(out)]
+
+        def first(pts):
+            for n in range(1, len(pts) + 1):
+                ds = [x["days"] for x in (S.disk_forecast(pts[:n]), S.early_forecast(pts[:n])) if x]
+                if any(d is not None and d < 14 for d in ds):
+                    return n
+        T_ = 20000
+        for name, pts, old in (
+                ("slow fill", rows((2000, 60, 40, T_)), 21),
+                ("fast after a clean-up", rows((1500, 20, 20, T_), (3000, 500, 7, T_)), 23),
+                ("a new setup", rows((1000, 180, 6, T_)), 3),
+                ("a disk added", rows((1500, 20, 20, T_), (5100, 600, 9, 24000)), 23),
+                ("use speeds up, no totals", rows((1500, 15, 20, None), (1100, 150, 8, None)), 26),
+                ("missing nights", [p for i, p in enumerate(rows((2000, 60, 34, T_))) if i % 4 == 0], 6)):
+            self.assertEqual(first(pts), old, name)
+        # a disk removed: 1.1.7 read the step as use. The total says it isn't, and the nights after it count at once
+        self.assertIsNone(first(rows((9000, 20, 20, T_), (4600, 20, 20, 16000))))
+        self.assertEqual(first(rows((9000, 20, 20, T_), (4600, 500, 10, 16000))), 23)             # 1.1.7: 25
+
     def test_words(self):
+        self.assertIn("(early estimate, from 3 nights)", S.pace_words({"pace": "after", "nights": 3}))
+        self.assertNotIn("early", S.pace_words({"pace": "recent", "nights": 26}))
         self.assertEqual(S.pace_words({"pace": "recent"}), "at this rate")
         self.assertEqual(S.pace_words({}), "at this rate")                          # a row from an older version
         self.assertIn("before", S.pace_words({"pace": "before"}))
@@ -139,6 +177,66 @@ class OneForecastEverywhere(R.Base):
             self.svc.disk_check()
         self.assertIn("about 9 days left", al.call_args[0][1])
         self.assertNotIn("jumped", al.call_args[0][1])
+
+    def said(self):
+        return (self.svc.problems.get("disk running out") or {}).get("msg", "")
+
+    def fresh(self, free, cut=None):
+        shutil.rmtree(os.path.join(self.cfg["state_dir"], "history"), ignore_errors=True)
+        self.write(free, cut)
+        self.svc._nav_disk = None
+        self.svc.disk_check()
+
+    def test_alert_and_pages_say_the_early_estimate(self):
+        """R3-1: three nights: the alert comes, and every page says the same days and that it is early"""
+        self.fresh([1.0 * TB, 0.82 * TB, 0.64 * TB])
+        early = "at this rate (early estimate, from 3 nights)"
+        self.assertIn(f"radarr: about 4 days left {early}", self.said())
+        libs, shared = self.svc.trends()
+        self.assertEqual((libs["radarr"]["days_left"], libs["radarr"]["early"]["days"]), (None, 3.6))
+        for h in (S.render_trends(libs, shared), S.status_tiles(self.svc.status()), S.render_weekly(self.svc.weekly_data())):
+            self.assertRegex(h, "about 4 days( left|,) " + re.escape(early))
+            self.assertNotIn("no forecast yet", h)
+        x = self.svc.summary()["libraries"][0]
+        self.assertEqual((x["days_left"], x["days_left_early"]), (None, 3.6))
+        self.assertIn('optimizearr_disk_days_left_early{library="radarr"} 3.6', self.svc.metrics())
+        lead, lines = S.problem_lines("disk running out", None, self.said().replace("radarr: about", "tv: about 9 days left "
+                                      "at this rate; radarr: about", 1))
+        self.assertEqual([n for n, _w in lines], ["tv", "radarr"])
+
+    def test_an_open_alert_outlives_missing_readings(self):
+        """R3-1: too few readings, or none, never say the disk is fine; enough of them, or the library gone, do"""
+        self.fresh([1.0 * TB, 0.82 * TB, 0.64 * TB])
+        for free in ([0.5 * TB], [0.5 * TB, 0.45 * TB], []):
+            self.fresh(free)
+            self.assertTrue(self.said(), free)
+        del self.svc.problems["disk running out"]["libs"]            # opened by 1.1.7: its text names the library
+        self.fresh([0.5 * TB])
+        self.assertTrue(self.said())
+        self.fresh([5 * TB] * 3)
+        self.assertFalse(self.said())
+        self.fresh([1.0 * TB, 0.82 * TB, 0.64 * TB])
+        self.assertTrue(self.said())
+        with mock.patch.object(self.svc, "history_libs", return_value={"sonarr"}):
+            self.svc.disk_check()
+        self.assertFalse(self.said())
+
+    def test_a_disk_nearly_full_needs_no_trend(self):
+        """R3-1: from its free space alone, on the first night; it ends only well above the line"""
+        self.fresh([45e9])
+        self.assertIn("radarr: 45\xa0GB free, nearly full. Free some space", self.said())
+        self.assertIn("nearly full", S.status_tiles(self.svc.status()))
+        self.assertIn("nearly full", S.render_trends(*self.svc.trends()))
+        two = self.said().replace("radarr: ", "tv: about 2 days left at this rate; radarr: ", 1)
+        self.assertEqual([n for n, _w in S.problem_lines("disk running out", None, two)[1]], ["tv", "radarr"])
+        self.assertEqual(S.DISK_NAMES_RX.findall(two), ["tv", "radarr"])
+        self.fresh([60e9] * 4)
+        self.assertIn("nearly full", self.said())
+        self.fresh([90e9] * 4)
+        self.assertFalse(self.said())
+        self.assertFalse(S.disk_low(45e9, 500e9))                    # a small disk: 5% of it is the line
+        self.assertTrue(S.disk_low(20e9, 500e9))
+        self.assertFalse(S.disk_low(None))
 
     def test_a_big_disk_added_ends_the_alert(self):
         self.write([3.0 * TB - 0.1 * TB * i for i in range(22)] + [20 * TB])
