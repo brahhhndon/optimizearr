@@ -1068,7 +1068,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         ripe = not needs or (s["count"] >= n_str and hours >= min_h)
         if ripe and cat == "slow" and not (counts or still):
             ripe = False                             # its speed isn't known now, or it is fast enough: measured first
-            waiting = "" if not enabled else "speed measured again first"
+            waiting = "" if not enabled else "measuring speed again"
         else:
             waiting = "" if ripe or not enabled else f"strike {s['count']}/{n_str}, {math.floor(hours)}/{min_h:g} h"      # never up: 5.6 of 6 h isn't 6
         idle_wait = None
@@ -1087,7 +1087,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         if cat == "slow":
             pct = download_percent(t, r)
             held = held or ("how far along it is isn't known" if pct is None else
-                            f"{pct:.0f}% done, left alone" if pct >= SLOW_NEARLY_DONE_PCT else "")
+                            f"{pct:.0f}% done (left to finish)" if pct >= SLOW_NEARLY_DONE_PCT else "")
         if cat in ("stalled", "slow") and cfg.get("ignore_above_gb") and size > cfg["ignore_above_gb"] * 1e9:
             held = held or f"{size / 1e9:.0f} GB, over your {cfg['ignore_above_gb']:g} GB limit"
         if app == "sonarr" and any(queue_grouped(x) for x in rs):

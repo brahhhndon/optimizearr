@@ -261,7 +261,7 @@ class WholeRuns(RV.Base):
         self.rec.update(size=8e10, sizeleft=7e10)
         self.tor = {"progress": 0.2}
         self.go(14, lambda i: 5 if i < 12 else 500)
-        self.assertEqual((self.gone, self.rows[0]["waiting"]), ([], "speed measured again first"))
+        self.assertEqual((self.gone, self.rows[0]["waiting"]), ([], "measuring speed again"))
         self.go(6, 500)
         self.assertEqual(self.gone, [])
 

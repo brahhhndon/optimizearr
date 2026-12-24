@@ -286,8 +286,8 @@ class Queue(Case):
 
     def test_a_long_state_may_wrap(self):
         """R4-2: it lay under the row's buttons at 1280"""
-        h = queue_page([qrow(1, category="slow", held="96% done, left alone")])
-        self.assertIn("p-find pw'>held: 96% done, left alone", h)
+        h = queue_page([qrow(1, category="slow", held="ignored: tracker made.up.example")])
+        self.assertIn("p-find pw'>held: ignored: tracker made.up.example", h)
         self.assertNotIn("pw'>strike", queue_page([qrow(1, waiting="strike 2 of 3")]))
 
     def test_recent_strikes_has_one_line_a_season(self):
