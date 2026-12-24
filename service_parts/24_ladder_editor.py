@@ -19,7 +19,8 @@
 #   rank, so ranks with one data-lvl share a level. Ranks drawn as one level still each have an element with these,
 #   inside the level's one row, which has data-level, data-lvl, data-name and data-score but no data-kind. Every drawn
 #   row is a <tr> with data-score and one fold (details.lfold) with its controls; a LQ row (data-lq) only reads.
-# - A zone's heading: data-zone (keep, up, last, never), between the rows; it says nothing a row doesn't.
+# - A zone's heading: data-zone (keep, up, last, never), between the rows; counted: data-zone-files, the files that stand
+#   there by their own profile's line and whole score (1.1.8), so not always its rows' files added up.
 #   Staged: data-staged (empty, "new" or "gone") on every row a pending change touches, data-now (its score today) when
 #   the score differs. Counted files: data-files, data-files-after (with the staged changes, when that differs), and
 #   data-files-wait (now, after) while one is counted. The files no row counts: data-files-other, on a last row.
@@ -527,11 +528,11 @@ def _ladder_live_profiles(fleet, lib):
     return [p for p in live if isinstance(p, dict) and isinstance(p.get("name"), str)] if isinstance(live, list) else []
 
 
-def _ladder_profiles(R, b, d, cfg, live=None):
+def _ladder_profiles(R, b, d, cfg, live=None, most=16):
     """each profile the library scores, with the until score, minimum and upgrade step the next Apply sets there:
     [{name, base, copy, keep, never, until, min, step}]. ranks-3 (1.1.2): one entry a real profile name, never a copy
     of a copy ("1080p · Efficient · Efficient" when score_profiles names "1080p · Efficient" itself): the profiles the
-    last Apps check read that the config scores (scored_by_name), else the config's names and a copy of each plain one
+    last Apps check read that the plan scores (ladder_plan_scores), else the config's names and a copy of each plain one
     per Keep, Efficient, Lossless or style the library lists. base and copy apart, so a name that holds " · " itself
     can't be read as a profile and its copy. never: a profile Apply leaves with Upgrades Allowed off (a Keep copy, or
     one off today that Apply won't turn on): it has no line where upgrades stop"""
@@ -541,7 +542,7 @@ def _ladder_profiles(R, b, d, cfg, live=None):
     copies = [v for v in feats.get("variants") or [] if v in ("Keep", "Efficient", "Lossless")] \
         if isinstance(feats.get("variants"), list) else []
     styles = list(arrtool.styles_of(cfg))
-    live = [p for p in live or () if arrtool.scored_by_name(p["name"], sp)]
+    live = [p for p in live or () if ladder_plan_scores(p, sp)]
     up_off = {p["name"] for p in live if p.get("upgrades") is False}
     names = [p["name"] for p in live]
     if not names:
@@ -563,7 +564,19 @@ def _ladder_profiles(R, b, d, cfg, live=None):
         out.append({"name": name, "base": arrtool.base_of(name) if v else name, "copy": v, "keep": keep,
                     "never": never, "until": th.get("cutoffFormatScore"), "min": th.get("minFormatScore"),
                     "step": th.get("minUpgradeFormatScore")})
-    return out[:16]
+    return out[:most]
+
+
+def _ladder_ends(profiles):
+    """1.1.8: {profile: (it never upgrades, its until score, its minimum)} for every profile the library scores, "" for a
+    file whose profile isn't known (the library's own first one), None for any profile when the config names none"""
+    out = {p["name"]: (bool(p.get("never") or p.get("keep")), p.get("until"), p.get("min")) for p in profiles or ()}
+    own = next((p["name"] for p in profiles or () if not p.get("copy")), None)
+    if own is not None:
+        out[""] = out[own]
+        if own == "every profile it scores":
+            out[None] = out[own]
+    return out
 
 
 def _ladder_cut_merge(cuts, profiles):
@@ -668,15 +681,17 @@ def _ladder_profiles_staged(after, now):
     return after
 
 
-def _ladder_copy_cols(R, b, cfg, rows):
+def _ladder_copy_cols(R, b, cfg, rows, profiles=()):
     """the profile copies whose score differs from the library's own on at least one row: [(copy, {cf: score})], every
     row's score in that copy (round 2, S10-10: a number in each cell, the same ones muted). A copy that scores every
-    row the same needs no column"""
+    row the same needs no column. profiles: the library's scored ones (_ladder_profiles): a copy one of them is by name
+    ("1080p · Lossless") counts too, as in the scores table, even with that copy off under Per-title copies (1.1.8)"""
     feats = cfg.get("features") if isinstance(cfg.get("features"), dict) else {}
     copies = [v for v in feats.get("variants") or [] if v in ("Keep", "Efficient", "Lossless")] \
         if isinstance(feats.get("variants"), list) else []
+    named = [p["copy"] for p in profiles or () if p.get("copy")]
     out = []
-    for v in copies + list(arrtool.styles_of(cfg)):
+    for v in dict.fromkeys(copies + list(arrtool.styles_of(cfg)) + named):
         try:
             sc = b.variant_scores(R, v)[0] or {}
         except (arrtool.Abort, KeyError, TypeError, ValueError):
@@ -684,7 +699,7 @@ def _ladder_copy_cols(R, b, cfg, rows):
         col = {r["cf"]: sc[r["cf"]] for r in rows if r["cf"] in sc and isinstance(sc[r["cf"]], int)}
         if any(x != R["scores"].get(cf) for cf, x in col.items()):
             out.append((v, col))
-    return out[:3]
+    return out[:6]
 
 
 # the staged kinds that set a rank's score: a place, a score of the owner's own, their own rank
@@ -897,7 +912,8 @@ def _ladder_compute(svc, model, lib):
             # ranks-15: the config or a staged change sets the thresholds, so the form offers "back to the defaults"
             "th_set": any(k in (profile_entry(c_, THRESHOLD_SECTION, "") or {}) for c_ in (b.cfg, bs.cfg)
                           for k in THRESHOLD_KEYS),
-            "copies": _ladder_copy_cols(Rs, bs, bs.cfg, rows),
+            "copies": _ladder_copy_cols(Rs, bs, bs.cfg, rows, profs),
+            "ends": _ladder_ends(_ladder_profiles(Rs, bs, d, bs.cfg, live_p, most=None)),
             "own_add": own_add, "add_badges": ladder_add_badges(d, own_add),
             "staged": staged is not None, "stage_error": stage_err,
             "drops": ladder_staged_drops(svc, model, svc.pending_edits()) if staged is not None else [],
@@ -915,8 +931,17 @@ def ladder_files(svc, lib, count=False):
         return None
     ov = svc.organizer_view(lib)
     rows = [r for r in ov.get("rows") or () if isinstance(r, dict) and r.get("cf")]
-    return {"labels": {r["cf"]: r.get("files") or 0 for r in rows},
-            "after": {r["cf"]: r.get("files_after") for r in rows} if ov.get("staged") else {},
+    # 1.1.8: every label's files, so the Ladder's LQ rows, which Organize has none of, show theirs
+    by, by_s = ov.get("files_by") or {}, ov.get("files_by_after")
+    now, then = collections.Counter(), collections.Counter()
+    for c, d in ((now, by), (then, by_s or {})):
+        for (cf, _, _), n in d.items():
+            c[cf] += n
+    after = {r["cf"]: r.get("files_after") for r in rows}
+    after.update({cf: then[cf] if by_s is not None else None for cf in set(now) | set(then)})
+    return {"labels": dict({r["cf"]: r.get("files") or 0 for r in rows}, **now),
+            "after": after if ov.get("staged") else {},
+            "by": by_s if ov.get("staged") else by, "of": ov.get("files_of"),
             "cuts": {(c.get("arr"), tuple(c.get("profiles") or ())): (c.get("below"), c.get("below_after"))
                      for c in ov.get("cutoffs") or () if isinstance(c, dict)},
             # ranks-4: Organize's lines one by one, so a Ladder line that joins several (one a score) adds theirs up
@@ -997,7 +1022,10 @@ def ladder_view(svc, lib=None, count=False):
            # 1.1.2 (R21-03): the groups a staged move sends to a rank here (a move for every library or for this one)
            "moves": [(str(e.get("group")), str(e.get("tier"))) for e in edits if isinstance(e, dict)
                      and e.get("kind") == "move" and e.get("instance") in (None, "", lib) and e.get("group")
-                     and e.get("tier") and e.get("tier") != arrtool.RANK_SHIPPED]}
+                     and e.get("tier") and e.get("tier") != arrtool.RANK_SHIPPED],
+           # 1.1.8: the groups staged to go back, and where (Ranks in use says so on their rows)
+           "moves_back": {(str(e.get("group")).lower(), str(e.get("instance") or "")) for e in edits
+                          if isinstance(e, dict) and e.get("kind") == "move" and e.get("tier") == arrtool.RANK_SHIPPED}}
     if not edits:
         # recheck (ranks-13): the step Changes' badge names when nothing is staged (None: no step)
         try:
@@ -1032,7 +1060,10 @@ def ladder_view(svc, lib=None, count=False):
             if e.get("tier") == arrtool.RANK_SHIPPED:
                 sh_ = svc._read_json(IMAGE_TIERS) if sh_ is None else sh_
                 touched.update(arrtool.rank_positions(sh_, str(e["group"])))
-        out["moves_from"] = sorted(p for p in touched if p in (d_.get("x265_tiers") or {}))
+        # 1.1.8: the x264 ranks (by their row's key) and the LQ lists too, not only the x265 ranks
+        x264 = {f"x264 list {lst}": k for k, lst in arrtool.WHATIF_X264.items()}
+        out["moves_from"] = sorted({x264.get(p, p) for p in touched if p in x264 or p in ("lq_groups", "lq_soft")
+                                    or p in (d_.get("x265_tiers") or {})})
     except (arrtool.Abort, OSError, KeyError, TypeError, ValueError, AttributeError):
         out["moves_from"] = []
     got = _ladder_cached(svc, model, lib)
@@ -1311,6 +1342,10 @@ LADDER_CUT_COUNT_WORDS = ("Files in the profiles this line names whose whole sco
                           "below it. The Files column counts every profile, by rank.")
 
 
+LADDER_ZONE_COUNT_WORDS = ("Each file by its own profile's line and its whole score (the rank plus your formats). The "
+                           "Files column counts by rank, so its rows can add up to another number.")
+
+
 def own_missing_words(names):
     """the owner's formats a file count leaves out: "the points of your format 1080" """
     names = [str(x) for x in names]
@@ -1367,13 +1402,15 @@ def _ladder_main_line(v):
     return next((c for c in lines if not c.get("profiles") or set(c["profiles"]) - copies), lines[0] if lines else None)
 
 
-# the zones of the ladder, best first: what happens to a file that stands there
+# the zones of the ladder, best first: what happens to a file that stands there. 1.1.8: Radarr and Sonarr compare quality
+# before score, so a kept file under its profile's quality can still be replaced, and the words say so
 LADDER_ZONES = collections.OrderedDict([
-    ("keep", ("Kept", "A file here is good enough: nothing replaces it.")),
+    ("keep", ("Kept", "Nothing replaces a file here once it also has the quality its profile asks for.")),
     ("up", ("Replaced when better shows up", "A better release has to score at least {gap} more.")),
     ("last", ("Only when nothing else is on offer", "Unknown groups and low quality (LQ) names.")),
     ("never", ("Never grabbed", ""))])
-LADDER_KEPT_THEN = "After the next Apply nothing replaces a file here."      # while today's line keeps other ranks (PIC-1)
+LADDER_KEPT_THEN = ("After the next Apply nothing replaces a file here once it also has the quality its profile "
+                    "asks for.")                                             # while today's line keeps other ranks (PIC-1)
 
 
 def _ladder_zone(r, line, least):
@@ -1384,6 +1421,25 @@ def _ladder_zone(r, line, least):
     if line is not None and sc >= line or line is None and sc > 0:
         return "keep"
     return "up" if sc > 0 else "last"
+
+
+def _ladder_zone_files(v):
+    """1.1.8: (files by zone, files in profiles this library doesn't score), each file by its own profile's line and its
+    whole score: a copy that never upgrades keeps every file, one with a line of its own goes by that. With the staged
+    changes, as the rows are placed. (None, 0) while that isn't counted"""
+    by, ends = (v.get("files") or {}).get("by"), v.get("ends") or {}
+    if _ladder_counted(v) is None or by is None:
+        return None, 0
+    out, other = collections.Counter(), 0
+    for (_, prof, sc), n in by.items():
+        end = ends.get(prof or "") or ends.get(None)
+        if end is None:
+            other += n
+            continue
+        never, until, least = end
+        out["keep" if never else "never" if isinstance(least, int) and sc < least else
+            "keep" if isinstance(until, int) and sc >= until else "up" if sc > 0 else "last"] += n
+    return out, other
 
 
 def _ladder_who(c, v, cf):
@@ -1538,14 +1594,20 @@ def _ladder_units(v):
     return out
 
 
+# the group list each LQ row is made from: what a staged group move takes a group out of, or puts it in
+LADDER_LQ_LISTS = {"LQ": "lq_groups", "LQ groups (last resort)": "lq_soft"}
+
+
 def _ladder_touched(r, v):
     """whether a pending change touches a row: its score, place or order, a group moved in or out, or your own rank
     added or going; and the groups a staged move brings"""
+    k = LADDER_LQ_LISTS.get(r["cf"]) if r["kind"] == "lq" else r.get("key")
     changed = r.get("new") or r.get("gone") or (r.get("after") is not None and r["after"] != r["score"])
     moved = r.get("src_was") and r.get("src_was") != r.get("src")
-    gin = [g for g, t in v.get("moves") or () if t == r.get("key") and r["kind"] in ("rank", "x264")]
-    return bool(changed or moved or gin or (r["kind"] == "rank" and not r.get("gone")
-                                            and r.get("key") in (v.get("moves_from") or ()))), bool(changed), gin
+    gin = [g for g, t in v.get("moves") or () if k and t == {"lq_groups": "lq"}.get(k, k)
+           and r["kind"] in ("rank", "x264", "lq")]
+    return bool(changed or moved or gin or (r["kind"] in ("rank", "x264", "lq") and not r.get("gone")
+                                            and k in (v.get("moves_from") or ()))), bool(changed), gin
 
 
 def _ladder_row_hooks(r, v):
@@ -1715,16 +1777,18 @@ def _ladder_unit_html(rs, v, place, tie, gmap):
             f"{fl}<td class='num lsc' role=cell>{_ladder_score_cell(rs)}</td>{fold}</tr>")
 
 
+def _ladder_least(v):
+    """the minimum score of the library's own profiles (not a copy's), which the zones go by"""
+    return next((p["min"] for p in v.get("profiles") or () if not p.get("copy") and isinstance(p.get("min"), int)), None)
+
+
 def _ladder_table(v):
     """the ladder: one plain row a level, best first, in zones split by the line where upgrades stop"""
-    rows, cuts, main = v.get("rows") or [], _org_cut_lines(v.get("cutoffs") or []), _ladder_main_line(v)
-    v = dict(v, least=next((p["min"] for p in v.get("profiles") or () if not p.get("copy") and isinstance(p.get("min"), int)),
-                           None))
+    cuts, main = _org_cut_lines(v.get("cutoffs") or []), _ladder_main_line(v)
+    v = dict(v, least=_ladder_least(v))
     gmap = {t: gs for t, _, gs in ((v.get("move") or {}).get("groups") or ())}
-    line, counted = (main or {}).get("at"), _ladder_counted(v)
-    sums = collections.Counter()
-    for r in rows:
-        sums[_ladder_zone(r, line, v["least"])] += (counted or {}).get(r["cf"], 0) if not r.get("new") else 0
+    line, (sums, _) = (main or {}).get("at"), _ladder_zone_files(v)
+    todo = list(LADDER_ZONES)
     out = [f"<div class=lscroll><table class='lgrid{' lcnt' if v.get('files') else ''}' data-oa=ladder role=table "
            f"aria-label='The ranks of {_e(v['library'])}, best first'><!--nofold--><tbody role=rowgroup>"
            "<tr role=row class=lhd><td role=columnheader></td><td role=columnheader>Rank</td>"
@@ -1736,18 +1800,33 @@ def _ladder_table(v):
         while cuts and (sc is None or isinstance(sc, int) and sc < cuts[0]["at"]):
             c = cuts.pop(0)
             out.append(_ladder_line_row(c, v, main=c == main))
+
+    def heading(z):
+        name, words = LADDER_ZONES[z]
+        words = LADDER_KEPT_THEN if z == "keep" and _ladder_stop_moves(v) else words
+        n = (sums or {}).get(z, 0)
+        pct = f" · {round(100 * n / sum(sums.values()))}%" if n else ""
+        out.append(f"<tr role=row class=lzone data-zone={z}{_ladder_hook(zone_files=n if sums is not None else None)}>"
+                   f"<td role=cell><b>{_e(name)}</b> <span class=lzw>{_e(words.format(gap=fmt_n(v.get('gap'))))}</span>"
+                   + (f"<span class=lzn title='{_e(LADDER_ZONE_COUNT_WORDS)}'>{_e(plural(n, 'file'))}{pct}</span>"
+                      if sums is not None else "") + "</td></tr>")
+
+    def headings(z):
+        # 1.1.8: a zone with files but no row on this ladder (a copy's own line keeps them) has its heading too
+        while todo:
+            x = todo.pop(0)
+            if x == z or (sums or {}).get(x):
+                heading(x)
+            if x == z:
+                return
     for rs in _ladder_units(v):
         r, sc = rs[0], _ladder_score(rs[0])
-        lines(sc)
         z = _ladder_zone(r, line, v["least"])
+        if zone is None and z != "keep" and (sums or {}).get("keep"):
+            heading(todo.pop(0))               # nothing on this ladder reaches the line: over it
+        lines(sc)
         if z != zone:
-            name, words = LADDER_ZONES[z]
-            words = LADDER_KEPT_THEN if z == "keep" and _ladder_stop_moves(v) else words
-            n = sums[z]
-            pct = f" · {round(100 * n / sum(sums.values()))}%" if n and sum(sums.values()) else ""
-            out.append(f"<tr role=row class=lzone data-zone={z}><td role=cell><b>{_e(name)}</b> <span class=lzw>"
-                       f"{_e(words.format(gap=fmt_n(v.get('gap'))))}</span>"
-                       + (f"<span class=lzn>{_e(plural(n, 'file'))}{pct}</span>" if counted is not None else "") + "</td></tr>")
+            headings(z)
             zone = z
         num = ""
         if r["kind"] in ("rank", "x264", "own") and not r.get("gone"):
@@ -1757,6 +1836,7 @@ def _ladder_table(v):
                                      gmap))
         prev = prev if r.get("gone") else sc
     lines(None)
+    headings(None)
     out.append(_ladder_other_row(v))
     out.append("</tbody></table></div>")
     return "".join(out)
@@ -2080,13 +2160,14 @@ def _ladder_sentence(v):
     lib, line, rows = v["library"], _ladder_main_line(v), v.get("rows") or ()
     ranks = [r for r in rows if r["kind"] in ("rank", "x264", "own") and not r.get("gone")]
     first = f", {ranks[0]['name'].split(' ')[0]} first" if ranks and re.match(r"x26[45] ", ranks[0]["name"]) else ""
-    out = [f"<b>{_e(lib)}</b> grabs the highest rank on offer{_e(first)}."]
+    out = [f"<b>{_e(lib)}</b> grabs the best quality on offer, then the highest rank{_e(first)}."]
     today = _ladder_stop_moves(v)
     if line:
         low = _ladder_stop_rank(v, line)
         then, was = ("After the next Apply it", f" (today: {_e(today)})") if today else ("It", "")
         if low:
-            out.append(f"{then} stops replacing a file once it is <b>{_e(low)}</b> or better{was}.")
+            out.append(f"{then} stops replacing a file once it is <b>{_e(low)}</b> or better{was} and has the "
+                       "quality its profile asks for.")
         else:
             out.append(("After the next Apply no" if today else "No") + " rank reaches the line where upgrades stop "
                        f"({_e(fmt_n(line['at']))}), so any file can be replaced{was}.")
@@ -2114,8 +2195,24 @@ def _ladder_files_line(v):
         return ("<p class='mut lfiles' data-ladder=files>No file counts: the last library audit has no files "
                 "for this library.</p>")
     # ranks-18, mobile-18 (1.1.2): the audit's time as the other pages say it ("11 h ago", the exact time on hover)
-    return (f"<p class='mut lfiles' data-ladder=files>{_e(plural(fl['total'], 'file'))} counted from the last library audit"
-            + (f" ({when_text(fl['at'])})" if fl.get("at") else "") + ", scored as today."
+    n, of = fl["total"], _int(fl.get("of"))
+    # 1.1.8: a count that was cut says so; and why a zone's total isn't its rows added up, only where it isn't
+    sums, other = _ladder_zone_files(v)
+    line, least = (_ladder_main_line(v) or {}).get("at"), _ladder_least(v)
+    rows = collections.Counter()
+    for r in v.get("rows") or ():
+        rows[_ladder_zone(r, line, least)] += (fl.get("labels") or {}).get(r["cf"], 0)
+    more = ""
+    if sums is not None and any(sums[z] != rows[z] for z in LADDER_ZONES):
+        more = (" A part's total goes by each file's own profile and whole score, so its rows can add up to another "
+                "number.")
+    if other:
+        more += (f" {plural(other, 'file')} {'is' if other == 1 else 'are'} in profiles this library doesn't score: "
+                 "in no part.")
+    return ("<p class='mut lfiles' data-ladder=files>"
+            + _e(arrtool.ladder_counted_words(n, of)[0].upper() + arrtool.ladder_counted_words(n, of)[1:]) +
+            " counted from the last library audit"
+            + (f" ({when_text(fl['at'])})" if fl.get("at") else "") + ", scored as today." + _e(more)
             + (f" The counts at the lines leave out {_e(own_missing_words(fl['own_missing']))}." if fl.get("own_missing")
                else "") + "</p>")
 
@@ -2171,8 +2268,10 @@ def _ladder_tab_html(v, flash_move="", flash_legacy=None):
         _ladder_preview_html(v), f"<div class=lcard><p class=llead>{_ladder_sentence(v)}</p>{_ladder_files_line(v)}</div>",
         _ladder_careful(v), _ladder_table(v), _ladder_scores(v), _ladder_old_anchors(v),
         "<div class=ltools>", _ladder_group_bar(v), _ladder_band(v), help_list([], more=[
-            f"A release replaces a file only when it scores at least {fmt_n(v.get('gap'))} more, and only below the line "
-            "where upgrades stop.",
+            f"A release of the same quality replaces a file only when it scores at least {fmt_n(v.get('gap'))} more, and "
+            "only below the line where upgrades stop.",
+            "Quality comes before score: a better quality (1080p over 720p) replaces a file under the quality its profile "
+            "asks for, whatever the two score.",
             "Up one and Down one pass the next row of the ladder. Move to… puts a rank just above or just below any "
             "rank (the ranks between move one place), or on the same level as one (a tie) when you pick that. With page "
             "script on, drag the grip (⠿) in a row's fold, or focus it and use Space and the arrow keys. Alt and an "
@@ -2508,7 +2607,7 @@ def _ladder_suggest_and_moves(v):
         sug = (f"<details class='hfold lsug'{' open' if m['sug_all'] or hit else ''}><summary>Suggested ranks "
                f"<span class=mut>({_e(fmt_n(n))}: groups your ranks don't place)</span></summary>{sug}</details>")
     return sug + ranks_in_use_html(m["source"], v.get("copy_diff"), v.get("copy_cmds"), m["moves"], v.get("copy_conv"),
-                                   lib, len(v.get("moves") or ()))
+                                   lib, len(v.get("moves") or ()), v.get("moves_back") or ())
 
 
 def ladder_stage_link(group, tier, label, cls="small"):

@@ -111,7 +111,7 @@ class Command(A.Base):
 
     def test_the_json_shape_round_trips_and_refuses_another(self):
         m = {"fp": "x", "specs": {"A": "[]"}, "app": "radarr", "sets": [frozenset({"A", "B"}), frozenset()],
-             "files": [(0, "1080p"), (1, "")]}
+             "files": [(0, "1080p"), (1, "")], "of": 2}
         back = T.ladder_matches_from_json(json.loads(json.dumps(T.ladder_matches_to_json(m))))
         self.assertEqual(back, m)
         for bad in ({}, {"sets": [], "files": [[0, "p"]], "specs": {}}, {"sets": ["a"], "files": [], "specs": {}},

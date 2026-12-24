@@ -1158,10 +1158,13 @@ back to the page it was opened from and its library (with a **disk use →** lin
   chips; its tabs are **Ladder**, **Groups** and **Your ranks and formats**, then **What if**, **Explain a release**
   and **Other guides**. Every press only stages: nothing reaches Radarr or Sonarr until you plan and Apply on Changes.
   - **One row a level**: place, rank, files and score. Ranks that share a score are one row (*2 ranks, one level*), and
-    none of them replaces another. **Count files** fills in the file counts from the last library audit.
-  - **Zones:** **Kept** (nothing replaces the file), **Replaced when better shows up** (a release must score at least the
-    minimum upgrade step more), **Only when nothing else is on offer** and **Never grabbed**. **Your files only** marks
-    a label for files you already have: no release gets it.
+    none of them replaces another. **Count files** fills in the file counts from the last library audit. A library with
+    more than 50,000 files says how many were counted ("The first 50,000 of 103,011 files").
+  - **Zones:** **Kept** (nothing replaces the file once it also has the quality its profile asks for), **Replaced
+    when better shows up** (a release must score at least the minimum upgrade step more), **Only when nothing else is on
+    offer** and **Never grabbed**. **Your files only** marks a label for files you already have: no release gets it.
+    A zone's file count goes by each file's own profile (an Efficient copy stops at its own line, a Keep copy keeps
+    every file) and its whole score. The **Files** column counts by rank, so its rows can add up to another number.
   - **Upgrades stop at** is the line across the table. **Move line** picks the rank to stop at, for every profile the
     library scores; any number, the minimum and the step are under **Profiles** below the table. A staged number moves
     the line, with today's kept as a thin mark.

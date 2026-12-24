@@ -3,18 +3,23 @@ the owner's one pane for ranks. Every rank down to the LQ ones, one line a score
 profile that stops there, profile names that can't clash, the staged list over the table, file counts that add up,
 and a phone row that is a card. Staging stays the existing routes. Offline: the test config (made-up names).
 Run: python3 -m unittest tests.test_r3_ladder_review -v"""
+import json
 import os
 import re
 import sys
+import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, ROOT)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_changes as CH  # noqa: E402
+import test_r112_a_cache as AC  # noqa: E402
 from ladder_facts import Ladder, lacks, read  # noqa: E402
 
 
@@ -78,6 +83,117 @@ class Profiles(unittest.TestCase):
         f = band.form("/changes/profile")                      # the same staging form, in the fold
         self.assertEqual(f.hidden, {"instance": "sonarr", "section": "thresholds", "back": "ladder"})
         self.assertEqual(set(f.typed), {"min_score", "until_score", "min_upgrade"})
+
+
+class RealCounts(AC.Base):
+    """1.1.8: the Ladder counts the files that are there"""
+
+    def setUp(self):
+        super().setUp()
+        self.config(score_profiles=["1080p"])
+
+    def config(self, **over):
+        c = self.live_cfg()
+        c["instances"]["radarr"].update(over)
+        with open(self.cpath, "w") as fh:
+            json.dump(c, fh)
+
+    def files_are(self, rows, lib="radarr"):
+        T.write_snapshot(types.SimpleNamespace(state_dir=self.svc.state_dir), "snapshot-files.json.gz",
+                         {lib: {"files": rows}})
+
+    def fleet(self, quality, lib="radarr"):
+        with open(os.path.join(self.svc.state_dir, S.REPORTS["fleet"]), "w") as fh:
+            json.dump({"at": "2026-01-01T00:00:00", "instances": {lib: {"profiles": {"quality": quality}}}}, fh)
+
+    def page(self, lib="radarr"):
+        v = S.ladder_view(self.svc, lib, count=True)
+        return v, Ladder(S.render_ladder(v))
+
+    @staticmethod
+    def film(*a):
+        return dict(AC.movie(*a), res=1080)
+
+    @staticmethod
+    def zones(L):
+        return {n.get("data-zone"): int(n.get("data-zone-files")) for n in L.all(data_zone=True)}
+
+    def test_a_lq_row_shows_its_files(self):
+        name = "LQ groups (last resort)"
+        g = self.svc.load_model().d["lq_soft"][0]
+        self.files_are([self.film(i, g, "1080p") for i in range(3)])
+        v, L = self.page()
+        self.assertEqual({r.key: r.files for r in L.rows if r.kind == "lq" and r.files}, {name: 3})
+        self.assertEqual(L.all(data_files_other=True), [])
+        self.assertEqual(sum(self.zones(L).values()), 3)
+
+    def test_a_zone_counts_each_file_by_its_own_profile(self):
+        p = "1080p"
+        names = [p, p + T.SEP + "Efficient", p + T.SEP + "Keep"]
+        self.files_are([self.film(i, "edge2020", names[i % 3]) for i in range(9)] + [self.film(9, "edge2020", "Someone else's")])
+        self.fleet([{"name": n, "upgrades": not n.endswith("Keep"), "until_score": u}
+                    for n, u in zip(names, (3700, 2200, 3700))])
+        v, L = self.page()
+        # the Efficient copy stops at its own line and the Keep copy never upgrades: only the first profile's 3 are open
+        self.assertEqual({z: n for z, n in self.zones(L).items() if n}, {"keep": 6, "up": 3})
+        said = next(n for n in L.all(data_ladder="files")).text
+        self.assertEqual(lacks(said, "1 file is in profiles this library doesn't score", "each file's own profile"), [])
+
+    def test_a_profile_that_only_carries_scores_is_listed_and_counted(self):
+        p = "1080p"
+        self.files_are([self.film(i, "edge2020", "Second") for i in range(4)] + [self.film(5, "edge2020", p)])
+        self.fleet([{"name": p, "upgrades": True, "until_score": 3700, "scored": 40},
+                    {"name": "Second", "upgrades": True, "until_score": 3700, "scored": 40},
+                    {"name": "Ultra-HD", "upgrades": True, "until_score": 3700, "scored": 40},      # 4K, not named: left out
+                    {"name": "Plain", "upgrades": True, "until_score": 0, "scored": 0}])
+        v, L = self.page()
+        self.assertEqual(sorted(L.profiles), sorted([p, "Second"]))
+        main = next(c for c in L.lines if c.at == 3700)
+        self.assertEqual(sorted(main.profiles), sorted([p, "Second"]))
+        self.assertEqual(self.zones(L)["up"], 5)
+        self.assertEqual([x["below"] for x in self.svc.organizer_view("radarr")["cutoffs"]], [5])
+
+    def test_a_lossless_profile_has_its_scores_on_the_rows(self):
+        p = "1080p"
+        self.config(features=dict(self.live_cfg()["instances"]["radarr"].get("features") or {}, variants=[]))
+        self.fleet([{"name": p, "upgrades": True, "until_score": 3700},
+                    {"name": p + T.SEP + "Lossless", "upgrades": True, "until_score": 3700}])
+        self.assertIn("Lossless", dict(S.ladder_view(self.svc, "radarr")["copies"]))
+
+    def test_a_staged_move_of_an_x264_or_a_lq_group_marks_the_rows_it_leaves(self):
+        d = self.svc.load_model().d
+        x, lq = d["x264_groups"]["br1"][0], d["lq_groups"][0]
+        self.svc.stage({"kind": "move", "group": x, "tier": "t3"})
+        self.svc.stage({"kind": "move", "group": lq, "tier": "t2"})
+        L = Ladder(S.render_ladder(S.ladder_view(self.svc, "radarr")))
+        self.assertEqual(L.staged_keys(), ["LQ", "t1", "t2", "t3"])
+
+    def test_a_move_staged_to_go_back_has_no_second_stage_button(self):
+        rows = [{"group": "GRP", "to": "qxr", "shipped_now": ["t1"], "shipped_then": ["t1"], "library": None}]
+        mv = {"rows": rows, "error": None, "file": True}
+        h = read(S.ranks_in_use_html("moves", None, moves=mv, lib="radarr"))
+        self.assertEqual(len(h.forms), 1)
+        h = read(S.ranks_in_use_html("moves", None, moves=mv, lib="radarr", back={("grp", "")}))
+        self.assertEqual((h.forms, lacks(h.text, "going back")), ([], []))
+
+    def test_a_cut_count_says_so(self):
+        self.files_are([self.film(i, "edge2020", "1080p") for i in range(7)])
+        with mock.patch.object(T, "LADDER_FILES_MAX", 5):
+            v, L = self.page()
+        self.assertEqual(lacks(next(n for n in L.all(data_ladder="files")).text, "The first 5 of 7 files counted"), [])
+        self.assertEqual(T.ladder_counted_words(50000, 103011), "the first 50,000 of 103,011 files")
+        self.assertEqual(T.ladder_counted_words(1, 1), "1 file")
+        m = T.ladder_file_matches(self.svc.load_model(), "radarr", [self.film(i, "QxR", "x") for i in range(3)])
+        back = T.ladder_matches_from_json(json.loads(json.dumps(T.ladder_matches_to_json(dict(m, of=9)))))
+        self.assertEqual((back["of"], len(back["files"])), (9, 3))          # it survives the run's own file
+
+    def test_quality_comes_before_score_in_the_words(self):
+        v, L = self.page()
+        keep = next((n for n in L.all(data_zone="keep")), None)
+        self.assertEqual(lacks(keep.text, "quality its profile asks for"), [])
+        self.assertIn("quality", S.LADDER_KEPT_THEN)
+        self.assertIn("quality", dict(S.GLOSSARY)["Stop line"])
+        self.assertIn("best quality on offer, then the highest rank", S._ladder_sentence(v))
 
 
 class Rows(CH.Base):

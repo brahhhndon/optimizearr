@@ -43,11 +43,12 @@ class Ladder(unittest.TestCase):
         for lib in LIBS:
             h = words(page("/ladder?lib=" + lib))
             self.assertRegex(h, r"After the next Apply it stops replacing a file once it is x265 QxR or better "
-                                r"\(today: 5,600 points\)\.", lib)
-            self.assertIn("Kept After the next Apply nothing replaces a file here.", h, lib)
+                                r"\(today: 5,600 points\) and has the quality its profile asks for\.", lib)
+            self.assertIn("Kept " + S.LADDER_KEPT_THEN, h, lib)
             self.assertNotIn("It stops replacing a file", h, lib)
             done = words(page("/ladder?lib=" + lib, APPLIED))            # nothing waits: the short sentence
-            self.assertRegex(done, r"It stops replacing a file once it is x265 \S+ or better\.", lib)
+            self.assertRegex(done, r"It stops replacing a file once it is x265 \S+ or better and has the "
+                                   r"quality its profile asks for\.", lib)
             self.assertNotIn("After the next Apply it stops", done, lib)
             self.assertNotIn("(today:", done, lib)
 

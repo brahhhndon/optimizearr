@@ -1606,6 +1606,7 @@ def render_simulate(sim, first=False, nothing=False):
         out.append(f"<p class=mut>{plural(len(notes), 'note')} about this estimate: shown at the top, under "
                    "Look at these first.</p>")
     unknown, no_gb, ranked, noup, no_rank = set(), [], {}, {}, {}
+    unmon = {}                               # 1.1.8: files that could upgrade, but the search never looks for them
     no_gb_why = []
     for n, res in (sim.get("instances") or {}).items():
         if not isinstance(res, dict):
@@ -1614,6 +1615,8 @@ def render_simulate(sim, first=False, nothing=False):
             ranked[n] = res["ranked_x265"]
         if _int(res.get("noup_files")):
             noup[n] = _int(res.get("noup_files"))
+        if _int(res.get("unmon_files")):
+            unmon[n] = _int(res.get("unmon_files"))
         nr = sum(_int(m.get("files")) for m in res.get("mix") or [] if isinstance(m, dict) and m.get("tier") == NO_RANK)
         if nr:
             no_rank[n] = nr
@@ -1699,6 +1702,9 @@ def render_simulate(sim, first=False, nothing=False):
             "upgrades off</a>"
             for n, c in noup.items()) + " (the plan turns Upgrades Allowed on only for the profiles a library "
             "scores).</p>")
+    if unmon:
+        out.append("<p class=mut>Not counted, because they aren't monitored or are specials the upgrade search skips:</p><ul "
+                   "class=mut>" + "".join(f"<li>{_e(n)}: {plural(c, 'file')}</li>" for n, c in unmon.items()) + "</ul>")
     if unknown:
         out.append(f"<p class=mut>Not estimated: {_e(', '.join(sorted(unknown)))} (the audit lists files, not titles "
                    "without one).</p>")
@@ -2768,6 +2774,10 @@ def plan_demotions_of(plan):
     for n, r in (dm.get("instances") or {}).items() if isinstance(dm.get("instances"), dict) else ():
         if isinstance(r, dict) and _int(r.get("first_line")):
             out.setdefault("first_line", {})[str(n)] = _int(r["first_line"])
+        if isinstance(r, dict) and isinstance(r.get("opened"), dict):
+            by = {str(p): _int(k) for p, k in r["opened"].items() if _int(k) > 0}
+            if by:
+                out.setdefault("opened", {})[str(n)] = by
         if not isinstance(r, dict) or not _int(r.get("demoted")):
             continue
         causes = {}
@@ -2793,12 +2803,17 @@ def plan_demotions(pd):
 
 def first_line_html(pd):
     """a library's first Apply sets the score where upgrades stop: how many of its files stand under it, said once per
-    library ("" for none). No tick: on a first Apply that is most of them, by design"""
+    library ("" for none). No tick: on a first Apply that is most of them, by design. 1.1.8 (the owner's decision of
+    2026-12-24): the same for the files a profile holds that the plan turns Upgrades Allowed on for"""
     dm = (pd or {}).get("demotions") if isinstance(pd, dict) else None
     return "".join(f"<p class=warn>{_e(n)}: {plural(k, 'file')} {'scores' if k == 1 else 'score'} under the line where "
                    "upgrades stop that this first Apply sets, so better releases can replace "
                    f"{'it' if k == 1 else 'them'}.</p>"
-                   for n, k in ((dm or {}).get("first_line") or {}).items())
+                   for n, k in ((dm or {}).get("first_line") or {}).items()) + "".join(
+        f"<p class=warn>{_e(n)}: this Apply turns Upgrades Allowed on in {quoted_names(list(by))}. "
+        f"{plural(sum(by.values()), 'file')} there {'scores' if sum(by.values()) == 1 else 'score'} under the line where "
+        f"upgrades stop, so better releases can replace {'it' if sum(by.values()) == 1 else 'them'}.</p>"
+        for n, by in ((dm or {}).get("opened") or {}).items())
 
 
 def demotion_rank_words(name):

@@ -6847,8 +6847,8 @@ GLOSSARY = (
      "that library. If you remove the rank later, they stay on no rank until you move them back."),
     ("Level (on the Ladder)", "Ranks that share one score. They share a row on the Ladder, and none of them replaces "
      "another."),
-    ("Stop line", "The line across the Ladder where upgrades stop, a profile's upgrade until score. Nothing replaces a "
-     "file on a rank at or above it. Move line picks the rank to stop at."),
+    ("Stop line", "The line across the Ladder where upgrades stop, a profile's upgrade until score. Once a file "
+     "has the quality its profile asks for, nothing replaces it on a rank at or above the line. Move line picks the rank to stop at."),
     ("Zone", "One of the Ladder's four parts: Kept, Replaced when better shows up, Only when nothing else is on offer, "
      "and Never grabbed. A rank's score, the stop line and the minimum score decide which one it is in."),
     ("Organize", "The old Organize page, part of the Ladder since 1.1.2: one library's whole ladder by score "
