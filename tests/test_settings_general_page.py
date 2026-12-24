@@ -205,7 +205,11 @@ class BackupNow(C.ServiceBase):
         with mock.patch.object(S, "PAGE_AUTH_FN", lambda: True):
             off = S.backup_now_html({"enabled": False})
         self.assertIn("Turn on and run now", off)
-        on = S.backup_now_html({"enabled": True, "run_now": True})
+        with mock.patch.object(S, "PAGE_AUTH_FN", lambda: "password"):
+            on = S.backup_now_html({"enabled": True, "run_now": True})
+        off = S.backup_now_html({"enabled": True, "run_now": True})     # no login: grayed (1.1.6)
+        self.assertIn("disabled", off)
+        self.assertNotIn("<form", off)
         self.assertIn("Take a backup now", on)
         self.assertIn("value='backup'", on)
         self.assertIn("running", S.backup_now_html({"enabled": True, "running": True}))

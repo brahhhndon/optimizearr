@@ -198,6 +198,20 @@ class IgnoredRace(C.ServiceBase):
 
 
 class Retention(unittest.TestCase):
+    def test_a_row_of_quick_saves_keeps_the_config_from_before_it(self):
+        t0 = datetime.datetime(2026, 12, 1, 9, 0)
+        name = lambda t: f"instances-{t:%Y%m%d-%H%M%S}.json"
+        old = [name(t0 + datetime.timedelta(days=i)) for i in range(5)]
+        t1 = t0 + datetime.timedelta(days=6)
+        row = [name(t1 + datetime.timedelta(seconds=i)) for i in range(60)]
+        names = list(old)
+        for n in row:                                                # as saves do: one more, then the pruning
+            names = [x for x in names + [n] if x not in S.config_copies_gone(names + [n])]
+        self.assertEqual(names, old + row[:1] + row[-20:])
+        # spread out, the newest 20 are kept as before, and never more than 30 in all
+        day = [name(t0 + datetime.timedelta(days=i)) for i in range(40)]
+        self.assertEqual(S.config_copies_gone(day), day[:20])
+
     def test_day_stamped_journals_are_pruned_and_30_days_always_kept(self):
         d = tempfile.mkdtemp()
         self.addCleanup(__import__("shutil").rmtree, d, True)
@@ -250,6 +264,13 @@ class WritesThatSurviveKills(C.ServiceBase):
         with mock.patch.object(S.os, "fsync", side_effect=lambda fd: (calls.append(fd), real(fd))):
             svc._save_store({"page": None})
         self.assertGreaterEqual(len(calls), 1)
+
+    def test_quick_saves_do_not_push_out_older_config_backups(self):
+        svc = self.service({})
+        first = svc._keep_config_copy('{"n": 0}', "instances", self.clock() - datetime.timedelta(days=2))
+        row = [svc._keep_config_copy('{"n": 1}', "instances", self.clock() + datetime.timedelta(seconds=i)) for i in range(30)]
+        kept = sorted(os.listdir(os.path.join(self.cfg["state_dir"], "config-backups")))
+        self.assertEqual(kept, [first, row[0]] + row[-20:])
 
     def test_a_failed_config_backup_leaves_no_file(self):
         svc = self.service({})

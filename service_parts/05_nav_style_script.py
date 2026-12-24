@@ -1945,8 +1945,11 @@ SETUP_CODE_RX = re.compile(r"[A-Z2-9]{4}(?:-[A-Z2-9]{4}){3}\Z")
 NOPASS_TIP = "Set a page password on Settings first: these buttons reach Radarr and Sonarr"
 NOPASS_TIP_ONE = "Set a page password on Settings first: this button reaches Radarr and Sonarr"
 NOPASS_TIP_UNDO = "Set a page password on Settings first: an undo changes another app"
-NOPASS_LINE = ("The buttons on this page are off until the page has a password, because they reach Radarr and "
-               "Sonarr.")
+NOPASS_TIP_CONFIG = "Set a page password on Settings first: this button saves a setting"
+# Run now of a RUN_NOW_LOGIN job: the button's title, and the refusal
+NOPASS_RUN = {"backup": "Set a page password on Settings first: a backup takes a place in the backups kept",
+              "detect-deletions": "Set a page password on Settings first: this check sends Radarr and Sonarr a Refresh"}
+NOPASS_LINE = "The grayed buttons on this page are off until the page has a password, because they change something."
 
 
 def nopass_html(html):
@@ -4282,7 +4285,8 @@ ERROR_WORDS = {
                 ": a login page or a proxy answered, or the answer was cut short. Check again. If it repeats, point "
                 "the address at the app itself."),
     "host": ("refused this address as a host name",
-             ": add it to the app's allowed hosts (its Settings → General), or use its IP."),
+             ": add the host in its address to the app's allowed hosts (its Settings → General). An IP address needs "
+             "adding too."),
 }
 # the classes that are about one app or library: "radarr isn't answering"; the rest don't name one
 ERROR_APP_KINDS = frozenset(ERROR_WORDS)

@@ -662,6 +662,9 @@ DEFAULTS["jobs"]["detect-deletions"] = {"enabled": False, "every_hours": 6}
 JOB_ARGS["detect-deletions"] = ["detect-deletions", "--refresh"]
 JOB_ORDER.append("detect-deletions")
 RUN_NOW += ("detect-deletions",)
+# 1.1.6: Run now of these needs a login, also with No login on this network: a backup takes a place in the backups kept,
+# and detect-deletions sends Radarr and Sonarr a Refresh. Every other RUN_NOW job only reads
+RUN_NOW_LOGIN = ("backup", "detect-deletions")
 CONFIG_HELD_WRITERS += ("detect-deletions",)
 JOB_TIMEOUT_MIN["detect-deletions"] = 20
 # mover-pause (qbit_writes.mover_pause), off until the owner turns it on here AND in the config: the one
@@ -1727,7 +1730,8 @@ def target_secret(name):
 
 def notify_open(req, timeout=20):
     """send one notification: http(s) only, through arrtool's opener (a redirected POST fails instead of becoming a
-    GET, and no redirect to another host or from https to http carries the token or the secret path along)"""
+    GET, and no redirect to another host or from https to http carries the token or the secret path along). That
+    opener names Optimizearr in User-Agent: Discord's Cloudflare refuses Python's own name"""
     if urllib.parse.urlsplit(req.full_url).scheme.lower() not in ("http", "https"):
         raise ValueError("a notification URL must start with http:// or https://")
     return arrtool._OPENER.open(req, timeout=timeout)
@@ -1819,12 +1823,27 @@ def target_url(t):
     return u
 
 
+_CLOUDFLARE_RX = re.compile(r"(?:error code:?\s*|cf-error-code[^>]{0,40}>\s*)(1\d{3})\b", re.I)
+
+
+def cloudflare_block(err):
+    """" Cloudflare 1010" (its error number), or " Cloudflare" for its challenge page, when Cloudflare refused a request
+    before the service behind it saw it; else "". Only the number is taken from the answer"""
+    try:
+        m = _CLOUDFLARE_RX.search(err.read(65536).decode("utf-8", "replace"))
+        if m:
+            return f" Cloudflare {m.group(1)}"
+        return " Cloudflare" if "cf-mitigated" in (err.headers or {}) else ""
+    except Exception:            # noqa: BLE001  no body to read: the code alone
+        return ""
+
+
 def delivery_result(resp, err=None):
     """the delivery log's result: an HTTP status, or the kind of error. Never the error's text, which can carry the
     target's URL (a topic or webhook path is its secret)."""
     if err is not None:
         code = getattr(err, "code", None)
-        return f"HTTP {code}" if isinstance(code, int) else f"error: {type(err).__name__}"
+        return f"HTTP {code}{cloudflare_block(err)}" if isinstance(code, int) else f"error: {type(err).__name__}"
     code = getattr(resp, "status", None)
     try:
         resp.close()
@@ -1837,7 +1856,7 @@ def delivery_result(resp, err=None):
 TARGET_KIND_WORDS = {"ntfy": "ntfy", "discord": "Discord", "apprise": "Apprise", "webhook": "The webhook",
                      "gotify": "Gotify", "pushover": "Pushover", "telegram": "Telegram", "slack": "Slack",
                      "custom": "The notifier", "other": "The target", "-": "The target"}
-_DELIVERY_HTTP_RX = re.compile(r"^HTTP (\d{3})\Z")
+_DELIVERY_HTTP_RX = re.compile(r"^HTTP (\d{3})( Cloudflare(?: 1\d{3})?)?\Z")
 _DELIVERY_ERR_RX = re.compile(r"^error: ([A-Za-z_][A-Za-z0-9_.]{0,60})\Z")
 # errors that mean the address wasn't reached at all (no answer, no name, refused, cut off)
 DELIVERY_UNREACHED = {"URLError", "TimeoutError", "timeout", "gaierror", "ConnectionRefusedError",
@@ -1857,6 +1876,10 @@ def delivery_words(result, kind=None):
         code = int(m.group(1))
         if code < 300:
             return ""
+        if m.group(2):
+            return (f"Cloudflare, which stands in front of {low}, blocked the message before it got there. The token and "
+                    f"webhook URL may be fine: keep them, and try again later. If the address is your own, allow "
+                    f"Optimizearr in Cloudflare. ({r})")
         if code in (401, 403):
             return (f"{name} refused it: the token or webhook URL is wrong or was revoked. Save it again on "
                     f"Settings → Keys. ({r})")
@@ -1954,7 +1977,11 @@ def alert_push_text(key, msg):
 LINKLESS_TARGETS = ("telegram", "slack", "apprise", "discord", "webhook")     # no click link of their own
 
 
-GOTIFY_PRIORITY = {"high": 8, "low": 4, "resolved": 2, "digest": 2}
+# a low alert, the digest and a "fixed" message make no sound on any target that can keep quiet: ntfy 2, Pushover -1,
+# Gotify under 4 (its app rings from 4), Telegram's and Discord's own silent flags. Slack, Apprise and a webhook have none
+SILENT_LEVELS = frozenset(("low", "resolved", "digest"))
+DISCORD_NO_EMBEDS, DISCORD_SILENT = 4, 4096        # SUPPRESS_EMBEDS, SUPPRESS_NOTIFICATIONS
+GOTIFY_PRIORITY = {"high": 8, "low": 3, "resolved": 2, "digest": 2}
 PUSHOVER_PRIORITY = {"high": 1, "low": -1, "resolved": -1, "digest": -1}     # never 2 (emergency: it retries)
 
 
@@ -1990,8 +2017,9 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
         return _json_post(url, data)
     if kind == "telegram":
         # plain text (no parse_mode), so nothing in a release name formats or links; no link previews
-        return _json_post(url, {"chat_id": str(t.get("chat_id") or ""), "text": f"{one_line}\n{body}"[:4096],
-                                "disable_web_page_preview": True})
+        return _json_post(url, dict({"chat_id": str(t.get("chat_id") or ""), "text": f"{one_line}\n{body}"[:4096],
+                                     "link_preview_options": {"is_disabled": True}},
+                                    **({"disable_notification": True} if level in SILENT_LEVELS else {})))
     if kind == "slack":
         return _json_post(url, {"text": f"*{slack_escape(one_line)}*\n{slack_escape(body)}"[:3900],
                                 "unfurl_links": False, "unfurl_media": False})
@@ -2018,12 +2046,14 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
              "color": DISCORD_COLOR.get(level, DISCORD_COLOR["low"])}
         if click and click.startswith(("http://", "https://")):
             e["url"] = click
-        data = {"embeds": [e], "allowed_mentions": {"parse": []}}
+        data = dict({"embeds": [e], "allowed_mentions": {"parse": []}},
+                    **({"flags": DISCORD_SILENT} if level in SILENT_LEVELS else {}))
     elif kind == "discord":
         # release names and indexer text arrive here: escaped, so no masked link or other markdown renders, and
-        # flags 4 (SUPPRESS_EMBEDS) keeps a URL in them from unfurling
+        # SUPPRESS_EMBEDS keeps a URL in them from unfurling
         data = {"content": f"**{discord_escape(title)}**\n{discord_escape(body)}"[:2000],
-                "allowed_mentions": {"parse": []}, "flags": 4}
+                "allowed_mentions": {"parse": []},
+                "flags": DISCORD_NO_EMBEDS | (DISCORD_SILENT if level in SILENT_LEVELS else 0)}
     elif kind == "webhook":
         data = {"title": title, "body": body, "level": level, "key": key, "link": click}
     else:
@@ -2034,6 +2064,10 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
 
 # ================================================================= state housekeeping
 CONFIG_BACKUPS_KEEP = 20
+# beside the newest 20: the copy from before each of the newest 10 runs of saves (saves less than 10 minutes apart are
+# one run), so a row of quick saves never pushes out the config from before it
+CONFIG_RUNS_KEEP = 10
+CONFIG_RUN_GAP = datetime.timedelta(minutes=10)
 CONFIG_BACKUP_RX = re.compile(r"instances-\d{8}-\d{6}\.json\Z")   # the only names Roll back… reads
 # where qBittorrent's buttons are turned on, said the same way on every page
 QBIT_SWITCH_WHERE = "Settings → Integrations → qBittorrent (Turn qBittorrent buttons on…)"
@@ -2132,6 +2166,20 @@ def _stamp(name):
 DAY_STAMP_RX = re.compile(r"^(?P<label>[a-z][a-z-]*)-(?P<day>\d{8})\Z")
 
 
+def config_copies_gone(names):
+    """of one kind of config copy (their names), those no longer kept: all but the newest CONFIG_BACKUPS_KEEP and the
+    first copy of each of the newest CONFIG_RUNS_KEEP runs of saves"""
+    names, firsts, last = sorted(names), [], None
+    for n in names:
+        st = _stamp(n)
+        ts = st[1] if st else None
+        if ts and (last is None or ts - last > CONFIG_RUN_GAP):
+            firsts.append(n)
+        last = ts or last
+    keep = set(names[-CONFIG_BACKUPS_KEEP:]) | set(firsts[-CONFIG_RUNS_KEEP:])
+    return [n for n in names if n not in keep]
+
+
 def _journal_time(stem):
     """when a journal's last row can have been written: label-YYYYmmdd-HHMMSS (one run's), or label-YYYYmmdd (a
     day's: the page's actions, the upgrade search's repairs), counted from the end of that day. None for any other name."""
@@ -2149,8 +2197,10 @@ def _journal_time(stem):
 
 def retention_plan(state_dir, ret, now):
     """paths the retention rules remove: audit-*.md past audits_days, plan-*.json past plans_days, journals past
-    journals_days, and backup folders beyond the newest backups_keep, never the newest backup of any library nor the
-    oldest one saved before an Apply (the way back to how the library was: docs/install.md, Uninstall).
+    journals_days, and backup folders beyond the newest backups_keep of their kind (those the backup job took, and
+    those an Apply or a Restore took first, are counted apart, so a row of backups never pushes out an Apply's). Never
+    a library's newest backup, nor its newest and its oldest one saved before an Apply (the way back from the last
+    Apply, and to how the library was: docs/install.md, Uninstall).
     Only names this tool writes (label-YYYYmmdd-HHMMSS) are ever considered."""
     out = []
     try:
@@ -2172,8 +2222,10 @@ def retention_plan(state_dir, ret, now):
         elif ext is None and os.path.isdir(path):
             backups.append((ts, path))
     backups.sort(reverse=True)
-    newest_of, oldest_of = {}, {}
+    newest_of, newest_pre, oldest_of = {}, {}, {}
+    taken, first = [], []              # the backup job's own, and those an Apply or a Restore took first
     for ts, path in backups:
+        (taken if os.path.basename(path).startswith("backup-") else first).append(path)
         try:
             libs = [x[:-5] for x in os.listdir(path) if x.endswith(".json") and not x.startswith("journal")]
         except OSError:
@@ -2181,8 +2233,10 @@ def retention_plan(state_dir, ret, now):
         for lib in libs:
             newest_of.setdefault(lib, path)
             if os.path.basename(path).startswith("pre-apply-"):
+                newest_pre.setdefault(lib, path)
                 oldest_of[lib] = path
-    keep = {p for _, p in backups[:int(ret["backups_keep"])]} | set(newest_of.values()) | set(oldest_of.values())
+    n = int(ret["backups_keep"])
+    keep = set(taken[:n] + first[:n]) | {p for d in (newest_of, newest_pre, oldest_of) for p in d.values()}
     out += [p for _, p in backups if p not in keep]
     jd = os.path.join(state_dir, "journals")
     try:

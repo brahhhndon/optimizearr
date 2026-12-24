@@ -174,7 +174,7 @@ class _ReadOnlyDl:
                 add_secret(sec)
             self.url, self.url_login = m.group(1) + m.group(3), True
         self.timeout = timeout
-        self.opener = opener or urllib.request.build_opener(_NoWriteRedirect)
+        self.opener = opener or named_opener(_NoWriteRedirect)
         self.password, self.auth, self.login_failed = password, None, None
         if password:
             add_secret(password)

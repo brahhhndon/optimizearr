@@ -89,7 +89,8 @@ CHECK_MEANS = {
     "SystemTimeCheck": "The server's clock is off. Logins to sites and schedules can fail.",
     "AppDataLocationCheck": "The app's data folder is somewhere an update would wipe.",
     "ProxyCheck": "The app's proxy can't be reached, so everything that goes through it fails.",
-    "AllowedHostsCheck": "Optional: this app answers to any host name. Setting Allowed Hosts limits that.",
+    "AllowedHostsCheck": "Optional: this app answers to any host name. Setting Allowed Hosts limits that. Put the "
+                         "host in this app's address on Settings → Libraries on the list too, or Optimizearr is refused.",
     "ApplicationStatusCheck": "Prowlarr can't reach an app it syncs indexers to. Changes don't arrive there.",
     "ApplicationLongTermStatusCheck": "Prowlarr has failed to reach an app for more than 6 hours. Its indexers are not "
                                       "kept in sync.",

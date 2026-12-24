@@ -1469,10 +1469,13 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
     if auth is None:
         out.append("<section class=warn><h2>Set a password first</h2>" + help_list(
             [Html("Now: <b>No login on this network</b>. Anyone on your network can read every page and stage changes. "
-                  "It counts only for a direct connection from your network: through a proxy, a tunnel or from a "
-                  "public or Tailscale address, this page asks for a password."),
-             f"Pick a password (at least {PASSWORD_MIN} characters): every page and action will then need it, the way "
-             "Radarr and Sonarr ask for theirs. That turns off “No login on this network”.",
+                  "It is meant for a direct connection from your network: through a proxy, a tunnel or from a "
+                  "public or Tailscale address, this page asks for a password where it can see that."),
+             NOT_SEEN_WORDS,
+             f"Pick a password (at least {PASSWORD_MIN} characters): every " + (
+                 "button will then need it. " + TOKEN_POST_WORDS if (view or {}).get("token_post") else
+                 "page and action will then need it, the way Radarr and Sonarr ask for theirs.") +
+             " That turns off “No login on this network”.",
              setup_code_help(setup_path)],
             lead="Every page needs a login before keys can be saved (Keys tab).") +
                    "<form method=post action='/settings/password'><label>Setup code <input name=code "
@@ -4442,6 +4445,13 @@ def allowed_hosts_note(rep, libs=None):
         uis["Prowlarr"] = str(pr.get("ui") or "")
     if not names:
         return ""
+    # an address not on the list is refused, ours included: the ones this page calls them by (an IP address too)
+    hosts = sorted({h for h in (arrtool.address_host(uis[n]) for n in names) if h})
+    keep = (f"<p>If you set it, put {' and '.join(_e(h) for h in hosts)} on the list too: Optimizearr calls "
+            f"{'it' if len(names) == 1 else 'them'} by {'that name' if len(hosts) == 1 else 'those names'}, and is "
+            "refused if it is missing.</p>" if hosts else
+            "<p>If you set it, put the host in each app's address on Settings → Libraries on the list too, or "
+            "Optimizearr is refused.</p>")
     total = len([n for n in (rep.get("instances") or {}) if not is_archived(n, libs)]) + bool(pr and not pr.get("error"))
     unread = bool([n for n in rep.get("unreachable") or [] if not is_archived(n, libs)])
     checked = " checked" if unread else ""             # an app that couldn't be read isn't counted either way
@@ -4452,7 +4462,7 @@ def allowed_hosts_note(rep, libs=None):
     return (f"<div class=sc-quiet id=allowed-hosts><p>Optional, on {who}: Allowed Hosts isn't set, so "
             f"{'it answers' if len(names) == 1 else 'each answers'} to any host name.</p>"
             "<p>Setting Allowed Hosts (each app's Settings → General) limits that. Not a problem, and not counted "
-            "here.</p>" + (f"<details class=hmore><summary>Open each app's Settings → General ↗ ({len(names)})"
+            "here.</p>" + keep + (f"<details class=hmore><summary>Open each app's Settings → General ↗ ({len(names)})"
                            "</summary><p class=mut>"
                            # each app's own Settings → General, as every app's Open link (Lidarr's too: 3.F38)
                            + ", ".join(ext_link(uis[n].rstrip("/") + "/settings/general", n) if uis.get(n) else _e(n)

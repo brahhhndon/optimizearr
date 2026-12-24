@@ -808,7 +808,7 @@ def cmd_title_info(model, args):
 # ================================================================= UI and extras: read-only helpers for the page
 # Episodes on a series' /title page, poster caching, Wanted / Calendar / collection gaps, Plex now playing and the arr
 # backup integrity check. Every one only reads (GETs; write_block set on the arr clients) and runs as a subprocess of
-# the page, so the keys never enter the service process.
+# the page: the service process itself never calls an app with a key.
 TITLE_EPISODES_MAX = 3000
 POSTER_MAX = 2 * 1024 * 1024          # bytes: a poster bigger than this is not cached
 POSTER_MAX_AGE = 30 * 86400           # seconds a cached poster is used before it is fetched again (1.0.5: was 7 days)

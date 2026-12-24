@@ -2639,7 +2639,7 @@ class _SideRedirect(_NoWriteRedirect):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_SIDE_OPENER = urllib.request.build_opener(_SideRedirect)
+_SIDE_OPENER = named_opener(_SideRedirect)
 
 
 class SideClient:
@@ -2673,6 +2673,10 @@ class SideClient:
                 return json.loads(raw or b"null")
         except urllib.error.HTTPError as e:
             why = f" ({e.msg})" if 300 <= e.code < 400 and "refused" in str(e.msg or "") else ""
+            try:
+                why = why or host_refused_hint(e.code, e.read(4096).decode(errors="replace"), self.base)
+            except (OSError, http.client.HTTPException, ValueError):
+                pass                                 # no body to read: the code alone
             raise RuntimeError(f"{self.what}: HTTP {e.code} on {path}{why}") from None
         except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
             raise RuntimeError(f"{self.what}: " + redact(str(e)).replace(self.key, "[redacted]")[:200]) from None

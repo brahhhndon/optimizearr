@@ -300,6 +300,21 @@ class Locked(Base):
         self.assertIn(S.CHOICE_TICK, body)
         for n in ("radarr", "seerr", self.svc.config_path):
             self.assertNotIn(n, body.replace(self.svc.state_dir, ""))
+        # 1.1.6: what a reader with no login may press, and what the page can't see, said where it is chosen
+        for w in ("stage and discard changes", "hide rows on To fix", "stop the upgrade search", S._e(S.NOT_SEEN_WORDS)):
+            self.assertIn(w, body)
+        self.assertIn("Every page then asks for it", body)
+
+    def test_token_for_post_says_the_pages_stay_readable(self):
+        self.start(token_for="post")
+        body = self.req("GET", CHOICE, self.html())[1].decode()
+        self.assertNotIn("Every page then asks for it", body)
+        self.assertIn("Every button then asks for it. " + S._e(S.TOKEN_POST_WORDS), body)
+        self.svc.set_open()
+        body = self.req("GET", "/settings?tab=login", self.html())[1].decode()
+        self.assertIn(S._e(S.TOKEN_POST_WORDS), body)
+        self.assertNotIn("every page and action will then need it", body)
+        self.assertIn(S._e(S.NOT_SEEN_WORDS), body)
 
     def test_safe_mode_says_nothing_of_the_config(self):
         self.start()
@@ -534,6 +549,25 @@ class Open(Base):
             self.assertEqual(self.req("GET", p)[0], 200, p)
         self.assertEqual(self.req("POST", "/jobs/run", self.origin, {"job": "audit"})[0], 200)
 
+    def test_a_backup_and_a_refresh_need_a_login(self):
+        """1.1.6: twenty presses of Take a backup now pushed out the last Apply's backup; the deleted file check sends a
+        Refresh to Radarr and Sonarr"""
+        self.start()
+        self.assertEqual(S.RUN_NOW_LOGIN, ("backup", "detect-deletions"))
+        on = {"run_now": True, "enabled": True}
+        with mock.patch.object(S.Service, "job_spec", lambda s, n: {"enabled": True}):
+            for n in S.RUN_NOW_LOGIN:
+                c, body, _ = self.req("POST", "/jobs/run", self.origin, {"job": n})
+                self.assertEqual((c, body.decode()), (400, S.NOPASS_RUN[n] + "\n"))
+                self.assertNotIn(n, self.svc.queue)
+                self.assertNotIn("<form", S.run_now_cell(n, on))
+                self.assertIn(S.NOPASS_LINE, S.page("Tasks", S.run_now_cell(n, on)))
+            ck = ST.Page.set_password(self)
+            for n in S.RUN_NOW_LOGIN:
+                self.assertIn("<form", S.run_now_cell(n, on))
+                self.assertEqual(self.req("POST", "/jobs/run", dict(self.origin, **ck), {"job": n})[0], 200)
+                self.assertIn(n, self.svc.queue)
+
     def test_every_write_an_open_page_refuses_is_refused(self):
         self.start()
         before = _testenv.read(self.svc.config_path)
@@ -595,7 +629,8 @@ class Open(Base):
         self.assertEqual(self.raw([f"GET http://127.0.0.1:{self.port}/api/status HTTP/1.1", host, "Via: x"])[0], 401)
 
     def test_opened_at_a_public_address(self):
-        """a forwarded port: the router's or Docker's own address may be all the page sees of the client"""
+        """a forwarded port: the router's or Docker's own address may be all the page sees of the client. The client
+        writes Host, so a home address there counts as home whoever sent it: the limit the pages and docs say"""
         self.start()
         self.peer = "172.17.0.1"
         for host, code in (("192.168.1.10:8484", 200), ("[fd00::1]:8484", 200), ("127.0.0.1", 200), ("8.8.8.8:8484", 401),
@@ -656,8 +691,6 @@ CONFIG_SAVERS = {
 # the Handler methods that call one of them
 CONFIG_SAVE_HANDLERS = {"_settings_post", "_stop_checking_post", "_ops_post", "_wizard_post", "_bulk_setup_post",
                         "_search_first_post"}
-# saves with no login today: (the review's id). Fixed by another lane: take the name out with the fix
-KNOWN_OPEN_SAVES = {"Searched first": "C6-1"}
 
 
 class ConfigSaves(ST.D.HttpBase):
@@ -744,10 +777,24 @@ class ConfigSaves(ST.D.HttpBase):
         for name in sorted(self.saves()):
             with self.subTest(name):
                 ran[name], (code, words) = self.press(name, self.origin)
-                if name not in KNOWN_OPEN_SAVES:
-                    self.assertFalse(ran[name], words)
-                    self.assertIn(code, (400, 401, 403), words)
-        self.assertEqual({n for n, r in ran.items() if r}, set(KNOWN_OPEN_SAVES))
+                self.assertFalse(ran[name], words)
+                self.assertIn(code, (400, 401, 403), words)
+        self.assertEqual({n for n, r in ran.items() if r}, set())
+
+    def test_searched_first_is_grayed_and_refused_before_its_confirm(self):
+        self.svc.set_open()
+        form = {"lib": S.sweep_first_libraries(self.svc.cfg)[0], "do": "first", "seen": S.search_first_seen(self.svc.cfg)}
+        before = _testenv.read(self.svc.config_path)
+        for more in ({}, {"confirmed": "1"}):
+            c, body, _ = self.req("POST", S.SEARCH_FIRST_POST, self.origin, dict(form, **more))
+            self.assertEqual((c, body.decode()), (400, S.NOPASS_TIP_CONFIG + "\n"))
+        self.assertEqual(_testenv.read(self.svc.config_path), before)
+        with self.assertRaisesRegex(ValueError, "Set a page password"):
+            self.svc.search_first_save(form["lib"], "first", form["seen"])
+        h = S.page("Upgrade search", S.search_first_html(self.svc.cfg))
+        self.assertNotIn(f"action='{S.SEARCH_FIRST_POST}'", h)
+        self.assertIn(f"disabled title='{S._e(S.NOPASS_TIP_CONFIG)}'>Search this library first…</button>", h)
+        self.assertIn(S.NOPASS_LINE, h)
 
 
 if __name__ == "__main__":

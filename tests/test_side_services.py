@@ -71,6 +71,15 @@ class SubAudit(Base):
             "/api/providers": {"data": [{"name": "opensubtitlescom", "status": "Throttled", "retry": "1 hour"}]},
             "/api/episodes": {"data": []}})
 
+    def test_bazarrs_empty_allowed_hosts_is_a_note(self):
+        self.bz.base = "http://bazarr:6767"
+        warn = "Host name checking disabled. Add the host names you use"
+        self.bz.answers["/api/system/health"]["data"].append({"object": "Security", "issue": warn})
+        b = self.audit()["bazarr"]["bazarr"]
+        self.assertEqual(b["health"], ["Sonarr: cannot connect"])
+        self.assertEqual(b["notes"][0], "Security: " + warn)
+        self.assertIn("include bazarr:", b["notes"][1])
+
     def audit(self, **kw):
         return T.sub_audit(self.model, {k: v for k, v in self.clients.items() if k in ("radarr", "sonarr")},
                            make_bazarr=kw.get("make", lambda conf: self.bz))

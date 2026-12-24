@@ -1178,9 +1178,15 @@ def _sidecars(rows, id_key):
     return out
 
 
+def bazarr_note(h):
+    """one of Bazarr's health lines that is optional hardening, never a problem: its Allowed hosts list is empty (the
+    arrs' AllowedHostsCheck, said the same way)"""
+    return bool(re.search(r"host ?name (?:checking|check|validation) (?:is )?disabled", str(h or ""), re.I))
+
+
 def bazarr_report(bc):
-    """Bazarr's own view: wanted counts, health issues, throttled providers"""
-    out = {"wanted_movies": None, "wanted_episodes": None, "health": [], "providers": []}
+    """Bazarr's own view: wanted counts, health issues (notes: the optional ones), throttled providers"""
+    out = {"wanted_movies": None, "wanted_episodes": None, "health": [], "notes": [], "providers": []}
     for k, path in (("wanted_movies", "/api/movies/wanted"), ("wanted_episodes", "/api/episodes/wanted")):
         try:
             d = bc.get(path, start=0, length=1) or {}
@@ -1191,6 +1197,11 @@ def bazarr_report(bc):
         h = bc.get("/api/system/health") or {}
         out["health"] = [f"{x.get('object')}: {x.get('issue')}" if isinstance(x, dict) else str(x)
                          for x in (h.get("data") if isinstance(h, dict) else h) or []][:20]
+        out["notes"] = [x for x in out["health"] if bazarr_note(x)]
+        out["health"] = [x for x in out["health"] if not bazarr_note(x)]
+        if out["notes"] and address_host(getattr(bc, "base", "")):
+            out["notes"].append(f"Optional. If you set Bazarr's allowed hosts, include {address_host(bc.base)}: "
+                                "Optimizearr calls Bazarr by it, and is refused if it is missing.")
     except RuntimeError as e:
         out.setdefault("errors", []).append(str(e))
     try:
@@ -1598,6 +1609,8 @@ def cmd_sub_audit(model, args):
         for h in b["health"]:
             bad += 1
             print(f"  HEALTH  {h}")
+        for h in b.get("notes") or []:
+            print(f"  NOTE    {h}")
         for pv in b["providers"]:
             bad += 1
             print(f"  PROVIDER {pv['name']}: {pv['status']}" + (f" (retry {pv['retry']})" if pv.get("retry") else ""))
@@ -2017,7 +2030,7 @@ def sab_guard(model, sw, make_sab=None, make_nzbget=None):
             sab = (make_sab or (lambda c: SideClient("SABnzbd", c, query="apikey")))(conf)
             q = _sab_get(sab, mode="queue", limit=1).get("queue") or {}
         except RuntimeError as e:
-            return f"{lb} can't be read ({str(e)[:120]})"
+            return f"{lb} can't be read ({str(e)[:240]})"        # room for the reason: a refused host name
         if q.get("paused") in (True, "True", "true", 1):
             return f"{lb} is paused"
     for ngc in ngs:

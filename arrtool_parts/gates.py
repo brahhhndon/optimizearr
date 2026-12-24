@@ -122,7 +122,7 @@ def redact_tree(v):
 
 def act_print(**kw):
     """the one JSON line a page command prints for the page: a key in a message, an app's error text or a preview
-    row never reaches the page (the page's process doesn't hold the keys, so it can't redact them itself)"""
+    row never reaches the page (the page's process may not know every key this run used, so it can't be left to redact them)"""
     print(json.dumps(redact_tree(kw)), flush=True)
 
 
@@ -240,7 +240,36 @@ class _NoWriteRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_OPENER = urllib.request.build_opener(_NoWriteRedirect)
+def named_opener(*handlers):
+    """urllib's opener with these handlers, naming Optimizearr in User-Agent where a request sets none. Python's own name
+    (Python-urllib/3.14) is refused by Cloudflare's browser check (error 1010): Discord sits behind it, and so may an app"""
+    op = urllib.request.build_opener(*handlers)
+    op.addheaders = [("User-Agent", f"Optimizearr/{VERSION}")]
+    return op
+
+
+_OPENER = named_opener(_NoWriteRedirect)
+
+
+HOST_REFUSED_RX = re.compile(r"allowed[ _-]?hosts?|host.*not allowed|invalid host|host ?name verification failed", re.I)
+
+
+def host_refused_hint(code, body, base):
+    """what to do when an app refused the name it was called by (its Allowed Hosts; SABnzbd's host_whitelist), or "".
+    base: the address used, whose host is the one to add. An IP address needs adding too, except in SABnzbd"""
+    if code not in (400, 403) or not HOST_REFUSED_RX.search(body or ""):
+        return ""
+    host = address_host(base)
+    return (f" (the app refused this host name: add {host or 'the host in its address'} to the app's allowed hosts; in "
+            "SABnzbd, to host_whitelist)")
+
+
+def address_host(url):
+    """the host in an address, as an allowed hosts list takes it (no port), or None"""
+    try:
+        return urllib.parse.urlsplit(str(url or "")).hostname or None
+    except ValueError:
+        return None
 
 
 def not_json_hint(method, path, raw, final_url=""):
@@ -704,9 +733,9 @@ class Client:
                 if not (e.code in (502, 503, 504) and method == "GET" and wait is not None):
                     raw = e.read(1 << 20)
                     body = raw[:400].decode(errors='replace')
-                    hint = ""
-                    if e.code == 400 and re.search(r"allowed[ _-]?hosts?|host.*not allowed|invalid host", body, re.I):
-                        hint = " (the server refused this host name: add it to the app's allowed hosts, or use its IP)"
+                    hint = host_refused_hint(e.code, body, self.base)
+                    if hint:
+                        pass
                     elif e.code in (401, 403):
                         hint = " (wrong API key, or a proxy in front wants its own login)"
                     elif 300 <= e.code < 400:

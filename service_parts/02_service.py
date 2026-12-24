@@ -1227,9 +1227,7 @@ class Service:
 
     def _send_digest(self, now):
         self.last_digest = iso(now)
-        # a muted key is not pushed, in the digest either: its waiting line, its "fixed" line and its open problem
-        waits = [d for d in self.digest if not self.muted(re.sub(r"^resolved: ", "", str(d.get("key") or "")))]
-        still = {k: p for k, p in self.problems.items() if not self.muted(k)}
+        waits, still = self._digest_parts(self.digest, self.problems)
         if not digest_due(waits, still, now):
             self.digest = waits
             self.save()
@@ -1240,11 +1238,22 @@ class Service:
         self.save()
         return True
 
+    def _digest_parts(self, digest, problems):
+        """(what waits, the open problems) of a digest, for the send and the preview alike: a muted key is not pushed, in
+        the digest either: its waiting line, its "fixed" line and its open problem"""
+        return ([d for d in digest if not self.muted(re.sub(r"^resolved: ", "", str(d.get("key") or "")))],
+                {k: p for k, p in problems.items() if not self.muted(k)})
+
     def _maybe_digest(self, now):
         at = parse_hhmm((self.cfg.get("notify") or {}).get("digest_at") or "08:00")
         if at is None:
             return
         due = now.replace(hour=at[0], minute=at[1], second=0, microsecond=0)
+        if now < due:
+            # a time in quiet hours that began yesterday evening: yesterday's digest goes out when they end
+            due -= datetime.timedelta(days=1)
+            if not self.quiet(due):
+                return
         last = parse_iso(self.last_digest)
         if now >= due and (last is None or last < due) and not self.quiet(now):
             self.send_digest(now)
@@ -4199,8 +4208,8 @@ class Service:
     # ------------------------------------------------------------ the page writes its own config (Settings)
     def _keep_config_copy(self, raw, prefix, now):
         """keep raw (a config file's old text) as state/config-backups/<prefix>-<stamp>.json, under a name no backup
-        has (a rollback in the same second as its backup must not overwrite it), and prune that prefix to
-        CONFIG_BACKUPS_KEEP. -> the backup's name, or ValueError"""
+        has (a rollback in the same second as its backup must not overwrite it), and drop the copies of that prefix
+        that are no longer kept (config_copies_gone). -> the backup's name, or ValueError"""
         bdir = os.path.join(self.state_dir, "config-backups")
         os.makedirs(bdir, exist_ok=True)
         for step in range(3600):
@@ -4224,7 +4233,7 @@ class Service:
             except OSError:
                 pass
             raise
-        for old in sorted(f for f in os.listdir(bdir) if f.startswith(prefix + "-"))[:-CONFIG_BACKUPS_KEEP]:
+        for old in config_copies_gone(f for f in os.listdir(bdir) if f.startswith(prefix + "-")):
             os.remove(os.path.join(bdir, old))
         return bname
 
@@ -4372,6 +4381,8 @@ class Service:
         nothing else, through save_config (the model check first, the old file in state/config-backups), journaled
         attempt → ok / error. seen: the fingerprint of the value the page showed (search_first_seen); a value changed
         since is refused (SEARCH_FIRST_STALE). Never a writer switch: only the order of each turn. -> words"""
+        if not self.auth_on():
+            raise ValueError(NOPASS_TIP_CONFIG)
         if not SEARCH_FIRST_SEEN_RX.match(str(seen or "")):
             raise ValueError(STALE_FORM)
         if search_first_seen(self.cfg) != seen:
@@ -5693,6 +5704,8 @@ class Service:
                              if name in JOB_ARGS or name in PLAN_APPLY_WORDS else
                              said_with("That can't be started from the page: it isn't a job the page knows.",
                                        f"job id: {str(name)[:40]}"))
+        if name in RUN_NOW_LOGIN and not self.auth_on():
+            raise ValueError(NOPASS_RUN[name])
         if getattr(self, "safe_mode", None):
             raise ValueError(SAFE_MODE_REFUSAL)
         if self.job_spec(name).get("enabled") is False:
@@ -14139,7 +14152,8 @@ class Service:
         the same text the senders build, sends nothing and changes no state (no digest is emptied, no time
         recorded). Redacted like every page."""
         with self.lock:
-            digest, problems = list(self.digest), dict(self.problems)
+            had = bool(self.digest or self.problems)
+            digest, problems = self._digest_parts(self.digest, self.problems)
         out = {"digest": None, "weekly": None}
         if digest_due(digest, problems, self.clock()):      # the senders' own rule, so a preview is what goes
             t, b = digest_message(digest, problems)
@@ -14149,6 +14163,8 @@ class Service:
         elif problems:
             out["digest"] = {"title": "", "body": "", "items": 0, "none": "Nothing would be sent: open problems are "
                              "pushed on their own (with reminders at 24 h and 72 h) and join the digest after that."}
+        elif had:
+            out["digest"] = {"title": "", "body": "", "items": 0, "none": "Nothing would be sent: what waits is muted."}
         try:
             t, b = self.weekly_message(self.weekly_data())
             out["weekly"] = {"title": t, "body": SECRET_RX.sub("[redacted]", b)}
@@ -15939,9 +15955,13 @@ class Service:
                 continue
             if b.get("error"):
                 add("subs", name, "error", f"Bazarr {name} not read", str(b["error"]),
+                    "Add that host to Bazarr's allowed hosts (Bazarr, Settings → General)."
+                    if "refused this host name" in str(b["error"]) else
                     "Check its address and key on Settings → Integrations → Bazarr.",
                     link="/settings?tab=integrations&open=bazarr#int-bazarr")
             for h in _strs(b.get("health")):
+                if arrtool.bazarr_note(h):        # a report from before 1.1.6 has it among the problems
+                    continue
                 add("subs", name, "h:" + hashlib.sha1(h.encode()).hexdigest()[:12], f"Bazarr {name}: health", h,
                     "Fix it in Bazarr (System → Status).")
             for pv in b.get("providers") or [] if isinstance(b.get("providers"), list) else []:

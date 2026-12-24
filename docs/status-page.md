@@ -904,7 +904,7 @@ backups, where Optimizearr's own settings are kept.
   for that backup as the undo. The **Applied and checked** card on Changes names the backup its Apply took, linked to
   its group here.
 - **Take a backup now** runs the `backup` job (GETs only; it writes a folder under the state folder; off until you
-  turn it on, which the button offers). While Changes to apply holds staged changes the button is grayed (turning the job on is
+  turn it on, which the button offers). It needs a login. While Changes to apply holds staged changes the button is grayed (turning the job on is
   a settings save): one line names the weekly Format and profile backup job and Settings → Schedule, and the reason
   sits beside the grayed button once for the whole page.
 - Radarr's and Sonarr's own backups are listed too, checked by the weekly `backup-check` job (off until you turn it on), which
@@ -2027,8 +2027,9 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
 - **Long tables** (16 rows or more) keep their header row in view while they scroll on a wide screen, and Help's A–Z
   letters stay in view while the words scroll.
 - **Keyboard:** every link, button, fold and field shows a ring when the keyboard reaches it, and changes on hover.
-- **Works without JavaScript.** Every page works with script off. From 1.1.0 most pages load the page's own small
-  script (no third party, strict CSP), which only makes them quicker. [What the page script adds](#what-the-page-script-adds)
+- **Works without JavaScript.** Settings, every button, every confirm and the login work with script off. The Trends
+  chart across libraries needs it, and says so. From 1.1.0 most pages load the page's own small
+  script (no third party, strict CSP), which makes them quicker. [What the page script adds](#what-the-page-script-adds)
   lists what it does.
 - **Old addresses** keep working: /fleet, /scorecard, /plex, /why-not, /history, /activity-log,
   `/settings?tab=backups` and the old queue-cleaning and Leaving Soon cards on `/settings?tab=integrations` redirect,
@@ -2046,7 +2047,8 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
 
 ### What the page script adds
 
-Everything here also works without script. The script only makes it quicker, and it never presses a button for you.
+Everything you can do here also works without script, except the Trends chart across libraries: the same numbers are in
+its table. The script never presses a button for you.
 
 - **Drag to rank.** On the Ladder, open a row's **Move** and drag the rank (or a legacy label, or a rank of your own)
   by its grip to a new place. Dropping it stages the place it picked (between two x265 ranks: just above or just below, by name),
@@ -2099,21 +2101,30 @@ Changes.
 **The page is locked until you choose how it is protected.** With no password and no `OPTIMIZEARR_TOKEN`, every page
 shows only the choice, and the API and `/metrics` answer 401 (`/healthz` stays open). Scheduled jobs and webhooks keep
 running. After an update from 1.1.4 or older with neither, do this at your first visit. A page with a password or token
-works as before.
+works as before, except that a webhook that comes through a proxy is refused from 1.1.5 on.
 
 Your choices, each needing the one-time setup code from the container's log:
 
-- **Set a password** (recommended). Every page then asks for it.
+- **Set a password** (recommended). Every page then asks for it (with `"token_for": "post"`, below, only the buttons
+  do).
 - **No login on this network.** Tick the box and press **Use no login**. Anyone on your network can then read every
-  page, stage changes, run jobs that only read, hide rows and stop the upgrade search. Setup, keys, settings, Apply and
-  every button that changes an app stay off until you set a password (Settings → Login).
+  page, stage and discard changes, run jobs that only read, hide rows and stop the upgrade search. Setup, keys,
+  settings, **Take a backup now**, Apply and every button that changes an app stay off until you set a password
+  (Settings → Login). Jobs you turned on keep running.
 
 Or set `OPTIMIZEARR_TOKEN` on the container and restart it: that is a login too.
 
-**No login never counts from outside.** It works only for a direct connection from your own network (a private,
+**No login is not for use from outside.** It is meant for a direct connection from your own network (a private,
 loopback or link-local address). A public address, a request through a proxy or a tunnel (a `trusted_proxy`, or any
-proxy header), and a Tailscale address (`100.x` or `fd7a:…`) all get **This address needs a password**. A proxy that
-adds no header can't be told apart, so set a password if anything forwards to the page.
+proxy header), and a Tailscale address (`100.x` or `fd7a:…`) all get **This address needs a password**.
+
+It can't see everything, so set a password if any of these can reach the page:
+
+- a proxy or a tunnel that adds no header;
+- a VPN or a Tailscale subnet route, which shows its own home address;
+- Docker Desktop, OrbStack or rootless Docker, with a port forwarded from the internet. They can show every caller as
+  Docker's own address. The page then goes by the address the request says it was opened at, and the caller writes
+  that. Webhooks have only their secret there.
 
 ### Setting the first password
 
@@ -2237,11 +2248,13 @@ Set `notify.ntfy_url` (or `notify.targets` for Gotify, Pushover, Telegram, Slack
   passes again.
 - **Low**, sent quietly and at most once a day per kind: a new release group, a newly looping title, TRaSH or
   Dictionarry list changes, a job's first failure, a safety check holding the upgrade search for over 12 hours.
-- **Digest**, one notification a day at `notify.digest_at` (08:00): edits in Radarr or Sonarr (drift), plus any low alert raised during `notify.quiet_hours`.
+- **Digest**, one notification a day at `notify.digest_at` (08:00): edits in Radarr or Sonarr (drift), plus any low
+  alert raised during `notify.quiet_hours`. A time inside quiet hours is sent as they end.
 
 A weekly report is sent at `notify.weekly_at` (`"Sun 09:00"`). Old audits, plans, journals and backups are removed
-after the nightly audit (`service.retention`; the newest backup of each library and its oldest one from before an Apply are always kept, and journals stay at
-least 30 days because Undo reads them).
+after the nightly audit (`service.retention`). Of the backups, `backups_keep` (20) of the backup job's and as many of those an Apply or a
+Restore took are kept, and always each library's newest one and its newest and oldest from before an Apply. Journals
+stay at least 30 days because Undo reads them.
 
 `notify.levels` moves a kind to another level (`{"drift found": "low"}`). The config check, the safety stop, the
 config alert and state not writable always notify.

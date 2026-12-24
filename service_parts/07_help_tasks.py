@@ -869,6 +869,8 @@ JOB_RANK = {"failed": 0, "running": 1, "queued": 1, "held": 2, "setup": 2, "find
 def run_now_cell(n, j, back=None, label="Run now", cls=""):
     if not j.get("run_now") or j.get("running") or j.get("queued"):
         return ""
+    if n in RUN_NOW_LOGIN and not PAGE_AUTH_FN():
+        return f"<button class=q disabled title='{_e(NOPASS_RUN[n])}'>{_e(label)}</button>"
     wait = _int(j.get("run_now_wait"))
     if wait > 0:
         return run_now_wait_html(wait, label)
