@@ -2587,7 +2587,8 @@ starting app said it, and the arr may have applied the write.
     is on unless the owner sets its key false (`sweep.respect_blocked`, `respect_handpicked`, `respect_score_drift`,
     `respect_compact_collections`; an assistant never does, AGENTS.md rule 8). What they read is `GET /history/since`
     (grabbed, downloadFolderImported) and the files; the cache `state/sweep-provenance.json` and the preview's
-    `state/sweep-preview.json` are local files. A library whose history was never read has its targets held.
+    `state/sweep-preview.json` are local files. A held season's missing episodes are searched by id, one or two in one
+    `EpisodeSearch`, never with a season search (1.1.8, `search_by_episode`). A library whose history was never read has its targets held.
     A file with the tool's own low score (`LEGACYREPLACE`) is judged without the drop the low score itself makes
     (`label_cost_reader`, 1.1.3): any other drop of that file, and every other guard, still holds it. That drop is
     worked out from the group the file had before the press (the press's journal, else the file's own name), never from

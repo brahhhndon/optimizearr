@@ -392,9 +392,10 @@ def cross_seed_candidates(model, clients, state, since_ts, now_ts=None):
                 key = f"{n}:{r.get('movieId')}:"
             else:
                 key = f"{n}:{r.get('seriesId')}:{(r.get('episode') or {}).get('seasonNumber')}"
-            searched = state.get(key) if isinstance(state.get(key), (int, float)) else None
+            # the season's own search, or that of its missing episodes alone
+            searched = [t for t in (state.get(key), state.get(key + SWEEP_MISSING_KEY)) if isinstance(t, (int, float)) and t]
             g = grabbed.get(h.upper())
-            if not searched or g is None or not (searched <= g <= searched + CROSS_SEED_CAUSE_DAYS * 86400):
+            if g is None or not any(t <= g <= t + CROSS_SEED_CAUSE_DAYS * 86400 for t in searched):
                 continue
             seen.add(h.upper())
             out.append({"hash": h.lower(), "instance": n, "key": key, "at": at,

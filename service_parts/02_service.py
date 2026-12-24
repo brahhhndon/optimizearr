@@ -13829,7 +13829,9 @@ class Service:
         n = collections.Counter()
         for r in rows:
             skip = str(r.get("skip") or "")
-            n["done" if _num(st.get(f"{r['instance']}:{r['id']}:{r['season']}")) >= cutoff or
+            k = f"{r['instance']}:{r['id']}:{r['season']}"
+            own = st.get(k + arrtool.SWEEP_MISSING_KEY) if r.get("lane") == "missing" else 0
+            n["done" if _num(own or st.get(k)) >= cutoff or
               skip.startswith("searched in the last") else
               "remaining" if not skip else "resting" if not skip.startswith("held: ") else
               "met" if "at or above its profile's until score" in skip else "held"] += 1

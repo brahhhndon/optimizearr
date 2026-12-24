@@ -1563,6 +1563,8 @@ def wanted_targets(model, clients, sw, lane, prov=None):
                              "episodes": sorted(e["id"] for e in es), "path": None,
                              "anime": (es[0].get("series") or {}).get("seriesType") == "anime",
                              "file_ids": file_id_list(season_files.get((sid, sn))),
+                             "missing": [{"id": e["id"], "last": e.get("lastSearchTime") or "", "rel": release_ts(e, app)}
+                                         for e in es] if lane == "missing" else None,
                              "reason": f"{LANE_WHY[lane]} ({len(es)} episode(s)"
                                        + ("; one season search" if whole and len(es) <= 2 else "") + ")"})
         if lane == "cutoff" and len(rows) > first:
@@ -1575,18 +1577,16 @@ def wanted_targets(model, clients, sw, lane, prov=None):
             cutoff_guards(model, n, cli, app, sw, rows[first:], plist, prot, (prov or {}).get(n), season_files, movies)
         elif lane == "missing" and app == "sonarr":
             # a season search isn't "missing only": Sonarr also takes a pack that scores above the season's files. A
-            # season with files a guard holds is searched by episode, the two searched longest ago
-            whole = [r for r in rows[first:] if season_search(r) and r["file_ids"]]
-            seen_ = [dict(r) for r in whole]
+            # season with files a guard holds is searched by episode (search_by_episode)
+            some = [r for r in rows[first:] if r["file_ids"]]
+            seen_ = [dict(r) for r in some]
             series = {e.get("seriesId"): e.get("series") or {} for e in recs if isinstance(e, dict)}
             if seen_ and prov is None:
                 prov = read_provenance(model, clients, sw)
             cutoff_guards(model, n, cli, app, sw, seen_, plist, prot, (prov or {}).get(n), season_files, series)
-            for r, held in zip(whole, seen_):
+            for r, held in zip(some, seen_):
                 if held.get("guard"):
-                    es = sorted(by[(r["id"], r["season"])], key=lambda e: (e.get("lastSearchTime") or "", e["id"]))[:2]
-                    r["reason"] += f", {len(es)} at a time: the season has files the search never replaces"
-                    r["episodes"] = sorted(e["id"] for e in es)
+                    search_by_episode(r)
         if tagged:
             print(f"  {n}: {lane}: {tagged} record(s) left out by sweep.include_tags / exclude_tags")
         if young:
@@ -2042,11 +2042,77 @@ def rank_lane(rows, lane):
 def fair_order(rows, state):
     """stable: titles this search never searched first, then the one it searched longest ago, so every title of a lane
     gets a turn before any gets a second one. Within each, the order rows came in stays"""
-    return sorted(rows, key=lambda r: state.get(target_key(r)) or 0)
+    return sorted(rows, key=lambda r: last_searched(r, state))
+
+
+SWEEP_MISSING_KEY = ":missing"   # after a season's key: its missing episodes, searched on their own (search_by_episode)
+EPISODES_A_TURN = 2              # ... this many a search: never enough for a season search
+
+
+def season_key(r):
+    """the title's (the season's) key: the owner's Skip and Allow, and the guards' holds, are kept under it"""
+    return f"{r['instance']}:{r['id']}:{r['season']}"
 
 
 def target_key(r):
-    return f"{r['instance']}:{r['id']}:{r['season']}"
+    """a target's key in sweep-state.json and sweep-meta.json. A season's missing episodes searched on their own have one
+    of their own: their searches and rests say nothing about the season's files, held or let through"""
+    return season_key(r) + (SWEEP_MISSING_KEY if r.get("by_episode") else "")
+
+
+def last_searched(r, state):
+    """when the search last sent this target (0: never). A season's missing episodes: also when the season was, and a
+    season on the missing list: also when its episodes were"""
+    k = season_key(r)
+    own = (state.get(k + SWEEP_MISSING_KEY) or 0) if r.get("lane") == "missing" else 0
+    return max(state.get(k) or 0, own)
+
+
+def search_by_episode(r):
+    """a missing-lane season (r["missing"]: its episodes) with files a guard holds, in place: only missing episodes are
+    searched, EPISODES_A_TURN at a time and by id, never the season (Sonarr's season search also takes a pack over the
+    files it has). Here the ones Sonarr searched longest ago; episode_turn picks by what this search did"""
+    r["by_episode"], r["season_search"] = True, False
+    es = sorted(r["missing"], key=lambda e: (e["last"], e["id"]))[:EPISODES_A_TURN]
+    r["episodes"] = sorted(e["id"] for e in es)
+    r["reason"] += (f", {len(es)} at a time" if len(r["missing"]) > len(es) else ", by episode") + \
+        ": the season has files the search never replaces"
+
+
+def episode_turn(r, m, meta, state, sw, now_ts):
+    """whose turn it is among a by_episode target's missing episodes: r["episodes"] is set and "" returned, or why none
+    is searched now. Each episode rests recheck_days after its own search (m["eps"], note_episodes), so the season comes
+    back the next day while one of them is due; a search of the whole season counts for the episodes out by then"""
+    whole, days = state.get(season_key(r)) or 0, sw.get("recheck_days", 30)
+    done = m.get("eps") if isinstance(m.get("eps"), dict) else {}
+
+    def at(e):
+        t = done.get(str(e["id"]))
+        t = t if isinstance(t, (int, float)) else 0
+        return max(t, whole) if (e["rel"] or 0) <= whole else t
+    due = [e for e in r["missing"] if at(e) < now_ts - days * 86400]
+    pick = due if (state.get(target_key(r)) or 0) < now_ts - min(days, 1) * 86400 else []
+    if not pick:
+        hot = {e["id"]: recent_retry_due(dict(r, released=e["rel"]), at(e), sw, now_ts) for e in r["missing"]}
+        pick = [e for e in r["missing"] if hot[e["id"]]]
+        if not pick:
+            return ("searched in the last day: its next missing episodes wait a day" if due else
+                    f"searched in the last {days} days")
+        if hot_retries_today(meta, now_ts) >= recent_retry_conf(sw)["max_per_day"]:
+            return retries_spent_words(sw)
+        r["hot"] = max(hot[e["id"]] for e in pick)
+    pick.sort(key=lambda e: (at(e), e["last"], e["id"]))
+    r["episodes"] = sorted(e["id"] for e in pick[:EPISODES_A_TURN])
+    return ""
+
+
+def note_episodes(m, r, t):
+    """a by_episode target's episodes just searched, in its sweep-meta.json entry: when each was (those no longer missing
+    are dropped), and whether this was the first search of all of them ("first": coming back empty is then no reason to
+    rest the season's other episodes, settle_snoozes)"""
+    was, ids = m.get("eps") if isinstance(m.get("eps"), dict) else {}, {str(e["id"]) for e in r["missing"]}
+    m["first"] = not any(str(i) in was for i in r["episodes"])
+    m["eps"] = dict({k: v for k, v in was.items() if k in ids}, **{str(i): t for i in r["episodes"]})
 
 
 # ---------------------------------------------------------------- Tautulli watch order (priority only)
@@ -2312,7 +2378,7 @@ def settle_snoozes(meta, clients, sw, now_ts=None, grabbed=None):
         grabbed |= recent_grabs(clients, days, failed, came_in=True)   # a failed download is an empty search
         grabbed |= queued_targets(clients, failed)
     for k, v in list(pend.items()):
-        inst, i, s = k.split(":", 2)
+        inst, i, s = k.split(":")[:3]
         if inst in failed:          # its history or queue wasn't read: settle next time, never snooze on an error
             pend.pop(k)
             continue
@@ -2322,6 +2388,9 @@ def settle_snoozes(meta, clients, sw, now_ts=None, grabbed=None):
             continue
         if not hit and (v.get("hot_until") or 0) > now_ts:
             v["pending"] = None      # just released: not on the indexers yet is no reason to snooze it
+            continue
+        if not hit and v.get("first"):
+            v["pending"] = None      # a held season's missing episodes, each searched once so far (note_episodes)
             continue
         if hit:
             v.update(streak=0, next=0)
@@ -2812,7 +2881,11 @@ class SweepBusy(Exception):
 
 
 def sweep_change_apply(meta, ch):
-    """one change of sweep-meta.json: {"key", "set": {...}, "drop": [...]} or {"key", "remove": true}"""
+    """one change of sweep-meta.json: {"key", "set": {...}, "drop": [...]} or {"key", "remove": true}. "wake": true
+    also ends the rest of the season's missing episodes (Stop skipping)"""
+    own = meta.get(ch["key"] + SWEEP_MISSING_KEY)
+    if ch.get("wake") and isinstance(own, dict):
+        own.update(next=0, streak=0, pending=None)
     if ch.get("remove"):
         meta.pop(ch["key"], None)
         return
@@ -2936,7 +3009,7 @@ def owner_skips(meta, r, now_ts=None):
     """why a target already on this run's list isn't searched after all: the owner skipped it, or ended its allow,
     since the list was made; else "" """
     now_ts = now_ts or time.time()
-    m = meta.get(target_key(r)) if isinstance(meta.get(target_key(r)), dict) else {}
+    m = meta.get(season_key(r)) if isinstance(meta.get(season_key(r)), dict) else {}
     if series_skip(meta, r, now_ts) or (m.get("manual") and (m.get("next") or 0) > now_ts):
         return "you skipped it"
     if r.get("allowed") and sweep_allow_of(m) is None:
@@ -3055,6 +3128,11 @@ def sweep_allow_apply(r, m):
     return False
 
 
+def retries_spent_words(sw):
+    return (f"released lately; today's {recent_retry_conf(sw)['max_per_day']} retries "
+            "(sweep.recent_release_retry.max_per_day) are spent")
+
+
 def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
     """why the sweep doesn't search this target now, or "" """
     k = target_key(r)
@@ -3066,6 +3144,13 @@ def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
     why = series_skip(meta, r, now_ts)          # a whole series skipped on its page wins over its seasons
     if why:
         return why
+    rest = m
+    if r.get("by_episode"):                     # what rests or skips the season rests its missing episodes too
+        s = meta.get(season_key(r))
+        if isinstance(s, dict) and (s.get("next") or 0) > now_ts and (
+                s.get("manual") or s["next"] > (m.get("next") or 0)):
+            rest = s
+    m, own = rest, m
     if (m.get("next") or 0) > now_ts and m.get("manual"):
         nd = datetime.datetime.fromtimestamp(min(m["next"], 4102444800))
         return ("skipped by you, until you press Stop skipping" if m["next"] >= SNOOZE_FOREVER else
@@ -3076,13 +3161,17 @@ def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
     if (m.get("next") or 0) > now_ts:
         nd = datetime.datetime.fromtimestamp(m["next"])
         return f"resting until {nd:%b} {nd.day} ({m.get('streak')} empty searches)"
-    if state.get(k, 0) >= now_ts - sw.get("recheck_days", 30) * 86400:
-        hot = recent_retry_due(r, state.get(k, 0), sw, now_ts)
+    last = last_searched(r, state)
+    if r.get("by_episode"):
+        why = episode_turn(r, own, meta, state, sw, now_ts)
+        if why:
+            return why
+    elif last >= now_ts - sw.get("recheck_days", 30) * 86400:
+        hot = recent_retry_due(r, last, sw, now_ts)
         if not hot:
             return f"searched in the last {sw.get('recheck_days', 30)} days"
         if hot_retries_today(meta, now_ts) >= recent_retry_conf(sw)["max_per_day"]:
-            return (f"released lately; today's {recent_retry_conf(sw)['max_per_day']} retries "
-                    "(sweep.recent_release_retry.max_per_day) are spent")
+            return retries_spent_words(sw)
         r["hot"] = hot
     if recent and (r["instance"], r["id"], r["season"]) in recent:
         return f"grabbed in the last {sw.get('skip_recent_grab_days', 3)} days"
@@ -3136,7 +3225,8 @@ def requested_first(rows, req):
 def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, include_off=False, listed=None,
                file_only=None):
     """-> {lane: [rows]} in rank order, each row with "skip" (why it isn't searched now) or "". A title is in one
-    lane only (the first of LANE_ORDER: x264, cf_score, cutoff, missing, then the fix lanes language, hdr, badfile).
+    lane only (the first of LANE_ORDER: x264, cf_score, cutoff, missing, then the fix lanes language, hdr, badfile). But a
+    season a guard holds keeps its row in the missing lane, for its missing episodes alone (search_by_episode).
     include_off (the preview): a fix lane that is off (0) is still listed, every row skipped with LANE_OFF_WORDS, so
     the owner sees what it would search; never searched. listed: a list that gets the fix lanes' files a search
     can't fix (fix_lane_targets). file_only: file_only_skip_list (sweep.skip_file_only), its titles skipped in the
@@ -3158,7 +3248,7 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
     blocked = naming_blocked(model, clients, sw)
     if blocked:
         print(f"  TV upgrade lanes skipped until the naming fix is applied on: {', '.join(sorted(blocked))}")
-    seen, plan, ep_cache = set(), collections.OrderedDict(), {}
+    seen, held, plan, ep_cache = set(), set(), collections.OrderedDict(), {}
     watch = watch_data(model, now_ts)
     recent_days = float((model.c.get("tautulli") or {}).get("recent_days", 90))
     req = seerr_approved(model, now_ts) if sw.get("seerr_first") and any(r["lane"] == "missing" for r in rows) \
@@ -3168,18 +3258,24 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
         if off and not (include_off and lane in FIX_LANES):
             continue
         out = []
+        if lane == "missing":
+            for r in rows:
+                if r["lane"] == lane and r.get("missing") and not r.get("by_episode") and season_key(r) in held:
+                    search_by_episode(r)
         ordered = fair_order(watch_order(rank_lane([r for r in rows if r["lane"] == lane], lane), watch, recent_days,
                                          now_ts), state)
         if lane == "missing":
             ordered = requested_first(ordered, req)
         for r in ordered:
-            k = target_key(r)
-            if k in seen:
+            k = season_key(r)
+            if k in seen and not (k in held and r.get("by_episode")):
                 continue
             if not off:                # an off lane's rows (the preview's) never hide a later lane's
                 seen.add(k)
             r["skip"] = LANE_OFF_WORDS.format(lane=lane) if off else \
                 plan_skip(r, meta, state, recent, blocked, sw, now_ts)
+            if r.get("guard") and not off:
+                held.add(k)
             if not r["skip"] and file_only:
                 r["skip"] = file_only_apply(file_only, r, (clients.get(r["instance"]) or (None,))[0], ep_cache)
                 r["file_only_skip"] = bool(r["skip"])
@@ -3217,7 +3313,10 @@ def write_sweep_targets(model, plan):
 
 
 def season_search(r):
-    """whether a Sonarr row's plain search is one SeasonSearch (more than two episodes, or a whole season)"""
+    """whether a Sonarr row's plain search is one SeasonSearch (more than two episodes, or a whole season); never for a
+    season's missing episodes searched on their own"""
+    if r.get("by_episode"):
+        return False
     return not (r.get("episodes") and len(r["episodes"]) <= 2) or bool(r.get("season_search"))
 
 
@@ -3685,6 +3784,8 @@ def _cmd_sweep(model, args):
         t = time.time()
         note_searches(state, key, t, cost - (1 if r.get("pack_first") and not r.get("pack_first_episodes_sent") else 0))
         note_turn(meta.setdefault(key, {}), r["lane"], t, r.get("hot"))
+        if r.get("by_episode"):
+            note_episodes(meta[key], r, t)
         return t
 
     def rest(seconds):
@@ -3834,7 +3935,7 @@ def _cmd_sweep(model, args):
                     print(f"  {now():%m-%d %H:%M} not searched, {why}: {r['instance']} {r['title']} {r['season']}",
                           flush=True)
                     continue
-                sweep_journal.target = key              # each row names its target (Undo this search run…)
+                sweep_journal.target = season_key(r)    # each row names its target (Undo this search run…)
                 try:
                     if r.get("pack_first"):           # sweep.skip_file_only's pack first: re-checked before each send
                         note, grabbed, pending = search_target(

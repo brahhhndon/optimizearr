@@ -15,8 +15,9 @@ language*, *4K HDR fix*, *Broken files*; blank or 0 is off, up to 5,000), or in 
 off asks first on the Schedule's red confirm, like a job that changes things; raising, lowering or turning one off is
 an ordinary save. Their searches count toward the same pace and caps as the rest (quiet hours, titles a batch,
 `max_searches_per_day`). A title (a season, on Sonarr) is in one lane only, the first in this table that has it. So a
-season another lane lists, holds or rests is not in `missing`, even with an episode missing: Sonarr's own RSS still
-grabs it, or search it yourself:
+season another lane lists or rests is not in `missing`, even with an episode missing: Sonarr's own RSS still grabs it,
+or search it yourself. A season the guards hold is the exception (1.1.8): its missing episodes are searched in
+`missing`, by episode (see **Whose turn** below), and the held files are still left alone:
 
 | Lane | Kind | What is in it | Default a day |
 |---|---|---|---:|
@@ -100,7 +101,10 @@ every title gets a turn before any gets a second one. Among those the lane's own
 bitrate).
 
 A season with 3 or more missing episodes gets one season search. Sonarr may then also take a pack that scores above the
-episodes you have, so a season holding files the guards protect is searched by episode instead, two at a time.
+episodes you have, so a season holding files the guards protect is searched by episode instead, two at a time. The
+next two follow a day later, until each has had its turn; then an episode rests `recheck_days` (30) like any title.
+Your Skip of the season or the series covers its missing episodes too, and so does a rest after a loop. Every search
+counts toward the same caps.
 
 **Pace.** Every `sweep.pause` seconds (900, so every 15 minutes) it searches up to `sweep.batch` titles (5), taken
 from the lanes until each lane's daily share is used. With the defaults that is at most 20 an hour. The x264 lane has

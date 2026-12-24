@@ -516,6 +516,169 @@ class MissingSeasonGuarded(RV.Base):
         self.assertEqual(len(r["episodes"]), 4)
 
 
+class HeldSeason(MissingSeasonGuarded):
+    """a season a guard holds keeps its missing episodes' own turn in the missing lane, under every other rule, and
+    the held file is still never searched"""
+    test_by_episode_when_a_guard_holds_its_files = None
+    test_a_season_with_no_files_keeps_its_season_search = None
+    DAY = 86400
+    KEY = "sonarr:1:1"
+
+    def show(self, name=None, history=(), missing=4, **f):
+        """the show's season 1: its own files on the cutoff lane, and `missing` missing episodes (104 on)"""
+        self.rows([dict(self.FILE, **f)] if name is None else name)
+        self.sonarr.wanted_missing_records = self.sonarr.wanted_missing_records[:missing]
+        self.sonarr.wanted_cutoff_records = [
+            {"id": 11, "seriesId": 1, "seasonNumber": 1, "episodeNumber": 1, "episodeFileId": 31, "hasFile": True,
+             "series": self.sonarr.wanted_missing_records[0]["series"]}]
+        self.sonarr.history = list(history)
+        cache = os.path.join(self.model.state_dir, "sweep-provenance.json")
+        if os.path.exists(cache):                                     # what rows() read is another history
+            os.remove(cache)
+
+    def plan(self, meta=None, state=None, now_ts=None, clients=None, **sw):
+        self.meta, self.state = {} if meta is None else meta, {} if state is None else state
+        sw = dict(SW, **sw)
+        with redirect_stdout(io.StringIO()):
+            p = T.sweep_plan(self.model, clients or {"sonarr": self.clients["sonarr"]}, sw, self.meta, self.state,
+                             recent=set(), now_ts=now_ts)
+        return [r for rs in p.values() for r in rs if r["id"] == 1]
+
+    def check(self, guard, **sw):
+        """held in its own lane, and only missing episodes, one or two by id, in the missing lane"""
+        rows = self.plan(**sw)
+        held = [r for r in rows if r.get("guard")]
+        self.assertEqual([r["guard"] for r in held], [guard], rows)
+        self.assertTrue(held[0]["skip"].startswith("held: "))
+        (m,) = [r for r in rows if r["lane"] == "missing"]
+        self.assertEqual((m["skip"], m["episodes"], T.target_key(m)), ("", [106, 107], self.KEY + ":missing"))
+        cli = self.clients["sonarr"][0]
+        before = len(self.sonarr.commands)
+        T.search_target(self.model, cli, "sonarr", m, {})
+        self.assertEqual(self.sonarr.commands[before:], [{"name": "EpisodeSearch", "episodeIds": [106, 107]}])
+        return m
+
+    def test_respect_handpicked(self):
+        self.show(history=[imported(1, 1, None, app="sonarr", episode=11)])
+        self.check("handpicked")
+
+    def test_respect_blocked(self):
+        self.sonarr._scored_file = lambda f: f                  # the file keeps the score the test gave it
+        self.show(customFormatScore=-10000, customFormats=[{"name": "3D", "id": 1}])
+        self.check("blocked", respect_handpicked=False)
+
+    def test_respect_score_drift(self):
+        self.sonarr._scored_file = lambda f: f
+        self.show(history=[grab(1, 1, "a", 3760, "Rss", app="sonarr"),
+                           imported(2, 1, "a", 3760, app="sonarr", episode=11)], customFormatScore=100)
+        self.check("drift")
+
+    def test_respect_compact_collections(self):
+        R = T.Builder(self.model, "sonarr").build()
+        self.sonarr._scored_file = lambda f: f
+        self.show(history=[], customFormats=[{"name": R["tier_cf"]["compact"], "id": 1}])
+        self.check("compact")
+
+    def test_a_guard_the_owner_turned_off_stays_off(self):
+        self.show(history=[imported(1, 1, None, app="sonarr", episode=11)])
+        rows = self.plan(respect_handpicked=False)
+        self.assertEqual(len(rows), 1, rows)                            # one row, as before
+        self.assertNotEqual(rows[0]["lane"], "missing")
+
+    def test_a_protected_library_only_when_listed(self):
+        self.show(history=[imported(1, 1, None, app="sonarr", episode=11)])
+        self.model.inst("sonarr")["mode"] = "protect"
+        self.assertEqual(self.plan(), [])
+        self.check("handpicked", protected_libraries=["sonarr"])
+        c = _testenv.offline_client("http://127.0.0.1:9", "k", "sonarr", "sonarr", True)
+        c.sweep_search = True                                          # the gate as it is takes the search
+        self.assertTrue(c._sweep_search_write("POST", "/command", self.sonarr.commands[-1]))
+
+    def test_the_held_season_is_never_searched_whole(self):
+        self.show(history=[imported(1, 1, None, app="sonarr", episode=11)])
+        m = self.check("handpicked")
+        m["episodes"] = [104, 105, 106, 107]
+        self.assertFalse(T.season_search(m))
+
+    def after(self, t, picked):
+        """what a run saves once `picked` were searched at t"""
+        T.note_searches(self.state, self.KEY + ":missing", t, 2)
+        m = self.meta.setdefault(self.KEY + ":missing", {})
+        T.note_turn(m, "missing", t, None)
+        T.note_episodes(m, picked, t)
+        m["pending"] = t
+
+    def test_the_next_two_the_day_after_then_a_rest(self):
+        self.show(history=[imported(1, 1, None, app="sonarr", episode=11)])
+        t, meta, state, got = time.time(), {}, {}, []
+        for day in (0, 0.5, 1.1, 2.2, 20, 30.5):
+            (m,) = [r for r in self.plan(meta, state, t + day * self.DAY) if r["lane"] == "missing"]
+            got.append(m["skip"] or m["episodes"])
+            if not m["skip"]:
+                self.after(t + day * self.DAY, m)
+        self.assertEqual(got, [[106, 107], "searched in the last day: its next missing episodes wait a day",
+                               [104, 105], "searched in the last 30 days", "searched in the last 30 days", [106, 107]])
+
+    def test_the_seasons_own_search_counts_for_its_episodes(self):
+        self.show(history=[imported(1, 1, None, app="sonarr", episode=11)])
+        t = time.time()
+        (m,) = [r for r in self.plan({}, {self.KEY: t - 5 * self.DAY}, t) if r["lane"] == "missing"]
+        self.assertEqual(m["skip"], "searched in the last 30 days")
+
+    def test_skips_and_rests_of_the_season_cover_them(self):
+        self.show(history=[imported(1, 1, None, app="sonarr", episode=11)])
+        t = time.time()
+        for key, v, words in ((self.KEY, {"manual": "30", "next": t + 9 * self.DAY}, "skipped by you"),
+                              (self.KEY, {"next": t + 9 * self.DAY, "loop_rest": "downgraded"}, "rested until"),
+                              (self.KEY, {"next": t + 9 * self.DAY, "streak": 3}, "resting until"),
+                              ("sonarr:1:" + str(T.SERIES_SKIP_SEASON), {"manual": "30", "next": t + 9 * self.DAY},
+                               "whole series skipped")):
+            (m,) = [r for r in self.plan({key: v}, {}, t) if r["lane"] == "missing"]
+            self.assertIn(words, m["skip"], v)
+            if v.get("manual"):                                       # also when it comes during the run
+                self.assertTrue(T.owner_skips(self.meta, m), v)
+
+    def test_a_first_empty_round_is_no_reason_to_rest(self):
+        self.show(history=[imported(1, 1, None, app="sonarr", episode=11)])
+        t = time.time() - 40 * self.DAY
+        cl = {"sonarr": self.clients["sonarr"]}
+        (m,) = [r for r in self.plan() if r["lane"] == "missing"]
+        self.after(t, m)
+        with redirect_stdout(io.StringIO()):
+            T.settle_snoozes(self.meta, cl, {"snooze_after": 1})
+        e = self.meta[self.KEY + ":missing"]
+        self.assertEqual((e["pending"], e.get("streak") or 0), (None, 0))
+        self.after(t + 1, m)                                          # the same two again: now it counts
+        with redirect_stdout(io.StringIO()):
+            T.settle_snoozes(self.meta, cl, {"snooze_after": 1})
+        self.assertEqual((e["pending"], e["streak"]), (None, 1))
+
+    def test_stop_skipping_wakes_them(self):
+        meta = {"_data_sha": self.model.tool_info().get("data_sha"), self.KEY + ":missing": {"next": time.time() + 9e5, "streak": 4, "eps": {"106": 5}}}
+        os.makedirs(self.model.state_dir, exist_ok=True)
+        with open(os.path.join(self.model.state_dir, "sweep-meta.json"), "w") as fh:
+            json.dump(meta, fh)
+        with redirect_stdout(io.StringIO()):
+            T.sweep_snooze(self.model, "sonarr", "sonarr", 1, 1, None, "Example Show S01",
+                           os.path.join(self.model.state_dir, "j.jsonl"))
+        with open(os.path.join(self.model.state_dir, "sweep-meta.json")) as fh:
+            e = json.load(fh)[self.KEY + ":missing"]
+        self.assertEqual((e["next"], e["streak"], e["eps"]), (0, 0, {"106": 5}))
+
+    def test_why_not_says_both(self):
+        self.show(history=[imported(1, 1, None, app="sonarr", episode=11)])
+        old = self.sonarr.wanted_missing_records
+        self.sonarr.episodes = [dict(e, monitored=True, hasFile=False, episodeFileId=0) for e in old] + [
+            {"id": 11, "seriesId": 1, "seasonNumber": 1, "episodeNumber": 1, "monitored": True, "hasFile": True,
+             "episodeFileId": 31, "airDateUtc": "2020-01-01T00:00:00Z", "qualityCutoffNotMet": True}]
+        self.sonarr.files[0]["qualityCutoffNotMet"] = True
+        with redirect_stdout(io.StringIO()):
+            res = T.why_not(self.model, {"sonarr": self.clients["sonarr"]}, "Example Show")
+        got = {t["lane"]: t["skip"] for t in res["titles"][0]["targets"]}
+        self.assertEqual(got.get("missing"), "", res)
+        self.assertTrue([v for k, v in got.items() if k != "missing" and v.startswith("held: ")], res)
+
+
 class SpentLaneParked(SB._Sweep):
     def test_a_lane_spent_at_the_start_comes_back_when_its_window_frees(self):
         self.radarr.wanted_missing_records = [{"id": 9, "title": "Older", "isAvailable": True}]

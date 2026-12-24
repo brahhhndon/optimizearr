@@ -816,7 +816,8 @@ def sweep_activity(state_dir, days=30, now=None, recheck_days=30):
     cutoff = time.time() - (recheck_days if isinstance(recheck_days, (int, float)) else 30) * 86400
 
     def _left(r):
-        v = st.get(f"{r.get('instance')}:{r.get('id')}:{r.get('season')}") or 0
+        k = f"{r.get('instance')}:{r.get('id')}:{r.get('season')}"
+        v = (st.get(k + arrtool.SWEEP_MISSING_KEY) if r.get("lane") == "missing" else 0) or st.get(k) or 0
         return not r.get("skip") and not (isinstance(v, (int, float)) and v >= cutoff)
     try:
         with open(os.path.join(state_dir, "sweep-targets.csv"), newline="") as fh:
