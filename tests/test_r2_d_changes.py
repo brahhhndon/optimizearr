@@ -197,7 +197,7 @@ class Profiles(unittest.TestCase):
     def test_a_stage_that_changes_nothing_says_so(self):
         e = {"section": "quality_profiles", "instance": "radarr", "match": "1080p", "value": {"cutoff": "Bluray-1080p"}}
         w = S.profile_stage_words(e, {"cutoff": "Bluray-1080p"})
-        self.assertTrue(w.startswith("Nothing staged: those values are already staged"), w)
+        self.assertTrue(w.startswith("Nothing staged: those are its values already"), w)
 
     def test_stale_line_is_one_sentence_and_a_button(self):
         w = S.profiles_stale_line(ago(60), ago(51), {"at": ago(46), "nothing": True})

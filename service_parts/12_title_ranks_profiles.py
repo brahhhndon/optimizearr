@@ -3329,7 +3329,7 @@ def profile_stage_words(e, base, live_qp=None):
                     else f"{profile_field_words(k)} → {w[:60]}")
     if not bits:
         # 1.1.2 (S02-R2-02): nothing changed, so it never reads as a stage
-        return f"Nothing staged: those values are already staged ({inst} · {name})"
+        return f"Nothing staged: those are its values already ({inst} · {name})"
     return f"Staged: {inst} · {name} · " + ", ".join(bits[:4])
 
 FIX_REVIEW_ALL = "all"          # /fix/review?area=all: every open problem, area by area, in the Problems tab's order

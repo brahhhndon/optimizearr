@@ -2964,6 +2964,16 @@ class Service:
         return {k: th[k] for k in THRESHOLD_KEYS if isinstance(th, dict) and isinstance(th.get(k), int)
                 and not isinstance(th.get(k), bool)}
 
+    def threshold_as_today(self, e):
+        """a thresholds edit without the fields that equal the default while the live config names none of its own: they
+        would stay staged and change nothing. No field left: value None (the live config as it is)"""
+        if e.get("section") != THRESHOLD_SECTION or not e.get("value"):
+            return e
+        n = e.get("instance")
+        own = profile_entry(((self.cfg or {}).get("instances") or {}).get(n), THRESHOLD_SECTION, "") or {}
+        dflt = self.threshold_defaults(n) or {}
+        return dict(e, value={k: v for k, v in e["value"].items() if k in own or v != dflt.get(k)} or None)
+
     def _threshold_edit(self, n, ic, val):
         """1.1.2 (owner decision 3): one library's score thresholds (instances.json `thresholds`): the minimum, the
         upgrade-until score and the upgrade step every profile it scores gets on Apply. The owner's Stage on Profiles

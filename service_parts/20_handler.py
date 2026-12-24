@@ -5299,14 +5299,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     why, unchecked = svc.profile_cutoff_refusal(inst_, m_, merged["value"], e["value"])
                     if why:
                         raise ValueError(why)
-                svc.stage(merged)
+                back_ = ""
+                try:
+                    done = svc.stage_one(svc.threshold_as_today(merged))
+                    if done.nothing:
+                        back_ = words.replace("Staged: ", "Unstaged: ", 1) + ", as it is now. "
+                except NothingToStage as x:
+                    words = words if words.startswith("Nothing") else str(x).rstrip(".")
                 if e["section"] == THRESHOLD_SECTION:
                     pass                         # where the form was (above)
                 elif lib_ok:
                     # 1.1.2 (S02-R2-02): the result is said in that comparison card, where the press lands
                     dest = page_url("/profiles", lib=inst_, at="cmp") + f"#lib-{inst_}-cmp"
                 # S06-04: the plan queues itself, as on Changes; a Stage that changed nothing queues nothing
-                msg = words + "." if words.startswith("Nothing staged") else \
+                msg = words + "." if words.startswith("Nothing") else \
+                    back_ + plan_after_stage(svc, away=True)[1] if back_ else \
                     words + ". " + (unchecked + " " if unchecked else "") + plan_after_stage(svc, away=True)[1]
                 fixkey = "changes_review"
                 f = {}
