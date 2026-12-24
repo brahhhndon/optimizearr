@@ -147,7 +147,7 @@ def start_demo(demo):
 
 def serve_first_run(port):
     """the demo as make.py builds it, but with no page password set yet, until it is terminated"""
-    import shutil, signal, tempfile, threading
+    import shutil, signal, tempfile
     sys.path.insert(0, os.path.join(ROOT, "docs", "screenshots"))
     import make                     # noqa: E402
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))     # so the temp folder is removed
