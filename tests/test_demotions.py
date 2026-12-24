@@ -218,6 +218,35 @@ class Demotions(RV.Base):
         self.snapshot(name="Hacksaw.Ridge.2016.1080p.BluRay.x265-QxR", group="QxR")
         self.assertNotIn("opened", self.plan()[1]["demotions"]["instances"][RADARR])
 
+    def test_a_title_moved_from_a_profile_with_upgrades_off_is_counted_and_apply_takes_the_plan(self):
+        """1.1.8 (R3-9): the profile it leaves is off and the one it goes to is on: its file opens too, said apart, and
+        a title that moves into a copy with upgrades off is not counted"""
+        self.prof["upgradeAllowed"] = False
+        for to, want in (("Keep", None), ("Efficient", {"1080p" + T.SEP + "Efficient": 1})):
+            with open(self.overlay, encoding="utf-8") as fh:
+                ov = json.load(fh)
+            ov["instances"][RADARR] = {"variants": {to: [{"title": "Hacksaw Ridge", "year": 2016, "tmdbId": None}]}}
+            I.wjson(self.overlay, ov)
+            self.model = T.Model(config_path=I.CONFIG, overlay_path=self.overlay)
+            self.model.c["instances"][RADARR]["score_profiles"] = ["1080p"]
+            self.model.c["instances"][RADARR]["features"]["variants"] = ["Keep", "Efficient", "Lossless"]
+            self.snapshot(name="Hacksaw.Ridge.2016.1080p.BluRay.x264-DON", group="DON", codec="x264")
+            path, plan, out = self.plan()
+            self.assertEqual([m["to"] for m in plan["instances"][RADARR]["ops"]["moves"]], ["1080p" + T.SEP + to], out)
+            r = plan["demotions"]["instances"][RADARR]
+            self.assertEqual((r.get("opened"), r.get("opened_moved"), r["demoted"]), (None, want, 0), out)
+        self.assertFalse(plan["demotions"]["needed"])
+        self.assertIn("titles move to '1080p · Efficient' from a profile with Upgrades Allowed off: better releases can "
+                      "replace 1 of their file(s)", out)
+        h = S.first_line_html({"demotions": S.plan_demotions_of(plan)})
+        self.assertIn("to “1080p · Efficient”, where it is on. 1 file of theirs scores under the line", h)
+        self.assertNotIn("this Apply turns Upgrades Allowed on", h)
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=False)
+        self.assertEqual(rc, 0, out)
+        movie = next(m for m in self.radarr.items if m["id"] == self.hacksaw["id"])
+        p = next(p for p in self.radarr.profiles if p["id"] == movie["qualityProfileId"])
+        self.assertEqual((p["name"], p["upgradeAllowed"]), ("1080p" + T.SEP + "Efficient", True))
+
     def test_a_plan_edited_by_hand_or_a_newer_audit_is_refused(self):
         self.before_the_data_change()
         self.snapshot()

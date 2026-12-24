@@ -2774,10 +2774,11 @@ def plan_demotions_of(plan):
     for n, r in (dm.get("instances") or {}).items() if isinstance(dm.get("instances"), dict) else ():
         if isinstance(r, dict) and _int(r.get("first_line")):
             out.setdefault("first_line", {})[str(n)] = _int(r["first_line"])
-        if isinstance(r, dict) and isinstance(r.get("opened"), dict):
-            by = {str(p): _int(k) for p, k in r["opened"].items() if _int(k) > 0}
-            if by:
-                out.setdefault("opened", {})[str(n)] = by
+        for key in ("opened", "opened_moved"):
+            if isinstance(r, dict) and isinstance(r.get(key), dict):
+                by = {str(p): _int(k) for p, k in r[key].items() if _int(k) > 0}
+                if by:
+                    out.setdefault(key, {})[str(n)] = by
         if not isinstance(r, dict) or not _int(r.get("demoted")):
             continue
         causes = {}
@@ -2804,7 +2805,8 @@ def plan_demotions(pd):
 def first_line_html(pd):
     """a library's first Apply sets the score where upgrades stop: how many of its files stand under it, said once per
     library ("" for none). No tick: on a first Apply that is most of them, by design. 1.1.8 (the owner's decision of
-    2026-12-24): the same for the files a profile holds that the plan turns Upgrades Allowed on for"""
+    2026-12-24): the same for the files a profile holds that the plan turns Upgrades Allowed on for, and for those of the titles it
+    moves out of a profile with that off"""
     dm = (pd or {}).get("demotions") if isinstance(pd, dict) else None
     return "".join(f"<p class=warn>{_e(n)}: {plural(k, 'file')} {'scores' if k == 1 else 'score'} under the line where "
                    "upgrades stop that this first Apply sets, so better releases can replace "
@@ -2813,7 +2815,12 @@ def first_line_html(pd):
         f"<p class=warn>{_e(n)}: this Apply turns Upgrades Allowed on in {quoted_names(list(by))}. "
         f"{plural(sum(by.values()), 'file')} there {'scores' if sum(by.values()) == 1 else 'score'} under the line where "
         f"upgrades stop, so better releases can replace {'it' if sum(by.values()) == 1 else 'them'}.</p>"
-        for n, by in ((dm or {}).get("opened") or {}).items())
+        for n, by in ((dm or {}).get("opened") or {}).items()) + "".join(
+        f"<p class=warn>{_e(n)}: this Apply moves titles from a profile with Upgrades Allowed off to "
+        f"{quoted_names(list(by))}, where it is on. {plural(sum(by.values()), 'file')} of theirs "
+        f"{'scores' if sum(by.values()) == 1 else 'score'} under the line where upgrades stop, so better releases can "
+        f"replace {'it' if sum(by.values()) == 1 else 'them'}.</p>"
+        for n, by in ((dm or {}).get("opened_moved") or {}).items())
 
 
 def demotion_rank_words(name):

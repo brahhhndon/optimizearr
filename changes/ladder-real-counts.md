@@ -4,6 +4,8 @@
   profile that carries scores, and a Lossless one, now show on the Ladder too.
 - **A zone counts each file by its own profile.** An Efficient copy stops at its own line and a Keep copy keeps every
   file, so "Replaced when better shows up" is no longer too high.
+- **Careful and the arrows count only the files that cross the line.** Moving a rank under the line said every file on
+  it is an upgrade target, those in a Keep or an Efficient copy too. Now it reads "After Apply 63 of its 79 files".
 - **Kept says what it needs.** Nothing replaces a file over the line once it also has the quality its profile asks for.
   Before that, a better quality still can (1080p over 720p).
 - **A cut count says so.** A library with more than 50,000 files reads "The first 50,000 of 103,011 files".
@@ -14,5 +16,8 @@
 
 - **The plan says how many files Upgrades Allowed opens.** When it turns that on in a profile, an amber line on Changes,
   and one in the command's output, give the number of files better releases can then replace. There is nothing to tick.
+- **It counts moved titles too:** the files of titles the same plan moves out of a profile with upgrades off.
 - **The Estimate counts the files the upgrade search takes.** Each goes by its own profile's line. Files that aren't
   monitored are left out, and low-quality or unranked x265 files are counted.
+- **The Estimate counts your own formats without a new plan.** After a change to the config it left out the points of
+  the formats that are only in Radarr or Sonarr. Now it takes them from the last audit.
