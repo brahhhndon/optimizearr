@@ -1001,8 +1001,8 @@ def prefs_until_html(v):
     one number when there are none. The numbers are staged on the Ladder only (ranks-15, 1.1.2)"""
     cuts = [c for c in v.get("cutoffs") or () if isinstance(c, dict) and isinstance(c.get("arr"), int)]
     # 1.1.8: quality first: Radarr and Sonarr take a better quality whatever it scores until the profile's own is reached
-    gap = (f"A release of the same quality replaces a file only when it scores at least {_e(fmt_n(v.get('gap')))} more. A "
-           "better quality (1080p over 720p) replaces a file under the quality its profile asks for, whatever it scores.")
+    gap = (f"A release of the same quality needs at least {_e(fmt_n(v.get('gap')))} points more. A better quality (1080p over 720p) "
+           "still replaces a file under the quality its profile asks for.")
     # 1.1.2 (owner decision 3): where they are changed, a line of its own (one fact a line)
     # ranks-15 (1.1.2): the Ladder, where the same form sits next to the cutoff line
     where = ("<p class=mut>The upgrade-until score, the minimum and the step are staged on the "
