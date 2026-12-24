@@ -2762,8 +2762,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(303, "ok", extra={"Location": loc if "#" in loc else loc + "#msg"})
         self.service.request_stop(by_user=True)
         if self._script() or "text/html" in (self.headers.get("Accept") or ""):
-            words = ("Stop requested. The upgrade search starts again after the next nightly config check passes. "
-                     "It stops after the batch it is on. To keep it off, turn it off on Settings → Schedule.")
+            off = self.service.job_spec("verify").get("enabled") is False
+            words = (f"Stop requested. {SWEEP_NO_RESUME}. " if off else
+                     "Stop requested. The upgrade search starts again after the next nightly config check passes. ")
+            words = (words + "It stops after the batch it is on. To keep it off, turn it off on Settings → Schedule.")
             if self._script():
                 return self._js_reply(True, words, stop_requested=True)
             return self._send(303, "stop requested", extra={"Location": flash_to("/search", "msg",

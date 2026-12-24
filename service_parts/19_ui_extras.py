@@ -4038,7 +4038,7 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
     if jobs is not None and not plan and 0 < len(set(new) | {n for n, _ in olds}) <= UPDATE_LINE_MAX:
         return update_lines_html(new, olds, au.get("due") or [], jobs, now, back)
     if plan:
-        out.append("<p>Run plan and Apply so the new formats reach Radarr and Sonarr. "
+        out.append("<p>Run plan and Apply so the updated formats reach Radarr and Sonarr. "
                    f"<a class='{'btn pri nw' if main else 'nw'}' href='/changes'>Changes to apply →</a></p>")
     if au.get("old") or new:
         total = len(set(new) | {n for n, _ in olds}) if olds else len(new) + _int(au.get("old"))

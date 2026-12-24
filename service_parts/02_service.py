@@ -60,6 +60,8 @@ class Service:
         global PAGE_AUTH_FN, NAV_OFF_FN, JOB_INFO_FN, KEY_ENV_FN, VERIFY_STALE_FN
         PAGE_AUTH_FN = self.auth_kind          # read per page: deleting the password takes effect at once
         VERIFY_STALE_FN = self.verify_stale
+        global PLAN_READY_FN
+        PLAN_READY_FN = lambda: bool(self.plan_waiting() or self.plan_ready())   # noqa: E731
         KEY_ENV_FN = self.key_env_for
         global STAGED_FN
         STAGED_FN = lambda: staged_count(self.pending_edits())    # noqa: E731  how many (0: none)
@@ -152,6 +154,9 @@ class Service:
         self._update_running = False
         register_targets(self.cfg)
         self.queue = []
+        self.plan_again = False          # the service's stop ended a plan: one runs again after the start (C1-2)
+        if st.get("plan_again") is True and not self.safe_mode:
+            self.queue.append("plan")
         self.manual = set()              # queued from the page's Run now
         self.queued_at = {}              # job -> when the schedule queued it
         self.run_now_at = {}
@@ -469,7 +474,7 @@ class Service:
                 "and 'not an upgrade' can't be trusted yet")
 
     def not_upgrade_libs(self):
-        """the last drift's result per library, {library: clean|edits|down|key}, for queue-clean's
+        """the last drift's result per library, {library: clean|edits|update|down|key}, for queue-clean's
         --not-upgrade-libs, or None (every library holds then): only from a run that ended with its result (1) and
         a record whose `libraries` is drift's own well formed map (checked again here, never trusted as saved)"""
         d = self.jobs.get("drift")
@@ -507,8 +512,16 @@ class Service:
         if getattr(self, "config_error", None):
             return "removals paused: " + self.config_error
         last = self.jobs.get("verify") or {}
+        if update_waiting_words(last.get("summary")):
+            # 1.1.6 (S2-1): a check did pass: what is missing is the Apply for this version
+            return f"removals paused: {setup_waiting_said(last['summary'])} They start again once the config check passes"
+        if last.get("rc") not in (0, None) and not setup_waiting(last.get("summary")):
+            return ("removals paused: the last config check failed, so the live formats may be wrong. Why: "
+                    + verify_reason([], plain_error(last.get("summary") or "")).rstrip("."))
         if not last.get("passed") or last.get("rc") != 0:
             return "removals paused: no passing config check yet (it runs nightly and right after each Apply; or press Check config on Status)"
+        if self.sweep.get("blocked") == CHECK_STALE_BLOCK:
+            return CHECK_STALE_HOLD
         if self.sweep.get("blocked"):
             # "not an upgrade" is the arr's verdict; with the live formats wrong it would blocklist good releases
             return "removals paused: the last config check failed, so the live formats may be wrong"
@@ -868,6 +881,8 @@ class Service:
         """take a waiting job out of the queue, with everything kept about its wait (under self.lock)"""
         self.queue[:] = [x for x in self.queue if x != n]
         self.manual.discard(n)
+        if n == "verify" and self.running != "verify":
+            self.sweep["stopping_for_verify"] = False        # the search was asked to stop for it: nothing waits now (C1-4)
         for d in (self.queued_at, self.queue_src, getattr(self, "run_scope", {})):
             d.pop(n, None)
         if getattr(self, "recheck_wait", {}).pop(n, None) is not None:
@@ -1389,7 +1404,8 @@ class Service:
         """a copy of the open problems, taken under the lock: a page or report thread iterating the live dict while a
         job thread alerts raised: the dictionary changed size during iteration"""
         with self.lock:
-            return dict(self.problems)
+            up = self.update_waits_now()
+            return dict(self.problems, **({UPDATE_ALERT: up} if up else {}))
 
     def jobs_now(self):
         """a copy of the jobs' last results, taken under the lock (run_job swaps a job's result in under it)"""
@@ -1414,6 +1430,7 @@ class Service:
                     "fix_seen": self.fix_seen, "sweep_searches": list(self.sweep["searches"]),
                     "next": {n: iso(t) for n, t in self.next.items()}, "plan": self.plan_result,
                     "apply": self.apply_result, "page_write": self.page_write,
+                    "plan_again": bool(getattr(self, "plan_again", False)),
                     "key_ok_at": iso(getattr(self, "key_ok_at", None)),
                     "proxy_seen": self.proxy_warning(), "proxy_last": self.proxy_last, "token_set": self.auth_on(),
                     "sweep_hold": {"user_stopped": bool(self.sweep.get("user_stopped")),
@@ -1470,6 +1487,7 @@ class Service:
             note_write(self.stop_file, e)
             p = self.sweep.get("proc")
             if p is not None and p.poll() is None:
+                self.sweep["ended_by_us"] = p          # its exit is a stop as asked, not an error (C1-7)
                 try:
                     p.p.terminate()
                 except OSError:
@@ -1498,9 +1516,10 @@ class Service:
                 return
             lines = p.snapshot() if hasattr(p, "snapshot") else list(getattr(p, "lines", []))
             sw["proc"] = None
-            if rc == 0:
+            ours = sw.pop("ended_by_us", None) is p and rc in STOPPED_RCS
+            if rc == 0 or ours:
                 sw["state"], sw["reason"] = "stopped", "ended cleanly"
-                idle = any(arrtool.SWEEP_NOTHING_LEFT in str(x) for x in lines[-5:])
+                idle = not ours and any(arrtool.SWEEP_NOTHING_LEFT in str(x) for x in lines[-5:])
                 sw["restart_at"] = now + datetime.timedelta(
                     seconds=max(self.sweep_pause, arrtool.SWEEP_IDLE_SECS if idle else 0))
             else:
@@ -1536,6 +1555,8 @@ class Service:
         if sw["user_stopped"]:
             sw["state"], sw["reason"] = "stopped", SWEEP_STATE_LOST if sw.get("state_lost") else \
                 "stopped from the status page. Resumes after the next nightly config check passes"
+            if self.job_spec("verify").get("enabled") is False:
+                sw["reason"] = sw["reason"].partition(". ")[0] + ". " + SWEEP_NO_RESUME       # C1-5
             return
         if getattr(self, "config_error", None):
             sw["state"], sw["reason"] = "paused", self.config_error      # never restarted on a config that won't read
@@ -1561,7 +1582,7 @@ class Service:
         if stale:
             # 1.1.2 (R03-03): arrtool's sweep would refuse after minutes of reads ("searching" for nothing): held here,
             # with the same words, and no process starts until a config check passes again
-            self._block("STOP: verify passed for a different tool/data/config. Run plan/apply/verify first.")
+            self._block(CHECK_STALE_BLOCK)
             sw["state"], sw["reason"] = "error", sw["blocked"]
             return
         if os.path.exists(self.stop_file):
@@ -1733,7 +1754,9 @@ class Service:
                 self.resolve("apply from the page failed", "the config check passed")
             else:
                 self._block(f"verify failed ({summ or 'exit ' + str(rc)})")
-                if setup_waiting(summ):
+                if update_waiting_words(summ):
+                    self._update_waits(summ)
+                elif setup_waiting(summ):
                     # 1.1.3 (U3-02): setup isn't applied yet: the search stays locked, and nothing failed
                     unset = "no library is Managed" if setup_waiting(summ) == "none" else "setup isn't applied yet"
                     self.resolve("verify failed", unset)
@@ -1751,6 +1774,8 @@ class Service:
             self.alert("drift not checked", summ)       # a library didn't answer: nobody edited anything
         elif name == "drift" and rc == 1 and summ.startswith("DRIFT:"):
             self.alert("drift found", summ or "live differs from the desired state")
+        elif name == "drift" and rc == 1 and update_waiting_words(summ):
+            self._update_waits(summ)
         elif name == "drift" and rc == 1 and setup_waiting(summ):
             pass                                        # nothing to compare until setup is applied: not a failed job
         elif name == "keep-fixed" and rc == 0:
@@ -1842,6 +1867,28 @@ class Service:
             self._recheck_save()             # it ran: a restart doesn't ask it again
         self.save()
         return rc
+
+    def _update_waits(self, summ):
+        """1.1.6 (C8-2, S3-2): a check found only this version's own changes, not applied yet: one alert a version, at
+        normal level, and no problem of its own (problems_now shows it, amber). The search stays locked"""
+        self.resolve("verify failed", "only this version's own changes are left to apply")
+        said = f"{setup_waiting_said(summ)} {UPDATE_LOCKED}"
+        ver = UPDATE_WAITING_RX.search(summ).group(1)
+        if f"Optimizearr {ver} " not in str(self.alert_said.get(UPDATE_ALERT) or ""):
+            self.alert(UPDATE_ALERT, said)
+            self.alert_said[UPDATE_ALERT] = said[:400]
+
+    def update_waits_now(self):
+        """the newest config check or check for edits that found only this version's own changes to apply, as an open
+        problem's {"since", "msg"}, or None: not once the other one passed after it, nor beside a failed config check"""
+        v, d = self.jobs.get("verify") or {}, self.jobs.get("drift") or {}
+        if job_failing("verify", v):
+            return None
+        for j, other in ((v, d), (d, v)):
+            if update_waiting_words(j.get("summary")) and not (
+                    other.get("rc") == 0 and str(other.get("last") or "") > str(j.get("last") or "")):
+                return {"since": j.get("last"), "msg": str(j["summary"])}
+        return None
 
     def _job_stopped(self, name, start, end, took):
         """the service's own stop (a restart, a backup, an update) ended the job: no failure, no alert. A read-only
@@ -6322,6 +6369,12 @@ class Service:
                           None)
         finally:
             self.running = None
+        self.plan_again = self.shutdown_at is not None and rc in STOPPED_RCS
+        if self.plan_again:
+            # 1.1.6 (C1-2): the service's own stop ended it: the last plan stays, and one runs again after the start
+            self.log("plan").write(f"{self.clock():%m-%d %H:%M} STOPPED: the plan was ended because the service is stopping\n")
+            self.save()
+            return rc
         self.plan_result = {"at": iso(start), "rc": rc, "file": pf, "pending": bool(files), "edits": edits,
                             "config": config, "data": data, "overlay": overlay, "moves": moves,
                             "convert": converting, "promote": sorted(files),
@@ -6736,7 +6789,9 @@ class Service:
         else:
             self._block(f"verify failed after Apply ({summ or 'exit ' + str(rc)})")
             down = verify_unreachable_only(rc, lines)
-            if setup_waiting(summ):
+            if update_waiting_words(summ):
+                self._update_waits(summ)
+            elif setup_waiting(summ):
                 self.resolve("verify failed", "no library is Managed" if setup_waiting(summ) == "none" else
                              "setup isn't applied yet")
             else:
@@ -6823,12 +6878,25 @@ class Service:
                 vstart, vt0 = self.clock(), self.mono()
                 vrc, vlines = self._run_limited("verify", self.flags(self.config_path) + ["verify"])
                 vtook = round(self.mono() - vt0, 1)
-                res.update(verify_rc=vrc, verify_summary=summary_of(vlines))
-                down = verify_unreachable_only(vrc, vlines)
+                if self.shutdown_at is not None and vrc in STOPPED_RCS:
+                    # 1.1.6 (C1-2): the service's own stop ended the check: nothing failed, and nothing is known yet.
+                    # It runs again by itself after the start; the search and the removals wait for it
+                    self.log("verify").write(f"{self.clock():%m-%d %H:%M} STOPPED: the config check was ended because the "
+                                             "service is stopping\n")
+                    self._block(CHECK_STALE_BLOCK)
+                    with self.lock:
+                        self.recheck_wait["verify"] = iso(vstart)
+                    self._recheck_save()
+                    self.pending_promoted()
+                    vrc = vlines = None
+                else:
+                    res.update(verify_rc=vrc, verify_summary=summary_of(vlines))
+                down = verify_unreachable_only(vrc, vlines) if vlines is not None else []
                 if down:
                     res["verify_down"] = down     # 1.1.2 (65): the check failed only because these didn't answer
-                self._record_verify(vstart, vrc, vlines, vtook)
-                self.pending_promoted()
+                if vlines is not None:
+                    self._record_verify(vstart, vrc, vlines, vtook)
+                    self.pending_promoted()
                 if vrc != 0 and isinstance(self.plan_result, dict):
                     # 1.1.2 (S06-01): the check after this Apply failed: what the other libraries matched is no
                     # longer known, so the next plan reads every library
@@ -7267,7 +7335,7 @@ class Service:
                      and "verify" in str(x)] or [0])
         seen = {}
         for x in lines[start:]:
-            m = re.match(r"^\s*FAIL\s+(\S.*)$", str(x))
+            m = re.match(r"^\s*(?:FAIL|wait)\s+(\S.*)$", str(x))
             nap = _NOT_APPLIED_RX.match(m.group(1).strip()) if m else None
             if nap:
                 seen.setdefault(nap.group(1), int(nap.group(2)))
@@ -13043,7 +13111,8 @@ class Service:
                     v = json.load(fh)
                 ver = {k: v.get(k) for k in ("at", "desired_hash") if isinstance(v, dict)}
             except (OSError, ValueError):
-                pass
+                # 1.1.6 (S5-3): a check that doesn't pass takes the file away, not the time the last one passed
+                ver = {"at": (self.jobs.get("verify") or {}).get("passed"), "locked": True}
             files["versions.json"] = json.dumps({
                 "tool": arrtool.VERSION, "python": sys.version.split()[0], "platform": platform.platform(terse=True),
                 "data_version": (ti or {}).get("data_version"), "data_sha": (ti or {}).get("data_sha"),
@@ -13563,7 +13632,10 @@ class Service:
              "its address on Settings → Libraries or its key on Settings → Keys"],
             ["first audit done", st.get("audit") is not None,
              f"runs on its own {self.job_when('audit')}, or press Run now"],
-            ["VERIFY PASSED", bool(st.get("verify_passed")), sp or (
+            # 1.1.6 (S3-4): a check passed once, so setup was applied: a later failure is Status' to say, never setup
+            # undone. Not while a library waits for its own first Apply
+            ["VERIFY PASSED", bool(st.get("verify_passed")) or bool((jobs.get("verify") or {}).get("passed")) and
+             setup_waiting((jobs.get("verify") or {}).get("summary")) in ("", "update"), sp or (
                 f"{PART1_DONE}. {PART1_NEXT} The plan for part 2 runs by itself; read it on Changes, then press Apply…"
                 if setup_waiting((jobs.get("verify") or {}).get("summary")) == "part2" else "") or "on Changes: read What Apply changes, then press "
              "Apply…. The config check runs right after and marks this done"],

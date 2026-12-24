@@ -31,6 +31,9 @@ if __name__ == "__main__" and sys.version_info < (3, 14):    # arrtool.MIN_PYTHO
           % tuple(sys.version_info[:3]), file=sys.stderr)
     sys.exit(3)
 
+if __name__ == "__main__" and hasattr(signal, "pthread_sigmask"):    # a stop while this loads waits for main()'s handlers
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT})
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import arrtool  # noqa: E402

@@ -754,6 +754,10 @@ SWEEP_STOPS_FOR_APPLY = "ending its batch for an Apply"
 SWEEP_STATE_LOST = "Optimizearr's saved state was damaged. Resumes after the next nightly config check passes"
 GUARD_WAIT_ALERT = 12 * 3600
 VERIFY_SWEEP_WAIT = 15 * 60    # the config check waits this long for it, then the search is ended (1.1.4)
+# why the search is held while the last passing config check is for another version, rank data or config (arrtool's own words)
+CHECK_STALE_BLOCK = "STOP: verify passed for a different tool/data/config. Run plan/apply/verify first."
+CHECK_STALE_HOLD = ("removals paused: the settings or Optimizearr itself changed since the config check passed. They start "
+                    "again once it passes")
 STOPPED_RCS = (-15, -9, 143, 137)      # a job the service's own stop ended: the runner's -15, or arrtool's own 143
 QUEUE_FIRST_JOBS = ("mover-pause", "space-pause")      # queued before the waiting reports: their minutes count
 SHUTDOWN_WAIT = 60
@@ -1495,17 +1499,40 @@ def tool_json(text):
         raise RuntimeError(tool_garbled_words("the tool") + f" (output not JSON: {e.msg})") from None
 
 
+# arrtool's update_waiting_line, on its "VERIFY WAITING" and "DRIFT WAITING" lines
+UPDATE_WAITING_RX = re.compile(r"\bOptimizearr (\d[\w.+-]{0,30}) has (\d+ changes?) to apply in (\d+ librar(?:y|ies))\b")
+UPDATE_ALERT = "update to apply"           # the alert's key, and the amber row on Status and To fix
+SWEEP_NO_RESUME = "The nightly config check is off, so nothing starts it again: turn that check on under Settings → Schedule"
+UPDATE_LOCKED = "The upgrade search stays locked and queue removals stay paused until the config check passes."
+# has the running service a plan that Apply would take as it is? (Service.plan_waiting). Else the first step is Run plan
+PLAN_READY_FN = lambda: False   # noqa: E731
+
+
+def update_waiting_words(summary):
+    """1.1.6: "Optimizearr 1.1.6 has 42 changes to apply in 7 libraries" when that is all a config check or a check for
+    edits found (arrtool proved nobody changed anything: update_waiting), else "" """
+    m = UPDATE_WAITING_RX.search(str(summary or "")) if setup_waiting(summary) == "update" else None
+    return m.group(0) if m else ""
+
+
+def update_first_step():
+    """what to do about an update's changes, as text: the first step first"""
+    return ("Read the plan on Changes, then press Apply." if PLAN_READY_FN() else
+            "Run plan on Changes, then press Apply.")
+
+
 def setup_waiting(summary):
     """1.1.3: arrtool's "VERIFY WAITING" / "DRIFT WAITING" line (a library that never had its first full Apply has
     nothing to pass yet): "part2" when part 1 of the first Apply is done somewhere, "first" when nothing is applied
-    yet, "none" for its "VERIFY NOT NEEDED" (no library is Managed: nothing to check), else "". Never a failure and
-    never a pass: the upgrade search stays locked"""
+    yet, "none" for its "VERIFY NOT NEEDED" (no library is Managed: nothing to check), "update" (1.1.6) when only this
+    version's own changes are left to apply, else "". Never a failure and never a pass: the upgrade search stays
+    locked"""
     t = str(summary or "")
     if t.startswith("VERIFY NOT NEEDED"):
         return "none"
     if not re.match(r"(?:VERIFY|DRIFT) WAITING\b", t):
         return ""
-    return "part2" if "part 1 of 2 applied" in t else "first"
+    return "update" if UPDATE_WAITING_RX.search(t) else "part2" if "part 1 of 2 applied" in t else "first"
 
 
 PART1_DONE = "Part 1 of 2 done"
@@ -1517,6 +1544,8 @@ NOT_APPLIED_YET = "Not applied yet: read the plan on Changes, then press Apply."
 def setup_waiting_said(summary):
     """setup_waiting as one or two sentences ("" when it isn't one)"""
     w = setup_waiting(summary)
+    if w == "update":
+        return f"{update_waiting_words(summary)}. {update_first_step()}"
     return f"{PART1_DONE}. {PART1_NEXT}" if w == "part2" else NOTHING_TO_CHECK if w == "none" else \
         NOT_APPLIED_YET if w else ""
 
@@ -3011,13 +3040,13 @@ def verify_unreachable_only(rc, lines):
 
 
 # drift's line of each Managed library's result (arrtool DRIFT_BY_LIBRARY), as queue-clean's --not-upgrade-libs words
-DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "not reachable": "down", "key refused": "key"}
-DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|not reachable|key refused)\Z")
+DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "waits for Apply": "update", "not reachable": "down", "key refused": "key"}
+DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|waits for Apply|not reachable|key refused)\Z")
 DRIFT_LIBS_MAX = 100
 
 
 def drift_libraries(rc, lines):
-    """each Managed library's result in a drift run's output, {library: clean|edits|down|key}, or None when it
+    """each Managed library's result in a drift run's output, {library: clean|edits|update|down|key}, or None when it
     can't be told (the service's runs keep this line however long the output is: Proc's PROC_PIN_STARTS): drift's one "  by library: radarr clean, sonarr found edits" line, read only on a run that ended
     with its own result (0 or 1), present exactly once, every item well formed, each library once, at most
     DRIFT_LIBS_MAX. None (an older drift, a crash, a line drift didn't print) holds "not an upgrade" in every

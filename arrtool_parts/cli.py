@@ -70,7 +70,7 @@ def cli_parser():
                     help="report 'not an upgrade' downloads but remove none of them (the service passes this while "
                          "the last drift didn't end clean)")
     sp.add_argument("--not-upgrade-libs", metavar="LIB=RESULT,...", default=None,
-                    help="with --hold-not-upgrade: the last drift's result per library (clean, edits, down, key). "
+                    help="with --hold-not-upgrade: the last drift's result per library (clean, edits, update, down, key). "
                          "A library drift checked clean isn't held; each other one listed is held with its own "
                          "reason; every library not listed keeps the REASON hold")
     sp = p("qbit-tag", help="tag each torrent with its tracker's host in qBittorrent, at most "
