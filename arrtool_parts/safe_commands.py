@@ -71,18 +71,54 @@ FIX_COMPUTED_ACTIONS = {            # do -> (app, field, words)
 }
 CUTOFF_SCORE_MAX = 1000000
 PROXY_HOST_RX = re.compile(r"^https?://[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\d{1,5})?/?\Z")
-FIX_RUN_ACTIONS = ("prowlarr-retest", "arr-retest", "prowlarr-sync")       # no setting changes
-FIX_DANGER_ACTIONS = ("indexer-delete",)
+# ---- the table of writes (1.1.8; AGENTS.md, "One table of writes"). One row per page command, with what decides how it
+# is offered; the lists below are worked out from it. The Apps fix buttons are here so far: a command not in it keeps its
+# lists by hand. The live checks, their order and an Undo's rights stay code (act_fix).
+#   app: whose record; kind: what it does; confirm: "confirm" or "danger"; cap: records a press; target: takes a record's
+#   id; undo: how it is put back ("" = none); script, schedule: whether page script may send it, whether a job may run it
+FIX_TARGETS_MAX = 20
+_SAME = "the same button with the old value"
+
+
+class WriteRow:
+    def __init__(self, app, kind, confirm, cap, target, undo, script, schedule):
+        self.app, self.kind, self.confirm, self.cap, self.target = app, kind, confirm, cap, target
+        self.undo, self.script, self.schedule = undo, script, schedule
+
+
+WRITE_TABLE = {
+    "indexer-disable": WriteRow("prowlarr", "field", "confirm", 1, True, _SAME, False, False),
+    "indexer-priority": WriteRow("prowlarr", "field", "confirm", 1, True, _SAME, False, False),
+    "indexer-reject-blocklisted": WriteRow("arr", "field", "confirm", FIX_TARGETS_MAX, True, _SAME, False, False),
+    "delay-protocol": WriteRow("arr", "field", "confirm", 1, True, _SAME, False, False),
+    "mm-propers": WriteRow("arr", "field", "confirm", 1, False, _SAME, False, False),
+    "mm-episode-title": WriteRow("sonarr", "field", "confirm", 1, False, _SAME, False, False),
+    "cutoff-score": WriteRow("arr", "computed", "confirm", 1, True, _SAME, False, False),
+    "proxy-host": WriteRow("prowlarr", "computed", "confirm", 1, True, _SAME, False, False),
+    "prowlarr-retest": WriteRow("prowlarr", "run", "confirm", 1, True, "", False, False),
+    "arr-retest": WriteRow("arr", "run", "confirm", 1, False, "", False, False),
+    "prowlarr-sync": WriteRow("prowlarr", "run", "confirm", 1, False, "", False, False),
+    "indexer-delete": WriteRow("prowlarr", "delete", "danger", 1, True, "", False, False),
+    "indexer-suggested": WriteRow("prowlarr", "batch", "confirm", FIX_TARGETS_MAX, True,
+                                  "indexer-priority, one indexer at a time", False, False),
+}
+
+
+def write_rows(**want):
+    """the commands of WRITE_TABLE whose row has these values, in the table's order"""
+    return tuple(do for do, r in WRITE_TABLE.items() if all(getattr(r, k) == v for k, v in want.items()))
+
+
+FIX_RUN_ACTIONS = write_rows(kind="run")                # no setting changes
+FIX_DANGER_ACTIONS = write_rows(confirm="danger")
 # Indexers' "Set the suggested priorities…": each indexer's Priority to the scorecard's suggestion, the numbers read by
 # arrtool from its own scorecard.json (never from the request; --target is that report's time, so a confirm opened on
 # an older report is refused). Each write is journaled as an indexer-priority change: its Undo is that button's Undo.
-FIX_BATCH_ACTIONS = ("indexer-suggested",)
+FIX_BATCH_ACTIONS = write_rows(kind="batch")
 FIX_ACTIONS = tuple(FIX_FIELD_ACTIONS) + tuple(FIX_COMPUTED_ACTIONS) + FIX_RUN_ACTIONS + FIX_DANGER_ACTIONS + \
     FIX_BATCH_ACTIONS
-FIX_PROWLARR_ACTIONS = ("prowlarr-retest", "prowlarr-sync", "indexer-disable", "indexer-priority", "indexer-delete",
-                        "indexer-suggested", "proxy-host")
-FIX_NO_TARGET_ACTIONS = ("mm-propers", "mm-episode-title")      # one media-management record per app: no --target
-FIX_TARGETS_MAX = 20
+FIX_PROWLARR_ACTIONS = write_rows(app="prowlarr")
+FIX_NO_TARGET_ACTIONS = write_rows(kind="field", target=False)      # one media-management record per app: no --target
 SAFE_ACTIONS += FIX_ACTIONS
 # the page asks "are you sure?" first for these (and for import-as --apply, which is its own command)
 CONFIRM_ACTIONS = ("monitor", "unmonitor", "queue-remove", "queue-keep", "delete-file", "unblock", "rename",

@@ -817,5 +817,38 @@ class IndexersSync(unittest.TestCase):
         self.assertNotIn("value='prowlarr-sync'", h)
 
 
+class TheTableOfWrites(unittest.TestCase):
+    """AGENTS.md, "One table of writes" (1.1.8): the lists worked out from WRITE_TABLE are the ones written by hand
+    before it, in the same order"""
+    OLD = {"FIX_RUN_ACTIONS": ("prowlarr-retest", "arr-retest", "prowlarr-sync"),
+           "FIX_DANGER_ACTIONS": ("indexer-delete",), "FIX_BATCH_ACTIONS": ("indexer-suggested",),
+           "FIX_NO_TARGET_ACTIONS": ("mm-propers", "mm-episode-title"),
+           "FIX_ACTIONS": ("indexer-disable", "indexer-priority", "indexer-reject-blocklisted", "delay-protocol",
+                           "mm-propers", "mm-episode-title", "cutoff-score", "proxy-host", "prowlarr-retest",
+                           "arr-retest", "prowlarr-sync", "indexer-delete", "indexer-suggested")}
+
+    def test_the_lists_are_as_before(self):
+        for name, old in self.OLD.items():
+            self.assertEqual(getattr(T, name), old, name)
+        self.assertEqual(sorted(T.FIX_PROWLARR_ACTIONS), sorted((
+            "prowlarr-retest", "prowlarr-sync", "indexer-disable", "indexer-priority", "indexer-delete",
+            "indexer-suggested", "proxy-host")))
+        self.assertEqual(T.FIX_TARGETS_MAX, 20)
+
+    def test_each_row_agrees_with_the_code_it_describes(self):
+        self.assertEqual(tuple(T.WRITE_TABLE), T.FIX_ACTIONS)
+        for kind, specs in (("field", T.FIX_FIELD_ACTIONS), ("computed", T.FIX_COMPUTED_ACTIONS)):
+            self.assertEqual({d: r.app for d, r in T.WRITE_TABLE.items() if r.kind == kind},
+                             {d: s[0] for d, s in specs.items()})
+        for do, r in T.WRITE_TABLE.items():
+            self.assertIn(do, T.CONFIRM_ACTIONS)
+            self.assertIn(do, T.PREVIEW_ACTIONS)
+            self.assertEqual(r.confirm == "danger", do in T.DANGER_ACTIONS, do)
+            self.assertEqual(bool(r.undo), r.kind in ("field", "computed", "batch"), do)
+            self.assertFalse(r.schedule or r.script, do)
+        self.assertNotIn("/act", S.JS_POSTS)
+        self.assertFalse(set(T.WRITE_TABLE) & set(S.RUN_NOW))
+
+
 if __name__ == "__main__":
     unittest.main()
