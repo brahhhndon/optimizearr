@@ -2822,7 +2822,8 @@ def demotions_follow_html(dm):
     if not held:
         return "<p>The upgrade search and RSS may replace them with releases the new scores rank higher.</p>" + unread
     why = " and ".join(f"{plural(k, 'file')} {arrtool.DEMOTION_HELD_WORDS[g]}" for g, k in by.items())
-    see = "<a href='/fix?area=held'>Held by the upgrade search's guards →</a>"
+    see = "<a href='/fix?area=held'>Held by the upgrade search's guards →</a>" + (
+        " (a file held after Apply is listed there once the search has planned again)" if by.get("moved") else "")
     if held >= total:
         it = "it" if total == 1 else "them"
         return (f"<p><b>The upgrade search leaves {it} alone:</b> {_e(why)}.</p>" + arr.format(it)
