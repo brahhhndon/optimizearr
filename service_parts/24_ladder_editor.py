@@ -759,6 +759,51 @@ def ladder_staged_drops(svc, model, edits):
     return out
 
 
+def ladder_staged_ties(svc, model, edits):
+    """1.1.8 (X4-1, X4-2, X4-3): the x265 ranks the staged changes leave on one score, that don't share it in the live
+    config and that no "same level as" explains: [(library, score, (rank names))]. Half of a swap taken back, or a place on
+    the score another rank has taken, is one"""
+    libs = [n for n in dict.fromkeys(e.get("instance") for e in edits or () if isinstance(e, dict)
+                                     and e.get("kind") in LADDER_RANK_EDITS)
+            if (model.c["instances"].get(n) or {}).get("mode") == "tiered"]
+    out = []
+    try:
+        after = svc._staged_model(edits) if libs else None
+        for n in libs:
+            a, live = arrtool.Builder(after, n), arrtool.Builder(model, n).scores()
+            s, places, by = a.scores(), arrtool.rank_places_of(a.cfg), collections.OrderedDict()
+            for k in arrtool.placeable_ranks(a.d, a.ladder()):
+                if isinstance(s.get(k), int):
+                    by.setdefault(s[k], []).append(k)
+            for sc, ks in by.items():
+                sets = []                        # the ranks that share this score on purpose, together
+                for k in ks:
+                    mine = {k} | {x for x in ks if places.get(k) == "with:" + x or places.get(x) == "with:" + k
+                                  or live.get(k) is not None and live.get(k) == live.get(x)}
+                    for old in [x for x in sets if x & mine]:
+                        sets.remove(old)
+                        mine |= old
+                    sets.append(mine)
+                if len(sets) > 1:
+                    out.append((n, sc, tuple(sorted(tier_word(min(x, key=ks.index)) for x in sets))))
+    except (arrtool.Abort, OSError, KeyError, TypeError, ValueError, AttributeError):
+        return out
+    return out
+
+
+def ladder_tie_words(t):
+    """one ladder_staged_ties row in plain words"""
+    lib, sc, names = t
+    return (f"{names_words(names)} now have the same score in {lib} ({fmt_n(sc)}), so neither replaces the other. To undo the "
+            "tie, give one of them another place, or unstage the change that brought it there.")
+
+
+def ladder_ties_said(svc, before):
+    """after a stage or an Unstage: "\\nCareful: …" for each tie it (and nothing staged earlier: before) made; "" for none"""
+    new = [t for t in ladder_staged_ties(svc, svc.load_model(), svc.pending_edits()) if t not in before]
+    return "".join("\nCareful: " + ladder_tie_words(t) for t in new[:3])
+
+
 def ladder_drop_words(x, files=None):
     """one ladder_drops row in plain words. files: how many files stand on that rank, when they are counted"""
     who = ", ".join(p if p.startswith("every profile") else f"“{p}”" for p in x["profiles"][:3]) + (f" and {len(x['profiles']) - 3} more"
@@ -856,6 +901,7 @@ def _ladder_compute(svc, model, lib):
             "own_add": own_add, "add_badges": ladder_add_badges(d, own_add),
             "staged": staged is not None, "stage_error": stage_err,
             "drops": ladder_staged_drops(svc, model, svc.pending_edits()) if staged is not None else [],
+            "ties": ladder_staged_ties(svc, model, svc.pending_edits()) if staged is not None else [],
             "fleet_at": (fl_ or {}).get("at"), "planned": bool((svc.plan_result or {}).get("file"))}
 
 
@@ -1922,8 +1968,9 @@ def _ladder_drop_html(x, v):
 
 def _ladder_careful(v):
     """1.1.3 (RANKS-1): the ranks a staged change takes under a line where upgrades stop, over the ladder and never
-    folded away"""
-    return "".join(_ladder_drop_html(x, v) for x in v.get("drops") or ())
+    folded away. 1.1.8: and the ties the staged changes make"""
+    return "".join(_ladder_drop_html(x, v) for x in v.get("drops") or ()) + "".join(
+        f"<p class='warn ldrop'><b>Careful:</b> {_e(ladder_tie_words(t))}</p>" for t in v.get("ties") or ())
 
 
 def ladder_staged_short(w):

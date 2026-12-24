@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import threading
 import unittest
 import urllib.parse
 from unittest import mock
@@ -23,6 +24,7 @@ import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_changes as CH  # noqa: E402
 import test_ladder_editor as LE  # noqa: E402
+import test_page_routes as PR  # noqa: E402
 import test_rank_places as RP  # noqa: E402
 from ladder_facts import Ladder, lacks, read  # noqa: E402
 
@@ -317,7 +319,8 @@ class OneMove(CH.Base):
         self.assertEqual((len(edits), S.staged_count(edits)), (2, 1))
         self.svc.stage({"kind": "place", "instance": "radarr", "key": "prof", "value": None})
         self.assertEqual(S.staged_count(self.svc.pending_edits()), 1)
-        self.assertEqual(lacks(S.staged_words(self.svc.pending_edits())[0], "x265 Prof", "default"), [])
+        # 1.1.8 (X4-4): "its default place" is where the live config has it, so that is no line of its own
+        self.assertEqual(lacks(S.staged_words(self.svc.pending_edits())[0], "x265 SEV", "x265 Prof"), [])
         self.svc.unstage(0)
         self.assertEqual(self.svc.pending_edits(), [])
 
@@ -328,6 +331,160 @@ class OneMove(CH.Base):
         self.svc.unstage(0)
         self.svc.stage_rank_place("sev", "radarr", "up")
         self.assertEqual(self.svc.pending_edits(), one)
+
+
+class StagedMeansStaged(PR.Base):
+    """1.1.8 (X4-1 to X4-4, C10-1, C10-3): what the staged list says is what will change, and a tie is never silent"""
+    def look(self, lib="sonarr"):
+        return {k: v for k, v in scores(self.svc, lib).items() if k in ("prof", "sev", "sartre", "qxr", "taoe")}
+
+    def press(self, path, **f):
+        code, _, h = self.post(path, f)
+        self.assertEqual(code, 303)
+        return self.flash(h)
+
+    def place(self, key, do, lib="sonarr", **f):
+        return self.press(S.RANK_PLACE_POST, do=do, instance=lib, key=key, **{"from": "ladder"}, **f)
+
+    def score(self, key, value, lib="sonarr"):
+        return self.press("/changes/score", instance=lib, key=key, value=value, back="ladder")
+
+    def unstage(self, i):
+        return self.press("/changes/remove", index=i, digest=S.edit_digest(self.svc.pending_edits()[i]), back="ladder", lib="sonarr")
+
+    def test_a_score_cleared_or_unstaged_puts_the_whole_swap_right(self):
+        for lib in ("sonarr", "radarr"):
+            live = self.look(lib)
+            for typed in ("4900", None):
+                for back in ("clear", "today", "unstage"):
+                    with self.subTest(lib=lib, typed=typed, back=back):
+                        self.place("sartre", "up", lib)
+                        swapped = self.look(lib)
+                        self.assertEqual((swapped["sartre"], swapped["sev"]), (live["sev"], live["sartre"]))
+                        if typed:
+                            self.score("sartre", typed, lib)
+                            self.assertEqual(self.look(lib)["sartre"], int(typed))
+                        else:
+                            self.place("sartre", "place", lib, place="own")
+                        edits = self.svc.pending_edits()
+                        self.assertEqual(S.staged_count(edits), 1)              # the score and the swap: one line
+                        self.assertEqual(lacks(S.staged_words(edits)[0], "x265 SEV", "x265 Sartre at your own score"), [])
+                        if back == "unstage":
+                            self.unstage(len(edits) - 1)
+                            self.assertEqual((self.look(lib), self.svc.pending_edits()), (live, []))
+                            continue
+                        if back == "today" and not typed:
+                            self.score("sartre", "4900", lib)
+                        self.score("sartre", "" if back == "clear" else str(swapped["sartre"]), lib)
+                        self.assertEqual(self.look(lib), swapped)
+                        self.unstage(0)
+                        self.assertEqual((self.look(lib), self.svc.pending_edits()), (live, []))
+
+    def test_a_live_swap_is_back_too(self):
+        with open(self.cpath) as fh:
+            c = json.load(fh)
+        c["instances"]["sonarr"]["rank_places"] = {"sartre": "slot:sev", "sev": "slot:sartre"}
+        with open(self.cpath, "w") as fh:
+            json.dump(c, fh)
+        live = self.look()
+        self.place("sartre", "place", place="own")
+        self.assertEqual(S.staged_count(self.svc.pending_edits()), 1)
+        self.score("sartre", "")
+        self.assertEqual((self.look(), self.svc.pending_edits()), (live, []))
+
+    def test_a_tie_is_said_after_a_press_and_after_an_unstage(self):
+        first = self.place("taoe", "place", place="with:sartre")
+        self.assertNotIn("same score", first)                                   # a tie picked by its name
+        self.unstage(0)
+        self.place("sartre", "up")
+        said = self.place("sev", "place", place="default")
+        self.assertEqual(lacks(said, "Careful: ", "x265 SEV", "x265 Sartre", "same score in sonarr (4,700)"), [])
+        h = S.render_ladder(S.ladder_view(self.svc, "sonarr"))
+        self.assertEqual(lacks(h, "now have the same score in sonarr (4,700)"), [])   # and over the ladder while it is so
+
+    def test_an_unstage_that_leaves_a_tie_says_so(self):
+        self.svc.stage({"kind": "place", "instance": "sonarr", "key": "taoe", "value": "with:sartre"})
+        self.svc.stage({"kind": "place", "instance": "sonarr", "key": "qxr", "value": "slot:taoe"})
+        said = self.unstage(0)
+        s = self.look()
+        self.assertEqual(s["taoe"], s["qxr"])
+        self.assertEqual(lacks(said, "Unstaged: ", "Careful: ", "x265 QxR", "same score in sonarr (3,200)"), [])
+
+    def test_a_place_that_ties_says_so_in_the_list(self):
+        opts = {t: w for t, w, _ in S.rank_place_options(self.svc.load_model(), "sonarr", "sev")}
+        self.assertNotIn("default", opts)                                       # it stands there
+        self.svc.stage_rank_place("sartre", "sonarr", "up")
+        m = self.svc._staged_model(self.svc.pending_edits())
+        opts = {t: w for t, w, _ in S.rank_place_options(m, "sonarr", "sev")}
+        self.assertEqual(opts["default"], "its default place, same level as x265 Sartre")
+        self.svc.stage_rank_place("megusta", "sonarr", "place", "top")
+        m = self.svc._staged_model(self.svc.pending_edits())
+        self.assertIn("same level as x265 MeGusta", {t: w for t, w, _ in S.rank_place_options(m, "sonarr", "qxr")}["top"])
+
+    def test_what_is_so_already_is_not_staged(self):
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "av1", "value": "-750"})
+        one = self.svc.pending_edits()
+        self.assertIn("at its default place already", self.place("sev", "place", place="default"))
+        self.place("sev", "place", place="with:prof")
+        self.place("sev", "place", place="default")
+        self.assertEqual(self.svc.pending_edits(), one)
+        now = self.look()["prof"]
+        self.score("prof", "5300")
+        self.assertIn("back to 5,200", self.score("prof", str(now)))
+        self.assertEqual(self.svc.pending_edits(), one)
+        self.score("legacy264", "2300")
+        self.score("legacy264", str(S.legacy_ladder(self.svc.load_model(), "sonarr")["scores"]["legacy264"]))
+        self.assertEqual(self.svc.pending_edits(), one)
+
+    def test_checks_at_the_same_moment_read_their_own_files(self):
+        """100 good presses and 60 that break a rule, each beside two Ladder loads: with one folder for every check some
+        failed, and some of the bad ones were staged"""
+        self.svc.stage_rank_place("sartre", "radarr", "up")
+        one, stop, odd = self.svc.pending_edits(), threading.Event(), []
+
+        def loads():
+            while not stop.is_set():
+                try:
+                    self.svc._staged_model(one)
+                except Exception as e:                                          # noqa: BLE001
+                    odd.append(repr(e))
+        ts = [threading.Thread(target=loads) for _ in range(2)]
+        for t in ts:
+            t.start()
+        try:
+            for n in range(100):
+                self.svc._write_pending(one + [{"kind": "score", "instance": "sonarr", "key": "qxr", "value": 3750 - n % 2}])
+            for _ in range(60):
+                with self.assertRaisesRegex(ValueError, "breaks a scoring rule"):
+                    self.svc._write_pending(one + [{"kind": "score", "instance": "sonarr", "key": "qxr", "value": 20000}])
+        finally:
+            stop.set()
+            for t in ts:
+                t.join()
+        self.assertEqual(odd, [])
+        self.assertEqual([n for n in os.listdir(self.svc.pending_dir) if n.startswith(".")], [])
+
+    def test_all_recommended_is_all_or_nothing(self):
+        picks = [{"kind": "decision", "key": k, "enabled": True} for k in ("hevc_webdl_untouched", "require_x264_text")]
+        real, there, out = self.svc._stage, threading.Event(), []
+
+        def slow(e, single=False):
+            got = real(e, single)
+            if not there.is_set():
+                there.set()
+                t.join(0.3)                                                     # a Discard in another tab, right now
+            return got
+        t = threading.Thread(target=lambda: (there.wait(5), self.svc.discard(), out.append(1)))
+        t.start()
+        with mock.patch.object(self.svc, "_stage", slow):
+            self.svc.stage_all(picks)
+        t.join(5)
+        self.assertEqual((out, self.svc.pending_edits()), ([1], []))            # all staged, then all discarded
+        self.svc.stage(picks[0])
+        before = self.svc.pending_edits()
+        with self.assertRaises(ValueError):
+            self.svc.stage_all([picks[1], {"kind": "decision", "key": "nope"}])
+        self.assertEqual(self.svc.pending_edits(), before)
 
 
 class Gate(unittest.TestCase):

@@ -303,7 +303,8 @@ and verify's promises:
   that rank's level; the ranks in between move one place, and every level keeps one of this version's scores, so
   nothing ties. Each rank whose score moves is stored as `"slot:<rank>"` (it takes that rank's default score), or
   goes back to its own place.
-- **same level as another rank**: the same score as that rank, a tie, only when you pick it (`"with:qxr"`).
+- **same level as another rank**: the same score as that rank, a tie, only when you pick it (`"with:qxr"`). A place in
+  the list that would tie anyway says "same level as" with that rank's name.
 - **this version's own place**: the entry comes out.
 
 ▲ and ▼ swap the rank with the rank above or below it (just above or just below it). A rank that shares its level

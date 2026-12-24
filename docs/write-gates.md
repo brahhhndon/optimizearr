@@ -205,7 +205,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     ladder's invariants (`ladder_steps`); a rank that shares its level gets no swap. `with:<rank>` (same level, a tie)
     is only ever the owner's pick from the list. The staged config must load, build and pass the ladder invariants. It
     stages at once, no confirm page (a place, as Rank it like); a page-script route since 1.1.2 (in `JS_POSTS`,
-    approved by the owner on 2026-12-21, staging only). Undo: Unstage on Changes or the Ladder before Apply (every rank the move shifted, together); after
+    approved by the owner on 2026-12-21, staging only). 1.1.8: a staged score of the owner's own goes over the rank's staged place, which stays in the list with
+    it (`linked_edits`: one row, one Unstage). Undo: Unstage on Changes or the Ladder before Apply (every rank the
+    move shifted, together); after
     Apply, Place → its default place (and the ranks it swapped with), or Roll back…. The plan's FILES DEMOTED gate
     lists any file a place lowers. Styles (Preferences until 1.1.5) only reads (no form posts there).
   - **The Ladder's group move and "In every Managed library"** (1.1.2, the owner's decisions 2 and 12 of

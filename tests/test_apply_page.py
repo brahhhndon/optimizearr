@@ -513,6 +513,29 @@ class ApplyPage(D.HttpBase):
         self.assertEqual(self.during_apply(more), 1)
         self.assertEqual(self.live_score(), -750)
 
+    def test_what_was_applied_leaves_the_list_when_something_was_staged_meanwhile(self):
+        """1.1.8 (C10-2, G5-2): only the change staged while Apply ran is left, and its Unstage empties the list"""
+        self.staged_plan()
+        new = {"kind": "score", "instance": "sonarr", "key": "av1", "value": -800}
+        self.during_apply(lambda: self.svc.stage(new))
+        self.assertEqual((self.live_score(), self.svc.apply_result["verify_rc"]), (-750, 0))
+        self.assertEqual(self.svc.pending_edits(), [new])
+        self.svc.unstage(0)
+        self.assertEqual((self.svc.pending_edits(), self.live_score()), ([], -750))
+
+    def test_a_change_given_another_value_while_apply_ran_stays(self):
+        self.staged_plan()
+        new = {"kind": "score", "instance": "radarr", "key": "av1", "value": -900}
+        self.during_apply(lambda: self.svc.stage(new))
+        self.assertEqual((self.live_score(), self.svc.pending_edits()), (-750, [new]))
+
+    def test_an_apply_that_failed_takes_nothing_off(self):
+        self.staged_plan()
+        self.rcs["apply"] = 1
+        self.during_apply(lambda: self.svc.stage({"kind": "score", "instance": "sonarr", "key": "av1", "value": -800}))
+        self.assertIsNone(self.live_score())
+        self.assertEqual(len(self.svc.pending_edits()), 2)
+
     def test_discard_still_cancels_an_apply_that_waits(self):
         ck = self.staged_plan()
         self.req("POST", "/changes/discard", self.html(ck), {"confirmed": "1"})

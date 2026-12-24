@@ -3633,6 +3633,12 @@ def queue_untitled(r, marks=None):
     return queue_item(r) is None and not r.get("removed") and not queue_mark(r, marks)
 
 
+def queue_said_name(r):
+    """1.1.8 (C11-1): a queued download in its buttons' spoken names, with the episode, so that no two rows of a season's
+    fold have a button of the same name"""
+    return episode_name(r) if r.get("title") not in (None, "", "?") and r.get("movieId") is None else queue_name(r)
+
+
 def queue_acts(r, libs, marks=None):
     """a queued download's buttons: Grab now (one held by a delay profile), Import… (a needs-you row with a title, on a
     library that isn't protected; a Usenet one only with Remove Completed known off), Remove…, and for a torrent Remove and blocklist… (each asks first). None once the page has
@@ -3642,6 +3648,7 @@ def queue_acts(r, libs, marks=None):
         return []
     item = r.get("movieId") if isinstance(r.get("movieId"), int) else r.get("seriesId")
     base = {"instance": n, "title": queue_name(r), "release": str(r.get("release") or "")[:300]}
+    said = queue_said_name(r)
     out = []
     if str(r.get("status") or "").lower() in arrtool.QUEUE_GRAB_STATES and isinstance(item, int) and \
             not isinstance(item, bool) and item > 0 and isinstance(r.get("queue_id"), int) and \
@@ -3652,25 +3659,25 @@ def queue_acts(r, libs, marks=None):
             (r.get("protocol") == "torrent" or r.get("remove_completed_off") is True):
         # a Usenet download only when its client in the arr has Remove Completed known off (arrtool checks again)
         out.append(dict(base, do="import", download=str(r["downloadId"]), label="Import…", pri=True,
-                        aria=f"Import {base['title']}…"))
+                        aria=f"Import {said}…"))
     if r.get("force_import") and libs[n].get("mode") != "protect" and libs[n].get("app") in ("radarr", "sonarr") and \
             isinstance(item, int) and not isinstance(item, bool) and item > 0 and isinstance(r.get("queue_id"), int):
         out.append(dict(base, do="force-import", item=str(item), queue=str(r["queue_id"]), label="Force import…",
-                        aria=f"Force import {base['title']}…"))
+                        aria=f"Force import {said}…"))
     if isinstance(item, int) and not isinstance(item, bool) and item > 0 and isinstance(r.get("queue_id"), int):
         q = dict(base, do="queue-remove", item=str(item), queue=str(r["queue_id"]))
         # a healthy download still unpacking or held by a delay profile: a plain Remove…, not a red one (its confirm
         # says what removal costs)
         calm = r.get("category") == "unpacking" or str(r.get("status") or "").lower() in arrtool.QUEUE_GRAB_STATES
-        out.append(dict(q, label="Remove…", aria=f"Remove {base['title']} from the queue…",
+        out.append(dict(q, label="Remove…", aria=f"Remove {said} from the queue…",
                         **({"neutral": True} if calm else {})))
         if r.get("protocol") == "torrent":
             out.append(dict(q, blocklist="1", label="Remove and blocklist…",
-                            aria=f"Remove {base['title']} from the queue and blocklist it…"))
+                            aria=f"Remove {said} from the queue and blocklist it…"))
             # decision 7 (2026-12-21): the arr forgets it, the client keeps the torrent and its files (amber confirm)
             out.append(dict(base, do="queue-keep", item=str(item), queue=str(r["queue_id"]), neutral=True,
                             label="Remove from the queue, keep the torrent…",
-                            aria=f"Remove {base['title']} from the queue and keep the torrent and its files…"))
+                            aria=f"Remove {said} from the queue and keep the torrent and its files…"))
     return out
 
 
