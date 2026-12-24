@@ -1288,6 +1288,8 @@ LS_SKIP_WORDS = tuple((re.compile(rx + r"\Z", re.S), words) for rx, words in (
     (r"in Keep", LS_REASON_WORDS["in Keep"]),
     (r"kept \(Keep on the Leaving Soon page\)", "kept on this page"),
     (r"tagged .+ in Radarr/Sonarr", "has a tag that keeps it"),
+    (r"it has a tag Radarr/Sonarr gives no name for, so a keep tag can't be ruled out",
+     "has a tag Radarr/Sonarr gives no name for, so it may be one that keeps it"),
     (r"not in the media server's library", "not in the media server's library"),
     (r"ambiguous: N items share this id", "the media server has more than one item with its id"),
     (r"the media server's users' lists don't hold it, so its plays aren't known",
