@@ -299,6 +299,12 @@ class BulkService(D.HttpBase):
         self.assertNotIn("queue-bulk", S.RUN_NOW)
         self.assertEqual(self.ran, [])
 
+    def test_a_token_alone_is_refused(self):
+        self.start(D.TOKEN)
+        code = self.req("POST", S.QUEUE_BULK_POST, {"Authorization": f"Bearer {D.TOKEN}"},
+                        {"confirmed": "1", "id": "radarr|H|malware"})[0]
+        self.assertEqual((code, self.ran), (403, []))
+
 
 class BulkQueuePage(unittest.TestCase):
     def rep(self):

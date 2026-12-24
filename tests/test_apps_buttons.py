@@ -3,7 +3,7 @@ disabled), arr retest, Reject Blocklisted Torrent Hashes, delay profile protocol
 Each one is a confirmed command: a preview read (before -> after), one write the client's gate allows by exact shape,
 a read back, a journal without secrets, Undo with the old value. Plus the exact Open links, the "what it means"
 column and Stop checking. Offline fakes only. Run: python3 -m unittest discover -s tests -v"""
-import copy, io, json, os, re, shutil, subprocess, sys, tempfile, unittest
+import copy, http.server, io, json, os, re, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -56,6 +56,20 @@ class FakeApp(T.Client):
                 return copy.deepcopy(self.records[path])
             raise RuntimeError(f"GET {path}: HTTP 404 ")
         if method == "PUT":
+            # an enabled indexer is tested before the save, and a failed test is a 400: nothing saved. ?forceSave=true
+            # skips it (Prowlarr.Api.V1/ProviderControllerBase.cs UpdateProvider, Prowlarr 51c6aab6; Radarr 20851c9c
+            # and Sonarr bc54afbd do the same). Seen on real ones (2026-12-24): Prowlarr 3.2.1 tests every save,
+            # Radarr 7.1.2 and Sonarr 4.0.20 only a changed record; the message holds the indexer's address and query
+            if path.startswith("/indexer/") and body.get("enable", True) and body.get("id") in self.fail_test \
+                    and "forceSave=true" not in path and \
+                    (self.app == "prowlarr" or body != self.records.get(path.split("?")[0])):
+                res = [{"isWarning": False, "propertyName": "", "severity": "error", "errorMessage":
+                        "Unable to connect to indexer, indexer's server is unavailable. Try again later. HTTP request "
+                        "failed: [500:InternalServerError] [GET] at [http://site.example/api?t=movie&cat=2000,2010,2020"
+                        f",2030,2040,2045,2050,2060,2070,2080&extended=1&apikey={APIKEY}&offset=0&limit=100]"}]
+                e = RuntimeError(f"PUT {path}: HTTP 400 {json.dumps(res)[:400]}")
+                e.answer = json.dumps(res).encode()
+                raise e
             self.records[path.split("?")[0]] = body
             return body
         if method == "DELETE":
@@ -76,6 +90,48 @@ class FakeApp(T.Client):
                                    f"\"Unable to connect\", \"attemptedValue\": \"{APIKEY}\"}}]")
             return None
         return {"id": 1, "name": (body or {}).get("name")}
+
+
+class SaveTestsFirst(unittest.TestCase):
+    def test_a_failing_indexer_is_not_saved_unless_forced(self):
+        app = FakeApp(records={"/indexer/5": indexer(5, "Slow")}, fail_test={5})
+        body = dict(indexer(5, "Slow"), priority=50)
+        with self.assertRaisesRegex(RuntimeError, "HTTP 400"):
+            app._send("PUT", "/indexer/5", json.dumps(body).encode())
+        self.assertNotEqual(app.records["/indexer/5"]["priority"], 50)
+        app._send("PUT", "/indexer/5?forceSave=true", json.dumps(body).encode())
+        self.assertEqual(app.records["/indexer/5"]["priority"], 50)
+        app._send("PUT", "/indexer/5", json.dumps(dict(body, enable=False)).encode())        # turning off isn't tested
+        rad = FakeApp("radarr", "rad", records={"/indexer/5": indexer(5, "Slow")}, fail_test={5})
+        rad._send("PUT", "/indexer/5", json.dumps(indexer(5, "Slow")).encode())              # unchanged: not tested there
+        with self.assertRaisesRegex(RuntimeError, "HTTP 400"):
+            rad._send("PUT", "/indexer/5", json.dumps(body).encode())
+
+
+class LongAnswer(unittest.TestCase):
+    def test_the_real_client_keeps_an_errors_whole_answer(self):
+        # FakeApp sets answer itself: this is Client._send against a server that says 400 at length
+        said = json.dumps([{"id": i, "isValid": False, "validationFailures": []} for i in range(30)]).encode()
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(400)
+                self.send_header("Content-Length", str(len(said)))
+                self.end_headers()
+                self.wfile.write(said)
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        _testenv.serve(srv)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        c = T.Client(f"http://127.0.0.1:{srv.server_address[1]}", "k", "radarr", "rad", True, retry_waits=[])
+        self.assertGreater(len(said), 900)
+        with self.assertRaises(RuntimeError) as e:
+            c.get("/indexer")
+        self.assertEqual(e.exception.answer, said)
+        self.assertLess(len(str(e.exception)), 500)                   # the message stays short
 
 
 class Gate(unittest.TestCase):
@@ -233,6 +289,10 @@ class ActFix(ActFixBase):
         self.assertEqual(rows[1]["fix"], {"do": "indexer-disable", "instance": "", "target": 5, "name": "Slow",
                                           "field": "enable", "before": True, "after": False})
         self.assertIsNone(rows[0]["body"])
+        with self.assertRaisesRegex(T.Abort, "Slow .Prowlarr tested it and refused the save"):
+            self.run_act(target="5", value="true")                                     # Undo: it still fails its test
+        self.assertIs(self.prowlarr.records["/indexer/5"]["enable"], False)
+        self.prowlarr.fail_test = set()
         res = self.run_act(target="5", value="true")                                   # Undo
         self.assertIs(self.prowlarr.records["/indexer/5"]["enable"], True)
         with self.assertRaises(T.Abort):
@@ -240,6 +300,17 @@ class ActFix(ActFixBase):
 
     def test_priority_on_a_protected_prowlarr(self):
         self.assertTrue(self.prowlarr.protect)
+        # C3-1: Prowlarr tests an enabled indexer before it saves it. Refused and said, in the app's own words without
+        # the address and query, nothing saved, and never sent again with forceSave
+        with self.assertRaises(T.Abort) as e:
+            self.run_act(do="indexer-priority", target="5")
+        self.assertEqual(str(e.exception), "Not changed: Slow (Prowlarr tested it and refused the save: Unable to connect "
+                         "to indexer, indexer's server is unavailable. Try again later. HTTP request failed: "
+                         "[500:InternalServerError] [GET] at [address hidden])")
+        self.assertEqual(self.prowlarr.records["/indexer/5"]["priority"], 25)
+        self.assertEqual([p for _m, p, _b in self.prowlarr.sent], ["/indexer/5"])
+        self.assertEqual([r["phase"] for r in self.journal()], ["attempt", "error"])
+        self.prowlarr.fail_test = set()
         self.run_act(do="indexer-priority", target="5")
         self.assertEqual(self.prowlarr.records["/indexer/5"]["priority"], 50)
         self.run_act(do="indexer-priority", target="5", value="25")
@@ -306,6 +377,54 @@ class ActFix(ActFixBase):
             self.run_act(do="indexer-reject-blocklisted", instance="rad", target="9")       # usenet
         self.run_act(do="indexer-reject-blocklisted", instance="rad", target="4", value="false")   # Undo one
         self.assertIs(T.fix_get(self.rad.records["/indexer/4"], "fields." + T.REJECT_BLOCKLISTED_FIELD)[1], False)
+
+    def test_a_refused_indexer_is_named_and_the_rest_go_on(self):
+        self.rad.records["/indexer/6"] = indexer(6, "C (Prowlarr)")
+        self.rad.fail_test = {3}
+        res = self.run_act(do="indexer-reject-blocklisted", instance="rad", target="3,4,6")
+
+        def on():
+            return [i for i in (3, 4, 6) if T.fix_get(self.rad.records[f"/indexer/{i}"],
+                                                      "fields." + T.REJECT_BLOCKLISTED_FIELD)[1]]
+        self.assertEqual(on(), [4, 6])
+        self.assertIn("is now on for B (Prowlarr), C (Prowlarr) (read back). Not changed: A (Prowlarr) (rad tested it and "
+                      "refused the save: Unable", res["message"])
+        self.assertEqual([r["name"] for r in res["refused"]], ["A (Prowlarr)"])
+        self.assertNotIn("site.example", json.dumps(res))
+        # Undo: one that is refused now is named, the other goes back
+        self.rad.fail_test = {4}
+        res = self.run_act(do="indexer-reject-blocklisted", instance="rad", target="4,6", value="false")
+        self.assertEqual((on(), [r["name"] for r in res["refused"]]), ([4], ["B (Prowlarr)"]))
+
+    def test_the_page_says_the_refusal_in_the_apps_words(self):
+        """a healthy indexer with nothing recent is refused too, and a reason that names a connection problem is the
+        indexer's, not the app's: never "it isn't answering: is it running?" and never "is failing\""""
+        for said, want in (("Query successful, but no results in the configured categories were returned from your "
+                            "indexer.", "Query successful, but no results in the configured categories"),
+                           ("Unable to connect to indexer. Connection refused (site.example:9117)",
+                            "Unable to connect to indexer. Connection refused [address hidden]")):
+            e = RuntimeError('PUT /indexer/3: HTTP 400 [{"propertyName": "", "errorMessage": "cut')
+            e.answer = json.dumps([{"propertyName": "", "errorMessage": said}]).encode()
+            why = T.refused_words([{"name": n, "why": T.save_refused("Prowlarr", e, True)} for n in ("A", "B")])
+            page = S.stop_words(f"STOP: {why}\n", rc=2, cmd="indexer-priority", wrote=True)
+            self.assertIn(f"Not changed: A, B (Prowlarr tested it and refused the save: {want}", str(page))
+            for bad in ("is it running", "is failing", "site.example"):
+                self.assertNotIn(bad, str(page))
+        self.assertEqual(T.save_refused("rad", RuntimeError("PUT /indexer/3: HTTP 500 x")), "")
+
+    def test_an_unclear_answer_still_stops_the_batch(self):
+        for err in (RuntimeError("PUT /indexer/3: HTTP 500 oops"), RuntimeError("PUT /indexer/3: HTTP 401 key")):
+            self.rad.sent.clear()
+            real = self.rad._send
+
+            def send(m, p, d):
+                if m == "PUT":
+                    self.rad.sent.append((m, p, None))
+                    raise err
+                return real(m, p, d)
+            with mock.patch.object(self.rad, "_send", send), self.assertRaises(T.Abort):
+                self.run_act(do="indexer-reject-blocklisted", instance="rad", target="3,4")
+            self.assertEqual([p for _m, p, _b in self.rad.sent], ["/indexer/3"], err)
 
     def test_delay_protocol_either_way_by_the_clients_and_undo_needs_the_journal(self):
         # usenet-only arr: the fix moves a torrent-preferring profile to usenet (no journal needed: a client has it)

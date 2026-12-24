@@ -3,6 +3,100 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.1.6 (2026-12-24)
+
+Fixes only: nothing here adds a new kind of write to your apps. Leaving Soon keeps a title when it can't tell whether it
+was watched, an update no longer looks like a breakdown, and more foreign dubs are blocked. The scoring data changed, so
+run plan and Apply after the update. Until you do, the upgrade search and queue removals wait.
+
+**Leaving Soon**
+
+- **Not known no longer counts as never played.** A season your media server doesn't list or numbers differently, a play
+  history that is too short, and an unclear answer right before a delete all keep the title. The page says why,
+  in plain words.
+- **Plays by Tautulli's archived users and libraries count.**
+- **A title watched long ago stays 30 days after a new season or a new file.**
+- **A watchlist that suddenly reads empty still protects its titles for 30 days**, and smart Plex playlists protect
+  theirs.
+- **A run that was stopped no longer takes its own titles for yours.** Titles an older version marked that way stay as
+  they are.
+- **A play that is running, or was stopped halfway, keeps a title at the last check before a delete**, whoever is
+  watching. That check reads the plays again and never uses saved ones.
+- **A delete without a clear answer is looked up**, and only Radarr's or Sonarr's own answer counts as gone. The delete
+  page names the monitored Radarr collections that can bring a movie back.
+- **What can't be read keeps the title.** A playlist, collection or tag list that Jellyfin or Emby cuts short stops the
+  run, and a tag without a name keeps its title. A series whose history can't be read stays; the run goes on.
+
+**Login**
+
+- **Searched first, Take a backup now and the deleted file check's Run now need a login**, as every other save does.
+- **Many saves in a row no longer push out older config copies** or the last Apply's backup.
+- **The page and the docs say when "No login on this network" isn't safe**: with Docker Desktop, OrbStack or rootless
+  Docker, and behind a proxy or tunnel that hides the caller. Set a password there.
+- **Correction to 1.1.5:** dashboards and `/metrics` are refused until you choose a login, and then need a token
+  (yours or a viewer's), except with "No login on this network". A webhook through any proxy is refused.
+- **Correction to the docs:** the page can read your keys. It never shows, logs or uses one itself.
+
+**Alerts**
+
+- **Discord takes our alerts again**: they now name Optimizearr as the sender. A message Cloudflare blocked is said as that,
+  not as a wrong webhook, and a service it can't reach isn't called blocked.
+- **A daily digest whose time falls in quiet hours is sent when they end.**
+- **Low alerts make no sound on Discord, Telegram and Gotify too.**
+
+**To fix**
+
+- **An import clears only the rows about the episode it replaced**, not every row of the series. A row that knows only the
+  season stays until its check has run, and most of these checks are queued by themselves.
+- **Dubbed names the episodes** it is about, where the file names say them.
+- **Remove with files counts what will really be deleted** in its title and on its button.
+- **Replace file, Monitor, Unmonitor and Add to end their row** from whichever page you press them, and a solved row sends
+  no alert.
+- **Rows that say "Nothing to do" are no longer counted**, nor is a requested movie that isn't released yet.
+- **A shortened "not counted" list says how many it shows of how many.**
+- **An odd file name no longer stops a check or breaks a page.**
+
+**Apps**
+
+- **Undo all from this press covers the whole press**, also over 60 changes.
+- **An indexer the app refuses to save is named with the app's reason**, and the others are still changed.
+  A library done only in part is amber, not red.
+- **When an app refuses the address Optimizearr uses, the page names the host** to add to its allowed hosts.
+
+**Downloads**
+
+- **Deluge: Remove with files deletes the files only when Deluge's own file lists prove no other torrent uses them.**
+  Otherwise it keeps them and says so. A remove Deluge didn't confirm is never shown as done.
+
+**Updates and restarts**
+
+- **An update is said as an update.** When only the new version changed something, Status, To fix and the alert say so in
+  amber, with the version and the first step. A change made by hand in an app stays red.
+- **This update can still show a failed config check once**: 1.1.5 kept no record of what it last applied. Run plan, then
+  Apply.
+- **Check for edits no longer blames another tool** for an update's own changes. Edits it finds while an update waits for
+  Apply are said in red.
+- **Queue and Strikes say why removals are paused**, and promise no removal time while they are.
+- **A stop is no longer lost or read as a failure**: not while the container starts, during a plan, or during the config
+  check after Apply.
+- **Turning the config check off no longer leaves the upgrade search paused.**
+
+**Upgrade search**
+
+- **Every search sent counts toward the caps**, also when the app's answer was lost.
+- **It waits while an array disk is disabled**, where Optimizearr can read the disks.
+- **An empty library no longer stops the search for the others.**
+- **The "all indexers are down" guard works in every app language.**
+- **The config check never picks a title with a word like Web or Remux in it** to test with.
+
+**Scoring**
+
+- **More foreign dubs are blocked**, also when a sound format follows the language. Smaller fixes: a title ending in "It"
+  is not iTunes, AV1 gets no x264 Bluray bonus, and DTS-HD HRA counts as lossy.
+- **Japanese, Korean or Chinese with English is dual audio, not a foreign dub**, also when each has its sound format
+  (`Japanese.DDP5.1.English.DDP5.1`). The anime pack takes it now. Elsewhere it scores 3000 lower (4K: 2000), so only a
+  well ranked group's copy can still be taken.
+
 ## Version 1.1.5 (2026-12-23)
 
 The Ladder is redrawn as one plain list, with Ranks and Preferences folded in. A season is one row on Queue and

@@ -86,7 +86,9 @@ cleanly. The chart is linted and rendered by `helm lint` and `helm template` in 
 
 ## Keep it on your LAN
 
-The status page is locked until you choose how it is protected: a password (with the setup code printed in the pod's log: `kubectl logs -n media deploy/optimizearr`), a token, or **No login on this network** ([Login](status-page.md#login); it never counts through an ingress or a proxy). It must never be public.
+The status page is locked until you choose how it is protected: a password (with the setup code printed in the pod's
+log: `kubectl logs -n media deploy/optimizearr`), a token, or **No login on this network**
+([Login](status-page.md#login); not for use through an ingress or a proxy). It must never be public.
 
 - **Host names.** The page answers 421 to any Host header that isn't an IP address or a name listed in
   `service.allowed_hosts`. This blocks DNS rebinding. Port-forwarding and pod IPs work as they are. For a Service DNS

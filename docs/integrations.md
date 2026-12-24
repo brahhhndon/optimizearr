@@ -129,7 +129,8 @@ only), **Date fix: ready?** and **Libraries the date fix may change** (`sections
 Emby check listed, with what feeds it, as tick boxes). Those are the only libraries media-addedat and Leaving Soon
 may change; as an object it also maps each library to your Radarr and Sonarr (edit that form in the config file). `path_map` works as for Plex. Watch history comes from each user's played state on
 the server itself, for all the users the key can see (an administrator's key sees every user; disabled users are
-left out; `"watch_history": false` turns it off). The server keeps each user's last play of a title, not a log.
+left out; `"watch_history": false` turns it off for `watch-audit`; Leaving Soon always reads it for a library on this
+server). The server keeps each user's last play of a title, not a log.
 
 Everything Plex does works with Jellyfin and Emby, through their own fixed-shape gates
 ([write-gates.md](write-gates.md)): media-check, the date fix, Leaving Soon (its collection, delete after the grace
@@ -184,6 +185,12 @@ replaces it ([write-gates.md](write-gates.md#give-a-file-with-a-real-release-gro
 Bazarr's settings endpoint is never read (it holds provider passwords).
 
 ### Several servers of one app
+
+**An app that checks host names.** Bazarr (from 1.6.3), Radarr, Sonarr and Prowlarr can have an Allowed Hosts list. Once
+it is set, they refuse any address not on it, an IP address too: put the host Optimizearr uses for the app (the one in
+its address here) on the list. SABnzbd may refuse a host name such as a container's (HTTP 403, "Hostname verification
+failed"): use its IP address, or add the name to `host_whitelist` in SABnzbd (Config → Specials). While SABnzbd refuses,
+the upgrade search waits.
 
 Bazarr, SABnzbd and NZBGet may each be several servers: their card on Settings → Integrations has **Add another
 Bazarr…** (SABnzbd…, NZBGet…). Its confirm page is a config save like any card's (the old file is kept under Config
@@ -301,6 +308,10 @@ More recipes, with Home Assistant and Homarr and every field of `/api/summary`, 
 A block widget with the headline numbers. The icon is the app's own: the container serves it at `/icon.png` (and
 `/favicon.svg`), with no login needed.
 
+`/api/*` and `/metrics` need a token, or they answer 401: make a **viewer token** ([Viewer login](#viewer-login)) and put
+it where the examples say `<viewer token>`. With **No login on this network** a dashboard at home that asks the page
+directly needs none: leave those lines out.
+
 ```yaml
 - optimizearr:
     href: http://192.168.1.10:8484
@@ -308,6 +319,8 @@ A block widget with the headline numbers. The icon is the app's own: the contain
     widget:
       type: customapi
       url: http://192.168.1.10:8484/api/summary
+      headers:
+        Authorization: Bearer <viewer token>
       refreshInterval: 60000
       mappings:
         - field: x265_pct
@@ -338,6 +351,7 @@ One row per library:
 
 - **Is the service alive:** an HTTP(s) monitor on `http://192.168.1.10:8484/healthz`, every 60 s.
 - **Is everything fine:** an HTTP(s) – Json Query monitor on `/api/summary`. Set the query to `ok` and the expected value to `true`. It goes down when verify is older than 48 hours or a job keeps failing.
+  Under **HTTP Options → Headers** add `{"Authorization": "Bearer <viewer token>"}`.
 
 ## Prometheus and Grafana
 
@@ -345,6 +359,8 @@ One row per library:
 scrape_configs:
   - job_name: optimizearr
     scrape_interval: 5m          # the numbers change after each job, not every second
+    authorization:
+      credentials: <viewer token>
     static_configs:
       - targets: ["192.168.1.10:8484"]
 ```
@@ -368,7 +384,7 @@ Alert rules to start from (Prometheus `rule_files`):
 groups:
   - name: optimizearr
     rules:
-      - alert: OptimizearrDown
+      - alert: OptimizearrDown       # a 401 (no token, or an old one) looks the same as down: check /healthz first
         expr: up{job="optimizearr"} == 0 or optimizearr_up == 0
         for: 30m
       - alert: OptimizearrJobFailing
@@ -391,7 +407,12 @@ the digest, the household Leaving Soon target and the delivery log moved to [not
 
 ## With a page token
 
-Until you [choose a login](status-page.md#login) these answer 401; with **No login on this network** a direct request from your LAN needs no token. Once the page has a password or `OPTIMIZEARR_TOKEN`, dashboards and Prometheus need a token too (`service.token_for` is `"all"` by default): send `Authorization: Bearer <token>`, the owner's or a viewer login token (Prometheus: `authorization: {credentials: <token>}` in the scrape config). `/healthz` never needs it. With `"token_for": "post"`, only actions need a login and these read endpoints stay open on your LAN.
+Until you [choose a login](status-page.md#login) these answer 401; with **No login on this network** a direct request
+from your LAN needs no token. Once the page has a password or `OPTIMIZEARR_TOKEN`, dashboards and Prometheus need a
+token too (`service.token_for` is `"all"` by default): send `Authorization: Bearer <token>`, the owner's or a viewer
+login token (Prometheus: `authorization: {credentials: <token>}` in the scrape config). `/healthz` never needs it.
+With `"token_for": "post"`, only actions need a login and these read endpoints stay open to anyone who can reach the
+page.
 
 ## Viewer login
 
@@ -424,7 +445,11 @@ amber confirm first) ends them too.
 
 Radarr, Sonarr, Tautulli, Seerr, Jellyfin and Emby can call the service when something happens, so the matching checks run within a few minutes instead of at their next 30–60 minute (or nightly) timer. Unlike the status URLs above, these calls come *in*.
 
-**LAN only.** Never publish a webhook URL through a public tunnel (such as Cloudflare Tunnel) or a reverse proxy: the secret in the path is its only login. The service refuses webhook calls that carry proxy headers (`X-Forwarded-For`, `CF-Connecting-IP` …), browser headers (`Origin`, `Sec-Fetch-*`) or come from a non-private address.
+**LAN only.** Never publish a webhook URL through a public tunnel (such as Cloudflare Tunnel) or a reverse proxy: the
+secret in the path is its only login. The service refuses webhook calls that carry proxy headers (`X-Forwarded-For`,
+`CF-Connecting-IP` …), browser headers (`Origin`, `Sec-Fetch-*`) or come from a non-private address. It can't see a
+port forwarded from the internet when Docker shows its own address instead of the caller's: there only the secret
+protects the URL.
 
 1. Set a page password on **Settings** (webhooks are made only on a page that has a login).
 2. On **Settings → Integrations → Webhooks**, press **Create** for a source. The page shows its URL once, for example `http://192.168.1.10:8484/api/webhooks/radarr/<secret>`; copy it then. Only a hash of the secret is saved (in `secrets.json`), so it can't be shown again: **Rotate…** makes a new one and the old URL stops working, **Remove…** turns it off. Settings shows each source's last call and count; the **Activity log** lists recent calls and what each queued.

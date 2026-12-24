@@ -25,6 +25,15 @@
       "fields": {
         "value": "[xh][ ._-]?265|\\bHEVC(\\b|\\d)"
       }
+    },
+    {
+      "name": "Not AV1",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "\\bAV1\\b"
+      }
     }
   ]
 }

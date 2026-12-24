@@ -206,8 +206,8 @@ class OneGreenOnStatus(W.Page):
         st = self.st(stage=True)
         st["after_update"] = {"version": "9.9.9<", "plan": True, "old": 2}
         h = self.render(st)
-        self.assertIn("<b>Plan and apply</b> the 1 staged change and 9.9.9&lt;'s new formats.", h)
-        self.assertNotIn("Run plan and Apply so the new formats", h)
+        self.assertIn("<b>Plan and apply</b> the 1 staged change and 9.9.9&lt;'s changes.", h)
+        self.assertNotIn("Run plan and Apply so the updated formats", h)
         self.assertIn("Run new and out of date checks (2)", h)          # the card stays for its checks
         self.assertEqual(len(pris(h)), 1, pris(h))
         self.assertIn("/changes#plan", pris(h)[0])
@@ -220,6 +220,7 @@ class OneGreenOnStatus(W.Page):
         h = self.render(st)
         self.assertEqual(len(pris(h)), 1, pris(h))
         self.assertIn("<a class='btn pri nw' href='/changes'>Changes to apply →</a>", h)
+        self.assertIn("Run plan and Apply so the updated formats reach", h)      # 1.1.6 (S3-5): not "new": most change
 
     def test_a_plan_waiting(self):
         h = self.render(self.st(plan_waiting=4))

@@ -64,6 +64,7 @@ Nothing changes until you apply a plan, so start by looking:
    command line after reading them; a plan that deletes a format a profile still scores (TRaSH's WEB Tier 01-03, usually) can't be applied from the page. Press **Keep mine separate** on those and run plan again, or run the command on the server. This happens with *Delete formats this tool didn't build* off too: that switch only covers formats the tool has no use for.
 3. Stop the other tool from syncing that library: take it out of its config, or remove its schedule. If both keep
    writing, `drift` reports the same change coming back and names "another tool" as the likely cause.
+   An update's own changes are never counted as that.
 4. Make one library Managed first (wizard step 3, or Settings → Libraries) and leave the rest Read only. Apply saves a backup of it first (`arrtool.py backup` takes one by hand). Wait for the config check to pass, then do the next library.
 
 Apply itself deletes, moves and downloads no media file. From then on Radarr's and Sonarr's own RSS grabs follow the new scores (and **Upgrades Allowed** is on for the profiles you picked), so do the naming fix soon after; the upgrade search replaces files only once you turn it on.
@@ -354,8 +355,11 @@ Language guards only (the ladder prefers small x265 encodes). Music videos, conc
 
 Four guards assume an English library: `Foreign dub (RU/UA)` (-10000), `Dual audio (extra language)` (-3000),
 `Dual audio (English title)` (-10000) and `Not original language` (-10000). They're on by default. They don't refuse
-a foreign film in its own language: `Not original language` matches only a release tagged with a language that isn't
-the title's original, so Korean audio on a Korean film scores fine (the setup wizard's **Mostly English** choice).
+a foreign film in its own language: `Not original language` matches only a release that names a language and has audio
+that isn't the title's original, so Korean audio on a Korean film scores fine (the setup wizard's **Mostly English**
+choice). A name that gives English a sound track of its own beside Japanese, Korean or Chinese
+(`Japanese.DDP5.1.English.DDP5.1`) is dual audio, not a dub. The anime pack takes it; elsewhere it scores 3000 lower
+(4K: 2000). Any other language beside English still counts as a dub.
 What they refuse is dubs; dual-audio releases are refused or score far lower. Set
 `"features": {"language_guards": false}` on that library to turn them off: the next plan stops building them and scores
 any copy already in the arr 0 (kept, not deleted). The wizard's **I want dubs or dual-audio** choice does the same

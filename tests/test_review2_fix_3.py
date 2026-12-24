@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
-from test_round26_fix import JobInfo, row  # noqa: E402
+from test_fix_page import JobInfo, row  # noqa: E402
 from test_wizard_ladder_map import CFG, PD, lib, text  # noqa: E402
 
 ROOT = os.path.dirname(HERE)

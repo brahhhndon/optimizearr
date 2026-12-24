@@ -4752,6 +4752,9 @@ def queue_act_cell(r, libs, marks, rid, q=None):
     return out + queue_explain(r)
 
 
+QUEUE_ROW_PAUSED = "removals paused"
+
+
 def queue_state_html(state, r, mark=None):
     """a queue row's state as a pill: red when it is (or would be) removed or failed, amber while held or counting
     strikes, gray when kept; the words stay as they are"""
@@ -4760,7 +4763,8 @@ def queue_state_html(state, r, mark=None):
     elif mark or r.get("removed"):
         cls = "p-run"
     elif r.get("act"):
-        cls = "p-bad"
+        # R4-4: paused is no fault and nothing goes now: amber, as the box above the list
+        cls = "p-find" if str(state).startswith(QUEUE_ROW_PAUSED) else "p-bad"
     elif r.get("held") or r.get("strikes") or str(state).lower().startswith("strike"):
         cls = "p-find"                  # a plain wait (unpacking, a delay profile) is gray: nothing needs you
     elif r.get("category") == "needs_you":
@@ -4820,10 +4824,10 @@ def queue_row_html(x, sub=False, kept=True):
             f"<td class='act fx'><div class=acts>{x['acts']}</div></td></tr>")
 
 
-def queue_season_rows(xs, libs, on, at=None):
+def queue_season_rows(xs, libs, on, at=None, paused=False):
     """1.1.5: one season's downloads in one state (xs as render_queue holds them) as one row: how many, why, the state
     in one line and where the torrents stay, once. Each download's own row and buttons are in the fold under it. The
-    row has no Remove…: a removal is pressed on the download it removes"""
+    row has no Remove…: a removal is pressed on the download it removes. paused: queue cleaning removes nothing now"""
     r, n = xs[0]["r"], len(xs)
     lib, item, sn, kind = queue_season_key(xs[0])
     eps = [file_episodes(x["r"].get("release")) for x in xs]
@@ -4840,7 +4844,9 @@ def queue_season_rows(xs, libs, on, at=None):
     # PIC-22: only the queue record goes when each torrent is kept in its client, or it is Usenet (never deleted there):
     # "removed" is said for the rest alone
     leaves = "Sonarr" if once and keeps[0] or usenet else ""
-    words = strikes_left_words([x["r"] for x in xs], on, at, leaves) if kind == "wait" else ""
+    # 1.1.6 (S2-2): no time while removals are paused (the box above the list says why)
+    words = ("" if kind != "wait" else REMOVALS_PAUSED if paused else
+             strikes_left_words([x["r"] for x in xs], on, at, leaves))
     words = words or (states.pop() if len(states) == 1 else
                       {"error": "could not remove: each says why", "held": "held: each says why",
                        "wait": "waiting: each says how long"}.get(kind, "each says its state"))
@@ -5071,11 +5077,17 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         # the way out, right here: the check to run, or the config backups when the config can't be read
         if "no passing config check" in hold:
             way = post_form("/jobs/run", {"job": "verify", "back": "/queue"}, "Check config now", "small pri")
+        elif UPDATE_WAITING_RX.search(hold):              # 1.1.6: this version's own changes
+            way = (("" if PLAN_READY_FN() else post_form("/changes/plan", {}, "Run plan", "small pri") + " ")
+                   + "<a class='btn small' href='/changes'>Changes to apply →</a>")
+        elif hold == CHECK_STALE_HOLD:
+            way = post_form("/jobs/run", {"job": "verify", "back": "/queue"}, "Check config now", "small pri")
         elif "last config check failed" in hold:
             way = "<a class='btn small' href='/system/logs?job=verify&amp;level=error'>Config check log →</a>"
         else:
             way = "<a class='btn small' href='/settings?tab=general#config-backups'>Config backups →</a>"
-        out.append(f"<section class=bad><p>{_e(hold)}</p><p>{way}</p></section>")
+        amber = hold == CHECK_STALE_HOLD or UPDATE_WAITING_RX.search(hold)      # a wait: nothing failed
+        out.append(f"<section class={'warn' if amber else 'bad'}><p>{_e(paused_sentence(hold))}</p><p>{way}</p></section>")
     notes = []                           # (bad|warn, html): the page's notices, one line each in one box
     usenet_only = q.get("proto") == "usenet"
     if trackers and not usenet_only:        # private trackers are about torrents: not on the Usenet-only view
@@ -5258,7 +5270,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             # 2026-12-21: a removal that left the torrent in the client says so: "removed" alone read as gone from it
             state = mark if mark else ("removed from the queue only" if kept else "removed") if r.get("removed") else \
                 f"could not remove: {r['error']}" if r.get("error") else \
-                ("will be removed" if applied or apply_on else "would be removed") if r.get("act") else \
+                (QUEUE_ROW_PAUSED if paused else "will be removed" if applied or apply_on else "would be removed") if r.get("act") else \
                 (f"held: {r['held']}" if isinstance(r.get("held"), str) and r.get("held") else
                  queue_wait_words(r.get("waiting")) or ("waiting for you" if cat == "needs_you" else "kept"))
             kept_w = ""
@@ -5312,7 +5324,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             xs.append({"r": r, "rid": rid, "mark": mark, "title": queue_title_cell(r, libs), "whys": why_html,
                        "why": why_html + notes_html + ia_html, "state": str(state), "kept": kept_w,
                        "tail": "; ".join(tail), "acts": queue_act_cell(r, libs, marks, rid, q)})
-        trs = [queue_season_rows(g, libs, bool(applied or apply_on), rep.get("at")) if len(g) > 1 else
+        trs = [queue_season_rows(g, libs, bool(applied or apply_on), rep.get("at"), paused) if len(g) > 1 else
                queue_row_html(g[0]) for g in season_groups(xs, queue_season_key)]
         # what needs you, and any group with a download that would go, opens; the rest show their heading and count
         # A15: a group that needs a decision (Unmonitored) opens too

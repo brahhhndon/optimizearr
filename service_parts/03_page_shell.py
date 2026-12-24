@@ -6,13 +6,18 @@
 # "…1080p.‮vkm.exe" as "…1080p.exe.mkv". On the page each shows as a visible marker, never acts.
 BIDI_MARKS = {c: f"\u27e8U+{c:04X}\u27e9" for c in (0x200E, 0x200F, 0x061C, *range(0x202A, 0x202F),
                                                     *range(0x2066, 0x206A))}
+# 1.1.6 (C5-1): a byte of a file name that isn't UTF-8 (Python keeps it as a lone surrogate, which no page can send):
+# shown as a visible marker too
+LONE_MARKS = {c: f"\u27e8{c - 0xDC00:02X}\u27e9" if 0xDC80 <= c <= 0xDCFF else f"\u27e8U+{c:04X}\u27e9"
+              for c in range(0xD800, 0xE000)}
+SHOWN_MARKS = {**BIDI_MARKS, **LONE_MARKS}
 
 
 def _e(x):
     # (G1 B2) a list of reasons reads as one sentence ("a; b"), never as a Python list on the page
     if isinstance(x, (list, tuple)):
         x = "; ".join(str(i) for i in x if i not in (None, ""))
-    return html.escape(("" if x is None else str(x)).translate(BIDI_MARKS))
+    return html.escape(("" if x is None else str(x)).translate(SHOWN_MARKS))
 
 
 def split_top_semis(text):

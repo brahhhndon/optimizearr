@@ -342,7 +342,9 @@ class SavedLoginUnreadable(Base):
 
         with open(self.svc.secrets_path, "w") as fh:
             fh.write(good[:-1] + ",}")
-        self.locked_and_said("valid JSON")
+        with mock.patch.object(S.Handler, "_login_check") as check:
+            self.locked_and_said("valid JSON")
+        check.assert_not_called()                                      # no answer is checked, so none counts as wrong
         with open(self.svc.secrets_path, "w") as fh:
             fh.write(good)
         self.svc._note_store(self.svc.clock())
@@ -422,6 +424,20 @@ class OtherSites(Base):
         with mock.patch.object(S.Handler, "_post", side_effect=BrokenPipeError):       # a child process's, not the browser's
             (line,) = post()
         self.assertRegex(line, r"^\d\d-\d\d \d\d:\d\d action /jobs/run failed")
+        # a page load: the same
+
+        def load():
+            with socket.create_connection(("127.0.0.1", self.port), timeout=10) as s:
+                s.sendall((f"GET /help HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nCookie: {ck['Cookie']}\r\n"
+                           "Accept: text/html\r\nConnection: close\r\n\r\n").encode())
+                while s.recv(4096):
+                    pass
+            with open(self.svc.log("service").path) as fh:
+                return [x for x in fh if "page /help failed" in x]
+        with mock.patch.object(socketserver._SocketWriter, "write", side_effect=BrokenPipeError):
+            self.assertEqual(load(), [])
+        with mock.patch.object(S.Handler, "_get", side_effect=BrokenPipeError):
+            self.assertEqual(len(load()), 1)
 
 
 if __name__ == "__main__":

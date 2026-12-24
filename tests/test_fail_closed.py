@@ -149,6 +149,18 @@ class NotUpgradeHold(QueueCleanPerLibraryHold, F.QueueClean):
         self.radarr.queue = [F.blocked(1, "Caution: Found executable file with extension: '.exe'"),
                              F.blocked(2, "Not a Custom Format upgrade for existing movie file(s)")]
 
+    def test_a_library_empty_at_the_check_keeps_its_not_upgrade(self):
+        """1.1.6: verify passed for the others only, so this one's scores decide nothing yet"""
+        self.queue()
+        p = T.state_path(self.model, "verified.json")
+        with open(p) as fh:
+            v = json.load(fh)
+        T.write_json_atomic(p, dict(v, empty=["radarr"]))
+        rc, out = self.run_clean(apply=True)
+        self.assertEqual(rc, 0, out)
+        dels = [p for m, p in self.radarr.writes if m == "DELETE"]
+        self.assertEqual([d[:9] for d in dels], ["/queue/1?"], out)
+
     def test_config_changed_since_verify_holds_not_upgrade_only(self):
         self.queue()
         self.model.c["decisions"]["naming"] = {"changed": True}      # a hand edit after the passing verify

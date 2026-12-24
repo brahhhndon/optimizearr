@@ -57,7 +57,7 @@ class OneName(unittest.TestCase):
     def test_leaving_soon_one_year(self):
         self.assertEqual(S.ls_last_words(365), "1 year")
         self.assertEqual(S.ls_last_words(730), "2 years")
-        self.assertIn("Added in the last <b>1 year</b>", S.ls_rule_line("min_age_days", 365))
+        self.assertIn("Added, or its files came, in the last <b>1 year</b>", S.ls_rule_line("min_age_days", 365))
 
     def test_no_developer_words(self):
         self.assertNotIn("fleet", dict(S.GLOSSARY)["Apps"])

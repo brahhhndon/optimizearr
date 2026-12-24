@@ -338,9 +338,11 @@ A few things work the same on every page:
   Settings → General → Safety checks. A Cloudflare cache that is down says that instead (*The upgrade search is
   waiting: the Cloudflare cache doesn't answer*), with the exact error folded under it. While the card shows, the Setup banner
   stays hidden (the card is its next step), unless the banner has a warning of its own.
-- **After an update:** a notice under the headline headed *Updated to 1.0.7*, then *Run plan and Apply so the new
+- **After an update:** a notice under the headline headed *Updated to 1.0.7*, then *Run plan and Apply so the updated
   formats reach your arrs*, with a link to Changes to apply. It is amber when it is the only warning on Status, and a
-  plain note when other amber boxes already show. It stays until the next Apply passes (only while a library is Managed).
+  plain note when other amber boxes already show. Once the config check has seen the update's changes (1.1.6), an amber
+  row with the Problems, *Optimizearr 1.1.6 has changes to apply*, says it instead: how many, that nobody edited anything,
+  what is held, and **Run plan** (or read the plan, then Apply). It stays until the next Apply passes (only while a library is Managed).
   When reports on Tasks are from before the update or the last Apply it names them (each with its reason), with
   **Run new and out of date checks (N)** beside it: the checks that are new (never run) or out of date, one
   after another. Jobs that change things are listed as "run by you from their own page", with a link; no button here
@@ -443,7 +445,9 @@ Dictionarry differences, and titles that never find anything.
   section whose rows have different advice says when it was checked, with **Check again**, at the right of its
   Review one by one line (on an area's own page). A long command shows
   what it runs (`arrtool plan`) with the exact line to paste one click away. A title row is marked *resolved since
-  the scan* when a newer import came in (left out of the counts).
+  the scan* when a newer import came in (left out of the counts). A series' row needs the import of the episodes it is
+  about (1.1.6). A row that knows only the season stays until its check has run: an import into that season queues the
+  check, at most once an hour (not one you turned off: that waits for **Check again**).
 - **Hide** (30 days or for good) takes a row off the list. Each section has its own *Selected in this section* bar,
   right under its rows (Hide selected for 30 days, Hide selected for good, Stage selected, Select all N in
   this section), which stays in view at the bottom of the window while you scroll a long section, ticked or not. On a
@@ -555,7 +559,7 @@ Dictionarry differences, and titles that never find anything.
   The red button is *Replace file…*; its confirm's heading names the episode and says
   the title is gone from your media server until a new copy downloads (and stays missing, on Wanted, if none is
   found), the file's score, and that Interactive Search is the gentler way. **Requests** not released yet fold into one
-  line per library (a note, not counted). A show with every aired episode on disk is a note too (1.1.3). **Dubbed** rows
+  line per library (a note, not counted), in a Read only library too. A show with every aired episode on disk is a note too (1.1.3). **Dubbed** rows
   lead with Interactive Search (the first season of a series; the other seasons and Search now are under More);
   **Subtitles** rows get one Interactive Search per season (up to four). Both say *Specials* for season 0. Each says
   which check listed it (the subtitle check), and a row whose file has a real release group gets **Let the upgrade
@@ -588,7 +592,8 @@ Dictionarry differences, and titles that never find anything.
   Suggestions under this label: *At your quality and still monitored*, *Unmonitored but upgradable*, *Held by the
   upgrade search's guards* and *Scored down by a file-only format*. Their buttons work as before, but no number counts
   them: the sidebar badge, the tabs, Status, the weekly report, alerts and a title page's *Needs you*. One held row
-  does count: a file scored as blocked, which only you can fix.
+  does count: a file scored as blocked, which only you can fix. A list that is cut says "showing the first 50 of 456"
+  above its rows, and every number about it is the whole count (1.1.6).
 - **Unmonitored but upgradable** and **At your quality and still monitored** (Suggestions, 1.1.1, from the daily
   audit, which only reads). The first lists unmonitored titles (a movie; a season of an unmonitored series, or an
   unmonitored season) whose files score 500 or more under their profile's until score, on a profile with Upgrades
@@ -902,7 +907,7 @@ backups, where Optimizearr's own settings are kept.
   for that backup as the undo. The **Applied and checked** card on Changes names the backup its Apply took, linked to
   its group here.
 - **Take a backup now** runs the `backup` job (GETs only; it writes a folder under the state folder; off until you
-  turn it on, which the button offers). While Changes to apply holds staged changes the button is grayed (turning the job on is
+  turn it on, which the button offers). It needs a login. While Changes to apply holds staged changes the button is grayed (turning the job on is
   a settings save): one line names the weekly Format and profile backup job and Settings → Schedule, and the reason
   sits beside the grayed button once for the whole page.
 - Radarr's and Sonarr's own backups are listed too, checked by the weekly `backup-check` job (off until you turn it on), which
@@ -1557,7 +1562,8 @@ The jobs in detail:
 - **Re-checks by themselves:** after a button that changes something in an app, or a Settings save, the page queues
   the check that only reads behind it a minute later (several presses in a row queue one run; a check already queued
   isn't queued twice): an Apps fix button the Apps check (and the indexer scorecard for Prowlarr's indexers), a To
-  fix button the check behind its list, a torrent button the torrent check, a media server card or button its media
+  fix button the check behind its list, from whichever page it was pressed on (except the integrity scan, which reads
+  every file and waits for its own time), a torrent button the torrent check, a media server card or button its media
   server check, an integration card the check that reads that app. Every Settings save runs the config check too,
   once nothing is staged (only once a check has passed before: during the first setup it would only fail); that
   is the real check, and the upgrade search's wait clears only when it passes. Finishing the setup wizard queues the
@@ -1959,7 +1965,8 @@ row, the libraries each a tick box (all ticked; Read only ones say so), and **Ap
 page shows every library's setting now → after (and, for an indexer setting, the indexers in each), with a tick box to
 leave any library out; it is the same color as the single button's. Each library is then sent the single button's own
 command, one at a time, read again right before it is sent (a library already set is skipped and said), and journaled
-on its own; one library's error doesn't stop the others, and the result lists each library's outcome. Undo: each
+on its own; one library's error doesn't stop the others, and the result lists each library's outcome. The apps test an indexer
+before they save it: one that is refused is named with the app's reason, and the rest go on. Undo: each
 library's **Undo…** under Changed from this page, or **Undo all from this press…** on the result page and in the box
 (for 7 days). One fix a press, at most 20 libraries.
 
@@ -2024,8 +2031,9 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
 - **Long tables** (16 rows or more) keep their header row in view while they scroll on a wide screen, and Help's A–Z
   letters stay in view while the words scroll.
 - **Keyboard:** every link, button, fold and field shows a ring when the keyboard reaches it, and changes on hover.
-- **Works without JavaScript.** Every page works with script off. From 1.1.0 most pages load the page's own small
-  script (no third party, strict CSP), which only makes them quicker. [What the page script adds](#what-the-page-script-adds)
+- **Works without JavaScript.** Settings, every button, every confirm and the login work with script off. The Trends
+  chart across libraries needs it, and says so. From 1.1.0 most pages load the page's own small
+  script (no third party, strict CSP), which makes them quicker. [What the page script adds](#what-the-page-script-adds)
   lists what it does.
 - **Old addresses** keep working: /fleet, /scorecard, /plex, /why-not, /history, /activity-log,
   `/settings?tab=backups` and the old queue-cleaning and Leaving Soon cards on `/settings?tab=integrations` redirect,
@@ -2043,7 +2051,8 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
 
 ### What the page script adds
 
-Everything here also works without script. The script only makes it quicker, and it never presses a button for you.
+Everything you can do here also works without script, except the Trends chart across libraries: the same numbers are in
+its table. The script never presses a button for you.
 
 - **Drag to rank.** On the Ladder, open a row's **Move** and drag the rank (or a legacy label, or a rank of your own)
   by its grip to a new place. Dropping it stages the place it picked (between two x265 ranks: just above or just below, by name),
@@ -2096,21 +2105,30 @@ Changes.
 **The page is locked until you choose how it is protected.** With no password and no `OPTIMIZEARR_TOKEN`, every page
 shows only the choice, and the API and `/metrics` answer 401 (`/healthz` stays open). Scheduled jobs and webhooks keep
 running. After an update from 1.1.4 or older with neither, do this at your first visit. A page with a password or token
-works as before.
+works as before, except that a webhook that comes through a proxy is refused from 1.1.5 on.
 
 Your choices, each needing the one-time setup code from the container's log:
 
-- **Set a password** (recommended). Every page then asks for it.
+- **Set a password** (recommended). Every page then asks for it (with `"token_for": "post"`, below, only the buttons
+  do).
 - **No login on this network.** Tick the box and press **Use no login**. Anyone on your network can then read every
-  page, stage changes, run jobs that only read, hide rows and stop the upgrade search. Setup, keys, settings, Apply and
-  every button that changes an app stay off until you set a password (Settings → Login).
+  page, stage and discard changes, run jobs that only read, hide rows and stop the upgrade search. Setup, keys,
+  settings, **Take a backup now**, Apply and every button that changes an app stay off until you set a password
+  (Settings → Login). Jobs you turned on keep running.
 
 Or set `OPTIMIZEARR_TOKEN` on the container and restart it: that is a login too.
 
-**No login never counts from outside.** It works only for a direct connection from your own network (a private,
+**No login is not for use from outside.** It is meant for a direct connection from your own network (a private,
 loopback or link-local address). A public address, a request through a proxy or a tunnel (a `trusted_proxy`, or any
-proxy header), and a Tailscale address (`100.x` or `fd7a:…`) all get **This address needs a password**. A proxy that
-adds no header can't be told apart, so set a password if anything forwards to the page.
+proxy header), and a Tailscale address (`100.x` or `fd7a:…`) all get **This address needs a password**.
+
+It can't see everything, so set a password if any of these can reach the page:
+
+- a proxy or a tunnel that adds no header;
+- a VPN or a Tailscale subnet route, which shows its own home address;
+- Docker Desktop, OrbStack or rootless Docker, with a port forwarded from the internet. They can show every caller as
+  Docker's own address. The page then goes by the address the request says it was opened at, and the caller writes
+  that. Webhooks have only their secret there.
 
 ### Setting the first password
 
@@ -2234,11 +2252,13 @@ Set `notify.ntfy_url` (or `notify.targets` for Gotify, Pushover, Telegram, Slack
   passes again.
 - **Low**, sent quietly and at most once a day per kind: a new release group, a newly looping title, TRaSH or
   Dictionarry list changes, a job's first failure, a safety check holding the upgrade search for over 12 hours.
-- **Digest**, one notification a day at `notify.digest_at` (08:00): edits in Radarr or Sonarr (drift), plus any low alert raised during `notify.quiet_hours`.
+- **Digest**, one notification a day at `notify.digest_at` (08:00): edits in Radarr or Sonarr (drift), plus any low
+  alert raised during `notify.quiet_hours`. A time inside quiet hours is sent as they end.
 
 A weekly report is sent at `notify.weekly_at` (`"Sun 09:00"`). Old audits, plans, journals and backups are removed
-after the nightly audit (`service.retention`; the newest backup of each library and its oldest one from before an Apply are always kept, and journals stay at
-least 30 days because Undo reads them).
+after the nightly audit (`service.retention`). Of the backups, `backups_keep` (20) of the backup job's and as many of those an Apply or a
+Restore took are kept, and always each library's newest one and its newest and oldest from before an Apply. Journals
+stay at least 30 days because Undo reads them.
 
 `notify.levels` moves a kind to another level (`{"drift found": "low"}`). The config check, the safety stop, the
 config alert and state not writable always notify.

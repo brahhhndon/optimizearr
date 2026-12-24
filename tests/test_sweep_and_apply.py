@@ -1,6 +1,6 @@
 """The sweep, apply, renames and labels: one test per failure mode.
 Run from the tool folder:  python3 -m unittest discover -s tests -v"""
-import copy, http.client, json, os, subprocess, sys, threading, unittest
+import copy, http.client, json, os, re, subprocess, sys, tempfile, threading, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -69,6 +69,48 @@ class SshGuards(unittest.TestCase):
                          {"cache": "ok", "mover": "ok", "parity": "ok"})
         self.assertEqual(self.guards("x 1 2 3 10% /pool\nMOVER=1\nmdResyncPos=5\nmdResync=1\nGUARDS-END\n"),
                          {"cache": "ok", "mover": "wait", "parity": "wait"})
+
+    def test_a_disabled_array_disk_waits(self):
+        """N4-4. The lines are a real server's (Unraid 6.9, one parity disk): its empty second parity slot reads
+        DISK_NP_DSBL and mdNumDisabled counts it, on a healthy array"""
+        healthy = ("mdState=STARTED\nmdNumDisks=5\nmdNumDisabled=1\nmdNumInvalid=1\nmdResyncPos=0\nmdResync=0\n"
+                   + "".join(f"rdevStatus.{i}={s}\n" for i, s in {0: "DISK_OK", 1: "DISK_OK", 5: "DISK_OK",
+                                                                 6: "DISK_NP", 29: "DISK_NP_DSBL"}.items()))
+        self.assertEqual(T.array_reading(healthy), {"state": "ok", "detail": "idle"})
+        self.assertEqual(T.disabled_disks(healthy.replace("rdevStatus.0=DISK_OK", "rdevStatus.0=DISK_NP_DSBL")), [])
+        for st in ("DISK_DSBL", "DISK_NP_DSBL", "DISK_DSBL_NEW"):
+            g = T.array_reading(healthy.replace("rdevStatus.5=DISK_OK", "rdevStatus.5=" + st))
+            self.assertEqual((g["state"], g["disabled"]), ("wait", True), st)
+            self.assertIn("array disk 5 is disabled", g["detail"])
+        both = healthy.replace("rdevStatus.0=DISK_OK", "rdevStatus.0=DISK_DSBL").replace("29=DISK_NP_DSBL", "29=DISK_DSBL")
+        self.assertIn("array parity disk and parity disk 2 are disabled", T.array_reading(both)["detail"])
+        dsbl = healthy.replace("rdevStatus.5=DISK_OK", "rdevStatus.5=DISK_DSBL")
+        # a rebuild is named as before; the page files the reading under parity, never free disk space
+        self.assertNotIn("disabled", T.array_reading(dsbl.replace("mdResync=0", "mdResync=9").replace(
+            "mdResyncPos=0", "mdResyncPos=5")))
+        self.assertEqual(S.guard_of(T.array_reading(dsbl)["detail"]), "parity")
+        self.assertEqual(S.guard_of(T.array_reading(both)["detail"]), "parity")
+        # both ways of reading the server; the owner's skip lets it go on; the disk-walking jobs don't wait for it
+        self.assertEqual(self.guards("x 1 2 3 10% /pool\nMOVER=0\n" + dsbl + "GUARDS-END\n")["parity"], "wait")
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "mdstat"), "w") as fh:
+                fh.write(dsbl)
+            m = model()
+            m.c["connection"] = {"method": "local", "mdstat": fh.name}
+            by = {g["guard"]: g for g in T.host_guards(m, {})}
+            self.assertEqual(by["parity"]["state"], "wait")
+            self.assertEqual(T.storage_parity_running(m), "")
+            by = {g["guard"]: g for g in T.host_guards(m, {"skip_guards": ["parity"]})}
+            self.assertEqual(by["parity"]["state"], "n/a")
+
+    def test_the_ssh_command_asks_for_the_disks(self):
+        seen = []
+        m = model()
+        m.c["connection"] = {"method": "ssh-discovery", "ssh": "root@host"}
+        with mock.patch.object(T, "ssh_run", lambda model, cmd: seen.append(cmd)):
+            T.host_guards(m, {})
+        rx = re.search(r"grep -E '([^']+)'", seen[0]).group(1)
+        self.assertTrue(all(re.search(rx, x) for x in ("mdResyncPos=0", "mdResync=0", "rdevStatus.5=DISK_DSBL")))
 
     def test_ssh_failure_is_none(self):
         m = model()

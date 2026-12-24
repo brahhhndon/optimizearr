@@ -13,7 +13,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
-import test_b1_fix_rows as B1  # noqa: E402
+import test_fix_rows as B1  # noqa: E402
 from test_r112_d_pages import LIBS, report  # noqa: E402
 
 

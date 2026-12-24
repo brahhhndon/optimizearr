@@ -91,8 +91,34 @@ and **no exclusion holds**:
 
 "There longer than" counts from the day the files first came, never before the title was added: a movie can wait on the
 list for a year before it downloads. An upgrade doesn't start the days again (the arr's history says when the first copy
-came), a file deleted and downloaded again does. With Tautulli, nothing on a Plex library is called never played while
-Tautulli's history is younger than the rule. Plays are matched by title and by the Plex item itself, so a show the arr
+came), a file deleted and downloaded again does.
+
+**Something new came.** A title watched long ago stays out for 30 days after something new came: a movie's file, or the
+first episode of the season that began last; later episodes of that season don't start the days again, so a weekly show
+is kept 30 days a season, not for good. With `per_season` each season has its own 30 days.
+
+**Not known is never "never played".** When a play can't be ruled out, the title stays, and the page says why:
+
+- The watch history must be older than the rule. With Tautulli (Plex) it starts at Tautulli's first play. Plex alone,
+  Jellyfin and Emby keep no log, so it starts at the oldest play the server still has in that library. A library
+  nobody has played anything in yet has no history, so nothing there is called never played.
+- A title no Jellyfin or Emby user's list holds, or one the server calls played without a date, stays.
+- Tautulli's archived users and libraries count too, also for `require_all_users_watched`.
+- An answer without its list, or one that stops short of its own total, stops the run with nothing changed: plays,
+  playlists, collections, labels and tags, requests and watchlists.
+- A title with a tag Radarr/Sonarr gives no name for stays: it could be a keep tag.
+- A series whose history in Sonarr can't be read stays; the others are still judged.
+
+The last read before a delete keeps the same rules: an item or season the server doesn't list any more is not deleted.
+**What counts as a play there** is any play since the title entered Leaving Soon, by anyone, finished or not:
+
+- one that is running now, from the media server's own list of sessions (Plex, Jellyfin and Emby)
+- one stopped halfway, whether or not Tautulli calls it watched, read from Tautulli at that moment and never from the
+  6-hour cache. Tautulli keeps no play shorter than its own ignore time (two minutes unless you changed it)
+- without Tautulli, Plex dates only the plays of the token's account: another user's play counts only while it runs
+- Jellyfin gives a title someone watched before no new date when they start it again and stop in the first minutes
+
+Plays are matched by title and by the Plex item itself, so a show the arr
 and Plex name differently is never called never played. A play found only by its item keeps a title; it doesn't count for
 `watched_more_than_days`, since a rebuilt Plex library can give one title's item number to another.
 
@@ -112,7 +138,8 @@ python3 arrtool.py apply <plan file>
 ```
 
 `--apply` adds new candidates and takes out titles that no longer match (watched, requested, put in Keep, unmonitored
-or gone since). It only ever takes out titles it put in: one you added by hand stays. A title you take out of the
+or gone since). It only ever takes out titles it put in: one you added by hand stays. The state is saved after each
+title, and a title an interrupted run added is known from its journal, so it never counts as yours. A title you take out of the
 collection in Plex, Jellyfin or Emby is held out for 30 days or until that library's rules change; so is one an undo took out.
 `<state_dir>/leaving-soon-state.json` records when each title entered (merged per instance, so `--only` touches only
 its own libraries); the grace deadline is that date plus `grace_days`. A longer `grace_days` counts for the titles
@@ -182,6 +209,13 @@ Optimizearr does not rely on it:
 | `allow_protected` | `false` | has no effect: a Read only library can't be in Leaving Soon at all |
 | `add_import_exclusion` | `false` | the arr's import (list) exclusion on the delete |
 
+While `add_import_exclusion` is off, something else may add a deleted title again: an import list, or a monitored Radarr
+collection the movie is in. The confirm page names each such collection (or says the collections couldn't be read).
+
+When the arr gives no clear answer to a delete (a time-out, a gateway's error), the title is read once more. It counts as
+deleted only when the arr itself says it has no such title: a "not found" from a proxy while the arr restarts doesn't
+count. Otherwise the result says it may or may not have been deleted, and nothing is sent again.
+
 Each delete is journaled before it is sent and again with its outcome in `journals/actions-*.jsonl` (title, ids, path,
 size, recycle bin; never a key or the arr's record), and shows on the Activity log. There is no undo here: restore from the
 arr's Recycle Bin. The arr client allows only these exact paths, and only the ones this run named.
@@ -205,12 +239,19 @@ Per library, each optional, and it only reads:
 - `skip_requested_days` / `skip_requesters`: other names for `not_requested_within_days` / `keep_requested_by`.
 - `per_season` (Sonarr): each season with files is judged on its own (its newest episode file's date added, the
   season's own last play in Plex or Jellyfin/Emby; a Tautulli play counts for every season; specials never). The
-  unmonitor and the delete touch only the seasons that match.
+  unmonitor and the delete touch only the seasons that match. When the media server doesn't list a season Sonarr has
+  files for, or lists fewer episodes of it (it numbers them otherwise, or hasn't scanned them), the whole series stays.
 - `skip_watchlisted`: a title on any user's watchlist in Seerr stays out (Seerr's own watchlist, and the plex.tv
   watchlist Seerr reads for a Plex user). Every user's watchlist is read through the Seerr API
-  (`GET /api/v1/user`, then `GET /api/v1/user/<id>/watchlist`, every page); if any one can't be read, the run stops
-  with nothing changed. Which user listed a title is never kept. A title without a TMDB id stays out (it can't be
-  checked).
+  (`GET /api/v1/user`, then `GET /api/v1/user/<id>/watchlist`, every page); a read Seerr says failed stops the run
+  with nothing changed. When plex.tv can't be read, Seerr answers as if the list were empty; when it is slow, Seerr can
+  leave out a title it still counts. So when a list that held titles comes back empty, or loses some that way, every
+  title that was on any watchlist then still stays out for 30 days, and the page says so. The 30 days count for each
+  user's list, the titles for all of them together: when another list empties meanwhile, they stay out until its 30 days
+  are over too. A page that names none of the titles Seerr counts on it stops the run.
+  A list that never held any looks really empty: the page counts those. A user with titles on Seerr's own watchlist gets
+  only those from Seerr. Which user listed a title is never kept (only hashes and counts, in
+  `leaving-soon-watchlists.json`). A title without a TMDB id stays out (it can't be checked).
 - `keep_until_requester_watched`: a title requested in Seerr stays out until one of its requesters (Seerr display name,
   user name, Plex user name or Jellyfin user name) has a finished play of it: in Tautulli for a Plex library, in that
   user's own played state for a Jellyfin or Emby library.
@@ -232,7 +273,7 @@ Per library, each optional, and it only reads:
   period, the unmonitor and your delete. Free space unknown, or already at the target: no title enters, with a note.
 
 - `tag_schedules`: `{"7d": 7, "30d": 30}` maps an arr tag (any case) to days: a title with that tag is picked once
-  it has been in the library longer (date added; a season's newest file with `per_season`), whatever the play rules
+  its files have been there longer (a season's newest file with `per_season`), whatever the play rules
   say. The shortest schedule of its tags counts. It only adds candidates: every exclusion above still wins. A library
   may have only `tag_schedules` as its rule.
 - `keep_latest_episodes` (Sonarr, needs `per_season`): the seasons that hold the series' newest N episode files
@@ -250,7 +291,7 @@ read keeps the title out:
 | `labels_in` / `labels_not_in` | it has one of / none of these labels (Plex labels; Jellyfin and Emby tags) |
 | `resolution_in` | every file is one of `2160p`, `1440p`, `1080p`, `720p`, `576p`, `480p`, `360p` |
 | `video_codec_in` | every file's codec is one of `h264`, `hevc`, `av1`, `vc1`, `mpeg2`, `mpeg4`, `vp9` (`x264`, `x265` are read as h264, hevc) |
-| `skip_in_playlists` | it is on no playlist: Plex, the token's account's video playlists (smart playlists are not read); Jellyfin and Emby, every user's playlists (they belong to their users). An episode counts for its show |
+| `skip_in_playlists` | it is on no playlist: Plex, the token's account's video playlists (smart ones too); Jellyfin and Emby, every user's playlists (they belong to their users). An episode counts for its show |
 | `skip_in_collections` | it is in no other collection (`true`), or none of the named ones (Plex: the library's collections; Jellyfin and Emby: the server's) |
 
 The page's rows show which rule put each title there (`watched_more_than_days`, `tag_schedules: 7d`, `per season:

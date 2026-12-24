@@ -63,6 +63,7 @@ class FakeDe:
     def __init__(self, prios=None, labels=("radarr", "sonarr", "seeding"), options=None):
         self.prios = prios or {}
         self.labels, self.options, self.writes, self.finished = list(labels), options or {}, [], set()
+        self.removed = True                     # what core.remove_torrent answers
 
     def __call__(self, req):
         b = json.loads(req.data)
@@ -87,7 +88,8 @@ class FakeDe:
                 "apply_move_completed": False, "move_completed": False, "apply_queue": False,
                 "stop_at_ratio": False, "remove_at_ratio": False})))
         self.writes.append((m, p))
-        return DL.FakeResp(dict(ans, result=None))
+        # Deluge 2.2.0: a remove answers true, every other write null
+        return DL.FakeResp(dict(ans, result=self.removed if m == "core.remove_torrent" else None))
 
 
 def de_client(fake):
@@ -374,6 +376,16 @@ class DeWriter(_Tmp):
         super().setUp()
         self.fake = FakeDe(prios={H1: [4, 4, 4, 1]})
         self.w = T.DelugeWriter(de_client(self.fake), journal(self.tmp), 20)
+
+    def test_a_remove_deluge_didnt_confirm_is_never_done(self):
+        """1.1.6 (X1-6): Deluge 2.2.0 answers true; false (or nothing) isn't proof"""
+        for ans in (False, None):
+            self.fake.removed = ans
+            n = len(self.w.sent)
+            with self.assertRaisesRegex(T.TorrentClientError, "didn't say"):
+                self.w.write("torrents/delete", {"hashes": H1, "deleteFiles": "true"}, {"hashes": [H1]})
+            self.assertEqual(len(self.w.sent), n)
+            self.assertEqual([r["phase"] for r in jrows(self.tmp)][-2:], ["attempt", "unknown"])
 
     def test_each_operation(self):
         self.w.write("torrents/delete", {"hashes": f"{H1}|{H2}", "deleteFiles": "true"}, {})

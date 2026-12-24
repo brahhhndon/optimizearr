@@ -30,8 +30,9 @@ The [README](../README.md#install) has the short version. This page has the deta
    format scores yet).
 4. The jobs run quietly (no notifications) until the wizard's **Save**. If you skipped the wizard, press **Start the
    jobs** (the banner on **Settings → Libraries**) when you're done.
-5. On **Changes to apply**, press **Run plan**, read it, and press **Apply…**. Apply runs the config check for you;
-   wait for **Applied and checked** on Changes, or **Config check: passed** on Status. Apply itself deletes, moves and
+5. On **Changes to apply**, press **Run plan**, read it, and press **Apply…**. The first Apply has two parts: the page
+   says "Part 1 of 2 done" when it needs the second, so plan and press **Apply…** once more. Apply runs the config check
+   for you; wait for **Applied and checked** on Changes, or **Config check: passed** on Status. Apply itself deletes, moves and
    downloads no media file. From then on Radarr's and Sonarr's own RSS grabs follow the new scores (and **Upgrades
    Allowed** is on for the profiles you picked), so do the next step soon.
 6. Do the naming fix (**Mis-scored files → Naming fix**, four confirmed steps; [below](#the-naming-fix-in-a-container)
@@ -163,6 +164,8 @@ docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/insta
 docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json rename-apply --affected --limit 50 --apply --understood
 ```
 
+(`99:100` is Unraid's; with Compose put your own `PUID:PGID` there, such as `-u 1000:1000`.)
+
 Then turn on **Require x264 in the name** (`decisions.require_x264_text`): the **Setup** page's x264 step opens it on **Changes to apply**. From then on the x264 ranks need x264, h264 or AVC in the name, not just "not x265". Do it after the naming fix, because a file whose name has no codec would lose its x264 rank. Run the plan, Apply, and wait for **Check config** to pass.
 
 ## TrueNAS
@@ -187,6 +190,8 @@ python3 arrtool.py doctor
 python3 arrtool.py audit                                  # only reads: how your files score today
 python3 arrtool.py plan                                   # dry run: prints every change, writes a plan file
 python3 arrtool.py apply <planfile>                       # backs up first; refuses if anything changed
+python3 arrtool.py plan                                   # the first setup has two parts: read part 2
+python3 arrtool.py apply <planfile> --confirm-demotions   # the flag only if it is asked for, once you read each !! line
 python3 arrtool.py verify                                 # live parse checks, invariants, empty re-plan
 ```
 
@@ -199,8 +204,10 @@ fix (`rename-apply --set-format`) covers them by default, and `verify` reports t
 the tiers expect, rules such as "no x264 outranks a top x265 encode" still hold, and a fresh `plan` finds nothing left
 to change.
 
-- **On a new, empty Radarr or Sonarr** it fails with "no plain library title to test with". Add one movie or series
-  with a plain English title (unmonitored is fine) and run it again.
+- **A new, empty Radarr or Sonarr** is tested with a made-up title. When the app can't test a name without a title it has,
+  the check says so in amber and the upgrade search leaves only that library out. If no other library could be tested, it
+  fails with "no plain library title to test with". Add one movie or series with a plain English title (unmonitored is
+  fine) and run it again.
 - **A `note` line saying "no file labeled LEGACY264 over N GiB to test the size guard on"** is fine: that check needs
   one big file labeled `LEGACY264` (`label-imports` makes these), and verify still passes without it.
 
@@ -285,7 +292,7 @@ Notifications, Login, General with the Connection and Config backups, Import set
 
 ## The image
 
-The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.1.5`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.1.6`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
 
 ## Only the formats: Recyclarr, Configarr or Profilarr
 
@@ -309,6 +316,27 @@ would drop into an upgrade target under `FILES DEMOTED`, which `apply` refuses w
 overlay file only adds, and the upgrade search's guards are on. Nothing is written until you apply. The full list is at
 the top of the [changelog](../CHANGELOG.md).
 
+### Going back a version
+
+1. Pin the older image (`:v1.1.5`, not `:latest`) and recreate the container. The state folder stays as it is: the
+   older version reads the same files.
+2. If the page opens in safe mode, the older version doesn't know a setting you saved since. Use **Roll back…** on the
+   config backup from before that save, or take the setting out of `instances.json`.
+3. Radarr and Sonarr keep the formats and scores the newer version applied. To take those back too, **Restore…** the
+   first pre-apply backup made after the update (**Changes to apply → Undo an apply**): it holds what the app had right
+   before the newer version's first Apply. Or run a plan with the older version, read it and Apply.
+
+Settings an older version refuses, if you use them:
+
+| Going back to | It refuses |
+|---|---|
+| 1.1.5, 1.1.4, 1.1.3, 1.1.2 | none |
+| 1.1.1 | `service.lookup_worker`, `sweep.library_priority` |
+| 1.1.0 | those two, a library's `styles` and `rank_places`, and every `sweep.respect_…` setting |
+| 1.0.10 | all of those, `service.fetch_metadata_gate`, `service.confirm_dialog`, and a library's `lo_label_cap` |
+
+1.1.4 and older don't lock a page that has no password: anyone on your network can then read it. Set a password first.
+
 ## Undoing and uninstalling
 
 Every `apply` first saves what it is about to change in `<state_dir>/pre-apply-<date>-<time>/` (in the container:
@@ -318,7 +346,9 @@ folders.
 **On the page:** **Changes to apply → Undo an apply**, pick the **earliest** pre-apply backup of each library and
 press **Restore…**. A red confirm shows the dry run first, and a pre-restore backup is taken, so it can be undone too.
 
-From a terminal instead, run it without `--apply` first: it shows what it would write.
+From a terminal instead, run it without `--apply` first: it shows what it would write. `99:100` is Unraid's user; with
+Compose use your own `PUID:PGID` (`-u 1000:1000` with the example file). As another user the command can't read your
+saved keys and stops with "no key for …".
 
 ```bash
 ls /config/state | grep pre-apply                     # in the container: docker exec -u 99:100 optimizearr sh -c '…'

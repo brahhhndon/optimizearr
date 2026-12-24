@@ -10,7 +10,7 @@ import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_1_1_2_apply_flow as AF  # noqa: E402
-import test_b1_fix_rows as B1  # noqa: E402
+import test_fix_rows as B1  # noqa: E402
 from test_fixhub import wj  # noqa: E402
 from test_ledger_1_1_2 import CONFIG, OVERLAY  # noqa: E402
 

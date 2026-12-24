@@ -1345,7 +1345,7 @@ def page_url(path, **params):
     kv = getattr(URL_KEEP, "v", None)
     if kv and path in kv[0]:
         params = dict({k: v for k, v in kv[1].items() if k not in params}, **params)
-    qs = "&".join(f"{k}={urllib.parse.quote(str(v), safe='')}" for k, v in params.items() if v not in (None, "", False))
+    qs = "&".join(f"{k}={urllib.parse.quote(str(v), safe='', errors='replace')}" for k, v in params.items() if v not in (None, "", False))
     return path + ("?" + qs if qs else "")
 
 
@@ -1945,8 +1945,11 @@ SETUP_CODE_RX = re.compile(r"[A-Z2-9]{4}(?:-[A-Z2-9]{4}){3}\Z")
 NOPASS_TIP = "Set a page password on Settings first: these buttons reach Radarr and Sonarr"
 NOPASS_TIP_ONE = "Set a page password on Settings first: this button reaches Radarr and Sonarr"
 NOPASS_TIP_UNDO = "Set a page password on Settings first: an undo changes another app"
-NOPASS_LINE = ("The buttons on this page are off until the page has a password, because they reach Radarr and "
-               "Sonarr.")
+NOPASS_TIP_CONFIG = "Set a page password on Settings first: this button saves a setting"
+# Run now of a RUN_NOW_LOGIN job: the button's title, and the refusal
+NOPASS_RUN = {"backup": "Set a page password on Settings first: a backup takes a place in the backups kept",
+              "detect-deletions": "Set a page password on Settings first: this check sends Radarr and Sonarr a Refresh"}
+NOPASS_LINE = "The grayed buttons on this page are off until the page has a password, because they change something."
 
 
 def nopass_html(html):
@@ -3877,7 +3880,8 @@ def summary_text(text, semis=True):
     mv = re.match(r"VERIFY (PASSED|FAILED)\b(?:\s*-\s*)?", t)
     if mv and t[mv.end():].strip():
         if mv.group(1) == "PASSED":
-            return VERIFY_CHANGED_WORDS if VERIFY_STALE_FN() else "Config check passed: the upgrade search may run."
+            return VERIFY_CHANGED_WORDS if VERIFY_STALE_FN() else \
+                " ".join(x for x in ("Config check passed: the upgrade search may run.", verify_empty_said(t)) if x)
         why = re.sub(r"^the sweep is locked\.?\s*", "", t[mv.end():].strip())
         why = re.sub(r"^Why:\s*", "", why)
         return f"{head}: the upgrade search waits." + (f" Why: {plural_fix(why)}" if why else "")
@@ -4282,7 +4286,8 @@ ERROR_WORDS = {
                 ": a login page or a proxy answered, or the answer was cut short. Check again. If it repeats, point "
                 "the address at the app itself."),
     "host": ("refused this address as a host name",
-             ": add it to the app's allowed hosts (its Settings → General), or use its IP."),
+             ": add the host in its address to the app's allowed hosts (its Settings → General). An IP address needs "
+             "adding too."),
 }
 # the classes that are about one app or library: "radarr isn't answering"; the rest don't name one
 ERROR_APP_KINDS = frozenset(ERROR_WORDS)

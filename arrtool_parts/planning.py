@@ -1525,6 +1525,136 @@ def setup_waiting_line(waiting):
     return ", ".join(f"{n} ({SETUP_WAITING_WORDS[w]})" for n, w in sorted(waiting.items(), key=lambda x: (x[1] == "first", x[0])))
 
 
+# 1.1.6: what each library looked like the last time it matched the desired state (after an Apply, or a clean config
+# check or check for edits), and what that state was made from. It proves whether a difference is only this version's own
+LAST_MATCH_FILE = "last-match.json"
+# the config a format, score, profile, size or naming is made from is "instances", "ladders" and "decisions". Every other
+# block is listed here: saving one never hides an update's proof. A new block belongs in one of the two (a test asks); one
+# in neither counts as a change (fail closed)
+MATCH_CONFIG_USED = ("instances", "ladders", "decisions")
+MATCH_CONFIG_LEFT_OUT = (
+    "schema", "state_dir", "connection", "service", "notify", "report_only", "sweep", "queue_clean", "quality_repair",
+    "keep_fixed", "leaving_soon", "quarantine", "integrity_scan", "import_check", "watch_audit", "sub_audit", "arr_settings",
+    "detect_deletions", "trash_watch", "ignored_downloads", "storage", "fleet", "cloudflare", "prowlarr", "unpackerr",
+    "cross_seed", "plex", "jellyfin", "emby", "tautulli", "bazarr", "seerr", "sab", "nzbget", "qbit", "qbit_writes",
+    "transmission", "deluge", "rtorrent")
+# the same inside a library and "decisions": what only the search, the rename and label commands, the pages or the config
+# check's own test names read. A library's url stays in: its own rank moves hold for one server
+MATCH_LIBRARY_LEFT_OUT = ("api_key_env", "discovery_url", "archived", "lo_label_cap", "group_relabel", "verify_cases")
+MATCH_DECISIONS_LEFT_OUT = ("sweep_min_tier", "allow_untested_arr_versions")
+
+
+def live_things(live):
+    """each thing this tool can write in a library -> a hash of how it is now: every format and profile by name, the
+    quality sizes, media management, delay and release profiles. A profile's formats count by their scores only: the arr
+    adds a new format to every profile at 0"""
+    out = {f"format '{c['name']}'": stable_hash(norm(c)) for c in live["cfs"]}
+    for p in live["profiles"]:
+        out[f"profile '{p['name']}'"] = stable_hash(dict(p, formatItems={
+            fi["name"]: fi["score"] for fi in p.get("formatItems") or [] if fi.get("score")}))
+    out.update({k: stable_hash(live.get(at)) for k, at in (
+        ("quality sizes", "qdefs"), ("media management", "mm"), ("delay profiles", "delayprofiles"),
+        ("release profiles", "releaseprofiles"))})
+    return out
+
+
+def match_config(c):
+    """the config `c` without what makes no format, score, profile, size or naming (MATCH_CONFIG_LEFT_OUT and the two
+    lists after it, and "_comment" keys)"""
+    def less(d, out):
+        return {k: v for k, v in d.items() if k not in out and not str(k).startswith("_")} if isinstance(d, dict) else d
+    c = less(c, MATCH_CONFIG_LEFT_OUT)
+    if isinstance(c.get("instances"), dict):
+        c["instances"] = {k: less(v, MATCH_LIBRARY_LEFT_OUT) for k, v in less(c["instances"], ()).items()}
+    if "decisions" in c:
+        c["decisions"] = less(c["decisions"], MATCH_DECISIONS_LEFT_OUT)
+    return c
+
+
+def match_inputs(model):
+    """what the desired state is made from, for LAST_MATCH_FILE: desired_hash_parts, with match_config's config"""
+    return dict(desired_hash_parts(model), config=stable_hash(match_config(model.c)))
+
+
+def last_match(model, name):
+    """name's record in LAST_MATCH_FILE, or None (none yet, or not one: then nothing is proven)"""
+    d = read_json_quiet(state_path(model, LAST_MATCH_FILE))
+    d = d.get("libraries") if isinstance(d, dict) else None
+    r = d.get(name) if isinstance(d, dict) else None
+    return r if isinstance(r, dict) and isinstance(r.get("inputs"), dict) and isinstance(r.get("things"), dict) else None
+
+
+def last_match_mark(model, lives):
+    """lives {library: live}: each of them matches the desired state right now"""
+    if not lives:
+        return
+    d = read_json_quiet(state_path(model, LAST_MATCH_FILE))
+    d = d.get("libraries") if isinstance(d, dict) else None
+    new = {n: {"at": now().isoformat(), "version": VERSION, "inputs": match_inputs(model), "things": live_things(v)}
+           for n, v in lives.items()}
+    write_json_atomic(state_path(model, LAST_MATCH_FILE), {"libraries": dict(d if isinstance(d, dict) else {}, **new)})
+
+
+def ops_things(ops):
+    """the live_things a plan's changes touch; None in it for a change that is never an update's alone (a title's
+    move or unmonitor, a profile made or deleted)"""
+    out = {f"format '{u['old_name']}'" for u in ops["cf_update"]}
+    out |= {f"format '{c['name']}'" for c in ops["cf_create"] + ops["cf_delete"]}
+    out |= {f"profile '{p['name']}'" for k in ("profile_update", "size_update", "qsize_profile_update")
+            for p in ops.get(k) or []}
+    out |= {k for k, on in (("quality sizes", ops["qdef_update"] or ops.get("qsize_update")),
+                            ("media management", ops["mm_update"]), ("delay profiles", ops.get("delay_profiles")),
+                            ("release profiles", ops.get("release_profiles"))) if on}
+    if ops["moves"] or ops.get("unmonitor") or ops["profile_create"] or ops["profile_delete"]:
+        out.add(None)
+    return out
+
+
+def update_waiting(model, name, app, live, ops, R):
+    """1.1.6: is this library out of step only because Optimizearr or its rank data was updated? -> None (no, or it
+    can't be proven: a difference then counts as one somebody made), else {"count": the changes to apply, "formats":
+    the formats this version writes differently, "fails": invariants that fail even with those changes made}. Proven
+    only when the library matched the desired state before (LAST_MATCH_FILE), the owner's config, title lists and rank
+    moves are the ones of that time, the tool or its data isn't, and everything to change is still exactly as it was"""
+    held = (ops.get("rollout") or {}).get("held")
+    rec = last_match(model, name)
+    if rec is None or not (count_ops(ops) or held):
+        return None
+    was, is_ = rec["inputs"], match_inputs(model)
+    if any(was.get(k) != is_[k] for k in ("config", "overlay", "moves")) or \
+            all(was.get(k) == is_[k] for k in ("tool", "data")):
+        return None
+    now_ = live_things(live)
+    # a held plan doesn't say what it holds back: nothing at all may have changed then
+    touched = ops_things(ops) | (set(now_) | set(rec["things"]) if held else set())
+    if None in touched or any(rec["things"].get(t) != now_.get(t) for t in touched):
+        return None
+    by = {c["name"]: c for c in live["cfs"]}
+    formats = {n for n, b in R["cfs"].items() if n not in by or norm(dict(by[n], **b)) != norm(by[n])}
+    formats |= {c["name"] for c in ops["cf_delete"]} | {u["old_name"] for u in ops["cf_update"]}
+    if held:
+        fails = tiered_score_invariants(model, name, R) if R.get("mode") == "tiered" else []
+    else:
+        try:
+            mem = simulate_state(model, name, app, live, ops, R)
+        except Exception:                      # noqa: BLE001  can't be worked out: not proven
+            return None
+        fails = invariants(model, name, R, mem.cfs, mem.profiles) + resource_invariants(
+            name, R, dict(live, cfs=mem.cfs, profiles=mem.profiles, qdefs=mem.qdefs, mm=mem.mm,
+                          delayprofiles=mem.delayprofile, releaseprofiles=mem.releaseprofile))
+    ro = ops.get("rollout") or {}
+    return {"count": count_ops(ops) + sum(int(ro.get(k) or 0) for k in ("held_formats", "held_profiles", "held_other")),
+            "formats": formats, "fails": list(fails)}
+
+
+def update_waiting_line(counts):
+    """"Optimizearr 1.1.6 has 12 changes to apply in 2 libraries": short, since the service keeps 200 characters of a
+    summary, and it reads this back (its UPDATE_WAITING_RX)"""
+    n, k = sum(counts.values()), len(counts)
+    return (f"Optimizearr {VERSION} has {n} change{'' if n == 1 else 's'} to apply in "
+            f"{k} librar{'y' if k == 1 else 'ies'}")
+
+
 def held_invariant_filter(model, name, R, live, ops, fails):
     """a held round is not the desired state by design (its scores are the old ones, a new library has none yet):
     on it only the failures that the live state does not already have count, plus every failure of the desired
@@ -2102,10 +2232,10 @@ def plan_instance(model, name, app, live, rollout_check=None):
             # the update's new formats, not round 2: the wizard's map and the notes say so
             ops["rollout"]["update"] = True
             ops["notes"].append(f"{UPDATE_WORDS}: the file marker was checked on the live library ('{FILE_MARKER_CF}' "
-                                "on stored files, not on a test release); the new formats are planned now")
+                                "on the stored files it has, if any, not on a test release); the new formats are planned now")
         else:
             ops["notes"].append(f"rollout round 2 of 2: the file marker was checked on the live library "
-                                f"('{FILE_MARKER_CF}' on stored files, not on a test release); every held change is "
+                                f"('{FILE_MARKER_CF}' on the stored files it has, if any, not on a test release); every held change is "
                                 "planned now")
     elif stage == "P2":
         ops["rollout"] = {"stage": stage, "held": False}

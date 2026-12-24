@@ -313,6 +313,12 @@ class TwoRounds(Base):
         self.assertIn("VERIFY FAILED - the sweep is locked. Why: radarr: file marker (X9)", out)
         self.assertFalse(os.path.exists(os.path.join(self.model.state_dir, "verified.json")))
 
+    def test_round_one_moves_no_title(self):
+        ops = {k: [] for k in ("cf_create", "cf_update", "cf_delete", "profile_create", "profile_update", "profile_delete",
+                               "notes")}
+        ops.update(qdef_update=None, mm_update=None, moves=[{"id": 1, "title": "A", "from": "x", "to": "y"}])
+        self.assertEqual(T.hold_for_rollout(ops, "P0")["moves"], [])
+
 
 class Refusals(Base):
     def assert_refused(self, fn, **kw):
@@ -488,6 +494,210 @@ class NewLibraryWaits(NewLibrary):
             p["formatItems"] = [{"format": 5, "name": "x265 QxR", "score": 0}]
         rc, out = self.run_cmd(T.cmd_verify)
         self.assertIn("VERIFY FAILED", out)
+
+
+class AnUpdateIsSaid(Base):
+    """1.1.6 (C8-2, N11-1): an update whose rank data or formats differ, and nothing else, is waiting for Apply, not a
+    failed check; the check for edits blames nobody. Anything a person or another tool changed fails as before. Real
+    case (names made up): a new version starts at 22:45, the config check reruns by itself and finds the version's own
+    changes in every library, and at 01:47 the check for edits blamed another tool"""
+
+    def setUp(self):
+        super().setUp()
+        for _ in range(2):                              # both rounds of the marker: the library is in step
+            self.round_one()
+        self.assertEqual(self.run_cmd(T.cmd_verify)[0], 0)
+        self.assertTrue(self.locked_off())
+
+    def locked_off(self):
+        return os.path.exists(os.path.join(self.model.state_dir, "verified.json"))
+
+    def update(self):
+        """a new version: its number and a score"""
+        for p in (mock.patch.object(T, "VERSION", "9.9.9"),
+                  mock.patch.dict(self.model.d["scores"], {"t3": self.model.d["scores"]["t3"] + 25})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def check(self, fn, rc=1):
+        got, out = self.run_cmd(fn)
+        self.assertEqual(got, rc, out)
+        return out
+
+    def test_only_the_update(self):
+        self.update()
+        out = self.check(T.cmd_verify)
+        self.assertRegex(out, r"VERIFY WAITING - the sweep is locked until you apply: Optimizearr 9\.9\.9 has \d+ "
+                              r"changes? to apply in 1 library\. Next: plan, then apply")
+        self.assertNotIn("FAIL", out)
+        self.assertRegex(out, r"  wait  radarr: live differs from desired \(\d+ change")
+        self.assertFalse(self.locked_off())                          # the search stays locked
+        out = self.check(T.cmd_drift)
+        self.assertIn("DRIFT WAITING - nobody edited anything: Optimizearr 9.9.9 has ", out)
+        self.assertIn("radarr waits for Apply", out)
+        self.assertNotIn("DRIFT:", out)
+        rc, out = self.run_cmd(T.cmd_plan)                           # Apply ends it
+        self.assertEqual(self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))[0], 0)
+        self.assertIn("VERIFY PASSED", self.check(T.cmd_verify, 0))
+        self.assertTrue(self.locked_off())
+
+    def test_a_group_the_update_adds(self):
+        """the test releases the new format is needed for wait for Apply too; one failing for another reason doesn't"""
+        br1 = self.model.d["x264_groups"]["br1"]
+        with mock.patch.dict(self.model.d["x264_groups"], {"br1": [g for g in br1 if g != "DON"]}):
+            rc, out = self.run_cmd(T.cmd_plan)                       # what the version before wrote
+            self.assertEqual(self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))[0], 0)
+        self.update()
+        out = self.check(T.cmd_verify)
+        self.assertRegex(out, r"  \[wait\] \S+x264-DON\n")
+        self.assertIn("VERIFY WAITING", out)
+        with mock.patch.object(self.mem, "get", side_effect=self.without("AI dub (block)")):
+            out = self.check(T.cmd_verify)
+        self.assertIn("VERIFY FAILED", out)
+
+    def without(self, name):
+        """the arr's parser no longer matches this format, which the update doesn't touch"""
+        real = type(self.mem).get.__get__(self.mem)
+
+        def get(path, *a, **kw):
+            r = real(path, *a, **kw)
+            if str(path).startswith("/parse"):
+                r = dict(r, customFormats=[c for c in r.get("customFormats") or [] if c["name"] != name])
+            return r
+        return get
+
+    def test_a_setting_that_makes_no_format_leaves_the_proof(self):
+        """every block of the config is on one side or the other, so a new one has to be placed"""
+        self.assertEqual(set(T.MATCH_CONFIG_USED) | set(T.MATCH_CONFIG_LEFT_OUT), T.KNOWN_CONFIG_KEYS)
+        self.assertFalse(set(T.MATCH_CONFIG_USED) & set(T.MATCH_CONFIG_LEFT_OUT))
+        self.update()
+        plan = self.plan_ops(self.run_cmd(T.cmd_plan)[1])
+        was = T.match_inputs(self.model)["config"]
+        c, lib = self.model.c, self.model.c["instances"]["radarr"]
+        for d, keys in ((c, T.MATCH_CONFIG_LEFT_OUT), (lib, T.MATCH_LIBRARY_LEFT_OUT),
+                        (c.setdefault("decisions", {}), T.MATCH_DECISIONS_LEFT_OUT), (c, ("_comment",)), (lib, ("_comment",))):
+            for k in keys:
+                with self.subTest(k), mock.patch.dict(d, {k: {"made_up": 1}}):
+                    self.assertEqual(T.match_inputs(self.model)["config"], was)
+        new = {k: {"made_up": 1} for k in T.MATCH_CONFIG_LEFT_OUT if k not in ("schema", "state_dir", "connection", "sweep")}
+        c.update(new, sweep={"max_searches_per_day": 7})
+        self.assertIn("VERIFY WAITING", self.check(T.cmd_verify))
+        self.assertIn("DRIFT WAITING", self.check(T.cmd_drift))
+        self.assertEqual(self.plan_ops(self.run_cmd(T.cmd_plan)[1]), plan)       # and the plan is the same one
+
+    def test_a_setting_that_can_change_formats_scores_profiles_or_naming_ends_the_proof(self):
+        self.update()
+        c, lib = self.model.c, self.model.c["instances"]["radarr"]
+        ladder = {k: list(reversed(v)) if isinstance(v, list) else v for k, v in c["ladders"].items()}
+        for d, new in ((c, {"ladders": ladder}), (c, {"brand_new_block": {}}),
+                       (c, {"decisions": dict(c.get("decisions") or {}, require_x264_text=True, size_floor_exact=True)}),
+                       (c["instances"], {"radarr-new": {"app": "radarr", "mode": "protect", "url": "http://127.0.0.1:1"}}),
+                       (lib, {"score_overrides": {"lq": -5000}}), (lib, {"naming": {"movie": "x"}}), (lib, {"url": "http://127.0.0.1:2"}),
+                       (lib, {"thresholds": {"minFormatScore": 1}}), (lib, {"features": {}}), (lib, {"keep_formats": ["LQ"]})):
+            with self.subTest(str(list(new))):
+                was = T.match_inputs(self.model)["config"]
+                with mock.patch.dict(d, new):
+                    self.assertNotEqual(T.match_inputs(self.model)["config"], was)
+        with mock.patch.dict(lib, {"score_overrides": {"lq": -5000}}):
+            self.assertIn("VERIFY FAILED", self.check(T.cmd_verify))
+
+    def waits(self, change=None):
+        """update_waiting's answer for the plan of now, with `change` made to its ops first"""
+        live = T.read_live(self.mem, "radarr")
+        ops, R = T.plan_instance(self.model, "radarr", "radarr", live)
+        self.assertTrue(T.count_ops(ops))
+        ops.update(change or {})
+        return T.update_waiting(self.model, "radarr", "radarr", live, ops, R)
+
+    def test_a_held_plan_needs_everything_unchanged(self):
+        """a plan between the marker's rounds doesn't say what it holds back: an edit it wouldn't name counts too"""
+        self.update()
+        held = {"rollout": {"stage": "P1", "held": True, "held_formats": 1}}
+        self.assertTrue(self.waits(held))
+        self.mem.cfs.append({"id": 9999, "name": "Made by hand", "includeCustomFormatWhenRenaming": False, "specifications": [
+            T.spec("made up", "ReleaseTitleSpecification", r"\bMADEUP\b", required=True)]})
+        self.mem.profiles[0]["formatItems"].append({"format": 9999, "name": "Made by hand", "score": 0})
+        self.assertTrue(self.waits())                                # beside the update, touched by neither
+        self.assertIsNone(self.waits(held))
+
+    def test_a_title_or_a_whole_profile_is_never_an_update(self):
+        self.update()
+        self.assertTrue(self.waits())
+        for k in ("moves", "unmonitor", "profile_create", "profile_delete"):
+            with self.subTest(k):
+                ops = {k: [{"id": 1, "name": "made up", "title": "made up", "from": "a", "to": "b"}]}
+                with mock.patch.object(T, "simulate_state", return_value=mock.Mock(cfs=[], profiles=[])), \
+                        mock.patch.object(T, "invariants", return_value=[]), \
+                        mock.patch.object(T, "resource_invariants", return_value=[]):
+                    self.assertTrue(self.waits())
+                    self.assertIsNone(self.waits(ops))
+
+    def test_a_title_list_or_a_rank_move_is_no_update(self):
+        self.update()
+        self.assertTrue(self.waits())
+        for at in ("o", "rank_moves"):
+            with self.subTest(at), mock.patch.object(self.model, at, {"made_up": {"1": "x"}}, create=True):
+                self.assertIsNone(self.waits())
+
+    def test_an_update_that_breaks_a_rank_rule_fails(self):
+        self.update()
+        with mock.patch.dict(self.model.d["scores"], {"t3": self.model.d["scores"]["t1"] + 500}):
+            self.assertTrue(self.waits()["fails"])
+            self.assertIn("VERIFY FAILED", self.check(T.cmd_verify))
+
+    def test_a_hand_edit_beside_the_update_fails(self):
+        self.update()
+        self.mem.profiles[0]["minFormatScore"] = 5
+        self.assertIn("VERIFY FAILED", self.check(T.cmd_verify))
+        out = self.check(T.cmd_drift)
+        self.assertIn("DRIFT:", out)
+        self.assertIn("radarr found edits", out)
+
+    def test_a_hand_edit_alone_fails(self):
+        self.mem.profiles[0]["formatItems"][0]["score"] += 7
+        self.assertIn("VERIFY FAILED", self.check(T.cmd_verify))
+        self.assertNotIn("WAITING", self.check(T.cmd_drift))
+
+    def test_a_setting_not_applied_yet_is_no_update(self):
+        self.update()
+        self.model.c["decisions"] = dict(self.model.c.get("decisions") or {}, made_up=1)
+        self.assertIn("VERIFY FAILED", self.check(T.cmd_verify))
+
+    def test_with_no_record_nothing_is_proven(self):
+        self.update()
+        os.remove(os.path.join(self.model.state_dir, T.LAST_MATCH_FILE))
+        self.assertIn("VERIFY FAILED", self.check(T.cmd_verify))
+        self.assertIn("DRIFT:", self.check(T.cmd_drift))
+
+    def test_updates_never_look_like_another_tool(self):
+        """N11-1: a setting that waits for its Apply, again and again, is our side moving"""
+        t3 = self.model.d["scores"]["t3"]
+        for i in range(1, 5):
+            os.remove(os.path.join(self.model.state_dir, T.LAST_MATCH_FILE)) if i == 4 else None
+            with mock.patch.dict(self.model.c, {"decisions": dict(self.model.c.get("decisions") or {}, made_up=i)}), \
+                    mock.patch.dict(self.model.d["scores"], {"t3": t3 + 25 * (i % 2)}):
+                rc, out = self.run_cmd(T.cmd_drift)
+                self.assertNotIn("another tool", out)
+            self.check(T.cmd_drift, 0)
+
+    def test_another_tool_is_still_named(self):
+        item = self.mem.profiles[0]["formatItems"][0]
+        was = item["score"]
+        for i in range(2):
+            item["score"] = was + 7                                  # written back after each fix
+            out = self.check(T.cmd_drift)
+            item["score"] = was
+            self.check(T.cmd_drift, 0)
+        self.assertIn("another tool is probably writing this library", out)
+
+    def test_the_counts_from_before_start_again(self):
+        T.write_json_atomic(T.state_path(self.model, "drift-history.json"),
+                            {"radarr": {"open": [], "n": {"format 'LQ'": 9}}})
+        self.check(T.cmd_drift, 0)
+        d = T.read_json_quiet(T.state_path(self.model, "drift-history.json"))
+        self.assertEqual(d["version"], T.DRIFT_HISTORY_V)
+        self.assertNotIn(9, str(d["libraries"]).split())
+        self.assertNotIn("LQ", str(d))
 
 
 class ConfigCheck(unittest.TestCase):

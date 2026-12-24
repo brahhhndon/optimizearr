@@ -422,6 +422,10 @@ def stop_words(output, button=None, lib=None, rc=None, cmd=None, wrote=False):
         # named, never "Not found / not reachable: it …"; the line itself stays the exact error
         ew = _stop_error_words(raw, lib=lib)
         plain, detail = (ew.said, ew.detail or raw) if ew is not None and ew.said else said_parts(raw, lib)
+    elif arrtool.SAVE_REFUSED in raw:
+        # the app answered and gave its reason, which often names the indexer's trouble ("Connection refused"): said as
+        # it is, never read as the app itself not answering
+        plain, detail = raw, ""
     else:
         plain, detail = said_parts(raw, lib)
     # a sentence keeps its case (a library's name too); after a lead its first ordinary word goes lower case
@@ -662,6 +666,9 @@ DEFAULTS["jobs"]["detect-deletions"] = {"enabled": False, "every_hours": 6}
 JOB_ARGS["detect-deletions"] = ["detect-deletions", "--refresh"]
 JOB_ORDER.append("detect-deletions")
 RUN_NOW += ("detect-deletions",)
+# 1.1.6: Run now of these needs a login, also with No login on this network: a backup takes a place in the backups kept,
+# and detect-deletions sends Radarr and Sonarr a Refresh. Every other RUN_NOW job only reads
+RUN_NOW_LOGIN = ("backup", "detect-deletions")
 CONFIG_HELD_WRITERS += ("detect-deletions",)
 JOB_TIMEOUT_MIN["detect-deletions"] = 20
 # mover-pause (qbit_writes.mover_pause), off until the owner turns it on here AND in the config: the one
@@ -754,6 +761,10 @@ SWEEP_STOPS_FOR_APPLY = "ending its batch for an Apply"
 SWEEP_STATE_LOST = "Optimizearr's saved state was damaged. Resumes after the next nightly config check passes"
 GUARD_WAIT_ALERT = 12 * 3600
 VERIFY_SWEEP_WAIT = 15 * 60    # the config check waits this long for it, then the search is ended (1.1.4)
+# why the search is held while the last passing config check is for another version, rank data or config (arrtool's own words)
+CHECK_STALE_BLOCK = "STOP: verify passed for a different tool/data/config. Run plan/apply/verify first."
+CHECK_STALE_HOLD = ("removals paused: the settings or Optimizearr itself changed since the config check passed. They start "
+                    "again once it passes")
 STOPPED_RCS = (-15, -9, 143, 137)      # a job the service's own stop ended: the runner's -15, or arrtool's own 143
 QUEUE_FIRST_JOBS = ("mover-pause", "space-pause")      # queued before the waiting reports: their minutes count
 SHUTDOWN_WAIT = 60
@@ -1495,17 +1506,55 @@ def tool_json(text):
         raise RuntimeError(tool_garbled_words("the tool") + f" (output not JSON: {e.msg})") from None
 
 
+# arrtool's update_waiting_line, on its "VERIFY WAITING" and "DRIFT WAITING" lines
+UPDATE_WAITING_RX = re.compile(r"\bOptimizearr (\d[\w.+-]{0,30}) has (\d+ changes?) to apply in (\d+ librar(?:y|ies))\b")
+UPDATE_ALERT = "update to apply"           # the alert's key, and the amber row on Status and To fix
+EDITS_ALERT = "edits beside the update"    # the red row in its place once a newer check for edits found some
+SWEEP_NO_RESUME = "The nightly config check is off, so nothing starts it again: turn that check on under Settings → Schedule"
+UPDATE_LOCKED = "The upgrade search stays locked and queue removals stay paused until the config check passes."
+# has the running service a plan that Apply would take as it is? (Service.plan_waiting). Else the first step is Run plan
+PLAN_READY_FN = lambda: False   # noqa: E731
+
+
+def update_waiting_words(summary):
+    """1.1.6: "Optimizearr 1.1.6 has 42 changes to apply in 7 libraries" when that is all a config check or a check for
+    edits found (arrtool proved nobody changed anything: update_waiting), else "" """
+    m = UPDATE_WAITING_RX.search(str(summary or "")) if setup_waiting(summary) == "update" else None
+    return m.group(0) if m else ""
+
+
+def update_first_step():
+    """what to do about an update's changes, as text: the first step first"""
+    return ("Read the plan on Changes, then press Apply." if PLAN_READY_FN() else
+            "Run plan on Changes, then press Apply.")
+
+
 def setup_waiting(summary):
     """1.1.3: arrtool's "VERIFY WAITING" / "DRIFT WAITING" line (a library that never had its first full Apply has
     nothing to pass yet): "part2" when part 1 of the first Apply is done somewhere, "first" when nothing is applied
-    yet, "none" for its "VERIFY NOT NEEDED" (no library is Managed: nothing to check), else "". Never a failure and
-    never a pass: the upgrade search stays locked"""
+    yet, "none" for its "VERIFY NOT NEEDED" (no library is Managed: nothing to check), "update" (1.1.6) when only this
+    version's own changes are left to apply, else "". Never a failure and never a pass: the upgrade search stays
+    locked"""
     t = str(summary or "")
     if t.startswith("VERIFY NOT NEEDED"):
         return "none"
     if not re.match(r"(?:VERIFY|DRIFT) WAITING\b", t):
         return ""
-    return "part2" if "part 1 of 2 applied" in t else "first"
+    return "update" if UPDATE_WAITING_RX.search(t) else "part2" if "part 1 of 2 applied" in t else "first"
+
+
+def verify_empty(summary):
+    """the libraries a passing config check couldn't test because nothing is in them yet (arrtool's "VERIFY PASSED ...
+    (empty, not searched yet: a, b)"): the upgrade search leaves only those out"""
+    m = re.match(r"VERIFY PASSED\b.*\(empty, not searched yet: (.+)\)\s*\Z", str(summary or ""), re.S)
+    return [x.strip() for x in m.group(1).split(",") if x.strip()] if m else []
+
+
+def verify_empty_said(summary):
+    """verify_empty as a sentence ("" when there is none)"""
+    names = verify_empty(summary)
+    return "" if not names else (f"{', '.join(names)} {'is' if len(names) == 1 else 'are'} empty, so not checked and not "
+                                 "searched yet. Add a title, then check again.")
 
 
 PART1_DONE = "Part 1 of 2 done"
@@ -1517,6 +1566,8 @@ NOT_APPLIED_YET = "Not applied yet: read the plan on Changes, then press Apply."
 def setup_waiting_said(summary):
     """setup_waiting as one or two sentences ("" when it isn't one)"""
     w = setup_waiting(summary)
+    if w == "update":
+        return f"{update_waiting_words(summary)}. {update_first_step()}"
     return f"{PART1_DONE}. {PART1_NEXT}" if w == "part2" else NOTHING_TO_CHECK if w == "none" else \
         NOT_APPLIED_YET if w else ""
 
@@ -1727,7 +1778,8 @@ def target_secret(name):
 
 def notify_open(req, timeout=20):
     """send one notification: http(s) only, through arrtool's opener (a redirected POST fails instead of becoming a
-    GET, and no redirect to another host or from https to http carries the token or the secret path along)"""
+    GET, and no redirect to another host or from https to http carries the token or the secret path along). That
+    opener names Optimizearr in User-Agent: Discord's Cloudflare refuses Python's own name"""
     if urllib.parse.urlsplit(req.full_url).scheme.lower() not in ("http", "https"):
         raise ValueError("a notification URL must start with http:// or https://")
     return arrtool._OPENER.open(req, timeout=timeout)
@@ -1819,12 +1871,32 @@ def target_url(t):
     return u
 
 
+_CLOUDFLARE_RX = re.compile(r"(?:error code:?\s*|cf-error-code[^>]{0,40}>\s*)(1\d{3})\b", re.I)
+_CLOUDFLARE_PAGE_RX = re.compile(r"\berror\s+(1\d{3})\b", re.I)     # its error page's heading, read without the tags
+CLOUDFLARE_NO_ORIGIN = ("1016", "1033")     # it refused nothing: it can't find or reach the service (a tunnel is down)
+
+
+def cloudflare_block(err):
+    """" Cloudflare 1010" (its error number), or " Cloudflare" for its challenge page, when Cloudflare refused a request
+    before the service behind it saw it; else "". Only the number is taken from the answer"""
+    try:
+        t = err.read(65536).decode("utf-8", "replace")
+        m = _CLOUDFLARE_RX.search(t)
+        if not m and str((err.headers or {}).get("Server") or "").strip().lower() == "cloudflare":
+            m = _CLOUDFLARE_PAGE_RX.search(re.sub(r"<[^<>]*>", " ", t))
+        if m:
+            return f" Cloudflare {m.group(1)}"
+        return " Cloudflare" if "cf-mitigated" in (err.headers or {}) else ""
+    except Exception:            # noqa: BLE001  no body to read: the code alone
+        return ""
+
+
 def delivery_result(resp, err=None):
     """the delivery log's result: an HTTP status, or the kind of error. Never the error's text, which can carry the
     target's URL (a topic or webhook path is its secret)."""
     if err is not None:
         code = getattr(err, "code", None)
-        return f"HTTP {code}" if isinstance(code, int) else f"error: {type(err).__name__}"
+        return f"HTTP {code}{cloudflare_block(err)}" if isinstance(code, int) else f"error: {type(err).__name__}"
     code = getattr(resp, "status", None)
     try:
         resp.close()
@@ -1837,7 +1909,7 @@ def delivery_result(resp, err=None):
 TARGET_KIND_WORDS = {"ntfy": "ntfy", "discord": "Discord", "apprise": "Apprise", "webhook": "The webhook",
                      "gotify": "Gotify", "pushover": "Pushover", "telegram": "Telegram", "slack": "Slack",
                      "custom": "The notifier", "other": "The target", "-": "The target"}
-_DELIVERY_HTTP_RX = re.compile(r"^HTTP (\d{3})\Z")
+_DELIVERY_HTTP_RX = re.compile(r"^HTTP (\d{3})( Cloudflare(?: 1\d{3})?)?\Z")
 _DELIVERY_ERR_RX = re.compile(r"^error: ([A-Za-z_][A-Za-z0-9_.]{0,60})\Z")
 # errors that mean the address wasn't reached at all (no answer, no name, refused, cut off)
 DELIVERY_UNREACHED = {"URLError", "TimeoutError", "timeout", "gaierror", "ConnectionRefusedError",
@@ -1857,6 +1929,13 @@ def delivery_words(result, kind=None):
         code = int(m.group(1))
         if code < 300:
             return ""
+        if (m.group(2) or "").endswith(CLOUDFLARE_NO_ORIGIN):
+            return (f"Cloudflare, which stands in front of {low}, couldn't reach it. Is it running, and is its tunnel or "
+                    f"DNS record up? The token and webhook URL may be fine: keep them. ({r})")
+        if m.group(2):
+            return (f"Cloudflare, which stands in front of {low}, blocked the message before it got there. The token and "
+                    f"webhook URL may be fine: keep them, and try again later. If the address is your own, allow "
+                    f"Optimizearr in Cloudflare. ({r})")
         if code in (401, 403):
             return (f"{name} refused it: the token or webhook URL is wrong or was revoked. Save it again on "
                     f"Settings → Keys. ({r})")
@@ -1954,7 +2033,11 @@ def alert_push_text(key, msg):
 LINKLESS_TARGETS = ("telegram", "slack", "apprise", "discord", "webhook")     # no click link of their own
 
 
-GOTIFY_PRIORITY = {"high": 8, "low": 4, "resolved": 2, "digest": 2}
+# a low alert, the digest and a "fixed" message make no sound on any target that can keep quiet: ntfy 2, Pushover -1,
+# Gotify under 4 (its app rings from 4), Telegram's and Discord's own silent flags. Slack, Apprise and a webhook have none
+SILENT_LEVELS = frozenset(("low", "resolved", "digest"))
+DISCORD_NO_EMBEDS, DISCORD_SILENT = 4, 4096        # SUPPRESS_EMBEDS, SUPPRESS_NOTIFICATIONS
+GOTIFY_PRIORITY = {"high": 8, "low": 3, "resolved": 2, "digest": 2}
 PUSHOVER_PRIORITY = {"high": 1, "low": -1, "resolved": -1, "digest": -1}     # never 2 (emergency: it retries)
 
 
@@ -1990,8 +2073,9 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
         return _json_post(url, data)
     if kind == "telegram":
         # plain text (no parse_mode), so nothing in a release name formats or links; no link previews
-        return _json_post(url, {"chat_id": str(t.get("chat_id") or ""), "text": f"{one_line}\n{body}"[:4096],
-                                "disable_web_page_preview": True})
+        return _json_post(url, dict({"chat_id": str(t.get("chat_id") or ""), "text": f"{one_line}\n{body}"[:4096],
+                                     "link_preview_options": {"is_disabled": True}},
+                                    **({"disable_notification": True} if level in SILENT_LEVELS else {})))
     if kind == "slack":
         return _json_post(url, {"text": f"*{slack_escape(one_line)}*\n{slack_escape(body)}"[:3900],
                                 "unfurl_links": False, "unfurl_media": False})
@@ -2004,7 +2088,7 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
         tok = target_secret(t.get("token_env"))
         if tok:
             h["Authorization"] = "Bearer " + tok
-        return urllib.request.Request(url, data=body.encode(), method="POST", headers=h)
+        return urllib.request.Request(url, data=body.encode("utf-8", "backslashreplace"), method="POST", headers=h)
     if kind == "apprise":
         data = {"title": title, "body": body, "type": APPRISE_TYPE.get(level, "info"), "format": "text"}
         urls = target_secret(t.get("urls_env"))
@@ -2018,12 +2102,14 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
              "color": DISCORD_COLOR.get(level, DISCORD_COLOR["low"])}
         if click and click.startswith(("http://", "https://")):
             e["url"] = click
-        data = {"embeds": [e], "allowed_mentions": {"parse": []}}
+        data = dict({"embeds": [e], "allowed_mentions": {"parse": []}},
+                    **({"flags": DISCORD_SILENT} if level in SILENT_LEVELS else {}))
     elif kind == "discord":
         # release names and indexer text arrive here: escaped, so no masked link or other markdown renders, and
-        # flags 4 (SUPPRESS_EMBEDS) keeps a URL in them from unfurling
+        # SUPPRESS_EMBEDS keeps a URL in them from unfurling
         data = {"content": f"**{discord_escape(title)}**\n{discord_escape(body)}"[:2000],
-                "allowed_mentions": {"parse": []}, "flags": 4}
+                "allowed_mentions": {"parse": []},
+                "flags": DISCORD_NO_EMBEDS | (DISCORD_SILENT if level in SILENT_LEVELS else 0)}
     elif kind == "webhook":
         data = {"title": title, "body": body, "level": level, "key": key, "link": click}
     else:
@@ -2034,6 +2120,13 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
 
 # ================================================================= state housekeeping
 CONFIG_BACKUPS_KEEP = 20
+# beside the newest 20: the copy from before each of the newest 10 runs of saves (saves less than 10 minutes apart are
+# one run), so a row of quick saves never pushes out the config from before it
+CONFIG_RUNS_KEEP = 10
+CONFIG_RUN_GAP = datetime.timedelta(minutes=10)
+# in the state folder: the copies known to be a later one of their run (config_run_later), so the gaps a pruning leaves
+# never read as new runs
+CONFIG_RUNS = "config-backup-runs.json"
 CONFIG_BACKUP_RX = re.compile(r"instances-\d{8}-\d{6}\.json\Z")   # the only names Roll back… reads
 # where qBittorrent's buttons are turned on, said the same way on every page
 QBIT_SWITCH_WHERE = "Settings → Integrations → qBittorrent (Turn qBittorrent buttons on…)"
@@ -2132,6 +2225,29 @@ def _stamp(name):
 DAY_STAMP_RX = re.compile(r"^(?P<label>[a-z][a-z-]*)-(?P<day>\d{8})\Z")
 
 
+def config_run_later(names, later=()):
+    """of one kind of config copy (their names), those that aren't the first of their run of saves. later: the ones known
+    so from an earlier save, whatever was pruned since"""
+    out, last = set(), None
+    for n in sorted(names):
+        st = _stamp(n)
+        ts = st[1] if st else None
+        if n in later or not ts or (last is not None and ts - last <= CONFIG_RUN_GAP):
+            out.add(n)
+        last = ts or last
+    return out
+
+
+def config_copies_gone(names, later=()):
+    """of one kind of config copy (their names), those no longer kept: all but the newest CONFIG_BACKUPS_KEEP and the
+    first copy of each of the newest CONFIG_RUNS_KEEP runs of saves (later: config_run_later's)"""
+    names = sorted(names)
+    later = config_run_later(names, later)
+    firsts = [n for n in names if n not in later]
+    keep = set(names[-CONFIG_BACKUPS_KEEP:]) | set(firsts[-CONFIG_RUNS_KEEP:])
+    return [n for n in names if n not in keep]
+
+
 def _journal_time(stem):
     """when a journal's last row can have been written: label-YYYYmmdd-HHMMSS (one run's), or label-YYYYmmdd (a
     day's: the page's actions, the upgrade search's repairs), counted from the end of that day. None for any other name."""
@@ -2149,8 +2265,10 @@ def _journal_time(stem):
 
 def retention_plan(state_dir, ret, now):
     """paths the retention rules remove: audit-*.md past audits_days, plan-*.json past plans_days, journals past
-    journals_days, and backup folders beyond the newest backups_keep, never the newest backup of any library nor the
-    oldest one saved before an Apply (the way back to how the library was: docs/install.md, Uninstall).
+    journals_days, and backup folders beyond the newest backups_keep of their kind (those the backup job took, and
+    those an Apply or a Restore took first, are counted apart, so a row of backups never pushes out an Apply's). Never
+    a library's newest backup, nor its newest and its oldest one saved before an Apply (the way back from the last
+    Apply, and to how the library was: docs/install.md, Uninstall).
     Only names this tool writes (label-YYYYmmdd-HHMMSS) are ever considered."""
     out = []
     try:
@@ -2172,8 +2290,10 @@ def retention_plan(state_dir, ret, now):
         elif ext is None and os.path.isdir(path):
             backups.append((ts, path))
     backups.sort(reverse=True)
-    newest_of, oldest_of = {}, {}
+    newest_of, newest_pre, oldest_of = {}, {}, {}
+    taken, first = [], []              # the backup job's own, and those an Apply or a Restore took first
     for ts, path in backups:
+        (taken if os.path.basename(path).startswith("backup-") else first).append(path)
         try:
             libs = [x[:-5] for x in os.listdir(path) if x.endswith(".json") and not x.startswith("journal")]
         except OSError:
@@ -2181,8 +2301,10 @@ def retention_plan(state_dir, ret, now):
         for lib in libs:
             newest_of.setdefault(lib, path)
             if os.path.basename(path).startswith("pre-apply-"):
+                newest_pre.setdefault(lib, path)
                 oldest_of[lib] = path
-    keep = {p for _, p in backups[:int(ret["backups_keep"])]} | set(newest_of.values()) | set(oldest_of.values())
+    n = int(ret["backups_keep"])
+    keep = set(taken[:n] + first[:n]) | {p for d in (newest_of, newest_pre, oldest_of) for p in d.values()}
     out += [p for _, p in backups if p not in keep]
     jd = os.path.join(state_dir, "journals")
     try:
@@ -2651,6 +2773,24 @@ def sub_row_files(r):
     return out
 
 
+def sub_row_parts(r):
+    """the (season, episode) of each of a sub-audit row's files (file_part's); no episode where the check didn't know it
+    (a name without one, or a report from before 1.1.6)"""
+    def num(v):
+        return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+    return [(num(x.get("season")), num(x.get("episode"))) for x in _lst(r.get("file_rows"))[:arrtool.SUB_FILES_MAX]
+            if isinstance(x, dict)]
+
+
+def sub_row_episodes(r):
+    """a To fix row's line naming its episodes, when the check knows every one of them (at most 12 named), else []"""
+    ps = sorted(set(sub_row_parts(r)), key=lambda p: (p[0] or 0, p[1] or 0))
+    if not ps or r.get("files_more") or any(s is None or e is None for s, e in ps):
+        return []
+    more = f" and {len(ps) - 12} more" if len(ps) > 12 else ""
+    return [("Episode: " if len(ps) == 1 else "Episodes: ") + ", ".join(f"S{s:02d}E{e:02d}" for s, e in ps[:12]) + more]
+
+
 SUBS_OLD_REPORT = ("Press Check again to sort these: the list is from an older Subtitle check that couldn't tell a dub from a "
                    "foreign original.")
 
@@ -3011,13 +3151,13 @@ def verify_unreachable_only(rc, lines):
 
 
 # drift's line of each Managed library's result (arrtool DRIFT_BY_LIBRARY), as queue-clean's --not-upgrade-libs words
-DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "not reachable": "down", "key refused": "key"}
-DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|not reachable|key refused)\Z")
+DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "waits for Apply": "update", "not reachable": "down", "key refused": "key"}
+DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|waits for Apply|not reachable|key refused)\Z")
 DRIFT_LIBS_MAX = 100
 
 
 def drift_libraries(rc, lines):
-    """each Managed library's result in a drift run's output, {library: clean|edits|down|key}, or None when it
+    """each Managed library's result in a drift run's output, {library: clean|edits|update|down|key}, or None when it
     can't be told (the service's runs keep this line however long the output is: Proc's PROC_PIN_STARTS): drift's one "  by library: radarr clean, sonarr found edits" line, read only on a run that ended
     with its own result (0 or 1), present exactly once, every item well formed, each library once, at most
     DRIFT_LIBS_MAX. None (an older drift, a crash, a line drift didn't print) holds "not an upgrade" in every
@@ -3073,6 +3213,7 @@ class Proc:
         self.pinned = []            # (line number, line): kept from the whole output (PROC_PIN_STARTS)
         self._pin_left = 0
         self.p = subprocess.Popen(launch_argv(args), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                  errors="backslashreplace",       # 1.1.6 (C5-1): a file name that isn't UTF-8 is a line too
                                   bufsize=1, env=env, cwd=HERE)
         self.t = threading.Thread(target=self._pump, args=(log, on_line), daemon=True)
         self.t.start()

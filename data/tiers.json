@@ -1,18 +1,24 @@
 {
  "schema": 1,
- "version": "2026.12.23",
+ "version": "2026.12.24",
  "about": "Server-agnostic tier data. Code (arrtool.py) holds mechanics only. Scores are base values; libraries override them in config. Sources: TRaSH Guides (MIT), Dictionarry database (attribution), owner's picks.",
  "regex": {
   "x265": "[xh][ ._-]?265|\\bHEVC(\\b|\\d)",
   "x264": "[xh][ ._-]?264|\\bAVC\\b",
   "x265_encode_text": "\\bx[ ._-]?265\\b",
   "h265_text": "\\bh[ ._-]?265\\b|\\bHEVC\\b",
-  "hdr": "\\b(dv|dovi|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?)?|pq|hlg)\\b",
+  "hdr": "(?<![A-Za-z0-9])(dv|dovi|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?)?|pq|hlg)(?![A-Za-z0-9])",
   "season_pack_title": "^(?!.*\\bS\\d{1,4}[ ._-]?E\\d{1,4}\\b).*\\b(?:S\\d{1,4}|Season[ ._-]?\\d{1,4})\\b",
   "edition": "\\b(?:4K|2160p|UHD)[ ._-]*to[ ._-]*1080p\\b|\\bRE?M[ ._-]?4K\\b|\\bRM(?=[ ._-]+\\(?(?:REPACK|PROPER|(?:480|576|720|1080|2160)p)\\b)|(?<!\\bAI[ ._-])\\bRemaster(?:ed)?\\b|(?:\\b[12]\\d{3}\\b|\\bS\\d{2}(?:E\\d{2,3})?\\b).*\\bExtended(?![ ._-]Clip)\\b|\\bDirector'?s?[ ._-]*Cut\\b|(?<!NON[ ._-])\\bIMAX\\b|(?:\\b[12]\\d{3}\\b|\\bS\\d{2}(?:E\\d{2,3})?\\b).*(?<!-)\\bhybrid(?:\\b|\\d)",
   "foreign": "[Ѐ-ӿ]{2}|\\b(?:[MDAL]VO|Rus|Ukr)\\b|\\bMULTi(?=[ ._-]+(?:\\d{3,4}p|WEB|Blu-?Ray|BDRip|HDTV|DL|HDR|DV|UHD|HEVC|x26[45]|H\\.?26[45]|REPACK|PROPER)\\b)|\\bPL[ ._-]?SUBS?\\b|\\bLEKTOR(?:[ ._-]?PL)?\\b|\\bDUBBING[ ._-]PL\\b|\\b(?:DUBLAJ|DABING|SZINKRON|SZINKRONIZ[AÁ]LT|DUBLAT|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|GESPROKEN|SYNCHRONISIERT)\\b|吹替|国配|國配|台配|中配|配音|مدبلج|דובב|מדובב",
   "lang3": "ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE",
-  "lang_tag": "\\b(?:GERMAN|FRENCH|TRUEFRENCH|VFF|VFQ|VF2|VFI|ITALIAN|SPANISH|LATINO|CASTELLANO|DUBLADO|PORTUGUESE|HINDI|TAMIL|TELUGU|RUSSIAN|UKRAINIAN|POLISH|CZECH|HUNGARIAN|TURKISH|DUTCH|FLEMISH|NORDIC|SWEDISH|DANISH|NORWEGIAN|FINNISH|JAPANESE|KOREAN|CHINESE|MANDARIN|CANTONESE|HEBREW|ARABIC|THAI|DEUTSCH|ESPA[NÑ]OL|KANNADA|MALAYALAM|MARATHI|BENGALI|PUNJABI|GUJARATI|BHOJPURI|URDU|VLAAMS|ROMANIAN|VIETNAMESE|INDONESIAN|PERSIAN)(?=[ ._-]+(?:DL|DUBBED|\\d{3,4}p|WEB(?:-?(?:DL|Rip))?|Blu-?Ray|BDRip|BRRip|HDTV|DVDRip|HDLight|UHD(?:BD)?|AC3|E-?AC-?3|DDP?|DD\\+|DTS(?:-?HD)?|TrueHD|AAC|x26[45]|H\\.?26[45]|HDRip|HDTS|HDCAM|TS|CAM|TC|MD|LD|AC3D|REPACK\\d?|PROPER|EXTENDED|UNRATED|REMASTERED|HEVC|AVC|HDR|10bit|HQ|ORG|DUAL|MULTi)(?![A-Za-z]))",
+  "lang_words": "(?:GERM|KORE|ITALI|RUSSI|UKRAINI|HUNGARI|NORWEGI|ROMANI|INDONESI|PERSI)AN|(?:TRUE)?FRENCH|VF[FQ2I]|(?:SPAN|POL|TURK|FLEM|SWED|DAN|FINN)ISH|(?:CHIN|JAPAN|PORTUGU|VIETNAM|CANTON)ESE|LATINO|CASTELLANO|DUBLADO|HINDI|TAMIL|TELUGU|CZECH|DUTCH|NORDIC|MANDARIN|HEBREW|ARABIC|THAI|DEUTSCH|ESPA[NÑ]OL|KANNADA|MALAYALAM|MARATHI|BENGALI|PUNJABI|GUJARATI|BHOJPURI|URDU|VLAAMS",
+  "lang_dual_originals": "JAPANESE|KOREAN|CHINESE|MANDARIN|CANTONESE",
+  "lang_marks": "DL|DUBBED|\\d{3,4}p|WEB(?:-?(?:DL|Rip))?|Blu-?Ray|BDRip|BRRip|HDTV|DVDRip|HDLight|UHD(?:BD)?|x26[45]|H\\.?26[45]|HDRip|HDTS|HDCAM|TS|CAM|TC|MD|LD|ML|ANiME|DV|TELESYNC|(?:MIC|LINE)[ ._-]+DUBBED|US[ ._-]+UHD(?:BD)?|REPACK\\d?|PROPER|EXTENDED|UNRATED|REMASTERED|HEVC|AVC|HDR|10bit|HQ|ORG|MULTi",
+  "lang_mark_tracks": "AC3|E-?AC-?3|DDP?|DD\\+|DTS(?:-?HD)?|TrueHD|AAC|E?AC3D|DUAL",
+  "lang_mark_sounds": "MP3|OPUS|ATMOS|5\\.1",
+  "sound_track": "(?:(?:E-?)?AC-?3|DDP?A?|AAC|HE|FLAC|OPUS|DTS(?:HD|-?X|-?ES)?|TrueHD|ATMOS|MP3|L?PCM|HD|MA|HRA|DUAL|AUDIO|AND)(?:\\d[ .]\\d(?!\\d))?|\\d[ .]\\d(?!\\d)",
+  "english_track": "\\bENG(?:LISH)?\\b(?![\\W_]+(?:[A-Z]{3}[\\W_]+){0,2}[A-Z]{0,5}SUB)",
   "dual_tag": "\\b\\d{3,4}p\\b.*?\\bDUAL\\b|\\bDUAL[ ._-]+(?:AUDIO|\\d{3,4}p|WEB|Blu-?Ray)\\b",
   "audio_description": "\\b(with[ ._-]+)?audio[ ._-]?description\\b|\\bdescriptive[ ._-]?(audio|video)\\b|(?:\\b[12]\\d{3}\\b|\\bS\\d{2}(?:E\\d{2,3})?\\b).*\\bDVS\\b|\\bAD\\b(?=[ ._-]+(?:REPACK\\d?[ ._-]+|PROPER\\d?[ ._-]+)?\\d{3,4}p\\b)",
   "suspicious": "\\.(?:exe|lnk|scr|bat|cmd|msi|vbs|ps1|jar|apk|hta)$|\\b(?:password(?:ed)?[ ._-]?protected|codec[ ._-]?(?:pack[ ._-]?)?required|install[ ._-]?codec|wmv[ ._-]?codec)\\b",
@@ -33,6 +39,14 @@
  },
  "ai_dub_template": "(?:\\b(?:{codes}|ENG)[ ._-]+AI\\b(?![ ._-]*(?:upscal|enhanc|remaster|regrad))|\\bAI[ ._-]?(?:DUB(?:BED|BING|S)?|LEKTOR|VOICE[ ._-]?OVER|SYNCHRO|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|DOUBLAGE|DOPPIAGGIO)\\b|\\b(?:DUB(?:BED|BING)?|LEKTOR|VOICE[ ._-]?OVER|SYNCHRO|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|DOUBLAGE|DOPPIAGGIO|DUBBING)[ ._-]?(?:AI|IA|KI)\\b|\\bKI[ ._-]?(?:SYNCHRO|DUB|VERTONUNG)\\b|\\bIA[ ._-]?(?:DOBLAJE|DOBLADO|DOUBLAGE|DUBLAGEM|DOPPIAGGIO|DUB)\\b)",
  "lang_code_tag_template": "(?:(?<!\\bENG[ ._-])\\b(?:{codes})\\b(?=[ ._-]+(?:(?:AI|DUB(?:BED)?|LEKTOR)[ ._-]+)?(?:\\d{{3,4}}p|WEB|Blu-?Ray|BDRip|BRRip|HDTV|DL|DUAL|AC3|DD|DDP|DTS|AAC|E-?AC-?3|Opus|FLAC|TrueHD|x26[45]|H\\.?26[45]|HDRip|HDTS|HDCAM|TS|CAM|TC|MD|LD|AC3D|REPACK\\d?|PROPER|EXTENDED|UNRATED|REMASTERED|HEVC|AVC|HDR|10bit|HQ|ORG))|\\b\\d{{3,4}}p\\b.*[ ._](?:{codes})-[A-Za-z0-9]+(?:\\.[A-Za-z0-9]{{2,4}})?$|\\b(?:DLMux|BDMux|WEBMux)\\b)",
+ "_lang_beside_english": "1.1.6: Japanese, Korean or Chinese (lang_dual_originals) with English beside it as a sound track of its own is dual audio, not a foreign dub: Dual audio (extra language) takes these conditions, Not original language leaves them out. Any other language beside English may be a dub of an English or a Japanese title, so it stays Not original language. In several short ones, since an importer may refuse a regex over 1000 characters.",
+ "lang_tag_template": "\\b(?:{langs})(?=[ ._-]+(?:{marks}|{tracks}|(?:{sounds})(?!.*\\b(?:ENG(?:LISH)?|DUAL[ ._-]?AUDIO)\\b))(?![A-Za-z]))",
+ "lang_beside_english": [
+  ["Then English", "\\b(?:{origs})(?=[ ._-]+(?:{tracks})(?![A-Za-z]))(?:[\\W_]+(?:{track}))+[\\W_]+{eng}"],
+  ["English first, a sound format after", "(?:\\bENG(?:LISH)?(?:(?:[\\W_]+(?:{track}))+[\\W_]+|[\\W_]*[+&,/][\\W_]*)|(?:\\b[12]\\d{{3}}\\b|\\bS\\d+E\\d+).*\\bENG(?:LISH)?[\\W_]+)(?:{origs})(?=[ ._-]+(?:{tracks})(?![A-Za-z]))"],
+  ["English first, a release word after", "(?:\\bENG(?:LISH)?(?:(?:[\\W_]+(?:{track}))+[\\W_]+|[\\W_]*[+&,/][\\W_]*)|(?:\\b[12]\\d{{3}}\\b|\\bS\\d+E\\d+).*\\bENG(?:LISH)?[\\W_]+)(?:{origs})(?=[ ._-]+(?:{marks})(?![A-Za-z]))"]
+ ],
+ "lang_beside_english_sound": ["Dual audio, a plain sound format after", "(?:\\bDUAL[ ._-]?AUDIO\\b.*|\\bENG(?:LISH)?(?:(?:[\\W_]+(?:{track}))+[\\W_]+|[\\W_]*[+&,/][\\W_]*)|(?:\\b[12]\\d{{3}}\\b|\\bS\\d+E\\d+).*\\bENG(?:LISH)?[\\W_]+)(?:{langs})(?=[ ._-]+(?:{sounds})(?![A-Za-z]))"],
  "dual3_template": "(?:\\b(?:ENG[ ._+-]+(?:{l3})|(?:{l3})[ ._+-]+(?:ENG|{l3}))\\b|\\b\\d{{3,4}}p\\b.*?(?<!-)\\b(?:{l3})\\b(?=[ ._+\\])-]+(?:DDP?|DD\\+?|EAC3|AC3|AAC|Atmos|TrueHD|DTS|FLAC|Opus|Multi|DL|H[ .]?26[45]|x26[45]|HEVC)(?![A-Za-z]))|\\bPT[ ._-]?BR\\b|双语|雙語|\\[[^\\]]*\\b(?:Hindi|Tamil|Telugu|Malayalam|Kannada|Bengali|Marathi|Punjabi)\\b[^\\]]*[+&,][^\\]]*\\]|\\b(?:FR|EN|ES|IT|DE|PL|CZ|SK|NL|PT|RU|UA|HU|TR)[ ._+-](?:FR|EN|ES|IT|DE|PL|CZ|SK|NL|PT|RU|UA|HU|TR)\\b(?=[ ._-]+(?:\\d{{3,4}}p|WEB|Blu-?Ray|HDTV|BDRip)))",
  "risky_names": [
   "Kira",
@@ -1132,7 +1146,7 @@
   ],
   [
    "MAX",
-   "\\b((?<!hbo[ ._-])max)\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)",
+   "\\b((?<!hbo[ ._-])(?-i:MAX))\\b(?=[ ._-]web[ ._-]?(dl|rip)\\b)",
    null
   ],
   [
@@ -1142,7 +1156,7 @@
   ],
   [
    "iT",
-   "\\b(it|itunes)\\b(?=[ ._\\[\\]-]+web[ ._-]?(dl|rip)\\b)",
+   "\\b((?-i:iT)|itunes)\\b(?=[ ._\\[\\]-]+web[ ._-]?(dl|rip)\\b)",
    null
   ],
   [
@@ -1257,7 +1271,7 @@
   ],
   [
    "NOW",
-   "\\b(now)\\b[ ._-]web[ ._-]?(dl|rip)?\\b|\\[(NOW)\\b|\\b(NOW)\\]",
+   "\\b((?-i:NOW))\\b[ ._-]web[ ._-]?(dl|rip)?\\b|\\[(NOW)\\b|\\b(NOW)\\]",
    null
   ],
   [
@@ -1488,7 +1502,7 @@
    "LEGACYREPLACE"
   ]
  },
- "lossless_audio_re": "TrueHD|DTS[- ]?HD|DTS[-:]?X|FLAC|PCM",
+ "lossless_audio_re": "TrueHD|DTS[- ]?HD(?![ ._-]*(?:HRA?\\b|High))|DTS[-:]?X|FLAC|PCM",
  "lo_gbh": 2.0,
  "lo_label_cap": 50,
  "_lo_label_cap_note": "1.1.0 (owner's call on 22B): relabel-lo labels at most this many files a run in one library that score Large x264 by size but are under lo_gbh (each one becomes replaceable). A library may set its own lo_label_cap in the config, 1 to arrtool.LO_LABEL_CAP_MAX. LEGACY264 files are not counted (as before).",

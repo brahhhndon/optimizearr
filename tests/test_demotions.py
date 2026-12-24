@@ -133,7 +133,8 @@ class Demotions(RV.Base):
         self.snapshot()
         path, plan, out = self.plan()
         self.assertFalse(plan["demotions"]["needed"], out)
-        self.assertNotIn("--confirm-demotions", out.split("apply with:")[1])
+        self.assertNotIn("apply with:", out)              # 1.1.6: nothing to apply, so no command for it
+        self.assertIn("nothing to apply: every library already matches", out)
         rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=False)
         self.assertEqual(rc, 0, out)
 

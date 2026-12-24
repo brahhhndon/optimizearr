@@ -984,6 +984,38 @@ def fix_refused(what, e):
         (": " + "; ".join(redact(x)[:150] for x in msgs[:3]) if msgs else "")
 
 
+SAVE_REFUSED = "refused the save"        # a record's own refusal: the batch goes on (the page reads these words, too)
+
+
+def save_refused(where, e, tested=False):
+    """"" unless the app said no to this one record (HTTP 400: nothing is saved): then that, with its own reason. Radarr,
+    Sonarr and Prowlarr test an enabled indexer before they save it; one that answers but has nothing recent in its
+    categories is refused too, so this never says the indexer is failing. The reason holds the indexer's address and
+    query: hidden. Nothing here ever forces the save (?forceSave)"""
+    if not isinstance(e, RuntimeError) or not re.search(r": HTTP 400\b", str(e)):
+        return ""
+    try:
+        said = [x.get("errorMessage") for x in json.loads(getattr(e, "answer", None) or str(e).split("HTTP 400", 1)[1])
+                if isinstance(x, dict)]
+    except (ValueError, TypeError):
+        said = re.findall(r'"errorMessage"\s*:\s*"([^"]{1,400})', str(e))
+    said = [redact(re.sub(r"\[?\bhttps?://[^\s\]\"']*\]?|\([\w.-]+:\d{1,5}\)", "[address hidden]", str(x),
+                          flags=re.I)).strip()[:200].rstrip(". ")
+            for x in said if x]
+    return f"{where} {'tested it and ' if tested else ''}{SAVE_REFUSED}" + (f": {'; '.join(said[:2])}" if said else "")
+
+
+def refused_words(refused):
+    """[{"name", "why"}] in words, every name before the first reason (a page cuts a long message at its end)"""
+    whys = {}
+    for r in refused:
+        whys.setdefault(r["why"], []).append(r["name"])
+    names = "Not changed: " + ", ".join(r["name"] for r in refused)
+    if len(whys) == 1:
+        return f"{names} ({next(iter(whys))})"
+    return names + ". " + ". ".join(f"{', '.join(n)}: {w}" for w, n in whys.items())
+
+
 class _GrabJournal(_ActJournal):
     """a Grab's journal: the release guid is often a download link carrying an indexer API key or a tracker passkey
     (in the query or the path), so it is never written; the row keeps the indexer id and the release name"""
@@ -1435,7 +1467,7 @@ def act_fix(model, args, jpath, out):
                                          "note": "Only Priority changes, on each indexer listed; lower is tried first."
                                                  + (f" Left as they are (changed in Prowlarr since the scorecard read "
                                                     f"them): {', '.join(kept)}." if kept else "") + gone_w})
-        done = []
+        done, refused = [], []
         for r in todo:
             path = f"/indexer/{r['id']}"
             fix = {"do": "indexer-priority", "via": do, "instance": "", "target": r["id"], "name": r["name"],
@@ -1446,6 +1478,10 @@ def act_fix(model, args, jpath, out):
             try:
                 cli.put(path, fix_set(r["rec"], "priority", r["after"]))
             except RuntimeError as e:
+                why = save_refused("Prowlarr", e, tested=True)
+                if why:                                 # this one only: named, and the rest go on
+                    refused.append({"id": r["id"], "name": r["name"], "why": why})
+                    continue
                 die(fix_refused("Prowlarr", e) + (f" (changed before it: {_done_words(done)})" if done else ""))
             back = fix_get(cli.get(path), "priority")
             if not (back[0] and _same_typed(back[1], r["after"])):
@@ -1453,11 +1489,14 @@ def act_fix(model, args, jpath, out):
                 die(f"{r['name']}: Prowlarr still shows Priority {back[1]}" +
                     (f" (changed before it: {_done_words(done)})" if done else ""))
             done.append({"id": r["id"], "name": r["name"], "after": r["after"]})
+        if not done:
+            die(refused_words(refused))
         kept = len(rows) - len(todo)
         # done: what was written, as data (the page records it by Prowlarr id, never by parsing the message)
         return out(ok=True, message=f"Prowlarr: Priority is now set for {_done_words(done)} (read back)"
                    + (f"; {kept} left as changed in Prowlarr" if kept else "")
-                   + (f"; no longer in Prowlarr: {', '.join(gone)}" if gone else ""), done=done)
+                   + (f"; no longer in Prowlarr: {', '.join(gone)}" if gone else "")
+                   + (f". {refused_words(refused)}" if refused else ""), done=done, refused=refused)
 
     if do in FIX_COMPUTED_ACTIONS:
         return act_fix_computed(model, args, jpath, out, cli, where, inst, raw_target)
@@ -1517,7 +1556,7 @@ def act_fix(model, args, jpath, out):
                                                 else "")})
     if not todo:
         die(f"{words} is already {_fix_value_words(value)}: nothing to change")
-    done = []
+    done, refused = [], []
     for r in todo:
         fix = {"do": do, "instance": "" if do in FIX_PROWLARR_ACTIONS else inst, "target": r["id"],
                "name": r["name"], "field": field, "before": r["before"], "after": value}
@@ -1528,6 +1567,10 @@ def act_fix(model, args, jpath, out):
         try:
             cli.put(r["path"], fix_set(r["rec"], field, value))
         except RuntimeError as e:
+            why = save_refused(where, e, tested=r["read"].startswith("/indexer/"))
+            if why:                                     # this one only: named, and the rest go on
+                refused.append({"id": r["id"], "name": r["name"], "why": why})
+                continue
             die(fix_refused(where, e) + (f" (changed before it: {', '.join(done)})" if done else ""))
         back = fix_get(cli.get(r["read"]), field)
         if not (back[0] and _same_typed(back[1], value)):
@@ -1535,7 +1578,10 @@ def act_fix(model, args, jpath, out):
             die(f"{r['name']}: {where} still shows {words} {_fix_value_words(back[1])}" +
                 (f" (changed before it: {', '.join(done)})" if done else ""))
         done.append(r["name"])
-    return out(ok=True, message=f"{where}: {words} is now {_fix_value_words(value)} for {', '.join(done)} (read back)")
+    if not done:
+        die(refused_words(refused))
+    return out(ok=True, message=f"{where}: {words} is now {_fix_value_words(value)} for {', '.join(done)} (read back)"
+               + (f". {refused_words(refused)}" if refused else ""), refused=refused)
 
 
 # ================================================================= Keep it fixed (1.0.7)
@@ -1693,7 +1739,8 @@ def _kf_row(sw, lib, ident, name, before, after, state="would", why=""):
 def kf_put(cli, jpath, do, inst, where, path, rec, field, value, name, words):
     """one field of one record through the single fix's own gate (Client._fix_write: this record as the app has it
     now, read again inside the gate, with only this field changed), journaled first as that fix with via keep-fixed
-    (Apps → Changed from this page lists it with its Undo), then read back"""
+    (Apps → Changed from this page lists it with its Undo), then read back. -> "", or why the app refused this one
+    record (nothing saved): the run goes on to the next"""
     ok, before = fix_get(rec, field)
     fix = {"do": do, "via": KEEP_FIXED_VIA, "instance": inst, "target": rec["id"], "name": name, "field": field,
            "before": before, "after": value}
@@ -1703,15 +1750,21 @@ def kf_put(cli, jpath, do, inst, where, path, rec, field, value, name, words):
                                      f"{_fix_value_words(value)}", fix)
     try:
         cli.put(path, fix_set(rec, field, value))
+    except RuntimeError as e:
+        why = save_refused(where, e, tested=path.startswith("/indexer/"))
+        if not why:
+            raise
+        return why
     finally:
         cli.fix_writes = ()
     try:
         back = fix_get(cli.get(path), field)
     except NO_ANSWER_ERRORS:
-        return              # the app took the change (journaled ok); it only didn't answer the look after it
+        return ""           # the app took the change (journaled ok); it only didn't answer the look after it
     if not (back[0] and _same_typed(back[1], value)):
         cli.journal.write(inst, "GET", path, None, phase="error", error="read back: not changed")
         raise RuntimeError(f"{name}: {where} still shows {words} {_fix_value_words(back[1])}")
+    return ""
 
 
 def kf_reject_blocklisted(model, clients, sst, t, jdir):
@@ -1754,9 +1807,12 @@ def kf_reject_apply(model, clients, rows, sst, t, jpath):
             r.update(state="left", why="changed since this run read it: left alone")
             continue
         fix_secrets(rec)
-        kf_put(cli, jpath, "indexer-reject-blocklisted", r["library"], r["library"], path, rec,
-               "fields." + REJECT_BLOCKLISTED_FIELD, True, _fix_name(rec, r["id"]), FIX_FIELD_ACTIONS[
-                   "indexer-reject-blocklisted"][4])
+        why = kf_put(cli, jpath, "indexer-reject-blocklisted", r["library"], r["library"], path, rec,
+                     "fields." + REJECT_BLOCKLISTED_FIELD, True, _fix_name(rec, r["id"]), FIX_FIELD_ACTIONS[
+                         "indexer-reject-blocklisted"][4])
+        if why:
+            r.update(state="error", why=why)
+            continue
         r["state"] = "set"
         sst["items"][f"{r['library']}:{r['id']}"] = {"value": True, "at": t.isoformat(timespec="seconds"),
                                                      "library": r["library"]}
@@ -1807,8 +1863,11 @@ def kf_prefer_apply(model, clients, rows, sst, t, jpath):
                 rec.get("id") != r["id"] or rec.get("preferredProtocol") != "usenet":
             r.update(state="left", why="changed since this run read it: left alone")
             continue
-        kf_put(cli, jpath, "delay-protocol", r["library"], r["library"], path, rec, "preferredProtocol", "torrent",
-               f"delay profile {r['id']}", FIX_FIELD_ACTIONS["delay-protocol"][4])
+        why = kf_put(cli, jpath, "delay-protocol", r["library"], r["library"], path, rec, "preferredProtocol", "torrent",
+                     f"delay profile {r['id']}", FIX_FIELD_ACTIONS["delay-protocol"][4])
+        if why:
+            r.update(state="error", why=why)
+            continue
         r["state"] = "set"
         sst["items"][f"{r['library']}:{r['id']}"] = {"value": "torrent", "at": t.isoformat(timespec="seconds"),
                                                      "library": r["library"]}
@@ -1851,8 +1910,11 @@ def kf_priorities_apply(model, pcli, rows, sst, t, jpath):
             r.update(state="left", why="changed since this run read it: left alone")
             continue
         fix_secrets(rec)
-        kf_put(pcli, jpath, "indexer-priority", "", "Prowlarr", path, rec, "priority", r["after"],
-               _fix_name(rec, r["id"]), "Priority")
+        why = kf_put(pcli, jpath, "indexer-priority", "", "Prowlarr", path, rec, "priority", r["after"],
+                     _fix_name(rec, r["id"]), "Priority")
+        if why:
+            r.update(state="error", why=why)
+            continue
         r["state"] = "set"
         sst["items"][f"prowlarr:{r['id']}"] = {"value": r["after"], "at": t.isoformat(timespec="seconds"),
                                                "library": "Prowlarr"}
@@ -2059,8 +2121,9 @@ def cmd_keep_fixed(model, args):
                 for r in todo:
                     if r["state"] == "would":
                         r.update(state="error", why="not sent, or not answered: the run stopped here")
-            if sw == "indexer_priorities" and (not entry["note"] or any(r["state"] == "set" for r in todo)):
-                # one step a week, also when it stopped half way
+            if sw == "indexer_priorities" and (any(r["state"] == "set" for r in todo) or
+                                               not (entry["note"] or any(r["state"] == "error" for r in todo))):
+                # one step a week, also when it stopped half way or some were refused
                 sst["last_write"] = t.isoformat(timespec="seconds")
         for lib in {r["library"] for r in rows if r["state"] == "set"} - set(sst.get("_new_reverts") or ()):
             sst["reverts"][lib] = 0          # a change that held, with no new revert: the count starts again

@@ -1296,7 +1296,8 @@ class Builder:
                 add(n, sp, sc)
         src = SRC[app]
         x264br = [spec("BLURAY", "SourceSpecification", src["bluray"], required=True),
-                  spec("Not x265", "ReleaseTitleSpecification", m.rx("x265"), negate=True, required=True)]
+                  spec("Not x265", "ReleaseTitleSpecification", m.rx("x265"), negate=True, required=True),
+                  spec("Not AV1", "ReleaseTitleSpecification", m.rx("av1"), negate=True, required=True)]
         if x264_text:
             x264br.append(spec("x264", "ReleaseTitleSpecification", m.rx("x264"), required=True))
         if app == "radarr":
@@ -1375,14 +1376,20 @@ class Builder:
                 "fields": [{"name": "value", "value": -2}, {"name": "exceptLanguage", "value": True}]}
         if guards:
             nol_dual = dict(copy.deepcopy(lang), name="Not original language")   # KOR alone on a Korean film: fine
-            add("Dual audio (extra language)", [nol_dual, spec("Language codes", "ReleaseTitleSpecification",
-                                                               m.dual3_re(), required=True)] + self.not_legacy(),
-                S["dual_extra"])
+            # 1.1.6: Japanese, Korean or Chinese with English's own sound track beside it (Japanese DDP5.1 English DDP5.1)
+            # is dual audio, not a foreign dub. What the one takes with these, the other leaves out. German + English says
+            # nothing about the original, so it stays Not original language, as before
+            beside = [(nm, m.lang_named_re(rx)) for nm, rx in d["lang_beside_english"]]
+            add("Dual audio (extra language)", [nol_dual, spec("Language codes", "ReleaseTitleSpecification", m.dual3_re())]
+                + [spec(nm, "ReleaseTitleSpecification", rx) for nm, rx in beside] + self.not_legacy(), S["dual_extra"])
             add("Dual audio (English title)", [eng, only_eng, spec("DUAL tag", "ReleaseTitleSpecification",
                                                                   m.rx("dual_tag"), required=True)] + self.not_legacy(),
                 S["dual_english"])
-            add("Not original language", [lang, spec("Language tag", "ReleaseTitleSpecification", m.rx("lang_tag"),
-                                                     required=True)] + self.not_legacy(), S["not_original"])
+            nm, rx = d["lang_beside_english_sound"]
+            add("Not original language", [lang, spec("Language tag", "ReleaseTitleSpecification",
+                                                     m.lang_named_re(d["lang_tag_template"]), required=True)]
+                + [spec(nm, "ReleaseTitleSpecification", rx, negate=True, required=True)
+                   for nm, rx in beside + [(nm, m.lang_named_re(rx))]] + self.not_legacy(), S["not_original"])
         else:
             # features.language_guards: false. Not built; a copy already in the arr is scored 0 (kept, not deleted)
             for n in ADDON_LANGUAGE:

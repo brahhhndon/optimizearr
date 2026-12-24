@@ -164,6 +164,20 @@ class RejectBlocklisted(KFBase):
         self.run_kf()
         self.assertEqual(self.rad.sent, [])
 
+    def test_a_refused_indexer_is_named_and_the_rest_go_on(self):
+        """C3-1: the app tests an enabled indexer before it saves it; one it refuses never keeps the others waiting"""
+        self.rad.fail_test = {3}
+        rep = self.run_kf()
+        self.assertEqual((self.reject(3), self.reject(4)), (False, True))
+        rows = {r["id"]: r for r in rep["switches"]["reject_blocklisted"]["rows"]}
+        self.assertEqual({k: r["state"] for k, r in rows.items() if k in (3, 4)}, {3: "error", 4: "set"})
+        self.assertIn("rad tested it and refused the save: Unable to connect", rows[3]["why"])
+        self.assertNotIn("site.example", json.dumps(rep))
+        self.assertEqual(list(T.kf_load(self.model)["switches"]["reject_blocklisted"]["items"]), ["rad:4"])
+        self.rad.fail_test = set()                                  # it answers again: the next run sets it
+        self.run_kf()
+        self.assertIs(self.reject(3), True)
+
     def test_the_gate_refuses_another_field(self):
         self.rad.safe_actions = True
         self.rad.fix_writes = [{"kind": "field", "method": "PUT", "path": "/indexer/3", "read": "/indexer/3",
@@ -193,6 +207,30 @@ class RejectBlocklisted(KFBase):
         with mock.patch.object(AB.FakeApp, "_send", lambda s, *a: lost(*a) if s is self.rad else None):
             rep = self.run_kf()
         self.assertEqual(rep["switches"]["reject_blocklisted"]["rows"][0]["state"], "error")
+
+    def test_no_answer_to_the_look_after_a_write_is_still_set(self):
+        # the app took the change and only the read back timed out: it is this switch's own, so a later change by hand
+        # is left alone
+        orig = AB.FakeApp._send.__get__(self.rad)
+
+        def lost(method, path, data):
+            if (method, path) == ("GET", "/indexer/3") and any(x[:2] == ("PUT", path) for x in self.rad.sent):
+                raise TimeoutError("timed out")
+            return orig(method, path, data)
+        with mock.patch.object(AB.FakeApp, "_send", lambda s, *a: lost(*a) if s is self.rad else None):
+            rep = self.run_kf()
+        self.assertEqual({r["id"]: r["state"] for r in rep["switches"]["reject_blocklisted"]["rows"]}, {3: "set", 4: "set"})
+        self.rad.records["/indexer/3"] = AB.indexer(3, "A (Prowlarr)")
+        self.rad.sent.clear()
+        rep = self.run_kf()
+        self.assertEqual(rep["switches"]["reject_blocklisted"]["rows"][0]["state"], "left")
+        self.assertEqual((self.rad.sent, self.reject(3)), ([], False))
+
+    def test_a_crash_in_a_later_switch_keeps_what_the_first_set(self):
+        self.cfg["keep_fixed"]["prefer_torrent"] = True
+        with mock.patch.object(T, "kf_prefer_torrent", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.run_kf()
+        self.assertEqual(sorted(T.kf_load(self.model)["switches"]["reject_blocklisted"]["items"]), ["rad:3", "rad:4"])
 
     def test_cap_per_run(self):
         for i in range(10, 70):
@@ -305,6 +343,16 @@ class Priorities(KFBase):
         rep = self.run_kf()
         self.assertEqual(self.prowlarr.sent, [])
         self.assertIn("weekly", rep["switches"]["indexer_priorities"]["note"])
+
+    def test_a_refused_indexer_doesnt_stop_or_use_up_the_week(self):
+        self.prowlarr.fail_test = {5, 6}
+        rep = self.run_kf()
+        self.assertEqual(rep["switches"]["indexer_priorities"]["counts"].get("set", 0), 0)
+        self.assertFalse(T.kf_load(self.model)["switches"]["indexer_priorities"].get("last_write"))
+        self.prowlarr.fail_test = {5}
+        self.run_kf()
+        self.assertEqual([self.prowlarr.records[f"/indexer/{i}"]["priority"] for i in (5, 6)], [25, 22])
+        self.assertTrue(T.kf_load(self.model)["switches"]["indexer_priorities"].get("last_write"))
 
     def test_set_by_hand_since_is_left_alone(self):
         self.run_kf()

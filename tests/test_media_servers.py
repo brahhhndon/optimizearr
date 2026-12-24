@@ -45,6 +45,7 @@ class FakeMS:
                       {"Id": UID2, "Name": "kid", "Policy": {"IsAdministrator": False, "IsDisabled": False}}]
         self.items = {}            # id -> item (with "_lib")
         self.played = {}           # (uid, id) -> UserData
+        self.sessions = []         # GET /Sessions
         self.requests, self.writes, self.unknown, self.bad_auth, self.headers = [], [], [], 0, []
         self.reset_on_write = False
         self._n = 900
@@ -136,6 +137,8 @@ class FakeMS:
                 return 200, self.libs
             if path == "/Users":
                 return 200, self.users
+            if path == "/Sessions":
+                return 200, self.sessions
             if path == "/Items":
                 return 200, self.query(q, q.get("userId") if self.kind == "jellyfin" else None)
             if len(parts) == 3 and parts[0] == "Users" and parts[2] == "Items":
@@ -748,6 +751,96 @@ class LeavingSoonMS(LS.Base):
         self.assertEqual(T.ls_last_played_now(self.model(), {"libraries": {"sonarr": {"server": self.KIND}}},
                                               "sonarr", "sonarr", hexid(51), None, 365, NOW), int(NOW - DAY))
 
+    def seasons(self, season=1, played=None):
+        """per season, never played: Sonarr's Show One has seasons 1 (one file); the server numbers it `season`"""
+        self.cfg["leaving_soon"]["libraries"]["sonarr"].update(per_season=True, never_played_added_more_than_days=300)
+        self.write_cfg()
+        self.sonarr.items[0]["seasons"] = [{"seasonNumber": 1, "monitored": True, "statistics": {"episodeFileCount": 1}}]
+        self.sonarr.files = [{"id": 70, "seriesId": 1, "seasonNumber": 1, "size": 1e9,
+                              "dateAdded": LS.iso(NOW - 900 * DAY)}]
+        s = self.ms.series(61, "Other", 599)                          # an old play: the history is long enough
+        self.ms.play(self.ms.episode(62, s, 1, 1, NOW - 950 * DAY), NOW - 900 * DAY)
+        self.ms.items[hexid(52)]["ParentIndexNumber"] = season
+        self.ms.played.pop((UID, hexid(52)), None)
+        if played:
+            self.ms.play(hexid(52), played)
+
+    def sonarr_added(self):
+        rc, out = self.run_ls()
+        rep = {x["instance"]: x for x in self.report()["libraries"]}
+        return [x["title"] for x in rep["sonarr"]["added"]], rep["sonarr"]["skipped"], out
+
+    def test_a_season_numbered_otherwise_is_not_never_played(self):
+        for season in (2011, None):                                  # None: "Season Unknown"
+            self.seasons(season, played=NOW - 10 * DAY)
+            added, skipped, out = self.sonarr_added()
+            self.assertEqual(added, [], out)
+            self.assertIn(f"{T.LS_LABEL[self.KIND]} doesn't list season N, so its plays aren't known", skipped)
+            with self.assertRaises(RuntimeError):
+                T.ls_last_played_now(self.model(), {"libraries": {"sonarr": {"server": self.KIND}}}, "sonarr", "sonarr",
+                                     hexid(51), [1], 365, NOW)
+        self.seasons(1)                                              # listed, never played: it goes in
+        self.assertEqual(self.sonarr_added()[0], ["Show One"])
+
+    def test_an_upgraded_movies_old_id_is_unknown(self):
+        with self.assertRaises(RuntimeError):                        # HTTP 200 with no items (hexid 99: gone)
+            real = self.ms.query
+            self.ms.query = lambda q, uid=None: ({"Items": [], "TotalRecordCount": 0} if q.get("Ids") else real(q, uid))
+            T.ls_last_played_now(self.model(), {"libraries": {"radarr": {"server": self.KIND}}}, "radarr", "radarr",
+                                 hexid(99), None, 365, NOW)
+
+    def test_a_history_younger_than_the_rule_calls_nothing_never_played(self):
+        self.ms.play(hexid(11), NOW - 100 * DAY, uid=UID2)           # the oldest play in Movies: 100 days
+        rc, out = self.run_ls()
+        rep = {x["instance"]: x for x in self.report()["libraries"]}
+        self.assertEqual(rep["radarr"]["added"], [], out)
+        self.assertTrue([k for k in rep["radarr"]["skipped"]
+                         if k.startswith(f"the oldest play {T.LS_LABEL[self.KIND]} has in this library")],
+                        rep["radarr"]["skipped"])
+
+    def test_partial_and_empty_answers_stop_the_run(self):
+        real = self.ms.query
+
+        def cut(q, uid=None):
+            d = real(q, uid)
+            return dict(d, Items=[] if int(q.get("StartIndex", 0)) else d["Items"][:1]) if uid else d
+        for name, fake in (("query", cut), ("query", lambda q, uid=None: {} if uid else real(q, uid)),
+                           ("users", []), ("users", {})):
+            old = getattr(self.ms, name)
+            setattr(self.ms, name, fake)
+            rc, out = self.run_ls(apply=True)
+            setattr(self.ms, name, old)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("stopped, nothing changed", out)
+        self.assertEqual(self.ms.writes, [])
+
+    def test_a_title_no_users_list_holds_is_kept(self):
+        real = self.ms.query
+
+        def hidden(q, uid=None):
+            d = real(q, uid)
+            rows = [x for x in d["Items"] if not (uid and x["Id"] == hexid(12))]
+            return {"Items": rows, "TotalRecordCount": len(rows)}
+        self.ms.query = hidden
+        rc, out = self.run_ls()
+        rep = {x["instance"]: x for x in self.report()["libraries"]}
+        self.assertEqual([x["title"] for x in rep["radarr"]["added"]], ["Alpha"], out)
+
+    def test_a_series_no_users_list_holds_is_kept(self):
+        self.seasons(1)
+        self.cfg["leaving_soon"]["libraries"]["sonarr"].pop("per_season")
+        self.write_cfg()
+        self.assertEqual(self.sonarr_added()[0], ["Show One"])
+        real = self.ms.query
+
+        def hidden(q, uid=None):
+            rows = [x for x in real(q, uid)["Items"] if not (uid and x["Id"] == hexid(52))]
+            return {"Items": rows, "TotalRecordCount": len(rows)}
+        self.ms.query = hidden
+        added, skipped, out = self.sonarr_added()
+        self.assertEqual(added, [], out)
+        self.assertIn("the media server's users' lists don't hold it, so its plays aren't known", skipped)
+
     def test_watched_since_leaves_the_collection(self):
         self.run_ls(apply=True)
         self.ms.play(hexid(11), NOW - DAY)
@@ -809,9 +902,13 @@ class WatchHistory(Base):
             raw = fh.read()
         for word in ("Alpha", "owner", "kid", UID):
             self.assertNotIn(word, raw)
+        since, who = T.all_history_since(m, 365, NOW)                    # the cache keeps it too
+        self.assertEqual((since, who), (int(NOW - 900 * DAY), "the oldest play Jellyfin has is from"))
+        self.assertEqual(T.all_history_since(m, 365, NOW, [("Emby", "down")])[0], NOW)
         self.cfg["jellyfin"]["watch_history"] = False
         self.write_cfg()
         self.assertEqual(T.ms_watch_sources(self.model()), [])
+        self.assertEqual(T.all_history_since(self.model(), 365, NOW), (None, ""))
 
 
 # ----------------------------------------------------------------------------------------------- cross-seed guard
@@ -1012,6 +1109,23 @@ class NotifyPreview(CT.ServiceBase):
         self.assertNotIn("Quiet hours", html)                          # set above it, not repeated
         tab = S.render_config_tab("notifications", S.settings_view(svc), True)
         self.assertIn("notify-preview", tab)
+
+    def test_a_muted_alert_is_left_out_as_the_digest_leaves_it_out(self):
+        svc = self.service()
+        waits = [{"at": "2026-12-07T09:00:00", "key": "leaving soon: new", "msg": "Alpha (1999)"},
+                 {"at": "2026-12-07T09:00:00", "key": "drift found", "msg": "Beta"}]
+        svc.digest, svc.problems = list(waits), {"fleet problems": {"since": "2026-12-07T08:00:00", "msg": "x"}}
+        got = []
+        svc.notifier = lambda t, m, level=None, key=None: got.append((t, m))
+        with mock.patch.object(type(svc), "mutes", lambda s: {"leaving soon: new": 1, "fleet problems": 1}):
+            pv = svc.notify_preview()["digest"]
+            self.assertNotIn("Alpha", pv["body"])
+            self.assertEqual((pv["items"], pv["open"]), (1, []))
+            svc.digest = waits[:1]
+            self.assertEqual(svc.notify_preview()["digest"]["none"], "Nothing would be sent: what waits is muted.")
+            svc.digest = list(waits)
+            svc.send_digest(svc.clock())
+        self.assertEqual(got, [(pv["title"], pv["body"])])
 
     def test_empty_digest(self):
         svc = self.service()

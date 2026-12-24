@@ -160,6 +160,18 @@ class Layout(unittest.TestCase):
             blocked_paths = {"/releaseprofile": "not on this version"}
         self.assertEqual(T.write_refusal(C(), T.planned_write_paths(ops)), "not on this version")
 
+    def test_no_brdisk_leaves_the_cutoff_allowed(self):
+        p = {"name": "1080p", "cutoff": 22, "formatItems": [],
+             "items": [{"quality": {"id": 22, "name": "BR-DISK"}, "items": [], "allowed": True}]}
+        T.apply_profile(p, {}, {}, {}, {"no_brdisk": True})
+        self.assertTrue(p["items"][0]["allowed"])
+
+    def test_a_plan_of_sizes_only_counts_as_a_change(self):
+        ops = {k: [] for k in ("cf_create", "cf_update", "cf_delete", "profile_create", "profile_update", "profile_delete",
+                               "moves")}
+        ops.update(qdef_update=None, mm_update=None, qsize_profile_update=[{"id": 1}])
+        self.assertEqual(T.count_ops(ops), 1)
+
 
 # ---------------------------------------------------------------- end to end on MemArr
 class EndToEnd(unittest.TestCase):

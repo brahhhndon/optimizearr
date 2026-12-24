@@ -47,6 +47,14 @@ class RecheckBeforeSend(F.LsBase):
             rc, msg, _ = self.run_with()
         self.refused(rc, msg, "Alpha: its last play could not be read again (Plex down); not deleted")
 
+    def test_the_last_read_asks_for_the_item_as_listed_now(self):
+        self.entry("radarr", "tmdb:101", 1, "999")                  # it entered under an id that is gone since
+        self.save_state()
+        with mock.patch.object(T, "ls_last_played_now", return_value=None) as read:
+            rc, msg, _ = self.run_with()
+        self.assertEqual(rc, 0, msg)
+        self.assertEqual(read.call_args[0][4], "11")
+
     def test_played_since_it_entered_read_again(self):
         with mock.patch.object(T, "ls_last_played_now", return_value=NOW - DAY):
             rc, msg, _ = self.run_with()
@@ -76,6 +84,64 @@ class RecheckBeforeSend(F.LsBase):
         return {"media_type": "episode", "grandparent_title": title, "grandparent_rating_key": 51, "rating_key": 5101,
                 "parent_media_index": 1, "media_index": 1, "date": NOW - days * DAY, "stopped": NOW - days * DAY,
                 "watched_status": 1}
+
+    def movie_play(self, **kw):
+        return dict({"media_type": "movie", "title": "Alpha", "year": 2001, "rating_key": 11, "date": NOW - 3600 * 2,
+                     "stopped": NOW - 3600, "watched_status": 0, "percent_complete": 40}, **kw)
+
+    def test_a_play_stopped_halfway_an_hour_ago_keeps_it(self):
+        # by someone Plex's own date doesn't show, and after the plays were cached
+        for kw in ({}, {"watched_status": 0.5}, {"stopped": None}, {"date": None, "stopped": None}):
+            self.tautulli([self.movie_play(**kw)] if kw.get("date", 1) else [], "radarr")
+            self.cfg["leaving_soon"]["libraries"]["radarr"] = {"section": "Movies", "watched_more_than_days": 365}
+            self.write_cfg()
+            self.watch = {T._watch_key("movie", "Alpha", 2001): {"last": NOW - 800 * DAY, "plays": 1}}
+            if not kw.get("date", 1):                                # a row with no date at all counts as now
+                with mock.patch.object(T, "_tautulli_rows", lambda *a: iter([[self.movie_play(**kw)]])):  # noqa: B023
+                    rc, msg, _ = self.run_with()
+            else:
+                rc, msg, _ = self.run_with()
+            self.refused(rc, msg, "played since it entered Leaving Soon (read again just now)")
+
+    def test_an_empty_first_page_that_says_there_are_plays_refuses(self):
+        self.cfg["tautulli"] = dict(self.TAUT)
+        self.write_cfg()
+
+        def answer(url, timeout=None):
+            q = T.urllib.parse.parse_qs(url.partition("?")[2])
+            d = {"recordsFiltered": 3, "data": []} if "rating_key" in q else {"recordsFiltered": 0, "data": []}
+            return F.io.BytesIO(F.json.dumps({"response": {"result": "success", "data": d}}).encode())
+        with mock.patch.dict(os.environ, {"TAUTULLI_API_KEY": "0123456789abcdef"}), \
+                mock.patch.object(T._SIDE_OPENER, "open", answer):
+            rc, msg, _ = self.run_with()
+        self.refused(rc, msg, "its last play could not be read again (Tautulli: its history stopped at 0 of 3 plays)")
+
+    def test_the_delete_reads_the_plays_past_the_cache(self):
+        seen = []
+        real = T._ls_recheck
+        with mock.patch.object(T, "_ls_recheck", lambda *a: seen.append(a[-1]) or real(*a)):
+            self.ls_delete("radarr:tmdb:101", preview=True)
+            self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual(seen, [False, True])
+        self.cfg["tautulli"] = dict(self.TAUT)
+        self.write_cfg()
+        m, reads = self.model(), []
+        with mock.patch.object(T, "tautulli_watch_stats", lambda *a: reads.append(1) or {"k": {"last": len(reads)}}):
+            for fresh, n in ((False, 1), (False, 1), (True, 2), (False, 2)):
+                w = T._leaving_soon_inputs(m, T.leaving_soon_conf(m), ["radarr"], NOW, fresh)[0]
+                self.assertEqual(w["k"]["last"], n)
+
+    def test_playing_now_keeps_it(self):
+        self.plex.sessions = [{"ratingKey": "12", "type": "movie"}]              # another movie
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
+        self.assertEqual(len(res["preview"]["rows"]), 1)
+        self.plex.sessions.append({"ratingKey": "11", "type": "movie", "viewOffset": 5000})
+        rc, msg, _ = self.run_with()
+        self.refused(rc, msg, "played since it entered Leaving Soon (read again just now)")
+        real = self.plex.handle
+        self.plex.handle = lambda m, p, q, t: (500, {}) if p == "/status/sessions" else real(m, p, q, t)
+        rc, msg, _ = self.run_with()
+        self.refused(rc, msg, "its last play could not be read again")
 
     def test_a_show_the_arr_names_differently_was_still_played(self):
         # Sonarr's "Show One (US)", Plex's and Tautulli's "Show One": three plays by others a month ago
@@ -156,14 +222,18 @@ class FakeMS(T.MediaServerClient):
 
     def __init__(self, items, conf=None, kind="jellyfin"):
         self.kind, self.label, self.conf = kind, T.MS_LABEL[kind], conf or {}
-        self.items, self.calls = items, []
+        self.items, self.calls, self.sessions = items, [], []
+
+    def get(self, path, **kw):
+        assert path == "/Sessions", path
+        return self.sessions
 
     def users(self):
         return [{"Id": "u1"}, {"Id": "u2"}]
 
     def user_items(self, uid, **kw):
         self.calls.append((uid, kw))
-        return self.items.get(uid, [])
+        return [dict({"Id": "abc123"}, **x) for x in self.items.get(uid, [])]
 
 
 class LastPlayedJellyfin(unittest.TestCase):
@@ -187,6 +257,24 @@ class LastPlayedJellyfin(unittest.TestCase):
         self.assertEqual(self.last(FakeMS({"u1": [{"UserData": {"PlayCount": 2}}]})), NOW)
         self.assertIsNone(self.last(FakeMS({"u1": [{"UserData": {"Played": False}}]})))
 
+    def test_playing_now_counts_as_now(self):
+        # Jellyfin 12.4 leaves the date of something watched before as it is until the play is past its first minutes
+        # (SessionManager.OnPlaybackStart), so the sessions are asked too
+        old = {"Played": True, "PlayCount": 3, "LastPlayedDate": F.iso(NOW - 900 * DAY)}
+        for kind in ("jellyfin", "emby"):
+            ms = FakeMS({"u1": [{"UserData": old}]}, kind=kind)
+            ms.sessions = [{"UserId": "u9"}, {"NowPlayingItem": {"Id": "other", "SeriesId": "abc123"}}]
+            self.assertEqual(self.last(ms), NOW - 900 * DAY)
+            ms.sessions.append({"NowPlayingItem": {"Id": "abc123"}})
+            self.assertEqual(self.last(ms), NOW)
+            ms = FakeMS({"u1": [{"ParentIndexNumber": 1, "UserData": old}]}, kind=kind)
+            for season, want in ((2, NOW - 900 * DAY), (1, NOW), (None, NOW)):
+                ms.sessions = [{"NowPlayingItem": {"Id": "e", "SeriesId": "abc123", "ParentIndexNumber": season}}]
+                self.assertEqual(self.last(ms, "sonarr", seasons=[1]), want, season)
+            ms.sessions = {}
+            with self.assertRaises(RuntimeError):
+                self.last(ms, "sonarr", seasons=[1])
+
     def test_per_season_reads_only_those_seasons(self):
         ms = FakeMS({"u1": [{"ParentIndexNumber": 1, "UserData": {"Played": True}},
                             {"ParentIndexNumber": 2, "UserData": {"Played": False}}]})
@@ -194,10 +282,49 @@ class LastPlayedJellyfin(unittest.TestCase):
         self.assertEqual(self.last(ms, "sonarr", seasons=[1]), NOW)
         self.assertEqual(ms.calls[0][1]["ParentId"], "abc123")
 
-    def test_watch_history_off_reads_nothing(self):
+    def test_watch_history_off_still_reads_the_plays(self):
+        # watch_history is the watch audit's switch: no play read here would be "not played"
         ms = FakeMS({"u1": [{"UserData": {"Played": True}}]}, conf={"watch_history": False})
-        self.assertIsNone(self.last(ms))
-        self.assertEqual(ms.calls, [])
+        self.assertEqual(self.last(ms), NOW)
+
+    def test_an_item_nobodys_list_holds_is_unknown(self):
+        # an upgraded movie gets a new item id: the old one answers 200 with no items (Jellyfin 12.4; Emby's read is
+        # the same code)
+        for kind in ("jellyfin", "emby"):
+            for items in ({}, {"u1": [{"Id": "another", "UserData": {"Played": False}}]}, {"u1": [{"Name": "x"}]}):
+                with self.assertRaises(RuntimeError, msg=items):
+                    self.last(FakeMS(items, kind=kind))
+
+    def test_a_season_the_server_numbers_otherwise_is_unknown(self):
+        eps = [{"ParentIndexNumber": 2011, "UserData": {"Played": True}}, {"UserData": {"Played": True}},
+               {"ParentIndexNumber": 1, "LocationType": "Virtual", "UserData": {"Played": False}}]
+        with self.assertRaises(RuntimeError) as cm:
+            self.last(FakeMS({"u1": eps}), "sonarr", seasons=[1])
+        self.assertIn("doesn't list season 1", str(cm.exception))
+
+    def test_plex_the_same(self):
+        self.conf = {"libraries": {n: {"server": "plex"} for n in ("radarr", "sonarr")}}
+
+        def ask(answer, **kw):
+            pc = type("Pc", (), {"get": lambda self, path, **q: {"size": 0} if path == "/status/sessions" else answer})()
+            return self.last(pc, **kw)
+        self.assertIsNone(ask({"Metadata": [{"ratingKey": "abc123"}]}))
+        for answer in ({}, {"size": 0, "Metadata": []}, {"Metadata": [{"viewCount": 1}]}):
+            with self.assertRaises(RuntimeError, msg=answer):
+                ask(answer)
+        self.assertIsNone(ask({"Metadata": [{"index": 1}]}, app="sonarr", seasons=[1]))
+        for answer in ({}, {"size": 0}, {"Metadata": [{"index": 2011, "lastViewedAt": NOW}]},
+                       {"Metadata": [{"index": 1, "viewedLeafCount": 3}]}):
+            with self.assertRaises(RuntimeError, msg=answer):
+                ask(answer, app="sonarr", seasons=[1])
+
+    def test_plex_playing_a_season_now(self):
+        self.conf = {"libraries": {"sonarr": {"server": "plex"}}}
+        for season, want in ((2, None), (1, NOW), (None, NOW)):
+            now = [{"grandparentRatingKey": "abc123", "ratingKey": "9", "parentIndex": season}]
+            pc = type("Pc", (), {"get": lambda self, path, **q: {  # noqa: B023
+                "Metadata": now if path == "/status/sessions" else [{"index": 1}]}})()  # noqa: B023
+            self.assertEqual(self.last(pc, "sonarr", seasons=[1]), want, season)
 
     def test_unknown_item_raises(self):
         with self.assertRaises(RuntimeError):

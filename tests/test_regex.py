@@ -99,6 +99,24 @@ class FixtureTests(unittest.TestCase):
                 c.search("Movie 2019 1080p WEB-DL BEN THE MEN EVO TURG HHWEB SicFoI EniaHD " + tail)
                 self.assertLess(time.perf_counter() - t, 0.25, f"{rx} on {tail[:8]}...")
 
+    def test_language_conditions_stay_short_and_fast(self):
+        """1.1.6: "a language with English beside it" is several conditions, each under the 1000 characters an importer
+        takes, and a long list of sound tracks doesn't take 2^n steps"""
+        import time
+        cfs = T.Builder(self.model, INST["radarr"]).build()["cfs"]
+        rxs = {T.sval(s) for n in ("Not original language", "Dual audio (extra language)") for s in cfs[n]["specifications"]
+               if s["implementation"] == "ReleaseTitleSpecification"}
+        self.assertEqual(len(rxs), 6)
+        for rx in rxs:
+            self.assertLess(len(rx), 1000, rx[:60])
+            c = re.compile(rx, re.I)
+            for w in ("Japanese DTS-HD MA 5.1 ", "English DTS-HD MA 5.1 ", "English.DD+5.1.", "2019 English ", "Japanese.",
+                      "E-AC-3 5.1-", "Dual Audio Japanese "):
+                for tail in ("", "Engl", "Japanes"):
+                    t = time.perf_counter()
+                    c.search("Movie 2019 Japanese " + (w * 40)[:300] + tail)
+                    self.assertLess(time.perf_counter() - t, 0.25, f"{rx[:60]} on {w!r}")
+
     def tiebreakers(self, app, bluray, season_pack=False):
         """every positive tie-breaker one release can carry at once, per app and source: edition, the highest repack,
         the source bonus, lossless and surround audio (two audio tracks), the Criterion Collection and, for a season

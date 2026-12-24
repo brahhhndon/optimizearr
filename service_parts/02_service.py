@@ -60,6 +60,8 @@ class Service:
         global PAGE_AUTH_FN, NAV_OFF_FN, JOB_INFO_FN, KEY_ENV_FN, VERIFY_STALE_FN
         PAGE_AUTH_FN = self.auth_kind          # read per page: deleting the password takes effect at once
         VERIFY_STALE_FN = self.verify_stale
+        global PLAN_READY_FN
+        PLAN_READY_FN = lambda: bool(self.plan_waiting() or self.plan_ready())   # noqa: E731
         KEY_ENV_FN = self.key_env_for
         global STAGED_FN
         STAGED_FN = lambda: staged_count(self.pending_edits())    # noqa: E731  how many (0: none)
@@ -152,6 +154,9 @@ class Service:
         self._update_running = False
         register_targets(self.cfg)
         self.queue = []
+        self.plan_again = False          # the service's stop ended a plan: one runs again after the start (C1-2)
+        if st.get("plan_again") is True and not self.safe_mode:
+            self.queue.append("plan")
         self.manual = set()              # queued from the page's Run now
         self.queued_at = {}              # job -> when the schedule queued it
         self.run_now_at = {}
@@ -469,7 +474,7 @@ class Service:
                 "and 'not an upgrade' can't be trusted yet")
 
     def not_upgrade_libs(self):
-        """the last drift's result per library, {library: clean|edits|down|key}, for queue-clean's
+        """the last drift's result per library, {library: clean|edits|update|down|key}, for queue-clean's
         --not-upgrade-libs, or None (every library holds then): only from a run that ended with its result (1) and
         a record whose `libraries` is drift's own well formed map (checked again here, never trusted as saved)"""
         d = self.jobs.get("drift")
@@ -507,8 +512,20 @@ class Service:
         if getattr(self, "config_error", None):
             return "removals paused: " + self.config_error
         last = self.jobs.get("verify") or {}
+        # 1.1.6 (S2-1): a check did pass: what is missing is the Apply for this version. The check for edits can find that
+        # first (the search off: the config check isn't run again by itself after an update)
+        up = last.get("summary") if update_waiting_words(last.get("summary")) else (self._update_line() or {}).get("msg")
+        if up:
+            return f"removals paused: {setup_waiting_said(up)} They start again once the config check passes"
+        if last.get("rc") not in (0, None) and not setup_waiting(last.get("summary")):
+            # the open problem's words name the libraries; the check's own last line often doesn't
+            said = str((self.problems.get("verify failed") or {}).get("msg") or "").partition(". The upgrade search waits")[0]
+            said = re.sub(r"^Config check failed: ", "", said) or verify_reason([], plain_error(last.get("summary") or ""))
+            return f"removals paused: the last config check failed, so the live formats may be wrong. Why: {said.rstrip('.')}"
         if not last.get("passed") or last.get("rc") != 0:
             return "removals paused: no passing config check yet (it runs nightly and right after each Apply; or press Check config on Status)"
+        if self.sweep.get("blocked") == CHECK_STALE_BLOCK:
+            return CHECK_STALE_HOLD
         if self.sweep.get("blocked"):
             # "not an upgrade" is the arr's verdict; with the live formats wrong it would blocklist good releases
             return "removals paused: the last config check failed, so the live formats may be wrong"
@@ -868,6 +885,8 @@ class Service:
         """take a waiting job out of the queue, with everything kept about its wait (under self.lock)"""
         self.queue[:] = [x for x in self.queue if x != n]
         self.manual.discard(n)
+        if n == "verify" and self.running != "verify":
+            self.sweep["stopping_for_verify"] = False        # the search was asked to stop for it: nothing waits now (C1-4)
         for d in (self.queued_at, self.queue_src, getattr(self, "run_scope", {})):
             d.pop(n, None)
         if getattr(self, "recheck_wait", {}).pop(n, None) is not None:
@@ -1227,9 +1246,7 @@ class Service:
 
     def _send_digest(self, now):
         self.last_digest = iso(now)
-        # a muted key is not pushed, in the digest either: its waiting line, its "fixed" line and its open problem
-        waits = [d for d in self.digest if not self.muted(re.sub(r"^resolved: ", "", str(d.get("key") or "")))]
-        still = {k: p for k, p in self.problems.items() if not self.muted(k)}
+        waits, still = self._digest_parts(self.digest, self.problems)
         if not digest_due(waits, still, now):
             self.digest = waits
             self.save()
@@ -1240,11 +1257,22 @@ class Service:
         self.save()
         return True
 
+    def _digest_parts(self, digest, problems):
+        """(what waits, the open problems) of a digest, for the send and the preview alike: a muted key is not pushed, in
+        the digest either: its waiting line, its "fixed" line and its open problem"""
+        return ([d for d in digest if not self.muted(re.sub(r"^resolved: ", "", str(d.get("key") or "")))],
+                {k: p for k, p in problems.items() if not self.muted(k)})
+
     def _maybe_digest(self, now):
         at = parse_hhmm((self.cfg.get("notify") or {}).get("digest_at") or "08:00")
         if at is None:
             return
         due = now.replace(hour=at[0], minute=at[1], second=0, microsecond=0)
+        if now < due:
+            # a time in quiet hours that began yesterday evening: yesterday's digest goes out when they end
+            due -= datetime.timedelta(days=1)
+            if not self.quiet(due):
+                return
         last = parse_iso(self.last_digest)
         if now >= due and (last is None or last < due) and not self.quiet(now):
             self.send_digest(now)
@@ -1389,7 +1417,8 @@ class Service:
         """a copy of the open problems, taken under the lock: a page or report thread iterating the live dict while a
         job thread alerts raised: the dictionary changed size during iteration"""
         with self.lock:
-            return dict(self.problems)
+            up, ed = self.update_waits_now(), self.edits_beside_update()
+            return dict(self.problems, **({UPDATE_ALERT: up} if up else {}), **({EDITS_ALERT: ed} if ed else {}))
 
     def jobs_now(self):
         """a copy of the jobs' last results, taken under the lock (run_job swaps a job's result in under it)"""
@@ -1414,6 +1443,7 @@ class Service:
                     "fix_seen": self.fix_seen, "sweep_searches": list(self.sweep["searches"]),
                     "next": {n: iso(t) for n, t in self.next.items()}, "plan": self.plan_result,
                     "apply": self.apply_result, "page_write": self.page_write,
+                    "plan_again": bool(getattr(self, "plan_again", False)),
                     "key_ok_at": iso(getattr(self, "key_ok_at", None)),
                     "proxy_seen": self.proxy_warning(), "proxy_last": self.proxy_last, "token_set": self.auth_on(),
                     "sweep_hold": {"user_stopped": bool(self.sweep.get("user_stopped")),
@@ -1470,6 +1500,7 @@ class Service:
             note_write(self.stop_file, e)
             p = self.sweep.get("proc")
             if p is not None and p.poll() is None:
+                self.sweep["ended_by_us"] = p          # its exit is a stop as asked, not an error (C1-7)
                 try:
                     p.p.terminate()
                 except OSError:
@@ -1498,9 +1529,10 @@ class Service:
                 return
             lines = p.snapshot() if hasattr(p, "snapshot") else list(getattr(p, "lines", []))
             sw["proc"] = None
-            if rc == 0:
+            ours = sw.pop("ended_by_us", None) is p and rc in STOPPED_RCS
+            if rc == 0 or ours:
                 sw["state"], sw["reason"] = "stopped", "ended cleanly"
-                idle = any(arrtool.SWEEP_NOTHING_LEFT in str(x) for x in lines[-5:])
+                idle = not ours and any(arrtool.SWEEP_NOTHING_LEFT in str(x) for x in lines[-5:])
                 sw["restart_at"] = now + datetime.timedelta(
                     seconds=max(self.sweep_pause, arrtool.SWEEP_IDLE_SECS if idle else 0))
             else:
@@ -1536,6 +1568,8 @@ class Service:
         if sw["user_stopped"]:
             sw["state"], sw["reason"] = "stopped", SWEEP_STATE_LOST if sw.get("state_lost") else \
                 "stopped from the status page. Resumes after the next nightly config check passes"
+            if self.job_spec("verify").get("enabled") is False:
+                sw["reason"] = sw["reason"].partition(". ")[0] + ". " + SWEEP_NO_RESUME       # C1-5
             return
         if getattr(self, "config_error", None):
             sw["state"], sw["reason"] = "paused", self.config_error      # never restarted on a config that won't read
@@ -1561,7 +1595,7 @@ class Service:
         if stale:
             # 1.1.2 (R03-03): arrtool's sweep would refuse after minutes of reads ("searching" for nothing): held here,
             # with the same words, and no process starts until a config check passes again
-            self._block("STOP: verify passed for a different tool/data/config. Run plan/apply/verify first.")
+            self._block(CHECK_STALE_BLOCK)
             sw["state"], sw["reason"] = "error", sw["blocked"]
             return
         if os.path.exists(self.stop_file):
@@ -1691,6 +1725,12 @@ class Service:
             # queue cleaning holds "not an upgrade" only in the libraries this run didn't check clean (None: every
             # library holds)
             job["libraries"] = drift_libraries(rc, lines)
+            # 1.1.6: an update waits for its Apply until a check passes. A later run that finds an edit, or can't read a
+            # library, says nothing about that, so it keeps what this check found before (_update_line)
+            waits = {"since": iso(start), "msg": summ} if update_waiting_words(summ) else \
+                (self.jobs.get(name) or {}).get("update_waits")
+            if rc != 0 and isinstance(waits, dict):
+                job["update_waits"] = waits
         job["fails"] = fails
         if any(NOT_READ_RX.search(ln) for ln in lines[-40:]):
             job["not_read"] = True
@@ -1733,7 +1773,9 @@ class Service:
                 self.resolve("apply from the page failed", "the config check passed")
             else:
                 self._block(f"verify failed ({summ or 'exit ' + str(rc)})")
-                if setup_waiting(summ):
+                if update_waiting_words(summ):
+                    self._update_waits(summ)
+                elif setup_waiting(summ):
                     # 1.1.3 (U3-02): setup isn't applied yet: the search stays locked, and nothing failed
                     unset = "no library is Managed" if setup_waiting(summ) == "none" else "setup isn't applied yet"
                     self.resolve("verify failed", unset)
@@ -1751,6 +1793,8 @@ class Service:
             self.alert("drift not checked", summ)       # a library didn't answer: nobody edited anything
         elif name == "drift" and rc == 1 and summ.startswith("DRIFT:"):
             self.alert("drift found", summ or "live differs from the desired state")
+        elif name == "drift" and rc == 1 and update_waiting_words(summ):
+            self._update_waits(summ)
         elif name == "drift" and rc == 1 and setup_waiting(summ):
             pass                                        # nothing to compare until setup is applied: not a failed job
         elif name == "keep-fixed" and rc == 0:
@@ -1833,15 +1877,65 @@ class Service:
                 self.disk_check()
                 self.housekeep()
                 self.compute_simulate_later()    # a new snapshot: the estimate for the last plan is made again
-            if name in FIX_SOURCES:
+            if name in FIX_SOURCES or name == "upgrade-report":
                 try:
-                    self.fix_scan(name)
+                    if name in FIX_SOURCES:
+                        self.fix_scan(name)
+                    self.fix_check_imports()
                 except Exception as e:       # a malformed report must not stop the scheduler
                     self.log("service").write(f"{self.clock():%m-%d %H:%M} to-fix scan failed: {arrtool.redact(e)}\n")
         if self.recheck_wait.pop(name, None) is not None:
             self._recheck_save()             # it ran: a restart doesn't ask it again
         self.save()
         return rc
+
+    def _update_waits(self, summ):
+        """1.1.6 (C8-2, S3-2): a check found only this version's own changes, not applied yet: one alert a version, at
+        normal level, and no problem of its own (problems_now shows it, amber). The search stays locked. A config
+        check's own failure is over only when a config check says so: the check for edits tests no release names"""
+        if summ.startswith("VERIFY WAITING"):
+            self.resolve("verify failed", "only this version's own changes are left to apply")
+        elif "verify failed" in self.problems or job_failing("verify", self.jobs.get("verify") or {}):
+            return
+        said = f"{setup_waiting_said(summ)} {UPDATE_LOCKED}"
+        ver = UPDATE_WAITING_RX.search(summ).group(1)
+        if f"Optimizearr {ver} " not in str(self.alert_said.get(UPDATE_ALERT) or ""):
+            self.alert(UPDATE_ALERT, said)
+            self.alert_said[UPDATE_ALERT] = said[:400]
+
+    def _update_line(self):
+        """this version's own changes still wait for Apply: {"since", "msg"} of the check that found that, else None. Only a
+        check that passes later ends it, or a config check that fails for another reason, which has its own words"""
+        v, d = self.jobs.get("verify") or {}, self.jobs.get("drift") or {}
+        if job_failing("verify", v):
+            return None
+        if update_waiting_words(v.get("summary")):
+            passed = d.get("rc") == 0 and str(d.get("last") or "") > str(v.get("last") or "")
+            return None if passed else {"since": v.get("last"), "msg": str(v["summary"])}
+        w = d.get("update_waits")
+        if not isinstance(w, dict) or not update_waiting_words(w.get("msg")) or \
+                str(v.get("passed") or "") > str(w.get("since") or ""):
+            return None
+        return {"since": w.get("since"), "msg": str(w["msg"])}
+
+    def update_waits_now(self):
+        """_update_line as an open problem's {"since", "msg"}, or None: not beside edits found since
+        (edits_beside_update), which have a row of their own"""
+        return None if self.edits_beside_update() else self._update_line()
+
+    def edits_beside_update(self):
+        """the check for edits, newer than the check that found only this version's own changes, found edits too: an open
+        problem's {"since", "msg"}, red until the next check of either kind says otherwise, else None"""
+        up, d = self._update_line(), self.jobs.get("drift") or {}
+        summ = str(d.get("summary") or "")
+        libs = d.get("libraries") if isinstance(d.get("libraries"), dict) else {}
+        if not (up and d.get("rc") == 1 and summ.startswith("DRIFT:") and
+                str(d.get("last") or "") > str(up["since"] or "")) or \
+                only_unreachable(summ) and "edits" not in libs.values():
+            return None
+        where = " and ".join(sorted(n for n, r in libs.items() if r == "edits")[:3]) or "Radarr or Sonarr"
+        return {"since": d.get("last"), "msg": f"A person or another tool changed something in {where}, beside this "
+                                               "version's own changes. The upgrade search and queue removals stay paused"}
 
     def _job_stopped(self, name, start, end, took):
         """the service's own stop (a restart, a backup, an update) ended the job: no failure, no alert. A read-only
@@ -4199,8 +4293,8 @@ class Service:
     # ------------------------------------------------------------ the page writes its own config (Settings)
     def _keep_config_copy(self, raw, prefix, now):
         """keep raw (a config file's old text) as state/config-backups/<prefix>-<stamp>.json, under a name no backup
-        has (a rollback in the same second as its backup must not overwrite it), and prune that prefix to
-        CONFIG_BACKUPS_KEEP. -> the backup's name, or ValueError"""
+        has (a rollback in the same second as its backup must not overwrite it), and drop the copies of that prefix
+        that are no longer kept (config_copies_gone). -> the backup's name, or ValueError"""
         bdir = os.path.join(self.state_dir, "config-backups")
         os.makedirs(bdir, exist_ok=True)
         for step in range(3600):
@@ -4224,7 +4318,16 @@ class Service:
             except OSError:
                 pass
             raise
-        for old in sorted(f for f in os.listdir(bdir) if f.startswith(prefix + "-"))[:-CONFIG_BACKUPS_KEEP]:
+        path = os.path.join(self.state_dir, CONFIG_RUNS)
+        known = arrtool.read_json_quiet(path)
+        names = [f for f in os.listdir(bdir) if f.startswith(prefix + "-")]
+        later = config_run_later(names, set(_strs(known.get(prefix))) if isinstance(known, dict) else ())
+        try:
+            # before the pruning, which makes the gaps it is about
+            arrtool.write_json_atomic(path, dict(known if isinstance(known, dict) else {}, **{prefix: sorted(later)}))
+        except OSError:
+            pass                                 # runs are then told by their times alone: the save goes on
+        for old in config_copies_gone(names, later):
             os.remove(os.path.join(bdir, old))
         return bname
 
@@ -4372,6 +4475,8 @@ class Service:
         nothing else, through save_config (the model check first, the old file in state/config-backups), journaled
         attempt → ok / error. seen: the fingerprint of the value the page showed (search_first_seen); a value changed
         since is refused (SEARCH_FIRST_STALE). Never a writer switch: only the order of each turn. -> words"""
+        if not self.auth_on():
+            raise ValueError(NOPASS_TIP_CONFIG)
         if not SEARCH_FIRST_SEEN_RX.match(str(seen or "")):
             raise ValueError(STALE_FORM)
         if search_first_seen(self.cfg) != seen:
@@ -4589,9 +4694,10 @@ class Service:
         self._ix_journal_cache = (key, dict(out))
         return out
 
-    def fix_recent(self, days=7):
+    def fix_recent(self, days=7, cap=60):
         """the Apps fix buttons' writes of the last days, newest first, each with its Undo: the same action with the
-        old value (only the latest change of that setting), or the config backup Stop checking made"""
+        old value (only the latest change of that setting), or the config backup Stop checking made. cap: the page
+        lists the newest 60; None reads every row (Undo all from one press: apps_undo_plan)"""
         d = os.path.join(self.state_dir, "journals")
         since = (self.clock() - datetime.timedelta(days=days)).strftime("%Y%m%d")
         try:
@@ -4603,10 +4709,10 @@ class Service:
         for f in names:
             try:
                 with open(os.path.join(d, f), errors="replace") as fh:
-                    lines = fh.readlines()[-2000:]
+                    lines = fh.readlines()
             except OSError:
                 continue
-            for line in lines:
+            for line in lines if cap is None else lines[-2000:]:
                 try:
                     r = json.loads(line)
                 except ValueError:
@@ -4666,9 +4772,9 @@ class Service:
             out.append({"at": str(r.get("at") or ""), "what": arrtool.redact(str(r.get("what") or do))[:200],
                         "undo": undo, "why": why, "do": do, "instance": str(fx.get("instance") or "")})
         try:                         # one a newer Apps check found at its old value again has nothing left to undo
-            return mark_set_back(out[:60], self.report("fleet"), self.libs())
+            return mark_set_back(out[:cap], self.report("fleet"), self.libs())
         except Exception:            # noqa: BLE001  a report that doesn't parse: the rows keep their Undo
-            return out[:60]
+            return out[:cap]
 
     def config_backups(self):
         d = os.path.join(self.state_dir, "config-backups")
@@ -4958,7 +5064,8 @@ class Service:
 
     @staticmethod
     def _run_key_test(args):
-        return subprocess.run(launch_argv(args), capture_output=True, text=True, timeout=60, cwd=HERE,
+        return subprocess.run(launch_argv(args), capture_output=True, text=True, errors="backslashreplace",
+                              timeout=60, cwd=HERE,
                               env=dict(os.environ, ARRTOOL_NO_NOTIFY="1"))
 
     # ------------------------------------------------------------ event webhooks (see WEBHOOK_JOBS)
@@ -5589,6 +5696,9 @@ class Service:
             st = self.webhook_stats.setdefault(source, {})
             st.update(count=int(st.get("count") or 0) + 1, last=iso(now), event=event)
             rec = {"at": iso(now), "source": source, "event": event, "ids": ids, "queued": queued, "skipped": skipped}
+            eps = webhook_episodes(source, body)
+            if eps:
+                rec["episodes"] = eps            # which episodes came in (numbers only): import_parts
             self.webhook_events.appendleft(rec)
         self.log("service").write(f"{now:%m-%d %H:%M} webhook from {source}: {event}; " +
                                   (f"queues {', '.join(queued)}" if queued else "nothing to run") + "\n")
@@ -5689,6 +5799,8 @@ class Service:
                              if name in JOB_ARGS or name in PLAN_APPLY_WORDS else
                              said_with("That can't be started from the page: it isn't a job the page knows.",
                                        f"job id: {str(name)[:40]}"))
+        if name in RUN_NOW_LOGIN and not self.auth_on():
+            raise ValueError(NOPASS_RUN[name])
         if getattr(self, "safe_mode", None):
             raise ValueError(SAFE_MODE_REFUSAL)
         if self.job_spec(name).get("enabled") is False:
@@ -5840,6 +5952,23 @@ class Service:
         return recheck_ok_job(n) and self.job_spec(n).get("enabled") is not False and \
             not self.job_waits_setup(n) and job_missing_app(n, {k for k in JOB_NEEDS_APPS if cfg.get(k)}) is None
 
+    def _recheck_row_jobs(self, do, scope, item, jobs):
+        """1.1.6 (P2-3): the checks behind To fix's own rows that offer this button for this title (or this folder, for
+        Add to…), whichever page it was pressed on (the tab, the review, the title page), so the row it fixed ends.
+        Only for a button that re-checks something (jobs) or changes what a list is about (RECHECK_ROW_ACTS)"""
+        if not (jobs or do in RECHECK_ROW_ACTS) or not item:
+            return ()
+        try:
+            return tuple(dict.fromkeys(
+                RECHECK_FIX_JOBS[i["area"]] for i in self.fix_items()
+                # the integrity scan reads every file (slow): it waits for its own time (RECHECK_ACTS)
+                if RECHECK_FIX_JOBS.get(i["area"]) not in (None, "integrity-scan")
+                and recheck_ok_job(RECHECK_FIX_JOBS[i["area"]]) and any(
+                    isinstance(a, dict) and a.get("do") == do and str(a.get("instance") or "") == str(scope or "")
+                    and str(a.get("item") or a.get("target") or "") == str(item) for a in i.get("acts") or ())))
+        except Exception:                    # noqa: BLE001  an odd report never fails a button that worked
+            return ()
+
     def recheck_after(self, kind, key, scope=None, item=None, block=None, back=None, delay=None, refs=None,
                       only=None):
         """a page write or a save worked: queue the checks it names (recheck_jobs) in `delay` seconds; a check already
@@ -5850,7 +5979,10 @@ class Service:
         reads every library, and a check already due or queued for every library stays so. -> the jobs"""
         if getattr(self, "safe_mode", None) or not hasattr(self, "recheck_due"):
             return ()
-        jobs = tuple(n for n in recheck_jobs(kind, key, block=block, back=back) if self._recheck_on(n))
+        jobs = recheck_jobs(kind, key, block=block, back=back)
+        if kind == "act":
+            jobs += self._recheck_row_jobs(key, scope, item, jobs)
+        jobs = tuple(n for n in dict.fromkeys(jobs) if self._recheck_on(n))
         if isinstance(only, (list, tuple, set)) and not only:
             # 1.1.2 (R02-5): an Apply whose readable plan changed no library: no scoped check to run (drift and the
             # Apps check, which read every library, still do)
@@ -6322,6 +6454,12 @@ class Service:
                           None)
         finally:
             self.running = None
+        self.plan_again = self.shutdown_at is not None and rc in STOPPED_RCS
+        if self.plan_again:
+            # 1.1.6 (C1-2): the service's own stop ended it: the last plan stays, and one runs again after the start
+            self.log("plan").write(f"{self.clock():%m-%d %H:%M} STOPPED: the plan was ended because the service is stopping\n")
+            self.save()
+            return rc
         self.plan_result = {"at": iso(start), "rc": rc, "file": pf, "pending": bool(files), "edits": edits,
                             "config": config, "data": data, "overlay": overlay, "moves": moves,
                             "convert": converting, "promote": sorted(files),
@@ -6736,7 +6874,9 @@ class Service:
         else:
             self._block(f"verify failed after Apply ({summ or 'exit ' + str(rc)})")
             down = verify_unreachable_only(rc, lines)
-            if setup_waiting(summ):
+            if update_waiting_words(summ):
+                self._update_waits(summ)
+            elif setup_waiting(summ):
                 self.resolve("verify failed", "no library is Managed" if setup_waiting(summ) == "none" else
                              "setup isn't applied yet")
             else:
@@ -6823,12 +6963,25 @@ class Service:
                 vstart, vt0 = self.clock(), self.mono()
                 vrc, vlines = self._run_limited("verify", self.flags(self.config_path) + ["verify"])
                 vtook = round(self.mono() - vt0, 1)
-                res.update(verify_rc=vrc, verify_summary=summary_of(vlines))
-                down = verify_unreachable_only(vrc, vlines)
+                if self.shutdown_at is not None and vrc in STOPPED_RCS:
+                    # 1.1.6 (C1-2): the service's own stop ended the check: nothing failed, and nothing is known yet.
+                    # It runs again by itself after the start; the search and the removals wait for it
+                    self.log("verify").write(f"{self.clock():%m-%d %H:%M} STOPPED: the config check was ended because the "
+                                             "service is stopping\n")
+                    self._block(CHECK_STALE_BLOCK)
+                    with self.lock:
+                        self.recheck_wait["verify"] = iso(vstart)
+                    self._recheck_save()
+                    self.pending_promoted()
+                    vrc = vlines = None
+                else:
+                    res.update(verify_rc=vrc, verify_summary=summary_of(vlines))
+                down = verify_unreachable_only(vrc, vlines) if vlines is not None else []
                 if down:
                     res["verify_down"] = down     # 1.1.2 (65): the check failed only because these didn't answer
-                self._record_verify(vstart, vrc, vlines, vtook)
-                self.pending_promoted()
+                if vlines is not None:
+                    self._record_verify(vstart, vrc, vlines, vtook)
+                    self.pending_promoted()
                 if vrc != 0 and isinstance(self.plan_result, dict):
                     # 1.1.2 (S06-01): the check after this Apply failed: what the other libraries matched is no
                     # longer known, so the next plan reads every library
@@ -7267,7 +7420,7 @@ class Service:
                      and "verify" in str(x)] or [0])
         seen = {}
         for x in lines[start:]:
-            m = re.match(r"^\s*FAIL\s+(\S.*)$", str(x))
+            m = re.match(r"^\s*(?:FAIL|wait)\s+(\S.*)$", str(x))
             nap = _NOT_APPLIED_RX.match(m.group(1).strip()) if m else None
             if nap:
                 seen.setdefault(nap.group(1), int(nap.group(2)))
@@ -7881,7 +8034,8 @@ class Service:
 
     @staticmethod
     def _run_np(args):
-        return subprocess.run(launch_argv(args), capture_output=True, text=True, timeout=20, cwd=HERE,
+        return subprocess.run(launch_argv(args), capture_output=True, text=True, errors="backslashreplace",
+                              timeout=20, cwd=HERE,
                               env=dict(os.environ, ARRTOOL_NO_NOTIFY="1"))
 
     def poster_exists(self, lib, item):
@@ -10530,7 +10684,8 @@ class Service:
         # ARRTOOL_INTERACTIVE: someone waits on the page, so a library that is down is skipped at once (no retry
         # waits, short timeouts) instead of holding the lookup, and every other one behind its lock, for minutes.
         # timeout: seconds (Wanted's read of every library passes more, R2 S08-01)
-        return subprocess.run(launch_argv(args), capture_output=True, text=True, timeout=timeout, cwd=HERE,
+        return subprocess.run(launch_argv(args), capture_output=True, text=True, errors="backslashreplace",
+                              timeout=timeout, cwd=HERE,
                               env=dict(os.environ, ARRTOOL_NO_NOTIFY="1", **{arrtool.INTERACTIVE_ENV: "1"}))
 
     def mismatch_commands(self, n, cause, rows):
@@ -10572,14 +10727,19 @@ class Service:
                     (isinstance(insts, dict) and n not in insts):
                 continue
             app = v.get("app") if v.get("app") in ("radarr", "sonarr") else "Radarr/Sonarr"
-            for r in [x for x in v["rows"] if isinstance(x, dict)][:self.FILE_ONLY_FIX_MAX]:
+            lst = [x for x in v["rows"] if isinstance(x, dict)]
+            # 1.1.6 (S5-1): a cut list says so, and its count is the audit's whole count
+            shown, real = min(len(lst), self.FILE_ONLY_FIX_MAX), max(len(lst), _int(v.get("count")))
+            for r in lst[:shown]:
                 words = arrtool.file_only_words(app, r)
                 sn = f" S{_int(r.get('season')):02d}" if _int(r.get("season")) else ""
                 yr = f" ({_int(r.get('year'))})" if _int(r.get("year")) else ""
-                add("fileonly", n, f"{_int(r.get('item'))}:{_int(r.get('file_id'))}",
+                it_ = add("fileonly", n, f"{_int(r.get('item'))}:{_int(r.get('file_id'))}",
                     f"{str(r.get('title') or '?')[:200]}{yr}{sn}", words[0], " ".join(words[2:]),
                     link=title_href(n, r["item"]) if _int(r.get("item")) > 0 else None,
                     why=words[1:2] + ([f"File: {str(r.get('file'))[:200]}"] if r.get("file") else []))
+                if real > shown and isinstance(it_, dict):
+                    it_.update(cut_note=f"{n}: showing the first {shown:,} of {real:,}.", cut_more=[n, real - shown])
 
     def monitor_review_fix_rows(self, add):
         """To fix → Unmonitored but upgradable and At your quality and still monitored (1.1.1, plan item A9): the lists
@@ -10608,7 +10768,7 @@ class Service:
                     if kw:
                         it_ = add(area, n, kw.pop("ident"), kw.pop("what"), **kw)
                         if cut and isinstance(it_, dict):
-                            it_["cut_note"] = cut
+                            it_["cut_note"], it_["cut_more"] = cut, [n, real - len(lst)]
 
     def efficient_refuse_report(self):
         """{library: its part of the last audit's efficient-refuse.json} (a Radarr or Sonarr library in the config,
@@ -10755,6 +10915,7 @@ class Service:
                 it_["allow_no"] = no_         # 1.1.3 (FIX-8): why it takes no Allow an upgrade…
             if cut and isinstance(it_, dict):
                 it_["cut_note"], it_["moved_cut"] = cut, dict(moved_cut)
+                it_["cut_more"] = ["", len(made) - HELD_FIX_MAX]
             k += 1
 
     def report(self, kind):
@@ -12092,7 +12253,8 @@ class Service:
     @staticmethod
     def _run_act(args, timeout, stdin=None):
         """stdin: a Grab's release guid (one line), kept out of the argument list other processes can read"""
-        return subprocess.run(launch_argv(args), capture_output=True, text=True, timeout=timeout, cwd=HERE, input=stdin,
+        return subprocess.run(launch_argv(args), capture_output=True, text=True, errors="backslashreplace",
+                              timeout=timeout, cwd=HERE, input=stdin,
                               env=dict(os.environ, ARRTOOL_NO_NOTIFY="1"))
 
     def act_args(self, f):
@@ -12665,7 +12827,8 @@ class Service:
             guid = next((a[len("--guid="):] for a in args if a.startswith("--guid=")), None)
             argv = [a for a in args if not a.startswith("--guid=")] + (["--guid-stdin"] if guid is not None else [])
             timeout = 240 if do in ("releases", "episode-releases", "plex-fix-date", "ms-fix-date", "prowlarr-retest",
-                                    "arr-retest") + arrtool.CLIENT_ACTIONS else 90
+                                    "arr-retest", "indexer-reject-blocklisted", "indexer-suggested") + \
+                arrtool.CLIENT_ACTIONS else 90      # up to 20 indexers, and the app tests each before it saves it
             r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + argv, timeout,
                                 **({"stdin": guid + "\n"} if guid is not None else {}))
         finally:
@@ -13043,7 +13206,8 @@ class Service:
                     v = json.load(fh)
                 ver = {k: v.get(k) for k in ("at", "desired_hash") if isinstance(v, dict)}
             except (OSError, ValueError):
-                pass
+                # 1.1.6 (S5-3): a check that doesn't pass takes the file away, not the time the last one passed
+                ver = {"at": (self.jobs.get("verify") or {}).get("passed"), "locked": True}
             files["versions.json"] = json.dumps({
                 "tool": arrtool.VERSION, "python": sys.version.split()[0], "platform": platform.platform(terse=True),
                 "data_version": (ti or {}).get("data_version"), "data_sha": (ti or {}).get("data_sha"),
@@ -13563,7 +13727,10 @@ class Service:
              "its address on Settings → Libraries or its key on Settings → Keys"],
             ["first audit done", st.get("audit") is not None,
              f"runs on its own {self.job_when('audit')}, or press Run now"],
-            ["VERIFY PASSED", bool(st.get("verify_passed")), sp or (
+            # 1.1.6 (S3-4): a check passed once, so setup was applied: a later failure is Status' to say, never setup
+            # undone. Not while a library waits for its own first Apply
+            ["VERIFY PASSED", bool(st.get("verify_passed")) or bool((jobs.get("verify") or {}).get("passed")) and
+             setup_waiting((jobs.get("verify") or {}).get("summary")) in ("", "update"), sp or (
                 f"{PART1_DONE}. {PART1_NEXT} The plan for part 2 runs by itself; read it on Changes, then press Apply…"
                 if setup_waiting((jobs.get("verify") or {}).get("summary")) == "part2" else "") or "on Changes: read What Apply changes, then press "
              "Apply…. The config check runs right after and marks this done"],
@@ -14106,7 +14273,8 @@ class Service:
         the same text the senders build, sends nothing and changes no state (no digest is emptied, no time
         recorded). Redacted like every page."""
         with self.lock:
-            digest, problems = list(self.digest), dict(self.problems)
+            had = bool(self.digest or self.problems)
+            digest, problems = self._digest_parts(self.digest, self.problems)
         out = {"digest": None, "weekly": None}
         if digest_due(digest, problems, self.clock()):      # the senders' own rule, so a preview is what goes
             t, b = digest_message(digest, problems)
@@ -14116,6 +14284,8 @@ class Service:
         elif problems:
             out["digest"] = {"title": "", "body": "", "items": 0, "none": "Nothing would be sent: open problems are "
                              "pushed on their own (with reminders at 24 h and 72 h) and join the digest after that."}
+        elif had:
+            out["digest"] = {"title": "", "body": "", "items": 0, "none": "Nothing would be sent: what waits is muted."}
         try:
             t, b = self.weekly_message(self.weekly_data())
             out["weekly"] = {"title": t, "body": SECRET_RX.sub("[redacted]", b)}
@@ -14426,6 +14596,8 @@ class Service:
                     + ([f"Grabbed as: {grabbed}"] if grabbed else []),
                     cmd=self.cli_line(["repair-quality", "--only", n]),
                     link=title_href(n, r["item"]) if _int(r.get("item")) > 0 else None, means=REMUX_MEANS)
+                if len(_lst(v["remux"])) > 200:
+                    items[-1]["cut_note"] = f"{n}: showing the first 200 of {len(v['remux']):,}."
         self.file_only_fix_rows(add)
         self.monitor_review_fix_rows(add)
         self.efficient_refuse_fix_rows(add)
@@ -14457,7 +14629,7 @@ class Service:
         for _, kw in sorted(lang_rows, key=lambda x: x[0]):
             ref = kw.pop("ref", None)
             extra_ = {k_: kw.pop(k_) for k_ in ("was", "gspec", "replabel_n", "realow_n", "lkind", "marked",
-                                                "mark_seasons")
+                                                "mark_seasons", "parts")
                       if k_ in kw}
             add(**kw)
             items[-1].update({k_: v_ for k_, v_ in extra_.items() if v_})
@@ -14466,8 +14638,9 @@ class Service:
         for kw in self._import_fix_rows(broken, self.search_near_keys()) + import_filed_rows(ic):
             grp_ = kw.pop("igroup", None)
             gs_ = kw.pop("gspec", None)
+            parts_ = kw.pop("parts", None)
             add(**kw)
-            items[-1]["igroup"] = grp_
+            items[-1]["igroup"], items[-1]["parts"] = grp_, parts_
             if gs_:
                 items[-1]["gspec"] = gs_
         reslabel = self.reslabel_rows()
@@ -14485,6 +14658,7 @@ class Service:
                 go="Open the title" if "not a 4K file" in pr else None,
                 gate={"action": RESLABEL_POST, "fields": {"id": f"hdr:{n}:{hid}"}, "label": f"Set to {rl['res']}p…",
                       "cls": "pri"} if rl and rl["ok"] else None)
+            it_["parts"] = [file_part(x.get("file") or x.get("name"), sn) for x in rs]
             if not hdr_counts(_strs(r.get("problems"))):
                 it_["info"] = True
             if rl and rl["ok"]:
@@ -14632,6 +14806,7 @@ class Service:
                           overlay={"instance": n, "item": r.get("item"), "title": tname, "year": r.get("year")}
                           if r.get("item") is not None and not r.get("gone_at") else None)
                 it_["steps"] = steps
+                it_["parts"] = [file_part(r.get("title"), r.get("season"))]
                 if k_off:
                     it_["keep_off"] = list(k_off)
                 # 1.1.2 (67): its Hide is for the copy it is about now (the newest import), not the title for good
@@ -14771,7 +14946,7 @@ class Service:
                         what_, racts = "in {i}, not in {s}: the file is empty (0 bytes), so {s} skips it", None
                         fix_ = ("Replace the file: press Replace file… on its row under Files that look broken, or on its "
                                 "title page (asks first). A scan in {s} can't help.")
-                    it = add("plex", lib, hashlib.sha1(ident.encode()).hexdigest()[:16], name,
+                    it = add("plex", lib, hashlib.sha1(ident.encode("utf-8", "surrogatepass")).hexdigest()[:16], name,
                         what_.format(i=r.get("instance") or "an app", s=sv) +
                         (f": {r['path']}" if r.get("path") else "") + sect, fix_.format(s=sv, k=src, lib=where_, btn=MS_REFRESH_NOTE.format(s=sv) if racts else ""),
                         why=[f"File: {x}" for x in fl[:2]] if fl and len(fl) <= 2 else None,
@@ -14782,7 +14957,7 @@ class Service:
                         ext=[(f"Open in {sv}", web(r["rk"]))] if web and k in ("unmatched", "duplicates") and
                         arrtool.MS_ID_RX.match(str(r.get("rk") or "")) else None)
                     if isinstance(it, dict):
-                        it["id"] = f"plex:{old_lib or '-'}:{hashlib.sha1(ident.encode()).hexdigest()[:16]}"
+                        it["id"] = f"plex:{old_lib or '-'}:{hashlib.sha1(ident.encode('utf-8', 'surrogatepass')).hexdigest()[:16]}"
                         if item_:
                             it["ref"] = (lib, item_)
             for r in px.get("unmanaged") or [] if isinstance(px.get("unmanaged"), list) else []:
@@ -14799,7 +14974,7 @@ class Service:
                 said, fix = UNMANAGED_WHY[r["why"]]
                 n_ = max(1, _int(r.get("count")))
                 it = add("unmanaged", lib, hashlib.sha1(
-                    f"{src}:{r.get('section')}:{r.get('title')}:{r['why']}".encode()).hexdigest()[:16],
+                    f"{src}:{r.get('section')}:{r.get('title')}:{r['why']}".encode("utf-8", "surrogatepass")).hexdigest()[:16],
                     title_words(r.get("title") or "?", r.get("year")),
                     f"{plural(n_, 'file')}: {said} · {sv} library {r.get('section') or '?'}", fix,
                     files=[str(x) for x in _lst(r.get("files")) if isinstance(x, str)],
@@ -14883,15 +15058,12 @@ class Service:
                     overlay=dict(zip(("instance", "item"), key_item(r.get("key")))) if key_item(r.get("key"))[0]
                     else None)
                 items[-1]["id"] = f"search:-:{r.get('key')}"     # the id it always had: a Hide stays hidden
+                items[-1]["parts"] = [(_int(season) if re.match(r"^\d{1,4}\Z", season) else None, None)]
         self._side_fix_items(add)
         self._storage_fix_items(add)
         self._client_fix_items(add)
-        # an open problem that only sums up an area with rows of its own is said there, not twice
-        has = {it["area"] for it in items}
-        items = [it for it in items if not (it["area"] == "problem" and PROBLEM_AREA.get(it["id"].split(":", 2)[2])
-                                            in has)]
         now = self.clock()
-        imports = self.import_times()
+        imports, libs_ = self.import_parts(), self.libs()
         report_at, unread_of = {}, {}
         self.fix_row_carry(items)
         self.fix_row_hide_for(items)
@@ -14911,15 +15083,26 @@ class Service:
                 if d_:
                     it["why"] = _strs(it.get("why")) + [f"From the check of {d_:%b} {d_.day}, {d_:%H:%M}: "
                                                         f"{it['library']} didn't answer the last one."]
-            # a file finding about one title goes stale when a newer file was imported after its report ran
+            # a file finding about one title goes stale when a newer file was imported after its report ran; a
+            # series' row only by imports of the season or the episodes it is about (1.1.6, G6-1)
+            parts = it.pop("parts", None)
             src = FIX_RESOLVED_BY_IMPORT.get(it["area"])
             ref = fix_ref(it) if src and imports else None
             if ref and ref in imports:
                 if src not in report_at:
                     report_at[src] = self.report(src) or {}
                 at_ = local_dt(report_lib_at(report_at[src], ref[0]))
-                if at_ and imports[ref] > at_:
-                    it["resolved"] = iso(imports[ref])
+                since = {p: t for p, t in imports[ref].items() if at_ and t > at_}
+                if since and ((libs_.get(ref[0]) or {}).get("app") != "sonarr" or import_covers(parts, since)):
+                    it["resolved"] = iso(max(since.values()))
+                elif it["area"] != "subscore" and import_unsure(parts, since):      # that one is about subtitles
+                    it["import_unsure"] = iso(max(since.values()))
+        # an open problem that only sums up an area with rows of its own is said there, not twice. 1.1.6 (P2-9): a
+        # hidden row says nothing, so with every one of them hidden the problem has its own row
+        has = {it["area"] for it in items if not it["ignored"]}
+        # (the red row for edits beside an update keeps its place in Broken now, and its area's rows are the count)
+        items = [it for it in items if not (it["area"] == "problem" and dict(PROBLEM_AREA, **{EDITS_ALERT: "drift"}).get(
+            it["id"].split(":", 2)[2]) in has)]
         self._fold_dubbed_into_language(items)
         # 1.1.3 (G-01): why each row takes no such bar button ("" when it takes it), from the tables the presses use
         tables = {"replabel": audio_relabel, "realow": audio_realow, "remuxlabel": remuxl, "reslabel": reslabel}
@@ -15369,18 +15552,23 @@ class Service:
             it["info"] = True
 
     def import_times(self):
-        """{(library, arr id): the newest import (local time)} from the upgrade report's imports and the arrs'
-        Download webhooks since (a webhook names only the app, so it counts where one library has that app). No arr
-        is asked."""
+        """{(library, arr id): the newest import (local time)}: import_parts, whichever file of the title it was"""
+        return {k: max(v.values()) for k, v in self.import_parts().items()}
+
+    def import_parts(self):
+        """{(library, arr id): {(season, episode): the newest import (local time)}} from the upgrade report's imports and
+        the arrs' Download webhooks since (a webhook names only the app, so it counts where one library has that app).
+        None for a season or an episode that isn't known (a movie has neither). No arr is asked."""
         out = {}
 
-        def note(lib, item, when):
+        def note(lib, item, when, part):
             t = local_dt(when)
             if lib and isinstance(item, int) and not isinstance(item, bool) and item > 0 and t:
-                if out.get((lib, item)) is None or t > out[(lib, item)]:
-                    out[(lib, item)] = t
-        for r in recent_upgrades_feed(self.report("upgrades"), n=100000):
-            note(r["instance"], r.get("item"), r["date"])
+                d = out.setdefault((lib, item), {})
+                if part not in d or t > d[part]:
+                    d[part] = t
+        for r in recent_upgrades_feed(self.report("upgrades"), n=100000, more=True):
+            note(r["instance"], r.get("item"), r["date"], file_part(r["title"], r["season"]))
         by_app = collections.defaultdict(list)
         for n, v in self.libs().items():
             by_app[v.get("app")].append(n)
@@ -15393,7 +15581,9 @@ class Service:
             ids = e.get("ids") if isinstance(e.get("ids"), dict) else {}
             item = ids.get("movie" if e["source"] == "radarr" else "series")
             if len(libs) == 1:
-                note(libs[0], item, e.get("at"))
+                eps = [(x[0], x[1]) for x in _lst(e.get("episodes")) if isinstance(x, (list, tuple)) and len(x) == 2]
+                for part in eps or [(None, None)]:
+                    note(libs[0], item, e.get("at"), part)
         return out
 
     def libs(self):
@@ -15473,6 +15663,7 @@ class Service:
         ident, gate = language_row_ident(key, kind, grp, has_missing), None
         # 1.1.3 (G-05): its files that already carry the low label (an earlier Let the upgrade search replace…)
         marked = sum(1 for x, _, _, _ in grp if str(x.get("group") or "").strip().upper() in TOOL_LABELS)
+        parts = [file_part(x.get("file"), x.get("season")) for x, _, _, _ in grp]
         if kind == "tag":
             acts = [{"do": "refresh", "instance": n, "item": str(item), "title": name[:200], "label": "Rescan files"}] \
                 if self._act_ok(n) and item > 0 else []
@@ -15525,7 +15716,7 @@ class Service:
             return dict(area="language", lib=n, ident=ident, what=name, detail="; ".join(ws), fix=fix, link=link,
                         acts=acts, gate=gate, why=[f"File: {x.get('file')}"] if x.get("file") else None, ref=ref,
                         filed=filed, was=was, replabel_n=files_n, realow_n=realow_n, lkind=kind,
-                        marked=[marked, 1] if marked else None, mark_seasons=seas)
+                        marked=[marked, 1] if marked else None, mark_seasons=seas, parts=parts)
         notes = list(dict.fromkeys(w for _, ws, _, _ in grp for w in ws))
         files = [str(x.get("file") or "") for x, _, _, _ in grp if x.get("file")]
         # 1.1.1: "9 files" beside "replace these 8…": the row says why the counts differ (a why line, so the advice
@@ -15539,7 +15730,7 @@ class Service:
                                    .replace("is already marked for replacement and wait ",
                                             "is already marked for replacement and waits ")]
         return dict(area="language", lib=n, ident=ident, gate=gate, filed=filed, was=was, replabel_n=files_n, why=why_,
-                    realow_n=realow_n, lkind=kind, marked=[marked, len(grp)] if marked else None, mark_seasons=seas,
+                    realow_n=realow_n, lkind=kind, marked=[marked, len(grp)] if marked else None, mark_seasons=seas, parts=parts,
                     what=f"{title_words(r.get('title'), None if seas else r.get('year'))} · {len(grp)} "
                          f"{'episodes' if seas else 'files'}" + (f" ({season_list_words(seas)})" if seas else ""),
                     detail="; ".join(notes[:3]) + (f"; +{len(notes) - 3} more" if len(notes) > 3 else ""),
@@ -15597,7 +15788,8 @@ class Service:
                                    fix=import_problem_fix(other),
                                    why=[f"File: {r.get('file')}"] if r.get("file") else None,
                                    link=title_href(n, r["item_id"]) if _int(r.get("item_id")) > 0 else None,
-                                   acts=acts, igroup=kind, gspec=gspec)))
+                                   acts=acts, igroup=kind, gspec=gspec,
+                                   parts=[file_part(r.get("file"), sn_)])))
         return [kw for _, kw in sorted(out, key=lambda x: x[0])]
 
     def settings_safety_words(self):
@@ -15832,9 +16024,11 @@ class Service:
                         "Press Interactive Search, then Grab a release in the original language (avoid "
                              "MULTI, FRENCH, RUS…). Radarr/Sonarr swaps the old file out when the new one imports. If the "
                              "audio tag looks odd (cpe, und), play it first: the label may be wrong.",
-                             arr_path=page_, acts=acts, why=more_s)
+                             arr_path=page_, acts=acts, why=(sub_row_episodes(r) + (more_s or [])) or None)
                     if isinstance(it, dict) and sub_files is not None:
                         it["sub_files"] = sub_files
+                        # a list cut at the check's cap names only some of its files: it waits for the check
+                        it["parts"] = None if r.get("files_more") else sub_row_parts(r)
                     realow_on_row(it, realow.get(f"dubbed:{n}:{_int(r.get('id'))}"), sub_files, DUB_RELABEL_FIX)
                     # one Interactive Search on the row (the first season), the other seasons under More: a button
                     # per season squeezed the item column (round 26, D7)
@@ -15885,16 +16079,22 @@ class Service:
                 continue
             if b.get("error"):
                 add("subs", name, "error", f"Bazarr {name} not read", str(b["error"]),
+                    "Add that host to Bazarr's allowed hosts (Bazarr, Settings → General)."
+                    if "refused this host name" in str(b["error"]) else
                     "Check its address and key on Settings → Integrations → Bazarr.",
                     link="/settings?tab=integrations&open=bazarr#int-bazarr")
             for h in _strs(b.get("health")):
+                if arrtool.bazarr_note(h):        # a report from before 1.1.6 has it among the problems
+                    continue
                 add("subs", name, "h:" + hashlib.sha1(h.encode()).hexdigest()[:12], f"Bazarr {name}: health", h,
                     "Fix it in Bazarr (System → Status).")
             for pv in b.get("providers") or [] if isinstance(b.get("providers"), list) else []:
                 if isinstance(pv, dict):
+                    # 1.1.6 (P2-7): a row whose advice is "Nothing to do" is a note, here and below: never counted
                     add("subs", name, f"p:{pv.get('name')}", f"Bazarr provider {pv.get('name')}",
                         f"{pv.get('status')}" + (f" (retry {pv.get('retry')})" if pv.get("retry") else ""),
-                        "Nothing to do yet: it usually clears itself. If it stays, check the provider's account in Bazarr.")
+                        "Nothing to do yet: it usually clears itself. If it stays, check the provider's account in Bazarr."
+                        )["info"] = True
         rq = self.report("requests") or {}
         airing = collections.OrderedDict()         # 1.1.3 (MEDIA-5): library -> shows with every aired episode on disk
         unreleased = collections.OrderedDict()     # library -> the requests not out yet: one line, nothing to do
@@ -16466,7 +16666,7 @@ class Service:
                 "Nothing to do yet: when many of a tracker's torrents say unregistered at once, the tracker is usually "
                 "down or changing its software. Remove unregistered waits while more than "
                 f"{_num(qc.get('unregistered_outage_share')) * 100:.0f}% of a tracker's torrents say so "
-                "(qbit_writes.unregistered_outage_share).")
+                "(qbit_writes.unregistered_outage_share).")["info"] = True
         wait = rows("unreg_waiting")
         if wait and not outs:
             add("torrents", None, "unreg-waiting", f"{plural(len(wait), 'torrent')} newly unregistered",
@@ -16474,7 +16674,7 @@ class Service:
                 "(qbit_writes.unregistered_wait_hours)",
                 "Nothing to do yet: a tracker sometimes says unregistered for a few hours and then works again, so "
                 "Remove waits.",
-                files=names(wait))
+                files=names(wait))["info"] = True
         for k, what, fix, do, label in (
                 ("skip_files", "with sample, .nfo, .exe or other files to skip", "Skip them: the torrent client stops "
                  "downloading those files (the skip list: sample, .nfo, .exe and the like, qbit_writes.skip_patterns); "
@@ -16511,7 +16711,8 @@ class Service:
                 add("torrents", None, f"undo:{b}", f"Changed from this page: {arrtool.QBIT_WORDS.get(sorted(kinds)[0])}",
                     f"{plural(len(rs), 'torrent')}{srv_w} on {b[2:6]}-{b[6:8]}-{b[8:10]} {b[10:12]}:{b[12:14]} ({b})",
                     "Nothing to do, unless you want it back: Undo puts it back as it was (asks first).",
-                    acts=[{"do": "qbit-undo", "target": b, "label": "Undo…"}], files=[str(q.get("name")) for q in rs][:100])
+                    acts=[{"do": "qbit-undo", "target": b, "label": "Undo…"}], files=[str(q.get("name")) for q in rs][:100]
+                    )["info"] = True
             cut_off = collections.OrderedDict()   # sent, but the run stopped before it heard back: no Undo offered
             for e, q in arrtool.journal_rows(jdir, "qbit", days=15, interrupted=True):
                 if e.get("phase") == "attempt" and isinstance(q.get("batch"), str):
@@ -16538,7 +16739,8 @@ class Service:
                 "max_pause_hours in the config file)." + (" Start the torrents paused for the mover… starts them now."
                                                          if on else "") + off,
                 acts=[{"do": "qbit-mover-resume", "target": "mover", "label": "Start the torrents paused for the mover…"}] if on else None,
-                files=[str(v.get("name") or h) for h, v in sorted(held.items()) if isinstance(v, dict)][:200])
+                files=[str(v.get("name") or h) for h, v in sorted(held.items()) if isinstance(v, dict)][:200]
+                )["info"] = True
         self._torrent_job_fix_items(add)
         # quarantine: torrent-audit's orphaned files, the moves Undo can take back, and the mount
         qr = arrtool.quarantine_conf(self.cfg or {})
@@ -16577,17 +16779,17 @@ class Service:
             if r.get("kind") not in arrtool.INTEGRITY_FAIL_KINDS:
                 # a timeout or an ffprobe that couldn't open it: nothing certain about the file, so no Delete button
                 add("decode", n or None, f"chk:{_int(r.get('file'))}:"
-                    f"{hashlib.sha1(str(r.get('path')).encode()).hexdigest()[:8]}", _title(r),
+                    f"{hashlib.sha1(str(r.get('path')).encode('utf-8', 'surrogatepass')).hexdigest()[:8]}", _title(r),
                     f"couldn't check ({str(r.get('kind') or 'unknown').replace('_', ' ')}): {r.get('error') or ''}",
                     "Play it to check: ffprobe could not finish reading it, which says nothing certain about the file. "
                     "The next run tries again.", path=short_path(str(r.get("path") or "")),
                     acts=[{"instance": n, "item": str(_int(r["item"])), "title": _title(r)[:200], "do": "refresh",
                            "label": "Rescan files"}] if self._act_ok(n) and _int(r.get("item")) > 0 and r.get("app") != "lidarr"
-                    else None)
+                    else None)["parts"] = [file_part(os.path.basename(str(r.get("path") or "")), r.get("season"))]
                 continue
             if r.get("app") == "lidarr":
                 # Lidarr is read-only here: no Delete or Refresh button, the fix is made in Lidarr
-                add("decode", n or None, f"{_int(r.get('file'))}:{hashlib.sha1(str(r.get('path')).encode()).hexdigest()[:8]}",
+                add("decode", n or None, f"{_int(r.get('file'))}:{hashlib.sha1(str(r.get('path')).encode('utf-8', 'surrogatepass')).hexdigest()[:8]}",
                     _title(r), f"{str(r.get('kind') or 'fails').replace('_', ' ')}: {r.get('error') or ''}",
                     "Play it to check, or delete the track in Lidarr and search for the album again: ffprobe can't read "
                     "it cleanly, so it is likely corrupt or cut short. Lidarr is only read here.",
@@ -16599,14 +16801,15 @@ class Service:
                         dict(base, do="delete-file", file=str(_int(r["file"])), after="search",
                              path=short_path(str(r.get("path") or ""))[:400], label="Replace file…"),
                         dict(base, do="refresh", label="Rescan files")]
-            add("decode", n or None, f"{_int(r.get('file'))}:{hashlib.sha1(str(r.get('path')).encode()).hexdigest()[:8]}",
+            add("decode", n or None, f"{_int(r.get('file'))}:{hashlib.sha1(str(r.get('path')).encode('utf-8', 'surrogatepass')).hexdigest()[:8]}",
                 _title(r), f"{str(r.get('kind') or 'fails').replace('_', ' ')}: {r.get('error') or ''}"
                 + (f" (found {datetime.datetime.fromtimestamp(r['at']):%Y-%m-%d}; its library wasn't read last time)"
                    if r.get("not_read") and _int(r.get("at")) > 0 else ""),
                 ("Play it to check, or press Replace file… to delete it and search for another copy (asks first)." if acts
                  else "Play it to check, or replace it in its app.")
                 + " ffprobe can't read it cleanly: it is likely corrupt or cut short. The next scan checks the new file first.",
-                path=short_path(str(r.get("path") or "")), acts=acts or None)
+                path=short_path(str(r.get("path") or "")), acts=acts or None)["parts"] = \
+                [file_part(os.path.basename(str(r.get("path") or "")), r.get("season"))]
 
         for r in ig.get("replacements") or [] if isinstance(ig.get("replacements"), list) else []:
             if not isinstance(r, dict) or r.get("result") != "fails too":
@@ -16688,6 +16891,12 @@ class Service:
                 c["filed"] += 1
             else:
                 c["notes"] += 1
+        for a, c in out.items():             # 1.1.6 (S5-1): what a cut list left out counts as its other rows do
+            n = cut_left([i for i in items if i.get("area") == a and fix_row_fact(i) and not i.get("ignored")
+                          and (not lib or fix_lib_match(i, lib))]) if a in FIX_FACT_AREAS else 0
+            if n:
+                c["rows"] += n
+                c["notes"] += n
         return {a: dict(c) for a, c in out.items()}
 
     def _safe_mismatch_counts(self):
@@ -16717,13 +16926,14 @@ class Service:
         alert covers. A check's first scan, and its first after an update, is that list's baseline: nothing alerts.
         Rows that came after it keep the time they were first seen (the new mark, the New tab and the weekly count)"""
         items = self.fix_items()
-        ids = {i["id"] for i in items}
         prev = set(self.fix_seen.get("ids") or [])
+        # a row solved before it was ever counted isn't seen yet: found again by the next check, it is new
+        ids = {i["id"] for i in items if not i.get("resolved") or fix_seen_before(i, prev)}
         now = self.clock()
         areas = set(FIX_SOURCES.get(job, ())) if job else set(FIX_AREAS) - FIX_ALERTED
-        # a note (info: shown, not counted) is no new finding
-        new = [i for i in items if not fix_seen_before(i, prev) and i["area"] in areas and not i["ignored"]
-               and not i.get("info") and not fix_row_fact(i)]
+        # a note (info: shown, not counted) is no new finding. 1.1.6 (G12-4): nor is one solved or staged already: the
+        # alert and the count follow one rule
+        new = [i for i in items if not fix_seen_before(i, prev) and i["area"] in areas and fix_row_live(i)]
         news = [i for i in new if self._fix_based(i["area"], job)]
         first, cut = {}, iso(now - datetime.timedelta(seconds=FIX_NEW_WEEK_S))
         for i in items:
@@ -16744,6 +16954,35 @@ class Service:
                        news={"by": dict(by), "first": [str(i["what"]) for i in news[:3]]})
         self.save()
         return new
+
+    def fix_check_imports(self):
+        """1.1.6 (R3-1), after a job: a row an import may have ended, but that can't say which episode it is about, has its
+        check run again soon (a read-only one that is on; never the slow integrity scan). One import asks a check once,
+        and a check runs for this at most once in FIX_IMPORT_CHECK_EVERY. -> the checks queued"""
+        want, asked = {}, getattr(self, "fix_import_asked", None) or {}
+        for i in self.fix_items():
+            t, n = i.get("import_unsure"), RECHECK_FIX_JOBS.get(i["area"])
+            if t and fix_row_live(i) and n not in (None, "integrity-scan") and self._recheck_on(n):
+                want[n] = max(want.get(n, ""), t)
+        now, out = self.clock(), []
+        for n, t in sorted(want.items()):
+            was = asked.get(n)
+            if was and t <= was[0]:
+                continue                         # asked for already: a check that failed is not asked again and again
+            due = now + datetime.timedelta(seconds=RECHECK_DEBOUNCE)
+            if was:
+                due = max(due, was[1] + datetime.timedelta(seconds=FIX_IMPORT_CHECK_EVERY))
+            asked[n] = (t, due)
+            with self.lock:
+                self.recheck_only.pop(n, None)   # it reads every library
+                if n not in self.recheck_due or self.recheck_due[n] > due:
+                    self.recheck_due[n] = due
+            out.append(n)
+        self.fix_import_asked = asked
+        if out:
+            self._recheck_save()
+            self.log("service").write(f"{now:%m-%d %H:%M} new imports: {', '.join(out)} checks again soon\n")
+        return out
 
     def fix_overlay_picks(self, ids, variant):
         """To fix rows ticked for Stage selected: <variant>, by their To fix id -> (each row's "library|arr id" from
@@ -17880,6 +18119,7 @@ def recent_upgrades_feed(rep, n=RECENT_FEED_MAX, more=False):
             item = r.get("item")
             rows.append({"instance": str(inst), "title": str(r.get("title") or "?")[:200], "date": str(r["date"])[:25],
                          "item": item if isinstance(item, int) and not isinstance(item, bool) and item > 0 else None,
+                         "season": r["season"] if isinstance(r.get("season"), int) else None,
                          "release": str(r.get("release") or "")[:300], "change": str(r.get("change") or "")[:10],
                          "codec": str(r.get("codec") or "")[:10], "old_codec": str(r.get("old_codec") or "")[:10],
                          "size_gb": round(size / 1e9, 2) if size else None,
@@ -18079,7 +18319,8 @@ def container_name(hostname=None):
 # the parity guard's readings while Unraid's md driver works (arrtool's resync_running_words): "disk clear is running"
 # and "disk rebuild is running" are the parity check's, never the free disk space check's (live re-check 2026-12-21:
 # Tasks named free disk space while Status named parity, and Setup said the reason twice)
-_PARITY_READING_RX = re.compile(r"(?:disk (?:clear|rebuild)|parity (?:check|sync)(?: or disk rebuild)?) is running\b")
+_PARITY_READING_RX = re.compile(r"(?:disk (?:clear|rebuild)|parity (?:check|sync)(?: or disk rebuild)?) is running\b|"
+                                r"array (?:parity )?disk\b[ \w]* (?:is|are) disabled\b")     # array_reading (1.1.6)
 _GUARD_KEY_LEAD_RX = re.compile(r"(cache|mover|parity|queue|disk): ")
 
 

@@ -1012,6 +1012,8 @@ class MediaServerClient:
     API lives under /emby (added unless the url already ends with it). A redirect to another host, https -> http, or
     of any write is refused (_NoWriteRedirect). Errors name the path only."""
 
+    whole = False                        # items: a list cut short raises (Leaving Soon's client, ls_client)
+
     def __init__(self, kind, conf, opener=None):
         if kind not in MS_KINDS:
             raise ValueError(kind)
@@ -1031,6 +1033,7 @@ class MediaServerClient:
         self.dtos = {}                   # item id -> its full DTO, read just before a date write
         self.no_ids = {}                 # library id -> (title, what, how many items no provider id matches)
         self.played_ok = True
+        self.oldest_play = {}            # library id -> the oldest play ms_played saw there
         self._uid = None
         self._users = None
 
@@ -1127,13 +1130,17 @@ class MediaServerClient:
     def items(self, path="/Items", **params):
         """every row of a paged item query (StartIndex/Limit, TotalRecordCount), in a stable order (SortBy: names
         both servers know), each item once. A page that brings back only items already seen (a stuck or repeated
-        page) stops the read with an error instead of looping or double counting."""
+        page) stops the read with an error instead of looping or double counting. So does an answer without its list
+        and, in a read of what users played or marked and in every read of Leaving Soon's (whole), one that stops short
+        of its own total: it isn't "no plays", nor "on no playlist"."""
         start, seen = 0, set()
         params = dict({"SortBy": MS_SORT_BY, "SortOrder": "Ascending"}, **params)
         while True:
             d = self.get(path, **dict(params, StartIndex=start, Limit=MS_PAGE))
             rows = d.get("Items") if isinstance(d, dict) else d
-            rows = [x for x in rows or [] if isinstance(x, dict)]
+            if not isinstance(rows, list):
+                raise RuntimeError(f"{self.label} {ms_shown_path(path)}: the answer has no list of items")
+            rows = [x for x in rows if isinstance(x, dict)]
             ids = [str(x.get("Id")) for x in rows if x.get("Id")]
             if ids and all(i in seen for i in ids):
                 raise RuntimeError(f"{self.label} {path}: the page at {start} repeats items already read (paging "
@@ -1142,16 +1149,23 @@ class MediaServerClient:
             seen.update(ids)
             start += len(rows)
             total = d.get("TotalRecordCount") if isinstance(d, dict) else None
+            if not rows and isinstance(total, int) and start < total and \
+                    (self.whole or params.get("EnableUserData")):
+                raise RuntimeError(f"{self.label} {ms_shown_path(path)}: the list stopped at {start} of {total} items")
             if not rows or (start >= total if isinstance(total, int) else len(rows) < MS_PAGE):
                 return
 
     def users(self):
-        """the server's enabled users: ids only are used (no user name is ever stored)"""
+        """the server's enabled users: ids only are used (no user name is ever stored). None at all raises: every
+        server has one, and with none to ask every title would look never played"""
         if self._users is None:
             d = self.get("/Users")
             rows = d.get("Items") if isinstance(d, dict) else d
-            self._users = [u for u in rows or [] if isinstance(u, dict) and u.get("Id") and
-                           not (u.get("Policy") or {}).get("IsDisabled")]
+            us = [u for u in rows if isinstance(u, dict) and u.get("Id") and
+                  not (u.get("Policy") or {}).get("IsDisabled")] if isinstance(rows, list) else []
+            if not us:
+                raise RuntimeError(f"{self.label} /Users: no enabled user in the answer (is the key an administrator's?)")
+            self._users = us
         return self._users
 
     def user_id(self):
@@ -1303,18 +1317,26 @@ def ms_section_items(mc, sec):
     return items
 
 
-def ms_played(mc, sec):
+def ms_played(mc, sec, listed=None):
     """{item id: {"last", "plays", "users", "series", "name", "series_name", "year"}} for every movie or episode of
     one library that some user has played: each enabled user's own played state (UserData: Played, PlayCount,
     LastPlayedDate), summed over users. Every item is read, not only Filters=IsPlayed: that means watched to the end,
     so it leaves out a film someone stopped halfway (and on Jellyfin 10.10 and 10.11 one they started again). Only counts and dates are kept, never who. Raises RuntimeError when a user's
-    list can't be read: nothing is decided on half the plays."""
+    list can't be read: nothing is decided on half the plays. mc.oldest_play: the oldest play seen, by library.
+    listed (a dict): filled with what the users' lists hold, played or not: {movie id: True}, or for a TV library
+    {series id: {season: {episode ids}}}; an episode with no file (Virtual) isn't there."""
     typ = "Movie" if sec["type"] == "movie" else "Episode"
     out = {}
     for u in mc.users():
         for x in mc.user_items(str(u["Id"]), ParentId=sec["key"], Recursive="true", IncludeItemTypes=typ,
                                Fields="ProviderIds,ProductionYear", EnableUserData="true"):
             ud = x.get("UserData") if isinstance(x.get("UserData"), dict) else {}
+            if listed is not None and x.get("LocationType") != "Virtual" and isinstance(x.get("UserData"), dict):
+                if typ == "Movie":
+                    listed[str(x.get("Id"))] = True
+                else:
+                    listed.setdefault(str(x.get("SeriesId") or ""), {}).setdefault(
+                        x.get("ParentIndexNumber"), set()).add(str(x.get("Id")))
             if not (ud.get("Played") or ud.get("PlayCount")):
                 continue
             r = out.setdefault(str(x.get("Id")), {"last": 0, "plays": 0, "users": 0,
@@ -1322,6 +1344,9 @@ def ms_played(mc, sec):
                                                   "series_name": x.get("SeriesName"), "year": x.get("ProductionYear"),
                                                   "season": x.get("ParentIndexNumber")})
             lp = _ms_ts(ud.get("LastPlayedDate"))
+            if lp:
+                old = getattr(mc, "oldest_play", None) or {}
+                mc.oldest_play = dict(old, **{sec["key"]: min(lp, old.get(sec["key"]) or lp)})
             r["last"] = max(r["last"], lp or 0)
             r["finished"] = r.get("finished", False) or bool(ud.get("Played"))
             r["undated"] = r.get("undated", False) or not lp        # played, but the server has no date for it
@@ -1427,8 +1452,10 @@ def ms_library(mc, pmap):
 def ms_ls_section(mc, sec):
     """ls_plex_section for Jellyfin/Emby -> {state key: {"rk", "title", "last", "added"}}: last is the latest play by
     any user (a series: of any of its episodes), added the server's DateCreated. Played state is always read here:
-    without it every title would look never played."""
-    played = ms_played(mc, sec)
+    without it every title would look never played. unread: no user's list held it, so its plays aren't known;
+    seasons_listed: {season: how many episodes the lists hold}."""
+    listed = {}
+    played = ms_played(mc, sec, listed)
     q = dict(ParentId=sec["key"], Recursive="true")
     out = {}
     if sec["type"] == "movie":
@@ -1441,6 +1468,7 @@ def ms_ls_section(mc, sec):
                     _ls_put(out, k, {"rk": str(m.get("Id")), "title": m.get("Name"),
                                      "last": pr.get("last") or None, "played": bool(pr),
                                      "unfinished": bool(pr) and not pr.get("finished"),
+                                     "unread": str(m.get("Id")) not in listed,
                                      "added": _ms_ts(m.get("DateCreated"))})
         mc.no_ids[sec["key"]] = (sec.get("title"), "movie(s) with no tmdb id", none)
         return out
@@ -1462,6 +1490,9 @@ def ms_ls_section(mc, sec):
                                         "played": str(s.get("Id")) in any_play,
                                         "unfinished": str(s.get("Id")) in any_play - finished,
                                         "added": _ms_ts(s.get("DateCreated")),
+                                        "unread": str(s.get("Id")) not in listed,
+                                        "seasons_listed": {k: len(v) for k, v in
+                                                           (listed.get(str(s.get("Id"))) or {}).items()},
                                         "seasons_play": dict(by_season.get(str(s.get("Id"))) or {})})
     mc.no_ids[sec["key"]] = (sec.get("title"), "series with no tvdb id", none)
     return out
@@ -1579,7 +1610,7 @@ def _ls_undo_run_ms(model, args, conf, rows, kind):
         done += 1
         print(f"  {'' if args.apply else 'would '}{'take out' if r['ls_op'] == 'add' else 'put back'}: {r.get('title')}")
         undo_row(r.get("title"), "Leaving Soon collection", "in" if r["ls_op"] == "add" else "out",
-                 "taken out (held out)" if r["ls_op"] == "add" else "put back")
+                 "taken out (held out)" if r["ls_op"] == "add" else LS_PUT_BACK)
     if args.apply and touched:
         write_ls_state(model, {n: st["instances"][n] for n in touched}, now_ts)
     print(f"LEAVING SOON UNDO ({mc.label}): {done} {'undone' if args.apply else 'would be undone (add --apply)'}"
@@ -1629,17 +1660,40 @@ def ms_watch_stats(mc, days, now_ts=None):
     return out
 
 
-def ms_watch_stats_cached(model, kind, days, now_ts=None):
-    """ms_watch_stats, cached 6 h like Tautulli's (hashed keys and numbers only: no titles, no users)"""
+def ms_watch_cache(model, kind, days, now_ts=None):
+    """{"stats": ms_watch_stats, "since": the oldest play the server has (None: no play)}, cached 6 h like Tautulli's
+    (hashed keys and numbers only: no titles, no users)"""
     now_ts = now_ts or time.time()
     p = state_path(model, f"{kind}-watch-stats.json")
     c = read_json_quiet(p)
     if isinstance(c, dict) and c.get("kv") == WATCH_KEY_VERSION and isinstance(c.get("at"), (int, float)) and \
             c.get("days") == days and now_ts - c["at"] < WATCH_TTL and isinstance(c.get("stats"), dict):
-        return c["stats"]
-    stats = ms_watch_stats(MediaServerClient(kind, model.c[kind]), days, now_ts)
-    write_json_atomic(p, {"at": now_ts, "kv": WATCH_KEY_VERSION, "days": days, "stats": stats})
-    return stats
+        return c
+    mc = MediaServerClient(kind, model.c[kind])
+    stats = ms_watch_stats(mc, days, now_ts)
+    c = {"at": now_ts, "kv": WATCH_KEY_VERSION, "days": days, "stats": stats,
+         "since": min(mc.oldest_play.values(), default=None)}
+    write_json_atomic(p, c)
+    return c
+
+
+def ms_watch_stats_cached(model, kind, days, now_ts=None):
+    return ms_watch_cache(model, kind, days, now_ts)["stats"]
+
+
+def all_history_since(model, days, now_ts, unread=()):
+    """when watch-audit's play history starts, over every source it reads -> (epoch, history_too_young's first words),
+    or (None, "") with no source. The youngest one counts: before it, that server's plays aren't known. A source that
+    holds no play at all tells nothing (nobody uses it), unless none holds one; one that wasn't read: now"""
+    if unread:
+        return now_ts, f"the known watch history ({unread[0][0]} wasn't read) starts"
+    got = []
+    if model.c.get("tautulli"):
+        got.append((watch_history_since(model, now_ts), "Tautulli's watch history starts"))
+    for k in ms_watch_sources(model):
+        got.append((ms_watch_cache(model, k, days, now_ts).get("since"), f"the oldest play {MS_LABEL[k]} has is from"))
+    known = [x for x in got if x[0] and x[0] < now_ts]
+    return max(known) if known else (now_ts, "the watch history (no play in it yet) starts") if got else (None, "")
 
 
 def all_watch_stats(model, days, now_ts=None, errors=None):

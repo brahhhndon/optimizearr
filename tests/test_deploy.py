@@ -363,7 +363,7 @@ class Entrypoint(unittest.TestCase):
     its own owner differs, and never follows a link the service (which owns /config) could have planted. Run on a
     temp tree with stand-in chown/stat/id that log what would happen, so no root is needed."""
 
-    def run_entrypoint(self, owner="1:1", strays=None):
+    def run_entrypoint(self, owner="1:1", strays=None, state_link=True):
         """strays: what find reports as owned by someone else, by path inside /config (None: the real find, where
         every file is the test's own user, not 99:100)"""
         import shutil, subprocess, tempfile
@@ -374,7 +374,10 @@ class Entrypoint(unittest.TestCase):
             os.makedirs(d, exist_ok=True)
         with open(os.path.join(out, "entrypoint.sh"), "w") as fh:
             fh.write("x")
-        os.symlink(os.path.join(out, "media"), os.path.join(cfg, "state"))            # state -> the media mount
+        if state_link:
+            os.symlink(os.path.join(out, "media"), os.path.join(cfg, "state"))        # state -> the media mount
+        else:
+            os.makedirs(os.path.join(cfg, "state", "journals"))
         os.symlink(os.path.join(out, "entrypoint.sh"), os.path.join(cfg, "tiers.json"))
         os.symlink(os.path.join(out, "entrypoint.sh"), os.path.join(cfg, "secrets.json"))
         with open(os.path.join(cfg, "instances.json"), "w") as fh:
@@ -432,6 +435,8 @@ class Entrypoint(unittest.TestCase):
         """a command run as root in the container left a file inside: the folder's own owner is right"""
         cfg, _, calls = self.run_entrypoint(owner="99:100", strays=("pending",))
         self.assertIn(f"-hR 99:100 {os.path.join(cfg, 'pending')}", calls)
+        cfg, _, calls = self.run_entrypoint(owner="99:100", strays=("state",), state_link=False)
+        self.assertIn(f"-hR 99:100 {os.path.join(cfg, 'state')}", calls)
         cfg, _, calls = self.run_entrypoint(owner="99:100")           # the real find, on files 99:100 doesn't own
         self.assertIn(f"-hR 99:100 {os.path.join(cfg, 'pending')}", calls)
 

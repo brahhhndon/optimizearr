@@ -22,7 +22,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "\\b(dv|dovi|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?)?|pq|hlg)\\b"
+        "value": "(?<![A-Za-z0-9])(dv|dovi|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?)?|pq|hlg)(?![A-Za-z0-9])"
       }
     },
     {

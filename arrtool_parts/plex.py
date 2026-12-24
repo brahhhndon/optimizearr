@@ -47,7 +47,7 @@ class _PlexRedirect(_NoWriteRedirect):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_PLEX_OPENER = urllib.request.build_opener(_PlexRedirect)
+_PLEX_OPENER = named_opener(_PlexRedirect)
 
 
 class PlexClient:
@@ -62,6 +62,7 @@ class PlexClient:
             die(f"environment variable {env} (the Plex token) is not set")
         add_secret(self.token)
         self.timeout = conf.get("timeout") or 60
+        self.whole = False          # paged: a list cut short raises (Leaving Soon: nothing unread counts as "none")
         self._ls_cols = set()       # ids of the Leaving Soon collections ls_find_collection found: writes go only there
 
     def _open(self, path, method, params):
@@ -141,17 +142,30 @@ class PlexClient:
         return {"addedAt": _ts(md.get("addedAt")), "locked": bool(locked), "title": md.get("title")}
 
     def paged(self, path, **params):
+        """every row of a paged list. whole (Leaving Soon's client, ls_client): an answer without its list, or one that
+        stops short of its own total, raises instead of reading as "that is all\""""
         start = 0
         while True:
             mc = self.get(path, **dict(params, **{"X-Plex-Container-Start": start, "X-Plex-Container-Size": PLEX_PAGE}))
-            rows = mc.get("Metadata") or []
+            rows = plex_rows(mc, path) if self.whole else mc.get("Metadata") or []
             yield from rows
             start += len(rows)
             total = mc.get("totalSize")
+            if self.whole and not rows and isinstance(total, int) and start < total:
+                raise RuntimeError(f"Plex {path}: the list stopped at {start} of {total} items")
             # Plex may return fewer rows than asked for (a capped page size): with totalSize known, that's the
             # total that ends it; only without one does a short page
             if not rows or (start >= total if isinstance(total, int) else len(rows) < PLEX_PAGE):
                 return
+
+
+def plex_rows(mc, path, *keys):
+    """the rows of one Plex answer. An empty list has size 0 (and often no Metadata at all); an answer without its list
+    that doesn't say so raises: it is never "none"."""
+    rows = next((mc[k] for k in ("Metadata",) + keys if isinstance(mc.get(k), list)), None)
+    if rows is None and mc.get("size") != 0:
+        raise RuntimeError(f"Plex {path}: the answer has no list")
+    return [x for x in rows or [] if isinstance(x, dict)]
 
 
 def plex_map(path, pmap):

@@ -47,7 +47,7 @@ With the page script on, the chart adds more:
 - A library with no data for a chart is listed as "No data yet", never drawn as 0. One with no audit on a day is left
   out of that day's values.
 
-Without script the page works as before.
+Without script the chart across libraries isn't drawn; everything else works.
 
 ## Disk forecast
 

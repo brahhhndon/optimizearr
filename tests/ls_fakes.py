@@ -254,13 +254,16 @@ class FakeSeerr:
 
     def __init__(self):
         self.requests, self.media, self.calls, self.keys = [], {}, [], set()
+        self.fail_delete = set()            # request ids whose delete fails inside Seerr
 
     def handle(self, method, path, q, key):
         self.keys.add(key)
         self.calls.append((method, path))
         if method == "GET" and path == "/api/v1/request":
             skip, take = int(q.get("skip", 0)), int(q.get("take", 20))
-            return 200, {"pageInfo": {"results": len(self.requests)}, "results": self.requests[skip:skip + take]}
+            return 200, {"pageInfo": {"pages": -(-len(self.requests) // take), "pageSize": take,
+                                      "results": len(self.requests), "page": skip // take + 1},
+                         "results": self.requests[skip:skip + take]}
         m = re.match(r"^/api/v1/(movie|tv)/(\d+)$", path)
         if method == "GET" and m:
             mi = self.media.get((m.group(1), int(m.group(2))))
@@ -268,9 +271,14 @@ class FakeSeerr:
         m = re.match(r"^/api/v1/(request|media)/(\d+)$", path)
         if method == "DELETE" and m:
             if m.group(1) == "request":
+                # any error on the way is this same 404, with the request still there (server/routes/request.ts,
+                # seerr 18a90b4e): a 404 doesn't say it is gone
+                if int(m.group(2)) in self.fail_delete:
+                    return 404, {"message": "Request not found."}
                 before = len(self.requests)
                 self.requests = [r for r in self.requests if r["id"] != int(m.group(2))]
-                return (204, None) if len(self.requests) < before else (404, {})
+                return (204, None) if len(self.requests) < before else (
+                    404, {"message": "Request not found."})
             return 204, None
         return 404, {}
 

@@ -16,7 +16,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
-from test_status_labels import status  # noqa: E402
+from test_status_page import status  # noqa: E402
 
 
 def row(area, what="Harbor Lights", lib="radarr", **kw):

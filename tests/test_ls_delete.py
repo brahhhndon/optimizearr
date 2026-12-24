@@ -264,6 +264,20 @@ class Delete(F.LsBase):
         self.assertNotIn("ls-delete", T.SAFE_ACTIONS)
         self.assertFalse(any("ls-delete" in a for a in S.JOB_ARGS.values()))
 
+    def test_a_play_in_the_grace_period_is_refused(self):
+        # entered 20 days ago, deadline 6 days ago, played 10 days ago: measured from the entry, not from the deadline
+        m, e = self.model(), self.entries["radarr"]["tmdb:101"]
+        self.assertIn("played since it entered", T.ls_delete_refusal(
+            m, T.leaving_soon_conf(m), "radarr", "tmdb:101", e, {},
+            {"del_cands": {"tmdb:101": {"id": 1, "last": NOW - 10 * DAY}}}, NOW))
+
+    def test_a_folder_that_is_or_holds_a_root_folder_is_refused(self):
+        cli = F.FakeClient(self.radarr, "radarr")
+        self.radarr.roots = [{"path": "/data/movies"}, {"path": "/data"}]
+        self.assertIn("root folder", T.ls_delete_path_refusal(self.model(), cli, {"path": "/data/movies"}))
+        self.radarr.roots = [{"path": "/data"}, {"path": "/data/films/movies"}]
+        self.assertIn("root folder", T.ls_delete_path_refusal(self.model(), cli, {"path": "/data/films"}))
+
 
 class FailedSend(F.LsBase):
     """a send that fails never leaves its path allowed on the client (the finally that clears ls_delete_paths)"""
@@ -307,6 +321,72 @@ class FailedSend(F.LsBase):
         self.assertIsNone(cli.ls_delete_paths)
         self.assertFalse(cli._ls_delete_write("DELETE", "/episodefile/1", None))
 
+    def unclear(self, fake, path_part, applied, err=None):
+        """the delete's answer never comes (applied: the arr did it all the same)"""
+        real = fake.handle
+
+        def handle(method, path, body):
+            if method == "DELETE" and path_part in path:
+                if applied:
+                    real(method, path, body)
+                raise err or TimeoutError("timed out")
+            return real(method, path, body)
+        fake.handle = handle
+
+    def test_an_unclear_answer_is_looked_up(self):
+        for err in (None, RuntimeError("DELETE /movie/1: HTTP 504 gateway"), RuntimeError("not JSON")):
+            self.setUp()
+            self.unclear(self.radarr, "/movie/1?", True, err)
+            rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+            self.assertEqual((rc, res["deleted"]), (0, 1), res)
+            self.assertIn("no clear answer, but it is gone", res["message"])
+            self.assertTrue(self.state()["instances"]["radarr"]["entries"]["tmdb:101"]["deleted_at"])
+
+    def test_a_proxys_404_is_not_the_arrs(self):
+        """the arr restarts: its proxy answers 502 to the delete, then its own 404 (or its own page) to everything"""
+        real, down = self.radarr.handle, []
+
+        def handle(method, path, body):
+            if method == "DELETE":
+                down.append(1)
+                raise RuntimeError(f"DELETE {path}: HTTP 502 bad gateway")
+            if down:
+                raise RuntimeError(f"GET {path}: HTTP 404 <html>not found</html>")
+            return real(method, path, body)
+        self.radarr.handle = handle
+        rc, msg, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual(rc, 2, msg)
+        self.assertIn("may or may not have been deleted", msg)
+        self.assertNotIn("deleted_at", self.state()["instances"]["radarr"]["entries"]["tmdb:101"])
+
+    def test_only_the_arrs_own_404_is_gone(self):
+        up, gone = {"appName": "Radarr"}, "GET /movie/1: HTTP 404 "
+        page, off = "GET /movie/1: HTTP 404 <html>", "GET /system/status: HTTP 404 "
+        for answers, want in (([up, gone, up], True),                          # Radarr 7's 404 has no words
+                              ([up, gone + '{"message": "NotFound"}', up], True),
+                              ([up, {"id": 1}], False), ([up, None], None), ([up, {}], None),
+                              ([off], None), ([{}], None), ([{"appName": "Sonarr"}], None), ([up, page, up], None),
+                              ([up, gone, off], None), ([up, gone, TimeoutError("x")], None),
+                              ([up, "GET /movie/1: HTTP 502 x"], None), ([up, TimeoutError("x")], None)):
+            left = list(answers)
+
+            def get(path):
+                self.assertEqual(path, "/movie/1" if len(answers) - len(left) == 1 else "/system/status")  # noqa: B023
+                a = left.pop(0)                                                 # noqa: B023
+                if isinstance(a, (str, Exception)):
+                    raise RuntimeError(a) if isinstance(a, str) else a
+                return a
+            cli = type("C", (), {"app": "radarr", "get": staticmethod(get)})()
+            self.assertIs(T.ls_gone_now(cli, "/movie/1"), want, answers)
+
+    def test_an_unclear_answer_and_still_there(self):
+        self.unclear(self.radarr, "/movie/1?", False)
+        rc, msg, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual(rc, 2)
+        self.assertIn("may or may not have been deleted", msg)
+        self.assertNotIn("deleted_at", self.state()["instances"]["radarr"]["entries"]["tmdb:101"])
+        self.assertEqual(len(self.deletes(self.radarr)), 0)            # never sent twice
+
     def show_sel(self):
         st = self.state()["instances"].get("sonarr", {}).get("entries", {})
         return [f"sonarr:{k}" for k in st] or ["sonarr:tvdb:201"]
@@ -336,6 +416,48 @@ class PerSeason(F.LsBase):
         self.write_cfg()
         self.entry("sonarr", "tvdb:501", 1, "51", seasons=[1])
         self.save_state()
+
+    def test_a_file_with_an_unclear_answer_is_looked_up(self):
+        real = self.sonarr.handle
+
+        def handle(method, path, body, applied=[True]):
+            if path == "/episodefile/70" and method == "GET":
+                if any(f["id"] == 70 for f in self.sonarr.files):
+                    return {"id": 70}
+                raise RuntimeError("GET /episodefile/70: HTTP 404")
+            if (method, path) == ("DELETE", "/episodefile/70"):
+                if applied[0]:
+                    real(method, path, body)
+                raise TimeoutError("timed out")
+            return real(method, path, body)
+        self.sonarr.handle = handle
+        rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+        self.assertEqual(rc, 0, res)
+        self.assertEqual([f["id"] for f in self.sonarr.files], [72])
+        self.assertEqual(self.state()["instances"]["sonarr"]["entries"]["tvdb:501"]["deleted_seasons"], [1])
+
+    def test_one_unread_series_does_not_stop_the_others(self):
+        self.sonarr.items.append(F.series(2, "Show Two", 502, {1: (1, True)}))
+        self.sonarr.files.append({"id": 80, "seriesId": 2, "seasonNumber": 1, "dateAdded": F.iso(NOW - 5 * DAY)})
+        self.plex.show(52, "Show Two", 502, NOW - 800 * DAY)
+        self.plex.seasons["52"] = [{"index": 1, "lastViewedAt": NOW - 800 * DAY}]
+        real = self.sonarr.handle
+
+        def handle(method, path, body):
+            if path == "/history/series?seriesId=2":
+                raise RuntimeError(f"GET {path}: HTTP 500")
+            return real(method, path, body)
+        self.sonarr.handle = handle
+        m = self.model()
+        c = T.leaving_soon_compute(m, self.clients(), T.ls_client(m, "plex"), T.leaving_soon_conf(m), ["sonarr"], NOW)
+        self.assertEqual(list(c["sonarr"]["cands"]), ["tvdb:501"])
+        self.assertIn("could not be read (GET /history/series", c["sonarr"]["why"]["tvdb:502"])
+
+    def test_a_season_plex_stopped_listing_is_not_deleted(self):
+        self.plex.seasons["51"][0]["index"] = 2011
+        rc, msg, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+        self.assertEqual((rc, self.deletes(self.sonarr)), (2, []), msg)
+        self.assertIn("Plex doesn't list season 1", msg)
 
     def test_deletes_only_the_seasons_files_and_unmonitors_them(self):
         rc, res, _ = self.ls_delete("sonarr:tvdb:501", preview=True)
@@ -516,6 +638,50 @@ class Page(SC.Page):
         self.assertEqual(self.ran, [])
 
 
+class AddedAgain(F.LsBase):
+    """the preview says which monitored Radarr collection may bring a deleted movie back"""
+    COLS = [{"title": "The <Greek> Set", "monitored": True, "movies": [{"tmdbId": 101}, {"tmdbId": 9}]},
+            {"title": "Off", "monitored": False, "movies": [{"tmdbId": 102}]}]
+
+    def rows(self, answer):
+        real = self.radarr.handle
+
+        def handle(method, path, body):
+            if path == "/collection":
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+            return real(method, path, body)
+        self.radarr.handle = handle
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", preview=True)
+        self.assertEqual(rc, 0, res)
+        return res["preview"]
+
+    def html(self, p):
+        return S.render_ls_delete_confirm("delete", p, ["radarr:tmdb:101"], False)
+
+    def test_a_monitored_collection_is_named(self):
+        p = self.rows(self.COLS)
+        self.assertEqual([r["collection"] for r in p["rows"]], ["The <Greek> Set", ""])
+        html = self.html(p)
+        self.assertIn("in the monitored collection <b>The &lt;Greek&gt; Set</b>", html)
+        self.assertIn("Radarr can add 1 movie below again and download it:", html)
+        self.assertIn("leaving_soon.delete.add_import_exclusion", html.replace("<wbr>", ""))
+        self.assertEqual(self.deletes(self.radarr), [])
+
+    def test_unread_collections_say_so(self):
+        p = self.rows(RuntimeError("HTTP 500"))
+        self.assertIn("collections couldn't be read", self.html(p))
+        self.assertIn("An import list can also add a title again", self.html(p))
+
+    def test_exclusions_on_need_no_note(self):
+        self.cfg["leaving_soon"]["delete"]["add_import_exclusion"] = True
+        self.write_cfg()
+        html = self.html(self.rows(self.COLS))
+        self.assertNotIn("monitored collection", html)
+        self.assertNotIn("An import list can", html)
+
+
 class Render(unittest.TestCase):
     REP = {"at": "2026-12-08T02:45:00", "mode": "apply", "libraries": [
         {"instance": "radarr", "section": "Movies", "added": [], "removed": [], "in": [], "waiting": [],
@@ -541,7 +707,7 @@ class Render(unittest.TestCase):
         self.assertNotIn("name=sel value=", html)
         self.assertIn("Nothing is deleted while Delete is off", html)
         self.assertIn("&lt;Alpha&gt;", html)
-        self.assertIn("disk_tiers: 4% free", html)
+        self.assertIn("Disk tiers: 4% free", html)            # R4-8: the rule's name, not its config key
 
     def test_on_has_tick_boxes_for_matching_titles_only(self):
         html = self.page(True)

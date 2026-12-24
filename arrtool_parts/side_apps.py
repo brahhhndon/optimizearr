@@ -1000,9 +1000,13 @@ def _sub_done_label(model):
         return None
 
 
+_SUB_EPISODE_RX = re.compile(r"(?<![A-Za-z0-9])[Ss](\d{1,4})[Ee](\d{1,4})(?!\d)")
+
+
 def sub_file_entries(files, done_label=None):
-    """a sub-audit row's per-file entries (1.0.8 building block 7): [{"file_id", "group", "season"}] for the files
-    it counts (file id in the arr, the release group the arr stores for it, its season or None), at most
+    """a sub-audit row's per-file entries (1.0.8 building block 7): [{"file_id", "group", "season", "episode"}] for the
+    files it counts (file id in the arr, the release group the arr stores for it, its season or None, and from 1.1.6
+    the episode where its name says it: To fix ends a row on the import of that episode only), at most
     SUB_FILES_MAX -> (entries, how many more). A row without this key is from a report before 1.0.8: the page offers
     no per-file button on it until the next check. done_label: files that already carry it (an earlier Let the
     upgrade search replace… press) go last, so the next check's first SUB_FILES_MAX are the ones still to do"""
@@ -1015,8 +1019,10 @@ def sub_file_entries(files, done_label=None):
         if not isinstance(fid, int) or isinstance(fid, bool) or fid <= 0:
             continue
         sn = f.get("seasonNumber")
-        out.append({"file_id": fid, "group": str(f.get("releaseGroup") or "").strip()[:100],
-                    "season": sn if isinstance(sn, int) and not isinstance(sn, bool) else None})
+        sn = sn if isinstance(sn, int) and not isinstance(sn, bool) else None
+        m = _SUB_EPISODE_RX.search(os.path.basename(str(f.get("relativePath") or f.get("path") or "")))
+        out.append({"file_id": fid, "group": str(f.get("releaseGroup") or "").strip()[:100], "season": sn,
+                    **({"episode": int(m.group(2))} if m and int(m.group(1)) == sn else {})})
     return out[:SUB_FILES_MAX], max(0, len(out) - SUB_FILES_MAX)
 
 
@@ -1178,9 +1184,15 @@ def _sidecars(rows, id_key):
     return out
 
 
+def bazarr_note(h):
+    """one of Bazarr's health lines that is optional hardening, never a problem: its Allowed hosts list is empty (the
+    arrs' AllowedHostsCheck, said the same way)"""
+    return bool(re.search(r"host ?name (?:checking|check|validation) (?:is )?disabled", str(h or ""), re.I))
+
+
 def bazarr_report(bc):
-    """Bazarr's own view: wanted counts, health issues, throttled providers"""
-    out = {"wanted_movies": None, "wanted_episodes": None, "health": [], "providers": []}
+    """Bazarr's own view: wanted counts, health issues (notes: the optional ones), throttled providers"""
+    out = {"wanted_movies": None, "wanted_episodes": None, "health": [], "notes": [], "providers": []}
     for k, path in (("wanted_movies", "/api/movies/wanted"), ("wanted_episodes", "/api/episodes/wanted")):
         try:
             d = bc.get(path, start=0, length=1) or {}
@@ -1191,6 +1203,11 @@ def bazarr_report(bc):
         h = bc.get("/api/system/health") or {}
         out["health"] = [f"{x.get('object')}: {x.get('issue')}" if isinstance(x, dict) else str(x)
                          for x in (h.get("data") if isinstance(h, dict) else h) or []][:20]
+        out["notes"] = [x for x in out["health"] if bazarr_note(x)]
+        out["health"] = [x for x in out["health"] if not bazarr_note(x)]
+        if out["notes"] and address_host(getattr(bc, "base", "")):
+            out["notes"].append(f"Optional. If you set Bazarr's allowed hosts, include {address_host(bc.base)}: "
+                                "Optimizearr calls Bazarr by it, and is refused if it is missing.")
     except RuntimeError as e:
         out.setdefault("errors", []).append(str(e))
     try:
@@ -1598,6 +1615,8 @@ def cmd_sub_audit(model, args):
         for h in b["health"]:
             bad += 1
             print(f"  HEALTH  {h}")
+        for h in b.get("notes") or []:
+            print(f"  NOTE    {h}")
         for pv in b["providers"]:
             bad += 1
             print(f"  PROVIDER {pv['name']}: {pv['status']}" + (f" (retry {pv['retry']})" if pv.get("retry") else ""))
@@ -1778,6 +1797,10 @@ def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
                 row["blocker"] = (f"{n} has every requested season; {server} hasn't shown them yet or Seerr hasn't "
                                   "synced")
                 continue
+        if app == "radarr" and it.get("isAvailable") is False:
+            # 1.1.6 (S4-3): before the upgrade search's view, which says "a protected library" of a Read only one first
+            row["blocker"] = f"{n}: not released yet as Radarr counts it"
+            continue
         try:
             w = why_not(model, clients, row["title"], now_ts=now_ts, picks=[(n, it)])
         except Exception as e:                        # one title the arr can't explain mustn't stop the audit
@@ -2013,7 +2036,7 @@ def sab_guard(model, sw, make_sab=None, make_nzbget=None):
             sab = (make_sab or (lambda c: SideClient("SABnzbd", c, query="apikey")))(conf)
             q = _sab_get(sab, mode="queue", limit=1).get("queue") or {}
         except RuntimeError as e:
-            return f"{lb} can't be read ({str(e)[:120]})"
+            return f"{lb} can't be read ({str(e)[:240]})"        # room for the reason: a refused host name
         if q.get("paused") in (True, "True", "true", 1):
             return f"{lb} is paused"
     for ngc in ngs:

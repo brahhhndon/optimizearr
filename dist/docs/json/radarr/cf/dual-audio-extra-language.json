@@ -36,6 +36,33 @@
       }
     },
     {
+      "name": "Then English",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "\\b(?:JAPANESE|KOREAN|CHINESE|MANDARIN|CANTONESE)(?=[ ._-]+(?:AC3|E-?AC-?3|DDP?|DD\\+|DTS(?:-?HD)?|TrueHD|AAC|E?AC3D|DUAL)(?![A-Za-z]))(?:[\\W_]+(?:(?:(?:E-?)?AC-?3|DDP?A?|AAC|HE|FLAC|OPUS|DTS(?:HD|-?X|-?ES)?|TrueHD|ATMOS|MP3|L?PCM|HD|MA|HRA|DUAL|AUDIO|AND)(?:\\d[ .]\\d(?!\\d))?|\\d[ .]\\d(?!\\d)))+[\\W_]+\\bENG(?:LISH)?\\b(?![\\W_]+(?:[A-Z]{3}[\\W_]+){0,2}[A-Z]{0,5}SUB)"
+      }
+    },
+    {
+      "name": "English first, a sound format after",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "(?:\\bENG(?:LISH)?(?:(?:[\\W_]+(?:(?:(?:E-?)?AC-?3|DDP?A?|AAC|HE|FLAC|OPUS|DTS(?:HD|-?X|-?ES)?|TrueHD|ATMOS|MP3|L?PCM|HD|MA|HRA|DUAL|AUDIO|AND)(?:\\d[ .]\\d(?!\\d))?|\\d[ .]\\d(?!\\d)))+[\\W_]+|[\\W_]*[+&,/][\\W_]*)|(?:\\b[12]\\d{3}\\b|\\bS\\d+E\\d+).*\\bENG(?:LISH)?[\\W_]+)(?:JAPANESE|KOREAN|CHINESE|MANDARIN|CANTONESE)(?=[ ._-]+(?:AC3|E-?AC-?3|DDP?|DD\\+|DTS(?:-?HD)?|TrueHD|AAC|E?AC3D|DUAL)(?![A-Za-z]))"
+      }
+    },
+    {
+      "name": "English first, a release word after",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "(?:\\bENG(?:LISH)?(?:(?:[\\W_]+(?:(?:(?:E-?)?AC-?3|DDP?A?|AAC|HE|FLAC|OPUS|DTS(?:HD|-?X|-?ES)?|TrueHD|ATMOS|MP3|L?PCM|HD|MA|HRA|DUAL|AUDIO|AND)(?:\\d[ .]\\d(?!\\d))?|\\d[ .]\\d(?!\\d)))+[\\W_]+|[\\W_]*[+&,/][\\W_]*)|(?:\\b[12]\\d{3}\\b|\\bS\\d+E\\d+).*\\bENG(?:LISH)?[\\W_]+)(?:JAPANESE|KOREAN|CHINESE|MANDARIN|CANTONESE)(?=[ ._-]+(?:DL|DUBBED|\\d{3,4}p|WEB(?:-?(?:DL|Rip))?|Blu-?Ray|BDRip|BRRip|HDTV|DVDRip|HDLight|UHD(?:BD)?|x26[45]|H\\.?26[45]|HDRip|HDTS|HDCAM|TS|CAM|TC|MD|LD|ML|ANiME|DV|TELESYNC|(?:MIC|LINE)[ ._-]+DUBBED|US[ ._-]+UHD(?:BD)?|REPACK\\d?|PROPER|EXTENDED|UNRATED|REMASTERED|HEVC|AVC|HDR|10bit|HQ|ORG|MULTi)(?![A-Za-z]))"
+      }
+    },
+    {
       "name": "Not legacy x264",
       "implementation": "ReleaseGroupSpecification",
       "negate": true,

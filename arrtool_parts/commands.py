@@ -608,8 +608,11 @@ def cmd_plan(model, args):
     write_json_atomic(path, plan, indent=1, default=str)
     flag = (" --confirm-deletes" if plan["scored_deletes"] else "") + \
         (" --confirm-demotions" if plan["demotions"]["needed"] else "")
-    print(f"\n{total} change(s) planned; invariants ok on the planned state.\nplan file: {path}\n"
-          f"apply with:  python3 {os.path.basename(TOOL_PATH)} apply {path}{flag}")
+    print(f"\n{total} change(s) planned; invariants ok on the planned state.\nplan file: {path}\n" +
+          (f"apply with:  python3 {os.path.basename(TOOL_PATH)} apply {path}{flag}" if total else
+           "nothing to apply" + (": every library already matches" if not down and not any(
+               (((i.get("ops") or {}).get("rollout") or {}).get("held")) for i in plan["instances"].values()) else
+               ": every library this plan could change now already matches")))
     return 0
 
 
@@ -1202,6 +1205,7 @@ def cmd_apply(model, args):
     prev = prev.get("rollout_held") if isinstance(prev, dict) else None
     rollout_held = {k: v for k, v in (prev if isinstance(prev, dict) else {}).items() if k not in names}
     part1, full = [], []
+    matched = {}                       # the libraries that carry the whole desired state now, as they read back
     for n in names:
         cli, app, ver = clients[n]
         cli.journal = journal
@@ -1240,6 +1244,7 @@ def cmd_apply(model, args):
             part1.append(n)
         else:
             full.append(n)
+            matched[n] = live
         fails += f
     logf.close()
     if fails:
@@ -1252,6 +1257,7 @@ def cmd_apply(model, args):
                       dict({"at": now().isoformat(), "desired_hash": desired_hash(model), "backup": bdir},
                            **({"rollout_held": rollout_held} if rollout_held else {})))
     setup_done_mark(model, full)
+    last_match_mark(model, matched)
     if part1:
         print(f"\nAPPLY OK (part 1 of 2: {', '.join(part1)}): invariants hold. Next: python3 "
               f"{os.path.basename(TOOL_PATH)} plan, then apply that plan too: it sets the formats and scores")
@@ -1319,9 +1325,17 @@ def verify_cases(model, name, app, base):
     return c
 
 
+# words a release's source is read from: a film called "Web of Lies" or "Remux" can be read as that source, so verify
+# never builds its release names on one
+SOURCE_TITLE_WORDS = frozenset(
+    "web webdl webrip webcap webhd hdtv pdtv sdtv dsr tvrip satrip dvd dvdr dvdrip hddvd bluray blu ray bd bdrip bdmux "
+    "brrip bdremux remux hdrip rawhd cam camrip hdcam ts tsrip telesync hdts tc telecine hdtc scr screener dvdscr workprint wp regional uhd".split())
+
+
 def plain_test_title(items, R):
-    """the library title verify builds its release names from: letters and spaces only, and no word one of the formats
-    looks for (a series called "Peacock" would match a streaming service's format in every case). None: no such title"""
+    """the library title verify builds its release names from: letters and spaces only, no word a source is read from
+    (SOURCE_TITLE_WORDS), and no word one of the formats looks for (a series called "Peacock" would match a streaming
+    service's format in every case). None: no such title"""
     rx = []
     for v in {sval(s) for c in R["cfs"].values() for s in c.get("specifications") or ()
               if s.get("implementation") == "ReleaseTitleSpecification" and not s.get("negate")
@@ -1335,7 +1349,8 @@ def plain_test_title(items, R):
     for x in items:
         t = x.get("title") or ""
         if re.match(r"^[A-Za-z][A-Za-z ]{2,40}\Z", t) and \
-                not ({w.lower() for w in t.split()} & {"ghost", "silence", "prof", "kira", "panda", "lion"}) and \
+                not ({w.lower() for w in t.split()} & (SOURCE_TITLE_WORDS |
+                                                       {"ghost", "silence", "prof", "kira", "panda", "lion"})) and \
                 not any(r.search(t.replace(" ", ".") + ".S01E01.") for r in rx if r not in neutral):
             return x
     return None
@@ -1499,7 +1514,7 @@ def regression_cases(model, name, app, base):
 def language_cases(app, lib):
     """release titles for one English-original and one foreign-original title from the library"""
     safe = re.compile(r"^[A-Za-z][A-Za-z ]{2,40}\Z")
-    bad_words = {"ghost", "silence", "prof", "kira", "panda", "lion", "megusta", "hdr", "remux"}
+    bad_words = {"ghost", "silence", "prof", "kira", "panda", "lion", "megusta", "hdr"} | SOURCE_TITLE_WORDS
 
     def pick(foreign):
         for it in lib:
@@ -1611,11 +1626,30 @@ def moved_group_cases(model, name, app, base, cases):
     return out, [g for g, _ in used]
 
 
+# verify's warning for a Managed library with nothing in it whose parser lists no format without a title (verified.json
+# "empty"): the sweep leaves it out
+EMPTY_LIBRARY_WORDS = ("no title in it yet, and its parser lists no format without one, so its release names weren't "
+                       "tested. The upgrade search leaves this library alone until it has a title and a later check passes "
+                       "with it")
+# an empty library is tested with a title no library has: Sonarr 4's parser lists the formats without a matching series
+# (a real 4.0.20 passed the same 58 checks either way). Whether an app does is asked each time (parser_needs_a_title)
+INVENTED_TITLES = ("Quillbramble Harrow", "Tandle Wickmoor", "Orrin Vashbeck")
+
+
+def parser_needs_a_title(cli, cases):
+    """an empty library: True when the app lists no format at all for a release name that must match one (its parser
+    looks at formats only for a title it has), so nothing can be tested there"""
+    title = next((t for t, must, _not in cases if must), None)
+    return title is None or not (cli.get("/parse?title=" + urllib.parse.quote(title)) or {}).get("customFormats")
+
+
 def cmd_verify(model, args):
     banner(model, "verify")
     clients = connect(model, args.only, need_all_listed=not args.only)
     fails, inconclusive, checks, untested, warns = [], [], 0, [], []
-    rollout_pending, lives, waiting = [], {}, {}
+    empty, tested = {}, []          # a Managed library with no title in it (what to say if it's the only one), and
+                                    # those whose release names were tested
+    rollout_pending, lives, waiting, updating = [], {}, {}, {}
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
             continue
@@ -1633,10 +1667,14 @@ def cmd_verify(model, args):
         # 1.1.3: a library that never had its first full Apply can't pass yet: its missing formats and scores are said
         # as waiting (the sweep stays locked), never as failures. What the config itself gets wrong still fails
         wait = setup_waiting(model, n, R, live, ops)
+        # 1.1.6: out of step only because of an update of ours: said as waiting for Apply, never as a failure
+        upd = None if wait else update_waiting(model, n, app, live, ops, R)
         if wait:
             waiting[n] = wait
             own = set(tiered_score_invariants(model, n, R)) if R.get("mode") == "tiered" else set()
             f = [x for x in f if x in own]
+        elif upd:
+            updating[n], f = upd["count"], upd["fails"]
         elif count_ops(ops):
             f.append(f"{n}: live differs from desired ({count_ops(ops)} change(s)); run plan + apply first")
         fails += f
@@ -1653,7 +1691,7 @@ def cmd_verify(model, args):
                     fails.append(f"{n}: file marker (X9) - {label}")
             untested += [f"{n}: {x}" for x in x9["notes"]]
             if stage == "P1":
-                why = rollout_held_changes(model, n, live, R)
+                why = None if upd else rollout_held_changes(model, n, live, R)
                 if why:
                     fails.append(why)
                 rollout_pending.append(n)
@@ -1677,18 +1715,18 @@ def cmd_verify(model, args):
         warns += [f"{n}: {w.lstrip('! ')}" for w in uhd_profile_notes(model.inst(n), app, live["profiles"])
                   if w.startswith("!!")]
         lib = live["items"]
-        it = plain_test_title(lib, R)
+        what = "movie" if app == "radarr" else "series"
+        it = plain_test_title(lib or [{"title": t, "year": 2019} for t in INVENTED_TITLES], R)
         if not it:
-            what = "movie" if app == "radarr" else "series"
             inconclusive.append(
                 f"{n}: no plain library title to test with ({len(lib)} {what} in the library). verify asks Radarr/Sonarr's "
                 f"own parser about release names built from one {what} you have, so it can't run on "
-                + ("an empty library" if not lib else "titles that aren't plain letters and spaces, or that hold a word a format looks for")
-                + f": add one {what} with a plain English title (e.g. from Add New, unmonitored is fine) and run "
-                "verify again")
+                "titles that aren't plain letters and spaces, or that hold a word a source or a format is read from: "
+                f"add one {what} with a plain English title (e.g. from Add New, unmonitored is fine) and run verify again")
             continue
         base = it["title"].replace(" ", ".") + (f".{it['year']}" if app == "radarr" and it.get("year") else "")
-        print(f"\n===== {n} (test title: {it['title']})")
+        print(f"\n===== {n} (" + (f"test title: {it['title']})" if lib else
+                                 f"no {what} in it yet; test title, made up: {it['title']})"))
         cases, seen = [], set()
         # the owner's own checks (instances.<name>.verify_cases), e.g. for formats made by hand for one show
         extra = [(c["title"], set(c.get("must") or []), set(c.get("not") or [])) for c in model.inst(n).get("verify_cases") or []
@@ -1723,6 +1761,16 @@ def cmd_verify(model, args):
             if case[0] not in seen:
                 seen.add(case[0])
                 cases.append(case)
+        if not lib and parser_needs_a_title(cli, cases):       # decided below: it locks everything only when nothing
+            empty[n] = (                                       # else was tested
+                f"{n}: no plain library title to test with (0 {what} in the library), and its parser lists no format "
+                f"without one: add one {what} with a plain English title (e.g. from Add New, unmonitored is fine) and "
+                "run verify again")
+            continue
+        tested.append(n)
+        if not lib:
+            untested.append(f"{n}: no {what} in it yet, so its release names were tested with a made-up title; the "
+                            "language checks wait for a real one")
         if not addon and model.inst(n).get("large264", True):
             res, note = large264_file_checks(model, n, cli, app, lib)
             for label, ok in res:
@@ -1741,10 +1789,19 @@ def cmd_verify(model, args):
             miss, extra = must - got, got & mustnot
             tiers = sorted(got & set(R["tier_cf"].values()))
             bad = miss or extra or len(tiers) > 1
+            if bad and upd and (miss | extra) <= upd["formats"] and len(set(tiers) - upd["formats"]) <= 1:
+                # only formats this version writes differently: the check after Apply judges this name
+                print(f"  [wait] {title}")
+                continue
             print(f"  [{'FAIL' if bad else 'ok':4}] {title}")
             if bad:
                 print(f"         formats: {sorted(got)}  missing: {sorted(miss)}  unexpected: {sorted(extra)}")
                 fails.append(f"{n}: {title}")
+    # 1.1.6 (the owner's answer, 2026-12-24): a library with no title in it yet locks only its own searches. Everything
+    # else about it was checked above (its formats, scores and settings), and any other failure anywhere still locks all
+    if not tested:
+        inconclusive += [empty.pop(n) for n in sorted(empty)]
+    warns += [f"{n}: {EMPTY_LIBRARY_WORDS}" for n in sorted(empty)]
     fails += [f"{n}: configured but not reachable" for n in getattr(model, "unreachable", [])]
     ro_down = list(getattr(model, "unreachable_ro", None) or [])
     for n in ro_down:
@@ -1753,7 +1810,7 @@ def cmd_verify(model, args):
     has_managed = any(isinstance(ic, dict) and ic.get("mode") != "protect"
                       for ic in (model.c.get("instances") or {}).values())
     nothing_to_check = False
-    if not checks and not fails and not inconclusive and not waiting and not (not args.only and sweep_protected(model) and
+    if not checks and not fails and not inconclusive and not waiting and not updating and not (not args.only and sweep_protected(model) and
                                                               not has_managed):
         # 0 checks is a failure: it says why, never a bare VERIFY FAILED. Not when no library is Managed and at least
         # one answered: a setup that only watches has nothing to check (below; no pass, the sweep stays locked)
@@ -1771,6 +1828,8 @@ def cmd_verify(model, args):
     print(f"\n{checks} parser checks, {len(fails)} failures, {len(inconclusive)} inconclusive")
     for f in fails:
         print("  FAIL  " + f)
+    for n, c in sorted(updating.items()):
+        print(f"  wait  {n}: live differs from desired ({c} change(s)); only this version's own changes, run plan + apply")
     for f in inconclusive:
         print("  ??    " + f)
     for f in untested:
@@ -1788,6 +1847,11 @@ def cmd_verify(model, args):
               "only the libraries in sweep.protected_libraries")
     for n, w in sorted(waiting.items()):
         print(f"  note  {n}: {SETUP_WAITING_WORDS[w]}, so its formats and scores were not checked")
+    if updating and not fails and not inconclusive:
+        lock_sweep(model)                  # as after a failure: only a pass after Apply unlocks the sweep
+        print(f"VERIFY WAITING - the sweep is locked until you apply: {update_waiting_line(updating)}. "
+              "Next: plan, then apply")
+        return 1
     if waiting and not fails and not inconclusive:
         # locked exactly as after a failure: only a pass after the last part unlocks the sweep
         lock_sweep(model)
@@ -1808,20 +1872,46 @@ def cmd_verify(model, args):
         print(f"VERIFY FAILED - the sweep is locked. Why: {why}" + (f" (and {len(fails) + len(inconclusive) - 1} more)"
                                                                    if len(fails) + len(inconclusive) > 1 else ""))
         return 1
-    checked = sorted(n for n in clients if not model.protected(n) and model.inst(n)["mode"] in ("tiered", "addon"))
+    checked = sorted(n for n in clients if not model.protected(n) and model.inst(n)["mode"] in ("tiered", "addon")
+                     and n not in empty)
     # rollout_pending: libraries between the file marker's two rounds. Apply drops this file, so a pass from round 1
     # never stands for round 2 (desired_hash is computed offline, without the live stage)
     write_json_atomic(state_path(model, "verified.json"),
                       dict({"at": now().isoformat(), "desired_hash": desired_hash(model), "instances": checked,
                             "parts": desired_hash_parts(model)},
-                           **({"rollout_pending": sorted(rollout_pending)} if rollout_pending else {})))
+                           **({"rollout_pending": sorted(rollout_pending)} if rollout_pending else {}),
+                           **({"empty": sorted(empty)} if empty else {})))
     setup_done_mark(model, [n for n in checked if n not in rollout_pending])
+    # an empty library's formats and scores matched too: its next update can be said as an update
+    last_match_mark(model, {n: lives[n] for n in checked + sorted(empty) if n not in rollout_pending})
+    but = f" (empty, not searched yet: {', '.join(sorted(empty))})" if empty else ""
     if rollout_pending:
         print("VERIFY PASSED - sweep unlocked for this exact tool/data/config (rollout round 2 pending: "
-              f"{', '.join(sorted(rollout_pending))})")
+              f"{', '.join(sorted(rollout_pending))})" + but)
         return 0
-    print("VERIFY PASSED - sweep unlocked for this exact tool/data/config.")
+    print("VERIFY PASSED - sweep unlocked for this exact tool/data/config." + but)
     return 0
+
+
+def drift_key_thing(key):
+    """the live_things name a drift key is about: "profile 'X': cutoff" -> "profile 'X'", "delay profile …" -> all of
+    them (one hash)"""
+    if key.startswith("format '"):
+        return key[:-len(" (missing)")] if key.endswith("' (missing)") else key
+    if key.startswith("profile '"):
+        return key.split("': ", 1)[0] + "'"
+    return next((t for w, t in (("quality size", "quality sizes"), ("media management", "media management"),
+                                ("delay profile", "delay profiles"), ("release profile", "release profiles"))
+                 if key.startswith(w)), key)
+
+
+def drift_moved_keys(model, name, live, keys):
+    """1.1.6: of the things that differ, those that changed in the arr since the library last matched (last_match).
+    The rest are out of step because our side moved (an update, a setting not applied yet), so they say nothing about
+    another tool. With no record nothing is known to have moved"""
+    rec = last_match(model, name)
+    now_ = live_things(live) if rec else {}
+    return {k for k in keys if rec and rec["things"].get(drift_key_thing(k)) != now_.get(drift_key_thing(k))}
 
 
 def drift_keys(ops):
@@ -1869,7 +1959,10 @@ def writer_suspects(hist, n, keys, now_ts=None):
 DRIFT_KEY_REFUSED = "configured, but its key was refused (not reachable)"
 # drift's line of each Managed library's result: "  by library: radarr clean, sonarr found edits, kids not reachable"
 DRIFT_BY_LIBRARY = "  by library: "
-DRIFT_LIB_RESULTS = ("clean", "found edits", "not reachable", "key refused")
+DRIFT_LIB_RESULTS = ("clean", "found edits", "waits for Apply", "not reachable", "key refused")
+# drift-history.json's shape. A file without it (before 1.1.6) counted our own updates as another tool's writes: its
+# counts start again, once
+DRIFT_HISTORY_V = 2
 
 
 def writer_suspect_line(n, app, back, times, guards=()):
@@ -1892,12 +1985,13 @@ def writer_suspect_line(n, app, back, times, guards=()):
 def cmd_drift(model, args):
     banner(model, "drift")
     clients = connect(model, args.only)
-    problems, waiting = [], {}
+    problems, waiting, updating, matched = [], {}, {}, {}
     hp = state_path(model, "drift-history.json")
     try:
         with open(hp) as fh:
             hist = json.load(fh)
-        hist = hist if isinstance(hist, dict) else {}
+        hist = hist["libraries"] if isinstance(hist, dict) and hist.get("version") == DRIFT_HISTORY_V and \
+            isinstance(hist.get("libraries"), dict) else {}
     except (OSError, ValueError):
         hist = {}
     by_lib = {}                  # each Managed library's own result: queue cleaning holds "not an upgrade" per library
@@ -1919,6 +2013,13 @@ def cmd_drift(model, args):
                     if "no quality profile carries format scores" in x:
                         print("  note: " + x)
             continue
+        upd = update_waiting(model, n, app, live, ops, R)
+        if upd:
+            # 1.1.6: only an update of ours, the same test as verify's: nobody edited anything, no other tool wrote
+            updating[n] = upd["count"]
+            problems += upd["fails"]
+            by_lib[n] = "found edits" if upd["fails"] else "waits for Apply"
+            continue
         if count_ops(ops):
             problems.append(f"{n}: {count_ops(ops)} difference(s) from desired state")
         ro = ops.get("rollout") or {}
@@ -1932,7 +2033,7 @@ def cmd_drift(model, args):
         # the same thing drifting back after every fix is another tool writing (Recyclarr's
         # reset_unmatched_scores, Configarr, Profilarr, Notifiarr sync), or a hand edit in the arr (1.1.2, 56: the
         # owner changed a score in Sonarr by hand, twice, and only "another tool" was named)
-        back = writer_suspects(hist, n, drift_keys(ops))
+        back = writer_suspects(hist, n, drift_moved_keys(model, n, live, drift_keys(ops)))
         if back:
             problems.append(writer_suspect_line(n, model.inst(n).get("app"), back,
                                                 max(hist[n][k]['episodes'] for k in back),
@@ -1940,7 +2041,10 @@ def cmd_drift(model, args):
                                                 and not model.inst(n).get("pack") else ()))
         problems += f
         by_lib[n] = "clean" if len(problems) == before else "found edits"
-    write_json_atomic(hp, hist)
+        if by_lib[n] == "clean":
+            matched[n] = live
+    write_json_atomic(hp, {"version": DRIFT_HISTORY_V, "libraries": hist})
+    last_match_mark(model, matched)
     errs = getattr(model, "connect_errors", None) or {}
     for n in getattr(model, "unreachable", None) or []:
         # a refused key is said apart from an app that's down: it is a real problem, never "only unreachable"
@@ -1962,14 +2066,20 @@ def cmd_drift(model, args):
     if by_lib:
         # one line, before the result: the service reads it for queue cleaning's per-library "not an upgrade" hold
         print(DRIFT_BY_LIBRARY + ", ".join(f"{n} {v}" for n, v in sorted(by_lib.items())))
+    if problems and updating:
+        print(f"  note: {update_waiting_line(updating)}: nobody edited those")
     if problems:
         print("DRIFT:\n  " + "\n  ".join(problems))
         if url:
             try:
                 urllib.request.urlopen(urllib.request.Request(url, data=("arrtool drift: " + "; ".join(problems[:5])).encode(),
-                                                              method="POST"), timeout=20)
+                                                              method="POST", headers={"User-Agent": f"Optimizearr/{VERSION}"}),
+                                       timeout=20)
             except Exception as e:
                 print(f"  (notify failed: {redact(e)})")
+        return 1
+    if updating:
+        print(f"DRIFT WAITING - nobody edited anything: {update_waiting_line(updating)}. Next: plan, then apply")
         return 1
     if waiting:
         print(f"DRIFT WAITING - nothing to compare until setup is applied: {setup_waiting_line(waiting)}. "

@@ -230,6 +230,13 @@ class Expire(unittest.TestCase):
             self.act(self.ids(self.old), understood=True)
         self.assertTrue(os.path.exists(self.old))
 
+    def test_a_file_with_another_link_frees_nothing(self):
+        with open(self.old, "wb") as fh:
+            fh.truncate(300 * 10 ** 6)
+        os.link(self.old, os.path.join(self.tmp, "other-link.mkv"))
+        self.go(self.ids(self.old), understood=True)
+        self.assertIn("(0.0 GB freed)", self.out[-1]["message"])
+
 
 class Rows(unittest.TestCase):
     def test_file_row_hours_and_fields(self):

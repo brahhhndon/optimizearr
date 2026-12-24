@@ -272,6 +272,20 @@ class Move(unittest.TestCase):
         self.act("quarantine", self.ids(self.stray), preview=True, snap=snap)
         self.assertIn("torrent", self.out[-1]["preview"]["rows"][0]["why"])
 
+    def test_a_library_that_was_not_read_stops_the_move(self):
+        self.m.c["instances"]["radarr-4k"] = {"app": "radarr", "mode": "protect"}
+        with self.assertRaisesRegex(T.Abort, "radarr-4k could not be read"):
+            self.act("quarantine", self.ids(self.stray), understood=True)
+        self.assertTrue(os.path.exists(self.stray))
+
+    def test_a_torrents_part_file_counts_as_in_use(self):
+        t = {"hash": "a" * 40, "name": "X", "content_path": "/data/torrents/X.mkv", "save_path": "/data/torrents"}
+        here = os.path.join(self.root, "torrents", "X.mkv")
+        with mock.patch.object(T, "torrent_rows_all", lambda s: [("a" * 40, t)]), \
+                mock.patch.object(T, "_local_payload", lambda t, pm: here):
+            refs, why = T.quarantine_references(self.m, self.clients, {"configured": True, "ok": True})
+        self.assertIn(here + ".!qB", refs or (), why)
+
 
 class Page(SC.Page):
     def test_untracked_rows_get_the_button_and_confirm_has_the_tick_box(self):

@@ -14,7 +14,9 @@ ALERT_FIX = {
     "page restore or rename failed": ("A restore or rename failed", "/activity", "Activity log"),
     "grab loops": ("Grab loops", "/queue", "Queue"),
     "upgrade loops": (LOOPS_NAME, "/upgrades", "Upgrades"),
+    UPDATE_ALERT: ("This version has changes to apply", "/changes", "Changes"),
     "drift found": ("Edits in Radarr or Sonarr", "/fix?area=drift", "To fix"),
+    EDITS_ALERT: ("Edits in Radarr or Sonarr", "/fix?area=drift", "To fix"),
     "drift not checked": ("Radarr or Sonarr not checked for edits", "/apps", "Apps"),
     "fleet problems": ("App problems", "/apps", "Apps"),
     "service error": ("Optimizearr hit an error of its own", "/system/logs?job=service", "Service log"),
@@ -30,7 +32,7 @@ ALERT_FIX = {
     "leaving soon: shrink": ("Leaving Soon: could shrink instead", "/leaving-soon", "Leaving Soon"),
 }
 # the open alerts Broken now shows amber, not red (a stop that worked: look at it, nothing is broken)
-AMBER_ALERTS = frozenset({"queue clean safety stop"})
+AMBER_ALERTS = frozenset({"queue clean safety stop", UPDATE_ALERT})
 _ALERT_JOB_RX = re.compile(r"^job failed: ([a-z0-9-]{1,40})\Z")
 _NEW_TO_FIX_RX = re.compile(r"^new to fix: ([a-z0-9-]{1,40})\Z")
 
@@ -265,7 +267,7 @@ def alert_fix_html(key, msg=None):
 # when they failed too (all read-only, each once per RUN_NOW_EVERY); a fixed name, never a job from the request
 RECHECK_APPS = "recheck-apps"
 # an open problem's own check: its row's Run again runs this job (never the Apps check for every problem)
-PROBLEM_JOB = {"verify failed": "verify", "fleet problems": "fleet", "drift found": "drift"}
+PROBLEM_JOB = {"verify failed": "verify", "fleet problems": "fleet", "drift found": "drift", EDITS_ALERT: "drift"}
 # a problem that is its job's failure said in more words: Status shows one row for both
 PROBLEM_OF_JOB = {"queue clean safety stop": "queue-clean", "fleet problems": "fleet"}
 RUN_AGAIN_WORDS = {"verify": "Check config again", "fleet": "Check apps again", "drift": "Check for edits again",
@@ -322,8 +324,12 @@ _VERIFY_FAIL_RX = re.compile(r"^\s*FAIL\s+([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): "
 
 # arrtool verify's "radarr: live differs from desired (48 change(s)); run plan + apply first": the plan isn't applied
 _NOT_APPLIED_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): live differs from desired \((\d+) change\(s\)\)")
-NOT_APPLIED_FIX = ("Review the plan on <a href='/changes#summary'>Changes</a> and press Apply…: the config check "
-                   "passes once Radarr and Sonarr match it.")
+def not_applied_fix():
+    """what to do about a library that doesn't match the plan. 1.1.6 (S3-1): "press Apply…" only while there is a plan
+    Apply would take"""
+    return (("Review the plan on <a href='/changes#summary'>Changes</a> and press Apply…" if PLAN_READY_FN() else
+             "Run plan on <a href='/changes#plan'>Changes</a>, then press Apply…")
+            + ": the config check passes once Radarr and Sonarr match it.")
 
 
 # verify_reason's short form for three or more libraries out of step: "the plan isn't applied yet in a (1), b (3)"
@@ -422,7 +428,11 @@ def problem_job(key):
 
 
 def applied_alert_title(key, msg):
-    """1.1.3 (H-03): the row title of a config check that failed right after an Apply that worked, else "" """
+    """1.1.3 (H-03): the row title of a config check that failed right after an Apply that worked, or (1.1.6) of an
+    update's changes, naming the version; else "" """
+    if key == UPDATE_ALERT:
+        m = UPDATE_WAITING_RX.search(str(msg or ""))
+        return f"Optimizearr {m.group(1)} has changes to apply" if m else ""
     t = str(msg or "") if key == "verify failed" else ""
     return ("Config check not finished" if t.startswith(APPLIED_DOWN_LEAD) else
             "Applied, but the config check failed" if t.startswith(APPLIED_CHECK_LEAD) else "")
@@ -441,6 +451,15 @@ def problem_words(key, msg):
             # the row is headed "Apps check failed": its count in words, the FLEET line itself as the exact error
             said = re.sub(r"^Apps check: ", "", fleet_alert_words(text))
             return ErrorWords("said", said[:1].upper() + said[1:], "", "", text.strip())
+    if k == UPDATE_ALERT:
+        # the row's title names the version; both locks and the first step are said here
+        m_ = UPDATE_WAITING_RX.search(text)
+        said = (f"{m_.group(2)} in {m_.group(3)}. " if m_ else "") + \
+            "They came with the update: nobody edited Radarr or Sonarr. " + UPDATE_LOCKED[:-1]
+        return ErrorWords("said", said, ".", _e(update_first_step()).replace(
+            "on Changes", "on <a href='/changes#plan'>Changes</a>", 1), "")
+    if k == EDITS_ALERT:
+        return ErrorWords("said", text.rstrip("."), ".", _e(ALERT_DO["drift found"]), "")
     if k == "verify failed" and text.startswith(APPLIED_DOWN_LEAD):
         # the changes are in: only the check is left, so its button is Check config again, never Run plan again
         said, _, wait = text.partition(" (not responding). ")
@@ -479,7 +498,7 @@ def problem_words(key, msg):
                                  "on it (or fix its permissions), then try again.")
     if k == "verify failed" and ("doesn't match the plan yet" in text or NOT_APPLIED_MANY in text) \
             and ew.kind == "said":
-        ew = ew._replace(fix=NOT_APPLIED_FIX)
+        ew = ew._replace(fix=not_applied_fix())
     elif k == "verify failed" and "didn't score as expected" in text and ew.kind == "said":
         ew = ew._replace(fix="Usually a format or score was edited in Radarr/Sonarr: <a href='/system/tasks#job-drift'>"
                              "Check for edits</a>, then <a href='/changes#plan'>Run plan and Apply</a> puts it back.")
@@ -638,6 +657,8 @@ def problem_html(key, msg, back="/"):
             body += problem_recheck_html(k, rk)
             btn = post_form(PROBLEM_RECHECK_POST, {"key": k, "back": recheck_back(back)}, "Check again", "small q",
                             aria=f"Check again whether {_app_word(rk) or rk} answers")
+    if k == UPDATE_ALERT and not PLAN_READY_FN():
+        btn = post_form("/changes/plan", {}, "Run plan", "small")
     link = f"<a class='btn small' href='{_e(href)}'>{_e(nav_words(label))}</a>" if href else ""
     return body, btn + link
 
@@ -1281,6 +1302,32 @@ FIX_NEW_S, FIX_NEW_WEEK_S = 2 * 86400, 7 * 86400     # how long a row is new; an
 # file findings about one title, and the report that found them: a newer import of that title makes the row stale
 FIX_RESOLVED_BY_IMPORT = {"loops": "upgrades", "import": "import-check", "language": "import-check", "hdr": "hdr",
                           "decode": "integrity", "dubbed": "subs", "subscore": "subs", "search": "search"}
+
+
+def file_part(name, season=None):
+    """(season, episode) a report's file is, by its name; (season, None) when the name says no episode"""
+    m = _EPISODE_IN_NAME_RX.search(str(name or ""))
+    if m:
+        return int(m.group(1)), int(m.group(2))
+    return (season if isinstance(season, int) and not isinstance(season, bool) else None), None
+
+
+def import_covers(parts, marks):
+    """1.1.6 (G6-1, R3-1): did the imports since a check (marks: {(season, episode or None): when}) replace every file a
+    series' To fix row is about (parts: file_part's)? Each episode needs its own import. A file known only by its
+    season stays until its check: an import of that season may be of a new episode"""
+    return bool(parts) and all(p[1] is not None and p in marks for p in parts)
+
+
+FIX_IMPORT_CHECK_EVERY = 3600     # seconds between two runs of one check for import_unsure rows
+
+
+def import_unsure(parts, marks):
+    """R3-1: imports came for this series' To fix row, but the row doesn't say every file's episode (a season's files, a
+    cut list): only its check can tell whether they ended it (Service.fix_check_imports queues that check)"""
+    return bool(marks) and (not parts or any(p[1] is None for p in parts))
+
+
 FIX_EMPTY = {"problems": "No problems right now. Suggestions and storage ideas are in the other tabs.",
              "suggestions": "No suggestions right now.", FIX_NEW_TAB: "Nothing new in the last two days.",
              "storage": "No storage ideas right now. They come from the weekly storage and watch-history audits."}
@@ -1444,7 +1491,9 @@ def fix_more_todo(shown, rows, href):
     18 →", so the footer and the heading never seem to count two lists"""
     todo = sum(1 for r in rows if fix_row_live(r))
     if not todo and any(fix_row_fact(r) for r in rows):          # 1.1.3: nothing in it is "to do"
-        return f"Showing {len(shown):,} of {len(rows):,} · <a href='{_e(href)}'>All {len(rows):,} →</a>"
+        cut = cut_left(rows)
+        return (f"Showing {len(shown):,} of {len(rows) + cut:,} · <a href='{_e(href)}'>"
+                + (f"The {len(rows):,} listed" if cut else f"All {len(rows):,}") + " →</a>")
     todo_shown = sum(1 for r in shown if fix_row_live(r))
     # live review core-15: the rows not counted are named as the heading names them (head_n): "+1 staged, 2 notes"
     st = sum(1 for r in rows if r.get("staged"))
@@ -1733,8 +1782,8 @@ DELETE_FILE_UNDERSTOOD = "I understand that with no Recycle Bin in this app the 
 QUEUE_REMOVE_FILES_UNDERSTOOD = "I understand the torrent's downloaded files are deleted from the download client"
 # the danger confirms of the qBittorrent and quarantine buttons
 # Remove with files: the tick names the one outcome that applies (the quarantine is on, or the files are deleted)
-REMOVE_FILES_DELETED = "I understand these torrents are removed and their files are deleted for good"
-REMOVE_FILES_QUARANTINED = "I understand these torrents are removed and their files move to the quarantine"
+REMOVE_FILES_DELETED = "I understand these torrents are removed and the files marked “deleted” are deleted for good"
+REMOVE_FILES_QUARANTINED = "I understand these torrents are removed and the files marked for it move to the quarantine"
 CLIENT_UNDERSTOOD = {"qbit-remove-done-files": REMOVE_FILES_DELETED,
                      "qbit-remove-unreg-files": REMOVE_FILES_DELETED,
                      "quarantine": "I understand these files move out of the library folders into the quarantine",
@@ -2091,7 +2140,7 @@ def render_confirm(title, body, action, fields, label, back, danger=False, tone=
     if current is None:
         current = str(back or "").partition("#")[0].partition("?")[0] or None
     # a red confirm shows a warning sign; the bin only on one that deletes files
-    dele = " dlg-del" if tone == "bad" and re.match(r"(Delete|Empty|Remove with files)\b", str(label)) else ""
+    dele = " dlg-del" if tone == "bad" and re.match(r"(Delete|Empty|Remove with files|Remove .+, delete the files)\b", str(label)) else ""
     side = (f"<a class='btn dlg-alt' href='{_e(aside[0])}'>{_e(aside[1])}</a>"
             if aside and str(aside[0]).startswith("/") else "")
     where = confirm_back_words(back)
@@ -3370,27 +3419,38 @@ def client_confirm_text(f, p):
     intro = ""
     does = keeps = undo = detail = ""
     if files:
+        gone = sum(1 for r in ok if r.get("delete_files"))      # R4-3: only these lose their files, the others keep them
+        its = "its" if n == 1 else "their"
         expire = _int(p.get("expire_days"))
         later = (f"once they have been there {expire} days" if expire > 0 else
                  "once they have been there longer than the quarantine's limit")
         if p.get("quarantine"):
-            head = f"<h2>Remove {tor} from {_e(where)} and move their files to the quarantine?</h2>"
+            head = f"<h2>Remove {tor} from {_e(where)} and " + (
+                f"move {its} files" if gone == n else f"move the files of {gone}" if gone else f"keep {its} files") + (
+                " to the quarantine?</h2>" if gone else "?</h2>")
             intro = ("<div class='banner bad' role=alert><b>Files marked “to the quarantine” leave the torrent "
                      f"folders:</b> {Cl} removes the torrent only, then each file is moved (never copied) into the "
                      "quarantine folder on the same disk.</div>")
-            does = f"{Cl} removes each torrent, and its files move to the quarantine folder."
+            does = (f"{Cl} removes each torrent, and its files move to the quarantine folder." if gone == n else
+                    f"{Cl} removes each torrent. Only the files marked “to the quarantine” move there.")
             keeps = ("A torrent whose files another torrent shares (cross-seed), the library links to (hardlinks), or "
                      "that can't all be moved loses only the torrent. Its files stay.")
             undo = ("Undo on To fix moves the files back; the torrent itself can't come back (add it to "
                     f"{cl_by_hand} again by hand). Empty expired… deletes the files for good {later}.")
         else:
-            head = f"<h2>Remove {tor} from {_e(where)} and delete their files?</h2>"
+            head = f"<h2>Remove {tor} from {_e(where)} and " + (
+                f"delete {its} files" if gone == n else f"delete the files of {gone}" if gone else f"keep {its} files") \
+                + "?</h2>"
             intro = ("<div class='banner bad' role=alert><b>Files marked “deleted” are deleted for good:</b> "
-                     f"{Cl} removes them from the disk, with no Recycle Bin.</div>")
-            does = f"{Cl} removes each torrent and deletes its downloaded files from the disk."
+                     f"{Cl} removes them from the disk, with no Recycle Bin.</div>" if gone else
+                     "<p>No file is deleted: each line says why its files stay.</p>")
+            does = (f"{Cl} removes each torrent and deletes its downloaded files from the disk." if gone == n else
+                    f"{Cl} removes each torrent only." if not gone else
+                    f"{Cl} removes each torrent, and deletes the downloaded files only where the list says “deleted”.")
             keeps = ("A torrent whose files another torrent shares (cross-seed) or the library links to (hardlinks) "
                      "loses only the torrent. Its files stay.")
-            undo = ("none: the files are gone for good and the torrent can't come back by button (add it to "
+            undo = (("none: the deleted files are gone for good and the" if gone else "none: the")
+                    + " torrent can't come back by button (add it to "
                     f"{cl_by_hand} again by hand).")
     elif do == "qbit-remove-done":
         head = f"<h2>Remove {plural(n, 'finished torrent')} from {_e(where)}?</h2>"
@@ -3455,8 +3515,10 @@ def client_confirm_text(f, p):
         if do.startswith("qbit-remove"):
             if r.get("delete_files") and p.get("quarantine"):
                 return f"removed, {plural(_int(r.get('quarantine_files')), 'file')} <b>to the quarantine</b>"
+            # the reason's own lead says what this line says already ("torrent only, files kept: …")
+            why = re.sub(r"^torrent only, files kept: ", "", str(r.get("why") or ""))
             return ("removed, files <b>deleted</b>" if r.get("delete_files") else
-                    "removed, files kept" + (f" ({_e(r.get('why'))})" if r.get("why") else ""))
+                    "removed, files kept" + (f" ({_e(why)})" if why else ""))
         if do == "qbit-skip-files" or r.get("undo") == "qbit-skip-files":
             names = [str(x[2]) for x in r.get("files") or [] if isinstance(x, (list, tuple)) and len(x) == 3]
             return ("skip: " if do == "qbit-skip-files" else "download again: ") + _e(", ".join(names[:6])) + \
@@ -3471,15 +3533,17 @@ def client_confirm_text(f, p):
         if do in ("qbit-mover-resume", "qbit-space-resume"):
             return "start it again"
         return _e(words.lower())
-    multi = kinds != ["qbit"]   # 4-1: a client column once a row is in another client than qBittorrent
-    tab = ("<table><tr><th>torrent</th>" + ("<th>client</th>" if multi else "")
+    # 4-1: a client column when the rows are in several clients (one client is named in the heading): R4-3, its width
+    # is the result's
+    multi = len(kinds) > 1
+    tab = ("<div class=tresult><table><tr><th>torrent</th>" + ("<th>client</th>" if multi else "")
            + "<th>category</th><th>tracker</th><th>size</th><th>result</th></tr>" + "".join(
                f"<tr><td>{_e(r.get('name') or r.get('hash'))}</td>"
                + (f"<td>{_e(arrtool.client_label(str(r.get('client') or 'qbit')))}</td>"
                   if multi else "")
                + f"<td>{_e(r.get('category'))}</td><td>{_e(r.get('tracker'))}"
                f"</td><td>{_gb(r.get('size')) if _int(r.get('size')) > 0 else ''}</td><td>{result(r)}</td></tr>"
-               for r in rows) + "</table>")
+               for r in rows) + "</table></div>")
     return confirm_text(head + intro + tab + client_cap_line(p, "qbit_writes.max_per_confirm"),
                         does=does, keeps=keeps, undo=undo, detail=detail)
 
@@ -3491,9 +3555,13 @@ def client_button_label(do, p):
     n = len(rows)
     tor = plural(n, "torrent")
     q = bool((p or {}).get("quarantine"))
+    gone = sum(1 for r in rows if r.get("delete_files"))      # only these lose their files: never more than that said
+    files = (f"Remove {tor}, keep the files" if not gone else
+             f"Remove {tor}, " + ("files" if gone == n else f"the files of {gone}") + " to quarantine" if q else
+             f"Delete {tor} and {'its' if n == 1 else 'their'} files" if gone == n else
+             f"Remove {tor}, delete the files of {gone}")
     return {"qbit-remove-done": f"Remove {tor}", "qbit-remove-unreg": f"Remove {tor}",
-            "qbit-remove-done-files": f"Remove {tor}, files to quarantine" if q else f"Delete {tor} and their files",
-            "qbit-remove-unreg-files": f"Remove {tor}, files to quarantine" if q else f"Delete {tor} and their files",
+            "qbit-remove-done-files": files, "qbit-remove-unreg-files": files,
             "qbit-skip-files": f"Skip files in {tor}", "qbit-tag-tracker": f"Tag {tor}",
             "qbit-tag-obsolete": f"Tag {tor}", "qbit-recheck": f"Recheck {tor}",
             "qbit-undo": f"Undo the change to {tor}", "qbit-mover-resume": f"Start {tor}",
@@ -3793,6 +3861,17 @@ def held_order(r):
     if any(g == "drift" and HELD_MOVED not in str(w or "") for g, w in holds):
         return 1
     return 3 if all(g == "drift" for g, _w in holds) else 2
+
+
+def cut_left(rows):
+    """1.1.6 (S5-1): how many rows a section's cut lists hold past the ones shown: each library's once (cut_more:
+    [library, how many more], on every row of its cut list)"""
+    left = {}
+    for r in rows or []:
+        c = r.get("cut_more") if isinstance(r, dict) else None
+        if isinstance(c, (list, tuple)) and len(c) == 2:
+            left[str(c[0])] = _int(c[1])
+    return sum(left.values())
 
 
 def section_cut_notes(rows):
@@ -5628,7 +5707,9 @@ def head_n(rows):
     res = sum(1 for r in rows if r.get("resolved") and not r.get("staged") and not r.get("info"))
     # 1.1.3: rows that need nothing from you are said by their own number, never as "to do"
     facts = sum(1 for r in rows if fix_row_fact(r) and not (r.get("staged") or r.get("info") or r.get("resolved")))
+    cut = cut_left(rows) if facts else 0         # 1.1.6 (S5-1): a list cut before the page counts what it left out
     n = len(rows) - st - inf - res - facts
+    facts += cut
     if facts and not n:
         return f"{facts:,} not counted" + (f", {st} staged" if st else "") + (
             f", {res} resolved since the scan" if res else "")
@@ -5673,6 +5754,8 @@ def render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=Non
     if lib:
         items = [i for i in items if fix_lib_match(i, lib)]   # rows for every library (no library) stay
     items = row_filter(items, q, FIX_Q_FIELDS)
+    if q:                                # which of the rows a cut list left out hold the text isn't known
+        items = [dict(i, cut_more=None) if i.get("cut_more") else i for i in items]
     with url_keep(("/fix", "/fix/export"), lib=lib or "", q=q):
         return _render_fix(items, area, show_ignored, ov, tab, sort, pg, arrs, note, err, d, libs, sent, lib or None,
                            select_all, at, bad_area, checked, q, mis_all=mis_all,
@@ -5746,6 +5829,8 @@ def fix_answer_counts(items, area, broken=None, lib=None, q=""):
     if lib:
         items = [i for i in items if fix_lib_match(i, lib)]
     items = row_filter(items, filter_q(q), FIX_Q_FIELDS)
+    if filter_q(q):
+        items = [dict(i, cut_more=None) if i.get("cut_more") else i for i in items]
     counts, _tabs, old_areas, _old_by_tab, shown_n = fix_tab_numbers(items)
     shown_n = dict(shown_n)
     all_n = dict(fix_tab_numbers(every)[4]) if lib or filter_q(q) else None
@@ -5796,8 +5881,10 @@ FIX_PRE_WIZARD_STEPS = ("page password", "config edited", "every library reachab
 
 
 def fix_stops_label(amber):
-    """the amber rows' heading: a config check that couldn't finish after an Apply that worked stopped nothing"""
-    return ("Worth a look, nothing is broken" if any("Config check not finished" in str(r) for r in amber or [])
+    """the amber rows' heading: a config check that couldn't finish after an Apply that worked, or an update's changes
+    to apply, stopped nothing itself"""
+    return ("Worth a look, nothing is broken" if any("Config check not finished" in str(r) or "has changes to apply" in str(r)
+                                                     for r in amber or [])
             else FIX_STOPS_LABEL)
 
 
@@ -5886,6 +5973,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                                   and not i.get("resolved") and not i.get("staged") and not i.get("grouped"))
     tab_notes = tab_counts(notes_n)
     facts_n = collections.Counter(i["area"] for i in items if fix_row_fact(i) and fix_row_open(i))     # 1.1.3
+    for a_ in facts_n:
+        facts_n[a_] += cut_left([i for i in items if i["area"] == a_ and not i["ignored"]])     # 1.1.6 (S5-1)
     # 1.1.2 (R04-1, F5-1, R20-09, R20-10): Broken now is Status' own list (Service.broken_now), its red rows counted,
     # its amber ones (a stop that worked) leading the Problems apart; arr health errors are one of its rows (with
     # Open →), as on Status. Every count of it on this page (tab, chip, heading, headline) is len() of these lists
@@ -6631,7 +6720,7 @@ GLOSSARY = (
      "found: a wrong audio language the file's name shows, a 4K file with poor HDR, and a broken file. The fix kinds "
      "are off (0) until you set a daily limit for them. All of them only search."),
     ("Safety checks", "Things that pause the upgrade search: too many downloads queued, and on Unraid the "
-     "cache pool filling up or the mover or a parity check running (with fixed addresses, the static connection, "
+     "cache pool filling up or the mover or a parity check running, or a disabled array disk (with fixed addresses, the static connection, "
      "those three don't run. The queue, free space, health, indexer and cap checks do). Each shows OK, says wait "
      "(it is why the search waits now), not used here, or couldn't check. In logs and the config file: guards."),
     ("Mover and parity", "Unraid's mover moves new files from the fast cache to the array (they leave the cache "

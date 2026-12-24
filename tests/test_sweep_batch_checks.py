@@ -126,6 +126,37 @@ class Batch(_Sweep):
         self.assertGreater(m["next"], time.time() + 6 * 86400)          # snoozed about a week
         self.assertLess(m["next"], time.time() + 8 * 86400)
 
+    def test_an_unread_grab_history_searches_nothing(self):
+        def recent(clients, days, failed=None):
+            failed.add("radarr")
+            return {}
+        with mock.patch.object(T, "recent_grabs", recent):
+            with self.assertRaisesRegex(T.Abort, "could not read the grab history of radarr"):
+                self.sweep()
+        self.assertEqual(self.calls, [])
+
+    def test_an_unread_queue_searches_nothing(self):
+        def queued(clients, failed=None):
+            failed.add("radarr")
+            return set()
+        with mock.patch.object(T, "queued_targets", queued):
+            self.sweep()
+        self.assertEqual(self.calls, [])
+
+    def test_each_search_is_saved_before_the_next(self):
+        saved = []
+
+        def search(model, cli, app, r, near):
+            done = []
+            if os.path.exists(self.st_path):
+                with open(self.st_path) as fh:
+                    done = sorted(k for k in json.load(fh) if k.startswith("radarr"))
+            saved.append(done)
+            self.calls.append(T.target_key(r))
+            return "searched", False, True
+        self.sweep(search=search)
+        self.assertEqual(saved[1], [self.calls[0]])
+
 
 class PlanGoesStale(_Sweep):
     """a run's list can be hours old: what changed since is read again right before each search"""
@@ -222,6 +253,80 @@ class CountsSearches(_Sweep):
         self.assertTrue(cli.retry_waits)                              # only for that one call
         with open(self.st_path) as fh:
             self.assertEqual(T.searches_today(json.load(fh)), 2)
+
+    def sent_with(self, answer, method="POST", **sw):
+        """one batch where the arr took the search and `answer` (an exception, or bytes) came back -> (the /command
+        POSTs sent, the run's output)"""
+        sent = []
+
+        class Arr(T.Client):
+            def _send(self, m, path, data):
+                sent.append((m, path))
+                if isinstance(answer, BaseException):
+                    raise answer
+                return answer
+        cli = Arr("http://arr.example", "k", "radarr", "radarr", False, retry_waits=[])
+        real = T.search_target
+        out = self.sweep(search=lambda model, c, app, r, near: real(model, cli, app, r, near), **sw)
+        return [p for _m, p in sent], out
+
+    def counted(self):
+        if not os.path.exists(self.st_path):
+            return 0
+        with open(self.st_path) as fh:
+            return T.searches_today(json.load(fh))
+
+    def test_a_search_with_a_bad_answer_counts(self):
+        """C4-2: the caps protect the indexers, and the arr took these searches"""
+        for e in (RuntimeError("POST /command: HTTP 502 bad gateway"), RuntimeError("POST /command: HTTP 500 oops"),
+                  TimeoutError("timed out"), ConnectionError("POST /command: IncompleteRead"),
+                  RuntimeError(T.not_json_hint("POST", "/command", b'{"id": 5, "na'))):
+            with self.subTest(str(e)):
+                for f in (self.st_path, os.path.join(self.model.state_dir, "sweep-meta.json")):
+                    if os.path.exists(f):
+                        os.remove(f)
+                sent, out = self.sent_with(e, max_searches_per_day=1)
+                self.assertEqual((sent, self.counted()), (["/command"], 1), out)       # the cap of 1 holds
+                self.assertIn("it was sent, so it counts", out)
+
+    def test_a_search_that_never_arrived_does_not_count(self):
+        for e in (RuntimeError("POST /command: HTTP 400 no"), RuntimeError("POST /command: HTTP 401 (wrong API key)"),
+                  ConnectionRefusedError("refused"), T.urllib.error.URLError(T.socket.gaierror("no such host")),
+                  T.urllib.error.URLError(OSError(T.errno.EHOSTUNREACH, "No route to host")),
+                  T.urllib.error.URLError(OSError(T.errno.ENETUNREACH, "Network is unreachable"))):
+            with self.subTest(str(e)):
+                sent, out = self.sent_with(e)
+                self.assertEqual((len(sent), self.counted()), (2, 0), out)
+
+    def test_a_stop_while_a_search_is_out_counts_it(self):
+        with self.assertRaises(T.Terminated):
+            self.sent_with(T.Terminated("SIGTERM"))
+        self.assertEqual(self.counted(), 1)
+
+    def test_a_refused_grab_after_the_interactive_search_counts_it(self):
+        def search(model, c, app, r, near):
+            T.send_search(lambda: [], r)
+            raise RuntimeError("POST /release: HTTP 404 gone")
+        self.sweep(search=search)
+        self.assertEqual(self.counted(), 2)
+
+    def test_three_unclear_answers_in_a_row_end_the_run(self):
+        tries = []
+
+        def search(model, c, app, r, near):
+            tries.append(r["id"])
+            T.send_search(mock.Mock(side_effect=TimeoutError("timed out")), r)
+
+        def five(p):
+            rows = [r for rs in p.values() for r in rs]
+            for lane in p:
+                p[lane] = []
+            p["missing"] = [dict(rows[0], id=1000 + i, lane="missing", skip="", guard=None, hot=False) for i in range(5)]
+        with mock.patch.object(T, "files_changed", lambda *a: ""):
+            out = self.sweep(search=search, plan_hook=five, lanes={"missing": 20})
+        self.assertEqual((len(tries), self.counted()), (3, 3), out)
+        self.assertIn("3 searches in a row got no clear answer; ending this run", out)
+        self.assertNotIn(T.SWEEP_NOTHING_LEFT, out)
 
 
 class CleanEnds(_Sweep):

@@ -2,7 +2,7 @@
 unmonitor them and apply writes it. Nothing is ever deleted. A fake Plex (real HTTP on 127.0.0.1, with the collection
 endpoints python-plexapi uses) next to MemArr; Tautulli and Seerr are fed as data. Offline.
 Run: python3 -m unittest discover -s tests -v"""
-import contextlib, copy, glob, http.server, io, json, os, shutil, sys, tempfile, time, unittest
+import ast, contextlib, copy, glob, http.server, io, json, os, re, shutil, sys, tempfile, time, unittest
 import urllib.parse
 from unittest import mock
 
@@ -36,6 +36,7 @@ class FakePlex:
         self.items = {}
         self.collections = {}          # rk -> {"title", "section", "smart", "members": [rk]}
         self.writes, self.unknown = [], []
+        self.sessions = []             # what is playing now (Plex answers {"size": 0} with no list when nothing is)
         self._next = 900
 
     def movie(self, rk, title, tmdb, last=None, added=None, section="1"):
@@ -56,6 +57,9 @@ class FakePlex:
         parts = path.strip("/").split("/")
         if method == "GET" and path == "/":
             return 200, {"MediaContainer": {"machineIdentifier": MID}}
+        if method == "GET" and path == "/status/sessions":
+            return 200, {"MediaContainer": dict({"size": len(self.sessions)},
+                                                **({"Metadata": self.sessions} if self.sessions else {}))}
         if method == "GET" and path == "/library/sections":
             return 200, {"MediaContainer": {"Directory": self.sections}}
         if method == "GET" and len(parts) == 4 and parts[:2] == ["library", "sections"] and parts[3] == "all":
@@ -360,6 +364,126 @@ class Sync(Base):
         self.run_ls(apply=True)
         self.assertNotIn("12", self.plex.members("Leaving Soon", "1"))   # not added back
 
+    def stopped(self, method):
+        """a run --apply that dies right after Plex applied its first collection write of this method"""
+        with mock.patch.object(T, "ls_plex_write", self.dying(T.ls_plex_write, method)):
+            with self.assertRaises(KeyboardInterrupt):
+                self.run_ls(apply=True, only=["radarr"])
+
+    def dying(self, real, method):
+        def write(pc, journal, m, path, params, **kw):
+            if m != method:
+                return real(pc, journal, m, path, params, **kw)
+            row = journal.write
+
+            def only_the_attempt(*a, **k):                         # killed before the answer could be noted
+                if k.get("phase") != "attempt":
+                    raise KeyboardInterrupt
+                return row(*a, **k)
+            journal.write = only_the_attempt
+            return real(pc, journal, m, path, params, **kw)
+        return write
+
+    def test_a_stopped_runs_own_titles_are_never_the_owners(self):
+        self.plex.items["12"]["lastViewedAt"] = NOW - DAY
+        self.run_ls(apply=True, only=["radarr"])                   # a whole run before: Alpha
+        self.plex.items["12"]["lastViewedAt"] = None
+        time.sleep(1.1)
+        self.stopped("PUT")                                        # Bravo added in Plex and not saved
+        self.assertEqual(self.plex.members("Leaving Soon", "1"), {"11", "12"})
+        es = self.state()["instances"]["radarr"]["entries"]
+        self.assertEqual({k: e["status"] for k, e in es.items()}, {"tmdb:101": "in"})
+        n = len(self.plex.writes)
+        rc, out = self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual(rc, 0, out)
+        es = self.state()["instances"]["radarr"]["entries"]
+        self.assertEqual({k: e["status"] for k, e in es.items()}, {"tmdb:101": "in", "tmdb:102": "in"}, out)
+        self.assertGreater(es["tmdb:102"]["deadline"], NOW + 13 * DAY)
+        self.assertEqual(len(self.plex.writes), n)                 # taken over, not added again
+        self.assertNotIn("put there by you", out)
+
+    def test_a_stopped_first_add_is_known_too(self):
+        self.stopped("POST")
+        self.run_ls(apply=True, only=["radarr"])
+        es = self.state()["instances"]["radarr"]["entries"]
+        self.assertEqual({e["status"] for e in es.values()}, {"in"})
+
+    def test_a_stopped_removal_is_not_a_removal_by_hand(self):
+        self.run_ls(apply=True, only=["radarr"])
+        self.plex.items["11"]["lastViewedAt"] = NOW - DAY
+        time.sleep(1.1)
+        self.stopped("DELETE")
+        self.plex.items["11"]["lastViewedAt"] = NOW - 800 * DAY
+        self.run_ls(apply=True, only=["radarr"])
+        self.assertNotIn("tmdb:101", self.state()["instances"]["radarr"]["held"])
+
+    def without_journals(self):
+        shutil.rmtree(os.path.join(self.cfg["state_dir"], "journals"))
+
+    def test_each_add_and_removal_is_saved_at_once(self):
+        """the state alone knows them, with no journal to fall back on"""
+        real, n = T.ls_plex_write, []
+
+        def write(pc, journal, m, *a, **kw):
+            n.append(m)
+            if len(n) == 2:
+                raise KeyboardInterrupt
+            return real(pc, journal, m, *a, **kw)
+        with mock.patch.object(T, "ls_plex_write", write), self.assertRaises(KeyboardInterrupt):
+            self.run_ls(apply=True, only=["radarr"])                 # stopped at the second title
+        self.assertEqual(len(self.plex.members("Leaving Soon", "1")), 1)
+        self.without_journals()
+        self.assertEqual([e["status"] for e in self.state()["instances"]["radarr"]["entries"].values()], ["in"])
+        self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual({e["status"] for e in self.state()["instances"]["radarr"]["entries"].values()}, {"in"})
+        for rk in ("11", "12"):                                      # both watched: two removals, stopped at the second
+            self.plex.items[rk]["lastViewedAt"] = NOW - DAY
+        n.clear()
+        with mock.patch.object(T, "ls_plex_write", write), self.assertRaises(KeyboardInterrupt):
+            self.run_ls(apply=True, only=["radarr"])
+        self.without_journals()
+        self.assertEqual(n, ["DELETE", "DELETE"])
+        self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual(self.state()["instances"]["radarr"]["held"], {})
+
+    def test_an_add_the_read_back_missed_is_taken_over(self):
+        real, reads = T.ls_find_collection, []
+
+        def late(pc, sec, title):
+            col = real(pc, sec, title)
+            reads.append(1)
+            return dict(col, members=set()) if col and len(reads) == 3 else col        # 3: the read-back
+        with mock.patch.object(T, "ls_find_collection", late):
+            self.run_ls(apply=True, only=["radarr"])
+        es = self.state()["instances"]["radarr"]["entries"]
+        self.assertTrue(all(e["left_why"].startswith(T.LS_UNCONFIRMED) for e in es.values()), es)
+        rc, out = self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual({e["status"] for e in self.state()["instances"]["radarr"]["entries"].values()}, {"in"}, out)
+
+    def test_a_refused_write_is_not_this_tools(self):
+        d = os.path.join(self.cfg["state_dir"], "journals")
+        os.makedirs(d)
+
+        def row(sec, phase, op="add", key="tmdb:101", rk="11"):
+            return {"at": f"2026-01-01T00:00:{sec:02d}", "phase": phase, "ls_op": op, "instance_name": "radarr", "key": key,
+                    "collection": "Leaving Soon", "path": f"/library/collections/1/items/{rk}"}
+        rows = [row(1, "attempt"), row(2, "ok"), row(3, "attempt", "remove"), row(4, "error", "remove"),
+                row(5, "attempt", key="tmdb:102", rk="12"), row(6, "error", key="tmdb:102", rk="12"),
+                row(7, "attempt", key="tmdb:103", rk="13"), row(8, "unknown", key="tmdb:103", rk="13")]
+        with open(os.path.join(d, "leaving-soon-20260101-000000.jsonl"), "w") as fh:
+            fh.write("\n".join(json.dumps(r) for r in rows))
+        got = {k[1]: w[1:] for k, w in T.ls_own_writes(self.model()).items()}
+        self.assertEqual(got, {"tmdb:101": ("add", "11"), "tmdb:103": ("add", "13")})
+
+    def test_a_title_the_owner_put_in_stays_the_owners(self):
+        self.run_ls(apply=True, only=["radarr"])
+        col = next(rk for rk, c in self.plex.collections.items() if c["section"] == "1")
+        self.plex.collections[col]["members"].append("13")
+        self.plex.items["13"]["lastViewedAt"] = NOW - 700 * DAY      # and it matches a rule now
+        rc, out = self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual(self.state()["instances"]["radarr"]["entries"]["tmdb:103"]["status"], "owner")
+        self.assertIn("put there by you", out)
+
     def test_smart_collection_is_refused(self):
         self.plex.collections["700"] = {"title": "Leaving Soon", "section": "1", "smart": True, "members": []}
         rc, out = self.run_ls(apply=True)
@@ -395,6 +519,9 @@ class Sync(Base):
         self.plex.items["11"]["lastViewedAt"] = NOW - DAY
         self.run_ls(apply=True)
         js = sorted(glob.glob(os.path.join(self.cfg["state_dir"], "journals", "leaving-soon-2*.jsonl")))
+        with mock.patch.object(T, "undo_row") as row:                   # the confirm page's row: true words, not "held"
+            self.run_ls(undo=js[-1])
+        self.assertIn("the next sync takes it out again while it still isn't a match", row.call_args[0][3])
         rc, out = self.run_ls(undo=js[-1], apply=True)
         self.assertEqual(rc, 0, out)
         self.assertIn("11", self.plex.members("Leaving Soon", "1"))
@@ -548,6 +675,107 @@ class Service(unittest.TestCase):
 
 
 import test_container as C  # noqa: E402
+
+
+class SkipWords(unittest.TestCase):
+    """R4-1: every reason the engine gives for a title not picked has the page's own words. The reasons are read out of
+    the engine's code, so a new one with no words here fails"""
+    ENGINE = ("ls_judge", "ls_more_refusal", "ls_prop_refusal", "ls_judge_seasons", "ls_season_data", "history_too_young")
+    # a value in a reason, by the name the engine reads it from; every other one is a number
+    VALUE = {"where": "tmdb rating", "who": "Plex", "tagged": "a tag", "ts": "a tag", "t": "Some Film", "cur": "ended"}
+
+    def texts(self, n):
+        """every text an expression can be ([] when it holds none)"""
+        if isinstance(n, ast.Constant):
+            return [n.value] if isinstance(n.value, str) else []
+        if isinstance(n, ast.IfExp):
+            return self.texts(n.body) + self.texts(n.orelse)
+        if isinstance(n, ast.BoolOp):
+            return [t for v in n.values for t in self.texts(v)]
+        if isinstance(n, ast.BinOp):
+            left, right = self.texts(n.left), self.texts(n.right)
+            return [a + b for a in left for b in right] or left or right
+        if not isinstance(n, ast.JoinedStr):
+            return []
+        out = [""]
+        for part in n.values:
+            if isinstance(part, ast.Constant):
+                some = [part.value]
+            else:
+                names = {x.id for x in ast.walk(part.value) if isinstance(x, ast.Name)}
+                some = self.texts(part.value) if isinstance(part.value, ast.IfExp) else \
+                    ["2026-01-02"] if "day" in names else ["7"] if part.format_spec else \
+                    [next((w for k, w in self.VALUE.items() if k in names), "7")]
+            out = [a + b for a in out for b in some]
+        return out
+
+    def reasons(self):
+        out = set()
+        parts = os.path.join(os.path.dirname(HERE), "arrtool_parts")
+        for f in ("leaving_soon.py", "storage.py"):
+            with open(os.path.join(parts, f), encoding="utf-8") as fh:
+                tree = ast.parse(fh.read())
+            for fn in (x for x in tree.body if isinstance(x, ast.FunctionDef) and x.name in self.ENGINE):
+                for x in ast.walk(fn):
+                    got = []
+                    if isinstance(x, ast.Call) and getattr(x.func, "id", "") == "stop":
+                        got = self.texts(x.args[1])
+                    elif isinstance(x, ast.Call) and isinstance(x.func, ast.Attribute) and x.func.attr == "append" \
+                            and getattr(x.func.value, "id", "") == "kept":
+                        got = ["no season matches: " + t for t in self.texts(x.args[0])]
+                    elif isinstance(x, ast.Assign):
+                        for to in x.targets:
+                            pairs = zip(to.elts, x.value.elts) if isinstance(to, ast.Tuple) and \
+                                isinstance(x.value, ast.Tuple) else [(to, x.value)]
+                            for a, v in pairs:
+                                if getattr(a, "id", "") == "why":
+                                    got += self.texts(v)
+                                elif getattr(a, "id", "") == "unread" or isinstance(a, ast.Subscript) and \
+                                        getattr(a.slice, "value", "") == "unlisted":
+                                    got += [t + ", so its plays aren't known" for t in self.texts(v)]
+                    elif isinstance(x, ast.Return) and isinstance(x.value, ast.Tuple) and fn.name != "ls_season_data":
+                        first = x.value.elts[0]
+                        if not (isinstance(first, ast.Constant) and first.value is True):
+                            got = self.texts(x.value.elts[1])
+                    elif isinstance(x, ast.Return) and fn.name == "history_too_young":
+                        got = self.texts(x.value)
+                    # one that only holds others (f"{unread}, so ...", "no season matches: " + ...) is put together above
+                    out |= {t for t in got if t and t != "no season matches: " and not t.startswith("7, so its plays")}
+        return out
+
+    def test_every_reason_of_the_engine_has_words(self):
+        got = self.reasons()
+        self.assertGreater(len(got), 55, sorted(got))
+        for want in ("no file", "on a user's watchlist", "Plex doesn't list season 7, so its plays aren't known",
+                     "no season matches: S7 came 7 d ago (stays out for 7 d)"):
+            self.assertIn(want, got)
+        for t in sorted(got):
+            with self.subTest(reason=t):
+                k = re.sub(r"\d+", "N", t)                       # as the report keeps it
+                said = S.ls_skip_words(k)
+                self.assertTrue(any(rx.match(re.sub(r"N\.N", "N", p)) for p in k.replace(
+                    "no season matches: ", "").split("; ") for rx, _w in S.LS_SKIP_WORDS), "the page has no words for it")
+                self.assertNotRegex(said, r"\bS?N\b|_|7")
+                self.assertNotIn("Some Film", said)
+
+    def test_rows_with_the_same_words_are_one(self):
+        rows = S.ls_skip_rows({"tagged a in Radarr/Sonarr": 2, "tagged b in Radarr/Sonarr": 3, "no file": 4})
+        self.assertEqual(rows, [("has a tag that keeps it", 5), ("no file yet", 4)])
+        r = {"min_age_days": 365}
+        self.assertEqual(S.ls_skip_words("its file came N d ago (min_age_days N)", r), "its file came in the last 1 year")
+        self.assertEqual(S.ls_skip_words("a reason of a later version"), "a reason of a later version")
+
+    def test_a_note_names_the_rule_as_the_page_does(self):
+        self.assertEqual(S.ls_note_words("skip_watchlisted: 1 watchlist(s) had titles before"),
+                         "On a watchlist: 1 watchlist had titles before")
+        self.assertEqual(S.ls_note_words("skip_watchlisted: 1 of 3 watchlist(s) are empty"),
+                         "On a watchlist: 1 of 3 watchlists are empty")
+
+    def test_the_delete_confirm_says_where_the_exclusion_setting_is(self):
+        h = S.ls_added_again_note([{"title": "x", "collection": "y"}], False)
+        self.assertIn("a setting in the config file, not on a page", h.split("<details>")[0])
+        self.assertNotIn("add_import_exclusion", h.split("<details>")[0])
+        self.assertIn("add_import_exclusion", h)
 
 
 class DigestAlerts(C.ServiceBase):

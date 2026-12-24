@@ -3456,6 +3456,16 @@ def webhook_classify(source, body):
     return event, (tuple(table[key]) if key else ()), ids
 
 
+def webhook_episodes(source, body):
+    """[[season, episode], ...] a Sonarr webhook names (numbers only, at most 200): which files an import replaced"""
+    out = []
+    for e in body.get("episodes") if source == "sonarr" and isinstance(body.get("episodes"), list) else ():
+        p = [e.get("seasonNumber"), e.get("episodeNumber")] if isinstance(e, dict) else []
+        if p and all(isinstance(x, int) and not isinstance(x, bool) and 0 <= x < 100000 for x in p) and p not in out:
+            out.append(p)
+    return out[:200]
+
+
 # http.server's own refusals (the request may be half parsed): one plain sentence under the code, still plain text
 SEND_ERROR_WORDS = {
     400: "The request didn't arrive whole. Reload the page and try again.",
@@ -3567,7 +3577,7 @@ RECHECK_ACTS = {
     "unsnooze-series": ((), _NO_ARR_CALL),
     # 1.1.1: Allow an upgrade… / Hold again write only sweep-meta.json, as Skip does
     "sweep-allow": ((), _NO_ARR_CALL), "sweep-hold": ((), _NO_ARR_CALL),
-    "add-title": ((), "a new title: there is no finding to clear"),
+    "add-title": ((), "a new title. To fix's folder row that offers it is checked again (RECHECK_ROW_ACTS)"),
     # the Apps fix buttons: the Apps check (and the indexer scorecard for Prowlarr's indexers)
     "indexer-disable": (_INDEXER_BUTTONS, ""), "indexer-priority": (_INDEXER_BUTTONS, ""),
     "indexer-reject-blocklisted": (_FIX_BUTTONS, ""), "delay-protocol": (_FIX_BUTTONS, ""),
@@ -3590,6 +3600,9 @@ RECHECK_ACTS = {
     "queue-bulk": ((), _QUEUE_MARKS), "search-undo-preview": ((), "a dry run"), "search-undo": ((), _QUEUE_MARKS),
     "fix-bulk": ((), "each command it sends is the single button, which queues its own re-check"),
 }
+# 1.1.6 (P2-3): buttons with no check of their own that still end the To fix row that offers them: that row's check
+# runs again (Service._recheck_row_jobs)
+RECHECK_ROW_ACTS = frozenset({"add-title", "monitor", "unmonitor"})
 # a Restore or naming step run from the page (run_page_write's kinds)
 RECHECK_PAGE_WRITES = {"restore": (("drift",), ""), "rename-format": (("fleet",), ""),
                        "rename-pilot": (("audit",), ""), "rename-batch": (("audit",), ""),
@@ -4038,7 +4051,7 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
     if jobs is not None and not plan and 0 < len(set(new) | {n for n, _ in olds}) <= UPDATE_LINE_MAX:
         return update_lines_html(new, olds, au.get("due") or [], jobs, now, back)
     if plan:
-        out.append("<p>Run plan and Apply so the new formats reach Radarr and Sonarr. "
+        out.append("<p>Run plan and Apply so the updated formats reach Radarr and Sonarr. "
                    f"<a class='{'btn pri nw' if main else 'nw'}' href='/changes'>Changes to apply →</a></p>")
     if au.get("old") or new:
         total = len(set(new) | {n for n, _ in olds}) if olds else len(new) + _int(au.get("old"))

@@ -34,12 +34,23 @@ def strike_entries(rep):
     return out
 
 
+REMOVALS_PAUSED = "Not removed while removals are paused"
+
+
+def paused_sentence(hold):
+    """queue_apply_hold's "removals paused: …" as a sentence of its own"""
+    t = str(hold or "")
+    return t[:1].upper() + t[1:] + ("" if t[-1:] in ".!?)" else ".")
+
+
 def strike_when(r, hold, at=None):
     """when queue cleaning would remove this download, in words (when it did, once that check took it off: APPS-5)"""
     if r.get("removed") is True:
         return "removed" + queue_at_words(at)
     if r.get("held"):
         return f"not removed: {str(r['held'])[:200]}"
+    if str(hold or "").startswith("removals paused") and (r.get("act") or r.get("waiting")):
+        return REMOVALS_PAUSED[:1].lower() + REMOVALS_PAUSED[1:]
     if r.get("act"):
         return "on the next run" if hold is None else "on the next run once removals are on (Settings → Schedule)"
     if not r.get("waiting"):
@@ -199,6 +210,8 @@ def render_queue_strikes(rep, hold, libs=None):
                    f"<td>{_e(strike_when(r, hold, rep.get('at')))}</td></tr>")
     head = ("<table class=strikes><tr><th>download</th><th>reason</th><th class=num>strikes</th>"
             "<th>last strike</th><th>removed when</th></tr>")
+    if str(hold or "").startswith("removals paused"):
+        intro += f"<section class=warn id=strikes-paused><p>{_e(paused_sentence(hold))}</p><p><a class='btn small' href='/queue'>Queue →</a></p></section>"
     return page("Strikes", intro + f"<p class=mut>From the check {when_text(rep.get('at'))}.</p>"
                 + (head + "".join(trs) + "</table>" if trs else
                    all_clear("No strikes left.", "Every download with a strike was removed by that check."))

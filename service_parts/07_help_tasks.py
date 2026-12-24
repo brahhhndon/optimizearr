@@ -470,7 +470,9 @@ def job_found_something(name, j):
 # the version whose checks last changed their rules (what a check finds, or how it words a row): results an older
 # version made are "from before the update" after an update. Bump it only in a release that changes a check's rules,
 # not on every release, so a plain update leaves Status' numbers alone
-RESULTS_CHANGED_IN = "1.1.3"
+RESULTS_CHANGED_IN = "1.1.6"
+# the last release that said whether its checks' rules changed (tools/release.py --rules asks, and sets both lines)
+RESULTS_ASKED_IN = "1.1.6"
 
 
 def results_revision():
@@ -841,10 +843,18 @@ def _job_pill(name, j, rc, counts=None):
         if link:
             # review 3 (C17): amber, as Status' Tasks tile and Apps' "N to look at" say it (FINDINGS_PILL)
             return "findings", f"<a class='{FINDINGS_PILL}' href='{_e(findings_href(name, j.get('summary'), counts))}'>Findings</a>"
+        if name == "verify" and verify_empty(j.get("summary")):
+            # 1.1.6: it passed, but a library with nothing in it couldn't be checked: amber, never a plain green OK
+            return "ok", (f"<span class='pill p-warn' title='{_e(verify_empty_said(j['summary']))}'>"
+                          f"{plural(len(verify_empty(j['summary'])), 'empty library', 'empty libraries')}</span>")
         return "ok", "<span class='pill p-ok'>OK</span>"
     if rc == 1 and setup_waiting(j.get("summary")):
         # 1.1.3: nothing failed: the first Apply isn't finished (its part 2, or all of it)
-        w = {"part2": "part 1 of 2 done", "none": "not needed"}.get(setup_waiting(j.get("summary")), "waits for Apply")
+        sw = setup_waiting(j.get("summary"))
+        if sw == "update":                # 1.1.6: this version's own changes: amber, and nothing failed
+            return "findings", (f"<a class='pill p-find' href='/changes' title='{_e(setup_waiting_said(j.get('summary')))}'>"
+                                "changes to apply</a>")
+        w = {"part2": "part 1 of 2 done", "none": "not needed"}.get(sw, "waits for Apply")
         return "waiting", (f"<span class='pill p-mut' title='{_e(setup_waiting_said(j.get('summary')))}'>{w}</span>")
     fails = _int(j.get("fails"))
     # rc 1 with the job's own headline is "found something" whatever "fails" holds (1.0.1 stored some as failures);
@@ -869,6 +879,8 @@ JOB_RANK = {"failed": 0, "running": 1, "queued": 1, "held": 2, "setup": 2, "find
 def run_now_cell(n, j, back=None, label="Run now", cls=""):
     if not j.get("run_now") or j.get("running") or j.get("queued"):
         return ""
+    if n in RUN_NOW_LOGIN and not PAGE_AUTH_FN():
+        return f"<button class=q disabled title='{_e(NOPASS_RUN[n])}'>{_e(label)}</button>"
     wait = _int(j.get("run_now_wait"))
     if wait > 0:
         return run_now_wait_html(wait, label)
@@ -1060,6 +1072,8 @@ def job_result_html(summary):
     part on its own line in a fold"""
     # review 5: the list is split on arrtool's "; " before it reads as sentences (a long list folds as "· N more")
     t = summary_text(summary, semis=False)
+    if setup_waiting(summary) == "update":
+        return f"<div class=mut>{_e(t)}</div>"            # R4-6: two short sentences, the second is what to do: never cut
     # code review 2 (4): the one top-level split (split_top_semis): a "; " in brackets is one result's own words
     if len(t) <= JOB_RESULT_SHORT or len(split_top_semis(t)) < 2:
         t = _semi_sentences(t)
@@ -1437,6 +1451,13 @@ def tasks_tally_lines(on, counts):
             continue
         names = [job_label(x[2])[0] for x in on if x[4] == k] if named else []
         line = _e(named_count_words(n, one, many, names))
+        if k == "ok":
+            # R4-5: an empty library is amber on Status and on its row: said here too, not lost among the OK
+            for x in on:
+                empty = verify_empty(x[3].get("summary")) if x[2] == "verify" and x[4] == k else ()
+                if empty:
+                    line += _e(f" ({job_label('verify')[0]}: {plural(len(empty), 'empty library', 'empty libraries')} "
+                               "not checked)")
         if show:
             line += (f". <a href='{_e(page_url('/system/tasks', show=show))}'>Show {'it' if n == 1 else 'them'}</a>")
         out.append(line)
@@ -2536,7 +2557,7 @@ def step_update_words(st):
     """1.1.3 (B1): the Plan and apply step names an update's new formats too (one plan and one Apply cover both), so
     the update note leaves its own plan line out (after_update_html planned=True)"""
     au = st.get("after_update")
-    return f" and {_e(au.get('version'))}'s new formats" if isinstance(au, dict) and au.get("plan") else ""
+    return f" and {_e(au.get('version'))}'s changes" if isinstance(au, dict) and au.get("plan") else ""
 
 
 OLD_ROWS_SHOWN = 2
@@ -2825,6 +2846,10 @@ def status_tiles(st):
              "It passed before the last Apply, which failed part way: run it again to see where things stand.")
     elif setup_waiting(vj.get("summary")) == "none":
         tile("/settings?tab=libraries", "Config check", "not needed", "no library is Managed", "", NOTHING_TO_CHECK)
+    elif update_waiting_words(vj.get("summary")):
+        said = update_waiting_words(vj["summary"])
+        tile("/changes", "Config check", "waits for Apply", said.replace("Optimizearr ", "", 1).split(" in ")[0], "warn",
+             f"{said}. {UPDATE_LOCKED}")
     elif setup_waiting(vj.get("summary")):
         part2 = setup_waiting(vj.get("summary")) == "part2"
         tile("/changes", "Config check", "part 1 of 2 done" if part2 else "waits for Apply",
@@ -2851,6 +2876,11 @@ def status_tiles(st):
                 "rank data changed since it passed" if set(vparts) <= {"data", "moves"} else
                 "settings changed since it passed")
         tile("/system/tasks#job-verify", "Config check", "check again", vsub, "warn", vw + ".")
+    elif verify_empty(vj.get("summary")):
+        said = verify_empty_said(vj["summary"])
+        # every job listed: the default view folds this one away as OK
+        tile("/system/tasks?show=all#job-verify", "Config check", "passed", f"not checked (empty): {', '.join(verify_empty(vj['summary']))}",
+             "warn", said)
     else:
         tile("/system/tasks#job-verify", "Config check", "passed",
              hours_ago_words(va),
@@ -3231,6 +3261,9 @@ def sweep_reason_words(state, reason):
         inner = mw.group(1).strip() if mw else raw
         if setup_waiting(inner) == "none":
             return "held", "Held: it searches in Managed libraries, and none is Managed.", inner
+        if update_waiting_words(inner):
+            return ("held", "Held until you apply this version's changes and the config check passes. "
+                    + setup_waiting_said(inner), inner)
         if setup_waiting(inner):
             return ("held", "Held until setup is applied and the config check passes. " + setup_waiting_said(inner),
                     inner)
@@ -3292,6 +3325,9 @@ def sweep_reason_words(state, reason):
     if st == "stopped":
         if raw == "ended cleanly":
             return "between runs", "Finished its round. It starts again by itself.", ""
+        if raw.endswith(SWEEP_NO_RESUME):
+            return ("held", f"Held: Optimizearr's saved state was damaged. {SWEEP_NO_RESUME}.", "") \
+                if raw.startswith("Optimizearr") else ("stopped by you", f"Stopped by you. {SWEEP_NO_RESUME}.", "")
         if raw == SWEEP_STATE_LOST:
             return ("held", "Held: Optimizearr's saved state was damaged, so it can't tell whether you had stopped the "
                     "search. It starts again after the next nightly config check passes.", "")
@@ -3501,7 +3537,7 @@ def sweep_now(st):
         reasons = [stale_hold]              # between runs, quiet hours: nothing to say past the hold
     if held and waits[1 if own else 0:] and word not in ("off", "stopping"):
         # the check the plain sentence names already is not said again (core-1)
-        reasons.append("It is also waiting on: " + ", ".join(waits[1 if own else 0:]) + ".")
+        reasons.append(SWEEP_ALSO_WAITS + ": " + ", ".join(waits[1 if own else 0:]) + ".")
     elif not held and waits[1 if own else 0:]:
         reasons.append("It also waits on: " + ", ".join(w for w in waits[1 if own else 0:]) + ".")
     rs = st.get("recent_searches") or []
@@ -3644,7 +3680,7 @@ def held_cause(reason):
     if re.fullmatch(r"exit -?\d+", inner):
         return "crash"
     if setup_waiting(inner):
-        return "unmanaged" if setup_waiting(inner) == "none" else "setup"
+        return {"none": "unmanaged", "update": "update"}.get(setup_waiting(inner), "setup")
     if SWEEP_CONFIG_CHANGED_RX.match(inner):
         return "changed"
     if (inner.startswith("VERIFY FAILED") or re.search(r"didn't score|test release|not applied|wasn't applied", inner)
@@ -3668,6 +3704,10 @@ def held_todo(reason):
         return (("/settings?tab=libraries", "Open Settings → Libraries"),
                 "<p><b>What to do:</b> nothing, if you only want to watch. For better files, make a library Managed, "
                 "then read its plan on Changes and press Apply.</p>")
+    if cause == "update":
+        return (("/changes#plan", "Open Changes"),
+                f"<p><b>What to do:</b> {_e(update_first_step())} The config check runs right after Apply, and the "
+                "search goes on once it passes.</p>")
     if cause == "setup":
         return (("/changes", "Open Changes"),
                 "<p><b>What to do:</b> finish the first Apply: read the plan on Changes, then press Apply. The config "
@@ -3761,8 +3801,10 @@ def render_sweep_block(st, libs=None, lead_said=False, cap=None, anchor=True):
             and not sweep_report_only_now(sw):     # Report only stops it already
         # A10: the words, then the button on its own row; a neutral button (green means go)
         # E33: the surprise first (a Stop that starts again by itself), then how to keep it off, then the how
-        words_ = ("<ul class=wwords><li><b>Stop upgrade search is a pause:</b> it starts again by itself after the "
-                  "next nightly config check passes.</li>"
+        off_ = ((st.get("jobs") or {}).get("verify") or {}).get("enabled") is False      # C1-5: nothing would resume it
+        words_ = ("<ul class=wwords>" + (f"<li><b>Stop upgrade search lasts:</b> {_e(SWEEP_NO_RESUME)}.</li>" if off_ else
+                  "<li><b>Stop upgrade search is a pause:</b> it starts again by itself after the "
+                  "next nightly config check passes.</li>") +
                   "<li>To keep it off, turn it off on <a href='/settings?tab=schedule'>Settings → Schedule</a>.</li>"
                   "<li>It stops after the batch it is on. Nothing it already grabbed is undone.</li></ul>")
         # R2 S10-19: while it is held, the way out above is the one action: Stop (a pause) is a small button, its
@@ -3770,11 +3812,14 @@ def render_sweep_block(st, libs=None, lead_said=False, cap=None, anchor=True):
         out.append((f"<details class=hfold><summary>What Stop does</summary>{words_}</details>" if sn["held"]
                     else words_)
                    + "<div class=btnrow><form class=inline method=post action='/api/stop-sweep'><button"
-                   + (" class=small" if sn["held"] else "") + " title='A pause: it finishes the batch it is on, then "
-                   "starts again after the next nightly config check passes'>Stop upgrade search</button></form></div>")
+                   + (" class=small" if sn["held"] else "") + " title='" + (
+                       "It finishes the batch it is on, then stays stopped: the nightly config check is off" if off_ else
+                       "A pause: it finishes the batch it is on, then starts again after the next nightly config check passes")
+                   + "'>Stop upgrade search</button></form></div>")
     elif sw.get("stop_requested"):
-        out.append("<p class=warn>Stop requested. The upgrade search starts again after the next nightly config "
-                   "check passes. It stops after its current batch. To keep it off: "
+        off_ = ((st.get("jobs") or {}).get("verify") or {}).get("enabled") is False
+        out.append("<p class=warn>Stop requested. " + (f"{_e(SWEEP_NO_RESUME)}" if off_ else
+                   "The upgrade search starts again after the next nightly config check passes") + ". It stops after its current batch. To keep it off: "
                    f"<a href='{schedule_href('sweep')}'>Schedule</a></p>")
     out.append("<p class=mut><a href='/system/logs?job=sweep'>Upgrade search log</a></p></section>")
     return "".join(out)
@@ -3977,7 +4022,7 @@ def render_safety(guards, sw):
     a check with no path set says "not set up", never "says wait" or a config key"""
     guards = guards or []
     static = any(str(g.get("detail") or "").startswith("static connection") for g in guards)
-    waits = {"cache": "the cache is filling up", "mover": "the mover is running", "parity": "a parity check, sync or disk clear runs",
+    waits = {"cache": "the cache is filling up", "mover": "the mover is running", "parity": "a parity check, sync or disk clear runs, or an array disk is disabled",
              "queue": "the download queue is busy", "disk": "a watched disk is too full",
              "cloudflare": SWEEP_WAITS_WHEN["cloudflare"]}
 
@@ -4174,6 +4219,9 @@ GUARD_CARD_STEPS = {
                "Or, if this server has no Unraid parity, pick <b>This server has none</b> there.")}
 
 
+SWEEP_ALSO_WAITS = "It is also waiting on"      # sweep_now's second sentence, after the reason that comes first
+
+
 def guard_gaps_card(gaps, report_only=False, first=""):
     """Status: the upgrade search waits on checks that can't be read. A title naming them, each one's two ways out as
     a short numbered list, and one button to Settings → General → Safety checks (HTML). report_only: Report only
@@ -4182,7 +4230,8 @@ def guard_gaps_card(gaps, report_only=False, first=""):
     its own (R2 S10-14): every reason it is held, then the steps"""
     named = [GUARD_NAMES[str(g.get("guard"))] for g in gaps if str(g.get("guard")) in GUARD_NAMES]
     title = ("The upgrade search is waiting for the " + " and ".join(named)
-             + (" checks" if len(named) > 1 else " check") if named else "The upgrade search is waiting")
+             + (" checks" if len(named) > 1 else " check") if named and SWEEP_ALSO_WAITS not in first
+             else "The upgrade search is waiting")       # R4-7: the line under it names another reason first
     # B10: a check with no setting to make (the Cloudflare cache is down, a queue can't be read) says what is wrong
     others = [g for g in gaps if str(g.get("guard")) not in GUARD_NAMES]
     cf = next((guard_plain(g.get("detail")) for g in others if guard_plain(g.get("detail")) in (CF_DOWN, CF_ODD)), "")
@@ -4260,7 +4309,9 @@ def render(st, libs=None):
     # after an update: plan and Apply, and the reports from before it (Run all out of date), until an Apply passes
     # 1.1.3 (B1): with a change staged the hero's step says the update's plan too, and holds the page's green button
     in_step = "<li class=step>" in hero
-    out = [hero, after_update_html(st.get("after_update"), planned=in_step, main=not (hero_next or in_step),
+    # 1.1.6: the amber "has changes to apply" row says the update's plan and Apply: once
+    said_ = any(p.get("key") == UPDATE_ALERT for p in st.get("problems") or [] if isinstance(p, dict))
+    out = [hero, after_update_html(st.get("after_update"), planned=in_step or said_, main=not (hero_next or in_step),
                                    jobs=st.get("jobs") or {}, now=st.get("now")),
            status_tiles(st)]
     # the safety-check card below names the next step itself: the Setup banner (with no warning of its own) would
@@ -4756,6 +4807,11 @@ def render_setup(st):
     # early on the wizard is the page's lead; later a quiet line
     # J18: later, a line that names the Setup wizard tab above (no second button to the same place)
     offer = (WIZARD_OFFER_LEAD if done <= 2 and not all_done else SETUP_WIZARD_LINE)
+    vs_ = ((st.get("jobs") or {}).get("verify") or {}).get("summary")
+    if update_waiting_words(vs_):
+        # 1.1.6 (S3-4): setup stays done: only this version's own changes are left to apply
+        warn += (f"<section class=warn id=setup-update><p>{_e(setup_waiting_said(vs_))} {_e(UPDATE_LOCKED)}</p><p>"
+                 "<a class='btn small' href='/changes'>Changes to apply →</a></p></section>")
     if st.get("pending_changes"):
         # review 4 (A4): on Steps one quiet line; the amber note with its buttons stays on the Setup wizard tab,
         # where it stops a save

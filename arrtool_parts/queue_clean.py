@@ -1455,11 +1455,13 @@ NOT_UPGRADE_LIB_WHY = {
     "clean": None,
     "edits": "the last Edits in Radarr or Sonarr check found formats edited in {lib}, so 'not an upgrade' can't be "
              "trusted there yet",
+    "update": "this version of Optimizearr has changes to apply in {lib}, so 'not an upgrade' can't be trusted there "
+              "until you apply them",
     "down": "the last Edits in Radarr or Sonarr check couldn't reach {lib}, so its formats weren't checked",
     "key": "the key for {lib} was refused in the last Edits in Radarr or Sonarr check, so its formats weren't checked",
 }
 NOT_UPGRADE_LIBS_MAX = 100
-NOT_UPGRADE_LIB_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})=(clean|edits|down|key)\Z")
+NOT_UPGRADE_LIB_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})=(clean|edits|update|down|key)\Z")
 
 
 def not_upgrade_libs(args):
@@ -1477,7 +1479,7 @@ def not_upgrade_libs(args):
     for x in items:
         m = NOT_UPGRADE_LIB_RX.match(x)
         if not m or ".." in m.group(1) or m.group(1) in out:
-            die("--not-upgrade-libs: each item is library=clean|edits|down|key, every library once")
+            die("--not-upgrade-libs: each item is library=clean|edits|update|down|key, every library once")
         out[m.group(1)] = m.group(2)
     if not out or len(out) > NOT_UPGRADE_LIBS_MAX:
         die(f"--not-upgrade-libs: 1 to {NOT_UPGRADE_LIBS_MAX} libraries")
@@ -1552,9 +1554,10 @@ def _cmd_queue_clean(model, args):
     per_lib = not_upgrade_libs(args)
     try:
         with open(state_path(model, "verified.json")) as fh:
-            vh = (json.load(fh) or {}).get("desired_hash")
-    except (OSError, ValueError, AttributeError):
-        vh = None
+            vh = json.load(fh) or {}
+        vh, was_empty = vh.get("desired_hash"), set(vh.get("empty") or ())
+    except (OSError, ValueError, AttributeError, TypeError):
+        vh, was_empty = None, set()
     verify_hold = ("the live formats aren't verified for the current config (run verify)"
                    if vh != desired_hash(model) else "")
     nu_hold = drift_hold or verify_hold
@@ -1564,7 +1567,9 @@ def _cmd_queue_clean(model, args):
     try:
         for n, (cli, app, ver) in clients.items():   # every library is reported; only allowed ones are cleaned
             rows = queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx)
-            lib_hold = not_upgrade_lib_hold(n, drift_hold, per_lib, verify_hold)
+            lib_hold = not_upgrade_lib_hold(n, drift_hold, per_lib, verify_hold or (
+                "it was empty at the last config check, so its release names weren't tested yet (run verify)"
+                if n in was_empty else ""))
             if lib_hold:
                 nu_held[n] = lib_hold
                 for r in rows:

@@ -10,7 +10,44 @@ def loop_wait(svc, errors, sleep=None):
             return
 
 
+class StopFlag:
+    """the SIGTERM and SIGINT handler, set before anything else in main() (S4-1): it only sets a flag. One that took a
+    lock (the log's, the state-write lock) could deadlock against this same thread holding it when the signal arrived.
+    main() reads it between the start's steps; the loop and a running job's should_abort read svc.signaled"""
+
+    def __init__(self):
+        self.hit, self.svc = False, None
+
+    def __call__(self, *_):
+        self.hit = True
+        if self.svc is not None:
+            self.svc.signaled = True
+
+    def watch(self, svc):
+        self.svc = svc
+        if self.hit:                           # it came while the Service was being built
+            svc.signaled = True
+
+
+def end_service(svc=None, srv=None, cf=None):
+    """a stop: end whatever has started so far, and say so -> 0"""
+    if svc is not None:
+        svc.signaled = True
+        svc.take_signal()
+        svc.finish_shutdown()
+    if cf is not None:
+        cf.shutdown()
+    if srv is not None:
+        srv.shutdown()
+    print("stopped", flush=True)
+    return 0
+
+
 def main(argv=None):
+    stop = StopFlag()
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    hold_stop_signals(False)           # one that came while the program loaded is taken now
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default="/config/instances.json")
     ap.add_argument("--overlay")
@@ -29,12 +66,15 @@ def main(argv=None):
         one, sd = None, None
     if sd is not None and one is None:
         return _second_service(sd)
+    if stop.hit:                       # nothing is built yet: nothing to end
+        return end_service()
     try:
         # a refused config starts safe mode (the page up, nothing running) instead of stopping here
         svc = Service(a.config, overlay_path=a.overlay, safe_mode_ok=True)
     except (OSError, ValueError) as e:      # the stand-in config can't be used either (its state folder unwritable)
         print(f"STOP: {arrtool.redact(e)}", file=sys.stderr)
         return 2
+    stop.watch(svc)
     if isinstance(svc.safe_mode, str):
         print(f"SAFE MODE: the config was refused at start: {svc.safe_mode}. The page is up with every job, webhook "
               "and button that changes something off: put a good config back on Settings → General → Roll back… "
@@ -48,6 +88,8 @@ def main(argv=None):
             return _second_service(svc.state_dir)
     # an earlier 1.1.0 build's snapshots table: emptied (with its one VACUUM) before the page and the scheduler start,
     # so the VACUUM's write lock never holds up a journal write; a database without old snapshot rows skips it
+    if stop.hit:
+        return end_service(svc)
     statedb.drop_old_snapshots(svc.state_dir)
     port = a.port or svc.svc["port"]
     try:
@@ -59,6 +101,9 @@ def main(argv=None):
                   "set service.port (or service.bind) in the config, or pass --port", file=sys.stderr)
             return 2
         raise
+    if stop.hit:
+        srv.server_close()
+        return end_service(svc)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print(f"Optimizearr service: status page on port {port}; state in {svc.state_dir}", flush=True)
     svc.log("service").write(f"{datetime.datetime.now():%m-%d %H:%M} started, version {arrtool.VERSION}\n")
@@ -72,6 +117,8 @@ def main(argv=None):
             svc.setup_code(announce=True)      # in the log at every start until a login choice exists
         except OSError as e:
             print(f"setup code not written: {arrtool.redact(e)}", file=sys.stderr, flush=True)
+    if stop.hit:                       # the page's thread runs already
+        return end_service(svc, srv)
     try:
         cf = start_cfcache(svc.cfg, svc.state_dir, svc.svc.get("bind") or "0.0.0.0")   # service.bind covers it too
     except (OSError, ValueError, TypeError) as e:     # a busy port must not stop the scheduler
@@ -87,10 +134,6 @@ def main(argv=None):
             fh.write(f"{'127.0.0.1' if bind == '0.0.0.0' else bind}:{port}")
     except OSError:
         pass
-    # the handlers only set a flag: one that took a lock (the log's, the state-write lock) could deadlock against
-    # this same thread holding it when the signal arrived. The loop below and a running job's should_abort act on it.
-    signal.signal(signal.SIGTERM, lambda *_: setattr(svc, "signaled", True))
-    signal.signal(signal.SIGINT, lambda *_: setattr(svc, "signaled", True))
     errors = 0
     while svc.shutdown_at is None and not svc.signaled and not svc.restart_wanted:
         try:
@@ -113,11 +156,4 @@ def main(argv=None):
         loop_wait(svc, errors)
     if svc.restart_wanted and not svc.signaled and svc.shutdown_at is None:
         return restart_service(svc, srv, one, argv)
-    svc.signaled = True
-    svc.take_signal()
-    svc.finish_shutdown()
-    if cf is not None:
-        cf.shutdown()
-    srv.shutdown()
-    print("stopped", flush=True)
-    return 0
+    return end_service(svc, srv, cf)

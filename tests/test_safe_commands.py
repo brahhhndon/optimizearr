@@ -677,6 +677,16 @@ class PageConfirm(Page):
         code, _, h = self.req("POST", "/act", self.html(ck), dict(form, instance="kr"))
         self.assertIn("error=", h["Location"])                              # kr is protected
 
+    def test_a_sent_blocklist_field_is_dropped(self):
+        self.start()
+        ck = self.set_password()
+        self.fake_runner({"ok": True, "preview": {"recycle": "/bin", "freed_words": "Frees 1.0 GB."}})
+        form = {"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "after": "search",
+                "title": "CleanTree", "path": "CleanTree.mkv", "back": "/fix", "blocklist": "1"}
+        page = self.req("POST", "/act", self.html(ck), form)[1].decode()
+        self.assertIn("name=confirmed", page)
+        self.assertNotRegex(page, r"name=['\"]?blocklist")
+
 
 class Buttons(unittest.TestCase):
     def test_queue_buttons(self):

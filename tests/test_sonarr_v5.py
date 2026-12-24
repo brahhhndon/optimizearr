@@ -158,6 +158,15 @@ class AudioStreams(unittest.TestCase):
         self.assertTrue(T.is_lossless_x264(self.model, {"mediaInfo": {"videoCodec": "x264", "audioCodec": "FLAC"}}))
         self.assertFalse(T.is_lossless_x264(self.model, {"mediaInfo": {"videoCodec": "x265", "audioCodec": "FLAC"}}))
 
+    def test_dts_hd_high_resolution_is_lossy(self):
+        """N9-2: DTS-HD HRA carries the DTS-HD name and is lossy; only DTS-HD MA is lossless"""
+        for prof, lossless in (("DTS-HD HRA", False), ("DTS-HD High Resolution Audio", False), ("DTS-HD MA", True),
+                               ("DTS-HD MA + DTS:X IMAX", True)):
+            mi = {"videoCodec": "x264", "audioStreams": [{"codec": "DTS", "profile": prof}]}
+            self.assertEqual(T.is_lossless_x264(self.model, {"mediaInfo": mi}), lossless, prof)
+            self.assertEqual(T.is_lossless_x264(self.model, {"mediaInfo": {"videoCodec": "h264", "audioCodec": prof}}),
+                             lossless, prof)
+
 
 # ---------------------------------------------------------------- queue records
 class GroupedQueue(unittest.TestCase):

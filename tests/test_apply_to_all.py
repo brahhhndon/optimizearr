@@ -3,7 +3,7 @@ library (the same exact-shape gate in arrtool, no new shape), each library re-ch
 set: skipped and said), journaled on its own, one library's refusal never stopping the others, one fix kind a press,
 at most APPS_BULK_MAX libraries, and Undo all from this press. Offline fakes only.
 Run: python3 -m unittest discover -s tests -v"""
-import datetime, json, os, shutil, subprocess, sys, tempfile, unittest
+import datetime, io, json, os, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -126,8 +126,8 @@ class FakeSvc:
         except T.Abort as e:
             raise RuntimeError(str(e))
 
-    def fix_recent(self, days=7):
-        return S.Service.fix_recent(self, days)
+    def fix_recent(self, days=7, cap=60):
+        return S.Service.fix_recent(self, days, cap)
 
 
 class Apply(AB.ActFixBase):
@@ -219,6 +219,118 @@ class Apply(AB.ActFixBase):
             self.assertEqual(app.records["/config/mediamanagement/1"]["downloadPropersAndRepacks"], "preferAndUpgrade")
         with self.assertRaises(ValueError):
             S.apps_undo_plan(self.svc, "../../etc")
+
+    def many(self, libs, each):
+        """`libs` Radarr libraries with `each` torrent indexers, all flagged"""
+        apps = {f"r{i}": AB.FakeApp("radarr", f"r{i}", False, {f"/indexer/{k}": AB.indexer(k, f"X{k}")
+                                                               for k in range(1, each + 1)}) for i in range(libs)}
+        rep = {"at": "2026-12-15T10:00:00", "unreachable": [], "instances": {n: {
+            "app": "radarr", "version": "5.1", "ui": f"http://{n}:1", "health": [], "findings": [
+                F("warn", "indexer-blocklist", "x", "x", ref={"indexers": list(range(1, each + 1))})]} for n in apps}}
+        self.model.c["instances"] = {n: {"app": "radarr", "mode": "tiered"} for n in apps}
+        self.svc = FakeSvc(self, rep, dict(self.model.c["instances"]), self.tmp)
+        clients = {n: (a, "radarr", "5.0") for n, a in apps.items()}
+
+        def act(preview=False, **kw):
+            out = io.StringIO()
+            with mock.patch.object(T, "connect", lambda model, only=None, **k: {n: clients[n] for n in only}), \
+                    mock.patch.object(sys, "stdout", out):
+                T.cmd_act(self.model, AB.args(preview=preview, **kw))
+            return json.loads(out.getvalue().strip().splitlines()[-1])
+        self.run_act = act
+        return apps
+
+    def on(self, apps):
+        return {n: sum(1 for r in a.records.values() if T.fix_get(r, "fields." + T.REJECT_BLOCKLISTED_FIELD)[1])
+                for n, a in apps.items()}
+
+    def test_undo_all_covers_a_press_of_more_than_60_changes(self):
+        """C14-1: the page lists 60 changes; Undo all read the same list and put back only what was on it"""
+        apps = self.many(8, 10)
+        res = S.apps_bulk_apply(self.svc, "indexer-reject-blocklisted", list(apps))
+        self.assertEqual(set(self.on(apps).values()), {10})
+        self.assertEqual(len(self.svc.fix_recent()), 60)                        # the page's list stays short
+        press, acts, left = S.apps_undo_plan(self.svc, res["press"]["id"])
+        self.assertEqual((len(acts), left), (8, []))
+        self.assertTrue(all(len(a["target"].split(",")) <= T.FIX_TARGETS_MAX for a in acts))
+        out = S.apps_undo_all(self.svc, press["id"])
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(set(self.on(apps).values()), {0})
+
+    def test_undo_all_splits_at_the_gates_cap_and_names_what_it_leaves(self):
+        apps = self.many(2, 1)
+        n = T.FIX_TARGETS_MAX + 5
+        res = S.apps_bulk_apply(self.svc, "indexer-reject-blocklisted", list(apps))
+        press = res["press"]
+        rows = [{"at": press["start"], "do": "indexer-reject-blocklisted", "instance": "r0", "what": f"r0: X{i}", "why": "",
+                 "undo": {"do": "indexer-reject-blocklisted", "instance": "r0", "target": str(i), "value": "false"}}
+                for i in range(1, n + 1)]
+        _p, acts, left = S.apps_undo_plan(self.svc, press["id"], rows)
+        self.assertEqual([len(a["target"].split(",")) for a in acts], [T.FIX_TARGETS_MAX, 5])
+        self.assertEqual(left, ["r1: nothing of this press can be put back"])
+        with mock.patch.object(self.svc, "fix_recent", lambda days=7, cap=60: rows[:1]):
+            out = S.apps_undo_all(self.svc, press["id"])
+        self.assertEqual([(r["lib"], r["outcome"]) for r in out["rows"]], [("r0", "ok"), ("r1", "skipped")])
+
+    def test_a_refused_indexer_is_named_and_the_press_goes_on(self):
+        """C3-1: Radarr tests an enabled indexer before it saves it"""
+        apps = self.many(3, 3)
+        apps["r0"].fail_test, apps["r1"].fail_test = {2}, {1, 2, 3}
+        res = S.apps_bulk_apply(self.svc, "indexer-reject-blocklisted", list(apps))
+        self.assertEqual(self.on(apps), {"r0": 2, "r1": 0, "r2": 3})
+        self.assertEqual([r["outcome"] for r in res["rows"]], ["part", "error", "ok"])
+        self.assertIn("changed. Not changed: X2 (r0 tested it and refused the save", res["rows"][0]["words"])
+        self.assertIn("Not changed: X1, X2, X3 (r1 tested it and refused", res["rows"][1]["words"])
+        self.assertFalse(res["ok"])
+        self.assertIn("1 done only in part", res["message"])
+        self.assertEqual(res["press"]["ok"], ["r0", "r2"])
+        page = S.render_apps_bulk_result(res)
+        self.assertIn("<section id=msg class='warn'", page)
+        self.assertIn("Not changed: X2 (r0 tested it and refused the save", page)
+        # Undo all: a refused one is named, every other library goes back
+        apps["r0"].fail_test = {1}
+        out = S.apps_undo_all(self.svc, res["press"]["id"])
+        self.assertEqual(self.on(apps), {"r0": 1, "r1": 0, "r2": 0})
+        self.assertFalse(out["ok"])
+        self.assertIn("put back. Not changed: X1 (r0 tested it and refused the save",
+                      {r["lib"]: r["words"] for r in out["rows"]}["r0"])
+        # R4-2: done in part is amber both ways; red is only for a library where nothing was done
+        self.assertEqual({r["lib"]: r["outcome"] for r in out["rows"]}["r0"], "part")
+        for r in (page, S.render_apps_bulk_result(out, undo_done=True)):
+            self.assertIn("<span class='pill p-warn'>done in part</span>", r)
+
+    def test_a_refusal_doesnt_stop_the_librarys_other_changes(self):
+        """a library with two flagged delay profiles is two acts: the first refused, the second is still sent"""
+        rep = fleet(("rad",))
+        rep["instances"]["rad"]["findings"] = [F("info", "delay-profile", "d", "x", ref={
+            "delay": i, "protocol": "usenet", "to": "torrent"}) for i in (1, 2)]
+        self.svc.rep = rep
+        self.rad.records["/delayprofile/2"] = dict(self.rad.records["/delayprofile/1"], id=2, tags=[1])
+        real = self.svc.act
+
+        def act(f):
+            if f["target"] == "1":
+                raise RuntimeError(f"Not changed: delay profile 1 (rad {T.SAVE_REFUSED})")
+            return real(f)
+        with mock.patch.object(self.svc, "act", act):
+            res = S.apps_bulk_apply(self.svc, "delay-protocol:torrent", ["rad"])
+        self.assertEqual([self.rad.records[f"/delayprofile/{i}"]["preferredProtocol"] for i in (1, 2)],
+                         ["usenet", "torrent"])
+        self.assertIn("Not changed: delay profile 1", res["rows"][0]["words"])
+
+    def test_a_library_that_failed_part_way_is_in_undo_all(self):
+        apps = self.many(2, 3)
+        real = apps["r0"]._send
+
+        def send(m, p, d):
+            if m == "PUT" and p == "/indexer/2":
+                raise RuntimeError("PUT /indexer/2: HTTP 500 oops")
+            return real(m, p, d)
+        with mock.patch.object(apps["r0"], "_send", send):
+            res = S.apps_bulk_apply(self.svc, "indexer-reject-blocklisted", list(apps))
+        self.assertEqual(self.on(apps), {"r0": 1, "r1": 3})
+        S.apps_undo_all(self.svc, res["press"]["id"])
+        self.assertEqual(self.on(apps), {"r0": 0, "r1": 0})
 
     def test_result_page(self):
         res = S.apps_bulk_apply(self.svc, "mm-propers", ["rad", "tv"])

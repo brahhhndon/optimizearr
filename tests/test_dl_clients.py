@@ -2,7 +2,7 @@
 unregistered and orphaned torrents, and the torrent hygiene report. Offline: every client talks to a fake opener (or
 a fake SCGI socket on 127.0.0.1); the cross-seed tests use temp folders with real hardlinks (os.link).
 Run: python3 -m unittest discover -s tests -v"""
-import email.message, io, json, os, shutil, socket, sys, tempfile, threading, unittest, urllib.error, \
+import email.message, io, json, os, shutil, socket, sys, tempfile, threading, types, unittest, urllib.error, \
     urllib.request, xmlrpc.client
 from unittest import mock
 
@@ -621,6 +621,116 @@ class CrossSeed(_Folders):
 
 
 # ================================================================= unregistered, orphans, hygiene
+class DelugeFiles(_Folders):
+    """1.1.6 (X1-2): a Deluge name is only a label: files go with a torrent only when Deluge's own file lists prove
+    that nothing else uses them"""
+
+    def deluge(self, h, rel, files=("a.mkv",), size=None, **kw):
+        """a Deluge torrent whose files are in rel, whatever its name says"""
+        self.lists[h] = ["/data/m", [[f"{rel}/{f}", len(h) if size is None else size, 1] for f in files]]
+        return dict(P2.torrent(h, private=False, progress=1, save_path="/data/m", content_path="/data/m/" + rel, name=rel),
+                    **dict({"client_kind": "deluge"}, **kw))
+
+    def why(self, h, broken=False):
+        def lists():
+            if broken:
+                raise T.TorrentClientError("Deluge core.get_torrents_status: timed out")
+            return {k: (s, [tuple(f) for f in fs]) for k, (s, fs) in self.lists.items()}
+        snap = self.snap()
+        snap["path_maps"]["deluge"] = snap["path_maps"]["qbit"]
+        snap["clients"] = {"deluge": types.SimpleNamespace(all_files=lists)}
+        lib = {"why": None, "arr_roots": [], "forbid": [], "refs": set(), "full": True,
+               "dl_roots": [os.path.join(self.root, "t")]}
+        ok, why = T.qbit_files_ok(self.torrents[h], snap, lib)
+        self.assertEqual(ok, not why)
+        return why
+
+    def setUp(self):
+        super().setUp()
+        self.lists = {}
+        self.root = os.path.realpath(self.root)
+        self.put("a1", "m/Pack", files=("Ep1.mkv", "Ep2.mkv"))
+        self.torrents["a1"] = self.deluge("a1", "Pack", ("Ep1.mkv", "Ep2.mkv"))
+
+    def test_its_files_go_when_nothing_else_uses_them(self):
+        self.put("b1", "m/Other")
+        self.torrents["b1"] = self.deluge("b1", "Other", size=5 << 30)
+        self.assertEqual(self.why("a1"), "")
+        self.assertIn("couldn't be read", self.why("a1", broken=True))
+
+    def test_another_torrent_with_its_own_name_on_the_same_folder(self):
+        self.torrents["b1"] = self.deluge("b1", "Pack", name="My own words", content_path="/data/m/My own words")
+        self.assertIn("cross-seeded: My own words", self.why("a1"))
+        # the same through qBittorrent: its delete is as wrong
+        self.torrents["a1"].pop("client_kind")
+        self.assertIn("cross-seeded: My own words", self.why("a1"))
+
+    def test_a_pack_whose_files_left_its_folder(self):
+        """Deluge then names it after its first file: the check saw that one, the delete would take the others too"""
+        self.torrents["a1"].update(name="Ep1.mkv", content_path="/data/m/Pack/Ep1.mkv", save_path="/data/m/Pack")
+        self.assertIn("outside the folder its name says", self.why("a1"))
+
+    def test_a_file_that_isnt_here_is_unknown_only_when_it_could_be_one_of_these(self):
+        self.torrents["b1"] = self.deluge("b1", "Moved away")             # no such folder here; 2 bytes, as Ep1
+        self.assertIn("isn't here", self.why("a1"))
+        self.torrents["b1"] = self.deluge("b1", "Moved away", size=9)
+        self.assertEqual(self.why("a1"), "")
+
+    def test_the_same_file_under_another_path(self):
+        os.makedirs(os.path.join(self.root, "elsewhere"))            # outside the folders the hardlink check walks
+        os.link(os.path.join(self.root, "t", "m", "Pack", "Ep2.mkv"), os.path.join(self.root, "elsewhere", "x.mkv"))
+        self.torrents["b1"] = self.deluge("b1", "Other")
+        self.lists["b1"] = ["/else", [["x.mkv", 2, 1]]]
+        maps = {"/data": os.path.join(self.root, "t"), "/else": os.path.join(self.root, "elsewhere")}
+        real = self.snap
+        self.snap = lambda: dict(real(), path_maps={"qbit": maps})
+        with mock.patch.object(T, "_xseed_index", lambda st: ({}, "")):
+            self.assertIn("cross-seeded: Other uses the same files", self.why("a1"))
+
+    def test_a_skipped_file_that_isnt_here_was_never_written(self):
+        self.torrents["b1"] = self.deluge("b1", "Partly")             # the size of one of these files, and not here
+        self.assertIn("isn't here", self.why("a1"))
+        self.lists["b1"][1][0][2] = 0                                 # Deluge's priority 0
+        self.assertEqual(self.why("a1"), "")
+
+    def test_the_sizes_deluge_lists_for_it_count(self):
+        # a file of its own that isn't whole here yet: another torrent's missing file of the listed size may be it
+        self.lists["a1"][1][1][1] = 7
+        self.torrents["b1"] = self.deluge("b1", "Moved away", size=7)
+        self.assertIn("isn't here", self.why("a1"))
+
+    def test_a_file_without_a_path_here_is_unknown(self):
+        self.torrents["b1"] = self.deluge("b1", "Other", size=9)
+        self.assertEqual(self.why("a1"), "")
+        for save, name in (("/not/mapped", "x.mkv"), ("", "x.mkv"), ("/data/m", ""), ("/data/m", None)):
+            self.lists["b1"] = [save, [[name, 9, 1]]]
+            self.assertIn("gives no path here", self.why("a1"), (save, name))
+
+    def test_no_list_is_unknown(self):
+        self.torrents["b1"] = self.deluge("b1", "Magnet", (), has_metadata=False)
+        self.assertEqual(self.why("a1"), "")
+        self.torrents["b1"]["has_metadata"] = True
+        self.assertIn("gives no list", self.why("a1"))
+        del self.lists["a1"]
+        self.assertIn("its own files", self.why("a1"))
+
+    def test_the_read_and_the_progress_in_error(self):
+        cl, _, calls = deluge()
+        cl.call = lambda m, *a: calls.append((m, a)) or {"AB": {"download_location": "/d", "file_priorities": [0], "files": [
+            {"path": "x/y", "size": 5 << 30}]}}
+        self.assertEqual(cl.all_files(), {"ab": ("/d", [("x/y", 5 << 30, 0)])})
+        self.assertEqual(calls[-1][0], "core.get_torrents_status")
+        # X1-4: a real 2.2.0 answer for a half-finished pack in Error
+        t = {"name": "N", "state": "Error", "progress": 100.0, "is_finished": False, "total_remaining": 3 << 30,
+             "total_wanted": 6 << 30, "total_size": 6 << 30, "message": "Permission denied"}
+        row = T.DelugeClient._row
+        self.assertEqual((row("h", t)["progress"], row("h", t)["state"]), (0.5, "error"))
+        self.assertEqual(T.qbit_seed_done(dict(row("h", t), ratio=9, ratio_limit=1), None), "not finished")
+        self.assertEqual(row("h", dict(t, state="Moving", total_remaining=None))["progress"], 0)
+        self.assertEqual(row("h", dict(t, total_remaining=0, is_finished=True))["progress"], 1)
+        self.assertEqual(row("h", dict(t, state="Seeding"))["progress"], 1)
+
+
 class Hygiene(_Folders):
     def test_orphans_untracked_and_unknowns(self):
         self.put("x1", "movies/X")                                   # one link, no arr knows it

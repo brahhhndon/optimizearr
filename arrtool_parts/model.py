@@ -750,6 +750,12 @@ class Model:
         the original audio, so a block whatever the arr parses the language as"""
         return self.d["ai_dub_template"].format(codes=self.rx("lang_codes"))
 
+    def lang_named_re(self, template):
+        """a template of data/tiers.json with its language words, release words and sound formats filled in"""
+        return template.format(**{k: self.rx(v) for k, v in (
+            ("langs", "lang_words"), ("origs", "lang_dual_originals"), ("marks", "lang_marks"), ("tracks", "lang_mark_tracks"),
+            ("sounds", "lang_mark_sounds"), ("track", "sound_track"), ("eng", "english_track"))})
+
     def dual3_re(self):
         return self.d["dual3_template"].format(l3=self.rx("lang3"))
 

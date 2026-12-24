@@ -29,8 +29,9 @@ removed target's saved URL stays on Keys, and the same kind of target added agai
    **Advanced** fold.
 3. **Send test** on the target. If it doesn't arrive, the message under it and the **Delivery log** say why: HTTP 401
    or 403 means the token or webhook URL is wrong or was revoked, 404 that the webhook was deleted or the URL is cut
-   short, 400 that the service didn't accept the message (Telegram: the chat id; Pushover: the user key), and an
-   error such as `URLError` that the address couldn't be reached from the container.
+   short, `HTTP 403 Cloudflare 1010` (or another number) that Cloudflare blocked the message before the service saw it:
+   the URL may be fine, so keep it. 400 means that the service didn't accept the message (Telegram: the chat id;
+   Pushover: the user key), and an error such as `URLError` that the address couldn't be reached from the container.
 4. Optional: set **Quiet hours** and the **digest** time; tick *Include titles and details* only for a private topic
    (titles are sent).
 
@@ -62,24 +63,31 @@ A target gets only the kind of alert and its name ("A problem needs you: Config 
 
 Every type, with its fields:
 
-- **ntfy:** sends the `Title`, `Priority` (4 for high, 2 for the rest), `Tags` and, with `base_url`, `Click` headers. `token_env` adds `Authorization: Bearer` for an access-controlled topic.
+- **ntfy:** sends the `Title`, `Priority` (4 for high, 2 for the rest: no sound), `Tags` and, with `base_url`, `Click`
+  headers. `token_env` adds `Authorization: Bearer` for an access-controlled topic.
 - **gotify:** `url_env` holds the Gotify server's address; `token_env` the application token, sent as the
-  `X-Gotify-Key` header (never in the URL). Priority 8 for high, 4 for low, 2 for resolved; with `base_url` a click
-  opens the page.
+  `X-Gotify-Key` header (never in the URL). Priority 8 for high, 3 for low, 2 for resolved and the digest (its app
+  makes a sound from 4); with `base_url` a click opens the page.
 - **pushover:** no URL (Pushover's own API). `token_env` holds the application token and `user_env` your user or
-  group key. Priority 1 for high and -1 for the rest (never 2, which retries until acknowledged); cut at 1024
+  group key. Priority 1 for high and -1 for the rest, without a sound (never 2, which retries until acknowledged); cut at 1024
   characters.
 - **telegram:** no URL. `token_env` holds the bot token (from @BotFather) and `chat_id` is the chat, group (starting
   with `-`) or `@channel` to post in. Plain text, so nothing in a release name formats or links, and no link
-  previews. The bot token sits in Telegram's URL, so that URL is treated as a secret too.
+  previews. Everything but a high alert arrives without a sound. The bot token sits in Telegram's URL, so that URL is treated as a secret too.
 - **slack:** `url_env` holds an incoming-webhook URL. `&`, `<` and `>` are escaped, so nothing in a release name can
   mention a channel or a person or make a link; links don't unfurl.
+  Slack has no silent message: how loud it is, is the channel's own setting.
 - **apprise:** the way to reach Matrix, email and the other services [Apprise](https://github.com/caronc/apprise) supports: run the [Apprise API](https://github.com/caronc/apprise-api) container and add it as a target. It posts `{title, body, type, format}` to the Apprise API. Point `url_env` at `http://apprise:8000/notify/<key>` for a saved config. For the stateless `http://apprise:8000/notify`, set `urls_env` to the variable holding the Apprise URLs.
-- **discord:** a webhook URL. Mentions are switched off, and messages are cut at 2000 characters. With
+- **discord:** a webhook URL. Mentions are switched off, and messages are cut at 2000 characters.
+  Everything but a high alert arrives without a sound or a push. With
   `"embeds": true` (or the Discord tick box when adding it) each alert is one embed: its side bar red, green or blue by
   severity, its title linking to the page when `notify.base_url` is set. Text only: no thumbnail, image or icon, so
   Discord fetches nothing.
 - **webhook:** posts `{title, body, level, key, link}` as JSON; `url_env` or `url_file` holds its address.
+
+**Send test** goes out as a low alert, so where the service can it arrives without a sound: look for it in the app.
+
+Each request names itself `Optimizearr/<version>` (`User-Agent`).
 
 Older configs may have `notify.ntfy_url`; it still works, as a private topic that gets the full text.
 
@@ -88,7 +96,7 @@ Older configs may have `notify.ntfy_url`; it still works, as a private topic tha
 | Level | What | Push |
 |---|---|---|
 | high | the config check failing (alert key `verify failed`), queue cleaning's safety stop, config unreadable, a config edit every job refuses, an Apply from the page that failed, the scheduler hitting an error, state folder not writable, the upgrade search stopped on an error (or ended because the config check waited 15 minutes for it), the service's saved state found damaged at a start, Apps check problems, a job failing twice in a row, disk forecast under `disk_days` (14; [which pace](trends.md#disk-forecast)), torrents mover-pause or space-pause stopped and couldn't start again | at once; reminders after 24 h and 72 h, then the digest only; one "fixed" push when the check passes again |
-| low | new release groups, titles replaced with worse or going back and forth (`upgrade loops`), grab loops, changes to TRaSH's or Dictionarry's group lists, a job's first failure (one that runs every hour or more often and only got no answer: from the second failure in a row), a safety check holding the upgrade search 12 h+, a restore or rename started from the page that failed, new rows on To fix from a scan | at most once a day per kind; what a check newly finds after that, and everything in quiet hours, waits for the digest |
+| low | an update's own changes waiting for your Apply (`update to apply`, once a version), new release groups, titles replaced with worse or going back and forth (`upgrade loops`), grab loops, changes to TRaSH's or Dictionarry's group lists, a job's first failure (one that runs every hour or more often and only got no answer: from the second failure in a row), a safety check holding the upgrade search 12 h+, a restore or rename started from the page that failed, new rows on To fix from a scan | at most once a day per kind; what a check newly finds after that, and everything in quiet hours, waits for the digest |
 | digest | edits made in the arr since the last apply (**Check for edits**, `drift`), a library that check couldn't reach, and Leaving Soon's lines (titles entering the collection, near their deadline, or shrinking it) | in the daily digest at `digest_at` |
 
 Apps check problems stay open while the check still finds a serious finding, an app health error or a library it
@@ -115,8 +123,9 @@ each line starts with the kind's name. (Before 1.0.4 it said "problems still ope
   pushes raised inside the window wait for the digest. High alerts still push at once: a problem that needs you
   doesn't wait for morning. (The upgrade search has quiet hours of its own, `sweep.quiet_hours`.)
 - **Daily digest** (`notify.digest_at`, 08:00): one push with what waited (digest-level alerts, quiet-hours ones)
-  and every problem still open past its last reminder. It is not sent inside quiet hours, and nothing is sent when
-  there is nothing to say.
+  and every problem still open past its last reminder. It is not sent inside quiet hours: when its time falls in
+  them, it goes out as they end. Nothing is sent when there is nothing to say. A muted alert is left out, here and in
+  the **Preview**.
 - **Weekly report** (`notify.weekly_at`, `"Sun 09:00"`): one low push with the week's headline (the x265 share and its
   change over 4 weeks, upgrades in the upgrade report's window, "in 30 days" by default, problems, things to decide)
   and what needs you, linking to **Trends → Weekly report** when `notify.base_url` is set. See

@@ -27,8 +27,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   is accepted only for Run now, Stop upgrade search, To fix's one-row Hide and Setup's Hide. It is never accepted for
   Log out everywhere, To fix's Hide selected, Apply, a page command, Settings (password, keys, config), an import,
   or any Changes POST (stage, unstage, Discard, Run plan). They are
-  rate-limited (`ACT_EVERY`, `ACT_BURST`, `ACT_AT_ONCE`) and run arrtool as a subprocess, so keys never enter the
-  service process.
+  rate-limited (`ACT_EVERY`, `ACT_BURST`, `ACT_AT_ONCE`) and run arrtool as a subprocess: the service process never
+  calls an app with a key.
 - Every write is journaled (attempt, then ok / error / unknown) before it is sent. Journals hold ids, names, fields
   and before/after values, never a full record (records carry keys, cookies and passwords), a key or a cookie.
 - From 1.1.0 every journal row is also written to the state database (`<state>/optimizearr.db`, `statedb.py`):
@@ -334,6 +334,24 @@ everywhere.
   app that doesn't answer is still `VERIFY FAILED`. With no Managed library at all and at least one that answered,
   `verify` says `VERIFY NOT NEEDED`: exit 1, no `verified.json`, the sweep locked, the same as waiting. After round 1 the page queues the second **plan** by itself (a
   plan only reads); the second Apply is the owner's button, as every Apply is.
+- **An update's own changes (1.1.6).** When only a new version's formats or rank data differ from what the apps hold,
+  `verify` says `VERIFY WAITING - the sweep is locked until you apply: Optimizearr X has N changes to apply in M
+  libraries`, and `drift` says `DRIFT WAITING`. Both still exit 1, `verified.json` is taken away and the sweep and the
+  queue removals stay held, exactly as after a failure. It is only said when it is proven (`last-match.json` in the state
+  folder, written after an Apply, a passing verify or a clean drift): the config (only what can change a
+  format, a score, a profile or naming: the libraries, `ladders` and `decisions`; not, say, a changed schedule), the
+  title lists and the rank moves are the ones of the last match, the tool or its data isn't, and every format, profile
+  and setting to change is still exactly as it was then. With no record, or with anything changed in the app, it is
+  `VERIFY FAILED` and `DRIFT:` as before. A drift that finds only the update never closes a failed config check, and
+  one that finds edits after the config check takes the update's row away and says the edits in red. The first update to 1.1.6 has no record yet, so it can still say failed once.
+- **An empty library locks only its own searches (1.1.6).** A Managed library with no title in it is tested with a
+  made-up one, the same cases with the same pass (Sonarr 4 lists a name's formats without a series). Where the app's
+  parser lists no format at all without a title it has, those cases can't run. Then, and only then, `verify` still
+  passes for the other libraries: it prints `warn <library>: no title in it yet …`, ends `VERIFY PASSED - …
+  (empty, not searched yet: <libraries>)` (amber on the page) and stores the name under `empty` in `verified.json`, not
+  under `instances`. The sweep leaves that library's searches out, and queue-clean keeps its "not an upgrade" downloads.
+  Everything else of that library (formats, scores, sizes, an empty plan) is still checked. Any failure there or in
+  another library, or no other library that could be tested, locks the whole sweep as before.
 - **verify X9** (every tiered library with `file_marker` on): a. `File on disk` exists with the exact condition at 0 in
   every scored profile; b. up to 3 stored files list it; c. one listed-group x264 1080p file lists `x264 kept (listed
   group)` (a note if none); d. `/parse` of the synthetic unknown Bluray title, with and without `.mkv`, lists none
@@ -800,7 +818,8 @@ everywhere.
   every guard stay as they are. So it has a plain blue confirm (no tick box), like a Settings save, and works while
   Report only is on.
 - **Shape:** same origin only (never a bearer token), the owner's login, exactly `lib` (`INSTANCE_NAME_RX`), `do`
-  (`first` / `unfirst`), `seen` and `confirmed`; anything else is refused (400) before anything is read. No `back`
+  (`first` / `unfirst`), `seen` and `confirmed`; anything else is refused (400) before anything is read. A page with
+  no login refuses it too (1.1.6), and its button is grayed there. No `back`
   field: it always comes back to `/search#searched-first`. Not in `JS_POSTS`.
 - **Re-check at save:** `seen` is a fingerprint of `sweep.library_priority` as the page showed it
   (`search_first_seen`, `SEARCH_FIRST_SEEN_RX`, ending in `\Z`); the confirm and the save refuse a value changed since
@@ -890,7 +909,8 @@ everywhere.
   job that only reads is fine (`backup`, Undo an apply's **Take a backup now**, is one: GETs only, it writes a state
   folder). Never add `repair-imports`, `queue-clean`, `plex-addedat`, `media-addedat`, `leaving-soon`,
   `apply` or anything that passes `--apply`. `detect-deletions` is in it because it sends only the arr's own Refresh,
-  and Run now refuses it while it is off.
+  and Run now refuses it while it is off. Run now of `backup` and `detect-deletions` needs a login (`RUN_NOW_LOGIN`,
+  1.1.6), also with No login on this network: the first takes a place in the backups kept, the second reaches an arr.
 - **Re-checks and Run all** (`RECHECK_*`, `run_all` in service) queue only jobs `recheck_ok_job` allows:
   `RUN_NOW` less detect-deletions, backup, posters and profile-templates; never a writer. After a page write or a
   Settings save worked, the service queues the checks that write names a minute later (once each, not when already
@@ -1288,6 +1308,14 @@ the old value (`--value`), accepted only when it is the before of the newest jou
   gate. The journal keeps the old host only when it is a plain address. Undo (**Put the old host back…**): the old
   host, through the same gate, without a test.
 
+**When the app refuses the save.** Radarr, Sonarr and Prowlarr test an enabled indexer before they save it (Prowlarr on
+every save, Radarr and Sonarr when something changed), and answer HTTP 400 when the test fails; nothing is saved. An
+indexer that works but has nothing recent in its categories is refused the same way. So a field button, the suggested
+priorities, Apply to all and Keep it fixed all skip that one, name it with the app's own reason (`save_refused`; the
+indexer's address is hidden) and go on with the rest; when all are refused, the button says so and nothing changed.
+The Undo of such a setting can be refused the same way, until the indexer passes its test. The save is never forced
+(`forceSave` is not in any gate). Any other error, no answer, or a read back that differs still stops the batch.
+
 ### Apply to all: the same Apps fix in several libraries
 
 `POST /apps/apply-all` (`APPS_BULK_POST`), Apps → **Same fix in several libraries** → **Apply to N libraries…**:
@@ -1308,15 +1336,17 @@ and never `indexer-delete`.
   the record's id and name, the field, before and after. The press itself (kind, libraries, outcome) is kept in
   `state/apps-bulk-presses.json` (the last 20, no ids beyond library names) for Undo all.
 - **Errors:** one library's refusal or error is noted and the next library goes ahead; the result page lists each
-  library: done, skipped (already set) or not done, with why.
+  library: done, skipped (already set) or not done, with why. An indexer the app refuses to save (below: *When the app
+  refuses the save*) is named, and the library's other indexers go on.
 - **Cap:** one kind a press; at most `APPS_BULK_MAX` (20) libraries; the single gate's own caps (20 indexers a library)
   still apply per library; the press is rate-limited like a button (`ACT_EVERY` per kind).
 - **Undo:** each library's **Undo…** on Apps → Changed from this page, as now; and `POST /apps/undo-all`
   (`APPS_UNDO_ALL_POST`, **Undo all from this press…**, its own confirm page): for each library of the press, the Undo
   that Changed from this page offers (`fix_recent`: the same act with the old value, only where this press's change is
-  still the newest), Reject Blocklisted's indexers of one library in one act (at most 20). A setting changed again
-  since is left and said. Once a newer Apps check finds a setting at its old value again, its Undo goes
-  (`mark_set_back`), and a press with none left has no Undo all.
+  still the newest), Reject Blocklisted's indexers of one library in one act (at most 20, then the next act). It reads
+  every change of the press, not only the 60 the page lists, a library that failed part way included. A setting
+  changed again since is left and said, and so is a library with nothing left to put back. Once a newer Apps check
+  finds a setting at its old value again, its Undo goes (`mark_set_back`), and a press with none left has no Undo all.
 - After a press with a change, the Apps check (only reads) is queued, so the box catches up.
 
 ### Recommended setup
@@ -1372,7 +1402,9 @@ Every switch reuses the single fix's own gate, never a wider one, and:
 
 - **Read only libraries are never changed** (`kf_libraries`: Radarr/Sonarr libraries in the config, not protect).
 - **A cap per run** (`KEEP_FIXED_CAPS`); the rest wait for the next run.
-- **Re-checked right before each write**, journaled first (attempt → ok / error), read back.
+- **Re-checked right before each write**, journaled first (attempt → ok / error), read back. An indexer the app tests and
+  refuses to save is named in the report and tried again on the next run; the others go on, and a run where every
+  priority was refused does not use up the week.
 - **Never a value set by hand.** `state/keep-fixed.json` records what each switch set. An item whose value differs
   now (the owner, a Prowlarr sync, another tool) is left alone for good and reported ("changed by someone else: left
   alone"); a field the owner put back from Apps → Changed from this page is left alone too
@@ -1566,6 +1598,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     server and Tautulli), not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon
     unmonitored it, and never on a protected library (one can't be in Leaving Soon, so `allow_protected` has no
     effect). The plays that last read finds are judged too (1.1.4): one from before it entered can also end a match.
+    An item or season the media server doesn't list any more is unknown, not unplayed: it is refused (1.1.6). That last
+    read counts a play that is running now (the media server's sessions) and one stopped halfway, by any user, and never
+    comes from the 6-hour cache (1.1.6). A session list or history that can't be read refuses the title.
   - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
     or is outside the arr's root folders.
   - It refuses a title (whole or per season) when any other configured library has files in the same folder, inside it or
@@ -1573,6 +1608,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     own titles.
   - Per season, the seasons are unmonitored before their files are deleted.
   - One title's error is reported and the batch goes on; never widen that to skip a refusal.
+  - No clear answer to a delete (1.1.6): the record is read once (GET), between two reads of `/system/status`. Only a 404
+    while the arr itself answers both counts as deleted (a proxy may say 404 for an arr that restarts); else the result
+    says it may or may not have been deleted. It is never sent again by itself.
   - `Client._ls_delete_write` allows only `DELETE /movie/<id>?deleteFiles=true&addImportExclusion=<bool>`,
     `DELETE /series/<id>?deleteFiles=true&addImportListExclusion=<bool>` and `DELETE /episodefile/<id>`, each path
     once and only the ones that run named. Never reuse the gate for anything else.
@@ -1624,7 +1662,7 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     `media-addedat --undo JOURNAL --apply`.
   - The Leaving Soon collection (above).
   - Watch history comes from the server's own per-user played state: cached as hashed keys and counts only (no
-    titles, no user names) and never sent anywhere. `watch_history: false` turns it off.
+    titles, no user names) and never sent anywhere. `watch_history: false` turns it off for `watch-audit`.
 
 ### Undo a media-server run (the page's "Undo this run…")
 
@@ -1650,7 +1688,8 @@ an undo (`…-undo-…` journal).
   refuses without it, and arrtool refuses `--undo --page --apply` without `--understood` before it reads anything.
   The plain CLI `--undo JOURNAL --apply` is unchanged.
 - Right before each change the item is read again; one that changed since (by hand, or the server) is left alone.
-  The items put back are held (the jobs leave them until the title changes again); a quality label put back is not
+  The items put back are held (the jobs leave them until the title changes again). Not a Leaving Soon title put back in
+  its collection: the next sync takes it out again while it still isn't a match. A quality label put back is not
   held: the arr's label goes back through the quality editor's shape (Set the quality label from To fix, below).
 - Undo of the undo: none by button. The undo's journal is on the Activity log; run the job again to redo a title's
   date once it is upgraded again, or let the Leaving Soon rules pick a title again after a rules change.
@@ -1852,7 +1891,8 @@ it wrongly.
     several) and fails part way is journaled `ok` for what landed (the unanswered call counted in), with
     `partial` and the files and hashes cut to those, so Undo sees it; mover-pause and space-pause keep exactly the
     torrents that changed (`TorrentPartialError`).
-  - Journaled like qBittorrent's (attempt → ok / error / unknown; no answer is unknown), `app` the client's kind, the
+  - Journaled like qBittorrent's (attempt → ok / error / unknown; no answer is unknown, and so is a remove Deluge
+    answers with anything but true), `app` the client's kind, the
     operation and the calls sent (hashes, labels, file indexes, limits), the same `qbit_summary` plus `client`; never
     a password, cookie or session id. Mover-pause's and space-pause's state files record each held torrent's client,
     and their start goes back to that client only, while its switch is on (else the torrent stays held and the run
@@ -1911,6 +1951,10 @@ it wrongly.
   - `deleteFiles=true` only when the payload is not cross-seeded, none of its files has another hardlink, and it sits
     inside a known torrent download folder (qBittorrent's save paths, `torrent_roots`), not in or above an arr root
     folder, is no file an arr lists, has no symlink on or in it, and is in no Usenet or `sab`/`nzbget` `path_map` folder.
+    With a Deluge, its own file lists must prove it too (1.1.6): every file of the torrent sits under the path that was
+    checked, and no file of any other Deluge torrent does (a Deluge name is only a label). A list that can't be read, or
+    another torrent's file that isn't here and has the size of one of these, keeps the files. The same check
+    stands before Remove… on Queue, queue cleaning and a category move.
     Anything unread or unmapped keeps the files. The code re-checks at send time and falls back to removing the
     torrent only. Tag obsolete refuses a payload in the library the same way. Remove with files is a danger confirm.
   - **Remove with files into the quarantine** (`qbit_writes.remove_files_to_quarantine`: unset means on whenever
@@ -2049,7 +2093,7 @@ it wrongly.
   - **The scheduled job holds "not an upgrade" removals per library** (`--hold-not-upgrade`, with
     `--not-upgrade-libs lib=result,...`; `not_upgrade_lib_hold`).
     - A library the last Edits in Radarr or Sonarr check found edits in, couldn't reach, had its key refused or didn't
-      check keeps its own hold.
+      check keeps its own hold. So does one with an update's changes still to apply (`update`).
     - A library that check found clean isn't held, even when another library is.
     - A check that crashed, timed out, was stopped or couldn't start holds every library.
     - Every library is held too while the live formats aren't verified for the current config (run verify).
@@ -2105,7 +2149,7 @@ it wrongly.
   drift said each library's result, `--not-upgrade-libs LIB=RESULT,…`, so a library it checked clean isn't held; the
   confirm's `--preview` passes the same, so it lists only what the press may remove). arrtool refuses the same shape
   before it reads anything (`queue_bulk_ids`; `not_upgrade_libs` refuses `--not-upgrade-libs` unless it sits beside
-  `--hold-not-upgrade` and is `LIB=clean|edits|down|key` items, each library once, at most 100: it can only narrow
+  `--hold-not-upgrade` and is `LIB=clean|edits|update|down|key` items, each library once, at most 100: it can only narrow
   the hold to the libraries drift didn't check clean, and verify's own hold still covers every library), then runs the usual queue-clean with every download not in the list
   report only: each listed id is removed only if this run still flags it for the same category, through the usual
   `queue_delete_path` (Usenet never blocklisted, cross-seeds, private trackers and `keep_in_client_indexers` kept in
@@ -2739,10 +2783,15 @@ starting app said it, and the arr may have applied the write.
   - Journal: one line in the service log, "no login on this network was chosen" (never the code).
   - Undo: set a password on Settings → Login (a new setup code). That removes the entry.
   - On a schedule: never.
-  - It opens what a page without a password always allowed (read, stage, Run now of the jobs that only read) and no
-    more: every gate here that needs a password or token still refuses. It counts only for a request `Handler._direct`
+  - It opens what a page without a password always allowed (read, stage and discard, hide a row or a recommendation, Check my setup again,
+    Check again on a problem, Stop upgrade search,
+    Run now of the jobs that only read, less `RUN_NOW_LOGIN`) and no more: every gate here that needs a password or
+    token still refuses. It counts only for a request `Handler._direct`
     accepts: a TCP peer in `OPEN_NETS` that is no listed `trusted_proxy`, no proxy header (`OPEN_PROXY_RX`, by name, an
     empty value counts), no header line Python can't read, and no public IP address in `Host`. Never widen these.
+  - Its limit: `Host` is the caller's own word. A caller Docker shows as its gateway (Docker Desktop, OrbStack,
+    rootless Docker) counts as home once it writes a home address there. Refusing the gateway would lock out every
+    caller where Docker shows them all that way, so the pages say it instead (`NOT_SEEN_WORDS`).
 - **First password**: `POST /settings/password` while the page has no login needs the one-time setup code
   (`setup-code.txt` in the state folder, 0600, printed to the container log at every start until a login choice exists,
   never to service.log, the status API or the support bundle; compared with `compare_digest`, deleted once used). An

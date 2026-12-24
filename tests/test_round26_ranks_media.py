@@ -161,12 +161,20 @@ class LeavingSoon(unittest.TestCase):
         self.assertEqual(S.ls_skip_words("added under 365 days ago", r), "added in the last 1 year")
         self.assertEqual(S.ls_skip_words("in Keep", r), "Keep this copy or a Keep profile")
         self.assertEqual(S.ls_skip_words("no rule matches", r), "no rule matches")
-        self.assertEqual(S.ls_skip_words("played 12 d ago", {}), "played 12 d ago")     # no rule: as it is
+        self.assertEqual(S.ls_skip_words("played 12 d ago", {}), "played recently")     # no rule: R4-1's words
 
     def test_h11_tag_schedule_sentence(self):
         line = S.ls_rule_line("tag_schedules", {"kids-temp": 30})
-        self.assertEqual(line, "Tagged <b>kids-temp</b>, added over <b>30 days</b> ago → goes in")
-        self.assertIn("Added in the last <b>1 year</b>", S.ls_rule_line("min_age_days", 365))
+        self.assertEqual(line, "Tagged <b>kids-temp</b>, and its files came over <b>30 days</b> ago → goes in")
+        self.assertIn("Added, or its files came, in the last <b>1 year</b>", S.ls_rule_line("min_age_days", 365))
+        self.assertIn("its files came over <b>1 year</b> ago", S.ls_rule_line("never_played_added_more_than_days", 365))
+
+    def test_the_named_collections_and_the_status_as_judged(self):
+        self.assertEqual(S.ls_rule_line("skip_in_collections", ["Oscars", "Kids"]),
+                         "In the collection <b>Oscars</b> or <b>Kids</b> → stays out")
+        self.assertEqual(S.ls_rule_line("skip_in_collections", True), "In another collection → stays out")
+        self.assertEqual(S.ls_rule_line("sonarr_status", "continuing"),       # upcoming and deleted ones go in too
+                         "Only series that <b>haven't ended</b> can go in")
 
     def test_h11_episodes_plural(self):
         src = _testenv.arrtool_source()

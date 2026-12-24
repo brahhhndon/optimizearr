@@ -3790,6 +3790,7 @@ def render_about(st, info):
     and release names only, and says just that. Not an early capture. (It has no About this page chip either, by an
     earlier choice: test_status_labels, "About this page" on About)"""
     v = st.get("versions") or {}
+    vj_ = (st.get("jobs") or {}).get("verify") or {}
     # the SHAs (for a bug report) go in the fold under the table, not after every value
     # on Unraid's local connection a /config path is also said as the host folder the template mounts there
     on_host = (lambda p: f" (on Unraid: {host_config_path(p)} by default)"   # noqa: E731
@@ -3810,7 +3811,13 @@ def render_about(st, info):
                                               + (" <span class=warn>· the settings changed since: "
                                                  "<a href='/system/tasks#job-verify'>check again</a></span>"
                                                  if st.get("verify_stale") else ""))
-             if st.get("verify_passed") else "never"),
+             # 1.1.6 (S5-3): a failed check takes verified.json away, not the time the last one passed
+             if st.get("verify_passed") else Html(
+                 when_rel_html(vj_["passed"], st.get("now") or datetime.datetime.now())
+                 + (f" <span class=warn>· {_e(setup_waiting_said(vj_['summary']))} <a href='/changes'>Changes →</a></span>"
+                    if update_waiting_words(vj_.get("summary")) else
+                    " <span class=warn>· the last one failed: <a href='/system/tasks#job-verify'>see why</a></span>"
+                    if job_failing("verify", vj_) else "")) if vj_.get("passed") else "never"),
             ("Python", info.get("python")),
             ("Server time", f"{about_time(st.get('now'))} {zone_name()}".strip()
              + (" (no zone set, or TZ is not a zone name)" if zone_is_utc() else "")))
