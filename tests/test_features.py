@@ -760,7 +760,7 @@ class Pages(CH.Base):
         self.svc.jobs.pop("verify", None)                             # a new container: no verify yet
         self.assertIn("no passing config check", self.svc.queue_apply_hold())
         self.svc.jobs["verify"] = {"rc": 1, "passed": "2026-12-03T03:30:00"}
-        self.assertIn("no passing config check", self.svc.queue_apply_hold())
+        self.assertIn("removals paused: the last config check failed", self.svc.queue_apply_hold())     # 1.1.6 (S2-1)
         self.svc.jobs["verify"] = {"rc": 0, "passed": "2026-12-04T03:30:00"}
         self.assertIsNone(self.svc.queue_apply_hold())
 

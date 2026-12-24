@@ -833,6 +833,24 @@ class ApplyPage(D.HttpBase):
         self.assertIn("verify failed", self.svc.sweep["blocked"])
         self.assertIn("verify failed", self.svc.problems)
 
+    def test_a_stop_during_the_check_after_apply_is_no_failure(self):
+        """1.1.6 (C1-2): the container stops while the config check after Apply runs: nothing failed. The search and the
+        removals stay held, and the check runs again after the start"""
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan()
+        self.rcs["verify"] = -15
+        self.apply(ck, pid)
+        self.svc.begin_shutdown()
+        self.svc.run_apply()
+        res = self.svc.apply_result
+        self.assertEqual((res["rc"], res["verify_rc"]), (0, None))
+        self.assertNotIn("verify failed", self.svc.problems)
+        self.assertNotIn("apply from the page failed", self.svc.problems)
+        self.assertEqual(self.svc.sweep["blocked"], S.CHECK_STALE_BLOCK)
+        with open(self.svc.recheck_path) as fh:
+            self.assertIn("verify", json.load(fh)["due"])
+
     def test_tick_claims_apply_under_the_lock(self):
         self.start()
         ck = self.set_password()

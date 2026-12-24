@@ -2,6 +2,7 @@
 audit's findings are Findings. Indexers: a Disable… or priority change shows at once, not after the next Apps check.
 Config check: an unapplied plan is said as one, not as a format edited in the arr."""
 import datetime, json, os, re, subprocess, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -67,12 +68,15 @@ class Jobs(unittest.TestCase):
         self.assertEqual(S.job_pill("hygiene-audit", j)[0], "findings")
 
     def test_unapplied_plan_is_said_as_one(self):
-        w = S.problem_words("verify failed", "Config check failed: " + S.verify_reason(
+        msg = "Config check failed: " + S.verify_reason(
             [], "VERIFY FAILED - the sweep is locked. Why: binhex-radarr: live differs from desired (48 change(s)); "
-                "run plan + apply first (and 71 more)") + ".")
+                "run plan + apply first (and 71 more)") + "."
+        w = S.problem_words("verify failed", msg)
         self.assertIn("binhex-radarr doesn't match the plan yet (48 changes not applied", w.head)
         self.assertNotIn(") (", w.head)                                   # review 6 (F2 12): one bracket
-        self.assertIn("/changes#summary", w.fix)
+        self.assertIn("Run plan on <a href='/changes#plan'>", w.fix)      # 1.1.6 (S3-1): no plan Apply would take
+        with mock.patch.object(S, "PLAN_READY_FN", lambda: True):
+            self.assertIn("/changes#summary", S.problem_words("verify failed", msg).fix)
         self.assertNotIn("edited in the arr", w.fix)
 
 

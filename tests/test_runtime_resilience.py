@@ -1,6 +1,6 @@
 """The service and sweep survive clock jumps, signals, a second container, a full disk and killed writes.
 Run from the tool folder:  python3 -m unittest discover -s tests -v"""
-import datetime, json, os, signal, sys, tempfile, threading, unittest
+import datetime, json, os, signal, subprocess, sys, tempfile, threading, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -126,8 +126,149 @@ class Signals(C.ServiceBase):
 
     def test_main_installs_flag_only_handlers(self):
         src = _testenv.service_source()
-        self.assertIn('signal.signal(signal.SIGTERM, lambda *_: setattr(svc, "signaled", True))', src)
-        self.assertNotIn("signal.signal(signal.SIGTERM, lambda *_: svc.begin_shutdown())", src)
+        body = src[src.index("\ndef main(argv=None):"):]
+        self.assertLess(body.index("signal.signal(signal.SIGTERM, stop)"), body.index("ap = argparse"))   # first of all
+        stop, svc = S.StopFlag(), mock.Mock(signaled=False)
+        stop.watch(svc)
+        self.assertFalse(svc.signaled)
+        stop(signal.SIGTERM, None)
+        self.assertTrue(svc.signaled)
+        self.assertEqual(svc.mock_calls, [])                                   # a flag only: no lock, no call
+        late = mock.Mock(signaled=False)
+        stop.watch(late)                                                       # it came while the Service was built
+        self.assertTrue(late.signaled)
+
+
+EARLY = """
+import os, signal, sys
+sys.path.insert(0, {root!r})
+import service as S
+at, real = {at!r}, {{}}
+def stop_at(owner, name):
+    fn = getattr(owner, name)
+    def hit(*a, **k):
+        os.kill(os.getpid(), signal.SIGTERM)
+        return fn(*a, **k)
+    setattr(owner, name, hit)
+owner, _, name = at.rpartition(".")
+stop_at(getattr(S, owner) if owner else S, name)
+S.Service.tick = lambda self: print("A JOB LOOP RAN", flush=True)
+sys.exit(S.main(["--config", {config!r}, "--port", "0"]))
+"""
+
+
+class StopWhileStarting(C.ServiceBase):
+    """1.1.6 (S4-1): a stop at any moment of the start ends the service cleanly, and nothing it would do later runs"""
+
+    def start(self, args):
+        self.cfg["service"] = {"bind": "127.0.0.1", "jobs": {}}
+        I.wjson(self.cpath, self.cfg)
+        p = subprocess.Popen([sys.executable] + args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, env=dict(os.environ, OPTIMIZEARR_TOKEN=""))
+        self.addCleanup(p.stdout.close)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        return p
+
+    def test_at_each_step_of_the_start(self):
+        for at in ("config_state_dir", "take_service_lock", "Service.queue_after_update", "Service._recheck_init",
+                   "statedb.drop_old_snapshots", "make_server", "Service.login_choice", "start_cfcache"):
+            with self.subTest(at=at):
+                out, _ = self.start(["-c", EARLY.format(root=os.path.dirname(HERE), at=at, config=self.cpath)]).communicate(timeout=60)
+                self.assertEqual(out.strip().splitlines()[-1:], ["stopped"], out)
+                self.assertNotIn("A JOB LOOP RAN", out)
+
+    def test_the_program_itself_while_it_still_loads(self):
+        """python3 service.py, stopped before main() has run: the signal waits for the handlers"""
+        code = ("import os, runpy, signal, sys\n"
+                "import importlib.machinery as m\n"
+                "real, n = m.SourceFileLoader.get_code, []\n"
+                "def get_code(self, name):\n"
+                "    if name == 'service_parts.02_service':\n"
+                "        os.kill(os.getpid(), signal.SIGTERM)\n"
+                "    return real(self, name)\n"
+                "m.SourceFileLoader.get_code = get_code\n"
+                f"sys.argv = ['service.py', '--config', {self.cpath!r}, '--port', '0']\n"
+                f"runpy.run_path({os.path.join(os.path.dirname(HERE), 'service.py')!r}, run_name='__main__')\n")
+        p = self.start(["-c", code])
+        out, _ = p.communicate(timeout=60)
+        self.assertEqual((p.returncode, out.strip().splitlines()[-1:]), (0, ["stopped"]), out)
+
+    def test_a_running_service_still_stops(self):
+        p = self.start([os.path.join(os.path.dirname(HERE), "service.py"), "--config", self.cpath, "--port", "0"])
+        for line in p.stdout:
+            if "status page on port" in line:
+                break
+        p.send_signal(signal.SIGTERM)
+        out = p.stdout.read()
+        self.assertEqual((p.wait(60), out.strip().splitlines()[-1:]), (0, ["stopped"]), out)
+
+    def test_a_restart_never_starts_over_after_a_stop(self):
+        calls = []
+        with mock.patch("sys.stdout"):
+            rc = S.restart_service(mock.Mock(signaled=True), mock.Mock(), mock.Mock(), [],
+                                   execv=lambda *a: calls.append(a), sleep=lambda s: None)
+        self.assertEqual((rc, calls), (0, []))
+
+
+class StopMidway(C.ServiceBase):
+    def test_a_plan_ended_by_the_stop_keeps_the_last_one_and_runs_again(self):
+        """1.1.6 (C1-2)"""
+        svc = self.service({})
+        svc.plan_result = good = {"at": "2026-12-04T11:00:00", "rc": 0, "file": "/x/plan.json"}
+        self.runner.rcs["plan"] = -15
+        svc.begin_shutdown()
+        svc.run_plan()
+        self.assertEqual(svc.plan_result, good)
+        again = self.service({})
+        self.assertEqual(again.queue, ["plan"])
+        self.assertEqual(again.plan_result, good)
+        again.run_plan()
+        again.save()
+        self.assertEqual(self.service({}).queue, [])                           # once
+        svc = self.service({})                                                 # its own failure is still one
+        self.runner.rcs["plan"] = -15
+        svc.run_plan()
+        self.assertEqual(svc.plan_result["rc"], -15)
+
+    def test_turning_the_check_off_while_the_search_ends_for_it(self):
+        """1.1.6 (C1-4): the search isn't left paused for a check that will never run"""
+        svc = self.service({"sweep": {"enabled": True}, "verify": {"at": "03:30"}})
+        svc.queue.append("verify")
+        svc.sweep["stopping_for_verify"] = True
+        svc._unqueue("verify")
+        self.clock.advance(hours=1)
+        svc._sweep_maybe_start(self.clock())
+        self.assertEqual(svc.sweep["state"], "running")
+
+    def test_stopped_with_the_check_off_promises_nothing(self):
+        """1.1.6 (C1-5)"""
+        for off in (True, False):
+            svc = self.service({"sweep": {"enabled": True}, "verify": {"enabled": not off, "at": "03:30"}})
+            svc.request_stop(by_user=True)
+            svc._sweep_maybe_start(self.clock())
+            said = S.sweep_reason_words(svc.sweep["state"], svc.sweep["reason"])
+            self.assertEqual(said[0], "stopped by you")
+            self.assertEqual("nothing starts it again" in said[1], off, said)
+            self.assertEqual("next nightly config check" in said[1], not off, said)
+            svc.sweep["user_stopped"] = False
+            svc.save()
+
+    def test_a_stop_by_signal_on_a_full_disk_is_no_error(self):
+        """1.1.6 (C1-7): sweep.stop can't be written, so the service ends the search itself"""
+        for asked in (True, False):
+            svc = self.service({"sweep": {"enabled": True}, "verify": {"at": "03:30"}})
+            svc.problems, svc.sweep["blocked"] = {}, None
+            p = svc.sweep["proc"] = C.FakeProc()
+            p.lines = ["checking radarr"]
+            if asked:
+                gone = os.path.join(self.tmp, "no-such-folder", "sweep.stop")
+                with mock.patch.object(S.Service, "stop_file", gone):
+                    svc.request_stop()
+            p.rc = -15
+            svc._sweep_poll(self.clock())
+            self.assertEqual(svc.sweep["blocked"] is None, asked)
+            self.assertEqual("sweep stopped on an error" not in svc.problems, asked)
 
 
 class SecondContainer(C.ServiceBase):

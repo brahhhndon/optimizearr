@@ -307,7 +307,7 @@ class AfterApplyAndUpdate(Base):
     def test_1_1_3_marks_the_older_checks_results_old(self):
         """the release test for RESULTS_CHANGED_IN: 1.1.3 changed what the checks find (the audit's file list with its
         read time, files that are gone), so an older version's results are from before the update"""
-        self.assertGreaterEqual(S.version_tuple(S.RESULTS_CHANGED_IN), (1, 1, 3))
+        self.assertGreaterEqual(S.version_tuple(S.RESULTS_CHANGED_IN), (1, 1, 4))      # 1.1.4 changed them too (C8-1)
         self.assertLessEqual(S.version_tuple(S.RESULTS_CHANGED_IN), S.version_tuple(T.VERSION))
         at = "2026-12-22T11:24:00"
         for v in ("1.0.9", "1.1.2"):
