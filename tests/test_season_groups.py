@@ -138,6 +138,15 @@ class Queue(Case):
             self.assertEqual(forms(line), forms(alone))
         self.assertEqual(len(re.findall(r"\bid='", html)), len(set(re.findall(r"\bid='([^']+)'", html))))
 
+    def test_every_button_that_removes_names_its_episode(self):
+        """1.1.8 (C11-1): 11 downloads of one season had 33 buttons with 3 names"""
+        for kw in ({}, {"act": True, "waiting": ""}, {"category": "needs_you", "waiting": ""}):
+            (_row, fold), = group_rows(queue_page([qrow(k, **kw) for k in (1, 2, 3)]), "qgrp")
+            said = re.findall(r"<(?:button|input)\b[^>]* aria-label='((?:Remove|Import|More actions)[^']*)'", fold)
+            self.assertTrue(said)
+            self.assertEqual(len(said), len(set(said)), said)
+            self.assertTrue(all(re.search(r" S\d\dE\d\d\b", x) for x in said), said)
+
     def test_the_season_row_has_no_button_that_removes(self):
         for kw in ({}, {"act": True, "waiting": ""}, {"error": "x"}, {"category": "needs_you", "waiting": ""}):
             (row, fold), = group_rows(queue_page([qrow(k, **kw) for k in (1, 2, 3)]), "qgrp")

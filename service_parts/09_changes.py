@@ -4734,7 +4734,7 @@ def queue_act_cell(r, libs, marks, rid, q=None):
                    f"new tab)'>Open in {_e(app)} ↗</a>"
                    if ui.startswith(("http://", "https://")) else "") + out
         if extra:
-            out += row_menu(f"q|{rid}", r.get("title") or "", [[act_form(a, back) for a in extra]])
+            out += row_menu(f"q|{rid}", queue_said_name(r), [[act_form(a, back) for a in extra]])
         return out + queue_explain(r)
     # review 3 (B2): a Remove… beside Remove and blocklist… (a Fake row) puts the blocklist one under More too, so
     # the row's buttons and Explain stay on one line and the Why column gets the room
@@ -4748,7 +4748,7 @@ def queue_act_cell(r, libs, marks, rid, q=None):
         main, extra = main[:1], main[1:] + extra
     out = "".join(act_form(a, back, "pri" if a.get("pri") else "") for a in main)
     if extra:
-        out += row_menu(f"q|{rid}", r.get("title") or "", [[act_form(a, back) for a in extra]])
+        out += row_menu(f"q|{rid}", queue_said_name(r), [[act_form(a, back) for a in extra]])
     return out + queue_explain(r)
 
 
