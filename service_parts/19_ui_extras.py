@@ -1843,7 +1843,7 @@ def _wanted_group_head(lib, rows, back, libs, show_lib=False, future=False):
     act = ""
     nums = sorted({_int(x) for x in seasons if x is not None})
     if nums and lib in (libs or {}) and _int(r.get("item")) > 0 and not future:
-        act = "".join(act_form(season_search_act(lib, r["item"], title, sn), row_back(back, rid), "small")
+        act = "".join(act_form(season_search_act(lib, r["item"], title, sn, SEASON_SEARCH_HINT), row_back(back, rid), "small")
                       for sn in nums[:WANTED_SEASON_BUTTONS])
     # R2 (S01-5): one row a show: how many, which episodes and which days ("6 episodes · S04E01–E06"; "Dec 14–19")
     span = _wanted_ep_span(rows)

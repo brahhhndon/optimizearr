@@ -184,6 +184,24 @@ class Queue(Case):
         self.assertTrue(S.strikes_left_words([qrow(1)], False, AT).startswith("Would be removed"))
         self.assertEqual(S.strikes_left_words([qrow(1, waiting="12 min of 24 h", strikes_need=None)], True, AT), "")
 
+    def test_recent_strikes_has_one_line_a_season(self):
+        log = lambda n, at: [[1766200000 + at, "stalled", n]]  # noqa: E731
+        rows = [qrow(k, strikes=2 + k % 2, strike_log=log(2, k)) for k in range(1, 7)] + [
+            qrow(1, series=8, title="Another", strike_log=log(3, 0)), qrow(2, series=8, title="Another", strike_log=log(3, 1)),
+            qrow(9, strikes=3, category="slow", strike_log=log(3, 2))]
+        card = re.search(r"<section id=q-strikes.*?</section>", S.render_strike_recent({"at": AT, "rows": rows}, None), re.S).group(0)
+        lines = [text(x) for x in re.findall(r"<tr>(.*?)</tr>", card, re.S)[1:]]
+        self.assertEqual(len(lines), 4, lines)                     # the season, its slow one, and two of another show
+        one, = [x for x in lines if "6 downloads" in x]
+        self.assertRegex(one, r"Made Up S02.*2 to 3 \(limit 3\)")
+        self.assertIn("View all 9 downloads with strikes", text(card))
+
+    def test_wanted_says_a_season_search_may_bring_a_pack_as_upgrades_does(self):
+        h = S._wanted_group_head("sonarr", [{"title": "Made Up", "item": 7, "season": 2, "episode": k} for k in (1, 2)],
+                                 "/wanted", LIBS)
+        self.assertIn("Search season 2", h)
+        self.assertIn(S.SEASON_SEARCH_HINT, h)
+
     def test_the_section_still_counts_downloads(self):
         html = queue_page([qrow(k) for k in range(1, 6)])
         self.assertEqual(NT.section_count(html, "q-stalled"), 5)

@@ -9,5 +9,5 @@
 
 **Queue**
 
-- **A season's downloads are one row on Queue.** Three or more in the same state share it, with when they would be
+- **A season's downloads are one row on Queue**, and one line under Recent strikes. Three or more in the same state share it, with when they would be
   removed and where the torrents stay said once. **Remove…** stays on each download, under **Show the episodes**.

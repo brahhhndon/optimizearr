@@ -142,10 +142,23 @@ def render_strike_recent(rep, hold, filtered=False):
         why = (f"<br><span class='mut small'>{_e(strike_when(r, hold, (rep or {}).get('at')))}</span>"
                if need and n >= need and not r.get("act") else "")
         return f"<td class=num>{strike_count_words(r)}{why}</td>"
-    trs = "".join(f"<tr><td>{_e(r.get('title'))}<br><span class=mut>{_e(r.get('instance'))}</span>"
+
+    def season_tr(es):
+        """1.1.5: one season's downloads stuck for one reason, as Queue groups them: one line, its newest strike"""
+        r, got = es[0][1], sorted(_int(e[1].get("strikes")) for e in es)
+        n = str(got[0]) if got[0] == got[-1] else f"{got[0]} to {got[-1]}"
+        return (f"<tr><td>{_e(r.get('title'))} S{queue_season(r):02d}<br><span class=mut>{_e(r.get('instance'))}</span>"
+                f"<div class=mut>{plural(len(es), 'download')}</div></td><td>{strike_pill(r.get('category'))}</td>"
+                f"<td class=num>{n} <span class=mut>(limit {_int(r.get('strikes_need'))})</span></td>{_strike_time(es[0][0])}</tr>")
+
+    def season_key(e):
+        r, sn = e[1], queue_season(e[1])
+        return (r.get("instance"), _int(r.get("seriesId")), sn, r.get("category"), _int(r.get("strikes_need"))) \
+            if sn is not None and _int(r.get("seriesId")) > 0 else None
+    trs = "".join(season_tr(es) if len(es) > 1 else f"<tr><td>{_e(r.get('title'))}<br><span class=mut>{_e(r.get('instance'))}</span>"
                   + (f"<div class='mut rel'>{wrap_name(str(r.get('release'))[:200])}</div>" if r.get("release") else "")
                   + f"</td><td>{strike_pill(r.get('category'))}</td>{strikes_td(r)}{_strike_time(ts)}</tr>"
-                  for ts, r, _ in ents[:STRIKES_RECENT])
+                  for es in season_groups(ents, season_key)[:STRIKES_RECENT] for ts, r, _ in es[:1])
     return (f"<section id=q-strikes class=strikecard><h2>Recent strikes</h2><p class=mut>A strike is one check that still finds a download stuck.</p><table class=strikes><tr>"
             "<th>download</th><th>reason</th><th class=num>strikes</th><th>last strike</th></tr>"
             f"{trs}</table><p><a href='/queue/strikes'>View all {'downloads' if filtered else plural(len(ents), 'download')} with strikes →"
