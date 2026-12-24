@@ -2244,7 +2244,7 @@ def cmd_restore(model, args):
             print("  " + restore_titles_line(cli, app, s))
             continue
         try:
-            stuck, unsure = restore_instance(cli, app, s, acts, ver)
+            stuck, unsure = restore_instance(cli, app, s, acts, ver) or ([], [])
         except Exception as e:
             print(f"  {n}: RESTORE STOPPED: {str(e)[:200]}\n  the pre-restore backup printed above holds the state "
                   f"before this run")
