@@ -437,23 +437,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
         auth = self.headers.get("Authorization") or ""
         return auth[7:].strip() if auth.lower().startswith("bearer ") else (self.headers.get("X-Optimizearr-Token") or "")
 
+    def _proxied(self):
+        """whether this request's headers show a proxy, a tunnel or a CDN: one names it (OPEN_PROXY_RX, or the
+        trusted_proxy's own header), whatever its value, or a header line couldn't be read (Python stops at a line it
+        can't parse, and a proxy's own header may be below it). Webhooks and _direct read them the same way"""
+        if self.headers.defects or self.headers.get_payload():
+            return True
+        own = str((self.service.svc.get("trusted_proxy") or {}).get("header") or "").lower().replace("_", "-")
+        names = (k.strip().lower().replace("_", "-") for k in self.headers.keys())
+        return any(OPEN_PROXY_RX.fullmatch(k) or k == own for k in names)
+
     def _direct(self):
         """this request came straight from the owner's own network, as far as it can show: the TCP peer (never a
-        header) is in OPEN_NETS and is no listed service.trusted_proxy, no header names a proxy (OPEN_PROXY_RX), every
-        header line could be read (Python stops at a line it can't parse, and a proxy's own header may be below it),
-        and the page wasn't opened at a public IP address (a forwarded port: Docker may show its own gateway as the
+        header) is in OPEN_NETS and is no listed service.trusted_proxy, its headers show no proxy (_proxied), and the page wasn't opened at a public IP address (a forwarded port: Docker may show its own gateway as the
         peer then). What it can't see: a proxy that adds no header, or a forwarded port under a listed host name"""
         peer = self.client_address[0] if isinstance(self.client_address, tuple) and self.client_address else ""
         tp = self.service.svc.get("trusted_proxy") or {}
         if not peer_in(peer, OPEN_NETS) or peer_in(peer, tp.get("nets")):
             return False
-        if self.headers.defects or self.headers.get_payload():
+        if self._proxied():
             return False
-        own = str(tp.get("header") or "").lower()
-        for k in self.headers.keys():
-            k = k.strip().lower().replace("_", "-")
-            if OPEN_PROXY_RX.fullmatch(k) or k == own.replace("_", "-"):
-                return False
         host = re.sub(r":\d*\Z", "", str(self.headers.get("Host") or "").strip()).strip("[]")
         try:
             ipaddress.ip_address(host)
@@ -5720,7 +5723,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             lan = peer.is_private or peer.is_loopback or peer.is_link_local
         except ValueError:
             lan = False
-        if not lan or any(self.headers.get(h) for h in PROXY_HEADERS):
+        if not lan or self._proxied():
             return self._send(403, "webhooks are LAN only: not through a tunnel or reverse proxy\n")
         m = WEBHOOK_PATH_RX.match(path)
         source = m.group(1) if m else ""
