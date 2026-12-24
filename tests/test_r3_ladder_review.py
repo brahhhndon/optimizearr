@@ -172,6 +172,18 @@ class RealCounts(AC.Base):
         self.assertEqual(self.zones(L)["keep"], 6)
         self.assertIn("After Apply 3 of its 9 files are upgrade targets", L.main.text)
 
+    def test_careful_names_and_counts_a_lossless_copy_that_keeps_the_rank_score(self):
+        """1.1.8: a copy's own scores hold only what it changes, so a rank it scores as the library does was left out"""
+        p, lossless = "1080p", "1080p" + T.SEP + "Lossless"
+        self.files_are([self.film(i, "QxR", [p, p, lossless][i % 3]) for i in range(9)])
+        self.fleet([{"name": n, "upgrades": True, "until_score": 3700} for n in (p, lossless)])
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "qxr", "value": "3500"})
+        v, L = self.page()
+        drop, = v["drops"]
+        self.assertEqual(drop["profiles"], [p, lossless])
+        self.assertEqual(self.zones(L)["up"], 9)
+        self.assertIn("After Apply its 9 files are upgrade targets", L.main.text)
+
     def test_a_profile_that_only_carries_scores_is_listed_and_counted(self):
         p = "1080p"
         self.files_are([self.film(i, "edge2020", "Second") for i in range(4)] + [self.film(5, "edge2020", p)])
