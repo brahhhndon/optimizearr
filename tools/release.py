@@ -2,6 +2,10 @@
 """The steps a release needs done to its files. Standard library, no network; it never imports arrtool (a copy whose
 number is wrong refuses to start, and setting it is this script's job).
 
+  python3 tools/release.py --rules changed|same
+                                     say, once a release, whether a check's rules changed (what it finds or how it words
+                                     a row): "changed" makes every report from before the update run again after it.
+                                     Goes with the steps below; they stop until it is answered
   python3 tools/release.py           do them: set PARTS_SHA256 in arrtool.py to the sha of arrtool_parts/, and move the
                                      notes in changes/ into CHANGELOG.md, under a new heading for VERSION
   python3 tools/release.py --again   the same when CHANGELOG.md has VERSION's section already (a late fix before the
@@ -28,6 +32,12 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERSION_RX = re.compile(r'^VERSION = "(\d+\.\d+\.\d+)"$', re.M)
 PARTS_RX = re.compile(r'^PARTS_SHA256 = "([^"\n]*)"$', re.M)
+# results from before RESULTS_CHANGED_IN are "from before the update"; RESULTS_ASKED_IN: the last release that was asked
+RULES_FILE = os.path.join("service_parts", "07_help_tasks.py")
+CHANGED_RX = re.compile(r'^RESULTS_CHANGED_IN = "(\d+\.\d+\.\d+)"$', re.M)
+ASKED_RX = re.compile(r'^RESULTS_ASKED_IN = "(\d+\.\d+\.\d+)"$', re.M)
+RULES_ASK = ("did a check's rules change in {} (what a check finds, or how it words a row)? Say so: run again with --rules "
+             "changed or --rules same")
 INTRO = "_intro.md"                        # the release's opening paragraph
 LAST = "For contributors"                  # the group that closes a section
 MAX_NOTE, MAX_INTRO = 300, 600             # characters in one entry and in the intro: an owner reads all of them
@@ -51,11 +61,11 @@ def write(path, text):
     os.replace(tmp, path)
 
 
-def one(rx, text, what):
+def one(rx, text, what, where="arrtool.py"):
     """the one match of rx in text -> its match object"""
     found = list(rx.finditer(text))
     if len(found) != 1:
-        raise Stop(f"arrtool.py should have one {what} line, and has {len(found)}")
+        raise Stop(f"{where} should have one {what} line, and has {len(found)}")
     return found[0]
 
 
@@ -87,6 +97,22 @@ def set_parts(root):
         return False
     write(path, text[:m.start(1)] + sha + text[m.end(1):])
     return True
+
+
+def rules_answered(root):
+    """whether this version's release said if its checks' rules changed"""
+    asked = one(ASKED_RX, read(os.path.join(root, RULES_FILE)), 'RESULTS_ASKED_IN = "X.Y.Z"', RULES_FILE).group(1)
+    return asked == version(read(os.path.join(root, "arrtool.py")))
+
+
+def answer_rules(root, changed):
+    """write the answer: RESULTS_ASKED_IN is this version, and RESULTS_CHANGED_IN too when the rules changed"""
+    path, ver = os.path.join(root, RULES_FILE), version(read(os.path.join(root, "arrtool.py")))
+    text = read(path)
+    for rx, name in ((ASKED_RX, "RESULTS_ASKED_IN"),) + (((CHANGED_RX, "RESULTS_CHANGED_IN"),) if changed else ()):
+        m = one(rx, text, f'{name} = "X.Y.Z"', RULES_FILE)
+        text = text[:m.start(1)] + ver + text[m.end(1):]
+    write(path, text)
 
 
 def blocks(text, where, limit=None):
@@ -195,6 +221,8 @@ def missing(root):
     if not re.search(rf"(?m)^## Version {re.escape(ver)} \(\d{{4}}-\d\d-\d\d\)$",
                      read(os.path.join(root, "CHANGELOG.md"))):
         out.append(f"CHANGELOG.md has no section for {ver}")
+    if not rules_answered(root):
+        out.append(RULES_ASK.format(ver))
     left = [os.path.basename(x) for x in notes(root)[2]]
     if left:
         out.append("notes in changes/ aren't in CHANGELOG.md yet: " + ", ".join(left))
@@ -219,7 +247,10 @@ def main(argv=None, root=ROOT):
     g.add_argument("--check", action="store_true", help="change nothing; exit 1 when a step is missing")
     g.add_argument("--again", action="store_true", help="add the notes to VERSION's section, which exists already")
     ap.add_argument("--if-new-since", metavar="REV", help="with --check: only when VERSION differs from REV's")
+    ap.add_argument("--rules", choices=("changed", "same"), help="whether a check's rules changed in this version")
     a = ap.parse_args(argv)
+    if a.rules and (a.parts or a.check):
+        ap.error("--rules goes with the release's steps, not with --parts or --check")
     if a.if_new_since is not None and not a.check:
         ap.error("--if-new-since goes with --check")
     try:
@@ -235,7 +266,12 @@ def main(argv=None, root=ROOT):
                 return 1
             print("ready to release")
             return 0
+        if not a.parts and not a.rules and not rules_answered(root):
+            raise Stop(RULES_ASK.format(version(read(os.path.join(root, "arrtool.py")))))
         text, paths = (None, []) if a.parts else join_notes(root, a.again)     # stops before anything is changed
+        if a.rules:
+            answer_rules(root, a.rules == "changed")
+            print(f"the checks' rules: {a.rules}")
         print("PARTS_SHA256 " + ("set" if set_parts(root) else "was right already"))
         if text is not None:
             write(os.path.join(root, "CHANGELOG.md"), text)

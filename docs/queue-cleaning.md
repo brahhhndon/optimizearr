@@ -49,6 +49,7 @@ for `unpack_wait_hours` (24).
   cleaning still lists that library's "not an upgrade" downloads but removes none of them while the last **Check for
   edits** (`drift`):
   - found its formats differ from your config (their scores may be your hand edits, not ours),
+  - found an update's own changes not applied there yet,
   - couldn't reach it,
   - had its key refused,
   - or didn't check it (a Read only library, Lidarr, or one added since).
@@ -70,6 +71,9 @@ A torrent it does remove is taken out of its torrent client with its files while
 (the default; `queue_clean.remove_from_client`). The switch is on the Queue cleaning rules card (its line says files are deleted with the torrent, the default,
 lists the exceptions, and says nothing happens while removals are off): **Keep files in the client…** is one
 plain save, and turning it back on is a red confirm with a tick box, since files are deleted from then on.
+
+**While removals are paused** (the last config check failed, or an update's changes wait for your Apply) nothing is
+removed. Queue and Strikes say why, and no download is given a removal time.
 
 ## Turning it on
 

@@ -531,6 +531,13 @@ def config_state_dir(config_path):
     return os.path.expanduser(sd if isinstance(sd, str) and sd else "~/arrtool-state")
 
 
+def hold_stop_signals(on):
+    """keep a stop (SIGTERM, SIGINT) waiting while the program loads or starts over, until main() has its handlers: a
+    stop then is taken late, never lost. The mask outlasts an exec; a program that isn't started with one has none"""
+    if hasattr(signal, "pthread_sigmask"):
+        signal.pthread_sigmask(signal.SIG_BLOCK if on else signal.SIG_UNBLOCK, {signal.SIGTERM, signal.SIGINT})
+
+
 def restart_service(svc, srv, lock, argv, execv=os.execv, sleep=time.sleep):
     """safe mode's config loads again: the same process starts over on it (exec), so every part of the
     service (state folder, jobs, webhooks, the Cloudflare cache) is built from the good file. The page answers the
@@ -542,6 +549,11 @@ def restart_service(svc, srv, lock, argv, execv=os.execv, sleep=time.sleep):
         lock.close()
     print("the config loads again: restarting to leave safe mode", flush=True)
     args = list(sys.argv[1:] if argv is None else argv)
+    if getattr(svc, "signaled", False):        # stopped meanwhile: end, never start over
+        print("stopped", flush=True)
+        return 0
+    if execv is os.execv:                      # (a test's stand-in stays in this process)
+        hold_stop_signals(True)
     execv(sys.executable, [sys.executable, os.path.abspath(__file__)] + args)
     return 0                                   # only when execv is a test's stand-in
 

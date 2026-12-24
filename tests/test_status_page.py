@@ -584,6 +584,139 @@ class RerunAfterARulesChange(R.Base):
         self.assertIn("checked again by themselves, then counted", line(queued=True))
 
 
+class AnUpdatesChanges(C.ServiceBase):
+    """1.1.6 (C8-2, S2-1, S3-1, S3-2, S3-4, S5-3): an update's own changes, not applied yet, on every page: amber, the
+    version named, the first step first, both locks said. arrtool proves it (test_file_marker_gate.AnUpdateIsSaid); the
+    service reads its line"""
+    SAID = "Optimizearr 9.9.9 has 42 changes to apply in 7 libraries"
+    VERIFY = ["  wait  radarr: live differs from desired (6 change(s)); only this version's own changes, run plan + apply",
+              f"VERIFY WAITING - the sweep is locked until you apply: {SAID}. Next: plan, then apply"]
+    DRIFT = ["  by library: radarr waits for Apply", f"DRIFT WAITING - nobody edited anything: {SAID}. Next: plan, then apply"]
+
+    def updated(self):
+        svc = self.service(jobs={"sweep": {"enabled": True}, "verify": {"at": "03:30"}, "drift": {"every_hours": 6},
+                                 "queue-clean": {"enabled": True, "apply": True}})
+        svc.run_job("verify")
+        self.assertIsNone(svc.queue_apply_hold())
+        self.run_both(svc)
+        return svc
+
+    def run_both(self, svc):
+        self.runner.rcs.update(verify=1, drift=1)
+        self.runner.lines = {"verify": self.VERIFY, "drift": self.DRIFT}
+        for n in ("verify", "drift"):
+            self.clock.advance(hours=1)
+            svc.run_job(n)
+        svc._sweep_maybe_start(self.clock())
+
+    @staticmethod
+    def words(h):
+        return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", h))
+
+    @staticmethod
+    def broken(svc):
+        svc._broken_now_memo = None
+        b = svc.broken_now()
+        return b["red"], b["amber"]
+
+    def test_one_alert_at_normal_level_and_no_open_problem(self):
+        svc = self.updated()
+        self.run_both(svc)
+        self.assertEqual(self.sent, ["Optimizearr: This version has changes to apply"])      # once a version
+        self.assertEqual(svc.alert_level(S.UPDATE_ALERT), "low")
+        self.assertEqual(svc.problems, {})                                                   # no reminders
+        self.runner.lines["verify"] = [x.replace("9.9.9", "9.9.10") for x in self.VERIFY]
+        self.clock.advance(hours=30)
+        svc.run_job("verify")
+        self.assertEqual(len(self.sent), 2)
+
+    def test_the_locks_hold_and_say_why(self):
+        svc = self.updated()
+        self.assertIsNone(svc.sweep["proc"])
+        self.assertIn("Held until you apply this version's changes",
+                      S.sweep_reason_words(svc.sweep["state"], svc.sweep["reason"])[1])
+        self.assertEqual(svc.queue_apply_hold(), f"removals paused: {self.SAID}. Run plan on Changes, then press Apply. They "
+                                                 "start again once the config check passes")
+        self.assertEqual(svc.not_upgrade_libs(), {"radarr": "update"})
+
+    def test_status_and_to_fix_say_it_once_in_amber(self):
+        svc = self.updated()
+        h = S.render(svc.status())
+        red, amber = self.broken(svc)
+        self.assertEqual((len(red), len(amber)), (0, 1))
+        t = self.words(h)
+        self.assertEqual(t.count("Optimizearr 9.9.9 has changes to apply"), 1)
+        self.assertIn("nobody edited Radarr or Sonarr", t)
+        self.assertIn("The upgrade search stays locked and queue removals stay paused", t)
+        self.assertIn("action='/changes/plan'", h)
+        self.assertNotIn("Config check failed", t)
+        self.assertNotIn("Stopped itself", t)
+        it, = [i for i in svc.fix_items() if i["area"] == "problem"]
+        self.assertEqual(it["what"], "Optimizearr 9.9.9 has changes to apply")
+        with mock.patch.object(S, "PLAN_READY_FN", lambda: True):                            # the plan is made: Apply is next
+            self.assertIn("Read the plan on", self.words(S.render(svc.status())))
+            self.assertNotIn("action='/changes/plan'", "".join(self.broken(svc)[1]))
+
+    def test_a_pass_ends_it(self):
+        svc = self.updated()
+        self.runner.rcs, self.runner.lines = {}, {}
+        self.clock.advance(hours=1)
+        svc.run_job("verify")
+        self.assertEqual(svc.problems_now(), {})
+        self.assertIsNone(svc.queue_apply_hold())
+
+    def test_setup_stays_done_and_about_keeps_the_time(self):
+        svc = self.updated()
+        st = svc.status()
+        self.assertTrue(dict((k, ok) for k, ok, _ in st["checklist"])["VERIFY PASSED"])
+        self.assertIn("id=setup-update", S.render_setup(st))
+        about = self.words(S.render_about(st, {}))
+        self.assertNotRegex(about, r"Last config check passed\s+never")
+        self.assertIn(self.SAID, about)
+        # a check that failed: still set up, and About says it failed
+        self.runner.lines["verify"] = ["  FAIL  radarr: live differs from desired (1 change(s)); run plan + apply first",
+                                       "VERIFY FAILED - the sweep stays locked."]
+        svc.run_job("verify")
+        st = svc.status()
+        self.assertTrue(dict((k, ok) for k, ok, _ in st["checklist"])["VERIFY PASSED"])
+        self.assertNotIn("id=setup-update", S.render_setup(st))
+        self.assertIn("the last one failed", self.words(S.render_about(st, {})))
+
+    def test_tasks_shows_changes_to_apply_not_an_error(self):
+        svc = self.updated()
+        for n in ("verify", "drift"):
+            kind, pill = S.job_pill(n, svc.jobs[n])
+            self.assertEqual(kind, "findings")
+            self.assertIn("p-find", pill)
+            self.assertIn(">changes to apply<", pill)
+            self.assertEqual(S.job_findings_link(n, kind, None, svc.jobs[n]["summary"]), "")
+            self.assertFalse(svc.jobs[n].get("fails"))
+
+    def test_a_hand_edit_stays_red_and_high(self):
+        svc = self.updated()
+        self.runner.lines = {"verify": ["  FAIL  radarr: live differs from desired (1 change(s)); run plan + apply first",
+                                        "VERIFY FAILED - the sweep stays locked."],
+                             "drift": ["DRIFT:", "  radarr: 1 difference(s) from desired state"]}
+        for n in ("verify", "drift"):
+            self.clock.advance(hours=1)
+            svc.run_job(n)
+        self.assertEqual(svc.alert_level("verify failed"), "high")
+        self.assertIn("verify failed", svc.problems)
+        self.assertNotIn(S.UPDATE_ALERT, svc.problems_now())
+        red, amber = self.broken(svc)
+        self.assertEqual((len(red), len(amber)), (1, 0))
+        t = self.words("".join(red))
+        self.assertIn("Run plan on Changes , then press Apply", t)                    # S3-1: no plan Apply would take
+        hold = svc.queue_apply_hold()                                                # S2-1: the reason, not "no check yet"
+        self.assertIn("removals paused: the last config check failed", hold)
+        self.assertIn("radarr", hold)
+        self.assertNotIn("no passing config check yet", hold)
+
+    def test_no_check_ever_passed_keeps_its_own_words(self):
+        svc = self.service(jobs={"queue-clean": {"enabled": True, "apply": True}})
+        self.assertIn("no passing config check yet", svc.queue_apply_hold())
+
+
 class LastNight(C.ServiceBase):
     """STATUS-2"""
     NOON = datetime.datetime(2026, 12, 22, 13, 0)

@@ -184,6 +184,19 @@ class Queue(Case):
         self.assertTrue(S.strikes_left_words([qrow(1)], False, AT).startswith("Would be removed"))
         self.assertEqual(S.strikes_left_words([qrow(1, waiting="12 min of 24 h", strikes_need=None)], True, AT), "")
 
+    def test_no_removal_time_while_removals_are_paused(self):
+        """1.1.6 (S2-2): the season's row, a download's own row, Recent strikes and Strikes promise nothing then"""
+        rows = [qrow(1), qrow(2), qrow(3), qrow(4, act=True, waiting=None)]
+        rep = {"at": AT, "rows": rows, "applied": True, "settings": {"categories": {"stalled": True}}, "flagged": 1}
+        hold = "removals paused: the last config check failed. Why: made up"
+        page_, strikes = (S.render_queue(rep, hold, "cmd", libs=LIBS, q={}), S.render_queue_strikes(rep, hold, LIBS))
+        for h in (page_, strikes):
+            self.assertIn("ot removed while removals are paused", text(h))
+            self.assertNotRegex(text(h), r"(?i)removed in about|will be removed|more h\b|leaves Sonarr")
+            self.assertIn("Why: made up", text(h))
+        self.assertIn("Removed in about", text(S.render_queue(rep, None, "cmd", libs=LIBS, q={})))
+        self.assertIn("on the next run", S.strike_when(rows[3], None, AT))
+
     def test_recent_strikes_has_one_line_a_season(self):
         log = lambda n, at: [[1766200000 + at, "stalled", n]]  # noqa: E731
         rows = [qrow(k, strikes=2 + k % 2, strike_log=log(2, k)) for k in range(1, 7)] + [

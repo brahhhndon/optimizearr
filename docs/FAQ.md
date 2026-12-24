@@ -64,6 +64,7 @@ Nothing changes until you apply a plan, so start by looking:
    command line after reading them; a plan that deletes a format a profile still scores (TRaSH's WEB Tier 01-03, usually) can't be applied from the page. Press **Keep mine separate** on those and run plan again, or run the command on the server. This happens with *Delete formats this tool didn't build* off too: that switch only covers formats the tool has no use for.
 3. Stop the other tool from syncing that library: take it out of its config, or remove its schedule. If both keep
    writing, `drift` reports the same change coming back and names "another tool" as the likely cause.
+   An update's own changes are never counted as that.
 4. Make one library Managed first (wizard step 3, or Settings → Libraries) and leave the rest Read only. Apply saves a backup of it first (`arrtool.py backup` takes one by hand). Wait for the config check to pass, then do the next library.
 
 Apply itself deletes, moves and downloads no media file. From then on Radarr's and Sonarr's own RSS grabs follow the new scores (and **Upgrades Allowed** is on for the profiles you picked), so do the naming fix soon after; the upgrade search replaces files only once you turn it on.

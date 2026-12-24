@@ -22,6 +22,7 @@ import arrtool as T  # noqa: E402
 import release as R  # noqa: E402
 
 TOOL = 'import os\nVERSION = "1.2.0"\nPARTS = ("one",\n         "two")\nPARTS_SHA256 = "%s"\nprint(1)\n'
+RULES = 'X = 1\nRESULTS_CHANGED_IN = "1.1.0"\nRESULTS_ASKED_IN = "%s"\n'
 LOG = "# Changelog\n\nHow versions work.\n\n## Version 1.1.0 (2026-01-02)\n\n- Old.\n"
 TODAY = datetime.date.today().isoformat()
 
@@ -36,6 +37,7 @@ class Tree(unittest.TestCase):
         self.put("arrtool_parts/one.py", "A = 1\n")
         self.put("arrtool_parts/two.py", "B = 2\n")
         self.put("CHANGELOG.md", LOG)
+        self.put("service_parts/07_help_tasks.py", RULES % "1.2.0")       # answered for this version
 
     def put(self, name, text):
         path = os.path.join(self.root, *name.split("/"))
@@ -96,6 +98,37 @@ class Parts(Tree):
             for argv in (["--check"], ["--check", "--if-new-since", "HEAD"]):
                 self.assertEqual(self.run_it(*argv)[0], 1, text)
             self.assertEqual(self.get("arrtool.py"), text)
+
+
+class Rules(Tree):
+    """1.1.6 (C8-1): a release says whether a check's rules changed, so an old result never counts as current"""
+    PART = "service_parts/07_help_tasks.py"
+
+    def setUp(self):
+        super().setUp()
+        self.put(self.PART, RULES % "1.1.0")
+        self.put("changes/a.md", "- One.\n")
+
+    def test_no_answer_stops_the_release(self):
+        before = self.files()
+        rc, out = self.run_it()
+        self.assertEqual(rc, 1)
+        self.assertIn("--rules changed or --rules same", out)
+        self.assertEqual(self.files(), before)
+        self.run_it("--parts")
+        self.assertIn("--rules changed", self.run_it("--check")[1])
+
+    def test_each_answer_is_kept(self):
+        self.assertEqual(self.run_it("--rules", "same")[0], 0)
+        self.assertEqual(self.get(self.PART), RULES % "1.2.0")
+        self.assertEqual(self.run_it("--check")[0], 0)
+        self.assertEqual(self.run_it("--rules", "changed")[0], 0)
+        self.assertEqual(self.get(self.PART), (RULES % "1.2.0").replace('CHANGED_IN = "1.1.0"', 'CHANGED_IN = "1.2.0"'))
+
+    def test_the_real_file_has_both_lines(self):
+        with open(os.path.join(ROOT, R.RULES_FILE), encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertEqual((len(R.CHANGED_RX.findall(src)), len(R.ASKED_RX.findall(src))), (1, 1))
 
 
 class Notes(Tree):
@@ -205,7 +238,7 @@ class OnlyForANewVersion(Tree):
         self.put("arrtool.py", self.get("arrtool.py").replace("1.2.0", "1.2.1"))
         self.put("changes/a.md", "- One.\n")
         self.assertEqual(self.check(), 1)
-        self.assertEqual(self.run_it()[0], 0)
+        self.assertEqual(self.run_it("--rules", "same")[0], 0)
         self.assertEqual(self.check(), 0)
 
     def test_a_commit_git_cant_read_is_checked(self):

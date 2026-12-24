@@ -1202,6 +1202,7 @@ def cmd_apply(model, args):
     prev = prev.get("rollout_held") if isinstance(prev, dict) else None
     rollout_held = {k: v for k, v in (prev if isinstance(prev, dict) else {}).items() if k not in names}
     part1, full = [], []
+    matched = {}                       # the libraries that carry the whole desired state now, as they read back
     for n in names:
         cli, app, ver = clients[n]
         cli.journal = journal
@@ -1240,6 +1241,7 @@ def cmd_apply(model, args):
             part1.append(n)
         else:
             full.append(n)
+            matched[n] = live
         fails += f
     logf.close()
     if fails:
@@ -1252,6 +1254,7 @@ def cmd_apply(model, args):
                       dict({"at": now().isoformat(), "desired_hash": desired_hash(model), "backup": bdir},
                            **({"rollout_held": rollout_held} if rollout_held else {})))
     setup_done_mark(model, full)
+    last_match_mark(model, matched)
     if part1:
         print(f"\nAPPLY OK (part 1 of 2: {', '.join(part1)}): invariants hold. Next: python3 "
               f"{os.path.basename(TOOL_PATH)} plan, then apply that plan too: it sets the formats and scores")
@@ -1615,7 +1618,7 @@ def cmd_verify(model, args):
     banner(model, "verify")
     clients = connect(model, args.only, need_all_listed=not args.only)
     fails, inconclusive, checks, untested, warns = [], [], 0, [], []
-    rollout_pending, lives, waiting = [], {}, {}
+    rollout_pending, lives, waiting, updating = [], {}, {}, {}
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
             continue
@@ -1633,10 +1636,14 @@ def cmd_verify(model, args):
         # 1.1.3: a library that never had its first full Apply can't pass yet: its missing formats and scores are said
         # as waiting (the sweep stays locked), never as failures. What the config itself gets wrong still fails
         wait = setup_waiting(model, n, R, live, ops)
+        # 1.1.6: out of step only because of an update of ours: said as waiting for Apply, never as a failure
+        upd = None if wait else update_waiting(model, n, app, live, ops, R)
         if wait:
             waiting[n] = wait
             own = set(tiered_score_invariants(model, n, R)) if R.get("mode") == "tiered" else set()
             f = [x for x in f if x in own]
+        elif upd:
+            updating[n], f = upd["count"], upd["fails"]
         elif count_ops(ops):
             f.append(f"{n}: live differs from desired ({count_ops(ops)} change(s)); run plan + apply first")
         fails += f
@@ -1653,7 +1660,7 @@ def cmd_verify(model, args):
                     fails.append(f"{n}: file marker (X9) - {label}")
             untested += [f"{n}: {x}" for x in x9["notes"]]
             if stage == "P1":
-                why = rollout_held_changes(model, n, live, R)
+                why = None if upd else rollout_held_changes(model, n, live, R)
                 if why:
                     fails.append(why)
                 rollout_pending.append(n)
@@ -1741,6 +1748,10 @@ def cmd_verify(model, args):
             miss, extra = must - got, got & mustnot
             tiers = sorted(got & set(R["tier_cf"].values()))
             bad = miss or extra or len(tiers) > 1
+            if bad and upd and (miss | extra) <= upd["formats"] and len(set(tiers) - upd["formats"]) <= 1:
+                # only formats this version writes differently: the check after Apply judges this name
+                print(f"  [wait] {title}")
+                continue
             print(f"  [{'FAIL' if bad else 'ok':4}] {title}")
             if bad:
                 print(f"         formats: {sorted(got)}  missing: {sorted(miss)}  unexpected: {sorted(extra)}")
@@ -1753,7 +1764,7 @@ def cmd_verify(model, args):
     has_managed = any(isinstance(ic, dict) and ic.get("mode") != "protect"
                       for ic in (model.c.get("instances") or {}).values())
     nothing_to_check = False
-    if not checks and not fails and not inconclusive and not waiting and not (not args.only and sweep_protected(model) and
+    if not checks and not fails and not inconclusive and not waiting and not updating and not (not args.only and sweep_protected(model) and
                                                               not has_managed):
         # 0 checks is a failure: it says why, never a bare VERIFY FAILED. Not when no library is Managed and at least
         # one answered: a setup that only watches has nothing to check (below; no pass, the sweep stays locked)
@@ -1771,6 +1782,8 @@ def cmd_verify(model, args):
     print(f"\n{checks} parser checks, {len(fails)} failures, {len(inconclusive)} inconclusive")
     for f in fails:
         print("  FAIL  " + f)
+    for n, c in sorted(updating.items()):
+        print(f"  wait  {n}: live differs from desired ({c} change(s)); only this version's own changes, run plan + apply")
     for f in inconclusive:
         print("  ??    " + f)
     for f in untested:
@@ -1788,6 +1801,11 @@ def cmd_verify(model, args):
               "only the libraries in sweep.protected_libraries")
     for n, w in sorted(waiting.items()):
         print(f"  note  {n}: {SETUP_WAITING_WORDS[w]}, so its formats and scores were not checked")
+    if updating and not fails and not inconclusive:
+        lock_sweep(model)                  # as after a failure: only a pass after Apply unlocks the sweep
+        print(f"VERIFY WAITING - the sweep is locked until you apply: {update_waiting_line(updating)}. "
+              "Next: plan, then apply")
+        return 1
     if waiting and not fails and not inconclusive:
         # locked exactly as after a failure: only a pass after the last part unlocks the sweep
         lock_sweep(model)
@@ -1816,12 +1834,34 @@ def cmd_verify(model, args):
                             "parts": desired_hash_parts(model)},
                            **({"rollout_pending": sorted(rollout_pending)} if rollout_pending else {})))
     setup_done_mark(model, [n for n in checked if n not in rollout_pending])
+    last_match_mark(model, {n: lives[n] for n in checked if n not in rollout_pending})
     if rollout_pending:
         print("VERIFY PASSED - sweep unlocked for this exact tool/data/config (rollout round 2 pending: "
               f"{', '.join(sorted(rollout_pending))})")
         return 0
     print("VERIFY PASSED - sweep unlocked for this exact tool/data/config.")
     return 0
+
+
+def drift_key_thing(key):
+    """the live_things name a drift key is about: "profile 'X': cutoff" -> "profile 'X'", "delay profile …" -> all of
+    them (one hash)"""
+    if key.startswith("format '"):
+        return key[:-len(" (missing)")] if key.endswith("' (missing)") else key
+    if key.startswith("profile '"):
+        return key.split("': ", 1)[0] + "'"
+    return next((t for w, t in (("quality size", "quality sizes"), ("media management", "media management"),
+                                ("delay profile", "delay profiles"), ("release profile", "release profiles"))
+                 if key.startswith(w)), key)
+
+
+def drift_moved_keys(model, name, live, keys):
+    """1.1.6: of the things that differ, those that changed in the arr since the library last matched (last_match).
+    The rest are out of step because our side moved (an update, a setting not applied yet), so they say nothing about
+    another tool. With no record nothing is known to have moved"""
+    rec = last_match(model, name)
+    now_ = live_things(live) if rec else {}
+    return {k for k in keys if rec and rec["things"].get(drift_key_thing(k)) != now_.get(drift_key_thing(k))}
 
 
 def drift_keys(ops):
@@ -1869,7 +1909,10 @@ def writer_suspects(hist, n, keys, now_ts=None):
 DRIFT_KEY_REFUSED = "configured, but its key was refused (not reachable)"
 # drift's line of each Managed library's result: "  by library: radarr clean, sonarr found edits, kids not reachable"
 DRIFT_BY_LIBRARY = "  by library: "
-DRIFT_LIB_RESULTS = ("clean", "found edits", "not reachable", "key refused")
+DRIFT_LIB_RESULTS = ("clean", "found edits", "waits for Apply", "not reachable", "key refused")
+# drift-history.json's shape. A file without it (before 1.1.6) counted our own updates as another tool's writes: its
+# counts start again, once
+DRIFT_HISTORY_V = 2
 
 
 def writer_suspect_line(n, app, back, times, guards=()):
@@ -1892,12 +1935,13 @@ def writer_suspect_line(n, app, back, times, guards=()):
 def cmd_drift(model, args):
     banner(model, "drift")
     clients = connect(model, args.only)
-    problems, waiting = [], {}
+    problems, waiting, updating, matched = [], {}, {}, {}
     hp = state_path(model, "drift-history.json")
     try:
         with open(hp) as fh:
             hist = json.load(fh)
-        hist = hist if isinstance(hist, dict) else {}
+        hist = hist["libraries"] if isinstance(hist, dict) and hist.get("version") == DRIFT_HISTORY_V and \
+            isinstance(hist.get("libraries"), dict) else {}
     except (OSError, ValueError):
         hist = {}
     by_lib = {}                  # each Managed library's own result: queue cleaning holds "not an upgrade" per library
@@ -1919,6 +1963,13 @@ def cmd_drift(model, args):
                     if "no quality profile carries format scores" in x:
                         print("  note: " + x)
             continue
+        upd = update_waiting(model, n, app, live, ops, R)
+        if upd:
+            # 1.1.6: only an update of ours, the same test as verify's: nobody edited anything, no other tool wrote
+            updating[n] = upd["count"]
+            problems += upd["fails"]
+            by_lib[n] = "found edits" if upd["fails"] else "waits for Apply"
+            continue
         if count_ops(ops):
             problems.append(f"{n}: {count_ops(ops)} difference(s) from desired state")
         ro = ops.get("rollout") or {}
@@ -1932,7 +1983,7 @@ def cmd_drift(model, args):
         # the same thing drifting back after every fix is another tool writing (Recyclarr's
         # reset_unmatched_scores, Configarr, Profilarr, Notifiarr sync), or a hand edit in the arr (1.1.2, 56: the
         # owner changed a score in Sonarr by hand, twice, and only "another tool" was named)
-        back = writer_suspects(hist, n, drift_keys(ops))
+        back = writer_suspects(hist, n, drift_moved_keys(model, n, live, drift_keys(ops)))
         if back:
             problems.append(writer_suspect_line(n, model.inst(n).get("app"), back,
                                                 max(hist[n][k]['episodes'] for k in back),
@@ -1940,7 +1991,10 @@ def cmd_drift(model, args):
                                                 and not model.inst(n).get("pack") else ()))
         problems += f
         by_lib[n] = "clean" if len(problems) == before else "found edits"
-    write_json_atomic(hp, hist)
+        if by_lib[n] == "clean":
+            matched[n] = live
+    write_json_atomic(hp, {"version": DRIFT_HISTORY_V, "libraries": hist})
+    last_match_mark(model, matched)
     errs = getattr(model, "connect_errors", None) or {}
     for n in getattr(model, "unreachable", None) or []:
         # a refused key is said apart from an app that's down: it is a real problem, never "only unreachable"
@@ -1962,6 +2016,8 @@ def cmd_drift(model, args):
     if by_lib:
         # one line, before the result: the service reads it for queue cleaning's per-library "not an upgrade" hold
         print(DRIFT_BY_LIBRARY + ", ".join(f"{n} {v}" for n, v in sorted(by_lib.items())))
+    if problems and updating:
+        print(f"  note: {update_waiting_line(updating)}: nobody edited those")
     if problems:
         print("DRIFT:\n  " + "\n  ".join(problems))
         if url:
@@ -1971,6 +2027,9 @@ def cmd_drift(model, args):
                                        timeout=20)
             except Exception as e:
                 print(f"  (notify failed: {redact(e)})")
+        return 1
+    if updating:
+        print(f"DRIFT WAITING - nobody edited anything: {update_waiting_line(updating)}. Next: plan, then apply")
         return 1
     if waiting:
         print(f"DRIFT WAITING - nothing to compare until setup is applied: {setup_waiting_line(waiting)}. "

@@ -194,7 +194,7 @@ def job_findings_link(n, kind, counts=None, summary="", left=None):
     (a report counts files, To fix rows), or to its own page (the scorecard's flagged indexers: Indexers) when
     To fix holds none. left: fix_left_out's rows that number leaves out"""
     areas = FIX_SOURCES.get(n)
-    if kind not in ("findings", "counted"):
+    if kind not in ("findings", "counted") or update_waiting_words(summary):     # an update's changes: on Changes
         return ""
     own = FINDINGS_LINK.get(n) or REPORT_COUNT_RX.get(n, (None, ""))[1]
     if not areas and n != "fleet" and own in FINDINGS_PAGE_WORDS:     # one page of its own (RSS load); fleet has its line

@@ -14,6 +14,7 @@ ALERT_FIX = {
     "page restore or rename failed": ("A restore or rename failed", "/activity", "Activity log"),
     "grab loops": ("Grab loops", "/queue", "Queue"),
     "upgrade loops": (LOOPS_NAME, "/upgrades", "Upgrades"),
+    UPDATE_ALERT: ("This version has changes to apply", "/changes", "Changes"),
     "drift found": ("Edits in Radarr or Sonarr", "/fix?area=drift", "To fix"),
     "drift not checked": ("Radarr or Sonarr not checked for edits", "/apps", "Apps"),
     "fleet problems": ("App problems", "/apps", "Apps"),
@@ -30,7 +31,7 @@ ALERT_FIX = {
     "leaving soon: shrink": ("Leaving Soon: could shrink instead", "/leaving-soon", "Leaving Soon"),
 }
 # the open alerts Broken now shows amber, not red (a stop that worked: look at it, nothing is broken)
-AMBER_ALERTS = frozenset({"queue clean safety stop"})
+AMBER_ALERTS = frozenset({"queue clean safety stop", UPDATE_ALERT})
 _ALERT_JOB_RX = re.compile(r"^job failed: ([a-z0-9-]{1,40})\Z")
 _NEW_TO_FIX_RX = re.compile(r"^new to fix: ([a-z0-9-]{1,40})\Z")
 
@@ -322,8 +323,12 @@ _VERIFY_FAIL_RX = re.compile(r"^\s*FAIL\s+([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): "
 
 # arrtool verify's "radarr: live differs from desired (48 change(s)); run plan + apply first": the plan isn't applied
 _NOT_APPLIED_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): live differs from desired \((\d+) change\(s\)\)")
-NOT_APPLIED_FIX = ("Review the plan on <a href='/changes#summary'>Changes</a> and press Apply…: the config check "
-                   "passes once Radarr and Sonarr match it.")
+def not_applied_fix():
+    """what to do about a library that doesn't match the plan. 1.1.6 (S3-1): "press Apply…" only while there is a plan
+    Apply would take"""
+    return (("Review the plan on <a href='/changes#summary'>Changes</a> and press Apply…" if PLAN_READY_FN() else
+             "Run plan on <a href='/changes#plan'>Changes</a>, then press Apply…")
+            + ": the config check passes once Radarr and Sonarr match it.")
 
 
 # verify_reason's short form for three or more libraries out of step: "the plan isn't applied yet in a (1), b (3)"
@@ -422,7 +427,11 @@ def problem_job(key):
 
 
 def applied_alert_title(key, msg):
-    """1.1.3 (H-03): the row title of a config check that failed right after an Apply that worked, else "" """
+    """1.1.3 (H-03): the row title of a config check that failed right after an Apply that worked, or (1.1.6) of an
+    update's changes, naming the version; else "" """
+    if key == UPDATE_ALERT:
+        m = UPDATE_WAITING_RX.search(str(msg or ""))
+        return f"Optimizearr {m.group(1)} has changes to apply" if m else ""
     t = str(msg or "") if key == "verify failed" else ""
     return ("Config check not finished" if t.startswith(APPLIED_DOWN_LEAD) else
             "Applied, but the config check failed" if t.startswith(APPLIED_CHECK_LEAD) else "")
@@ -441,6 +450,13 @@ def problem_words(key, msg):
             # the row is headed "Apps check failed": its count in words, the FLEET line itself as the exact error
             said = re.sub(r"^Apps check: ", "", fleet_alert_words(text))
             return ErrorWords("said", said[:1].upper() + said[1:], "", "", text.strip())
+    if k == UPDATE_ALERT:
+        # the row's title names the version; both locks and the first step are said here
+        m_ = UPDATE_WAITING_RX.search(text)
+        said = (f"{m_.group(2)} in {m_.group(3)}. " if m_ else "") + \
+            "They came with the update: nobody edited Radarr or Sonarr. " + UPDATE_LOCKED[:-1]
+        return ErrorWords("said", said, ".", _e(update_first_step()).replace(
+            "on Changes", "on <a href='/changes#plan'>Changes</a>", 1), "")
     if k == "verify failed" and text.startswith(APPLIED_DOWN_LEAD):
         # the changes are in: only the check is left, so its button is Check config again, never Run plan again
         said, _, wait = text.partition(" (not responding). ")
@@ -479,7 +495,7 @@ def problem_words(key, msg):
                                  "on it (or fix its permissions), then try again.")
     if k == "verify failed" and ("doesn't match the plan yet" in text or NOT_APPLIED_MANY in text) \
             and ew.kind == "said":
-        ew = ew._replace(fix=NOT_APPLIED_FIX)
+        ew = ew._replace(fix=not_applied_fix())
     elif k == "verify failed" and "didn't score as expected" in text and ew.kind == "said":
         ew = ew._replace(fix="Usually a format or score was edited in Radarr/Sonarr: <a href='/system/tasks#job-drift'>"
                              "Check for edits</a>, then <a href='/changes#plan'>Run plan and Apply</a> puts it back.")
@@ -638,6 +654,8 @@ def problem_html(key, msg, back="/"):
             body += problem_recheck_html(k, rk)
             btn = post_form(PROBLEM_RECHECK_POST, {"key": k, "back": recheck_back(back)}, "Check again", "small q",
                             aria=f"Check again whether {_app_word(rk) or rk} answers")
+    if k == UPDATE_ALERT and not PLAN_READY_FN():
+        btn = post_form("/changes/plan", {}, "Run plan", "small")
     link = f"<a class='btn small' href='{_e(href)}'>{_e(nav_words(label))}</a>" if href else ""
     return body, btn + link
 
@@ -5836,8 +5854,10 @@ FIX_PRE_WIZARD_STEPS = ("page password", "config edited", "every library reachab
 
 
 def fix_stops_label(amber):
-    """the amber rows' heading: a config check that couldn't finish after an Apply that worked stopped nothing"""
-    return ("Worth a look, nothing is broken" if any("Config check not finished" in str(r) for r in amber or [])
+    """the amber rows' heading: a config check that couldn't finish after an Apply that worked, or an update's changes
+    to apply, stopped nothing itself"""
+    return ("Worth a look, nothing is broken" if any("Config check not finished" in str(r) or "has changes to apply" in str(r)
+                                                     for r in amber or [])
             else FIX_STOPS_LABEL)
 
 

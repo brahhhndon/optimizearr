@@ -122,6 +122,7 @@ class PartsAreLoaded(unittest.TestCase):
                 continue                                                     # the module docstring
             kinds.append(ast.unparse(n).split("\n")[0] if hasattr(ast, "unparse") else type(n).__name__)
         want = ["if __name__ == '__main__' and sys.version_info < (3, 14):",      # 1.1.5: an old Python, before any part
+                "if __name__ == '__main__' and hasattr(signal, 'pthread_sigmask'):",     # 1.1.6: a stop waits for main()
                 "HERE = os.path.dirname(os.path.abspath(__file__))", "sys.path.insert(0, HERE)",
                 "def _load_part(name):"] + [f"_load_part('{n}')" for n in _testenv.service_parts()] + [
                 "if __name__ == '__main__':"]
