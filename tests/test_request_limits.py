@@ -204,7 +204,7 @@ class Inputs(unittest.TestCase):
         self.assertNotIn("[x](", d["content"])
         self.assertIn("\\[x\\]\\(", d["content"])
         self.assertNotIn("||spoiler", d["content"])
-        self.assertEqual(d["flags"], 4)
+        self.assertEqual(d["flags"], 4 | 4096)          # no embeds, no sound (a low message)
         self.assertEqual(d["allowed_mentions"], {"parse": []})
 
     def test_ffprobe_gets_a_minimal_environment(self):
