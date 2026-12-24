@@ -210,10 +210,14 @@ def arr_qb_clients(clients, kinds=("qbit",), servers=None):
                 continue
             f = {x.get("name"): x.get("value") for x in dc.get("fields") or []
                  if x.get("name") in ("host", "port", "useSsl", "urlBase", "movieCategory", "tvCategory",
-                                      "musicCategory")}
+                                      "musicCategory", "movieImportedCategory", "tvImportedCategory",
+                                      "musicImportedCategory")}
             row = {"name": dc.get("name"), "host": f.get("host"), "port": f.get("port"), "ssl": bool(f.get("useSsl")),
                    "urlBase": (f.get("urlBase") or "").strip("/"),
                    "category": f.get("movieCategory") or f.get("tvCategory") or f.get("musicCategory")}
+            imported = f.get("movieImportedCategory") or f.get("tvImportedCategory") or f.get("musicImportedCategory")
+            if imported:
+                row["imported"] = imported              # the label an arr swaps its category for after the import
             found[kind] += 1
             if many:
                 row["instance"] = n
@@ -313,6 +317,9 @@ def qbit_snapshot(model, clients, qb=None, readers=None):
                 snap["why"] = why if plain else f"{label}: {why}"
                 return snap
         snap["clients"][cid] = cl
+        if kind == "transmission":             # 1.1.8 (X1-3): which of its labels is the category
+            cl.arr_categories = tuple(str(d[k]) for k in ("category", "imported") for d in dcs.values()
+                                      if d.get("kind") == kind and d.get(k))
         if snap["client"] is None:
             snap["client"] = cl
         try:

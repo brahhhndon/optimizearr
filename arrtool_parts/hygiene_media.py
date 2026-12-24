@@ -1969,7 +1969,7 @@ def _ms_addedat_run(model, args, kind, conf, mc, st, now_ts, days):
     if mc.label != "Plex":                                  # the planner is shared with plex-addedat: its words say Plex
         relabeled = collections.Counter()
         for why, k in skipped.items():
-            relabeled[why.replace("Plex", mc.label)] += k
+            relabeled[why.replace("Plex", mc.label).replace("plex-addedat", "media-addedat")] += k
         skipped = relabeled
     late = [r for r in rows if r["new"] > now_ts]           # never later than now (and never later than the server)
     rows = [r for r in rows if r["new"] <= now_ts]
@@ -2144,8 +2144,8 @@ def _ms_undo_one(mc, journal, r, allowed, done, apply):
 # ms-refresh's one shape: Jellyfin's POST /Items/{itemId}/Refresh (ItemRefreshController: metadataRefreshMode,
 # imageRefreshMode, replaceAllMetadata, replaceAllImages; regenerateTrickplay left at its default, false) and Emby's
 # POST /Items/{Id}/Refresh (Recursive, MetadataRefreshMode, ImageRefreshMode, ReplaceAllMetadata, ReplaceAllImages).
-# "Default" re-reads what is missing or changed; nothing is replaced. Emby's names are from its REST docs (unverified
-# against a live Emby).
+# "Default" re-reads what is missing or changed; nothing is replaced. Both checked on a real server
+# (Jellyfin 12.4, Emby 4.10).
 MS_REFRESH_PARAMS = {
     "jellyfin": {"metadataRefreshMode": "Default", "imageRefreshMode": "Default", "replaceAllMetadata": "false",
                  "replaceAllImages": "false"},
@@ -2166,8 +2166,9 @@ def ms_refresh_one(model, kind, iid, jpath):
     mc = MediaServerClient(kind, conf)
     try:
         secs, _ = ms_resolve_sections(mc, conf)
-        # Jellyfin names the library among an item's parents only for a user, and an API key has none of its own
-        anc = mc.get(f"/Items/{iid}/Ancestors", **({"userId": mc.user_id()} if kind == "jellyfin" else {}))
+        # both name the library among an item's parents only for a user (without one: its folder on disk), and an API
+        # key has none of its own (Emby 4.10 and Jellyfin 12.4)
+        anc = mc.get(f"/Items/{iid}/Ancestors", **{"userId" if kind == "jellyfin" else "UserId": mc.user_id()})
         d = mc.get("/Items", Ids=iid, Recursive="true", Fields="ParentId")
     except (RuntimeError, Abort) as e:
         die(redact(e)[:200])

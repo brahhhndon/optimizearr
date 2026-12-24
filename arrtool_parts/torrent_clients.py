@@ -292,9 +292,14 @@ class TransmissionClient(_TorrentReader):
               "seedRatioMode", "seedRatioLimit", "seedIdleMode", "seedIdleLimit"]
     SESSION_KEYS = ("version", "rpc-version", "seedRatioLimit", "seedRatioLimited", "idle-seeding-limit",
                     "idle-seeding-limit-enabled", "download-dir")
+    # a name Transmission before 4.1 writes differently on disk: a reserved character is "_", a space or dot at an
+    # end is cut, a Windows device name gets a "_" in front (seen on 4.0.6; 4.1.4 keeps every name)
+    DISK_NAME_RX = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f\ufffd\ud800-\udfff]|\A\s|[\s.]\Z|'
+                              r"\A(?:con|prn|aux|nul|clock\$|com\d|lpt\d)(?:\.|\Z)", re.I)
 
     def __init__(self, url, **kw):
         super().__init__(url, **kw)
+        self.arr_categories = ()          # the categories the arrs' own Transmission clients use (qbit_snapshot)
         # the RPC base the arrs ask for (/transmission) or the web UI's address (/transmission/web/) pasted as the url:
         # the RPC is under the same /transmission
         base = re.sub(r"/transmission(?:/web)?\Z", "", self.url)
@@ -348,7 +353,37 @@ class TransmissionClient(_TorrentReader):
         return ts
 
     def torrents(self):
-        return [self._row(t) for t in self._torrent_get(self.FIELDS) if isinstance(t, dict) and t.get("hashString")]
+        rows = [self._row(t) for t in self._torrent_get(self.FIELDS) if isinstance(t, dict) and t.get("hashString")]
+        for r in rows:
+            r["category"] = self._category(split_labels(r)) or r["category"]
+        self._disk_names(rows)
+        return rows
+
+    def _category(self, labels):
+        """1.1.8 (X1-3): which label is the category: one an arr's download client is set to use (the arrs send their
+        labels in no fixed order), else the first; None without labels"""
+        for c in self.arr_categories:
+            hit = next((x for x in labels if x.lower() == c.lower()), None)
+            if hit:
+                return hit
+        return labels[0] if labels else None
+
+    def _disk_names(self, rows):
+        """1.1.8 (X1-7): content_path from the torrent's own file list where its name may not be the one on disk
+        (DISK_NAME_RX). A list that can't be read fails the whole read: a path guessed from the name could hide a
+        shared file"""
+        odd = [r for r in rows if r["content_path"] and self.DISK_NAME_RX.search(str(r["name"]))]
+        if not odd:
+            return
+        tops = {}
+        for t in self._torrent_get(["hashString", "files"], ids=[r["hash"] for r in odd]):
+            if isinstance(t, dict):
+                tops[str(t.get("hashString") or "").lower()] = {
+                    str(f.get("name") or "").split("/", 1)[0] for f in t.get("files") or [] if isinstance(f, dict)}
+        for r in odd:
+            top = tops.get(r["hash"]) or set()
+            if len(top) == 1 and min(top) not in ("", ".", ".."):
+                r["content_path"] = f"{r['save_path']}/{min(top)}"
 
     @staticmethod
     def _row(t):
@@ -373,7 +408,7 @@ class TransmissionClient(_TorrentReader):
                 "size": t.get("totalSize"), "amount_left": t.get("leftUntilDone"), "added_on": t.get("addedDate"),
                 "last_activity": t.get("activityDate") or None, "num_seeds": t.get("peersSendingToUs"),
                 "dlspeed": t.get("rateDownload"), "upspeed": t.get("rateUpload"), "has_metadata": meta >= 1,
-                # Transmission 4's labels are its tags (the arrs add their category as one, kept first)
+                # Transmission 4's labels are its tags (the arrs add their category as one, in any place)
                 "tags": ", ".join(labels),
                 # its seed limits as qBittorrent words them (-2 the session's, -1 none); no seeding-time limit
                 "ratio_limit": TransmissionClient._limit(t.get("seedRatioMode"), t.get("seedRatioLimit")),
@@ -397,7 +432,15 @@ class TransmissionClient(_TorrentReader):
         if not ts:
             return []
         t, out = ts[0], []
-        for x in t.get("trackerStats") or []:
+        rows = [x for x in t.get("trackerStats") or [] if isinstance(x, dict)]
+        # 1.1.8 (X1-5): a tier has one tracker in use; its others are backups, which carry no answer of their own. The
+        # answer shown on the one in use may be a backup's (Transmission moves on after a refusal and keeps the
+        # words), so a backup is left out only when it is the same tracker (host); else it counts as not asked yet
+        hosts = {x.get("tier"): _tracker_host(x.get("announce")) for x in rows if x.get("isBackup") is not True}
+        for x in rows:
+            if x.get("isBackup") is True and hosts.get(x.get("tier")) and \
+                    hosts[x.get("tier")] == _tracker_host(x.get("announce")):
+                continue
             ok = x.get("lastAnnounceSucceeded")
             out.append({"url": str(x.get("announce") or ""), "status": 2 if ok else 4 if x.get("hasAnnounced") else 1,
                         "msg": str(x.get("lastAnnounceResult") or "")})
@@ -435,6 +478,20 @@ class TransmissionClient(_TorrentReader):
         return {"ratio": s.get("seedRatioLimit") if s.get("seedRatioLimited") else None, "minutes": None,
                 "idle_minutes": s.get("idle-seeding-limit") if s.get("idle-seeding-limit-enabled") else None,
                 "action": "stop"}
+
+
+def split_labels(t):
+    """a row's labels in the client's order (_qb_tags gives a set)"""
+    return [x.strip() for x in str(t.get("tags") or "").split(",") if x.strip()]
+
+
+def torrent_categories(t):
+    """1.1.8 (X1-3): every name an Ignored category may match, lower case: the category and, in Transmission, each
+    label, because its category is one label among others and the arrs send them in no fixed order"""
+    names = [str(t.get("category") or "").strip()]
+    if t.get("client_kind") == "transmission":
+        names += split_labels(t)
+    return {x.lower() for x in names if x}
 
 
 def _byte_count(v):
@@ -1321,7 +1378,7 @@ class TransmissionWriter(_DlWriterMixin, TransmissionClient):
             old = self._labels_now(h)                     # read again right before the send: never drop a label
             if path == "torrents/addTags":
                 if not old:
-                    raise TorrentClientError("it has no label: the first label reads as its category (Radarr and Sonarr add "
+                    raise TorrentClientError("it has no label: a lone label reads as its category (Radarr and Sonarr add "
                                              "theirs as one), so a tag would read as its category")
                 if tag in old:
                     raise TorrentClientError(f"already labeled {tag}")
@@ -1329,8 +1386,8 @@ class TransmissionWriter(_DlWriterMixin, TransmissionClient):
             else:
                 if tag not in old:
                     raise TorrentClientError(f"no label {tag} now: left as it is")
-                if old[0] == tag:
-                    raise TorrentClientError(f"{tag} is its first label now (read as its category): left as it is")
+                if tag in (old[0], self._category(old)):
+                    raise TorrentClientError(f"{tag} is its first label now, or read as its category: left as it is")
                 new = [x for x in old if x != tag]
             if len(set(new) ^ set(old)) != 1 or not set(new) ^ set(old) == {tag}:
                 raise PermissionError("a label change other than the one tag")

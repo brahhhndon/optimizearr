@@ -331,6 +331,13 @@ class TrWriter(_Tmp):
             self.w.write("torrents/removeTags", {"hashes": H1, "tags": "radarr"}, {})
         with self.assertRaises(T.QbitError):
             self.w.write("torrents/removeTags", {"hashes": H1, "tags": "nope"}, {})
+        self.fake.ts[H1]["labels"] = ["mine", "radarr"]             # 1.1.8: the arrs' label counts wherever it is
+        cl = tr_client(self.fake)
+        cl.arr_categories = ("Radarr",)
+        w = T.TransmissionWriter(cl, journal(self.tmp), 20)
+        for tag in ("mine", "radarr"):
+            with self.assertRaises(T.QbitError):
+                w.write("torrents/removeTags", {"hashes": H1, "tags": tag}, {})
         self.assertEqual(self.fake.writes, [])
 
     def test_what_it_cant_do_is_refused(self):

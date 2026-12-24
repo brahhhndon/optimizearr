@@ -305,9 +305,9 @@ def queue_ignored(t, cfg):
     host = _tracker_host(t.get("tracker"))
     if host and any(host == x or host.endswith("." + x) for x in ig.get("trackers") or []):
         return f"ignored: tracker {host} (queue_clean.ignore)"
-    cat = str(t.get("category") or "").lower()
-    if cat and cat in (ig.get("categories") or []):
-        return f"ignored: category {cat} (queue_clean.ignore)"
+    cats = torrent_categories(t) & set(ig.get("categories") or [])
+    if cats:
+        return f"ignored: category {sorted(cats)[0]} (queue_clean.ignore)"
     tags = {x.lower() for x in _qb_tags(t)} & set(ig.get("tags") or [])
     if tags:
         return f"ignored: tag {sorted(tags)[0]} (queue_clean.ignore)"
@@ -368,9 +368,9 @@ def download_ignored(c, h=None, t=None, client=None):
     tags = {x.lower() for x in _qb_tags(t)} & ig["tags"]
     if tags:
         return f"ignored: tag {sorted(tags)[0]} ({IGNORED_WHERE})"
-    cat = str(t.get("category") or "").strip().lower()
-    if cat and cat in ig["categories"]:
-        return f"ignored: category {cat} ({IGNORED_WHERE})"
+    cats = torrent_categories(t) & ig["categories"]
+    if cats:
+        return f"ignored: category {sorted(cats)[0]} ({IGNORED_WHERE})"
     host = _tracker_host(t.get("tracker"))
     if host and any(host == x or host.endswith("." + x) for x in ig["trackers"]):
         return f"ignored: tracker {host} ({IGNORED_WHERE})"

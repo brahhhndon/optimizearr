@@ -575,6 +575,50 @@ class AddedAt(Base):
         self.assertIn("media-addedat", S.CONFIG_HELD_WRITERS)
         self.assertEqual(S.JOB_ARGS["media-addedat"], ["media-addedat", "--days", "2", "--apply"])
 
+    def older_file(self, old_for, snapshot=True):
+        """Alpha, on the server for 700 days, upgraded a day ago by a file whose own time is old_for seconds older than
+        that: a new item with the file's time as its date (seen on Jellyfin 12.4 and Emby 4.10)"""
+        if snapshot:
+            self.ms.items[self.a]["DateCreated"] = iso(NOW - 700 * DAY)
+            self.assertEqual(self.run_cmd("media-snapshot")[0], 0)
+        del self.ms.items[self.a]
+        self.a = self.ms.movie(31, "Alpha", 100, NOW - DAY - old_for)
+
+    def test_an_upgrade_whose_file_is_older_gets_its_date_back(self):
+        for old_for in (9 * DAY, 2.4 * 3600):
+            with self.subTest(old_for):
+                self.older_file(old_for)
+                rc, out = self.run_cmd("media-addedat")
+                self.assertIn("1 to put back (dry run)", out)
+                self.assertEqual(self.ms.writes, [])
+                rc, out = self.run_cmd("media-addedat", apply=True)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(self.ms.created(self.a), NOW - 700 * DAY)
+                rc, out = self.run_cmd("media-addedat", undo=self.journals(f"{self.KIND}-addedat-2*.jsonl")[-1], apply=True)
+                self.assertEqual(self.ms.created(self.a), NOW - DAY - old_for, out)
+                n = len(self.ms.writes)
+                rc, out = self.run_cmd("media-addedat", apply=True)      # undone: left alone, and named as this command's
+                self.assertEqual(len(self.ms.writes), n)
+                self.assertIn("put back by media-addedat --undo", out)
+                self.tearDown()
+                self.setUp()
+
+    def test_an_older_date_without_a_snapshot_is_left(self):
+        """no snapshot: the server may have kept its own date, so the arr's history doesn't replace it"""
+        self.older_file(9 * DAY, snapshot=False)
+        rc, out = self.run_cmd("media-addedat", apply=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.ms.writes, [])
+        self.assertIn("no snapshot from before it says it changed", out)
+        self.assertNotIn("Plex", out)
+
+    def test_a_date_the_server_kept_is_left(self):
+        self.ms.items[self.a]["DateCreated"] = iso(NOW - 700 * DAY)
+        self.run_cmd("media-snapshot")
+        rc, out = self.run_cmd("media-addedat", apply=True)
+        self.assertEqual(self.ms.writes, [])
+        self.assertIn("already at or before the original date", out)
+
     def test_single_item_safe_command_preview_then_apply(self):
         self.run_cmd("media-addedat")                  # the dry run's report holds the row
         model = self.model()
