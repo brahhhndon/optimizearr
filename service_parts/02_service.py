@@ -9252,11 +9252,17 @@ class Service:
             if not isinstance(sc, int) or isinstance(sc, bool):
                 raise ValueError(f"{instance} doesn't use {tag}: nothing was staged.")
             refuse_moved_step(tag, shown, sc)
-            st = organizer_step(organizer_places(L), sc, do == "up")
+            # 1.1.5 (CHG-2): over the next row the Ladder draws, and back again (ladder_row_steps)
+            st = ladder_label_step(model, self._staged_model(edits) if edits else model, instance, "legacy", key,
+                                   do == "up")
             if not st:
                 raise ValueError(f"{tag} is at the {'top' if do == 'up' else 'bottom'} place already: nothing was "
                                  "staged.")
-            return self.stage_legacy(key, instance, st[0]), sc, st[1]
+            if st[1] == arrtool.Builder(model, instance).scores().get(key):
+                # the score it has in the live config: only the staged change to this label's score comes off
+                self._write_pending([e for e in edits if self._edit_key(e) != ("score", "", instance, key)])
+                return [f"{instance}: {score_key_word(key)} back to {fmt_n(st[1])}, as it is now"], sc, st[1]
+            return self._stage_scores(key, [(instance, st[1], st[0])], model), sc, st[1]
 
     def stage_rank_place(self, key, instance, do, place=None, shown=None):
         """Organize's Up, Down or Place for one of this version's x265 ranks in one Managed library
@@ -10224,12 +10230,14 @@ class Service:
             sc = (cur or {}).get("score")
             if SHOWN_RX.match(str(f.get("shown") or "")):
                 refuse_moved_step(cur.get("name") or key, f["shown"], sc)
-            pts = sorted({v for _, _, v in organizer_places(lad)})
-            nxt = [v for v in pts if v > sc] if do == "up" else [v for v in pts if v < sc]
+            # 1.1.5 (CHG-2): over the next row the Ladder draws, and back again (ladder_row_steps)
+            with self.pending_lock:
+                edits = self.pending_edits()
+                nxt = ladder_label_step(model, self._staged_model(edits) if edits else model, lib, "own", key, do == "up")
             if not nxt:
                 raise ValueError(f"{key} is at the {'top' if do == 'up' else 'bottom'} place already: nothing was "
                                  "staged.")
-            new["score"] = nxt[0] if do == "up" else nxt[-1]
+            new["score"] = nxt[1]
         elif place:
             if not LEGACY_PLACE_RX.match(place) or place == "default":
                 raise ValueError("Place: pick one of the places in the list. Nothing was staged.")
@@ -10266,8 +10274,14 @@ class Service:
                 try:
                     for g, _ in req.get("moves") or []:
                         self._stage({"kind": "move", "group": g, "tier": "none", "instance": lib})
-                    self._stage({"kind": "ctier", "instance": lib, "key": str(req["key"] or "").lower(),
-                                 "value": val})
+                    edit = {"kind": "ctier", "instance": lib, "key": str(req["key"] or "").lower(), "value": val}
+                    live = live_custom_tier(self.load_model(), lib, edit["key"]) if val and edit["key"] else None
+                    if custom_tier_same(val, live) and any(self._edit_key(e) == self._edit_key(edit) for e in before):
+                        # 1.1.5: back at what the live config has: its staged change comes off, nothing else
+                        self._write_pending([e for e in self.pending_edits()
+                                             if self._edit_key(e) != self._edit_key(edit)])
+                    else:
+                        self._stage(edit)
                 except (ValueError, arrtool.Abort):
                     self._write_pending(before)
                     raise

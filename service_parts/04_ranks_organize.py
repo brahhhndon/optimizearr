@@ -573,6 +573,81 @@ def organizer_step(places, score, up):
     return t, v
 
 
+# rows with one score stand in this order, whatever moved: the order organizer_rows adds them in (ladder_order)
+LADDER_KIND_ORDER = {"rank": 0, "x264": 1, "large": 2, "legacy": 3, "own": 4, "none": 5, "lq": 6}
+
+
+def ladder_order(r, score):
+    """the sort key of a Ladder row at `score`, best first; at one score by its kind, so a label that moves away and
+    back stands where it stood"""
+    return -score, LADDER_KIND_ORDER.get(r.get("kind"), 9), r.get("ord") or 0
+
+
+def ladder_row_steps(rows, r, places, line, home=()):
+    """1.1.5 (CHG-2): where ▲ and ▼ take row r (a legacy label or a rank of the owner's), over the rows as the Ladder
+    draws them -> ((place token or None, score) or None for ▲, the same for ▼).
+    Each spot between two drawn rows (the line where upgrades stop counts as one) has one score: one of `home` that
+    lies in it (the score the row has in the live config, then its default), else the best place of its list (`places`)
+    there. A press goes to the next spot that has one, so it always passes a row, and the press back returns: both
+    read the same spots. A spot no place reaches (between x264 tiers, closer than the upgrade step) is passed over"""
+    cur = r["score"]
+    num = (lambda x: isinstance(x, int) and not isinstance(x, bool))
+    others = sorted(ladder_order(x, x["score"]) for x in rows
+                    if num(x.get("score")) and (x.get("kind"), x.get("key"), x.get("cf")) != (r["kind"], r.get("key"), r.get("cf")))
+
+    def spot(sc):
+        me = ladder_order(r, sc)
+        return sum(1 for o in others if o <= me) + (1 if num(line) and sc < line else 0)
+    best = {}
+    for sc in home:
+        if num(sc):
+            best.setdefault(spot(sc), (None, sc))
+    for t, _, sc in sorted((p for p in places if num(p[2])), key=lambda p: -p[2]):
+        best.setdefault(spot(sc), (t, sc))
+    here = spot(cur)
+    up, down = [i for i in best if i < here], [i for i in best if i > here]
+    return best[max(up)] if up else None, best[min(down)] if down else None
+
+
+def ladder_label_step(live, m, lib, kind, key, up):
+    """ladder_row_steps for one legacy label (kind "legacy") or rank of the owner's (kind "own") of library lib, on
+    the ladder with the staged changes (model m; live: the config as it is) -> (place token or None, score) or None"""
+    b = arrtool.Builder(m, lib)
+    R, L = b.build(), legacy_ladder(m, lib)
+    rows = organizer_rows(m.d_for(lib), R, b.cfg, L) + ladder_lq_rows(R)
+    r = next((x for x in rows if x["kind"] == kind and str(x.get("key") or "").lower() == str(key).lower()), None)
+    if r is None:
+        return None
+    return ladder_row_steps(rows, r, organizer_places(L), L["cutoff"], ladder_home_scores(live, lib, kind, key))[0 if up else 1]
+
+
+def ladder_home_scores(live, lib, kind, key):
+    """the scores a row goes back to: the one it has in the live config, then (a legacy label) its default"""
+    if kind == "own":
+        ct = live_custom_tier(live, lib, key)
+        return [ct.get("score")] if ct else []
+    try:
+        s = arrtool.Builder(live, lib).scores().get(key)
+    except (arrtool.Abort, KeyError, TypeError, ValueError):
+        s = None
+    return [s, (live.d.get("scores") or {}).get(key)]
+
+
+def live_custom_tier(live, lib, key):
+    """the owner's own rank `key` (its name, any case) as the live config of library lib has it; None when it hasn't"""
+    cts = (live.inst(lib) or {}).get("custom_tiers")
+    return next((ct for ct in cts if isinstance(ct, dict) and str(ct.get("name") or "").lower() == str(key).lower()),
+                None) if isinstance(cts, list) else None
+
+
+def custom_tier_same(a, b):
+    """whether two entries of custom_tiers are one: the same name, groups, codec and score"""
+    def norm(ct):
+        return (str(ct.get("name") or ""), [str(g) for g in ct.get("groups") or []], ct.get("score"),
+                ct.get("codec") or "any")
+    return isinstance(a, dict) and isinstance(b, dict) and norm(a) == norm(b)
+
+
 def organizer_rows(d, R, cfg, L):
     """one library's ladder rows, offline from its built formats: [{cf, name, kind, key, score, groups, tag, codec}]
     for each rank this version builds there, the x264 ranks, Large x264, each legacy label it builds, each of the
@@ -583,7 +658,7 @@ def organizer_rows(d, R, cfg, L):
     def add(cf, name, kind, key=None, **kw):
         sc = S.get(cf)
         if isinstance(sc, int) and not isinstance(sc, bool):
-            rows.append(dict({"cf": cf, "name": name, "kind": kind, "key": key, "score": sc}, **kw))
+            rows.append(dict({"cf": cf, "name": name, "kind": kind, "key": key, "score": sc, "ord": len(rows)}, **kw))
     b_names = {}
     for t, cf in R["tier_cf"].items():
         td = (d.get("x265_tiers") or {}).get(t) or {}
@@ -606,7 +681,7 @@ def organizer_rows(d, R, cfg, L):
         add(cf, nm, "own", nm, groups=list(ct.get("groups") or []), codec=ct.get("codec", "any"))
     rows.append({"cf": "(no rank)", "name": "No rank (a group no list knows)", "kind": "none", "key": None,
                  "score": 0})
-    rows.sort(key=lambda r: -r["score"])
+    rows.sort(key=lambda r: ladder_order(r, r["score"]))
     return rows
 
 

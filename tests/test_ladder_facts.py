@@ -189,14 +189,57 @@ class Arrows(Served):
         self.passes_a_row("own")
         self.comes_back("own")
 
-    @unittest.expectedFailure
     def test_your_own_rank_back_at_its_score_leaves_nothing_staged(self):
-        """▲ then ▼ on a rank of your own keeps a staged change to the score it has already"""
-        self.there_and_back("sonarr", "Mine", "up")
-        self.assertEqual(self.staged(), [])
+        for do in ("up", "down"):
+            self.there_and_back("sonarr", "Mine", do)
+            self.assertEqual(self.staged(), [], do)
 
-    def test_what_a_legacy_label_stages_today(self):
-        """the nearest place's score, whether or not a row is drawn between: the fix of CHG-2 changes these"""
+    def test_back_at_its_score_takes_off_its_own_change_only(self):
+        """a label's and an own rank's way back drops that one edit: another library's, and another rank's, stay"""
+        for lib, other in (("sonarr", "radarr"), ("radarr", "sonarr")):
+            for key in ("legacy264", "Mine"):
+                with self.subTest(lib=lib, row=key):
+                    self.svc.discard()
+                    self.press(self.ladder("/ladder?lib=" + other).row(key).move("up"))
+                    self.press(self.ladder("/ladder?lib=" + lib).row("qxr").move("up"))
+                    keep = [e for e in self.svc.pending_edits()]
+                    a = self.press(self.ladder("/ladder?lib=" + lib).row(key).move("up"))
+                    self.assertEqual(len(self.svc.pending_edits()), len(keep) + 1)
+                    self.press(a.row(key).move("down"))
+                    self.assertEqual(self.svc.pending_edits(), keep)
+
+    def test_an_own_rank_changed_in_another_way_stays_staged(self):
+        """back at its score, with its groups changed: the change of its groups stays"""
+        f = {"do": "edit", "instance": "sonarr", "key": "Mine", "name": "Mine", "groups": "AAAx BBBx", "codec": "x265"}
+        self.svc.stage_custom_tier(self.svc.custom_tier_request(f))
+        self.press(self.press(self.ladder("/ladder?lib=sonarr").row("Mine").move("up")).row("Mine").move("down"))
+        self.assertEqual([e["value"]["groups"] for e in self.svc.pending_edits() if e["kind"] == "ctier"], [["AAAx", "BBBx"]])
+
+    def test_a_score_of_your_own_in_the_config_is_where_a_label_goes_back_to(self):
+        c = self.live_cfg()
+        c["instances"]["sonarr"]["score_overrides"] = dict(c["instances"]["sonarr"].get("score_overrides") or {}, legacy264=2010)
+        self.write(c)
+        a, _, back = self.there_and_back("sonarr", "legacy264", "up")
+        self.assertEqual((a.row("legacy264").score, back.row("legacy264").score, self.staged()), (2010, 2010, []))
+
+    def test_a_press_on_an_old_page_is_refused(self):
+        """the page showed another score than the row has now (another tab moved it): nothing more is staged"""
+        for key in ("legacy264", "Mine", "qxr"):
+            with self.subTest(row=key):
+                self.svc.discard()
+                f = self.ladder("/ladder?lib=sonarr").row(key).move("up")
+                self.press(f)
+                was = self.svc.pending_edits()
+                code, _, r = self.req("POST", f.action, f.sends(), dict(self.origin, Accept="text/html"))
+                self.assertEqual((code, "error=" in r.getheader("Location")), (303, True))
+                self.assertEqual(self.svc.pending_edits(), was)
+
+    def test_the_end_of_the_ladder_is_still_refused(self):
+        with self.assertRaisesRegex(ValueError, "at the top place already: nothing was staged"):
+            self.svc.stage_legacy_step("legacy265", "sonarr", "up")
+
+    def test_what_a_legacy_label_stages(self):
+        """the score of the next spot between two rows (1.1.4 took the nearest place, a row passed or not)"""
         got = {}
         for lib in LIBS:
             for _, key, do in [m for m in self.moves("legacy") if m[0] == lib]:
@@ -207,23 +250,20 @@ class Arrows(Served):
                 self.assertEqual(b.staged_keys(), [key])
                 got[lib, key, do] = (a.row(key).score, b.row(key).score)
         self.assertEqual(got, {
-            ("sonarr", "legacy265", "down"): (5600, 5500), ("sonarr", "legacy264", "up"): (1990, 2100),
-            ("sonarr", "legacy264", "down"): (1990, 1700), ("sonarr", "legacy264lo", "up"): (1050, 1600),
+            ("sonarr", "legacy265", "down"): (5600, 5100), ("sonarr", "legacy264", "up"): (1990, 2350),
+            ("sonarr", "legacy264", "down"): (1990, 1700), ("sonarr", "legacy264lo", "up"): (1050, 2100),
             ("sonarr", "legacy264lo", "down"): (1050, 500),
-            ("radarr", "legacy265", "down"): (5600, 5500), ("radarr", "legacy264hq", "up"): (2450, 2600),
-            ("radarr", "legacy264hq", "down"): (2450, 2350), ("radarr", "legacy264", "up"): (1990, 2100),
-            ("radarr", "legacy264", "down"): (1990, 1700), ("radarr", "legacy264lo", "up"): (1050, 1600),
+            ("radarr", "legacy265", "down"): (5600, 5100), ("radarr", "legacy264hq", "up"): (2450, 2600),
+            ("radarr", "legacy264hq", "down"): (2450, 2100), ("radarr", "legacy264", "up"): (1990, 2350),
+            ("radarr", "legacy264", "down"): (1990, 1700), ("radarr", "legacy264lo", "up"): (1050, 2100),
             ("radarr", "legacy264lo", "down"): (1050, 500)})
 
-    @unittest.expectedFailure
     def test_a_legacy_label_passes_a_row(self):
-        """CHG-2: ▲ and ▼ step to the nearest score, not over the next drawn row, so the row can stay where it is"""
         self.passes_a_row("legacy")
 
-    @unittest.expectedFailure
     def test_a_legacy_label_comes_back(self):
-        """CHG-2: ▲ then ▼ never returns to the score it had, and leaves it staged"""
         self.comes_back("legacy")
+        self.assertEqual(self.staged(), [])
 
 
 class Places(Served):
@@ -238,8 +278,6 @@ class Places(Served):
                 for place, words, score in (f.places["place"] if f else ()):
                     if place == S.RANK_PLACE_OWN or r.score == score:
                         continue                                # "your own score…" stages nothing; the place it has now
-                    if place == "never" and r.score > score:
-                        continue                                # the known fault below
                     with self.subTest(lib=lib, row=r.key, place=place):
                         code, _, res = self.req("POST", f.action, f.sends(place=place), dict(self.origin, Accept="text/html"))
                         self.assertEqual((code, "msg=" in res.getheader("Location")), (303, True), words)
@@ -254,15 +292,11 @@ class Places(Served):
     def test_every_place_a_legacy_label_is_offered_stages(self):
         self.every_place("legacy")
 
-    @unittest.expectedFailure
-    def test_never_replaced_stages_for_a_label_over_the_line(self):
-        """a label that scores over the line where upgrades stop is offered "never replaced · 3,700", which stages
-        nothing ("at its default already")"""
-        r = self.ladder("/ladder?lib=sonarr").row("legacy265")
-        f = r.move("place")
-        if "never" in f.offers():
-            self.press(f, place="never")
-            self.assertTrue(self.staged())
+    def test_a_label_over_the_line_is_not_offered_never_replaced(self):
+        """it is never replaced already, so that place would stage nothing"""
+        L = self.ladder("/ladder?lib=sonarr")
+        self.assertNotIn("never", L.row("legacy265").move("place").offers())
+        self.assertIn("never", L.row("legacy264").move("place").offers())
 
     def test_every_place_your_own_rank_is_offered_stages(self):
         self.every_place("own")

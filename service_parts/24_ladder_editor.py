@@ -482,8 +482,8 @@ def _ladder_merge(rows, rows_s):
             r["gone"] = x is None
         for x in by.values():
             rows.append(dict(x, score=None, after=x["score"], new=True))
-    rows.sort(key=lambda r: -(r["after"] if r.get("after") is not None else
-                              r["score"] if r["score"] is not None else -10 ** 9))
+    rows.sort(key=lambda r: ladder_order(r, r["after"] if r.get("after") is not None else
+                                         r["score"] if r["score"] is not None else -10 ** 9))
     return rows
 
 
@@ -736,8 +736,13 @@ def _ladder_compute(svc, model, lib):
     steps = ladder_steps(m_, lib, {k: o for k, o in rank_opts.items() if o}, memo)
     rank_opts = ladder_places_kept(m_, lib, {k: o for k, o in rank_opts.items() if o}, memo)
     own_add = svc._organizer_own_add(model, lib)
-    return {"steps": steps, "levels": lv, "level_of": {k: x[0] for x in lv for k in x}, "own": organizer_own(Rs, bs.custom_tiers()),
-            "rows": rows, "cutoffs": cuts, "places": organizer_places(Ls), "gap": L["gap"],
+    # ▲ and ▼ of the legacy labels and the owner's own ranks, over the rows of the ladder with the staged changes
+    here = [dict(r, score=r["after"] if r.get("after") is not None else r["score"]) for r in rows if not r.get("gone")]
+    pl = organizer_places(Ls)
+    row_steps = {(r["kind"], r["key"]): ladder_row_steps(here, r, pl, Ls["cutoff"], ladder_home_scores(model, lib, r["kind"], r["key"]))
+                 for r in here if r["kind"] == "own" or r["kind"] == "legacy" and not r.get("fixed")}
+    return {"steps": steps, "row_steps": row_steps, "levels": lv, "level_of": {k: x[0] for x in lv for k in x}, "own": organizer_own(Rs, bs.custom_tiers()),
+            "rows": rows, "cutoffs": cuts, "places": pl, "gap": L["gap"],
             "rank_opts": {k: o for k, o in rank_opts.items() if o},
             "rank_why": {r["key"]: rank_place_why(m_, lib, r["key"]) for r in rows
                          if r.get("kind") == "rank" and not r.get("gone") and isinstance(r.get("key"), str)
@@ -1062,6 +1067,11 @@ def _ladder_step(action, fields, up, r):
                           f"{'above' if up else 'below'})")
 
 
+def _ladder_row_step(v, r, up):
+    """where ▲ or ▼ takes a legacy label or a rank of the owner's (_ladder_compute's row_steps): (place, score) or None"""
+    return ((v.get("row_steps") or {}).get((r["kind"], r.get("key"))) or (None, None))[0 if up else 1]
+
+
 def _ladder_controls(r, v):
     """a row's controls: Up and Down, a Place list (the drag's choices), and its own score; each an existing staging
     route with back=ladder. A row with none says why in a few words"""
@@ -1083,13 +1093,14 @@ def _ladder_controls(r, v):
     elif r["kind"] == "legacy" and not r.get("fixed") and not r.get("gone"):
         f = {"instance": lib, "key": k, "back": LADDER_BACK}
         for up in (True, False):
-            out.append(_ladder_step(LEGACY_STEP_POST, f, up, r) if organizer_step(v["places"], sc, up)
-                       else LADDER_NO_STEP)
-        out.append(_ladder_place_form(LEGACY_POST, f, v["places"], r))
+            out.append(_ladder_step(LEGACY_STEP_POST, f, up, r) if _ladder_row_step(v, r, up) else LADDER_NO_STEP)
+        # "never replaced" is where the line is: a label over the line is never replaced already, so it isn't offered
+        out.append(_ladder_place_form(LEGACY_POST, f, [p for p in v["places"] if p[0] != "never" or not (
+            isinstance(sc, int) and isinstance(p[2], int) and sc > p[2])], r))
     elif r["kind"] == "own" and not r.get("gone"):
         f = {"instance": lib, "key": k, "back": LADDER_BACK}
         for up in (True, False):
-            out.append(_ladder_step(CTIER_POST, f, up, r) if organizer_step(v["places"], sc, up) else LADDER_NO_STEP)
+            out.append(_ladder_step(CTIER_POST, f, up, r) if _ladder_row_step(v, r, up) else LADDER_NO_STEP)
         out.append(_ladder_place_form(CTIER_POST, dict(f, do="place"), v["places"], r))
         out.append(f"<a class=small href='{_e(organizer_own_href(lib, k))}'>Edit ↓</a>")
     elif r["kind"] == "rank":

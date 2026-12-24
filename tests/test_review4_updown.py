@@ -71,9 +71,18 @@ class Step(CH.Base):
             return S.organizer_places(S.legacy_ladder(m, "radarr"))
 
     def nxt(self, score, up):
-        # the own ranks' rule (custom_tier_request): the nearest place scoring more (less)
-        pts = sorted({v for _, _, v in self.places()})
-        return [v for v in pts if v > score][0] if up else [v for v in pts if v < score][-1]
+        # 1.1.5 (CHG-2): the nearest place past the next row the Ladder draws, or past the line where upgrades stop
+        with self.svc.pending_lock:
+            edits = self.svc.pending_edits()
+            m = self.svc._staged_model(edits) if edits else self.svc.load_model()
+            b, L = S.arrtool.Builder(m, "radarr"), S.legacy_ladder(m, "radarr")
+        rows = {r["score"] for r in S.organizer_rows(m.d, b.build(), b.cfg, L) if r["key"] != "legacy264"}
+        pts, line = {v for _, _, v in self.places()}, L["cutoff"]
+        if up:
+            row = min(x for x in rows if x > score)
+            return min(v for v in pts if v > row or v >= line > score)
+        row = max(x for x in rows if x < score)
+        return max(v for v in pts if v <= row or v < line <= score)      # a label at a rank's score is drawn under it
 
     def test_up_twice_moves_twice(self):
         one = self.nxt(1990, True)
