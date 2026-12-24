@@ -1418,5 +1418,28 @@ class MergeFollowUps(unittest.TestCase):
         self.assertEqual(src.count('" · ".join'), 2)
 
 
+class HiddenHealthRow(C.ServiceBase):
+    def test_a_hidden_health_row_leaves_the_open_problem_said(self):
+        """1.1.6 (P2-9): with every row that says it hidden, the open problem has its own row on Status and To fix"""
+        svc = self.service(jobs={"fleet": {"at": "04:00"}})
+        os.makedirs(svc.state_dir, exist_ok=True)
+        with open(os.path.join(svc.state_dir, "fleet.json"), "w") as fh:
+            json.dump({"at": "2026-12-04T11:00:00", "instances": {"radarr": {"app": "radarr", "health": [], "findings": [
+                {"sev": "danger", "check": "root-folder", "msg": "/a not reachable", "fix": "x"}]}}}, fh)
+        self.runner.rcs["fleet"] = 1
+        self.runner.lines = {"fleet": ["FLEET: 1 danger, 0 warning(s), 0 health error(s) on 2 library(ies), 1 new: "
+                                       "radarr root-folder"]}
+        svc.run_job("fleet")
+        self.assertIn("fleet problems", svc.problems)
+        rows = svc.fix_items()
+        self.assertFalse([i for i in rows if i["id"] == "problem:-:fleet problems"])       # the health row says it
+        for i in rows:
+            if i["area"] == "health":
+                svc.ignore_fix(i["id"], "forever")
+        svc.page_changed()
+        live = [i["id"] for i in svc.fix_items() if S.fix_row_live(i)]
+        self.assertEqual(live, ["problem:-:fleet problems"])
+
+
 if __name__ == "__main__":
     unittest.main()

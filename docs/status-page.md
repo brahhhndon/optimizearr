@@ -443,7 +443,8 @@ Dictionarry differences, and titles that never find anything.
   section whose rows have different advice says when it was checked, with **Check again**, at the right of its
   Review one by one line (on an area's own page). A long command shows
   what it runs (`arrtool plan`) with the exact line to paste one click away. A title row is marked *resolved since
-  the scan* when a newer import came in (left out of the counts).
+  the scan* when a newer import came in (left out of the counts). A series' row needs the import of the season or the
+  episodes it is about (1.1.6): another season's leaves it as it is.
 - **Hide** (30 days or for good) takes a row off the list. Each section has its own *Selected in this section* bar,
   right under its rows (Hide selected for 30 days, Hide selected for good, Stage selected, Select all N in
   this section), which stays in view at the bottom of the window while you scroll a long section, ticked or not. On a
@@ -555,7 +556,7 @@ Dictionarry differences, and titles that never find anything.
   The red button is *Replace file…*; its confirm's heading names the episode and says
   the title is gone from your media server until a new copy downloads (and stays missing, on Wanted, if none is
   found), the file's score, and that Interactive Search is the gentler way. **Requests** not released yet fold into one
-  line per library (a note, not counted). A show with every aired episode on disk is a note too (1.1.3). **Dubbed** rows
+  line per library (a note, not counted), in a Read only library too. A show with every aired episode on disk is a note too (1.1.3). **Dubbed** rows
   lead with Interactive Search (the first season of a series; the other seasons and Search now are under More);
   **Subtitles** rows get one Interactive Search per season (up to four). Both say *Specials* for season 0. Each says
   which check listed it (the subtitle check), and a row whose file has a real release group gets **Let the upgrade
@@ -588,7 +589,8 @@ Dictionarry differences, and titles that never find anything.
   Suggestions under this label: *At your quality and still monitored*, *Unmonitored but upgradable*, *Held by the
   upgrade search's guards* and *Scored down by a file-only format*. Their buttons work as before, but no number counts
   them: the sidebar badge, the tabs, Status, the weekly report, alerts and a title page's *Needs you*. One held row
-  does count: a file scored as blocked, which only you can fix.
+  does count: a file scored as blocked, which only you can fix. A list that is cut says "showing the first 50 of 456"
+  above its rows, and every number about it is the whole count (1.1.6).
 - **Unmonitored but upgradable** and **At your quality and still monitored** (Suggestions, 1.1.1, from the daily
   audit, which only reads). The first lists unmonitored titles (a movie; a season of an unmonitored series, or an
   unmonitored season) whose files score 500 or more under their profile's until score, on a profile with Upgrades
@@ -1557,7 +1559,8 @@ The jobs in detail:
 - **Re-checks by themselves:** after a button that changes something in an app, or a Settings save, the page queues
   the check that only reads behind it a minute later (several presses in a row queue one run; a check already queued
   isn't queued twice): an Apps fix button the Apps check (and the indexer scorecard for Prowlarr's indexers), a To
-  fix button the check behind its list, a torrent button the torrent check, a media server card or button its media
+  fix button the check behind its list, from whichever page it was pressed on (except the integrity scan, which reads
+  every file and waits for its own time), a torrent button the torrent check, a media server card or button its media
   server check, an integration card the check that reads that app. Every Settings save runs the config check too,
   once nothing is staged (only once a check has passed before: during the first setup it would only fail); that
   is the real check, and the upgrade search's wait clears only when it passes. Finishing the setup wizard queues the

@@ -32,7 +32,7 @@ loops said where a title is. For each row this takes off a count, a real case th
 titles only.
 
 Run: python3 -m unittest discover -s tests -v"""
-import datetime, hashlib, json, os, re, sys, time, types, unittest
+import datetime, hashlib, json, os, re, subprocess, sys, time, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -45,7 +45,7 @@ import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
 from test_fixhub import wj  # noqa: E402
-from _bigdemo import big_demo  # noqa: E402
+from _bigdemo import big_demo, get  # noqa: E402
 from _bigdemo import text  # noqa: E402
 import layout_check as L  # noqa: E402
 import test_low_score_real as L_low_score_real  # noqa: E402
@@ -1439,6 +1439,262 @@ class Words(unittest.TestCase):
              "name": "Made.Up.Show.S06E06.1080p.WEB.h264-X", "arr_score": 0}
         r = T.mismatch_report("sonarr", "sonarr", [], [f, dict(f, codec="x264")])
         self.assertEqual([(x["score"], x["size"]) for x in r["reencode"]], [(0, 9)])
+
+
+# ---- 1.1.6: a row ends when it is fixed, and only then
+
+class RowsEnd(Base):
+    """1.1.6: raise the cause, do the advice, run only the checks the press queued: the row ends on To fix, the count,
+    Status and the alert. A row that isn't fixed stays"""
+    LIBS = {"radarr": {"app": "radarr", "mode": "tiered"}, "sonarr": {"app": "sonarr", "mode": "tiered"}}
+    BACKS = ("/fix?tab=problems", "/fix/review?area=all&i=0", "/title?lib=radarr&id=5")
+
+    def world(self, job, name, rep):
+        """a service whose check `job` writes self.now_says, run once"""
+        svc = self.service(jobs={job: {"at": "05:00"}, "verify": {"at": "03:30"}})
+        svc.libs = lambda: self.LIBS
+        self.now_says, real = rep, self.runner.run
+
+        def run(n, args, log, should_abort=lambda: False):
+            if n == job:
+                wj(self.state, name, dict(self.now_says, at=self.clock().isoformat(timespec="seconds")))
+            return real(n, args, log, should_abort)
+        self.runner.run = run
+        self.addCleanup(setattr, S, "PAGE_AUTH_FN", S.PAGE_AUTH_FN)
+        S.PAGE_AUTH_FN = lambda: "password"
+        svc.run_job(job)
+        svc.page_changed()
+        return svc
+
+    def press(self, svc, act, back, after):
+        def sent(args, timeout=None, stdin=None):
+            self.now_says = after
+            return subprocess.CompletedProcess(args, 0, json.dumps({"ok": True, "message": "done"}) + "\n", "")
+        svc.act_runner = sent
+        self.clock.advance(minutes=5)
+        svc.act(dict({k: v for k, v in act.items() if k not in ("label", "pri")}, back=back, understood="1"))
+        self.clock.advance(minutes=2)
+        svc._recheck_tick(self.clock())
+        ran = list(svc.queue)
+        for j in ran:
+            svc.queue.remove(j)
+            svc.run_job(j, manual=True)
+        svc.page_changed()
+        return ran
+
+    def ends(self, job, name, area, do, broken, fixed, backs=BACKS, **more):
+        for back in backs:
+            with self.subTest(area=area, back=back):
+                svc = self.world(job, name, broken)
+                row = next(i for i in self.items(svc, area) if S.fix_row_open(i))
+                act = next(a for a in row["acts"] if a["do"] == do)
+                n = svc.fix_counts().get(area, 0)
+                self.assertEqual(n, 0 if S.fix_row_fact(row) else 1)
+                ran = self.press(svc, dict(act, **more), back, fixed)
+                self.assertIn(job, ran)
+                self.assertEqual([i["id"] for i in self.items(svc, area) if S.fix_row_open(i)], [])
+                self.assertEqual(svc.fix_counts().get(area, 0), 0)
+                self.assertNotIn(S._e(row["what"]), S.render_fix(svc.fix_items(), area=area))
+                self.assertNotIn(row["id"], str(svc.broken_now()))
+                sent = len(self.sent)
+                svc.fix_scan(job)
+                self.assertEqual(self.sent[sent:], [])
+
+    def lib(self, *rows, key="rows", app="radarr"):
+        return {"instances": {app: {"app": app, key: list(rows)}}}
+
+    def test_replace_file_ends_its_row_from_every_page(self):
+        self.ends("import-check", "import-check.json", "import", "delete-file", self.lib(
+            {"title": "Made Up", "year": 2020, "item_id": 5, "file_id": 50, "file": "Made.Up.2020.1080p.x265-AAA.mkv",
+             "problems": ["no audio track"]}), self.lib())
+
+    def test_unmonitored_and_at_quality(self):
+        low = {"item": 5, "title": "Made Up", "year": 2001, "until": 5600, "score": 3700, "profile": "1080p", "files": 1,
+               "quality": "Bluray-1080p", "cutoff_quality": "Bluray-1080p"}
+        self.ends("audit", T.MONITOR_REVIEW_FILE, "unmonitored", "monitor", self.lib(low, key="low"), self.lib(key="low"))
+        self.ends("audit", T.MONITOR_REVIEW_FILE, "at-quality", "unmonitor", self.lib(dict(low, score=5700), key="done"),
+                  self.lib(key="done"))
+
+    def test_add_to_ends_the_folders_row(self):
+        self.ends("storage-audit", "storage-audit.json", "storage", "add-title", {"fs": {"untracked": [
+            {"path": "/media/movies/Made Up (2020)/x.mkv", "gb": 2.0, "instances": ["radarr"], "why": "no-title"}]}},
+            {"fs": {"untracked": []}}, key="tmdb:12", profile="4", monitored="yes")
+
+    def test_every_row_of_the_demo_has_its_check_run_again(self):
+        """each button of each row, pressed on the tab: when it re-checks anything, its own row's check is among them"""
+        demo, n = big_demo(), 0
+        self.addCleanup(demo.close)
+        svc = demo.svc
+        with mock.patch.object(type(svc), "_recheck_on", lambda self_, j: True):
+            for i in svc.fix_items():
+                own = S.RECHECK_FIX_JOBS.get(i["area"])
+                for a in i.get("acts") or []:
+                    if own in (None, "integrity-scan") or not S.recheck_ok_job(own) or not (a.get("item") or a.get("target")):
+                        continue
+                    ran = svc.recheck_after("act", a["do"], scope=a.get("instance"), item=a.get("item") or a.get("target"),
+                                            back="/fix?tab=" + S.FIX_TAB_OF[i["area"]])
+                    if ran:
+                        n += 1
+                        self.assertIn(own, ran, (i["id"], a["do"]))
+        self.assertGreater(n, 20)
+
+    def test_the_slow_scan_is_never_queued_by_a_press(self):
+        svc = self.service(jobs={"integrity-scan": {"at": "05:00"}})
+        row = {"id": "decode:radarr:x", "area": "decode", "acts": [{"do": "replace-corrupt", "instance": "radarr",
+                                                                   "item": "5"}]}
+        with mock.patch.object(type(svc), "fix_items", lambda self_: [row]):
+            self.assertEqual(svc._recheck_row_jobs("replace-corrupt", "radarr", "5", ("audit",)), ())
+
+    def test_add_to_checks_the_folder_list_again(self):
+        svc = self.service(jobs={"storage-audit": {"at": "05:00"}})
+        row = {"id": "storage:-:folder:x", "area": "storage", "acts": [{"do": "add-title", "instance": "radarr",
+                                                                       "target": "ab" * 8}]}
+        with mock.patch.object(type(svc), "fix_items", lambda self_: [row]):
+            self.assertEqual(svc.recheck_after("act", "add-title", scope="radarr", item="ab" * 8), ("storage-audit",))
+            self.assertEqual(svc.recheck_after("act", "add-title", scope="radarr", item="cd" * 8), ())
+
+    # ---- G6-1
+    def season(self, *eps):
+        self.rows_ = [{"title": "Made Up Pup", "year": 1990, "season": s, "item_id": 8, "file_id": 100 * s + e,
+                       "file": f"Made Up Pup - S{s:02d}E{e:02d}.mkv", "problems": ["no audio track"]} for s, e in eps]
+        svc = self.world("import-check", "import-check.json", self.lib(*self.rows_, app="sonarr"))
+        self.clock.advance(minutes=5)
+        return svc
+
+    def came(self, svc, *eps):
+        svc.webhook_event("sonarr", {"eventType": "Download", "series": {"id": 8}, "episodes": [
+            {"seasonNumber": s, "episodeNumber": e} for s, e in eps]})
+        svc.page_changed()
+        return sorted(i["what"] for i in self.items(svc, "import") if S.fix_row_live(i) and not i.get("members"))
+
+    def test_an_import_clears_only_the_episode_it_replaced(self):
+        svc = self.season((1, 1), (2, 1))
+        self.assertEqual(self.came(svc), ["Made Up Pup · S01E01", "Made Up Pup · S02E01"])      # names no episode
+        self.assertEqual(self.came(svc, (3, 4)), ["Made Up Pup · S01E01", "Made Up Pup · S02E01"])
+        self.assertEqual(self.came(svc, (1, 1)), ["Made Up Pup · S02E01"])
+        self.assertEqual(self.came(svc, (2, 1)), [])
+        self.assertEqual(svc.fix_counts().get("import", 0), 0)
+
+    def test_files_known_only_by_their_season(self):
+        self.assertFalse(S.import_covers([(1, None), (1, None)], {(1, 3): 1}))
+        self.assertTrue(S.import_covers([(1, None), (1, None)], {(1, 3): 1, (1, 4): 1}))
+        self.assertFalse(S.import_covers([(1, None)], {(2, 3): 1}))
+        self.assertFalse(S.import_covers([(1, 3), (1, None)], {(1, 3): 1}))
+        self.assertFalse(S.import_covers([(None, None)], {(1, 3): 1}))
+        self.assertFalse(S.import_covers(None, {(1, 3): 1}))
+        self.assertEqual(S.webhook_episodes("sonarr", {"episodes": [{"seasonNumber": "1", "episodeNumber": 2}, 7]}), [])
+
+    # ---- G12-4
+    def test_no_alert_for_a_row_solved_already(self):
+        svc = self.season((1, 1))
+        svc.fix_seen = {"ids": [], "at": "x", "first": {}, "base": {"import-check": S.RESULTS_REV, "-": S.RESULTS_REV}}
+        self.came(svc, (1, 1))
+        n = len(self.sent)
+        self.assertEqual(svc.fix_scan("import-check"), [])
+        self.assertEqual(self.sent[n:], [])
+        # the next check still finds it: now it is new
+        self.clock.advance(minutes=5)
+        self.now_says = self.lib(*self.rows_, app="sonarr")
+        with mock.patch.object(type(svc), "fix_scan", lambda *a, **k: []):
+            svc.run_job("import-check", manual=True)
+        svc.page_changed()
+        self.assertEqual(len(svc.fix_scan("import-check")), 1)
+
+    # ---- P2-7
+    def test_nothing_to_do_is_never_counted(self):
+        svc, h = self.service(jobs={}), "ab" * 20
+        wj(self.state, T.MOVER_PAUSE_STATE, {"paused": {h: {"name": "x", "at": "2026-12-04T11:00:00"}}, "last": {}})
+        wj(self.state, S.REPORTS["torrents"], {"at": "2026-12-04T11:00:00", "qbit_candidates": {
+            "unreg_waiting": [{"hash": h, "name": "x"}]}})
+        wj(self.state, S.REPORTS["subs"], {"at": "2026-12-04T11:00:00", "instances": {}, "bazarr": {
+            "bz": {"providers": [{"name": "p", "status": "throttled"}]}}})
+        rows = svc.fix_items()
+        ids = {i["id"] for i in rows if i["fix"].startswith("Nothing to do") and i.get("info")}
+        self.assertEqual(len(ids), 3, [(i["id"], i["fix"][:40]) for i in rows])
+        demo = big_demo()
+        self.addCleanup(demo.close)
+        for i in rows + demo.svc.fix_items():
+            if S.fix_row_live(i) and not i["fix"].startswith("Nothing to do if"):
+                self.assertFalse(i["fix"].startswith("Nothing to do"), i["id"])
+
+    # ---- S5-1
+    def test_a_cut_list_says_so_and_counts_the_whole(self):
+        svc = self.service(jobs={})
+        wj(self.state, T.FILE_ONLY_FILE, {"at": "x", "instances": {"radarr": {"app": "radarr", "count": 456, "rows": [
+            {"item": k, "file_id": k, "title": f"Made Up {k}", "year": 2001, "formats": [["MP4", -500]], "gap": 500,
+             "penalty": -500} for k in range(1, 201)]}}})
+        rows = svc.fix_items()
+        only = [i for i in rows if i["area"] == "fileonly"]
+        self.assertEqual(len(only), 50)
+        self.assertEqual(S.head_n(only), "456 not counted")
+        self.assertIn("456", S.fix_more_todo(only[:3], only, "/x"))
+        for h in (S.render_fix(rows, area="fileonly"), S.render_fix(rows, tab="suggestions")):
+            self.assertIn("showing the first 50 of 456", h)
+            self.assertIn("456 not counted", h)
+            self.assertNotIn("50 not counted", h)
+        self.assertEqual(S.fix_answer_counts(rows, "fileonly")["head"], "456 not counted")
+        self.assertNotIn("456", S.fix_answer_counts(rows, "fileonly", q="Made Up 7")["head"])
+        self.assertEqual(svc.fix_area_tally(("fileonly",))["fileonly"], {"rows": 456, "notes": 456})
+
+
+class OddFileNames(Base):
+    """1.1.6 (C5-1): a file name that isn't UTF-8 stops no report and no page"""
+    ODD = "/m/Made Up \udce9t\udce9/x.mkv"
+
+    def test_a_check_that_prints_one_is_read_to_its_end(self):
+        lines = []
+        code = "import os,sys; os.write(1, b'  ORPHAN Caf\\xe9.mkv\\nSUMMARY: 1\\n')"
+        log = types.SimpleNamespace(write=lambda s: None)
+        with mock.patch.object(S, "launch_argv", lambda a: [sys.executable, "-c", code]):
+            p = S.Proc([], log, lines.append)
+            p.p.wait(20)
+            p.t.join(20)
+        self.assertEqual(lines, ["  ORPHAN Caf\\xe9.mkv", "SUMMARY: 1"])
+
+    def test_arrtool_prints_one_whatever_the_locale(self):
+        code = ("import sys, arrtool as T\n"
+                "T.main = lambda: print('a \\udce9 b') or 0\nT.run_script()\n")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, cwd=ROOT, timeout=60,
+                           env=dict(os.environ, PYTHONIOENCODING="utf-8:strict"))
+        self.assertEqual((r.returncode, r.stdout), (0, b"a \\udce9 b\n"), r.stderr[-300:])
+
+    def test_the_ids_and_links(self):
+        self.assertEqual(len(T.quarantine_id(self.ODD)), 16)
+        self.assertEqual(T.quarantine_id("/m/\u00e9"), hashlib.sha1("/m/\u00e9".encode()).hexdigest()[:16])
+        S.page_url("/fix", q=self.ODD).encode()
+        self.assertEqual(S._e(self.ODD), "/m/Made Up \u27e8E9\u27e9t\u27e8E9\u27e9/x.mkv")
+
+    def test_the_pages_and_the_download(self):
+        svc = self.service(jobs={})
+        wj(self.state, "storage-audit.json", {"at": "2026-12-15T10:00:00", "fs": {"untracked": [
+            {"path": self.ODD, "gb": 1.5, "instances": ["radarr"], "why": "no-title"}]}})
+        rows = self.items(svc, "storage")
+        self.assertTrue(rows)
+        self.assertIn("\u27e8E9\u27e9", S.render_fix(rows, tab="storage"))
+        got = {}
+        h = S.Handler.__new__(S.Handler)
+        h.service, h.path, h.command, h.headers = svc, "/x", "GET", {}
+        h.send_response = lambda c: got.update(code=c)
+        h.send_header = lambda k, v: None
+        h.end_headers = lambda: None
+        h.wfile = types.SimpleNamespace(write=lambda b: got.update(body=b))
+        h._send(200, self.ODD, "text/csv; charset=utf-8")
+        self.assertEqual(got, {"code": 200, "body": b"/m/Made Up \\udce9t\\udce9/x.mkv"})
+
+    def test_each_page_and_file_of_the_running_service(self):
+        demo = big_demo()
+        self.addCleanup(demo.close)
+        name, d = os.path.join(demo.svc.state_dir, "storage-audit.json"), {}
+        with open(name) as fh:
+            d = json.load(fh)
+        d["fs"]["untracked"].insert(0, {"path": self.ODD, "gb": 9.5, "instances": ["radarr"], "why": "no-title"})
+        wj(demo.svc.state_dir, "storage-audit.json", d)
+        demo.svc.page_changed()
+        for path in ("/", "/fix?tab=storage", "/fix?area=storage", "/fix?area=storage&q=Made", "/find?q=Made+Up",
+                     "/fix/export?format=csv", "/fix/export?format=json", "/fix/review?area=storage", "/storage"):
+            code, body = get(demo.port, path)
+            self.assertEqual(code, 200, path)
+        self.assertIn("Made Up", get(demo.port, "/fix?area=storage&q=Made")[1])
 
 
 if __name__ == "__main__":

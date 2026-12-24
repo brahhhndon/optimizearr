@@ -1281,6 +1281,27 @@ FIX_NEW_S, FIX_NEW_WEEK_S = 2 * 86400, 7 * 86400     # how long a row is new; an
 # file findings about one title, and the report that found them: a newer import of that title makes the row stale
 FIX_RESOLVED_BY_IMPORT = {"loops": "upgrades", "import": "import-check", "language": "import-check", "hdr": "hdr",
                           "decode": "integrity", "dubbed": "subs", "subscore": "subs", "search": "search"}
+
+
+def file_part(name, season=None):
+    """(season, episode) a report's file is, by its name; (season, None) when the name says no episode"""
+    m = _EPISODE_IN_NAME_RX.search(str(name or ""))
+    if m:
+        return int(m.group(1)), int(m.group(2))
+    return (season if isinstance(season, int) and not isinstance(season, bool) else None), None
+
+
+def import_covers(parts, marks):
+    """1.1.6 (G6-1): did the imports since a check (marks: {(season, episode or None): when}) replace every file a
+    series' To fix row is about (parts: file_part's)? An episode needs its own import. Files known only by their season
+    need as many imports of that season, besides the named ones. A row that names no season stays until its check"""
+    named = {p for p in parts or () if p[1] is not None}
+    loose = collections.Counter(p[0] for p in parts or () if p[1] is None)
+    if not parts or None in loose or not named <= set(marks):
+        return False
+    return all(sum(1 for m in marks if m[0] == s and m not in named) >= n for s, n in loose.items())
+
+
 FIX_EMPTY = {"problems": "No problems right now. Suggestions and storage ideas are in the other tabs.",
              "suggestions": "No suggestions right now.", FIX_NEW_TAB: "Nothing new in the last two days.",
              "storage": "No storage ideas right now. They come from the weekly storage and watch-history audits."}
@@ -1444,7 +1465,9 @@ def fix_more_todo(shown, rows, href):
     18 →", so the footer and the heading never seem to count two lists"""
     todo = sum(1 for r in rows if fix_row_live(r))
     if not todo and any(fix_row_fact(r) for r in rows):          # 1.1.3: nothing in it is "to do"
-        return f"Showing {len(shown):,} of {len(rows):,} · <a href='{_e(href)}'>All {len(rows):,} →</a>"
+        cut = cut_left(rows)
+        return (f"Showing {len(shown):,} of {len(rows) + cut:,} · <a href='{_e(href)}'>"
+                + (f"The {len(rows):,} listed" if cut else f"All {len(rows):,}") + " →</a>")
     todo_shown = sum(1 for r in shown if fix_row_live(r))
     # live review core-15: the rows not counted are named as the heading names them (head_n): "+1 staged, 2 notes"
     st = sum(1 for r in rows if r.get("staged"))
@@ -3795,6 +3818,17 @@ def held_order(r):
     return 3 if all(g == "drift" for g, _w in holds) else 2
 
 
+def cut_left(rows):
+    """1.1.6 (S5-1): how many rows a section's cut lists hold past the ones shown: each library's once (cut_more:
+    [library, how many more], on every row of its cut list)"""
+    left = {}
+    for r in rows or []:
+        c = r.get("cut_more") if isinstance(r, dict) else None
+        if isinstance(c, (list, tuple)) and len(c) == 2:
+            left[str(c[0])] = _int(c[1])
+    return sum(left.values())
+
+
 def section_cut_notes(rows):
     """the notes of a section whose list was cut before the page (a row's cut_note), each once, in order -> html"""
     notes = list(dict.fromkeys(str(r.get("cut_note")) for r in rows or [] if isinstance(r, dict)
@@ -5628,7 +5662,9 @@ def head_n(rows):
     res = sum(1 for r in rows if r.get("resolved") and not r.get("staged") and not r.get("info"))
     # 1.1.3: rows that need nothing from you are said by their own number, never as "to do"
     facts = sum(1 for r in rows if fix_row_fact(r) and not (r.get("staged") or r.get("info") or r.get("resolved")))
+    cut = cut_left(rows) if facts else 0         # 1.1.6 (S5-1): a list cut before the page counts what it left out
     n = len(rows) - st - inf - res - facts
+    facts += cut
     if facts and not n:
         return f"{facts:,} not counted" + (f", {st} staged" if st else "") + (
             f", {res} resolved since the scan" if res else "")
@@ -5673,6 +5709,8 @@ def render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=Non
     if lib:
         items = [i for i in items if fix_lib_match(i, lib)]   # rows for every library (no library) stay
     items = row_filter(items, q, FIX_Q_FIELDS)
+    if q:                                # which of the rows a cut list left out hold the text isn't known
+        items = [dict(i, cut_more=None) if i.get("cut_more") else i for i in items]
     with url_keep(("/fix", "/fix/export"), lib=lib or "", q=q):
         return _render_fix(items, area, show_ignored, ov, tab, sort, pg, arrs, note, err, d, libs, sent, lib or None,
                            select_all, at, bad_area, checked, q, mis_all=mis_all,
@@ -5746,6 +5784,8 @@ def fix_answer_counts(items, area, broken=None, lib=None, q=""):
     if lib:
         items = [i for i in items if fix_lib_match(i, lib)]
     items = row_filter(items, filter_q(q), FIX_Q_FIELDS)
+    if filter_q(q):
+        items = [dict(i, cut_more=None) if i.get("cut_more") else i for i in items]
     counts, _tabs, old_areas, _old_by_tab, shown_n = fix_tab_numbers(items)
     shown_n = dict(shown_n)
     all_n = dict(fix_tab_numbers(every)[4]) if lib or filter_q(q) else None
@@ -5886,6 +5926,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                                   and not i.get("resolved") and not i.get("staged") and not i.get("grouped"))
     tab_notes = tab_counts(notes_n)
     facts_n = collections.Counter(i["area"] for i in items if fix_row_fact(i) and fix_row_open(i))     # 1.1.3
+    for a_ in facts_n:
+        facts_n[a_] += cut_left([i for i in items if i["area"] == a_ and not i["ignored"]])     # 1.1.6 (S5-1)
     # 1.1.2 (R04-1, F5-1, R20-09, R20-10): Broken now is Status' own list (Service.broken_now), its red rows counted,
     # its amber ones (a stop that worked) leading the Problems apart; arr health errors are one of its rows (with
     # Open →), as on Status. Every count of it on this page (tab, chip, heading, headline) is len() of these lists
