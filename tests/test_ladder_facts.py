@@ -1,7 +1,7 @@
 """What the Ladder does today, as facts a redraw must keep: what each row is and holds, what ▲ and ▼ stage on every
 kind of row, that every place a Move list offers stages, where the lines where upgrades stop are drawn, and an anime or
-4K library's own table. Each press is the page's own form, sent as a browser sends it. A fault known today is an
-expectedFailure with its reason: the fix turns it into a plain test. Offline, made-up names.
+4K library's own table. Each press is the page's own form, sent as a browser sends it. Offline, made-up
+names.
 Run: python3 -m unittest tests.test_ladder_facts -v"""
 import json
 import os
@@ -341,7 +341,6 @@ class StopLines(Served):
             self.assertIn("Careful: In " + lib + " the line where upgrades stop goes up from 3,700 to 4,200", L.said[0])
             self.svc.discard()
 
-    @unittest.expectedFailure
     def test_a_staged_until_score_draws_its_line(self):
         """CHG-3: the lines are built from the live config, so a staged until score draws none: the table keeps the old
         one alone while Profiles and the Careful line say the new one"""

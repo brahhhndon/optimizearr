@@ -47,27 +47,25 @@ class RanksCopiesAgreeWithTheLadder(C.ServiceBase):
 class CutLineSaysTheFilesUnderIt(unittest.TestCase):
     """ranks-7: the line said 3,276 below 3,700 while the Files cells under it added up to 3,273"""
 
-    def test_the_rows_under_a_line_and_the_difference_said(self):
-        rows = [{"cf": "A"}, {"cf": "B"}, {"cf": "C", "new": True}, {"cf": "D"}]
-        fl = {"labels": {"A": 10, "B": 5, "C": 7, "D": 2}, "cuts": {(3700, ("HD",)): (9, None)}}
-        self.assertEqual(S._ladder_rows_under(rows, 1, fl), 7)              # B and D; a new row has no files
-        v = {"library": "radarr", "files": fl}
-        c = {"at": 3700, "arr": 3700, "profiles": ["HD"]}
-        def line(*under):
-            return Ladder("<table data-oa=ladder>" + S._ladder_cut_row(c, v, 5, *under) + "</table>").lines[0]
-        why = "in every profile"
-        self.assertEqual((line(7).below, line(7).under), (9, 7))
-        self.assertEqual(lacks(line(7).text, "9 files in this profile", 7, why), [])
-        for same in (line(9), line()):                                     # the same: nothing to explain
-            self.assertEqual((same.below, lacks(same.text, "9 files in this profile", why)), (9, [why]))
-
-    def test_the_table_passes_the_rows_under_each_line(self):
-        v = {"library": "radarr", "rows": [
+    def lines(self, below):
+        """a table with one line at 3,700 that `below` files score under, of the 4 files of the rank under it"""
+        return Ladder(S._ladder_table({"library": "radarr", "rows": [
             {"kind": "rank", "cf": "A", "name": "A", "score": 5000, "key": "a"},
             {"kind": "rank", "cf": "B", "name": "B", "score": 3000, "key": "b"}],
-            "cutoffs": [{"at": 3700, "arr": 3700, "profiles": ["HD"], "read": True}],
-            "files": {"labels": {"A": 10, "B": 4}, "cuts": {(3700, ("HD",)): (6, None)}, "total": 14}}
-        L = Ladder(S._ladder_table(v))
+            "cutoffs": [{"at": 3700, "arr": 3700, "profiles": ["HD"], "read": True}], "stops": [5000, 3000],
+            "files": {"labels": {"A": 10, "B": 4}, "cuts": {(3700, ("HD",)): (below, None)}, "total": 14}}))
+
+    def test_the_rows_under_a_line_and_the_difference_said(self):
+        why = "every profile"
+        line, = self.lines(6).lines
+        self.assertEqual((line.below, line.under), (6, 4))
+        self.assertEqual(lacks(line.text, "6 files in this profile", 4, why), [])
+        line, = self.lines(4).lines                                         # the same: nothing to explain
+        self.assertEqual((line.below, lacks(line.text.replace("One line for every profile", ""),
+                                            "4 files in this profile", why)), (4, [why]))
+
+    def test_the_table_passes_the_rows_under_each_line(self):
+        L = self.lines(6)
         self.assertEqual([(x.at, x.profiles, x.above, x.below, x.under) for x in L.lines], [(3700, ["HD"], ["a"], 6, 4)])
         self.assertEqual([(r.key, r.files) for r in L.rows], [("a", 10), ("b", 4)])
         self.assertEqual(lacks(L.lines[0].text, 6, 4), [])
@@ -144,7 +142,7 @@ class RankSelectIsWideEnough(unittest.TestCase):
 
     def test_the_rule_outranks_the_field_width(self):
         css = S.load_css()
-        rule = ".lmove form.frow .ctl label.lmto>select[name=tier]{width:auto;min-width:200px;max-width:min(30em,100%)}"
+        rule = ".lmove form.frow .ctl label.lmto>select[name=tier]{width:auto;min-width:200px;max-width:min(30rem,100%)}"
         self.assertIn(rule, css)
         self.assertIn("<label class=lmto><span class=mut>to</span><select name=tier", S._ladder_move({
             "library": "radarr", "move": {"tier": "", "tiers": [], "now": None, "group": "NAN0", "libs": ["radarr"],

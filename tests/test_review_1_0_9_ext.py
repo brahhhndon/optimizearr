@@ -70,7 +70,7 @@ class OrganizeFixes(CH.Base):
         self.live_rank()
         v = self.svc.organizer_view("radarr")
         h = S.render_organizer(v)
-        self.assertIn("href='/ladder?lib=radarr&amp;open=Fav#own-fav'>Edit ↓</a>", h)     # 1.1.2: on the Ladder
+        self.assertIn("href='/ladder?lib=radarr&amp;tab=own&amp;open=Fav#own-fav'>Edit ↓</a>", h)     # 1.1.2: on the Ladder
         self.assertNotIn("Edit…", h)
         self.assertIn("<details class=fold id='own-fav'>", h)
         self.assertIn("<details class=fold id='own-fav' open>", S.render_organizer(dict(v, open="fav")))

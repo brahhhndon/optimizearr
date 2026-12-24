@@ -14,6 +14,7 @@ sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 from _bigdemo import big_demo, get, text  # noqa: E402
 import service as S  # noqa: E402
+from ladder_facts import Ladder  # noqa: E402
 
 DEMO = None
 
@@ -93,9 +94,9 @@ class A1Units(unittest.TestCase):
     def test_demo_organize_lists_what_it_counts(self):
         # 1.1.2: Organize is the Ladder; its Staged list counts every staged change and names each library's
         self.assertEqual(get(DEMO.port, "/tiers/organize?lib=radarr")[0], 303)
-        w = text(get(DEMO.port, "/ladder?lib=radarr")[1])
-        self.assertIn("Staged 2 sonarr set x265 Tier 8 compact", w)
-        self.assertIn("every library move PixelForge to x264 Tier 2", w)
+        got = Ladder(get(DEMO.port, "/ladder?lib=radarr")[1]).staged_list
+        self.assertEqual([(lib, words.split(" (")[0]) for lib, words, _ in got],
+                         [("sonarr", "set x265 Tier 8 compact"), ("", "move PixelForge to x264 Tier 2")])
 
 
 class A3ActivityTabs(unittest.TestCase):

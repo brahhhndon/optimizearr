@@ -67,7 +67,7 @@ class Normal(Demo):
 
     def test_4_quoted_name_kept_whole(self):
         h = self.page("/ladder?lib=radarr")                              # 1.1.2: Organize is the Ladder
-        self.assertIn(" · profile “1080p&nbsp;·&nbsp;Efficient”</span>", h)
+        self.assertIn(">profile “1080p&nbsp;·&nbsp;Efficient”", h)
 
     def test_5_score_pill_has_no_plus(self):
         h = self.page("/storage")

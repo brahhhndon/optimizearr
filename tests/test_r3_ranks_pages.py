@@ -135,7 +135,7 @@ class Preferences(unittest.TestCase):
     def test_cutoff_in_the_ladders_amber(self):
         c = css("40-preferences.css")
         self.assertIn("table.prefl tr.prefcut>td{border-top:2px dashed var(--amber)", c)
-        self.assertIn("border-top:2px dashed var(--amber)", css("42-ladder-editor.css"))
+        self.assertIn("border-top:2px dashed var(--amber)", css("95-ladder.css"))
         self.assertNotIn("prefcut>td{border-top:2px dashed var(--accent)", c)
 
 
@@ -165,7 +165,7 @@ class Profiles(unittest.TestCase):
         c = css("47-r112-e.css")
         self.assertIn("div.chips[role=navigation][aria-label=Libraries]>a.chip.on{background:var(--wash);"
                       "color:var(--text);border-color:var(--accent)}", c)
-        self.assertIn(".lchips .lchip.on{border-color:var(--accent);background:var(--wash)", css("42-ladder-editor.css"))
+        self.assertIn(".lchips .lchip.on{border-color:var(--accent);background:var(--wash)", css("95-ladder.css"))
         h = S.render_profiles(prof_view("radarr"))
         self.assertIn("<div class=chips role=navigation aria-label='Libraries'><a class='chip on'", h)
 

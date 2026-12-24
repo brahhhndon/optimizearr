@@ -421,7 +421,7 @@ class Pages(CH.Base):
         self.assertEqual(dict(S.NAV_MORE)["Ranks and profiles"][0], ("/ladder", "Ladder"))
         L = self.page("/ladder?lib=sonarr")
         self.assertFalse(L.has("lprev"))                       # no preview until one is asked for
-        self.assertEqual([f.hidden["do"] for f in L.section("own").forms], ["add"])       # Organize's, here now
+        self.assertEqual([f.hidden["do"] for f in self.page("/ladder?lib=sonarr&tab=own").section("own").forms], ["add"])
         group = next(f for f in L.main.forms if f.node.get("id") == "lgroup")
         self.assertEqual((group.method, group.action, group.hidden), ("get", "/ladder", {"lib": "sonarr"}))
         self.assertEqual(set(group.ticks["k"]), {r.key for r in L.rows if r.level})       # each movable rank has a tick

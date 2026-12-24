@@ -337,7 +337,7 @@ class Pages(CH.Base):
         # 1.1.2 (the owner's decision 1 of 2026-12-21): Organize is the Ladder; its address sends you there
         code, _, r = self.req("GET", "/tiers/organize?lib=radarr")
         self.assertEqual((code, r.getheader("Location")), (303, "/ladder?lib=radarr"))
-        code, body, _ = self.req("GET", "/ladder?lib=radarr")
+        code, body, _ = self.req("GET", "/ladder?lib=radarr&tab=own")
         h = body.decode()
         self.assertEqual(code, 200)
         self.assertIn("Your own ranks", h)

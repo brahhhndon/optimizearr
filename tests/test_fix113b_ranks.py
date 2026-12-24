@@ -65,7 +65,7 @@ class R1UnderTheLine(Page):
         said, at = L.said                                              # the "Careful:" line: its exact words, twice
         self.assertRegex(said, words)
         self.assertEqual(at, "lr-taoe")
-        box = L.section("staged").text
+        box = L.main.text.replace(said, "")                             # over the table too, while it is staged
         self.assertRegex(box, words)
         self.assertIn("are upgrade targets", box)
         self.assertIn("pick “same level as x265 QxR” in x265 Tier 5's move to… list", box)

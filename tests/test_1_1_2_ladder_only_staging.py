@@ -153,7 +153,7 @@ class Demo(unittest.TestCase):
         self.assertIn("data-oa=wistage hidden><a class=btn href='/ladder", h)
         self.assertIn(">Edit on the Ladder →</a>", h)                       # ranks-16: one link
         _, _, h = self.req("/changes?at=add")
-        self.assertIn("<b>Move a group</b> <a href='/ladder#lmove'>on the Ladder →</a>", h)
+        self.assertIn("<b>Move a group</b> <a href='/ladder?tab=groups#lmove'>on the Ladder →</a>", h)
         _, _, h = self.req("/fix?tab=suggestions")
         self.assertRegex(h, r"href='/ladder\?group=[A-Za-z0-9._+-]+&amp;tier=lq#lmove'")
 
@@ -172,7 +172,7 @@ class Demo(unittest.TestCase):
         self.assertEqual([x for x in ("<b>", "zz", "nope") if x in sec.spoken or x in str(f.sends())], [])
         self.assertEqual(f.picked["library"], "sonarr")                          # 1.1.3: this page's library
         # the suggested ranks and the rank moves in use stage from here, back to the Ladder
-        L = Ladder(self.req("/ladder?lib=radarr")[2])
+        L = Ladder(self.req("/ladder?lib=radarr&tab=groups")[2])
         for sid in ("suggested-ranks", "ranks-in-use"):
             if L.has(sid):
                 self.assertEqual({(f.hidden["back"], f.hidden["lib"]) for f in L.section(sid).forms_to("/changes/move")}
@@ -366,7 +366,7 @@ class Units(unittest.TestCase):
         pv = "<section class=wipv data-oa=whatif hidden><form class=whatif></form></section>"
         h = S.whatif_stage_into(pv, "radarr", ["radarr", "sonarr"])
         self.assertIn("<p class=wistage data-oa=wistage hidden><a class=btn "
-                      "href='/ladder?lib=radarr&amp;library=radarr#lmove'>", h)
+                      "href='/ladder?lib=radarr&amp;tab=groups&amp;library=radarr#lmove'>", h)
         self.assertNotIn("<form method=post", h)
         with open(os.path.join(os.path.dirname(HERE), "ui", "js", "lib", "power-whatif.mjs")) as fh:
             js = fh.read()

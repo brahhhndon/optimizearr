@@ -373,7 +373,7 @@ class PageForms(CH.Pages):
         body = self.req("GET", "/changes")[1].decode()
         self.assertIn(f"move Edge2020 to {S.tier_word('qxr')}, in {LIB} only", body)
         # 1.1.2: Move a group is on the Ladder (Changes links there), with the same library list
-        self.assertIn(f">in {LIB} only</option>", self.req("GET", f"/ladder?lib={LIB}")[1].decode())
+        self.assertIn(f">in {LIB} only</option>", self.req("GET", f"/ladder?lib={LIB}&tab=groups")[1].decode())
         st = json.loads(self.req("GET", "/api/changes")[1])
         self.assertEqual(st["edits"], [{"kind": "move", "group": "Edge2020", "tier": "qxr", "instance": LIB}])
         self.assertEqual(self.radarr_writes(), [])

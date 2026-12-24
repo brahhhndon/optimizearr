@@ -227,13 +227,13 @@ class LadderCache(CH.Base):
         c = {"at": 3700, "arr": 3700, "profiles": ["HD"]}
         v["files"]["cuts"] = {(3700, ("HD",)): (4, None)}
         v["files"]["counting"] = True
-        cut, = ladder_rows(S._ladder_cut_row(c, v, 5)).lines
+        cut, = ladder_rows(S._ladder_line_row(c, v)).lines
         self.assertEqual((cut.at, cut.profiles, cut.below, cut.below_after, cut.counting), (3700, ["HD"], 4, None, "after"))
         self.assertEqual(lacks(cut.text, "with the staged changes: counting…"), [])
         v["files"]["cuts"] = {(3700, ("HD",)): (4, 2)}
         v["files"]["counting"] = False
         # ranks-7 (1.1.2): what the count counts, said: the files in the profile the line names
-        cut, = ladder_rows(S._ladder_cut_row(c, v, 5)).lines
+        cut, = ladder_rows(S._ladder_line_row(c, v)).lines
         self.assertEqual((cut.below, cut.below_after, cut.counting), (4, 2, None))
         self.assertEqual(lacks(cut.text, "4 files in this profile", "with the staged changes: 2"), [])
 

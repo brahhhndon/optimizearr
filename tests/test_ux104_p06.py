@@ -387,7 +387,7 @@ class AddAChange(unittest.TestCase):
         self.assertIn("(now off)", dec)
         self.assertIn("(now on)", dec)
         self.assertNotIn("<option value=on selected", dec)
-        self.assertIn("<b>Move a group</b> <a href='/ladder#lmove'>on the Ladder →</a>", h)   # 1.1.2: staged there
+        self.assertIn("<b>Move a group</b> <a href='/ladder?tab=groups#lmove'>on the Ladder →</a>", h)   # 1.1.2: staged there
         for b in (">Stage score</button>", ">Stage decision</button>"):
             self.assertIn(b, h)
         sc = h[h.index("action='/changes/score'"):]
@@ -667,7 +667,7 @@ class BigDemo(unittest.TestCase):
         self.assertIn("<b>Suggested ranks</b>: 18 release groups your ranks don&#x27;t place, 1 grabbed lately.", h)
         self.assertNotIn("action='/changes/move'", h)
         self.assertNotIn(">Lumenfall</a>", h)
-        st, h = get(self.demo.port, "/ladder?lib=radarr")
+        st, h = get(self.demo.port, "/ladder?lib=radarr&tab=groups")
         self.assertEqual(st, 200)
         sec = h[h.index("id=suggested-ranks"):]
         sec = sec[:sec.index("</section>")]

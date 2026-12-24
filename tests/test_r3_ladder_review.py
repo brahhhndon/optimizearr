@@ -95,14 +95,15 @@ class Rows(CH.Base):
         self.assertEqual(L.keys("lq"), [r["cf"] for r in lq])
         self.assertEqual([(r.forms, r.moves(), r.tick) for r in L.rows if r.kind == "lq"], [([], [], None)] * len(lq))
         for r, x in zip([r for r in L.rows if r.kind == "lq"], lq):      # what it does to a file, said
-            self.assertEqual(lacks(r.spoken, S.LADDER_LQ_WORDS[x["lq"]]), [], r.key)
+            row = next(n for n in r.node.over() if n.tag == "tr")          # LQ formats that do the same share a row
+            self.assertEqual(lacks(row.spoken, S.LADDER_LQ_WORDS[x["lq"]]), [], r.key)
 
     def test_x264_rows_point_at_this_page(self):
         v = S.ladder_view(self.svc, "sonarr")
         v["move"] = {"groups": [("t1", "x264 Tier 1", ["GRP"])]}
         r = {"kind": "x264", "key": "t1", "cf": "x264 Tier 1", "name": "x264 Tier 1", "score": 1800}
         self.assertEqual([x for x in read(S._ladder_controls(r, v)).hrefs if not x.startswith("/ladder?")], [])
-        self.assertTrue("/ladder?lib=sonarr&groups=1#lg-t1" in read(S._ladder_controls(r, v)).hrefs)
+        self.assertTrue("/ladder?lib=sonarr&tab=groups&groups=1#lg-t1" in read(S._ladder_controls(r, v)).hrefs)
 
     def test_option_words_say_their_relation(self):
         h = S._ladder_place_form("/x", {}, [("above:sev", "just above x265 SEV", 4700),
@@ -124,16 +125,16 @@ class Rows(CH.Base):
 
     def test_other_files_row_adds_up(self):
         v = {"rows": [{"cf": "A"}, {"cf": "B"}], "files": {"total": 10, "labels": {"A": 4, "B": 3, "A + LQ": 3}}}
-        row, = read("<table>" + S._ladder_other_row(v, 5, []) + "</table>").all(data_files_other=True)
+        row, = read("<table>" + S._ladder_other_row(v) + "</table>").all(data_files_other=True)
         self.assertEqual((row.get("data-files-other"), lacks(row.text, 3)), ("3", []))
         v["files"]["total"] = 7
-        self.assertEqual(S._ladder_other_row(v, 5, []), "")
+        self.assertEqual(S._ladder_other_row(v), "")
 
     def test_your_formats_note_and_badge(self):
         own = [{"name": "x265 (MeGusta) - Shelf", "profiles": [["1080p", 2000]]},
                {"name": "Penalty", "profiles": [["1080p", -50]]}]
         note = read(S._ladder_adds_note({"own_add": own}))
-        self.assertEqual((lacks(note.text, "1 format", "+2,000"), note.hrefs), ([], ["#ladd"]))
+        self.assertEqual((lacks(note.text, "1 format", "+2,000"), note.hrefs), ([], ["/ladder?tab=own#ladd"]))
         d = {"x265_tiers": {"megusta": {"names": ["MeGusta"]}, "qxr": {"names": ["QxR"]}}}
         self.assertEqual(S.ladder_add_badges(d, own), {"megusta": [("x265 (MeGusta) - Shelf", 2000)]})
         self.assertEqual(S.ladder_add_short("x265 (MeGusta) - Shelf"), "Shelf")
@@ -156,11 +157,11 @@ class Rows(CH.Base):
 class Page(CH.Base):
     """ranks-1, 5, 18, 19; mobile-3, 4, 18"""
 
-    def test_staged_over_the_table(self):
+    def test_staged_at_the_bottom_of_the_page(self):
         self.svc.stage_rank_place("megusta", "sonarr", "place", "top")
         L = Ladder(S.render_ladder(S.ladder_view(self.svc, "sonarr")))
         order = [n for n in L.walk() if n is L.section("staged") or n is L.tables[0]]
-        self.assertIs(order[0], L.section("staged"))
+        self.assertIs(order[-1], L.section("staged"))
         self.assertEqual(len(L.staged_list), 1)
         empty = Ladder(S._ladder_staged({"edits": []}))
         self.assertEqual((empty.staged_list, empty.section("staged").forms), ([], []))
@@ -182,12 +183,10 @@ class Page(CH.Base):
         self.assertEqual(lacks(sec.text, "Lumenfall", "Dictionarry"), [])
 
     def test_css(self):
-        c = css("72-ladder-review.css")
-        self.assertIn(".ledit{grid-template-columns:minmax(0,1fr)}", c)
-        self.assertIn("@container lmain (max-width:720px)", c)       # mobile-3: the card row
-        self.assertIn("table.lgrid tr[data-score]>td.lfl{grid-column:2;grid-row:2", c)
+        c = css("95-ladder.css")
+        self.assertIn("@container lmain (max-width:720px)", c)       # mobile-3: a phone's rows
         self.assertIn(".lchips{flex-wrap:nowrap;overflow-x:auto", c)
-        self.assertIn("@container lmain (min-width:721px){\n  table.lgrid td.lact{white-space:nowrap}", c)
+        self.assertIn("scroll-padding-bottom", c)                     # the bar never covers what has the focus
 
 
 if __name__ == "__main__":

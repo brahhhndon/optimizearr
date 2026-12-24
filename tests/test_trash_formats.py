@@ -425,7 +425,7 @@ class SuggestionsHttp(P3.Http):
         self.assertEqual(code, 200)
         self.assertIn("<b>Suggested ranks</b>: 1 release group your ranks don&#x27;t place", body.decode())
         self.assertIn("#suggested-ranks'>See and stage them on the Ladder →</a>", body.decode())
-        code, body, _ = self.req("GET", "/ladder", ck)
+        code, body, _ = self.req("GET", "/ladder?tab=groups", ck)
         self.assertEqual(code, 200)
         self.assertIn(">x264 Tier 1 (Dictionarry)<", body.decode())
         self.assertNotIn("suggested: x264", body.decode())

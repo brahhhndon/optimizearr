@@ -338,7 +338,7 @@ class Script(unittest.TestCase):
         self.assertIn("lib/ladder-edit.mjs", S.JS_FILES)
         with open(os.path.join(ROOT, "ui", "js", "app.mjs"), encoding="utf-8") as fh:
             self.assertIn('import "./lib/ladder-edit.mjs";', fh.read())
-        self.assertTrue(os.path.exists(os.path.join(ROOT, "ui", "css", "42-ladder-editor.css")))
+        self.assertTrue(os.path.exists(os.path.join(ROOT, "ui", "css", "95-ladder.css")))
         self.assertIn("table.lgrid", S.load_css())
 
 

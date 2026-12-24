@@ -136,7 +136,7 @@ class Pages(CH.Base):
         self.assertNotIn("class='lcut", self.get("/tiers?lib=radarr&q=MeGusta"))
 
     def test_css_is_the_ladders(self):
-        with open(os.path.join(ROOT, "ui", "css", "72-ladder-review.css"), encoding="utf-8") as fh:
+        with open(os.path.join(ROOT, "ui", "css", "95-ladder.css"), encoding="utf-8") as fh:
             c = fh.read()
         self.assertIn("section.ladder table tr.lcut>td{padding:.1em .45em;border-bottom:0;border-top:2px dashed "
                       "var(--amber)", c)
