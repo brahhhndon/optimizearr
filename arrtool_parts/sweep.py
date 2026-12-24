@@ -3690,23 +3690,27 @@ def search_result(model, h, win, recs, now_ts, taken, until):
         if kind == "grabbed" and (t is None or lo <= t <= hi) and h["result"] != "grabbed" and \
                 (not dl or t is None or not r["data"].get("releaseSource") or (app == "sonarr" and sn is None)):
             odd = True
-    mine, late = {}, False
+    mine, late, shared = {}, False, False
     for dl, v in by.items():
         g = [(t, r) for t, r in v["grabbed"] if t and r["data"].get("releaseSource") in RESULT_SOURCES[h["result"]]]
         if app == "sonarr":
             g = [(t, r) for t, r in g if (r.get("episode") or {}).get("seasonNumber") == h.get("season")]
         if h["result"] == "grabbed":
             g = [(t, r) for t, r in g if str(r.get("sourceTitle") or "") == str(h.get("release") or "")]
-        if not g or taken.get(dl[-8:], key) != key:     # one download counts for one search
+        if not g:
             continue
         t = min(t for t, _r in g)
+        if taken.get(dl[-8:], key) != key:              # one download counts for one search
+            shared = shared or lo <= t <= hi            # but it may be this one's: two searches at once, one pack
+            continue
         if lo <= t <= hi:
             mine[dl] = v
         elif tie == "command" and hi < t < min(until, hi + RESULT_LOST_DAYS * 86400):
             mine[dl], late = v, True                    # the arr held it back (a delay profile, a client that was down)
     row = {"tie": "later" if late else tie}
     if not mine:
-        why = ("a grab in its time that can't be told apart" if odd else "its grab isn't in the history"
+        why = ("its download counts for another search" if shared else
+               "a grab in its time that can't be told apart" if odd else "its grab isn't in the history"
                if h["result"] == "grabbed" else "no command to go by" if not win or win[0] == "gone" else
                "" if win[0] == "completed" else f"the search ended as {win[0]}"[:60])
         return dict(row, result="unknown", why=why) if why else dict(row, result="nothing")
