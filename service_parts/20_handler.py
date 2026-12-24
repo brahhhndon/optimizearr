@@ -49,8 +49,34 @@ def app_reads_words(reads):
     return "; app reads: " + ", ".join(f"{w} {v:.1f} s" for v, w in sorted(rows, reverse=True)) if rows else ""
 
 
+# ---- the login choice (1.1.5): until the owner sets a password or OPTIMIZEARR_TOKEN, or chooses No login on this
+# network, every page is this one (Handler._lock, once in _get and once in _post, before anything else is read)
+LOGIN_CHOICE_PATH = "/settings/login-choice"
+LOGIN_CHOICE_FIELDS = {"code", "choice", "understood"}
+# the only GETs a locked page answers besides /healthz and the choice page: files that are the same on every install
+LOCKED_FILES = frozenset({"/ui/font.woff2", "/favicon.svg", "/icon.svg", "/logo.svg", "/icon.png",
+                          "/apple-touch-icon.png", "/favicon.ico"})
+LOCKED_ICON_RX = re.compile(r"/ui/[a-z0-9_-]{1,40}\.svg\Z")      # the sidebar's icons (ui_icon_svg)
+# the addresses "No login on this network" counts for. A fixed list, not ipaddress.is_private (which also holds
+# documentation, benchmark and mapped ranges); peer_in reads an IPv4-mapped IPv6 peer as its IPv4 address
+OPEN_NETS = tuple(ipaddress.ip_network(n) for n in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "::1/128", "fc00::/7",
+    "fe80::/10"))
+# a header only a proxy, a tunnel or a CDN adds: PROXY_HEADERS and the other common ones, by name alone (an empty value
+# counts), with _ read as -
+OPEN_PROXY_RX = re.compile(r"(?:x-)?forwarded(?:-.*)?|x-real-.*|x-original-.*|(?:x-|true-|x-cluster-|fly-|fastly-)?client-ip|"
+                           r"via|cf-.*|cdn-.*|fly-.*|x-envoy-.*|x-proxy.*|proxy-.*|x-azure-.*|x-amz(?:n)?-.*|"
+                           r"tailscale-.*|ngrok-.*|remote-user|x-remote-.*|x-authentik-.*|x-auth-request-.*")
+LOCKED_WORDS = ("this page is locked until its owner chooses how it is protected: open it in a browser and set a "
+                "password, or choose No login on this network")
+ADDRESS_WORDS = ("this address needs a password: No login on this network counts only for a direct connection from your "
+                 "own network, not for a public address, a proxy or a tunnel")
+CHOICE_TICK = "I understand: anyone on my network can read this page without a password"
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     service = None          # set by make_server
+    _locked = ""            # this request's _lock()
     server_version = "optimizearr"
     timeout = 30            # a client that opens a connection and sends nothing no longer holds a thread forever
     # on every reply, Python's own refusals (send_error) included
@@ -200,7 +226,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 theme = "dark"
             code, body = framed_away_html(code, (extra or {}).get("Location"), self._referer_back("/"), theme)
             ctype, extra, cache, framed_away = "text/html; charset=utf-8", None, None, True
-        if 400 <= code < 600 and code not in (401, 421) and isinstance(body, str) and ctype.startswith("text/plain"):
+        if 400 <= code < 600 and code not in (401, 421) and isinstance(body, str) and \
+                ctype.startswith("text/plain") and not self._locked:       # locked: words only, no page around them
             body, ctype = self._error_page(code, body, ctype)
         if isinstance(body, str) and ctype.startswith("text/html"):
             # the nav knows the page it is on, and the To fix count once the reader may see the pages
@@ -410,12 +437,159 @@ class Handler(http.server.BaseHTTPRequestHandler):
         auth = self.headers.get("Authorization") or ""
         return auth[7:].strip() if auth.lower().startswith("bearer ") else (self.headers.get("X-Optimizearr-Token") or "")
 
+    def _direct(self):
+        """this request came straight from the owner's own network, as far as it can show: the TCP peer (never a
+        header) is in OPEN_NETS and is no listed service.trusted_proxy, no header names a proxy (OPEN_PROXY_RX), every
+        header line could be read (Python stops at a line it can't parse, and a proxy's own header may be below it),
+        and the page wasn't opened at a public IP address (a forwarded port: Docker may show its own gateway as the
+        peer then). What it can't see: a proxy that adds no header, or a forwarded port under a listed host name"""
+        peer = self.client_address[0] if isinstance(self.client_address, tuple) and self.client_address else ""
+        tp = self.service.svc.get("trusted_proxy") or {}
+        if not peer_in(peer, OPEN_NETS) or peer_in(peer, tp.get("nets")):
+            return False
+        if self.headers.defects or self.headers.get_payload():
+            return False
+        own = str(tp.get("header") or "").lower()
+        for k in self.headers.keys():
+            k = k.strip().lower().replace("_", "-")
+            if OPEN_PROXY_RX.fullmatch(k) or k == own.replace("_", "-"):
+                return False
+        host = re.sub(r":\d*\Z", "", str(self.headers.get("Host") or "").strip()).strip("[]")
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            return True                    # a name: only one in service.allowed_hosts got this far (_host_ok)
+        return peer_in(host, OPEN_NETS)
+
+    def _lock(self):
+        """why this request may see and do nothing but the choice page: "choice" (no login choice exists), "address"
+        (No login on this network, and this isn't a direct connection from it), or "" (a login decides, or it is open)"""
+        kind = self.service.login_choice()
+        if kind in ("token", "password"):
+            return ""
+        if kind == "open":
+            return "" if self._direct() else "address"
+        return "choice"
+
+    def _locked_get(self, path):
+        """a GET or HEAD while the page is locked: the choice page, a redirect to it, or a 401 for anything that isn't
+        a browser's page. Never a page's content"""
+        PAGE_FLASH.v, PAGE_FLASH.info, PAGE_PREFS.lib = None, "", None
+        if path == LOGIN_CHOICE_PATH:
+            return self._choice_page()
+        if path.startswith(("/api/", "/ui/", "/img/")) or path == "/metrics" or \
+                "text/html" not in (self.headers.get("Accept") or ""):
+            return self._send(401, self._lock_words() + "\n")
+        return self._send(303, "choose how this page is protected", extra={"Location": LOGIN_CHOICE_PATH})
+
+    def _lock_words(self):
+        return ADDRESS_WORDS if self._locked == "address" else LOCKED_WORDS
+
+    def _choice_page(self, error="", code=200):
+        """the one page a locked Optimizearr shows (bare, like the login; no script): the first password, or No login
+        on this network, each with the setup code. Nothing of this install on it but where that code is"""
+        svc = self.service
+        try:
+            svc.setup_code()                  # made (and printed to the container log) if it is missing
+        except OSError:
+            error = error or ("The setup code can't be written: the state folder must be writable by the container's "
+                              f"user (PUID and PGID). Or set {TOKEN_ENV} on the container.")
+        address = self._locked == "address"
+        pw = lambda i, n, w: (f"<label for={i}>{w}</label><input type=password id={i} name={n} "  # noqa: E731
+                              f"autocomplete=new-password required minlength={PASSWORD_MIN} maxlength=200>")
+        box = lambda i: (f"<label for={i}>Setup code</label><input id={i} name=code autocomplete=off "  # noqa: E731
+                         "required maxlength=40 spellcheck=false>")
+        out = ["<section class='login choice'><h1><img class=logo-head src='/logo.svg' alt='Optimizearr' width=220></h1>",
+               "<h2>This address needs a password</h2>" if address else "<h2>Choose how this page is protected</h2>",
+               f"<p class=bad id=msg role=alert>{_e(error)}</p>" if error else "",
+               "<p>No login on this network is on, but it counts only for a direct connection from your own network. "
+               "This one came from a public address, or through a proxy or a tunnel. Open the page by the server's own "
+               "address at home, or set a password.</p>" if address else
+               "<p>Until you choose, this page shows nothing and does nothing. Scheduled jobs keep running.</p>",
+               help_list(setup_code_where(svc.setup_code_path()),
+                         lead="You need the one-time setup code from the container's log:"),
+               f"<div class=copt><h3>Set a password{'' if address else ' (recommended)'}</h3><p class=mut>At least "
+               f"{PASSWORD_MIN} characters. Every page then asks for it, as Radarr and Sonarr do.</p>"
+               "<form method=post action='/settings/password'><input type=hidden name=next value=choice><input type=text name=username value=owner autocomplete=username hidden aria-hidden=true "
+               f"tabindex=-1>{box('lc-code')}{pw('lc-new', 'new', 'Password')}{pw('lc-again', 'again', 'Again')}"
+               "<button class=pri>Set password</button></form></div>"]
+        if not address:
+            out.append("<div class=copt><h3>No login on this network</h3><p class=mut>Anyone on your network can read "
+                       "every page, stage changes and run the checks that only read. Setup, keys, settings, Apply and "
+                       "every button that changes an app stay off until you set a password.</p>" + (
+                           f"<form method=post action='{LOGIN_CHOICE_PATH}'><input type=hidden name=choice value=open>"
+                           f"{box('lc-code2')}<label class=tick><input type=checkbox name=understood value=1 required> "
+                           f"<span>{CHOICE_TICK}</span></label><button class=sec>Use no login</button></form>" if self._direct()
+                           else "<p>It can't be chosen from here: this connection came from a public address, or through "
+                           "a proxy or a tunnel. Open the page by the server's own address at home.</p>") + "</div>")
+        out.append(f"<p class=mut>Or set {_e(TOKEN_ENV)} on the container and restart it: that is a login too.</p>"
+                   "</section>")
+        html_ = page("Choose a login", "".join(out), bare=True, script=False)
+        # in safe mode every page's red banner gives the config's path and what is wrong in it: not to a locked page
+        html_ = re.sub(r"<section class=bad id=safe-mode .*?</section>",
+                       "<section class=warn><p>Safe mode: the settings file can't be read. Once you have chosen, the "
+                       "page says how to put the last working one back.</p></section>", html_, flags=re.S)
+        return self._send(code, html_, "text/html; charset=utf-8")
+
+    def _setup_code_check(self, given):
+        """the one-time setup code from the container's log, so nobody else on the network can claim the page before its
+        owner does. A wrong one costs what a wrong password costs. ValueError when it isn't right"""
+        svc = self.service
+        right = _source_check(self._peer(), lambda: svc.setup_code_ok(given))
+        if right is FLOODED:
+            raise ValueError("too many wrong codes; wait a few seconds")
+        if not right:
+            raise ValueError("wrong setup code: it is in the container's log (Unraid: Docker → "
+                             "Optimizearr → Logs; Compose: docker logs optimizearr) and in "
+                             f"{svc.setup_code_path()}" + (
+                                 f" (on Unraid: {host_config_path(svc.setup_code_path())})"
+                                 if host_config_path(svc.setup_code_path()) else ""))
+
+    def _login_choice_post(self):
+        """POST /settings/login-choice: No login on this network. Exactly code, choice=open and understood=1, from the
+        page's own origin and a direct connection; the only thing it writes is one entry in secrets.json (set_open)"""
+        html_ = "text/html" in (self.headers.get("Accept") or "")
+        if self._press_gate(LOGIN_CHOICE_PATH):
+            return None
+        try:
+            if not self._direct():
+                raise ValueError(ADDRESS_WORDS)
+            got = self._form(pairs=True)
+            f = dict(got)
+            if len(got) != len(f) or set(f) - LOGIN_CHOICE_FIELDS or f.get("choice") != "open":
+                raise ValueError(STALE_FORM)
+            if f.get("understood") != "1":
+                raise ValueError("tick the box first: it says who can read this page without a password")
+            if not self._locked:
+                raise ValueError("No login on this network is already chosen")
+            self._setup_code_check(f.get("code", ""))
+            self.service.set_open()
+        except (ValueError, OSError) as e:
+            return self._choice_refused(e, html_)
+        msg = "No login on this network is on. Set a password any time on Settings → Login."
+        if html_:
+            return self._send(303, "ok", extra={"Location": flash_to("/", "msg", self.service.flash_error(msg))})
+        return self._send(200, json.dumps({"ok": True, "message": msg}), "application/json")
+
+    def _choice_refused(self, e, html_):
+        """a refused first password or No login on this network: said on the choice page itself (every other page is
+        locked, a flash on one would never show)"""
+        if not html_:
+            return self._send(400, f"{arrtool.redact(e)}\n")
+        if not self._locked:
+            return self._send(303, "refused", extra={"Location": "/settings?tab=login&error=" + self.service.flash_error(
+                refusal_text(e)) + "#msg"})
+        if self.service.auth_on():             # another first press won: its login is the way in now
+            return self._send(303, "refused", extra={"Location": "/login"})
+        why = arrtool.redact(refusal_text(e))
+        return self._choice_page(why[:1].upper() + why[1:] + ("" if why.endswith((".", ")")) else "."), 400)
+
     def _role(self):
-        """"admin" (the owner's login: no login on the page at all, the token, the session cookie, ForwardAuth),
-        "viewer" (the viewer token in a header, or a viewer's session cookie: reads only) or None"""
+        """"admin" (the owner's login: No login on this network, the token, the session cookie, ForwardAuth), "viewer"
+        (the viewer token in a header, or a viewer's session cookie: reads only) or None"""
         svc = self.service
         if not svc.auth_on():
-            return "admin"
+            return None if self._lock() else "admin"
         if self._forward_user():
             return "admin"
         # the page's own login before a header: a proxy may add an "Authorization: Bearer" of its own to every request
@@ -747,6 +921,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _get(self):
         self._readable = False           # per request: a kept-alive connection serves several
         self._viewer = False
+        self._locked = ""
         self._etag_early = None
         _fq = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         PAGE_FLASH.v = self._flash_of(_fq)
@@ -766,6 +941,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.service.store_problem():         # words only: a restart can't mend the file
                 why += "; secrets.json can't be read, so the page is locked (service.log says why)"
             return self._send(200 if ok else 503, why + "\n")
+        self._locked = self._lock()
+        if self._locked and path not in LOCKED_FILES and not CSS_PATH_RX.match(path) and not LOCKED_ICON_RX.match(path):
+            return self._locked_get(path)           # no login choice, or not from here: nothing below is reached
+        if path == LOGIN_CHOICE_PATH and not self.service.auth_on():
+            return self._send(303, "chosen already", extra={"Location": "/settings?tab=login"})
         if path == "/login":
             if not self.service.auth_on():
                 return self._send(303, "no login", extra={"Location": "/"})
@@ -824,8 +1004,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path in ("/icon.png", "/apple-touch-icon.png", "/favicon.ico"):
             png = _icon_bytes("icon.png")
             return self._send(200, png, "image/png", cache=ICON_CACHE) if png else self._send(404, "not found")
-        role = self._role() if self.service.auth_on() else "admin"
-        if role is None and self.service.svc.get("token_for") == "all":
+        role = self._role()
+        if role is None and (self.service.svc.get("token_for") == "all" or not self.service.auth_on()):
             return self._need_login()
         self._viewer = role == "viewer"
         self._readable = True
@@ -2246,7 +2426,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _refused_page(self, code, why, back="/", log=False):
         """a refused button, for a browser: the page frame, what went wrong, and the way back (an API caller gets
         the plain text). log: also a button to the service log (a failure, not a refusal)"""
-        if "text/html" not in (self.headers.get("Accept") or ""):
+        if "text/html" not in (self.headers.get("Accept") or "") or self._locked:
             return self._send(code, f"{why}\n")
         self._readable = True
         lg = " <a class=btn href='/system/logs?job=service'>Service log →</a>" if log else ""
@@ -2262,6 +2442,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         PAGE_PREFS.wide = cookie_wide(self.headers.get("Cookie"))
         PAGE_PREFS.theme = cookie_theme(self.headers.get("Cookie"))
         self._admin_ok = False
+        self._locked = ""
         if not self._host_ok():
             return
         path = urllib.parse.urlparse(self.path).path
@@ -2271,6 +2452,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                        f"({self.service.safe_mode})\n")
             return self._webhook(path)          # its secret is its login; nothing else skips the checks below
         self._note_proxy()
+        self._locked = self._lock()
+        if self._locked and path not in ("/settings/password", LOGIN_CHOICE_PATH):
+            self.close_connection = True               # its body is unread
+            if "text/html" in (self.headers.get("Accept") or ""):
+                why = self._lock_words()
+                return self._choice_page(f"Nothing was done: {why}.", 401)
+            return self._send(401, self._lock_words() + "\n")
+        if path == LOGIN_CHOICE_PATH and not self.service.auth_on():
+            if self._script_gate(path):
+                return None
+            if not self._same_origin():
+                return self._send(403, "cross-origin request refused: open this page at its own address and press the "
+                                       "button there\n")
+            return self._login_choice_post()
         if path not in ("/api/stop-sweep", "/fix/ignore", SETUP_HIDE_POST, "/jobs/run", "/login", "/logout", APPLY_POST,
                         ACT_POST, SEARCH_NOW_POST, WIZARD_POST,
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
@@ -4099,15 +4294,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     # the first password: only with the setup code from the container log, so nobody else on the
                     # network can claim the page before its owner does
-                    right = _source_check(self._peer(), lambda: svc.setup_code_ok(f.get("code", "")))
-                    if right is FLOODED:
-                        raise ValueError("too many wrong codes; wait a few seconds")
-                    if not right:
-                        raise ValueError("wrong setup code: it is in the container's log (Unraid: Docker → "
-                                         "Optimizearr → Logs; Compose: docker logs optimizearr) and in "
-                                         f"{svc.setup_code_path()}" + (
-                                             f" (on Unraid: {host_config_path(svc.setup_code_path())})"
-                                             if host_config_path(svc.setup_code_path()) else ""))
+                    self._setup_code_check(f.get("code", ""))
                 # decided once, before anything is written: of two first-run posts with the right code at once, the
                 # second is refused by set_password under its lock instead of becoming a change of the first one's
                 svc.set_password(f.get("new", ""), f.get("again", ""), first=first)
@@ -4641,6 +4828,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                 + urllib.parse.quote(env, safe="")))
                     extra["_anchor"] = "#key-" + urllib.parse.quote(env, safe="")
         except (ValueError, OSError) as e:
+            if html_ and self._locked:           # the choice page's own form: every other page is locked
+                return self._choice_refused(e, html_)
             if html_ and path == CONFIG_POST and isinstance(e, NothingToSave):
                 # K1: a save with no edits is a note (blue) back on its tab, the card it came from still open; the
                 # browser lands on the note (#msg), not the card's anchor below it, so the answer is in view
@@ -4719,6 +4908,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                          + "error=" + svc.flash_error(refusal_text(e), efix)
                                                          + "#msg"})
             return self._send(400, f"{arrtool.redact(e)}\n")
+        if html_ and path == "/settings/password" and f.get("next") == "choice":
+            # from the choice page: Status, or the setup wizard on a new install
+            return self._send(303, "ok", extra=dict(extra, Location=flash_to("/", "msg", svc.flash_error(msg))))
         if html_ and path == "/settings/password" and wiz:
             return self._send(303, "ok", extra=dict(extra, Location="/wizard?step=2&msg=" + svc.flash_error(
                 "Password set: this browser stays logged in.")))
