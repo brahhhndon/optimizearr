@@ -11,12 +11,7 @@
 # the import). Undo: none here (delete the imported file in the arr: Delete the file).
 FORCE_IMPORT_ACTIONS = ("force-import",)
 FORCE_IMPORT_REASONS = ("Sample", "SampleIndeterminate", "MatchedToMovieById", "MatchedToSeriesById")
-FORCE_IMPORT_MAX = 20
 FORCE_IMPORT_SAMPLE_MIN_MB = 300
-FORCE_IMPORT_ENTRY_KEYS = {"radarr": ("path", "folderName", "downloadId", "quality", "languages", "releaseGroup",
-                                      "indexerFlags", "movieId"),
-                           "sonarr": ("path", "folderName", "downloadId", "quality", "languages", "releaseGroup",
-                                      "indexerFlags", "seriesId", "episodeIds", "releaseType")}
 FORCE_IMPORT_KEY_RX = re.compile(r"^[0-9a-f]{16}\Z")
 
 
@@ -63,30 +58,6 @@ def force_import_candidates(items):
         if names and all(n in FORCE_IMPORT_REASONS for n in names):
             return True
     return False
-
-
-def force_import_body_ok(app, body):
-    """the one ManualImport shape Force import may send: copy mode, 1..FORCE_IMPORT_MAX files of one download, each
-    entry only FORCE_IMPORT_ENTRY_KEYS with plain ids"""
-    keys = FORCE_IMPORT_ENTRY_KEYS.get(app)
-    if not keys or not isinstance(body, dict) or set(body) != {"name", "importMode", "files"}:
-        return False
-    if body["name"] != "ManualImport" or body["importMode"] != "copy":
-        return False
-    fs = body["files"]
-    if not isinstance(fs, list) or not 1 <= len(fs) <= FORCE_IMPORT_MAX:
-        return False
-    dls = set()
-    for f in fs:
-        if not isinstance(f, dict) or set(f) != set(keys) or not isinstance(f.get("path"), str) or not f["path"]:
-            return False
-        if app == "radarr" and not _plain_int(f.get("movieId")):
-            return False
-        if app == "sonarr" and not (_plain_int(f.get("seriesId")) and isinstance(f.get("episodeIds"), list) and
-                                    f["episodeIds"] and all(_plain_int(x) for x in f["episodeIds"])):
-            return False
-        dls.add(str(f.get("downloadId") or ""))
-    return len(dls) == 1 and "" not in dls
 
 
 def force_import_plan(cli, app, rec):

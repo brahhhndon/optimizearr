@@ -215,26 +215,6 @@ def queue_truncated(q):
     return isinstance(tr, int) and tr > len(recs)
 
 
-def queue_record(cli, qid, app=None, item=None):
-    """the arr's queue record with this id, or None. Radarr and Sonarr have no GET /queue/{id} (their controllers
-    leave it unrouted), so it is read from /queue/details: the title's own records when the title is known (movieId
-    / seriesId), else the whole queue. Both lists hold delayed and pending items too, and unmatched downloads."""
-    path = "/queue/details"
-    if item is not None and app in ("radarr", "sonarr"):
-        path += f"?{'movieId' if app == 'radarr' else 'seriesId'}={int(item)}"
-    recs = cli.get(path) or []
-    rec = next((r for r in recs if isinstance(r, dict) and r.get("id") == qid), None) if isinstance(recs, list) \
-        else None
-    if rec is None and app == "sonarr":
-        # Sonarr 5: a delayed (pending) release has another id in the paged /queue (one record per episode,
-        # "pending-{id}-ep{episode}") than in /queue/details ("pending-{id}"). The page lists the paged ids, and
-        # DELETE /queue/{id} takes those, so the record is looked up there too.
-        extra = f"&seriesIds={int(item)}" if item is not None else ""
-        paged = queue_read(cli, app, extra).get("records") or []
-        rec = next((r for r in paged if isinstance(r, dict) and r.get("id") == qid), None)
-    return rec
-
-
 def queue_grab_id(cli, app, rec, item=None):
     """the id POST /queue/grab/{id} takes for this delayed record, or None. Sonarr 5's grab looks pending releases up
     by their /queue/details id, which differs from the paged /queue id (queue_record): the details record of the same
@@ -251,29 +231,6 @@ def queue_grab_id(cli, app, rec, item=None):
     return same[0].get("id") if len(same) == 1 and _plain_int(same[0].get("id")) else None
 
 
-QUEUE_PAGE = 1000
-QUEUE_PAGES_MAX = 20
-# a download the arr could not match to a title is still one it tracks (and may still import): without these flags
-# /queue leaves it out, and it looks untracked to every check that asks "is it still queued?"
-QUEUE_UNKNOWN = {"radarr": "&includeUnknownMovieItems=true", "sonarr": "&includeUnknownSeriesItems=true",
-                 "lidarr": "&includeUnknownArtistItems=true"}
-
-
-def queue_read(cli, app=None, extra=""):
-    """every record in the arr's queue, page by page (up to QUEUE_PAGES_MAX pages of QUEUE_PAGE), unmatched downloads
-    included. -> {"totalRecords", "records"}; queue_truncated() of it is true only when the page cap cut it short,
-    and every caller then fails closed."""
-    unk = QUEUE_UNKNOWN.get(app) or (QUEUE_UNKNOWN["radarr"] + QUEUE_UNKNOWN["sonarr"])
-    recs, total = [], None
-    for page in range(1, QUEUE_PAGES_MAX + 1):
-        q = cli.get(f"/queue?page={page}&pageSize={QUEUE_PAGE}{extra}{unk}") or {}
-        rs = q.get("records") or []
-        recs.extend(rs)
-        if isinstance(q.get("totalRecords"), int):
-            total = q["totalRecords"]
-        if len(rs) < QUEUE_PAGE or (total is not None and len(recs) >= total):
-            break
-    return {"totalRecords": total if total is not None else len(recs), "records": recs}
 
 
 def pool_guard(clients, sw, free):

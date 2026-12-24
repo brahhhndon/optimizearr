@@ -62,21 +62,6 @@ def _storage_conf(model):
             "max_files": sc.get("max_files") or STORAGE_MAX_FILES}
 
 
-def usenet_forbidden(path, extra=()):
-    """True for a path inside a Usenet download folder: any 'usenet' path component, or a folder that sab.path_map
-    points at. storage-audit never walks, lists or stats anything there."""
-    np_ = os.path.normpath(str(path))
-    # the path as given too: normpath folds "usenet/.." away, and such a path is refused all the same
-    if "usenet" in (x.lower() for x in np_.split(os.sep)) or "usenet" in (x.lower() for x in str(path).split(os.sep)):
-        return True
-    low = np_.lower()                  # case-insensitive like the component check (SMB/CIFS and macOS mounts)
-    for e in extra:
-        e = os.path.normpath(str(e)).lower()
-        if low == e or low.startswith(e.rstrip(os.sep) + os.sep):
-            return True
-    return False
-
-
 class StorageWalker:
     """os.walk with one file budget (max_files) for the whole run, and the Usenet folders pruned before they are
     entered. Reads only (lstat); symlinks are not followed."""
@@ -1647,17 +1632,7 @@ def quarantine_id(path):
 # root folder of that library holds, and for a title (or a folder) the library already has. Undo: by hand, remove it
 # in the arr without ticking "delete files".
 _TITLE_SEASON_DIR_RX = re.compile(r"^(season ?\d+|specials|s\d{1,3}|extras|featurettes|subs)\Z", re.I)
-ADD_TITLE_PATH = {"radarr": "/movie", "sonarr": "/series"}
-ADD_TITLE_IDK = {"radarr": "tmdbId", "sonarr": "tvdbId"}
 ADD_TITLE_KEY_RX = {"radarr": re.compile(r"^tmdb:(\d{1,10})\Z"), "sonarr": re.compile(r"^tvdb:(\d{1,10})\Z")}
-ADD_TITLE_FIELDS = {
-    "radarr": {"title", "tmdbId", "year", "qualityProfileId", "rootFolderPath", "path", "monitored",
-               "minimumAvailability", "addOptions", "titleSlug"},
-    "sonarr": {"title", "tvdbId", "year", "qualityProfileId", "rootFolderPath", "path", "monitored", "seasonFolder",
-               "seriesType", "seasons", "addOptions", "titleSlug"},
-}
-ADD_TITLE_OPTIONS = {"radarr": {"searchForMovie": False},
-                     "sonarr": {"searchForMissingEpisodes": False, "searchForCutoffUnmetEpisodes": False}}
 ADD_TITLE_MATCHES = 10
 ADD_TITLE_UNDO = "remove it in Radarr/Sonarr (the title → Delete), and don't tick Delete files"
 
@@ -1702,39 +1677,6 @@ def add_title_candidates(model):
             if isinstance(n, str) and n not in c["instances"]:
                 c["instances"].append(n)
     return out
-
-
-def add_title_body_ok(app, body):
-    """the one shape an add may send: ADD_TITLE_FIELDS, plain types, the search options all off"""
-    if app not in ADD_TITLE_FIELDS or not isinstance(body, dict) or not set(body) <= ADD_TITLE_FIELDS[app]:
-        return False
-    need = ADD_TITLE_FIELDS[app] - {"titleSlug"}
-    if not need <= set(body):
-        return False
-    ao = body.get("addOptions")
-    if not isinstance(ao, dict) or any(ao.get(k) is not v for k, v in ADD_TITLE_OPTIONS[app].items()):
-        return False
-    if set(ao) - set(ADD_TITLE_OPTIONS[app]) - ({"monitor"} if app == "sonarr" else set()):
-        return False
-    if app == "sonarr" and ao.get("monitor") not in ("all", "none"):
-        return False
-    strs = ("title", "rootFolderPath", "path") + (("minimumAvailability",) if app == "radarr" else ("seriesType",))
-    if not all(isinstance(body[k], str) and 0 < len(body[k]) <= 1000 for k in strs):
-        return False
-    if "titleSlug" in body and not (isinstance(body["titleSlug"], str) and len(body["titleSlug"]) <= 300):
-        return False
-    if not (_plain_int(body[ADD_TITLE_IDK[app]]) and body[ADD_TITLE_IDK[app]] > 0 and
-            _plain_int(body["qualityProfileId"]) and _plain_int(body["year"]) and isinstance(body["monitored"], bool)):
-        return False
-    root, path_ = body["rootFolderPath"].rstrip("/"), body["path"]
-    if not path_.startswith(root + "/") or usenet_forbidden(path_) or ".." in path_.split("/"):
-        return False
-    if app == "radarr":
-        return body["minimumAvailability"] == "released"
-    return body["seasonFolder"] is True and body["seriesType"] in ("standard", "daily", "anime") and \
-        isinstance(body["seasons"], list) and len(body["seasons"]) <= 300 and \
-        all(isinstance(x, dict) and set(x) == {"seasonNumber", "monitored"} and _plain_int(x["seasonNumber"]) and
-            isinstance(x["monitored"], bool) for x in body["seasons"])
 
 
 def _add_title_term(name):

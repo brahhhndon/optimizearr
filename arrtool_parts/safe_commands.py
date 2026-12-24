@@ -3,11 +3,6 @@
 # ================================================================= safe commands (the page's buttons)
 # These run on protected libraries too, one button press each, journaled. They search,
 # refresh or grab one title and change no setting, file or profile. Deletes and profile edits stay plan -> apply.
-SAFE_COMMAND_SHAPES = {          # command name -> {body key: "id" (one int) or "ids" (a one-int list)}
-    "radarr": {"MoviesSearch": {"movieIds": "ids"}, "RefreshMovie": {"movieIds": "ids"}},
-    "sonarr": {"SeriesSearch": {"seriesId": "id"}, "SeasonSearch": {"seriesId": "id", "seasonNumber": "id"},
-               "RefreshSeries": {"seriesId": "id"}, "EpisodeSearch": {"episodeIds": "ids"}},
-}
 # episode search and releases, queue Grab now, Unblock, Rename one title, Plex
 # refresh and date-added fix for one item, NZBGet resume, Leaving Soon Keep, and Snooze/Unsnooze in the upgrade
 # search. The last two write only this tool's own state (no arr or Plex call).
@@ -126,13 +121,6 @@ CONFIRM_ACTIONS = ("monitor", "unmonitor", "queue-remove", "queue-keep", "delete
 # these print a read-only preview (act ... --preview) that the confirm page shows
 PREVIEW_ACTIONS = ("unblock", "rename", "plex-fix-date", "ms-fix-date", "add-title", "sweep-allow",
                    "queue-keep") + FIX_ACTIONS
-# Queue's "Remove from the queue, keep the torrent and its files" (queue-keep, the owner's decision 7 of 2026-12-21):
-# the arr forgets one torrent's queue record and nothing else. Its own gate (Client._queue_keep_ok): exactly this
-# shape, the one path cmd_act bound (queue_keep), and the record read again inside the gate as a torrent; never Usenet,
-# never blocklisted, never from the client. skipRedownload is false: without a blocklist the arr starts no search
-# either way (its MarkAsFailed is the only caller that reads it)
-QUEUE_KEEP_RX = re.compile(r"^/queue/(\d+)\?removeFromClient=false&blocklist=false&skipRedownload=false"
-                           r"&changeCategory=false\Z")
 QUEUE_KEEP_NOT_TORRENT = ("only a torrent can be taken off the queue this way (Radarr/Sonarr says this download is "
                           "not a torrent): use Remove… instead. Nothing was sent")
 # Queue's Remove… of a torrent that leaves the client with its files (8a, 2026-12-21): the red confirm's tick box,
@@ -140,10 +128,7 @@ QUEUE_KEEP_NOT_TORRENT = ("only a torrent can be taken off the queue this way (R
 QUEUE_REMOVE_FILES_UNTICKED = ("queue-remove needs --understood (the confirm page's tick box: the torrent and its "
                                "downloaded files are deleted from the download client); nothing was sent")
 QUEUE_REMOVE_KEPT_AS_SAID = "the confirm page said it stays"
-SAFE_GUID_MAX = 2000
-FILE_SEARCH_MAX = 10             # episodes one replaced file may hold and still be searched by id (Client._file_search_write)
 SAFE_RELEASES_MAX = 150
-SAFE_RENAME_MAX = 200            # files in one Rename (a series: one season at a time past this)
 SNOOZE_DAYS = ("7", "30", "90", "forever")
 SNOOZE_FOREVER = 4102444800      # 2100-01-01: "forever" is a `next` no sweep reaches (plan_skip compares it)
 QUEUE_GRAB_STATES = ("delay", "pending")
@@ -178,10 +163,6 @@ def bulk_act_refusal(do, n):
     if not _plain_int(n) or not 1 <= n <= cap:
         return f"--bulk: at most {cap} {do} commands a press"
     return None
-
-
-def _plain_int(v):
-    return isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 2 ** 31
 
 
 def safe_command_body(app, do, item, season=None):
@@ -829,14 +810,6 @@ def act_remove_failed(cli, client_name):
 
 
 # ---------------------------------------------------------------- the Apps page's fix buttons
-def _json_eq(a, b):
-    return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
-
-
-def _same_typed(a, b):
-    return type(a) is type(b) and a == b
-
-
 def fix_get(rec, field):
     """(found, value) of a record's field; "fields.<name>" is the value of that entry of its fields list"""
     if not isinstance(rec, dict):
@@ -856,36 +829,6 @@ def fix_set(rec, field, value):
     else:
         out[field] = value
     return out
-
-
-def fix_only_field(cur, body, field, value):
-    """the client's check for a fix button's PUT: body is the record the app has now (cur) with only `field` set to
-    `value` (same type); every other key, and every other entry of fields, compared equal"""
-    if not isinstance(cur, dict) or not isinstance(body, dict) or set(cur) != set(body) or \
-            cur.get("id") != body.get("id"):
-        return False
-    if field.startswith("fields."):
-        name, a, b = field[7:], cur.get("fields"), body.get("fields")
-        if not isinstance(a, list) or not isinstance(b, list) or len(a) != len(b):
-            return False
-        hits = 0
-        for x, y in zip(a, b):
-            if not isinstance(x, dict) or not isinstance(y, dict):
-                return False
-            if x.get("name") == name and y.get("name") == name:
-                hits += 1
-                if "value" not in x or set(x) != set(y) or not _same_typed(y.get("value"), value) or \
-                        not _json_eq({k: v for k, v in x.items() if k != "value"},
-                                     {k: v for k, v in y.items() if k != "value"}):
-                    return False
-            elif not _json_eq(x, y):
-                return False
-        return hits == 1 and _json_eq({k: v for k, v in cur.items() if k != "fields"},
-                                      {k: v for k, v in body.items() if k != "fields"})
-    if field not in cur or field == "id":
-        return False
-    return _same_typed(body.get(field), value) and _json_eq({k: v for k, v in cur.items() if k != field},
-                                                            {k: v for k, v in body.items() if k != field})
 
 
 def fix_value(do, raw):

@@ -1218,8 +1218,6 @@ def other_queue_reason(ctx, h, instance):
     return ""
 
 
-QUEUE_MOVE_CATEGORY_RX = re.compile(r"^/queue/(\d+)\?removeFromClient=false&blocklist=(true|false)"
-                                    r"&skipRedownload=(true|false)&changeCategory=true\Z")
 IMPORTED_CATEGORY_FIELD = {"radarr": ("movieImportedCategory", "movieCategory"),
                            "sonarr": ("tvImportedCategory", "tvCategory")}
 
@@ -1876,8 +1874,6 @@ SEARCH_UNDO_SKEW_SEC = 60             # clock difference allowed between this ma
 SEARCH_UNDO_MAX_DAYS = 14             # an older run is not undone from the page (its downloads are long settled)
 SEARCH_RUN_RX = re.compile(r"sweep-\d{8}-\d{6}\.jsonl\Z")          # a run's own journal, never sweep-repairs-…
 SEARCH_UNDO_ID_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})\|([A-Za-z0-9_.:-]{1,120})\|(files|queue)\Z")
-SEARCH_UNDO_PATH_RX = re.compile(r"^/queue/(\d+)\?removeFromClient=(true|false)&blocklist=false&skipRedownload=false"
-                                 r"&changeCategory=false\Z")
 SEARCH_UNDO_SOURCES = ("Search", "UserInvokedSearch")     # what a POST /command search's grab is recorded as
 SEARCH_UNDO_GRAB_SOURCES = ("InteractiveSearch",)         # what the run's own POST /release grab is recorded as
 SEARCH_UNDO_UNTICKED = ("undo-search-run --apply needs --understood (the confirm page's tick box): nothing was "

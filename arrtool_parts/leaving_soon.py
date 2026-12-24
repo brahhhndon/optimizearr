@@ -2223,9 +2223,6 @@ def ls_mark_unmonitored(model, name, rows, now_ts=None):
 # unmonitored title may be cleared (seerr_write: two exact DELETE shapes). Keys stay in this process.
 LS_DELETE_DEFAULTS = {"enabled": False, "max_per_batch": 10, "allow_protected": False, "add_import_exclusion": False}
 LS_DELETE_HARD_MAX = 50
-LS_DELETE_SHAPES = {"radarr": (re.compile(r"^/movie/\d{1,9}\?deleteFiles=true&addImportExclusion=(true|false)\Z"),),
-                    "sonarr": (re.compile(r"^/series/\d{1,9}\?deleteFiles=true&addImportListExclusion=(true|false)\Z"),
-                               re.compile(r"^/episodefile/\d{1,9}\Z"))}
 LS_KEEP_TAGS = ("keep",)
 LS_SEL_RX = re.compile(r"^([A-Za-z0-9_.-]{1,100}):((?:tmdb|tvdb):\d{1,10})\Z")
 SEERR_CLEAR_SHAPES = (re.compile(r"^/api/v1/request/\d{1,9}\Z"), re.compile(r"^/api/v1/media/\d{1,9}\Z"))

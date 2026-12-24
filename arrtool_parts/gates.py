@@ -284,6 +284,259 @@ def not_json_hint(method, path, raw, final_url="", page=False):
     return f"{method} {path}: the answer is not JSON: {head[:120]!r}"
 
 
+# ================================================================= the exact shapes the gate checks (1.1.8: in one file)
+# Client._req and its checks use these; the commands that send the writes read them from here. A change to one is a
+# change to a gate (docs/write-gates.md). tests/test_arrtool_parts.py counts what a gate uses from other parts.
+# the file editor, quality only (from file_fixes.py)
+# the file editor, quality only: one exact shape per app (quality_editor_refusal, checked in Client._req)
+QUALITY_EDITOR = {"radarr": ("/moviefile/editor", "movieFileIds"), "sonarr": ("/episodefile/editor", "episodeFileIds")}
+QUALITY_EDITOR_PATHS = {p for p, _ in QUALITY_EDITOR.values()}
+QUALITY_EDITOR_MAX = 200          # file ids per editor call
+QUALITY_REVISION_KEYS = {"version", "real", "isRepack"}
+QUALITY_KEYS = ("id", "name", "source", "resolution", "modifier")
+
+
+def quality_editor_refusal(app, method, path, body):
+    """"" when (method, path, body) is the file editor's quality-only shape for this app; else why it is refused.
+    The shape: PUT /moviefile/editor {movieFileIds: [1..200 ids], quality: {quality: {id, name, ...}, revision}} (Radarr)
+    or /episodefile/editor {episodeFileIds: [...], quality: {...}} (Sonarr). Nothing else in the body: no group, no
+    languages, no scene name, never a full record."""
+    want = QUALITY_EDITOR.get(app)
+    if not want or method != "PUT" or path != want[0]:
+        return f"not the {app} file editor (PUT {want[0] if want else '?'})"
+    if not isinstance(body, dict) or set(body) != {want[1], "quality"}:
+        return f"the body must hold exactly {want[1]} and quality"
+    ids = body[want[1]]
+    if not (isinstance(ids, list) and 0 < len(ids) <= QUALITY_EDITOR_MAX and
+            all(isinstance(x, int) and not isinstance(x, bool) and x > 0 for x in ids)):
+        return f"{want[1]} must be 1 to {QUALITY_EDITOR_MAX} file ids"
+    q = body["quality"]
+    if not isinstance(q, dict) or "quality" not in q or not set(q) <= {"quality", "revision"}:
+        return "quality must be {quality, revision}"
+    qq = q["quality"]
+    if not (isinstance(qq, dict) and isinstance(qq.get("id"), int) and not isinstance(qq.get("id"), bool)
+            and isinstance(qq.get("name"), str) and qq["name"].strip() and set(qq) <= set(QUALITY_KEYS)):
+        return "quality.quality must be Radarr/Sonarr's own quality ({id, name, source, resolution, modifier})"
+    rv = q.get("revision")
+    if rv is not None and not (isinstance(rv, dict) and set(rv) <= QUALITY_REVISION_KEYS):
+        return "quality.revision must be {version, real, isRepack}"
+    return ""
+
+
+# the queue, read again inside a gate (from sweep.py)
+
+
+def queue_record(cli, qid, app=None, item=None):
+    """the arr's queue record with this id, or None. Radarr and Sonarr have no GET /queue/{id} (their controllers
+    leave it unrouted), so it is read from /queue/details: the title's own records when the title is known (movieId
+    / seriesId), else the whole queue. Both lists hold delayed and pending items too, and unmatched downloads."""
+    path = "/queue/details"
+    if item is not None and app in ("radarr", "sonarr"):
+        path += f"?{'movieId' if app == 'radarr' else 'seriesId'}={int(item)}"
+    recs = cli.get(path) or []
+    rec = next((r for r in recs if isinstance(r, dict) and r.get("id") == qid), None) if isinstance(recs, list) \
+        else None
+    if rec is None and app == "sonarr":
+        # Sonarr 5: a delayed (pending) release has another id in the paged /queue (one record per episode,
+        # "pending-{id}-ep{episode}") than in /queue/details ("pending-{id}"). The page lists the paged ids, and
+        # DELETE /queue/{id} takes those, so the record is looked up there too.
+        extra = f"&seriesIds={int(item)}" if item is not None else ""
+        paged = queue_read(cli, app, extra).get("records") or []
+        rec = next((r for r in paged if isinstance(r, dict) and r.get("id") == qid), None)
+    return rec
+
+
+QUEUE_PAGE = 1000
+QUEUE_PAGES_MAX = 20
+# a download the arr could not match to a title is still one it tracks (and may still import): without these flags
+# /queue leaves it out, and it looks untracked to every check that asks "is it still queued?"
+QUEUE_UNKNOWN = {"radarr": "&includeUnknownMovieItems=true", "sonarr": "&includeUnknownSeriesItems=true",
+                 "lidarr": "&includeUnknownArtistItems=true"}
+
+
+def queue_read(cli, app=None, extra=""):
+    """every record in the arr's queue, page by page (up to QUEUE_PAGES_MAX pages of QUEUE_PAGE), unmatched downloads
+    included. -> {"totalRecords", "records"}; queue_truncated() of it is true only when the page cap cut it short,
+    and every caller then fails closed."""
+    unk = QUEUE_UNKNOWN.get(app) or (QUEUE_UNKNOWN["radarr"] + QUEUE_UNKNOWN["sonarr"])
+    recs, total = [], None
+    for page in range(1, QUEUE_PAGES_MAX + 1):
+        q = cli.get(f"/queue?page={page}&pageSize={QUEUE_PAGE}{extra}{unk}") or {}
+        rs = q.get("records") or []
+        recs.extend(rs)
+        if isinstance(q.get("totalRecords"), int):
+            total = q["totalRecords"]
+        if len(rs) < QUEUE_PAGE or (total is not None and len(recs) >= total):
+            break
+    return {"totalRecords": total if total is not None else len(recs), "records": recs}
+
+
+# queue cleaning's category move, and the undo of a search run (from queue_clean.py)
+QUEUE_MOVE_CATEGORY_RX = re.compile(r"^/queue/(\d+)\?removeFromClient=false&blocklist=(true|false)"
+                                    r"&skipRedownload=(true|false)&changeCategory=true\Z")
+SEARCH_UNDO_PATH_RX = re.compile(r"^/queue/(\d+)\?removeFromClient=(true|false)&blocklist=false&skipRedownload=false"
+                                 r"&changeCategory=false\Z")
+
+# Leaving Soon's Delete ticked (from leaving_soon.py)
+LS_DELETE_SHAPES = {"radarr": (re.compile(r"^/movie/\d{1,9}\?deleteFiles=true&addImportExclusion=(true|false)\Z"),),
+                    "sonarr": (re.compile(r"^/series/\d{1,9}\?deleteFiles=true&addImportListExclusion=(true|false)\Z"),
+                               re.compile(r"^/episodefile/\d{1,9}\Z"))}
+
+# the page's safe commands, Rename, Grab, queue-keep and the Apps fix buttons (from safe_commands.py)
+SAFE_COMMAND_SHAPES = {          # command name -> {body key: "id" (one int) or "ids" (a one-int list)}
+    "radarr": {"MoviesSearch": {"movieIds": "ids"}, "RefreshMovie": {"movieIds": "ids"}},
+    "sonarr": {"SeriesSearch": {"seriesId": "id"}, "SeasonSearch": {"seriesId": "id", "seasonNumber": "id"},
+               "RefreshSeries": {"seriesId": "id"}, "EpisodeSearch": {"episodeIds": "ids"}},
+}
+# Queue's "Remove from the queue, keep the torrent and its files" (queue-keep, the owner's decision 7 of 2026-12-21):
+# the arr forgets one torrent's queue record and nothing else. Its own gate (Client._queue_keep_ok): exactly this
+# shape, the one path cmd_act bound (queue_keep), and the record read again inside the gate as a torrent; never Usenet,
+# never blocklisted, never from the client. skipRedownload is false: without a blocklist the arr starts no search
+# either way (its MarkAsFailed is the only caller that reads it)
+QUEUE_KEEP_RX = re.compile(r"^/queue/(\d+)\?removeFromClient=false&blocklist=false&skipRedownload=false"
+                           r"&changeCategory=false\Z")
+SAFE_GUID_MAX = 2000
+FILE_SEARCH_MAX = 10             # episodes one replaced file may hold and still be searched by id (Client._file_search_write)
+SAFE_RENAME_MAX = 200            # files in one Rename (a series: one season at a time past this)
+
+
+def _plain_int(v):
+    return isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 2 ** 31
+
+
+def _json_eq(a, b):
+    return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+
+
+def _same_typed(a, b):
+    return type(a) is type(b) and a == b
+
+
+def fix_only_field(cur, body, field, value):
+    """the client's check for a fix button's PUT: body is the record the app has now (cur) with only `field` set to
+    `value` (same type); every other key, and every other entry of fields, compared equal"""
+    if not isinstance(cur, dict) or not isinstance(body, dict) or set(cur) != set(body) or \
+            cur.get("id") != body.get("id"):
+        return False
+    if field.startswith("fields."):
+        name, a, b = field[7:], cur.get("fields"), body.get("fields")
+        if not isinstance(a, list) or not isinstance(b, list) or len(a) != len(b):
+            return False
+        hits = 0
+        for x, y in zip(a, b):
+            if not isinstance(x, dict) or not isinstance(y, dict):
+                return False
+            if x.get("name") == name and y.get("name") == name:
+                hits += 1
+                if "value" not in x or set(x) != set(y) or not _same_typed(y.get("value"), value) or \
+                        not _json_eq({k: v for k, v in x.items() if k != "value"},
+                                     {k: v for k, v in y.items() if k != "value"}):
+                    return False
+            elif not _json_eq(x, y):
+                return False
+        return hits == 1 and _json_eq({k: v for k, v in cur.items() if k != "fields"},
+                                      {k: v for k, v in body.items() if k != "fields"})
+    if field not in cur or field == "id":
+        return False
+    return _same_typed(body.get(field), value) and _json_eq({k: v for k, v in cur.items() if k != field},
+                                                            {k: v for k, v in body.items() if k != field})
+
+
+# Force import (from side_apps.py)
+FORCE_IMPORT_MAX = 20
+FORCE_IMPORT_ENTRY_KEYS = {"radarr": ("path", "folderName", "downloadId", "quality", "languages", "releaseGroup",
+                                      "indexerFlags", "movieId"),
+                           "sonarr": ("path", "folderName", "downloadId", "quality", "languages", "releaseGroup",
+                                      "indexerFlags", "seriesId", "episodeIds", "releaseType")}
+
+
+def force_import_body_ok(app, body):
+    """the one ManualImport shape Force import may send: copy mode, 1..FORCE_IMPORT_MAX files of one download, each
+    entry only FORCE_IMPORT_ENTRY_KEYS with plain ids"""
+    keys = FORCE_IMPORT_ENTRY_KEYS.get(app)
+    if not keys or not isinstance(body, dict) or set(body) != {"name", "importMode", "files"}:
+        return False
+    if body["name"] != "ManualImport" or body["importMode"] != "copy":
+        return False
+    fs = body["files"]
+    if not isinstance(fs, list) or not 1 <= len(fs) <= FORCE_IMPORT_MAX:
+        return False
+    dls = set()
+    for f in fs:
+        if not isinstance(f, dict) or set(f) != set(keys) or not isinstance(f.get("path"), str) or not f["path"]:
+            return False
+        if app == "radarr" and not _plain_int(f.get("movieId")):
+            return False
+        if app == "sonarr" and not (_plain_int(f.get("seriesId")) and isinstance(f.get("episodeIds"), list) and
+                                    f["episodeIds"] and all(_plain_int(x) for x in f["episodeIds"])):
+            return False
+        dls.add(str(f.get("downloadId") or ""))
+    return len(dls) == 1 and "" not in dls
+
+
+# Add to Radarr/Sonarr, and the Usenet folders nothing may touch (from storage.py)
+
+
+def usenet_forbidden(path, extra=()):
+    """True for a path inside a Usenet download folder: any 'usenet' path component, or a folder that sab.path_map
+    points at. storage-audit never walks, lists or stats anything there."""
+    np_ = os.path.normpath(str(path))
+    # the path as given too: normpath folds "usenet/.." away, and such a path is refused all the same
+    if "usenet" in (x.lower() for x in np_.split(os.sep)) or "usenet" in (x.lower() for x in str(path).split(os.sep)):
+        return True
+    low = np_.lower()                  # case-insensitive like the component check (SMB/CIFS and macOS mounts)
+    for e in extra:
+        e = os.path.normpath(str(e)).lower()
+        if low == e or low.startswith(e.rstrip(os.sep) + os.sep):
+            return True
+    return False
+
+
+ADD_TITLE_PATH = {"radarr": "/movie", "sonarr": "/series"}
+ADD_TITLE_IDK = {"radarr": "tmdbId", "sonarr": "tvdbId"}
+ADD_TITLE_FIELDS = {
+    "radarr": {"title", "tmdbId", "year", "qualityProfileId", "rootFolderPath", "path", "monitored",
+               "minimumAvailability", "addOptions", "titleSlug"},
+    "sonarr": {"title", "tvdbId", "year", "qualityProfileId", "rootFolderPath", "path", "monitored", "seasonFolder",
+               "seriesType", "seasons", "addOptions", "titleSlug"},
+}
+ADD_TITLE_OPTIONS = {"radarr": {"searchForMovie": False},
+                     "sonarr": {"searchForMissingEpisodes": False, "searchForCutoffUnmetEpisodes": False}}
+
+
+def add_title_body_ok(app, body):
+    """the one shape an add may send: ADD_TITLE_FIELDS, plain types, the search options all off"""
+    if app not in ADD_TITLE_FIELDS or not isinstance(body, dict) or not set(body) <= ADD_TITLE_FIELDS[app]:
+        return False
+    need = ADD_TITLE_FIELDS[app] - {"titleSlug"}
+    if not need <= set(body):
+        return False
+    ao = body.get("addOptions")
+    if not isinstance(ao, dict) or any(ao.get(k) is not v for k, v in ADD_TITLE_OPTIONS[app].items()):
+        return False
+    if set(ao) - set(ADD_TITLE_OPTIONS[app]) - ({"monitor"} if app == "sonarr" else set()):
+        return False
+    if app == "sonarr" and ao.get("monitor") not in ("all", "none"):
+        return False
+    strs = ("title", "rootFolderPath", "path") + (("minimumAvailability",) if app == "radarr" else ("seriesType",))
+    if not all(isinstance(body[k], str) and 0 < len(body[k]) <= 1000 for k in strs):
+        return False
+    if "titleSlug" in body and not (isinstance(body["titleSlug"], str) and len(body["titleSlug"]) <= 300):
+        return False
+    if not (_plain_int(body[ADD_TITLE_IDK[app]]) and body[ADD_TITLE_IDK[app]] > 0 and
+            _plain_int(body["qualityProfileId"]) and _plain_int(body["year"]) and isinstance(body["monitored"], bool)):
+        return False
+    root, path_ = body["rootFolderPath"].rstrip("/"), body["path"]
+    if not path_.startswith(root + "/") or usenet_forbidden(path_) or ".." in path_.split("/"):
+        return False
+    if app == "radarr":
+        return body["minimumAvailability"] == "released"
+    return body["seasonFolder"] is True and body["seriesType"] in ("standard", "daily", "anime") and \
+        isinstance(body["seasons"], list) and len(body["seasons"]) <= 300 and \
+        all(isinstance(x, dict) and set(x) == {"seasonNumber", "monitored"} and _plain_int(x["seasonNumber"]) and
+            isinstance(x["monitored"], bool) for x in body["seasons"])
+
+
 # ================================================================= the answer to a write (1.1.8: one rule, every writer)
 # Every writer asks these what an answer means, so the journal and the words are the same everywhere:
 #   ok       a 2xx whose body is the app's own (or empty)

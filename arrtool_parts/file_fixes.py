@@ -1263,39 +1263,6 @@ REMUX_WEBDL_RX = re.compile(r"(?<![A-Za-z0-9])web[ ._-]?dl(?![A-Za-z0-9])"
                             r"(?![A-Za-z0-9])", re.I)
 REMUX_BLURAY_RX = re.compile(r"(?<![A-Za-z0-9])(?:blu[ ._-]?ray|bdrip|brrip|bdremux)(?![A-Za-z0-9])", re.I)
 REMUX_WEBRIP_RX = re.compile(r"(?<![A-Za-z0-9])web[ ._-]?rip(?![A-Za-z0-9])", re.I)
-# the file editor, quality only: one exact shape per app (quality_editor_refusal, checked in Client._req)
-QUALITY_EDITOR = {"radarr": ("/moviefile/editor", "movieFileIds"), "sonarr": ("/episodefile/editor", "episodeFileIds")}
-QUALITY_EDITOR_PATHS = {p for p, _ in QUALITY_EDITOR.values()}
-QUALITY_EDITOR_MAX = 200          # file ids per editor call
-QUALITY_REVISION_KEYS = {"version", "real", "isRepack"}
-QUALITY_KEYS = ("id", "name", "source", "resolution", "modifier")
-
-
-def quality_editor_refusal(app, method, path, body):
-    """"" when (method, path, body) is the file editor's quality-only shape for this app; else why it is refused.
-    The shape: PUT /moviefile/editor {movieFileIds: [1..200 ids], quality: {quality: {id, name, ...}, revision}} (Radarr)
-    or /episodefile/editor {episodeFileIds: [...], quality: {...}} (Sonarr). Nothing else in the body: no group, no
-    languages, no scene name, never a full record."""
-    want = QUALITY_EDITOR.get(app)
-    if not want or method != "PUT" or path != want[0]:
-        return f"not the {app} file editor (PUT {want[0] if want else '?'})"
-    if not isinstance(body, dict) or set(body) != {want[1], "quality"}:
-        return f"the body must hold exactly {want[1]} and quality"
-    ids = body[want[1]]
-    if not (isinstance(ids, list) and 0 < len(ids) <= QUALITY_EDITOR_MAX and
-            all(isinstance(x, int) and not isinstance(x, bool) and x > 0 for x in ids)):
-        return f"{want[1]} must be 1 to {QUALITY_EDITOR_MAX} file ids"
-    q = body["quality"]
-    if not isinstance(q, dict) or "quality" not in q or not set(q) <= {"quality", "revision"}:
-        return "quality must be {quality, revision}"
-    qq = q["quality"]
-    if not (isinstance(qq, dict) and isinstance(qq.get("id"), int) and not isinstance(qq.get("id"), bool)
-            and isinstance(qq.get("name"), str) and qq["name"].strip() and set(qq) <= set(QUALITY_KEYS)):
-        return "quality.quality must be Radarr/Sonarr's own quality ({id, name, source, resolution, modifier})"
-    rv = q.get("revision")
-    if rv is not None and not (isinstance(rv, dict) and set(rv) <= QUALITY_REVISION_KEYS):
-        return "quality.revision must be {version, real, isRepack}"
-    return ""
 
 
 def quality_repair_libraries(model):
