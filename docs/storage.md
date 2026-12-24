@@ -80,8 +80,9 @@ already makes.
 
 The rest of the audit's findings land on **To fix → Storage ideas**: files stored twice, untracked files, recent
 quarantine moves (with Move back…), and, with Tautulli (or Jellyfin's or Emby's watch history) connected, big titles
-nobody has watched in two years (`watch-audit`; none when the watch history is younger than that), with about how many GB each would give back as Efficient (files Efficient would not
-replace are left out).
+nobody has watched in two years (`watch-audit`), with about how many GB each would give back as Efficient (files
+Efficient would not replace are left out). There are none while the watch history is younger than that: it starts at
+Tautulli's first play, or at the oldest play Jellyfin or Emby still has; with more than one, the later start counts.
 
 An untracked file is in a library folder, but in no Radarr or Sonarr. Each row says what the Storage check found:
 

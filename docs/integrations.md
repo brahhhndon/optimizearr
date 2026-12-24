@@ -129,7 +129,8 @@ only), **Date fix: ready?** and **Libraries the date fix may change** (`sections
 Emby check listed, with what feeds it, as tick boxes). Those are the only libraries media-addedat and Leaving Soon
 may change; as an object it also maps each library to your Radarr and Sonarr (edit that form in the config file). `path_map` works as for Plex. Watch history comes from each user's played state on
 the server itself, for all the users the key can see (an administrator's key sees every user; disabled users are
-left out; `"watch_history": false` turns it off). The server keeps each user's last play of a title, not a log.
+left out; `"watch_history": false` turns it off for `watch-audit`; Leaving Soon always reads it for a library on this
+server). The server keeps each user's last play of a title, not a log.
 
 Everything Plex does works with Jellyfin and Emby, through their own fixed-shape gates
 ([write-gates.md](write-gates.md)): media-check, the date fix, Leaving Soon (its collection, delete after the grace
