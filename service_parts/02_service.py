@@ -18117,8 +18117,8 @@ class Service:
         still asks for what that Apply set, so the config check fails until the config is rolled back too or a plan
         and Apply put it back. {"instance", "at", "kept"} until a config check passes after it, else None"""
         pw = self.page_write or {}
-        # a restore that left only some titles' profiles behind (exit 1) put the rest back all the same
-        if pw.get("kind") != "restore" or pw.get("rc") != 0 and ": restored, except " not in str(pw.get("summary")):
+        # a restore that left only some titles' profiles behind, or uncertain (exit 1), put the rest back all the same
+        if pw.get("kind") != "restore" or pw.get("rc") != 0 and ": restored, " not in str(pw.get("summary")):
             return None
         at, ap = parse_iso(pw.get("at")), parse_iso((self.apply_result or {}).get("at"))
         if at is None or ap is None or ap > at:

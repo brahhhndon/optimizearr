@@ -2663,8 +2663,9 @@ rule at the top of this file.
 - **Changes to apply → Discard staged changes…** (`POST /changes/discard`) throws away every staged change only with `confirmed=1`, after
   an amber confirm page that lists them; a same-origin POST without the confirm gets 400 (a bearer token alone gets 403).
   The confirm carries a digest of the list it shows (`list`): a list that changed since is shown again, nothing discarded.
-  While Apply runs, Discard and an Unstage of a change it applies are refused (`APPLY_HOLDS_STAGED`): that change goes
-  live anyway. While Apply only waits, Discard works and Apply then refuses.
+  While Apply runs, until it has copied the staged files into place, Discard and an Unstage of a change it applies are
+  refused (`APPLY_HOLDS_STAGED`): that change goes live anyway. During the config check after the copy both work: what
+  was applied stays live. While Apply only waits, Discard works and Apply then refuses.
 - **"A person pressed this" (Fetch Metadata, 1.1.0).** A confirmed POST is one whose form carries `confirmed=1` or
   `understood=1` (a danger tick box). Where the browser sends Fetch Metadata
   (`Sec-Fetch-*`: HTTPS and localhost; plain HTTP on a LAN address gets none), `_press_gate` in `_post` judges it
