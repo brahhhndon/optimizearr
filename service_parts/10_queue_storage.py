@@ -43,10 +43,38 @@ def paused_sentence(hold):
     return t[:1].upper() + t[1:] + ("" if t[-1:] in ".!?)" else ".")
 
 
+REPORT_ONLY_WORDS = "a Read only library: queue cleaning only reports here"
+
+
+def queue_stays_words(r, sets=None):
+    """why a removal leaves this download in its client ("" when a torrent goes with its files, or for no torrent).
+    sets: the queue report's settings"""
+    sets, torrent = sets if isinstance(sets, dict) else {}, r.get("protocol") == "torrent"
+    if torrent and sets.get("remove_from_client") is False:
+        return "removing torrents from the client is off"
+    if r.get("keep_in_client"):
+        return keep_in_client_words(r["keep_in_client"])
+    return "its indexer is on your list of trackers to keep seeding" \
+        if torrent and r.get("indexer") and r["indexer"] in _lst(sets.get("keep_in_client_indexers")) else ""
+
+
+def strike_stays(r, sets=None):
+    """the Strikes page: what stays in the download client when this download is (or was) removed, in a sentence, or ""
+    (nothing stays, or it isn't removed)"""
+    if r.get("removed") is not True and (r.get("report_only") or not (r.get("act") or r.get("waiting") or r.get("held"))):
+        return ""
+    if r.get("protocol") == "usenet":
+        return "Only leaves the queue: its files stay in the download client."
+    why = queue_stays_words(r, sets)
+    return f"Only leaves the queue: the torrent stays in the client ({why})." if why else ""
+
+
 def strike_when(r, hold, at=None):
     """when queue cleaning would remove this download, in words (when it did, once that check took it off: APPS-5)"""
     if r.get("removed") is True:
         return "removed" + queue_at_words(at)
+    if r.get("report_only"):
+        return "never: " + REPORT_ONLY_WORDS
     if r.get("held"):
         return f"not removed: {str(r['held'])[:200]}"
     if str(hold or "").startswith("removals paused") and (r.get("act") or r.get("waiting")):
@@ -62,13 +90,19 @@ def strike_when(r, hold, at=None):
         left = float(r["hours_need"]) - (now - first).total_seconds() / 3600
         if left > 0:
             parts.append(f"{int(-(-left // 1))} more h" if left >= 1 else "under an hour more")
+    if r.get("idle_need"):
+        # stall_min_days: no hour is given, any activity starts that wait again
+        parts.append(f"{plural(_int(r['idle_need']), 'day')} without activity (now {_num_txt(r.get('idle_days'))})")
     return "after " + " and ".join(parts) if parts else "on the next run that counts it"
 
 
-def strikes_left_words(rows, on, at=None, leaves=""):
+def strikes_left_words(rows, on, at=None, leaves="", most=0):
     """1.1.5: when queue cleaning takes a season's waiting downloads off, one line for them all ("Removed in about 2 to
     5 h"), counted as strike_when counts each. on: removals are on. leaves: whose queue they leave while the download itself
-    stays in the client ("Sonarr": "Would leave Sonarr's queue in about …"). "" when a row has no strikes to count"""
+    stays in the client ("Sonarr": "Would leave Sonarr's queue in about …"). most: the most removals in a run, a safety
+    stop. "" when a row has no strikes to count"""
+    if any(r.get("report_only") for r in rows):
+        return "Stays: " + REPORT_ONLY_WORDS
     hours, short = [], []
     for r in rows:
         first, now = local_dt(r.get("first_seen")), local_dt(at)
@@ -82,6 +116,12 @@ def strikes_left_words(rows, on, at=None, leaves=""):
     lo, hi = (int(-(-x // 1)) for x in (min(hours), max(hours)))
     lead, more = ("Leaves" if on else "Would leave") + f" {leaves}'s queue" if leaves else \
         "Removed" if on else "Would be removed", max(short)
+    if most and len(rows) > most:
+        return f"Stays: more than {most} at once is the safety stop (Most removals a run)"
+    idle = max((_int(r.get("idle_need")) for r in rows), default=0)
+    if idle:
+        return (f"{lead} only after {plural(idle, 'day')} without activity"
+                + (f" and {'up to ' if more > 1 else ''}{plural(more, 'more strike')}" if more else ""))
     if not hi and not more:
         return f"{lead} on the next run that counts them"
     when = f" in about {f'{lo} to ' if 0 < lo < hi else ''}{hi} h" if hi else ""
@@ -117,7 +157,7 @@ def strike_restart_words(r):
     """why a download's strikes stay low check after check ("" when they don't): "" too once it has the strikes it
     needs"""
     n = strike_restarts(r)
-    if r.get("category") not in ("stalled", "slow") or n < STRIKE_RESTART_MIN or r.get("act") or r.get("held") or \
+    if r.get("category") != "stalled" or n < STRIKE_RESTART_MIN or r.get("act") or r.get("held") or \
             _int(r.get("strikes")) >= _int(r.get("strikes_need")):
         return ""
     return (f"its strikes started again {n} times in the last {len(r['strike_log'])} checks: it moves a little between "
@@ -184,7 +224,8 @@ def render_queue_strikes(rep, hold, libs=None):
     rep = clean_report("queue", rep) if isinstance(rep, dict) else None
     ents = strike_entries(rep)
     intro = ("<p class=mut>Each failed check on a stuck download is a strike. Queue cleaning removes a download once "
-             "it has the strikes and hours its rules ask for. Nothing is changed from this page.</p>")
+             "it has the strikes and hours its rules ask for. In a Read only library it only reports. Nothing is "
+             "changed from this page.</p>")
     if not rep:
         return page("Strikes", intro + empty_state("No queue check yet", "Strikes are counted by queue cleaning's "
                                                    "runs.", "queue-clean", "/queue/strikes"))
@@ -207,7 +248,9 @@ def render_queue_strikes(rep, hold, libs=None):
                       if times else "") +
                    f"</td><td>{strike_pill(r.get('category'))}</td>"
                    f"<td class=num>{strike_count_words(r)}</td>{_strike_time(ts)}"
-                   f"<td>{_e(strike_when(r, hold, rep.get('at')))}</td></tr>")
+                   f"<td>{_e(strike_when(r, hold, rep.get('at')))}"
+                   + (f"<div class=mut>{_e(stays)}</div>" if (stays := strike_stays(r, rep.get("settings"))) else "")
+                   + "</td></tr>")
     head = ("<table class=strikes><tr><th>download</th><th>reason</th><th class=num>strikes</th>"
             "<th>last strike</th><th>removed when</th></tr>")
     if str(hold or "").startswith("removals paused"):
@@ -2713,20 +2756,24 @@ def upgrade_season_rows(rows, libs, back, fixrows):
         words = ", ".join(f"{c} {UPGRADE_SEASON_WORDS.get(k, 'probably fine')}" for k, c in kinds.most_common())
     eps = [dict(season=sn, episode=e) for x in rows for e in (file_episodes(x[2].get("title")) or (0, []))[1]]
     srcs = [loop_score_sources(x[3]) for x in rows]
+    # S2-3: an episode with no file now has no score now: it is in the count and the words, never in the Now range
+    have = [x for x in rows if x[5] != "gone"]
     now = [x[3]["now_score"] if _is_int(x[3].get("now_score")) else x[3].get("score") for x in rows]
-    fresh = any(_is_int(x[3].get("now_score")) for x in rows)        # as a row: today's score, not the import's rank
+    now = [None if x[5] == "gone" else v for x, v in zip(rows, now)]
+    fresh = any(_is_int(x[3].get("now_score")) for x in have)        # as a row: today's score, not the import's rank
     drops = [b - a for s, b in zip(srcs, now) for a in [s["base"]] if _is_int(a) and _is_int(b)]
     delta = ""
-    if len(drops) == len(rows) and max(drops) < 0:
+    if drops and len(drops) == len(have) and max(drops) < 0:
         lo, hi = -max(drops), -min(drops)
         delta = f"<span class='bad sdel'>−{lo:,}{f' to −{hi:,}' if hi != lo else ''}</span>"
     # who scored each side, as each row says it, when they all say the same
     who_b, who_n = ({s["before"][0] if s["before"] else "" for s in srcs},
-                    {s["now"].split(":")[0] if s["before"] else "" for s in srcs})
+                    {s["now"].split(":")[0] if s["before"] else "" for x, s in zip(rows, srcs) if x[5] != "gone"})
     who_b, who_n = (f" <span class='mut usrc'>({_e(next(iter(w)))})</span>" if len(w) == 1 and any(w) else ""
                     for w in (who_b, who_n))
     before = f"{_rank_chips([x[3].get('old_tier') for x in rows])} <b>{_span_words([s['shown'] for s in srcs])}</b>" + who_b
-    after = ("" if fresh else f"{_rank_chips([x[3].get('tier') for x in rows])} ") + f"<b>{_span_words(now)}</b>" + who_n
+    after = "<b>no file</b>" if not have else (
+        "" if fresh else f"{_rank_chips([x[3].get('tier') for x in have])} ") + f"<b>{_span_words(now)}</b>" + who_n
     firsts, lis = [], []
     for x in rows:
         fix = fixrows.get(upgrade_loop_fix_id(x[0], x[2]))

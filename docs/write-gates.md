@@ -2032,7 +2032,8 @@ it wrongly.
   - Never on a schedule, in `RUN_NOW`, `JOB_ARGS` or `WEBHOOK_JOBS`, except `mover-pause`, `space-pause`, `qbit-tag`,
     `qbit-signals` and `qbit-category`. Don't add other qBittorrent endpoints.
   - **Mover pause** (`mover-pause`, the one scheduled qBittorrent write): off until
-    its client's switch, `qbit_writes.mover_pause.enabled` and `service.jobs.mover-pause.enabled` are all on. Each
+    its client's switch, `qbit_writes.mover_pause.enabled` and `service.jobs.mover-pause.enabled` are all on. A
+    run asks the torrent clients only near a scheduled start or while it holds torrents (a dry run always asks). Each
     run reads the Unraid mover's schedule (`qbit_writes.mover_pause.schedule`, else `shareMoverSchedule` from
     share.cfg over SSH or the file `connection.share_cfg` (read, never written); unreadable: it stops nothing) and the mover
     guard. Within `lead_minutes` before a scheduled start, the mover idle, it stops only torrents seeding now
@@ -2071,6 +2072,13 @@ it wrongly.
   and new or upgrade; `queue_clean.ignore_clients` holds every download of the named arr download clients out of
   every rule; inside `queue_clean.quiet_hours` the scheduled run removes nothing (strikes still count; the page's own
   Remove buttons are the owner's and still work).
+  - The `slow` category (off by default) removes since 1.1.8 (before, any small progress started its strikes again): a
+    strike only for a speed measured slow over at least `slow_window_minutes`, once for a whole download; one good
+    measurement takes them all back. Unknown bytes left, size or progress, 95% done, a paused torrent, a client that
+    can't be read or runs under a speed limit: kept. Never blocklisted. Every check below applies to it too.
+  - `client_error` (a torrent the client stopped with an error) and `needs_you` are report only: no removal.
+  - A library a run couldn't read keeps its strikes for 7 days (`strikes_kept`); the time unread counts as no strike and
+    not toward `min_hours`. A download gone from a queue that was read loses them.
   - A Usenet download (anything not known to be a torrent) is never blocklisted by queue-clean, even when the arr's
     Remove Failed is known to be off (`queue_delete_path`): a blocklisted download counts as failed, and Remove Failed
     can be turned back on. A kept torrent (cross-seed, private, below its seed target) is blocklisted only when its

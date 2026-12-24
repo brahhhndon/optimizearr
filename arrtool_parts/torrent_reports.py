@@ -42,7 +42,10 @@ def queue_clean_removals(model):
                                                      "downloadId")},
                             # 1.1.3 (OPS-4): did the removal leave the torrent in the client, and why
                             "left_in_client": "removeFromClient=false" in str(e.get("path") or ""),
-                            "kept_why": o.get("keep_in_client")})
+                            "kept_why": o.get("keep_in_client"),
+                            # Radarr/Sonarr search again only for a download the removal blocklisted
+                            "searched": "blocklist=true" in str(e.get("path") or "")
+                                        and "skipRedownload=false" in str(e.get("path") or "")})
     return out
 
 

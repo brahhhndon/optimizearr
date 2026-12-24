@@ -201,6 +201,77 @@ class Queue(Case):
         self.assertIn("Removed in about", text(S.render_queue(rep, None, "cmd", libs=LIBS, q={})))
         self.assertIn("on the next run", S.strike_when(rows[3], None, AT))
 
+    def test_a_read_only_library_is_never_given_a_time(self):
+        rows = [qrow(k, report_only=True, keep_in_client="private torrent") for k in range(1, 4)]
+        rep = {"at": AT, "rows": rows, "settings": {"categories": {"stalled": True}}}
+        for hold in (None, "removals are off", "removals paused: made up"):
+            h = text(S.render_queue(rep, hold, "cmd", libs=LIBS, q={}))
+            self.assertIn("only reports", h)
+            self.assertNotRegex(h, r"(?i)removed in about|leaves? Sonarr's queue|Once its strikes run out")
+            one = text(S.render_queue(dict(rep, rows=rows[:1]), hold, "cmd", libs=LIBS, q={}))
+            self.assertIn("a Read only library: queue cleaning only reports here", one)
+            st = text(S.render_queue_strikes(rep, hold, LIBS))
+            self.assertIn("never: a Read only library", st)
+            self.assertNotRegex(st, r"more h\b|on the next run|stays in the client")
+
+    def test_an_idle_wait_is_said_in_place_of_a_time(self):
+        r = qrow(1, hours=7, waiting="active 0.3 d ago (stall_min_days 7)", idle_days=0.3, idle_need=7)
+        self.assertEqual(S.strikes_left_words([r, r, r], True, AT), "Removed only after 7 days without activity")
+        self.assertEqual(S.strike_when(r, None, AT), "after 7 days without activity (now 0.3)")
+        r["strikes"] = 1
+        self.assertEqual(S.strikes_left_words([r, r, r], True, AT),
+                         "Removed only after 7 days without activity and up to 2 more strikes")
+
+    def test_more_than_the_safety_stop_takes_is_not_promised(self):
+        rep = {"at": AT, "rows": [qrow(k) for k in range(1, 5)], "settings": {"categories": {"stalled": True}, "max_removals": 3}}
+        (row, _f), = group_rows(S.render_queue(rep, None, "cmd", libs=LIBS, q={}), "qgrp")
+        self.assertIn("safety stop", text(row))
+        self.assertNotIn("Removed", text(row))
+
+    def test_an_episode_is_counted_once(self):
+        rel = lambda x, g: f"Made.Up.S02{x}.1080p.x265-{g}"                                  # noqa: E731
+        for rels, words in (([rel("E05", g) for g in "ABCDEF"], "6 downloads · S02E05"),
+                            ([rel("E01E02", "A"), rel("E03E04", "A"), rel("E05", "A")], "3 downloads · S02E01–E05"),
+                            ([rel(f"E0{k}", "A") for k in (1, 2, 3)], "3 episodes · S02E01–E03")):
+            rows = [qrow(k, release=x) for k, x in enumerate(rels, 1)]
+            (row, fold), = group_rows(queue_page(rows), "qgrp")
+            self.assertIn(words, text(row))
+            self.assertIn(" ".join(words.split()[:2]), text(fold))
+            self.assertIn(words, text(S.title_queue_rows(rows, LIBS, {}, "/title")))
+
+    def test_strikes_says_what_stays_in_the_client(self):
+        def cell(r, **sets):
+            return text(S.render_queue_strikes({"at": AT, "rows": [r], "settings": sets}, None, LIBS))
+        stays = "the torrent stays in the client"
+        self.assertIn(f"{stays} (private torrent)", cell(qrow(1, keep_in_client="private torrent")))
+        self.assertIn(stays, cell(qrow(1, keep_in_client="private torrent", removed=True)))
+        self.assertIn(f"{stays} (removing torrents from the client is off)", cell(qrow(1), remove_from_client=False))
+        self.assertIn(stays, cell(qrow(1, indexer="Priv"), keep_in_client_indexers=["Priv"]))
+        self.assertIn("its files stay in the download client", cell(qrow(1, protocol="usenet")))
+        self.assertNotIn("Only leaves the queue", cell(qrow(1, indexer="Pub"), keep_in_client_indexers=["Priv"]))
+
+    def test_lidarrs_own_protocol_name_reads_as_torrent(self):
+        rep = S.clean_report("queue", {"rows": [{"category": "stalled", "protocol": "torrentdownloadprotocol"},
+                                                {"category": "stalled", "protocol": "usenetdownloadprotocol"}],
+                                       "normal": [{"protocol": "torrentdownloadprotocol"}]})
+        self.assertEqual([r["protocol"] for r in rep["rows"] + rep["normal"]], ["torrent", "usenet", "torrent"])
+        self.assertTrue(rep["rows"][0]["keep_in_client"])            # its removal only leaves the queue (arrtool)
+
+    def test_a_slow_download_starts_no_new_search(self):
+        rep = {"at": AT, "rows": [qrow(1, category="slow")], "settings": {"categories": {"slow": True, "stalled": True}}}
+        self.assertIn("not blocklisted, and no new search starts", text(S.render_queue(rep, None, "cmd", libs=LIBS, q={})))
+        rep["rows"] = [qrow(1)]
+        rep["removals"] = {"days": 7, "removed": 87, "searched": 55, "brought": 0, "unknown": 5}
+        h = text(S.render_queue(rep, None, "cmd", libs=LIBS, q={}))
+        self.assertIn("and searched again", h)
+        self.assertIn("removed 87 downloads. For 55 of them Radarr or Sonarr was asked to search again: 0 have a new file "
+                      "since, and 5 can't be told.", h)
+
+    def test_a_torrent_in_error_has_its_own_group(self):
+        h = queue_page([qrow(1, category="client_error", waiting="", strikes=0, strikes_need=0)])
+        self.assertIn("id=q-client_error", h.replace("'", ""))
+        self.assertIn("never removed", text(h))
+
     def test_recent_strikes_has_one_line_a_season(self):
         log = lambda n, at: [[1766200000 + at, "stalled", n]]  # noqa: E731
         rows = [qrow(k, strikes=2 + k % 2, strike_log=log(2, k)) for k in range(1, 7)] + [
@@ -243,6 +314,19 @@ class Upgrades(Case):
         (row, _f), = group_rows(upgrades_page([urow(1), urow(2, old=3900), urow(3, new=1700)]), "ugrp")
         for x in ("3,700–3,900", "1,700–1,860", "−1,840 to −2,040"):
             self.assertIn(x, text(row))
+
+    def test_an_episode_with_no_file_is_not_in_the_now_range(self):
+        def gone(ep, **kw):
+            lib, it = urow(ep, **kw)
+            it["gone_at"] = "2026-12-19T12:00:00Z"
+            return lib, it
+        (row, _f), = group_rows(upgrades_page([gone(k) for k in (1, 2, 3)]), "ugrp")
+        self.assertIn("Now no file", text(row))
+        self.assertNotIn("1,860", text(row))
+        self.assertNotIn("sdel", row)
+        (row, _f), = group_rows(upgrades_page([urow(1), urow(2, new=1700), gone(3, new=90)]), "ugrp")
+        self.assertIn("1,700–1,860", text(row))
+        self.assertIn("−1,840 to −2,000", text(row))
 
     def test_each_episode_keeps_its_id_and_its_forms(self):
         items = [urow(k) for k in (1, 2, 3, 4)]

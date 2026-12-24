@@ -2423,12 +2423,14 @@ def grab_loop_hint(app, said, why, by_hand=False):
     return ""
 
 
-def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None, blocks=None, left=None, gone=None):
+def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None, blocks=None, left=None, gone=None,
+               came=None):
     """titles grabbed again and again without an import: {key: {title, grabs, failed, imported, releases, why, said,
     hint}}. A season pack's many rows count once (by downloadId). min_count: queue_clean.grab_loop_max (a fixed 3
     here made a lower setting do nothing). ours: {downloadId (upper): Optimizearr's removal reason}; blocks:
     {downloadId (upper): the arr's last queue status message, as queue-clean saw it}. left: the downloads (upper)
     that were in the queue at the last check; gone: {downloadId (upper): when a check first missed it}, added to here.
+    came: gets {downloadId (upper): when all it was grabbed for were last imported, by any download ("" when not)}.
     "last" on a loop is {why: when that last happened}, only where that is known. A loop whose movie or episodes
     were all imported after its last failed grab, by any download (a season pack too), is over and left out: it
     no longer stops a removal from searching again. A download still in the queue is not counted against its title."""
@@ -2482,6 +2484,11 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
                                              "downloads": [], "_rel": [], "_why": collections.Counter(),
                                              "_items": set(), "_last_fail": "", "said": [], "_hand": True,
                                              "_when": collections.defaultdict(list)})
+    if came is not None:
+        for dl, d in by_dl.items():
+            what = {d["item"]} if app == "radarr" else d["eps"]
+            if what - {None}:
+                came[dl] = min(got.get(x, "") for x in what)
     for dl, d in by_dl.items():
         if d["item"] is None:
             continue

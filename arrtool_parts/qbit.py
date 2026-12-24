@@ -2621,7 +2621,8 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
                     remove_completed=None, readers=None):
     """one run: start what it holds once the mover is done, then (inside lead_minutes before the mover's next
     scheduled start, the mover idle) stop the seeding torrents on the cache. Without apply it only prints what it
-    would do. qb, when, sched ((fields, text, why)), mover ((state, why)), on_cache (paths -> set),
+    would do. The torrent clients are asked only when it holds a torrent, near the mover's start, or for a dry run.
+    qb, when, sched ((fields, text, why)), mover ((state, why)), on_cache (paths -> set),
     remove_completed (model -> arrs_remove_completed's answer): stand-ins for the tests. -> 0, or 1 when torrents it stopped could not be started again (a high alert on the page)"""
     conf, qw = mover_pause_conf(model), qbit_writes_conf(model)
     when = when or now()
@@ -2644,7 +2645,11 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
             mover_pause_save(model, st)
         print("\n".join(lines))
         return 0
-    cls, rows, paths, unread = mover_pause_qbit(model, qb, pause_kinds(model, held), readers)
+    if held or not apply or in_lead and mstate == "idle" and st.get("window") != nxt.isoformat(timespec="minutes"):
+        cls, rows, paths, unread = mover_pause_qbit(model, qb, pause_kinds(model, held), readers)
+    else:
+        # nothing to start, and not the time to stop anything: the torrent client isn't asked
+        cls, rows, paths, unread = {}, {}, {}, {}
     stuck = held_unread(held, unread)
     jpath = state_path(model, "journals", f"actions-{now():%Y%m%d}.jsonl")
     batch = f"mp{now():%Y%m%d%H%M%S}{os.urandom(2).hex()}"
