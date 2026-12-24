@@ -122,10 +122,8 @@ class PlainWords(unittest.TestCase):
         self.assertIn("<td>change</td>", h)
         self.assertNotIn("<td>write</td>", h)
 
-    def test_ranks_legend_explains_zero_and_no_sample(self):
-        s = _testenv.service_source()
-        self.assertIn("A bold 0 means no points there.", s)
-        self.assertIn("“No sample” means the tool has no example release name for that format.", s)
+    def test_a_bold_zero_is_explained(self):
+        self.assertIn("A bold 0 gives no points", _testenv.service_source())
 
 
 if __name__ == "__main__":

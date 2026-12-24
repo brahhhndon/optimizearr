@@ -344,7 +344,7 @@ class Pages(CH.Base):
         self.assertEqual(code, 303)
         loc = r.getheader("Location")
         # 1.1.2 (F6-2): on to the rank's own score box on the Ladder, to type the number and press Enter
-        self.assertTrue(loc.startswith("/ladder?lib=sonarr&msg="), loc)
+        self.assertTrue(loc.startswith("/ladder?lib=sonarr&row=megusta&msg="), loc)
         self.assertTrue(loc.endswith("#lr-megusta"), loc)
         body = self.req("GET", loc)[1].decode()
         self.assertIn("keeps 650 as your own score and is no longer placed", body)

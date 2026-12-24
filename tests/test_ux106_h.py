@@ -233,19 +233,17 @@ class Block(CH.Base):
         # where it sits, what replaces it, what doesn't: a line each (1.0.10)
         self.assertIn("<span class=ln>sits above x264 Tier 1:</span><span class=ln>a release ranked x265 Tier 7 (all "
                       "three rows) or higher replaces it</span>", h)
-        # 1.1.2 (the owner's decision 1 of 2026-12-21): Ranks only reads; a label is placed and the preset staged
+        # 1.1.2 (the owner's decision 1 of 2026-12-21): this block only reads; a label is placed and the preset staged
         # on the Ladder
         self.assertNotIn("<form", h)
-        self.assertIn("<li><a href='/ladder?lib=radarr&amp;tab=own#lpreset'>for radarr</a></li>", h)
+        self.assertIn("href='/ladder?lib=radarr&amp;row=legacy264#lr-legacy264'", h)
         self.assertIn("radarr-disney 1,550 <span class=mut>your override</span>", h)
         self.assertIn("Not listed: radarr-4k, radarr-archive, sonarr-4k, sonarr-cartoons", h)
         self.assertIn("Prefer legacy files over low ranks", h)
-        self.assertIn("<li>radarr: Legacy import x264 (LEGACY264) 1,990 → 2,350</li>", h)
         assert_scripts_ok(self, h)
         self.svc.stage_legacy("legacy264", "radarr", "above:mid")
         h = S.legacy_labels_html(self.svc.legacy_view("radarr"))
         self.assertIn("<span class='pill p-run'>staged: 2,350</span>", h)
-        self.assertNotIn("<li>radarr: Legacy", h)                        # the preset counts what is staged
 
     def test_replace_label_has_no_control(self):
         """LEGACYREPLACE (package G): shown with its words, no Rank it like, never in the preset, refused if posted"""
@@ -284,7 +282,7 @@ class Pages(CH.Base):
                               dict(self.origin, Accept="text/html"))
         self.assertEqual(code, 303)
         loc = r.getheader("Location")
-        self.assertRegex(loc, r"^/tiers\?lib=radarr&at=legacy&msg=[0-9a-f]{12}#legacy\Z")
+        self.assertRegex(loc, r"^/ladder\?lib=radarr&tab=own&at=legacy&msg=[0-9a-f]{12}#legacy\Z")
         body = self.req("GET", loc.split("#")[0])[1].decode()
         blk = body[body.index("<section id=legacy"):]
         self.assertIn("Staged: radarr: Legacy import x264 (LEGACY264) ranks just above x265 Tier 7 (dkore, GRiMM, TimeDistortion) "
@@ -296,7 +294,7 @@ class Pages(CH.Base):
         # the preset button and a refusal (a read-only library) land back on the block
         code, _, r = self.req("POST", S.LEGACY_POST, {"preset": "low", "instance": "radarr-4k"},
                               dict(self.origin, Accept="text/html"))
-        self.assertRegex(r.getheader("Location"), r"^/tiers\?lib=radarr-4k&at=legacy&error=[0-9a-f]{12}#legacy\Z")
+        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr-4k&tab=own&at=legacy&error=[0-9a-f]{12}#legacy\Z")
         self.assertEqual(self.req("POST", S.LEGACY_POST, {"key": "legacy264", "instance": "radarr"}, self.origin)[0],
                          400)                                            # no place picked
         self.assertIn(S.LEGACY_POST, S.CHANGE_POSTS)

@@ -14,9 +14,8 @@ HELP_PAGE_WORDS = {
     "/storage": "Where disk space goes: files stored twice, the cache, quarantine, and ideas to get space back.",
     # review 8 (11): what Trends shows, by its own names
     "/trends": "How your libraries change over time: x265 share, mis-scored files, below your quality and free space.",
-    "/ladder": "One library's ranks, scores and profiles on one page: move a rank (or several), type its score, and see "
-               "every staged change beside it. Its tabs: each rank's release groups, your own ranks and formats, What if, "
-               "Explain a release, and the other guides.",
+    "/ladder": "One library's ranks, best first: move a rank, type its score, set where upgrades stop. Its tabs: each "
+               "rank's release groups, your own ranks and formats, What if, Explain a release, other guides.",
     "/styles/about": "The lists a title can be on (Standard, Keep, Efficient, Lossless and your own styles), what each "
                      "does, its titles, and the upgrade search's guards.",
     "/profiles": "Each library's quality profiles: scores, sizes, delay and release profiles.",

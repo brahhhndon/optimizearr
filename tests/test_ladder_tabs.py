@@ -183,6 +183,14 @@ class Legacy(Pages):
                 self.assertIn(f"/ladder?lib=radarr&row={rid[3:]}#{rid}", fold.hrefs)
         self.assertIn("open", self.get("/ladder?lib=radarr&at=legacy").all(id="legacy")[0].all("details")[0])
 
+    def test_the_preset_says_what_it_would_stage(self):
+        want = [f"{S.score_key_word(k)} {S.fmt_n(a)} → {S.fmt_n(b)}"
+                for lib, k, a, b in self.svc.legacy_view("radarr")["preset"] if lib == "radarr"]
+        self.assertTrue(want)
+        sec = self.get("/ladder?lib=radarr&tab=own").all(id="lpreset")[0]
+        self.assertEqual([li.text for li in sec.all("li")], want)
+        self.assertEqual(sec.form(S.LEGACY_POST).hidden["preset"], "low")
+
     def test_nothing_to_stage_is_said(self):
         h = S._ladder_preset({"library": "radarr", "preset": {"rows": [], "at": "x265 Tier 7"}})
         self.assertIn("Nothing to stage", h)

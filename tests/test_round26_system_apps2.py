@@ -176,7 +176,7 @@ class IndexersSync(Auth):
 class AboutWeeklyBackups(Auth):
     def test_setup_code_list_inside_step_5(self):
         h = S.lost_password_html("/config/state/setup-code.txt", "/config/secrets.json")
-        self.assertIn("Where to find the code:<ul class=help>", h)
+        self.assertRegex(h, r"The code is in [^<]*:<ul class=help>")
         self.assertTrue(h.endswith("</ul></li></ol>") or "</ul></li></ol><p" in h)
 
     def test_weekly_delta_minus(self):

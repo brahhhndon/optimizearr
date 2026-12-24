@@ -354,7 +354,7 @@ class Pages(CH.Base):
         self.assertEqual(self.svc.pending_edits(), [])
         code, _, r = self.req("POST", S.CTIER_POST, dict(form, confirmed="1"), dict(self.origin, Accept="text/html"))
         self.assertEqual(code, 303)
-        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr&msg=[0-9a-f]{12}")
+        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr&row=fav&msg=[0-9a-f]{12}#lr-fav\Z")
         self.assertEqual([e["kind"] for e in self.svc.pending_edits()], ["ctier"])
         ch = self.req("GET", "/changes")[1].decode()
         self.assertIn("radarr: your rank Fav at score 4,100: ZZTOP", ch)    # 1.1.2 (R05-23): no file name tail
@@ -366,7 +366,7 @@ class Pages(CH.Base):
         code, _, r = self.req("POST", S.CTIER_POST, {"do": "add", "instance": "radarr-4k", "name": "X",
                                                      "groups": "Y", "place": "never", "confirmed": "1"},
                               dict(self.origin, Accept="text/html"))
-        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr-4k&error=")
+        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr-4k&tab=own&error=")
         # without a browser's Accept, add needs confirmed=1
         self.assertEqual(self.req("POST", S.CTIER_POST, dict(form, name="Other", groups="QQ"), self.origin)[0], 400)
 
