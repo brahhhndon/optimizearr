@@ -2645,19 +2645,17 @@ def ls_judge_seasons(it, lib, extra, p, tlast, now_ts, window, named=None):
     ex, mn = lib.get("exclude_played_within_days"), lib.get("min_age_days")
     ts = ls_tag_schedule(it, lib, extra)
     newest = ls_latest_seasons(it, lib.get("keep_latest_episodes"))
-    unread = lambda e: (False, "when a season came, or where the watch history starts, could not be read "     # noqa: E731
-                        f"({redact(e)[:80]})", None)
     try:
         young = npd and ls_history_short(extra, npd, now_ts)
-    except (RuntimeError, Abort, OSError) as e:
-        return unread(e)
+    except (RuntimeError, Abort, OSError) as e:           # the same words as ls_judge's
+        return False, f"when its file came, or where the watch history starts, could not be read ({redact(e)[:80]})", None
     matched, unmon, why, sort, lasts, names, kept = [], [], [], None, [], [], []
     for s in it.get("seasons") or []:
         sn = s.get("seasonNumber") if isinstance(s, dict) else None
         if _plain_int(sn) and sn > 0 and ((s.get("statistics") or {}).get("episodeFileCount") or 0) > 0:
-            gap = data[sn].get("unlisted") if sn in data else f"Sonarr gave no files for season {sn}"
-            if gap:
-                return False, f"{gap}, so its plays aren't known", None
+            unread = data[sn].get("unlisted") if sn in data else f"Sonarr gave no files for season {sn}"
+            if unread:
+                return False, f"{unread}, so its plays aren't known", None
     for s in it.get("seasons") or []:
         sn = s.get("seasonNumber") if isinstance(s, dict) else None
         if not _plain_int(sn) or sn < 1 or ((s.get("statistics") or {}).get("episodeFileCount") or 0) <= 0:
@@ -2676,7 +2674,8 @@ def ls_judge_seasons(it, lib, extra, p, tlast, now_ts, window, named=None):
             try:
                 t = extra["file_came"](it, now_ts - LS_NEW_DAYS * 86400, season=sn) if extra.get("file_came") else None
             except (RuntimeError, Abort, OSError) as e:       # this series stays; the others are still judged
-                return unread(e)
+                return False, ("when its file came, or where the watch history starts, could not be read "
+                               f"({redact(e)[:80]})"), None
             if t and days(t) < LS_NEW_DAYS:
                 kept.append(f"S{sn} came {days(t):.0f} d ago (stays out for {LS_NEW_DAYS} d)")
                 continue
