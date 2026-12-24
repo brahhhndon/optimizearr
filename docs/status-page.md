@@ -2098,7 +2098,7 @@ Changes.
 **The page is locked until you choose how it is protected.** With no password and no `OPTIMIZEARR_TOKEN`, every page
 shows only the choice, and the API and `/metrics` answer 401 (`/healthz` stays open). Scheduled jobs and webhooks keep
 running. After an update from 1.1.4 or older with neither, do this at your first visit. A page with a password or token
-works as before.
+works as before, except that a webhook that comes through a proxy is refused from 1.1.5 on.
 
 Your choices, each needing the one-time setup code from the container's log:
 

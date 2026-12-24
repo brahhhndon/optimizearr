@@ -307,6 +307,10 @@ More recipes, with Home Assistant and Homarr and every field of `/api/summary`, 
 A block widget with the headline numbers. The icon is the app's own: the container serves it at `/icon.png` (and
 `/favicon.svg`), with no login needed.
 
+`/api/*` and `/metrics` need a token, or they answer 401: make a **viewer token** ([Viewer login](#viewer-login)) and put
+it where the examples say `<viewer token>`. With **No login on this network** a dashboard at home that asks the page
+directly needs none: leave those lines out.
+
 ```yaml
 - optimizearr:
     href: http://192.168.1.10:8484
@@ -314,6 +318,8 @@ A block widget with the headline numbers. The icon is the app's own: the contain
     widget:
       type: customapi
       url: http://192.168.1.10:8484/api/summary
+      headers:
+        Authorization: Bearer <viewer token>
       refreshInterval: 60000
       mappings:
         - field: x265_pct
@@ -344,6 +350,7 @@ One row per library:
 
 - **Is the service alive:** an HTTP(s) monitor on `http://192.168.1.10:8484/healthz`, every 60 s.
 - **Is everything fine:** an HTTP(s) – Json Query monitor on `/api/summary`. Set the query to `ok` and the expected value to `true`. It goes down when verify is older than 48 hours or a job keeps failing.
+  Under **HTTP Options → Headers** add `{"Authorization": "Bearer <viewer token>"}`.
 
 ## Prometheus and Grafana
 
@@ -351,6 +358,8 @@ One row per library:
 scrape_configs:
   - job_name: optimizearr
     scrape_interval: 5m          # the numbers change after each job, not every second
+    authorization:
+      credentials: <viewer token>
     static_configs:
       - targets: ["192.168.1.10:8484"]
 ```
@@ -374,7 +383,7 @@ Alert rules to start from (Prometheus `rule_files`):
 groups:
   - name: optimizearr
     rules:
-      - alert: OptimizearrDown
+      - alert: OptimizearrDown       # a 401 (no token, or an old one) looks the same as down: check /healthz first
         expr: up{job="optimizearr"} == 0 or optimizearr_up == 0
         for: 30m
       - alert: OptimizearrJobFailing

@@ -176,8 +176,9 @@ again instead).
 From 1.1.0 the state folder (`/config/state`) also holds one SQLite file, `optimizearr.db`. It keeps the journals, the
 Trends history and Find's title index in a form that is quicker to read.
 
-- **The files stay the record.** Every journal and history line is still written to its own file first, so a downgrade
-  to 1.0.10 loses nothing. If the database is missing, damaged or made by a newer version, the page reads the files
+- **The files stay the record.** Every journal and history line is still written to its own file first, so an older
+  version, back to 1.0.10, finds them all. (Settings are another matter:
+  [Going back a version](install.md#going-back-a-version).) If the database is missing, damaged or made by a newer version, the page reads the files
   as before.
 - **Backups.** After the nightly audit a dated, consistent copy goes into `state/db-backups/`. The newest 3 are kept.
   Back up `/config` as you do now: the copies there are safe to restore, which a plain copy of a running database is not.

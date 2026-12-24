@@ -150,8 +150,8 @@ docker run -d --name optimizearr \
   -e TZ=UTC -e PUID=1000 -e PGID=1000 \
   -v "$PWD/optimizearr-config:/config" \
   ghcr.io/brahhhndon/optimizearr:latest
-docker logs optimizearr 2>&1 \
-  | grep "Setup code"
+docker logs -f optimizearr 2>&1 \
+  | grep -m1 "Setup code"
 ```
 
 <a id="install"></a>**Other ways to install:** [Docker Compose](docs/install.md#one-radarr--one-sonarr-any-docker-host) ·
@@ -183,7 +183,8 @@ All of it only reads.
 ### 4. Turn things on one at a time
 
 **Recommended setup** (System → Setup) lists the changes in one place, each ticked with its reason: confirm once, and what
-you untick is not offered again. Or go one at a time, in the order the **Setup** page shows, each behind a confirm: apply the plan (Apply runs the config check; Status' **Config check** tile must say
+you untick is not offered again. Or go one at a time, in the order the **Setup** page shows, each behind a confirm: apply the plan
+(the first time in two parts: plan and Apply twice; Apply runs the config check; Status' **Config check** tile must say
 **passed**) → the **Naming fix** → **Require x264 in the name** → the safety checks → the private-trackers step
 → last, the upgrade search. Apply itself deletes, moves and downloads no media file; from then on Radarr's and
 Sonarr's own [RSS grabs](docs/glossary.md#rss-grabs) follow the new scores (and **Upgrades Allowed** is on for the profiles you picked), so do the

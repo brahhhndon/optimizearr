@@ -76,9 +76,10 @@ Don't open port 8191 unless you turn on the Cloudflare cookie cache ([cloudflare
 
 1. The first start writes `instances.json` and `overlay.json` into the dataset, from the shipped examples, with two
    libraries (one Radarr, one Sonarr), both **Read only** (`mode: protect`). Nothing is written to your arrs.
-2. Open `http://<TrueNAS IP>:8484` (or the **Web UI** button). The setup wizard opens. Its first step sets the page
-   password and asks for a one-time setup code: it is in the app's container logs (the app's page under Apps →
-   Installed) and in `state/setup-code.txt` in the dataset. It is deleted once used.
+2. Open `http://<TrueNAS IP>:8484` (or the **Web UI** button). The first page asks how the page is protected: set a
+   password (recommended), or choose **No login on this network**. Both ask for a one-time setup code: it is in the
+   app's container logs (the app's page under Apps → Installed) and in `state/setup-code.txt` in the dataset. It is
+   deleted once used. The setup wizard opens next.
 3. **Libraries (step 2):** with a static connection the wizard can't look for arrs, so each library gets a row: its
    address from *Before you start* and a key field. Paste the key from the arr's Settings → General and press **Save
    and test** (or type the keys and press Next, which saves and tests them too): each key is tested at once, saved in
