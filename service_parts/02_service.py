@@ -516,8 +516,10 @@ class Service:
             # 1.1.6 (S2-1): a check did pass: what is missing is the Apply for this version
             return f"removals paused: {setup_waiting_said(last['summary'])} They start again once the config check passes"
         if last.get("rc") not in (0, None) and not setup_waiting(last.get("summary")):
-            return ("removals paused: the last config check failed, so the live formats may be wrong. Why: "
-                    + verify_reason([], plain_error(last.get("summary") or "")).rstrip("."))
+            # the open problem's words name the libraries; the check's own last line often doesn't
+            said = str((self.problems.get("verify failed") or {}).get("msg") or "").partition(". The upgrade search waits")[0]
+            said = re.sub(r"^Config check failed: ", "", said) or verify_reason([], plain_error(last.get("summary") or ""))
+            return f"removals paused: the last config check failed, so the live formats may be wrong. Why: {said.rstrip('.')}"
         if not last.get("passed") or last.get("rc") != 0:
             return "removals paused: no passing config check yet (it runs nightly and right after each Apply; or press Check config on Status)"
         if self.sweep.get("blocked") == CHECK_STALE_BLOCK:

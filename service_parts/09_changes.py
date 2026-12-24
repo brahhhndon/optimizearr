@@ -5083,7 +5083,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         else:
             way = "<a class='btn small' href='/settings?tab=general#config-backups'>Config backups →</a>"
         amber = hold == CHECK_STALE_HOLD or UPDATE_WAITING_RX.search(hold)      # a wait: nothing failed
-        out.append(f"<section class={'warn' if amber else 'bad'}><p>{_e(hold)}</p><p>{way}</p></section>")
+        out.append(f"<section class={'warn' if amber else 'bad'}><p>{_e(paused_sentence(hold))}</p><p>{way}</p></section>")
     notes = []                           # (bad|warn, html): the page's notices, one line each in one box
     usenet_only = q.get("proto") == "usenet"
     if trackers and not usenet_only:        # private trackers are about torrents: not on the Usenet-only view
@@ -5266,7 +5266,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             # 2026-12-21: a removal that left the torrent in the client says so: "removed" alone read as gone from it
             state = mark if mark else ("removed from the queue only" if kept else "removed") if r.get("removed") else \
                 f"could not remove: {r['error']}" if r.get("error") else \
-                (REMOVALS_PAUSED.lower() if paused else "will be removed" if applied or apply_on else "would be removed") if r.get("act") else \
+                ("removals paused" if paused else "will be removed" if applied or apply_on else "would be removed") if r.get("act") else \
                 (f"held: {r['held']}" if isinstance(r.get("held"), str) and r.get("held") else
                  queue_wait_words(r.get("waiting")) or ("waiting for you" if cat == "needs_you" else "kept"))
             kept_w = ""
