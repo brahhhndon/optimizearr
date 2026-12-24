@@ -191,6 +191,33 @@ class Readers(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             T.ls_seerr_watchlists(self.Side([{"id": 1}, {"id": 2}], {}, broken=2))
 
+    def test_a_list_that_stops_in_the_middle_raises(self):
+        class Cut(self.Side):
+            def get(self, path, **q):
+                d = super().get(path, **q)
+                return {"page": 2, "totalPages": 0, "totalResults": 0, "results": []} if q.get("page") == 2 else d
+        lists = {1: [[{"tmdbId": 101, "mediaType": "movie"}], [{"tmdbId": 102, "mediaType": "movie"}]]}
+        with self.assertRaises(RuntimeError):
+            T.ls_seerr_watchlists(Cut([{"id": 1}], lists))
+
+    def test_a_user_list_cut_short_raises(self):
+        for answer in ({"results": []}, {"pageInfo": {"page": 1, "pages": 2}, "results": []},
+                       {"pageInfo": {"page": 1, "pages": 1}, "results": []}):
+            side = type("S", (), {"get": lambda self, path, **q: answer})()  # noqa: B023
+            with self.assertRaises(RuntimeError, msg=answer):
+                T.ls_seerr_watchlists(side)
+
+    def test_requests_cut_short_raise(self):
+        rows = [{"media": {"tmdbId": 1}, "type": "movie", "createdAt": "2026-01-01T00:00:00Z", "id": i}
+                for i in range(100)]
+
+        def seerr(second):
+            return type("S", (), {"get": lambda self, path, **q: second if q["skip"] else {
+                "pageInfo": {"results": 150}, "results": rows}})()
+        for second in ({}, None, {"pageInfo": {"results": 150}}, {"pageInfo": {"results": 150}, "results": []}):
+            with self.assertRaises(RuntimeError, msg=second):
+                T.ls_seerr_index(seerr(second))
+
     def test_user_plays_hashed(self):
         rows = [{"user": "Ann", "friendly_name": "Annie", "user_id": 1, "media_type": "movie", "title": "Alpha",
                  "year": 2001, "date": NOW - 5 * DAY, "watched_status": 1},
@@ -202,6 +229,66 @@ class Readers(unittest.TestCase):
         self.assertEqual(set(e["users"]), {T._ls_user_hash("ann"), T._ls_user_hash("annie")})   # Bo didn't finish
         self.assertEqual(len(people), 2)
         self.assertNotIn("Ann", json.dumps([list(x) for x in people]) + json.dumps(plays))
+
+
+class WatchlistMemory(F.LsBase):
+    """Seerr answers an unread plex.tv watchlist as an empty one: a list that held titles still counts for 30 days"""
+    LISTS = {1: [[{"tmdbId": 101, "mediaType": "movie"}]], 2: [[{"tmdbId": 9501, "mediaType": "tv"}]]}
+
+    def read(self, lists, at=NOW):
+        self.cfg["seerr"] = {"url": "http://seerr.invalid", "api_key_env": "SEERR_API_KEY"}
+        self.write_cfg()
+        side = Readers.Side([{"id": 1}, {"id": 2}, {"id": 3}], lists)
+        with mock.patch.object(T, "SideClient", lambda *a, **k: side):
+            return T.ls_watchlists_known(self.model(), at)
+
+    def test_a_list_that_turns_empty(self):
+        wl, note = self.read(self.LISTS)
+        self.assertIn(("movie", 101), wl)
+        self.assertNotIn(("movie", 102), wl)
+        self.assertIn("1 of 3 watchlist(s) are empty", note)
+        wl, note = self.read({2: self.LISTS[2]}, NOW + DAY)
+        self.assertIn(("movie", 101), wl)                            # user 1's list came back empty
+        self.assertIn(("tv", 9501), wl)
+        self.assertIn("1 watchlist(s) had titles before and came back empty", note)
+        self.assertIn(("movie", 101), self.read({2: self.LISTS[2]}, NOW + 20 * DAY)[0])
+        self.assertNotIn(("movie", 101), self.read({2: self.LISTS[2]}, NOW + 32 * DAY)[0])     # really empty
+
+    def test_a_title_taken_off_a_list_that_is_read_leaves_at_once(self):
+        self.read(self.LISTS)
+        self.assertNotIn(("movie", 101), self.read({1: [[{"tmdbId": 7, "mediaType": "movie"}]], 2: self.LISTS[2]})[0])
+
+    def test_the_state_names_no_title_and_no_user(self):
+        self.read(self.LISTS)
+        with open(os.path.join(self.cfg["state_dir"], T.LS_WATCHLIST_STATE)) as fh:
+            d = json.load(fh)
+        self.assertEqual(sorted(d), ["at", "titles", "users"])
+        for k in list(d["users"]) + d["titles"]:
+            self.assertRegex(k, r"^[0-9a-f]{16}\Z")
+
+    def test_the_rule_and_the_page_use_it(self):
+        self.read(self.LISTS)
+        wl, note = self.read({}, NOW + DAY)
+        it = F.movie(1, "Alpha", 101)
+        self.assertEqual(T.ls_more_refusal("radarr", it, {"skip_watchlisted": True}, None, {"watchlist": wl}, NOW)[0],
+                         "skip_watchlisted")
+        ex = T.ls_compute_extra(self.model(), "radarr", None, "radarr", None, None, {},
+                                {"skip_watchlisted": True, "keep_tags": []}, NOW)[1]
+        self.assertEqual(ex["notes"], [])
+        with mock.patch.object(T, "_leaving_soon_inputs", lambda *a: ({}, None)), \
+                mock.patch.object(T, "ls_watchlists_known", lambda *a: (wl, note)):
+            self.cfg["leaving_soon"]["libraries"]["radarr"]["skip_watchlisted"] = True
+            self.write_cfg()
+            more = T._ls_more_inputs(self.model(), T.leaving_soon_conf(self.model()), ["radarr"], NOW)
+        self.assertEqual((more["watchlist"], more["watchlist_note"]), (wl, note))
+
+
+class RequestDate(Judge):
+    def test_a_request_with_no_date_keeps_the_title(self):
+        rq = {("movie", 101): {"last": None, "by": set()}}
+        self.assertEqual(self.judge("radarr", F.movie(1, "Alpha", 101), {"not_requested_within_days": 90}, seerr=rq)[1],
+                         "requested in Seerr, date unknown")
+        self.assertTrue(self.judge("radarr", F.movie(1, "Alpha", 101), seerr=rq)[0])
 
 
 class Selection(unittest.TestCase):

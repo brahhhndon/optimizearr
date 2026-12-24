@@ -377,6 +377,42 @@ class Stats(unittest.TestCase):
         self.assertTrue(all(re.match(r"^[0-9a-f]{16}$", k) for k in st))
 
 
+class Partial(unittest.TestCase):
+    """what Tautulli leaves out is never "no plays\""""
+    CONF = {"url": "http://t:8181", "api_key_env": "TAUTULLI_API_KEY"}
+
+    def read(self, *pages):
+        self.urls, left = [], list(pages)
+
+        def fake(url, timeout=None):
+            self.urls.append(url)
+            return Resp({"response": {"result": "success", "data": left.pop(0)}})
+        with mock.patch.dict(os.environ, {"TAUTULLI_API_KEY": KEY}), mock.patch.object(T._SIDE_OPENER, "open", fake):
+            return T.tautulli_watch_stats(self.CONF, 730)
+
+    def test_archived_users_and_libraries_are_asked_for(self):
+        # Tautulli 2.19 answers without them unless include_archived=1
+        self.read({"recordsFiltered": 1, "data": [movie("Film", 2000, 1)]})
+        self.assertTrue(all("include_archived=1" in u for u in self.urls))
+
+    def test_an_answer_without_its_list_raises(self):
+        for d in ({}, {"recordsFiltered": 0}, {"data": None}, {"recordsFiltered": 5, "data": {}}):
+            with self.assertRaises(RuntimeError, msg=d):
+                self.read(d)
+
+    def test_a_history_that_stops_short_raises(self):
+        page = [movie("Film", 2000, 1)] * 1000
+        with self.assertRaises(RuntimeError):
+            self.read({"recordsFiltered": 1500, "data": page}, {"recordsFiltered": 1500, "data": []})
+
+    def test_every_page_is_read_when_the_total_is_missing_or_the_pages_are_short(self):
+        self.read({"data": [movie("Film", 2000, 1)] * 1000}, {"data": [movie("Late", 2001, 1)]})
+        self.assertEqual(len(self.urls), 2)
+        st = self.read({"recordsFiltered": 2, "data": [movie("Film", 2000, 1)]},
+                       {"recordsFiltered": 2, "data": [movie("Late", 2001, 1)]})
+        self.assertIn(T._watch_key("movie", "Late", 2001), st)
+
+
 class ShowYear(unittest.TestCase):
     def test_sonarr_year_in_title_still_matches(self):
         # live: Sonarr "Show (2018)", Plex/Tautulli "Show": the show read as never watched

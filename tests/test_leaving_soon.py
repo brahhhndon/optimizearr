@@ -360,6 +360,68 @@ class Sync(Base):
         self.run_ls(apply=True)
         self.assertNotIn("12", self.plex.members("Leaving Soon", "1"))   # not added back
 
+    def stopped(self, method):
+        """a run --apply that dies right after Plex applied its first collection write of this method"""
+        with mock.patch.object(T, "ls_plex_write", self.dying(T.ls_plex_write, method)):
+            with self.assertRaises(KeyboardInterrupt):
+                self.run_ls(apply=True, only=["radarr"])
+
+    def dying(self, real, method):
+        def write(pc, journal, m, path, params, **kw):
+            if m != method:
+                return real(pc, journal, m, path, params, **kw)
+            row = journal.write
+
+            def only_the_attempt(*a, **k):                         # killed before the answer could be noted
+                if k.get("phase") != "attempt":
+                    raise KeyboardInterrupt
+                return row(*a, **k)
+            journal.write = only_the_attempt
+            return real(pc, journal, m, path, params, **kw)
+        return write
+
+    def test_a_stopped_runs_own_titles_are_never_the_owners(self):
+        self.plex.items["12"]["lastViewedAt"] = NOW - DAY
+        self.run_ls(apply=True, only=["radarr"])                   # a whole run before: Alpha
+        self.plex.items["12"]["lastViewedAt"] = None
+        time.sleep(1.1)
+        self.stopped("PUT")                                        # Bravo added in Plex and not saved
+        self.assertEqual(self.plex.members("Leaving Soon", "1"), {"11", "12"})
+        es = self.state()["instances"]["radarr"]["entries"]
+        self.assertEqual({k: e["status"] for k, e in es.items()}, {"tmdb:101": "in"})
+        n = len(self.plex.writes)
+        rc, out = self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual(rc, 0, out)
+        es = self.state()["instances"]["radarr"]["entries"]
+        self.assertEqual({k: e["status"] for k, e in es.items()}, {"tmdb:101": "in", "tmdb:102": "in"}, out)
+        self.assertGreater(es["tmdb:102"]["deadline"], NOW + 13 * DAY)
+        self.assertEqual(len(self.plex.writes), n)                 # taken over, not added again
+        self.assertNotIn("put there by you", out)
+
+    def test_a_stopped_first_add_is_known_too(self):
+        self.stopped("POST")
+        self.run_ls(apply=True, only=["radarr"])
+        es = self.state()["instances"]["radarr"]["entries"]
+        self.assertEqual({e["status"] for e in es.values()}, {"in"})
+
+    def test_a_stopped_removal_is_not_a_removal_by_hand(self):
+        self.run_ls(apply=True, only=["radarr"])
+        self.plex.items["11"]["lastViewedAt"] = NOW - DAY
+        time.sleep(1.1)
+        self.stopped("DELETE")
+        self.plex.items["11"]["lastViewedAt"] = NOW - 800 * DAY
+        self.run_ls(apply=True, only=["radarr"])
+        self.assertNotIn("tmdb:101", self.state()["instances"]["radarr"]["held"])
+
+    def test_a_title_the_owner_put_in_stays_the_owners(self):
+        self.run_ls(apply=True, only=["radarr"])
+        col = next(rk for rk, c in self.plex.collections.items() if c["section"] == "1")
+        self.plex.collections[col]["members"].append("13")
+        self.plex.items["13"]["lastViewedAt"] = NOW - 700 * DAY      # and it matches a rule now
+        rc, out = self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual(self.state()["instances"]["radarr"]["entries"]["tmdb:103"]["status"], "owner")
+        self.assertIn("put there by you", out)
+
     def test_smart_collection_is_refused(self):
         self.plex.collections["700"] = {"title": "Leaving Soon", "section": "1", "smart": True, "members": []}
         rc, out = self.run_ls(apply=True)
@@ -395,6 +457,9 @@ class Sync(Base):
         self.plex.items["11"]["lastViewedAt"] = NOW - DAY
         self.run_ls(apply=True)
         js = sorted(glob.glob(os.path.join(self.cfg["state_dir"], "journals", "leaving-soon-2*.jsonl")))
+        with mock.patch.object(T, "undo_row") as row:                   # the confirm page's row: true words, not "held"
+            self.run_ls(undo=js[-1])
+        self.assertIn("the next sync takes it out again while it still isn't a match", row.call_args[0][3])
         rc, out = self.run_ls(undo=js[-1], apply=True)
         self.assertEqual(rc, 0, out)
         self.assertIn("11", self.plex.members("Leaving Soon", "1"))

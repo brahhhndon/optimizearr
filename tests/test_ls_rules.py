@@ -63,13 +63,13 @@ class FileCame(Judge):
         self.assertFalse(self.ask("radarr", it)[0])
 
     def test_min_age_days_and_an_unread_history(self):
-        it = dict(F.movie(1, "Alpha", 101), movieFile={"id": 5, "dateAdded": iso_at(5)})
+        it = dict(F.movie(1, "Alpha", 101), movieFile={"id": 5, "dateAdded": iso_at(40)})
         plex = {"tmdb:101": plex_row("11", last=NOW - 800 * DAY)}
         cli = F.FakeClient(self.radarr, "radarr")
-        lib = {"watched_more_than_days": 365, "min_age_days": 30}
-        self.radarr.history = [came("downloadFolderImported", 5, {"movieId": 1})]
+        lib = {"watched_more_than_days": 365, "min_age_days": 60}
+        self.radarr.history = [came("downloadFolderImported", 40, {"movieId": 1})]
         res = self.judge("radarr", it, plex, lib=lib, extra={"file_came": T.ls_file_came(cli, "radarr")})
-        self.assertEqual(res[:2], (False, "its file came 5 d ago (min_age_days 30)"))
+        self.assertEqual(res[:2], (False, "its file came 40 d ago (min_age_days 60)"))
 
         def down(*a):
             raise RuntimeError("HTTP 500")
@@ -91,6 +91,78 @@ class FileCame(Judge):
         self.assertIn("added 650 d ago", self.ask("sonarr", it)[1])
         self.sonarr.history = up[2:]                              # a new episode came two days ago
         self.assertFalse(self.ask("sonarr", it)[0])
+
+
+class NewSeason(Judge):
+    """watched long ago, then something new came: 30 days out, counted from the season's first episode, so a weekly
+    show isn't kept for good"""
+    PLEX = {"tvdb:501": plex_row("51", last=NOW - 800 * DAY), "tmdb:101": plex_row("11", last=NOW - 800 * DAY)}
+    WATCHED = {"watched_more_than_days": 365}
+
+    def show(self, weeks, first=700):
+        """season 1 long ago; season 2 with an episode a week, the last one today. weeks: how long ago it began"""
+        self.sonarr.files = [{"id": 70, "seriesId": 1, "seasonNumber": 1, "dateAdded": iso_at(first)}] + [
+            {"id": 80 + w, "seriesId": 1, "seasonNumber": 2, "dateAdded": iso_at(7 * w)} for w in range(weeks + 1)]
+        self.sonarr.episodes = [{"id": 900 + f["id"], "seriesId": 1, "seasonNumber": f["seasonNumber"],
+                                 "episodeFileId": f["id"]} for f in self.sonarr.files]
+        self.sonarr.history = [{"seriesId": 1, "episodeId": 900 + f["id"], "eventType": "downloadFolderImported",
+                                "date": f["dateAdded"], "data": {}} for f in self.sonarr.files]
+        return F.series(1, "Show One", 501, {1: (1, True), 2: (weeks + 1, True)})
+
+    def ask(self, app, it, data=None):
+        cli = F.FakeClient(self.radarr if app == "radarr" else self.sonarr, app)
+        extra = {"file_came": T.ls_file_came(cli, app)}
+        if data:
+            extra.update(season_data=lambda it, p: data, _seasons={}, _last={})
+        return self.judge(app, it, self.PLEX, lib=self.WATCHED, extra=extra), extra
+
+    def test_a_new_season_keeps_a_show_watched_long_ago(self):
+        (ok, why, _), _ = self.ask("sonarr", self.show(1))
+        self.assertFalse(ok)
+        self.assertIn("a new season came 7 d ago (stays out for 30 d)", why)
+
+    def test_a_weekly_show_is_not_kept_for_good(self):
+        (ok, why, _), _ = self.ask("sonarr", self.show(5))            # began 35 days ago, an episode came today
+        self.assertTrue(ok, why)
+
+    def test_an_upgraded_season_is_not_a_new_one(self):
+        it = self.show(0)
+        self.sonarr.history = [came("downloadFolderImported", 600, {"seriesId": 1}, episodeId=980),
+                               came("episodeFileDeleted", 0, {"seriesId": 1}, "Upgrade", episodeId=980),
+                               came("downloadFolderImported", 0, {"seriesId": 1}, episodeId=980)]
+        self.assertTrue(self.ask("sonarr", it)[0][0])
+        self.sonarr.history[1]["data"]["reason"] = "Manual"           # it was gone, and came back today
+        self.assertFalse(self.ask("sonarr", it)[0][0])
+
+    def test_an_unread_history_keeps_it(self):
+        it = self.show(1)
+        real = self.sonarr.handle
+
+        def handle(method, path, body):
+            if path.startswith("/history"):
+                raise RuntimeError("GET: HTTP 500")
+            return real(method, path, body)
+        self.sonarr.handle = handle
+        (ok, why, _), _ = self.ask("sonarr", it)
+        self.assertFalse(ok)
+        self.assertIn("could not be read", why)
+
+    def test_a_movie_whose_file_came_again(self):
+        it = dict(F.movie(1, "Alpha", 101), movieFile={"id": 5, "dateAdded": iso_at(3)})
+        self.radarr.history = [came("downloadFolderImported", 3, {"movieId": 1})]
+        self.assertIn("its file came 3 d ago", self.ask("radarr", it)[0][1])
+        it["movieFile"]["dateAdded"] = iso_at(31)
+        self.radarr.history = [came("downloadFolderImported", 31, {"movieId": 1})]
+        self.assertTrue(self.ask("radarr", it)[0][0])
+
+    def test_per_season_each_season_has_its_own_days(self):
+        old = {"added": NOW - 700 * DAY, "last": NOW - 800 * DAY, "played": True}
+        data = {1: old, 2: dict(old, added=NOW)}                      # season 2 watched elsewhere before it came back
+        (ok, why, _), extra = self.ask("sonarr", self.show(1), data)
+        self.assertTrue(ok, why)
+        self.assertEqual(extra["_seasons"]["tvdb:501"], [1])
+        (ok, why, _), extra = self.ask("sonarr", self.show(5), data)
+        self.assertEqual(extra["_seasons"]["tvdb:501"], [1, 2])
 
 
 class DiskTiers(Judge):
@@ -268,6 +340,50 @@ class PerSeason(Judge):
         self.assertFalse(d[2]["played"])
         self.assertTrue(d[1]["added"] and d[2]["added"])
 
+    def season_pc(self, answer):
+        return type("Pc", (), {"get": lambda self, path, **q: answer})()
+
+    def judged(self, answer, lib=None, **extra):
+        """Show One (seasons 1 and 2 with files) judged by season, Plex answering `answer` for its seasons"""
+        cli, pc = F.FakeClient(self.sonarr, "sonarr"), self.season_pc(answer)
+        ex = dict({"season_data": lambda it, p: T.ls_season_data(cli, pc, it, p), "_seasons": {}, "_last": {}}, **extra)
+        return self.judge("sonarr", self.sonarr.items[0], {"tvdb:501": plex_row("51", last=NOW - 10 * DAY)}, lib=lib,
+                          extra=ex) + (ex["_seasons"],)
+
+    def test_a_season_plex_does_not_list_is_unknown_never_unplayed(self):
+        self.sonarr.files = [dict(f, dateAdded=iso_at(700)) for f in self.sonarr.files]
+        # Plex numbers them by year: someone watched "season 2011" ten days ago, which is Sonarr's season 1
+        for answer, words in (
+                ({"size": 2, "Metadata": [{"index": 2011, "lastViewedAt": NOW - 10 * DAY}, {"index": 2}]},
+                 "Plex doesn't list season 1"),
+                ({"size": 0}, "Plex doesn't list season 1"),
+                ({"Metadata": [{"index": 1, "leafCount": 1}, {"index": 2, "leafCount": 1}]},
+                 "Plex lists 1 of the 2 episodes in season 1")):
+            ok, why, _, seasons = self.judged(answer)
+            self.assertFalse(ok, answer)
+            self.assertEqual(why, words + ", so its plays aren't known")
+            self.assertEqual(seasons, {})
+        # listed and never played: they still go in; Plex may list more episodes (a file holding two)
+        ok, why, _, seasons = self.judged({"Metadata": [{"index": 1, "leafCount": 3}, {"index": 2, "leafCount": 1}]})
+        self.assertTrue(ok, why)
+        self.assertEqual(seasons, {"tvdb:501": [1, 2]})
+
+    def test_an_answer_without_a_list_stops_the_run(self):
+        for answer in ({}, {"size": 2}):
+            with self.assertRaises(RuntimeError):
+                self.judged(answer)
+
+    def test_a_season_played_with_no_date_says_so(self):
+        ok, why, _, _ = self.judged({"Metadata": [{"index": 1, "viewedLeafCount": 2}, {"index": 2, "viewCount": 1}]})
+        self.assertFalse(ok)
+        self.assertEqual(why, "no season matches: S1 played, date unknown; S2 played, date unknown")
+
+    def test_a_young_history_says_why_no_season_matches(self):
+        ok, why, _, _ = self.judged({"Metadata": [{"index": 1}, {"index": 2}]},
+                                    history_since=lambda: (NOW - 10 * DAY, "Tautulli's watch history starts"))
+        self.assertFalse(ok)
+        self.assertIn("Tautulli's watch history starts", why)
+
     def test_unmonitor_only_those_seasons(self):
         cli = F.FakeClient(self.sonarr, "sonarr")
         cli.safe_actions = False
@@ -303,6 +419,37 @@ class PerSeason(Judge):
         self.assertEqual(T.ls_unmonitor_now({"id": 1, "seasons": [1, 2]}, {1: {"seasons": [2]}}),
                          {"id": 1, "seasons": [2]})
         self.assertIsNone(T.ls_unmonitor_now({"id": 1, "seasons": [1]}, {1: {"seasons": [2]}}))
+
+
+class HistoryStart(Judge):
+    """never played needs a history older than the rule; without Tautulli that is the oldest play the server has"""
+    SEC = {"key": "1", "type": "movie", "title": "Movies"}
+
+    def why(self, oldest, title="Alpha"):
+        plex = {"tmdb:101": plex_row("11"), "tmdb:102": plex_row("12", last=oldest and NOW - oldest * DAY)}
+        since = lambda: T.ls_oldest_play(object(), self.SEC, plex, NOW)  # noqa: E731
+        return self.judge("radarr", F.movie(1, title, 101), plex, extra={"history_since": since})
+
+    def test_plex_alone(self):
+        ok, why, _ = self.why(100)
+        self.assertFalse(ok)
+        self.assertIn("the oldest play Plex has in this library is from", why)
+        self.assertIn("no play in this library yet", self.why(None)[1])
+        self.assertTrue(self.why(500)[0])
+
+    def test_every_library_gets_one(self):
+        for c in ({}, {"tautulli": {"url": "http://t"}}):
+            m = type("M", (), {"c": dict({"leaving_soon": {}}, **c)})()
+            with mock.patch.object(T, "watch_history_since", return_value=NOW - 9 * DAY):
+                ex = T.ls_compute_extra(m, "radarr", None, "radarr", object(), self.SEC, {},
+                                        dict(LIB, keep_tags=[]), NOW)[1]
+                at, who = ex["history_since"]()
+            self.assertEqual((at, "Tautulli" in who), (NOW - 9 * DAY, True) if c else (NOW, False))
+
+    def test_started_with_no_date_is_not_never_played(self):
+        self.assertTrue(T.plex_was_played({"viewOffset": 5}))
+        self.assertTrue(T.plex_was_played({"viewedLeafCount": 1}))
+        self.assertFalse(T.plex_was_played({"viewCount": 0, "leafCount": 9}))
 
 
 class Example(unittest.TestCase):

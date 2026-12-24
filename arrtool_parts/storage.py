@@ -3171,12 +3171,13 @@ def watch_history_since(model, now_ts=None):
     return since
 
 
-def history_too_young(since, days, now_ts):
-    """"" when the watch history reaches back `days`, else a sentence: when it starts, and when it is long enough"""
+def history_too_young(since, days, now_ts, who="Tautulli's watch history starts"):
+    """"" when the watch history reaches back `days`, else a sentence: when it starts, and when it is long enough. who:
+    the sentence's first words (Tautulli's history has a first play; of Plex, Jellyfin and Emby the oldest play is known)"""
     if since is None or since <= now_ts - float(days) * 86400:
         return ""
     day = lambda ts: utc_from_ts(ts).strftime("%Y-%m-%d")                     # noqa: E731
-    return (f"Tautulli's watch history starts {day(since)}, so \"not watched in {float(days):g} days\" can't be said "
+    return (f"{who} {day(since)}, so \"not watched in {float(days):g} days\" can't be said "
             f"before {day(since + float(days) * 86400)}")
 
 
@@ -3276,20 +3277,21 @@ def efficient_settled(cli, app, it, prof, eff, effs, files=None):
     return out
 
 
-def watch_audit(model, clients, stats, now_ts=None, since=None):
+def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's watch history starts"):
     """-> {"rows": [...], "skipped": [...]}: EFFICIENT, KEEP and TRANSCODED 4K suggestions. Reads only. Suggestions
     are made for tiered libraries; a 4K library is only read, to suggest a 1080p copy in the tiered library.
-    since: when the watch history starts (watch_history_since); nothing is called unwatched for longer than that."""
+    since: when the watch history starts (all_history_since); nothing is called unwatched for longer than that. who:
+    history_too_young's first words."""
     now_ts = now_ts or time.time()
     wa = watch_audit_conf(model)
-    young = history_too_young(since, wa["unwatched_days"], now_ts)
+    young = history_too_young(since, wa["unwatched_days"], now_ts, who)
     cut = now_ts - float(wa["unwatched_days"]) * 86400
     rules = [r for r in (wa.get("variant_rules") or []) if isinstance(r, dict) and r.get("stage") in VARIANT_RULE_STAGES]
     lists, skipped, profs = {}, [], {}
     if young:
         skipped.append(f"Efficient ideas: {young}")
     for i, r in enumerate(rules):
-        why = history_too_young(since, (r.get("when") or {}).get("unwatched_days") or 0, now_ts)
+        why = history_too_young(since, (r.get("when") or {}).get("unwatched_days") or 0, now_ts, who)
         if why:
             skipped.append(f"{r.get('name') or f'rule {i + 1}'}: {why}")
     for n, (cli, app, ver) in sorted(clients.items()):
@@ -3453,15 +3455,15 @@ def cmd_watch_audit(model, args):
         print(f"STOP: {e}")
         return 2
     try:
-        since = watch_history_since(model, now_ts)
+        since, who = all_history_since(model, days, now_ts, unread)
     except RuntimeError as e:                        # not known how far back it goes: nothing is called unwatched
-        since = now_ts
+        since, who = now_ts, "the known watch history starts"
         if not unread:
             unread.append(("Tautulli's oldest play", str(e)))
     for src, why in unread:
         print(f"  NOT READ: {src}: {redact(why)} (its plays are left out of this audit)")
     clients = connect(model, args.only)
-    rep = watch_audit(model, clients, stats, now_ts, since)
+    rep = watch_audit(model, clients, stats, now_ts, since, who)
     rows = rep["rows"]
     eff = [r for r in rows if r["kind"] == "efficient"]
     keep = [r for r in rows if r["kind"] == "keep"]

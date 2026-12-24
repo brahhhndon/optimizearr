@@ -321,6 +321,35 @@ class FailedSend(F.LsBase):
         self.assertIsNone(cli.ls_delete_paths)
         self.assertFalse(cli._ls_delete_write("DELETE", "/episodefile/1", None))
 
+    def unclear(self, fake, path_part, applied, err=None):
+        """the delete's answer never comes (applied: the arr did it all the same)"""
+        real = fake.handle
+
+        def handle(method, path, body):
+            if method == "DELETE" and path_part in path:
+                if applied:
+                    real(method, path, body)
+                raise err or TimeoutError("timed out")
+            return real(method, path, body)
+        fake.handle = handle
+
+    def test_an_unclear_answer_is_looked_up(self):
+        for err in (None, RuntimeError("DELETE /movie/1: HTTP 504 gateway"), RuntimeError("not JSON")):
+            self.setUp()
+            self.unclear(self.radarr, "/movie/1?", True, err)
+            rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+            self.assertEqual((rc, res["deleted"]), (0, 1), res)
+            self.assertIn("no clear answer, but it is gone", res["message"])
+            self.assertTrue(self.state()["instances"]["radarr"]["entries"]["tmdb:101"]["deleted_at"])
+
+    def test_an_unclear_answer_and_still_there(self):
+        self.unclear(self.radarr, "/movie/1?", False)
+        rc, msg, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual(rc, 2)
+        self.assertIn("may or may not have been deleted", msg)
+        self.assertNotIn("deleted_at", self.state()["instances"]["radarr"]["entries"]["tmdb:101"])
+        self.assertEqual(len(self.deletes(self.radarr)), 0)            # never sent twice
+
     def show_sel(self):
         st = self.state()["instances"].get("sonarr", {}).get("entries", {})
         return [f"sonarr:{k}" for k in st] or ["sonarr:tvdb:201"]
@@ -350,6 +379,31 @@ class PerSeason(F.LsBase):
         self.write_cfg()
         self.entry("sonarr", "tvdb:501", 1, "51", seasons=[1])
         self.save_state()
+
+    def test_a_file_with_an_unclear_answer_is_looked_up(self):
+        real = self.sonarr.handle
+
+        def handle(method, path, body, applied=[True]):
+            if path == "/episodefile/70" and method == "GET":
+                if any(f["id"] == 70 for f in self.sonarr.files):
+                    return {"id": 70}
+                raise RuntimeError("GET /episodefile/70: HTTP 404")
+            if (method, path) == ("DELETE", "/episodefile/70"):
+                if applied[0]:
+                    real(method, path, body)
+                raise TimeoutError("timed out")
+            return real(method, path, body)
+        self.sonarr.handle = handle
+        rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+        self.assertEqual(rc, 0, res)
+        self.assertEqual([f["id"] for f in self.sonarr.files], [72])
+        self.assertEqual(self.state()["instances"]["sonarr"]["entries"]["tvdb:501"]["deleted_seasons"], [1])
+
+    def test_a_season_plex_stopped_listing_is_not_deleted(self):
+        self.plex.seasons["51"][0]["index"] = 2011
+        rc, msg, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+        self.assertEqual((rc, self.deletes(self.sonarr)), (2, []), msg)
+        self.assertIn("Plex doesn't list season 1", msg)
 
     def test_deletes_only_the_seasons_files_and_unmonitors_them(self):
         rc, res, _ = self.ls_delete("sonarr:tvdb:501", preview=True)
@@ -528,6 +582,50 @@ class Page(SC.Page):
         code, _, h = self.req("POST", S.LS_DELETE_POST, self.html(), [("op", "delete"), ("sel", "radarr:tmdb:101")])
         self.assertIn("error=", h["Location"])
         self.assertEqual(self.ran, [])
+
+
+class AddedAgain(F.LsBase):
+    """the preview says which monitored Radarr collection may bring a deleted movie back"""
+    COLS = [{"title": "The <Greek> Set", "monitored": True, "movies": [{"tmdbId": 101}, {"tmdbId": 9}]},
+            {"title": "Off", "monitored": False, "movies": [{"tmdbId": 102}]}]
+
+    def rows(self, answer):
+        real = self.radarr.handle
+
+        def handle(method, path, body):
+            if path == "/collection":
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+            return real(method, path, body)
+        self.radarr.handle = handle
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", preview=True)
+        self.assertEqual(rc, 0, res)
+        return res["preview"]
+
+    def html(self, p):
+        return S.render_ls_delete_confirm("delete", p, ["radarr:tmdb:101"], False)
+
+    def test_a_monitored_collection_is_named(self):
+        p = self.rows(self.COLS)
+        self.assertEqual([r["collection"] for r in p["rows"]], ["The <Greek> Set", ""])
+        html = self.html(p)
+        self.assertIn("in the monitored collection <b>The &lt;Greek&gt; Set</b>", html)
+        self.assertIn("Radarr can add 1 movie below again and download it:", html)
+        self.assertIn("leaving_soon.delete.add_import_exclusion", html.replace("<wbr>", ""))
+        self.assertEqual(self.deletes(self.radarr), [])
+
+    def test_unread_collections_say_so(self):
+        p = self.rows(RuntimeError("HTTP 500"))
+        self.assertIn("collections couldn't be read", self.html(p))
+        self.assertIn("An import list can also add a title again", self.html(p))
+
+    def test_exclusions_on_need_no_note(self):
+        self.cfg["leaving_soon"]["delete"]["add_import_exclusion"] = True
+        self.write_cfg()
+        html = self.html(self.rows(self.COLS))
+        self.assertNotIn("monitored collection", html)
+        self.assertNotIn("An import list can", html)
 
 
 class Render(unittest.TestCase):

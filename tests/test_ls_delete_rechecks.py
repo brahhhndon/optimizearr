@@ -47,6 +47,14 @@ class RecheckBeforeSend(F.LsBase):
             rc, msg, _ = self.run_with()
         self.refused(rc, msg, "Alpha: its last play could not be read again (Plex down); not deleted")
 
+    def test_the_last_read_asks_for_the_item_as_listed_now(self):
+        self.entry("radarr", "tmdb:101", 1, "999")                  # it entered under an id that is gone since
+        self.save_state()
+        with mock.patch.object(T, "ls_last_played_now", return_value=None) as read:
+            rc, msg, _ = self.run_with()
+        self.assertEqual(rc, 0, msg)
+        self.assertEqual(read.call_args[0][4], "11")
+
     def test_played_since_it_entered_read_again(self):
         with mock.patch.object(T, "ls_last_played_now", return_value=NOW - DAY):
             rc, msg, _ = self.run_with()
@@ -163,7 +171,7 @@ class FakeMS(T.MediaServerClient):
 
     def user_items(self, uid, **kw):
         self.calls.append((uid, kw))
-        return self.items.get(uid, [])
+        return [dict({"Id": "abc123"}, **x) for x in self.items.get(uid, [])]
 
 
 class LastPlayedJellyfin(unittest.TestCase):
@@ -194,10 +202,41 @@ class LastPlayedJellyfin(unittest.TestCase):
         self.assertEqual(self.last(ms, "sonarr", seasons=[1]), NOW)
         self.assertEqual(ms.calls[0][1]["ParentId"], "abc123")
 
-    def test_watch_history_off_reads_nothing(self):
+    def test_watch_history_off_still_reads_the_plays(self):
+        # watch_history is the watch audit's switch: no play read here would be "not played"
         ms = FakeMS({"u1": [{"UserData": {"Played": True}}]}, conf={"watch_history": False})
-        self.assertIsNone(self.last(ms))
-        self.assertEqual(ms.calls, [])
+        self.assertEqual(self.last(ms), NOW)
+
+    def test_an_item_nobodys_list_holds_is_unknown(self):
+        # an upgraded movie gets a new item id: the old one answers 200 with no items (Jellyfin 12.4; Emby's read is
+        # the same code)
+        for kind in ("jellyfin", "emby"):
+            for items in ({}, {"u1": [{"Id": "another", "UserData": {"Played": False}}]}, {"u1": [{"Name": "x"}]}):
+                with self.assertRaises(RuntimeError, msg=items):
+                    self.last(FakeMS(items, kind=kind))
+
+    def test_a_season_the_server_numbers_otherwise_is_unknown(self):
+        eps = [{"ParentIndexNumber": 2011, "UserData": {"Played": True}}, {"UserData": {"Played": True}},
+               {"ParentIndexNumber": 1, "LocationType": "Virtual", "UserData": {"Played": False}}]
+        with self.assertRaises(RuntimeError) as cm:
+            self.last(FakeMS({"u1": eps}), "sonarr", seasons=[1])
+        self.assertIn("doesn't list season 1", str(cm.exception))
+
+    def test_plex_the_same(self):
+        self.conf = {"libraries": {n: {"server": "plex"} for n in ("radarr", "sonarr")}}
+
+        def ask(answer, **kw):
+            pc = type("Pc", (), {"get": lambda self, path, **q: answer})()
+            return self.last(pc, **kw)
+        self.assertIsNone(ask({"Metadata": [{"ratingKey": "abc123"}]}))
+        for answer in ({}, {"size": 0, "Metadata": []}, {"Metadata": [{"viewCount": 1}]}):
+            with self.assertRaises(RuntimeError, msg=answer):
+                ask(answer)
+        self.assertIsNone(ask({"Metadata": [{"index": 1}]}, app="sonarr", seasons=[1]))
+        for answer in ({}, {"size": 0}, {"Metadata": [{"index": 2011, "lastViewedAt": NOW}]},
+                       {"Metadata": [{"index": 1, "viewedLeafCount": 3}]}):
+            with self.assertRaises(RuntimeError, msg=answer):
+                ask(answer, app="sonarr", seasons=[1])
 
     def test_unknown_item_raises(self):
         with self.assertRaises(RuntimeError):
