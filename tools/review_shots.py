@@ -17,7 +17,14 @@ SHOTS below is the list: each shot's page, width, theme and state. A state is wh
   empty        make.py --empty: nothing to fix (the all-clear states)
   broken       make.py --broken: libraries down, failed jobs (Status's Broken now)
   applied      make.py --state applied: just applied, nothing staged
-  first-run    the demo with no page password yet (the setup wizard's password box)
+  first-run    the demo with no page password and "No login on this network" chosen (the password boxes)
+  locked       the demo with no login chosen yet (the choice page)
+  seasons      make.py --seasons: lists that repeat one season, long shows with mixed files
+  episodes-open  the same, with each season group's episodes opened
+  cross-open   one Ladder row's fold open, one whose move crosses the line where upgrades stop
+  level-open   the fold of a Ladder row that several ranks share
+  line-open    Move line's fold
+  text-125     the browser's text size at 125%
 
 A file's name says its state: desk-mismatches--folds-open.png, desk-status--broken.png, phone-fix--script-off.png
 (no state: no suffix, the names the earlier rounds used, so tools/shot_diff.py compares round to round); a
@@ -36,12 +43,21 @@ OUT = os.path.join(ROOT, "private", "planning-1.1.0", "review-shots")
 DESK, PHONE = (1440, 1800), (390, 1700)
 # the demos, by state: make.py's flags
 DEMOS = {"normal": [], "empty": ["--empty", "--state", "applied"], "broken": ["--broken"],
-         "applied": ["--state", "applied"], "first-run": []}
+         "applied": ["--state", "applied"], "first-run": [],
+         "locked": [], "seasons": ["--seasons"]}
 STATES = {"": "normal", "folds-open": "normal", "script-off": "normal", "empty": "empty", "broken": "broken",
-          "applied": "applied", "first-run": "first-run"}
+          "applied": "applied", "first-run": "first-run", "locked": "locked", "seasons": "seasons",
+          "episodes-open": "seasons", "cross-open": "normal", "level-open": "normal", "line-open": "normal",
+          "text-125": "normal"}
+# the states that open something in the page: a script that returns how many it opened (0 fails the shot)
+_OPEN = "(() => {{ const a = document.querySelectorAll({!r}); for (const d of a) d.open = true; return a.length; }})()"
+OPENS = {"episodes-open": _OPEN.format("details.wgm"), "cross-open": _OPEN.format("tr#lr-qxr details.lfold"),
+         "level-open": _OPEN.format("tr[data-level='3'] details.lfold"),
+         "line-open": _OPEN.format("details.lfold:has(> summary[aria-label^='Move line'])")}
+FIRST_RUN = ("first-run", "locked")
 
 _DESK_PAGES = ["/", "/fix", "/fix?tab=suggestions", "/queue", "/changes", "/wanted", "/upgrades", "/mismatches",
-               "/storage", "/trends", "/ladder?tab=groups", "/ladder?lib=radarr", "/what-if", "/profiles", "/media",
+               "/storage", "/trends", "/ladder?lib=radarr", "/what-if", "/profiles", "/media",
                "/leaving-soon", "/setup", "/wizard?map=1", "/apps", "/indexers", "/system/tasks", "/activity",
                "/settings?tab=general", "/settings?tab=schedule", "/settings?tab=rules", "/system/about", "/search",
                "/help"]
@@ -58,9 +74,16 @@ _STATE_SHOTS = [
     ("desk", "/", "empty"), ("desk", "/fix", "empty"), ("desk", "/queue", "empty"), ("phone", "/", "empty"),
     ("desk", "/", "broken"), ("desk", "/fix", "broken"), ("desk", "/system/tasks", "broken"), ("phone", "/", "broken"),
     ("desk", "/", "applied"), ("desk", "/changes", "applied"),
+    # 1.1.5: the choice page, the Ladder's folds and larger text, and lists and a show that repeat a season
+    ("desk", "/settings/login-choice", "locked"), ("desk", "/queue", "episodes-open"),
+    ("desk", "/upgrades", "seasons"), ("desk", "/title?lib=sonarr&id=190", "seasons"),
+    ("desk", "/ladder?lib=radarr", "cross-open"), ("phone", "/ladder?lib=radarr", "level-open"),
+    ("desk", "/ladder?lib=radarr", "line-open"), ("desk", "/ladder?lib=radarr", "text-125"),
 ]
-SIZE = {"desk": DESK, "light": DESK, "phone": PHONE, "phone-light": PHONE}
-THEME = {"desk": "dark", "light": "light", "phone": "dark", "phone-light": "light"}
+TABLET = (768, 1400)
+SIZE = {"desk": DESK, "light": DESK, "phone": PHONE, "phone-light": PHONE, "tablet": TABLET}
+THEME = {"desk": "dark", "light": "light", "phone": "dark", "phone-light": "light",
+         "tablet": "dark"}
 
 
 def page_name(path):
@@ -83,7 +106,7 @@ _REDESIGN_SHOTS = (
     [(t, p, "") for p in _REDESIGN_PAGES for t in _ALL_TAGS]
     + [(t, f"/ladder?lib={lib}", "") for lib in ("sonarr-anime", "radarr-4k", "sonarr-4k") for t in ("desk", "phone")]
     + [(t, f"/ladder?lib={lib}", "applied") for lib in ("radarr", "sonarr", "sonarr-anime") for t in ("desk", "phone")]
-    + [(t, f"/ladder?lib={lib}", "script-off") for lib in ("radarr", "sonarr") for t in ("desk", "phone")]
+    + [(t, "/ladder?lib=radarr", "script-off") for t in ("desk", "phone")] + [("desk", "/ladder?lib=sonarr", "script-off")]
     + [(t, "/wizard?step=1", "first-run") for t in _ALL_TAGS])
 
 
@@ -130,7 +153,7 @@ def free_port():
 
 def start_demo(demo):
     port = free_port()
-    cmd = ([os.path.abspath(__file__), "--serve-first-run", str(port)] if demo == "first-run" else
+    cmd = ([os.path.abspath(__file__), "--serve-first-run", str(port), "--login", demo] if demo in FIRST_RUN else
            [os.path.join(ROOT, "docs", "screenshots", "make.py"), str(port)] + DEMOS[demo])
     proc = subprocess.Popen([sys.executable] + cmd, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(600):
@@ -145,8 +168,9 @@ def start_demo(demo):
     raise RuntimeError(f"the {demo} demo did not start")
 
 
-def serve_first_run(port):
-    """the demo as make.py builds it, but with no page password set yet, until it is terminated"""
+def serve_first_run(port, login="first-run"):
+    """the demo as make.py builds it, but with no page password set yet, until it is terminated. login "first-run":
+    No login on this network was chosen; "locked": nothing was chosen, so every address is the choice page"""
     import shutil, signal, tempfile
     sys.path.insert(0, os.path.join(ROOT, "docs", "screenshots"))
     import make                     # noqa: E402
@@ -155,6 +179,7 @@ def serve_first_run(port):
     try:
         svc = make.build(tmp)
         svc.password_set = lambda: False
+        svc.login_choice = lambda: "open" if login == "first-run" else None
         make.serve(svc, port).serve_forever()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -179,6 +204,8 @@ def capture(chrome, make, port, s, out, tries=3, full=False):
     off = s["state"] == "script-off"
     chrome.script(not off)
     try:
+        if s["state"] == "text-125":
+            chrome.call("Page.setFontSizes", {"fontSizes": {"standard": 20}}, session=True)
         status, err = chrome.load(f"http://127.0.0.1:{port}{s['page']}")
         if err or status != 200:
             raise RuntimeError(f"{s['page']}: {err or status}")
@@ -190,6 +217,10 @@ def capture(chrome, make, port, s, out, tries=3, full=False):
         chrome.evaluate(make.READY_JS)
         if s["state"] == "folds-open":
             chrome.evaluate(OPEN_JS)
+            time.sleep(0.3)
+        if s["state"] in OPENS:
+            if not chrome.evaluate(OPENS[s["state"]]):
+                raise RuntimeError(f"{s['page']}: nothing to open for {s['state']}")
             time.sleep(0.3)
         sizes, data = [], b""
         if full:
@@ -212,6 +243,8 @@ def capture(chrome, make, port, s, out, tries=3, full=False):
             fh.write(data)
     finally:
         chrome.script(True)
+        if s["state"] == "text-125":
+            chrome.call("Page.setFontSizes", {"fontSizes": {"standard": 16}}, session=True)
 
 
 def shoot(shots, out, force=False, log=print, full=False):
@@ -246,9 +279,10 @@ def main(argv=None):
     ap.add_argument("--list", action="store_true", help="print the shot list and shoot nothing")
     ap.add_argument("--full", action="store_true", help="each shot is the whole page, however tall")
     ap.add_argument("--serve-first-run", type=int, metavar="PORT", help=argparse.SUPPRESS)
+    ap.add_argument("--login", choices=FIRST_RUN, default="first-run", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.serve_first_run:
-        serve_first_run(a.serve_first_run)
+        serve_first_run(a.serve_first_run, a.login)
         return 0
     shots = pick(SHOTS, a.only)
     if a.list:
