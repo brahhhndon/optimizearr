@@ -146,6 +146,70 @@ class Transmission(unittest.TestCase):
         self.assertEqual([f["priority"] for f in fs], [1, 0])
         self.assertEqual(cl.share_limits()["ratio"], 1.0)
 
+    def trackers(self, *stats):
+        cl, _, _ = transmission([dict(TR_TORRENTS[1], trackerStats=list(stats))])
+        return cl.get("torrents/trackers", hash="bbbb" * 10)
+
+    @staticmethod
+    def said(trs):
+        return T.qbit_trackers_say(type("Cl", (), {"get": staticmethod(lambda path, **kw: trs)}), "bbbb" * 10)[0]
+
+    def test_a_backup_address_of_the_same_tracker_is_left_out(self):
+        """1.1.8: one tier, one tracker by two addresses (as Transmission 4.0.6 and 4.1.4 answer): the second is only a
+        backup that is never asked, and it hid the "unregistered" of the first"""
+        used = {"announce": "https://pt.example/a", "tier": 0, "isBackup": False, "hasAnnounced": True,
+                "lastAnnounceSucceeded": False, "lastAnnounceResult": "Unregistered torrent"}
+        spare = {"announce": "http://pt.example/a", "tier": 0, "isBackup": True, "hasAnnounced": False,
+                 "lastAnnounceSucceeded": False, "lastAnnounceResult": ""}
+        trs = self.trackers(used, spare)
+        self.assertEqual([(x["url"], x["status"]) for x in trs], [("https://pt.example/a", 4)])
+        self.assertEqual(self.said(trs), "unreg")
+
+    def test_a_backup_at_another_tracker_counts_as_not_asked_yet(self):
+        """after a refusal Transmission moves to the tier's next tracker and shows the refusal's words there, so the one
+        in use may never have been asked: the torrent isn't called unregistered"""
+        moved = {"announce": "https://good.example/a", "tier": 0, "isBackup": False, "hasAnnounced": True,
+                 "lastAnnounceSucceeded": False, "lastAnnounceResult": "Unregistered torrent"}
+        gone = {"announce": "https://gone.example/a", "tier": 0, "isBackup": True, "hasAnnounced": False,
+                "lastAnnounceSucceeded": False, "lastAnnounceResult": ""}
+        trs = self.trackers(moved, gone)
+        self.assertEqual([x["status"] for x in trs], [4, 1])
+        self.assertEqual(self.said(trs), "works")
+        # the same address in another tier is no backup of this one
+        trs = self.trackers(moved, dict(gone, announce="https://good.example/a", tier=1))
+        self.assertEqual(len(trs), 2)
+
+    def test_a_name_written_differently_on_disk(self):
+        """1.1.8: Transmission before 4.1 writes "Harbor: Two?" as "Harbor_ Two_"; the file list has the real name"""
+        odd = dict(TR_TORRENTS[0], hashString="C" * 40, name="Harbor: Two?",
+                   files=[{"name": "Harbor_ Two_/a.mkv", "length": 5}, {"name": "Harbor_ Two_/b.srt", "length": 1}])
+        loose = dict(TR_TORRENTS[0], hashString="D" * 40, name="con.mkv", files=[{"name": "_con.mkv", "length": 5}])
+        cl, _, calls = transmission([TR_TORRENTS[0], odd, loose])
+        rows = {r["hash"]: r for r in cl.get("torrents/info")}
+        self.assertEqual(rows["c" * 40]["content_path"], "/downloads/radarr/Harbor_ Two_")
+        self.assertEqual(rows["d" * 40]["content_path"], "/downloads/radarr/_con.mkv")
+        self.assertEqual(rows["aaaa" * 10]["content_path"], "/downloads/radarr/Movie.2020.1080p.x265-G")
+        # one more read, for the odd names only
+        self.assertEqual([c["arguments"].get("ids") for c in calls if c["method"] == "torrent-get"],
+                         [None, ["c" * 40, "d" * 40]])
+        for name in ("A<B", 'A"B', "A|B", "A*B", " A", "A ", "A.", "nul", "COM1.mkv", "A\\B", "A\tB"):
+            self.assertTrue(T.TransmissionClient.DISK_NAME_RX.search(name), name)
+        for name in ("Movie.2020.1080p.x265-G", "Console.2020", "A [B] (C) & D's", "com10.mkv", "Caf\u00e9"):
+            self.assertFalse(T.TransmissionClient.DISK_NAME_RX.search(name), name)
+
+    def test_a_file_list_that_cant_be_read_fails_the_whole_read(self):
+        cl, _, _ = transmission([dict(TR_TORRENTS[0], name="Harbor: Two?")])
+        real = cl._torrent_get
+
+        def get(fields, ids=None):
+            if ids:
+                raise T.TorrentClientError("no answer")
+            return real(fields)
+        cl._torrent_get = get
+        snap = T.qbit_snapshot(model(transmission={"url": "http://tr:9091"}), {}, readers={"transmission": cl})
+        self.assertFalse(snap["ok"])
+        self.assertEqual(snap["torrents"], {})
+
 
 # ================================================================= Deluge
 DE_TORRENTS = {
@@ -425,6 +489,34 @@ class Snapshot(unittest.TestCase):
                                                {"private_indexers": {}}, dict), "private flag unknown")
         dead = T.tracker_errors(snap, None)
         self.assertEqual([(x["kind"], x["client"]) for x in dead], [("unregistered", "Transmission")])
+
+    def test_transmission_category_is_the_arrs_label_wherever_it_is(self):
+        """1.1.8: the arrs send their labels in no fixed order, so the category may be the second one"""
+        class Arr:
+            def get(self, path):
+                return [{"implementation": "Transmission", "name": "TR", "fields": [
+                    {"name": "movieCategory", "value": "Radarr"}, {"name": "movieImportedCategory", "value": "done"}]}]
+        ts = [dict(TR_TORRENTS[0], hashString=h * 40, labels=labels) for h, labels in (
+            ("1", ["mine", "radarr"]), ("2", ["radarr", "mine"]), ("3", ["mine", "other"]), ("4", ["mine", "done"]),
+            ("5", []))]
+        cl, _, _ = transmission(ts)
+        snap = T.qbit_snapshot(model(transmission={"url": "http://tr:9091"}), {"radarr": (Arr(), "radarr", "6")},
+                               readers={"transmission": cl})
+        self.assertTrue(snap["ok"], snap["why"])
+        self.assertEqual([snap["torrents"][h * 40]["category"] for h in "12345"],
+                         ["radarr", "radarr", "mine", "done", "radarr"])
+
+    def test_an_ignored_category_matches_any_transmission_label(self):
+        m = model(ignored_downloads={"categories": ["Private"]})
+        for labels in (["radarr", "private"], ["private", "radarr"]):
+            cl, _, _ = transmission([dict(TR_TORRENTS[0], labels=labels)])
+            t = dict(cl.get("torrents/info")[0], client_kind="transmission")
+            self.assertIn("category private", T.download_ignored(m.c, t=t), labels)
+            self.assertIn("category private", T.queue_ignored(t, {"ignore": {"categories": ["private"]}}), labels)
+            # a qBittorrent tag is no category
+            q = dict(t, category="radarr", client_kind="qbit")
+            self.assertFalse(T.download_ignored(m.c, t=q))
+            self.assertFalse(T.queue_ignored(q, {"ignore": {"categories": ["private"]}}))
 
     def test_one_unreadable_client_fails_the_whole_snapshot(self):
         tr, _, _ = transmission(deny=True)
