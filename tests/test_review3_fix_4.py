@@ -70,7 +70,8 @@ class D5D6Words(Base):
         self.assertIn('sort_th("score (points)"', s)
         self.assertIn('sort_th("Score change (points)"', s)
         self.assertIn("<th class=num>score (points)</th>", s)
-        self.assertIn("Scores are points. A bold score differs from Standard. A bold 0 means no points there.", s)
+        # 1.1.5: said over the Ladder's per-profile table
+        self.assertIn("A bold score differs from Standard's. A bold 0 gives no points for that rank.", s)
 
     def test_last_night_not_overnight(self):
         self.assertIn(("overnight", "Last night"), S.HISTORY_KINDS)
