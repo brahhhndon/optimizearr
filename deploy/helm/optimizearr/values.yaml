@@ -60,7 +60,7 @@ service:
   cfcache: false
   cfcachePort: 8191
 
-# Off by default. The page has no login until you set one on its Settings page, and it must never be public:
+# Off by default. The page is locked until you choose a login, and it must never be public:
 # keep any ingress on your LAN or behind your own auth. Add the host name to service.allowed_hosts in the config,
 # or the page answers 421 (it refuses unknown Host names to stop DNS rebinding).
 ingress:

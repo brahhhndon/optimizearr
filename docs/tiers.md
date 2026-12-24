@@ -219,10 +219,10 @@ Files imported before you had tiers carry no group. `relabel-lo`, `label-imports
 - `LEGACY264HQ` scores 2450, like a Large x264 file. `relabel-hq` gives it to x264 files at or above `hq_gbh` (3.5 GB per hour), at any size from 1.1.0 (before, only under the Large x264 size), when the instance sets `features.hq_label`. Above the Large size this lifts a big listed file (a 15.8 GiB CtrlHD at 6 GB/h, about 1965) to 2450, so plain Tier 7 x265 no longer replaces it; Tier 6 and up still do. The label replaces the file's real group name (undo-labels puts it back). `audit` counts these files ("listed files are over the HQ rate above the Large size"). No x264 release replaces them (a bigger x264 is not an upgrade); Tier 6 x265 and above still do.
 - `LEGACYREPLACE` scores 100 (`legacyreplace`). `relabel-replace` (To fix → Audio language and Files far smaller than usual: **Let the upgrade search replace…**) gives it to a legacy-labeled file a new copy would fix: its first (or default) audio track is a language you don't want while a wanted one is in the file, it has no audio in a wanted language, or it is a `LEGACY265` file far smaller than the library's other `LEGACY265` files (group-audit's own size rule). 100 is under every rank (Tier 8 compact 600, MeGusta and fallback 650, `LEGACY264LO` 1050) by more than the upgrade step plus the small bonuses, so any ranked release replaces it; a group the tiers don't know (0) needs 200 points of bonuses to, and a low-quality one never does. The language guards don't score these files (like the other labels), so their own score is what they score. A remux keeps its label (`legacy_remux` keeps it on purpose). The format reaches the arr through the plan: apply it before the first relabel.
 
-### Moving a legacy label on Ranks
+### Moving a legacy label
 
-The scores above are defaults. To keep legacy files longer (or let them go sooner) in one library, open **Ranks**,
-pick the library, and use the **Legacy labels** block under the ladder. Each label is named in words (`Legacy import
+The scores above are defaults. To keep legacy files longer (or let them go sooner) in one library, open **Ladder →
+Your ranks and formats**, pick the library, and open **Legacy labels**. Each label is named in words (`Legacy import
 x265 (LEGACY265)`), with its score in every Managed library (default, your override, or staged) and where it sits on
 that library's ladder in words: which rank's releases replace a file with that label and which don't.
 
@@ -272,7 +272,7 @@ Apply. A LEGACY264 file over the Large x264 size scores as Large x264 (2450) wha
 The **Ladder** (`/ladder`, 1.1.2: the rank editor; the old Organize page was folded into it) shows one Managed
 library's whole ladder by score, worked out offline by the same builder the plan uses:
 
-- this tool's ranks (x265, x264, Large x264), each with a link to its groups on Ranks
+- this tool's ranks (x265, x264, Large x264), each with a link to its groups on the Ladder's Groups tab
 - your legacy labels (LEGACY264, LEGACY265, LEGACYREPLACE …), at the score this library gives them
 - your own ranks (below)
 - the cutoff: a dashed line where Radarr/Sonarr stops upgrading, one line per cutoff when profiles differ
@@ -570,7 +570,7 @@ and the keys in the Penalties and Bonuses tables (on a 4K or anime library, the 
 stops the config from loading and lists the valid ones, and `verify` fails if a change lets a blocked release through
 or lets a bonus alone trigger a re-download.
 
-After a rank move, **Ranks → Rank ladder → Ranks in use** lists each of your moves with the image's rank for
+After a rank move, **Ladder → Groups → Ranks in use** lists each of your moves with the image's rank for
 that group, says when the image's rank changed since your move (your move still wins), and has **Stage: this
 version's rank** to take a move out through Changes to apply. Each Apply that changes `rank-moves.json` keeps the
 old copy too: Settings → General → Config backups → Rank moves copies → **Roll back…** puts one back (a confirm lists
@@ -609,7 +609,7 @@ How it works, and why it is safe:
   `Builder`, which takes its library's data, so plan, apply, verify and drift change only that library. The
   library-aware reads that decide something (verify's invariants and parser cases, the audit's mis-scored files, the
   queue review and queue clean, the upgrade search's minimum rank) use the library's data too. Pages that show the one
-  ladder (Ranks, TRaSH compare, Dictionarry) show the ranks every library uses; Ranks in use lists each library move.
+  ladder (TRaSH compare, Dictionarry) show the ranks every library uses; Ranks in use lists each library move.
 - **A library move wins in its library.** A move for every library never takes a library's own move out, and a
   library move never changes the move for every library. **Stage: every library's rank** on Ranks in use takes a
   library's move out.
@@ -629,7 +629,7 @@ How it works, and why it is safe:
 
 **An old full copy.** Before rank-moves.json, a rank move saved a full copy of the tier data as `/config/tiers.json`,
 used in place of the image's. That copy is still read until you convert it: the Ladder shows **Your rank moves
-are in an old full copy** with **Stage the conversion** (Changes to apply and Ranks link there), which stages one move per group the copy ranks differently
+are in an old full copy** with **Stage the conversion** (Changes to apply links there), which stages one move per group the copy ranks differently
 from the image (each marked *from your old tiers copy*) and lists any difference no single move makes (a group in a
 WEB or scene list: the image's rank applies to it). When the copy's data version differs from the image's, a
 difference can also be a rank an older version shipped: remove those lines before you Apply. Staging any rank move
@@ -653,8 +653,8 @@ dual-audio lists and Dictionarry's Banned lists suggest **LQ, blocked (never gra
 Dictionarry's "Quality Tier N" (N 1 to 3) suggest **x264 Tier N** (the best one listed). No x265 rank is ever
 suggested: the guides' x265 lists don't follow this ladder's order. The suggestion shows on To fix's new-group rows
 ("suggested: x264 Tier 2 (TRaSH)", with a link that fills the move in on the Ladder) and under **Suggested ranks**
-on the Ladder, each with a Stage button (the usual `/changes/move`, for every library, so it is a rank move as above);
-Ranks lists them too, read only, each linking to the Ladder. `groups-report` prints it too. Nothing is moved until you stage it and Apply.
+on the Ladder's Groups tab, each with a Stage button (the usual `/changes/move`, for every library, so it is a rank move as above);
+`groups-report` prints it too. Nothing is moved until you stage it and Apply.
 
 **From your own grabs.** A new group neither guide knows gets an estimate from local data only (nothing is fetched):
 the codec and source in its grabbed release names, their size an hour against the usual size of the groups you rank

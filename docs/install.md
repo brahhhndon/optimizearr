@@ -16,10 +16,11 @@ The [README](../README.md#install) has the short version. This page has the deta
 2. With the Template URL: go to **Docker → Add Container**, pick **optimizearr** from the **Template** list, and press
    **Apply**. Either way, the first start finds every Radarr and Sonarr and writes a config that lists them all as **Read only**, so nothing is written
    yet.
-3. Open `http://<server>:8484`. The [setup wizard](status-page.md#setup-wizard) opens; follow it. It asks for a page
-   password (with the one-time setup code: on the **Docker** tab click the optimizearr icon → **Logs** and look for the
-   line that starts `Optimizearr: the page has no password yet. Setup code`; it is also in
-   `/mnt/user/appdata/optimizearr/state/setup-code.txt`), which libraries to manage, what you want (a new setup can
+3. Open `http://<server>:8484`. The first page asks how it is protected: set a password with the one-time setup code
+   (on the **Docker** tab click the optimizearr icon → **Logs** and look for the line that starts
+   `Optimizearr: the page has no password yet. Setup code`; it is also in
+   `/mnt/user/appdata/optimizearr/state/setup-code.txt`; [Login](status-page.md#login) has the other choices). Then
+   follow the [setup wizard](status-page.md#setup-wizard). It asks which libraries to manage, what you want (a new setup can
    start from one of three presets: **Smallest good files**, **Keep big x264 / lossless** or **Anime / foreign
    originals**), the quality profile(s) their titles use, and which apps to connect, then makes a first plan. Prefer to do it by hand? The
    **Setup** page (`/setup`) lists the same steps: a page password, **Settings → General → Connection** (the
@@ -131,7 +132,7 @@ the repo or in `instances.json`. Or leave `.env` out and save the keys on **Sett
 The first start writes `instances.json` and `overlay.json` from the examples into `./optimizearr-config`. Both
 libraries start Read only. Then:
 
-1. Open `http://<host's IP address>:8484` (by IP: a host name needs `service.allowed_hosts` first). The [setup wizard](status-page.md#setup-wizard) asks for a one-time setup code: run
+1. Open `http://<host's IP address>:8484` (by IP: a host name needs `service.allowed_hosts` first). The page first asks how it is protected ([Login](status-page.md#login)): set a password with the one-time setup code, from
    `docker logs optimizearr`, or read `./optimizearr-config/state/setup-code.txt` (deleted once used).
 2. In the wizard (or in `instances.json`), set each library's address as the container reaches it. The arrs'
    container names (`http://radarr:7878`) only resolve when the arrs share a Docker network with this container (see
