@@ -211,6 +211,7 @@ details.lsd[open] :is(.lsw,.lsm){visibility:hidden}
 .lstagedp div.lrun :is(button,a.btn){max-width:100%;white-space:normal}
 /** what the keyboard reaches, or an address goes to, scrolls clear of the bar */
 html:has(.lstagedp:not(.lsempty)){scroll-padding-bottom:5rem}
+html:has(.lstagedp details.lsd[open]){scroll-padding-bottom:calc(min(45vh,24rem) + 8rem)}
 
 /** ---- a tablet and a phone: the row's name over its groups and files, then its score; the fold's word an arrow */
 @container lmain (max-width:720px){
@@ -255,12 +256,28 @@ html:has(.lstagedp:not(.lsempty)){scroll-padding-bottom:5rem}
   .ledit .lmove form.frow .ctl.ctl>:is(input,select),.lmove form.frow .ctl label.lmto>select[name=tier]{width:100%;max-width:none;box-sizing:border-box}
   .lmove form.frow .ctl label.lmto>select[name=tier]{min-width:0;max-width:100%}
   details.lsd{flex-basis:9rem}
+  /** opened, the list has the bar's whole width; the next step goes under it */
+  details.lsd[open]{flex-basis:100%}
+  /** the profiles' thresholds: a block a profile, each number with its word, nothing off the side of the screen */
+  table.lprof,table.lprof :is(tbody,tr){display:block}
+  table.lprof thead{display:none}
+  table.lprof tr{padding:.4rem 0;border-bottom:1px solid var(--line)}
+  table.lprof td{display:inline-block;max-width:100%;border:0;padding:.1rem .9rem .1rem 0;overflow-wrap:anywhere}
+  table.lprof td.num{text-align:left;white-space:normal}
+  table.lprof td:empty{display:none}
+  table.lprof td[data-label]:not(:has(>.mut))::before{content:attr(data-label) ' ';color:var(--mut)}
   .lsw,.lsm{display:none}
   .lstagedp .lrun>:is(form.runplan,a.btn)+.mut{display:none}
 }
 @media (max-width:767px){
   .lstagedp:not(.lsempty){bottom:calc(64px + env(safe-area-inset-bottom,0px))}
-  html:has(.lstagedp:not(.lsempty)){scroll-padding-bottom:calc(64px + 5rem)}
+  html:has(.lstagedp:not(.lsempty)){scroll-padding-bottom:calc(64px + 8rem)}
+  html:has(.lstagedp details.lsd[open]){scroll-padding-bottom:calc(min(45vh,24rem) + 64px + 8rem)}
+}
+/** a very short window (a laptop at 400% zoom): the bar stays at the end of the page, or it and the menu leave no room */
+@media (max-height:500px){
+  .lstagedp:not(.lsempty){position:static}
+  html:has(.lstagedp:not(.lsempty)),html:has(.lstagedp details.lsd[open]){scroll-padding-bottom:5rem}
 }
 
 /** Profiles' score thresholds only read; the link to the Ladder's form under the table */

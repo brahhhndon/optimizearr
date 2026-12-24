@@ -6,8 +6,8 @@
 
 ul.nextsteps{display:flex;flex-wrap:wrap;gap:6px 22px;margin:12px 0 6px;padding-left:18px;font-weight:600}
 /** What Apply changes: a row per library; Look at these first: one table, a group row per library; one Apply bar */
-table.applytab{table-layout:fixed;width:100%;margin:0 0 8px}table.applytab col.c-lib{width:17%}table.applytab col.c-fm{width:28%}table.applytab col.c-pr{width:8%}table.applytab col.c-ot{width:8%}table.applytab col.c-up{width:21%}table.applytab col.c-sp{width:18%}/** Space on one line where the table is wide; Profiles and Other are mostly a dash, so narrow */
-@media (min-width:1100px){table.applytab td:nth-child(6){white-space:nowrap}}table.applytab td{overflow-wrap:anywhere;vertical-align:top}table.applytab tr.tnote td{padding-top:0;border-top:0}table.applytab tr.tnote .warn{font-size:13.5px}
+table.applytab{table-layout:fixed;width:100%;margin:0 0 8px}table.applytab col.c-lib{width:17%}table.applytab col.c-fm{width:28%}table.applytab col.c-pr{width:8%}table.applytab col.c-ot{width:8%}table.applytab col.c-up{width:21%}table.applytab col.c-sp{width:18%}/** Space wraps inside its column (a library's figure can have two parts); Profiles and Other are mostly a dash, so narrow */
+table.applytab td:nth-child(6){white-space:normal}table.applytab td{overflow-wrap:anywhere;vertical-align:top}table.applytab tr.tnote td{padding-top:0;border-top:0}table.applytab tr.tnote .warn{font-size:13.5px}
 details.libfold{margin:14px 0 6px;border-top:1px solid var(--line);padding-top:8px}details.libfold>summary{cursor:pointer}details.libfold>summary>h3{display:inline;margin:0}
 details.qsizes>summary>h3{display:inline;margin:0}details.qsizes>summary>h3 span{font-weight:400;font-size:13px}details.qsizes{margin:14px 0 6px}
 div.lookfirst{margin:18px 0 8px;padding-top:14px;border-top:1px solid var(--line)}div.lookfirst>h3{margin:0 0 6px}div.lookfirst>details.hmore{margin:0 0 8px}

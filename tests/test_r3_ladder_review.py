@@ -187,6 +187,13 @@ class Page(CH.Base):
         self.assertIn("@container lmain (max-width:720px)", c)       # mobile-3: a phone's rows
         self.assertIn(".lchips{flex-wrap:nowrap;overflow-x:auto", c)
         self.assertIn("scroll-padding-bottom", c)                     # the bar never covers what has the focus
+        # 1.1.8 (C11-2, X2-4, S1-8): room for the bar as tall as it is on a phone, and with its list open; the open list as
+        # wide as the bar; on a very short window the bar doesn't stick; the profiles' numbers stack
+        self.assertIn("html:has(.lstagedp:not(.lsempty)){scroll-padding-bottom:calc(64px + 8rem)}", c)
+        self.assertIn("html:has(.lstagedp details.lsd[open]){scroll-padding-bottom:calc(min(45vh,24rem) + 64px + 8rem)}", c)
+        self.assertRegex(c, r"@media \(max-height:500px\)\{\s*\.lstagedp:not\(\.lsempty\)\{position:static\}")
+        self.assertIn("details.lsd[open]{flex-basis:100%}", c)
+        self.assertIn("table.lprof thead{display:none}", c)
 
 
 if __name__ == "__main__":
