@@ -115,7 +115,7 @@ class EveryActConfirm(unittest.TestCase):
                 self.assertGreaterEqual(len(label.split()), 2, label)
 
     def test_buttons_carry_the_object_and_the_count(self):
-        rows = {"rows": [ROW, dict(ROW, hash="b" * 40)], "quarantine": False}
+        rows = {"rows": [dict(ROW, delete_files=True), dict(ROW, hash="b" * 40, delete_files=True)], "quarantine": False}
         self.assertEqual(S.act_button_label({"do": "qbit-remove-done"}, rows), "Remove 2 torrents")
         self.assertEqual(S.act_button_label({"do": "qbit-remove-done-files"}, rows), "Delete 2 torrents and their files")
         self.assertEqual(S.act_button_label({"do": "qbit-remove-done-files"}, dict(rows, quarantine=True)),

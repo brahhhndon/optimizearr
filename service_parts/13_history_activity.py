@@ -1273,20 +1273,114 @@ LS_SKIP_RULE_WORDS = (
      "played in the last {}"),
     (re.compile(r"added (?:under N days? ago|N d(?:ays)? ago(?: \(min_age_days N\))?)\Z"), "min_age_days",
      "added in the last {}"),
-    (re.compile(r"requested in Seerr N d(?:ays)? ago\Z"), "not_requested_within_days", "requested in the last {}"))
+    (re.compile(r"requested in Seerr N d(?:ays)? ago\Z"), "not_requested_within_days", "requested in the last {}"),
+    (re.compile(r"its file came N d ago \(min_age_days N\)\Z"), "min_age_days", "its file came in the last {}"),
+    (re.compile(r"never played, but its file came N d ago \(rule: over N d\)\Z"), "never_played_added_more_than_days",
+     "never played, but its file came in the last {}"))
+# 1.1.6 (R4-1): every other reason ls_judge can give, in words with no number, name or config key in them (the report
+# keeps no number of its own: they are N). test_leaving_soon reads the reasons out of the engine: one missing here fails
+_LS_NEW_FILE = f"in the last {arrtool.LS_NEW_DAYS} days, so it gets time to be watched"
+_LS_SHORT_HISTORY = "the watch history is too short to say nobody watched it"
+LS_SKIP_WORDS = tuple((re.compile(rx + r"\Z", re.S), words) for rx, words in (
+    (r"no tmdb/tvdb id", "no TMDB or TVDB id in Radarr/Sonarr"),
+    (r"not monitored", "not monitored in Radarr/Sonarr"),
+    (r"no file", "no file yet"),
+    (r"in Keep", LS_REASON_WORDS["in Keep"]),
+    (r"kept \(Keep on the Leaving Soon page\)", "kept on this page"),
+    (r"tagged .+ in Radarr/Sonarr", "has a tag that keeps it"),
+    (r"not in the media server's library", "not in the media server's library"),
+    (r"ambiguous: N items share this id", "the media server has more than one item with its id"),
+    (r"the media server's users' lists don't hold it, so its plays aren't known",
+     "no user of the media server sees it, so its plays aren't known"),
+    (r"a user's favorite", "a user's favorite"),
+    (r"date added unknown", "the date it was added isn't known"),
+    (r"added .+", "added too recently"),
+    (r"its file came N d ago .+", "its file came too recently"),
+    (r"played, date unknown", "played, but the media server keeps no date"),
+    (r"played .+", "played recently"),
+    (r"requested in Seerr, date unknown", "requested in Seerr, but the date isn't known"),
+    (r"requested in Seerr N d ago", "requested recently"),
+    (r"requested by .+", "requested by someone whose requests stay"),
+    (r"size unknown \(min_size_gb\)", "its size isn't known"),
+    (r"N GB, under min_size_gb N", "smaller than your smallest size"),
+    (r"the series is .+ \(sonarr_status: ended\)", "the series hasn't ended"),
+    (r"the series is .+ \(sonarr_status: continuing\)", "the series has ended, or its status isn't known"),
+    (r"the watchlists were not read", "the watchlists couldn't be read"),
+    (r"no TMDB id, so the watchlists can't be checked", "no TMDB id, so the watchlists can't be checked"),
+    (r"on a user's watchlist", "on a user's watchlist"),
+    (r"each user's plays were not read", "each user's plays couldn't be read"),
+    (r"its requester hasn't watched it yet", "its requester hasn't watched it yet"),
+    (r"no user to check \(Tautulli lists no plays\)", "Tautulli lists no plays, so there is no user to check"),
+    (r"not yet watched by N of N user\(s\)", "not every user has watched it yet"),
+    (r".+, in the same collection, was played N d ago \(keep_franchise_watched_days N\)",
+     "another movie of its collection was played recently"),
+    (r"no (?:\w+ )?rating known", "its rating isn't known"),
+    (r"(?:\w+ )?rating N, not below N", "its rating is too high for the rule"),
+    (r"(?:\w+ )?rating N, not above N", "its rating is too low for the rule"),
+    (r"no genres known", "its genres aren't known"),
+    (r"not in genres_in", "not in one of the genres you picked"),
+    (r"genre .+ \(genres_not_in\)", "in a genre you left out"),
+    (r"the media server's labels were not read", "the media server's labels couldn't be read"),
+    (r"no label from labels_in", "has none of the labels you picked"),
+    (r"labeled .+ \(labels_not_in\)", "has a label you left out"),
+    (r"its files' resolution and codec are not known", "its files' resolution and codec aren't known"),
+    (r"a file is .+ \(resolution_in\)", "a file has a resolution you didn't pick"),
+    (r"a file is .+ \(video_codec_in\)", "a file has a video codec you didn't pick"),
+    (r"the playlists were not read", "the playlists couldn't be read"),
+    (r"in a playlist", "in a playlist"),
+    (r"the other collections were not read", "the other collections couldn't be read"),
+    (r"in the collection .+", "in another collection"),
+    (r".+ (?:doesn't list season N|lists N of the N episodes in season N), so its plays aren't known",
+     "the media server doesn't list every episode, so its plays aren't known"),
+    (r"Sonarr gave no files for season N, so its plays aren't known",
+     "Sonarr didn't list a season's files, so its plays aren't known"),
+    (r"last played N d ago under another name in Tautulli, .+",
+     "Tautulli has its plays under another name, so they only keep it"),
+    (r"last played N d ago, but its file came N d ago .+", "played long ago, but its file came " + _LS_NEW_FILE),
+    (r"last played N d ago, but a new season came N d ago .+",
+     "played long ago, but a new season came " + _LS_NEW_FILE),
+    (r"SN came N d ago \(stays out for N d\)", "a season came " + _LS_NEW_FILE),
+    (r"SN played, date unknown", "a season was played, but the media server keeps no date"),
+    (r".+ N-N-N, so \"not watched in N days\" can't be said before N-N-N", _LS_SHORT_HISTORY),
+    (r"never played, but its file came .+", "never played, but its file came too recently"),
+    (r"tagged .+, but its file came .+", "its tag has a schedule, but its file came too recently"),
+    (r"when its file came, or where the watch history starts, could not be read .+",
+     "when its file came, or how far the watch history goes, couldn't be read"),
+    (r"no rule matches", "no rule matches"),
+    (r"no season matches", "no season matches a rule"),
+    (r"no season matches \(keep_latest_episodes .+\)", "only the seasons with the newest episodes are left, and they stay")))
 
 
 def ls_skip_words(k, rules=None):
     """one "titles not picked" reason in words: Keep in full, a recent play, addition or request as its rule says it
-    ("played in the last 3 months", not "played within 90 days"); anything else as the report has it"""
-    if k in LS_REASON_WORDS:
-        return LS_REASON_WORDS[k]
-    key = re.sub(r"\d+", "N", str(k))
+    ("played in the last 3 months", not "played within 90 days"); every other one in LS_SKIP_WORDS' words. One the
+    page doesn't know (an older or a newer report's) stays as the report has it"""
+    # a report keeps N for a number, so 1.5 is N.N there
+    key = re.sub(r"N\.N", "N", re.sub(r"\d+", "N", str(k)))
     for rx, rule, words in LS_SKIP_RULE_WORDS:
         v = (rules or {}).get(rule) if isinstance(rules, dict) else None
         if rx.match(key) and isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
             return words.format(ls_last_words(v))
-    return str(k)
+    lead, sep, rest = key.partition("no season matches: ")
+    if sep and not lead:                    # per season: each season's own reason, each said once
+        return "no season matches a rule: " + "; ".join(dict.fromkeys(ls_skip_words(x) for x in rest.split("; ")))
+    return next((words for rx, words in LS_SKIP_WORDS if rx.match(key)), str(k))
+
+
+def ls_skip_rows(skipped, rules=None):
+    """the "titles not picked" counts by the words the page says, most first: reasons with the same words are one row"""
+    n = collections.Counter()
+    for k, v in (skipped or {}).items():
+        n[ls_skip_words(k, rules)] += _int(v)
+    return n.most_common()
+
+
+def ls_note_words(t):
+    """a Leaving Soon note as the page says it: the rule by its name ("On a watchlist: ..."), not its config key"""
+    k, sep, rest = str(t or "").partition(": ")
+    t = f"{LS_RULE_WORDS[k]}: {rest}" if sep and k in LS_RULE_WORDS else str(t or "")
+    return re.sub(r"\b(\d+ (?:of \d+ )?\w+)\(s\)", lambda m: m.group(1) + ("" if m.group(1).startswith("1 ") and
+                                                                      " of " not in m.group(1) else "s"), t)
 
 
 def ls_keep_btn(n, x, libs, ov=None):
@@ -1745,12 +1839,12 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
                            "</div>")
             why_note = why_note or bool(lb["in"] or lb["added"])
             for nt in lb.get("notes") or []:
-                out.append(f"<p class=mut>{_e(nt)}</p>")
+                out.append(f"<p class=mut>{_e(ls_note_words(nt))}</p>")
             if lb["skipped"]:
                 lrules = (d.get("rules") or {}).get(lb["instance"]) if isinstance(d.get("rules"), dict) else None
                 out.append("<details class=lsskip><summary>Titles not picked, by reason</summary>" + labeled_rows(
-                    [[("Reason", _e(ls_skip_words(k, lrules)), ""), ("Titles", _e(v), "")]
-                     for k, v in sorted(lb["skipped"].items(), key=lambda kv: -kv[1])]) + "</details>")
+                    [[("Reason", _e(w), ""), ("Titles", _e(v), "")]
+                     for w, v in ls_skip_rows(lb["skipped"], lrules)]) + "</details>")
             out.append("</details>")
         if keep_note:
             out.append("<p class=mut>Keep this copy: the title leaves the list at the next sync, and once you apply "
@@ -2164,7 +2258,9 @@ def ls_added_again_note(rows, excluded):
             + ("<p class=warn>Radarr's collections couldn't be read: a movie in a monitored one can be added again.</p>"
                if unread else "")
             + f"<p>An import list can also add a title again. To stop {'both' if cols or unread else 'that'}, turn on "
-              "<code>leaving_soon.delete.add_import_exclusion</code> first.</p>")
+              "import exclusions for Leaving Soon first. That is a setting in the config file, not on a page.</p>"
+              "<details><summary>Config file and command line</summary><p class=mut>In instances.json: "
+              "<code>leaving_soon.delete.add_import_exclusion</code> set to <code>true</code>.</p></details>")
 
 
 def render_ls_delete_confirm(op, p, sels, seerr_on):

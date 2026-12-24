@@ -1349,7 +1349,7 @@ def apps_bulk_apply(svc, kind, picked, record=True):
         if why:
             out = ("error", why + (f" (changed before it in this library: {done})" if done else ""))
         elif done:
-            out = ("ok", ". ".join(["changed" if field else "tested"] + refused))
+            out = ("part" if refused else "ok", ". ".join(["changed" if field else "tested"] + refused))
         elif refused:
             out = ("error", ". ".join(refused))
         else:
@@ -1359,7 +1359,7 @@ def apps_bulk_apply(svc, kind, picked, record=True):
         # it (it reads what was written from the journal)
         wrote += [x["lib"]] if done or part else []
         some_refused += 1 if done and refused else 0
-    ok = [r["lib"] for r in rows if r["outcome"] == "ok"]
+    ok = [r["lib"] for r in rows if r["outcome"] in ("ok", "part")]
     press = {"id": secrets.token_hex(8), "kind": g["kind"], "do": g["do"], "label": g["label"], "start": start,
              "end": iso(svc.clock()), "ok": wrote, "undo": bool(field and wrote), "rows": rows}
     try:
@@ -1503,7 +1503,7 @@ def apps_undo_all(svc, pid):
             ok = not (isinstance(res, dict) and res.get("ok") is False)
             refused = arrtool.redact(arrtool.refused_words(res["refused"]))[:900] if ok and isinstance(res, dict) and \
                 res.get("refused") else ""
-            rows.append({"lib": a["instance"], "outcome": "error" if refused or not ok else "ok",
+            rows.append({"lib": a["instance"], "outcome": "part" if refused else "ok" if ok else "error",
                          "words": f"put back. {refused}" if refused else "put back" if ok else
                          str(res.get("message") or "refused")[:300]})
         except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
@@ -1518,7 +1518,7 @@ def apps_undo_all(svc, pid):
                 f", {len(bad)} not done or not in full." if bad else ".")}
 
 
-OUTCOME_PILL = {"ok": ("p-ok", "done"), "skipped": ("p-mut", "skipped"), "error": ("p-bad", "not done"),
+OUTCOME_PILL = {"ok": ("p-ok", "done"), "part": ("p-warn", "done in part"), "skipped": ("p-mut", "skipped"), "error": ("p-bad", "not done"),
                 "declined": ("p-mut", "declined"), "noted": ("p-mut", "noted")}
 
 
@@ -1533,7 +1533,7 @@ def render_apps_bulk_result(res, undo_done=False):
     """the result of Apply to N libraries… (or of Undo all): each library's outcome, and Undo all from this press"""
     rows = res.get("rows") or []
     press = res.get("press") or {}
-    bad = any(r.get("outcome") == "error" for r in rows) or res.get("ok") is False
+    bad = any(r.get("outcome") in ("error", "part") for r in rows) or res.get("ok") is False
     btn = (post_form(APPS_UNDO_ALL_POST, {"press": press["id"]}, APPS_BULK_UNDO_ALL, "small")
            if press.get("undo") and not undo_done and APPS_PRESS_RX.match(str(press.get("id") or "")) else "")
     body = (f"<section id=msg class='{'warn' if bad else 'ok'}' role=status><h2>{_e(res.get('message'))}</h2>"
@@ -1939,8 +1939,9 @@ def recommend_apply(svc, tick, dec, understood=False):
             if r["kind"] == "apps":
                 res = apps_bulk_apply(svc, r["apps_kind"], r["libs"], record=False)
                 refs.extend(res.get("refs") or [])
-                bad = [x for x in res["rows"] if x["outcome"] == "error"]
-                done(r, "error" if bad else "ok", res["message"] + ("" if not bad else " " + "; ".join(
+                bad = [x for x in res["rows"] if x["outcome"] in ("error", "part")]
+                some = any(x["outcome"] in ("ok", "part") for x in res["rows"])
+                done(r, "ok" if not bad else "part" if some else "error", res["message"] + ("" if not bad else " " + "; ".join(
                     f"{x['lib']}: {x['words']}" for x in bad[:3])))
             elif r["kind"] == "indexers":
                 res = svc.act({"do": "indexer-suggested", "target": r["stamp"]})
@@ -2002,14 +2003,16 @@ def recommend_apply(svc, tick, dec, understood=False):
         rows.append({"title": "Your choices", "outcome": "error", "words": f"not recorded: {arrtool.redact(e)}"[:300]})
     n_ok = sum(1 for x in rows if x["outcome"] == "ok")
     n_bad = sum(1 for x in rows if x["outcome"] == "error")
-    return {"ok": n_bad == 0, "rows": rows, "refs": refs,
-            "message": f"{plural(n_ok, 'change')} applied" + (f", {n_bad} not done" if n_bad else "")
+    n_part = sum(1 for x in rows if x["outcome"] == "part")
+    return {"ok": n_bad == n_part == 0, "rows": rows, "refs": refs,
+            "message": f"{plural(n_ok, 'change')} applied" + (f", {n_part} done in part" if n_part else "")
+                       + (f", {n_bad} not done" if n_bad else "")
                        + (f", {plural(len(dec), 'declined')}" if dec else "") + "."}
 
 
 def render_recommend_result(res):
     rows = res.get("rows") or []
-    bad = any(r.get("outcome") == "error" for r in rows)
+    bad = any(r.get("outcome") in ("error", "part") for r in rows)
     body = (f"<section id=msg class='{'warn' if bad else 'ok'}' role=status><h2>{_e(res.get('message'))}</h2>"
             + outcome_rows_html(rows, "recommendation")
             + f"<div class=acts><a class=btn href='{RECOMMEND_PATH}'>Back to Recommended setup</a></div></section>")

@@ -194,6 +194,10 @@ class Queue(Case):
             self.assertIn("ot removed while removals are paused", text(h))
             self.assertNotRegex(text(h), r"(?i)removed in about|will be removed|more h\b|leaves Sonarr")
             self.assertIn("Why: made up", text(h))
+        # R4-4: paused is amber, as the box above says it; red comes back with the removals
+        self.assertIn("<span class='pill p-find'>removals paused</span>", page_)
+        self.assertNotIn("pill p-bad", page_)
+        self.assertIn("<span class='pill p-bad'>will be removed</span>", S.render_queue(rep, None, "cmd", libs=LIBS, q={}))
         self.assertIn("Removed in about", text(S.render_queue(rep, None, "cmd", libs=LIBS, q={})))
         self.assertIn("on the next run", S.strike_when(rows[3], None, AT))
 

@@ -1,6 +1,6 @@
 """The service and sweep survive clock jumps, signals, a second container, a full disk and killed writes.
 Run from the tool folder:  python3 -m unittest discover -s tests -v"""
-import datetime, json, os, signal, subprocess, sys, tempfile, threading, unittest
+import datetime, json, os, signal, subprocess, sys, tempfile, threading, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -352,6 +352,25 @@ class Retention(unittest.TestCase):
         # spread out, the newest 20 are kept as before, and never more than 30 in all
         day = [name(t0 + datetime.timedelta(days=i)) for i in range(40)]
         self.assertEqual(S.config_copies_gone(day), day[:20])
+
+    def test_hours_of_saves_are_one_run(self):
+        """R3-2: the gaps the pruning leaves in a long run never read as new runs, which pushed out its first copy"""
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        svc = types.SimpleNamespace(state_dir=d)
+        t = datetime.datetime(2026, 12, 1, 9, 0)
+        keep = lambda when: S.Service._keep_config_copy(svc, "{}", "instances", when)
+        day_before = keep(t)
+        for step, n in ((60, 180), (300, 60)):
+            with self.subTest(every=step):
+                t += datetime.timedelta(days=1)
+                first = keep(t)
+                for i in range(1, n):
+                    keep(t + datetime.timedelta(seconds=step * i))
+                left = sorted(os.listdir(os.path.join(d, "config-backups")))
+                self.assertIn(first, left)
+                self.assertIn(day_before, left)
+                self.assertLessEqual(len(left), S.CONFIG_BACKUPS_KEEP + S.CONFIG_RUNS_KEEP)
 
     def test_day_stamped_journals_are_pruned_and_30_days_always_kept(self):
         d = tempfile.mkdtemp()

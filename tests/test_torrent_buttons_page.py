@@ -25,12 +25,34 @@ def text(html):
 
 
 class ConfirmNamesTheClient(unittest.TestCase):          # 4-1
-    def test_deluge_row_says_deluge_with_a_client_column(self):
+    def test_only_the_files_that_go_are_counted(self):       # R4-3
+        rows = [{"ok": True, "hash": h, "name": "x", "client": "deluge", "delete_files": h == H1,
+                 "why": "" if h == H1 else "torrent only, files kept: made up reason"} for h in (H1, H2, H3)]
+        do = {"do": "qbit-remove-done-files"}
+        for q, head, label in ((False, "and delete the files of 1?", "Remove 3 torrents, delete the files of 1"),
+                               (True, "and move the files of 1 to the quarantine?",
+                                "Remove 3 torrents, the files of 1 to quarantine")):
+            p = {"rows": rows, "quarantine": q}
+            h = S.confirm_flat(S.client_confirm_text(do, p))
+            self.assertIn("Remove 3 torrents from Deluge " + head, h)
+            self.assertIn("removed, files kept (made up reason)", h)
+            self.assertNotIn("torrent only, files kept", h)
+            self.assertEqual(S.client_button_label(do["do"], p), label)
+        none = {"rows": rows[1:]}
+        h = S.confirm_flat(S.client_confirm_text(do, none))
+        self.assertIn("Remove 2 torrents from Deluge and keep their files?", h)
+        self.assertNotIn("deleted for good", h)
+        self.assertEqual(S.client_button_label(do["do"], none), "Remove 2 torrents, keep the files")
+
+    def test_deluge_row_says_deluge_and_two_clients_have_a_column(self):
         p = {"rows": [{"ok": True, "hash": H1, "name": "Some.Movie.2020", "client": "deluge", "delete_files": True}]}
         h = S.confirm_flat(S.client_confirm_text({"do": "qbit-remove-done-files"}, p))
         self.assertNotIn("qBittorrent", h)
-        self.assertIn("Remove 1 torrent from Deluge and delete their files?", h)
+        self.assertIn("Remove 1 torrent from Deluge and delete its files?", h)
         self.assertIn("Deluge removes them from the disk", h)
+        self.assertNotIn("<th>client</th>", h)          # the heading names it
+        p["rows"].append(dict(p["rows"][0], hash=H2, client="qbit"))
+        h = S.confirm_flat(S.client_confirm_text({"do": "qbit-remove-done-files"}, p))
         self.assertIn("<th>client</th>", h)
         self.assertIn("<td>Deluge</td>", h)
 

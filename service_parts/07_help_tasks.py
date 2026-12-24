@@ -1072,6 +1072,8 @@ def job_result_html(summary):
     part on its own line in a fold"""
     # review 5: the list is split on arrtool's "; " before it reads as sentences (a long list folds as "· N more")
     t = summary_text(summary, semis=False)
+    if setup_waiting(summary) == "update":
+        return f"<div class=mut>{_e(t)}</div>"            # R4-6: two short sentences, the second is what to do: never cut
     # code review 2 (4): the one top-level split (split_top_semis): a "; " in brackets is one result's own words
     if len(t) <= JOB_RESULT_SHORT or len(split_top_semis(t)) < 2:
         t = _semi_sentences(t)
@@ -1449,6 +1451,13 @@ def tasks_tally_lines(on, counts):
             continue
         names = [job_label(x[2])[0] for x in on if x[4] == k] if named else []
         line = _e(named_count_words(n, one, many, names))
+        if k == "ok":
+            # R4-5: an empty library is amber on Status and on its row: said here too, not lost among the OK
+            for x in on:
+                empty = verify_empty(x[3].get("summary")) if x[2] == "verify" and x[4] == k else ()
+                if empty:
+                    line += _e(f" ({job_label('verify')[0]}: {plural(len(empty), 'empty library', 'empty libraries')} "
+                               "not checked)")
         if show:
             line += (f". <a href='{_e(page_url('/system/tasks', show=show))}'>Show {'it' if n == 1 else 'them'}</a>")
         out.append(line)
@@ -2869,7 +2878,8 @@ def status_tiles(st):
         tile("/system/tasks#job-verify", "Config check", "check again", vsub, "warn", vw + ".")
     elif verify_empty(vj.get("summary")):
         said = verify_empty_said(vj["summary"])
-        tile("/system/tasks#job-verify", "Config check", "passed", f"not checked (empty): {', '.join(verify_empty(vj['summary']))}",
+        # every job listed: the default view folds this one away as OK
+        tile("/system/tasks?show=all#job-verify", "Config check", "passed", f"not checked (empty): {', '.join(verify_empty(vj['summary']))}",
              "warn", said)
     else:
         tile("/system/tasks#job-verify", "Config check", "passed",
@@ -3527,7 +3537,7 @@ def sweep_now(st):
         reasons = [stale_hold]              # between runs, quiet hours: nothing to say past the hold
     if held and waits[1 if own else 0:] and word not in ("off", "stopping"):
         # the check the plain sentence names already is not said again (core-1)
-        reasons.append("It is also waiting on: " + ", ".join(waits[1 if own else 0:]) + ".")
+        reasons.append(SWEEP_ALSO_WAITS + ": " + ", ".join(waits[1 if own else 0:]) + ".")
     elif not held and waits[1 if own else 0:]:
         reasons.append("It also waits on: " + ", ".join(w for w in waits[1 if own else 0:]) + ".")
     rs = st.get("recent_searches") or []
@@ -4209,6 +4219,9 @@ GUARD_CARD_STEPS = {
                "Or, if this server has no Unraid parity, pick <b>This server has none</b> there.")}
 
 
+SWEEP_ALSO_WAITS = "It is also waiting on"      # sweep_now's second sentence, after the reason that comes first
+
+
 def guard_gaps_card(gaps, report_only=False, first=""):
     """Status: the upgrade search waits on checks that can't be read. A title naming them, each one's two ways out as
     a short numbered list, and one button to Settings → General → Safety checks (HTML). report_only: Report only
@@ -4217,7 +4230,8 @@ def guard_gaps_card(gaps, report_only=False, first=""):
     its own (R2 S10-14): every reason it is held, then the steps"""
     named = [GUARD_NAMES[str(g.get("guard"))] for g in gaps if str(g.get("guard")) in GUARD_NAMES]
     title = ("The upgrade search is waiting for the " + " and ".join(named)
-             + (" checks" if len(named) > 1 else " check") if named else "The upgrade search is waiting")
+             + (" checks" if len(named) > 1 else " check") if named and SWEEP_ALSO_WAITS not in first
+             else "The upgrade search is waiting")       # R4-7: the line under it names another reason first
     # B10: a check with no setting to make (the Cloudflare cache is down, a queue can't be read) says what is wrong
     others = [g for g in gaps if str(g.get("guard")) not in GUARD_NAMES]
     cf = next((guard_plain(g.get("detail")) for g in others if guard_plain(g.get("detail")) in (CF_DOWN, CF_ODD)), "")

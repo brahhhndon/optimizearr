@@ -639,6 +639,11 @@ class AnUpdatesChanges(C.ServiceBase):
                                                  "start again once the config check passes")
         self.assertEqual(svc.not_upgrade_libs(), {"radarr": "update"})
 
+    def test_tasks_says_the_step_whole(self):                 # R4-6
+        line = "VERIFY WAITING - Optimizearr 9.9.9 has 42 changes to apply in 7 libraries"
+        self.assertEqual(S.setup_waiting(line), "update")
+        self.assertIn("Run plan on Changes, then press Apply.</div>", S.job_result_html(line))
+
     def test_status_and_to_fix_say_it_once_in_amber(self):
         svc = self.updated()
         h = S.render(svc.status())

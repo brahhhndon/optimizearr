@@ -207,6 +207,10 @@ class SweepHolds(unittest.TestCase):
         self.assertIn("id=swnow", h)
         self.assertIn("<p>Held: the reasons.</p>", h)
         self.assertNotIn("id=swnow", S.guard_gaps_card(gaps))
+        # R4-7: another reason comes first: the title doesn't name the second one only
+        self.assertIn("waiting for the mover check</h2>", h)
+        h = S.guard_gaps_card(gaps, first="<p>Held until x. It is also waiting on: the mover check isn't set up.</p>")
+        self.assertIn("<h2>The upgrade search is waiting</h2>", h)
 
 
 class SearchPage(unittest.TestCase):

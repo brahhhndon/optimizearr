@@ -4752,6 +4752,9 @@ def queue_act_cell(r, libs, marks, rid, q=None):
     return out + queue_explain(r)
 
 
+QUEUE_ROW_PAUSED = "removals paused"
+
+
 def queue_state_html(state, r, mark=None):
     """a queue row's state as a pill: red when it is (or would be) removed or failed, amber while held or counting
     strikes, gray when kept; the words stay as they are"""
@@ -4760,7 +4763,8 @@ def queue_state_html(state, r, mark=None):
     elif mark or r.get("removed"):
         cls = "p-run"
     elif r.get("act"):
-        cls = "p-bad"
+        # R4-4: paused is no fault and nothing goes now: amber, as the box above the list
+        cls = "p-find" if str(state).startswith(QUEUE_ROW_PAUSED) else "p-bad"
     elif r.get("held") or r.get("strikes") or str(state).lower().startswith("strike"):
         cls = "p-find"                  # a plain wait (unpacking, a delay profile) is gray: nothing needs you
     elif r.get("category") == "needs_you":
@@ -5266,7 +5270,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             # 2026-12-21: a removal that left the torrent in the client says so: "removed" alone read as gone from it
             state = mark if mark else ("removed from the queue only" if kept else "removed") if r.get("removed") else \
                 f"could not remove: {r['error']}" if r.get("error") else \
-                ("removals paused" if paused else "will be removed" if applied or apply_on else "would be removed") if r.get("act") else \
+                (QUEUE_ROW_PAUSED if paused else "will be removed" if applied or apply_on else "would be removed") if r.get("act") else \
                 (f"held: {r['held']}" if isinstance(r.get("held"), str) and r.get("held") else
                  queue_wait_words(r.get("waiting")) or ("waiting for you" if cat == "needs_you" else "kept"))
             kept_w = ""

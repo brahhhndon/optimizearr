@@ -1,7 +1,8 @@
 **Leaving Soon**
 
 - **Not known no longer counts as never played.** A season your media server doesn't list or numbers differently, a play
-  history that is too short, and an unclear answer right before a delete all keep the title. The page says why.
+  history that is too short, and an unclear answer right before a delete all keep the title. The page says why,
+  in plain words.
 - **Plays by Tautulli's archived users and libraries count.**
 - **A title watched long ago stays 30 days after a new season or a new file.**
 - **A watchlist that suddenly reads empty still protects its titles for 30 days**, and smart Plex playlists protect

@@ -2778,7 +2778,8 @@ starting app said it, and the arr may have applied the write.
   - Journal: one line in the service log, "no login on this network was chosen" (never the code).
   - Undo: set a password on Settings → Login (a new setup code). That removes the entry.
   - On a schedule: never.
-  - It opens what a page without a password always allowed (read, stage and discard, hide a row, Stop upgrade search,
+  - It opens what a page without a password always allowed (read, stage and discard, hide a row or a recommendation, Check my setup again,
+    Check again on a problem, Stop upgrade search,
     Run now of the jobs that only read, less `RUN_NOW_LOGIN`) and no more: every gate here that needs a password or
     token still refuses. It counts only for a request `Handler._direct`
     accepts: a TCP peer in `OPEN_NETS` that is no listed `trusted_proxy`, no proxy header (`OPEN_PROXY_RX`, by name, an

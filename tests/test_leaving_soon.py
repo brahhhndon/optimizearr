@@ -2,7 +2,7 @@
 unmonitor them and apply writes it. Nothing is ever deleted. A fake Plex (real HTTP on 127.0.0.1, with the collection
 endpoints python-plexapi uses) next to MemArr; Tautulli and Seerr are fed as data. Offline.
 Run: python3 -m unittest discover -s tests -v"""
-import contextlib, copy, glob, http.server, io, json, os, shutil, sys, tempfile, time, unittest
+import ast, contextlib, copy, glob, http.server, io, json, os, re, shutil, sys, tempfile, time, unittest
 import urllib.parse
 from unittest import mock
 
@@ -613,6 +613,107 @@ class Service(unittest.TestCase):
 
 
 import test_container as C  # noqa: E402
+
+
+class SkipWords(unittest.TestCase):
+    """R4-1: every reason the engine gives for a title not picked has the page's own words. The reasons are read out of
+    the engine's code, so a new one with no words here fails"""
+    ENGINE = ("ls_judge", "ls_more_refusal", "ls_prop_refusal", "ls_judge_seasons", "ls_season_data", "history_too_young")
+    # a value in a reason, by the name the engine reads it from; every other one is a number
+    VALUE = {"where": "tmdb rating", "who": "Plex", "tagged": "a tag", "ts": "a tag", "t": "Some Film", "cur": "ended"}
+
+    def texts(self, n):
+        """every text an expression can be ([] when it holds none)"""
+        if isinstance(n, ast.Constant):
+            return [n.value] if isinstance(n.value, str) else []
+        if isinstance(n, ast.IfExp):
+            return self.texts(n.body) + self.texts(n.orelse)
+        if isinstance(n, ast.BoolOp):
+            return [t for v in n.values for t in self.texts(v)]
+        if isinstance(n, ast.BinOp):
+            left, right = self.texts(n.left), self.texts(n.right)
+            return [a + b for a in left for b in right] or left or right
+        if not isinstance(n, ast.JoinedStr):
+            return []
+        out = [""]
+        for part in n.values:
+            if isinstance(part, ast.Constant):
+                some = [part.value]
+            else:
+                names = {x.id for x in ast.walk(part.value) if isinstance(x, ast.Name)}
+                some = self.texts(part.value) if isinstance(part.value, ast.IfExp) else \
+                    ["2026-01-02"] if "day" in names else ["7"] if part.format_spec else \
+                    [next((w for k, w in self.VALUE.items() if k in names), "7")]
+            out = [a + b for a in out for b in some]
+        return out
+
+    def reasons(self):
+        out = set()
+        parts = os.path.join(os.path.dirname(HERE), "arrtool_parts")
+        for f in ("leaving_soon.py", "storage.py"):
+            with open(os.path.join(parts, f), encoding="utf-8") as fh:
+                tree = ast.parse(fh.read())
+            for fn in (x for x in tree.body if isinstance(x, ast.FunctionDef) and x.name in self.ENGINE):
+                for x in ast.walk(fn):
+                    got = []
+                    if isinstance(x, ast.Call) and getattr(x.func, "id", "") == "stop":
+                        got = self.texts(x.args[1])
+                    elif isinstance(x, ast.Call) and isinstance(x.func, ast.Attribute) and x.func.attr == "append" \
+                            and getattr(x.func.value, "id", "") == "kept":
+                        got = ["no season matches: " + t for t in self.texts(x.args[0])]
+                    elif isinstance(x, ast.Assign):
+                        for to in x.targets:
+                            pairs = zip(to.elts, x.value.elts) if isinstance(to, ast.Tuple) and \
+                                isinstance(x.value, ast.Tuple) else [(to, x.value)]
+                            for a, v in pairs:
+                                if getattr(a, "id", "") == "why":
+                                    got += self.texts(v)
+                                elif getattr(a, "id", "") == "unread" or isinstance(a, ast.Subscript) and \
+                                        getattr(a.slice, "value", "") == "unlisted":
+                                    got += [t + ", so its plays aren't known" for t in self.texts(v)]
+                    elif isinstance(x, ast.Return) and isinstance(x.value, ast.Tuple) and fn.name != "ls_season_data":
+                        first = x.value.elts[0]
+                        if not (isinstance(first, ast.Constant) and first.value is True):
+                            got = self.texts(x.value.elts[1])
+                    elif isinstance(x, ast.Return) and fn.name == "history_too_young":
+                        got = self.texts(x.value)
+                    # one that only holds others (f"{unread}, so ...", "no season matches: " + ...) is put together above
+                    out |= {t for t in got if t and t != "no season matches: " and not t.startswith("7, so its plays")}
+        return out
+
+    def test_every_reason_of_the_engine_has_words(self):
+        got = self.reasons()
+        self.assertGreater(len(got), 55, sorted(got))
+        for want in ("no file", "on a user's watchlist", "Plex doesn't list season 7, so its plays aren't known",
+                     "no season matches: S7 came 7 d ago (stays out for 7 d)"):
+            self.assertIn(want, got)
+        for t in sorted(got):
+            with self.subTest(reason=t):
+                k = re.sub(r"\d+", "N", t)                       # as the report keeps it
+                said = S.ls_skip_words(k)
+                self.assertTrue(any(rx.match(re.sub(r"N\.N", "N", p)) for p in k.replace(
+                    "no season matches: ", "").split("; ") for rx, _w in S.LS_SKIP_WORDS), "the page has no words for it")
+                self.assertNotRegex(said, r"\bS?N\b|_|7")
+                self.assertNotIn("Some Film", said)
+
+    def test_rows_with_the_same_words_are_one(self):
+        rows = S.ls_skip_rows({"tagged a in Radarr/Sonarr": 2, "tagged b in Radarr/Sonarr": 3, "no file": 4})
+        self.assertEqual(rows, [("has a tag that keeps it", 5), ("no file yet", 4)])
+        r = {"min_age_days": 365}
+        self.assertEqual(S.ls_skip_words("its file came N d ago (min_age_days N)", r), "its file came in the last 1 year")
+        self.assertEqual(S.ls_skip_words("a reason of a later version"), "a reason of a later version")
+
+    def test_a_note_names_the_rule_as_the_page_does(self):
+        self.assertEqual(S.ls_note_words("skip_watchlisted: 1 watchlist(s) had titles before"),
+                         "On a watchlist: 1 watchlist had titles before")
+        self.assertEqual(S.ls_note_words("skip_watchlisted: 1 of 3 watchlist(s) are empty"),
+                         "On a watchlist: 1 of 3 watchlists are empty")
+
+    def test_the_delete_confirm_says_where_the_exclusion_setting_is(self):
+        h = S.ls_added_again_note([{"title": "x", "collection": "y"}], False)
+        self.assertIn("a setting in the config file, not on a page", h.split("<details>")[0])
+        self.assertNotIn("add_import_exclusion", h.split("<details>")[0])
+        self.assertIn("add_import_exclusion", h)
 
 
 class DigestAlerts(C.ServiceBase):
