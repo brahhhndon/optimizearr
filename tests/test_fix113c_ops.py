@@ -51,9 +51,10 @@ class ForecastAfterAJump(unittest.TestCase):
 
     def test_its_own_days_once_there_are_enough(self):
         self.assertEqual(S.disk_forecast(self.added(2))["pace"], "before")
-        fc = S.disk_forecast(self.added(4, per_day=0.4 * TB))
+        self.assertEqual(S.disk_forecast(self.added(6, per_day=0.4 * TB))["pace"], "before")      # 1.1.8: a week of them
+        fc = S.disk_forecast(self.added(7, per_day=0.4 * TB))
         self.assertEqual(fc["pace"], "after")
-        self.assertAlmostEqual(fc["days"], (18.2 - 1.2) / 0.4, delta=0.2)
+        self.assertAlmostEqual(fc["days"], (18.2 - 2.4) / 0.4, delta=0.2)
 
     def test_a_big_clean_up_counts_too(self):
         fc = S.disk_forecast(self.added(1, by=3 * TB))
@@ -72,6 +73,33 @@ class ForecastAfterAJump(unittest.TestCase):
     def test_no_forecast_from_too_little(self):
         self.assertIsNone(S.disk_forecast(fall(5 * TB, 0.1 * TB, 2)))
         self.assertIsNone(S.disk_forecast(fall(1 * TB, 0.1 * TB, 2) + fall(9 * TB, 0.1 * TB, 1, at=2 * DAY)))
+
+    def test_a_week_of_nights_or_three_over_two_weeks(self):
+        """N7-1 (1.1.8): the first nights swing too much; several readings in one night are one"""
+        self.assertIsNone(S.disk_forecast(fall(5 * TB, 0.1 * TB, 6)))
+        self.assertEqual(S.disk_forecast(fall(5 * TB, 0.1 * TB, 7))["days"], 44.0)
+        self.assertIsNone(S.disk_forecast([(t / 24, y) for t, y in fall(5 * TB, 0.1 * TB, 40)]))
+        weekly = [(7 * t, y) for t, y in fall(5 * TB, 0.7 * TB, 3)]
+        self.assertEqual(S.disk_forecast(weekly)["days"], 36.0)
+        self.assertIsNone(S.disk_forecast(weekly[:2]))
+
+    def test_the_size_of_the_disk_changed(self):
+        """1.1.8: a disk added or removed is no trend, in either direction, with or without the total size"""
+        old = fall(10 * TB, 0.2 * TB, 20)
+        for by, kind in ((12 * TB, "up"), (-5 * TB, "down")):
+            new = fall(old[-1][1] + by, 0.2 * TB, 3, at=20 * DAY)
+            days = round(new[-1][1] / (0.2 * TB), 1)
+            fc = S.disk_forecast(old + new)
+            self.assertEqual((fc["pace"], fc["kind"], fc["days"]), ("before", kind, days))
+            sized = [(t, y, 40 * TB) for t, y in old] + [(t, y, 40 * TB + by) for t, y in new]
+            fc = S.disk_forecast(sized)
+            self.assertEqual((fc["pace"], fc["kind"], fc["days"]), ("before", "size", days))
+            self.assertIn("total size changed", S.pace_long(fc))
+        # a small disk added, too little to stand out in the free space, still shows in the total
+        self.assertEqual(S.disk_breaks([(0, 5 * TB, 10 * TB), (DAY, 5.15 * TB, 10.2 * TB)]), [(1, "size")])
+        # with one total on both sides, a big drop is real use: it stays in the line
+        used = [(t, y, 40 * TB) for t, y in old + fall(old[-1][1] - 5 * TB, 0.2 * TB, 3, at=20 * DAY)]
+        self.assertEqual(S.disk_forecast(used)["pace"], "recent")
 
     def test_words(self):
         self.assertEqual(S.pace_words({"pace": "recent"}), "at this rate")

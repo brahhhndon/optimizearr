@@ -229,7 +229,7 @@ class WeeklyAsStatus(C.ServiceBase):
             "counts": {"up": 3}, "space": {"7": {"sized": 3, "saved": -129_100_000_000}}}}})
         d = svc.weekly_data()
         line = next(x for x in d["robots"] if "7 days" in x and "space" in x)
-        self.assertEqual(line, "more space upgrades used in 7 days: 129.1 GB")
+        self.assertEqual(line, "more space replacements used in 7 days: 129.1 GB")
         mon = datetime.datetime(2026, 12, 21, 1, 0)
         self.assertEqual(S.weekly_so_far({"at": mon.isoformat()}), "1 h")
         self.assertEqual(S.weekly_so_far({"at": (mon + datetime.timedelta(days=3)).isoformat()}), "3 days")

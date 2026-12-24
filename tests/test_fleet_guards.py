@@ -396,6 +396,18 @@ class History(RV.Base):
                 line = T.history_rollup(self.model, "sonarr", "sonarr", self.sonarr, [], [], [])
             self.assertEqual(line["free_bytes"], want, roots)
 
+    def test_the_disks_total_size(self):
+        """1.1.8: kept beside the free space, from the row that holds the root folder, and only when it is that disk"""
+        roots = [{"path": "/data/tv", "freeSpace": 5e12, "accessible": True}]
+        rows = [{"path": "/", "freeSpace": 1e11, "totalSpace": 2e11}]
+        for disks, want in ((rows + [{"path": "/data", "freeSpace": 5e12, "totalSpace": 4e13}], 4e13), (rows, None),
+                            ([], None), (None, None), ([{"path": "/data", "freeSpace": 5e12}], None),
+                            (rows + [{"path": "/dat", "freeSpace": 5e12, "totalSpace": 4e13}], None)):
+            with mock.patch.object(T, "_safe_get", lambda cli, path, d, k=disks: roots if path == "/rootfolder" else
+                                   k if path == "/diskspace" else d):
+                line = T.history_rollup(self.model, "sonarr", "sonarr", self.sonarr, [], [], [])
+            self.assertEqual(line["total_bytes"], want, disks)
+
 
 # ---------------------------------------------------------------- config validation
 class FleetConfig(unittest.TestCase):

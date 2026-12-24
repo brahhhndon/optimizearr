@@ -295,7 +295,8 @@ class Verdict(unittest.TestCase):
         h = S.needs_you_html(status(sweep_day={"grabs": 5, "searches": 40}, strip={"saved_gb_30d": 350.8}))
         self.assertIn("<section class='needs hero ok allclear' role=status><svg class=ac", h)      # S3
         self.assertIn("<div class=hmain><p class=verdict><b>All good.</b>", h)
-        self.assertIn("5 grabs in 24 h · 350.8 GB saved in 30 days", h)
+        self.assertIn("5 grabs in 24 h · 350.8 GB saved in 30 days (free space: not known, "
+                      "Recycle Bins: not known)", h)
         self.assertNotIn("class=chips", h)
         self.assertIn("Nothing is waiting for you.", S.needs_you_html(status()))
 

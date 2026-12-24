@@ -585,7 +585,7 @@ _DISK_LEFT_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (about \d+ day
 DISK_PACE = "at the last 30 days' rate"
 _DISK_PACE_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (about \d+ days? left (?:at the last 30 days' rate|"
                            r"at the pace (?:before|since) free space jumped))\Z")
-_DISK_JUMP_RX = re.compile(r"\. ([^.;]+(?:\.[^.; ]+)*: free space jumped up lately, [^.]*\.)")
+_DISK_JUMP_RX = re.compile(r"\. ([^.;]+(?:\.[^.; ]+)*: free space jumped (?:up )?lately, [^.]*\.)")
 
 
 def problem_lines(key, ew, msg):

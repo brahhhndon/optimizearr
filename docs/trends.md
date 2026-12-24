@@ -26,7 +26,8 @@ guess, and the page labels every number an estimate.
 says how much history there really is (the Per library heading: "since Dec 9 · as of Dec 15", the history's last point
 said once there), and its Libraries tile counts the libraries scored and the Read only ones ("4 scored · 1 Read only").
 The Library audit card's age is the one Mis-scored files gives the same audit. Until a forecast can be drawn it says
-"Forecasts appear after about 2 weeks of history" instead of explaining one that isn't there. The x265 share is a
+which one is still to come and when: the disk forecast after a week of nightly audits, the backlog's pace after about
+2 weeks. The x265 share is a
 percentage and a bar; mis-scored files, below your quality and free space each have a line, with one point a day (that
 day's last audit), and a gap where a day had none:
 
@@ -52,12 +53,16 @@ Without script the chart across libraries isn't drawn; everything else works.
 ## Disk forecast
 
 From the free-space points of each library (several libraries on one share are forecast once), a straight line
-over the last 30 days gives the days until the disk is full at the current rate. It needs at least three audits over
-two days, and says nothing while free space isn't shrinking.
+over the last 30 days gives the days until the disk is full at the current rate. It needs a
+week of nightly audits (seven nights; where the audit runs less often, three audits over two weeks), because the
+first few nights swing too much. Before that it says there is no forecast yet, and the alert waits too. It says
+nothing while free space isn't shrinking.
 
-**After a jump** (free space goes up far more than it usually changes in a day: a disk was added, or a lot was
-cleaned up) the line starts again from that day, so added space never reads as a disk that fills more slowly. Until
-there are enough nights after it, the forecast is the pace from before the jump with today's free space. The page
+**After a jump** the line starts again from that day, so a disk that was added, removed or replaced never reads as a
+trend. A jump is a change of the disk's total size, or free space that goes up far more than it usually changes in a
+day (a wiped pool, a big clean-up). The audit keeps the total size since 1.1.8, when Radarr or Sonarr reports it. For
+readings without it, a sudden drop of a tenth of the free space or more counts as a jump too. Until
+there are enough nights after it (a week again), the forecast is the pace from before the jump with today's free space. The page
 says which pace it used ("at the pace before free space jumped"). Status, Trends, the weekly report, the alert,
 `/api/summary` and `/metrics` all use this one forecast.
 
@@ -77,18 +82,31 @@ The upgrade report pairs every import with the file it replaced and takes both s
   lists each import with its own size change, with CSV and JSON.
 - **Status** has a **Space saved** tile (30 days).
 
+**Free space can say something else.** So beside the space saved, Status, Upgrades, Storage → Space hogs, the weekly
+report and the `upgrade-report` command show two more numbers:
+
+- **The change in free space over the same days,** from the nightly audits, each disk once. "Not known" when the
+  history doesn't go back that far or a disk had no reading. When a disk was added, removed, replaced or wiped in that
+  time, the count starts after it, and the line says so. The disks of Read only libraries aren't read.
+- **What the Recycle Bins hold,** from the last Storage check (it needs `storage.path_map`), with its date.
+
+They differ because a replaced file keeps its room while it is in a Recycle Bin or still seeding, and because new
+downloads and other files use the same disk.
+
 ## Weekly report
 
 **Trends → Weekly report** (`/report/weekly`) is the week on one page: the x265 share against four weeks ago (one
 number, to one decimal, the same the push sends), the backlog and its trend in whole numbers, the upgrades the
 upgrade report counted (its own window, 30 days by default, and said so), what needs you on To fix (and how much is
-new this week), and what the jobs did: titles the upgrade search searched, upgrades imported, space saved in 7 days,
-the last queue clean-up, storage and watch-history findings, the best and worst indexer by share of grabs imported.
+new this week), and what the jobs did: titles the upgrade search searched, upgrades imported, space saved by replacements in 7 days (the
+upgrades and the other replacements apart, with the change in free space and the Recycle Bins),
+the last queue clean-up, storage and watch-history findings, the best and worst indexer by share of grabs imported (one
+turned off in Prowlarr is left out).
 Each line opens its page; a job that failed last time is listed by name, linking to its log. **Disk full in** is the
 free-space forecast (after a jump in free space it says which pace it used; the backlog's pace is Trends', and only in
 a week that went down): once above the table when every library is on one share, else per library, and "not enough
-history yet", "not filling up" or "no free-space reading" (no root folder reported free space) where there is none. The week runs Monday to Sunday in the container's time zone
-(with no `TZ` set that is UTC, and the page says so).
+history yet", "not filling up" or "no free-space reading" (no root folder reported free space) where there is none.
+The week runs Monday to Sunday in the container's time zone (with no `TZ` set that is UTC, and the page says so).
 
 The tabs at the top go to the week before and the week after, back to the first week with audit history and no
 further; an earlier week shows its library numbers as they stood at the end of that week (its Sunday), Read
@@ -109,6 +127,6 @@ downloads as fake or malware, that group shows on To fix with **Stage: block thi
 
 ## On a dashboard
 
-The same numbers are in `/api/summary` (`x265_pct`, `saved_gb_30d`, each library's `days_left`) and `/metrics`
+The same numbers are in `/api/summary` (`x265_pct`, `saved_gb_30d`, `free_change_gb_30d`, `recycle_bins_gb`, each library's `days_left`) and `/metrics`
 (`optimizearr_space_saved_30d_bytes`, `optimizearr_disk_days_left`) for Home Assistant, Homepage or Grafana:
 [dashboards.md](dashboards.md).

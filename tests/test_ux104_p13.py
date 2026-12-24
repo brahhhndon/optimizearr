@@ -260,7 +260,7 @@ class Weekly(C.ServiceBase):
         h = S.render_weekly({"week": "2026-W50", "headline": "", "libraries": lv, "needs_you": [], "robots": []})
         self.assertEqual(h.count("not enough history yet</b>"), 1)
         self.assertNotIn("<th>Disk full in</th>", h)
-        self.assertIn("Forecasts appear after about 2 weeks of history", h)
+        self.assertIn(S.FORECAST_WAIT_DISK, h)
         lv["b"] = dict(lv["b"], free=4e12, history_ok=True)
         h = S.render_weekly({"week": "2026-W50", "headline": "", "libraries": lv, "needs_you": [], "robots": []})
         self.assertIn("<th>Disk full in</th>", h)
@@ -308,7 +308,7 @@ class Trends(unittest.TestCase):
         self.assertNotIn("90 days", h)
         self.assertIn("since ", h)
         self.assertNotIn("Forecasts are a straight line", h)
-        self.assertIn("Forecasts appear after about 2 weeks", h)
+        self.assertIn("appears after about 2 weeks", h)
         h = S.render_trends({"a": self.lib((datetime.datetime.now() - datetime.timedelta(days=20)).isoformat(),
                                            days_left=300)}, [])
         self.assertIn("Forecasts are a straight line", h)

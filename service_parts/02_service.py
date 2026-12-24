@@ -1335,11 +1335,25 @@ class Service:
                 f"{n}: about {d:.0f} day{'' if f'{d:.0f}' == '1' else 's'} left "
                 + (pace_words(libs[n]) if libs[n].get("pace") else DISK_PACE) for d, n in low[:6]) +
                        " (a straight line; a share's free space is the sum across its disks). "
-                       + (f"{', '.join(old)}: free space jumped up lately, so this is the pace from before that, with "
+                       + (f"{', '.join(old)}: free space jumped lately, so this is the pace from before that, with "
                           "today's free space. " if old else "")
                        + "Free some space, or let the upgrade search shrink files (Storage).")
-        else:
+        elif any(v.get("days_left") is not None or v.get("pace") for v in libs.values()):
             self.resolve("disk running out", "the forecast is above " + f"{days:g} days")
+        else:                                    # 1.1.8: no forecast says nothing about the disk
+            self.resolve("disk running out", "there are too few nightly readings for a forecast now")
+
+    def space_beside(self, days=(7, 30), lib=None):
+        """1.1.8: what stands beside "space saved": the change in free space over the upgrade report's own days (up to
+        its time, so both numbers cover one period) and what the Recycle Bins hold -> {"free": {"7": free_change's},
+        "bins": recycle_bins_total's, "lib"}. lib: one library's disk and bin. Files already saved; no app is asked"""
+        end = parse_iso((self.report("upgrades") or {}).get("at")) or self.clock()
+        # a Read only library isn't audited: its old readings say nothing about today
+        ro, have = set(read_only_libs(self.cfg)[0]), self.history_libs()
+        only = {n for n in (have if have is not None else {r["instance"] for r in load_history(self.state_dir, 90, end)})
+                if n not in ro and (not lib or n == lib)}
+        return {"free": {str(d): free_change(self.state_dir, d, end, only) for d in days},
+                "bins": recycle_bins_total(self.report("storage"), lib), "lib": lib or None}
 
     def proxy_untrusted_warning(self):
         """the address of a reverse proxy the page is reached through while it has a login but the proxy isn't a
@@ -11016,6 +11030,7 @@ class Service:
                                if at and t > at and apps.get(lib) == "radarr"}
             out["search_saved"] = upgrade_search_saved(self.report("upgrades"))
             out["all_saved"] = upgrades_all_saved(self.report("upgrades"))
+            out["space_beside"] = self.safe_space_beside((30,)) if view == "hogs" else None
         if view == "integrity":
             out["integrity"] = self.report("integrity")
             sf = self.storage_files()
@@ -13964,6 +13979,13 @@ class Service:
             r["staged"] = moves.get(r["group"].lower())
         return rows
 
+    def safe_space_beside(self, days=(7, 30), lib=None):
+        """space_beside for a page: None (the lines are left out) when an odd file stops it"""
+        try:
+            return self.space_beside(days, lib)
+        except Exception:                        # noqa: BLE001  the page's own numbers still show
+            return None
+
     def _safe_summary(self):
         try:
             s = self.summary()
@@ -13988,6 +14010,10 @@ class Service:
         # Trends and the weekly report use (a Read only library isn't audited: its old history is not counted)
         ro_now = set(read_only_libs(self.cfg)[0])
         scored = {n: v for n, v in libs.items() if n not in ro_now}
+        beside = self.space_beside((30,))
+        # a count that starts after a jump isn't 30 days' change: null here, said in words on the pages
+        f30, bins = beside["free"]["30"], beside["bins"]["bytes"]
+        free30 = None if f30.get("jump") else f30["bytes"]
         open_alerts = sum(1 for t in list(self.alerts.values()) if parse_iso(t) and (now - parse_iso(t)).total_seconds() < 86400)
         failing = [n for n, j in self.jobs_now().items() if job_failing(n, j) and self.job_spec(n).get("enabled") is not False]
         verify_age = round((now - va).total_seconds() / 3600, 1) if va else None
@@ -14001,6 +14027,9 @@ class Service:
                 "queue_needs_you": sum(1 for r in q.get("rows") or [] if r.get("category") == "needs_you"),
                 "upgrades_7d": ups, "x265_pct": libs_x265_share(scored),
                 "saved_gb_30d": round(sum(saved) / 1e9, 1) if saved else None,
+                # 1.1.8: beside it, null when not known
+                "free_change_gb_30d": round(free30 / 1e9, 1) if free30 is not None else None,
+                "recycle_bins_gb": round(bins / 1e9, 1) if bins is not None else None,
                 "cutoff_unmet": sum(v["cutoff_now"] or 0 for v in scored.values()), "open_alerts": open_alerts,
                 # R2 S05-15: a job's alert only while the job fails as Status says it (a job that exits non-zero to
                 # mean findings is Findings there, not Broken now)
@@ -14040,8 +14069,13 @@ class Service:
         m("searches_24h", "sweep searches in the last 24 h", "gauge", [({}, s["searches_today"])])
         m("queue_needs_you", "queued downloads that need a manual import", "gauge", [({}, s["queue_needs_you"])])
         m("upgrades_7d", "upgrades imported in the last 7 days", "gauge", [({}, s["upgrades_7d"])])
-        m("space_saved_30d_bytes", "bytes upgrades freed in 30 days (negative when they grew the library)", "gauge",
+        m("space_saved_30d_bytes", "bytes smaller the replacements of 30 days are than the files they replaced (negative "
+          "when they grew the library)", "gauge",
           [({}, s["saved_gb_30d"] * 1e9 if s["saved_gb_30d"] is not None else None)])
+        m("free_change_30d_bytes", "change in free space over the same 30 days (absent: not known)", "gauge",
+          [({}, s["free_change_gb_30d"] * 1e9 if s["free_change_gb_30d"] is not None else None)])
+        m("recycle_bins_bytes", "bytes in the arrs' Recycle Bins at the last Storage check (absent: not known)", "gauge",
+          [({}, s["recycle_bins_gb"] * 1e9 if s["recycle_bins_gb"] is not None else None)])
         m("open_alerts", "alerts sent in the last 24 h", "gauge", [({}, s["open_alerts"])])
         m("open_problems", "high alerts not resolved yet", "gauge", [({}, len(s["open_problems"]))])
         m("to_fix", "items on the To fix page (ignored ones left out)", "gauge",
@@ -14174,10 +14208,16 @@ class Service:
             links.append(page_url("/system/logs", job=n))
         if wsaved:
             # R19-12: a negative saving is space the upgrades used, said so, never "saved: -129.1 GB"
-            robots.insert(1, f"space saved by upgrades in 7 days: {arrtool.fmt_bytes_signed(sum(wsaved))}"
-                          if sum(wsaved) >= 0 else
-                          f"more space upgrades used in 7 days: {arrtool.fmt_bytes_signed(-sum(wsaved))}")
-            links.insert(1, "/upgrades")
+            # 1.1.8: the sum is every replacement's: the upgrades and the others said apart, then the free space over
+            # the same days and the Recycle Bins
+            split = week_space_split(up)
+            sb = self.space_beside((7,))
+            robots[1:1] = [(f"space saved by replacements in 7 days{split}: {arrtool.fmt_bytes_signed(sum(wsaved))}"
+                            if sum(wsaved) >= 0 else
+                            f"more space replacements used in 7 days{split}: {arrtool.fmt_bytes_signed(-sum(wsaved))}"),
+                           f"free space over the same 7 days: {free_change_words(sb['free']['7'])}",
+                           f"in the Recycle Bins: {recycle_bins_words(sb['bins'])}"]
+            links[1:1] = ["/upgrades", "/trends", "/storage"]
         sa, rq, us = self.report("subs") or {}, self.report("requests") or {}, self.report("usenet") or {}
         nosub = sum(max(0, _int(x.get("files")) - subs_unchecked(v, x))
                     for v in (sa.get("instances") or {}).values() if isinstance(v, dict)
@@ -14222,8 +14262,10 @@ class Service:
                           + (f", in the report. On To fix: {plural(n_w, 'row')}" if n_w else ""))
             links.append("")
         sc = self.report("scorecard") or {}
+        # 1.1.8: one turned off in Prowlarr is left out, as Indexers leaves it out: nothing to do about its share
+        off = indexers_turned_off(self.report("fleet"))
         ranked = [r for r in sc.get("indexers") or [] if isinstance(r, dict) and isinstance(r.get("success"), int)
-                  and _int(r.get("resolved")) >= arrtool.SCORE_MIN_GRABS]
+                  and _int(r.get("resolved")) >= arrtool.SCORE_MIN_GRABS and str(r.get("indexer")) not in off]
         if len(ranked) >= 2:
             ranked.sort(key=lambda r: -r["success"])
             robots.append(f"indexers (30 days, share of grabs imported): best {ranked[0].get('indexer')} "
@@ -17853,6 +17895,7 @@ class Service:
             "audit": self.audit_numbers(),
             "codec": {n: v.get("codec") for n, v in self.trends(30)[0].items()},
             "disk_left": self.disk_left_cached(),
+            "space_beside": self.safe_space_beside((30,)),
             "strip": self._safe_summary(),
             "groups": self.groups(),
             "whatif_tiers": self.whatif_tiers(),

@@ -2577,6 +2577,18 @@ def cmd_scorecard(model, args):
 HISTORY_KEEP_MONTHS = 14
 
 
+def root_total_bytes(cli, root):
+    """1.1.8: the whole size of the disk a /rootfolder row is on, as the arr's /diskspace says it (GET only), so a later
+    reading can tell a disk that was added or removed from space that was freed or used. None when unknown: no row
+    holds the folder, or that row's free space isn't the folder's (in a container "/" is another disk)"""
+    got = _safe_get(cli, "/diskspace", []) if root else None
+    d = disk_of_folder(root.get("path"), [x for x in got if isinstance(x, dict)]) if isinstance(got, list) else None
+    tot, free = (d or {}).get("totalSpace"), (d or {}).get("freeSpace")
+    if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (tot, free)) or tot <= 0:
+        return None
+    return tot if abs(free - root["freeSpace"]) <= max(10 * 10 ** 9, 0.002 * tot) else None
+
+
 def history_rollup(model, n, app, cli, files, mis, items):
     """one line per instance per audit in state/history/YYYY-MM.jsonl"""
     model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
@@ -2590,14 +2602,15 @@ def history_rollup(model, n, app, cli, files, mis, items):
         r = _safe_get(cli, path, {}) or {}
         return r.get("totalRecords") if isinstance(r, dict) else None
     rf = _safe_get(cli, "/rootfolder", []) or []
+    # 0 is a full disk; no reading at all (or a folder that isn't there) is None
+    root = max((r for r in rf if isinstance(r.get("freeSpace"), (int, float)) and r.get("accessible") is not False),
+               key=lambda r: r["freeSpace"], default=None)
     line = {"at": now().isoformat(timespec="seconds"), "instance": n, "app": app, "files": len(files),
             "bytes": sum(f.get("size") or 0 for f in files), "codec": dict(by_codec), "tier": dict(by_tier),
             "misscored": len(mis), "monitored": sum(1 for i in items if i.get("monitored")),
             "cutoff_unmet": total("/wanted/cutoff?page=1&pageSize=1"),
             "missing": total("/wanted/missing?page=1&pageSize=1"),
-            # 0 is a full disk; no reading at all (or a folder that isn't there) is None
-            "free_bytes": max([r["freeSpace"] for r in rf if isinstance(r.get("freeSpace"), (int, float))
-                               and r.get("accessible") is not False], default=None),
+            "free_bytes": root["freeSpace"] if root else None, "total_bytes": root_total_bytes(cli, root),
             "data_sha": model.tool_info().get("data_sha")}
     d = state_path(model, "history")
     os.makedirs(d, exist_ok=True)

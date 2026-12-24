@@ -1671,7 +1671,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                        self.service.flash.get(q.get("msg", ""), ""),
                                        self.service.flash.get(q.get("error", ""), ""), q, self.service.clock(),
                                        skipped=self.service.sweep_skipped_keys(),
-                                       loops=upgrades_loops_tally(self.service, q))
+                                       loops=upgrades_loops_tally(self.service, q),
+                                       beside=self.service.safe_space_beside(lib=q.get("lib") if q.get("lib") in
+                                                                              self.service.libs() else None))
             else:
                 body = render_trash(rep, sorted(self.service.trash_ack_choices()[1]),
                                     self.service.flash.get(q.get("msg", ""), ""),

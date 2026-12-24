@@ -40,7 +40,7 @@ class ServicePages(C.ServiceBase):
         os.makedirs(d, exist_ok=True)
         now = datetime.datetime.now()
         with open(os.path.join(d, f"{now:%Y-%m}.jsonl"), "w") as fh:
-            for i in range(5):
+            for i in range(-3, 5):
                 at = (now - datetime.timedelta(days=5 - i)).isoformat(timespec="seconds")
                 for n in ("radarr", "sonarr"):
                     fh.write(json.dumps(hist_line(n, at, 50 + i * 5, 50 - i * 5, 10 - i, 100 - i, 5e12 - i * 1e11))
@@ -424,7 +424,7 @@ class Weekly(C.ServiceBase):
         self.assertEqual(S._weekly_disk(v), S.weeks_text(0.0))
         svc = self.service(jobs={})
         self.clock.t = datetime.datetime.now()
-        self.write(self.clock(), [("radarr", i, 80, 20, i * 1e11) for i in range(5)])
+        self.write(self.clock(), [("radarr", i, 80, 20, i * 1e11) for i in range(8)])
         libs, shared = svc.trends()
         self.assertEqual(libs["radarr"]["days_left"], 0.0)
         self.assertIn(f"{S.weeks_text(0.0)} left", S.render_trends(libs, shared))
