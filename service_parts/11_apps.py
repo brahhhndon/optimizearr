@@ -1378,7 +1378,7 @@ def apps_bulk_apply(svc, kind, picked, record=True):
            + (f", {sum(1 for r in rows if r['outcome'] == 'skipped')} already set" if
               any(r["outcome"] == "skipped" for r in rows) else "")
            + (f", {n_bad} not done" if n_bad else "")
-           + (f", {some_refused} of them not on every indexer (see below)" if some_refused else "") + ".")
+           + (f", {some_refused} done only in part (see below)" if some_refused else "") + ".")
     return {"ok": n_bad == 0 and not some_refused, "message": msg, "rows": rows, "press": press, "refs": refs}
 
 

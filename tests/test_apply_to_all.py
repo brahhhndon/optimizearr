@@ -282,7 +282,7 @@ class Apply(AB.ActFixBase):
         self.assertIn("changed. Not changed: X2 (r0 tested it and refused the save", res["rows"][0]["words"])
         self.assertIn("Not changed: X1, X2, X3 (r1 tested it and refused", res["rows"][1]["words"])
         self.assertFalse(res["ok"])
-        self.assertIn("1 of them not on every indexer", res["message"])
+        self.assertIn("1 done only in part", res["message"])
         self.assertEqual(res["press"]["ok"], ["r0", "r2"])
         page = S.render_apps_bulk_result(res)
         self.assertIn("<section id=msg class='warn'", page)
