@@ -277,7 +277,7 @@ class DiskPace(R.Base):
         self.assertIn("about 9 days left at the pace before free space jumped", h)
         self.assertIn("about 11 days left at the last 30 days&#x27; rate", h)
         self.assertIn("about 12 days left at the pace since free space jumped", h)
-        self.assertIn("films: free space jumped up lately, so this is the pace from before that", h)
+        self.assertIn("films: free space jumped lately, so this is the pace from before that", h)
         self.assertIn("Free some space", h)
 
     def test_one_library(self):

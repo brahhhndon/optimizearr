@@ -1335,7 +1335,7 @@ class Service:
                 f"{n}: about {d:.0f} day{'' if f'{d:.0f}' == '1' else 's'} left "
                 + (pace_words(libs[n]) if libs[n].get("pace") else DISK_PACE) for d, n in low[:6]) +
                        " (a straight line; a share's free space is the sum across its disks). "
-                       + (f"{', '.join(old)}: free space jumped or the disk's size changed lately, so this is the pace from before that, with "
+                       + (f"{', '.join(old)}: free space jumped lately, so this is the pace from before that, with "
                           "today's free space. " if old else "")
                        + "Free some space, or let the upgrade search shrink files (Storage).")
         elif any(v.get("days_left") is not None or v.get("pace") for v in libs.values()):
