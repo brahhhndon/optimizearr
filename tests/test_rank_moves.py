@@ -182,11 +182,10 @@ class ServiceMoves(CH.Base):
         self.svc.discard()
         self.assertEqual(self.svc.tiers_source(), "moves")
         self.assertIn("ZZNEW", self.svc.load_model().d["x265_tiers"]["qxr"]["names"])
-        html = S.ranks_in_use_html(self.svc.tiers_source(), self.svc.tiers_diff(), None, self.svc.rank_moves_view())
+        html = S.ranks_in_use_html(self.svc.tiers_source(), self.svc.tiers_diff(), None, self.svc.rank_moves_view(),
+                                   lib="radarr")
         self.assertIn("ZZNEW", html)
-        self.assertIn("tier=shipped#lmove", html)                  # 1.1.2: staged on the Ladder
-        self.assertIn("name='tier' value='shipped'", S.ranks_in_use_html(
-            "moves", None, None, self.svc.rank_moves_view(), ladder="radarr", short=True))
+        self.assertIn("name='tier' value='shipped'", html)
         self.assertIn("with your rank moves on top", html)
         # Undo: back to this version's rank takes the move out of rank-moves.json
         self.svc.stage({"kind": "move", "group": "zznew", "tier": "shipped"})
@@ -197,7 +196,7 @@ class ServiceMoves(CH.Base):
 
     def test_ranks_panel_says_when_the_shipped_rank_changed(self):
         wjson(self.svc.moves_path, {"schema": 1, "moves": {"NTb": {"to": "t3", "shipped": ["x264 list br9"]}}})
-        html = S.ranks_in_use_html(self.svc.tiers_source(), None, None, self.svc.rank_moves_view())
+        html = S.ranks_in_use_html(self.svc.tiers_source(), None, None, self.svc.rank_moves_view(), lib="radarr")
         self.assertIn("this version&#x27;s rank changed since your move", html.replace("&#39;", "&#x27;"))
         self.assertIn("Your move still wins", html)
 

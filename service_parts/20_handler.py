@@ -5356,7 +5356,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 msg = f"Staged: {done}. " + staged_plan_words(svc.queue_plan_staged())
                 fixkey = "changes_review"
                 # round 2 (S04-R2-02): the in-place answer carries the staged count and the row's new score (text)
-                self._rank_reply = rank_inplace_reply(svc, f, req.get("key"), None,
+                self._rank_reply = rank_inplace_reply(svc, req.get("key"), None,
                                                       (req.get("value") or {}).get("score"))
                 f = {}
             elif path == LEGACY_POST:
@@ -5381,7 +5381,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     # round 2 (S02-R2-03): the plan queues itself (read only), as a stage on Changes does
                     msg = "Staged: " + "; ".join(done) + ". " + staged_plan_words(svc.queue_plan_staged())
                     fixkey = "changes_review"        # S6: Changes as a link under the message
-                    self._rank_reply = rank_inplace_reply(svc, f, f.get("key"))
+                    self._rank_reply = rank_inplace_reply(svc, f.get("key"))
                 else:
                     msg = "Nothing to stage: " + "; ".join(done) + "."
                 f = {}
@@ -5403,7 +5403,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                            "longer placed. Type the score you want in its box here and press Enter. "
                            + staged_plan_words(svc.queue_plan_staged()))
                     fixkey = "changes_review"
-                    self._rank_reply = rank_inplace_reply(svc, f, f["key"], now, now)
+                    self._rank_reply = rank_inplace_reply(svc, f["key"], now, now)
                 else:
                     done, was, now = svc.stage_rank_place(str(f["key"]), inst, str(f["do"]), f.get("place"),
                                                            shown=f.get("shown"))
@@ -5412,7 +5412,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                   plan=staged_plan_words(svc.queue_plan_staged()))
                     if MOVE_JOINED in str(done):
                         msg += " " + MOVE_JOINED + str(done).partition(MOVE_JOINED)[2]
-                    self._rank_reply = rank_inplace_reply(svc, f, f["key"], was, now)
+                    self._rank_reply = rank_inplace_reply(svc, f["key"], was, now)
                     fixkey = "changes_review"
                 f = {}
             elif path == RANK_ORDER_POST:
@@ -5444,7 +5444,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                        f"{'up' if f['do'] == 'up' else 'down'} one place, from {fmt_n(was)} to {fmt_n(now)}, {inst} "
                        "only. " + staged_plan_words(svc.queue_plan_staged()))
                 fixkey = "changes_review"
-                self._rank_reply = rank_inplace_reply(svc, f, f["key"], was, now)
+                self._rank_reply = rank_inplace_reply(svc, f["key"], was, now)
                 f = {}
             elif path == TEMPLATE_POST:
                 f = self._form()

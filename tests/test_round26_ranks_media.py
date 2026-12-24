@@ -238,11 +238,7 @@ class Round26Check(unittest.TestCase):
         self.assertTrue(css_has_rule("form.frow.pstage .ctl>label.fl>textarea", "width", media=PHONE))
         self.assertTrue(css_has_rule("form.frow.pstage .ctl>label.fl.row>input", "width", media=PHONE))
 
-    def test_tiers_rank_column_fixed_width(self):
-        self.assertTrue(css_has_rule("section.ladder table.cards td:nth-child(2)", "width", media="(min-width:761px)"))
-
     def test_tiers_phone_dot_ends_the_score_before(self):
-        self.assertTrue(css_has_rule("section.ladder table.cards td.sc:has(+td.sc)::after", "content", media=PHONE))
         self.assertNotIn("content:'· ' attr(data-k)", S.CSS)
 
     def test_span_chip_phone_height(self):
@@ -262,7 +258,7 @@ class Round26Check(unittest.TestCase):
         self.assertEqual(S.suggested_rank_words("t9", "TRaSH"), "")
         rows = [{"group": "PixelGrp", "tier": "t2", "source": "TRaSH", "grabs": 6, "staged": "t2"},
                 {"group": "OtherGrp", "tier": "t3", "source": "TRaSH", "grabs": 2}]
-        h = S.suggested_ranks_html(rows)
+        h = S.suggested_ranks_html(rows, lib="radarr")
         self.assertNotIn("<td>suggested: ", h)
         self.assertIn("<td>x264 Tier 2 (TRaSH)</td>", h)
         self.assertIn("<span class='pill p-ok'>Staged: ", h)

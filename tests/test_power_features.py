@@ -120,42 +120,6 @@ class FindApiServed(OX.Base):
 
 # ---------------------------------------------------------------- the marks the script reads
 class Marks(unittest.TestCase):
-    def view(self):
-        places = [("never", "at the cutoff: never replaced", 5600), ("above:qxr", "just above QxR", 4100),
-                  ("below:qxr", "just below QxR", 3900)]
-        return {"library": "radarr", "libraries": ["radarr"], "places": places, "gap": 300, "files_total": 9,
-                "rows": [{"cf": "x265 Prof", "name": "Prof", "kind": "rank", "key": "prof", "score": 6000,
-                          "files": 4},
-                         {"cf": "Your rank: Fav", "name": "Fav", "kind": "own", "key": "fav", "score": 4000,
-                          "files": 3, "files_after": 5, "groups": ["ZZTOP"], "codec": "x265"},
-                         {"cf": "Legacy import", "name": "Legacy <b>", "kind": "legacy", "key": "imp",
-                          "score": 3000, "files": 2, "tag": "IMP"},
-                         {"cf": "Legacy fixed", "name": "Fixed", "kind": "legacy", "key": "fx", "score": 2000,
-                          "files": 1, "fixed": True},
-                         {"cf": "(no rank)", "name": "No rank", "kind": "none", "key": None, "score": 0,
-                          "files": 0}],
-                "cutoffs": [{"arr": 5600, "apply": 5600, "read": True, "differs": False, "profiles": ["HD"],
-                             "files": 9, "below": 6, "below_after": 8}],
-                "own": []}
-
-    def test_organize(self):
-        h = S.render_organizer(self.view())
-        self.assertIn("<table class=cards data-oa=organize>", h)        # a phone card table too (cardify)
-        self.assertIn("<tr id='or-prof' data-score=6000 data-files=4 data-name='Prof'>", h)   # 1.1.2: a row anchor
-        self.assertIn("<tr id='or-fav' class=own data-score=4000 data-files=5 data-name='Fav' data-move=1>", h)
-        self.assertIn("data-name='Legacy &lt;b&gt;' data-move=1>", h)            # escaped
-        self.assertIn("<tr id='or-fx' class=own data-score=2000 data-files=1 data-name='Fixed'>", h)   # fixed: no Place
-        self.assertEqual(h.count("data-move=1"), 2)
-        self.assertIn("<tr class=cutrow data-cut=5600 data-below=8 data-profiles='HD'>", h)   # the staged count
-        self.assertIn("<option value='above:qxr' data-score=4100>just above QxR · 4,100</option>", h)
-        # every movable row keeps its own Place form: the press that stages stays the owner's
-        self.assertEqual(h.count("<button class=small aria-label='Stage the place of"), 2)
-        assert_scripts_ok(self, S.page("Organize ranks", h))
-        # a legacy label's Place goes in place (PR 7's gate allows it on Organize), and your own rank's Place too
-        # (the owner's decision 9 of 2026-12-18)
-        ip = S.inplace_forms(h)
-        self.assertIn(f"<form class='inline lgpick' method=post action='{S.LEGACY_POST}' data-inplace>", ip)
-        self.assertIn(f"<form class='inline lgpick' method=post action='{S.CTIER_POST}' data-inplace>", ip)
 
     def test_spark(self):
         s = S.spark_svg([3, None, 5, True, 4.5], "mis-scored", days=["2026-12-01", "2026-12-02", "2026-12-03",
@@ -238,10 +202,10 @@ class Marks(unittest.TestCase):
 
     def test_script_paths_with_a_dash(self):
         b = S.js_bundle()
-        for n in ("lib/power-rank.mjs", "lib/power-calc.mjs"):
+        for n in ("lib/power-jump.mjs", "lib/power-calc.mjs"):
             self.assertIn(n, S.JS_FILES)
             self.assertRegex(f"/ui/js/{b['hash']}/{n}", S.JS_PATH_RX)
-        for bad in ("lib/-x.mjs", "lib/x-.mjs", "lib/x--y.mjs", "lib/x-Y.mjs", "power-rank.mjs/x"):
+        for bad in ("lib/-x.mjs", "lib/x-.mjs", "lib/x--y.mjs", "lib/x-Y.mjs", "power-jump.mjs/x"):
             self.assertNotRegex(f"/ui/js/{b['hash']}/{bad}", S.JS_PATH_RX)
 
     def test_app_imports_every_power_module(self):
@@ -261,8 +225,6 @@ class Marks(unittest.TestCase):
         src_ = re.sub(r"box\.checked = !box\.checked;[^\n]*", "", src)
         self.assertNotRegex(re.sub(r"menu\.checked = true;[^\n]*", "", src_), r"\.checked\s*=")
         self.assertIn('cur?.querySelector("input.bsel")', src)
-        with open(os.path.join(ROOT, "ui", "js", "lib", "power-rank.mjs")) as fh:
-            self.assertNotRegex(fh.read(), r"postForm|\.click\s*\(|\.submit\s*\(")
 
 
 if __name__ == "__main__":

@@ -128,8 +128,7 @@ class Stylesheet(unittest.TestCase):
     def test_phone_targets(self):
         m = re.search(r"@media \(max-width:760px\)\{table\.cards td\.pk label\.pick\{[^@]*", PART)
         self.assertTrue(m)
-        for sel in ("label.pick{min-width:44px;min-height:44px", "div.pager :is(a,span.off,span.pn){min-width:40px",
-                    "html.js .organize .grip{min-width:40px;min-height:40px}", ".q:not(.ib){min-height:40px}"):
+        for sel in ("label.pick{min-width:44px;min-height:44px", "div.pager :is(a,span.off,span.pn){min-width:40px", ".q:not(.ib){min-height:40px}"):
             self.assertIn(sel, m.group(0))
 
     def test_phone_status_card_left_aligned(self):

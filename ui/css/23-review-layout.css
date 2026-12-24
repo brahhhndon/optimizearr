@@ -54,7 +54,6 @@ table:has(>colgroup.qcols) td.act.fx .acts{flex-wrap:wrap;justify-content:flex-e
     column has room: Upgrade search's kinds, the Ranks ladder's rank names, Profiles' Set by Optimizearr, a series'
     episode titles (and its file pills on one line) */
 @media (min-width:761px){section#lanes table td:first-child{min-width:11em}
-section.ladder:not(.organize) table td:nth-child(2){min-width:13em}
 table.pft th:last-child,table.pft td:last-child{min-width:13em}
 table.eps td.ept{min-width:11em}
 table.eps div.fp{white-space:nowrap}}

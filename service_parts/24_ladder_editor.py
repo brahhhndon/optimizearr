@@ -2400,7 +2400,7 @@ def _ladder_suggest_and_moves(v):
     lib = v.get("library")
     if not m or not lib:
         return ""
-    sug = suggested_ranks_html(m["suggest"], m["sug_all"], m.get("q") or "", lib, ladder=lib)
+    sug = suggested_ranks_html(m["suggest"], m["sug_all"], m.get("q") or "", lib)
     if sug:
         # ranks-19 (1.1.2): one copy (Ranks links here), folded to its heading and count; open after Show all
         n, low = len(m["suggest"] or ()), (m.get("q") or "").lower()
@@ -2408,7 +2408,7 @@ def _ladder_suggest_and_moves(v):
         sug = (f"<details class='hfold lsug'{' open' if m['sug_all'] or hit else ''}><summary>Suggested ranks "
                f"<span class=mut>({_e(fmt_n(n))}: groups your ranks don't place)</span></summary>{sug}</details>")
     return sug + ranks_in_use_html(m["source"], v.get("copy_diff"), v.get("copy_cmds"), m["moves"], v.get("copy_conv"),
-                                   ladder=lib)
+                                   lib)
 
 
 def ladder_stage_link(group, tier, label, cls="small"):

@@ -1,33 +1,9 @@
 // @ts-check
 // The arithmetic behind PR 8's power features, with no page in it (dev/js/test/power-calc.test.mjs runs it in Node):
-// where a dragged rank lands, how the cutoff lines' counts move, which rows of a long list are on screen, which
+// where a dragged rank lands, which rows of a long list are on screen, which
 // sidebar pages match what is typed, and where a pointer sits on a chart.
 
 /** @typedef {{ token: string, score: number }} Place a place a rank can go (the Place list's option) */
-/** @typedef {{ score: number, cut?: boolean }} Edge the row just above or below a drop: a rank, or a cutoff line */
-/** @typedef {{ at: number, below: number }} Cut a cutoff line: its score and the files under it */
-
-/**
- * The place a rank dropped between two rows takes: a score above the row below and under the row above. A cutoff
- * line sits under every row that scores at least its score, so a rank dropped just above a line may take the line's
- * own score ("at the cutoff"). Under a row: the highest place that fits (just below it); at the top: the lowest.
- * @param {Place[]} places
- * @param {Edge | null} above null at the top of the ladder
- * @param {Edge | null} below null at the bottom
- * @returns {Place | null} null when no place fits between the two
- */
-export function placeBetween(places, above, below) {
-  const fits = places.filter(
-    (p) =>
-      Number.isFinite(p.score) &&
-      (below === null || p.score > below.score || (below.cut === true && p.score === below.score)) &&
-      (above === null || p.score < above.score),
-  );
-  if (!fits.length) {
-    return null;
-  }
-  return fits.reduce((best, p) => ((above !== null ? p.score > best.score : p.score < best.score) ? p : best));
-}
 
 /**
  * The Ladder (1.1.2 preview): the place a row dropped between two rows takes, from its own Place list. A place
@@ -54,21 +30,6 @@ export function ladderPick(places, above, below, current) {
     return null;
   }
   return pool.reduce((best, p) => ((up ? p.score < best.score : p.score > best.score) ? p : best));
-}
-
-/**
- * The files under each cutoff line once a rank's files move from one score to another.
- * @param {Cut[]} cuts
- * @param {number} from the rank's score now
- * @param {number} to its score after the move
- * @param {number} files its files
- * @returns {Cut[]} the same lines, their counts moved
- */
-export function cutsAfter(cuts, from, to, files) {
-  return cuts.map((c) => {
-    const d = (to < c.at ? 1 : 0) - (from < c.at ? 1 : 0);
-    return { at: c.at, below: Math.max(0, c.below + d * files) };
-  });
 }
 
 /**

@@ -2672,7 +2672,7 @@ def script_form_refusal(path, f):
         # checks the whole form again (rank_place_refusal)
         if f.get("do") not in RANK_PLACE_DO or not set(f) <= {"do", "instance", "key", "place", "from", "shown"}:
             return "only Up, Down and Place of one rank"
-        return "" if f.get("from", "preferences") in ("preferences", "ladder") else "only Up, Down and Place of one rank"
+        return "" if f.get("from", LADDER_BACK) == LADDER_BACK else "only Up, Down and Place of one rank"
     if path == LEGACY_POST:
         return "" if "preset" not in f and f.get("back") in ("organize", "ladder") else \
             "only Up, Down and Place on Organize or the Ladder"

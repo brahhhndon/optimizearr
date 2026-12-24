@@ -14,14 +14,6 @@ CSS = _testenv.read(os.path.join(ROOT, "ui", "css", "25-review2-layout.css"))
 
 
 class Markup(unittest.TestCase):
-    def test_ghost_cutoff_is_a_line_with_a_pill(self):
-        c = {"arr": 4800, "apply": 2200, "read": True, "differs": True, "profiles": ["1080p · Efficient"]}
-        g = S._org_cut_html(S._org_cut_lines([c])[1])
-        self.assertIn("class='cutrow ghost'", g)
-        self.assertIn("<b>Upgrades stop at 2,200</b>", g)
-        self.assertIn("<span class='pill p-warn'>after Apply</span>", g)
-        self.assertIn("Radarr/Sonarr has 4,800 today.", g)
-        self.assertNotIn("data-cut", g)
 
     def test_a_run_has_its_result_in_the_result_column(self):
         es = [{"at": "2026-12-18T09:36:00", "journal": "quality-20261218-093600.jsonl", "result": "ok", "lib": "radarr",
@@ -54,11 +46,6 @@ class Css(unittest.TestCase):
         self.assertIn("25-review2-layout.css", S.css_files())
         self.assertIn("oa-edge2", S.CSS)
 
-    def test_ghost_row_sets_the_whole_background(self):
-        m = re.search(r"section\.organize tr\.cutrow\.ghost>td\{background:([^;]*);", CSS)
-        self.assertTrue(m)
-        self.assertEqual(m.group(1).count("repeat-x"), 2)            # one dashed rule at the top, one at the bottom
-
     def test_times_never_break(self):
         self.assertIn("time{white-space:nowrap}", CSS)
 
@@ -88,9 +75,6 @@ class Css(unittest.TestCase):
         self.assertIn("table:has(>colgroup.qcols) td.act.fx{vertical-align:top}", CSS)
         self.assertIn("table.fmttab td.act.fx{vertical-align:top}", CSS)
         self.assertIn("col.qc-act{width:344px}", CSS)
-
-    def test_organize_rows_not_taller(self):
-        self.assertIn("section.organize tr.own>td.act>div.btnrow{margin:-5px 0}", CSS)
 
     def test_no_script_only_rule_without_html_js(self):
         # the chart's toggles exist only with script: their rules name html.js

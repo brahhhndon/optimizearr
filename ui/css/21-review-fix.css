@@ -54,10 +54,9 @@ input.fxtt~div.sidx{clear:both}}
 .toolbar .tb a.tbact:hover{border-color:var(--btnhb);background:var(--btnh);color:var(--hi)}
 @media (min-width:761px){.toolbar .tb a.tbact{align-self:center;height:54px;padding-top:5px}}
 /** D27: phone tap targets of at least 40 px: a row's tick box (its label is the hit area, the box stays where it was),
-    the pager's buttons, the drag grip and Run now / Check again */
+    the pager's buttons and Run now / Check again */
 @media (max-width:760px){table.cards td.pk label.pick{min-width:44px;min-height:44px;justify-content:center;margin:-8px -6px -8px -10px}
 table.fixt td.pk input{margin:0}
 div.pager :is(a,span.off,span.pn){min-width:40px;min-height:40px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
 div.pager span.off{border:1px solid var(--line)}
-html.js .organize .grip{min-width:40px;min-height:40px}
 :is(button,a.btn).q:not(.ib){min-height:40px}}

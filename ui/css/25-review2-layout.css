@@ -1,13 +1,6 @@
 /** Optimizearr's stylesheet, part 25: the 1.1.0 screenshot review, round 2, layout fixes (items 2, 6, 11, 12, 14,
     15, 16, 17 and 19 of private/planning-1.1.0/screenshot-review-2-combined.md). Every rule here works with script
     off too, unless it names an element only script makes (html.js …). */
-/** 2: Organize's "after Apply" cutoff line is drawn like the other cutoff lines: a dashed rule above and below, in
-    the amber Profiles uses for a change the next Apply makes, and the plain card behind its words (no pattern). The
-    one shorthand sets every background part, so no earlier rule's repeat or size is left to tile it into stripes */
-section.organize tr.cutrow.ghost>td{background:linear-gradient(90deg,var(--warn) 6px,transparent 6px) 0 0/10px 2px repeat-x,linear-gradient(90deg,var(--warn) 6px,transparent 6px) 0 100%/10px 2px repeat-x;border-top-color:transparent;border-bottom-color:transparent;color:var(--text)}
-section.organize tr.cutrow.ghost .cutl{color:var(--hi);font-weight:600}
-section.organize tr.cutrow.ghost .cutl b{font-weight:600}
-section.organize tr.cutrow.ghost .pill{margin-left:4px;vertical-align:1px}
 /** 6: a relative time ("2 h ago", "in 42 min") never breaks between its number and its unit, wherever a page prints
     one (when_text's <time>) */
 time{white-space:nowrap}
@@ -67,7 +60,7 @@ div.qf>span.sdef{display:inline-flex;align-items:center;flex:none;min-height:40p
     (min-width does nothing in a fixed table) */
 @media (min-width:761px){section#lanes table td:first-child>span:first-child{white-space:nowrap}
 table.eps td.ept{min-width:13em}}
-@media (min-width:1100px){section.ladder:not(.organize) table td:nth-child(2){min-width:19em}}
+
 @media (min-width:1400px){table.pft:has(th.pfa) tr:first-child>th:last-child{width:15em;white-space:normal}
 table.pft:has(th.pfa) tr:first-child>th:nth-child(2){width:9.5em}
 table.pft:has(th.pfa) tr:first-child>th:nth-child(6){width:10em;white-space:normal}
@@ -79,10 +72,6 @@ table:has(>colgroup.qcols) td.act.fx{vertical-align:top}
 @media (min-width:1280px){col.qc-dl{width:23%}
 col.qc-act{width:344px}
 table:has(>colgroup.qcols) td.act.fx .acts{flex-wrap:nowrap}}
-/** 17: Organize's own and legacy rows are as tall as the others, their buttons on the name's line (the button row's
-    own margins made them 65 px tall, the buttons 11 px under the text) */
-@media (min-width:761px){section.organize tr.own>td.act>div.btnrow{margin:-5px 0}
-section.organize tr.own>td.act>div.btnrow button{margin:0}}
 /** 19: a fold row has one spacing and one left edge everywhere: 8 px above and below, the summary 4 px tall
     padding, lined up with the body text. A fold right under a help list keeps its indent (it reads with the list's
     words), as does one in a table cell or a flat one */

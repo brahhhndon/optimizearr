@@ -70,18 +70,14 @@ class ColdLoad(AC.Base):
             self.assertTrue(v["now_counting"])
             self.assertFalse(v["now_stale"])
             self.assertTrue(v["rows"])                       # the ladder itself is there at once
-            h = S.render_organizer(v)
-            self.assertEqual(refreshes(h), [S.ORGANIZE_REFRESH_S])
-            self.assertEqual(lacks(read(h).text, "Counting the files on each rank", "This page updates by itself",
-                                   "Counting the files below the score where upgrades stop"), [])
-            self.assertEqual(lacks(read(h).text, "No file counts yet"), ["No file counts yet"])
+            self.assertEqual(lacks(S.organize_now_counting_words(v["now_stale"]), "Counting the files on each rank",
+                                   "This page updates by itself"), [])
             self.assertEqual([k[0] for k, _ in queued], ["organize-now"])
             queued[0][1]()                                   # the worker's run
         v = self.svc.organizer_view("radarr")
         self.assertFalse(v["counting"])
         self.assertFalse(v["now_counting"])
         self.expect(v, "radarr")
-        self.assertEqual(refreshes(S.render_organizer(v)), [])
 
     def test_a_new_snapshot_shows_the_last_counts_meanwhile(self):
         self.svc.organizer_view("radarr")                    # inline (fake runner): counted
@@ -96,7 +92,7 @@ class ColdLoad(AC.Base):
         self.assertTrue(v["now_counting"])
         self.assertTrue(v["now_stale"])
         self.assertEqual(v["files_total"], len(self.files["radarr"]))     # the last count, shown meanwhile
-        self.assertEqual(lacks(read(S.render_organizer(v)).text, "from the last count"), [])     # and it says so
+        self.assertEqual(lacks(S.organize_now_counting_words(v["now_stale"]), "from the last count"), [])     # and it says so
 
     def test_same_snapshot_new_formats_match_only_the_changed_ones(self):
         self.svc.organizer_view("radarr")
@@ -160,30 +156,6 @@ class Worker(CH.Base):
         self.svc._ladder_bg("next", lambda: ran.append(1))
         self.assertTrue(wait_idle(self.svc))
         self.assertEqual(ran, [1])
-
-    def test_the_page_says_the_count_failed(self):
-        v = dict(self.svc.organizer_view("radarr"), count_error="<b>boom</b>", counting=False)
-        h = S.render_organizer(v)
-        self.assertEqual(lacks(read(h).text, "File counts failed", "<b>boom</b>"), [])      # its text, never markup
-        self.assertEqual(refreshes(h), [])
-
-
-class Words(unittest.TestCase):
-    """S04-R2-03, S12-R3: while counting, the live count stays and only the after side waits"""
-
-    def test_files_cell_and_cut_line(self):
-        r = {"files": 208, "files_after": None}
-        self.assertEqual(read(S._org_files_cell(r, counting=True)).text, "208 → … files")
-        self.assertEqual(read(S._org_files_cell(r, now_pending=True)).text, "…")
-        c = {"arr": 3700, "profiles": ["HD"], "read": True, "files": 10, "below": 4, "below_after": None}
-        waits = "With the staged changes: counting…"
-        self.assertEqual(lacks(read(S._org_cut_row(c, lib="radarr", counting=True)).text, "4 of 10 files", 3700, waits), [])
-        self.assertEqual(lacks(read(S._org_cut_row(c, lib="radarr")).text, "4 of 10 files", 3700, "counting…"),
-                         ["counting…"])
-
-    def test_staged_note(self):
-        self.assertEqual(lacks(read(S.organize_staged_html("radarr", 2, ["x"], counting=True)).text, "2 changes",
-                               "Counting the files after the staged changes", "This page updates by itself"), [])
 
 
 class LadderCache(CH.Base):

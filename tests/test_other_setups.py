@@ -351,7 +351,7 @@ class PackOnly(CH.Base):
         packs = S.pack_ladders(self.svc)
         none = {"library": None, "libraries": [], "edits": []}
         return packs, (S.render_ladder(dict(none, packs=packs)),
-                       S.render_organizer(dict(none, packs=packs)), S.render_styles(dict(none, packs=packs)),
+                       S.render_styles(dict(none, packs=packs)),
                        S.render_preferences(dict(self.svc.preferences_view(None), packs=packs)))
 
     def test_anime_says_its_type_and_lists_its_scores(self):

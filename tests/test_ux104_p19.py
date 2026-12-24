@@ -153,20 +153,21 @@ class SuggestedSearch(unittest.TestCase):
            {"group": "PixelForge", "tier": "t2", "source": "trash", "grabs": 2}]
 
     def test_the_search_filters_suggested_ranks(self):
-        h = S.suggested_ranks_html(self.SUG, False, "lumen")
+        h = S.suggested_ranks_html(self.SUG, False, "lumen", "radarr")
         self.assertIn(">Lumenfall</a>", h)
         self.assertNotIn("PixelForge", h)
         self.assertIn("(1 of 2)", h)
         none = S.suggested_ranks_html(self.SUG, False, "<zz>")
         self.assertIn("No suggested group matches “&lt;zz&gt;”", none)
         self.assertNotIn("Lumenfall", none)
-        self.assertIn("(2)</span>", S.suggested_ranks_html(self.SUG))
+        self.assertIn("(2)</span>", S.suggested_ranks_html(self.SUG, lib="radarr"))
 
     def test_show_all_keeps_the_library(self):
         many = [{"group": f"Grp{i}", "tier": "t1", "source": "trash", "grabs": 1} for i in range(S.SUGGEST_SHOWN + 2)]
         h = S.suggested_ranks_html(many, False, "grp", "sonarr")
         self.assertIn("href='/ladder?lib=sonarr&amp;tab=groups&amp;sug=all&amp;q=grp#suggested-ranks'", h)
-        self.assertIn("href='/ladder?tab=groups&amp;sug=all#suggested-ranks'", S.suggested_ranks_html(many))
+        self.assertIn("href='/ladder?lib=sonarr&amp;tab=groups&amp;sug=all#suggested-ranks'",
+                      S.suggested_ranks_html(many, lib="sonarr"))
 
 
 class FakeCli:

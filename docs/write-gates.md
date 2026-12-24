@@ -190,8 +190,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     that library until the owner moves them back (What if, or Stage: every library's rank). The remove confirm page
     says so.
   - **A shipped rank's place in one library** (the Ladder, the old Organize page until 1.1.2; 1.1.1: `POST
-    /changes/rank-place`, `do` = up | down | place, `instance`, `key` (an x265 rank key), `from` = ladder (or
-    preferences, an older page's form) and `place` only with `do=place`: `top`, `with:<rank>`, `above:<rank>`,
+    /changes/rank-place`, `do` = up | down | place, `instance`, `key` (an x265 rank key), `from` = ladder
+    (or none) and `place` only with `do=place`: `top`, `with:<rank>`, `above:<rank>`,
     `below:<rank>`, `own` or `default`; 1.1.3: with up or down also `shown`, the score the page showed: a rank moved
     since, in another tab, is refused; `rank_place_refusal`, each field by a pattern ending in `\Z`, no other field)
     stages that library's `rank_places` into the pending `instances.json`, never an arr call. Only a Managed library; a

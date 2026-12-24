@@ -330,8 +330,6 @@ span.t.tier{white-space:normal;max-width:100%}td.sc.dim{color:var(--mut)}td.sc.d
 button.pri.rowpri{background:color-mix(in srgb,var(--accent) 12%,var(--surf));color:var(--accent);
 border-color:color-mix(in srgb,var(--accent) 55%,var(--line2))}
 button.pri.rowpri:hover{background:color-mix(in srgb,var(--accent) 22%,var(--surf))}
-.rung{display:block;height:6px;border-radius:3px;background:var(--line);margin-top:4px;max-width:220px}
-.rung>span{display:block;height:100%;width:calc(var(--w,0)*1%);border-radius:3px;background:var(--tc,var(--sky))}
 /* Weekly tiles and Apps dots */
 .wtiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:0 0 18px}
 .wtiles>div{padding:12px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--surf)}

@@ -25,7 +25,6 @@ import "./lib/live-pulse.mjs";
 import "./lib/live-nav.mjs";
 import "./lib/live-tasks.mjs";
 import "./lib/live-log.mjs";
-import "./lib/power-rank.mjs";
 import "./lib/power-jump.mjs";
 import "./lib/power-keys.mjs";
 import "./lib/power-trends.mjs";

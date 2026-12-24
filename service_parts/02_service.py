@@ -1376,7 +1376,7 @@ class Service:
         if getattr(self, "simulate_running", False):
             out.append("estimate")
         if getattr(self, "ladder_bg_running", None):
-            out.append("Organize file counts")       # 1.1.2: the file-count worker (_ladder_bg)
+            out.append("Ladder file counts")         # 1.1.2: the file-count worker (_ladder_bg)
         if getattr(self, "whatif_running", False):
             out.append("What if")
         sl = getattr(self, "act_slots", None)
@@ -10196,7 +10196,7 @@ class Service:
         cur = next((ct for ct in have if str(ct.get("name") or "").lower() == key.lower()), None) if key else None
         if do != "add" and cur is None:
             raise ValueError(f"{lib} has no rank of yours named {key[:40] or '(none)'} (staged or live): open the "
-                             "Organize page again. Nothing was staged.")
+                             "Ladder again. Nothing was staged.")
         if do == "add" and len(have) >= arrtool.CUSTOM_TIERS_MAX:
             raise ValueError(f"{lib} has {arrtool.CUSTOM_TIERS_MAX} ranks of yours already, the most a library "
                              "takes: remove one first. Nothing was staged.")
