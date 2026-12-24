@@ -161,8 +161,8 @@ with an AI assistant ([the guide it follows](docs/assistant-guide.md), under the
 
 ### 2. Run the setup wizard
 
-Open `http://<server IP>:8484`. The wizard asks for the setup code from the log (on Unraid: the Docker tab →
-the container's **Logs**) and sets the page password, finds
+Open `http://<server IP>:8484`. The first page asks how the page is protected: set a password, with the setup code from
+the log (on Unraid: the Docker tab → the container's **Logs**). The wizard then finds
 your Radarr and Sonarr, and asks:
 
 - what you want: smallest good files, whether titles with lossless audio move to a Lossless copy of their profile,
@@ -204,7 +204,7 @@ naming fix soon after. The upgrade search replaces files only once you turn it o
 | **Undo?** | An apply restores from its backup. Tags, categories, date fixes, Apps fixes and quarantine moves have **Undo**; deletes, renames and searches don't, and say so |
 | **Phone home?** | No telemetry. Two daily jobs read TRaSH Guides' and Dictionarry's public files from GitHub; the update check and the weekly Templates download are off |
 | **The page?** | Works fully without JavaScript; its own small script only, under a strict CSP (no inline script, no eval), same-origin POSTs, a setup code for the first password, a viewer login. No HTTPS of its own |
-| **Before a password is set?** | Nothing reaches an app and Settings can't be saved, but anyone on your LAN can read every page, stage changes and run jobs that only read |
+| **Before a password is set?** | The page is locked: it shows only how to set one. **No login on this network** (your choice, with the setup code) lets anyone on your LAN read every page, stage changes and run jobs that only read; nothing reaches an app and Settings can't be saved |
 | **A bad config?** | [Safe mode](docs/diagnostics.md#safe-mode-the-config-was-refused-at-start): the page is up, nothing runs, **Roll back…** works |
 
 - **One way in.** Every change to Radarr and Sonarr goes through one function in a separate process that holds the app

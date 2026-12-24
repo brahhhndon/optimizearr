@@ -2723,10 +2723,30 @@ starting app said it, and the arr may have applied the write.
   requests at once (past it a quick 503), `PER_ADDRESS = 16` of them from one address, `HEALTH_RESERVE = 4` extra
   slots that answer only `/healthz`, and a client gets `HEADER_DEADLINE = 20` seconds for its request line and headers
   and `BODY_DEADLINE = 20` seconds for a POST body, in all (the 30 s socket timeout is per read).
+- **The login choice (1.1.5)**: a choice is a password, `OPTIMIZEARR_TOKEN` or No login on this network
+  (`Service.login_choice`: `"password"`, `"token"`, `"open"` or None). With none, the page is locked: `Handler._lock`
+  runs once at the top of `_get` and once at the top of `_post`, before any route. A GET of a page goes to the choice
+  page (`/settings/login-choice`: bare, no script), every other GET and every POST but the two below gets a 401. Open:
+  `/healthz`, the stylesheet, the font, the icons and the logo (`LOCKED_FILES`, `LOCKED_ICON_RX`); webhooks keep their
+  own secret, and scheduled jobs run as configured. Never add a route above the lock, and never one to that list that
+  shows anything of the install. An unreadable `secrets.json` reads as `"password"`: locked.
+- **No login on this network (1.1.5)**: `POST /settings/login-choice`, exactly `code`, `choice=open` and `understood=1`,
+  each once. Same-origin form only, never script (not in `JS_POSTS`), never a bearer token.
+  - Changes one entry in `secrets.json` (`login: {"choice": "open", "at": …}`). No app, no config.
+  - Risk: a page security setting. Only the owner presses it; an agent never does, and never writes the entry.
+  - Confirm: the tick on the same page and the one-time setup code. A wrong code costs what a wrong password costs
+    (`_source_check`). Refused while a password or the token is set, and from any connection `Handler._direct` refuses.
+  - Journal: one line in the service log, "no login on this network was chosen" (never the code).
+  - Undo: set a password on Settings → Login (a new setup code). That removes the entry.
+  - On a schedule: never.
+  - It opens what a page without a password always allowed (read, stage, Run now of the jobs that only read) and no
+    more: every gate here that needs a password or token still refuses. It counts only for a request `Handler._direct`
+    accepts: a TCP peer in `OPEN_NETS` that is no listed `trusted_proxy`, no proxy header (`OPEN_PROXY_RX`, by name, an
+    empty value counts), no header line Python can't read, and no public IP address in `Host`. Never widen these.
 - **First password**: `POST /settings/password` while the page has no login needs the one-time setup code
-  (`setup-code.txt` in the state folder, 0600, printed to the container log at start, never to service.log, the
-  status API or the support bundle; compared with `compare_digest`, deleted once used). An agent never reads it or
-  types it: setting the password is the owner's.
+  (`setup-code.txt` in the state folder, 0600, printed to the container log at every start until a login choice exists,
+  never to service.log, the status API or the support bundle; compared with `compare_digest`, deleted once used). An
+  agent never reads it or types it: setting the password is the owner's.
 - **Viewer login** : a viewer token (a header, for Homepage, Uptime Kuma,
   Prometheus) and an optional viewer password (a `/login` for people), made, rotated and removed on Settings → Login
   (`POST /settings/viewer`: the owner's login, same origin, never a bearer token, a confirm page each time, and from
