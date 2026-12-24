@@ -833,8 +833,8 @@ def _ladder_compute(svc, model, lib):
     own_add = svc._organizer_own_add(model, lib)
     # ▲ and ▼ of the legacy labels and the owner's own ranks, over the rows of the ladder with the staged changes
     here = [dict(r, score=r["after"] if r.get("after") is not None else r["score"]) for r in rows if not r.get("gone")]
-    pl = organizer_places(Ls)
-    row_steps = {(r["kind"], r["key"]): ladder_row_steps(here, r, pl, Ls["cutoff"], ladder_home_scores(model, lib, r["kind"], r["key"]))
+    pl, edits_ = organizer_places(Ls), svc.pending_edits() if staged is not None else ()
+    row_steps = {(r["kind"], r["key"]): ladder_row_steps(here, r, pl, Ls["cutoff"], ladder_home_scores(model, lib, r["kind"], r["key"], edits_))
                  for r in here if r["kind"] == "own" or r["kind"] == "legacy" and not r.get("fixed")}
     return {"steps": steps, "row_steps": row_steps, "shifts": _ladder_shifts(m_, lib, steps),
             "stops": ladder_stop_scores(m_, lib, here, profs, memo),

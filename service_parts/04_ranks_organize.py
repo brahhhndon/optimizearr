@@ -593,28 +593,47 @@ def ladder_row_steps(rows, r, places, line, home=()):
     return best[max(up)] if up else None, best[min(down)] if down else None
 
 
-def ladder_label_step(live, m, lib, kind, key, up):
+def ladder_label_step(live, m, lib, kind, key, up, edits=()):
     """ladder_row_steps for one legacy label (kind "legacy") or rank of the owner's (kind "own") of library lib, on
-    the ladder with the staged changes (model m; live: the config as it is) -> (place token or None, score) or None"""
+    the ladder with the staged changes (model m, edits; live: the config as it is) -> (place token or None, score,
+    home) or None. home: the staged score the row's presses go back to, kept with the staged change (CODE-3: a score
+    typed and not applied yet is in no list of places, so the press back missed it); None when they need none"""
     b = arrtool.Builder(m, lib)
     R, L = b.build(), legacy_ladder(m, lib)
     rows = organizer_rows(m.d_for(lib), R, b.cfg, L) + ladder_lq_rows(R)
     r = next((x for x in rows if x["kind"] == kind and str(x.get("key") or "").lower() == str(key).lower()), None)
     if r is None:
         return None
-    return ladder_row_steps(rows, r, organizer_places(L), L["cutoff"], ladder_home_scores(live, lib, kind, key))[0 if up else 1]
+    pl, home = organizer_places(L), ladder_home_scores(live, lib, kind, key, edits)
+    st = ladder_row_steps(rows, r, pl, L["cutoff"], home)[0 if up else 1]
+    if st is None:
+        return None
+    back = ladder_row_steps(rows, dict(r, score=st[1]), pl, L["cutoff"], home)[1 if up else 0]
+    kept = staged_home(edits, lib, kind, key)
+    if kept is None and (back is None or back[1] != r["score"]):
+        kept = r["score"]
+    return st[0], st[1], None if kept == st[1] else kept
 
 
-def ladder_home_scores(live, lib, kind, key):
-    """the scores a row goes back to: the one it has in the live config, then (a legacy label) its default"""
+def staged_home(edits, lib, kind, key):
+    """the score ladder_label_step kept with a row's staged change (its "home"), or None"""
+    k = "ctier" if kind == "own" else "score"
+    return next((e.get("home") for e in edits or () if e.get("kind") == k and e.get("instance") == lib
+                 and str(e.get("key") or "").lower() == str(key).lower()), None)
+
+
+def ladder_home_scores(live, lib, kind, key, edits=()):
+    """the scores a row goes back to: the staged one its presses started from, the one it has in the live config, then
+    (a legacy label) its default"""
+    kept = staged_home(edits, lib, kind, key)
     if kind == "own":
         ct = live_custom_tier(live, lib, key)
-        return [ct.get("score")] if ct else []
+        return [kept] + ([ct.get("score")] if ct else [])
     try:
         s = arrtool.Builder(live, lib).scores().get(key)
     except (arrtool.Abort, KeyError, TypeError, ValueError):
         s = None
-    return [s, (live.d.get("scores") or {}).get(key)]
+    return [kept, s, (live.d.get("scores") or {}).get(key)]
 
 
 def live_custom_tier(live, lib, key):

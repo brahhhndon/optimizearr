@@ -2499,12 +2499,14 @@ class Service:
                     raise ValueError("Score: a whole number from -20000 to 20000, or leave it empty to remove your override.")
                 if not -20000 <= v <= 20000:
                     raise ValueError("Score: a whole number from -20000 to 20000, or leave it empty to remove your override.")
-            place = edit.get("place")
+            place, home = edit.get("place"), edit.get("home")
             edit = {"kind": "score", "instance": edit["instance"], "key": edit["key"], "value": None if v in (None, "") else v}
             # Ranks → Legacy labels names where the score puts the label (its words on Changes); never from a form
             if isinstance(place, str) and LEGACY_PLACE_RX.match(place) and place != "default" \
                     and edit["value"] is not None and edit["key"] in legacy_label_keys(self._read_json(IMAGE_TIERS)):
                 edit["place"] = place
+            if isinstance(home, int):            # where ▲ and ▼ go back to (ladder_label_step); never from a form
+                edit["home"] = home
         elif k == "ctier":
             edit = self._ctier_edit(edit, choices)
         elif k == "place":
@@ -9294,7 +9296,7 @@ class Service:
             refuse_moved_step(tag, shown, sc)
             # 1.1.5 (CHG-2): over the next row the Ladder draws, and back again (ladder_row_steps)
             st = ladder_label_step(model, self._staged_model(edits) if edits else model, instance, "legacy", key,
-                                   do == "up")
+                                   do == "up", edits)
             if not st:
                 raise ValueError(f"{tag} is at the {'top' if do == 'up' else 'bottom'} place already: nothing was "
                                  "staged.")
@@ -9302,7 +9304,7 @@ class Service:
                 # the score it has in the live config: only the staged change to this label's score comes off
                 self._write_pending([e for e in edits if self._edit_key(e) != ("score", "", instance, key)])
                 return [f"{instance}: {score_key_word(key)} back to {fmt_n(st[1])}, as it is now"], sc, st[1]
-            return self._stage_scores(key, [(instance, st[1], st[0])], model), sc, st[1]
+            return self._stage_scores(key, [(instance, st[1], st[0])], model, home=st[2]), sc, st[1]
 
     def stage_rank_place(self, key, instance, do, place=None, shown=None):
         """Organize's Up, Down or Place for one of this version's x265 ranks in one Managed library
@@ -9514,9 +9516,9 @@ class Service:
                 raise
         return out
 
-    def _stage_scores(self, key, todo, model):
+    def _stage_scores(self, key, todo, model, home=None):
         """[(library, score or None, place)] staged as score overrides of key, all or none (a refusal puts the staged
-        list back as it was). -> [words]"""
+        list back as it was). home: ladder_label_step's. -> [words]"""
         out = []
         with self.pending_lock:
             before = self.pending_edits()
@@ -9538,7 +9540,7 @@ class Service:
                             continue
                     else:
                         e = {"kind": "score", "instance": n, "key": key, "value": v, "place": place}
-                    edits = self._stage(e)
+                    edits = self._stage(dict(e, home=home))
                     mine = [x for x in edits if self._edit_key(x) == self._edit_key(e)]
                     out.append(describe_edit(mine[-1]) if mine else describe_edit(e))
             except (ValueError, arrtool.Abort):
@@ -10275,11 +10277,12 @@ class Service:
             # 1.1.5 (CHG-2): over the next row the Ladder draws, and back again (ladder_row_steps)
             with self.pending_lock:
                 edits = self.pending_edits()
-                nxt = ladder_label_step(model, self._staged_model(edits) if edits else model, lib, "own", key, do == "up")
+                nxt = ladder_label_step(model, self._staged_model(edits) if edits else model, lib, "own", key, do == "up",
+                                        edits)
             if not nxt:
                 raise ValueError(f"{key} is at the {'top' if do == 'up' else 'bottom'} place already: nothing was "
                                  "staged.")
-            new["score"] = nxt[1]
+            new["score"], out["home"] = nxt[1], nxt[2]
         elif place:
             if not LEGACY_PLACE_RX.match(place) or place == "default":
                 raise ValueError("Place: pick one of the places in the list. Nothing was staged.")
@@ -10316,7 +10319,8 @@ class Service:
                 try:
                     for g, _ in req.get("moves") or []:
                         self._stage({"kind": "move", "group": g, "tier": "none", "instance": lib})
-                    edit = {"kind": "ctier", "instance": lib, "key": str(req["key"] or "").lower(), "value": val}
+                    edit = {"kind": "ctier", "instance": lib, "key": str(req["key"] or "").lower(), "value": val,
+                            "home": req.get("home")}
                     live = live_custom_tier(self.load_model(), lib, edit["key"]) if val and edit["key"] else None
                     if custom_tier_same(val, live) and any(self._edit_key(e) == self._edit_key(edit) for e in before):
                         # 1.1.5: back at what the live config has: its staged change comes off, nothing else
@@ -10348,7 +10352,8 @@ class Service:
             val = collections.OrderedDict((k, val[k]) for k in ("name", "groups", "score", "codec") if k in val)
         elif not key:
             raise ValueError(STALE_FORM)
-        return {"kind": "ctier", "instance": lib, "key": key or str(val["name"]).lower(), "value": val}
+        return dict({"kind": "ctier", "instance": lib, "key": key or str(val["name"]).lower(), "value": val},
+                    **({"home": edit["home"]} if isinstance(edit.get("home"), int) else {}))
 
     def read_before_apply(self, read_at):
         """1.1.1 (overnight review): the last Apply that passed, when a report read at read_at (the Apps check's
