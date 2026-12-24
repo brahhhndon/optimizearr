@@ -258,7 +258,7 @@ class GuardsFailClosed(RV.Base):
 
     def test_indexer_guard_all_unavailable_message(self):
         # the app words message in its own UI language (IndexerStatusCheck.cs GetLocalizedString, Radarr 20851c9c,
-        # Sonarr bc54afbd); source and type are the same in each. English only here: C3-3 is open
+        # Sonarr bc54afbd); source and type are the same in each
         class C:
             def get(self, p):
                 if p == "/indexer":
@@ -269,6 +269,35 @@ class GuardsFailClosed(RV.Base):
                 return [{"source": "IndexerStatusCheck", "type": "error",
                          "message": "All indexers are unavailable due to failures"}]
         self.assertIn("2 of 2", T.indexer_guard({"radarr": (C(), "radarr", "6")}))
+
+    def test_indexer_guard_in_any_app_language(self):
+        """C3-3: the source and the type say it, never the words"""
+        class C:
+            def __init__(self, health, auto=True, inter=True):
+                self.health, self.auto, self.inter = health, auto, inter
+
+            def get(self, p):
+                if p == "/indexer":
+                    return [{"id": i, "name": n, "enableAutomaticSearch": self.auto, "enableInteractiveSearch": self.inter}
+                            for i, n in enumerate("ABC", 1)]
+                if p == "/indexerstatus":
+                    raise RuntimeError("GET /indexerstatus: HTTP 404")
+                return [self.health]
+
+        def guard(source, kind, msg, **kw):
+            return T.indexer_guard({"radarr": (C({"source": source, "type": kind, "message": msg}, **kw), "radarr", "6")})
+        fr, zh = "Tous les indexeurs sont indisponibles en raison d'échecs", "所有搜刮器都因错误不可用"
+        for src in ("IndexerStatusCheck", "IndexerLongTermStatusCheck"):
+            for msg in (fr, zh):
+                self.assertIn("3 of 3", guard(src, "error", msg) or "", (src, msg))
+        self.assertIn("3 of 3", guard("IndexerSearchCheck", "warning", "Tous les indexeurs compatibles sont "
+                                      "temporairement indisponibles") or "")
+        # some of them, by name: one is under the half, two are over it; also after a full-width colon
+        self.assertIsNone(guard("IndexerStatusCheck", "warning", "Indexeurs indisponibles en raison d'échecs : A"))
+        self.assertIn("2 of 3", guard("IndexerStatusCheck", "warning", "Indexeurs indisponibles : A, B"))
+        self.assertIn("2 of 3", guard("IndexerStatusCheck", "warning", "搜刮器因错误不可用：A, B"))
+        # "no indexer has interactive search on" is a setting, not an outage
+        self.assertIsNone(guard("IndexerSearchCheck", "warning", "Aucun indexeur avec recherche interactive", inter=False))
 
     def test_cutoff_lane_waits_for_the_naming_fix(self):
         r = {"instance": "sonarr", "id": 1, "season": 1, "lane": "cutoff"}

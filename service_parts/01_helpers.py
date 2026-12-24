@@ -422,6 +422,10 @@ def stop_words(output, button=None, lib=None, rc=None, cmd=None, wrote=False):
         # named, never "Not found / not reachable: it …"; the line itself stays the exact error
         ew = _stop_error_words(raw, lib=lib)
         plain, detail = (ew.said, ew.detail or raw) if ew is not None and ew.said else said_parts(raw, lib)
+    elif arrtool.SAVE_REFUSED in raw:
+        # the app answered and gave its reason, which often names the indexer's trouble ("Connection refused"): said as
+        # it is, never read as the app itself not answering
+        plain, detail = raw, ""
     else:
         plain, detail = said_parts(raw, lib)
     # a sentence keeps its case (a library's name too); after a lead its first ordinary word goes lower case
@@ -1536,6 +1540,20 @@ def setup_waiting(summary):
     if not re.match(r"(?:VERIFY|DRIFT) WAITING\b", t):
         return ""
     return "update" if UPDATE_WAITING_RX.search(t) else "part2" if "part 1 of 2 applied" in t else "first"
+
+
+def verify_empty(summary):
+    """the libraries a passing config check couldn't test because nothing is in them yet (arrtool's "VERIFY PASSED ...
+    (empty, not searched yet: a, b)"): the upgrade search leaves only those out"""
+    m = re.match(r"VERIFY PASSED\b.*\(empty, not searched yet: (.+)\)\s*\Z", str(summary or ""), re.S)
+    return [x.strip() for x in m.group(1).split(",") if x.strip()] if m else []
+
+
+def verify_empty_said(summary):
+    """verify_empty as a sentence ("" when there is none)"""
+    names = verify_empty(summary)
+    return "" if not names else (f"{', '.join(names)} {'is' if len(names) == 1 else 'are'} empty, so not checked and not "
+                                 "searched yet. Add a title, then check again.")
 
 
 PART1_DONE = "Part 1 of 2 done"

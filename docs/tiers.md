@@ -13,7 +13,7 @@ This page lists every rank and every score, and why each sits where it does. The
 ranks; the format names keep the word Tier. For the short version see [the README's ladder](../README.md#the-ladder). To change scores on your own server, see
 [Changing the ranks on your server](#changing-the-ranks-on-your-server) below.
 
-Data version 2026.12.23. All numbers come from `data/tiers.json`. Edit that file only to fix a real bug in this repo
+Data version 2026.12.24. All numbers come from `data/tiers.json`. Edit that file only to fix a real bug in this repo
 ([Fixing a rank or regex in this repo](#fixing-a-rank-or-regex-in-this-repo-contributors), CONTRIBUTING.md).
 
 **Numbering.** x265 tiers are numbered 1 to 8 and x264 tiers 1 to 3. "Tier 6" on its own always means x265 Tier 6;
@@ -37,8 +37,8 @@ the x264 ones are always written "x264 Tier 1" to "x264 Tier 3". The format name
 | `sev` | x265 SEV | 4700 | eSev, SEV, D0ct0rLew, Kira | any | 2 |
 | `sartre` | x265 Sartre | 4200 | Sartre | bluray | 3 |
 | `qxr` | x265 QxR | 3700 | QxR, SAMPA, Silence, Ghost, t3nzin, Bluespots, r00t, Garshasp, ImE, Celdra, afm72, Bandi, FreetheFish, Kappa, Langbard, LION, Panda, MONOLITH, Natty, RCVR, RZeroX, YOGI | any | 4 |
-| `taoe` | x265 Tier 5 (TAoE, NAN0, SQS, Vialle) | 3200 | TAoE, NAN0, SQS, Vialle, Ainz, AJJMIN, ANONAZ, ArcX, bccornfo, DNU, DrainedDay, DUHIT, Goki, HxD, jb2049, JBENT, r0b0t, Species180, TheSickle, xtrem3x, Erie, Frys, Nostradamus, WEM | any | 5 |
-| `tigole` | x265 Tier 6 (Tigole, DarQ, LSt, HONE) | 2700 | Tigole, DarQ, honeyvera, LSt, MNHD, ARCADE, HONE, YAWNTiC | any | 6 |
+| `taoe` | x265 Tier 5 (TAoE, NAN0, SQS, Vialle) | 3200 | TAoE, NAN0, SQS, Vialle, Ainz, AJJMIN, ANONAZ, ArcX, bccornfo, DNU, DrainedDay, DUHIT, Goki, HxD, jb2049, JBENT, r0b0t, Species180, TheSickle, xtrem3x, Erie, Frys, Nostradamus, WEM, YAWNTiC | any | 5 |
+| `tigole` | x265 Tier 6 (Tigole, DarQ, LSt, HONE) | 2700 | Tigole, DarQ, honeyvera, LSt, MNHD, ARCADE, HONE | any | 6 |
 | `mid` | x265 Tier 7 (dkore, GRiMM, TimeDistortion) | 2200 | dkore, GRiMM, TimeDistortion, jmux | any | 7 |
 | `midweb` | x265 Tier 7 WEB (PiRaTeS, Sartre) | 2200 | PiRaTeS, Sartre | web | 7 |
 | `trusted265` | x265 Tier 7 (HEVC by trusted WEB/x264 groups) | 2200 | (trusted x264/WEB groups releasing HEVC) | any | 7 |
@@ -157,7 +157,7 @@ LQ groups (-10000): 4K4U, VISIONPLUSHDR, Rifftrax, Scene, NoGroup, STUTTERSHIT, 
 |---|---:|---|
 | `x265br` | 100 | x265 Bluray source (TV). A tier encoder is matched in the title, as the tiers are; a trusted HEVC group by its release group, in `x265 Bluray source (trusted group)` (its names include END, DEEP and SALT, which are title words) |
 | `x265br_radarr` | 160 | x265 Bluray source, movies only: a same-tier Bluray encode replaces the WEB encode the group released a month earlier (by 100 against a top-service WEB with the same audio). Not given to the WEB-only tier (`midweb`): its Bluray encodes are the last-resort PiRaTeS ones |
-| `x264br` | 75 | x264 Bluray source: beats a top-service WEB of the same tier by 15 |
+| `x264br` | 75 | x264 Bluray source (never x265 or AV1): beats a top-service WEB of the same tier by 15 |
 | `large264br` | -10 | On a Large x264 Bluray file, on top of `x264br`: 2450 + 65, so with every other bonus it still stays under Tier 6, and still beats a top-service Large WEB file by 5 |
 | `streaming_top` | 60 | AMZN, ATVP, DSNP, iT, MA |
 | `streaming_good` | 40 | HBO, HMAX, MAX, NF, PCOK |

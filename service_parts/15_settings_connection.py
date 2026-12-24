@@ -10,7 +10,8 @@ HOST_GUARD_ROWS = collections.OrderedDict((
                "Download cache pool", "/host/cache")),
     ("mover", ("mover_pid", "Mover", "whether Unraid's mover is running, so the search could grab while files move "
                "to the array", "Host /var/run", "/host/run/mover.pid")),
-    ("parity", ("mdstat", "Parity check", "whether a parity check, parity sync or disk clear is running, so the search could slow it down",
+    ("parity", ("mdstat", "Parity check", "whether a parity check, parity sync or disk clear is running (the search could slow it down) or an "
+                "array disk is disabled (another failed disk could lose files)",
                 "", "/proc/mdstat")),
 ))
 # cfg_stamp: every Settings form carries it (render_config_tab adds it; the save checks it before this form's own)

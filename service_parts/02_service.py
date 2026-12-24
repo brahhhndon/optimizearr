@@ -4649,9 +4649,10 @@ class Service:
         self._ix_journal_cache = (key, dict(out))
         return out
 
-    def fix_recent(self, days=7):
+    def fix_recent(self, days=7, cap=60):
         """the Apps fix buttons' writes of the last days, newest first, each with its Undo: the same action with the
-        old value (only the latest change of that setting), or the config backup Stop checking made"""
+        old value (only the latest change of that setting), or the config backup Stop checking made. cap: the page
+        lists the newest 60; None reads every row (Undo all from one press: apps_undo_plan)"""
         d = os.path.join(self.state_dir, "journals")
         since = (self.clock() - datetime.timedelta(days=days)).strftime("%Y%m%d")
         try:
@@ -4663,10 +4664,10 @@ class Service:
         for f in names:
             try:
                 with open(os.path.join(d, f), errors="replace") as fh:
-                    lines = fh.readlines()[-2000:]
+                    lines = fh.readlines()
             except OSError:
                 continue
-            for line in lines:
+            for line in lines if cap is None else lines[-2000:]:
                 try:
                     r = json.loads(line)
                 except ValueError:
@@ -4726,9 +4727,9 @@ class Service:
             out.append({"at": str(r.get("at") or ""), "what": arrtool.redact(str(r.get("what") or do))[:200],
                         "undo": undo, "why": why, "do": do, "instance": str(fx.get("instance") or "")})
         try:                         # one a newer Apps check found at its old value again has nothing left to undo
-            return mark_set_back(out[:60], self.report("fleet"), self.libs())
+            return mark_set_back(out[:cap], self.report("fleet"), self.libs())
         except Exception:            # noqa: BLE001  a report that doesn't parse: the rows keep their Undo
-            return out[:60]
+            return out[:cap]
 
     def config_backups(self):
         d = os.path.join(self.state_dir, "config-backups")
@@ -12781,7 +12782,8 @@ class Service:
             guid = next((a[len("--guid="):] for a in args if a.startswith("--guid=")), None)
             argv = [a for a in args if not a.startswith("--guid=")] + (["--guid-stdin"] if guid is not None else [])
             timeout = 240 if do in ("releases", "episode-releases", "plex-fix-date", "ms-fix-date", "prowlarr-retest",
-                                    "arr-retest") + arrtool.CLIENT_ACTIONS else 90
+                                    "arr-retest", "indexer-reject-blocklisted", "indexer-suggested") + \
+                arrtool.CLIENT_ACTIONS else 90      # up to 20 indexers, and the app tests each before it saves it
             r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + argv, timeout,
                                 **({"stdin": guid + "\n"} if guid is not None else {}))
         finally:
@@ -18240,7 +18242,8 @@ def container_name(hostname=None):
 # the parity guard's readings while Unraid's md driver works (arrtool's resync_running_words): "disk clear is running"
 # and "disk rebuild is running" are the parity check's, never the free disk space check's (live re-check 2026-12-21:
 # Tasks named free disk space while Status named parity, and Setup said the reason twice)
-_PARITY_READING_RX = re.compile(r"(?:disk (?:clear|rebuild)|parity (?:check|sync)(?: or disk rebuild)?) is running\b")
+_PARITY_READING_RX = re.compile(r"(?:disk (?:clear|rebuild)|parity (?:check|sync)(?: or disk rebuild)?) is running\b|"
+                                r"array (?:parity )?disk\b[ \w]* (?:is|are) disabled\b")     # array_reading (1.1.6)
 _GUARD_KEY_LEAD_RX = re.compile(r"(cache|mover|parity|queue|disk): ")
 
 

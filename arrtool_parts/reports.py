@@ -2385,8 +2385,11 @@ def search_pack_first(model, cli, r, near, recheck):
     why = recheck()
     if why:
         return f"pack-first: no season pack; the episode search wasn't sent ({why})", None, False
-    cli.post("/command", {"name": "EpisodeSearch", "episodeIds": list(pf["episodes"])})
-    r["pack_first_episodes_sent"] = True
+    first, r["asked"] = r.get("asked"), None
+    try:
+        send_search(lambda: cli.post("/command", {"name": "EpisodeSearch", "episodeIds": list(pf["episodes"])}), r)
+    finally:                                            # counted on its own; the interactive search counts either way
+        r["pack_first_episodes_sent"], r["asked"] = bool(r.get("asked")), first or r.get("asked")
     at = " at the minimum rank" if rank_min is not None else ""
     return f"pack-first: no season pack{at}; searched {len(pf['episodes'])} unflagged episode(s)", None, True
 

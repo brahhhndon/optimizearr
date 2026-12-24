@@ -80,6 +80,7 @@ class UndoValueFromJournal(unittest.TestCase):
     setUp, run_act, journal = AF.ActFix.setUp, AF.ActFix.run_act, AF.ActFix.journal
 
     def test_value_must_be_journaled(self):
+        self.prowlarr.fail_test = set()                                                # it passes Prowlarr's own test
         with self.assertRaises(T.Abort):
             self.run_act(do="indexer-priority", target="5", value="7")               # never journaled
         self.assertEqual(self.prowlarr.records["/indexer/5"]["priority"], 25)

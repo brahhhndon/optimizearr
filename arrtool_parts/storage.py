@@ -126,7 +126,7 @@ def storage_parity_running(model):
                if g["guard"] == "parity"]
     except Exception as e:
         return f"parity state unknown ({type(e).__name__})"
-    if not par or par[0]["state"] != "wait":
+    if not par or par[0]["state"] != "wait" or par[0].get("disabled"):      # a disabled disk holds only searches
         return ""
     return f"parity state unknown ({par[0]['detail']})" if str(par[0]["detail"]).startswith("cannot") else \
         "parity check running"

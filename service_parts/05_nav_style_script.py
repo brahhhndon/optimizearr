@@ -3880,7 +3880,8 @@ def summary_text(text, semis=True):
     mv = re.match(r"VERIFY (PASSED|FAILED)\b(?:\s*-\s*)?", t)
     if mv and t[mv.end():].strip():
         if mv.group(1) == "PASSED":
-            return VERIFY_CHANGED_WORDS if VERIFY_STALE_FN() else "Config check passed: the upgrade search may run."
+            return VERIFY_CHANGED_WORDS if VERIFY_STALE_FN() else \
+                " ".join(x for x in ("Config check passed: the upgrade search may run.", verify_empty_said(t)) if x)
         why = re.sub(r"^the sweep is locked\.?\s*", "", t[mv.end():].strip())
         why = re.sub(r"^Why:\s*", "", why)
         return f"{head}: the upgrade search waits." + (f" Why: {plural_fix(why)}" if why else "")

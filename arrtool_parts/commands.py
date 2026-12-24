@@ -608,8 +608,9 @@ def cmd_plan(model, args):
     write_json_atomic(path, plan, indent=1, default=str)
     flag = (" --confirm-deletes" if plan["scored_deletes"] else "") + \
         (" --confirm-demotions" if plan["demotions"]["needed"] else "")
-    print(f"\n{total} change(s) planned; invariants ok on the planned state.\nplan file: {path}\n"
-          f"apply with:  python3 {os.path.basename(TOOL_PATH)} apply {path}{flag}")
+    print(f"\n{total} change(s) planned; invariants ok on the planned state.\nplan file: {path}\n" +
+          (f"apply with:  python3 {os.path.basename(TOOL_PATH)} apply {path}{flag}" if total else
+           "nothing to apply: every library already matches"))
     return 0
 
 
@@ -1322,9 +1323,17 @@ def verify_cases(model, name, app, base):
     return c
 
 
+# words a release's source is read from: a film called "Web of Lies" or "Remux" can be read as that source, so verify
+# never builds its release names on one
+SOURCE_TITLE_WORDS = frozenset(
+    "web webdl webrip webcap webhd hdtv pdtv sdtv dsr tvrip satrip dvd dvdr dvdrip hddvd bluray blu ray bd bdrip bdmux "
+    "brrip bdremux remux hdrip rawhd cam camrip hdcam ts tsrip telesync hdts tc telecine hdtc scr screener dvdscr workprint wp regional uhd".split())
+
+
 def plain_test_title(items, R):
-    """the library title verify builds its release names from: letters and spaces only, and no word one of the formats
-    looks for (a series called "Peacock" would match a streaming service's format in every case). None: no such title"""
+    """the library title verify builds its release names from: letters and spaces only, no word a source is read from
+    (SOURCE_TITLE_WORDS), and no word one of the formats looks for (a series called "Peacock" would match a streaming
+    service's format in every case). None: no such title"""
     rx = []
     for v in {sval(s) for c in R["cfs"].values() for s in c.get("specifications") or ()
               if s.get("implementation") == "ReleaseTitleSpecification" and not s.get("negate")
@@ -1338,7 +1347,8 @@ def plain_test_title(items, R):
     for x in items:
         t = x.get("title") or ""
         if re.match(r"^[A-Za-z][A-Za-z ]{2,40}\Z", t) and \
-                not ({w.lower() for w in t.split()} & {"ghost", "silence", "prof", "kira", "panda", "lion"}) and \
+                not ({w.lower() for w in t.split()} & (SOURCE_TITLE_WORDS |
+                                                       {"ghost", "silence", "prof", "kira", "panda", "lion"})) and \
                 not any(r.search(t.replace(" ", ".") + ".S01E01.") for r in rx if r not in neutral):
             return x
     return None
@@ -1502,7 +1512,7 @@ def regression_cases(model, name, app, base):
 def language_cases(app, lib):
     """release titles for one English-original and one foreign-original title from the library"""
     safe = re.compile(r"^[A-Za-z][A-Za-z ]{2,40}\Z")
-    bad_words = {"ghost", "silence", "prof", "kira", "panda", "lion", "megusta", "hdr", "remux"}
+    bad_words = {"ghost", "silence", "prof", "kira", "panda", "lion", "megusta", "hdr"} | SOURCE_TITLE_WORDS
 
     def pick(foreign):
         for it in lib:
@@ -1614,10 +1624,29 @@ def moved_group_cases(model, name, app, base, cases):
     return out, [g for g, _ in used]
 
 
+# verify's warning for a Managed library with nothing in it whose parser lists no format without a title (verified.json
+# "empty"): the sweep leaves it out
+EMPTY_LIBRARY_WORDS = ("no title in it yet, and its parser lists no format without one, so its release names weren't "
+                       "tested. The upgrade search leaves this library alone until it has a title and a later check passes "
+                       "with it")
+# an empty library is tested with a title no library has: Sonarr 4's parser lists the formats without a matching series
+# (a real 4.0.20 passed the same 58 checks either way). Whether an app does is asked each time (parser_needs_a_title)
+INVENTED_TITLES = ("Quillbramble Harrow", "Tandle Wickmoor", "Orrin Vashbeck")
+
+
+def parser_needs_a_title(cli, cases):
+    """an empty library: True when the app lists no format at all for a release name that must match one (its parser
+    looks at formats only for a title it has), so nothing can be tested there"""
+    title = next((t for t, must, _not in cases if must), None)
+    return title is None or not (cli.get("/parse?title=" + urllib.parse.quote(title)) or {}).get("customFormats")
+
+
 def cmd_verify(model, args):
     banner(model, "verify")
     clients = connect(model, args.only, need_all_listed=not args.only)
     fails, inconclusive, checks, untested, warns = [], [], 0, [], []
+    empty, tested = {}, []          # a Managed library with no title in it (what to say if it's the only one), and
+                                    # those whose release names were tested
     rollout_pending, lives, waiting, updating = [], {}, {}, {}
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
@@ -1684,18 +1713,18 @@ def cmd_verify(model, args):
         warns += [f"{n}: {w.lstrip('! ')}" for w in uhd_profile_notes(model.inst(n), app, live["profiles"])
                   if w.startswith("!!")]
         lib = live["items"]
-        it = plain_test_title(lib, R)
+        what = "movie" if app == "radarr" else "series"
+        it = plain_test_title(lib or [{"title": t, "year": 2019} for t in INVENTED_TITLES], R)
         if not it:
-            what = "movie" if app == "radarr" else "series"
             inconclusive.append(
                 f"{n}: no plain library title to test with ({len(lib)} {what} in the library). verify asks Radarr/Sonarr's "
                 f"own parser about release names built from one {what} you have, so it can't run on "
-                + ("an empty library" if not lib else "titles that aren't plain letters and spaces, or that hold a word a format looks for")
-                + f": add one {what} with a plain English title (e.g. from Add New, unmonitored is fine) and run "
-                "verify again")
+                "titles that aren't plain letters and spaces, or that hold a word a source or a format is read from: "
+                f"add one {what} with a plain English title (e.g. from Add New, unmonitored is fine) and run verify again")
             continue
         base = it["title"].replace(" ", ".") + (f".{it['year']}" if app == "radarr" and it.get("year") else "")
-        print(f"\n===== {n} (test title: {it['title']})")
+        print(f"\n===== {n} (" + (f"test title: {it['title']})" if lib else
+                                 f"no {what} in it yet; test title, made up: {it['title']})"))
         cases, seen = [], set()
         # the owner's own checks (instances.<name>.verify_cases), e.g. for formats made by hand for one show
         extra = [(c["title"], set(c.get("must") or []), set(c.get("not") or [])) for c in model.inst(n).get("verify_cases") or []
@@ -1730,6 +1759,16 @@ def cmd_verify(model, args):
             if case[0] not in seen:
                 seen.add(case[0])
                 cases.append(case)
+        if not lib and parser_needs_a_title(cli, cases):       # decided below: it locks everything only when nothing
+            empty[n] = (                                       # else was tested
+                f"{n}: no plain library title to test with (0 {what} in the library), and its parser lists no format "
+                f"without one: add one {what} with a plain English title (e.g. from Add New, unmonitored is fine) and "
+                "run verify again")
+            continue
+        tested.append(n)
+        if not lib:
+            untested.append(f"{n}: no {what} in it yet, so its release names were tested with a made-up title; the "
+                            "language checks wait for a real one")
         if not addon and model.inst(n).get("large264", True):
             res, note = large264_file_checks(model, n, cli, app, lib)
             for label, ok in res:
@@ -1756,6 +1795,11 @@ def cmd_verify(model, args):
             if bad:
                 print(f"         formats: {sorted(got)}  missing: {sorted(miss)}  unexpected: {sorted(extra)}")
                 fails.append(f"{n}: {title}")
+    # 1.1.6 (the owner's answer, 2026-12-24): a library with no title in it yet locks only its own searches. Everything
+    # else about it was checked above (its formats, scores and settings), and any other failure anywhere still locks all
+    if not tested:
+        inconclusive += [empty.pop(n) for n in sorted(empty)]
+    warns += [f"{n}: {EMPTY_LIBRARY_WORDS}" for n in sorted(empty)]
     fails += [f"{n}: configured but not reachable" for n in getattr(model, "unreachable", [])]
     ro_down = list(getattr(model, "unreachable_ro", None) or [])
     for n in ro_down:
@@ -1826,20 +1870,24 @@ def cmd_verify(model, args):
         print(f"VERIFY FAILED - the sweep is locked. Why: {why}" + (f" (and {len(fails) + len(inconclusive) - 1} more)"
                                                                    if len(fails) + len(inconclusive) > 1 else ""))
         return 1
-    checked = sorted(n for n in clients if not model.protected(n) and model.inst(n)["mode"] in ("tiered", "addon"))
+    checked = sorted(n for n in clients if not model.protected(n) and model.inst(n)["mode"] in ("tiered", "addon")
+                     and n not in empty)
     # rollout_pending: libraries between the file marker's two rounds. Apply drops this file, so a pass from round 1
     # never stands for round 2 (desired_hash is computed offline, without the live stage)
     write_json_atomic(state_path(model, "verified.json"),
                       dict({"at": now().isoformat(), "desired_hash": desired_hash(model), "instances": checked,
                             "parts": desired_hash_parts(model)},
-                           **({"rollout_pending": sorted(rollout_pending)} if rollout_pending else {})))
+                           **({"rollout_pending": sorted(rollout_pending)} if rollout_pending else {}),
+                           **({"empty": sorted(empty)} if empty else {})))
     setup_done_mark(model, [n for n in checked if n not in rollout_pending])
-    last_match_mark(model, {n: lives[n] for n in checked if n not in rollout_pending})
+    # an empty library's formats and scores matched too: its next update can be said as an update
+    last_match_mark(model, {n: lives[n] for n in checked + sorted(empty) if n not in rollout_pending})
+    but = f" (empty, not searched yet: {', '.join(sorted(empty))})" if empty else ""
     if rollout_pending:
         print("VERIFY PASSED - sweep unlocked for this exact tool/data/config (rollout round 2 pending: "
-              f"{', '.join(sorted(rollout_pending))})")
+              f"{', '.join(sorted(rollout_pending))})" + but)
         return 0
-    print("VERIFY PASSED - sweep unlocked for this exact tool/data/config.")
+    print("VERIFY PASSED - sweep unlocked for this exact tool/data/config." + but)
     return 0
 
 

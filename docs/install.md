@@ -204,8 +204,10 @@ fix (`rename-apply --set-format`) covers them by default, and `verify` reports t
 the tiers expect, rules such as "no x264 outranks a top x265 encode" still hold, and a fresh `plan` finds nothing left
 to change.
 
-- **On a new, empty Radarr or Sonarr** it fails with "no plain library title to test with". Add one movie or series
-  with a plain English title (unmonitored is fine) and run it again.
+- **A new, empty Radarr or Sonarr** is tested with a made-up title. When the app can't test a name without a title it has,
+  the check says so in amber and the upgrade search leaves only that library out. If no other library could be tested, it
+  fails with "no plain library title to test with". Add one movie or series with a plain English title (unmonitored is
+  fine) and run it again.
 - **A `note` line saying "no file labeled LEGACY264 over N GiB to test the size guard on"** is fine: that check needs
   one big file labeled `LEGACY264` (`label-imports` makes these), and verify still passes without it.
 

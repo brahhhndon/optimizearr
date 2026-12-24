@@ -1554,9 +1554,10 @@ def _cmd_queue_clean(model, args):
     per_lib = not_upgrade_libs(args)
     try:
         with open(state_path(model, "verified.json")) as fh:
-            vh = (json.load(fh) or {}).get("desired_hash")
-    except (OSError, ValueError, AttributeError):
-        vh = None
+            vh = json.load(fh) or {}
+        vh, was_empty = vh.get("desired_hash"), set(vh.get("empty") or ())
+    except (OSError, ValueError, AttributeError, TypeError):
+        vh, was_empty = None, set()
     verify_hold = ("the live formats aren't verified for the current config (run verify)"
                    if vh != desired_hash(model) else "")
     nu_hold = drift_hold or verify_hold
@@ -1566,7 +1567,9 @@ def _cmd_queue_clean(model, args):
     try:
         for n, (cli, app, ver) in clients.items():   # every library is reported; only allowed ones are cleaned
             rows = queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx)
-            lib_hold = not_upgrade_lib_hold(n, drift_hold, per_lib, verify_hold)
+            lib_hold = not_upgrade_lib_hold(n, drift_hold, per_lib, verify_hold or (
+                "it was empty at the last config check, so its release names weren't tested yet (run verify)"
+                if n in was_empty else ""))
             if lib_hold:
                 nu_held[n] = lib_hold
                 for r in rows:

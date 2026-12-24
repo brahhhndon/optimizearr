@@ -843,6 +843,10 @@ def _job_pill(name, j, rc, counts=None):
         if link:
             # review 3 (C17): amber, as Status' Tasks tile and Apps' "N to look at" say it (FINDINGS_PILL)
             return "findings", f"<a class='{FINDINGS_PILL}' href='{_e(findings_href(name, j.get('summary'), counts))}'>Findings</a>"
+        if name == "verify" and verify_empty(j.get("summary")):
+            # 1.1.6: it passed, but a library with nothing in it couldn't be checked: amber, never a plain green OK
+            return "ok", (f"<span class='pill p-warn' title='{_e(verify_empty_said(j['summary']))}'>"
+                          f"{plural(len(verify_empty(j['summary'])), 'empty library', 'empty libraries')}</span>")
         return "ok", "<span class='pill p-ok'>OK</span>"
     if rc == 1 and setup_waiting(j.get("summary")):
         # 1.1.3: nothing failed: the first Apply isn't finished (its part 2, or all of it)
@@ -2863,6 +2867,10 @@ def status_tiles(st):
                 "rank data changed since it passed" if set(vparts) <= {"data", "moves"} else
                 "settings changed since it passed")
         tile("/system/tasks#job-verify", "Config check", "check again", vsub, "warn", vw + ".")
+    elif verify_empty(vj.get("summary")):
+        said = verify_empty_said(vj["summary"])
+        tile("/system/tasks#job-verify", "Config check", "passed", f"not checked (empty): {', '.join(verify_empty(vj['summary']))}",
+             "warn", said)
     else:
         tile("/system/tasks#job-verify", "Config check", "passed",
              hours_ago_words(va),
@@ -4004,7 +4012,7 @@ def render_safety(guards, sw):
     a check with no path set says "not set up", never "says wait" or a config key"""
     guards = guards or []
     static = any(str(g.get("detail") or "").startswith("static connection") for g in guards)
-    waits = {"cache": "the cache is filling up", "mover": "the mover is running", "parity": "a parity check, sync or disk clear runs",
+    waits = {"cache": "the cache is filling up", "mover": "the mover is running", "parity": "a parity check, sync or disk clear runs, or an array disk is disabled",
              "queue": "the download queue is busy", "disk": "a watched disk is too full",
              "cloudflare": SWEEP_WAITS_WHEN["cloudflare"]}
 

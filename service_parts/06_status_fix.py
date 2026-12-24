@@ -6693,7 +6693,7 @@ GLOSSARY = (
      "found: a wrong audio language the file's name shows, a 4K file with poor HDR, and a broken file. The fix kinds "
      "are off (0) until you set a daily limit for them. All of them only search."),
     ("Safety checks", "Things that pause the upgrade search: too many downloads queued, and on Unraid the "
-     "cache pool filling up or the mover or a parity check running (with fixed addresses, the static connection, "
+     "cache pool filling up or the mover or a parity check running, or a disabled array disk (with fixed addresses, the static connection, "
      "those three don't run. The queue, free space, health, indexer and cap checks do). Each shows OK, says wait "
      "(it is why the search waits now), not used here, or couldn't check. In logs and the config file: guards."),
     ("Mover and parity", "Unraid's mover moves new files from the fast cache to the array (they leave the cache "

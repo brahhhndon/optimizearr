@@ -49,8 +49,8 @@ class Svc(RS.Svc):
                 fh.write(json.dumps({"at": at, "phase": "ok", "what": f"{inst}: ix {i}", "fix": {
                     "do": do, "instance": inst, "target": i, "field": "x", "before": before, "after": after}}) + "\n")
 
-    def fix_recent(self, days=7):
-        return S.Service.fix_recent(self, days)
+    def fix_recent(self, days=7, cap=60):
+        return S.Service.fix_recent(self, days, cap)
 
 
 class Base(unittest.TestCase):

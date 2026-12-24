@@ -31,6 +31,14 @@ class TiersDoc(unittest.TestCase):
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_the_x265_table_lists_the_datas_groups(self):
+        """N2-4: YAWNTiC moved to Tier 5 in the data and stayed in Tier 6 here"""
+        rows = dict(re.findall(r"^\| `([a-z0-9]+)` \| x265 [^|]+\| \d+ \| ([^|]+) \|", TIERS_MD, re.M))
+        self.assertEqual(set(rows), set(DATA["x265_tiers"]))
+        for k, t in DATA["x265_tiers"].items():
+            if not t.get("trusted_groups"):
+                self.assertEqual(sorted(x.strip() for x in rows[k].split(",")), sorted(t["names"]), k)
+
     def test_every_score_row_matches_the_data(self):
         rows = re.findall(r"^\| `([a-z0-9_]+)` \| ([−+-]?\d+) \|", TIERS_MD, re.M)
         self.assertTrue(rows)

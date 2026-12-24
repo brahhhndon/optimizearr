@@ -342,6 +342,14 @@ everywhere.
   title lists and the rank moves are the ones of the last match, the tool or its data isn't, and every format, profile
   and setting to change is still exactly as it was then. With no record, or with anything changed in the app, it is
   `VERIFY FAILED` and `DRIFT:` as before. The first update to 1.1.6 has no record yet, so it can still say failed once.
+- **An empty library locks only its own searches (1.1.6).** A Managed library with no title in it is tested with a
+  made-up one, the same cases with the same pass (Sonarr 4 lists a name's formats without a series). Where the app's
+  parser lists no format at all without a title it has, those cases can't run. Then, and only then, `verify` still
+  passes for the other libraries: it prints `warn <library>: no title in it yet …`, ends `VERIFY PASSED - …
+  (empty, not searched yet: <libraries>)` (amber on the page) and stores the name under `empty` in `verified.json`, not
+  under `instances`. The sweep leaves that library's searches out, and queue-clean keeps its "not an upgrade" downloads.
+  Everything else of that library (formats, scores, sizes, an empty plan) is still checked. Any failure there or in
+  another library, or no other library that could be tested, locks the whole sweep as before.
 - **verify X9** (every tiered library with `file_marker` on): a. `File on disk` exists with the exact condition at 0 in
   every scored profile; b. up to 3 stored files list it; c. one listed-group x264 1080p file lists `x264 kept (listed
   group)` (a note if none); d. `/parse` of the synthetic unknown Bluray title, with and without `.mkv`, lists none
@@ -1298,6 +1306,14 @@ the old value (`--value`), accepted only when it is the before of the newest jou
   gate. The journal keeps the old host only when it is a plain address. Undo (**Put the old host back…**): the old
   host, through the same gate, without a test.
 
+**When the app refuses the save.** Radarr, Sonarr and Prowlarr test an enabled indexer before they save it (Prowlarr on
+every save, Radarr and Sonarr when something changed), and answer HTTP 400 when the test fails; nothing is saved. An
+indexer that works but has nothing recent in its categories is refused the same way. So a field button, the suggested
+priorities, Apply to all and Keep it fixed all skip that one, name it with the app's own reason (`save_refused`; the
+indexer's address is hidden) and go on with the rest; when all are refused, the button says so and nothing changed.
+The Undo of such a setting can be refused the same way, until the indexer passes its test. The save is never forced
+(`forceSave` is not in any gate). Any other error, no answer, or a read back that differs still stops the batch.
+
 ### Apply to all: the same Apps fix in several libraries
 
 `POST /apps/apply-all` (`APPS_BULK_POST`), Apps → **Same fix in several libraries** → **Apply to N libraries…**:
@@ -1318,15 +1334,17 @@ and never `indexer-delete`.
   the record's id and name, the field, before and after. The press itself (kind, libraries, outcome) is kept in
   `state/apps-bulk-presses.json` (the last 20, no ids beyond library names) for Undo all.
 - **Errors:** one library's refusal or error is noted and the next library goes ahead; the result page lists each
-  library: done, skipped (already set) or not done, with why.
+  library: done, skipped (already set) or not done, with why. An indexer the app refuses to save (below: *When the app
+  refuses the save*) is named, and the library's other indexers go on.
 - **Cap:** one kind a press; at most `APPS_BULK_MAX` (20) libraries; the single gate's own caps (20 indexers a library)
   still apply per library; the press is rate-limited like a button (`ACT_EVERY` per kind).
 - **Undo:** each library's **Undo…** on Apps → Changed from this page, as now; and `POST /apps/undo-all`
   (`APPS_UNDO_ALL_POST`, **Undo all from this press…**, its own confirm page): for each library of the press, the Undo
   that Changed from this page offers (`fix_recent`: the same act with the old value, only where this press's change is
-  still the newest), Reject Blocklisted's indexers of one library in one act (at most 20). A setting changed again
-  since is left and said. Once a newer Apps check finds a setting at its old value again, its Undo goes
-  (`mark_set_back`), and a press with none left has no Undo all.
+  still the newest), Reject Blocklisted's indexers of one library in one act (at most 20, then the next act). It reads
+  every change of the press, not only the 60 the page lists, a library that failed part way included. A setting
+  changed again since is left and said, and so is a library with nothing left to put back. Once a newer Apps check
+  finds a setting at its old value again, its Undo goes (`mark_set_back`), and a press with none left has no Undo all.
 - After a press with a change, the Apps check (only reads) is queued, so the box catches up.
 
 ### Recommended setup
@@ -1382,7 +1400,9 @@ Every switch reuses the single fix's own gate, never a wider one, and:
 
 - **Read only libraries are never changed** (`kf_libraries`: Radarr/Sonarr libraries in the config, not protect).
 - **A cap per run** (`KEEP_FIXED_CAPS`); the rest wait for the next run.
-- **Re-checked right before each write**, journaled first (attempt → ok / error), read back.
+- **Re-checked right before each write**, journaled first (attempt → ok / error), read back. An indexer the app tests and
+  refuses to save is named in the report and tried again on the next run; the others go on, and a run where every
+  priority was refused does not use up the week.
 - **Never a value set by hand.** `state/keep-fixed.json` records what each switch set. An item whose value differs
   now (the owner, a Prowlarr sync, another tool) is left alone for good and reported ("changed by someone else: left
   alone"); a field the owner put back from Apps → Changed from this page is left alone too
