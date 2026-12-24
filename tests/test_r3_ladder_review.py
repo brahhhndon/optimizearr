@@ -72,7 +72,7 @@ class Profiles(unittest.TestCase):
             "1080p · Efficient · Keep": {"until": None, "until-now": None, "min": None, "step": None, "copy": "Keep",
                                          "never": True, "staged": False}})
         # each fact is said on its own row too
-        rows = {n.get("data-profile"): n.text for n in L.all(data_profile=True)}
+        rows = {n.get("data-profile"): n.up.text for n in L.all(data_profile=True)}
         self.assertEqual(lacks(rows["1080p · Efficient"], "“1080p · Efficient”", 2200, -1000, 100), [])
         self.assertEqual(lacks(rows["1080p · Efficient · Keep"], "Keep copy", "never upgrades"), [])
         f = band.form("/changes/profile")                      # the same staging form, in the fold

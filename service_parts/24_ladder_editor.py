@@ -25,8 +25,8 @@
 # - A line where upgrades stop: data-cut (its score), data-profiles (names joined by " | "); data-count-after when it is
 #   the line the next Apply draws; counted: data-below, data-below-after (files that score under it), data-under (the
 #   Files cells under it added up) and data-below-wait (now, after) while one is counted.
-# - A profile (in #lband): data-profile, data-until, data-until-now (today's, when it differs), data-min, data-step,
-#   data-copy, data-never (it never upgrades), data-staged.
+# - A profile (in #lband), on one element of its row (its min cell today): data-profile, data-until, data-until-now
+#   (today's, when it differs), data-min, data-step, data-copy, data-never (it never upgrades), data-staged.
 # - The tools, by id, which old links use too: lband (Profiles), lprev (a move's preview), lgroup (the group move),
 #   lmove (Move a release group), suggested-ranks, ranks-in-use, own, ladd (your formats), lpreset, convert. With no id:
 #   data-ladder=staged (the Staged list; each change data-change=<library>, empty for every library) and
@@ -960,9 +960,10 @@ def _ladder_band(v):
             if isinstance(p.get("until"), int):
                 stops[p["until"]] = stops.get(p["until"], 0) + 1
             until_now = today if today is not None and isinstance(p.get("until"), int) else None
-        rows.append(f"<tr{_ladder_profile_hooks(p, until_now)}><td>“{_e(p['name'])}”"
-                    + (" " + ladder_staged_pill() if p.get("staged") else "") + f"</td><td>{cp}</td><td class=num data-label='upgrades stop at'>{stop}</td>"
-                    f"<td class=num data-label=min>{_e(fmt_n(p['min'])) if isinstance(p.get('min'), int) else ''}</td>"
+        rows.append(f"<tr><td>“{_e(p['name'])}”"
+                    + (" " + ladder_staged_pill() if p.get("staged") else "") + f"</td><td>{cp}</td>"
+                    f"<td class=num data-label='upgrades stop at'>{stop}</td>"
+                    f"<td class=num{_ladder_profile_hooks(p, until_now)} data-label=min>{_e(fmt_n(p['min'])) if isinstance(p.get('min'), int) else ''}</td>"
                     f"<td class=num data-label=step>{_e(fmt_n(p['step'])) if isinstance(p.get('step'), int) else ''}"
                     "</td></tr>")
     staged = any(p.get("staged") for p in profs)
@@ -1544,7 +1545,8 @@ def _ladder_staged(v):
         more = (f"<p class=lspend><a href='/changes'>Changes to apply</a>: {_e(str(step).rstrip('.'))}.</p>"
                 if step else "")
         return ("<aside class='lstagedp lsempty' aria-label='Staged changes' data-ladder=staged>"
-                "<h2>Staged</h2><p class=mut>Nothing staged yet. Each move or score you set here waits in this list until you plan and Apply it on Changes.</p>"
+                "<h2>Staged</h2><p class=mut>Nothing staged yet. Each move or score you "
+                "set here waits in this list until you plan and Apply it on Changes.</p>"
                 f"{more}</aside>")
     groups = collections.OrderedDict()
     for x in sorted(edits, key=lambda x: (x[1] != lib, x[1] or "~", x[0])):
@@ -1636,7 +1638,8 @@ def render_ladder(v, note="", err="", row=None, at=None):
     fl = v.get("files")
     if fl is None:
         main.append(f"<p class='mut lfiles' data-ladder=files><a href='{_e(page_url(LADDER_PATH, lib=lib, files=1))}'>"
-                    "Count files</a> on each rank: it reads the last library audit once, in the background, in a few seconds. The page "
+                    "Count files</a> on each rank: it reads the last library audit once, in the background, in a "
+                    "few seconds. The page "
                     "updates by itself.</p>")
     elif fl.get("count_error"):
         main.append(f"<section class=warn data-ladder=files><p>File counts failed: {_e(fl['count_error'])}. They are "
