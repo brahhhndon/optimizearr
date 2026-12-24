@@ -1472,8 +1472,8 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
                   "It counts only for a direct connection from your network: through a proxy, a tunnel or from a "
                   "public or Tailscale address, this page asks for a password."),
              f"Pick a password (at least {PASSWORD_MIN} characters): every page and action will then need it, the way "
-             "Radarr and Sonarr ask for theirs. It ends No login on this network.",
-             "Setting it takes a new one-time setup code. Where to find it:"] + setup_code_where(setup_path),
+             "Radarr and Sonarr ask for theirs. That turns off “No login on this network”.",
+             setup_code_help(setup_path)],
             lead="Every page needs a login before keys can be saved (Keys tab).") +
                    "<form method=post action='/settings/password'><label>Setup code <input name=code "
                    "autocomplete=off required maxlength=40 spellcheck=false></label> "

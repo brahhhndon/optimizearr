@@ -2908,6 +2908,12 @@ def setup_code_where(path):
 def token_lost_html():
     """the lost-login words when the login is OPTIMIZEARR_TOKEN (no "page" entry in secrets.json to delete), on
     /login and About"""
+def setup_code_help(path):
+    """PIC-30: "Where to find it:" and its answers under it, one point of a help list"""
+    return Html("Setting it takes a new one-time setup code. Where to find it:<ul>"
+                + "".join(f"<li>{x}</li>" for x in setup_code_where(path)) + "</ul>")
+
+
     return Html(f"<p>It's the {_e(TOKEN_ENV)} variable set on the container. To stop asking, remove the "
                 f"variable and restart the container.</p><p class=mut>{_e(VIEWER_LOST_WORDS)}</p>")
 
