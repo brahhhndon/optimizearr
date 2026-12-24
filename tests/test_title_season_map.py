@@ -92,6 +92,18 @@ class Map(unittest.TestCase):
         self.assertEqual(S.render_season_map(one, BACK), "")
         self.assertIn("3 of 4", S.title_ladder_gauge(one))
 
+    def test_a_show_with_aired_episodes_missing_never_says_nothing_to_do(self):
+        res = show()
+        n = sum(st == "miss" for st, _sn in squares(S.render_season_map(res, BACK)).values())
+        self.assertGreater(n, 1)
+        h = text(S.title_verdict_html(res))
+        self.assertIn(f"{n} aired episodes are missing: see Seasons below.", h)
+        self.assertNotIn("Nothing to do", h)
+        self.assertNotIn("missing: see", S.title_verdict_html(dict(res, monitored=False)))
+        for e in res["episodes"]:
+            e["has_file"] = e["has_file"] or S.episode_state(e)[0] == "missing"
+        self.assertIn("Nothing to do.", text(S.title_verdict_html(res)))
+
     def test_no_score_known_is_two_states_and_a_line(self):
         res = show()
         for e in res["episodes"]:

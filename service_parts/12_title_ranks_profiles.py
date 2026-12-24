@@ -626,7 +626,8 @@ def title_state(res, ctx=None):
         key = "needs_you"
         label = f"Needs you ({label[:1].lower() + label[1:]})"
     return {"key": key, "base": base, "label": label, "words": words, "needs": needs, "hint": hint,
-            "suggests": len(asks) - len(firm)}
+            "suggests": len(asks) - len(firm), "eps_missing": sum(episode_state(e)[0] == "missing" for e in s_eps)
+            if not unmon else 0}
 
 
 def title_queue_words(queue):
@@ -659,7 +660,9 @@ def title_state_tail(st, lib="", queue=None):
     if st.get("suggests"):
         return title_queue_words(queue) or (f"Nothing urgent: {plural(st['suggests'], 'suggestion')} in "
                                             "<a href='#diag'>Diagnostics</a> below.")
-    return title_queue_words(queue) or "Nothing to do."
+    n = _int(st.get("eps_missing"))
+    return title_queue_words(queue) or (f"{plural(n, 'aired episode')} {'is' if n == 1 else 'are'} missing: see "
+                                        "<a href='#seasons'>Seasons</a> below." if n else "Nothing to do.")
 
 
 def title_event_words(res):
