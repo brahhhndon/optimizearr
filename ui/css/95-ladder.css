@@ -167,8 +167,8 @@ section.lprev p{margin:.3rem 0}
 .lmove form.frow .ctl label.lmto>select[name=tier]{width:auto;min-width:200px;max-width:min(30rem,100%)}
 label.lmto{display:inline-flex;gap:.4rem;align-items:center}
 ul.lgroups{margin:.3rem 0;padding:0;list-style:none}
-ul.lgroups li{padding:.2rem 0;line-height:1.9}
-ul.lgroups li>b{margin-right:.4rem}
+ul.lgroups li{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .3rem;padding:.3rem 0}
+ul.lgroups li>b{margin-right:.3rem}
 details.lsug #suggested-ranks>h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .lpreset ul{margin:.2rem 0 .4rem}
 /** a format's name with its points under it, Keep and Stop in columns of their own, so they line up row to row */

@@ -95,7 +95,12 @@ export function indexEntries(ix) {
   }
   for (const r of Array.isArray(ix.r) ? ix.r : []) {
     if (typeof r === "string" && r) {
-      out.push({ label: r, href: `/ladder?tab=groups&q=${encodeURIComponent(r)}`, words: "rank", sub: "rank → Ladder" });
+      out.push({
+        label: r,
+        href: `/ladder?tab=groups&q=${encodeURIComponent(r)}`,
+        words: "rank",
+        sub: "rank → Ladder",
+      });
     }
   }
   for (const g of typeof ix.g === "string" ? ix.g.split(" ") : []) {
