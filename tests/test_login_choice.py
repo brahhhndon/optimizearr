@@ -5,6 +5,7 @@ path `_get` and `_post` compare with, and the lists they name), so a new route i
 The secrets files here are made up, in temporary folders. Run from the tool folder:
 python3 -m unittest discover -s tests -v"""
 import ast
+import contextlib
 import email.message
 import hashlib
 import http.client
@@ -642,6 +643,111 @@ class Main(Base):
     def test_the_code_is_printed_until_a_choice(self):
         src = _testenv.read(os.path.join(_testenv.SERVICE_PARTS_DIR, "23_main.py"))
         self.assertIn("if svc.login_choice() is None:\n        try:\n            svc.setup_code(announce=True)", src)
+
+
+# every function that calls Service.save_config, and what reaches it: the page's forms, by the name the test below gives
+# them, or None for a job. A function missing here fails the test: add it with a form that saves
+CONFIG_SAVERS = {
+    "_settings_post": ("a Settings card",), "stop_checking": ("Stop checking",),
+    "stop_checking_undo": ("Stop checking's undo",), "config_rollback": ("Roll back",),
+    "wizard_save": ("the setup wizard",), "recommend_apply": ("Recommended setup",),
+    "search_first_save": ("Searched first",),
+    "keep_fixed_date_fix": None}                       # the Keep it fixed job: only after its own switch is on
+# the Handler methods that call one of them
+CONFIG_SAVE_HANDLERS = {"_settings_post", "_stop_checking_post", "_ops_post", "_wizard_post", "_bulk_setup_post",
+                        "_search_first_post"}
+# saves with no login today: (the review's id). Fixed by another lane: take the name out with the fix
+KNOWN_OPEN_SAVES = {"Searched first": "C6-1"}
+
+
+class ConfigSaves(ST.D.HttpBase):
+    """a page with No login never saves the config, whatever button sends it"""
+    html = ST.Page.html
+
+    def setUp(self):
+        super().setUp()
+        self.start()
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
+
+    def test_every_function_that_saves_the_config_is_listed(self):
+        fns = []
+        for f in sorted(os.listdir(_testenv.SERVICE_PARTS_DIR)):
+            if f.endswith(".py"):
+                tree = ast.parse(_testenv.read(os.path.join(_testenv.SERVICE_PARTS_DIR, f)))
+                fns += [("", n) for n in tree.body if isinstance(n, ast.FunctionDef)]
+                fns += [(c.name, n) for c in tree.body if isinstance(c, ast.ClassDef) for n in c.body
+                        if isinstance(n, ast.FunctionDef)]
+
+        def calling(names):
+            return {(c, n.name) for c, n in fns for x in ast.walk(n) if isinstance(x, (ast.Attribute, ast.Name))
+                    and (x.attr if isinstance(x, ast.Attribute) else x.id) in names}
+        savers = {n for _, n in calling({"save_config"})}
+        self.assertEqual(savers, set(CONFIG_SAVERS))
+        self.assertEqual({n for c, n in calling(savers | {"save_config"}) if c == "Handler"} - {"do_POST", "_post"},
+                         CONFIG_SAVE_HANDLERS)
+
+    def saves(self):
+        """{name: (path, form, what to stand in for so the form is one that saves)}"""
+        svc = self.svc
+        lib = S.sweep_first_libraries(svc.cfg)[0]
+        backup = "instances-20261201-120000.json"
+        d = os.path.join(svc.state_dir, "config-backups")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, backup), "w") as fh:
+            json.dump(dict(json.loads(_testenv.read(svc.config_path)), notify={"digest_at": "06:30"}), fh)
+        old = {"instances": {lib: {}}}
+        svc.wizard_store({"step": 7, "draft": {"started": True}})
+        rec = {"id": "lane:hdr", "kind": "lane", "lane": "hdr", "value": 1, "fp": "x", "title": "HDR", "what": "HDR",
+               "writer": True}
+        notify = {"section": "notify", "base_url": "http://10.0.0.5:8484", "digest_at": "07:30", "quiet_hours": ""}
+        sv, no_check = S.Service, mock.Mock(return_value=None)
+        return {
+            "a Settings card": (S.CONFIG_POST, notify, ()),
+            "Stop checking": (S.CONFIG_POST, {"section": "stop_checking", "instance": lib, "understood": "1"},
+                              ((sv, "stop_checking_check", no_check),)),
+            "Stop checking's undo": (S.CONFIG_POST, {"section": "stop_checking_undo", "instance": lib, "backup": backup},
+                                     ((sv, "_stop_backup", mock.Mock(return_value=old)),)),
+            "Roll back": (S.ROLLBACK_POST, {"backup": backup}, ()),
+            "the setup wizard": (S.WIZARD_POST, {"step": "7", "go": "save"},
+                                 ((S, "wizard_preview", lambda *a: ({}, [notify], "")),
+                                  (S, "wizard_forms", lambda *a: [notify]))),
+            "Recommended setup": (S.RECOMMEND_POST, {"op": "apply", "picks": rec["id"], "understood": "1"},
+                                  ((S, "recommend_pick", lambda *a: ([rec], [], [])),)),
+            "Searched first": (S.SEARCH_FIRST_POST, {"lib": lib, "do": "first", "seen": S.search_first_seen(svc.cfg)}, ()),
+        }
+
+    def press(self, name, headers):
+        """send name's confirmed form as a script (no HTML) would -> (whether save_config ran, the answer)"""
+        path, form, stand_ins = self.saves()[name]
+        saved = []
+        with contextlib.ExitStack() as st:
+            for obj, attr, new in stand_ins:
+                st.enter_context(mock.patch.object(obj, attr, new))
+            st.enter_context(mock.patch.object(S.Service, "save_config", lambda *a, **k: saved.append(1) or False))
+            code, body, _ = self.req("POST", path, headers, dict(form, confirmed="1"))
+        return bool(saved), (code, body.decode()[:200])
+
+    def test_with_a_login_each_form_saves(self):
+        # else the test below would pass on a form that never saves
+        names = set(self.saves())
+        self.assertEqual({n for v in CONFIG_SAVERS.values() for n in v or ()}, names)
+        ck = ST.Page.set_password(self)
+        for name in sorted(names):
+            with self.subTest(name):
+                ran, said = self.press(name, dict(self.origin, **ck))
+                self.assertTrue(ran, said)
+
+    def test_without_a_login_none_does(self):
+        self.svc.set_open()
+        self.assertFalse(self.svc.auth_on())
+        ran = {}
+        for name in sorted(self.saves()):
+            with self.subTest(name):
+                ran[name], (code, words) = self.press(name, self.origin)
+                if name not in KNOWN_OPEN_SAVES:
+                    self.assertFalse(ran[name], words)
+                    self.assertIn(code, (400, 401, 403), words)
+        self.assertEqual({n for n, r in ran.items() if r}, set(KNOWN_OPEN_SAVES))
 
 
 if __name__ == "__main__":
