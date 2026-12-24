@@ -3456,13 +3456,14 @@ def what_sent_html(nt):
                         "again after 24 hours and after 72 hours while still open. After that it appears in the "
                         "daily digest only."),
         ("Low alerts", "news worth a look but nothing broken yet (a job that failed once). "
-                       "Sent quietly, at most once a day per alert" + (f". Between {qh} they wait for the daily digest instead"
+                       "Sent without a sound where the service can (ntfy, Discord, Telegram, Pushover, Gotify), at most once a day per alert" + (f". Between {qh} they wait for the daily digest instead"
                                         if qh else ". With quiet hours set below they wait for the daily digest "
                                         "during those hours") + "."),
         ("Resolved", "one short message when a problem's check passes again: it is fixed. It goes only to the "
                      "targets that got the problem."),
         ("Daily digest", f"one message a day at {dig} with what waited for it: low alerts held by quiet hours, "
-                         "the news that is never sent at once, and any open problem past its 72 hour reminder."),
+                         "the news that is never sent at once, and any open problem past its 72 hour reminder. A time "
+                         "inside quiet hours is sent when they end."),
         ("Weekly report", f"one message a week ({weekly_when_words(nt.get('weekly_at')) or 'day not readable'}): "
                           "the week's headline in numbers, with a link to the full report when the status page "
                           "address is set."),
@@ -3632,7 +3633,8 @@ def render_config_backups(rows, diff=None, staged=False, moves=()):
               "save does before it is put back, and the current config is backed up before it is replaced."),
          Html("<span title='secrets.json'>Saved keys</span> are never rolled back.")],
         lead=Html(f"Every save from Settings keeps the old <span title='instances.json, kept in state/config-backups'>"
-                  f"config file</span> here (the newest {CONFIG_BACKUPS_KEEP})."))]
+                  f"config file</span> here: the newest {CONFIG_BACKUPS_KEEP}, and the first of each of the last "
+                  f"{CONFIG_RUNS_KEEP} groups of saves made close together."))]
     if staged and (rows or moves):
         out.append("<p class=warn>Roll back… is off while <a href='/changes'>Changes</a> holds staged edits: a roll "
                    "back would leave them made from the old config. Apply or discard them there first.</p>")
@@ -4336,7 +4338,8 @@ def _render_config_tab(tab, v, auth):
                    "size=5 maxlength=5 class='w5 hhmm' inputmode=numeric pattern='([01]?[0-9]|2[0-3]):[0-5][0-9]' "
                    "title='24-hour clock, for example 08:00'>"
                    f"</label><label>Quiet hours for notifications <input name=quiet_hours size=14 value='{_e(nt.get('quiet_hours') or '')}' "
-                   "><span class=fhelp>Two times like 22:00-07:00. Low alerts wait for the digest "
+                   "><span class=fhelp>Two times like 22:00-07:00. Low alerts wait for the digest, "
+                   "and a digest due inside them goes out when they end "
                    "(<a href='#what-sent'>what gets sent</a>)</span></label>" +
                    _pw_field() + "<div class=saverow><button>Save…</button></div></form>"
                    + weekly_when_html(nt.get("weekly_at")) + "</section>")

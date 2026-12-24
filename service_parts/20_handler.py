@@ -64,6 +64,14 @@ OPEN_NETS = tuple(ipaddress.ip_network(n) for n in (
     "fe80::/10"))
 # Tailscale's IPv6 range is inside fc00::/7: left out, as its 100.64.0.0/10 is (a tailnet may hold other people's machines)
 TAILNET_V6 = (ipaddress.ip_network("fd7a:115c:a1e0::/48"),)
+# what "No login on this network" can't see, said where it is chosen and on Settings → Login
+NOT_SEEN_WORDS = ("This choice isn't safe where the page can't see who calls: Docker Desktop, OrbStack and rootless "
+                  "Docker can show every caller as their own address, and a proxy, tunnel or VPN can hide the caller "
+                  "too. Someone from outside can then count as home. If any of these is in front of this page, or its "
+                  "port is forwarded from the internet, set a password.")
+# service.token_for "post": a password then guards the buttons only
+TOKEN_POST_WORDS = ("The pages stay readable without it by anyone who can reach them (service.token_for is \"post\" in "
+                    "the config).")
 # a header only a proxy, a tunnel or a CDN adds: PROXY_HEADERS and the other common ones, by name alone (an empty value
 # counts), with _ read as -
 OPEN_PROXY_RX = re.compile(r"(?:x-)?forwarded(?:-.*)?|x-real-.*|x-original-.*|(?:x-|true-|x-cluster-|fly-|fastly-)?client-ip|"
@@ -460,8 +468,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _direct(self):
         """this request came straight from the owner's own network, as far as it can show: the TCP peer (never a
-        header) is on own_network and is no listed service.trusted_proxy, its headers show no proxy (_proxied), and the page wasn't opened at a public IP address (a forwarded port: Docker may show its own gateway as the
-        peer then). What it can't see: a proxy that adds no header, or a forwarded port under a listed host name"""
+        header) is on own_network and is no listed service.trusted_proxy, its headers show no proxy (_proxied), and the page wasn't opened at a public IP address. What it can't see: a proxy that adds no
+        header, a VPN that shows its own home address, and a caller Docker shows as its own gateway (Docker Desktop,
+        OrbStack, rootless Docker) who writes a home address or a listed name in Host: the client writes that header.
+        The gateway itself can't be refused: on such a setup every caller at home arrives as it"""
         peer = self.client_address[0] if isinstance(self.client_address, tuple) and self.client_address else ""
         tp = self.service.svc.get("trusted_proxy") or {}
         if not own_network(peer) or peer_in(peer, tp.get("nets")):
@@ -516,21 +526,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
         out = ["<section class='login choice'><h1><img class=logo-head src='/logo.svg' alt='Optimizearr' width=220></h1>",
                "<h2>This address needs a password</h2>" if address else "<h2>Choose how this page is protected</h2>",
                f"<p class=bad id=msg role=alert>{_e(error)}</p>" if error else "",
-               "<p>No login on this network is on, but it counts only for a direct connection from your own network. "
+               "<p>No login on this network is on, but it is only for a direct connection from your own network. "
                f"This one {FROM_OUTSIDE} Open the page by the server's own address at home, or set a password.</p>" if address else
                "<p>Until you choose, this page shows nothing and does nothing. Scheduled jobs keep running.</p>",
                help_list(setup_code_where(svc.setup_code_path()),
                          lead="You need the one-time setup code from the container's log:"),
                f"<div class=copt><h3>Set a password{'' if address else ' (recommended)'}</h3><p class=mut>At least "
-               f"{PASSWORD_MIN} characters. Every page then asks for it, as Radarr and Sonarr do.</p>"
+               f"{PASSWORD_MIN} characters. " + ("Every button then asks for it. " + _e(TOKEN_POST_WORDS)
+                                                if svc.svc.get("token_for") == "post" else
+                                                "Every page then asks for it, as Radarr and Sonarr do.") + "</p>"
                "<form method=post action='/settings/password'><input type=hidden name=next value=choice>"
                "<input type=text name=username value=owner autocomplete=username hidden aria-hidden=true "
                f"tabindex=-1>{box('lc-code')}{pw('lc-new', 'new', 'Password')}{pw('lc-again', 'again', 'Again')}"
                "<button class=pri>Set password</button></form></div>"]
         if not address:
             out.append("<div class=copt><h3>No login on this network</h3><p class=mut>Anyone on your network can read "
-                       "every page, stage changes and run the checks that only read. Setup, keys, settings, Apply and "
-                       "every button that changes an app stay off until you set a password.</p>" + (
+                       "every page, stage and discard changes, run the checks that only read, hide rows on To fix and stop "
+                       "the upgrade search. Setup, keys, settings, Apply and every button that changes an app stay "
+                       f"off until you set a password. Jobs you turned on keep running.</p><p class=mut>{_e(NOT_SEEN_WORDS)}</p>" + (
                            f"<form method=post action='{LOGIN_CHOICE_PATH}'><input type=hidden name=choice value=open>"
                            f"{box('lc-code2')}<label class=tick><input type=checkbox name=understood value=1 required> "
                            f"<span>{CHOICE_TICK}</span></label><button class=sec>Use no login</button></form>"
@@ -1404,6 +1417,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 view["page_origin"] = page_origin(self.headers.get("Host"), self.headers.get("X-Forwarded-Proto"))
                 view["always_push"] = sorted(ALWAYS_PUSH)
             setup = None
+            view["token_post"] = svc.svc.get("token_for") == "post"
             if not svc.auth_on():
                 try:
                     svc.setup_code()              # made (and printed to the container log) if it is missing
@@ -3428,6 +3442,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         svc = self.service
         html_ = "text/html" in (self.headers.get("Accept") or "")
         try:
+            if not svc.auth_on():
+                raise ValueError(NOPASS_TIP_CONFIG)
             f = self._form(1024)
             if set(f) - {"lib", "do", "seen", "confirmed"} or f.get("do") not in SEARCH_FIRST_DOS or \
                     not arrtool.INSTANCE_NAME_RX.match(f.get("lib") or "") or \

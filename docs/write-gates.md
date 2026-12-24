@@ -27,8 +27,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   is accepted only for Run now, Stop upgrade search, To fix's one-row Hide and Setup's Hide. It is never accepted for
   Log out everywhere, To fix's Hide selected, Apply, a page command, Settings (password, keys, config), an import,
   or any Changes POST (stage, unstage, Discard, Run plan). They are
-  rate-limited (`ACT_EVERY`, `ACT_BURST`, `ACT_AT_ONCE`) and run arrtool as a subprocess, so keys never enter the
-  service process.
+  rate-limited (`ACT_EVERY`, `ACT_BURST`, `ACT_AT_ONCE`) and run arrtool as a subprocess: the service process never
+  calls an app with a key.
 - Every write is journaled (attempt, then ok / error / unknown) before it is sent. Journals hold ids, names, fields
   and before/after values, never a full record (records carry keys, cookies and passwords), a key or a cookie.
 - From 1.1.0 every journal row is also written to the state database (`<state>/optimizearr.db`, `statedb.py`):
@@ -800,7 +800,8 @@ everywhere.
   every guard stay as they are. So it has a plain blue confirm (no tick box), like a Settings save, and works while
   Report only is on.
 - **Shape:** same origin only (never a bearer token), the owner's login, exactly `lib` (`INSTANCE_NAME_RX`), `do`
-  (`first` / `unfirst`), `seen` and `confirmed`; anything else is refused (400) before anything is read. No `back`
+  (`first` / `unfirst`), `seen` and `confirmed`; anything else is refused (400) before anything is read. A page with
+  no login refuses it too (1.1.6), and its button is grayed there. No `back`
   field: it always comes back to `/search#searched-first`. Not in `JS_POSTS`.
 - **Re-check at save:** `seen` is a fingerprint of `sweep.library_priority` as the page showed it
   (`search_first_seen`, `SEARCH_FIRST_SEEN_RX`, ending in `\Z`); the confirm and the save refuse a value changed since
@@ -890,7 +891,8 @@ everywhere.
   job that only reads is fine (`backup`, Undo an apply's **Take a backup now**, is one: GETs only, it writes a state
   folder). Never add `repair-imports`, `queue-clean`, `plex-addedat`, `media-addedat`, `leaving-soon`,
   `apply` or anything that passes `--apply`. `detect-deletions` is in it because it sends only the arr's own Refresh,
-  and Run now refuses it while it is off.
+  and Run now refuses it while it is off. Run now of `backup` and `detect-deletions` needs a login (`RUN_NOW_LOGIN`,
+  1.1.6), also with No login on this network: the first takes a place in the backups kept, the second reaches an arr.
 - **Re-checks and Run all** (`RECHECK_*`, `run_all` in service) queue only jobs `recheck_ok_job` allows:
   `RUN_NOW` less detect-deletions, backup, posters and profile-templates; never a writer. After a page write or a
   Settings save worked, the service queues the checks that write names a minute later (once each, not when already
@@ -2739,10 +2741,14 @@ starting app said it, and the arr may have applied the write.
   - Journal: one line in the service log, "no login on this network was chosen" (never the code).
   - Undo: set a password on Settings → Login (a new setup code). That removes the entry.
   - On a schedule: never.
-  - It opens what a page without a password always allowed (read, stage, Run now of the jobs that only read) and no
-    more: every gate here that needs a password or token still refuses. It counts only for a request `Handler._direct`
+  - It opens what a page without a password always allowed (read, stage and discard, hide a row, Stop upgrade search,
+    Run now of the jobs that only read, less `RUN_NOW_LOGIN`) and no more: every gate here that needs a password or
+    token still refuses. It counts only for a request `Handler._direct`
     accepts: a TCP peer in `OPEN_NETS` that is no listed `trusted_proxy`, no proxy header (`OPEN_PROXY_RX`, by name, an
     empty value counts), no header line Python can't read, and no public IP address in `Host`. Never widen these.
+  - Its limit: `Host` is the caller's own word. A caller Docker shows as its gateway (Docker Desktop, OrbStack,
+    rootless Docker) counts as home once it writes a home address there. Refusing the gateway would lock out every
+    caller where Docker shows them all that way, so the pages say it instead (`NOT_SEEN_WORDS`).
 - **First password**: `POST /settings/password` while the page has no login needs the one-time setup code
   (`setup-code.txt` in the state folder, 0600, printed to the container log at every start until a login choice exists,
   never to service.log, the status API or the support bundle; compared with `compare_digest`, deleted once used). An

@@ -2928,8 +2928,9 @@ def search_first_html(cfg):
         state = (f"<span class='pill p-ok'>searched first ({_int(p[n])})</span>" if on else
                  "<span class=mut>takes turns</span>")
         label, do = ("Stop searching first…", "unfirst") if on else ("Search this library first…", "first")
-        btn = post_form(SEARCH_FIRST_POST, {"lib": n, "do": do, "seen": seen}, label, "small",
-                        aria=f"{label.rstrip('…')}: {n}")
+        btn = (post_form(SEARCH_FIRST_POST, {"lib": n, "do": do, "seen": seen}, label, "small",
+                         aria=f"{label.rstrip('…')}: {n}") if PAGE_AUTH_FN() else
+               f"<button class=small disabled title='{_e(NOPASS_TIP_CONFIG)}'>{_e(label)}</button>")
         rows.append(f"<tr><td>{_e(n)}</td><td>{state}</td><td>{btn}</td></tr>")
     # live review (library-22): the libraries left out are named, so a short list never looks like a bug
     left = [n for n, i in sorted((cfg.get("instances") or {}).items()) if isinstance(i, dict)

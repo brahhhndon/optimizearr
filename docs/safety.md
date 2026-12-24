@@ -51,10 +51,12 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   confirm page naming that one file or download, red with a tick box when the arr has no Recycle Bin or when a
   torrent's files leave its client. A queue item's **Remove from the queue, keep the torrent…** takes only the arr's
   queue record (amber: the torrent and its files stay in the client).
-- **Nothing reaches an app without a page password.** Until you choose a login, the page shows nothing and does nothing
-  ([Login](status-page.md#login)). With **No login on this network** it can't apply, restore, save the config or press
-  a button that writes to an arr, a client or a media server, but anyone on your network can read every page, stage
-  changes, run jobs that only read, hide rows and stop the upgrade search. Set a password and keep the page on your LAN.
+- **No press on the page changes an app without a page password.** Jobs you turned on keep running, with or without
+  one. Until you choose a login, the page shows nothing and does nothing ([Login](status-page.md#login)). With **No
+  login on this network** it can't apply, restore, save the config or press a button that writes to
+  an arr, a client or a media server, but anyone on your network can read every page, stage and discard changes, run
+  jobs that only read, hide rows and stop the upgrade search. Set a password and keep the page on
+  your LAN.
 - **The upgrade search waits for proof.** It starts only after the **Config check** (`verify`) passes for the exact config
   in use, and every apply locks it again until the next pass.
 
@@ -120,7 +122,7 @@ with title links, a type filter and an **Last night** filter (20:00–08:00, wit
 do while I slept?". Below it, each journal with its undo; **Undo** lists every run that can still be undone.
 
 Journals are kept at least 30 days, because Undo reads them (`service.retention` removes older ones after the
-nightly audit; the newest backup of each library and its oldest one from before an Apply are always kept).
+nightly audit; the newest backup of each library, and its newest and oldest from before an Apply, are always kept).
 
 ## Every undo
 
@@ -155,7 +157,7 @@ again instead).
   naming and media-management settings to `<state_dir>/pre-apply-<stamp>/` before it writes, and prints the
   `restore` command if anything goes wrong.
 - **`backup` job:** the same snapshot on a schedule (weekly, off until you turn it on), or **Take a backup now** on
-  **Undo an apply**. GETs only.
+  **Undo an apply** (it needs a login). GETs only.
 - **Undo an apply** (`/backups`) lists these backups, one group per backup with what it was taken before, and a
   per-library diff of any two (never a backup with itself, never against the library now). **Restore…** (one backup,
   one library; never a Read only library or while the upgrade search runs) shows the restore's dry run on a red

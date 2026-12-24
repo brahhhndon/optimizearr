@@ -1013,6 +1013,23 @@ class NotifyPreview(CT.ServiceBase):
         tab = S.render_config_tab("notifications", S.settings_view(svc), True)
         self.assertIn("notify-preview", tab)
 
+    def test_a_muted_alert_is_left_out_as_the_digest_leaves_it_out(self):
+        svc = self.service()
+        waits = [{"at": "2026-12-07T09:00:00", "key": "leaving soon: new", "msg": "Alpha (1999)"},
+                 {"at": "2026-12-07T09:00:00", "key": "drift found", "msg": "Beta"}]
+        svc.digest, svc.problems = list(waits), {"fleet problems": {"since": "2026-12-07T08:00:00", "msg": "x"}}
+        got = []
+        svc.notifier = lambda t, m, level=None, key=None: got.append((t, m))
+        with mock.patch.object(type(svc), "mutes", lambda s: {"leaving soon: new": 1, "fleet problems": 1}):
+            pv = svc.notify_preview()["digest"]
+            self.assertNotIn("Alpha", pv["body"])
+            self.assertEqual((pv["items"], pv["open"]), (1, []))
+            svc.digest = waits[:1]
+            self.assertEqual(svc.notify_preview()["digest"]["none"], "Nothing would be sent: what waits is muted.")
+            svc.digest = list(waits)
+            svc.send_digest(svc.clock())
+        self.assertEqual(got, [(pv["title"], pv["body"])])
+
     def test_empty_digest(self):
         svc = self.service()
         svc.digest, svc.problems = [], {}

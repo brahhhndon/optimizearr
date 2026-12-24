@@ -2,7 +2,7 @@
 rules over every server (never-touch folders, the sweep's guard, usenet-audit, Resume naming its server), the key
 slots, and Settings → Integrations' Add another…, server rows and Remove this server… (config saves behind a
 confirm page). Offline. Run: python3 -m unittest discover -s tests"""
-import argparse, collections, contextlib, io, json, os, re, shutil, sys, tempfile, unittest
+import argparse, collections, contextlib, http.server, io, json, os, re, shutil, sys, tempfile, threading, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -138,6 +138,38 @@ class SweepGuard(unittest.TestCase):
         state["sab2"] = FakeSide(boom=True)
         self.assertIn("SABnzbd (sab2) can't be read", T.sab_guard(m, {}, mk))
         self.assertIsNone(T.sab_guard(m, {"sab_guard": False}, mk))
+
+    def test_a_refused_host_name_is_said_with_the_name_to_add(self):
+        """1.1.6: Bazarr's Allowed hosts and SABnzbd's host_whitelist answered as a bare HTTP 403 on /api"""
+        answers = {"/api": (403, b"Access denied - Hostname verification failed: https://sabnzbd.org/hostname-check"),
+                   "/api/system/status": (400, b"host not allowed"), "/plain": (403, b"API Key Incorrect")}
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(h):
+                code, body = answers[h.path.partition("?")[0]]
+                h.send_response(code)
+                h.send_header("Content-Length", str(len(body)))
+                h.end_headers()
+                h.wfile.write(body)
+
+            def log_message(h, *a):
+                pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.addCleanup(t.join)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        conf = {"url": f"http://localhost:{srv.server_port}", "api_key_env": "HOST_T_KEY"}
+        with mock.patch.dict(os.environ, {"HOST_T_KEY": "made-up-host-key"}):
+            why = T.sab_guard(type("M", (), {"c": {"sab": conf}})(), {})
+            self.assertIn("the app refused this host name: add localhost to the app's allowed hosts; in SABnzbd, to "
+                          "host_whitelist", why)
+            c = T.SideClient("Bazarr", conf, header="X-API-KEY")
+            with self.assertRaisesRegex(RuntimeError, r"HTTP 400 on /api/system/status \(the app refused this host name: add localhost"):
+                c.get("/api/system/status")
+            with self.assertRaisesRegex(RuntimeError, r"HTTP 403 on /plain\Z"):
+                c.get("/plain")
 
     def test_nzbget_servers(self):
         m = type("M", (), {"c": {"nzbget": [{"name": "nzbget", "url": "http://a:6789"},

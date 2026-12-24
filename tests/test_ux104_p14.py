@@ -69,7 +69,6 @@ class AllowedHosts(unittest.TestCase):
 
     def test_worded_as_optional(self):
         self.assertIn("Optional: this app answers to any host name", S.CHECK_MEANS["AllowedHostsCheck"])
-        self.assertNotIn("refuses", S.CHECK_MEANS["AllowedHostsCheck"])
 
     def test_never_counted_or_amber(self):
         rep = rep_with()
@@ -93,6 +92,14 @@ class AllowedHosts(unittest.TestCase):
         self.assertIn("Optional, on all 2 apps checked: Allowed Hosts isn't set, so each answers", S.allowed_hosts_note(rep))
         rep = {"instances": {"radarr": {"app": "radarr", "health": [dict(AH)]}}}
         self.assertIn("Optional, on 1 app: Allowed Hosts isn't set, so it answers", S.allowed_hosts_note(rep))
+
+    def test_names_the_host_to_put_on_the_list(self):
+        """1.1.6: the owner listed the browser's name only, and Optimizearr was locked out"""
+        rep = {"instances": {"radarr": {"app": "radarr", "health": [dict(AH)], "ui": "http://radarr:7878"},
+                             "sonarr": {"app": "sonarr", "health": [dict(AH)], "ui": "http://192.168.1.10:8989/s"}}}
+        self.assertIn("put 192.168.1.10 and radarr on the list too", S.allowed_hosts_note(rep))
+        self.assertNotIn(":7878 and", S.allowed_hosts_note(rep))
+        self.assertIn("or Optimizearr is refused", S.CHECK_MEANS["AllowedHostsCheck"])
 
     def test_only_notes_is_nothing_to_look_at(self):
         rep = rep_with()

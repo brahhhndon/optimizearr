@@ -174,7 +174,7 @@ class SideAudits(Hub):
             {"title": "Parasite", "year": 2019, "id": 21, "audio": "kor", "files": 1, "seasons": [], "subs": "none"}]},
             "sonarr": {"missing": [{"title": "<b>Show</b>", "year": 2020, "id": 3, "audio": "jpn", "files": 4,
                                     "seasons": [1, 2], "subs": "none"}]}},
-            "bazarr": {"bazarr": {"health": ["Sonarr: cannot connect"],
+            "bazarr": {"bazarr": {"health": ["Sonarr: cannot connect", "Security: Host name checking disabled"],
                                   "providers": [{"name": "opensubtitlescom", "status": "Throttled", "retry": "1h"}]},
                        "bazarr-anime": {"error": "environment variable BAZARR_ANIME_KEY is not set"}}})
         wj(st, "requests-audit.json", {"requests": [

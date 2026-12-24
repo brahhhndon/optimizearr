@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 import test_decisions as D  # noqa: E402
+import test_settings as ST  # noqa: E402
 
 
 def cfg(prio=None, **inst):
@@ -54,6 +55,8 @@ class Units(unittest.TestCase):
             S.search_first_new(cfg(), "sonarr", "on")
 
     def test_section_and_confirm(self):
+        S.PAGE_AUTH_FN = lambda: "password"
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
         h = S.search_first_html(cfg({"sonarr": 1}))
         self.assertIn("<section id=searched-first><h2>Searched first</h2>", h)
         self.assertIn("<p>Now: sonarr, then every other library.</p>", h)
@@ -95,9 +98,10 @@ class Http(D.HttpBase):
     def setUp(self):
         super().setUp()
         self.start()
+        self.origin = dict(self.origin, **ST.Page.set_password(self))       # it needs a login (1.1.6)
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
 
-    def html(self):
-        return dict(self.origin, Accept="text/html")
+    html = ST.Page.html
 
     def saved(self):
         with open(self.svc.config_path, encoding="utf-8") as fh:
@@ -111,7 +115,7 @@ class Http(D.HttpBase):
         self.assertTrue(libs)
         lib = libs[0]
         before = self.saved()
-        page = self.req("GET", "/search")[1].decode()
+        page = self.req("GET", "/search", self.html())[1].decode()
         self.assertIn("id=searched-first", page)
         seen = re.search(r"name='lib' value='" + re.escape(lib) + r"'><input type=hidden name='do' value='first'>"
                          r"<input type=hidden name='seen' value='([0-9a-f]{16})'>", page).group(1)

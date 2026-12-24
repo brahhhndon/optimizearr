@@ -47,7 +47,7 @@ class _PlexRedirect(_NoWriteRedirect):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_PLEX_OPENER = urllib.request.build_opener(_PlexRedirect)
+_PLEX_OPENER = named_opener(_PlexRedirect)
 
 
 class PlexClient:

@@ -1967,7 +1967,8 @@ def cmd_drift(model, args):
         if url:
             try:
                 urllib.request.urlopen(urllib.request.Request(url, data=("arrtool drift: " + "; ".join(problems[:5])).encode(),
-                                                              method="POST"), timeout=20)
+                                                              method="POST", headers={"User-Agent": f"Optimizearr/{VERSION}"}),
+                                       timeout=20)
             except Exception as e:
                 print(f"  (notify failed: {redact(e)})")
         return 1

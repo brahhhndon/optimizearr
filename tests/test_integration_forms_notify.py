@@ -183,10 +183,34 @@ class NativeTargets(unittest.TestCase):
         b = self.body(S.target_request(t, u, "T", "[x](http://e) *b*", "low"))
         self.assertEqual(b["chat_id"], "-100123")
         self.assertNotIn("parse_mode", b)
-        self.assertTrue(b["disable_web_page_preview"])
+        self.assertEqual(b["link_preview_options"], {"is_disabled": True})   # Bot API 7.0 renamed it (1.1.6)
+        self.assertNotIn("disable_web_page_preview", b)
         self.assertIsNone(S.target_url(dict(t, chat_id="bad id")))
         with mock.patch.dict(os.environ, {"TG_TOKEN": "not-a-token"}):
             self.assertIsNone(S.target_url(t))
+
+    def test_only_a_high_alert_makes_a_sound(self):
+        """1.1.6: a low alert, the digest and "fixed" rang on Gotify's app, Telegram and Discord"""
+        os.environ["DC_URL"] = "https://discord.invalid/api/webhooks/x"
+        self.addCleanup(os.environ.pop, "DC_URL", None)
+        os.environ["NT_URL"] = "https://ntfy.invalid/x"
+        self.addCleanup(os.environ.pop, "NT_URL", None)
+
+        def req(t, level):
+            return S.target_request(t, S.target_url(t), "T", "b", level)
+        tg = {"type": "telegram", "token_env": "TG_TOKEN", "chat_id": "1"}
+        go = {"type": "gotify", "url_env": "GOTIFY_URL", "token_env": "GOTIFY_TOKEN"}
+        po = {"type": "pushover", "token_env": "PO_TOKEN", "user_env": "PO_USER"}
+        dc = {"type": "discord", "url_env": "DC_URL"}
+        for level, quiet in (("high", False), ("low", True), ("resolved", True), ("digest", True)):
+            with self.subTest(level=level):
+                self.assertEqual(self.body(req(tg, level)).get("disable_notification", False), quiet)
+                self.assertEqual(self.body(req(go, level))["priority"] < 4, quiet)
+                self.assertEqual(self.body(req(po, level))["priority"] < 0, quiet)
+                self.assertEqual(bool(self.body(req(dc, level))["flags"] & 4096), quiet)
+                self.assertEqual(self.body(req(dc, level))["flags"] & 4, 4)               # links never unfurl
+                self.assertEqual(bool(self.body(req(dict(dc, embeds=True), level)).get("flags", 0) & 4096), quiet)
+                self.assertEqual(req({"type": "ntfy", "url_env": "NT_URL"}, level).get_header("Priority") in ("1", "2"), quiet)
 
     def test_slack_escapes(self):
         t = {"type": "slack", "url_env": "SLACK_URL"}

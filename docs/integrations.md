@@ -185,6 +185,12 @@ Bazarr's settings endpoint is never read (it holds provider passwords).
 
 ### Several servers of one app
 
+**An app that checks host names.** Bazarr (from 1.6.3), Radarr, Sonarr and Prowlarr can have an Allowed Hosts list. Once
+it is set, they refuse any address not on it, an IP address too: put the host Optimizearr uses for the app (the one in
+its address here) on the list. SABnzbd may refuse a host name such as a container's (HTTP 403, "Hostname verification
+failed"): use its IP address, or add the name to `host_whitelist` in SABnzbd (Config → Specials). While SABnzbd refuses,
+the upgrade search waits.
+
 Bazarr, SABnzbd and NZBGet may each be several servers: their card on Settings → Integrations has **Add another
 Bazarr…** (SABnzbd…, NZBGet…). Its confirm page is a config save like any card's (the old file is kept under Config
 backups, the config check runs first). The server already there keeps its address, its settings and its variable, so
@@ -391,7 +397,12 @@ the digest, the household Leaving Soon target and the delivery log moved to [not
 
 ## With a page token
 
-Until you [choose a login](status-page.md#login) these answer 401; with **No login on this network** a direct request from your LAN needs no token. Once the page has a password or `OPTIMIZEARR_TOKEN`, dashboards and Prometheus need a token too (`service.token_for` is `"all"` by default): send `Authorization: Bearer <token>`, the owner's or a viewer login token (Prometheus: `authorization: {credentials: <token>}` in the scrape config). `/healthz` never needs it. With `"token_for": "post"`, only actions need a login and these read endpoints stay open on your LAN.
+Until you [choose a login](status-page.md#login) these answer 401; with **No login on this network** a direct request
+from your LAN needs no token. Once the page has a password or `OPTIMIZEARR_TOKEN`, dashboards and Prometheus need a
+token too (`service.token_for` is `"all"` by default): send `Authorization: Bearer <token>`, the owner's or a viewer
+login token (Prometheus: `authorization: {credentials: <token>}` in the scrape config). `/healthz` never needs it.
+With `"token_for": "post"`, only actions need a login and these read endpoints stay open to anyone who can reach the
+page.
 
 ## Viewer login
 
@@ -424,7 +435,11 @@ amber confirm first) ends them too.
 
 Radarr, Sonarr, Tautulli, Seerr, Jellyfin and Emby can call the service when something happens, so the matching checks run within a few minutes instead of at their next 30–60 minute (or nightly) timer. Unlike the status URLs above, these calls come *in*.
 
-**LAN only.** Never publish a webhook URL through a public tunnel (such as Cloudflare Tunnel) or a reverse proxy: the secret in the path is its only login. The service refuses webhook calls that carry proxy headers (`X-Forwarded-For`, `CF-Connecting-IP` …), browser headers (`Origin`, `Sec-Fetch-*`) or come from a non-private address.
+**LAN only.** Never publish a webhook URL through a public tunnel (such as Cloudflare Tunnel) or a reverse proxy: the
+secret in the path is its only login. The service refuses webhook calls that carry proxy headers (`X-Forwarded-For`,
+`CF-Connecting-IP` …), browser headers (`Origin`, `Sec-Fetch-*`) or come from a non-private address. It can't see a
+port forwarded from the internet when Docker shows its own address instead of the caller's: there only the secret
+protects the URL.
 
 1. Set a page password on **Settings** (webhooks are made only on a page that has a login).
 2. On **Settings → Integrations → Webhooks**, press **Create** for a source. The page shows its URL once, for example `http://192.168.1.10:8484/api/webhooks/radarr/<secret>`; copy it then. Only a hash of the secret is saved (in `secrets.json`), so it can't be shown again: **Rotate…** makes a new one and the old URL stops working, **Remove…** turns it off. Settings shows each source's last call and count; the **Activity log** lists recent calls and what each queued.

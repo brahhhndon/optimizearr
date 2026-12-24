@@ -42,7 +42,7 @@ CLASSES = (
     ("PermissionError: [Errno 13] Permission denied: '/config/state/x'", "permission"),
     ("STOP: permission denied: /config/state/jobs.json. Check the container's PUID/PGID", "permission"),
     ("[Errno 2] No such file or directory: '/host/cache'", "missing"),
-    ("GET /api: HTTP 400 (the server refused this host name: add it to the app's allowed hosts, or use its IP) x",
+    ("GET /api: HTTP 400 (the app refused this host name: add radarr to the app's allowed hosts; in SABnzbd, to host_whitelist) x",
      "host"),
     ("local connection: connection.host (the server's address) is not set", "setup"),
     ("CRASHED: see the traceback above", "bug"),

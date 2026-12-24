@@ -3,7 +3,7 @@ has a title in the page's words, push bodies don't lead with arrtool's capitals 
 names each kind once, delivery results say what they mean (never a URL), and the dashboard fields gain their
 word forms while the old ids stay. Offline.
 Run: python3 -m unittest discover -s tests -v"""
-import datetime, os, re, sys, unittest
+import datetime, http.server, os, re, sys, threading, unittest, urllib.error, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -144,6 +144,69 @@ class Delivery(unittest.TestCase):
         self.assertIn("user key", S.delivery_words("HTTP 400", "pushover"))
         self.assertTrue(S.delivery_words("HTTP 404", "webhook").startswith("The webhook"))
         self.assertIn("reach the webhook", S.delivery_words("error: URLError", "webhook"))
+
+    def listener(self, code, body, headers=()):
+        """a server on this machine that answers every POST with code and body, and notes the headers it got"""
+        seen = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_POST(h):
+                h.rfile.read(int(h.headers.get("Content-Length") or 0))
+                seen.append(dict(h.headers))
+                h.send_response(code)
+                for k, v in headers:
+                    h.send_header(k, v)
+                h.send_header("Content-Length", str(len(body)))
+                h.end_headers()
+                h.wfile.write(body)
+            do_GET = do_POST
+
+            def log_message(h, *a):
+                pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.addCleanup(t.join)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return f"http://127.0.0.1:{srv.server_port}", seen
+
+    def post(self, url):
+        t = {"type": "discord", "url_env": "NW_LOCAL"}
+        try:
+            return S.delivery_result(S.notify_open(S.target_request(t, url + "/hook", "T", "b", "low")))
+        except urllib.error.HTTPError as e:
+            return S.delivery_result(None, e)
+
+    def test_every_client_names_itself(self):
+        """1.1.6: Cloudflare in front of Discord refuses Python's own name (error 1010), so nothing arrived"""
+        url, seen = self.listener(200, b"{}")
+        want = f"Optimizearr/{S.arrtool.VERSION}"
+        self.assertEqual(self.post(url), "HTTP 200")
+        for op in (S.arrtool._OPENER, S.arrtool._SIDE_OPENER, S.arrtool._PLEX_OPENER,
+                   S.arrtool.named_opener(S.arrtool._NoWriteRedirect)):
+            op.open(url + "/x", timeout=20).close()
+        self.assertEqual([h["User-Agent"] for h in seen], [want] * 5)
+        op = S.arrtool._OPENER                               # a request that names itself keeps its own name
+        op.open(urllib.request.Request(url, headers={"User-Agent": "own"}), timeout=20).close()
+        self.assertEqual(seen[-1]["User-Agent"], "own")
+
+    def test_a_cloudflare_refusal_does_not_blame_the_webhook(self):
+        for code, body, headers, want in (
+                (403, b"error code: 1010", (), "HTTP 403 Cloudflare 1010"),
+                (403, b"<html><span class=\"cf-error-code\">1020</span>", (), "HTTP 403 Cloudflare 1020"),
+                (403, b"<html>Just a moment", (("cf-mitigated", "challenge"),), "HTTP 403 Cloudflare"),
+                (403, b'{"message": "Missing Permissions", "code": 50013}', (), "HTTP 403"),
+                (404, b'{"message": "Unknown Webhook", "code": 10015}', (("Server", "cloudflare"),), "HTTP 404")):
+            with self.subTest(body=body):
+                res = self.post(self.listener(code, body, headers)[0])
+                self.assertEqual(res, want)
+                w = S.delivery_words(res, "discord")
+                if "Cloudflare" in res:
+                    self.assertIn("may be fine: keep them", w)
+                    self.assertNotIn("revoked", w)
+                else:
+                    self.assertNotIn("Cloudflare", w)
 
     def test_the_log_shows_the_meaning_under_the_status(self):
         h = S.render_notify_log([{"at": "2026-12-12T08:00:00", "target": "discord", "key": "verify failed",

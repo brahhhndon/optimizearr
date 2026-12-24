@@ -15,8 +15,12 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
 **Keys:**
 - Arr, media-server and client keys come from environment variables, or from the page's Settings. Settings saves
   them in `secrets.json`, next to the config, mode `0600`.
-- The page process never holds a key. Anything that talks to an arr, a media server or a client runs `arrtool.py`
-  as a subprocess.
+  They are saved as they are, not encrypted.
+- The page process never uses a key to call an arr, a media server or a download client: anything that talks to one
+  runs `arrtool.py` as a subprocess. It never shows a saved key or writes one to a log.
+- It can read the keys, though: they are in its environment and in `secrets.json`, and a key you save passes through
+  it. Whoever controls that process has them. The only secrets it sends itself are a notification target's own, to
+  that target.
 - The page's lookups (a title page, Explain, Why not, Wanted) go to one long-lived `arrtool.py lookup-worker`
   subprocess (1.1.2). It holds the keys while it runs, answers only those four reads with checked fields, and ends
   after 10 minutes without a lookup. `service.lookup_worker: false` makes each lookup a run of its own instead.
@@ -28,21 +32,30 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   the stylesheet, the font and the icons are served. Scheduled jobs run as configured, and webhooks keep their own
   secret: the lock is on the page, not on the service.
 - **No login on this network** lets anyone on your network read every page, stage changes and run the jobs that only
-  read. Every write to an app, every key and every setting still needs a password. It counts only for a direct
-  connection from a private, loopback or link-local address. A public address, a `trusted_proxy` address, a request with
+  read, hide rows and stop the upgrade search. Every press that changes an app, a key or a setting still needs a
+  password; jobs you turned on keep running. It is meant only for a direct connection from a private, loopback or
+  link-local address. A public address, a `trusted_proxy` address, a request with
   any proxy header (`X-Forwarded-For`, `Forwarded`, `Via`, `CF-…` and the like, an empty one too) or with a header line
   that can't be read, and a page opened at a public IP address all get "this address needs a password".
-- What it can't tell apart: a proxy or tunnel on your network that adds no header at all, a port forwarded from the
-  internet where Docker or the router shows its own private address and the page is opened by a host name you listed
-  in `service.allowed_hosts`, a VPN or guest network with private addresses, and one person at home from another. Set a
-  password if any of these is possible.
+- What it can't tell apart, so what counts as home:
+  - a proxy or tunnel on your network that adds no header at all;
+  - a caller Docker or the router shows with its own private address, when the request names a home address or a listed
+    host in its `Host` header. Docker Desktop, OrbStack and rootless Docker can show every caller that way, a port
+    forwarded from the internet included. The caller writes `Host`, so it proves nothing;
+  - a VPN or a Tailscale subnet route that shows its own home address, a guest network with private addresses, and one
+    person at home from another.
+
+  Set a password if any of these is possible.
+- Webhooks don't use that rule. They refuse a public address and any proxy header, but they can't see a forwarded port
+  that Docker shows as its own address: there only the secret in the URL protects them. They can be made only on a page
+  with a login.
 - If `secrets.json` can't be read, the page stays locked and says so. It never falls back to no login.
 - Setting the first password, or choosing No login on this network, takes a one-time setup code that the service prints in its log at start (and keeps,
   mode `0600`, as `setup-code.txt` in the state folder). Someone else on the network can't claim the page first.
   `OPTIMIZEARR_TOKEN` on the container is the other way to give the page a login; no password can be set while it
   is.
 - Once there is a login, every page and API needs it (`service.token_for` `"all"`, the default). `/healthz` stays
-  open. `"token_for": "post"` protects only the actions and leaves the pages readable.
+  open. `"token_for": "post"` protects only the actions and leaves the pages readable by anyone who can reach them.
 - Login cookies are `HttpOnly`, `SameSite=Strict`, different at every login, and expire on the server after 30
   days. Log out, or a new password, ends every session. The `Secure` flag comes from `service.secure_cookies`, or
   from a listed `trusted_proxy` that says the browser used HTTPS; a client's own `X-Forwarded-Proto` is ignored.
@@ -50,8 +63,9 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   from one address never locks anyone else out. Passwords are hashed with PBKDF2-SHA256 at 600,000 rounds (older
   hashes are moved to that at the next login).
 - At most 64 requests are handled at once, and a client gets 20 seconds to send its request headers.
-- Every page works fully without JavaScript. From 1.1.0 most pages also load the page's own script, which only
-  makes them quicker to use. It is first-party: a few modules under `ui/js`, served from the page's own address, with
+- Settings, every write, every confirm and the login work fully without JavaScript. A few views that only show or draw
+  (the Trends chart across libraries) need it, and say so. From 1.1.0 most pages also load the page's own script,
+  which makes them quicker to use. It is first-party: a few modules under `ui/js`, served from the page's own address, with
   Preact and htm vendored there and pinned by hash. Nothing comes from a CDN, and the image has no Node.
 - Two Content-Security-Policies, both starting with `default-src 'none'`:
   - A page that loads the script gets `script-src 'self'` and `connect-src 'self'`, with no `unsafe-inline`, no

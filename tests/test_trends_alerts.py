@@ -162,6 +162,34 @@ class Alerts(C.ServiceBase):
         self.assertEqual(len(self.got), n)
         self.assertEqual(svc.digest, [])
 
+    def test_a_digest_due_in_quiet_hours_goes_out_as_they_end(self):
+        """1.1.6: with 22:00-07:00 and a digest at 23:00 it was never sent: at 07:00 today's 23:00 is still to come"""
+        svc = self.svc_with({"quiet_hours": "22:00-07:00", "digest_at": "23:00"})
+        day = self.clock().replace(hour=0, minute=0, second=0, microsecond=0)
+        at = lambda d, h, m=0: day + datetime.timedelta(days=d, hours=h, minutes=m)   # noqa: E731
+        sent = []
+
+        def run(d, h, m=0):
+            n = len(self.got)
+            svc.digest = svc.digest or [{"at": S.iso(at(d, h)), "key": "drift found", "msg": "x"}]
+            svc._maybe_digest(at(d, h, m))
+            if len(self.got) > n:
+                sent.append((d, h, m))
+        svc.last_digest = S.iso(at(0, 7))
+        for d in (0, 1):
+            for h in range(24):
+                for m in (0, 30):
+                    if (d, h, m) > (0, 7, 0):
+                        run(d, h, m)
+        self.assertEqual(sent, [(1, 7, 0)])
+        # a time outside quiet hours is never sent before it comes
+        svc.cfg["notify"]["digest_at"] = "08:00"
+        svc.last_digest = S.iso(at(0, 8))
+        sent.clear()
+        run(1, 7, 30)
+        run(1, 8)
+        self.assertEqual(sent, [(1, 8, 0)])
+
     def test_state_survives_restart(self):
         svc = self.svc_with()
         svc.alert("fleet problems", "x")
@@ -264,10 +292,28 @@ class Retention(unittest.TestCase):
         b_old = self.touch(f"pre-apply-{t(70)}", "radarr.json")
         self.touch(f"pre-apply-{t(5)}", "radarr.json")
         self.touch(f"backup-{t(1)}", "radarr.json")
-        plan = S.retention_plan(self.d, dict(S.RETENTION_DEFAULT, backups_keep=2), self.now)
+        plan = S.retention_plan(self.d, dict(S.RETENTION_DEFAULT, backups_keep=1), self.now)
         self.assertEqual(plan, sorted([old_audit, old_plan, old_j, os.path.dirname(b_old)]))
         self.assertNotIn(os.path.dirname(b_kids), plan)
         self.assertNotIn(os.path.dirname(b_first), plan)
+
+    def test_a_row_of_backups_never_pushes_out_the_last_applys(self):
+        t = lambda d: self.ts(self.now, d)
+        for d in (5, 1):
+            self.touch(f"pre-apply-{t(d)}", "radarr.json")
+        self.touch(f"pre-apply-{t(30)}", "radarr.json")
+        for i in range(25):
+            self.touch(f"backup-{t(0.5 - i / 1000)}", "radarr.json")
+        gone = [os.path.basename(p) for p in S.retention_plan(self.d, dict(S.RETENTION_DEFAULT), self.now)]
+        self.assertEqual(len(gone), 5)
+        self.assertEqual({g[:7] for g in gone}, {"backup-"})
+        # and a library's own last Apply stays when another library was applied many times since
+        for i in range(25):
+            self.touch(f"pre-apply-{t(0.4 - i / 1000)}", "sonarr.json")
+        gone = {os.path.basename(p) for p in S.retention_plan(self.d, dict(S.RETENTION_DEFAULT), self.now)}
+        self.assertNotIn(f"pre-apply-{t(1)}", gone)                 # its newest
+        self.assertNotIn(f"pre-apply-{t(30)}", gone)                # its oldest
+        self.assertIn(f"pre-apply-{t(5)}", gone)
 
     def test_config_validation(self):
         self.assertIsNone(S.service_config({"service": {"retention": False}})["retention"])

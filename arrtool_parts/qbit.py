@@ -64,7 +64,7 @@ class QbitClient:
         self.sid = None
         self.sid_name = "SID"                      # qB >= 5.2 names it QBT_SID_<port>; sent back under the same name
         self.login_failed = None
-        self.opener = opener or urllib.request.build_opener(_NoWriteRedirect)
+        self.opener = opener or named_opener(_NoWriteRedirect)
         if api_key:
             add_secret(api_key)
         if password:
