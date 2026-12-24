@@ -36,5 +36,14 @@ ul.smap>li>span.smw{text-align:right}ul.smap>li.smr{display:none}
 section.epmap :where(span.sms)>a{width:auto;height:auto;aspect-ratio:1;border-radius:2px;border-width:1px;font-size:8px;line-height:1.2}}
 /** between a phone and a wide window the season's state has a line of its own under why; on a phone a skipped season's
     pill keeps its one line now that the ring beside the poster is gone */
-@media (min-width:761px) and (max-width:1279px){table:has(>colgroup.qcols) tr.qgrp>td:nth-child(n+3){grid-column:3/-1}}
+@media (min-width:761px) and (max-width:1279px){table:has(>colgroup.qcols) tr.qgrp>td:nth-child(n+3){grid-column:3/-1}
+table:has(>colgroup.qcols) tr.qgrp{background:var(--panel2)}table:has(>colgroup.qcols) tr.qgrp>td{background:none}}
+/** what a season search brings, under its button; a title page's downloads of one season; a mark at a row's edge keeps
+    clear of its words on a phone too */
+table.uneeds tr.ugrp div.usea{flex-basis:100%;text-align:left;font-size:var(--fs-meta)}
+ul.wgt>li.tqsub{grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) auto;align-items:start;padding-left:12px}
+@media (max-width:1279px){ul.wgt>li.tqsub{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+ul.wgt>li.tqsub>.wgc.act{grid-column:1/-1}ul.wgt>li.tqsub .wgc.act .acts{justify-content:flex-start}}
+@media (max-width:760px){ul.wgt>li.tqsub{grid-template-columns:minmax(0,1fr)}
+table.cards tr.eps-miss>td:first-child{padding-left:9px}}
 @media (max-width:760px){section.hero:has(+section.epmap)>.pills:has(>.pill.p-off){grid-column:1/-1}}

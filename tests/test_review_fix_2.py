@@ -146,7 +146,7 @@ class WhatIf(unittest.TestCase):
     def test_the_ranks_card_has_the_same_name(self):
         h = S.whatif_preview_html(["t1"], None, "radarr", ["radarr"])
         self.assertIn("<h2>What if</h2>", h)
-        self.assertIn("<button>Show</button>", h)
+        self.assertIn("<button class=sec>Show</button>", h)
         self.assertNotIn("Preview", h)
         self.assertIn("the server's example answer", js("power-whatif.mjs"))
 

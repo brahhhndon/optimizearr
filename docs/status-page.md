@@ -660,7 +660,7 @@ starts its strikes again; when that keeps happening the row says so, and **Progr
 at 13:53"), not as stalled; its row stays until the next check, and Strikes lists it in a fold of its own.
 
 - **A season's downloads are one row** when three or more of one season are in the same state. The row says how many,
-  why, what happens next and where the torrents stay; **Show the episodes** has each download with its own buttons.
+  why, what happens next and where the torrents stay; the fold under it has each download with its own buttons.
   The row has no **Remove…** of its own: press it on the download you mean. The counts still count downloads.
 - **Remove the N flagged downloads…** (with a `queue_clean` block and a page password): checks the queue again and
   lists each download it would remove on a danger confirm (at most 25, with a tick box); each is checked once more
@@ -930,13 +930,13 @@ backups, where Optimizearr's own settings are kept.
   nothing. Wanted lists only the libraries in the config; a note says how many more Radarr and Sonarr the Apps check
   found.
 - **Upgrades:** the upgrade report. The lead says how many upgrades the window had and what the replacements saved
-  (or grew), and counts the titles under **Replaced with worse, or back and forth** (To fix's name for them) by kind:
+  (or grew), and counts the files and titles under **Replaced with worse, or back and forth** (To fix's name for them) by kind:
   *going back and forth* or *replaced with a lower-scoring copy*. The lower-scoring ones are split into *still worse or
   looping*, *with no file any more* and *better now or no real drop* (1.1.3). A line under the heading leads with To fix's number
   ("116 to do · 44 filed as fine · 160 in the report"). Three or more flagged episodes of one season share one row,
   with *Before* → *Now* as one number or a range and one **Search season** button (Sonarr may answer it with a whole
   season pack). Where one of those episodes is going back and forth, the button is **Interactive Search** instead,
-  which grabs nothing by itself. **Show the episodes** has each episode's own row and buttons; the counts still count
+  which grabs nothing by itself. The fold under it has each episode's own row and buttons; the counts still count
   episodes. The first 8 rows are:
   - the title, its library and a plain one-line verdict;
   - *Before* → *Now*: rank and score, and the score change as a green + or red − number. *Now* is the file on disk

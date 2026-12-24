@@ -188,22 +188,23 @@ WHATIF_EXAMPLE = ("<p class='mut wiex'>You'll see, for each library, how many fi
                   "or down.<br>Example answer (not a real result): movies: 0 files would score up and 4 down (of 12).</p>")
 
 
-def whatif_preview_html(tiers, by_lib=None, lib=None, libs=None, group="", tier=""):
+def whatif_preview_html(tiers, by_lib=None, lib=None, libs=None, group="", tier="", one=None):
     """the What if preview on the Ladder's Groups tab (1.1.0 PR 8, on Ranks until 1.1.5): the What if form, kept hidden in
     the page; the page script shows it and answers it in place from GET /api/what-if (power-whatif.mjs), read only.
     group, tier: what Move a release group is filled in with, here too. Without script What if is its own tab, and a link
-    under that form. "" when no rank can be picked"""
+    under that form. "" when no rank can be picked. PIC-20: with several libraries, the same library list as that form
+    (one: the library picked there, "" every library; None: lib), its button plain, so Stage move is the page's one green
+    button"""
     if not tiers:
         return ""
-    keep = (f"<input type=hidden name=lib value='{_e(lib)}'>" if lib and libs and len(libs) > 1 and lib in libs
-            else "")
+    keep = whatif_lib_select(libs, lib if one is None else one, here=lib) if lib in (libs or ()) else ""
     # B12 (1.1.0 review): the same name and button word as the What if tab's form
     return ("<section class=wipv data-oa=whatif hidden><h2>What if</h2>"
             "<form method=get action='/what-if' class=whatif><span class=wlab>move release group</span> "
             "<input name=group aria-label='Release group' required maxlength=40 placeholder='e.g. Tigole' "
             f"pattern='[A-Za-z0-9._+\\-]+' size=14 value='{_e(group)}'> <span class=wto>to</span> "
             f"<select name=tier required aria-label='Rank (best first)'>{whatif_options(tiers, tier, '', by_lib)}"
-            f"</select> {keep}<button>Show</button></form>"
+            f"</select> {keep}<button class=sec>Show</button></form>"
             + WHATIF_READ_ONLY +
             "<div class=wipo aria-live=polite>" + WHATIF_EXAMPLE + "</div></section>")
 

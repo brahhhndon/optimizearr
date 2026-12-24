@@ -4691,11 +4691,18 @@ def queue_import_withheld(r):
     return r.get("protocol") == "usenet" and r.get("remove_completed_off") is not True
 
 
-def queue_title_cell(r, libs):
+def episode_name(r):
+    """a queued download's name with its episode: "Kettle and Crane S02E01" ("… S02" for a season pack)"""
+    e, sn = file_episodes(r.get("release")), queue_season(r)
+    span = _wanted_ep_span([dict(season=e[0], episode=k) for k in e[1]])[3:] if e else ""
+    return queue_name(r) + (f" {span}" if span else f" S{sn:02d}" if sn is not None else "")
+
+
+def queue_title_cell(r, libs, name=""):
     """a queue row's name (linked to its title page when known) and its release under it. 1.1.2 (overnight review
     17): a download Radarr/Sonarr couldn't match is named by its release, said once"""
     if str(r.get("title") or "").strip() not in ("", "?"):
-        return title_link(queue_name(r), r.get("instance"), queue_item(r), libs) + queue_rel_html(r.get("release"))
+        return title_link(name or queue_name(r), r.get("instance"), queue_item(r), libs) + queue_rel_html(r.get("release"))
     # unmatched: the release name in the title's place, wrapping only between its parts, then a quiet line saying so
     return (f"<span class=unmatched>{wrap_name(queue_name(r))}</span>"
             "<div class=mut>Radarr/Sonarr couldn't match it to a title</div>")
@@ -4828,21 +4835,30 @@ def queue_season_rows(xs, libs, on, at=None):
         "Different reasons: each download says its own")
     lead = next((x["r"] for x in xs if x["r"].get("strikes")), r)       # the pill takes the strongest row's color
     states = {x["state"] for x in xs}
-    words = strikes_left_words([x["r"] for x in xs], on, at) if kind == "wait" else ""
+    keeps = list(dict.fromkeys(x["kept"] for x in xs))
+    once, usenet = len(keeps) == 1, all(x["r"].get("protocol") == "usenet" for x in xs)
+    # PIC-22: only the queue record goes when each torrent is kept in its client, or it is Usenet (never deleted there):
+    # "removed" is said for the rest alone
+    leaves = "Sonarr" if once and keeps[0] or usenet else ""
+    words = strikes_left_words([x["r"] for x in xs], on, at, leaves) if kind == "wait" else ""
     words = words or (states.pop() if len(states) == 1 else
                       {"error": "could not remove: each says why", "held": "held: each says why",
                        "wait": "waiting: each says how long"}.get(kind, "each says its state"))
-    keeps = list(dict.fromkeys(x["kept"] for x in xs))
-    once = len(keeps) == 1
     stay = sum(1 for x in xs if x["kept"])
-    kept = keeps[0] if once else f"{stay} of {n} kept in the download client: each says why"
+    # ("still in …" is the word once they are off the queue)
+    kept = (re.sub(r"\Akept in ", "The torrents stay in ", keeps[0]) if once else
+            f"{stay} of {n} kept in the download client: each says why")
+    if usenet and kind == "wait":
+        kept = "Their files stay in the download client"
+    xs = [dict(x, title=queue_title_cell(x["r"], libs, episode_name(x["r"]))) for x in xs]
     protos = "".join(proto_pill(p) for p in dict.fromkeys(x["r"].get("protocol") for x in xs))
     rid = row_id("qs", lib, item, sn, r.get("category"), kind)
     return (f"<tr id='{rid}' class='grp qgrp'><td>{title_link(f'{queue_name(r)} S{sn:02d}', lib, item, libs)}"
             f"<div class=mut>{plural(n, what)}{_e(span)}</div></td><td class=qlib>{_e(lib)}<div>{protos}</div></td>"
-            f"<td data-stk>{why}</td><td colspan=2{' class=bad' if kind == 'error' else ''}>"
+            f"<td data-stk>{why}</td><td data-label=State data-stk colspan=2{' class=bad' if kind == 'error' else ''}>"
             f"{queue_state_html('; '.join(s for s in (words, kept) if s), lead, xs[0]['mark'])}</td></tr>"
-            + season_fold([queue_row_html(x, True, not once) for x in xs], 5, what))
+            + season_fold([queue_row_html(x, True, not once) for x in xs], 5, what,
+                          "Remove… is on each one" if all("Remove" in x["acts"] for x in xs) else ""))
 
 
 QUEUE_GONE_MARKS = ("removed", "taken off")          # queue_mark's words for a row the page took off the queue

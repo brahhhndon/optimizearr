@@ -87,7 +87,7 @@ class LadderNames(unittest.TestCase):
         self.assertEqual(S.rank_level_name(d, "large264"), "Large x264 files (a size rule)")
         self.assertEqual(S.rank_level_name(d, "large264"), S.LARGE264_LEVEL_NAME)
         names = [lv["name"] for lv in ladder()["levels"]]
-        self.assertIn("x265 Tier 7 (all three rows)", names)
+        self.assertIn("x265 Tier 7 (all three ranks)", names)
         self.assertNotIn("Tier 7", names)
         self.assertFalse([n for n in names if n.startswith("Tier ")])
 
@@ -103,7 +103,7 @@ class StagedPlace(CH.Base):
         self.svc.stage_legacy("legacy264", "radarr", "above:mid")
         v = self.svc.legacy_view("radarr")
         row = next(r for r in v["labels"] if r["key"] == "legacy264")
-        self.assertTrue(row["where"].startswith("staged: will sit above x265 Tier 7 (all three rows)"), row["where"])
+        self.assertTrue(row["where"].startswith("staged: will sit above x265 Tier 7 (all three ranks)"), row["where"])
         self.assertTrue(row["where"].endswith("once applied"))
 
 

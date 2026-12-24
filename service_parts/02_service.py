@@ -9189,8 +9189,9 @@ class Service:
                 # is the default score), not the score it has today
                 sv = per[lib]["staged_value"]
                 sv = shipped.get(k) if sv is None else sv
-                where = "staged: " + legacy_where_words(sv, L["levels"], L["cutoff"], L["gap"]).replace(
-                    "sits above", "will sit above", 1) + " once applied"
+                where = legacy_where_words(sv, L["levels"], L["cutoff"], L["gap"])
+                where = "staged: " + re.sub(r"\A(sit|ha)s (?=above|just below|the same)", lambda m: "will " + {
+                    "sit": "sit ", "ha": "have "}[m.group(1)], where) + " once applied"
             rows.append({"key": k, "name": cf, "tag": tag, "default": shipped.get(k), "libs": per, "fixed": fixed,
                          "where": where})
         L = lads[lib]

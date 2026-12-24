@@ -1164,6 +1164,9 @@ def cardify(body):
                 attrs = mc.group(1) or ""
                 sp = re.search(r"\bcolspan=['\"]?(\d+)", attrs)
                 span = int(sp.group(1)) if sp else 1
+                if span > 1 and "data-label=" in attrs:         # one that says its own label keeps it
+                    i[0] += span
+                    return f"<td{attrs}><div class=v>{mc.group(2)}</div></td>"
                 if span > 1:                    # a cell across columns has no one label: full width, no label
                     i[0] += span
                     return f"<td data-span{attrs}><div class=v>{mc.group(2)}</div></td>"
@@ -2903,6 +2906,12 @@ def setup_code_where(path):
         out.append(Html("The file: " + (f"<code>{_e(path)}</code>." if path else
                                         f"<code>{SETUP_CODE_FILE}</code> in the state folder.")))
     return out
+
+
+def setup_code_help(path):
+    """PIC-30: "Where to find it:" and its answers under it, one point of a help list"""
+    return Html("Setting it takes a new one-time setup code. Where to find it:<ul>"
+                + "".join(f"<li>{x}</li>" for x in setup_code_where(path)) + "</ul>")
 
 
 def token_lost_html():

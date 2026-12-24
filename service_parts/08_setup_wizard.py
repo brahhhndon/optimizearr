@@ -1463,10 +1463,10 @@ def _wiz_welcome(ctx):
         pw = lambda n, ac: f"<input type=password name={n} autocomplete={ac} required minlength={PASSWORD_MIN}>"  # noqa
         out.append(
             "<section class=warn><h3>First, a password for this page</h3>" + help_list(
-                ["This page has no login (No login on this network), and setup saves keys and settings, so it needs "
+                ["This page has no login (“No login on this network” is on), and setup saves keys and settings, so it needs "
                  f"a password first: at least {PASSWORD_MIN} characters. Every page then asks for it, as Radarr and "
                  "Sonarr do.",
-                 "Setting it takes a new one-time setup code. Where to find it:"] + setup_code_where(ctx.get("setup_code_path"))) +
+                 setup_code_help(ctx.get("setup_code_path"))]) +
             "<form method=post action='/settings/password'><input type=hidden name=next value=wizard>"
             "<label>Setup code <input name=code autocomplete=off required maxlength=40 spellcheck=false></label> "
             f"<label>Password {pw('new', 'new-password')}</label> <label>Again {pw('again', 'new-password')}</label> "

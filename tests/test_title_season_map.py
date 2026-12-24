@@ -86,11 +86,37 @@ class Map(unittest.TestCase):
         eps = [e for e in res["episodes"] if e["has_file"]]
         at = sum(1 for e in eps if S.ep_at_target(e, S.title_cut(res)))
         html = S.render_season_map(res, BACK)
-        self.assertIn(f"{at} of {len(eps)}", text(re.search(r"<h2>(.*?)</h2>", html).group(1)))
+        miss = sum(st == "miss" for st, _sn in squares(html).values())
+        self.assertGreater(miss, 0)
+        # PIC-3: of every aired episode, not only those with a file, as the state line over it says
+        self.assertIn(f"{at} of {len(eps) + miss} aired at target · {miss} missing",
+                      text(re.search(r"<h2>(.*?)</h2>", html).group(1)))
+        self.assertIn(f"{at} of {len(eps) + miss} aired episodes there", text(S.title_goal_words(res)))
         self.assertEqual(S.title_ladder_gauge(res), "")
         one = shape({}, {1: "ppx", 0: "p"})                 # one season (and a special): the ring, no map
         self.assertEqual(S.render_season_map(one, BACK), "")
         self.assertIn("3 of 4", S.title_ladder_gauge(one))
+
+    def test_the_ruler_stops_at_the_longest_season(self):
+        def ruler(html):
+            return re.findall(r"<b[^>]*>(\d+)</b>", html[html.index("class=smr"):].split("</li>")[0])
+        self.assertEqual(ruler(S.render_season_map(shape({}, {1: "p" * 11, 2: "p" * 3}), BACK)), ["1", "5", "10"])
+        self.assertEqual(ruler(S.render_season_map(shape({}, {1: "p" * 15, 2: "p" * 3}), BACK)), ["1", "5", "10", "15"])
+
+    def test_an_episode_s_score_is_its_file_s_when_it_says_none(self):
+        """PIC-2: Sonarr's episodes may have no score of their own: every count on the page goes by the files' scores,
+        never "all at target" beside files that are not"""
+        res = show()
+        want = S.title_ep_counts(res)
+        bare = dict(res, episodes=[{k: v for k, v in e.items() if k != "score"} for e in res["episodes"]])
+        n = sum(1 for e in res["episodes"] if e["has_file"])
+        self.assertLess(want[0], n)
+        self.assertEqual(S.title_ep_counts(S.title_scored(bare)), want)
+        self.assertEqual(squares(S.render_season_map(S.title_scored(bare), BACK)), squares(S.render_season_map(res, BACK)))
+        self.assertIn(f"{want[0]} of {want[1]} aired episodes there", text(S.render_title(bare)))
+        # no score anywhere: no count is made up
+        none = dict(bare, files=[{k: v for k, v in f.items() if k != "score"} for f in res["files"]])
+        self.assertNotRegex(text(S.title_goal_words(S.title_scored(none))), r"\d+ of \d+")
 
     def test_a_show_with_aired_episodes_missing_never_says_nothing_to_do(self):
         res = show()

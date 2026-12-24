@@ -185,7 +185,9 @@ class GreenFollowsThePlan(unittest.TestCase):
         self.assertIn("Run plan", box("plan"))
         self.assertIn("Planning…", box("planning"))
         self.assertNotIn("<button", box("planning") + box("applying") + box("apply", 3))
-        self.assertIn("<a class='btn pri' href='/changes'>Review and Apply (3 changes) →</a>", box("apply", 3))
+        # PIC-17 (1.1.5): the plan's count is of changes in the apps, said apart from the staged ones
+        self.assertIn("<a class='btn pri' href='/changes'>Review and Apply →</a> <span class=mut>3 changes in the apps</span>",
+                      box("apply", 3))
 
 
 class OneGreenOnStatus(W.Page):

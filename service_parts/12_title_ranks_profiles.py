@@ -222,6 +222,67 @@ def _eps_scored(res):
     return bool(title_cut(res)) and any(_score_int(e.get("score")) is not None for e in _eps_with_files(res))
 
 
+def title_queue_rows(qs, libs, marks, back):
+    """a title page's queue rows. PIC-27: three or more of one season in one state are one row, as on Queue, and each
+    download's own line, buttons and all, is in the fold under it"""
+    def cells(r):
+        grab = r.get("queue_id") and not r.get("category") and str(r.get("status") or "") in arrtool.QUEUE_GRAB_STATES
+        state = queue_mark(r, marks) or ("held by a delay profile" if grab else
+                                         str(r.get("category") or r.get("status") or "").replace("_", " "))
+        return (f"{_e(r.get('release') or r.get('title'))}<div>{proto_pill(r.get('protocol'))}"
+                + (f" {tier_chip(r['tier'])}" if isinstance(r.get("tier"), str) and r["tier"] else "")
+                + (f" {score_pill(r.get('score'))}" if r.get("score") is not None else "") + "</div>", state,
+                f"<div class=mut>{_e(str(r.get('detail') or '')[:200])}</div>", "<div class=acts>"
+                + "".join(act_form(a, back, "pri" if a.get("pri") else "") for a in queue_acts(r, libs, marks))
+                + queue_explain_words(r) + "</div>")
+
+    def key(x):
+        sn = queue_season(x[0])
+        return (sn, x[1][1]) if sn is not None and _int(x[0].get("seriesId")) > 0 else None
+    out = []
+    for g in season_groups([(r, cells(r)) for r in qs], key):
+        if len(g) == 1:
+            name, state, why, acts = g[0][1]
+            out.append(f"<tr><td>{name}</td><td>{_e(state)}{why}</td><td class='act fx'>{acts}</td></tr>")
+            continue
+        eps = [file_episodes(r.get("release")) for r, _ in g]
+        what = "episode" if all(eps) else "download"
+        span = _wanted_ep_span([dict(season=e[0], episode=k) for e in eps for k in e[1]]) if all(eps) else ""
+        whys = {c[2] for _, c in g}
+        out.append(f"<tr class='grp tqgrp'><td>Season {key(g[0])[0]}<div class=mut>{plural(len(g), what)}{_e(span)}</div></td>"
+                   f"<td>{_e(g[0][1][1])}{whys.pop() if len(whys) == 1 else '<div class=mut>Different reasons: each says its own</div>'}"
+                   "</td><td class='act fx'></td></tr>"
+                   + season_fold([f"<li class='wsub tqsub'><div>{c[0]}</div><div>{_e(c[1])}{c[2]}</div>"
+                                  f"<div class='wgc act'>{c[3]}</div></li>" for _, c in g], 3, what))
+    return "".join(out)
+
+
+def title_scored(res):
+    """1.1.5: a series' answer with each episode's score filled in from its file (Sonarr's own link, else the file's
+    name) where the episode has none, so every count on its page goes by the scores the page shows"""
+    if res.get("app") != "sonarr" or not any(_score_int(e.get("score")) is None for e in _eps_with_files(res)):
+        return res
+    _by, file_of, by_id = title_file_maps([f for f in res.get("files") or [] if isinstance(f, dict)])
+
+    def one(e):
+        if not isinstance(e, dict) or not e.get("has_file") or _score_int(e.get("score")) is not None:
+            return e
+        f = by_id.get(e.get("file")) or file_of.get((_int(e.get("season")), _int(e.get("episode")))) or {}
+        return dict(e, score=_score_int(f.get("score")))
+    return dict(res, episodes=[one(e) for e in res["episodes"]])
+
+
+def title_ep_counts(res):
+    """1.1.5: (at their target, all of them, missing, "aired " or "") for a series: the one count its heading, hero and
+    ring give. All: every episode with a file, and every monitored one that aired and has none. "aired " when nothing
+    that aired is left out (an episode with no file that isn't monitored) and some are missing"""
+    eps, cut = _eps_with_files(res), title_cut(res) if _eps_scored(res) else None
+    gone = [episode_state(e)[0] for e in res.get("episodes") or [] if isinstance(e, dict) and not e.get("has_file")]
+    miss = gone.count("missing")
+    return (sum(1 for e in eps if ep_at_target(e, cut)), len(eps) + miss, miss,
+            "aired " if miss and set(gone) <= {"missing", "not aired yet"} else "")
+
+
 # an arr's own deleted-file reasons, in words (data.reason on a deleted event)
 DELETE_REASON_WORDS = {"upgrade": "Replaced by an upgrade", "missingfromdisk": "Missing from disk",
                        "manual": "Deleted by hand"}
@@ -317,12 +378,11 @@ def title_ladder_gauge(res):
         eps = _eps_with_files(res)
         if not eps or season_map_shown(res):         # the map's heading has the count (1.1.5)
             return ""
-        cut = title_cut(res) if _eps_scored(res) else None
-        at = sum(1 for e in eps if ep_at_target(e, cut))
+        at, n, _miss, _aired = title_ep_counts(res)
         # the gauge says what it counts
         # one word with the verdict beside it ("N of M episodes are at their target"): with no score known the
         # target is the quality cutoff alone
-        return arc_gauge(at / len(eps) * 100, f"{at} of {len(eps)}", size=120, cls="sm", under="at target")
+        return arc_gauge(at / n * 100, f"{at} of {n}", size=120, cls="sm", under="at target")
     # a movie has no ring: one look for one measure (episodes at their target). Its score is words in the verdict
     return ""
 
@@ -342,8 +402,10 @@ def title_goal_words(res):
         return q
     if res.get("app") == "sonarr":
         eps = _eps_with_files(res)
-        at = sum(1 for e in eps if ep_at_target(e, cut if _eps_scored(res) else None))
-        return f"{q} · score target {cut:,}" + (f" · {at} of {len(eps)} episodes there" if eps else "")
+        if eps and not _eps_scored(res):
+            return q                       # no score to hold against it: the map says so (PIC-2)
+        at, n, _miss, aired = title_ep_counts(res)
+        return f"{q} · score target {cut:,}" + (f" · {at} of {n} {aired}episodes there" if eps else "")
     scores = [_score_int(f.get("score")) for f in res.get("files") or [] if isinstance(f, dict)
               and _score_int(f.get("score")) is not None]
     return f"{q} · score target {cut:,}" + (f" (this file: {max(scores):,})" if scores else "")
@@ -452,8 +514,8 @@ def title_state(res, ctx=None):
     movie = res.get("app") != "sonarr"
 
     def rest_words(at, n):
-        return (f"{at} of {n} episodes are at their target. Sonarr still grabs better releases of the rest. {idle}" if idle else
-                f"{at} of {n} episodes are at their target; the upgrade search works on the rest.")
+        return (f"{at} of {n} {aired}episodes are at their target. Sonarr still grabs better releases of the rest. {idle}"
+                if idle else f"{at} of {n} {aired}episodes are at their target; the upgrade search works on the rest.")
     if movie:
         scores = [_score_int(f.get("score")) for f in res.get("files") or [] if isinstance(f, dict)
                   and _score_int(f.get("score")) is not None]
@@ -567,17 +629,18 @@ def title_state(res, ctx=None):
         eps = _eps_with_files(res)
         if eps:
             sc_cut = cut if _eps_scored(res) else None
-            at = sum(1 for e in eps if ep_at_target(e, sc_cut))
-            if at == len(eps):
+            at, n, miss, aired = title_ep_counts(res)
+            if at == n - miss:
                 key = "at_target"
-                words.append(f"{at} of {len(eps)} episodes are at their target.")
+                label = "Missing episodes" if miss else ""
+                words.append(f"{at} of {n} {aired}episodes are at their target.")
             elif cut and top is not None and cut > top:
                 key = "unreachable"
-                words.append(f"{at} of {len(eps)} episodes are at their target. The most its profile can give a "
+                words.append(f"{at} of {n} {aired}episodes are at their target. The most its profile can give a "
                              f"release is {top:,}, below its target of {cut:,}, so the rest never get there.")
             elif ro:
                 key = "below"
-                words.append(f"{at} of {len(eps)} episodes are at their target. Sonarr upgrades the rest on its own. "
+                words.append(f"{at} of {n} {aired}episodes are at their target. Sonarr upgrades the rest on its own. "
                              + RO_NO_SEARCH)
             elif rests and not stopped:
                 # the seasons still to upgrade that rest, and whether others are left for the search
@@ -591,20 +654,20 @@ def title_state(res, ctx=None):
                     rest_ = bool(low_ - set(mine))
                     key = "below" if rest_ else "held"
                     label = "" if rest_ else REST_LABEL
-                    words.append(f"{at} of {len(eps)} episodes are at their target; {who} until "
+                    words.append(f"{at} of {n} {aired}episodes are at their target; {who} until "
                                  f"{_date(max(rests[s] for s in mine))}, because "
                                  f"{'it' if len(mine) == 1 else 'they'} went back and forth. " + REST_NEXT
                                  + (f" {idle}" if idle else " It works on the other seasons." if rest_ else ""))
                 else:
                     key = "below"
-                    words.append(rest_words(at, len(eps)))
+                    words.append(rest_words(at, n))
             elif stopped:
                 key = "held"
-                words.append(f"{at} of {len(eps)} episodes are at their target; the upgrade search is skipping or "
+                words.append(f"{at} of {n} {aired}episodes are at their target; the upgrade search is skipping or "
                              "has stopped trying some of the rest (see Diagnostics).")
             else:
                 key = "below"
-                words.append(rest_words(at, len(eps)))
+                words.append(rest_words(at, n))
                 if soft and sc_cut:
                     words.append(soft)
                     hint = True
@@ -1105,7 +1168,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     """/title: one movie or series as the arr apps show it: a toolbar of safe commands, the title (monitored,
     library, profile and its variant, path, size), its files with MediaInfo, its seasons, what the reports know
     (To fix, queue, upgrade search, Leaving Soon, Plex, commands sent, the arr's history) and Why not on request"""
-    ctx = ctx or {}
+    ctx, res = ctx or {}, title_scored(res)
     lib, item, app = res["instance"], res["id"], res.get("app")
     movie = app == "radarr"
     # every button comes back with the crumb and Why not it was pressed under
@@ -1299,14 +1362,8 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     if qs:
         marks = ctx.get("queue_marks") or {}
         # the download's tier, score and Explain (why it was grabbed starts here), and a delay profile's hold
-        d.append("<h3 id=queue>In the queue</h3><table><tr><th>download</th><th>state</th><th class=act><span class=sr>Actions</span></th></tr>" + "".join(
-            f"<tr><td>{_e(r.get('release') or r.get('title'))}<div>{proto_pill(r.get('protocol'))}"
-            + (f" {tier_chip(r['tier'])}" if isinstance(r.get("tier"), str) and r["tier"] else "")
-            + (f" {score_pill(r.get('score'))}" if r.get("score") is not None else "") + "</div></td>"
-            f"<td>{_e(queue_mark(r, marks) or ('held by a delay profile' if r.get('queue_id') and not r.get('category') and str(r.get('status') or '') in arrtool.QUEUE_GRAB_STATES else str(r.get('category') or r.get('status') or '').replace('_', ' ')))}"
-            f"<div class=mut>{_e(str(r.get('detail') or '')[:200])}</div></td><td class='act fx'><div class=acts>"
-            + "".join(act_form(a, back, "pri" if a.get("pri") else "") for a in queue_acts(r, libs, marks))
-            + queue_explain_words(r) + "</div></td></tr>" for r in qs[:20]) + "</table>")
+        d.append("<h3 id=queue>In the queue</h3><table><tr><th>download</th><th>state</th><th class=act><span class=sr>Actions</span></th></tr>"
+                 + title_queue_rows(qs[:20], libs, marks, back) + "</table>")
     sr, up = ctx.get("search") or [], ctx.get("upgrades") or []
     hd = [r for r in ctx.get("held") or [] if isinstance(r, dict)]
     if sr or up or hd:
@@ -1634,14 +1691,16 @@ def conversion_html(cv):
             "</div></section>")
 
 
-def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, lib=None):
+def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, lib=None, staged=0):
     """on the Ladder's Groups tab: which release-group ranks are in use (this version's, with the owner's rank moves
     on top, or an old full copy in /config), each move with this version's rank (and a note when that rank changed
     since the move), and where an old copy differs, with the commands to make it the repo's. lib: the
-    Ladder's library: each move's Stage (back to this version's rank, /changes/move back=ladder) returns to it"""
+    Ladder's library: each move's Stage (back to this version's rank, /changes/move back=ladder) returns to it.
+    staged: the group moves waiting for Apply (PIC-20)"""
     # the heading says "in use" once
-    src = {"image": "the ones that came with this version (no rank moves saved)",
-           "moves": "the ones that came with this version, with your rank moves on top (/config/rank-moves.json)",
+    src = {"image": "the ones that came with this version (no rank moves saved" + (f", {staged} staged)" if staged else ")"),
+           "moves": "the ones that came with this version, with your rank moves on top (/config/rank-moves.json"
+                    + (f", {staged} more staged)" if staged else ")"),
            "copy in /config": "your old full copy in /config (tiers.json)"}.get(source, source)
     out = [f"<section id=ranks-in-use><h2>Ranks in use</h2><p><b>{_e(sentence(src))}</b>.</p>"]
     mv = moves or {}
@@ -2008,8 +2067,8 @@ def _threshold_inputs(prefix=""):
 
 def threshold_live_html(lb, key):
     """what Radarr/Sonarr has now for one score threshold (the Apps check's key) in the profiles this library scores:
-    '3,700' when they agree, else each value with its profiles, one a line ('3,700 in 1080p', '2,200 in 1080p ·
-    Efficient'); '-' when none was read. HTML, every value escaped"""
+    '3,700' when they agree, else each value with its profiles, one a line ('3,700 in “1080p”', '2,200 in “1080p ·
+    Efficient”'); '-' when none was read. HTML, every value escaped"""
     by = collections.OrderedDict()
     for p in (lb.get("live") or {}).get("quality") or []:
         if not isinstance(p, dict):
@@ -2023,7 +2082,7 @@ def threshold_live_html(lb, key):
     if len(by) == 1:
         return _e(fmt_n(next(iter(by))))
     return "".join(f"<div><span class=nw>{_e(fmt_n(v))}</span> <span class=mut>in "
-                   f"{_e(', '.join(ns[:3]))}{' …' if len(ns) > 3 else ''}</span></div>" for v, ns in by.items())
+                   f"{_e(quoted_names(ns, 3)).replace(' · ', '&nbsp;·&nbsp;')}</span></div>" for v, ns in by.items())
 
 
 def threshold_stage_form(lb, flash=""):

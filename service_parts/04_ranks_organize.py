@@ -246,7 +246,7 @@ def rank_level_name(d, key, cf=None):
 
 def _level_name(names):
     """one ladder level's name from its ranks' names: several rows of one x265 tier (three x265 Tier 7 rows scored
-    alike) are named once, with how many rows ("x265 Tier 7 (all three rows)"), never as a bare "Tier 7" that could
+    alike) are named once, with how many ranks ("x265 Tier 7 (all three ranks)"), never as a bare "Tier 7" that could
     be any of them"""
     base = [re.match(r"^x265 Tier \d+\b", n) for n in names]
     count = collections.Counter(m.group(0) for m in base if m)
@@ -254,7 +254,7 @@ def _level_name(names):
     for n, m in zip(names, base):
         if m and count[m.group(0)] > 1:
             k = count[m.group(0)]
-            w = f"{m.group(0)} ({'both rows' if k == 2 else 'all three rows' if k == 3 else f'all {k} rows'})"
+            w = f"{m.group(0)} ({'both ranks' if k == 2 else 'all three ranks' if k == 3 else f'all {k} ranks'})"
             if w not in out:
                 out.append(w)
         elif n not in out:
@@ -354,7 +354,9 @@ def legacy_where_words(score, levels, cutoff, gap):
         return "above every rank: no ranked release replaces it"
     if not peer:
         return f"below every rank: a release ranked {rep[-1]['name']} or higher replaces it"
-    return (f"sits above {peer[0]['name']}: a release ranked {rep[-1]['name']} or higher replaces it; "
+    # as the Ladder draws it (PIC-19): a peer may have its very score, or up to a step more
+    at = "sits above" if score > peer[0]["hi"] else "has the same score as" if score == peer[0]["hi"] else "sits just below"
+    return (f"{at} {peer[0]['name']}: a release ranked {rep[-1]['name']} or higher replaces it; "
             f"{peer[0]['name']} doesn't")
 
 
@@ -843,6 +845,14 @@ def organizer_own_id(name):
     return "own-" + re.sub(r"[^a-z0-9_.-]+", "-", str(name).lower())
 
 
+def quoted_names(names, most=4):
+    """profile names in a sentence, each in quotes, as a name holds " · " itself: “1080p” and “1080p · Keep”"""
+    names, more = [f"“{n}”" for n in names[:most]], len(names) - most
+    if more > 0:
+        return ", ".join(names) + f" and {more} more"
+    return " and ".join([x for x in (", ".join(names[:-1]), names[-1]) if x]) if names else ""
+
+
 def _org_who(c):
     """the profiles a cutoff line is for, each name in quotes: a name holds " · " itself ("1080p · Lossless"), so a
     bare comma list read as one more part of the line (review 7, 4: "1080p, 1080p · Lossless")"""
@@ -885,9 +895,9 @@ def staged_run_plan_html(back_words="Changes", state=None):
     if step == "applying":
         return "<span class=mut role=status><b>Applying…</b> <a href='/changes'>Changes shows how far it is →</a></span>"
     if step == "apply":
-        many = f" ({plural(n, 'change')})" if n else ""
-        return (f"<a class='btn pri' href='/changes'>Review and Apply{many} →</a>"
-                " <span class=mut>The plan is done: read it on Changes, then apply it there.</span>")
+        # PIC-17: what is staged and what the plan changes are two counts: said apart
+        return ("<a class='btn pri' href='/changes'>Review and Apply →</a> <span class=mut>"
+                + (f"{_e(plural(n, 'change'))} in the apps" if n else "The plan is done.") + "</span>")
     return (f"<form class='inline runplan' method=post action='/changes/plan'><button class=pri>Run plan</button>"
             f"</form> <span class=mut>then read it and Apply on <a href='/changes?at=plan#plan'>{_e(back_words)}</a>."
             "</span>")
@@ -963,7 +973,8 @@ def prefs_ladder_summary(v):
     rows_ = [r for r in v.get("rows") or [] if isinstance(r, dict)]
     top = [str(r.get("name") or "") for r in rows_[:3] if r.get("name")]
     mine = sum(1 for r in rows_ if r.get("place") or r.get("own_score") or r.get("kind") == "own")
-    best = (f"{_e(plural(len(rows_), 'rank'))}, best first: {_e(', '.join(top))}"
+    # PIC-18: what it counts: the Ladder numbers only its ranks, and Groups counts each list of groups
+    best = (f"{_e(plural(len(rows_), 'row'))} on its ladder (ranks, legacy labels, no rank and LQ), best first: {_e(', '.join(top))}"
             + (" …" if len(rows_) > 3 else "."))
     yours = (f"{_e(plural(mine, 'rank'))} {'has' if mine == 1 else 'have'} a place, a score or a rank of yours."
              if mine else "Every rank has its default place and score.")
@@ -979,8 +990,8 @@ def prefs_until_html(v):
     # 1.1.2 (owner decision 3): where they are changed, a line of its own (one fact a line)
     # ranks-15 (1.1.2): the Ladder, where the same form sits next to the cutoff line
     where = ("<p class=mut>The upgrade-until score, the minimum and the step are staged on the "
-             f"<a href='{_e(threshold_ladder_href(v.get('library') or None))}'>Ladder</a>, next to its cutoff "
-             "line, then applied on Changes.</p>")
+             f"<a href='{_e(threshold_ladder_href(v.get('library') or None))}'>Ladder</a>, next to where "
+             "upgrades stop, then applied on Changes.</p>")
     if not cuts:
         return (f"<p>Upgrades stop at <b>{_e(fmt_n(v.get('until')))}</b> points: a file at or above it is never "
                 f"replaced. {gap}</p>{where}")
@@ -998,13 +1009,24 @@ def prefs_until_html(v):
             + where)
 
 
+def _prefs_until_today(v, c):
+    """the until score one list's profiles have in the app today, when the next Apply sets another; else None"""
+    def mine(p):
+        base = arrtool.base_of(p)
+        return p == base if c.get("name") == "Standard" else p != base and p.endswith(f" · {c.get('name')}")
+    return next((x["arr"] for x in v.get("cutoffs") or () if isinstance(x, dict) and x.get("read") and x.get("differs")
+                 and x.get("apply") == c.get("until") and any(mine(str(p)) for p in x.get("profiles") or ())), None)
+
+
 def _prefs_copies(v):
     """the library's lists: Standard, Keep, Efficient, Lossless, the owner's styles: what each does, where upgrades
     stop, how many titles hold it"""
     rows = []
     for c in v.get("copies") or []:
         u = c.get("until")
+        now = _prefs_until_today(v, c)
         stop = ("never: upgrades off" if c.get("name") == "Keep" else
+                f"{fmt_n(now)} today, {fmt_n(u)} after Apply" if now is not None else
                 f"{fmt_n(u)} points" if isinstance(u, int) and not isinstance(u, bool) else
                 "its own settings" if c.get("kind") == "other_base" else "")
         n_ = plural(_int(c.get("titles")), "title") if v.get("audited") else "not audited yet"
