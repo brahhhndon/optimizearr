@@ -622,8 +622,26 @@ class SearchResults(RV.Base):
         self.search("sonarr", 30, 2, at=10)
         self.so.ev("grabbed", t, 30, "SABnzbd_nzo_aaaaaaaa", "Example.S01-S02.x265-Prof", 4900, 9, both)
         _n, r = self.settle(2 * H)
-        self.assertEqual((r[30, 1]["result"], r[30, 2]["result"]), ("coming", "nothing"))
+        self.assertEqual((r[30, 1]["result"], r[30, 2]["result"]), ("coming", "unknown"))
+        self.assertEqual(r[30, 2]["why"], "its download counts for another search")
         self.assertEqual(r[30, 1]["dl"], ["aaaaaaaa"])                       # the last 8: SABnzbd's all start alike
+
+    def test_a_pack_that_came_for_another_search(self):
+        """what the season without the pack says: unknown when both searches ran as it was grabbed, also once it is in;
+        nothing when its own search was over by then"""
+        both, name = [(1, 1), (2, 1)], "Example.S01-S02.x265-Prof"
+        for i, apart, words in ((40, 10, "unknown"), (41, 1000, "nothing")):
+            with self.subTest(apart=apart):
+                self.search("sonarr", i, 1, at=i * 5000)
+                t = self.search("sonarr", i, 2, at=i * 5000 + apart)
+                if apart == 1000:                                            # grabbed in the first search's time alone
+                    t -= apart
+                self.so.ev("grabbed", t, i, f"pack{i}aaaa", name, 4900, 9, both)
+                self.assertEqual(self.settle(i * 5000 + 2 * H)[1][i, 2]["result"], words)
+                self.so.ev("downloadFolderImported", t + 3 * H, i, f"pack{i}aaaa", name, 4900, 9, both, importedPath="/t")
+                r = self.settle(i * 5000 + 5 * H)[1]
+                self.assertEqual((r[i, 1]["result"], r[i, 2]["result"]), ("better", words))
+                self.assertEqual("why" in r[i, 2], words == "unknown")
 
     def test_the_searches_own_pick(self):
         name = "Example.1080p.BluRay.x265-Prof"
@@ -772,7 +790,7 @@ class ResultsOfARun(_Sweep):
         cmds = [c for c in so.commands if c.get("seriesId") == 9]
         self.assertEqual(sorted((c["name"], c["seasonNumber"]) for c in cmds), [("SeasonSearch", 1), ("SeasonSearch", 2)])
         show = [r for r in rows if r["instance"] == "sonarr" and r["id"] == 9]
-        self.assertEqual(sorted(r["result"] for r in show), ["coming", "nothing"], rows)      # one download, one search
+        self.assertEqual(sorted(r["result"] for r in show), ["coming", "unknown"], rows)      # one download, one search
         self.assertEqual([r["dl"] for r in show if r["result"] == "coming"], [["pack0001"]])
         self.assertEqual({r["result"] for r in rows if r["instance"] == "radarr"}, {"nothing"})
 

@@ -220,7 +220,8 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
   yet. `result` is `nothing`, `coming` (grabbed, not in yet), `better`, `other` (a file came, but no better), `lost`
   (failed, or not in after 4 days) or `unknown` (Radarr/Sonarr didn't answer, or it can't be told; `why` says which).
   - A download belongs to the search whose command was running when it was grabbed (`tie: command`), or whose release was
-    held back and grabbed within 4 days (`later`). `dl` holds the last 8 characters of each download id.
+    held back and grabbed within 4 days (`later`). One download counts for one search: another that ran at the same time and
+    could have grabbed it too (two seasons, one pack) says `unknown`, not `nothing`. `dl` holds the last 8 characters of each download id.
   - The upgrade search looks every 3 hours, also while it waits or has nothing left to search, and `upgrade-report` once a
     day, also with the search off. It only reads: one small read a search, and three or four history reads a library each time. No indexer is asked.
   - The newest row of a search counts (`at`, `instance`, `id` and `season` name it). Rows are kept 400 days, at most
