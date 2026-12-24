@@ -188,6 +188,15 @@
       }
     },
     {
+      "name": "jennaortega",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?:10bit-|8bit-)?(jennaortega)$"
+      }
+    },
+    {
       "name": "jennaortegaUHD",
       "implementation": "ReleaseGroupSpecification",
       "negate": false,
