@@ -39,12 +39,6 @@ table.fmttab td.act.fx .acts>form{align-self:flex-start}
 flex-direction:column;align-items:flex-start;white-space:nowrap;overflow-wrap:normal}#q-grab-loops td.act.fx{overflow-wrap:normal}
 table:has(>colgroup.qcols) td.act.fx{padding-bottom:8px}}
 @media (min-width:761px){#q-grab-loops td.act.fx .acts>.mut:first-child{padding-top:5px}}
-/* Ladder: a rank with no handle or tick box is level with its score */
-.lgrip{vertical-align:middle}
-form.lgroup:not(.inline):not(.filters)>label.nw:has(>input:first-child[type=checkbox]){align-items:center}
-form.lgroup:not(.inline):not(.filters)>label.nw:has(>input:first-child[type=checkbox])>input{grid-row:1;margin-block:0}
-@container lmain (max-width:720px){table.lgrid tr[data-score]>:is(td.lname,td.lsc){align-self:center}
-table.lgrid td.lname>.lgrip:empty{min-height:0}}
 /* Recommended setup: the note beside a row's tick box is level with it; the intro keeps a block's space */
 table.rect td>label.tick,table.rect td>label.tick+.warn{vertical-align:middle}
 #recf+section{margin-top:14px}
@@ -62,11 +56,6 @@ ol.todo li>span.tda>a.btn:first-child:not(.pri,.del,.amber,.danger,.ib,.q){margi
 section>details>summary>.fxsum{padding-left:17px}
 /* Last night on a phone: each kind keeps its count beside its name */
 table.cfgbk td,table.rmlib td{vertical-align:middle}
-div.qf.kinds{grid-template-columns:repeat(3,auto)}div.qf.kinds>a{flex-wrap:nowrap}
-/* a rank whose groups are under its name: the score is level with the name */
-table.lgrid tr[data-score]:has(>td.lname>button.lgrip~details)>:is(td.lname,td.lsc){align-self:start}
-/* Ladder on a phone: the rank list ends inside its card, and Move has room around its word */
-.lmove form.frow .ctl{min-width:0;max-width:100%}label.lmto{width:100%;min-width:0}.lmove form.frow .ctl label.lmto>select[name=tier]{min-width:0;max-width:100%}
-table.lgrid td.lact form.lplace>button.small{padding-inline:9px;flex:none}}
+div.qf.kinds{grid-template-columns:repeat(3,auto)}div.qf.kinds>a{flex-wrap:nowrap}}
 /* a movie's Files on a desktop: the release group is one word, so its column is as wide as it (never "Tigol / e") */
 @media (min-width:761px){table.tfiles td.tgrp{overflow-wrap:break-word}}

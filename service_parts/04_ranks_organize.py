@@ -469,7 +469,7 @@ def legacy_labels_html(v, flash=None):
                         for n, k, a, b in pre)
         # 1.1.2: read only here; each library's Stage is on its Ladder
         btns = ("<p class=mut>Stage it on the Ladder:</p><ul class=help>" + "".join(
-            f"<li><a href='{_e(page_url(LADDER_PATH, lib=n))}#lpreset'>for {_e(n)}</a></li>"
+            f"<li><a href='{_e(page_url(LADDER_PATH, lib=n, tab='own'))}#lpreset'>for {_e(n)}</a></li>"
             for n in dict.fromkeys(x[0] for x in pre)) + "</ul>") if pre else ""
         out.append("<div class=lgpre><h3>Prefer legacy files over low ranks</h3><p class=mut>Keeps LEGACY264, "
                    f"LEGACY264HQ and LEGACY265 files against {_e(at)} and every lower rank.</p><p class=mut>Each of "
@@ -872,7 +872,7 @@ def organizer_why_href(r, v):
     k = r.get("kind")
     if k == "rank" and r.get("key") in (v.get("own_scores") or ()) or \
             k == "rank" and "Your own score" in str((v.get("rank_why") or {}).get(r.get("key")) or ""):
-        return page_url(LADDER_PATH, lib=lib) + "#" + ladder_row_id(r.get("key"))
+        return page_url(LADDER_PATH, lib=lib, row=ladder_row_id(r.get("key"))[3:]) + "#" + ladder_row_id(r.get("key"))
     if k in ("x264", "none"):
         return page_url("/what-if", lib=lib)
     return ""
@@ -992,7 +992,7 @@ def organize_to_ladder(q):
 def organizer_own_href(lib, name):
     """Organize → a rank of the owner's "Edit ↓": ?open= unfolds its fold on Your own ranks and #own-… scrolls to
     it"""
-    return page_url(LADDER_PATH, lib=lib, open=str(name)) + "#" + organizer_own_id(name)
+    return page_url(LADDER_PATH, lib=lib, tab="own", open=str(name)) + "#" + organizer_own_id(name)
 
 
 def organizer_own_id(name):
@@ -1077,10 +1077,11 @@ def _org_ghost_row(c, total_cols=5, lib=""):
 
 
 def _org_cut_lines(cuts):
-    """the cutoff lines and, where the next Apply moves one, a ghost line at its new score; best first"""
+    """the cutoff lines and, where the next Apply moves one, a ghost line at its new score; best first. 1.1.5 (CHG-3):
+    a staged until score moves its line too, read from the arr or not (c["staged"], _ladder_cut_staged)"""
     out = [dict(c, at=c["arr"]) for c in cuts]
     out += [dict(c, at=c["apply"], ghost=True) for c in cuts
-            if c.get("read") and c.get("differs") and isinstance(c.get("apply"), int)]
+            if (c.get("read") or c.get("staged")) and c.get("differs") and isinstance(c.get("apply"), int)]
     out.sort(key=lambda c: (-c["at"], bool(c.get("ghost"))))
     return out
 
@@ -1894,7 +1895,9 @@ MOVE_JOINED = "It builds on a move staged before it: they are one line, and Unst
 
 def link_places(before, edits, lib, keys):
     """edits with library lib's places of `keys`, and of every rank linked with one of them in `before`, linked as one
-    move: a fingerprint of the places themselves, so a plan of the same places still reads as current"""
+    move: a fingerprint of the places themselves, so a plan of the same places still reads as current. 1.1.5: a move in
+    every Managed library is staged a library at a time from one `before`, so a place of another library that `before`
+    hasn't came with this press: those are linked with it too, one change to list and to unstage"""
     comp = set(keys)
     linked = collections.defaultdict(set)
     for e in before:
@@ -1906,8 +1909,16 @@ def link_places(before, edits, lib, keys):
                 comp |= ks
     mem = [i for i, e in enumerate(edits) if e.get("kind") == "place" and e.get("instance") == lib
            and e.get("key") in comp]
-    pid = hashlib.sha256(json.dumps([lib] + sorted([str(edits[i].get("key")), str(edits[i].get("value"))] for i in mem))
-                         .encode()).hexdigest()[:12] if len(mem) > 1 else None
+    if not mem:
+        return list(edits)
+    new = [i for i, e in enumerate(edits) if e.get("kind") == "place" and e.get("instance") != lib and e not in before]
+    marks = {edits[i]["press"] for i in new if edits[i].get("press")}
+    mem = sorted(set(mem) | set(new) | {i for i, e in enumerate(edits) if e.get("kind") == "place"
+                                        and e.get("press") in marks})
+    libs = {edits[i].get("instance") for i in mem}
+    what = [lib] + sorted([str(edits[i].get("key")), str(edits[i].get("value"))] for i in mem) if len(libs) == 1 else \
+        sorted([str(edits[i].get(k)) for k in ("instance", "key", "value")] for i in mem)
+    pid = hashlib.sha256(json.dumps(what).encode()).hexdigest()[:12] if len(mem) > 1 else None
     out = list(edits)
     for i in mem:
         out[i] = {k: v for k, v in edits[i].items() if k != "press"}
@@ -1917,12 +1928,12 @@ def link_places(before, edits, lib, keys):
 
 
 def linked_edits(edits, i):
-    """the indexes of the staged changes that go with number i (itself, and the rest of the same Ladder move)"""
+    """the indexes of the staged changes that go with number i (itself, and the rest of the same Ladder move, in every
+    library it was staged in)"""
     e = edits[i]
     p = e.get("press") if isinstance(e, dict) and e.get("kind") == "place" else None
     return [j for j, x in enumerate(edits) if j == i or
-            (p and isinstance(x, dict) and x.get("kind") == "place" and x.get("press") == p
-             and x.get("instance") == e.get("instance"))]
+            (p and isinstance(x, dict) and x.get("kind") == "place" and x.get("press") == p)]
 
 
 def staged_rows(edits):
@@ -1941,6 +1952,18 @@ def describe_row(es):
     """one row of staged_rows in words"""
     if len(es) == 1:
         return describe_edit(es[0])
+    libs = list(dict.fromkeys(e.get("instance") for e in es))
+    if len(libs) > 1:
+        # 1.1.5: one press in every Managed library: said once where the libraries take the same places
+        each = {n: {str(e.get("key")): e.get("value") for e in es if e.get("instance") == n} for n in libs}
+        if all(x == each[libs[0]] for x in each.values()):
+            one = describe_row([e for e in es if e.get("instance") == libs[0]])
+            one = re.sub(r"^[^:]*: ", "", one).split(", in " + str(libs[0]) + " only")[0]
+            said = f"{', '.join(libs[:-1])} and {libs[-1]}: {one}"
+        else:
+            said = " · ".join(re.sub(r" \(moved together: .*\)\Z", "", describe_row(
+                [e for e in es if e.get("instance") == n])) for n in libs)
+        return f"{said} (one move in {len(libs)} libraries: Unstage takes back all of it)"
     lib, by = es[0].get("instance"), {str(e.get("key")): e.get("value") for e in es}
     if len(by) == 2 and all(by.get(str(v)[5:]) == "slot:" + k for k, v in by.items()):
         a, b = by
