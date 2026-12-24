@@ -1403,6 +1403,19 @@ def _what_if_matcher(Ro, Rn):
     return match
 
 
+def _what_if_unsure(builder, R, own, names, profile):
+    """1.1.5: the most points the formats no offline score can judge may add to a file that matches `names`, so the
+    score-drift guard is only said to hold a file far enough down even with them (as the plan's FILES DEMOTED does).
+    own: the owner's scored formats as the audit kept them. None when one's points aren't known"""
+    if not isinstance(own, dict) or own.get("unread"):
+        return None
+    hard = [k for k, c in R["cfs"].items() if k not in names and (
+        any(s.get("implementation") not in OWN_SPEC_KINDS for s in c.get("specifications") or ())
+        or regex_unreadable(c.get("specifications") or []))]
+    pts = [_whatif_score(builder, R, {k}, profile) for k in hard]
+    return sum(max(0, x) for x in pts + list(((own.get("scores") or {}).get(profile) or {}).values()))
+
+
 def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
     """what_if's rows: the files and grabs that name one of `groups` (or their alias regex), scored as `model` and
     as `new` build them; only changed rows are kept. out: the head of the answer, filled in"""
@@ -1413,7 +1426,7 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
     if not files and not grabs:
         out["notes"].append("no snapshot yet: it is written by audit (files) and groups-report (grabs); run one first")
     names = sorted(set((files or {}).get("instances", {})) | set((grabs or {}).get("instances", {})))
-    holds = demotion_holds(model)
+    holds, drift = demotion_holds(model), demotion_drift(model)
     for n in names:
         cfg = model.inst(n)
         if not cfg or cfg["mode"] != "tiered" or (library is not None and n != library):
@@ -1431,7 +1444,8 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
         if isinstance(until, int):
             # a rank place (1.1.1): how many files reach the until score (never replaced again) or fall under it
             res["counts"].update({"files_settled": 0, "files_unsettled": 0})
-        for f in ((files or {}).get("instances", {}).get(n) or {}).get("files", []):
+        snap = (files or {}).get("instances", {}).get(n) or {}
+        for f in snap.get("files", []):
             if not (hit.search(f["name"]) or hit.fullmatch(f["group"] or "")):
                 continue
             res["counts"]["files_checked"] += 1
@@ -1443,7 +1457,9 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
                 continue
             if sn != so:                  # a tier label that changes at the same score is listed, not counted down
                 res["counts"]["files_up" if sn > so else "files_down"] += 1
-                if sn < so and demotion_hold(holds, n, f):      # 1.1.3 (CHG-3): the upgrade search leaves it
+                more = _what_if_unsure(bn, Rn, snap.get("own"), mn, f["profile"]) if sn < so else None
+                if sn < so and (demotion_hold(holds, n, f) or          # 1.1.3 (CHG-3): the upgrade search leaves it
+                                more is not None and drift(n, app, Rn, f, sn + more, f["profile"])):
                     res["counts"]["files_down_held"] = res["counts"].get("files_down_held", 0) + 1
                 elif sn < so and demotion_unread(holds, n, f):
                     res["counts"]["files_down_unread"] = res["counts"].get("files_down_unread", 0) + 1

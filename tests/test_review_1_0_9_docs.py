@@ -41,11 +41,14 @@ class PageWords(unittest.TestCase):
         heads = set(re.findall(r"^## (.+)$", _read("docs", "glossary.md"), re.M))
         self.assertTrue({"Recommendation", "Your own rank", "Organize"} <= heads)
         self.assertIn(("recommendation", "recommendation"), S.PAGE_GLOSS["Apps"])
-        self.assertIn(("your own rank", "your-own-rank"), S.PAGE_GLOSS["Organize ranks"])
-        for title in ("Apps", "Organize ranks", "What if"):
+        self.assertIn(("your own rank", "your-own-rank"), S.PAGE_GLOSS["Ladder"])
+        for title in ("Apps", "Ladder", "What if"):
             for _, gid in S.PAGE_GLOSS[title]:
                 self.assertIn(gid, S.GLOSSARY_IDS, (title, gid))
-        self.assertIn("href='/help#your-own-rank'", S.intro_html("Organize ranks"))
+        self.assertIn("href='/help#your-own-rank'", S.intro_html("Ladder"))
+        for term, gid in (("level", "level"), ("stop line", "stop-line"), ("zone", "zone")):          # the Ladder's words
+            self.assertIn((term, gid), S.PAGE_GLOSS["Ladder"])
+            self.assertIn(f"href='/help#{gid}'", S.intro_html("Ladder"))
 
 
 class Docs(unittest.TestCase):

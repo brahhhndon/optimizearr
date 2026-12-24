@@ -57,7 +57,7 @@ class LqWords(unittest.TestCase):
         self.assertEqual(S.rank_pos_words(["lq_groups"]), "LQ, blocked (never grabbed)")
         self.assertEqual(S.rank_pos_words(["lq_soft"]), "LQ, last resort")
         rows = [{"group": "Kxzbad", "tier": "lq", "source": "TRaSH", "second": None, "grabs": 3, "staged": None}]
-        h = S.suggested_ranks_html(rows, ladder="radarr")              # 1.1.2: the Ladder's list stages
+        h = S.suggested_ranks_html(rows, lib="radarr")
         self.assertIn(">Stage: block this group</button>", h)
         self.assertIn("LQ, blocked (never grabbed) (TRaSH)", h)
         self.assertNotIn("low quality", h)
@@ -145,7 +145,7 @@ class Moves(unittest.TestCase):
         self.assertIn("only group in x265 Sartre", rows["Sartre"]["why"])
         self.assertFalse(rows["Tigole"]["unused"])
         self.assertIsNone(rows["Tigole"]["why"])
-        h = _html.unescape(S.ranks_in_use_html("moves", None, moves={"rows": list(rows.values())}))
+        h = _html.unescape(S.ranks_in_use_html("moves", None, moves={"rows": list(rows.values())}, lib="radarr"))
         sartre = h[h.index("<td>Sartre</td>"):]
         sartre = sartre[:sartre.index("</tr>")]
         self.assertIn("LQ, blocked (never grabbed) (not used)", sartre)
@@ -471,7 +471,7 @@ class SuggestedRanks(unittest.TestCase):
     def test_grabbed_first_the_rest_folded_without_stage(self):
         rows = [{"group": g, "tier": "t2", "source": "Dictionarry", "second": None, "grabs": n, "staged": None}
                 for g, n in (("Ardent", 4), ("ben", 3), ("lt", 0), ("Basalt", 0), ("Kx", 2))]
-        h = S.suggested_ranks_html(rows, ladder="radarr")              # 1.1.2: the Ladder's list stages
+        h = S.suggested_ranks_html(rows, lib="radarr")
         main, fold = h.split("<details class=hfold>")
         self.assertIn(">Ardent<", main)
         self.assertEqual(main.count("action='/changes/move'"), 1)

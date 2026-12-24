@@ -58,19 +58,6 @@ class A1Units(unittest.TestCase):
         self.assertIn("1 setting in 1 library", lead)
         self.assertNotIn("Changes counts", lead)
 
-    def test_organize_says_which_staged_changes_are_its_own(self):
-        one = S.organize_staged_html("radarr", 2, ["move PixelForge to x264 Tier 2"])
-        w = text(one)
-        self.assertIn("2 changes staged.", w)
-        self.assertIn("1 of them changes radarr's ladder:", w)
-        self.assertIn("The other one is for another library or another setting.", w)
-        both = text(S.organize_staged_html("radarr", 2, ["a", "b"]))
-        self.assertIn("They change radarr's ladder:", both)
-        self.assertNotIn("The other", both)
-        none = text(S.organize_staged_html("radarr", 1, []))
-        self.assertIn("None of them changes radarr's ladder.", none)
-        self.assertNotIn("arrows", none)
-
     def test_demo_changes_and_profiles_agree(self):
         """the demo's plan holds the settings Profiles lists: radarr's row is no longer "–" under Profiles"""
         d = DEMO.svc.profiles_page()

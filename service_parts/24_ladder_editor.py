@@ -833,8 +833,8 @@ def _ladder_compute(svc, model, lib):
     own_add = svc._organizer_own_add(model, lib)
     # ▲ and ▼ of the legacy labels and the owner's own ranks, over the rows of the ladder with the staged changes
     here = [dict(r, score=r["after"] if r.get("after") is not None else r["score"]) for r in rows if not r.get("gone")]
-    pl = organizer_places(Ls)
-    row_steps = {(r["kind"], r["key"]): ladder_row_steps(here, r, pl, Ls["cutoff"], ladder_home_scores(model, lib, r["kind"], r["key"]))
+    pl, edits_ = organizer_places(Ls), svc.pending_edits() if staged is not None else ()
+    row_steps = {(r["kind"], r["key"]): ladder_row_steps(here, r, pl, Ls["cutoff"], ladder_home_scores(model, lib, r["kind"], r["key"], edits_))
                  for r in here if r["kind"] == "own" or r["kind"] == "legacy" and not r.get("fixed")}
     return {"steps": steps, "row_steps": row_steps, "shifts": _ladder_shifts(m_, lib, steps),
             "stops": ladder_stop_scores(m_, lib, here, profs, memo),
@@ -2400,7 +2400,7 @@ def _ladder_suggest_and_moves(v):
     lib = v.get("library")
     if not m or not lib:
         return ""
-    sug = suggested_ranks_html(m["suggest"], m["sug_all"], m.get("q") or "", lib, ladder=lib)
+    sug = suggested_ranks_html(m["suggest"], m["sug_all"], m.get("q") or "", lib)
     if sug:
         # ranks-19 (1.1.2): one copy (Ranks links here), folded to its heading and count; open after Show all
         n, low = len(m["suggest"] or ()), (m.get("q") or "").lower()
@@ -2408,7 +2408,7 @@ def _ladder_suggest_and_moves(v):
         sug = (f"<details class='hfold lsug'{' open' if m['sug_all'] or hit else ''}><summary>Suggested ranks "
                f"<span class=mut>({_e(fmt_n(n))}: groups your ranks don't place)</span></summary>{sug}</details>")
     return sug + ranks_in_use_html(m["source"], v.get("copy_diff"), v.get("copy_cmds"), m["moves"], v.get("copy_conv"),
-                                   ladder=lib)
+                                   lib)
 
 
 def ladder_stage_link(group, tier, label, cls="small"):

@@ -452,8 +452,7 @@ def title_state(res, ctx=None):
     movie = res.get("app") != "sonarr"
 
     def rest_words(at, n):
-        return (f"{at} of {n} episodes are at their target. Sonarr takes better releases of the rest when they come "
-                f"along. {idle}" if idle else
+        return (f"{at} of {n} episodes are at their target. Sonarr still grabs better releases of the rest. {idle}" if idle else
                 f"{at} of {n} episodes are at their target; the upgrade search works on the rest.")
     if movie:
         scores = [_score_int(f.get("score")) for f in res.get("files") or [] if isinstance(f, dict)
@@ -548,7 +547,7 @@ def title_state(res, ctx=None):
                          "the upgrade search leaves it. Only a release with more bonus formats can replace it.")
         elif cut and score is not None and idle:
             key = "below"
-            words.append(f"Score {score:,} (target {cut:,}): Radarr takes a better release when one comes along. {idle}")
+            words.append(f"Score {score:,} (target {cut:,}): Radarr still grabs better releases. {idle}")
             if soft:
                 words.append(soft)
                 hint = True
@@ -626,25 +625,26 @@ def title_state(res, ctx=None):
         key = "needs_you"
         label = f"Needs you ({label[:1].lower() + label[1:]})"
     return {"key": key, "base": base, "label": label, "words": words, "needs": needs, "hint": hint,
-            "suggests": len(asks) - len(firm)}
+            "suggests": len(asks) - len(firm), "eps_missing": sum(episode_state(e)[0] == "missing" for e in s_eps)
+            if not unmon else 0}
 
 
 def title_queue_words(queue):
-    """R22-08: the title's downloads in the queue, as the hero's next step ("2 downloads stuck in the queue"), '' when
+    """R22-08: the title's downloads in the queue, as the hero's next step ("2 downloads stuck: see In the queue"), '' when
     there are none. A row queue-clean flagged (stalled, failed, slow…) counts as stuck"""
     rows = [r for r in queue or [] if isinstance(r, dict)]
     if not rows:
         return ""
     stuck = [r for r in rows if r.get("category")]
     if stuck:
-        return (f"<b class=warn>{plural(len(stuck), 'download')} stuck in the queue</b>: see "
+        return (f"<b class=warn>{plural(len(stuck), 'download')} stuck</b>: see "
                 "<a href='#queue'>In the queue</a> below.")
     return f"{plural(len(rows), 'download')} in the queue: see <a href='#queue'>In the queue</a> below."
 
 
 def title_state_tail(st, lib="", queue=None):
     """what the owner does next, after the verdict's sentences (hero and Why card). queue: the title's queue rows
-    (title_context's): "N downloads stuck in the queue" instead of "Nothing to do." """
+    (title_context's): "N downloads stuck" instead of "Nothing to do." """
     if st["key"] == "unreachable":
         return ("<b class=warn>Needs you:</b> lower its target score (upgrade until) on <a href='"
                 + _e(page_url("/profiles", lib=lib or None) + (f"#lib-{lib}" if lib else ""))
@@ -659,7 +659,9 @@ def title_state_tail(st, lib="", queue=None):
     if st.get("suggests"):
         return title_queue_words(queue) or (f"Nothing urgent: {plural(st['suggests'], 'suggestion')} in "
                                             "<a href='#diag'>Diagnostics</a> below.")
-    return title_queue_words(queue) or "Nothing to do."
+    n = _int(st.get("eps_missing"))
+    return title_queue_words(queue) or (f"{plural(n, 'aired episode')} {'is' if n == 1 else 'are'} missing: see "
+                                        "<a href='#seasons'>Seasons</a> below." if n else "Nothing to do.")
 
 
 def title_event_words(res):
@@ -1457,15 +1459,12 @@ def noise_group(g):
     return len(g) <= 2 or bool(re.match(r"^[a-z]+\Z", g))
 
 
-def suggested_ranks_html(rows, show_all=False, q="", lib=None, ladder=None):
+def suggested_ranks_html(rows, show_all=False, q="", lib=None):
     """the "Suggested ranks" section: release groups your ranks don't place that TRaSH or Dictionarry rank, each with
-    the rank this tool suggests (arrtool.unplaced_suggestions). On the Ladder (ladder: its library) each has a Stage
-    button (the usual /changes/move, for every library, back=ladder); on Ranks, which only reads (1.1.2, the owner's
-    decision of 2026-12-21), a link to the Ladder's Move a release group with the move filled in. Groups grabbed lately
-    come first; the rest (never grabbed, or a name that looks like a word) fold below, with no Stage button: their
+    the rank this tool suggests (arrtool.unplaced_suggestions). It is on the Ladder (lib: the library it shows): each
+    has a Stage button (the usual /changes/move, for every library, back=ladder). Groups grabbed lately come first; the rest (never grabbed, or a name that looks like a word) fold below, with no Stage button: their
     What if link is still there. A group already staged says so instead. q: the ladder's own search, applied here too
-    (a group name); lib: the library the ladder shows, kept by the Show all link. '' when there is nothing to
-    suggest."""
+    (a group name). '' when there is nothing to suggest."""
     if not rows:
         return ""
     low = str(q or "").strip()[:60].lower()
@@ -1485,9 +1484,7 @@ def suggested_ranks_html(rows, show_all=False, q="", lib=None, ladder=None):
                 "second opinion.",
                 Html("Stage puts the move in the Staged list (every library). Plan, read and Apply it on "
                      "<a href='/changes'>Changes</a>. Or leave a group unranked: that is fine, a group nothing ranks "
-                     "scores 0.") if ladder else
-                Html(f"Stage on the <a href='{_e(page_url(LADDER_PATH, lib=lib or None, tab='groups'))}#suggested-ranks'>Ladder</a>: "
-                     "this page only reads. Or leave a group unranked: that is fine, a group nothing ranks scores 0.")],
+                     "scores 0.")],
                more=["Only x264 Tier 1 to 3 and LQ, blocked (never grabbed) are suggested: the guides' x265 lists "
                      "don't follow this ladder's order, so an x265 rank is always your call (What if shows what a "
                      "move would do).",
@@ -1517,16 +1514,9 @@ def suggested_ranks_html(rows, show_all=False, q="", lib=None, ladder=None):
             else:
                 # review 4 (B10): the button names what it stages, as the green "Staged: x264 Tier 2" pill does
                 lbl = LQ_STAGE if r["tier"] == "lq" else f"Stage: {tier_word(r['tier'])}"
-                if ladder:
-                    act = "<td class=act>" + post_form(
-                        "/changes/move", {"group": r["group"], "tier": r["tier"], "back": LADDER_BACK,
-                                          "lib": ladder}, lbl, "small",
-                        aria=f"Stage {r['group']} as {arrtool.SUGGEST_LABELS.get(r['tier'], r['tier'])}") + "</td>"
-                else:
-                    # 1.1.2: Ranks only reads; the move is staged on the Ladder, filled in there
-                    act = (f"<td class=act><a class='btn small' href='{_e(ladder_move_href(r['group'], r['tier'], lib, LADDER_EVERY))}' "
-                           f"aria-label='Stage {_e(r['group'])} as {_e(arrtool.SUGGEST_LABELS.get(r['tier'], r['tier']))} "
-                           f"on the Ladder'>{_e(lbl)} on the Ladder →</a></td>")
+                act = "<td class=act>" + post_form(
+                    "/changes/move", {"group": r["group"], "tier": r["tier"], "back": LADDER_BACK, "lib": lib},
+                    lbl, "small", aria=f"Stage {r['group']} as {arrtool.SUGGEST_LABELS.get(r['tier'], r['tier'])}") + "</td>"
             t.append(f"<tr><td><a href='{_e(page_url('/what-if', group=r['group']))}'>{_e(r['group'])}</a></td>"
                      # the column says Suggested: the cell is the rank and its source alone
                      f"<td>{_e(suggested_rank_words(r['tier'], r['source']))}</td>"
@@ -1537,7 +1527,7 @@ def suggested_ranks_html(rows, show_all=False, q="", lib=None, ladder=None):
     else:
         out.append("<p class='mut emptyl'>None of these groups was grabbed lately: nothing here needs you.</p>")
     if len(main) > len(shown):
-        out.append(f"<p class=mut><a href='{_e(page_url(LADDER_PATH, lib=ladder or lib or None, tab='groups', sug='all', q=low or None))}#suggested-ranks'>"
+        out.append(f"<p class=mut><a href='{_e(page_url(LADDER_PATH, lib=lib or None, tab='groups', sug='all', q=low or None))}#suggested-ranks'>"
                    f"Show all {len(main)}</a></p>")
     if rest:
         out.append(f"<details class=hfold><summary>{plural(len(rest), 'more group')}: never grabbed, or a name that "
@@ -1644,13 +1634,11 @@ def conversion_html(cv):
             "</div></section>")
 
 
-def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, ladder=None, short=False):
-    """the Rank ladder's footer: which release-group ranks are in use (this version's, with the owner's rank moves
+def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, lib=None):
+    """on the Ladder's Groups tab: which release-group ranks are in use (this version's, with the owner's rank moves
     on top, or an old full copy in /config), each move with this version's rank (and a note when that rank changed
-    since the move), and where an old copy differs, with the commands to make it the repo's. ladder: the Ladder's
-    library: each move's Stage (back to this version's rank, /changes/move back=ladder). Without it (Ranks, which
-    only reads since 1.1.2) a link to the Ladder's Move a release group with that move filled in. short: the moves
-    only (the Ladder), never the copy's diff and commands"""
+    since the move), and where an old copy differs, with the commands to make it the repo's. lib: the
+    Ladder's library: each move's Stage (back to this version's rank, /changes/move back=ladder) returns to it"""
     # the heading says "in use" once
     src = {"image": "the ones that came with this version (no rank moves saved)",
            "moves": "the ones that came with this version, with your rank moves on top (/config/rank-moves.json)",
@@ -1668,17 +1656,17 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, 
                    "<th>your rank</th><th>this version's rank</th><th>note</th>"
                    "<th class=act><span class=sr>Actions</span></th></tr>")
         for r in rows:
-            lib = r.get("library")
+            at = r.get("library")
             ina = r.get("inactive") if isinstance(r.get("inactive"), (list, tuple)) and len(r["inactive"]) == 2 \
                 else None
             if ina and ina[0] in ("gone", "unmanaged"):
                 # its library is gone or Read only: no Stage button (Changes would refuse a library that isn't
                 # Managed); how to take it out, with the gates that exist
-                note = (f"not active: {ina[1]}. Nothing uses it. To take it out, make {lib} Managed again and press "
+                note = (f"not active: {ina[1]}. Nothing uses it. To take it out, make {at} Managed again and press "
                         "Stage: every library's rank here, or put back a rank-moves copy from before the move with "
                         "Roll back… on Settings → General → Config backups")
                 out.append(f"<tr><td>{_e(r['group'])}</td>" +
-                           (f"<td>{_e(lib + ' only')}</td>" if per_lib else "") +
+                           (f"<td>{_e(at + ' only')}</td>" if per_lib else "") +
                            f"<td>{_e(tier_word(r['to']))} (not active)</td>"
                            f"<td>{_e(rank_pos_words(r.get('shipped_now')))}</td><td class=mut>{_e(note)}</td>"
                            "<td class=act></td></tr>")
@@ -1689,26 +1677,21 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, 
             elif r.get("unused"):
                 # the move is left out when the moves are laid on (the group is on this version's rank): say why
                 note = "not used: " + (str(r.get("why") or "") or "this version has no such rank") + \
-                    (". The group stays on the rank every library uses" if lib else ". The group stays on this "
+                    (". The group stays on the rank every library uses" if at else ". The group stays on this "
                      "version's rank")
             elif r.get("changed"):
                 note = (f"this version's rank changed since your move (it was {rank_pos_words(r.get('shipped_then'))}). "
                         "Your move still wins")
             else:
                 note = ""
-            lbl_ = "Stage: every library's rank" if lib else "Stage: this version's rank"
-            aria_ = (f"Stage {r['group']} in {lib} back to the rank every library uses" if lib else
+            lbl_ = "Stage: every library's rank" if at else "Stage: this version's rank"
+            aria_ = (f"Stage {r['group']} in {at} back to the rank every library uses" if at else
                      f"Stage {r['group']} back to this version's rank")
-            if ladder:
-                act = post_form("/changes/move", dict({"group": r["group"], "tier": arrtool.RANK_SHIPPED},
-                                                      **({"library": lib} if lib else {}), back=LADDER_BACK,
-                                                      lib=ladder), lbl_, "small", aria=aria_)
-            else:
-                # 1.1.2: Ranks only reads; the Ladder stages it, filled in there
-                act = (f"<a class='btn small' href='{_e(ladder_move_href(r['group'], arrtool.RANK_SHIPPED, lib or None, lib or None))}'"
-                       f" aria-label='{_e(aria_)} on the Ladder'>{_e(lbl_)} on the Ladder →</a>")
+            act = post_form("/changes/move", dict({"group": r["group"], "tier": arrtool.RANK_SHIPPED},
+                                                  **({"library": at} if at else {}), back=LADDER_BACK, lib=lib),
+                            lbl_, "small", aria=aria_)
             out.append(f"<tr><td>{_e(r['group'])}</td>" +
-                       (f"<td>{_e(lib + ' only' if lib else 'every library')}</td>" if per_lib else "") +
+                       (f"<td>{_e(at + ' only' if at else 'every library')}</td>" if per_lib else "") +
                        f"<td>{_e(tier_word(r['to']))}"
                        f"{' (not used)' if r.get('unused') else ''}</td>"
                        f"<td>{_e(rank_pos_words(r.get('shipped_now')))}</td><td class=mut>{_e(note)}</td>"
@@ -1718,11 +1701,6 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, 
                    "Changes like any change." +
                    (" A move for one library only is laid on after the moves for every library, so it wins in that "
                     "library. Every other library keeps its ranks." if per_lib else "") + "</p>")
-    if short:
-        if not rows:
-            return ""
-        out.append("</section>")
-        return "".join(out)
     if source == "copy in /config":
         cv = conversion or {}
         out.append("<p class=warn>This copy replaces this version's rank data whole: tier, regex and score fixes in "
@@ -3329,7 +3307,7 @@ def profile_stage_words(e, base, live_qp=None):
                     else f"{profile_field_words(k)} → {w[:60]}")
     if not bits:
         # 1.1.2 (S02-R2-02): nothing changed, so it never reads as a stage
-        return f"Nothing staged: those values are already staged ({inst} · {name})"
+        return f"Nothing staged: those are its values already ({inst} · {name})"
     return f"Staged: {inst} · {name} · " + ", ".join(bits[:4])
 
 FIX_REVIEW_ALL = "all"          # /fix/review?area=all: every open problem, area by area, in the Problems tab's order

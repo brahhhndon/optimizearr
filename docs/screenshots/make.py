@@ -4704,7 +4704,7 @@ SHOTS = [("status.png", "/", 1160, "dark", 1440),
          # each from its card's top edge (review 3, C20): the live line over the Ladder's table, and the Per library card the chart is
          # in (from the chart itself the shot began with half a line of that card's words under the head)
          ("ladder-drag.png", "/ladder?row=sartre", 900, "dark", 1100, ("at", "p.lstatus"),
-          ("drag", LADDER_DRAG, 4)),
+          ("drag", LADDER_DRAG, -0.4)),
          ("trends-chart.png", "/trends", 760, "dark", 1100, ("at", "section:has(> section.tchart)"),
           ("hover", "svg.tcsvg", 0.62))]
 
@@ -4773,7 +4773,7 @@ def drive(chrome, steps):
     ("at", sel)              scroll the element to the top of the window, as a link to it would
     ("type", sel, text)      focus a text box and type text
     ("key", sel, key, n)     press a key n times in the element (ArrowDown, ArrowUp)
-    ("drag", sel, rows)      press the mouse on the element and move it rows table rows down (up when negative),
+    ("drag", sel, rows)      press the mouse on the element and move it that many of its row's heights down (up: negative),
                              without letting go
     ("hover", sel, fx)       rest the pointer on the element, fx of its width from its left edge
     ("wait", seconds)"""

@@ -2109,8 +2109,8 @@ Or set `OPTIMIZEARR_TOKEN` on the container and restart it: that is a login too.
 
 **No login never counts from outside.** It works only for a direct connection from your own network (a private,
 loopback or link-local address). A public address, a request through a proxy or a tunnel (a `trusted_proxy`, or any
-proxy header), and a Tailscale `100.x` address all get **This address needs a password**. A proxy that adds no header can't be
-told apart, so set a password if anything forwards to the page.
+proxy header), and a Tailscale address (`100.x` or `fd7a:…`) all get **This address needs a password**. A proxy that
+adds no header can't be told apart, so set a password if anything forwards to the page.
 
 ### Setting the first password
 

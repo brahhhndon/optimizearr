@@ -62,6 +62,8 @@ LOCKED_ICON_RX = re.compile(r"/ui/[a-z0-9_-]{1,40}\.svg\Z")      # the sidebar's
 OPEN_NETS = tuple(ipaddress.ip_network(n) for n in (
     "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "::1/128", "fc00::/7",
     "fe80::/10"))
+# Tailscale's IPv6 range is inside fc00::/7: left out, as its 100.64.0.0/10 is (a tailnet may hold other people's machines)
+TAILNET_V6 = (ipaddress.ip_network("fd7a:115c:a1e0::/48"),)
 # a header only a proxy, a tunnel or a CDN adds: PROXY_HEADERS and the other common ones, by name alone (an empty value
 # counts), with _ read as -
 OPEN_PROXY_RX = re.compile(r"(?:x-)?forwarded(?:-.*)?|x-real-.*|x-original-.*|(?:x-|true-|x-cluster-|fly-|fastly-)?client-ip|"
@@ -70,7 +72,16 @@ OPEN_PROXY_RX = re.compile(r"(?:x-)?forwarded(?:-.*)?|x-real-.*|x-original-.*|(?
 LOCKED_WORDS = ("this page is locked until its owner chooses how it is protected: open it in a browser and set a "
                 "password, or choose No login on this network")
 ADDRESS_WORDS = ("this address needs a password: No login on this network counts only for a direct connection from your "
-                 "own network, not for a public address, a proxy or a tunnel")
+                 "own network, not for a public or Tailscale address, a proxy or a tunnel")
+FROM_OUTSIDE = "came from an address outside your home network (a Tailscale address counts as one), or through a proxy or a tunnel."
+
+
+def own_network(addr):
+    """addr is one "No login on this network" counts for: in OPEN_NETS, and not a Tailscale address"""
+    return peer_in(addr, OPEN_NETS) and not peer_in(addr, TAILNET_V6)
+
+
+
 CHOICE_TICK = "I understand: anyone on my network can read this page without a password"
 
 
@@ -437,29 +448,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
         auth = self.headers.get("Authorization") or ""
         return auth[7:].strip() if auth.lower().startswith("bearer ") else (self.headers.get("X-Optimizearr-Token") or "")
 
+    def _proxied(self):
+        """whether this request's headers show a proxy, a tunnel or a CDN: one names it (OPEN_PROXY_RX, or the
+        trusted_proxy's own header), whatever its value, or a header line couldn't be read (Python stops at a line it
+        can't parse, and a proxy's own header may be below it). Webhooks and _direct read them the same way"""
+        if self.headers.defects or self.headers.get_payload():
+            return True
+        own = str((self.service.svc.get("trusted_proxy") or {}).get("header") or "").lower().replace("_", "-")
+        names = (k.strip().lower().replace("_", "-") for k in self.headers.keys())
+        return any(OPEN_PROXY_RX.fullmatch(k) or k == own for k in names)
+
     def _direct(self):
         """this request came straight from the owner's own network, as far as it can show: the TCP peer (never a
-        header) is in OPEN_NETS and is no listed service.trusted_proxy, no header names a proxy (OPEN_PROXY_RX), every
-        header line could be read (Python stops at a line it can't parse, and a proxy's own header may be below it),
-        and the page wasn't opened at a public IP address (a forwarded port: Docker may show its own gateway as the
+        header) is on own_network and is no listed service.trusted_proxy, its headers show no proxy (_proxied), and the page wasn't opened at a public IP address (a forwarded port: Docker may show its own gateway as the
         peer then). What it can't see: a proxy that adds no header, or a forwarded port under a listed host name"""
         peer = self.client_address[0] if isinstance(self.client_address, tuple) and self.client_address else ""
         tp = self.service.svc.get("trusted_proxy") or {}
-        if not peer_in(peer, OPEN_NETS) or peer_in(peer, tp.get("nets")):
+        if not own_network(peer) or peer_in(peer, tp.get("nets")):
             return False
-        if self.headers.defects or self.headers.get_payload():
+        if self._proxied():
             return False
-        own = str(tp.get("header") or "").lower()
-        for k in self.headers.keys():
-            k = k.strip().lower().replace("_", "-")
-            if OPEN_PROXY_RX.fullmatch(k) or k == own.replace("_", "-"):
-                return False
         host = re.sub(r":\d*\Z", "", str(self.headers.get("Host") or "").strip()).strip("[]")
         try:
             ipaddress.ip_address(host)
         except ValueError:
             return True                    # a name: only one in service.allowed_hosts got this far (_host_ok)
-        return peer_in(host, OPEN_NETS)
+        return own_network(host)
 
     def _lock(self):
         """why this request may see and do nothing but the choice page: "choice" (no login choice exists), "address"
@@ -503,8 +517,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                "<h2>This address needs a password</h2>" if address else "<h2>Choose how this page is protected</h2>",
                f"<p class=bad id=msg role=alert>{_e(error)}</p>" if error else "",
                "<p>No login on this network is on, but it counts only for a direct connection from your own network. "
-               "This one came from a public address, or through a proxy or a tunnel. Open the page by the server's own "
-               "address at home, or set a password.</p>" if address else
+               f"This one {FROM_OUTSIDE} Open the page by the server's own address at home, or set a password.</p>" if address else
                "<p>Until you choose, this page shows nothing and does nothing. Scheduled jobs keep running.</p>",
                help_list(setup_code_where(svc.setup_code_path()),
                          lead="You need the one-time setup code from the container's log:"),
@@ -522,8 +535,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                            f"{box('lc-code2')}<label class=tick><input type=checkbox name=understood value=1 required> "
                            f"<span>{CHOICE_TICK}</span></label><button class=sec>Use no login</button></form>"
                            if self._direct()
-                           else "<p>It can't be chosen from here: this connection came from a public address, or through "
-                           "a proxy or a tunnel. Open the page by the server's own address at home.</p>") + "</div>")
+                           else f"<p>It can't be chosen from here: this connection {FROM_OUTSIDE} Open the page by the "
+                           "server's own address at home.</p>") + "</div>")
         out.append(f"<p class=mut>Or set {_e(TOKEN_ENV)} on the container and restart it: that is a login too.</p>"
                    "</section>")
         html_ = page("Choose a login", "".join(out), bare=True, script=False)
@@ -887,6 +900,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if u.path == "/" and self.command in ("GET", "HEAD"):
             self._send(303, "moved", extra={"Location": "/"})            # -> <url_base>/
             return False
+        self._locked = self._lock()          # asked before _get and _post do: a locked page's refusal is words only
         self._send(404, f"not found: this page is served under {base}/ (service.url_base)\n")
         return False
 
@@ -934,6 +948,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         path = urllib.parse.urlparse(self.path).path
         self._note_proxy()
+        self._locked = self._lock()
         if path == "/healthz":
             live = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("live") == ["1"]
             ok, why = self.service.healthz(live=live)
@@ -943,7 +958,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.service.store_problem():         # words only: a restart can't mend the file
                 why += "; secrets.json can't be read, so the page is locked (service.log says why)"
             return self._send(200 if ok else 503, why + "\n")
-        self._locked = self._lock()
         if self._locked and path not in LOCKED_FILES and not CSS_PATH_RX.match(path) and not LOCKED_ICON_RX.match(path):
             return self._locked_get(path)           # no login choice, or not from here: nothing below is reached
         if path == LOGIN_CHOICE_PATH and not self.service.auth_on():
@@ -2113,6 +2127,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         if q.get("title") or q.get("titles") or q.get("group") or q.get("regex") or q.get("a") or q.get("id") or \
                 (path in ("/wanted", "/api/wanted") and q.get("lib")):
+            self._locked = self._lock()                                   # as _unbase
             return self._send(405, "use GET", extra={"Allow": "GET"})     # don't run explain / what-if for a HEAD
         return self._get_safe()
 
@@ -5284,14 +5299,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     why, unchecked = svc.profile_cutoff_refusal(inst_, m_, merged["value"], e["value"])
                     if why:
                         raise ValueError(why)
-                svc.stage(merged)
+                back_ = ""
+                try:
+                    done = svc.stage_one(svc.threshold_as_today(merged))
+                    if done.nothing:
+                        back_ = words.replace("Staged: ", "Unstaged: ", 1) + ", as it is now. "
+                except NothingToStage as x:
+                    words = words if words.startswith("Nothing") else str(x).rstrip(".")
                 if e["section"] == THRESHOLD_SECTION:
                     pass                         # where the form was (above)
                 elif lib_ok:
                     # 1.1.2 (S02-R2-02): the result is said in that comparison card, where the press lands
                     dest = page_url("/profiles", lib=inst_, at="cmp") + f"#lib-{inst_}-cmp"
                 # S06-04: the plan queues itself, as on Changes; a Stage that changed nothing queues nothing
-                msg = words + "." if words.startswith("Nothing staged") else \
+                msg = words + "." if words.startswith("Nothing") else \
+                    back_ + plan_after_stage(svc, away=True)[1] if back_ else \
                     words + ". " + (unchecked + " " if unchecked else "") + plan_after_stage(svc, away=True)[1]
                 fixkey = "changes_review"
                 f = {}
@@ -5334,7 +5356,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 msg = f"Staged: {done}. " + staged_plan_words(svc.queue_plan_staged())
                 fixkey = "changes_review"
                 # round 2 (S04-R2-02): the in-place answer carries the staged count and the row's new score (text)
-                self._rank_reply = rank_inplace_reply(svc, f, req.get("key"), None,
+                self._rank_reply = rank_inplace_reply(svc, req.get("key"), None,
                                                       (req.get("value") or {}).get("score"))
                 f = {}
             elif path == LEGACY_POST:
@@ -5359,7 +5381,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     # round 2 (S02-R2-03): the plan queues itself (read only), as a stage on Changes does
                     msg = "Staged: " + "; ".join(done) + ". " + staged_plan_words(svc.queue_plan_staged())
                     fixkey = "changes_review"        # S6: Changes as a link under the message
-                    self._rank_reply = rank_inplace_reply(svc, f, f.get("key"))
+                    self._rank_reply = rank_inplace_reply(svc, f.get("key"))
                 else:
                     msg = "Nothing to stage: " + "; ".join(done) + "."
                 f = {}
@@ -5381,7 +5403,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                            "longer placed. Type the score you want in its box here and press Enter. "
                            + staged_plan_words(svc.queue_plan_staged()))
                     fixkey = "changes_review"
-                    self._rank_reply = rank_inplace_reply(svc, f, f["key"], now, now)
+                    self._rank_reply = rank_inplace_reply(svc, f["key"], now, now)
                 else:
                     done, was, now = svc.stage_rank_place(str(f["key"]), inst, str(f["do"]), f.get("place"),
                                                            shown=f.get("shown"))
@@ -5389,8 +5411,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     msg = rank_place_staged_words(str(f["key"]), inst, was, now, f.get("place"),
                                                   plan=staged_plan_words(svc.queue_plan_staged()))
                     if MOVE_JOINED in str(done):
-                        msg += " " + MOVE_JOINED
-                    self._rank_reply = rank_inplace_reply(svc, f, f["key"], was, now)
+                        msg += " " + MOVE_JOINED + str(done).partition(MOVE_JOINED)[2]
+                    self._rank_reply = rank_inplace_reply(svc, f["key"], was, now)
                     fixkey = "changes_review"
                 f = {}
             elif path == RANK_ORDER_POST:
@@ -5422,7 +5444,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                        f"{'up' if f['do'] == 'up' else 'down'} one place, from {fmt_n(was)} to {fmt_n(now)}, {inst} "
                        "only. " + staged_plan_words(svc.queue_plan_staged()))
                 fixkey = "changes_review"
-                self._rank_reply = rank_inplace_reply(svc, f, f["key"], was, now)
+                self._rank_reply = rank_inplace_reply(svc, f["key"], was, now)
                 f = {}
             elif path == TEMPLATE_POST:
                 f = self._form()
@@ -5718,7 +5740,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             lan = peer.is_private or peer.is_loopback or peer.is_link_local
         except ValueError:
             lan = False
-        if not lan or any(self.headers.get(h) for h in PROXY_HEADERS):
+        if not lan or self._proxied():
             return self._send(403, "webhooks are LAN only: not through a tunnel or reverse proxy\n")
         m = WEBHOOK_PATH_RX.match(path)
         source = m.group(1) if m else ""
@@ -5816,6 +5838,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _405(self):
         if not self._host_ok():
             return
+        self._locked = self._lock()                  # as _unbase
         return self._send(405, "method not allowed", extra={"Allow": "GET, HEAD, POST"})
 
     do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_TRACE = do_CONNECT = _405

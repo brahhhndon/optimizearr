@@ -86,25 +86,6 @@ class TasksFilter(unittest.TestCase):
         self.assertTrue(all(x.startswith("/system/tasks") for x in re.findall(r"href='([^']*)'", h)))
 
 
-class OrganizeRow(unittest.TestCase):
-    def test_buttons_on_the_files_line(self):
-        sel = ("html.js section.ladder.organize table.cards tr[data-move]:not(.cutrow):has(form.lgpick.folded)"
-               ":not(:has(td.act a))")
-        self.assertIn(sel + "{grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:'name name score' "
-                      "'kind files act'}", CSS)
-        self.assertIn(sel + ">td.act .btnrow{flex-wrap:nowrap;justify-content:flex-end}", CSS)
-
-    def test_today_pill(self):
-        c = {"arr": 4800, "apply": 2200, "read": True, "differs": True, "profiles": ["HD"], "files": 0}
-        row = S._org_cut_row(c)
-        # review 5 (B6): the pill right after the score, as the ghost line's "after Apply"
-        self.assertIn("<span class=cutl><b>Upgrades stop at 4,800</b></span> <span class='pill p-mut'>today</span>"
-                      "<span class=cutl> · profile “HD”</span>", row)
-        self.assertNotIn("today</span>", S._org_cut_row(dict(c, differs=False)))
-        self.assertNotIn("today</span>", S._org_cut_row(dict(c, read=False)))
-        self.assertIn("section.organize tr.cutrow:not(.ghost) .pill{margin-left:4px;vertical-align:1px}", CSS)
-
-
 class TrendsPhone(unittest.TestCase):
     def test_one_row_of_metrics_and_a_close_key(self):
         self.assertIn("html.js .tchart .tcbar:not(.tclegs){flex-wrap:nowrap}", CSS)
@@ -172,9 +153,8 @@ class SmallItems(unittest.TestCase):
 
     def test_suggested_stage_names_its_rank(self):
         rows = [{"group": "NovaEnc", "tier": "t3", "source": "trash", "grabs": 4}]
-        h = S.suggested_ranks_html(rows, ladder="radarr")              # 1.1.2: staged on the Ladder
+        h = S.suggested_ranks_html(rows, lib="radarr")
         self.assertIn(f">Stage: {S.tier_word('t3')}</button>", h)
-        self.assertIn(f">Stage: {S.tier_word('t3')} on the Ladder →</a>", S.suggested_ranks_html(rows))
         self.assertNotIn(">Stage</button>", h)
 
     def test_staging_line_left_off_on_suggestions(self):

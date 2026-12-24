@@ -414,12 +414,6 @@ class Marking(unittest.TestCase):
                  "value='place'><input type=hidden name='instance' value='radarr'><input type=hidden name='key' "
                  "value='Mine'><select name=place></select><button class=small>Place</button></form>")
         self.assertIn("data-inplace", S.inplace_forms(place))
-        # Organize's own row, as the page builds it: Up, Down and Place all in place
-        html_ = S._org_actions({"kind": "own", "key": "Mine", "score": 100},
-                               {"library": "radarr", "places": [("t1", "Tier 1", 200), ("t2", "Tier 2", 50)]})
-        out = S.inplace_forms(html_)
-        self.assertIn("value='place'>", out)
-        self.assertEqual(len(re.findall(r"<form\b[^>]*data-inplace>", out)), 3, out)
 
     def test_bulk_bars_are_marked(self):
         bar = S.hide_form("/fix", "/fix", False, area="group")

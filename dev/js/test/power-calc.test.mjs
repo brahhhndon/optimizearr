@@ -7,7 +7,8 @@ import {
   chartRange,
   dayNumber,
   dayOf,
-  cutsAfter,
+  gapAt,
+  gapStep,
   hashId,
   holdsAll,
   keyIsOurs,
@@ -19,7 +20,6 @@ import {
   nearestIndex,
   oneTimer,
   parseVals,
-  placeBetween,
   polyRuns,
   sameLines,
   selectedFlags,
@@ -34,14 +34,6 @@ import {
   windowAt,
   words,
 } from "../../../ui/js/lib/power-calc.mjs";
-
-const PLACES = [
-  { token: "never", score: 1000 },
-  { token: "above:a", score: 1600 },
-  { token: "below:a", score: 1400 },
-  { token: "above:b", score: 900 },
-  { token: "below:b", score: 700 },
-];
 
 test("the Ladder: a drop takes a place between its neighbors, never past the drop", () => {
   // an x265 rank's list: top, level with each rank, its own place
@@ -64,49 +56,35 @@ test("the Ladder: a drop takes a place between its neighbors, never past the dro
   assert.equal(ladderPick([{ token: "default", score: 650 }], 700, 600, 650), null);
 });
 
-test("a drop under a row takes the highest place below it", () => {
-  assert.equal(placeBetween(PLACES, { score: 1500 }, { score: 800 })?.token, "below:a");
-  assert.equal(placeBetween(PLACES, { score: 950 }, { score: 800 })?.token, "above:b");
+test("the Ladder: a rank of a shared level is no move over its own open row, and a move just outside it", () => {
+  // rows of 40, 260 (the shared level, its fold open), 40 and 40 px
+  const boxes = [40, 260, 40, 40].reduce((/** @type {{ top: number, bottom: number }[]} */ out, h) => {
+    const top = out.at(-1)?.bottom ?? 0;
+    return [...out, { top, bottom: top + h }];
+  }, []);
+  for (const y of [40, 100, 170, 240, 241, 300]) {
+    assert.equal(gapAt(boxes, y, 1), -1, `${y}`);
+  }
+  assert.equal(gapAt(boxes, 39, 1), 1); // just above its level
+  assert.equal(gapAt(boxes, 301, 1), 2); // just below it
+  assert.equal(gapAt(boxes, 10, 1), 0);
+  assert.equal(gapAt(boxes, 330, 1), 3);
+  assert.equal(gapAt(boxes, 999, 1), 4);
+  // a row lifted whole is not among the rows: each row's middle parts two gaps
+  assert.equal(gapAt(boxes, 169), 1);
+  assert.equal(gapAt(boxes, 171), 2);
+  // the level's row first or last on the table
+  assert.equal(gapAt(boxes, -5, 0), 0);
+  assert.equal(gapAt(boxes, 400, 3), 4);
 });
 
-test("at the top the lowest place above the first row; at the bottom the highest below the last", () => {
-  assert.equal(placeBetween(PLACES, null, { score: 1500 })?.token, "above:a");
-  assert.equal(placeBetween(PLACES, { score: 800 }, null)?.token, "below:b");
-});
-
-test("just above a cutoff line a rank may take the line's own score; just under it never", () => {
-  assert.equal(placeBetween(PLACES, { score: 1050 }, { score: 1000, cut: true })?.token, "never");
-  assert.equal(placeBetween(PLACES, { score: 1050 }, { score: 1000 }), null);
-  assert.equal(placeBetween(PLACES, { score: 1000, cut: true }, { score: 950 }), null);
-  assert.equal(placeBetween(PLACES, { score: 1000, cut: true }, { score: 600 })?.token, "above:b");
-});
-
-test("no place between two rows with nothing between them", () => {
-  assert.equal(placeBetween(PLACES, { score: 1401 }, { score: 1399 })?.token, "below:a");
-  assert.equal(placeBetween(PLACES, { score: 1300 }, { score: 1200 }), null);
-  assert.equal(placeBetween([], null, null), null);
-  assert.equal(placeBetween([{ token: "x", score: Number.NaN }], null, null), null);
-});
-
-test("the cutoff counts move with the rank's files", () => {
-  const cuts = [
-    { at: 1000, below: 120 },
-    { at: 500, below: 30 },
-  ];
-  assert.deepEqual(cutsAfter(cuts, 1200, 900, 15), [
-    { at: 1000, below: 135 },
-    { at: 500, below: 30 },
-  ]);
-  assert.deepEqual(cutsAfter(cuts, 900, 1200, 15), [
-    { at: 1000, below: 105 },
-    { at: 500, below: 30 },
-  ]);
-  assert.deepEqual(cutsAfter(cuts, 1200, 400, 15), [
-    { at: 1000, below: 135 },
-    { at: 500, below: 45 },
-  ]);
-  assert.deepEqual(cutsAfter(cuts, 1000, 1000, 15), cuts);
-  assert.deepEqual(cutsAfter([{ at: 10, below: 3 }], 5, 20, 9), [{ at: 10, below: 0 }]);
+test("the Ladder: the first arrow key takes a rank of a shared level just above or just below that level", () => {
+  assert.equal(gapStep(-1, true, 4, 1), 1);
+  assert.equal(gapStep(-1, false, 4, 1), 2);
+  assert.equal(gapStep(1, false, 4, 1), 2); // from just above, down: just below, never back to "no gap"
+  assert.equal(gapStep(1, true, 4), 0);
+  assert.equal(gapStep(0, true, 4), 0);
+  assert.equal(gapStep(4, false, 4), 4);
 });
 
 test("the window holds the rows on screen and keeps the rest's space", () => {

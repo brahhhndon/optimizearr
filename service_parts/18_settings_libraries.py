@@ -1470,7 +1470,7 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
         out.append("<section class=warn><h2>Set a password first</h2>" + help_list(
             [Html("Now: <b>No login on this network</b>. Anyone on your network can read every page and stage changes. "
                   "It counts only for a direct connection from your network: through a proxy, a tunnel or from a "
-                  "public address, this page asks for a password."),
+                  "public or Tailscale address, this page asks for a password."),
              f"Pick a password (at least {PASSWORD_MIN} characters): every page and action will then need it, the way "
              "Radarr and Sonarr ask for theirs. It ends No login on this network.",
              "Setting it takes a new one-time setup code. Where to find it:"] + setup_code_where(setup_path),

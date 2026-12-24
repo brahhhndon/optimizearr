@@ -222,6 +222,38 @@ class Arrows(Served):
         a, _, back = self.there_and_back("sonarr", "legacy264", "up")
         self.assertEqual((a.row("legacy264").score, back.row("legacy264").score, self.staged()), (2010, 2010, []))
 
+    def test_a_typed_score_that_is_only_staged_is_where_the_presses_go_back_to(self):
+        """CODE-3: ▲ then ▼ left a score typed and staged for another, or found no way back"""
+        for typed in (600, 4162, 6442):
+            for first, back in (("up", "down"), ("down", "up")):
+                for times in (1, 2):
+                    with self.subTest(typed=typed, press=first, times=times):
+                        self.svc.discard()
+                        self.svc.stage({"kind": "score", "instance": "sonarr", "key": "legacy264", "value": str(typed)})
+                        was = self.svc.pending_edits()
+                        L = self.ladder("/ladder?lib=sonarr")
+                        if not L.row("legacy264").move(first):
+                            continue
+                        for do in (first,) * times + (back,) * times:
+                            f = L.row("legacy264").move(do)
+                            if f is None:
+                                self.assertEqual((do, times), (first, 2))          # the end of the ladder
+                                break
+                            L = self.press(f)
+                            if not self.svc.pending_edits():                       # the live score: nothing is staged there
+                                self.assertEqual(L.row("legacy264").score, 1990)
+                                break
+                        else:
+                            self.assertEqual(self.svc.pending_edits(), was)
+
+    def test_an_own_rank_at_a_staged_score_goes_back_to_it(self):
+        self.svc.stage({"kind": "ctier", "instance": "sonarr", "key": "mine",
+                        "value": dict(S.live_custom_tier(self.svc.load_model(), "sonarr", "mine"), score=612)})
+        was = self.svc.pending_edits()
+        for a, b in (("up", "down"), ("down", "up")):
+            self.press(self.press(self.ladder("/ladder?lib=sonarr").row("Mine").move(a)).row("Mine").move(b))
+            self.assertEqual(self.svc.pending_edits(), was, a)
+
     def test_a_press_on_an_old_page_is_refused(self):
         """the page showed another score than the row has now (another tab moved it): nothing more is staged"""
         for key in ("legacy264", "Mine", "qxr"):

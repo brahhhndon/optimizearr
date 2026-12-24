@@ -1843,7 +1843,7 @@ def _wanted_group_head(lib, rows, back, libs, show_lib=False, future=False):
     act = ""
     nums = sorted({_int(x) for x in seasons if x is not None})
     if nums and lib in (libs or {}) and _int(r.get("item")) > 0 and not future:
-        act = "".join(act_form(season_search_act(lib, r["item"], title, sn), row_back(back, rid), "small")
+        act = "".join(act_form(season_search_act(lib, r["item"], title, sn, SEASON_SEARCH_HINT), row_back(back, rid), "small")
                       for sn in nums[:WANTED_SEASON_BUTTONS])
     # R2 (S01-5): one row a show: how many, which episodes and which days ("6 episodes · S04E01–E06"; "Dec 14–19")
     span = _wanted_ep_span(rows)
@@ -2672,7 +2672,7 @@ def script_form_refusal(path, f):
         # checks the whole form again (rank_place_refusal)
         if f.get("do") not in RANK_PLACE_DO or not set(f) <= {"do", "instance", "key", "place", "from", "shown"}:
             return "only Up, Down and Place of one rank"
-        return "" if f.get("from", "preferences") in ("preferences", "ladder") else "only Up, Down and Place of one rank"
+        return "" if f.get("from", LADDER_BACK) == LADDER_BACK else "only Up, Down and Place of one rank"
     if path == LEGACY_POST:
         return "" if "preset" not in f and f.get("back") in ("organize", "ladder") else \
             "only Up, Down and Place on Organize or the Ladder"

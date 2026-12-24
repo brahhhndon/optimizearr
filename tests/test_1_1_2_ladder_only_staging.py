@@ -343,23 +343,15 @@ class ConversionPost(Demo):
 
 
 class Units(unittest.TestCase):
-    def test_suggested_and_moves_link_on_ranks_stage_on_the_ladder(self):
+    def test_suggested_and_moves_stage_on_the_ladder(self):
         rows = [{"group": "NTb", "tier": "t2", "source": "TRaSH", "grabs": 3}]
         h = S.suggested_ranks_html(rows, lib="radarr")
-        self.assertNotIn("<form", h)
-        self.assertIn("href='/ladder?lib=radarr&amp;group=NTb&amp;tier=t2&amp;library=%2A#lmove'", h)
-        h = S.suggested_ranks_html(rows, lib="radarr", ladder="radarr")
         self.assertEqual(read(h).form("/changes/move").hidden["back"], "ladder")
         mv = {"rows": [{"group": "NTb", "to": "t1", "shipped_now": ["t2"]},
                        {"group": "EVO", "to": "lq", "library": "sonarr", "shipped_now": []}]}
-        h = S.ranks_in_use_html("moves", None, moves=mv)
-        self.assertNotIn("<form", h)
-        self.assertIn("href='/ladder?group=NTb&amp;tier=shipped#lmove'", h)
-        self.assertIn("href='/ladder?lib=sonarr&amp;group=EVO&amp;tier=shipped&amp;library=sonarr#lmove'", h)
-        h = S.ranks_in_use_html("moves", None, moves=mv, ladder="sonarr", short=True)
+        h = S.ranks_in_use_html("moves", None, moves=mv, lib="sonarr")
         self.assertEqual([(f.hidden["group"], f.hidden.get("library", "")) for f in read(h).forms_to("/changes/move")],
                          [("NTb", ""), ("EVO", "sonarr")])
-        self.assertEqual(S.ranks_in_use_html("moves", None, moves={"rows": []}, ladder="sonarr", short=True), "")
 
     def test_whatif_link_is_set_by_script_as_url_parameters(self):
         pv = "<section class=wipv data-oa=whatif hidden><form class=whatif></form></section>"

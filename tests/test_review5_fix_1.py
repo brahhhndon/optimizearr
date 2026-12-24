@@ -112,21 +112,6 @@ class PhoneLinks(unittest.TestCase):
         self.assertEqual(pads, ["ul.alist a{padding:6px 3px}"])
 
 
-class Organize(unittest.TestCase):
-    def test_phone_name_spans_to_the_score(self):
-        self.assertIn("grid-template-columns:minmax(0,1fr) auto auto auto;grid-template-areas:'name name name score' "
-                      "'kind files act act'}", CSS)
-
-    def test_both_pills_right_after_the_score(self):
-        c = {"arr": 4800, "apply": 2200, "read": True, "differs": True, "profiles": ["HD"], "files": 0}
-        row = S._org_cut_row(c)
-        self.assertIn("<span class=cutl><b>Upgrades stop at 4,800</b></span> <span class='pill p-mut'>today</span>"
-                      "<span class=cutl> · profile “HD”</span>", row)
-        ghost = S._org_ghost_row(c)
-        self.assertIn("<b>Upgrades stop at 2,200</b></span> <span class='pill p-warn'>after Apply</span> · profile “HD”", ghost)
-        self.assertNotIn("today</span>", S._org_cut_row(dict(c, differs=False)))
-
-
 class Smaller(unittest.TestCase):
     def test_css(self):
         self.assertIn("section.fold>details>:is(summary,summary+form.fxchkf)+div.bx>table.fixt "

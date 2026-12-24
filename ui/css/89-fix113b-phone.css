@@ -35,18 +35,6 @@ html[data-in-dialog] body{padding-bottom:0}
   /** Titles by style: the profile under a title that has a tick box starts under the title, not under the box */
   table.styl.cards td:first-child:has(input) div:not(.v){padding-left:36px}}
 
-/** PHONE-5: Ranks on a phone: a rank's name and its groups take the card's width again (09-ladder-profiles.css). The
-    card rules by width (47-r112-e.css) gave them a hidden label's empty third. The scores wrap without the gap that
-    put "Keep" left of the line above */
-@media (max-width:760px){
-  section.ladder:not(.organize) table.cards tr:not(.cutrow)>td:nth-child(n){display:block}
-  section.ladder:not(.organize) table.cards tr:not(.cutrow)>td.sc:nth-child(n){display:inline-block}
-  section.ladder:not(.organize) table.cards td.sc~td.sc{margin-left:0}
-  section.ladder:not(.organize) table.cards tr:not(.cutrow){column-gap:4px}
-  section.ladder:not(.organize) table.cards td:first-child{margin-right:4px}
-  section.ladder:not(.organize) table.cards a.edl{margin-left:0}
-}
-
 /** PHONE-9: a library's name (lib_names_html) goes to the next line whole; it breaks after a dash only when it is wider
     than its place. An inline block doesn't take its parent's underline by itself */
 .libn{display:inline-block;max-width:100%;text-indent:0;text-decoration:inherit;overflow-wrap:break-word}

@@ -40,7 +40,6 @@ class Css(unittest.TestCase):
 
     def test_rules(self):
         self.assertIn("span.lnls>span.lnl{display:block}", CSS)
-        self.assertIn("section.ladder:not(.organize) table td:nth-child(3){min-width:13em}", CSS)
         self.assertIn("col.mm-act{width:15%}", CSS)
         # Space hogs at desktop widths: the Title column takes what it needs, headings and the quality line wrap
         self.assertRegex(CSS, r"@media \(min-width:1280px\)\{table\.hogs :is\(th,td\):first-child\{width:auto\}")

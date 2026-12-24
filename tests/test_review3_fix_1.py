@@ -80,11 +80,6 @@ class Rules(unittest.TestCase):
         # its wait stays in the hover text
         self.assertIn("can take a minute or two", S.ACT_HINT["releases"])
 
-    def test_b3_organize_rows(self):
-        self.assertIn("section.organize tr.own>td:first-child>div.v:has(>button.grip){display:flex;", CSS)
-        self.assertIn("section.organize tr.own>td:first-child>div.v>button.grip{flex:none;margin:0}", CSS)
-        self.assertIn("@media (min-width:761px){section.organize tr.own td.act div.btnrow{margin:-4px 0}}", CSS)
-
     def test_b12_small_alignment(self):
         for rule in ("div.v>label:has(>input.sw)~span.pill.p-rec{vertical-align:top}",
                      "form.ctl:has(>select+input[name=score]+button+span.hint)>span.hint{grid-column:2/span 2}",

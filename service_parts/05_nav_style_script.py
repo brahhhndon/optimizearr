@@ -2038,10 +2038,6 @@ PAGE_INTRO = {
                "Move a row, tick several and move them together, type a score or add a rank of your own. Each press is "
                "staged. Nothing reaches Radarr and Sonarr before you plan "
                "and Apply on Changes."),
-    "Organize ranks": ("One library's ladder by score: this tool's ranks, your legacy labels, your own ranks and "
-                       "the cutoff, with the files on each.",
-                       "Move your own rows with Up, Down or Place, or add a rank of your own. Each press is staged "
-                       "on Changes. Nothing reaches Radarr and Sonarr before Apply."),
     "What if": ("A dry run: what would move if a release group had another rank. It only reads.",
                 "Pick a group and a rank, press Show, and stage the move if you like what you see."),
     "Explain a release": ("How a release name scores, as Radarr/Sonarr parses it. Use it when Radarr/Sonarr grabbed something "
@@ -2146,8 +2142,8 @@ PAGE_GLOSS = {
     "Changes": (("stage", "stage"), ("plan and Apply", "plan-and-apply"), ("overlay", "overlay"),
                 ("Keep and Efficient", "keep-this-copy-and-efficient"), ("upgrade until score", "min-score")),
     "What if": (("rank", "release-group-rank"), ("ladder", "ladder"), ("Organize", "organize")),
-    "Organize ranks": (("rank", "release-group-rank"), ("cutoff", "cutoff"), ("ladder", "ladder"),
-                       ("your own rank", "your-own-rank"), ("Organize", "organize")),
+    "Ladder": (("rank", "release-group-rank"), ("level", "level"), ("stop line", "stop-line"), ("zone", "zone"),
+               ("your own rank", "your-own-rank"), ("stage", "stage")),
     "Dictionarry lists": (("rank", "release-group-rank"), ("low quality", "low-quality")),
     "Profiles": (("custom format and score", "custom-format-and-score"), ("cutoff", "cutoff"),
                  ("variants", "variants")),
@@ -3024,7 +3020,7 @@ JS_FILES = ("app.mjs", "lib/mark-js.mjs", "lib/dom.mjs", "lib/net.mjs", "lib/ui.
             # PR 6, live updates: pulse, the sidebar and Tasks kept current, the log stream
             "lib/live-pulse.mjs", "lib/live-nav.mjs", "lib/live-tasks.mjs", "lib/live-log.mjs",
             # PR 8, power features (each starts on its own page's marks; power-calc is their pure arithmetic)
-            "lib/power-calc.mjs", "lib/power-rank.mjs", "lib/power-jump.mjs", "lib/power-keys.mjs",
+            "lib/power-calc.mjs", "lib/power-jump.mjs", "lib/power-keys.mjs",
             "lib/power-trends.mjs", "lib/power-whatif.mjs", "lib/power-virt.mjs",
             # 1.1.2 preview: the Ladder's drag, keys and in-place staging
             "lib/ladder-edit.mjs",

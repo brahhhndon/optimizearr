@@ -163,14 +163,6 @@ class Boxes(unittest.TestCase):
                             "href='/'>Stage: no rank (0 points) on the Ladder →</a></td></tr></table></section>"), 390)
         self.assertLessEqual(self.ch.evaluate("document.querySelector('a.btn').getBoundingClientRect().right"), 380)
 
-    def test_a_ranks_name_and_groups_start_at_the_cards_edge_on_a_phone(self):
-        self.show(S.cardify("<section class=ladder><table><tr><th>#</th><th>rank</th><th>groups</th></tr><tr><td class=num>1</td>"
-                            "<td class=lfull>x265 Made</td><td class=lfull><div class=chips><a class=chip>Up</a></div></td></tr>"
-                            "</table></section>"), 390)
-        xs = self.ch.evaluate("['td.num', '.chips'].map(s => Math.round(document.querySelector(s)"
-                              ".getBoundingClientRect().left))")
-        self.assertEqual(xs[0], xs[1])
-
     def test_a_state_pill_never_breaks_inside_a_word(self):
         self.show("<section>" + S.cardify("<table><colgroup class=qcols><col><col><col><col></colgroup><tr><th>a</th><th>b</th>"
                   "<th>c</th><th>State</th></tr><tr><td>A</td><td class=qlib>homelab-radarr</td><td>w</td><td>"

@@ -24,11 +24,6 @@ table.fixt tr.grp span.bwhole>a.kfl{margin:0 4px}
 /** B4: a phone's link inside a sentence ("… on Changes.") keeps its tap box (part 31's padding) without the gaps it
     put around the word: an equal negative margin, so the text sits where it did */
 @media (max-width:760px){ul.alist a{margin-inline:-3px}}
-/** B5: Organize on a phone: a legacy label's name spans the row up to its score (it was squeezed beside the
-    buttons' column into three lines); Down and Place ▾ stay on the files line (part 31, C3), with no margin
-    of their own under them */
-@media (max-width:760px){html.js section.ladder.organize table.cards tr[data-move]:not(.cutrow):has(form.lgpick.folded):not(:has(td.act a)){grid-template-columns:minmax(0,1fr) auto auto auto;grid-template-areas:'name name name score' 'kind files act act'}
-html.js section.ladder.organize table.cards tr[data-move]:not(.cutrow):has(form.lgpick.folded):not(:has(td.act a))>td.act .btnrow{margin:0}}
 /** B7: a To fix section whose rows start right under its heading draws one rule there, the heading's (the first
     row's top border made a second one 13 px under it: Duplicates and disk used twice) */
 section.fold>details>:is(summary,summary+form.fxchkf)+div.bx>table.fixt tr:first-child+tr:not(.grp)>td{border-top:0}

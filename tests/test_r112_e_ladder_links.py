@@ -87,9 +87,9 @@ class Pages(CH.Base):
         self.assertEqual(lacks(L.said[0], "Staged", "x265 MeGusta", 650, 5700, "at the top", "sonarr only", "Planning now",
                                "instances.json"), ["instances.json"])
         self.assertEqual((L.row("megusta").now, L.row("megusta").score), (650, 5700))
-        # an old Preferences page still open (1.1.5: it is Styles): the row on the Ladder
+        # and a step from there: its row on the Ladder
         code, _, r = self.req("POST", S.RANK_PLACE_POST, {"do": "down", "instance": "sonarr", "key": "megusta",
-                                                          "from": "preferences"}, dict(self.origin, **HTML))
+                                                          "from": "ladder"}, dict(self.origin, **HTML))
         self.assertEqual(code, 303)
         self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=sonarr&row=megusta&.*#lr-megusta\Z")
 
@@ -113,9 +113,6 @@ class Pages(CH.Base):
         f = Ladder(self.get("/ladder?lib=sonarr")).section("staged").form("/changes/plan")
         self.assertEqual((f.method, f.sends(), [b.text for b in f.buttons]), ("post", {}, ["Run plan"]))
         self.assertEqual([n for n in f.node.over() if n.tag == "p"], [])      # never a form inside a <p>
-        h = S.organize_staged_html("sonarr", 1, ["x"], counting=True)
-        self.assertIn("Counting the files after the staged changes (a few seconds). This page updates by itself.", h)
-        self.assertIn("action='/changes/plan'", h)
 
     def test_styles_says_where_upgrades_stop(self):
         h = self.get("/styles/about?lib=sonarr")
@@ -140,10 +137,6 @@ class Words(unittest.TestCase):
         self.assertIn("), radarr only. Nothing changes until you plan and Apply on Changes.", w)
         self.assertNotIn("instances.json", w)
         self.assertIn("(its default place)", S.rank_place_staged_words("qxr", "radarr", 1, 2, "default"))
-
-    def test_row_ids(self):
-        self.assertEqual(S.pref_row_id("MeGusta"), "pr-megusta")
-        self.assertEqual(S.organizer_row_id("x<y"), "or-x-y")
 
 
 if __name__ == "__main__":

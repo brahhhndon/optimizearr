@@ -59,17 +59,12 @@ class D4SecondNames(Base):
         self.assertIn("Checked ", h)
         self.assertNotIn(">Read ", h)
 
-    def test_organize_kind_column_names_both_ranks_alike(self):
-        self.assertEqual(S.ORGANIZE_KIND_WORDS["rank"], "x265 rank")
-        self.assertEqual(S.ORGANIZE_KIND_WORDS["x264"], "x264 rank")
-
 
 class D5D6Words(Base):
     def test_score_columns_say_points(self):
         s = src("service")
         self.assertIn('sort_th("score (points)"', s)
         self.assertIn('sort_th("Score change (points)"', s)
-        self.assertIn("<th class=num>score (points)</th>", s)
         # 1.1.5: said over the Ladder's per-profile table
         self.assertIn("A bold score differs from Standard's. A bold 0 gives no points for that rank.", s)
 

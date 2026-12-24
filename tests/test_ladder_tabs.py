@@ -201,9 +201,8 @@ class Presses(Pages):
     def test_a_press_lands_at_its_row_open(self):
         self.assertEqual(self.press(S.RANK_PLACE_POST, {"do": "down", "instance": "radarr", "key": "qxr"}),
                          "/ladder?lib=radarr&row=qxr#lr-qxr")
-        # an old Preferences page still open: the same row, on the Ladder
         self.assertEqual(self.press(S.RANK_PLACE_POST, {"do": "up", "instance": "radarr", "key": "qxr",
-                                                        "from": "preferences"}), "/ladder?lib=radarr&row=qxr#lr-qxr")
+                                                        "from": "ladder"}), "/ladder?lib=radarr&row=qxr#lr-qxr")
         self.assertEqual(self.press(S.RANK_PLACE_POST, {"do": "place", "instance": "radarr", "key": "qxr",
                                                         "place": S.RANK_PLACE_OWN, "from": "ladder"}),
                          "/ladder?lib=radarr&row=qxr#lr-qxr")

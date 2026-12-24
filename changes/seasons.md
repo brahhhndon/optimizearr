@@ -6,8 +6,10 @@
 - **Upgrades shows a season as one row.** Three or more flagged episodes of one season share a row with one **Search
   season** button. Sonarr may answer that search with a whole season pack. Every episode keeps its own row and buttons
   under **Show the episodes**.
+- **A show's page says how many aired episodes are missing.** It said "Nothing to do" beside them.
 
 **Queue**
 
-- **A season's downloads are one row on Queue.** Three or more in the same state share it, with when they would be
-  removed and where the torrents stay said once. **Remove…** stays on each download, under **Show the episodes**.
+- **A season's downloads are one row on Queue**, and one line under Recent strikes. Three or more in the same state
+  share it, with when they would be removed and where the torrents stay said once. **Remove…** stays on each download,
+  under **Show the episodes**.
