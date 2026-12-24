@@ -228,6 +228,11 @@ class RedirectKeepsTheKeyHome(unittest.TestCase):
             self.redirect("http://arr/api/v3/movie", "file:///etc/passwd")
         self.assertIsNotNone(self.redirect("http://arr:7878/api/v3/movie", "http://arr:7878/radarr/api/v3/movie"))
 
+    def test_another_port_is_another_app(self):
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.redirect("http://nas:7878/api/v3/movie", "http://nas:9999/api/v3/movie")
+        e.exception.close()
+
 
 # ---------------------------------------------------------------- 7. guards that passed when they couldn't tell
 class GuardsFailClosed(RV.Base):

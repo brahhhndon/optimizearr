@@ -126,6 +126,37 @@ class Batch(_Sweep):
         self.assertGreater(m["next"], time.time() + 6 * 86400)          # snoozed about a week
         self.assertLess(m["next"], time.time() + 8 * 86400)
 
+    def test_an_unread_grab_history_searches_nothing(self):
+        def recent(clients, days, failed=None):
+            failed.add("radarr")
+            return {}
+        with mock.patch.object(T, "recent_grabs", recent):
+            with self.assertRaisesRegex(T.Abort, "could not read the grab history of radarr"):
+                self.sweep()
+        self.assertEqual(self.calls, [])
+
+    def test_an_unread_queue_searches_nothing(self):
+        def queued(clients, failed=None):
+            failed.add("radarr")
+            return set()
+        with mock.patch.object(T, "queued_targets", queued):
+            self.sweep()
+        self.assertEqual(self.calls, [])
+
+    def test_each_search_is_saved_before_the_next(self):
+        saved = []
+
+        def search(model, cli, app, r, near):
+            done = []
+            if os.path.exists(self.st_path):
+                with open(self.st_path) as fh:
+                    done = sorted(k for k in json.load(fh) if k.startswith("radarr"))
+            saved.append(done)
+            self.calls.append(T.target_key(r))
+            return "searched", False, True
+        self.sweep(search=search)
+        self.assertEqual(saved[1], [self.calls[0]])
+
 
 class PlanGoesStale(_Sweep):
     """a run's list can be hours old: what changed since is read again right before each search"""

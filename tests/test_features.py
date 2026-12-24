@@ -346,6 +346,19 @@ class QueueClean(RV.Base):
         # each removal goes through the client's journal (attempt, then ok / error / unknown, before each send)
         self.assertIsInstance(getattr(self.radarr, "journal", None), T.Journal)
 
+    def test_one_more_than_the_cap_removes_nothing(self):
+        self.model.c["queue_clean"]["max_removals"] = 2
+        self.radarr.queue = [blocked(i, "Caution: Found executable file with extension: '.exe'") for i in (1, 2, 3)]
+        rc, out = self.run_clean(apply=True)
+        self.assertEqual((rc, [w for w in self.radarr.writes if w[0] == "DELETE"]), (1, []), out)
+
+    def test_a_client_whose_remove_failed_is_unknown_is_not_blocklisted(self):
+        row = {"category": "malware", "protocol": "torrent", "indexer": "x", "queue_id": 1, "client": "qb-new",
+               "keep_in_client": "private torrent"}
+        qc = {"remove_from_client": True}
+        self.assertIn("blocklist=false", T.queue_delete_path(row, qc, {"qb": False}))
+        self.assertIn("blocklist=true", T.queue_delete_path(dict(row, client="qb"), qc, {"qb": False}))
+
 
 class Upgrades(RV.Base):
     def hist(self):

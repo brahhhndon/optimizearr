@@ -264,6 +264,20 @@ class Delete(F.LsBase):
         self.assertNotIn("ls-delete", T.SAFE_ACTIONS)
         self.assertFalse(any("ls-delete" in a for a in S.JOB_ARGS.values()))
 
+    def test_a_play_in_the_grace_period_is_refused(self):
+        # entered 20 days ago, deadline 6 days ago, played 10 days ago: measured from the entry, not from the deadline
+        m, e = self.model(), self.entries["radarr"]["tmdb:101"]
+        self.assertIn("played since it entered", T.ls_delete_refusal(
+            m, T.leaving_soon_conf(m), "radarr", "tmdb:101", e, {},
+            {"del_cands": {"tmdb:101": {"id": 1, "last": NOW - 10 * DAY}}}, NOW))
+
+    def test_a_folder_that_is_or_holds_a_root_folder_is_refused(self):
+        cli = F.FakeClient(self.radarr, "radarr")
+        self.radarr.roots = [{"path": "/data/movies"}, {"path": "/data"}]
+        self.assertIn("root folder", T.ls_delete_path_refusal(self.model(), cli, {"path": "/data/movies"}))
+        self.radarr.roots = [{"path": "/data"}, {"path": "/data/films/movies"}]
+        self.assertIn("root folder", T.ls_delete_path_refusal(self.model(), cli, {"path": "/data/films"}))
+
 
 class FailedSend(F.LsBase):
     """a send that fails never leaves its path allowed on the client (the finally that clears ls_delete_paths)"""

@@ -313,6 +313,12 @@ class TwoRounds(Base):
         self.assertIn("VERIFY FAILED - the sweep is locked. Why: radarr: file marker (X9)", out)
         self.assertFalse(os.path.exists(os.path.join(self.model.state_dir, "verified.json")))
 
+    def test_round_one_moves_no_title(self):
+        ops = {k: [] for k in ("cf_create", "cf_update", "cf_delete", "profile_create", "profile_update", "profile_delete",
+                               "notes")}
+        ops.update(qdef_update=None, mm_update=None, moves=[{"id": 1, "title": "A", "from": "x", "to": "y"}])
+        self.assertEqual(T.hold_for_rollout(ops, "P0")["moves"], [])
+
 
 class Refusals(Base):
     def assert_refused(self, fn, **kw):

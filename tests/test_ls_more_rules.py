@@ -240,6 +240,13 @@ class Selection(unittest.TestCase):
         old = {"k": {"status": "in", "deadline": NOW + 2 * DAY, "warned": True}}         # before the list
         self.assertEqual(len(T.ls_due_warnings(old, set(), warns, NOW, False)), 0)
 
+    def test_the_free_target_counts_only_what_is_still_in(self):
+        # a left the collection, so its 100 GB isn't coming: 200 free + b = 300 GB
+        c = {"cands": {"a": {"size": 100e9}}, "extra": {"free_space": (200e9, 1000e9)}}
+        out, held = T.ls_free_target_pick({"free_target_gb": 300}, c, {"a": {"status": "left"}},
+                                          [{"key": "b", "size": 100e9}])
+        self.assertEqual(([r["key"] for r in out], held), (["b"], 0))
+
 
 class PromoteGate(unittest.TestCase):
     P = {"metadataItemId": "901", "promotedToRecommended": 1, "promotedToOwnHome": 0, "promotedToSharedHome": 0}

@@ -224,6 +224,15 @@ class RestoreUnderTheSweep(RV.Base):
             rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=False)      # a dry run reads only: fine
             self.assertEqual(rc, 0, out)
 
+    def test_apply_refuses_while_the_search_holds_its_lock(self):
+        rc, out = self.run_cmd(T.cmd_plan)
+        plan_file = out.split("plan file: ")[1].split()[0]
+        before = len(self.radarr.writes)
+        with mock.patch.object(T, "sweep_lock_holder", lambda model: "4242"):
+            with self.assertRaisesRegex(T.Abort, "upgrade search is running .*Nothing was applied"):
+                self.run_cmd(T.cmd_apply, planfile=plan_file)
+        self.assertEqual(len(self.radarr.writes), before)
+
 
 @GG.own_tests_only
 class ApplyJournalIsSlim(GG.ApplyJournal):
