@@ -1,0 +1,36 @@
+/** 1.1.5: a season as one row on Queue and Upgrades (its episodes in the fold under it), and a show's episode map on its
+    title page: one row a season, one square an episode, a shape as well as a color for each state */
+table.uneeds tr.wgx>td{border-top:0}
+table.uneeds ul.wgt>li.urow{grid-template-columns:minmax(0,2fr) minmax(0,1.6fr) auto;padding-left:12px;border-left:3px solid var(--line2)}
+table.uneeds ul.wgt>li.urow.f-bad{border-left-color:var(--bad)}
+table.uneeds ul.wgt>li.urow.f-warn{border-left-color:var(--warn)}
+table.uneeds li.urow div.uacts{flex-direction:row;flex-wrap:wrap}table.uneeds li.urow div.uacts>*{align-self:center}
+ul.wgt>li.qsub{grid-template-columns:minmax(0,2fr) minmax(0,2fr) minmax(0,1.4fr) auto;align-items:start;padding-left:12px}
+table:has(>colgroup.qcols) tr.wgx>td{grid-column:1/-1}
+@media (max-width:1279px){ul.wgt>li.qsub{grid-template-columns:minmax(0,1.6fr) minmax(0,1.6fr) minmax(0,1.2fr)}
+ul.wgt>li.qsub>.wgc.act{grid-column:1/-1}ul.wgt>li.qsub .wgc.act .acts{justify-content:flex-start}}
+@media (max-width:760px){ul.wgt>li.qsub,table.uneeds ul.wgt>li.urow{grid-template-columns:minmax(0,1fr)}}
+section.epmap div.sml{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 10px;font-size:12.5px;color:var(--mut)}
+section.epmap div.sml span{display:inline-flex;align-items:center;gap:6px}
+ul.smap{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+ul.smap>li{display:grid;grid-template-columns:76px 405px minmax(0,1fr);gap:0 14px;align-items:center}
+ul.smap a.smn{white-space:nowrap}
+ul.smap span.smw{font-size:13px}
+ul.smap span.sms{display:grid;grid-template-columns:repeat(24,14px);gap:3px}
+ul.smap li.smr{font-size:11.5px;color:var(--mut);line-height:1}
+ul.smap li.smr b{font-weight:400;width:14px;text-align:center}
+section.epmap :where(span.sms>a,div.sml i){display:block;box-sizing:border-box;width:14px;height:14px;border-radius:3px;border:1.5px solid var(--line2);
+font:700 10px/11px var(--font);text-align:center;text-decoration:none}
+ul.smap span.sms>a:hover{outline:2px solid var(--link);outline-offset:1px}
+section.epmap .q-at.q-at{background:var(--accent);border-color:var(--accent)}
+section.epmap .q-low.q-low{border-color:var(--sky);background:linear-gradient(to top,var(--sky) 50%,transparent 50%)}
+section.epmap .q-x264.q-x264{border-color:var(--x1);background:linear-gradient(135deg,transparent 40%,var(--x1) 40% 60%,transparent 60%)}
+section.epmap .q-miss.q-miss{border-color:var(--bad);color:var(--bad)}
+section.epmap .q-miss.q-miss::before{content:'!'}
+section.epmap .q-soon.q-soon{border-style:dotted;border-color:var(--btnb)}
+section.epmap .q-off.q-off{border-color:transparent;color:var(--mut)}
+section.epmap .q-off.q-off::before{content:'–'}
+@media (max-width:760px){ul.smap{gap:12px}ul.smap>li{grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:baseline}
+ul.smap>li>span.sms{grid-column:1/-1;grid-row:2;grid-template-columns:repeat(24,minmax(0,1fr));gap:2px;max-width:405px;pointer-events:none}
+ul.smap>li>span.smw{text-align:right}ul.smap>li.smr{display:none}
+section.epmap :where(span.sms)>a{width:auto;height:auto;aspect-ratio:1;border-radius:2px;border-width:1px;font-size:8px;line-height:1.2}}
