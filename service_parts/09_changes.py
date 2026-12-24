@@ -4770,14 +4770,17 @@ def queue_state_html(state, r, mark=None):
     return f"<span class='pill {cls}'>{_e(head)}</span>" + tail + (f"<div class=mut>{_e(rest)}</div>" if rest else "") + nxt
 
 
+_PACK_SEASON_RX = re.compile(r"(?i)(?<![a-z0-9])S(\d{1,4})(?![a-z0-9])(-S?\d{1,2}(?![a-z0-9]))?")
+
+
 def queue_season(r):
     """the season a queued episode or season pack is of, from its release name, or None"""
     rel = str(r.get("release") or "")
     se = file_episodes(rel)
     if se:
         return se[0]
-    pack = {int(x) for x in _HIST_PACK_RX.findall(rel)}
-    return pack.pop() if len(pack) == 1 else None         # "S01-S03": more than one season
+    pack = _PACK_SEASON_RX.findall(rel)
+    return int(pack[0][0]) if len(pack) == 1 and not pack[0][1] else None      # "S01-S03": more than one season
 
 
 def queue_state_kind(r, mark=None):

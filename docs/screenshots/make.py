@@ -2595,7 +2595,7 @@ def season_show_info(sid):
             episodes.append(e)
         rows.append({"season": sn, "monitored": True, "files": sum(1 for k in eps if k in SEASON_FILES),
                      "episodes": len(eps), "size": sum(f["size"] for f in files if f["season"] == sn)})
-    best = min([f["score"] for f in files if f["group"] == "Prof"])
+    best = min((f["score"] for f in files if f["group"] == "Prof"), default=None)
     return {"instance": "sonarr", "app": "sonarr", "id": sid, "title": title, "year": year, "monitored": True,
             "status": "continuing" if "u" in shape[max(shape)] else "ended", "path": f"/data/media/tv/{title} ({year})",
             "size": sum(f["size"] for f in files), "slug": dotted(title).lower(), "tmdbId": None, "tvdbId": tvdb,
