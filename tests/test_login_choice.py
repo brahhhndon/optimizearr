@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 import test_settings as ST  # noqa: E402
+from test_page_auth import not_permitted  # noqa: E402
 
 PW = "correct horse battery"
 TOKEN = ST.D.TOKEN
@@ -469,13 +470,13 @@ class Kept(Base):
                 self.assertEqual(_testenv.read(self.svc.secrets_path), text)
                 os.unlink(self.svc.secrets_path)
 
-    @unittest.skipIf(os.geteuid() == 0, "root reads every file")
     def test_a_file_the_container_may_not_read(self):
         self.start()
         self.write_store('{"login": {"choice": "open"}}')
-        os.chmod(self.svc.secrets_path, 0)
-        self.assertEqual(self.svc.login_choice(), "password")
-        self.assertEqual(self.req("GET", "/api/status")[0], 401)
+        self.assertEqual(self.svc.login_choice(), "open")
+        with not_permitted(self.svc.secrets_path):
+            self.assertEqual(self.svc.login_choice(), "password")
+            self.assertEqual(self.req("GET", "/api/status")[0], 401)
 
     def test_an_odd_choice_is_none(self):
         self.start()

@@ -987,7 +987,7 @@ def render_season_map(res, back):
                      for st, w in SEASON_MAP_STATES if st in has)
     # the numbers over the squares only when every season counts from 1, as its place in the row then is its number
     ruler = "<li class=smr aria-hidden=true><span></span><span class=sms>" + "".join(
-        f"<b style='grid-column:{n}'>{n}</b>" for n in (1, 5, 10, 15, 20)) + "</span></li>" \
+        f"<b style='--n:{n}'>{n}</b>" for n in (1, 5, 10, 15, 20)) + "</span></li>" \
         if all([_int(e.get("episode")) for e, _s in v] == list(range(1, len(v) + 1)) for v in by.values()) else ""
     note = ("Upgrades are off for its profile, so every file stays as it is." if kept else
             "" if not files or _eps_scored(res) else
