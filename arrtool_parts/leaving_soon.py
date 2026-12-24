@@ -2499,16 +2499,24 @@ def disk_of_folder(path, disks):
     return best
 
 
+LS_SAME_FREE = 50 * 1000 * 1000     # two readings of one disk, moments apart
+
+
 def ls_free_space(cli):
     """(free bytes, total bytes) of the disk under the library's root folders with the lowest free share, as the
-    arr reports them -> or None when unknown"""
-    roots = [str(r.get("path")) for r in cli.get("/rootfolder") or [] if isinstance(r, dict) and r.get("path")]
+    arr reports them -> or None when unknown. A list can leave the library's mount out, and then "/" is the container's
+    own disk (seen on a real Sonarr, 1.1.8): "/" counts for a folder below it only with the folder's own free space"""
+    roots = [r for r in cli.get("/rootfolder") or [] if isinstance(r, dict) and r.get("path")]
     disks = [x for x in cli.get("/diskspace") or [] if isinstance(x, dict)]
     pcts = []
     for r in roots:
-        best = disk_of_folder(r, disks)
+        best = disk_of_folder(r["path"], disks)
         tot = (best or {}).get("totalSpace")
         free = (best or {}).get("freeSpace")
+        own = r.get("freeSpace")
+        if best and not str(best.get("path") or "").rstrip("/") and str(r["path"]).rstrip("/") and not (
+                isinstance(own, (int, float)) and isinstance(free, (int, float)) and abs(own - free) <= LS_SAME_FREE):
+            continue
         if isinstance(tot, (int, float)) and tot > 0 and isinstance(free, (int, float)) and free >= 0 and \
                 not isinstance(tot, bool) and not isinstance(free, bool):
             pcts.append((free / tot, free, tot))

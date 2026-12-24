@@ -11,6 +11,8 @@
   makes a second one for the next library.
 - **A title added without a clear answer is still looked after.** If it stops matching the rules before the next run, it
   is taken out again.
+- **Disk tiers read the right disk.** When Radarr or Sonarr left the library's disk out of its list, the container's own disk
+  was read in its place, and a nearly full one could shorten the days. Now the normal rules apply then.
 - **A pin to Home is not repeated blindly.** After no clear answer, the next run first looks where Plex has it pinned.
 
 **Download clients**
