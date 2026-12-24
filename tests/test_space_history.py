@@ -185,9 +185,7 @@ class Pages(C.ServiceBase):
         report of now and a storage report with these Recycle Bins"""
         svc = self.service(jobs={})
         now = now or svc.clock()
-        os.makedirs(os.path.join(self.state, "history"), exist_ok=True)
-        for f in os.listdir(os.path.join(self.state, "history")):
-            os.remove(os.path.join(self.state, "history", f))
+        _testenv.new_history(self.state)
         for i, f in enumerate(free):
             at = now - datetime.timedelta(days=len(free) - 1 - i)
             f, tot = f if isinstance(f, tuple) else (f, None)

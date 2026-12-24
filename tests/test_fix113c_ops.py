@@ -201,7 +201,7 @@ class OneForecastEverywhere(R.Base):
         return (self.svc.problems.get("disk running out") or {}).get("msg", "")
 
     def fresh(self, free, cut=None, total=None):
-        shutil.rmtree(os.path.join(self.cfg["state_dir"], "history"), ignore_errors=True)
+        _testenv.new_history(self.cfg["state_dir"])
         self.write(free, cut, total=total)
         self.svc._nav_disk = None
         self.svc.disk_check()
