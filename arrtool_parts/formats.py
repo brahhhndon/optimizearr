@@ -1376,8 +1376,9 @@ class Builder:
                 "fields": [{"name": "value", "value": -2}, {"name": "exceptLanguage", "value": True}]}
         if guards:
             nol_dual = dict(copy.deepcopy(lang), name="Not original language")   # KOR alone on a Korean film: fine
-            # 1.1.6: a language word with English's own sound track beside it (Japanese DDP5.1 English DDP5.1) names the
-            # original too: dual audio, never a foreign dub. What the one takes with these, the other leaves out
+            # 1.1.6: Japanese, Korean or Chinese with English's own sound track beside it (Japanese DDP5.1 English DDP5.1)
+            # is dual audio, not a foreign dub. What the one takes with these, the other leaves out. German + English says
+            # nothing about the original, so it stays Not original language, as before
             beside = [(nm, m.lang_named_re(rx)) for nm, rx in d["lang_beside_english"]]
             add("Dual audio (extra language)", [nol_dual, spec("Language codes", "ReleaseTitleSpecification", m.dual3_re())]
                 + [spec(nm, "ReleaseTitleSpecification", rx) for nm, rx in beside] + self.not_legacy(), S["dual_extra"])

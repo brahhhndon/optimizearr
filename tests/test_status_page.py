@@ -748,6 +748,9 @@ class AnUpdatesChanges(C.ServiceBase):
         self.assertNotIn("nobody edited", t)
         self.assertIn("Edits in Radarr or Sonarr", self.words("".join(red)))
         self.assertIn("removals paused", svc.queue_apply_hold())
+        ids = [(it["area"], it["id"]) for it in svc.fix_items()]     # counted once: by its area's rows
+        self.assertTrue([a for a, _i in ids if a == "drift"], ids)
+        self.assertFalse([i for _a, i in ids if S.EDITS_ALERT in i], ids)
         self.assertEqual(svc.problems, {})                           # the row follows the checks: nothing to close
         self.run_one(svc, "drift", 1, self.DRIFT)                    # put back by hand: only the update again
         self.assertEqual(list(svc.problems_now()), [S.UPDATE_ALERT])
@@ -765,6 +768,28 @@ class AnUpdatesChanges(C.ServiceBase):
         self.run_one(svc, "verify", 0, ["VERIFY PASSED"])            # after the Apply
         self.assertIsNone(svc.queue_apply_hold())
         self.assertEqual(svc.problems_now(), {})
+
+    def test_the_removals_stay_paused_until_a_check_passes(self):
+        """the check for edits found the update first; what it finds later (an edit, a library that is away, no result at
+        all) says nothing about the Apply, so the hold stays"""
+        svc = self.service(jobs={"verify": {"at": "03:30"}, "drift": {"every_hours": 6}, "queue-clean": {"enabled": True, "apply": True}})
+        self.run_one(svc, "verify", 0, ["VERIFY PASSED"])
+        self.run_one(svc, "drift", 1, self.DRIFT)
+        away = ["DRIFT:", "  radarr: not reachable"]
+        for rc, lines, key in ((1, self.EDITS, S.EDITS_ALERT), (1, away, S.UPDATE_ALERT), (99, ["no result"], S.UPDATE_ALERT),
+                               (1, self.EDITS, S.EDITS_ALERT)):
+            self.run_one(svc, "drift", rc, lines)
+            self.assertIn("removals paused", str(svc.queue_apply_hold()), lines)
+            rows = svc.problems_now()
+            self.assertIn(key, rows, lines)
+            self.assertEqual(len({S.EDITS_ALERT, S.UPDATE_ALERT} & set(rows)), 1, lines)     # one of the two, never both
+        self.run_one(svc, "drift", 0, ["no drift"])                  # applied, and nothing differs
+        self.assertIsNone(svc.queue_apply_hold())
+        self.run_one(svc, "drift", 1, self.DRIFT)
+        self.run_one(svc, "verify", 0, ["VERIFY PASSED"])
+        self.run_one(svc, "drift", 1, self.EDITS)                    # an edit after the Apply: no update waits any more
+        self.assertIsNone(svc._update_line())
+        self.assertNotIn(S.EDITS_ALERT, svc.problems_now())
 
     def test_no_check_ever_passed_keeps_its_own_words(self):
         svc = self.service(jobs={"queue-clean": {"enabled": True, "apply": True}})

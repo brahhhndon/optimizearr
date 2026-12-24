@@ -447,7 +447,7 @@ Dictionarry differences, and titles that never find anything.
   what it runs (`arrtool plan`) with the exact line to paste one click away. A title row is marked *resolved since
   the scan* when a newer import came in (left out of the counts). A series' row needs the import of the episodes it is
   about (1.1.6). A row that knows only the season stays until its check has run: an import into that season queues the
-  check, at most once an hour.
+  check, at most once an hour (not one you turned off: that waits for **Check again**).
 - **Hide** (30 days or for good) takes a row off the list. Each section has its own *Selected in this section* bar,
   right under its rows (Hide selected for 30 days, Hide selected for good, Stage selected, Select all N in
   this section), which stays in view at the bottom of the window while you scroll a long section, ticked or not. On a

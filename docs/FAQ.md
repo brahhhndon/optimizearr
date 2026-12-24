@@ -357,8 +357,9 @@ Four guards assume an English library: `Foreign dub (RU/UA)` (-10000), `Dual aud
 `Dual audio (English title)` (-10000) and `Not original language` (-10000). They're on by default. They don't refuse
 a foreign film in its own language: `Not original language` matches only a release that names a language and has audio
 that isn't the title's original, so Korean audio on a Korean film scores fine (the setup wizard's **Mostly English**
-choice). A name that gives English a sound track of its own beside the other language (`Japanese.DDP5.1.English.DDP5.1`)
-is dual audio, not a dub. The anime pack takes it.
+choice). A name that gives English a sound track of its own beside Japanese, Korean or Chinese
+(`Japanese.DDP5.1.English.DDP5.1`) is dual audio, not a dub. The anime pack takes it; elsewhere it scores 3000 lower
+(4K: 2000). Any other language beside English still counts as a dub.
 What they refuse is dubs; dual-audio releases are refused or score far lower. Set
 `"features": {"language_guards": false}` on that library to turn them off: the next plan stops building them and scores
 any copy already in the arr 0 (kept, not deleted). The wizard's **I want dubs or dual-audio** choice does the same

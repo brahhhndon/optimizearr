@@ -47,7 +47,7 @@ run plan and Apply after the update. Until you do, the upgrade search and queue 
 **To fix**
 
 - **An import clears only the rows about the episode it replaced**, not every row of the series. A row that knows only the
-  season stays until its check has run, and that check is queued by itself.
+  season stays until its check has run, and most of these checks are queued by themselves.
 - **Dubbed names the episodes** it is about, where the file names say them.
 - **Remove with files counts what will really be deleted** in its title and on its button.
 - **Replace file, Monitor, Unmonitor and Add to end their row** from whichever page you press them, and a solved row sends
@@ -93,8 +93,9 @@ run plan and Apply after the update. Until you do, the upgrade search and queue 
 
 - **More foreign dubs are blocked**, also when a sound format follows the language. Smaller fixes: a title ending in "It"
   is not iTunes, AV1 gets no x264 Bluray bonus, and DTS-HD HRA counts as lossy.
-- **Dual audio is no longer taken for a foreign dub** when the name gives English a sound track beside the original's, as
-  in `Japanese.DDP5.1.English.DDP5.1`. The anime pack takes these now. Elsewhere they stay refused, as dual audio.
+- **Japanese, Korean or Chinese with English is dual audio, not a foreign dub**, also when each has its sound format
+  (`Japanese.DDP5.1.English.DDP5.1`). The anime pack takes it now. Elsewhere it scores 3000 lower (4K: 2000), so only a
+  well ranked group's copy can still be taken.
 
 ## Version 1.1.5 (2026-12-23)
 

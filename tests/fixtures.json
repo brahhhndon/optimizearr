@@ -309,7 +309,9 @@
   {"t": "Movie.2019.1080p.BluRay.English.EAC3.5.1.Japanese.EAC3.5.1.x265-GRP", "must": ["Dual audio (extra language)"], "not": ["Not original language"], "ctx": {"languages": ["Japanese", "English"], "original": "Japanese"}},
   {"t": "Movie.2019.1080p.BluRay.Dual.Audio.Japanese.5.1.English.5.1.x265.10bit-GRP", "not": ["Not original language", "Dual audio (extra language)"], "ctx": {"languages": ["Japanese", "English"], "original": "Japanese"}},
   {"t": "Movie.2019.1080p.BluRay.Korean.DTS-HD.MA.5.1.English.DD5.1.x264-GRP", "must": ["Dual audio (extra language)"], "not": ["Not original language"], "ctx": {"languages": ["Korean", "English"], "original": "Korean"}},
-  {"t": "Movie.2019.1080p.BluRay.FRENCH.TrueHD.7.1.ENG.AC3.x264-GRP", "must": ["Dual audio (extra language)"], "not": ["Not original language"], "ctx": {"languages": ["French", "English"], "original": "French"}},
+  {"t": "Movie.2019.1080p.BluRay.FRENCH.TrueHD.7.1.ENG.AC3.x264-GRP", "must": ["Not original language"], "not": ["Dual audio (extra language)"], "ctx": {"languages": ["French", "English"], "original": "French"}},
+  {"t": "Movie.2019.2160p.WEB-DL.Hindi.DDP5.1.English.DDP5.1.HDR.H.265-FLUX", "must": ["Not original language"], "not": ["Dual audio (extra language)"], "ctx": {"languages": ["Hindi", "English"], "original": "English"}},
+  {"t": "Movie.2019.German.DDP5.1.English.DDP5.1.1080p.BluRay.x265-Vialle", "must": ["Not original language"], "not": ["Dual audio (extra language)"], "ctx": {"languages": ["German", "English"], "original": "English"}},
   {"t": "Movie.2019.1080p.BluRay.FRENCH.DDP5.1.ENG.SUBS.x264-GRP", "must": ["Not original language"], "not": ["Dual audio (extra language)"], "ctx": {"languages": ["French"], "original": "English"}},
   {"t": "Movie.2019.1080p.BluRay.Italian.DDP5.1.French.DDP5.1.x264-GRP", "must": ["Not original language"], "ctx": {"languages": ["Italian", "French"], "original": "English"}},
   {"t": "Movie.2019.German.DTS.MD.DL.1080p.WEB.x264-GRP", "must": ["Not original language"], "not": ["Dual audio (extra language)"], "ctx": {"languages": ["German"], "original": "English"}},
@@ -437,7 +439,8 @@
   {"t": "Show.S01E01.1080p.BluRay.English.EAC3.5.1.Japanese.EAC3.5.1.x265-GRP", "must": ["Dual audio (extra language)"], "not": ["Not original language"], "ctx": {"languages": ["Japanese", "English"], "original": "Japanese"}},
   {"t": "Show.S01E01.1080p.BluRay.Dual.Audio.Japanese.5.1.English.5.1.x265.10bit-GRP", "not": ["Not original language", "Dual audio (extra language)"], "ctx": {"languages": ["Japanese", "English"], "original": "Japanese"}},
   {"t": "Show.S01E01.1080p.BluRay.Korean.DTS-HD.MA.5.1.English.DD5.1.x264-GRP", "must": ["Dual audio (extra language)"], "not": ["Not original language"], "ctx": {"languages": ["Korean", "English"], "original": "Korean"}},
-  {"t": "Show.S01E01.1080p.BluRay.FRENCH.TrueHD.7.1.ENG.AC3.x264-GRP", "must": ["Dual audio (extra language)"], "not": ["Not original language"], "ctx": {"languages": ["French", "English"], "original": "French"}},
+  {"t": "Show.S01E01.1080p.BluRay.FRENCH.TrueHD.7.1.ENG.AC3.x264-GRP", "must": ["Not original language"], "not": ["Dual audio (extra language)"], "ctx": {"languages": ["French", "English"], "original": "French"}},
+  {"t": "Show.S01E01.German.DDP5.1.English.DDP5.1.1080p.BluRay.x265-Vialle", "must": ["Not original language"], "not": ["Dual audio (extra language)"], "ctx": {"languages": ["German", "English"], "original": "English"}},
   {"t": "Show.S01E01.1080p.BluRay.FRENCH.DDP5.1.ENG.SUBS.x264-GRP", "must": ["Not original language"], "not": ["Dual audio (extra language)"], "ctx": {"languages": ["French"], "original": "English"}},
   {"t": "Show.S01E01.1080p.BluRay.Italian.DDP5.1.French.DDP5.1.x264-GRP", "must": ["Not original language"], "ctx": {"languages": ["Italian", "French"], "original": "English"}},
   {"t": "Show.S01E01.German.DTS.MD.DL.1080p.WEB.x264-GRP", "must": ["Not original language"], "not": ["Dual audio (extra language)"], "ctx": {"languages": ["German"], "original": "English"}},
@@ -593,6 +596,7 @@
     {"t": "Movie.Title.2019.1080p.BluRay.Japanese.Opus.5.1.English.Subs.x265-GRP", "not": ["Not original language"], "ctx": {"languages": ["Japanese", "English"], "original": "Japanese"}},
     {"t": "Movie.Title.2019.1080p.BluRay.Korean.DDP5.1.English.DDP5.1.x265-GRP", "not": ["Not original language"], "ctx": {"languages": ["Korean", "English"], "original": "Korean"}},
     {"t": "Movie.Title.2019.GERMAN.OPUS.DL.1080p.BluRay.x265-GRP", "must": ["Not original language"], "ctx": {"languages": ["German", "Japanese"], "original": "Japanese"}},
+    {"t": "Movie.Title.2019.1080p.BluRay.French.AAC.English.AAC.x265-GRP", "must": ["Not original language"], "ctx": {"languages": ["French", "English"], "original": "Japanese"}},
     {"t": "[ZigZag] Movie Title (2019) (WEB 1080p HEVC AAC)", "must": ["Anime Web Tier 05"]},
     {"t": "Movie.Title.2019.1080p.WEB.H264-ZigZag", "must": ["Anime Web Tier 05"]}
    ],
@@ -665,6 +669,8 @@
     {"t": "Show.Title.S01E01.1080p.BluRay.Japanese.Opus.5.1.English.Subs.x265-GRP", "not": ["Not original language"], "ctx": {"languages": ["Japanese", "English"], "original": "Japanese"}},
     {"t": "Show.Title.S01E01.1080p.BluRay.Korean.DDP5.1.English.DDP5.1.x265-GRP", "not": ["Not original language"], "ctx": {"languages": ["Korean", "English"], "original": "Korean"}},
     {"t": "Show.Title.S01E01.GERMAN.OPUS.DL.1080p.BluRay.x265-GRP", "must": ["Not original language"], "ctx": {"languages": ["German", "Japanese"], "original": "Japanese"}},
+    {"t": "Show.Title.S01E01.English.German.DL.1080p.BluRay.x265-GRP", "must": ["Not original language"], "ctx": {"languages": ["German", "English"], "original": "Japanese"}},
+    {"t": "Show.Title.S01E01.1080p.BluRay.German.DDP5.1.English.DDP5.1.x265-GRP", "must": ["Not original language"], "ctx": {"languages": ["German", "English"], "original": "Japanese"}},
     {"t": "[ZigZag] Show Title - 01 (WEB 1080p HEVC AAC)", "must": ["Anime Web Tier 05"]},
     {"t": "Show.Title.S01E01.1080p.WEB.H264-ZigZag", "must": ["Anime Web Tier 05"]}
    ]

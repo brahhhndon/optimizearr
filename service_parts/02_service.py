@@ -514,7 +514,7 @@ class Service:
         last = self.jobs.get("verify") or {}
         # 1.1.6 (S2-1): a check did pass: what is missing is the Apply for this version. The check for edits can find that
         # first (the search off: the config check isn't run again by itself after an update)
-        up = last.get("summary") if update_waiting_words(last.get("summary")) else (self.update_waits_now() or {}).get("msg")
+        up = last.get("summary") if update_waiting_words(last.get("summary")) else (self._update_line() or {}).get("msg")
         if up:
             return f"removals paused: {setup_waiting_said(up)} They start again once the config check passes"
         if last.get("rc") not in (0, None) and not setup_waiting(last.get("summary")):
@@ -1725,6 +1725,12 @@ class Service:
             # queue cleaning holds "not an upgrade" only in the libraries this run didn't check clean (None: every
             # library holds)
             job["libraries"] = drift_libraries(rc, lines)
+            # 1.1.6: an update waits for its Apply until a check passes. A later run that finds an edit, or can't read a
+            # library, says nothing about that, so it keeps what this check found before (_update_line)
+            waits = {"since": iso(start), "msg": summ} if update_waiting_words(summ) else \
+                (self.jobs.get(name) or {}).get("update_waits")
+            if rc != 0 and isinstance(waits, dict):
+                job["update_waits"] = waits
         job["fails"] = fails
         if any(NOT_READ_RX.search(ln) for ln in lines[-40:]):
             job["not_read"] = True
@@ -1897,27 +1903,34 @@ class Service:
             self.alert(UPDATE_ALERT, said)
             self.alert_said[UPDATE_ALERT] = said[:400]
 
-    def update_waits_now(self):
-        """the newest config check or check for edits that found only this version's own changes to apply, as an open
-        problem's {"since", "msg"}, or None: not once the other one passed after it, nor beside a failed config check or
-        edits found since (edits_beside_update)"""
+    def _update_line(self):
+        """this version's own changes still wait for Apply: {"since", "msg"} of the check that found that, else None. Only a
+        check that passes later ends it, or a config check that fails for another reason, which has its own words"""
         v, d = self.jobs.get("verify") or {}, self.jobs.get("drift") or {}
-        if job_failing("verify", v) or self.edits_beside_update():
+        if job_failing("verify", v):
             return None
-        for j, other in ((v, d), (d, v)):
-            if update_waiting_words(j.get("summary")) and not (
-                    other.get("rc") == 0 and str(other.get("last") or "") > str(j.get("last") or "")):
-                return {"since": j.get("last"), "msg": str(j["summary"])}
-        return None
+        if update_waiting_words(v.get("summary")):
+            passed = d.get("rc") == 0 and str(d.get("last") or "") > str(v.get("last") or "")
+            return None if passed else {"since": v.get("last"), "msg": str(v["summary"])}
+        w = d.get("update_waits")
+        if not isinstance(w, dict) or not update_waiting_words(w.get("msg")) or \
+                str(v.get("passed") or "") > str(w.get("since") or ""):
+            return None
+        return {"since": w.get("since"), "msg": str(w["msg"])}
+
+    def update_waits_now(self):
+        """_update_line as an open problem's {"since", "msg"}, or None: not beside edits found since
+        (edits_beside_update), which have a row of their own"""
+        return None if self.edits_beside_update() else self._update_line()
 
     def edits_beside_update(self):
-        """the check for edits, newer than a config check that found only this version's own changes, found edits too:
-        an open problem's {"since", "msg"}, red until the next check of either kind says otherwise, else None"""
-        v, d = self.jobs.get("verify") or {}, self.jobs.get("drift") or {}
+        """the check for edits, newer than the check that found only this version's own changes, found edits too: an open
+        problem's {"since", "msg"}, red until the next check of either kind says otherwise, else None"""
+        up, d = self._update_line(), self.jobs.get("drift") or {}
         summ = str(d.get("summary") or "")
         libs = d.get("libraries") if isinstance(d.get("libraries"), dict) else {}
-        if not (update_waiting_words(v.get("summary")) and d.get("rc") == 1 and summ.startswith("DRIFT:") and
-                str(d.get("last") or "") > str(v.get("last") or "")) or \
+        if not (up and d.get("rc") == 1 and summ.startswith("DRIFT:") and
+                str(d.get("last") or "") > str(up["since"] or "")) or \
                 only_unreachable(summ) and "edits" not in libs.values():
             return None
         where = " and ".join(sorted(n for n, r in libs.items() if r == "edits")[:3]) or "Radarr or Sonarr"
@@ -15087,8 +15100,9 @@ class Service:
         # an open problem that only sums up an area with rows of its own is said there, not twice. 1.1.6 (P2-9): a
         # hidden row says nothing, so with every one of them hidden the problem has its own row
         has = {it["area"] for it in items if not it["ignored"]}
-        items = [it for it in items if not (it["area"] == "problem" and PROBLEM_AREA.get(it["id"].split(":", 2)[2])
-                                            in has)]
+        # (the red row for edits beside an update keeps its place in Broken now, and its area's rows are the count)
+        items = [it for it in items if not (it["area"] == "problem" and dict(PROBLEM_AREA, **{EDITS_ALERT: "drift"}).get(
+            it["id"].split(":", 2)[2]) in has)]
         self._fold_dubbed_into_language(items)
         # 1.1.3 (G-01): why each row takes no such bar button ("" when it takes it), from the tables the presses use
         tables = {"replabel": audio_relabel, "realow": audio_realow, "remuxlabel": remuxl, "reslabel": reslabel}
