@@ -349,8 +349,10 @@ allows exactly that path, those four parameters with 0/1 flags, and only the id 
 its name (never a smart one). It is sent only when the wanted flags differ from the last ones sent, journaled before
 and after; the last flags are in `leaving-soon-promote.json`. If Plex gives no clear answer, the next run first reads
 where the collection is pinned (`GET` of the same path, as python-plexapi's `Collection.visibility()` does) and sends
-the call again only when Plex says it isn't there. If Plex can't say, the run tells you to look in Plex.
-`leaving-soon --undo JOURNAL --apply` sends the same call with every flag 0, and later runs leave it unpinned until you change `plex_promote`. Jellyfin and Emby are not
+the call again only when Plex says it isn't there. If Plex can't say, each run
+notes it (no failure) and sends nothing until you change `plex_promote`: look in Plex.
+`leaving-soon --undo JOURNAL --apply` sends the same call with every flag 0, and later runs leave it
+unpinned until you change `plex_promote`. Jellyfin and Emby are not
 promoted: neither has a Home or Recommended pinning this tool can set for a collection, so the run and the Leaving Soon
 page say so instead.
 

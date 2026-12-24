@@ -1301,7 +1301,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             # first, so that it leaves like any other (without it, the title would stay there and nobody would know)
             for k, (at, op, rk) in mine.items():
                 if op == "add" and rk in members and k not in c["cands"] and (
-                        k not in entries or str(entries[k].get("left_why") or "").startswith(LS_UNCONFIRMED)):
+                        (entries.get(k) or {}).get("status") not in ("in", "owner")):
                     it = (c.get("items") or {}).get(k) or entries.get(k) or {}
                     entries[k] = {"title": it.get("title") or k, "year": it.get("year"), "id": it.get("id"), "rk": rk,
                                   "entered": int(at), "deadline": int(at + grace), "status": "in", "warned": False}
@@ -1335,8 +1335,8 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             new = [r for k, r in c["cands"].items() if (entries.get(k) or {}).get("status") not in ("in", "owner")
                    and not (k in held and held[k].get("rules") == rh)]
             # in the collection already, by this tool's own add in a run that was stopped: taken over, its days start now
-            ours = {r["key"] for r in new if r["rk"] in members and mine.get(r["key"], ())[1:] == ("add", r["rk"]) and
-                    (r["key"] not in entries or str(entries[r["key"]].get("left_why") or "").startswith(LS_UNCONFIRMED))}
+            # (new holds no title that is in or the owner's; an older entry of one that left before doesn't count)
+            ours = {r["key"] for r in new if r["rk"] in members and mine.get(r["key"], ())[1:] == ("add", r["rk"])}
             # a candidate already in the collection that this tool didn't put there: the owner's, left alone
             owners = [r for r in new if r["rk"] in members and r["key"] not in ours]
             back = [r for r in new if r["key"] in ours]
@@ -1996,10 +1996,10 @@ def ls_promote(model, pc, conf, comp, apply, journal, now_ts):
         if same and old.get("unclear"):
             before = ls_pins_now(pc, sec["key"], col["rk"])
             if before is None and old.get("conf") == chash:
-                failed += 1
-                lines.append(f"plex_promote: the last pin of {conf['collection']!r} in {sec['title']} had no clear answer, "
-                             "and Plex doesn't say where it is pinned. It is not sent again: look in Plex, or change "
-                             "leaving_soon.plex_promote")
+                # a note, not a failure: the run that sent it failed already, and nothing here would end a daily one
+                lines.append(f"plex_promote: note: the last pin of {conf['collection']!r} in {sec['title']} had no clear "
+                             "answer, and Plex doesn't say where it is pinned: look in Plex. It is not sent again until "
+                             "leaving_soon.plex_promote changes")
                 continue
             if before == flags:
                 lines.append(f"plex_promote: {conf['collection']!r} in {sec['title']} is pinned to {words(flags)}: the last "

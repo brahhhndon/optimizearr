@@ -1,6 +1,6 @@
 """The sweep, apply, renames and labels: one test per failure mode.
 Run from the tool folder:  python3 -m unittest discover -s tests -v"""
-import copy, http.client, json, os, re, subprocess, sys, tempfile, threading, unittest
+import copy, http.client, json, os, re, subprocess, sys, tempfile, threading, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -194,6 +194,25 @@ class SweepLock(RV.Base):
         self.assertIn("Barbershop", out.split("may or may not be back in the profile they had then")[1])
         self.assertIn("restored, the profile of 3 title(s) is not certain: run the restore again", out)
         self.assertNotIn("not back in the profile", out)
+
+    def test_status_knows_a_restore_that_left_some_titles(self):
+        """the real output of a restore whose title batch was refused (400) or unclear (504), as the service reads it"""
+        bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "test")
+        put = self.radarr.put
+        for code in (400, 504):
+            def busy(path, body):
+                if path == "/movie/editor":
+                    raise RuntimeError(f"PUT /movie/editor: HTTP {code}")
+                return put(path, body)
+            self.radarr.put = busy
+            rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=True, understood=True)
+            sv = types.SimpleNamespace(
+                page_write={"kind": "restore", "rc": rc, "at": "2026-12-12T12:00:00", "meta": {"instance": "radarr"},
+                            "summary": S.summary_of(out.splitlines())},
+                apply_result={"at": "2026-12-12T10:00:00", "rc": 0}, jobs={})
+            self.assertEqual((S.Service.restored_after_apply(sv) or {}).get("instance"), "radarr", (code, out))
+            sv.page_write["summary"] = "radarr: RESTORE STOPPED: x"
+            self.assertIsNone(S.Service.restored_after_apply(sv))
 
     def test_restore_stops_on_an_error(self):
         bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "test")

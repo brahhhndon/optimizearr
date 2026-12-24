@@ -453,8 +453,9 @@ class Run(L.Base):
         self.assertIn("no clear answer to pinning", out)
         self.assertEqual(len(self.hubs), 2)
         rc, out = self.run_ls(apply=True)                     # Plex doesn't say: not sent again
-        self.assertEqual((rc, len(self.hubs)), (1, 2), out)
-        self.assertIn("It is not sent again: look in Plex", out)
+        self.assertEqual((rc, len(self.hubs)), (0, 2), out)   # a note: it must not fail every run from now on
+        self.assertIn("note: the last pin", out)
+        self.assertIn("It is not sent again until leaving_soon.plex_promote changes", out)
         with open(os.path.join(self.cfg["state_dir"], T.LS_PROMOTE_STATE)) as fh:
             before = fh.read()
         self.cfg["leaving_soon"]["plex_promote"] = {}         # turned off meanwhile: a pin that may be there is taken off

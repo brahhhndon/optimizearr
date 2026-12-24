@@ -669,7 +669,7 @@ def plan_after_apply(pl, ap):
 # a write whose answer never came (arrtool's "no answer (timed out)", a reset connection): it may or may not have
 # landed, unlike a write the app answered with an error
 _APPLY_LOST_RX = re.compile(r"no answer|timed out|timeout|connection (?:reset|aborted)|remote end closed|"
-                            r"may or may not have been applied", re.I)
+                            r"may or may not have been applied|answer is cut short or can't be read", re.I)
 
 
 def apply_failed_words(ap, when=None, pl=None):
