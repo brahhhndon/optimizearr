@@ -144,7 +144,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   - Changes to apply: rank moves, score overrides, decisions. A rank move (`/changes/move`) is staged from the Ladder
     only (1.1.2, the owner's decision of 2026-12-21): its **Move a release group** form, its Suggested ranks and its
     Ranks in use Stage buttons, each with `back=ladder` and `lib` (where the press lands, a checked name); What if,
-    Ranks, Changes, To fix (Stage: block this group), TRaSH compare and Dictionarry only link to it with the move
+    Changes, To fix (Stage: block this group), TRaSH compare and Dictionarry only link to it with the move
     filled in by a GET, and `tests/test_1_1_2_ladder_only_staging.py` renders every demo page to prove no other page
     has a form for it, nor for a rank's place, a legacy label or your own ranks. It stages only the move into the pending `rank-moves.json`
     (group → rank, plus removals; tier `shipped` takes the owner's move out), never a copy of the tier data; Apply
@@ -152,10 +152,10 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     shipped `data/tiers.json` whenever it loads. A move that would take the last group out of an x265 rank is
     refused at staging, and so is a change (a move back to this version's rank too) that would leave another staged
     or saved move unused (Remove on Changes runs the same check: taking a staged move away that a later move needs
-    is refused, nothing removed); a saved `rank-moves.json` that holds one has it left out, said on Ranks → Ranks in use
+    is refused, nothing removed); a saved `rank-moves.json` that holds one has it left out, said on Ladder → Groups → Ranks in use
     ("not used: why"): a rank with no group would match every x265 release. **Stage the conversion**
     (`POST /changes/convert-tiers`; on the Ladder only since 1.1.2, the owner's decision of 2026-12-21, with
-    `back=ladder` and `lib`, a checked name, which only say where the press lands; Changes and Ranks link to it)
+    `back=ladder` and `lib`, a checked name, which only say where the press lands; Changes links to it)
     stages an old full copy `/config/tiers.json` as rank moves, one line per group, worked out from that file and the
     shipped data only; while the copy is in use any staged move brings the conversion with it. On Apply, once
     rank-moves.json is live, the old copy is kept in `state/config-backups/tiers-<date-time>.json` and removed, so it
@@ -207,7 +207,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     stages at once, no confirm page (a place, as Rank it like); a page-script route since 1.1.2 (in `JS_POSTS`,
     approved by the owner on 2026-12-21, staging only). Undo: Unstage on Changes or the Ladder before Apply (every rank the move shifted, together); after
     Apply, Place → its default place (and the ranks it swapped with), or Roll back…. The plan's FILES DEMOTED gate
-    lists any file a place lowers. Preferences only reads its ladder since 1.1.2 (no form posts there).
+    lists any file a place lowers. Styles (Preferences until 1.1.5) only reads (no form posts there).
   - **The Ladder's group move and "In every Managed library"** (1.1.2, the owner's decisions 2 and 12 of
     2026-12-21: `POST /changes/rank-order`, `RANK_ORDER_POST`: exactly `instance`, `keys` (one to twelve x265 rank
     keys, comma-separated), `to` (`above:<rank>` or `below:<rank>`; for one rank also `top`, `with:<rank>` or
@@ -244,7 +244,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     `overlay.json`, the id resolved from the last audit (`_overlay_edit`); a style the live config doesn't define for
     that library is refused. No arr call; undo: Unstage on Changes.
   - Stage: block this group on To fix is the usual `/changes/move` staging, pressed on the Ladder (the To fix row links
-    there, filled in). The Dictionarry tab of the Ranks hub (`/dict`, from `dict-watch.json`) and To fix's Dictionarry
+    there, filled in). The Dictionarry tab, under the Ladder's Other guides (`/dict`, from `dict-watch.json`) and To fix's Dictionarry
     rows link the same way: a group Dictionarry bans
     that you rank → `lq`; a group it tiers that you list as LQ → `none` (out of LQ). Group and tier pass the usual
     `/changes/move` checks; nothing else is written.
@@ -2711,7 +2711,7 @@ starting app said it, and the arr may have applied the write.
   - `POST /changes/discard` (Discard staged changes…): `confirmed=1`; a client without HTML gets 400 until it sends it.
   A browser sends Fetch Metadata on all of them over HTTPS and localhost, so the gate above covers a browser there;
   a non-browser client sends none and is judged only by the login, the Origin check and the endpoint's own checks.
-- **What if's limit (1.1.0, decision 10).** `GET /api/what-if` (the Ranks page's live preview) runs at most one at a
+- **What if's limit (1.1.0, decision 10).** `GET /api/what-if` (the Ladder's Groups tab's live preview) runs at most one at a
   time and `WHATIF_PER_MINUTE` (30) in any minute for each login session (`SessionLimit`, in memory, keyed as the
   confirm tokens are); past it a 429 with a small JSON body (`{"ok": false, "busy": true, "error": …}`) and
   `Retry-After`. The preview sends one at a time, at most one every 2.5 s, and says "Busy, try again in a moment."

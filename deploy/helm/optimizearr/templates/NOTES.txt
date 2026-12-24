@@ -10,10 +10,11 @@ No existingSecret is set, so RADARR_API_KEY and SONARR_API_KEY are missing. Crea
   helm upgrade {{ .Release.Name }} <chart> --reuse-values --set existingSecret=optimizearr-keys
 {{- end }}
 
-First start writes /config/instances.json from the example ("connection": {"method": "static"}). Set the Radarr
-and Sonarr urls as this pod reaches them (e.g. http://radarr.media.svc:7878), then set a page password on Settings.
+First start writes /config/instances.json from the example ("connection": {"method": "static"}). The page is locked
+until you set a password, with the setup code from the pod's log. Then set the Radarr and Sonarr urls as this pod
+reaches them (e.g. http://radarr.media.svc:7878).
 {{- if .Values.ingress.enabled }}
 
 Add "{{ .Values.ingress.host }}" to service.allowed_hosts in the config, or the page answers 421.
-Keep this ingress on your LAN: the page has no login until you set one.
+Keep this ingress on your LAN. Through it, the page always needs a password or token.
 {{- end }}

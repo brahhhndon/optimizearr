@@ -89,7 +89,7 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
     (`/status/hide-setup`);
   - Run now, Run all and Check again of jobs that only read (`/jobs/run`), and Stop upgrade search
     (`/api/stop-sweep`);
-  - Up, Down and Place on Ranks → Organize and the Ladder (`/changes/custom-tier`, `/changes/legacy`,
+  - Up, Down and Place on the Ladder (`/changes/custom-tier`, `/changes/legacy`,
     `/changes/legacy-step`, `/changes/rank-place`);
   - the Changes staging buttons (`/changes/move`, `/changes/format-choice`, `/changes/overlay`,
     `/changes/overlay-bulk`, `/changes/score`, `/changes/decision`), and Unstage of one staged change

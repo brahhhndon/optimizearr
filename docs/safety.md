@@ -51,10 +51,10 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   confirm page naming that one file or download, red with a tick box when the arr has no Recycle Bin or when a
   torrent's files leave its client. A queue item's **Remove from the queue, keep the torrent…** takes only the arr's
   queue record (amber: the torrent and its files stay in the client).
-- **Nothing reaches an app without a page password.** Until you set one, the page can't apply, restore, save the
-  config or press a button that writes to an arr, a client or a media server. Anyone who can reach it can still read
-  every page, stage changes, run jobs that only read, hide rows and stop the upgrade search, so set a password first and
-  keep the page on your LAN.
+- **Nothing reaches an app without a page password.** Until you choose a login, the page shows nothing and does nothing
+  ([Login](status-page.md#login)). With **No login on this network** it can't apply, restore, save the config or press
+  a button that writes to an arr, a client or a media server, but anyone on your network can read every page, stage
+  changes, run jobs that only read, hide rows and stop the upgrade search. Set a password and keep the page on your LAN.
 - **The upgrade search waits for proof.** It starts only after the **Config check** (`verify`) passes for the exact config
   in use, and every apply locks it again until the next pass.
 
@@ -132,7 +132,7 @@ back and asks first), or "No undo" and why.
 | An apply (formats, scores, profiles, sizes, naming, settings) | **Undo this Apply…** on the Apply's card on Changes, or **Changes to apply → Undo an apply → Restore…** the pre-apply backup, or `restore DIR` ([below](#backups-and-restore)) |
 | A restore | **Restore…** the pre-restore backup it took first |
 | A Settings save, an import | **Settings → General → Config backups → Roll back…** (each save keeps the old file; a redacted **Diff** first) |
-| A rank move (applied) | **Settings → General → Config backups → Rank moves copies → Roll back…** puts back the `rank-moves.json` copy an Apply kept (a red confirm lists each group whose rank changes), then plan and Apply so the arrs get the old scores; or **Ranks → Rank ladder → Ranks in use → Stage: this version's rank** (or stage the old rank), then Apply |
+| A rank move (applied) | **Settings → General → Config backups → Rank moves copies → Roll back…** puts back the `rank-moves.json` copy an Apply kept (a red confirm lists each group whose rank changes), then plan and Apply so the arrs get the old scores; or **Ladder → Groups → Ranks in use → Stage: this version's rank** (or stage the old rank), then Apply |
 | A staged change not applied yet | **Unstage**, or **Discard staged changes…** |
 | A plex-addedat, media-addedat or Leaving Soon run | **Undo this run…** (Media servers, Leaving Soon, or the Activity log for each run): a dry run on a red confirm page, then each item read again before it is put back |
 | An Apps fix button (disable an indexer, set a priority, a setting) | **Apps → Changed from this page → Undo…** (7 days) writes the old value back |
