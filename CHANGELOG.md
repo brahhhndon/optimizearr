@@ -3,6 +3,89 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.1.5 (2026-12-23)
+
+The Ladder is redrawn as one plain list, with Ranks and Preferences folded in. A season is one row on Queue and
+Upgrades, and a show's page maps every episode. A page with no login is now locked until you choose one: if yours has
+neither a password nor `OPTIMIZEARR_TOKEN`, have the setup code from the container's log ready. One new low-quality group
+changes scores, so plan and Apply after the update.
+
+- **Running from a clone now needs Python 3.14.** An older Python is refused at the start, in one sentence. The
+  container brings its own Python: update the image and there is nothing else to do.
+
+**Changes to apply**
+
+- **Files demoted names more files the upgrade search will leave alone**: those that end up more than 500 points under
+  their score at the grab. RSS may still replace them, so the tick stays.
+- **What if counts those files too**: how many of the files a move scores lower the upgrade search would leave alone.
+
+**Ladder**
+
+- **The Ladder is one plain list.** Each rank is one line: its place, its name, its files and its score. **Move** on a
+  line opens everything you can do with that rank.
+- **Ranks that share a level are one line**, and the ranks sit in zones: Kept, Replaced when better shows up, Only when
+  nothing else is on offer, Never grabbed.
+- **Move line** sets where upgrades stop by picking a rank. A rank's fold says before you press when a move puts it under
+  that line.
+- **Moving a release group and your own ranks have tabs of their own** at the top of the Ladder. Older links still go to
+  the right place.
+- **Staged changes stay at the bottom of the window.** A move in every library is one entry there, and its Unstage takes
+  all of it back.
+- **▲ and ▼ on a legacy label or your own rank now always pass one line**, and the other arrow goes back to the score it
+  has today. There, nothing is left staged.
+- **A staged "upgrade until" score now moves the line on the Ladder**, with today's line kept as a thin mark.
+- **Ranks is part of the Ladder now.** Its sidebar link is gone. Every release group by rank, with the search, is on the
+  Ladder's **Groups** tab; the legacy labels are on **Your ranks and formats**. Old links and bookmarks still land in the
+  right place.
+- **What if, Explain a release and the other guides are tabs of the Ladder.** TRaSH compare, Dictionarry and Templates sit
+  together under **Other guides**.
+- **Each rank's score per profile** is a table you open from **Profiles** under the Ladder.
+- **Preferences is now Styles**: what Standard, Keep, Efficient, Lossless and your own styles do, with Titles by style as
+  its second tab. Its copy of the ladder is gone; the Ladder has it.
+- **A press on a rank comes back with that rank open**, and Unstage comes back to the tab it was pressed on, with the
+  page's script off too.
+
+**Login**
+
+- **The page is locked until you choose a login.** With no password and no `OPTIMIZEARR_TOKEN`, it shows only how to set
+  one, with the setup code from the container's log. If yours has neither, do this at your first visit after the update.
+  Scheduled jobs keep running.
+- **No login on this network** is a choice you can make there. Anyone at home can then read the page, stage changes and
+  run the checks that only read. Changing an app or a setting still needs a password.
+- **It never counts from outside.** A public or Tailscale address, or a request through a proxy or a tunnel, still needs
+  a password. A webhook that comes through a proxy is refused too, even when the proxy's
+  header is empty.
+- **A page with a password or `OPTIMIZEARR_TOKEN` works exactly as before.**
+- **The steps for a lost password** now end where the page does: locked, asking for the new setup code.
+
+**Scores (data version 2026.12.23)**
+
+- **Releases from the group jennaortega are blocked as low quality**, as TRaSH lists them. After the update, run plan
+  and Apply. Files you have from it score lower too: the plan names any that count as `FILES DEMOTED`.
+
+**Library and titles**
+
+- **A show's page has a map of every episode.** One row a season and one square an episode: at its target, below it,
+  x264, missing or not aired yet, with the season in words beside it. A season's name opens that season. It takes the
+  place of the ring; a show with one season keeps the ring.
+- **Upgrades shows a season as one row.** Three or more flagged episodes of one season share a row with one **Search
+  season** button. Sonarr may answer that search with a whole season pack. Every episode keeps its own row and buttons
+  in the fold under it.
+- **On a narrow tablet a season's episodes fit their box**, so Search stays in sight. The air date shows from a wider
+  window on.
+- **A show's page says how many aired episodes are missing.** It said "Nothing to do" beside them.
+
+**Queue**
+
+- **A season's downloads are one row on Queue**, and one line under Recent strikes. Three or more in the same state
+  share it, which says once when they would leave the queue and where the torrents stay. So does a title page's queue. **Remove…** stays on each download, in the fold under the row.
+
+**For contributors**
+
+- The Ladder's styles are in `ui/css/95-ladder.css` alone. What a row says is in its data attributes; the list is at the
+  top of `service_parts/24_ladder_editor.py`.
+- **Python 3.14 is the floor and the only version CI tests.** The image, ruff and `doctor` use it too.
+
 ## Version 1.1.4 (2026-12-23)
 
 A release of fixes. Deleting a copy checks the other copy first, queue cleaning leaves partly imported season packs
