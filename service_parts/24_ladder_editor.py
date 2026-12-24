@@ -1738,7 +1738,7 @@ def _ladder_least(v):
 
 def _ladder_table(v):
     """the ladder: one plain row a level, best first, in zones split by the line where upgrades stop"""
-    rows, cuts, main = v.get("rows") or [], _org_cut_lines(v.get("cutoffs") or []), _ladder_main_line(v)
+    cuts, main = _org_cut_lines(v.get("cutoffs") or []), _ladder_main_line(v)
     v = dict(v, least=_ladder_least(v))
     gmap = {t: gs for t, _, gs in ((v.get("move") or {}).get("groups") or ())}
     line, (sums, _) = (main or {}).get("at"), _ladder_zone_files(v)

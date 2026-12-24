@@ -329,6 +329,7 @@ class Simulate(RV.Base):
                                 T.upgrades_stop_at(b, R, eff))                    # done in its own copy
         r = T.day_one_estimate(self.model)["instances"]["radarr"]
         self.assertEqual((r["lanes"]["x264"]["files"], r["lanes"]["cf_score"]["files"], r["unmon_files"]), (1, 2, 3))
+        self.assertIn("<li>radarr: 3 files</li>", S.render_simulate(T.day_one_estimate(self.model)))
         self.model.c["sweep"]["cf_score_min_gain"] = 10 ** 6              # no gain is that big: only the x264 lane is left
         r = T.day_one_estimate(self.model)["instances"]["radarr"]
         self.assertEqual((r["lanes"]["x264"]["files"], r["lanes"]["cf_score"]["files"]), (1, 0))

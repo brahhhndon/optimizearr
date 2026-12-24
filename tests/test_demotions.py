@@ -210,6 +210,7 @@ class Demotions(RV.Base):
         self.assertIn("turns Upgrades Allowed on in “1080p”. 1 file there scores under the line", h)
         rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=False)
         self.assertEqual(rc, 0, out)
+        self.prof = next(p for p in self.radarr.profiles if p["id"] == self.prof["id"])
         self.assertIs(self.prof["upgradeAllowed"], True)
         # on already: nothing to say; and a file at the line is not opened
         self.assertNotIn("opened", self.plan()[1]["demotions"]["instances"].get(RADARR, {}))

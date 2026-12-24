@@ -1703,8 +1703,8 @@ def render_simulate(sim, first=False, nothing=False):
             for n, c in noup.items()) + " (the plan turns Upgrades Allowed on only for the profiles a library "
             "scores).</p>")
     if unmon:
-        out.append("<p class=mut>Not counted: " + _e("; ".join(f"{n}: {plural(c, 'file')}" for n, c in unmon.items()))
-                   + ". They could upgrade, but aren't monitored, or are specials the upgrade search skips.</p>")
+        out.append("<p class=mut>Not counted, because they aren't monitored or are specials the upgrade search skips:</p><ul "
+                   "class=mut>" + "".join(f"<li>{_e(n)}: {plural(c, 'file')}</li>" for n, c in unmon.items()) + "</ul>")
     if unknown:
         out.append(f"<p class=mut>Not estimated: {_e(', '.join(sorted(unknown)))} (the audit lists files, not titles "
                    "without one).</p>")

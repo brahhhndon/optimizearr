@@ -111,13 +111,17 @@ class RealCounts(AC.Base):
         return v, Ladder(S.render_ladder(v))
 
     @staticmethod
+    def film(*a):
+        return dict(AC.movie(*a), res=1080)
+
+    @staticmethod
     def zones(L):
         return {n.get("data-zone"): int(n.get("data-zone-files")) for n in L.all(data_zone=True)}
 
     def test_a_lq_row_shows_its_files(self):
         name = "LQ groups (last resort)"
         g = self.svc.load_model().d["lq_soft"][0]
-        self.files_are([AC.movie(i, g, "1080p") for i in range(3)])
+        self.files_are([self.film(i, g, "1080p") for i in range(3)])
         v, L = self.page()
         self.assertEqual({r.key: r.files for r in L.rows if r.kind == "lq" and r.files}, {name: 3})
         self.assertEqual(L.all(data_files_other=True), [])
@@ -126,7 +130,7 @@ class RealCounts(AC.Base):
     def test_a_zone_counts_each_file_by_its_own_profile(self):
         p = "1080p"
         names = [p, p + T.SEP + "Efficient", p + T.SEP + "Keep"]
-        self.files_are([AC.movie(i, "MeGusta", names[i % 3]) for i in range(9)] + [AC.movie(9, "MeGusta", "Someone else's")])
+        self.files_are([self.film(i, "edge2020", names[i % 3]) for i in range(9)] + [self.film(9, "edge2020", "Someone else's")])
         self.fleet([{"name": n, "upgrades": not n.endswith("Keep"), "until_score": u}
                     for n, u in zip(names, (3700, 2200, 3700))])
         v, L = self.page()
@@ -137,7 +141,7 @@ class RealCounts(AC.Base):
 
     def test_a_profile_that_only_carries_scores_is_listed_and_counted(self):
         p = "1080p"
-        self.files_are([AC.movie(i, "MeGusta", "Second") for i in range(4)] + [AC.movie(5, "MeGusta", p)])
+        self.files_are([self.film(i, "edge2020", "Second") for i in range(4)] + [self.film(5, "edge2020", p)])
         self.fleet([{"name": p, "upgrades": True, "until_score": 3700, "scored": 40},
                     {"name": "Second", "upgrades": True, "until_score": 3700, "scored": 40},
                     {"name": "Ultra-HD", "upgrades": True, "until_score": 3700, "scored": 40},      # 4K, not named: left out
@@ -173,13 +177,13 @@ class RealCounts(AC.Base):
         self.assertEqual((h.forms, lacks(h.text, "going back")), ([], []))
 
     def test_a_cut_count_says_so(self):
-        self.files_are([AC.movie(i, "MeGusta", "1080p") for i in range(7)])
+        self.files_are([self.film(i, "edge2020", "1080p") for i in range(7)])
         with mock.patch.object(T, "LADDER_FILES_MAX", 5):
             v, L = self.page()
         self.assertEqual(lacks(next(n for n in L.all(data_ladder="files")).text, "The first 5 of 7 files counted"), [])
         self.assertEqual(T.ladder_counted_words(50000, 103011), "the first 50,000 of 103,011 files")
         self.assertEqual(T.ladder_counted_words(1, 1), "1 file")
-        m = T.ladder_file_matches(self.svc.load_model(), "radarr", [AC.movie(i, "QxR", "x") for i in range(3)])
+        m = T.ladder_file_matches(self.svc.load_model(), "radarr", [self.film(i, "QxR", "x") for i in range(3)])
         back = T.ladder_matches_from_json(json.loads(json.dumps(T.ladder_matches_to_json(dict(m, of=9)))))
         self.assertEqual((back["of"], len(back["files"])), (9, 3))          # it survives the run's own file
 
