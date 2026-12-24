@@ -887,6 +887,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if u.path == "/" and self.command in ("GET", "HEAD"):
             self._send(303, "moved", extra={"Location": "/"})            # -> <url_base>/
             return False
+        self._locked = self._lock()          # asked before _get and _post do: a locked page's refusal is words only
         self._send(404, f"not found: this page is served under {base}/ (service.url_base)\n")
         return False
 
@@ -934,6 +935,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         path = urllib.parse.urlparse(self.path).path
         self._note_proxy()
+        self._locked = self._lock()
         if path == "/healthz":
             live = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("live") == ["1"]
             ok, why = self.service.healthz(live=live)
@@ -943,7 +945,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.service.store_problem():         # words only: a restart can't mend the file
                 why += "; secrets.json can't be read, so the page is locked (service.log says why)"
             return self._send(200 if ok else 503, why + "\n")
-        self._locked = self._lock()
         if self._locked and path not in LOCKED_FILES and not CSS_PATH_RX.match(path) and not LOCKED_ICON_RX.match(path):
             return self._locked_get(path)           # no login choice, or not from here: nothing below is reached
         if path == LOGIN_CHOICE_PATH and not self.service.auth_on():
@@ -2113,6 +2114,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         if q.get("title") or q.get("titles") or q.get("group") or q.get("regex") or q.get("a") or q.get("id") or \
                 (path in ("/wanted", "/api/wanted") and q.get("lib")):
+            self._locked = self._lock()                                   # as _unbase
             return self._send(405, "use GET", extra={"Allow": "GET"})     # don't run explain / what-if for a HEAD
         return self._get_safe()
 
@@ -5816,6 +5818,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _405(self):
         if not self._host_ok():
             return
+        self._locked = self._lock()                  # as _unbase
         return self._send(405, "method not allowed", extra={"Allow": "GET, HEAD, POST"})
 
     do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_TRACE = do_CONNECT = _405

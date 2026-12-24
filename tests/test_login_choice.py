@@ -240,6 +240,24 @@ class Locked(Base):
         for m in ("PUT", "DELETE", "PATCH", "OPTIONS", "TRACE"):
             self.assertEqual(self.req(m, "/api/status")[0], 405, m)
 
+    def test_a_refusal_before_the_lock_is_words_only(self):
+        """CODE-2: another method, a HEAD that must be a GET and an address outside url_base answered with the menu, and in
+        safe mode with the config's exact error"""
+        self.start(url_base="/opt")
+        with mock.patch.object(S, "SAFE_MODE_FN", lambda: {"why": "instances.json: radarr-secret-name", "path": "/config/x"}):
+            for m, path, code in (("PUT", "/opt/", 405), ("DELETE", "/opt/queue", 405), ("GET", "/queue", 404), ("POST", "/queue", 404)):
+                c, body, h = self.req(m, path, self.html(), {} if m == "POST" else None)
+                self.assertEqual(c, code, m)
+                self.assertTrue(h["Content-Type"].startswith("text/plain"), m)
+                self.assertNotIn(b"<", body, m)
+                self.assertNotIn(b"radarr-secret-name", body, m)
+            c, _, h = self.req("HEAD", "/opt/title?id=1", self.html())
+            self.assertEqual(c, 405)
+            self.assertTrue(h["Content-Type"].startswith("text/plain"))
+        with mock.patch.object(self.svc, "healthz", return_value=(False, "stuck")):
+            c, body, _ = self.req("GET", "/healthz", self.html())
+            self.assertEqual((c, body), (503, b"stuck\n"))
+
     def test_what_stays_open(self):
         self.start()
         for name in S.UI_ICONS:
