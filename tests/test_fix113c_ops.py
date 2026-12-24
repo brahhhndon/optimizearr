@@ -271,6 +271,17 @@ class SearchCounts(R.Base):
                       "why), 1 skipped for now.", h)
         self.assertNotIn("Not searched", S.sweep_progress_html({"targets": 5, "done": 5, "remaining": 0}))
 
+    def test_a_held_seasons_missing_episodes_count_on_their_own(self):
+        with open(os.path.join(self.cfg["state_dir"], "sweep-targets.csv"), "w") as fh:
+            fh.write("instance,app,id,title,season,gbh,lane,gain,reason,skip\n"
+                     "sonarr,sonarr,1,Show,1,1,cutoff,1,r,held: its file was picked by hand\n"
+                     "sonarr,sonarr,1,Show,1,0,missing,0,r,\nsonarr,sonarr,1,Show,2,0,missing,0,r,\n")
+        with open(os.path.join(self.cfg["state_dir"], "sweep-state.json"), "w") as fh:
+            json.dump({"sonarr:1:1:missing": time.time()}, fh)
+        p = self.svc.sweep_progress()
+        self.assertEqual((p["done"], p["remaining"], p["held"]), (1, 1, 1))
+        self.assertEqual(S.sweep_activity(self.cfg["state_dir"])["libraries"]["sonarr"]["remaining"], 1)
+
     def test_a_pause_names_its_reason(self):
         w = S.sweep_hold_words
         self.assertEqual(w({"guard": "radarr", "wait": "radarr: 4 of 7 indexers unavailable after failures (A (Prowlarr), "

@@ -410,6 +410,13 @@ class CrossSeed(unittest.TestCase):
         c = T.cross_seed_candidates(self.model(), self.clients, self.state, self.now - 86400, self.now)
         self.assertEqual([(x["hash"], x["key"]) for x in c], [(H1, "radarr:5:")])
 
+    def test_a_held_seasons_missing_episode_the_sweep_searched(self):
+        recs = [dict({k: v for k, v in r.items() if k != "movieId"}, seriesId=9, episode={"seasonNumber": 2})
+                for r in self.recs[:2]]
+        cl = {"sonarr": (FakeArr(recs), "sonarr", "4")}
+        got = T.cross_seed_candidates(self.model(), cl, {"sonarr:9:2:missing": self.now - 5 * 3600}, self.now - 86400, self.now)
+        self.assertEqual([(x["hash"], x["key"]) for x in got], [(H1, "sonarr:9:2")])
+
     def test_sends_once_journaled_and_remembers(self):
         m, cs = self.model(), FakeCrossSeed()
         n = T.cross_seed_after_upgrade(m, self.clients, self.state, True, self.now, log=lambda s: None, client=cs)
