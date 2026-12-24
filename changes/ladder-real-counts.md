@@ -10,7 +10,7 @@
 - **A staged group move marks every row it touches**, the x264 ranks and the LQ rows too. A move staged to go back says
   so and has no second Stage button.
 
-**Changes**
+**Changes to apply**
 
 - **The plan says how many files Upgrades Allowed opens.** When it turns that on in a profile, an amber line on Changes,
   and one in the command's output, give the number of files better releases can then replace. There is nothing to tick.

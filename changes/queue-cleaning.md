@@ -8,6 +8,6 @@
 - **Queue says what the removals brought.** About queue cleaning counts the last week's removals, how many were searched again and how many got a new file. The words no longer promise a new search where none starts.
 - **Episodes are counted once.** Six downloads of one episode read as 6 downloads, not 6 episodes. On Upgrades, a season's Now leaves out the episodes that have no file.
 
-**Torrent clients**
+**Download clients**
 
 - **Mover pause leaves the client alone most of the day.** It asks the torrent client only near the mover's start and while it holds stopped torrents.
