@@ -1,0 +1,12 @@
+**Leaving Soon**
+
+- **Not known no longer counts as never played.** A season your media server doesn't list or numbers differently, a play
+  history that is too short, and an unclear answer right before a delete all keep the title. The page says why.
+- **Plays by Tautulli's archived users and libraries count.**
+- **A title watched long ago stays 30 days after a new season or a new file.**
+- **A watchlist that suddenly reads empty still protects its titles for 30 days**, and smart Plex playlists protect
+  theirs.
+- **A run that was stopped no longer takes its own titles for yours.** Titles an older version marked that way stay as
+  they are.
+- **A delete without a clear answer is looked up**, and the result says what is known. The delete page names the
+  monitored Radarr collections that can bring a movie back.
