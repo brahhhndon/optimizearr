@@ -219,8 +219,8 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
   (failed, or not in after 4 days) or `unknown` (Radarr/Sonarr didn't answer, or it can't be told; `why` says which).
   - A download belongs to the search whose command was running when it was grabbed (`tie: command`), or whose release was
     held back and grabbed within 4 days (`later`). `dl` holds the last 8 characters of each download id.
-  - The upgrade search looks every 3 hours, also while it waits, and `upgrade-report` once a day, also with the search
-    off. It only reads: one small read a search, and three or four history reads a library each time. No indexer is asked.
+  - The upgrade search looks every 3 hours, also while it waits or has nothing left to search, and `upgrade-report` once a
+    day, also with the search off. It only reads: one small read a search, and three or four history reads a library each time. No indexer is asked.
   - The newest row of a search counts (`at`, `instance`, `id` and `season` name it). Rows are kept 400 days, at most
     100,000. Searches from before 1.1.8 have none.
 - The `cf_score` lane ranks x265 files by how far they sit below their profile's best tier, whether or not the arr lists them under Wanted → Cutoff Unmet, and searches the biggest gains first (after the titles it never searched: every title gets a turn before a second one) at a few a day.
