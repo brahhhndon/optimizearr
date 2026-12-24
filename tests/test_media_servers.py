@@ -774,6 +774,44 @@ class LeavingSoonMS(LS.Base):
         self.assertEqual(len(self.ms.boxsets()), 1)
         self.assertFalse([w for w in self.ms.writes if w[1].startswith("/Items")])
 
+    def unclear_create(self):
+        """the server makes a collection and a proxy answers 504"""
+        real = self.ms.handle
+
+        def handle(method, path, *a):
+            got = real(method, path, *a)
+            return (504, {}) if method == "POST" and path.endswith("/Collections") else got
+        self.ms.handle = handle
+        return lambda: setattr(self.ms, "handle", real)
+
+    def one_collection(self, only, members):
+        """1.1.8: a create with no clear answer is not sent again for the run's next library, nor by the next run"""
+        back = self.unclear_create()
+        rc, out = self.run_ls(apply=True, only=only)
+        self.assertEqual(rc, 1, out)
+        self.assertEqual([w[1] for w in self.ms.writes], ["/Collections"], out)
+        self.assertEqual(out.count("making the collection had no clear answer"), len(only), out)
+        back()
+        for _ in range(2):
+            rc, out = self.run_ls(apply=True, only=only)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(len(self.ms.boxsets()), 1)
+            self.assertEqual(self.ms.members(), {hexid(n) for n in members}, out)
+
+    def test_an_unclear_create_with_two_libraries(self):
+        self.one_collection(["radarr", "sonarr"], (11, 12, 51))
+
+    def test_an_unclear_create_with_three_libraries(self):
+        libs = self.cfg["leaving_soon"]["libraries"]
+        libs["radarr-disney"] = dict(libs["radarr"])
+        self.write_cfg()
+        disney = T.MemArr("radarr", profiles=self.radarr.profiles, items=[LS.movie(1, "Kilo", 111, 900)],
+                          files=[{"id": 1, "movieId": 1, "size": 5e9, "path": "/m/k.mkv"}])
+        self.ms.play(self.ms.movie(21, "m21", 111, NOW - 900 * DAY), NOW - 800 * DAY, uid=UID2)
+        real = self.clients
+        self.clients = lambda: dict(real(), **{"radarr-disney": (disney, "radarr", "5.0.0")})
+        self.one_collection(["radarr", "radarr-disney", "sonarr"], (11, 12, 21, 51))
+
     def test_a_half_watched_title_is_not_never_played(self):
         self.ms.half(hexid(12), NOW - 2 * DAY, uid=UID2)                 # Bravo, excluded: played 2 days ago
         self.ms.half(hexid(52), NOW - 3 * DAY)                           # an episode of Show One
