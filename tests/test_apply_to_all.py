@@ -278,7 +278,7 @@ class Apply(AB.ActFixBase):
         apps["r0"].fail_test, apps["r1"].fail_test = {2}, {1, 2, 3}
         res = S.apps_bulk_apply(self.svc, "indexer-reject-blocklisted", list(apps))
         self.assertEqual(self.on(apps), {"r0": 2, "r1": 0, "r2": 3})
-        self.assertEqual([r["outcome"] for r in res["rows"]], ["ok", "error", "ok"])
+        self.assertEqual([r["outcome"] for r in res["rows"]], ["part", "error", "ok"])
         self.assertIn("changed. Not changed: X2 (r0 tested it and refused the save", res["rows"][0]["words"])
         self.assertIn("Not changed: X1, X2, X3 (r1 tested it and refused", res["rows"][1]["words"])
         self.assertFalse(res["ok"])
@@ -294,6 +294,10 @@ class Apply(AB.ActFixBase):
         self.assertFalse(out["ok"])
         self.assertIn("put back. Not changed: X1 (r0 tested it and refused the save",
                       {r["lib"]: r["words"] for r in out["rows"]}["r0"])
+        # R4-2: done in part is amber both ways; red is only for a library where nothing was done
+        self.assertEqual({r["lib"]: r["outcome"] for r in out["rows"]}["r0"], "part")
+        for r in (page, S.render_apps_bulk_result(out, undo_done=True)):
+            self.assertIn("<span class='pill p-warn'>done in part</span>", r)
 
     def test_a_refusal_doesnt_stop_the_librarys_other_changes(self):
         """a library with two flagged delay profiles is two acts: the first refused, the second is still sent"""

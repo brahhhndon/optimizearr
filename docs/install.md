@@ -330,9 +330,10 @@ Settings an older version refuses, if you use them:
 
 | Going back to | It refuses |
 |---|---|
-| 1.1.5, 1.1.4, 1.1.3 | none |
+| 1.1.5, 1.1.4, 1.1.3, 1.1.2 | none |
 | 1.1.1 | `service.lookup_worker`, `sweep.library_priority` |
-| 1.0.10 | those two, `service.fetch_metadata_gate`, `service.confirm_dialog`, `sweep.respect_blocked`, and a library's `lo_label_cap`, `styles` and `rank_places` |
+| 1.1.0 | those two, a library's `styles` and `rank_places`, and every `sweep.respect_…` setting |
+| 1.0.10 | all of those, `service.fetch_metadata_gate`, `service.confirm_dialog`, and a library's `lo_label_cap` |
 
 1.1.4 and older don't lock a page that has no password: anyone on your network can then read it. Set a password first.
 

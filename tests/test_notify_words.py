@@ -153,7 +153,8 @@ class Delivery(unittest.TestCase):
             def do_POST(h):
                 h.rfile.read(int(h.headers.get("Content-Length") or 0))
                 seen.append(dict(h.headers))
-                h.send_response(code)
+                # one Server header, as a real answer has
+                (h.send_response_only if "Server" in dict(headers) else h.send_response)(code)
                 for k, v in headers:
                     h.send_header(k, v)
                 h.send_header("Content-Length", str(len(body)))
@@ -196,6 +197,8 @@ class Delivery(unittest.TestCase):
                 (403, b"error code: 1010", (), "HTTP 403 Cloudflare 1010"),
                 (403, b"<html><span class=\"cf-error-code\">1020</span>", (), "HTTP 403 Cloudflare 1020"),
                 (403, b"<html>Just a moment", (("cf-mitigated", "challenge"),), "HTTP 403 Cloudflare"),
+                (403, b"<h1><span>Error</span> <span>1010</span></h1>", (("Server", "cloudflare"),), "HTTP 403 Cloudflare 1010"),
+                (403, b"<h1>Error 1010</h1>", (), "HTTP 403"),              # another server's page
                 (403, b'{"message": "Missing Permissions", "code": 50013}', (), "HTTP 403"),
                 (404, b'{"message": "Unknown Webhook", "code": 10015}', (("Server", "cloudflare"),), "HTTP 404")):
             with self.subTest(body=body):
@@ -207,6 +210,14 @@ class Delivery(unittest.TestCase):
                     self.assertNotIn("revoked", w)
                 else:
                     self.assertNotIn("Cloudflare", w)
+
+    def test_cloudflare_that_cant_reach_the_service_isnt_a_block(self):
+        for n in ("1016", "1033"):
+            res = self.post(self.listener(530, f"error code: {n}".encode())[0])
+            self.assertEqual(res, f"HTTP 530 Cloudflare {n}")
+            w = S.delivery_words(res, "ntfy")
+            self.assertIn("in front of ntfy, couldn't reach it", w)
+            self.assertNotIn("blocked", w)
 
     def test_the_log_shows_the_meaning_under_the_status(self):
         h = S.render_notify_log([{"at": "2026-12-12T08:00:00", "target": "discord", "key": "verify failed",

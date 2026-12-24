@@ -1012,6 +1012,8 @@ class MediaServerClient:
     API lives under /emby (added unless the url already ends with it). A redirect to another host, https -> http, or
     of any write is refused (_NoWriteRedirect). Errors name the path only."""
 
+    whole = False                        # items: a list cut short raises (Leaving Soon's client, ls_client)
+
     def __init__(self, kind, conf, opener=None):
         if kind not in MS_KINDS:
             raise ValueError(kind)
@@ -1129,7 +1131,8 @@ class MediaServerClient:
         """every row of a paged item query (StartIndex/Limit, TotalRecordCount), in a stable order (SortBy: names
         both servers know), each item once. A page that brings back only items already seen (a stuck or repeated
         page) stops the read with an error instead of looping or double counting. So does an answer without its list
-        and, in a read of what users played or marked, one that stops short of its own total: it isn't "no plays"."""
+        and, in a read of what users played or marked and in every read of Leaving Soon's (whole), one that stops short
+        of its own total: it isn't "no plays", nor "on no playlist"."""
         start, seen = 0, set()
         params = dict({"SortBy": MS_SORT_BY, "SortOrder": "Ascending"}, **params)
         while True:
@@ -1146,7 +1149,8 @@ class MediaServerClient:
             seen.update(ids)
             start += len(rows)
             total = d.get("TotalRecordCount") if isinstance(d, dict) else None
-            if not rows and isinstance(total, int) and start < total and params.get("EnableUserData"):
+            if not rows and isinstance(total, int) and start < total and \
+                    (self.whole or params.get("EnableUserData")):
                 raise RuntimeError(f"{self.label} {ms_shown_path(path)}: the list stopped at {start} of {total} items")
             if not rows or (start >= total if isinstance(total, int) else len(rows) < MS_PAGE):
                 return

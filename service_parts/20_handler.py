@@ -542,8 +542,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                "<button class=pri>Set password</button></form></div>"]
         if not address:
             out.append("<div class=copt><h3>No login on this network</h3><p class=mut>Anyone on your network can read "
-                       "every page, stage and discard changes, run the checks that only read, hide rows on To fix and stop "
-                       "the upgrade search. Setup, keys, settings, Apply and every button that changes an app stay "
+                       "every page, stage and discard changes, run the checks that only read, hide rows on To fix and Apps, "
+                       "test a connection again and stop the upgrade search. Setup, keys, settings, Apply and every button that changes an app stay "
                        f"off until you set a password. Jobs you turned on keep running.</p><p class=mut>{_e(NOT_SEEN_WORDS)}</p>" + (
                            f"<form method=post action='{LOGIN_CHOICE_PATH}'><input type=hidden name=choice value=open>"
                            f"{box('lc-code2')}<label class=tick><input type=checkbox name=understood value=1 required> "

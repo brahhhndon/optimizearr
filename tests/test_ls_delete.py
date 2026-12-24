@@ -342,6 +342,43 @@ class FailedSend(F.LsBase):
             self.assertIn("no clear answer, but it is gone", res["message"])
             self.assertTrue(self.state()["instances"]["radarr"]["entries"]["tmdb:101"]["deleted_at"])
 
+    def test_a_proxys_404_is_not_the_arrs(self):
+        """the arr restarts: its proxy answers 502 to the delete, then its own 404 (or its own page) to everything"""
+        real, down = self.radarr.handle, []
+
+        def handle(method, path, body):
+            if method == "DELETE":
+                down.append(1)
+                raise RuntimeError(f"DELETE {path}: HTTP 502 bad gateway")
+            if down:
+                raise RuntimeError(f"GET {path}: HTTP 404 <html>not found</html>")
+            return real(method, path, body)
+        self.radarr.handle = handle
+        rc, msg, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual(rc, 2, msg)
+        self.assertIn("may or may not have been deleted", msg)
+        self.assertNotIn("deleted_at", self.state()["instances"]["radarr"]["entries"]["tmdb:101"])
+
+    def test_only_the_arrs_own_404_is_gone(self):
+        up, gone = {"appName": "Radarr"}, "GET /movie/1: HTTP 404 "
+        page, off = "GET /movie/1: HTTP 404 <html>", "GET /system/status: HTTP 404 "
+        for answers, want in (([up, gone, up], True),                          # Radarr 7's 404 has no words
+                              ([up, gone + '{"message": "NotFound"}', up], True),
+                              ([up, {"id": 1}], False), ([up, None], None), ([up, {}], None),
+                              ([off], None), ([{}], None), ([{"appName": "Sonarr"}], None), ([up, page, up], None),
+                              ([up, gone, off], None), ([up, gone, TimeoutError("x")], None),
+                              ([up, "GET /movie/1: HTTP 502 x"], None), ([up, TimeoutError("x")], None)):
+            left = list(answers)
+
+            def get(path):
+                self.assertEqual(path, "/movie/1" if len(answers) - len(left) == 1 else "/system/status")  # noqa: B023
+                a = left.pop(0)                                                 # noqa: B023
+                if isinstance(a, (str, Exception)):
+                    raise RuntimeError(a) if isinstance(a, str) else a
+                return a
+            cli = type("C", (), {"app": "radarr", "get": staticmethod(get)})()
+            self.assertIs(T.ls_gone_now(cli, "/movie/1"), want, answers)
+
     def test_an_unclear_answer_and_still_there(self):
         self.unclear(self.radarr, "/movie/1?", False)
         rc, msg, _ = self.ls_delete("radarr:tmdb:101", understood=True)
@@ -398,6 +435,23 @@ class PerSeason(F.LsBase):
         self.assertEqual(rc, 0, res)
         self.assertEqual([f["id"] for f in self.sonarr.files], [72])
         self.assertEqual(self.state()["instances"]["sonarr"]["entries"]["tvdb:501"]["deleted_seasons"], [1])
+
+    def test_one_unread_series_does_not_stop_the_others(self):
+        self.sonarr.items.append(F.series(2, "Show Two", 502, {1: (1, True)}))
+        self.sonarr.files.append({"id": 80, "seriesId": 2, "seasonNumber": 1, "dateAdded": F.iso(NOW - 5 * DAY)})
+        self.plex.show(52, "Show Two", 502, NOW - 800 * DAY)
+        self.plex.seasons["52"] = [{"index": 1, "lastViewedAt": NOW - 800 * DAY}]
+        real = self.sonarr.handle
+
+        def handle(method, path, body):
+            if path == "/history/series?seriesId=2":
+                raise RuntimeError(f"GET {path}: HTTP 500")
+            return real(method, path, body)
+        self.sonarr.handle = handle
+        m = self.model()
+        c = T.leaving_soon_compute(m, self.clients(), T.ls_client(m, "plex"), T.leaving_soon_conf(m), ["sonarr"], NOW)
+        self.assertEqual(list(c["sonarr"]["cands"]), ["tvdb:501"])
+        self.assertIn("could not be read (GET /history/series", c["sonarr"]["why"]["tvdb:502"])
 
     def test_a_season_plex_stopped_listing_is_not_deleted(self):
         self.plex.seasons["51"][0]["index"] = 2011
@@ -653,7 +707,7 @@ class Render(unittest.TestCase):
         self.assertNotIn("name=sel value=", html)
         self.assertIn("Nothing is deleted while Delete is off", html)
         self.assertIn("&lt;Alpha&gt;", html)
-        self.assertIn("disk_tiers: 4% free", html)
+        self.assertIn("Disk tiers: 4% free", html)            # R4-8: the rule's name, not its config key
 
     def test_on_has_tick_boxes_for_matching_titles_only(self):
         html = self.page(True)

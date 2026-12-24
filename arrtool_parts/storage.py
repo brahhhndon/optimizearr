@@ -3133,9 +3133,9 @@ def tautulli_watch_stats(conf, days, now_ts=None):
     return out
 
 
-def watch_stats(model, days, now_ts=None):
-    """the cached stats (refreshed every 6 h, or when the window changes). Raises RuntimeError when Tautulli can't
-    be read. The cache holds hashed keys and numbers only: no titles, no users."""
+def watch_stats(model, days, now_ts=None, fresh=False):
+    """the cached stats (refreshed every 6 h, when the window changes, or when fresh). Raises RuntimeError when Tautulli
+    can't be read. The cache holds hashed keys and numbers only: no titles, no users."""
     now_ts = now_ts or time.time()
     p = state_path(model, "tautulli-watch-stats.json")
     try:
@@ -3143,7 +3143,7 @@ def watch_stats(model, days, now_ts=None):
             cache = json.load(fh)
         if isinstance(cache, dict) and cache.get("kv") == WATCH_KEY_VERSION and \
                 isinstance(cache.get("at"), (int, float)) and cache.get("days") == days and \
-                now_ts - cache["at"] < WATCH_TTL and isinstance(cache.get("stats"), dict):
+                now_ts - cache["at"] < WATCH_TTL and isinstance(cache.get("stats"), dict) and not fresh:
             return cache["stats"]
     except (OSError, ValueError):
         pass

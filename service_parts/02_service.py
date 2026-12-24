@@ -1871,9 +1871,11 @@ class Service:
                 self.disk_check()
                 self.housekeep()
                 self.compute_simulate_later()    # a new snapshot: the estimate for the last plan is made again
-            if name in FIX_SOURCES:
+            if name in FIX_SOURCES or name == "upgrade-report":
                 try:
-                    self.fix_scan(name)
+                    if name in FIX_SOURCES:
+                        self.fix_scan(name)
+                    self.fix_check_imports()
                 except Exception as e:       # a malformed report must not stop the scheduler
                     self.log("service").write(f"{self.clock():%m-%d %H:%M} to-fix scan failed: {arrtool.redact(e)}\n")
         if self.recheck_wait.pop(name, None) is not None:
@@ -4303,7 +4305,16 @@ class Service:
             except OSError:
                 pass
             raise
-        for old in config_copies_gone(f for f in os.listdir(bdir) if f.startswith(prefix + "-")):
+        path = os.path.join(self.state_dir, CONFIG_RUNS)
+        known = arrtool.read_json_quiet(path)
+        names = [f for f in os.listdir(bdir) if f.startswith(prefix + "-")]
+        later = config_run_later(names, set(_strs(known.get(prefix))) if isinstance(known, dict) else ())
+        try:
+            # before the pruning, which makes the gaps it is about
+            arrtool.write_json_atomic(path, dict(known if isinstance(known, dict) else {}, **{prefix: sorted(later)}))
+        except OSError:
+            pass                                 # runs are then told by their times alone: the save goes on
+        for old in config_copies_gone(names, later):
             os.remove(os.path.join(bdir, old))
         return bname
 
@@ -15071,6 +15082,8 @@ class Service:
                 since = {p: t for p, t in imports[ref].items() if at_ and t > at_}
                 if since and ((libs_.get(ref[0]) or {}).get("app") != "sonarr" or import_covers(parts, since)):
                     it["resolved"] = iso(max(since.values()))
+                elif it["area"] != "subscore" and import_unsure(parts, since):      # that one is about subtitles
+                    it["import_unsure"] = iso(max(since.values()))
         # an open problem that only sums up an area with rows of its own is said there, not twice. 1.1.6 (P2-9): a
         # hidden row says nothing, so with every one of them hidden the problem has its own row
         has = {it["area"] for it in items if not it["ignored"]}
@@ -15997,11 +16010,11 @@ class Service:
                         "Press Interactive Search, then Grab a release in the original language (avoid "
                              "MULTI, FRENCH, RUS…). Radarr/Sonarr swaps the old file out when the new one imports. If the "
                              "audio tag looks odd (cpe, und), play it first: the label may be wrong.",
-                             arr_path=page_, acts=acts, why=more_s)
+                             arr_path=page_, acts=acts, why=(sub_row_episodes(r) + (more_s or [])) or None)
                     if isinstance(it, dict) and sub_files is not None:
                         it["sub_files"] = sub_files
                         # a list cut at the check's cap names only some of its files: it waits for the check
-                        it["parts"] = None if r.get("files_more") else [(sn, None) for _fid, _grp, sn in sub_files]
+                        it["parts"] = None if r.get("files_more") else sub_row_parts(r)
                     realow_on_row(it, realow.get(f"dubbed:{n}:{_int(r.get('id'))}"), sub_files, DUB_RELABEL_FIX)
                     # one Interactive Search on the row (the first season), the other seasons under More: a button
                     # per season squeezed the item column (round 26, D7)
@@ -16927,6 +16940,35 @@ class Service:
                        news={"by": dict(by), "first": [str(i["what"]) for i in news[:3]]})
         self.save()
         return new
+
+    def fix_check_imports(self):
+        """1.1.6 (R3-1), after a job: a row an import may have ended, but that can't say which episode it is about, has its
+        check run again soon (a read-only one that is on; never the slow integrity scan). One import asks a check once,
+        and a check runs for this at most once in FIX_IMPORT_CHECK_EVERY. -> the checks queued"""
+        want, asked = {}, getattr(self, "fix_import_asked", None) or {}
+        for i in self.fix_items():
+            t, n = i.get("import_unsure"), RECHECK_FIX_JOBS.get(i["area"])
+            if t and fix_row_live(i) and n not in (None, "integrity-scan") and self._recheck_on(n):
+                want[n] = max(want.get(n, ""), t)
+        now, out = self.clock(), []
+        for n, t in sorted(want.items()):
+            was = asked.get(n)
+            if was and t <= was[0]:
+                continue                         # asked for already: a check that failed is not asked again and again
+            due = now + datetime.timedelta(seconds=RECHECK_DEBOUNCE)
+            if was:
+                due = max(due, was[1] + datetime.timedelta(seconds=FIX_IMPORT_CHECK_EVERY))
+            asked[n] = (t, due)
+            with self.lock:
+                self.recheck_only.pop(n, None)   # it reads every library
+                if n not in self.recheck_due or self.recheck_due[n] > due:
+                    self.recheck_due[n] = due
+            out.append(n)
+        self.fix_import_asked = asked
+        if out:
+            self._recheck_save()
+            self.log("service").write(f"{now:%m-%d %H:%M} new imports: {', '.join(out)} checks again soon\n")
+        return out
 
     def fix_overlay_picks(self, ids, variant):
         """To fix rows ticked for Stage selected: <variant>, by their To fix id -> (each row's "library|arr id" from

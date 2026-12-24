@@ -1872,13 +1872,18 @@ def target_url(t):
 
 
 _CLOUDFLARE_RX = re.compile(r"(?:error code:?\s*|cf-error-code[^>]{0,40}>\s*)(1\d{3})\b", re.I)
+_CLOUDFLARE_PAGE_RX = re.compile(r"\berror\s+(1\d{3})\b", re.I)     # its error page's heading, read without the tags
+CLOUDFLARE_NO_ORIGIN = ("1016", "1033")     # it refused nothing: it can't find or reach the service (a tunnel is down)
 
 
 def cloudflare_block(err):
     """" Cloudflare 1010" (its error number), or " Cloudflare" for its challenge page, when Cloudflare refused a request
     before the service behind it saw it; else "". Only the number is taken from the answer"""
     try:
-        m = _CLOUDFLARE_RX.search(err.read(65536).decode("utf-8", "replace"))
+        t = err.read(65536).decode("utf-8", "replace")
+        m = _CLOUDFLARE_RX.search(t)
+        if not m and str((err.headers or {}).get("Server") or "").strip().lower() == "cloudflare":
+            m = _CLOUDFLARE_PAGE_RX.search(re.sub(r"<[^<>]*>", " ", t))
         if m:
             return f" Cloudflare {m.group(1)}"
         return " Cloudflare" if "cf-mitigated" in (err.headers or {}) else ""
@@ -1924,6 +1929,9 @@ def delivery_words(result, kind=None):
         code = int(m.group(1))
         if code < 300:
             return ""
+        if (m.group(2) or "").endswith(CLOUDFLARE_NO_ORIGIN):
+            return (f"Cloudflare, which stands in front of {low}, couldn't reach it. Is it running, and is its tunnel or "
+                    f"DNS record up? The token and webhook URL may be fine: keep them. ({r})")
         if m.group(2):
             return (f"Cloudflare, which stands in front of {low}, blocked the message before it got there. The token and "
                     f"webhook URL may be fine: keep them, and try again later. If the address is your own, allow "
@@ -2116,6 +2124,9 @@ CONFIG_BACKUPS_KEEP = 20
 # one run), so a row of quick saves never pushes out the config from before it
 CONFIG_RUNS_KEEP = 10
 CONFIG_RUN_GAP = datetime.timedelta(minutes=10)
+# in the state folder: the copies known to be a later one of their run (config_run_later), so the gaps a pruning leaves
+# never read as new runs
+CONFIG_RUNS = "config-backup-runs.json"
 CONFIG_BACKUP_RX = re.compile(r"instances-\d{8}-\d{6}\.json\Z")   # the only names Roll back… reads
 # where qBittorrent's buttons are turned on, said the same way on every page
 QBIT_SWITCH_WHERE = "Settings → Integrations → qBittorrent (Turn qBittorrent buttons on…)"
@@ -2214,16 +2225,25 @@ def _stamp(name):
 DAY_STAMP_RX = re.compile(r"^(?P<label>[a-z][a-z-]*)-(?P<day>\d{8})\Z")
 
 
-def config_copies_gone(names):
-    """of one kind of config copy (their names), those no longer kept: all but the newest CONFIG_BACKUPS_KEEP and the
-    first copy of each of the newest CONFIG_RUNS_KEEP runs of saves"""
-    names, firsts, last = sorted(names), [], None
-    for n in names:
+def config_run_later(names, later=()):
+    """of one kind of config copy (their names), those that aren't the first of their run of saves. later: the ones known
+    so from an earlier save, whatever was pruned since"""
+    out, last = set(), None
+    for n in sorted(names):
         st = _stamp(n)
         ts = st[1] if st else None
-        if ts and (last is None or ts - last > CONFIG_RUN_GAP):
-            firsts.append(n)
+        if n in later or not ts or (last is not None and ts - last <= CONFIG_RUN_GAP):
+            out.add(n)
         last = ts or last
+    return out
+
+
+def config_copies_gone(names, later=()):
+    """of one kind of config copy (their names), those no longer kept: all but the newest CONFIG_BACKUPS_KEEP and the
+    first copy of each of the newest CONFIG_RUNS_KEEP runs of saves (later: config_run_later's)"""
+    names = sorted(names)
+    later = config_run_later(names, later)
+    firsts = [n for n in names if n not in later]
     keep = set(names[-CONFIG_BACKUPS_KEEP:]) | set(firsts[-CONFIG_RUNS_KEEP:])
     return [n for n in names if n not in keep]
 
@@ -2751,6 +2771,24 @@ def sub_row_files(r):
         sn = sn if isinstance(sn, int) and not isinstance(sn, bool) and sn >= 0 else None
         out.append((fid, str(x.get("group") or "")[:100], sn))
     return out
+
+
+def sub_row_parts(r):
+    """the (season, episode) of each of a sub-audit row's files (file_part's); no episode where the check didn't know it
+    (a name without one, or a report from before 1.1.6)"""
+    def num(v):
+        return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+    return [(num(x.get("season")), num(x.get("episode"))) for x in _lst(r.get("file_rows"))[:arrtool.SUB_FILES_MAX]
+            if isinstance(x, dict)]
+
+
+def sub_row_episodes(r):
+    """a To fix row's line naming its episodes, when the check knows every one of them (at most 12 named), else []"""
+    ps = sorted(set(sub_row_parts(r)), key=lambda p: (p[0] or 0, p[1] or 0))
+    if not ps or r.get("files_more") or any(s is None or e is None for s, e in ps):
+        return []
+    more = f" and {len(ps) - 12} more" if len(ps) > 12 else ""
+    return [("Episode: " if len(ps) == 1 else "Episodes: ") + ", ".join(f"S{s:02d}E{e:02d}" for s, e in ps[:12]) + more]
 
 
 SUBS_OLD_REPORT = ("Press Check again to sort these: the list is from an older Subtitle check that couldn't tell a dub from a "

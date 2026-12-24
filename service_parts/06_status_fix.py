@@ -1313,14 +1313,19 @@ def file_part(name, season=None):
 
 
 def import_covers(parts, marks):
-    """1.1.6 (G6-1): did the imports since a check (marks: {(season, episode or None): when}) replace every file a
-    series' To fix row is about (parts: file_part's)? An episode needs its own import. Files known only by their season
-    need as many imports of that season, besides the named ones. A row that names no season stays until its check"""
-    named = {p for p in parts or () if p[1] is not None}
-    loose = collections.Counter(p[0] for p in parts or () if p[1] is None)
-    if not parts or None in loose or not named <= set(marks):
-        return False
-    return all(sum(1 for m in marks if m[0] == s and m not in named) >= n for s, n in loose.items())
+    """1.1.6 (G6-1, R3-1): did the imports since a check (marks: {(season, episode or None): when}) replace every file a
+    series' To fix row is about (parts: file_part's)? Each episode needs its own import. A file known only by its
+    season stays until its check: an import of that season may be of a new episode"""
+    return bool(parts) and all(p[1] is not None and p in marks for p in parts)
+
+
+FIX_IMPORT_CHECK_EVERY = 3600     # seconds between two runs of one check for import_unsure rows
+
+
+def import_unsure(parts, marks):
+    """R3-1: imports came for this series' To fix row, but the row doesn't say every file's episode (a season's files, a
+    cut list): only its check can tell whether they ended it (Service.fix_check_imports queues that check)"""
+    return bool(marks) and (not parts or any(p[1] is None for p in parts))
 
 
 FIX_EMPTY = {"problems": "No problems right now. Suggestions and storage ideas are in the other tabs.",
@@ -1777,8 +1782,8 @@ DELETE_FILE_UNDERSTOOD = "I understand that with no Recycle Bin in this app the 
 QUEUE_REMOVE_FILES_UNDERSTOOD = "I understand the torrent's downloaded files are deleted from the download client"
 # the danger confirms of the qBittorrent and quarantine buttons
 # Remove with files: the tick names the one outcome that applies (the quarantine is on, or the files are deleted)
-REMOVE_FILES_DELETED = "I understand these torrents are removed and their files are deleted for good"
-REMOVE_FILES_QUARANTINED = "I understand these torrents are removed and their files move to the quarantine"
+REMOVE_FILES_DELETED = "I understand these torrents are removed and the files marked “deleted” are deleted for good"
+REMOVE_FILES_QUARANTINED = "I understand these torrents are removed and the files marked for it move to the quarantine"
 CLIENT_UNDERSTOOD = {"qbit-remove-done-files": REMOVE_FILES_DELETED,
                      "qbit-remove-unreg-files": REMOVE_FILES_DELETED,
                      "quarantine": "I understand these files move out of the library folders into the quarantine",
@@ -2135,7 +2140,7 @@ def render_confirm(title, body, action, fields, label, back, danger=False, tone=
     if current is None:
         current = str(back or "").partition("#")[0].partition("?")[0] or None
     # a red confirm shows a warning sign; the bin only on one that deletes files
-    dele = " dlg-del" if tone == "bad" and re.match(r"(Delete|Empty|Remove with files)\b", str(label)) else ""
+    dele = " dlg-del" if tone == "bad" and re.match(r"(Delete|Empty|Remove with files|Remove .+, delete the files)\b", str(label)) else ""
     side = (f"<a class='btn dlg-alt' href='{_e(aside[0])}'>{_e(aside[1])}</a>"
             if aside and str(aside[0]).startswith("/") else "")
     where = confirm_back_words(back)
@@ -3414,27 +3419,38 @@ def client_confirm_text(f, p):
     intro = ""
     does = keeps = undo = detail = ""
     if files:
+        gone = sum(1 for r in ok if r.get("delete_files"))      # R4-3: only these lose their files, the others keep them
+        its = "its" if n == 1 else "their"
         expire = _int(p.get("expire_days"))
         later = (f"once they have been there {expire} days" if expire > 0 else
                  "once they have been there longer than the quarantine's limit")
         if p.get("quarantine"):
-            head = f"<h2>Remove {tor} from {_e(where)} and move their files to the quarantine?</h2>"
+            head = f"<h2>Remove {tor} from {_e(where)} and " + (
+                f"move {its} files" if gone == n else f"move the files of {gone}" if gone else f"keep {its} files") + (
+                " to the quarantine?</h2>" if gone else "?</h2>")
             intro = ("<div class='banner bad' role=alert><b>Files marked “to the quarantine” leave the torrent "
                      f"folders:</b> {Cl} removes the torrent only, then each file is moved (never copied) into the "
                      "quarantine folder on the same disk.</div>")
-            does = f"{Cl} removes each torrent, and its files move to the quarantine folder."
+            does = (f"{Cl} removes each torrent, and its files move to the quarantine folder." if gone == n else
+                    f"{Cl} removes each torrent. Only the files marked “to the quarantine” move there.")
             keeps = ("A torrent whose files another torrent shares (cross-seed), the library links to (hardlinks), or "
                      "that can't all be moved loses only the torrent. Its files stay.")
             undo = ("Undo on To fix moves the files back; the torrent itself can't come back (add it to "
                     f"{cl_by_hand} again by hand). Empty expired… deletes the files for good {later}.")
         else:
-            head = f"<h2>Remove {tor} from {_e(where)} and delete their files?</h2>"
+            head = f"<h2>Remove {tor} from {_e(where)} and " + (
+                f"delete {its} files" if gone == n else f"delete the files of {gone}" if gone else f"keep {its} files") \
+                + "?</h2>"
             intro = ("<div class='banner bad' role=alert><b>Files marked “deleted” are deleted for good:</b> "
-                     f"{Cl} removes them from the disk, with no Recycle Bin.</div>")
-            does = f"{Cl} removes each torrent and deletes its downloaded files from the disk."
+                     f"{Cl} removes them from the disk, with no Recycle Bin.</div>" if gone else
+                     "<p>No file is deleted: each line says why its files stay.</p>")
+            does = (f"{Cl} removes each torrent and deletes its downloaded files from the disk." if gone == n else
+                    f"{Cl} removes each torrent only." if not gone else
+                    f"{Cl} removes each torrent, and deletes the downloaded files only where the list says “deleted”.")
             keeps = ("A torrent whose files another torrent shares (cross-seed) or the library links to (hardlinks) "
                      "loses only the torrent. Its files stay.")
-            undo = ("none: the files are gone for good and the torrent can't come back by button (add it to "
+            undo = (("none: the deleted files are gone for good and the" if gone else "none: the")
+                    + " torrent can't come back by button (add it to "
                     f"{cl_by_hand} again by hand).")
     elif do == "qbit-remove-done":
         head = f"<h2>Remove {plural(n, 'finished torrent')} from {_e(where)}?</h2>"
@@ -3499,8 +3515,10 @@ def client_confirm_text(f, p):
         if do.startswith("qbit-remove"):
             if r.get("delete_files") and p.get("quarantine"):
                 return f"removed, {plural(_int(r.get('quarantine_files')), 'file')} <b>to the quarantine</b>"
+            # the reason's own lead says what this line says already ("torrent only, files kept: …")
+            why = re.sub(r"^torrent only, files kept: ", "", str(r.get("why") or ""))
             return ("removed, files <b>deleted</b>" if r.get("delete_files") else
-                    "removed, files kept" + (f" ({_e(r.get('why'))})" if r.get("why") else ""))
+                    "removed, files kept" + (f" ({_e(why)})" if why else ""))
         if do == "qbit-skip-files" or r.get("undo") == "qbit-skip-files":
             names = [str(x[2]) for x in r.get("files") or [] if isinstance(x, (list, tuple)) and len(x) == 3]
             return ("skip: " if do == "qbit-skip-files" else "download again: ") + _e(", ".join(names[:6])) + \
@@ -3515,15 +3533,17 @@ def client_confirm_text(f, p):
         if do in ("qbit-mover-resume", "qbit-space-resume"):
             return "start it again"
         return _e(words.lower())
-    multi = kinds != ["qbit"]   # 4-1: a client column once a row is in another client than qBittorrent
-    tab = ("<table><tr><th>torrent</th>" + ("<th>client</th>" if multi else "")
+    # 4-1: a client column when the rows are in several clients (one client is named in the heading): R4-3, its width
+    # is the result's
+    multi = len(kinds) > 1
+    tab = ("<div class=tresult><table><tr><th>torrent</th>" + ("<th>client</th>" if multi else "")
            + "<th>category</th><th>tracker</th><th>size</th><th>result</th></tr>" + "".join(
                f"<tr><td>{_e(r.get('name') or r.get('hash'))}</td>"
                + (f"<td>{_e(arrtool.client_label(str(r.get('client') or 'qbit')))}</td>"
                   if multi else "")
                + f"<td>{_e(r.get('category'))}</td><td>{_e(r.get('tracker'))}"
                f"</td><td>{_gb(r.get('size')) if _int(r.get('size')) > 0 else ''}</td><td>{result(r)}</td></tr>"
-               for r in rows) + "</table>")
+               for r in rows) + "</table></div>")
     return confirm_text(head + intro + tab + client_cap_line(p, "qbit_writes.max_per_confirm"),
                         does=does, keeps=keeps, undo=undo, detail=detail)
 
@@ -3535,9 +3555,13 @@ def client_button_label(do, p):
     n = len(rows)
     tor = plural(n, "torrent")
     q = bool((p or {}).get("quarantine"))
+    gone = sum(1 for r in rows if r.get("delete_files"))      # only these lose their files: never more than that said
+    files = (f"Remove {tor}, keep the files" if not gone else
+             f"Remove {tor}, " + ("files" if gone == n else f"the files of {gone}") + " to quarantine" if q else
+             f"Delete {tor} and {'its' if n == 1 else 'their'} files" if gone == n else
+             f"Remove {tor}, delete the files of {gone}")
     return {"qbit-remove-done": f"Remove {tor}", "qbit-remove-unreg": f"Remove {tor}",
-            "qbit-remove-done-files": f"Remove {tor}, files to quarantine" if q else f"Delete {tor} and their files",
-            "qbit-remove-unreg-files": f"Remove {tor}, files to quarantine" if q else f"Delete {tor} and their files",
+            "qbit-remove-done-files": files, "qbit-remove-unreg-files": files,
             "qbit-skip-files": f"Skip files in {tor}", "qbit-tag-tracker": f"Tag {tor}",
             "qbit-tag-obsolete": f"Tag {tor}", "qbit-recheck": f"Recheck {tor}",
             "qbit-undo": f"Undo the change to {tor}", "qbit-mover-resume": f"Start {tor}",

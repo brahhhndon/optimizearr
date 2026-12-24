@@ -1577,12 +1577,75 @@ class RowsEnd(Base):
 
     def test_files_known_only_by_their_season(self):
         self.assertFalse(S.import_covers([(1, None), (1, None)], {(1, 3): 1}))
-        self.assertTrue(S.import_covers([(1, None), (1, None)], {(1, 3): 1, (1, 4): 1}))
+        # R3-1: two imports of the season may both be new episodes: only the check knows
+        self.assertFalse(S.import_covers([(1, None), (1, None)], {(1, 3): 1, (1, 4): 1}))
+        self.assertTrue(S.import_covers([(1, 3), (1, 4)], {(1, 3): 1, (1, 4): 1}))
         self.assertFalse(S.import_covers([(1, None)], {(2, 3): 1}))
         self.assertFalse(S.import_covers([(1, 3), (1, None)], {(1, 3): 1}))
         self.assertFalse(S.import_covers([(None, None)], {(1, 3): 1}))
         self.assertFalse(S.import_covers(None, {(1, 3): 1}))
         self.assertEqual(S.webhook_episodes("sonarr", {"episodes": [{"seasonNumber": "1", "episodeNumber": 2}, 7]}), [])
+
+    # ---- R3-1
+    def dubbed(self, *eps, **more):
+        rows = [{"file_id": 100 * s + (e or k), "group": "AAA", "season": s, "episode": e}
+                for k, (s, e) in enumerate(eps)]
+        svc = self.world("sub-audit", S.REPORTS["subs"], {"instances": {"sonarr": {"app": "sonarr", "missing": [dict({
+            "title": "Made Up Pup", "year": 1990, "id": 8, "dub": True, "original": "Korean", "audio": "eng",
+            "files": len(rows), "seasons": sorted({s for s, _e in eps}), "file_rows": rows, "files_more": 0}, **more)]}}})
+        self.clock.advance(minutes=5)
+        return svc
+
+    def dubbed_after(self, svc, *eps):
+        svc.webhook_event("sonarr", {"eventType": "Download", "isUpgrade": False, "series": {"id": 8}, "episodes": [
+            {"seasonNumber": s, "episodeNumber": e} for s, e in eps]})
+        svc.page_changed()
+        return svc.fix_counts().get("dubbed", 0)
+
+    def test_a_new_episode_ends_no_row_about_another_file(self):
+        for eps, more in ((((2, None),), {}), (((2, 1),), {}), (((2, None), (2, None)), {}),
+                          (((2, 1),), {"files_more": 3})):
+            with self.subTest(eps=eps, more=more):
+                svc = self.dubbed(*eps, **more)
+                self.assertEqual(self.dubbed_after(svc, (2, 9), (2, 10)), 1)
+        svc = self.dubbed((2, 1), (2, 3))
+        row = next(i for i in self.items(svc, "dubbed"))
+        self.assertIn("Episodes: S02E01, S02E03", row["why"])
+        self.assertEqual(self.dubbed_after(svc, (2, 1)), 1)
+        self.assertEqual(self.dubbed_after(svc, (2, 3)), 0)
+
+    def test_an_import_that_may_have_ended_a_row_has_its_check_run(self):
+        svc = self.dubbed((2, None))
+        svc.cfg = dict(svc.cfg, bazarr={"url": "http://127.0.0.1:1"})   # the Subtitle check's app is set up
+        self.assertEqual(svc.fix_check_imports(), [])
+        self.dubbed_after(svc, (2, 9))
+        self.assertEqual(svc.fix_check_imports(), ["sub-audit"])
+        self.assertIn("sub-audit", svc.recheck_due)
+        self.assertEqual(svc.fix_check_imports(), [])                  # once for one import, whatever its check says
+        self.clock.advance(minutes=2)
+        svc._recheck_tick(self.clock())
+        self.assertIn("sub-audit", svc.queue)
+        svc.queue.remove("sub-audit")
+        svc.run_job("sub-audit", manual=True)                          # it still finds the file: the row stays
+        svc.page_changed()
+        self.assertEqual((svc.fix_counts().get("dubbed", 0), svc.fix_check_imports()), (1, []))
+        self.clock.advance(minutes=5)
+        self.dubbed_after(svc, (2, 10))
+        self.assertEqual(svc.fix_check_imports(), ["sub-audit"])       # the next import asks again, an hour later
+        self.assertGreater(svc.recheck_due["sub-audit"], self.clock() + S.datetime.timedelta(minutes=45))
+        # a row that knows its episodes asks nothing
+        svc = self.dubbed((2, 1))
+        svc.cfg = dict(svc.cfg, bazarr={"url": "http://127.0.0.1:1"})
+        self.dubbed_after(svc, (2, 9))
+        self.assertEqual(svc.fix_check_imports(), [])
+
+    def test_the_check_reads_the_episode_from_the_files_name(self):
+        ents, _more = T.sub_file_entries([
+            {"id": 1, "seasonNumber": 2, "relativePath": "Season 02/Made Up Pup - S02E09 - x.mkv"},
+            {"id": 2, "seasonNumber": 2, "relativePath": "Season 02/Made Up Pup - 021.mkv"},
+            {"id": 3, "seasonNumber": 2, "relativePath": "Season 02/Made Up Pup - S01E09.mkv"},
+            {"id": 4, "relativePath": "Made Up Film.mkv"}])
+        self.assertEqual([e.get("episode") for e in ents], [9, None, None, None])
 
     # ---- G12-4
     def test_no_alert_for_a_row_solved_already(self):

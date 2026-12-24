@@ -4,6 +4,7 @@ through its own existing gate; unticked rows recorded as declined and not offere
 Check my setup again; the Status link and the Activity log lines. Offline fakes only.
 Run: python3 -m unittest discover -s tests -v"""
 import copy, datetime, json, os, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -254,6 +255,15 @@ class ApplyRecs(unittest.TestCase):
         led, _ = S.decisions_read(self.tmp)
         self.assertNotIn("indexers:suggested", led["items"])          # not done: offered again
         self.assertIn("HTTP 500", S.render_recommend_result(res))
+
+    def test_done_in_part_is_amber_and_offered_again(self):      # R4-2
+        tick, dec, _ = S.recommend_pick(self.svc, ["apps:mm-propers"], [])
+        rows = [{"lib": "rad", "outcome": "ok", "words": "changed"}, {"lib": "tv", "outcome": "part", "words": "one refused"}]
+        with mock.patch.object(S, "apps_bulk_apply", lambda *a, **k: {"rows": rows, "refs": [], "message": "x."}):
+            res = S.recommend_apply(self.svc, tick, dec)
+        self.assertEqual((res["ok"], res["rows"][0]["outcome"]), (False, "part"))
+        self.assertIn("p-warn'>done in part</span> x. tv: one refused", S.render_recommend_result(res))
+        self.assertNotIn("apps:mm-propers", S.decisions_read(self.tmp)[0]["items"])
 
     def test_a_value_set_since_is_left(self):
         tick, dec, _ = S.recommend_pick(self.svc, ["lanes:badfile"], [])

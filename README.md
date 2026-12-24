@@ -154,6 +154,8 @@ docker logs -f optimizearr 2>&1 \
   | grep -m1 "Setup code"
 ```
 
+Once the code shows, press Ctrl+C: the command waits for the next log line.
+
 <a id="install"></a>**Other ways to install:** [Docker Compose](docs/install.md#one-radarr--one-sonarr-any-docker-host) ·
 [TrueNAS](docs/install-truenas.md) · [Kubernetes / Helm](docs/kubernetes.md) ·
 [command line only](docs/install.md#command-line-only) · [Unraid without the wizard](docs/install.md#unraid) ·

@@ -304,6 +304,10 @@ class EmptyLibraryLocksOnlyItself(RV.Base):
         self.assertIn("2 empty libraries", pill)
         tiles = "".join(S.status_tiles({"jobs": {"verify": {"rc": 0, "summary": line}}, "strip": {"verify_age_h": 1}}))
         self.assertIn("not checked (empty): tv, kids", tiles)
+        # R4-5: its link opens the list that shows the row, and the tally says it too
+        self.assertIn("/system/tasks?show=all#job-verify", tiles)
+        on = [(9, 0, "verify", {"rc": 0, "summary": line}, kind, pill), (9, 1, "audit", {"rc": 0}, "ok", "")]
+        self.assertEqual(S.tasks_tally_lines(on, {"ok": 2}), ["2 OK (Config check: 2 empty libraries not checked)"])
         self.assertEqual(S.verify_empty("VERIFY PASSED - sweep unlocked for this exact tool/data/config."), [])
 
 
