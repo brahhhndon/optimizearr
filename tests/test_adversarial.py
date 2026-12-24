@@ -259,6 +259,21 @@ class ApplyRobustness(Base):
         self.assertIn("RESTORE STOPPED", buf.getvalue())
         self.assertIn("part-way through the restore", T.PART_WAY["words"])
 
+    def test_the_process_ends_with_those_words(self):
+        # the line the page reads: what the stopped command said of itself, not that all is saved
+        def stopped(model, a):
+            T.PART_WAY["words"] = "part-way through the apply: plan and apply again"
+            raise T.Terminated("SIGTERM")
+
+        def ends(cmd):
+            err = io.StringIO()
+            with mock.patch.dict(T.PART_WAY, words=""), mock.patch.object(T, "Model", lambda *a, **k: self.model), \
+                    mock.patch.object(T, "cmd_plan", cmd), contextlib.redirect_stderr(err):
+                self.assertEqual(T.main(["plan"]), 143)
+            return err.getvalue()
+        self.assertIn("STOP: ended by SIGTERM part-way through the apply: plan and apply again", ends(stopped))
+        self.assertIn("(what was done so far is saved)", ends(mock.Mock(side_effect=T.Terminated("SIGTERM"))))
+
     def test_report_only_refuses_before_anything_is_touched(self):
         path, _, _ = self.plan()
         self.assertEqual(self.run_cmd(T.cmd_apply, planfile=path)[0], 0)

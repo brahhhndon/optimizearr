@@ -279,6 +279,8 @@ class Restart(SafeBase):
         self.assertEqual(rs.call_count, 1)
         svc = rs.call_args[0][0]
         self.assertTrue(svc.safe_mode and svc.restart_wanted)
+        with open(svc.log("service").path) as fh:                    # each start is one line, with its version
+            self.assertRegex(fh.read(), rf"(?m)^\d\d-\d\d \d\d:\d\d started, version {re.escape(S.arrtool.VERSION)}$")
         cf.assert_called_once()
         self.assertIsNone(cf.call_args[0][0].get("cloudflare"))   # the stand-in has no Cloudflare block
         rs.call_args[0][1].shutdown()

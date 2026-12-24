@@ -190,6 +190,31 @@ class UsenetAudit(unittest.TestCase):
         self.assertEqual(S.usenet_resume_acts(one, "sab", "sab"), [{"do": "sab-resume", "label": "Resume SABnzbd",
                                                                     "pri": True}])
 
+    def test_a_library_that_is_down_calls_nothing_not_imported(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        m = type("M", (), {"c": {"sab": {"url": "http://s:8080", "api_key_env": "SAB_API_KEY"},
+                                 "instances": {"sonarr": {"app": "sonarr", "mode": "tiered"}}}, "state_dir": d})()
+        done = {"status": "Completed", "nzo_id": "SABnzbd_nzo_a", "name": "A", "category": "tv", "completed": 1}
+        snap = {"ok": True, "version": "4.5", "queue": {"slots": []}, "history": [done], "settings": {}, "warnings": []}
+
+        def kinds(history):
+            with mock.patch.object(T, "SideClient", lambda *a, **k: None), \
+                    mock.patch.object(T, "sab_snapshot", lambda sab, days: snap), \
+                    mock.patch.object(T, "connect", lambda model, only=None: {"sonarr": (None, "sonarr", "4")}), \
+                    mock.patch.object(T, "queue_read", lambda cli, app: {"records": []}), \
+                    mock.patch.object(T, "history_since", history), \
+                    mock.patch.object(T, "state_path", lambda model, *p: os.path.join(d, *p)), \
+                    mock.patch.object(T, "banner", lambda *a: None), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                T.cmd_usenet_audit(m, argparse.Namespace(days=None, only=None))
+            with open(os.path.join(d, "usenet-audit.json"), encoding="utf-8") as fh:
+                return [f["kind"] for f in json.load(fh)["findings"]], out.getvalue()
+        self.assertIn("not_imported", kinds(lambda *a, **k: [])[0])                  # sonarr answers: it never came in
+        found, said = kinds(mock.Mock(side_effect=RuntimeError("down")))
+        self.assertNotIn("not_imported", found)                                      # it may have
+        self.assertIn("sonarr not read (down)", said)
+
 
 class Resume(unittest.TestCase):
     def setUp(self):

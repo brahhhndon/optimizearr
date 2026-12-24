@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
+import test_decisions as D  # noqa: E402
 
 
 def hist_line(inst, at, x265, x264, mis, cut, free):
@@ -400,6 +401,24 @@ class Weekly(C.ServiceBase):
         svc._maybe_weekly(sun + datetime.timedelta(days=7, hours=2))
         self.assertEqual(len(calls), 2)
 
+
+
+class RemovedLibraryPages(D.HttpBase):
+    def test_trends_and_a_past_week_leave_out_a_removed_library(self):
+        self.start()
+        lib = sorted(self.svc.cfg["instances"])[0]
+        d = os.path.join(self.svc.state_dir, "history")
+        os.makedirs(d, exist_ok=True)
+        for back in range(20, -1, -1):
+            at = self.svc.clock() - datetime.timedelta(days=back)
+            with open(os.path.join(d, f"{at:%Y-%m}.jsonl"), "a") as fh:
+                for n in (lib, "zzoldlib"):
+                    fh.write(json.dumps(hist_line(n, at.isoformat(timespec="seconds"), 80, 20, 4, 1, 5e12)) + "\n")
+        for path in ("/trends", "/report/weekly?weeks_ago=1"):
+            code, body, _ = self.req("GET", path)
+            self.assertEqual(code, 200, path)
+            self.assertIn(lib, body.decode(), path)
+            self.assertNotIn("zzoldlib", body.decode(), path)
 
 
 class Routes(C.ServiceBase):

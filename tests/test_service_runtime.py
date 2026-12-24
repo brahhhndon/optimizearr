@@ -376,6 +376,28 @@ class QueueAndRestart(C.ServiceBase):
         with open(svc.recheck_path) as fh:
             self.assertEqual(json.load(fh)["fixes"][0]["item"], "3")
 
+    def test_a_save_that_waited_never_writes_over_a_newer_one(self):
+        svc = self.start({})
+        fix = lambda item: [{"job": "audit", "at": S.iso(self.clock()), "item": item}]  # noqa: E731
+        real, first = svc._recheck_file_lock, []
+
+        class Late:
+            """the first save waits here while a second one, with newer fixes, is written"""
+            def __enter__(self):
+                if not first:
+                    first.append(1)
+                    svc.recent_fixes = fix("new")
+                    svc._recheck_save()
+                return real.__enter__()
+
+            def __exit__(self, *a):
+                return real.__exit__(*a)
+        svc._recheck_file_lock = Late()
+        svc.recent_fixes = fix("old")
+        svc._recheck_save()
+        with open(svc.recheck_path) as fh:
+            self.assertEqual(json.load(fh)["fixes"][0]["item"], "new")
+
     def test_a_damaged_state_file_is_kept_and_said_and_the_search_waits(self):
         for text in ('{"sweep_hold": {"user_stop', "[]", '{"jobs": [1]}'):
             svc = self.start({"sweep": {"enabled": True}})

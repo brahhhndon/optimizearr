@@ -3,7 +3,7 @@ disabled), arr retest, Reject Blocklisted Torrent Hashes, delay profile protocol
 Each one is a confirmed command: a preview read (before -> after), one write the client's gate allows by exact shape,
 a read back, a journal without secrets, Undo with the old value. Plus the exact Open links, the "what it means"
 column and Stop checking. Offline fakes only. Run: python3 -m unittest discover -s tests -v"""
-import copy, io, json, os, re, shutil, subprocess, sys, tempfile, unittest
+import copy, http.server, io, json, os, re, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -76,6 +76,32 @@ class FakeApp(T.Client):
                                    f"\"Unable to connect\", \"attemptedValue\": \"{APIKEY}\"}}]")
             return None
         return {"id": 1, "name": (body or {}).get("name")}
+
+
+class LongAnswer(unittest.TestCase):
+    def test_the_real_client_keeps_an_errors_whole_answer(self):
+        # FakeApp sets answer itself: this is Client._send against a server that says 400 at length
+        said = json.dumps([{"id": i, "isValid": False, "validationFailures": []} for i in range(30)]).encode()
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(400)
+                self.send_header("Content-Length", str(len(said)))
+                self.end_headers()
+                self.wfile.write(said)
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        _testenv.serve(srv)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        c = T.Client(f"http://127.0.0.1:{srv.server_address[1]}", "k", "radarr", "rad", True, retry_waits=[])
+        self.assertGreater(len(said), 900)
+        with self.assertRaises(RuntimeError) as e:
+            c.get("/indexer")
+        self.assertEqual(e.exception.answer, said)
+        self.assertLess(len(str(e.exception)), 500)                   # the message stays short
 
 
 class Gate(unittest.TestCase):
