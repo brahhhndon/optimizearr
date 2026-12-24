@@ -47,3 +47,6 @@ ul.wgt>li.tqsub>.wgc.act{grid-column:1/-1}ul.wgt>li.tqsub .wgc.act .acts{justify
 @media (max-width:760px){ul.wgt>li.tqsub{grid-template-columns:minmax(0,1fr)}
 table.cards tr.eps-miss>td:first-child{padding-left:9px}}
 @media (max-width:760px){section.hero:has(+section.epmap)>.pills:has(>.pill.p-off){grid-column:1/-1}}
+/** a narrow tablet: a season's episodes fit their box without the air date, so the buttons at the end stay in sight */
+@media (min-width:761px) and (max-width:899px){section.seasons table.eps :is(td.epa,th:nth-child(3)){display:none}
+section.seasons table.eps td.ept{min-width:7em}}

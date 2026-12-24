@@ -1081,7 +1081,8 @@ def title_verdict_stale(res, i):
         eps = [e for e in _eps_with_files(res) if not sn or _int(e.get("season")) == sn]
         at = sum(1 for e in eps if ep_at_target(e, cut if _eps_scored(res) else None))
         if eps and at < len(eps):
-            return f"the live read shows {at} of {len(eps)} episodes at target now"
+            n, aired = (len(eps), "") if sn else title_ep_counts(res)[1::2]      # the whole show: counted as its hero is
+            return f"the live read shows {at} of {n} {aired}episodes at target now"
         status = str(res.get("status") or "")
         if not sn and status and status != "ended":
             return f"the series is {status} now"

@@ -10,8 +10,8 @@
   the right place.
 - **Staged changes stay at the bottom of the window.** A move in every library is one entry there, and its Unstage takes
   all of it back.
-- **▲ and ▼ on a legacy label or your own rank now always pass one line**, and pressing the other arrow undoes it. Back at
-  the score it has today, nothing is left staged.
+- **▲ and ▼ on a legacy label or your own rank now always pass one line**, and the other arrow goes back to the score it
+  has today. There, nothing is left staged.
 - **A staged "upgrade until" score now moves the line on the Ladder**, with today's line kept as a thin mark.
 
 **For contributors**

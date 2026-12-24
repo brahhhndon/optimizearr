@@ -85,7 +85,7 @@ class PreferencesSummarizesTheLadder(unittest.TestCase):
 
     def test_a_summary_and_no_table(self):
         h = read(S.prefs_ladder_summary(self.view()))
-        self.assertEqual(lacks(h.text, "5 ranks", "R1, R2, R3 …", "1 rank has a place"), [])
+        self.assertEqual(lacks(h.text, "5 rows on its ladder", "R1, R2, R3 …", "1 rank has a place"), [])
         self.assertEqual((h.all("table"), h.forms), ([], []))              # 1.1.5: the ranks are the Ladder's alone
         v = self.view()
         v["rows"][1].pop("place")
