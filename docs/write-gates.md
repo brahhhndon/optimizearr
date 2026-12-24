@@ -334,6 +334,14 @@ everywhere.
   app that doesn't answer is still `VERIFY FAILED`. With no Managed library at all and at least one that answered,
   `verify` says `VERIFY NOT NEEDED`: exit 1, no `verified.json`, the sweep locked, the same as waiting. After round 1 the page queues the second **plan** by itself (a
   plan only reads); the second Apply is the owner's button, as every Apply is.
+- **An update's own changes (1.1.6).** When only a new version's formats or rank data differ from what the apps hold,
+  `verify` says `VERIFY WAITING - the sweep is locked until you apply: Optimizearr X has N changes to apply in M
+  libraries`, and `drift` says `DRIFT WAITING`. Both still exit 1, `verified.json` is taken away and the sweep and the
+  queue removals stay held, exactly as after a failure. It is only said when it is proven (`last-match.json` in the state
+  folder, written after an Apply, a passing verify or a clean drift): the config (without the page's own blocks), the
+  title lists and the rank moves are the ones of the last match, the tool or its data isn't, and every format, profile
+  and setting to change is still exactly as it was then. With no record, or with anything changed in the app, it is
+  `VERIFY FAILED` and `DRIFT:` as before. The first update to 1.1.6 has no record yet, so it can still say failed once.
 - **verify X9** (every tiered library with `file_marker` on): a. `File on disk` exists with the exact condition at 0 in
   every scored profile; b. up to 3 stored files list it; c. one listed-group x264 1080p file lists `x264 kept (listed
   group)` (a note if none); d. `/parse` of the synthetic unknown Bluray title, with and without `.mkv`, lists none
@@ -2049,7 +2057,7 @@ it wrongly.
   - **The scheduled job holds "not an upgrade" removals per library** (`--hold-not-upgrade`, with
     `--not-upgrade-libs lib=result,...`; `not_upgrade_lib_hold`).
     - A library the last Edits in Radarr or Sonarr check found edits in, couldn't reach, had its key refused or didn't
-      check keeps its own hold.
+      check keeps its own hold. So does one with an update's changes still to apply (`update`).
     - A library that check found clean isn't held, even when another library is.
     - A check that crashed, timed out, was stopped or couldn't start holds every library.
     - Every library is held too while the live formats aren't verified for the current config (run verify).

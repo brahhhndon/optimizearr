@@ -338,9 +338,11 @@ A few things work the same on every page:
   Settings → General → Safety checks. A Cloudflare cache that is down says that instead (*The upgrade search is
   waiting: the Cloudflare cache doesn't answer*), with the exact error folded under it. While the card shows, the Setup banner
   stays hidden (the card is its next step), unless the banner has a warning of its own.
-- **After an update:** a notice under the headline headed *Updated to 1.0.7*, then *Run plan and Apply so the new
+- **After an update:** a notice under the headline headed *Updated to 1.0.7*, then *Run plan and Apply so the updated
   formats reach your arrs*, with a link to Changes to apply. It is amber when it is the only warning on Status, and a
-  plain note when other amber boxes already show. It stays until the next Apply passes (only while a library is Managed).
+  plain note when other amber boxes already show. Once the config check has seen the update's changes (1.1.6), an amber
+  row with the Problems, *Optimizearr 1.1.6 has changes to apply*, says it instead: how many, that nobody edited anything,
+  what is held, and **Run plan** (or read the plan, then Apply). It stays until the next Apply passes (only while a library is Managed).
   When reports on Tasks are from before the update or the last Apply it names them (each with its reason), with
   **Run new and out of date checks (N)** beside it: the checks that are new (never run) or out of date, one
   after another. Jobs that change things are listed as "run by you from their own page", with a link; no button here

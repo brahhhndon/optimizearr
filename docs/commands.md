@@ -283,8 +283,8 @@ in [write-gates.md](write-gates.md), "Undo this search run…".
   those (at most 25), each only if the run still flags it for that category: the Queue page's **Remove the N flagged
   downloads…** ([write-gates.md](write-gates.md#queue-removal-the-pages-bulk-button)).
   `--hold-not-upgrade REASON` lists "not an upgrade" downloads but removes none. With it,
-  `--not-upgrade-libs LIB=RESULT,…` (each RESULT `clean`, `edits`, `down` or `key`, the last drift's result) narrows
-  that hold: a library drift checked clean isn't held, each other listed library is held with its own reason, and every
+  `--not-upgrade-libs LIB=RESULT,…` (each RESULT `clean`, `edits`, `update`, `down` or `key`, the last drift's
+  result) narrows that hold: a library drift checked clean isn't held, each other listed library is held with its own reason, and every
   library not listed keeps the hold. The service passes both (docs/queue-cleaning.md).
 - **Category change** (`queue_clean.change_category: true`, off by default): queue-clean and queue-review also move a
   torrent they keep in the client to its download client's post-import category when the arr's download client has
