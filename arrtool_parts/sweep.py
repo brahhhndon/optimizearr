@@ -3793,7 +3793,7 @@ def result_open(p, age, daily):
     if age < RESULT_MIN_AGE:
         return False
     if p is None or (p["result"] == "unknown" and p.get("again")):
-        return age <= (SWEEP_HISTORY_DAYS if daily else 2) * 86400
+        return age <= (2 if not daily else SWEEP_HISTORY_DAYS if p is None else RESULT_LATE_DAYS) * 86400
     if not daily or p.get("tie") == "answer" and p["result"] == "nothing":
         return False
     return age <= 86400 * {"better": 2, "other": 2, "nothing": RESULT_LOST_DAYS, "unknown": RESULT_LOST_DAYS,
