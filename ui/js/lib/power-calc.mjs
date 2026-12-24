@@ -33,6 +33,40 @@ export function ladderPick(places, above, below, current) {
 }
 
 /**
+ * Which gap between the rows a drag is over (0: above the first). A row lifted out of a level several ranks share
+ * stays among the rows (`keep`, its index; -1: none): over that row no gap is chosen (-1), however tall its open fold
+ * is; just above or just below it is a real move, out of the level.
+ * @param {{ top: number, bottom: number }[]} boxes the rows a drop can go between, top to bottom
+ * @param {number} y the pointer
+ * @param {number} [keep]
+ * @returns {number}
+ */
+export function gapAt(boxes, y, keep = -1) {
+  const own = boxes[keep];
+  if (own && y >= own.top && y <= own.bottom) {
+    return -1;
+  }
+  const at = boxes.findIndex((b) => y < (b.top + b.bottom) / 2);
+  return at < 0 ? boxes.length : at;
+}
+
+/**
+ * The gap an arrow key goes to. From no gap (-1, a rank still in its shared level's row, `keep`): up is the gap just
+ * above that row, down the one just below it.
+ * @param {number} at
+ * @param {boolean} up
+ * @param {number} count how many rows
+ * @param {number} [keep]
+ * @returns {number}
+ */
+export function gapStep(at, up, count, keep = -1) {
+  if (at < 0) {
+    return up ? keep : keep + 1;
+  }
+  return Math.min(count, Math.max(0, at + (up ? -1 : 1)));
+}
+
+/**
  * The rows of a long list to draw, from where the list's top is on screen: the top edge of the empty row above the
  * drawn ones (power-virt.mjs's spacer), which stays where the list starts however tall the spacer is. (Its bottom edge
  * moves with the spacer's height, and a window measured from it jumped back to the list's start every other draw.)

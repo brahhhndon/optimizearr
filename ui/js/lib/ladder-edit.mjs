@@ -18,7 +18,7 @@ import { showToast } from "./dialog-toast.mjs";
 import { setText } from "./dom.mjs";
 import { pageFocus } from "./live-pulse.mjs";
 import { JS_POSTS, postForm, urlBase } from "./net.mjs";
-import { ladderPick } from "./power-calc.mjs";
+import { gapAt, gapStep, ladderPick } from "./power-calc.mjs";
 
 /** @import { Place } from "./power-calc.mjs" */
 
@@ -323,8 +323,8 @@ function ladder(table) {
    * @param {number} at
    */
   function pickAt(at) {
-    if (!lift) {
-      return null;
+    if (!lift || at < 0) {
+      return null; // -1: still over its own shared level's row, no gap chosen
     }
     const o = others();
     // 1.1.2 (the owner's decision 2 of 2026-12-21): a drop between two x265 ranks picks "just above" the rank under
@@ -356,6 +356,10 @@ function ladder(table) {
       r.classList.remove("ldrop-above", "ldrop-below");
     }
     if (!lift) {
+      return;
+    }
+    if (lift.at < 0) {
+      setText(status, `Move ${lift.name} above or below this row to take it out of its level.`);
       return;
     }
     const o = others();
@@ -415,7 +419,8 @@ function ladder(table) {
     if (!(sel instanceof HTMLSelectElement)) {
       return;
     }
-    const at = Math.max(0, rows.indexOf(row));
+    // one rank of a level several share: its row stays, so no gap is where it was
+    const at = me === row ? Math.max(0, rows.indexOf(row)) : -1;
     lift = {
       row,
       form,
@@ -458,7 +463,7 @@ function ladder(table) {
         }
       } else if (lift && (ev.key === "ArrowUp" || ev.key === "ArrowDown")) {
         ev.preventDefault();
-        lift.at = Math.min(others().length, Math.max(0, lift.at + (ev.key === "ArrowUp" ? -1 : 1)));
+        lift.at = gapStep(lift.at, ev.key === "ArrowUp", others().length, others().indexOf(row));
         show();
       } else if (lift && ev.key === "Escape") {
         ev.preventDefault();
@@ -484,14 +489,11 @@ function ladder(table) {
         return;
       }
       const o = others();
-      let at = o.length;
-      for (let i = 0; i < o.length; i++) {
-        const b = o[i].getBoundingClientRect();
-        if (ev.clientY < b.top + b.height / 2) {
-          at = i;
-          break;
-        }
-      }
+      const at = gapAt(
+        o.map((r) => r.getBoundingClientRect()),
+        ev.clientY,
+        o.indexOf(row),
+      );
       if (at !== lift.at) {
         lift.at = at;
         show();

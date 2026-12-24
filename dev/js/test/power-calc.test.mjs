@@ -7,6 +7,8 @@ import {
   chartRange,
   dayNumber,
   dayOf,
+  gapAt,
+  gapStep,
   hashId,
   holdsAll,
   keyIsOurs,
@@ -52,6 +54,37 @@ test("the Ladder: a drop takes a place between its neighbors, never past the dro
   assert.equal(ladderPick(lab, 3700, 2200, 650)?.token, "above:mid");
   // its own score is never a move; nothing fits: null
   assert.equal(ladderPick([{ token: "default", score: 650 }], 700, 600, 650), null);
+});
+
+test("the Ladder: a rank of a shared level is no move over its own open row, and a move just outside it", () => {
+  // rows of 40, 260 (the shared level, its fold open), 40 and 40 px
+  const boxes = [40, 260, 40, 40].reduce((/** @type {{ top: number, bottom: number }[]} */ out, h) => {
+    const top = out.at(-1)?.bottom ?? 0;
+    return [...out, { top, bottom: top + h }];
+  }, []);
+  for (const y of [40, 100, 170, 240, 241, 300]) {
+    assert.equal(gapAt(boxes, y, 1), -1, `${y}`);
+  }
+  assert.equal(gapAt(boxes, 39, 1), 1); // just above its level
+  assert.equal(gapAt(boxes, 301, 1), 2); // just below it
+  assert.equal(gapAt(boxes, 10, 1), 0);
+  assert.equal(gapAt(boxes, 330, 1), 3);
+  assert.equal(gapAt(boxes, 999, 1), 4);
+  // a row lifted whole is not among the rows: each row's middle parts two gaps
+  assert.equal(gapAt(boxes, 169), 1);
+  assert.equal(gapAt(boxes, 171), 2);
+  // the level's row first or last on the table
+  assert.equal(gapAt(boxes, -5, 0), 0);
+  assert.equal(gapAt(boxes, 400, 3), 4);
+});
+
+test("the Ladder: the first arrow key takes a rank of a shared level just above or just below that level", () => {
+  assert.equal(gapStep(-1, true, 4, 1), 1);
+  assert.equal(gapStep(-1, false, 4, 1), 2);
+  assert.equal(gapStep(1, false, 4, 1), 2); // from just above, down: just below, never back to "no gap"
+  assert.equal(gapStep(1, true, 4), 0);
+  assert.equal(gapStep(0, true, 4), 0);
+  assert.equal(gapStep(4, false, 4), 4);
 });
 
 test("the window holds the rows on screen and keeps the rest's space", () => {
