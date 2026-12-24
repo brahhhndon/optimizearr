@@ -2,7 +2,7 @@
 the Changes page showed, shows a confirm page every time (login once), never passes --confirm-deletes, never runs beside the
 upgrade search, and runs apply and verify as subprocesses (a fake runner here). Run from the tool folder:
     python3 -m unittest discover -s tests -v"""
-import json, os, re, sys, threading, time, unittest
+import json, os, re, shutil, sys, threading, time, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -522,6 +522,49 @@ class ApplyPage(D.HttpBase):
         self.assertEqual(self.svc.pending_edits(), [new])
         self.svc.unstage(0)
         self.assertEqual((self.svc.pending_edits(), self.live_score()), ([], -750))
+
+    def test_a_stop_during_the_config_check_leaves_only_what_was_staged_since(self):
+        """1.1.8 (R3-6): the list is cleaned before the check, and what is staged during the check can be taken back"""
+        self.staged_plan()
+        new = {"kind": "score", "instance": "sonarr", "key": "av1", "value": -800}
+        run, seen = self.svc.runner.run, []
+
+        def wrapped(name, args, log, should_abort=lambda: False):
+            if name == "apply":
+                self.svc.stage(new)
+            if name == "verify":
+                seen.append(self.svc.pending_edits())
+                self.svc.unstage(0)
+                seen.append(self.svc.pending_edits())
+                self.svc.stage(new)
+                self.svc.discard()
+                self.svc.stage(new)
+                seen.append("free")
+                self.svc.shutdown_at = S.time.monotonic()
+                return -15, []
+            return run(name, args, log, should_abort)
+        self.svc.runner.run = wrapped
+        with mock.patch.object(S, "STOPPED_RCS", (-15,)):
+            self.svc.run_apply()
+        self.assertEqual((seen, self.live_score(), self.svc.pending_edits()), ([[new], [], "free"], -750, [new]))
+        self.assertFalse(self.svc.apply_live)
+
+    def test_the_printed_command_takes_its_changes_off_the_list_too(self):
+        """1.1.8 (R3-6): its copy is live, and something else was staged meanwhile"""
+        self.start()
+        self.set_password()
+        old = {"kind": "score", "instance": "radarr", "key": "av1", "value": -750}
+        self.svc.stage(old)
+        self.make_plan(stage=False)
+        new = {"kind": "score", "instance": "sonarr", "key": "av1", "value": -800}
+        self.svc.stage(new)
+        self.svc.pending_promoted()
+        self.assertEqual(self.svc.pending_edits(), [old, new])               # not live yet: both stay
+        pr = self.svc.plan_result
+        for n in pr["promote"]:                                              # the command's cp
+            shutil.copyfile(self.svc.plan_sources(pr)[n], self.svc.live_files()[n])
+        self.svc.pending_promoted()
+        self.assertEqual((self.svc.pending_edits(), self.live_score()), ([new], -750))
 
     def test_a_change_given_another_value_while_apply_ran_stays(self):
         self.staged_plan()

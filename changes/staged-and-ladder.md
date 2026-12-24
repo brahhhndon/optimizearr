@@ -1,11 +1,12 @@
 **Changes and the Ladder**
 
 - **Taking back a move never leaves two ranks tied unseen.** A score you type for a moved rank stays one entry with the
-  move: Unstage takes back all of it, and clearing the box puts the rank back at its place. If a change does leave two
-  ranks on the same score, the page says so.
+  move: Unstage takes back all of it, and until you apply it, clearing the box puts the rank back at its place. If a
+  change does leave two ranks on the same score, the page says so.
 - **The staged list holds only real changes.** A place or a score a rank has already isn't staged, and a place in the
   list that ties with another rank says so.
-- **What was applied leaves the list.** It stayed there when you staged something else while Apply ran.
+- **What was applied leaves the list.** It stayed there when you staged something else while Apply ran, when the
+  service stopped during the config check, or after the printed command.
 - **Several presses at once each get their own check.** Two tabs, or a press beside a loading page, could fail or stage
   a score that breaks a scoring rule.
 - **Use all recommendations stages all of them or none.** A Discard in another tab could leave half.
