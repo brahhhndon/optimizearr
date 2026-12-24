@@ -10,3 +10,5 @@
 
 - **More foreign dubs are blocked**, also when a sound format follows the language. Smaller fixes: a title ending in "It"
   is not iTunes, AV1 gets no x264 Bluray bonus, and DTS-HD HRA counts as lossy.
+- **Dual audio is no longer taken for a foreign dub** when the name gives English a sound track beside the original's, as
+  in `Japanese.DDP5.1.English.DDP5.1`. The anime pack takes these now. Elsewhere they stay refused, as dual audio.
