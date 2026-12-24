@@ -179,6 +179,29 @@ class OwnPoints(A.Base):
         old = est([fmt(specs=None)])
         self.assertEqual((old["own_holds"], old["own_missing"]), (None, [["Mine 1080", "plan"]]))
 
+    def test_the_estimate_counts_them_without_a_plan_of_this_config(self):
+        """1.1.8 (R3-8): from the audit's own list then; a format it couldn't read is named, and an older audit says so"""
+        m = self.svc.load_model()
+        path = os.path.join(self.svc.state_dir, "p.json")
+
+        def est(own, hash_="another config", foreign=()):
+            T.write_snapshot(m, "snapshot-files.json.gz", {"radarr": dict(
+                {"app": "radarr", "files": self.files["radarr"]}, **({"own": own} if own is not None else {}))})
+            with open(path, "w") as fh:
+                json.dump({"desired_hash": hash_, "instances": {"radarr": {"ops": {"foreign_scored": list(foreign)}}}}, fh)
+            got = T.day_one_estimate(m, self.svc.state_dir, path, use_cache=False)
+            return got["instances"]["radarr"], [x for x in got["notes"] if "your own formats" in x]
+        big = {"formats": [{"name": "Mine 1080", "specifications": RES}], "scores": {"1080p": {"Mine 1080": 9000}},
+               "unread": ["Odd one"]}
+        want, _ = est(None, T.desired_hash(m), [fmt(score=9000)])
+        got, said = est(big)
+        bare, old = est(None)
+        self.assertEqual(got["lanes"]["cf_score"]["files"], want["lanes"]["cf_score"]["files"])
+        self.assertGreater(bare["lanes"]["cf_score"]["files"], got["lanes"]["cf_score"]["files"])
+        self.assertEqual((got["own_missing"], said, len(old)), ([["Odd one", "plan"]], [], 1))
+        # a plan of this config that names none wins over the audit's list
+        self.assertEqual(est(big, T.desired_hash(m))[0]["lanes"], bare["lanes"])
+
 
 class HeldDemotions(TD.Demotions):
     """CHG-3: the same count, digest and flag; only what is said about who may replace them"""

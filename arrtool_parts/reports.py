@@ -1101,6 +1101,17 @@ def plan_foreign(plan, name):
     return [f for f in rows if isinstance(f, dict)] if isinstance(rows, list) else []
 
 
+def snapshot_foreign(own):
+    """the audit snapshot's own formats of one library (own_scored_formats) as plan_foreign's rows: what own_scored reads
+    when no plan made from this config names them"""
+    own = own if isinstance(own, dict) else {}
+    pts = own.get("scores") if isinstance(own.get("scores"), dict) else {}
+    rows = [{"name": c["name"], "specifications": c.get("specifications"),
+             "profiles": [[p, sc[c["name"]]] for p, sc in pts.items() if isinstance(sc, dict) and c["name"] in sc]}
+            for c in own.get("formats") or () if isinstance(c, dict) and c.get("name")]
+    return rows + [{"name": str(x), "profiles": [["", 1]]} for x in own.get("unread") or ()]
+
+
 def upgrades_stop_at(b, R, prof):
     """the score where upgrades stop in one scored profile (a copy's or a style's own), None when it never upgrades
     (a Keep copy)"""
@@ -1708,8 +1719,14 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
         app = cfg["app"]
         b = Builder(model, n)
         R = b.build()
-        # 1.1.3 (CHG-2): the owner's formats only in the arr score a file too (as the last plan read them)
-        R, own_missing = own_scored(model, n, R, plan_foreign(plan, n))
+        # 1.1.3 (CHG-2): the owner's formats only in the arr score a file too (as the last plan read them, 1.1.8: or as
+        # the audit that listed these files did, when no plan of this config has the library)
+        lib = files["instances"].get(n)
+        lib = lib if isinstance(lib, dict) else {}
+        planned = n in ((plan or {}).get("instances") or {})
+        if not planned and not isinstance(lib.get("own"), dict):
+            notes.append(f"{n}: your own formats that are only in Radarr or Sonarr are left out; run plan again to count them")
+        R, own_missing = own_scored(model, n, R, plan_foreign(plan, n) if planned else snapshot_foreign(lib.get("own")))
         own, own_rows = set(R.get("own_scores") or ()), []
         cfs = None                       # prepared only when a file isn't in the cache
         fp = _formats_fingerprint(R, app)
@@ -1735,10 +1752,8 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
         moves = {m.get("id"): m.get("to") for m in
                  (((plan or {}).get("instances") or {}).get(n) or {}).get("ops", {}).get("moves") or []}
         mix, rows = collections.Counter(), []
-        lib = files["instances"].get(n)
-        lib_files = lib.get("files") if isinstance(lib, dict) and isinstance(lib.get("files"), list) else []
-        noup = {str(x) for x in lib.get("noup_profiles") or []} \
-            if isinstance(lib, dict) and isinstance(lib.get("noup_profiles"), list) else set()
+        lib_files = lib.get("files") if isinstance(lib.get("files"), list) else []
+        noup = {str(x) for x in lib.get("noup_profiles") or []} if isinstance(lib.get("noup_profiles"), list) else set()
         noup_files = unmon_files = 0
         ends = {}                        # {profile: (where its upgrades stop, its best rank's score)}
         for f in lib_files:
