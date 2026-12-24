@@ -659,8 +659,8 @@ removes downloads, a removed torrent leaves the client with its files while **Re
 on (the default; Settings → Rules → Queue cleaning rules → **Keep files in the client…** keeps the files). Cross-seeds, private
 trackers' torrents and Usenet data are never deleted. The **Strikes** tab (`/queue/strikes`) lists each download
 with strikes so far, newest first: the reason, each strike's time, and when queue cleaning would remove it; the
-Queue shows the latest few under **Recent strikes**. A stalled or slow download that moves a little between checks
-starts its strikes again; when that keeps happening the row says so, and **Progress to reset strikes (%)**
+Queue shows the latest few under **Recent strikes**. A stalled download that moves a little between checks
+starts its strikes again (a slow one only once it is fast enough); when that keeps happening the row says so, and **Progress to reset strikes (%)**
 (Settings → Rules → Queue cleaning rules) lets small moves not count. A download the last check removed is counted apart ("8 were removed
 at 13:53"), not as stalled; its row stays until the next check, and Strikes lists it in a fold of its own.
 

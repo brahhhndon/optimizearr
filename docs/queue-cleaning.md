@@ -16,7 +16,7 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | failed import | a sample, no video, an archive the arr can't open | yes | after strikes |
 | stalled | a torrent that stopped moving (the torrent client must agree, when one is set up) | yes | after strikes |
 | missing files | the download client lost the files | yes | after strikes |
-| slow | still downloading far too slowly or for too long | no | after strikes |
+| slow | still downloading far too slowly or for too long ([Slow downloads](#slow-downloads)) | no | after strikes, no blocklist or new search |
 | stuck metadata (`metadata_stuck`) | a magnet that never fetched its metadata for `metadata_stuck_hours` (6), never sooner than `min_hours` | no | after strikes |
 | low availability (`low_availability`) | a torrent below availability 1 (no peer has a full copy) for `low_availability_hours` (24), never sooner than `min_hours` | no | after strikes |
 | unmonitored | every movie or episode it covers is unmonitored in the arr | no | at once, no blocklist or new search |
@@ -24,12 +24,39 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | orphan | its title was deleted from the arr. Kept so old configs load: the queue can't tell this from an unmatched download, so these show as needs you | no | never |
 | needs you | a manual import the arr is waiting for, or a season pack only part of which was imported | always listed | never: **Import…** or **Force import…** on the Queue page |
 | early | claims a WEB or Blu-ray source more than a week before the movie has one | always listed | never |
+| torrent in error (`client_error`) | the client stopped it with an error (a full disk, for example): fix that and start it again | always listed | never |
 | will resolve | the arr waits on something that sorts itself out (a TBA episode title) | always listed | never |
 
-"After strikes" means it has to be flagged on `strikes` (3) runs spread over at least `min_hours` (6); progress
-starts the count again: any progress, unless **Progress to reset strikes (%)** (`min_progress_reset_pct`) asks for
-more. Queue says when a download's strikes keep starting again. Downloads still being unpacked (by Unpackerr or SABnzbd) get no failed-import strikes
+"After strikes" means it has to be flagged on `strikes` (3) runs spread over at least `min_hours` (6). For a stalled
+download, progress starts the count again: any progress, unless **Progress to reset strikes (%)**
+(`min_progress_reset_pct`) asks for more. For a slow one, a good speed does. Queue says when
+a download's strikes keep starting again. Downloads still being unpacked (by Unpackerr or SABnzbd) get no failed-import strikes
 for `unpack_wait_hours` (24).
+
+When Radarr or Sonarr can't be read for a while, that library's strikes are kept, up to 7 days. The time it couldn't be
+read counts as no strike and not toward `min_hours`. A download that is gone from a queue that was read loses its strikes.
+
+## Slow downloads
+
+Off by default. Turn **slow** on and set at least one of these; a download goes only when it is slow by one of them:
+
+- `slow_min_kbps`: its average speed is under this many KB/s, and what is left would take over 2 hours more.
+- `slow_max_hours`: it is still downloading this long after the grab, and at its speed it needs as long again.
+- `slow_days`: its time left, by the arr and at its measured speed, is over this many days.
+
+How it is judged:
+
+- The speed is measured between two runs at least `slow_window_minutes` (60) apart, once for the whole download, so a
+  season pack counts as one. Each slow hour is one strike. Small progress doesn't start the strikes again.
+- One hour at a good speed takes every slow strike back, also after the strikes are full.
+- Left alone: a download 95% done or more, one whose size or progress isn't known, one that is paused, and any while the
+  torrent client can't be read or runs under a speed limit (`slow_pause_on_limits`).
+- With the defaults (3 strikes, 6 hours) the first removal comes 6 hours after the first slow strike.
+- Radarr and Sonarr start a new search only for a release they blocklist, and a slow one isn't blocklisted. The title
+  waits for the next feed or the upgrade search, which may bring the same release again.
+
+Before 1.1.8 any small progress started a slow download's strikes again, so almost none was ever removed. If you had the
+slow rules on, look at **Queue** once after updating: they work now.
 
 ## What it never removes
 
@@ -42,7 +69,7 @@ for `unpack_wait_hours` (24).
   tracker you list (`keep_in_client_indexers`, or the private trackers Setup asks about), and one still below its seed
   goal stay seeding. A season pack needs the larger of the indexer's normal and season-pack goals (Sonarr).
 - **Read only libraries and Lidarr**, unless you name one in `queue_clean.protected_libraries` (Settings → Libraries → Read only
-  libraries, behind a red confirm; then only its queued downloads may go).
+  libraries, behind a red confirm; then only its queued downloads may go). Their rows say "only reports here".
 - **More than `max_removals` (25) from one library in one run.** A run that would remove more removes nothing from
   that library (the safety stop, a high alert).
 - **"Not an upgrade" in a library the last check for edits didn't check clean.** The hold is per library. Queue
@@ -114,7 +141,8 @@ no restart):
 - `strikes` / `min_hours`: how sure it must be before a stalled or failed download goes. `strikes` may be per category
   (`{"default": 3, "stalled": 5}`), and `strike_rules` sets strikes and hours per private or public tracker and per
   new download or upgrade.
-- `min_progress_reset_pct` (0): how much of the size, in percent, must move before the strikes start again.
+- `min_progress_reset_pct` (0): how much of the size, in percent, must move before the strikes start again. For a slow
+  download 0 means only a good speed starts them again.
 - `keep_in_client_indexers`: private trackers whose torrents keep seeding.
 - `categories`: turn a category on or off (`slow`, `metadata_stuck`, `low_availability`, `unmonitored` and `policy`
   are off by default).

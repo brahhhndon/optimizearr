@@ -193,7 +193,8 @@ mover really runs, and stop the script's own torrent pausing so the two don't fi
 - `cache_map` applies to every client's paths. A client none of whose seeding torrents falls under a `cache_map`
   folder gets a line in the run saying so; add its path (as that client shows it) to `cache_map`.
 - After the mover's start, once the mover is idle (or after `max_pause_hours` whatever the mover says), it starts
-  only those torrents, and only while their client still shows them as stopped. One being checked or in error stays on
+  only those torrents, and only while their client still shows them as stopped. The client is asked only near the
+  mover's start and while the job holds torrents, not all day. One being checked or in error stays on
   its list until it shows as stopped. A failed start, or one it can't start for `max_pause_hours`, is a high alert.
 - `python3 arrtool.py mover-pause` (no `--apply`) prints what it would do. To fix → Storage ideas → Torrent clients: torrents to
   tidy → **Start the torrents paused for the mover…** starts everything it holds now.

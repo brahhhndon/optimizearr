@@ -245,9 +245,7 @@ def title_queue_rows(qs, libs, marks, back):
             name, state, why, acts = g[0][1]
             out.append(f"<tr><td>{name}</td><td>{_e(state)}{why}</td><td class='act fx'>{acts}</td></tr>")
             continue
-        eps = [file_episodes(r.get("release")) for r, _ in g]
-        what = "episode" if all(eps) else "download"
-        span = _wanted_ep_span([dict(season=e[0], episode=k) for e in eps for k in e[1]]) if all(eps) else ""
+        what, span = queue_season_count([r for r, _ in g])
         whys = {c[2] for _, c in g}
         out.append(f"<tr class='grp tqgrp'><td>Season {key(g[0])[0]}<div class=mut>{plural(len(g), what)}{_e(span)}</div></td>"
                    f"<td>{_e(g[0][1][1])}{whys.pop() if len(whys) == 1 else '<div class=mut>Different reasons: each says its own</div>'}"

@@ -709,7 +709,8 @@ def search_key_note(key):
 
 
 QUEUE_FIRST = ("needs_you",)
-QUEUE_OPEN = ("unmonitored",)     # A15: also opens on the Queue (a decision waits), listed after Needs you
+# A15: also open on the Queue (a decision waits), listed after Needs you
+QUEUE_OPEN = ("unmonitored", "client_error")
 
 
 def queue_category_order(cats):

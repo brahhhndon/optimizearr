@@ -311,12 +311,15 @@ in [write-gates.md](write-gates.md), "Undo this search run…".
   it out).
 
 - queue-clean's stall rules: `metadata_stuck` (magnet without metadata for `metadata_stuck_hours`, 6) and `low_availability` (under one full copy for `low_availability_hours`, 24; listed before it's turned on) are off by default, and `min_hours` (6) is the least either waits; `deleted` is another name for `orphan`; `queue_clean.ignore` holds torrents by tracker, category or tag; `strikes` may be per category (`{"default": 3, "stalled": 5}`); file-name malware patterns come from the pinned `data/malware-patterns.json` (never downloaded), plus your own in `queue_clean.extra_malware_patterns`: up to 100 regexes, each matched case-insensitively against a file's whole base name (as if it ended in `\Z`), checked when the config loads (a bad one stops queue-clean with its name), never fetched.
-- queue-clean's slow rules (the `slow` category, off by default): `slow_days` (ETA over N days), `slow_max_hours` (still
-  downloading N hours after the grab) and `slow_min_kbps` (an average under N KB/s, measured between two runs at least
-  `slow_window_minutes` apart, 60). While qBittorrent's alternate speed limits are on, or it runs at 80% of its global
+- queue-clean's slow rules (the `slow` category, off by default): `slow_days` (time left over N days), `slow_max_hours`
+  (still downloading N hours after the grab, and needing as long again) and `slow_min_kbps` (an average under N KB/s
+  with over 2 hours left). The speed is measured between two runs at least `slow_window_minutes` (60) apart, once for a
+  whole season pack; each slow measurement is one strike, and a good one takes them all back. A slow download is never
+  blocklisted and starts no new search ([how it is judged](queue-cleaning.md#slow-downloads)). While qBittorrent's
+  alternate speed limits are on, or it runs at 80% of its global
   download limit, slow strikes pause (`slow_pause_on_limits`, on). `never_above_percent` never strikes a download that
   far along as stalled or slow; `min_progress_reset_pct` is how much of the size must move before `reset_on_progress`
-  starts the strikes again (0: any progress; on the page: Settings → Rules → Queue cleaning rules, **Progress to reset
+  starts the strikes again (0: any progress, for a slow one only a good speed; on the page: Settings → Rules → Queue cleaning rules, **Progress to reset
   strikes (%)**). Removal is unchanged: strikes, the dry run, the safety stop.
 - With a `qbit` block, queue-clean reads qBittorrent (never writes): stalls count only when qBittorrent agrees and freeze while it is firewalled or unreachable, an executable inside a torrent is malware before import, private torrents and ones below their seed target stay in the client, and titles grabbed 3+ times without an import stop being searched again. See `_qbit_example` in the example config.
 - Transmission, Deluge and rTorrent (`transmission`, `deluge`, `rtorrent` blocks) work the same way, beside or instead of qBittorrent, and NZBGet (`nzbget`) beside or instead of SABnzbd in `usenet-audit` and the upgrade search's pause check. Their readers only read, by construction; the torrent buttons and jobs below are off until each client's own switch (the `writes` on its Integrations card; see [the torrent buttons in each client](download-clients.md#the-torrent-buttons-in-each-client)). The torrent clients are tested against live servers ([live tests](download-clients.md#live-tests)); NZBGet is only read and tested against fakes only. A torrent also stays in the client when its files are shared with another torrent (same path, or hardlinked in the torrent folders), or when that can't be checked; without a `path_map` for its client, no torrent leaves the client. See [docs/download-clients.md](download-clients.md).

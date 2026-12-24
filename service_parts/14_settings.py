@@ -4610,7 +4610,8 @@ RULE_DEFAULT_CARDS = ("queue_clean", "quarantine", "integrity_scan", "detect_del
 # K16: each starts with a capital, as every help line under a field does
 QC_CATEGORY_HINT = {
     "stalled": "A torrent that stopped moving (the torrent client must agree when one is set up). After strikes",
-    "slow": "Still downloading far too slowly or for too long. After strikes",
+    "slow": "Still downloading far too slowly or for too long, by its speed over an hour. After strikes: small progress "
+            "doesn't start them again, a good speed does. Nearly done is left alone. No new search starts",
     "failed_import": "A sample, no video, or an archive Radarr/Sonarr can't open. After strikes",
     "fake": "Grabbed before the episode or film was out, or far too small. After strikes",
     "malware": "An executable inside the download. At once",
@@ -4796,11 +4797,13 @@ INTEGRATION_FIELD_HELP = {
     ("queue_clean", "max_removals"): "Safety stop: at most this many removals per library in one run.",
     ("queue_clean", "keep_in_client_indexers"): "One indexer name a line, as Radarr and Sonarr name it (e.g. "
                                                 "MyTracker (Prowlarr)). A comma is part of the name.",
-    ("queue_clean", "reset_on_progress"): "A download that moved again starts its strikes from zero.",
+    ("queue_clean", "reset_on_progress"): "A stalled download that moved again starts its strikes from zero. "
+                                          "A slow one does when it is fast enough again.",
     ("queue_clean", "min_progress_reset_pct"): "How much of the download must arrive between two checks to start its "
-                                               "strikes again (0 = any progress).",
-    ("queue_clean", "slow_days"): "A download counts as slow when its time left is over this many days (0 = never "
-                                  "slow).",
+                                               "strikes again (0 = any progress; for a slow download 0 = only a "
+                                               "good speed does).",
+    ("queue_clean", "slow_days"): "A download counts as slow when its time left, also at its speed over an hour, is "
+                                  "over this many days (0 = off).",
     ("queue_clean", "stall_min_days"): "qBittorrent only: a stalled torrent also needs this many days with no "
                                        "activity (0 = no extra wait).",
     ("queue_clean", "ignore_above_gb"): "A download bigger than this never counts as stalled or slow (0 = no limit).",

@@ -4824,15 +4824,43 @@ def queue_row_html(x, sub=False, kept=True):
             f"<td class='act fx'><div class=acts>{x['acts']}</div></td></tr>")
 
 
-def queue_season_rows(xs, libs, on, at=None, paused=False):
+def queue_outcome_html(x):
+    """[what queue cleaning's removals of the last days brought, one paragraph] for About queue cleaning, or []"""
+    x = x if isinstance(x, dict) else {}
+    n, asked, brought, unknown = (_int(x.get(k)) for k in ("removed", "searched", "brought", "unknown"))
+    if n <= 0:
+        return []
+    said = f"In the last {plural(_int(x.get('days')), 'day')} queue cleaning removed {plural(n, 'download')}. "
+    if not asked:
+        said += "None of them started a new search."
+    else:
+        said += (f"For {asked:,} of them Radarr or Sonarr was asked to search again: {brought:,} "
+                 f"{'has' if brought == 1 else 'have'} a new file since")
+        said += f", and {unknown:,} can't be told." if unknown else "."
+    return [f"<p class=mut id=q-outcome>{_e(said)} A new search starts only when the release is blocklisted, so never for "
+            "a Usenet download, a slow one, or a torrent that stays in the client (unless Radarr or Sonarr is known to "
+            "leave failed downloads alone).</p>"]
+
+
+def queue_season_count(rs):
+    """(what a season's queue rows are counted as, their episodes " · S02E01–E06"): "episode" only when each is one
+    episode and no two the same (S2-4: six downloads of one episode are six downloads), else "download" """
+    eps = [file_episodes(r.get("release")) for r in rs]
+    if not all(eps):
+        return "download", ""
+    each = [(e[0], k) for e in eps for k in e[1]]
+    return ("episode" if len(set(each)) == len(each) == len(rs) else "download",
+            _wanted_ep_span([dict(season=s, episode=k) for s, k in each]))
+
+
+def queue_season_rows(xs, libs, on, at=None, paused=False, most=0):
     """1.1.5: one season's downloads in one state (xs as render_queue holds them) as one row: how many, why, the state
     in one line and where the torrents stay, once. Each download's own row and buttons are in the fold under it. The
-    row has no Remove…: a removal is pressed on the download it removes. paused: queue cleaning removes nothing now"""
+    row has no Remove…: a removal is pressed on the download it removes. paused: queue cleaning removes nothing now.
+    most: the most removals in a run"""
     r, n = xs[0]["r"], len(xs)
     lib, item, sn, kind = queue_season_key(xs[0])
-    eps = [file_episodes(x["r"].get("release")) for x in xs]
-    what = "episode" if all(eps) else "download"
-    span = _wanted_ep_span([dict(season=e[0], episode=k) for e in eps for k in e[1]]) if all(eps) else ""
+    what, span = queue_season_count([x["r"] for x in xs])
     whys = list(dict.fromkeys(x["why"] for x in xs))
     why = whys[0] if len(whys) == 1 else (
         "".join(f"<div>{w}</div>" for w in dict.fromkeys(x["whys"] for x in xs)) if len({x["whys"] for x in xs}) < 3 else
@@ -4845,8 +4873,9 @@ def queue_season_rows(xs, libs, on, at=None, paused=False):
     # "removed" is said for the rest alone
     leaves = "Sonarr" if once and keeps[0] or usenet else ""
     # 1.1.6 (S2-2): no time while removals are paused (the box above the list says why)
-    words = ("" if kind != "wait" else REMOVALS_PAUSED if paused else
-             strikes_left_words([x["r"] for x in xs], on, at, leaves))
+    only = all(x["r"].get("report_only") for x in xs)
+    words = ("" if kind != "wait" else REMOVALS_PAUSED if paused and not only else
+             strikes_left_words([x["r"] for x in xs], on, at, leaves, most))
     words = words or (states.pop() if len(states) == 1 else
                       {"error": "could not remove: each says why", "held": "held: each says why",
                        "wait": "waiting: each says how long"}.get(kind, "each says its state"))
@@ -4854,7 +4883,9 @@ def queue_season_rows(xs, libs, on, at=None, paused=False):
     # ("still in …" is the word once they are off the queue)
     kept = (re.sub(r"\Akept in ", "The torrents stay in ", keeps[0]) if once else
             f"{stay} of {n} kept in the download client: each says why")
-    if usenet and kind == "wait":
+    if only and kind in ("wait", "still"):
+        kept = ""                             # nothing leaves the queue there, so nothing "stays" either
+    elif usenet and kind == "wait":
         kept = "Their files stay in the download client"
     xs = [dict(x, title=queue_title_cell(x["r"], libs, episode_name(x["r"]))) for x in xs]
     protos = "".join(proto_pill(p) for p in dict.fromkeys(x["r"].get("protocol") for x in xs))
@@ -5174,10 +5205,12 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                 "never blocklisted (a blocklisted download counts as failed, and Radarr/Sonarr's Remove Failed would delete "
                 "it).")
         tor_ = ("Torrents are removed from the client with their files, unless another torrent shares those files (a "
-                "cross-seed) or their tracker is on your "
-                f"<a href='{PRIVATE_TRACKERS_HREF}'>private trackers list</a>.")
+                "cross-seed), their tracker is private or on your "
+                f"<a href='{PRIVATE_TRACKERS_HREF}'>private trackers list</a>, they still owe seeding, or one of these "
+                "can't be checked. A download's row says when its torrent stays.")
         about.append("<p class=mut>" + (use_ if usenet_only else tor_ if q.get("proto") == "torrent" else
                                                 use_ + " " + tor_) + "</p>")
+    about += queue_outcome_html(rep.get("removals"))
     by = queue_category_order(arrtool.QUEUE_CATEGORIES)
     for r in rep["rows"]:
         by.setdefault(str(r.get("category") or "?"), []).append(r)
@@ -5227,6 +5260,10 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         how = "Import… here, or decide in Radarr/Sonarr (Activity → Queue)" if cat == "needs_you" else \
             "Radarr/Sonarr imports it once the title is known" if cat == "will_resolve" else \
             "Check the release in Radarr. Remove it there if it is a fake" if cat == "early" else \
+            ("Open the torrent client to see what is wrong (a full disk or a folder it can't write to, usually), then "
+             "resume or recheck the torrent there") if cat == "client_error" else \
+            REPORT_ONLY_WORDS.partition(": ")[2] + ". These downloads are in a Read only library, so none is removed" \
+            if all(r.get("report_only") for r in rows) else \
             ("Until then queue cleaning never removes it. After a wait (24 hours by default, in the queue rules) it "
              "is checked like any other download. Remove… on a row is yours to press: Radarr/Sonarr then won't import it "
              "by itself") if cat == "unpacking" else \
@@ -5239,9 +5276,12 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
              ("" if apply_on else "When removals are on: ") +
              (("once" if not apply_on else "Once") + " its strikes run out, it is removed" if strikes else
               ("it is removed" if not apply_on else "It is removed")) +
-             (", blocklisted (torrents only)" if bl else ", not blocklisted") + (" and searched again" if search else "") +
+             # Radarr/Sonarr search again only for a download they blocklist
+             (", blocklisted (torrents only)" if bl else ", not blocklisted, and no new search starts" if search else
+              ", not blocklisted") + (" and searched again" if bl and search else "") +
              # a private, cross-seeded or still seeding torrent only leaves the queue (its row's "kept in …")
-             (", unless its row says it is kept in the download client" if bl else "") + ".")
+             (", unless its row says it is kept in the download client" if bl else "") + "."
+             + ("\0In a Read only library queue cleaning only reports" if any(r.get("report_only") for r in rows) else ""))
         if srt:
             rows = sorted(rows, key=QUEUE_SORTS[srt], reverse=d == "desc")
         else:
@@ -5266,7 +5306,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         xs = []
         for r in rows[:200]:
             mark = queue_mark(r, marks)
-            kept = r.get("protocol") == "torrent" and bool(r.get("keep_in_client"))
+            stays = queue_stays_words(r, rep.get("settings"))
+            kept = bool(stays)
             # 2026-12-21: a removal that left the torrent in the client says so: "removed" alone read as gone from it
             state = mark if mark else ("removed from the queue only" if kept else "removed") if r.get("removed") else \
                 f"could not remove: {r['error']}" if r.get("error") else \
@@ -5274,13 +5315,17 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                 (f"held: {r['held']}" if isinstance(r.get("held"), str) and r.get("held") else
                  queue_wait_words(r.get("waiting")) or ("waiting for you" if cat == "needs_you" else "kept"))
             kept_w = ""
-            if r.get("keep_in_client"):
+            if stays:
                 where = (r.get("qb") or {}).get("client") if isinstance(r.get("qb"), dict) else None
                 where = where if isinstance(where, str) and where else r.get("client") \
                     if isinstance(r.get("client"), str) and r.get("client") else "the download client"
                 kept_w = (f"{'still' if r.get('removed') else 'kept'} in {where[:60]}: "
-                          f"{keep_in_client_words(r['keep_in_client'])}")
+                          f"{stays}")
             tail = []
+            if r.get("report_only") and not mark and not r.get("removed") and arrtool.QUEUE_CATEGORIES.get(
+                    cat, (0, 0, 0))[2]:
+                tail.append(REPORT_ONLY_WORDS)
+                kept_w = ""
             if r.get("not_blocklisted"):
                 tail.append("not blocklisted" + ("" if r.get("keep_in_client") else " (kept in the client)"))
             if r.get("no_research"):
@@ -5324,7 +5369,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             xs.append({"r": r, "rid": rid, "mark": mark, "title": queue_title_cell(r, libs), "whys": why_html,
                        "why": why_html + notes_html + ia_html, "state": str(state), "kept": kept_w,
                        "tail": "; ".join(tail), "acts": queue_act_cell(r, libs, marks, rid, q)})
-        trs = [queue_season_rows(g, libs, bool(applied or apply_on), rep.get("at"), paused) if len(g) > 1 else
+        trs = [queue_season_rows(g, libs, bool(applied or apply_on), rep.get("at"), paused,
+                                 _int((rep.get("settings") or {}).get("max_removals"))) if len(g) > 1 else
                queue_row_html(g[0]) for g in season_groups(xs, queue_season_key)]
         # what needs you, and any group with a download that would go, opens; the rest show their heading and count
         # A15: a group that needs a decision (Unmonitored) opens too
