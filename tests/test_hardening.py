@@ -257,6 +257,8 @@ class GuardsFailClosed(RV.Base):
             self.assertIsNone(T.budget_guard(self.model, {}))            # really no Prowlarr: the guard is off
 
     def test_indexer_guard_all_unavailable_message(self):
+        # the app words message in its own UI language (IndexerStatusCheck.cs GetLocalizedString, Radarr 20851c9c,
+        # Sonarr bc54afbd); source and type are the same in each. English only here: C3-3 is open
         class C:
             def get(self, p):
                 if p == "/indexer":

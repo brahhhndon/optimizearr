@@ -30,6 +30,8 @@ def indexer(i, name, enable=True, protocol="torrent", priority=25, reject=False)
 
 class FakeApp(T.Client):
     """an app with records in memory: GET answers copies, PUT/DELETE change them, POST tests and commands"""
+    tests_on_save = True
+
     def __init__(self, app="prowlarr", name="prowlarr", protect=True, records=None, health=None, fail_test=()):
         super().__init__("http://app/api/v1" if app == "prowlarr" else "http://app/api/v3", "k", app, name, protect,
                          retry_waits=[])
@@ -56,6 +58,13 @@ class FakeApp(T.Client):
                 return copy.deepcopy(self.records[path])
             raise RuntimeError(f"GET {path}: HTTP 404 ")
         if method == "PUT":
+            # an enabled indexer is tested before the save, and a failed test is a 400: nothing saved. ?forceSave=true
+            # skips it (Prowlarr.Api.V1/ProviderControllerBase.cs UpdateProvider, Prowlarr 51c6aab6; Radarr 20851c9c
+            # and Sonarr bc54afbd do the same)
+            if self.tests_on_save and path.startswith("/indexer/") and body.get("enable", True) and body.get("id") in self.fail_test \
+                    and "forceSave=true" not in path:
+                raise RuntimeError(f"PUT {path}: HTTP 400 [{{\"propertyName\": \"\", \"errorMessage\": "
+                                   "\"Unable to connect to indexer\"}]")
             self.records[path.split("?")[0]] = body
             return body
         if method == "DELETE":
@@ -76,6 +85,18 @@ class FakeApp(T.Client):
                                    f"\"Unable to connect\", \"attemptedValue\": \"{APIKEY}\"}}]")
             return None
         return {"id": 1, "name": (body or {}).get("name")}
+
+
+class SaveTestsFirst(unittest.TestCase):
+    def test_a_failing_indexer_is_not_saved_unless_forced(self):
+        app = FakeApp(records={"/indexer/5": indexer(5, "Slow")}, fail_test={5})
+        body = dict(indexer(5, "Slow"), priority=50)
+        with self.assertRaisesRegex(RuntimeError, "HTTP 400"):
+            app._send("PUT", "/indexer/5", json.dumps(body).encode())
+        self.assertNotEqual(app.records["/indexer/5"]["priority"], 50)
+        app._send("PUT", "/indexer/5?forceSave=true", json.dumps(body).encode())
+        self.assertEqual(app.records["/indexer/5"]["priority"], 50)
+        app._send("PUT", "/indexer/5", json.dumps(dict(body, enable=False)).encode())        # turning off isn't tested
 
 
 class LongAnswer(unittest.TestCase):
@@ -206,6 +227,9 @@ class ActFixBase(unittest.TestCase):
                                 health=[{"source": "IndexerNoDefinitionCheck", "type": "warning",
                                          "message": "Indexers have no definition and will not work: Old. Please "
                                                     "remove and (or) re-add to Prowlarr"}], fail_test={5})
+        # C3-1 (open): with the real rule a failing indexer's priority change and the Undo of its Disable… are refused.
+        # The fix takes this line out (test_priority_on_a_protected_prowlarr, test_disable_preview_then_write_then_undo)
+        self.prowlarr.tests_on_save = False
         self.rad = FakeApp("radarr", "rad", True, {
             "/indexer/3": indexer(3, "A (Prowlarr)"), "/indexer/4": indexer(4, "B (Prowlarr)"),
             "/indexer/9": indexer(9, "Nzb", protocol="usenet"),

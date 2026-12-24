@@ -161,6 +161,9 @@ class Rules(Judge):
 
 class Readers(unittest.TestCase):
     class Side:
+        # broken: Seerr itself fails (HTTP 500). A user whose plex.tv read failed (down, an expired token) has no such
+        # error: Seerr catches it and answers 200 with no pages, as for a really empty list, so such a user is one with
+        # no list here (server/api/plextv.ts getWatchlist, routes/user, seerr 18a90b4e)
         def __init__(self, users, lists, broken=None):
             self.users, self.lists, self.broken, self.calls = users, lists, broken, []
 
@@ -173,8 +176,9 @@ class Readers(unittest.TestCase):
             uid = int(path.split("/")[4])
             if uid == self.broken:
                 raise RuntimeError("Seerr: HTTP 500")
-            pages = self.lists.get(uid, [[]])
-            return {"page": q["page"], "totalPages": len(pages), "results": pages[q["page"] - 1]}
+            pages = self.lists.get(uid, [])
+            return {"page": q["page"], "totalPages": len(pages), "totalResults": sum(map(len, pages)),
+                    "results": pages[q["page"] - 1] if pages else []}
 
     def test_watchlists_all_users_all_pages(self):
         users = [{"id": i} for i in range(1, 61)]
