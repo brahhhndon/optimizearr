@@ -6,6 +6,8 @@
   file, so "Replaced when better shows up" is no longer too high.
 - **Careful and the arrows count only the files that cross the line.** Moving a rank under the line said every file on
   it is an upgrade target, those in a Keep or an Efficient copy too. Now it reads "After Apply 63 of its 79 files".
+- **Careful names every profile a move touches.** It left out a copy, such as Lossless, that scores the rank as the
+  library does, and so its files.
 - **Kept says what it needs.** Nothing replaces a file over the line once it also has the quality its profile asks for.
   Before that, a better quality still can (1080p over 720p).
 - **A cut count says so.** A library with more than 50,000 files reads "The first 50,000 of 103,011 files".

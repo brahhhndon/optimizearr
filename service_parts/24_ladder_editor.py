@@ -726,7 +726,8 @@ def ladder_drops(base, after, lib, live=()):
 
     def scores(side, bb, RR, copy_):
         if (side, copy_) not in memo:
-            memo[side, copy_] = (bb.variant_scores(RR, copy_)[0] if copy_ else None) or RR["scores"]
+            # a copy's own scores hold only what it changes: the rest is the library's
+            memo[side, copy_] = dict(RR["scores"], **(bb.variant_scores(RR, copy_)[0] or {})) if copy_ else RR["scores"]
         return memo[side, copy_]
     out = collections.OrderedDict()
     for p in now_p:
