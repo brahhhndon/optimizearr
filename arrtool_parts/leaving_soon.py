@@ -523,6 +523,8 @@ def ls_judge(model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, wi
         return stop("Keep", "in Keep")
     note("Keep", True, "not in Keep")
     tagged = ls_keep_tagged(it, extra)
+    if tagged is None:
+        return stop("keep tags", "it has a tag Radarr/Sonarr gives no name for, so a keep tag can't be ruled out")
     if tagged:
         return stop("keep tags", f"tagged {tagged} in Radarr/Sonarr")
     note("keep tags", True, "no keep tag")
@@ -1525,12 +1527,12 @@ def cmd_leaving_soon(model, args):
         return _leaving_soon_run(model, args, conf, names)
 
 
-def _leaving_soon_inputs(model, conf, names, now_ts):
-    """watch history (Tautulli, when configured) and Seerr requests (when a rule needs them). A source a rule needs
-    that can't be read stops the run: no title enters or leaves on half the facts."""
+def _leaving_soon_inputs(model, conf, names, now_ts, fresh=False):
+    """watch history (Tautulli, when configured; fresh: read now, never from the cache) and Seerr requests (when a rule
+    needs them). A source a rule needs that can't be read stops the run: no title enters or leaves on half the facts."""
     watch = None
     if model.c.get("tautulli"):
-        watch = watch_stats(model, ls_window(conf, model), now_ts)
+        watch = watch_stats(model, ls_window(conf, model), now_ts, fresh)
     seerr = None
     if any(conf["libraries"][n].get("not_requested_within_days") or conf["libraries"][n].get("keep_requested_by")
            or conf["libraries"][n].get("keep_until_requester_watched") for n in names) or \
@@ -1600,14 +1602,18 @@ def ls_seerr_users(sc, max_pages=LS_SEERR_USER_PAGES):
     raise RuntimeError(f"Seerr: more than {max_pages * 50} users; the watchlists were not all read")
 
 
-def ls_seerr_watchlists(sc, max_pages=LS_WATCHLIST_PAGES, counts=None):
+def ls_seerr_watchlists(sc, max_pages=LS_WATCHLIST_PAGES, counts=None, short=None):
     """skip_watchlisted: the titles on any Seerr user's watchlist (Seerr's own, or a Plex user's plex.tv watchlist,
     which Seerr reads for it) -> {("movie" | "tv", tmdb id)}. Which user is never kept. A read Seerr says failed raises.
-    One it doesn't: when plex.tv fails, Seerr answers as for an empty list (200, no pages). In the middle of a list that
-    raises too; a whole list like that is counts' caller's to judge (counts: {user id: how many titles}, filled)."""
+    An empty list is {page 1, totalPages 1, totalResults 0, results []} for a user without a Plex login and totalPages 0
+    for one with (Seerr 3.5.2, Jellyseerr 2.7.3, Overseerr 1.35.0: server/routes/user/index.ts). When plex.tv fails,
+    Seerr answers like the second. In the middle of a list that raises, as does a page without the titles its own total
+    counts; a whole list like that is counts' caller's to judge (counts: {user id: how many titles}, filled). Seerr leaves
+    out a title without a TMDB id, and since 3.5 one plex.tv was too slow for (server/api/plextv.ts), but still counts
+    it: short (a set) gets the users whose lists name fewer titles than that."""
     out = set()
     for uid in ls_seerr_users(sc):
-        page, pages = 1, 1
+        page, pages, named = 1, 1, 0
         while page <= pages:
             if page > max_pages:
                 raise RuntimeError(f"Seerr: a watchlist over {max_pages} pages; not all read")
@@ -1615,9 +1621,11 @@ def ls_seerr_watchlists(sc, max_pages=LS_WATCHLIST_PAGES, counts=None):
             rows = d.get("results") if isinstance(d, dict) else None
             if not isinstance(rows, list):
                 raise RuntimeError(f"Seerr: user {int(uid)}'s watchlist did not answer with a list")
-            tp = d.get("totalPages")
-            if page > 1 and not rows or (_plain_int(tp) and not rows and tp > 0):
-                raise RuntimeError(f"Seerr: user {int(uid)}'s watchlist stopped at page {page}; not all read")
+            tp, n = d.get("totalPages"), d.get("totalResults")
+            if not rows and (page > 1 or n != 0 or tp not in (0, 1)):
+                why = f" (Seerr counts {n} title(s) on it and names none of this page's)" if _plain_int(n) and n else ""
+                raise RuntimeError(f"Seerr: user {int(uid)}'s watchlist stopped at page {page}; not all read{why}")
+            named += len(rows)
             if counts is not None:
                 counts[uid] = counts.get(uid, 0) + len(rows)
             for x in rows:
@@ -1625,15 +1633,18 @@ def ls_seerr_watchlists(sc, max_pages=LS_WATCHLIST_PAGES, counts=None):
                     out.add((x["mediaType"], int(x["tmdbId"])))
             pages = tp if _plain_int(tp) else page
             page += 1
+        if short is not None and _plain_int(n) and named < n:
+            short.add(uid)
     return out
 
 
 def ls_watchlists_known(model, now_ts):
     """ls_seerr_watchlists, knowing that a list Seerr couldn't read looks empty -> (titles, note). A user whose list held
-    titles at the last read and is empty now: for LS_WATCHLIST_DAYS every title that was on a watchlist then still
-    counts as on one. The state keeps no title and no user: a count under each user's hash, and the titles' hashes."""
-    counts, conf = {}, model.c["seerr"]
-    wl = ls_seerr_watchlists(SideClient("Seerr", conf, header="X-Api-Key"), counts=counts)
+    titles at the last read and is empty now, or lost some and is short of Seerr's own count: for LS_WATCHLIST_DAYS every
+    title that was on a watchlist then still counts as on one. The state keeps no title and no user: a count under each
+    user's hash, and the titles' hashes."""
+    counts, short, conf = {}, set(), model.c["seerr"]
+    wl = ls_seerr_watchlists(SideClient("Seerr", conf, header="X-Api-Key"), counts=counts, short=short)
     h = lambda *x: hashlib.sha256("|".join(("ls-watchlist", str(conf.get("url")), *map(str, x))).encode()).hexdigest()[:16]  # noqa: E731
     path = state_path(model, LS_WATCHLIST_STATE)
     old = read_json_quiet(path)
@@ -1643,7 +1654,7 @@ def ls_watchlists_known(model, now_ts):
     for uid, n in counts.items():
         p = was.get(h("user", uid)) if isinstance(was.get(h("user", uid)), dict) else {}
         since = _ts(p.get("empty_since")) or int(now_ts)
-        if not n and p.get("n") and now_ts - since < LS_WATCHLIST_DAYS * 86400:
+        if (not n or uid in short) and n < (p.get("n") or 0) and now_ts - since < LS_WATCHLIST_DAYS * 86400:
             users[h("user", uid)] = {"n": p["n"], "empty_since": since}
             doubt += 1
         else:
@@ -1651,8 +1662,9 @@ def ls_watchlists_known(model, now_ts):
     titles = {h(*t) for t in wl} | ({str(x) for x in old.get("titles") or []} if doubt else set())
     write_json_atomic(path, {"at": int(now_ts), "users": users, "titles": sorted(titles)})
     empty = sum(1 for n in counts.values() if not n)
-    note = (f"skip_watchlisted: {doubt} watchlist(s) had titles before and came back empty. Seerr says the same when it "
-            f"can't read one, so for {LS_WATCHLIST_DAYS} days the titles that were on a watchlist stay out" if doubt else
+    note = (f"skip_watchlisted: {doubt} watchlist(s) had titles before and came back empty, or without some that Seerr "
+            f"still counts. Seerr says the same when it can't read them, so for {LS_WATCHLIST_DAYS} days the titles that "
+            "were on a watchlist stay out" if doubt else
             f"skip_watchlisted: {empty} of {len(counts)} watchlist(s) are empty, or couldn't be read: Seerr's answer is "
             "the same" if empty else "")
     return _LsWatchlist(wl, titles, h), note
@@ -1722,10 +1734,8 @@ def ls_server(conf, n):
 
 
 def ls_client(model, srv):
-    if srv != "plex":
-        return MediaServerClient(srv, model.c[srv])
-    pc = PlexClient(model.c["plex"])
-    pc.whole = True
+    pc = MediaServerClient(srv, model.c[srv]) if srv != "plex" else PlexClient(model.c["plex"])
+    pc.whole = True                     # a list cut short raises: nothing unread counts as "none"
     return pc
 
 
@@ -2391,13 +2401,11 @@ def ls_prop_lib_errors(lib, where, app):
 
 
 def ls_keep_tagged(it, extra):
-    """the keep tag a title carries in the arr (keep_tags, default "keep"), or ''"""
+    """the keep tag a title carries in the arr (keep_tags, default "keep"), or ''. None: it carries a tag the arr's own
+    tag list has no name for, which may be one"""
     names, keep = extra.get("tag_names") or {}, extra.get("keep_tags") or set()
-    for t in it.get("tags") or []:
-        lab = names.get(t)
-        if lab and lab in keep:
-            return lab
-    return ""
+    labs = [names.get(t) for t in it.get("tags") or []] if keep else []
+    return next((x for x in labs if x in keep), "" if all(labs) else None)
 
 
 def ls_free_pct(cli):
@@ -2637,14 +2645,19 @@ def ls_judge_seasons(it, lib, extra, p, tlast, now_ts, window, named=None):
     ex, mn = lib.get("exclude_played_within_days"), lib.get("min_age_days")
     ts = ls_tag_schedule(it, lib, extra)
     newest = ls_latest_seasons(it, lib.get("keep_latest_episodes"))
-    young = npd and ls_history_short(extra, npd, now_ts)
+    unread = lambda e: (False, "when a season came, or where the watch history starts, could not be read "     # noqa: E731
+                        f"({redact(e)[:80]})", None)
+    try:
+        young = npd and ls_history_short(extra, npd, now_ts)
+    except (RuntimeError, Abort, OSError) as e:
+        return unread(e)
     matched, unmon, why, sort, lasts, names, kept = [], [], [], None, [], [], []
     for s in it.get("seasons") or []:
         sn = s.get("seasonNumber") if isinstance(s, dict) else None
         if _plain_int(sn) and sn > 0 and ((s.get("statistics") or {}).get("episodeFileCount") or 0) > 0:
-            unread = data[sn].get("unlisted") if sn in data else f"Sonarr gave no files for season {sn}"
-            if unread:
-                return False, f"{unread}, so its plays aren't known", None
+            gap = data[sn].get("unlisted") if sn in data else f"Sonarr gave no files for season {sn}"
+            if gap:
+                return False, f"{gap}, so its plays aren't known", None
     for s in it.get("seasons") or []:
         sn = s.get("seasonNumber") if isinstance(s, dict) else None
         if not _plain_int(sn) or sn < 1 or ((s.get("statistics") or {}).get("episodeFileCount") or 0) <= 0:
@@ -2660,7 +2673,10 @@ def ls_judge_seasons(it, lib, extra, p, tlast, now_ts, window, named=None):
             continue
         if wm and last and days(last) > wm and (d.get("last") or named) and not (d.get("unfinished") and not named):
             hit, w, rn = last, f"S{sn} last played {days(last):.0f} d ago", "watched_more_than_days"
-            t = extra["file_came"](it, now_ts - LS_NEW_DAYS * 86400, season=sn) if extra.get("file_came") else None
+            try:
+                t = extra["file_came"](it, now_ts - LS_NEW_DAYS * 86400, season=sn) if extra.get("file_came") else None
+            except (RuntimeError, Abort, OSError) as e:       # this series stays; the others are still judged
+                return unread(e)
             if t and days(t) < LS_NEW_DAYS:
                 kept.append(f"S{sn} came {days(t):.0f} d ago (stays out for {LS_NEW_DAYS} d)")
                 continue
@@ -3174,9 +3190,10 @@ def cmd_ls_delete(model, args):
         return _ls_delete_run(model, args, conf, sels, names, jpath, out)
 
 
-def _ls_recheck(model, conf, names, sels, now_ts):
-    """the facts for a delete, read now: the arrs (safe-command clients), the media servers, watch history, Seerr,
-    and compute with the ticked titles judged for the delete -> (clients, comps, watch, seerr, window)"""
+def _ls_recheck(model, conf, names, sels, now_ts, fresh=False):
+    """the facts for a delete, read now: the arrs (safe-command clients), the media servers, watch history (from its
+    cache for the confirm page; fresh: read again), Seerr, and compute with the ticked titles judged for the delete ->
+    (clients, comps, watch, seerr, window)"""
     groups = collections.OrderedDict()
     for n in names:
         groups.setdefault(ls_server(conf, n), []).append(n)
@@ -3189,7 +3206,7 @@ def _ls_recheck(model, conf, names, sels, now_ts):
         cli.safe_actions, cli.retry_waits, cli.timeout = True, [], 180
     dk = {n: {k for m, k in sels if m == n} for n in names}
     try:
-        watch, seerr = _leaving_soon_inputs(model, conf, names, now_ts)
+        watch, seerr = _leaving_soon_inputs(model, conf, names, now_ts, fresh)
         more = _ls_more_inputs(model, conf, names, now_ts)
         comps = {}
         for srv, ns in groups.items():
@@ -3203,7 +3220,8 @@ def _ls_recheck(model, conf, names, sels, now_ts):
 def _ls_delete_run(model, args, conf, sels, names, jpath, out):
     now_ts = time.time()
     st = read_ls_state(model)
-    clients, comps, watch, seerr, window = _ls_recheck(model, conf, names, sels, now_ts)
+    clients, comps, watch, seerr, window = _ls_recheck(model, conf, names, sels, now_ts,
+                                                       not getattr(args, "preview", False))
     rows, refused, others = [], [], {}
     for n, k in sels:
         inst = st["instances"].get(n) or {}
@@ -3335,17 +3353,38 @@ def ls_delete_path_refusal(model, cli, cur):
     return ""
 
 
+def ls_playing_now(pc, app, rk, seasons):
+    """is anyone playing this title now (seasons: one of these seasons, or one the server doesn't number)? From the
+    server's own sessions (Plex GET /status/sessions, Jellyfin/Emby GET /Sessions): Jellyfin dates a play of something
+    watched before only once it is past its first minutes, and Plex dates only the token's user's. Raises when they can't
+    be read"""
+    if isinstance(pc, MediaServerClient):
+        d = pc.get("/Sessions")
+        if not isinstance(d, list):
+            raise RuntimeError(f"{pc.label} /Sessions: the answer has no list of sessions")
+        rows = [x["NowPlayingItem"] for x in d if isinstance(x, dict) and isinstance(x.get("NowPlayingItem"), dict)]
+        item, season = "Id" if app == "radarr" else "SeriesId", "ParentIndexNumber"
+    else:
+        rows = plex_rows(pc.get("/status/sessions"), "/status/sessions")
+        item, season = "ratingKey" if app == "radarr" else "grandparentRatingKey", "parentIndex"
+    return any(str(x.get(item)) == rk and (seasons is None or x.get(season) in seasons or
+                                           not _plain_int(x.get(season))) for x in rows)
+
+
 def ls_last_played_now(model, conf, n, app, rk, seasons, window, now_ts):
     """the one title's last play read again right before its delete, from what the judge reads: its media server
-    (Plex lastViewedAt; Jellyfin/Emby each user's LastPlayedDate) and Tautulli when configured (Plex). seasons: only
-    those seasons' plays (per_season). -> epoch or None (not played). Raises RuntimeError when a source can't be read or
-    doesn't hold the title or one of the seasons: not known is never "not played"."""
+    (Plex lastViewedAt; Jellyfin/Emby each user's LastPlayedDate; what is playing now) and Tautulli when configured
+    (Plex). Any play counts, by any user, finished or not. seasons: only those seasons' plays (per_season). -> epoch or
+    None (not played). Raises RuntimeError when a source can't be read or doesn't hold the title or one of the seasons:
+    not known is never "not played"."""
     srv = ls_server(conf, n)
     rk = str(rk or "")
     if not re.fullmatch(r"[0-9A-Za-z-]{1,64}", rk):
         raise RuntimeError("its media server item is unknown")
     lasts, seen, undated = [], set(), False
     pc = ls_client(model, srv)
+    if ls_playing_now(pc, app, rk, seasons):        # before the histories: a play that stops meanwhile is in those
+        lasts.append(int(now_ts))
     if srv == "plex":
         if seasons is None:
             md = (pc.get(f"/library/metadata/{rk}").get("Metadata") or [None])[0]
@@ -3384,16 +3423,16 @@ def ls_last_played_now(model, conf, n, app, rk, seasons, window, now_ts):
         for rows in _tautulli_rows(tc, window, now_ts, extra):
             hit = False
             for h in rows:
-                if not isinstance(h, dict) or not _counts_as_play(h):
+                if not isinstance(h, dict):         # stopped halfway counts too, as it does for the judge
                     continue
-                if seasons is not None and h.get("parent_media_index") not in seasons and \
+                if seasons is not None and h.get("parent_media_index") not in (None, "") and \
                         str(h.get("parent_media_index")) not in {str(x) for x in seasons}:
                     continue
-                lasts.append(_ts(h.get("stopped")) or _ts(h.get("date")))
+                lasts.append(_ts(h.get("stopped")) or _ts(h.get("date")) or int(now_ts))
                 hit = True
-            # newest first: the first page holding a play of these seasons holds their last one. Per season, a
-            # page of other seasons' plays says nothing, so read on (the window bounds it)
-            if seasons is None or hit:
+            # newest first: the first page holding a play of these seasons holds their last one. A page of other
+            # seasons' plays says nothing, and an empty one may be cut short (_tautulli_rows then raises): read on
+            if hit:
                 break
     if undated and not any(lasts):
         raise RuntimeError("Plex says it was played, but not when")
@@ -3419,11 +3458,21 @@ def ls_unclear(e):
 
 
 def ls_gone_now(cli, path):
-    """is this record gone from the arr? True (404), False (still there), None (can't be read)"""
+    """is this record gone from the arr? True (the arr's own 404), False (still there), None (can't be read). A proxy
+    may answer 404 for an arr that is restarting, and the arr's 404 need not say whose it is (Radarr 7's is empty). So
+    only a 404 between two answers of the arr itself counts, and never one with a web page in it"""
+    def up():
+        st = cli.get("/system/status")
+        return isinstance(st, dict) and str(st.get("appName") or "").lower() == cli.app
     try:
-        return False if cli.get(path) else None
-    except (RuntimeError, *NO_ANSWER_ERRORS) as e:
-        return True if re.match(r"^GET \S+: HTTP 404", str(e)) else None
+        if not up():
+            return None
+        try:
+            return False if cli.get(path) else None
+        except RuntimeError as e:
+            return True if re.match(r"^GET \S+: HTTP 404(?!\s*<)", str(e)) and up() else None
+    except (RuntimeError, *NO_ANSWER_ERRORS):
+        return None
 
 
 LS_MAYBE_DELETED = "it may or may not have been deleted: look in Radarr/Sonarr before you press Delete again"

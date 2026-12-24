@@ -36,6 +36,7 @@ class FakePlex:
         self.items = {}
         self.collections = {}          # rk -> {"title", "section", "smart", "members": [rk]}
         self.writes, self.unknown = [], []
+        self.sessions = []             # what is playing now (Plex answers {"size": 0} with no list when nothing is)
         self._next = 900
 
     def movie(self, rk, title, tmdb, last=None, added=None, section="1"):
@@ -56,6 +57,9 @@ class FakePlex:
         parts = path.strip("/").split("/")
         if method == "GET" and path == "/":
             return 200, {"MediaContainer": {"machineIdentifier": MID}}
+        if method == "GET" and path == "/status/sessions":
+            return 200, {"MediaContainer": dict({"size": len(self.sessions)},
+                                                **({"Metadata": self.sessions} if self.sessions else {}))}
         if method == "GET" and path == "/library/sections":
             return 200, {"MediaContainer": {"Directory": self.sections}}
         if method == "GET" and len(parts) == 4 and parts[:2] == ["library", "sections"] and parts[3] == "all":
@@ -412,6 +416,64 @@ class Sync(Base):
         self.plex.items["11"]["lastViewedAt"] = NOW - 800 * DAY
         self.run_ls(apply=True, only=["radarr"])
         self.assertNotIn("tmdb:101", self.state()["instances"]["radarr"]["held"])
+
+    def without_journals(self):
+        shutil.rmtree(os.path.join(self.cfg["state_dir"], "journals"))
+
+    def test_each_add_and_removal_is_saved_at_once(self):
+        """the state alone knows them, with no journal to fall back on"""
+        real, n = T.ls_plex_write, []
+
+        def write(pc, journal, m, *a, **kw):
+            n.append(m)
+            if len(n) == 2:
+                raise KeyboardInterrupt
+            return real(pc, journal, m, *a, **kw)
+        with mock.patch.object(T, "ls_plex_write", write), self.assertRaises(KeyboardInterrupt):
+            self.run_ls(apply=True, only=["radarr"])                 # stopped at the second title
+        self.assertEqual(len(self.plex.members("Leaving Soon", "1")), 1)
+        self.without_journals()
+        self.assertEqual([e["status"] for e in self.state()["instances"]["radarr"]["entries"].values()], ["in"])
+        self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual({e["status"] for e in self.state()["instances"]["radarr"]["entries"].values()}, {"in"})
+        for rk in ("11", "12"):                                      # both watched: two removals, stopped at the second
+            self.plex.items[rk]["lastViewedAt"] = NOW - DAY
+        n.clear()
+        with mock.patch.object(T, "ls_plex_write", write), self.assertRaises(KeyboardInterrupt):
+            self.run_ls(apply=True, only=["radarr"])
+        self.without_journals()
+        self.assertEqual(n, ["DELETE", "DELETE"])
+        self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual(self.state()["instances"]["radarr"]["held"], {})
+
+    def test_an_add_the_read_back_missed_is_taken_over(self):
+        real, reads = T.ls_find_collection, []
+
+        def late(pc, sec, title):
+            col = real(pc, sec, title)
+            reads.append(1)
+            return dict(col, members=set()) if col and len(reads) == 3 else col        # 3: the read-back
+        with mock.patch.object(T, "ls_find_collection", late):
+            self.run_ls(apply=True, only=["radarr"])
+        es = self.state()["instances"]["radarr"]["entries"]
+        self.assertTrue(all(e["left_why"].startswith(T.LS_UNCONFIRMED) for e in es.values()), es)
+        rc, out = self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual({e["status"] for e in self.state()["instances"]["radarr"]["entries"].values()}, {"in"}, out)
+
+    def test_a_refused_write_is_not_this_tools(self):
+        d = os.path.join(self.cfg["state_dir"], "journals")
+        os.makedirs(d)
+
+        def row(sec, phase, op="add", key="tmdb:101", rk="11"):
+            return {"at": f"2026-01-01T00:00:{sec:02d}", "phase": phase, "ls_op": op, "instance_name": "radarr", "key": key,
+                    "collection": "Leaving Soon", "path": f"/library/collections/1/items/{rk}"}
+        rows = [row(1, "attempt"), row(2, "ok"), row(3, "attempt", "remove"), row(4, "error", "remove"),
+                row(5, "attempt", key="tmdb:102", rk="12"), row(6, "error", key="tmdb:102", rk="12"),
+                row(7, "attempt", key="tmdb:103", rk="13"), row(8, "unknown", key="tmdb:103", rk="13")]
+        with open(os.path.join(d, "leaving-soon-20260101-000000.jsonl"), "w") as fh:
+            fh.write("\n".join(json.dumps(r) for r in rows))
+        got = {k[1]: w[1:] for k, w in T.ls_own_writes(self.model()).items()}
+        self.assertEqual(got, {"tmdb:101": ("add", "11"), "tmdb:103": ("add", "13")})
 
     def test_a_title_the_owner_put_in_stays_the_owners(self):
         self.run_ls(apply=True, only=["radarr"])

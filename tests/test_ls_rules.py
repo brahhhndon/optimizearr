@@ -165,6 +165,17 @@ class NewSeason(Judge):
         self.assertEqual(extra["_seasons"]["tvdb:501"], [1, 2])
 
 
+    def test_per_season_an_unread_history_start_keeps_the_series(self):
+        def since():
+            raise RuntimeError("Tautulli: HTTP 500")
+        cli = F.FakeClient(self.sonarr, "sonarr")
+        extra = {"file_came": T.ls_file_came(cli, "sonarr"), "history_since": since, "_seasons": {}, "_last": {},
+                 "season_data": lambda it, p: {1: {"added": NOW - 700 * DAY}, 2: {"added": NOW - 700 * DAY}}}
+        ok, why, _ = self.judge("sonarr", self.show(1), self.PLEX, extra=extra)
+        self.assertFalse(ok)
+        self.assertIn("could not be read (Tautulli: HTTP 500)", why)
+
+
 class DiskTiers(Judge):
     TIERS = [[5, 15], [10, 30], [20, 60]]
 
@@ -215,6 +226,20 @@ class KeepTags(Judge):
             self.assertEqual(res[0], ok, (lib, tags, res))
             if not ok:
                 self.assertIn("tagged", res[1])
+
+    def test_a_tag_without_a_name_keeps_the_title(self):
+        cli = F.FakeClient(self.radarr, "radarr")
+        plex = {"tmdb:101": plex_row("11", last=NOW - 800 * DAY)}
+        it = F.movie(1, "Alpha", 101, tags=[2, 5])
+        for tags in ([], [{"id": 2, "label": "kids"}], [{"id": 2, "label": "kids"}, {"id": 5}], {"message": "x"}):
+            self.radarr.tags = tags
+            lib, extra = T.ls_compute_extra(self.model(), "radarr", cli, "radarr", None, None, {}, dict(LIB), NOW, items=[it])
+            ok, why, _ = self.judge("radarr", it, plex, lib=lib, extra=extra)
+            self.assertFalse(ok, tags)
+            self.assertIn("a keep tag can't be ruled out", why)
+        lib, extra = T.ls_compute_extra(self.model(), "radarr", cli, "radarr", None, None, {}, dict(LIB, keep_tags=[]),
+                                        NOW, items=[it])
+        self.assertTrue(self.judge("radarr", it, plex, lib=lib, extra=extra)[0])       # keep tags turned off
 
     def test_tags_are_read_only_when_a_title_has_tags(self):
         cli = F.FakeClient(self.radarr, "radarr")

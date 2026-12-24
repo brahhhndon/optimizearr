@@ -676,6 +676,36 @@ class DelugeFiles(_Folders):
         self.torrents["b1"] = self.deluge("b1", "Moved away", size=9)
         self.assertEqual(self.why("a1"), "")
 
+    def test_the_same_file_under_another_path(self):
+        os.makedirs(os.path.join(self.root, "elsewhere"))            # outside the folders the hardlink check walks
+        os.link(os.path.join(self.root, "t", "m", "Pack", "Ep2.mkv"), os.path.join(self.root, "elsewhere", "x.mkv"))
+        self.torrents["b1"] = self.deluge("b1", "Other")
+        self.lists["b1"] = ["/else", [["x.mkv", 2, 1]]]
+        maps = {"/data": os.path.join(self.root, "t"), "/else": os.path.join(self.root, "elsewhere")}
+        real = self.snap
+        self.snap = lambda: dict(real(), path_maps={"qbit": maps})
+        with mock.patch.object(T, "_xseed_index", lambda st: ({}, "")):
+            self.assertIn("cross-seeded: Other uses the same files", self.why("a1"))
+
+    def test_a_skipped_file_that_isnt_here_was_never_written(self):
+        self.torrents["b1"] = self.deluge("b1", "Partly")             # the size of one of these files, and not here
+        self.assertIn("isn't here", self.why("a1"))
+        self.lists["b1"][1][0][2] = 0                                 # Deluge's priority 0
+        self.assertEqual(self.why("a1"), "")
+
+    def test_the_sizes_deluge_lists_for_it_count(self):
+        # a file of its own that isn't whole here yet: another torrent's missing file of the listed size may be it
+        self.lists["a1"][1][1][1] = 7
+        self.torrents["b1"] = self.deluge("b1", "Moved away", size=7)
+        self.assertIn("isn't here", self.why("a1"))
+
+    def test_a_file_without_a_path_here_is_unknown(self):
+        self.torrents["b1"] = self.deluge("b1", "Other", size=9)
+        self.assertEqual(self.why("a1"), "")
+        for save, name in (("/not/mapped", "x.mkv"), ("", "x.mkv"), ("/data/m", ""), ("/data/m", None)):
+            self.lists["b1"] = [save, [[name, 9, 1]]]
+            self.assertIn("gives no path here", self.why("a1"), (save, name))
+
     def test_no_list_is_unknown(self):
         self.torrents["b1"] = self.deluge("b1", "Magnet", (), has_metadata=False)
         self.assertEqual(self.why("a1"), "")

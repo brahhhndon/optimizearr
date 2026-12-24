@@ -163,9 +163,12 @@ class Readers(unittest.TestCase):
     class Side:
         # broken: Seerr itself fails (HTTP 500). A user whose plex.tv read failed (down, an expired token) has no such
         # error: Seerr catches it and answers 200 with no pages, as for a really empty list, so such a user is one with
-        # no list here (server/api/plextv.ts getWatchlist, routes/user, seerr 18a90b4e)
-        def __init__(self, users, lists, broken=None):
+        # no list here (server/api/plextv.ts getWatchlist, routes/user, seerr 18a90b4e). no_login: users without a Plex
+        # login and without a list: one page of nothing (server/routes/user/index.ts: Seerr 3.5.2 lines 1010-1018,
+        # Jellyseerr 2.7.3 lines 846-854, Overseerr 1.35.0 lines 721-729)
+        def __init__(self, users, lists, broken=None, no_login=(), unnamed=None):
             self.users, self.lists, self.broken, self.calls = users, lists, broken, []
+            self.no_login, self.unnamed = no_login, unnamed or {}        # unnamed: titles Seerr counts but leaves out
 
         def get(self, path, **q):
             self.calls.append((path, q))
@@ -177,7 +180,10 @@ class Readers(unittest.TestCase):
             if uid == self.broken:
                 raise RuntimeError("Seerr: HTTP 500")
             pages = self.lists.get(uid, [])
-            return {"page": q["page"], "totalPages": len(pages), "totalResults": sum(map(len, pages)),
+            if uid in self.no_login:
+                return {"page": 1, "totalPages": 1, "totalResults": 0, "results": []}
+            return {"page": q["page"], "totalPages": len(pages),
+                    "totalResults": sum(map(len, pages)) + self.unnamed.get(uid, 0),
                     "results": pages[q["page"] - 1] if pages else []}
 
     def test_watchlists_all_users_all_pages(self):
@@ -190,6 +196,23 @@ class Readers(unittest.TestCase):
     def test_one_unread_watchlist_stops_it(self):
         with self.assertRaises(RuntimeError):
             T.ls_seerr_watchlists(self.Side([{"id": 1}, {"id": 2}], {}, broken=2))
+
+    def test_every_empty_answer_is_an_empty_list(self):
+        # user 1 has no Plex login, user 2 has one and nothing on the list, user 3 has a title
+        counts, short = {}, set()
+        side = self.Side([{"id": 1}, {"id": 2}, {"id": 3}], {3: [[{"tmdbId": 7, "mediaType": "movie"}]]}, no_login=(1,))
+        self.assertEqual(T.ls_seerr_watchlists(side, counts=counts, short=short), {("movie", 7)})
+        self.assertEqual((counts, short), ({1: 0, 2: 0, 3: 1}, set()))
+
+    def test_a_page_without_the_titles_it_counts_raises(self):
+        for d in ({"page": 1, "totalPages": 1, "totalResults": 4}, {"page": 1, "totalPages": 3, "totalResults": 41},
+                  {"page": 1, "totalPages": 2, "totalResults": 0}, {"page": 1, "totalPages": 1}, {}):
+            side = self.Side([{"id": 1}], {})
+            real = side.get
+            side.get = lambda path, **q: dict(d, results=[]) if "watchlist" in path else real(path, **q)  # noqa: B023
+            with self.assertRaises(RuntimeError, msg=d) as cm:
+                T.ls_seerr_watchlists(side)
+            self.assertEqual("Seerr counts" in str(cm.exception), bool(d.get("totalResults")), d)
 
     def test_a_list_that_stops_in_the_middle_raises(self):
         class Cut(self.Side):
@@ -235,10 +258,10 @@ class WatchlistMemory(F.LsBase):
     """Seerr answers an unread plex.tv watchlist as an empty one: a list that held titles still counts for 30 days"""
     LISTS = {1: [[{"tmdbId": 101, "mediaType": "movie"}]], 2: [[{"tmdbId": 9501, "mediaType": "tv"}]]}
 
-    def read(self, lists, at=NOW):
+    def read(self, lists, at=NOW, **kw):
         self.cfg["seerr"] = {"url": "http://seerr.invalid", "api_key_env": "SEERR_API_KEY"}
         self.write_cfg()
-        side = Readers.Side([{"id": 1}, {"id": 2}, {"id": 3}], lists)
+        side = Readers.Side([{"id": 1}, {"id": 2}, {"id": 3}], lists, **kw)
         with mock.patch.object(T, "SideClient", lambda *a, **k: side):
             return T.ls_watchlists_known(self.model(), at)
 
@@ -257,6 +280,18 @@ class WatchlistMemory(F.LsBase):
     def test_a_title_taken_off_a_list_that_is_read_leaves_at_once(self):
         self.read(self.LISTS)
         self.assertNotIn(("movie", 101), self.read({1: [[{"tmdbId": 7, "mediaType": "movie"}]], 2: self.LISTS[2]})[0])
+
+    def test_a_title_seerr_counts_but_does_not_name(self):
+        # Seerr 3.5 leaves a title out when plex.tv is too slow for it: the list is shorter, its total isn't
+        one, two = {"tmdbId": 101, "mediaType": "movie"}, {"tmdbId": 7, "mediaType": "movie"}
+        self.read({1: [[one, two]]})
+        wl, note = self.read({1: [[two]]}, NOW + DAY, unnamed={1: 1})
+        self.assertIn(("movie", 101), wl)
+        self.assertIn("without some that Seerr still counts", note)
+        self.assertNotIn(("movie", 101), self.read({1: [[two]]}, NOW + 32 * DAY, unnamed={1: 1})[0])
+        self.assertNotIn(("movie", 8), self.read({1: [[two]]}, NOW + 33 * DAY, unnamed={1: 1})[0])
+        # one that never had a TMDB id: nothing was lost, so nothing is in doubt
+        self.assertNotIn("still counts", self.read({1: [[two]]}, NOW + 34 * DAY, unnamed={1: 1})[1])
 
     def test_the_state_names_no_title_and_no_user(self):
         self.read(self.LISTS)

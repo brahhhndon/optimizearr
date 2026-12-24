@@ -2,6 +2,7 @@
 genres, labels, resolution, codec, playlists, collections), the rule name on rows, and the per-requester notice.
 Offline."""
 import os, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -129,6 +130,55 @@ class Plex(unittest.TestCase):
         self.assertEqual(T.ls_plex_playlists(PC()), {"21", "12", "15"})
         self.assertEqual(T.ls_plex_other_collections(PC(), sec, True, "Leaving Soon"), {"13": "Kids"})
         self.assertEqual(T.ls_plex_other_collections(PC(), sec, ["other"], "Leaving Soon"), {})
+
+
+class CutShort(F.LsBase):
+    """a list that stops short of its own total is never "on no playlist", "in no collection" or "no such collection"."""
+    SEC = {"key": "1", "type": "movie", "title": "Movies"}
+
+    def client(self, srv, answer):
+        self.cfg[srv] = dict(self.cfg.get(srv) or {}, url="http://ms.invalid")
+        m = type("M", (), {"c": self.cfg})()
+        with mock.patch.dict(os.environ, {"JELLYFIN_API_KEY": "0123456789abcdef", "EMBY_API_KEY": "0123456789abcdef"}):
+            pc = T.ls_client(m, srv)
+        pc.get = answer
+        return pc
+
+    def test_jellyfin_and_emby(self):
+        def cut(lists, members):
+            def get(path, **q):
+                if path == "/Users":
+                    return [{"Id": "u1", "Policy": {"IsAdministrator": True}}]
+                row = {"Id": "a" * 32, "Name": "Kids", "Tags": ["old"]}
+                return {"Items": [] if q["StartIndex"] else [row],
+                        "TotalRecordCount": members if "ParentId" in q or "Playlists" in path else lists}
+            return get
+        for srv in ("jellyfin", "emby"):
+            for read in (T.ms_ls_playlists, lambda mc: T.ms_ls_tags(mc, self.SEC, ["old"]),
+                         lambda mc: T.ms_ls_other_collections(mc, True, "Leaving Soon"),
+                         lambda mc: T.ms_find_collection(mc, "Kids")):
+                self.assertTrue(read(self.client(srv, cut(1, 1))))
+                for whole in ((3, 3), (1, 3)):                       # the list itself, or what one of them holds
+                    with self.assertRaises(RuntimeError) as cm:
+                        read(self.client(srv, cut(*whole)))
+                    self.assertIn("the list stopped at 1 of 3 items", str(cm.exception))
+
+    def test_plex(self):
+        def cut(whole):
+            return lambda path, **q: {"Metadata": [] if q.get("X-Plex-Container-Start") else [
+                {"ratingKey": "50", "title": "Kids", "Guid": [{"id": "tmdb://101"}]}], "totalSize": whole}
+        for read in (T.ls_plex_playlists, lambda pc: T.ls_plex_section(pc, self.SEC),
+                     lambda pc: T.ls_plex_other_collections(pc, self.SEC, True, "Leaving Soon"),
+                     lambda pc: T.ls_find_collection(pc, self.SEC, "Kids")):
+            self.assertTrue(read(self.client("plex", cut(1))))
+            with self.assertRaises(RuntimeError) as cm:
+                read(self.client("plex", cut(3)))
+            self.assertIn("the list stopped at 1 of 3 items", str(cm.exception))
+
+    def test_a_collection_list_without_its_list(self):
+        self.assertIsNone(T.ls_find_collection(self.client("plex", lambda path, **q: {"size": 0}), self.SEC, "Kids"))
+        with self.assertRaises(RuntimeError):                      # read as "none", a second collection would be made
+            T.ls_find_collection(self.client("plex", lambda path, **q: {"size": 1}), self.SEC, "Kids")
 
 
 class Conf(M.ConfErrors):
