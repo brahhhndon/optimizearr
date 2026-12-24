@@ -304,13 +304,13 @@ def queue_ignored(t, cfg):
         return ""
     host = _tracker_host(t.get("tracker"))
     if host and any(host == x or host.endswith("." + x) for x in ig.get("trackers") or []):
-        return f"ignored: tracker {host} (queue_clean.ignore)"
+        return f"ignored: tracker {host} (your queue rules)"
     cats = torrent_categories(t) & set(ig.get("categories") or [])
     if cats:
-        return f"ignored: category {sorted(cats)[0]} (queue_clean.ignore)"
+        return f"ignored: category {sorted(cats)[0]} (your queue rules)"
     tags = {x.lower() for x in _qb_tags(t)} & set(ig.get("tags") or [])
     if tags:
-        return f"ignored: tag {sorted(tags)[0]} (queue_clean.ignore)"
+        return f"ignored: tag {sorted(tags)[0]} (your queue rules)"
     return ""
 
 
@@ -509,7 +509,7 @@ def classify_download(model, app, rs, cfg, when=None, unpack=True):
             return "early", f"grabbed {added:%Y-%m-%d}, first home release {min(home):%Y-%m-%d}"
     eta = parse_timeleft(r.get("timeleft"))
     if cfg.get("slow_days") and eta is not None and eta > cfg["slow_days"] * 24 and status == "downloading":
-        return "slow", f"ETA {eta / 24:.1f} days"
+        return "slow", f"{eta / 24:.1f} days left (over your {cfg['slow_days']:g})"
     return None, ""
 
 
@@ -519,15 +519,45 @@ SLOW_FRESH_MINUTES = 10       # a speed measured this long ago still stands
 QUEUE_CLEAN_EVERY_HOURS = 0.5  # the queue-clean job's own schedule, when the config names none
 
 
-def slow_gap(model, cfg):
-    """seconds between two looks at a download after which its speed is measured from new: over a longer gap (the
-    container or the app was down) an average says nothing about the download"""
+def queue_every(model):
+    """seconds between two queue-clean runs, by the job's schedule"""
     x = model.c
     for k in ("service", "jobs", "queue-clean"):
         x = x.get(k) if isinstance(x, dict) else None
     every = x.get("every_hours") if isinstance(x, dict) else None
-    every = every if _qb_num(every) and every > 0 else QUEUE_CLEAN_EVERY_HOURS
-    return max(2 * slow_window(cfg), 2.5 * every * 3600)
+    return (every if _qb_num(every) and every > 0 else QUEUE_CLEAN_EVERY_HOURS) * 3600
+
+
+def strike_away(s, run_at):
+    """nobody could tell, since this strike's last look, whether its download was stuck: that time is none of its hours"""
+    if _qb_num(s.get("first")) and _qb_num(s.get("seen")):
+        s["first"] = min(run_at, s["first"] + max(0, run_at - s["seen"]))
+
+
+def strikes_unseen(strikes, n, run_at, every):
+    """leave the time nobody looked out of a library's strikes, at the start of its run -> the keys changed. Unread: the
+    last run couldn't read its queue or its torrent client. A gap: this tool, its container or the server was off, or the
+    runs stopped. A gap is told from the pace of the runs before it (step), so a slower schedule outside the config
+    still counts its hours. The wait for unpacking is by the clock and removes nothing: left as it is"""
+    away = set()
+    for k, v in strikes.items():
+        if not k.startswith(f"{n}:") or k.endswith(":unpacking") or not isinstance(v, dict) or \
+                not (_qb_num(v.get("first")) and _qb_num(v.get("seen"))):
+            continue
+        gap, step = run_at - v["seen"], v.get("step")
+        unread = v.pop("unread", None)
+        if unread or gap > 2.5 * max(every, step if _qb_num(step) else 0):
+            strike_away(v, run_at)
+            away.add(k)
+        if not unread and gap > 0:
+            v["step"] = gap
+    return away
+
+
+def slow_gap(model, cfg):
+    """seconds between two looks at a download after which its speed is measured from new: over a longer gap (the
+    container or the app was down) an average says nothing about the download"""
+    return max(2 * slow_window(cfg), 2.5 * queue_every(model))
 
 
 def slow_window(cfg):
@@ -551,7 +581,7 @@ def slow_rule(cfg, strikes, key, rs, run_at, eta="", gap=None, paused=False):
     them all back. slow_min_kbps: it is under that speed. slow_max_hours: still downloading that long after the grab,
     and its speed needs as long again. slow_days: the arr's time left (eta, its words) is over that, and so is what its
     speed says. Between two measurements a download with strikes keeps them, uncounted; still: it may go then too, when its
-    speed since the last one is slow by the same rules. paused: its speed says
+    speed since the last one (just after one: that one's) is slow by today's settings. paused: its speed says
     nothing now (a speed cap, a client that can't be read): measured from new afterwards"""
     rkey = f"{key}:rate"
     skey = f"{key}:slow"
@@ -563,16 +593,16 @@ def slow_rule(cfg, strikes, key, rs, run_at, eta="", gap=None, paused=False):
     if added:
         hrs = (utc_from_ts(run_at).replace(tzinfo=None) - added).total_seconds() / 3600
         if hrs >= cfg["slow_max_hours"]:
-            late = f"still downloading {hrs:.0f} h after it was grabbed (slow_max_hours {cfg['slow_max_hours']:g})"
+            late = f"still downloading {hrs:.0f} h after it was grabbed (over your {cfg['slow_max_hours']:g} h)"
     left, base, dt, measured, kbps = slow_left(rs), strikes.get(rkey), 0, False, None
 
-    def verdict():
+    def verdict(kbps):
         """why it is slow at kbps, or "": each rule asks what is left at that speed, so one nearly done is never slow"""
         hours = left / 1024 / kbps / 3600 if kbps > 0 else float("inf")
         if late and hours > cfg["slow_max_hours"]:
             return late
         if cfg.get("slow_min_kbps") and kbps < cfg["slow_min_kbps"] and hours > SLOW_NEARLY_DONE_HOURS:
-            return f"{kbps:.0f} KB/s over {dt / 60:.0f} min (slow_min_kbps {cfg['slow_min_kbps']:g})"
+            return f"{kbps:.0f} KB/s over {dt / 60:.0f} min (under your {cfg['slow_min_kbps']:g} KB/s)"
         return eta if eta and hours > cfg["slow_days"] * 24 else ""
     if paused or left is None:
         strikes.pop(rkey, None)
@@ -585,8 +615,8 @@ def slow_rule(cfg, strikes, key, rs, run_at, eta="", gap=None, paused=False):
         kbps = (base["left"] - left) / 1024 / dt if dt > 0 else None
         measured = dt >= slow_window(cfg)
     if measured:
-        why = verdict()
-        base.update(left=left, at=run_at, fine=not why)
+        why = verdict(kbps)
+        base.update(left=left, at=run_at, fine=not why, kbps=kbps)
         if why:
             return "slow", why, True, True
         s = strikes.get(skey)
@@ -598,7 +628,8 @@ def slow_rule(cfg, strikes, key, rs, run_at, eta="", gap=None, paused=False):
         return None, "", False, False
     s = strikes.get(skey)
     if isinstance(s, dict) and s.get("count"):
-        still = base is not None and base.get("fine") is False and (dt < SLOW_FRESH_MINUTES * 60 or bool(verdict()))
+        now_kbps = (base or {}).get("kbps") if dt < SLOW_FRESH_MINUTES * 60 else kbps
+        still = base is not None and base.get("fine") is False and _qb_num(now_kbps) and bool(verdict(now_kbps))
         return "slow", str(s.get("why") or late or eta or "slow at the last speed check"), False, still
     why = "" if base is not None and base.get("fine") else late or eta
     return ("slow", why, False, False) if why else (None, "", False, False)
@@ -826,11 +857,15 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             freeze = f"{snap.get('label') or 'qBittorrent'} not readable ({snap.get('why') or 'unknown'})"
         elif snap.get("connection_status") in ("firewalled", "disconnected"):
             freeze = f"{snap.get('label') or 'qBittorrent'} is {snap['connection_status']}"
-    for k, v in strikes.items():
-        # its library wasn't read for a while: that time is no time this tool saw it stuck
-        if k.startswith(f"{n}:") and isinstance(v, dict) and v.pop("unread", None) and \
-                _qb_num(v.get("first")) and _qb_num(v.get("seen")):
-            v["first"] += max(0, run_at - v["seen"])
+    away = strikes_unseen(strikes, n, run_at, queue_every(model))
+
+    def not_seen(key):
+        """nothing can be told about this download now: neither the time since the last run nor until the next counts"""
+        s = strikes.get(key)
+        if isinstance(s, dict):
+            if key not in away:
+                strike_away(s, run_at)
+            s["unread"] = True
     bm = ctx.get("block_msgs")
     if bm is not None:
         at = utc_from_ts(run_at).isoformat(timespec="seconds")
@@ -966,6 +1001,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             # stuck for another reason now: no faster than before, so its slow strikes wait, uncounted
             if freeze or capped:
                 strikes.pop(f"{n}:{dl}:rate", None)
+                not_seen(f"{n}:{dl}:slow")
             for k in (f"{n}:{dl}:slow", f"{n}:{dl}:rate"):
                 if isinstance(strikes.get(k), dict):
                     strikes[k]["seen"] = run_at
@@ -997,8 +1033,10 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         held = ""
         if freeze and cat in QUEUE_FREEZE_CATEGORIES:
             held = f"strikes frozen: {freeze}"        # the client side may be the problem: count nothing
+            not_seen(key)
         elif cat == "slow" and capped:
             held = capped                             # everything is slow under a speed cap: count nothing
+            not_seen(key)
         elif counts:
             left = rs[0].get("sizeleft")
             moved = s.get("left") is not None and left is not None and \
@@ -1030,7 +1068,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         ripe = not needs or (s["count"] >= n_str and hours >= min_h)
         if ripe and cat == "slow" and not (counts or still):
             ripe = False                             # its speed isn't known now, or it is fast enough: measured first
-            waiting = "" if not enabled else "its speed is measured again first"
+            waiting = "" if not enabled else "speed measured again first"
         else:
             waiting = "" if ripe or not enabled else f"strike {s['count']}/{n_str}, {math.floor(hours)}/{min_h:g} h"      # never up: 5.6 of 6 h isn't 6
         idle_wait = None
@@ -1039,19 +1077,19 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             if idle < cfg["stall_min_days"]:
                 ripe = False
                 idle_wait = (round(idle, 2), cfg["stall_min_days"])
-                waiting = (waiting + "; " if waiting else "") + f"active {idle:.1f} d ago (stall_min_days " \
-                                                                 f"{cfg['stall_min_days']})"
+                waiting = (waiting + "; " if waiting else "") + f"needs {cfg['stall_min_days']:g} days without " \
+                                                                 f"activity (now {idle:.1f})"
         size = r.get("size") or 0
         if cat in ("stalled", "slow") and cfg.get("never_above_percent"):
             pct = download_percent(t, r)
             if pct is not None and pct >= cfg["never_above_percent"]:
-                held = held or f"{pct:.0f}% done, at or above never_above_percent ({cfg['never_above_percent']:g})"
+                held = held or f"{pct:.0f}% done, at or over your {cfg['never_above_percent']:g}% limit"
         if cat == "slow":
             pct = download_percent(t, r)
             held = held or ("how far along it is isn't known" if pct is None else
-                            f"{pct:.0f}% done: left to finish" if pct >= SLOW_NEARLY_DONE_PCT else "")
+                            f"{pct:.0f}% done, left alone" if pct >= SLOW_NEARLY_DONE_PCT else "")
         if cat in ("stalled", "slow") and cfg.get("ignore_above_gb") and size > cfg["ignore_above_gb"] * 1e9:
-            held = held or f"{size / 1e9:.0f} GB, over ignore_above_gb ({cfg['ignore_above_gb']})"
+            held = held or f"{size / 1e9:.0f} GB, over your {cfg['ignore_above_gb']:g} GB limit"
         if app == "sonarr" and any(queue_grouped(x) for x in rs):
             held = held or "a grouped (Sonarr 5 /api/v5) queue record: this tool removes through /api/v3 ids, so " \
                            "it is not removed"
@@ -1060,7 +1098,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         held = held or download_ignored(model.c, dl, t, r.get("downloadClient"))
         dc_name = str(r.get("downloadClient") or "").strip()
         if dc_name and dc_name.lower() in (cfg.get("ignore_clients") or []):
-            held = held or f"ignored: download client {dc_name} (queue_clean.ignore_clients)"
+            held = held or f"ignored: download client {dc_name} (your queue rules)"
         if cut:
             held = held or f"the queue has {q.get('totalRecords')} records, more than this tool reads"
         if held:
@@ -1683,7 +1721,7 @@ def _cmd_queue_clean(model, args):
             if only is None and not preview and cfg.get("quiet_hours") and in_quiet_hours(cfg["quiet_hours"]):
                 for r in rows:                     # strikes still count; the owner's own Remove buttons still work
                     if r["act"]:
-                        r["act"], r["held"] = False, f"quiet hours ({cfg['quiet_hours']}, queue_clean.quiet_hours)"
+                        r["act"], r["held"] = False, f"quiet hours ({cfg['quiet_hours']})"
             if only is not None:
                 # the page's bulk removal: only the downloads its confirm listed, each still flagged now for the
                 # same reason (the id holds the category); everything else in this run is report only
@@ -1764,6 +1802,9 @@ def _cmd_queue_clean(model, args):
         # a library that couldn't be read, or a stop: keep every strike counted so far (unfiltered: the
         # libraries not reached this run keep theirs), so the next run doesn't start them over
         if not preview:
+            for k, v in strikes.items():        # the time until a run reads them again is not time seen stuck
+                if v.get("seen") != run_at and k.split(":", 1)[0] not in (ctx.get("read") or ()):
+                    v["unread"] = True
             write_json_atomic(sp, strikes)
         raise
     if preview:

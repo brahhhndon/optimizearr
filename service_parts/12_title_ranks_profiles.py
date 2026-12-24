@@ -229,6 +229,7 @@ def title_queue_rows(qs, libs, marks, back):
     def cells(r):
         grab = r.get("queue_id") and not r.get("category") and str(r.get("status") or "") in arrtool.QUEUE_GRAB_STATES
         state = queue_mark(r, marks) or ("held by a delay profile" if grab else
+                                         "torrent in error" if r.get("category") == "client_error" else
                                          str(r.get("category") or r.get("status") or "").replace("_", " "))
         return (f"{_e(r.get('release') or r.get('title'))}<div>{proto_pill(r.get('protocol'))}"
                 + (f" {tier_chip(r['tier'])}" if isinstance(r.get("tier"), str) and r["tier"] else "")

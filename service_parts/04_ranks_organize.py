@@ -123,7 +123,7 @@ def rank_place_options(model, lib, key):
     default = (b.d.get("scores") or {}).get(key)
     trial = dict(cfg, rank_places=dict({k: v for k, v in places.items() if k != key}, **{key: arrtool.RANK_PLACE_TOP}))
     top = arrtool.Builder(model, lib, cfg=trial).scores().get(key)
-    out = [(arrtool.RANK_PLACE_TOP, "top, never replaced", top)]
+    out = [(arrtool.RANK_PLACE_TOP, "top, kept once its quality is right", top)]
     seen = {default, top}
     for t in lad:
         # 1.1.2: a rank in another's slot (slot:) keeps a score of its own, so it can be a "with" target
@@ -151,7 +151,7 @@ def rank_place_options(model, lib, key):
         if top == cur and rest:
             out = rest
         elif top < cur:
-            out = [(t, w.replace("top, never replaced", "top, lower than now"), v) if t == arrtool.RANK_PLACE_TOP else
+            out = [(t, w.replace("top, kept once its quality is right", "top, lower than now"), v) if t == arrtool.RANK_PLACE_TOP else
                    (t, w, v) for t, w, v in out]
     # 1.1.2 (the owner's decision 2 of 2026-12-21): just above or just below each other level, no tie (ladder_reorder)
     return out + ladder_order_options(model, lib, key)

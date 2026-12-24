@@ -4768,6 +4768,7 @@ def queue_act_cell(r, libs, marks, rid, q=None):
 
 
 QUEUE_ROW_PAUSED = "removals paused"
+QUEUE_PILL_MAX = 25             # a state of more letters than this may not fit the State column on one line
 
 
 def queue_state_html(state, r, mark=None):
@@ -4794,7 +4795,9 @@ def queue_state_html(state, r, mark=None):
     if r.get("error"):        # a failed removal: what to do next (the arr's own queue is the other place to remove it)
         nxt = (f"<div class=mut>Press Remove… again, or remove it in {_e(APP_NAMES.get(str(r.get('app') or ''), 'Radarr/Sonarr'))}"
                " → Activity → Queue.</div>")
-    return f"<span class='pill {cls}'>{_e(head)}</span>" + tail + (f"<div class=mut>{_e(rest)}</div>" if rest else "") + nxt
+    # R4-2: a long state wraps in its column, never under the row's buttons
+    wrap = " pw" if len(head) > QUEUE_PILL_MAX else ""
+    return f"<span class='pill {cls}{wrap}'>{_e(head)}</span>" + tail + (f"<div class=mut>{_e(rest)}</div>" if rest else "") + nxt
 
 
 _PACK_SEASON_RX = re.compile(r"(?i)(?<![a-z0-9])S(\d{1,4})(?![a-z0-9])(-S?\d{1,2}(?![a-z0-9]))?")
@@ -4853,8 +4856,8 @@ def queue_outcome_html(x):
                  f"{'has' if brought == 1 else 'have'} a new file since")
         said += f", and {unknown:,} can't be told." if unknown else "."
     return [f"<p class=mut id=q-outcome>{_e(said)} A new search starts only when the release is blocklisted, so never for "
-            "a Usenet download, a slow one, or a torrent that stays in the client (unless Radarr or Sonarr is known to "
-            "leave failed downloads alone).</p>"]
+            "a Usenet download, a slow one, or a torrent that stays in the client (unless Remove Failed is known to be "
+            "off for that download client in Radarr or Sonarr).</p>"]
 
 
 def queue_season_count(rs):
@@ -4949,7 +4952,7 @@ def queue_summary_html(rep, by, hold, paused, acts, filt=None, marks=None):
     gone = queue_gone_words([r for rs in by.values() for r in rs], marks, rep.get("at"))
     by = {c: [r for r in rs if not queue_gone(r, marks)] for c, rs in by.items()}
     parts = [(f"{len(rs)} need you" if len(rs) != 1 else "1 needs you") if c == "needs_you" else
-             f"{len(rs)} {queue_head(c).lower()}" for c, rs in by.items() if rs]
+             plural(len(rs), "torrent") + " in error" if c == "client_error" else f"{len(rs)} {queue_head(c).lower()}" for c, rs in by.items() if rs]
     if delayed:
         parts.append(f"{delayed} waiting on a delay profile")
     total = sum(len(rs) for rs in by.values()) + normal + delayed
@@ -4989,7 +4992,7 @@ def queue_empty_card(at, loops=0):
 
 def queue_head(cat):
     """a Queue group's heading"""
-    return "Waiting to unpack" if cat == "unpacking" else str(cat).replace("_", " ").capitalize()
+    return "Waiting to unpack" if cat == "unpacking" else "Torrent in error" if cat == "client_error" else str(cat).replace("_", " ").capitalize()
 
 
 def delay_words(r):

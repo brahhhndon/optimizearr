@@ -74,7 +74,7 @@ def strike_when(r, hold, at=None):
     if r.get("removed") is True:
         return "removed" + queue_at_words(at)
     if r.get("report_only"):
-        return "never: " + REPORT_ONLY_WORDS
+        return "never: it is in a Read only library"
     if r.get("held"):
         return f"not removed: {str(r['held'])[:200]}"
     if str(hold or "").startswith("removals paused") and (r.get("act") or r.get("waiting")):
@@ -102,7 +102,7 @@ def strikes_left_words(rows, on, at=None, leaves="", most=0):
     stays in the client ("Sonarr": "Would leave Sonarr's queue in about …"). most: the most removals in a run, a safety
     stop. "" when a row has no strikes to count"""
     if any(r.get("report_only") for r in rows):
-        return "Stays: " + REPORT_ONLY_WORDS
+        return "Stays: queue cleaning only reports in a Read only library"
     hours, short = [], []
     for r in rows:
         first, now = local_dt(r.get("first_seen")), local_dt(at)

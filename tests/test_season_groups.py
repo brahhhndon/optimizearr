@@ -220,11 +220,11 @@ class Queue(Case):
             one = text(S.render_queue(dict(rep, rows=rows[:1]), hold, "cmd", libs=LIBS, q={}))
             self.assertIn("a Read only library: queue cleaning only reports here", one)
             st = text(S.render_queue_strikes(rep, hold, LIBS))
-            self.assertIn("never: a Read only library", st)
+            self.assertIn("never: it is in a Read only library", st)
             self.assertNotRegex(st, r"more h\b|on the next run|stays in the client")
 
     def test_an_idle_wait_is_said_in_place_of_a_time(self):
-        r = qrow(1, hours=7, waiting="active 0.3 d ago (stall_min_days 7)", idle_days=0.3, idle_need=7)
+        r = qrow(1, hours=7, waiting="needs 7 days without activity (now 0.3)", idle_days=0.3, idle_need=7)
         self.assertEqual(S.strikes_left_words([r, r, r], True, AT), "Removed only after 7 days without activity")
         self.assertEqual(S.strike_when(r, None, AT), "after 7 days without activity (now 0.3)")
         r["strikes"] = 1
@@ -279,7 +279,16 @@ class Queue(Case):
     def test_a_torrent_in_error_has_its_own_group(self):
         h = queue_page([qrow(1, category="client_error", waiting="", strikes=0, strikes_need=0)])
         self.assertIn("id=q-client_error", h.replace("'", ""))
+        self.assertIn("1 torrent in error", text(h))
+        self.assertIn("Torrent in error", text(h))
+        self.assertNotIn("Client error", text(h))
         self.assertIn("never removed", text(h))
+
+    def test_a_long_state_may_wrap(self):
+        """R4-2: it lay under the row's buttons at 1280"""
+        h = queue_page([qrow(1, category="slow", held="96% done, left alone")])
+        self.assertIn("p-find pw'>held: 96% done, left alone", h)
+        self.assertNotIn("pw'>strike", queue_page([qrow(1, waiting="strike 2 of 3")]))
 
     def test_recent_strikes_has_one_line_a_season(self):
         log = lambda n, at: [[1766200000 + at, "stalled", n]]  # noqa: E731

@@ -1248,7 +1248,7 @@ def clear_url(path, keep=None):
 FILTER_WORDS = {"name_lacks_group": "Name lacks the release group", "no_release_name": "No stored release name",
                 "scores_as_x264": "Name lacks x265/HEVC", "no_tier_match": "x265 file matches no rank",
                 "needs_you": "Needs you", "unpacking": "Waiting to unpack", "will_resolve": "Will sort itself out",
-                "delayed": "Waiting on a delay profile"}
+                "delayed": "Waiting on a delay profile", "client_error": "Torrent in error"}
 
 
 def filter_word(v):

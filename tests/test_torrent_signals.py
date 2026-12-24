@@ -286,7 +286,7 @@ class QueueRules(RV.Base):
         cfg = self.cfg(ignore_clients=["qbittorrent manual"])
         rows = self.run_qc([P2.torrent("h1"), P2.torrent("h2")], cfg, {})
         self.assertFalse(rows[1]["act"])
-        self.assertIn("ignore_clients", rows[1]["held"])
+        self.assertIn("ignored: download client qBittorrent Manual", rows[1]["held"])
         self.assertTrue(rows[2]["act"])
 
     def test_quiet_hours(self):
