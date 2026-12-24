@@ -40,7 +40,7 @@ class LongListToolbar(unittest.TestCase):
 
 class PreferencesOnAPhone(unittest.TestCase):
     def test_ladder_and_lists_are_cards(self):
-        for cls in ("prefl", "prefc"):
+        for cls in ("prefc",):
             h = S.cardify(f"<table class={cls}><tr><th>rank, best first</th><th>your choice</th>"
                           "<th class=act><span class=sr>Actions</span></th></tr>"
                           "<tr><td><b>SEV</b></td><td>as shipped</td><td class=act><form class='inline rkplace'>"
@@ -50,11 +50,6 @@ class PreferencesOnAPhone(unittest.TestCase):
             self.assertIn("data-label='Your choice'", h)
             self.assertIn("<td data-span colspan=3>", h)          # the until line: full width, no label
             self.assertNotIn("Sort:", h)                          # nothing on the ladder sorts
-
-    def test_place_form_full_width_on_a_phone(self):
-        css = read("ui", "css", "40-preferences.css")
-        self.assertIn("table.prefl td.act form.rkplace select{max-width:none}", css)
-        self.assertIn("table.prefl td.act form.rkplace{display:flex", css)
 
 
 if __name__ == "__main__":

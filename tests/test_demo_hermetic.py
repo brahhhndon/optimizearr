@@ -76,7 +76,7 @@ class Forms(html.parser.HTMLParser):
 
 
 # the pages the markup lint reads besides PAGES: the wizard's steps and the pages a first-time owner opens
-LINT_EXTRA = ["/setup", "/activity", "/wanted", "/tiers", "/profiles", "/trends", "/help", "/system/tasks", "/what-if",
+LINT_EXTRA = ["/setup", "/activity", "/wanted", "/ladder", "/profiles", "/trends", "/help", "/system/tasks", "/what-if",
               "/templates", "/media?server=jellyfin", "/storage?view=copies", "/storage?view=quarantine",
               "/storage?view=integrity", "/fix?tab=storage"] + [f"/wizard?step={i}" for i in range(1, 8)]
 # every page with a text filter, searched for words nothing holds: each must say Nothing matches, never an all-clear

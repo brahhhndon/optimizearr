@@ -72,14 +72,12 @@ class AmberMeansNeedsYou(unittest.TestCase):
                        "scores": {"Standard": 100, "Efficient": 0}},
                       {"tier": "x265 Good", "cf": "x265 Good", "kind": "x265", "groups": ["Beta"],
                        "scores": {"Standard": 50, "Efficient": 50}}]}
-        h = S.render_tiers(d)
-        self.assertIn("class='num sc diff'", h)
-        self.assertNotIn("class='num sc warn'", h)
-        # H1: said once, in the notes above the table, and it says bold (not amber)
-        self.assertIn("Bold marks a score that differs from Standard.", h)
-        self.assertNotIn("Bold: the variant", h)
-        self.assertNotIn("Amber marks", h)
-        self.assertNotIn("Amber: the variant", h)
+        h = S._ladder_scores({"library": "radarr", "scores": d})          # 1.1.5: the Ladder's score per profile
+        self.assertIn("<td class=num>100</td><td class=num><b>0</b></td>", h)
+        self.assertIn("<td class=num>50</td><td class=num>50</td>", h)
+        self.assertNotIn("warn", h)
+        self.assertEqual(h.count("differs from Standard"), 1)               # said once, and it says bold (not amber)
+        self.assertNotIn("Amber", h)
 
     def test_2_2_setup_next_pill_is_not_amber(self):
         h = get(DEMO.port, "/setup")[1]
@@ -98,7 +96,7 @@ class AmberMeansNeedsYou(unittest.TestCase):
 
     def test_2_2_no_amber_pill_on_a_neutral_state_in_the_big_demo(self):
         # what is left amber on these pages is a state that needs the owner: a missing setting, a held job, a wait
-        for path in ("/tiers", "/trends", "/templates", "/setup"):
+        for path in ("/ladder?scores=1", "/ladder?tab=own", "/trends", "/templates", "/setup"):
             h = get(DEMO.port, path)[1]
             for m in re.finditer(r"class='pill p-find'[^>]*>([^<]+)<", h):
                 self.assertNotIn(m.group(1).strip().lower(), ("next", "findings", "ok", "done"), path)

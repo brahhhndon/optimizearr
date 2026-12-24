@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
+from ladder_facts import read  # noqa: E402
 import test_container as C  # noqa: E402
 import test_decisions as D  # noqa: E402
 import test_integration as I  # noqa: E402
@@ -74,13 +75,6 @@ class RanksLead(unittest.TestCase):
         self.assertIn("Keep for titles on 1080p · Keep", notes)
         self.assertNotIn("is the format's name", " ".join(S.tiers_notes(dict(ladder(), rows=ROWS[:1]), [])))
 
-    def test_one_spelling_of_the_upgrade_step_and_no_repeat(self):
-        h = S.render_tiers(ladder())
-        self.assertNotIn("min upgrade step", h)
-        self.assertEqual(h.count("upgrade step"), 1)
-        lead = h[h.index("<p class=pans>"):]
-        self.assertLess(len(text(lead[:lead.index("</p>")])), 260)
-
     def test_two_spellings_are_one_group_said_once(self):
         t = " ".join(S.tiers_notes(ladder(), []))
         self.assertIn("2 groups are on more than one rank (Kira / KIRA, SEV)", t)
@@ -103,54 +97,31 @@ class RanksLead(unittest.TestCase):
         self.assertNotIn("<b>x", lead)
         self.assertIn("&lt;b&gt;x", lead)
         self.assertIn("&lt;lib&gt;", lead)
-        h = S.render_tiers(d)
+        h = S._ladder_scores({"library": "radarr", "scores": d})
         self.assertNotIn("<b>x", h)
         self.assertIn("&lt;b&gt;x · Keep", h)
 
 
 class OwnColumns(unittest.TestCase):
     """5.17 and 1.F53"""
-    def test_only_keep_gets_a_column_named_after_its_profile(self):
-        h = S.render_tiers(ladder(own=["Keep"]))
-        head = h[h.index(">#</th>"):]
-        head = head[:head.index("</tr>")]
-        # review 8 (7): "1080p · Keep" under Keep shows its base only (the whole name on hover)
-        self.assertIn("<th class=num title='1080p · Keep'>Keep <br><span class=mut>1080p</span>", head)
-        self.assertIn("Standard <br><span class=mut>1080p</span>", head)
-        self.assertNotIn("Efficient", head)
-        self.assertNotIn("Lossless", head)
-        fold = h[h.index("<details class=hfold><summary>Per-title copies off in radarr"):]
-        fold = fold[:fold.index("</details>")]
-        self.assertRegex(fold, r"Per-title copies off in [^:<]+: Efficient, Lossless</summary>")  # ranks-3
-        self.assertIn("Per-title copies on <a class=nw href='/settings?tab=libraries'>Settings → Libraries</a>", fold)
-        self.assertIn("1 rank scores differently:<ul class=alist><li>x265 Tier 8 compact: 2,200</li></ul>", fold)
-        self.assertIn("2 ranks score differently:<ul class=alist><li>x265 Tier 5 (TAoE): 0</li><li>x265 Tier 8 compact: "
-                      "0</li></ul>", fold)  # Lossless's (one rank a line)
-        # the notes above the table are the library's own copies only
-        notes = h[h.index("<ul class=mut>"):]
-        notes = notes[:notes.index("</ul>")]
-        self.assertIn("<b>Keep</b>", notes)
-        self.assertNotIn("Efficient", notes)
+    def heads(self, d):
+        return [(t.text, t.get("title")) for t in read(S._ladder_scores({"library": "radarr", "scores": d})).all("th")][1:]
 
-    def test_a_phone_card_label_keeps_kind_and_profile_apart(self):
-        h = S.render_tiers(ladder(own=["Keep"]))
-        labels = set(re.findall(r"data-label='([^']*)'", h))
-        self.assertIn("Standard 1080p", labels)
-        self.assertIn("Keep 1080p", labels)          # review 8 (7): the copy's base profile under its kind
-        self.assertFalse([x for x in labels if "Standard1080p" in x or "Keep1080p" in x], labels)
+    def test_only_keep_gets_a_column_named_after_its_profile(self):
+        d = ladder(own=["Keep"])
+        self.assertEqual(self.heads(d), [("Standard", "1080p"), ("Keep", "1080p · Keep")])
+        h = read(S._ladder_scores({"library": "radarr", "scores": d}))
+        self.assertIn(d["notes"]["Keep"], h.text)
+        self.assertNotIn(d["notes"]["Efficient"], h.text)
+        # the copies this library doesn't use, and what each would change, are on Styles
+        fold = read(S.ladder_other_variants(d, ["Efficient", "Lossless"], d["notes"]))
+        self.assertIn("/settings?tab=libraries", fold.hrefs)
+        self.assertEqual([li.text for li in fold.all("ul", class_="alist")[0].all("li")], ["x265 Tier 8 compact: 2,200"])
+        self.assertEqual([li.text for li in fold.all("ul", class_="alist")[1].all("li")],
+                         ["x265 Tier 5 (TAoE): 0", "x265 Tier 8 compact: 0"])
 
     def test_no_copies_no_columns(self):
-        h = S.render_tiers(ladder(own=[], profiles=[]))
-        self.assertIn(">Standard</th>", h)
-        self.assertNotIn("<ul class=mut><li><b>", h[:h.index("<section class='ladder fold'>")])
-        self.assertRegex(h, r"Per-title copies off in [^:<]+: Efficient, Lossless, Keep</summary>")  # ranks-3
-
-    def test_an_old_shape_without_own_keeps_every_column(self):
-        d = ladder()
-        del d["own"]
-        h = S.render_tiers(d)
-        self.assertIn(">Efficient <br>", h)
-        self.assertNotIn("Per-title copies off in radarr", h)  # ranks-3
+        self.assertEqual(self.heads(ladder(own=[], profiles=[])), [("Standard", None)])
 
     def test_lossless_counts_the_ranks_on_this_ladder(self):
         d = S.tiers_data()
@@ -168,9 +139,7 @@ class LadderFromTheService(C.ServiceBase):
         d = svc.tier_ladder("sonarr")
         self.assertEqual(d["own"], ["Efficient", "Keep"])
         self.assertEqual(d["profiles"], ["HD-1080p"])
-        h = S.render_tiers(d)
-        self.assertIn("HD-1080p · Efficient", h)
-        self.assertRegex(h, r"Per-title copies off in [^:<]+: Lossless</summary>")  # ranks-3
+        self.assertIn("HD-1080p · Efficient", S._ladder_scores({"library": "sonarr", "scores": d}))
         r = svc.tier_ladder("radarr")
         self.assertEqual(r["own"], ["Lossless"])
         on = {x["tier"] for x in r["rows"]}
@@ -196,8 +165,8 @@ class SuggestedSearch(unittest.TestCase):
     def test_show_all_keeps_the_library(self):
         many = [{"group": f"Grp{i}", "tier": "t1", "source": "trash", "grabs": 1} for i in range(S.SUGGEST_SHOWN + 2)]
         h = S.suggested_ranks_html(many, False, "grp", "sonarr")
-        self.assertIn("href='/tiers?sug=all&amp;q=grp&amp;lib=sonarr#suggested-ranks'", h)
-        self.assertIn("href='/tiers?sug=all#suggested-ranks'", S.suggested_ranks_html(many))
+        self.assertIn("href='/ladder?lib=sonarr&amp;tab=groups&amp;sug=all&amp;q=grp#suggested-ranks'", h)
+        self.assertIn("href='/ladder?tab=groups&amp;sug=all#suggested-ranks'", S.suggested_ranks_html(many))
 
 
 class FakeCli:
@@ -420,35 +389,28 @@ class BigDemo(unittest.TestCase):
         from _bigdemo import get
         # review 6 (F1-9): the demo's radarr has an Efficient copy now (Keep, Lossless, Efficient); sonarr has Keep
         # and Efficient, not Lossless: its ladder has no Lossless column and folds Lossless under the table
-        st, h = get(self.demo.port, "/tiers?lib=sonarr")
+        st, h = get(self.demo.port, "/ladder?lib=sonarr&scores=1")
         self.assertEqual(st, 200)
-        head = h[h.index(">#</th>"):]
-        head = head[:head.index("</tr>")]
-        self.assertNotIn(">Lossless <br>", head)                              # 5.17
-        # review 8 (7): the copy's whole name on hover, its base profile under the kind
-        self.assertIn("title='1080p · Keep'>Keep <br><span class=mut>1080p</span>", head)
-        self.assertIn("title='1080p · Efficient'>Efficient <br><span class=mut>1080p</span>", head)
-        self.assertRegex(h, r"Per-title copies off in [^:<]+: Lossless</summary>")  # ranks-3
-        st, h = get(self.demo.port, "/tiers")
-        self.assertEqual(st, 200)
-        t = text(h)
-        self.assertIn("Kira / KIRA", t)                                      # 7.4+ext
-        self.assertIn("Kira and KIRA are 2 spellings of one name", t)
+        sec = read(h).all(id="lscores")[0]
+        self.assertEqual([(t.text, t.get("title")) for t in sec.all("th")][2:],
+                         [("Efficient", "1080p · Efficient"), ("Keep", "1080p · Keep")])            # 5.17
+        st, h = get(self.demo.port, "/ladder?lib=radarr&scores=1")
+        t = read(h).all(id="lscores")[0].text
         self.assertNotIn("rung", t)
-        m = re.search(r"Lossless</b>: (\d+) lower x265 ranks on this ladder score 0", h)  # 1.F53
+        m = re.search(r"(\d+) lower x265 ranks on this ladder score 0", t)                            # 1.F53
         self.assertTrue(m)
         zero = set(S.tiers_data()["variants"]["Lossless"]["zero_tiers"])
         on = [r for r in self.demo.svc.tier_ladder("radarr")["rows"] if r["tier"] in zero]
         self.assertEqual(int(m.group(1)), len(on))
+        t = read(get(self.demo.port, "/ladder?lib=radarr&tab=groups")[1]).all(id="lgroups")[0].text
+        self.assertIn("Kira and KIRA are 2 spellings of one name", t)                                 # 7.4+ext
 
-    def test_ranks_search_filters_suggested(self):
+    def test_the_groups_search_filters_suggested(self):
         from _bigdemo import get
-        st, h = get(self.demo.port, "/tiers?q=Lumen")
+        st, h = get(self.demo.port, "/ladder?lib=radarr&tab=groups&q=Lumen")
         self.assertEqual(st, 200)
-        # ranks-19 (1.1.2): Ranks' one line counts the suggested groups the search matches (the list is the Ladder's)
-        sec = h[h.index("id=suggested-ranks"):]
-        sec = sec[:sec.index("</p>")]
-        self.assertIn("1 of 18 match “Lumen”", sec)                          # 1.F75
+        sec = read(h).all(id="suggested-ranks")[0].text
+        self.assertIn("(1 of 18)", sec)                                      # 1.F75
         self.assertNotIn("PixelForge", sec)
 
     def test_find_sends_a_movie_release_to_radarr_libraries(self):

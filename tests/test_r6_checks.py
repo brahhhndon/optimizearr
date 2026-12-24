@@ -26,7 +26,7 @@ RENDERED = {}
 def setUpModule():
     global DEMO
     DEMO = big_demo(state=None, unraid=False, big=False)
-    for p in ("/profiles", "/storage", "/wanted?all=1&tab=cutoff", "/settings?tab=libraries", "/tiers"):
+    for p in ("/profiles", "/storage", "/wanted?all=1&tab=cutoff", "/settings?tab=libraries"):
         RENDERED[p] = get(DEMO.port, p)[1]
 
 
@@ -100,14 +100,6 @@ class DemoScores(unittest.TestCase):
         h = RENDERED["/settings?tab=libraries"]
         self.assertNotIn("but has no format scores yet", h)
         self.assertIn("formats scored)", h)
-
-    def test_ranks_headings_break_after_the_dot(self):
-        head = RENDERED["/tiers"][RENDERED["/tiers"].index(">#</th>"):]
-        head = head[:head.index("</tr>")]
-        # review 8 (7): a copy named "<base> · <kind>" shows its base under the kind (no "·" to break at)
-        self.assertIn("title='1080p · Efficient'>Efficient <br><span class=mut>1080p</span>", head)
-        self.assertNotIn("mut nw", head)
-        self.assertTrue(re.search(r"title='1080p · Efficient'", head))
 
 
 if __name__ == "__main__":

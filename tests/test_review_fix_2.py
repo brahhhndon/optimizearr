@@ -162,9 +162,7 @@ class Organize(unittest.TestCase):
     def test_rank_name_is_the_link(self):
         h = S.render_organizer(self.view())
         self.assertNotIn("Its groups on Ranks →", h)
-        self.assertIn("<a class=rkn href='/tiers?lib=radarr&amp;q=x265%20Prof' title='Its groups on Ranks'><b>Prof</b></a>",
-                      h)
-        self.assertIn("A rank&#x27;s name opens its groups on Ranks.", h)
+        self.assertRegex(h, r"<a class=rkn href='/ladder\?[^']*q=x265%20Prof[^']*' title='[^']*'><b>Prof</b></a>")
         # without script every movable row keeps its list and its Place button as drawn
         self.assertEqual(h.count("<button class=small aria-label='Stage the place of"), 2)
         assert_scripts_ok(self, S.page("Organize ranks", h))

@@ -130,11 +130,10 @@ class Pages(unittest.TestCase):
         self.assertEqual(h.count("class=pager"), 2)
         self.assertLess(h.index("class=pager"), h.index("<table class='cards hogs'"))
 
-    def test_ranks_carries_the_one_library_note(self):
-        st, h = get(DEMO.port, "/tiers")
+    def test_the_studio_note_is_on_what_if_alone(self):
+        st, h = get(DEMO.port, "/ladder?tab=groups")
         self.assertEqual(st, 200)
-        self.assertIn("To change a rank in one library only, place it or type its score on the", h)   # 1.1.2: the Ladder
-        # B12 (1.1.0 review): the studio note is printed once, on What if under More about this, not on Ranks too
+        # B12 (1.1.0 review): printed once, on What if under More about this
         self.assertNotIn("A library here is one whole Radarr or Sonarr", h)
         st, w = get(DEMO.port, "/what-if")
         self.assertEqual(st, 200)

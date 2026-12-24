@@ -14,7 +14,7 @@ from _bigdemo import big_demo, get, text  # noqa: E402
 
 ROOT = os.path.dirname(HERE)
 PAGES = ["/", "/fix", "/fix?area=misscored", "/queue", "/changes", "/upgrades", "/search", "/indexers", "/apps",
-         "/setup", "/help", "/system/about", "/trends", "/media", "/profiles", "/tiers", "/ladder",
+         "/setup", "/help", "/system/about", "/trends", "/media", "/profiles", "/ladder", "/ladder?tab=groups&groups=1", "/ladder?tab=own", "/styles/about",
          "/settings?tab=schedule", "/settings?tab=integrations", "/settings?tab=libraries", "/system/tasks",
          "/storage", "/mismatches", "/leaving-soon", "/wanted", "/title?lib=radarr&id=5"]
 # "the arr" and its kin: page text says Radarr/Sonarr, Radarr and Sonarr, or the app
@@ -200,10 +200,6 @@ class CrypticLines(unittest.TestCase):
         t = RENDERED["/ladder"][1]
         # 1.1.2: Organize is the Ladder; it lists what is staged and the scores before and after
         self.assertIn("Staged", t)
-
-    def test_no_sample_legend(self):
-        t = RENDERED["/tiers"][1]
-        self.assertIn("No sample means no example file in your library.", t)
 
     def test_schedule_waiting_jobs_line(self):
         t = RENDERED["/settings?tab=schedule"][1]

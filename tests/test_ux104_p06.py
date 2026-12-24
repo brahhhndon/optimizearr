@@ -312,10 +312,10 @@ class WhatIfPage(C.ServiceBase):
         for g in ("prof", "megusta", "utr"):
             self.assertIn(g, sole)
         self.assertNotIn("tigole", sole)
-        code, h = self.get("/tiers")
-        self.assertNotIn("href='/what-if?group=Prof'", h)
-        self.assertIn("title='Prof is the only group in x265 Prof", h)
-        self.assertIn("href='/what-if?group=Tigole&amp;lib=", h)         # 1.1.2 (S04-R2-10): with its library
+        code, h = self.get("/ladder?tab=groups")                         # 1.1.5: its chip goes to its rank's row
+        self.assertRegex(h, r"href='/ladder\?lib=[\w-]+&amp;row=prof#lr-prof' title='Prof is the only group in x265 Prof")
+        self.assertNotRegex(h, r"href='[^']*group=Prof\b")
+        self.assertRegex(h, r"href='/ladder\?lib=[\w-]+&amp;group=Tigole&amp;")
 
     def test_every_managed_rank_is_listed_once(self):
         code, h = self.get("/what-if")
@@ -353,21 +353,20 @@ class WhatIfPage(C.ServiceBase):
 
 class RankChips(unittest.TestCase):
     """3.F21"""
-    def test_a_pattern_entry_is_no_what_if_link(self):
-        d = {"library": "radarr", "libraries": ["radarr"], "variants": [], "notes": {},
-             "rows": [{"tier": "t3", "cf": "x264 Tier 3", "kind": "x264", "groups": ["de[42]", "NTb"],
-                       "scores": {"Standard": 1100}}]}
-        h = S.render_tiers(d)
-        self.assertIn("<span class='chip' title='Matched by a pattern", h)
-        self.assertNotIn("what-if?group=de", h)
-        self.assertIn("href='/what-if?group=NTb&amp;lib=radarr'", h)
+    def chips(self, groups, sole=None):
+        d = {"library": "radarr", "sole": sole or {},
+             "rows": [{"tier": "t3", "cf": "x264 Tier 3", "kind": "x264", "groups": groups, "scores": {"Standard": 1}}]}
+        return S._ladder_by_rank({"library": "radarr", "move": {"ladder": d, "one": "", "q": ""}})
 
-    def test_the_only_group_in_its_rank_is_no_what_if_link(self):
-        d = {"library": "radarr", "libraries": ["radarr"], "variants": [], "notes": {}, "sole": {"sartre": "x265 Sartre"},
-             "rows": [{"tier": "sartre", "cf": "x265 Sartre", "kind": "x265", "groups": ["Sartre"],
-                       "scores": {"Standard": 4000}}]}
-        h = S.render_tiers(d)
-        self.assertNotIn("what-if?group=Sartre", h)
+    def test_a_pattern_entry_moves_nothing(self):
+        h = self.chips(["de[42]", "NTb"])
+        self.assertIn("<span class='chip' title='Matched by a pattern", h)
+        self.assertNotIn("group=de", h)
+        self.assertIn("group=NTb", h)
+
+    def test_the_only_group_in_its_rank_moves_nothing(self):
+        h = self.chips(["Sartre"], {"sartre": "x265 Sartre"})
+        self.assertNotIn("group=Sartre", h)
         self.assertIn("title='Sartre is the only group in x265 Sartre, so it can&#x27;t be moved", h)
 
 
@@ -661,12 +660,6 @@ class BigDemo(unittest.TestCase):
 
     def test_suggested_ranks_fold_the_never_grabbed(self):
         from _bigdemo import get
-        st, h = get(self.demo.port, "/tiers")
-        self.assertEqual(st, 200)
-        # ranks-19 (1.1.2): Ranks has one line about them, linked to the Ladder's list; Ranks only reads
-        self.assertIn("<b>Suggested ranks</b>: 18 release groups your ranks don&#x27;t place, 1 grabbed lately.", h)
-        self.assertNotIn("action='/changes/move'", h)
-        self.assertNotIn(">Lumenfall</a>", h)
         st, h = get(self.demo.port, "/ladder?lib=radarr&tab=groups")
         self.assertEqual(st, 200)
         sec = h[h.index("id=suggested-ranks"):]

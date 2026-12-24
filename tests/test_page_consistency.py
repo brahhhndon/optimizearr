@@ -93,8 +93,8 @@ class Headings(unittest.TestCase):
     def test_a_tabbed_page_is_headed_by_its_hub(self):
         # 1.1.2 (R13-F4): a hub's tab is headed by its own name, the hub a small crumb before it (a hub's first tab,
         # named as the hub, has no crumb)
-        for title, hub in (("Search", "Upgrades"), ("Explain a release", "Ranks"), ("About", "Tasks and logs"),
-                           ("Naming fix", "Mis-scored files"), ("Logs", "Tasks and logs"), ("Rank ladder", "Ranks")):
+        for title, hub in (("Search", "Upgrades"), ("Explain a release", "Ladder"), ("About", "Tasks and logs"),
+                           ("Naming fix", "Mis-scored files"), ("Logs", "Tasks and logs"), ("Ladder", "Ladder")):
             h = S.page(title, "<p>x</p>")
             self.assertRegex(h, rf"<h1>(<span class=hubc>{re.escape(hub)}<span class=crsep aria-hidden=true> › </span>"
                                 rf"<span class=sr>: </span></span>[^<]+|{re.escape(hub)})</h1>", title)
@@ -252,14 +252,6 @@ class LaterNits(unittest.TestCase):
         g = S.title_verdict_html({"app": "radarr", "cutoff_score": 5600, "files": [{"score": 5200}]})
         self.assertIn("Score 5,200 (target 5,600)", g)       # the score and the cutoff, in numbers
         self.assertIn("status: {_e(res['status'])}", SRC)
-
-    def test_ranks_ladder_has_no_dash_for_a_missing_sample(self):
-        d = {"library": "radarr", "libraries": ["radarr"], "variants": [], "rows": [
-            {"tier": "lq", "cf": "LQ soft", "kind": "last resort", "groups": ["CleanTree"], "scores": {"Standard": 5}}]}
-        h = S.render_tiers(d)
-        self.assertIn("title='format: LQ soft'>LQ, blocked</span>", h)          # the kind once, no pill
-        self.assertNotIn("<span class='pill p-mut'>last resort</span>", h)
-        self.assertNotIn("No sample release for this format", h)
 
 
 class RoundFourRest(unittest.TestCase):

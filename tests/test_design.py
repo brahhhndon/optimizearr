@@ -21,12 +21,12 @@ class Hubs(unittest.TestCase):
         self.assertTrue(all(re.match(r"^/[a-z/-]*\Z", u) for u in S.NAV_PAGES))  # fixed paths, no queries
 
     def test_tabs_on_the_page(self):
-        # Explain a release has one home: a tab of Ranks, beside What if
+        # Explain a release has one home: a tab of the Ladder, beside What if
         self.assertIn("<a href='/explain' aria-current=page>Explain a release</a>",
                       S.page("Explain a release", "<p>x</p>"))
         html = S.page("Templates", "<p>x</p>")
-        self.assertIn("<div class=hub role=navigation aria-label='Profiles pages'><a href='/profiles'>Profiles</a>"
-                      "<a href='/templates' aria-current=page>Templates</a>", html)
+        self.assertIn("<div class=hub role=navigation aria-label='Ladder pages'><a href='/ladder'>Ladder</a>", html)
+        self.assertIn("<a href='/templates' aria-current=page>Templates</a>", html)
         self.assertIn("aria-current=page>Logs</a>", S.page("Log: verify", ""))
         self.assertNotIn("class=hub", S.page("Status", ""))
         self.assertNotIn("class=hub", S.page("Settings", ""))

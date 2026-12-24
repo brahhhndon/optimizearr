@@ -338,7 +338,7 @@ class TitleLinks(unittest.TestCase):
         self.assertIsNone(S.fix_ref({"acts": [{"do": "sab-resume"}], "overlay": {"instance": "x", "item": None}}))
 
 
-# ------------------------------------------------------------------------------------------- Rank ladder
+# ------------------------------------------------------------------------------------------- the Ladder's ranks
 class Tiers(Base):
     def test_ladder_from_the_builder(self):
         d = self.svc.tier_ladder()
@@ -360,22 +360,6 @@ class Tiers(Base):
         self.assertTrue(any(r["cf"] == "x264 Tier 1" for r in rows))
         self.assertEqual(self.svc.tier_ladder("sonarr")["library"], "sonarr")
         self.assertEqual(self.svc.tier_ladder("<x>")["library"], "radarr")    # unknown: the first tiered one
-
-    def test_page_chips_filter_and_what_if(self):
-        d = self.svc.tier_ladder()
-        html = S.render_tiers(d, "", "", "radarr")
-        self.assertIn("href='/what-if?group=Tigole&amp;lib=radarr'", html)  # 1.1.2 (S04-R2-10): this library's
-        self.assertNotIn("href='/what-if?group=Prof", html)                 # the only group in its rank: no move
-        self.assertIn(">Lossless</th>", html)                   # radarr's own copy gets a column
-        self.assertNotIn(">Efficient</th>", html)                 # one it doesn't use folds below the table
-        self.assertRegex(html, r"Per-title copies off in [^:<]+: Efficient, Keep</summary>")  # ranks-3
-        self.assertIn("/explain?title=", html)                            # a fixture sample
-        one = S.render_tiers(d, "prof", "", "radarr")
-        self.assertIn("class='chip on'", one)
-        self.assertNotIn(">x264 Tier 3<", one)
-        none = S.render_tiers(d, "<nothing>", "", "radarr")
-        self.assertIn("Nothing matches “&lt;nothing&gt;”", none)
-        self.assertIn("No Managed library yet", S.render_tiers(None))
 
 
 # ------------------------------------------------------------------------------------------- Profiles
@@ -590,9 +574,9 @@ class Http(D.HttpBase):
 
     def test_tiers_profiles_and_what_if_group(self):
         self.start()
-        page = self.req("GET", "/tiers?q=prof")[1].decode()
+        page = self.req("GET", "/ladder?q=prof")[1].decode()
         self.assertIn("class='chip on'", page)
-        self.assertIn("href='/tiers'", page)
+        self.assertIn("<title>Groups · Ladder", page)
         page = self.req("GET", "/what-if?group=Prof")[1].decode()
         self.assertIn("value='Prof'", page)
         self.assertEqual(self.req("GET", "/profiles")[0], 200)

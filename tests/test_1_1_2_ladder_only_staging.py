@@ -37,8 +37,8 @@ from ladder_facts import Ladder, lacks, read  # noqa: E402
 RANK_ROUTES = {"/changes/move", S.RANK_PLACE_POST, S.RANK_ORDER_POST, S.LEGACY_POST, S.LEGACY_STEP_POST, S.CTIER_POST,
                S.CONVERT_POST}
 # the pages a crawl from / may not reach (a What if answer, the guides' pages, a Ladder filled in)
-SEEDS = ["/", "/tiers", "/tiers?sug=all", "/what-if", "/what-if?group=NTb&tier=t1", "/what-if?group=NTb&tier=lq",
-         "/preferences", "/styles", "/changes", "/changes?at=add", "/profiles", "/fix?tab=suggestions", "/trash", "/dict",
+SEEDS = ["/", "/ladder?tab=groups", "/ladder?sug=all", "/styles/about", "/what-if", "/what-if?group=NTb&tier=t1", "/what-if?group=NTb&tier=lq",
+         "/styles", "/changes", "/changes?at=add", "/profiles", "/fix?tab=suggestions", "/trash", "/dict",
          "/setup", "/ladder", "/ladder?lib=sonarr&group=NTb&tier=shipped&library=sonarr"] + \
     [f"/wizard?step={i}" for i in range(1, 8)]
 SKIP = re.compile(r"^/(?:logout|login|api/|metrics|healthz|ui/|img/|__)|/export\b|\.(?:csv|json|zip|png|svg|ico|woff2|"
@@ -149,9 +149,8 @@ class Demo(unittest.TestCase):
         self.assertIn("Stage this move on the Ladder →", h)
         _, _, h = self.req("/what-if?group=NTb&tier=t1&lib=sonarr")
         self.assertIn("href='/ladder?lib=sonarr&amp;group=NTb&amp;tier=t1&amp;library=sonarr#lmove'", h)
-        _, _, h = self.req("/tiers")
+        _, _, h = self.req("/ladder?tab=groups")
         self.assertIn("data-oa=wistage hidden><a class=btn href='/ladder", h)
-        self.assertIn(">Edit on the Ladder →</a>", h)                       # ranks-16: one link
         _, _, h = self.req("/changes?at=add")
         self.assertIn("<b>Move a group</b> <a href='/ladder?tab=groups#lmove'>on the Ladder →</a>", h)
         _, _, h = self.req("/fix?tab=suggestions")
@@ -195,7 +194,7 @@ class Demo(unittest.TestCase):
         self.assertEqual(lacks(L.main.text, "made-up-anime: what its formats score"), [])
         self.assertEqual((L.tables, L.rows), ([], []))                    # no row of another library's ladder
         self.assertTrue("/ladder?lib=radarr" in L.main.hrefs)             # the way to the ones that have one
-        for path in ("/ladder", "/preferences"):
+        for path in ("/ladder", "/styles/about"):
             _, _, h = self.req(path + "?lib=made-up-archive")
             note, = read(h).all(id="noladder")
             self.assertIn("made-up-archive has no x265 ladder", note.text)       # a refusal: its exact words
@@ -326,7 +325,7 @@ class ConversionPost(Demo):
         self.svc.discard()             # the demo's staged moves would bring the conversion with them on a page load
         L = Ladder(self.req("/ladder?lib=sonarr")[2])
         self.assertTrue(L.section("convert").form("/changes/convert-tiers"))
-        for p in ("/changes", "/tiers"):
+        for p in ("/changes", "/styles/about"):
             self.assertEqual(read(self.req(p)[2]).forms_to("/changes/convert-tiers"), [], p)
         st, hd, _ = self.req(S.CONVERT_POST, {"back": "ladder", "lib": "sonarr"})
         self.assertEqual(st, 303)

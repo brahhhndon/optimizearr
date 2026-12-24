@@ -265,8 +265,7 @@ class Rules(unittest.TestCase):
             ("/changes", "main > section#apply > details > p.mut:nth-of-type(2)", "section#apply > details > p > code"),
             ("/system/about", "section > details#lost-password > ol.help > li:nth-of-type(2)",
              "details#lost-password > ol.help > li > code"),
-            ("/tiers", "main > section#legacy > ul.help > li:nth-of-type(3)", "section#legacy > ul.help > li > b"),
-            ("/tiers", "section#legacy > div.lgpre > p.mut", "section#legacy > div.lgpre > p.mut > a"),
+            ("/ladder?tab=own", "main > section#legacy > ul.help > li:nth-of-type(3)", "section#legacy > ul.help > li > b"),
         )
         for page, good, child in cases:
             with self.subTest(sel=good):

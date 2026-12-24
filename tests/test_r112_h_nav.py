@@ -27,11 +27,10 @@ class JumpIndex(unittest.TestCase):
         for u, t in S.NAV:
             # Settings is its tabs (below), each found by name
             self.assertIn(u if u != "/settings" else "/settings?tab=libraries", hrefs, t)
-        for _, name, tabs in S.HUB_TABS:
-            for u, t in tabs:
-                self.assertIn(u, hrefs, t)
-                # a tab is found by its own name: the label ends with it ("Ranks › Organize")
-                self.assertTrue(hrefs[u] == t or hrefs[u].endswith(f" › {t}"), (u, hrefs[u]))
+        for u, t, _name in S.hub_pages():
+            self.assertIn(u, hrefs, t)
+            # a tab is found by its own name: the label ends with it ("Ladder › Groups")
+            self.assertTrue(hrefs[u] == t or hrefs[u].endswith(f" › {t}"), (u, hrefs[u]))
         for k, t in S.SETTINGS_TABS:
             self.assertEqual(hrefs[f"/settings?tab={k}"], f"Settings › {t}")
         for t, u, _w in S.JUMP_SETTINGS:
@@ -54,6 +53,10 @@ class JumpIndex(unittest.TestCase):
         self.assertIn("strikes", words["/settings?tab=rules&open=queue_clean#int-queue_clean"])
         self.assertIn("/undo", [h for _t, h in S.jump_match("undo")])
         self.assertEqual(S.jump_match("all undos")[0][1], "/undo")
+        # 1.1.5: the names of the pages that moved into the Ladder and Styles still find them
+        for q, u in (("ranks", "/ladder"), ("preferences", "/styles/about"), ("what if", "/what-if"),
+                     ("explain", "/explain"), ("templates", "/templates"), ("legacy labels", "/ladder?tab=own")):
+            self.assertIn(u, [h for _t, h in S.jump_match(q)], q)
 
     def test_index_is_served_once_by_hash_not_inline(self):
         data, h = S.jump_bytes()
@@ -74,8 +77,8 @@ class JumpIndex(unittest.TestCase):
 
 class Headings(unittest.TestCase):
     def test_every_hub_tab_is_headed_by_its_own_name(self):
-        for _, name, tabs in S.HUB_TABS:
-            for u, t in tabs:
+        for hub, name, _tabs in S.HUB_TABS:
+            for u, t, _row in S.hub_pages(hub):
                 page = S.page(t, "", current=u)
                 h1 = re.search(r"<h1>(.*?)</h1>", page).group(1)
                 words = re.sub(r"<[^>]+>", "", re.sub(r"<span class=crsep.*?</span>|<span class=sr>.*?</span>", "", h1))
@@ -110,11 +113,12 @@ class KeepTheLibrary(unittest.TestCase):
     def test_links_between_library_pages_keep_lib(self):
         S.PAGE_PREFS.lib = "sonarr"
         tabs = S.hub_tabs("What if", "/what-if")                    # 1.1.2: Organize is the Ladder
-        self.assertIn("href='/tiers?lib=sonarr'", tabs)
+        self.assertIn("href='/ladder?lib=sonarr'", tabs)
+        self.assertIn("href='/ladder?lib=sonarr&amp;tab=groups'", tabs)
         self.assertIn("href='/what-if?lib=sonarr'", tabs)
         self.assertIn("href='/explain'", tabs)                        # reads no library: plain
         nav = S.nav_html("/what-if")
-        self.assertIn("href='/preferences?lib=sonarr'", nav)
+        self.assertIn("href='/styles/about?lib=sonarr'", nav)
         self.assertIn("href='/ladder?lib=sonarr'", nav)
         self.assertIn("href='/queue'", nav)
         # from a page that shows no one library, the links stay plain
@@ -126,11 +130,11 @@ class KeepTheLibrary(unittest.TestCase):
             self.assertIsNone(S.request_lib(bad), bad)
         S.PAGE_PREFS.lib = "<x>"
         self.assertIsNone(S.page_lib())
-        self.assertEqual(S.lib_href("/tiers", "/tiers/organize"), "/tiers")
+        self.assertEqual(S.lib_href("/ladder", "/what-if"), "/ladder")
 
     def test_no_lib_plain_links(self):
         S.PAGE_PREFS.lib = None
-        self.assertIn("href='/tiers'", S.hub_tabs("What if", "/what-if"))
+        self.assertIn("href='/ladder'", S.hub_tabs("What if", "/what-if"))
 
 
 class Css(unittest.TestCase):
