@@ -7,6 +7,33 @@
 # Optimizearr's own pending file, never an app, and Changes → plan → Apply stays the only way anything gets there.
 # Speed: the page never scores files. Its file counts are Organize's (organizer_view): worked out in the file-count
 # worker once per audit snapshot and config, shown once "Count files" asks or Organize has them already.
+#
+# The data hooks (1.1.5). What the page says is on its elements as data attributes, so the page script
+# (ui/js/lib/ladder-edit.mjs), tools/numbers_table.py and the tests (tests/ladder_facts.py) read facts, never a class,
+# a tag, the order of the cells or the words. A redraw keeps every one of these; what is drawn around them is free.
+# - The ladder: data-oa=ladder. In it, best first, one element a row and one a line where upgrades stop.
+# - A row: id (ladder_row_id), data-key (the rank's or label's key, your rank's name; a row with none: its format's
+#   name), data-kind (rank: an x265 rank, x264, large: Large x264, legacy: a legacy label, own: a rank of yours, none:
+#   no rank, lq), data-name, data-score (with the staged changes), data-src (where the score comes from: a key of
+#   LADDER_SRC_WORDS, "with", "slot" or "place"). An x265 rank that can move: data-lvl, the key of its level's first
+#   rank, so ranks with one data-lvl share a level. Ranks drawn as one level still each have an element with these.
+#   Staged: data-staged (empty, "new" or "gone") on every row a pending change touches, data-now (its score today) when
+#   the score differs. Counted files: data-files, data-files-after (with the staged changes, when that differs), and
+#   data-files-wait (now, after) while one is counted. The files no row counts: data-files-other, on a last row.
+# - A row's controls are inside its element: ▲ and ▼ (hidden do=up, do=down), the Move list (select name=place), the
+#   score (input name=value), the group-move tick (name=k). Their fields are what script_form_refusal checks.
+# - A line where upgrades stop: data-cut (its score), data-profiles (names joined by " | "); data-count-after when it is
+#   the line the next Apply draws; counted: data-below, data-below-after (files that score under it), data-under (the
+#   Files cells under it added up) and data-below-wait (now, after) while one is counted.
+# - A profile (in #lband), on one element of its row (its min cell today): data-profile, data-until, data-until-now
+#   (today's, when it differs), data-min, data-step, data-copy, data-never (it never upgrades), data-staged.
+# - The tools, by id, which old links use too: lband (Profiles), lprev (a move's preview), lgroup (the group move),
+#   lmove (Move a release group), suggested-ranks, ranks-in-use, own, ladd (your formats), lpreset, convert. With no id:
+#   data-ladder=staged (the Staged list; each change data-change=<library>, empty for every library) and
+#   data-ladder=files (what the file counts are).
+# - The preview: a rank data-key, data-score, data-now, data-moved; a library data-lib with data-ranks (how many take a
+#   new place) or data-skip.
+# - The result of a press at its row: data-flash=<the row's id>, around flash_html's id=msg.
 LADDER_PATH = "/ladder"
 LADDER_TITLE = "Ladder"
 # the token a Ladder form sends so its press lands back on the Ladder (back=ladder; from=ladder on RANK_PLACE_POST,
@@ -894,6 +921,19 @@ def _ladder_chips(v):
             else "")
 
 
+def _ladder_hook(**hooks):
+    """data attributes of the contract at the top of this file: a value escaped, True an empty one, None or False none"""
+    return "".join(f" data-{k.replace('_', '-')}='{'' if x is True else _e(x)}'" for k, x in hooks.items()
+                   if x is not None and x is not False)
+
+
+def _ladder_profile_hooks(p, until_now):
+    never = bool(p.get("never") or p.get("keep"))
+    return _ladder_hook(profile=p["name"], until=None if never else p.get("until"), until_now=until_now,
+                        min=p.get("min"), step=p.get("step"), copy=p.get("copy") or None, never=never,
+                        staged=bool(p.get("staged")))
+
+
 def _ladder_band(v):
     """the profiles' thresholds (ranks-3, 1.1.2): a small table, one row a profile: its name in Radarr/Sonarr in quotes,
     the copy in its own column, where upgrades stop, the minimum and the step; and the form that stages them. Folded
@@ -904,6 +944,7 @@ def _ladder_band(v):
         return ""
     rows, stops = [], collections.OrderedDict()
     for p in profs:
+        until_now = None
         cp = (f"<span class='pill p-mut'>{_e(p['copy'])} copy</span>" if p.get("copy") else
               "<span class=mut>its own</span>")
         if p.get("never") or p.get("keep"):
@@ -918,9 +959,11 @@ def _ladder_band(v):
                     f"<b>{_e(fmt_n(p['until']))}</b>" if isinstance(p.get("until"), int) else "")
             if isinstance(p.get("until"), int):
                 stops[p["until"]] = stops.get(p["until"], 0) + 1
-        rows.append(f"<tr><td>“{_e(p['name'])}”" + (" " + ladder_staged_pill() if p.get("staged") else "")
-                    + f"</td><td>{cp}</td><td class=num data-label='upgrades stop at'>{stop}</td>"
-                    f"<td class=num data-label=min>{_e(fmt_n(p['min'])) if isinstance(p.get('min'), int) else ''}</td>"
+            until_now = today if today is not None and isinstance(p.get("until"), int) else None
+        rows.append(f"<tr><td>“{_e(p['name'])}”"
+                    + (" " + ladder_staged_pill() if p.get("staged") else "") + f"</td><td>{cp}</td>"
+                    f"<td class=num data-label='upgrades stop at'>{stop}</td>"
+                    f"<td class=num{_ladder_profile_hooks(p, until_now)} data-label=min>{_e(fmt_n(p['min'])) if isinstance(p.get('min'), int) else ''}</td>"
                     f"<td class=num data-label=step>{_e(fmt_n(p['step'])) if isinstance(p.get('step'), int) else ''}"
                     "</td></tr>")
     staged = any(p.get("staged") for p in profs)
@@ -1076,6 +1119,21 @@ def _ladder_controls(r, v):
     return "".join(out) + note
 
 
+def _ladder_files_hooks(r, v):
+    """what _ladder_files_cell shows, as data attributes"""
+    fl = v.get("files")
+    if not fl:
+        return ""
+    if fl.get("now_counting") and not fl.get("now_stale"):
+        return _ladder_hook(files_wait="now")
+    n = (fl.get("labels") or {}).get(r["cf"], 0)
+    if not fl.get("staged") or r["cf"] not in (fl.get("after") or {}):
+        return _ladder_hook(files=n)
+    a = fl["after"][r["cf"]]
+    return _ladder_hook(files=n, files_after=a if a != n else None,
+                        files_wait="after" if a is None and fl.get("counting") else None)
+
+
 def _ladder_files_cell(r, v):
     """a row's files now, and with the staged changes ("208 → 190"; "208 → …" while they are counted; "…" while
     the live ones are, round 2 S03-02)"""
@@ -1135,12 +1193,14 @@ def _ladder_cut_row(c, v, cols, under=None):
     line's own count differs, it says that sum beside it and why the two differ (recheck, ranks-7)"""
     score = c["at"]
     fl = v.get("files")
-    below = ""
+    below, hooks = "", ""
     if fl and not c.get("ghost"):
         n, a = _ladder_cut_counts(c, fl)
         if fl.get("now_counting") and not fl.get("now_stale"):
-            below = " · counting the files below it…"
+            below, hooks = " · counting the files below it…", _ladder_hook(below_wait="now")
         elif isinstance(n, int):
+            hooks = _ladder_hook(below=n, below_after=a if fl.get("staged") and a != n else None, under=under,
+                                 below_wait="after" if fl.get("staged") and a is None and fl.get("counting") else None)
             # ranks-7 (1.1.2): what it counts, said: the files in the profiles it names, by each file's whole score
             # (its rank plus your formats), so it isn't the Files column's sum of the rows under it
             one = len(c.get("profiles") or ()) == 1
@@ -1162,7 +1222,7 @@ def _ladder_cut_row(c, v, cols, under=None):
     # Profiles' "Upgrade until score" cell (Organize's cutoff lines carried them before it was retired)
     return (f"<tr class='lcut{' ghost' if c.get('ghost') else ''}' data-cut={_int(score)}"
             f"{data_counts(after=score) if c.get('ghost') else ''} "
-            f"data-profiles='{_e(' | '.join(c.get('profiles') or ()))}'><td colspan={cols}>"
+            f"data-profiles='{_e(' | '.join(c.get('profiles') or ()))}'{hooks}><td colspan={cols}>"
             f"<span class=lcutl title='{_e(', '.join(c.get('profiles') or ()))}'>Upgrades stop at "
             f"<b>{_e(fmt_n(score))}</b>{tag} · {_org_who_html(c)}"
             + (" <span class=mut>(from your config)</span>" if c.get("config") else "") + f"{below}</span>"
@@ -1256,6 +1316,10 @@ def _ladder_table(v):
                              f"{_ladder_copy_cell(r, col)}</td>" for c, col in copies)
         attrs = (f" id='{_e(ladder_row_id(r.get('key') or r['cf']))}' data-score={_int(sc)} "
                  f"data-name='{_e(r['name'])}'" + (f" data-lvl='{_e(lk)}'" if lk else "")
+                 + _ladder_hook(key=r.get("key") or r["cf"], kind=r["kind"], src=src_key or None,
+                                staged=("new" if r.get("new") else "gone" if r.get("gone") else True) if touched else None,
+                                now=r["score"] if changed and not r.get("new") and not r.get("gone") else None)
+                 + _ladder_files_hooks(r, v)
                  + (" class=lstaged" if touched else ""))
         # round 2 (S03-07): data-label: each cell's heading on a narrow screen, where the rows stack
         out.append(f"<tr{attrs}><td class=lname>{name}</td><td class='num lsc' data-label=score>{score}</td>"
@@ -1265,7 +1329,7 @@ def _ladder_table(v):
         fr = v.get("flash_row")
         if fr and fr[0] == ladder_row_id(r.get("key") or r["cf"]):
             # round 2 (S03-15): the result of a press on this row, right under it
-            out.append(f"<tr class=lflash><td colspan={cols}>{fr[1]}</td></tr>")
+            out.append(f"<tr class=lflash{_ladder_hook(flash=fr[0])}><td colspan={cols}>{fr[1]}</td></tr>")
     for c in cuts:
         out.append(_ladder_cut_row(c, v, cols, 0))
     out.append(_ladder_other_row(v, cols, copies))
@@ -1288,8 +1352,8 @@ def _ladder_other_row(v, cols, copies):
     n = int(fl["total"]) - shown
     if n <= 0:
         return ""
-    return ("<tr class=lother><td class=lname><span class=mut>Other files: two ranks at once, or a "
-            "rank and a LQ format</span></td><td class='num lsc'></td><td class=lsrc></td>"
+    return (f"<tr class=lother{_ladder_hook(files_other=n)}><td class=lname><span class=mut>Other files: two ranks at "
+            "once, or a rank and a LQ format</span></td><td class='num lsc'></td><td class=lsrc></td>"
             + "".join("<td class='num lcopy'></td>" for _ in copies)
             + f"<td class='num lfl' data-label=files>{_e(fmt_n(n))}</td><td class=lact></td></tr>")
 
@@ -1380,17 +1444,21 @@ def _ladder_preview_html(v):
     lis = []
     for k, name, now, after, moved in pv.get("order") or ():
         ch = isinstance(now, int) and isinstance(after, int) and now != after
-        lis.append(f"<li{' class=lpmv' if moved else ''}>{'<b>' if moved else ''}{_e(name)}{'</b>' if moved else ''} "
+        lis.append(f"<li{' class=lpmv' if moved else ''}"
+                   + _ladder_hook(key=k, score=after, now=now if ch else None, moved=bool(moved))
+                   + f">{'<b>' if moved else ''}{_e(name)}{'</b>' if moved else ''} "
                    f"<span class=mut>{_e(fmt_n(after))}"
                    + (f" (now {_e(fmt_n(now))})" if ch else "") + "</span></li>")
     libs = pv.get("libs") or []
     go = [(n, c) for n, c, _ in libs if c]
     skip = [(n, w) for n, c, w in libs if not c and w]
     line = ("<p>It stages in:</p><ul class=help>" + "".join(
-        f"<li>{_e(n)}: {_e(plural(c, 'rank'))} take a new place</li>" for n, c in go) + "</ul>"
+        f"<li{_ladder_hook(lib=n, ranks=c)}>{_e(n)}: {_e(plural(c, 'rank'))} take a new place</li>"
+        for n, c in go) + "</ul>"
             if go else "<p>It stages in no library.</p>")
-    sk = ("<p class=mut>Skipped:</p><ul class=help>" + "".join(f"<li>{_e(n)}: {_e(w.replace('skipped: ', ''))}</li>"
-                                                         for n, w in skip) + "</ul>" if skip else "")
+    sk = ("<p class=mut>Skipped:</p><ul class=help>" + "".join(
+        f"<li{_ladder_hook(lib=n, skip=True)}>{_e(n)}: {_e(w.replace('skipped: ', ''))}</li>"
+        for n, w in skip) + "</ul>" if skip else "")
     fields = {"instance": lib, "keys": ",".join(pv["keys"]), "to": pv["to"], "from": LADDER_BACK}
     if pv.get("every"):
         fields["every"] = "1"
@@ -1476,23 +1544,24 @@ def _ladder_staged(v):
         step = v.get("pending_step")
         more = (f"<p class=lspend><a href='/changes'>Changes to apply</a>: {_e(str(step).rstrip('.'))}.</p>"
                 if step else "")
-        return ("<aside class='lstagedp lsempty' aria-label='Staged changes'><h2>Staged</h2><p class=mut>Nothing staged "
-                "yet. Each move or score you set here waits in this list until you plan and Apply it on Changes.</p>"
+        return ("<aside class='lstagedp lsempty' aria-label='Staged changes' data-ladder=staged>"
+                "<h2>Staged</h2><p class=mut>Nothing staged yet. Each move or score you "
+                "set here waits in this list until you plan and Apply it on Changes.</p>"
                 f"{more}</aside>")
     groups = collections.OrderedDict()
     for x in sorted(edits, key=lambda x: (x[1] != lib, x[1] or "~", x[0])):
         # (index, library, words[, digest]): an older view without the digest still unstages by index
         groups.setdefault(x[1] or "", []).append((x[0], x[2], x[3] if len(x) > 3 else ""))
     # data-count-staged: the count tools/numbers_table.py compares with Changes and the side menu (Organize's note did)
-    out = [f"<aside class=lstagedp aria-label='Staged changes'{data_counts(staged=len(edits))}><h2>Staged "
-           f"<span class=lbadge>{len(edits)}</span></h2>"]
+    out = [f"<aside class=lstagedp aria-label='Staged changes'{data_counts(staged=len(edits))} data-ladder=staged>"
+           f"<h2>Staged <span class=lbadge>{len(edits)}</span></h2>"]
     for inst, items in groups.items():
         out.append(f"<h3>{_e(inst or 'every library')}</h3><ul>")
         for i, words, dg in items:
             w = re.sub(r" \((?:[a-z_, ]*)?(?:instances|overlay|rank-moves)\.json\)\s*\Z", "", str(words))
             if inst and w.startswith(inst + ": "):
                 w = w[len(inst) + 2:]
-            out.append(f"<li><span>{_e(w)}</span>"
+            out.append(f"<li{_ladder_hook(change=inst)}><span>{_e(w)}</span>"
                        + post_form("/changes/remove", dict({"index": i, "back": LADDER_BACK, "lib": lib or ""},
                                                            **({"digest": dg} if dg else {})), "Unstage",
                                    "small", aria=f"Unstage: {w[:80]}") + "</li>")
@@ -1568,21 +1637,25 @@ def render_ladder(v, note="", err="", row=None, at=None):
     main = [conv, _ladder_preview_html(v), _ladder_band(v)]
     fl = v.get("files")
     if fl is None:
-        main.append(f"<p class='mut lfiles'><a href='{_e(page_url(LADDER_PATH, lib=lib, files=1))}'>Count files</a> "
-                    "on each rank: it reads the last library audit once, in the background, in a few seconds. The page "
+        main.append(f"<p class='mut lfiles' data-ladder=files><a href='{_e(page_url(LADDER_PATH, lib=lib, files=1))}'>"
+                    "Count files</a> on each rank: it reads the last library audit once, in the background, in a "
+                    "few seconds. The page "
                     "updates by itself.</p>")
     elif fl.get("count_error"):
-        main.append(f"<section class=warn><p>File counts failed: {_e(fl['count_error'])}. They are tried again on a "
-                    "later visit.</p></section>")
+        main.append(f"<section class=warn data-ladder=files><p>File counts failed: {_e(fl['count_error'])}. They are "
+                    "tried again on a later visit.</p></section>")
     elif fl.get("now_counting"):
-        main.append(f"<p class='mut lfiles'>{_e(organize_now_counting_words(fl.get('now_stale')))}</p>")
+        main.append(f"<p class='mut lfiles' data-ladder=files>"
+                    f"{_e(organize_now_counting_words(fl.get('now_stale')))}</p>")
     elif fl.get("counting"):
-        main.append(f"<p class='mut lfiles'>{_e(ORGANIZE_COUNTING_WORDS)}</p>")
+        main.append(f"<p class='mut lfiles' data-ladder=files>{_e(ORGANIZE_COUNTING_WORDS)}</p>")
     elif not fl.get("total"):
-        main.append("<p class='mut lfiles'>No file counts: the last library audit has no files for this library.</p>")
+        main.append("<p class='mut lfiles' data-ladder=files>No file counts: the last library audit has no files "
+                    "for this library.</p>")
     else:
         # ranks-18, mobile-18 (1.1.2): the audit's time as the other pages say it ("11 h ago", the exact time on hover)
-        main.append(f"<p class='mut lfiles'>{_e(plural(fl['total'], 'file'))} counted from the last library audit"
+        main.append(f"<p class='mut lfiles' data-ladder=files>{_e(plural(fl['total'], 'file'))} counted from the "
+                    "last library audit"
                     + (f" ({when_text(fl['at'])})" if fl.get("at") else "") + ", scored as today.</p>")
     # ranks-1, ranks-5 (1.1.2): the staged changes right over the table, the whole width: in view while rows move at
     # every width, and the table gets the room the column beside it took
@@ -1621,6 +1694,47 @@ def render_ladder(v, note="", err="", row=None, at=None):
         out.append(f"<div hidden data-busy='{'plan' if v['plan_state']['step'] == 'planning' else 'apply'}'></div>")
     return page(LADDER_TITLE, "".join(out), current=LADDER_PATH,
                 refresh=ORGANIZE_REFRESH_S if counting or planning else False)
+
+
+def ladder_get(handler, q):
+    """GET /ladder: the page of one library's ladder. handler: the request's Handler; q: the address's fields, whole
+    (one value a name). It only reads: a press posts to a staging route and comes back here"""
+    # one library's whole ladder on one page; offline, and it scores files only on "Count files" (files=1), once per audit snapshot and config
+    svc = handler.service
+    # 1.1.2 (decisions 2 and 12): a group move's preview (k= ticked ranks, to=), or a row's "Every
+    # library…" (its Move form's fields as a GET: instance, key, place, every=1). Read only
+    lib_ = q.get("lib") or q.get("instance") or q.get("library") or None
+    ticked = urllib.parse.parse_qs(urllib.parse.urlparse(handler.path).query).get("k") or []
+    if q.get("every") == "1" and q.get("key") and "to" not in q:
+        ticked, to_ = [q["key"]], q.get("place") or ""
+    else:
+        to_ = q.get("to") or ""
+    try:
+        v = ladder_view(svc, lib_, q.get("files") == "1")
+        if v.get("library") and (ticked or "to" in q or q.get("every") == "1"):
+            v = dict(v, ticked=ticked[:LADDER_GROUP_MAX],
+                     preview=ladder_preview(svc, v["library"], ticked, to_, q.get("every") == "1"))
+        v = dict(v, open=str(q.get("open") or "")[:40], th_open=q.get("th") == "1")
+        if v.get("library"):
+            # 1.1.2: Move a release group, the suggested ranks and the rank moves in use (the one place a
+            # rank change is staged); group=, tier=, library= fill the form in, a GET that stages nothing
+            v = dict(v, move=ladder_move_view(svc, q, v["library"], v.get("rows")))
+    except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
+        return handler._send(200, page(LADDER_TITLE, f"<section class=warn><p>Can't build the ladder: "
+                                       f"{_e(arrtool.redact(e))}</p></section>", current=LADDER_PATH),
+                             "text/html; charset=utf-8")
+    if not v.get("library"):
+        v = dict(v, packs=pack_ladders(svc))
+    asked = q.get("lib") or q.get("instance")
+    if asked and asked != v.get("library"):
+        # an anime or 4K library: its own score table, never another library's ladder in its place
+        mine = [p for p in v.get("packs") or pack_ladders(svc) if p["library"] == asked]
+        v = dict(v, library=None, packs=mine) if mine else \
+            dict(v, asked_note=no_ladder_words((svc.cfg or {}).get("instances"), asked, v.get("library")))
+    return handler._send(200, render_ladder(v, svc.flash.get(q.get("msg", ""), ""),
+                                            svc.flash.get(q.get("error", ""), ""), row=q.get("row"),
+                                            at=q.get("at")),
+                         "text/html; charset=utf-8")
 
 
 # ---- 1.1.2 (the owner's decision of 2026-12-21): the Ladder is the only place a rank change is staged

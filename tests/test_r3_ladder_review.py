@@ -15,6 +15,7 @@ sys.path.insert(0, ROOT)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 import test_changes as CH  # noqa: E402
+from ladder_facts import Ladder, lacks, read  # noqa: E402
 
 
 def css(name):
@@ -62,12 +63,21 @@ class Profiles(unittest.TestCase):
         v = {"library": "sonarr", "profiles": [
             {"name": "1080p · Efficient", "copy": None, "until": 2200, "min": -1000, "step": 100},
             {"name": "1080p · Efficient · Keep", "copy": "Keep", "keep": True, "never": True}], "cutoffs": []}
-        h = S._ladder_band(v)
-        self.assertTrue(h.startswith("<details id=lband class=lband><summary><b>Profiles</b>"))
-        self.assertIn("<td>“1080p · Efficient”</td><td><span class=mut>its own</span></td>", h)
-        self.assertIn("<span class='pill p-mut'>Keep copy</span>", h)
-        self.assertIn("never upgrades: keeps the file", h)
-        self.assertIn("action='/changes/profile'", h)          # the same staging form, in the fold
+        L = Ladder(S._ladder_band(v))
+        band = L.section("lband")
+        self.assertFalse(L.shown("lband"))                     # folded until asked for
+        self.assertEqual(L.profiles, {
+            "1080p · Efficient": {"until": 2200, "until-now": None, "min": -1000, "step": 100, "copy": None,
+                                  "never": False, "staged": False},
+            "1080p · Efficient · Keep": {"until": None, "until-now": None, "min": None, "step": None, "copy": "Keep",
+                                         "never": True, "staged": False}})
+        # each fact is said on its own row too
+        rows = {n.get("data-profile"): n.up.text for n in L.all(data_profile=True)}
+        self.assertEqual(lacks(rows["1080p · Efficient"], "“1080p · Efficient”", 2200, -1000, 100), [])
+        self.assertEqual(lacks(rows["1080p · Efficient · Keep"], "Keep copy", "never upgrades"), [])
+        f = band.form("/changes/profile")                      # the same staging form, in the fold
+        self.assertEqual(f.hidden, {"instance": "sonarr", "section": "thresholds", "back": "ladder"})
+        self.assertEqual(set(f.typed), {"min_score", "until_score", "min_upgrade"})
 
 
 class Rows(CH.Base):
@@ -81,43 +91,49 @@ class Rows(CH.Base):
         lq = [r for r in v["rows"] if r["kind"] == "lq"]
         self.assertTrue(lq)
         self.assertEqual(v["rows"][-len(lq):], lq)              # the bottom of the ladder
-        h = S.render_ladder(v)
-        self.assertIn(S.LADDER_LQ_WORDS["block"], h)
+        L = Ladder(S.render_ladder(v))
+        self.assertEqual(L.keys("lq"), [r["cf"] for r in lq])
+        self.assertEqual([(r.forms, r.moves(), r.tick) for r in L.rows if r.kind == "lq"], [([], [], None)] * len(lq))
+        for r, x in zip([r for r in L.rows if r.kind == "lq"], lq):      # what it does to a file, said
+            self.assertEqual(lacks(r.spoken, S.LADDER_LQ_WORDS[x["lq"]]), [], r.key)
 
     def test_x264_rows_point_at_this_page(self):
         v = S.ladder_view(self.svc, "sonarr")
         v["move"] = {"groups": [("t1", "x264 Tier 1", ["GRP"])]}
         r = {"kind": "x264", "key": "t1", "cf": "x264 Tier 1", "name": "x264 Tier 1", "score": 1800}
-        h = S._ladder_controls(r, v)
-        self.assertIn("href='/ladder?lib=sonarr&amp;groups=1#lg-t1'>Move one of its groups ↓</a>", h)
-        self.assertNotIn("/what-if", h)
+        self.assertEqual([x for x in read(S._ladder_controls(r, v)).hrefs if not x.startswith("/ladder?")], [])
+        self.assertTrue("/ladder?lib=sonarr&groups=1#lg-t1" in read(S._ladder_controls(r, v)).hrefs)
 
     def test_option_words_say_their_relation(self):
         h = S._ladder_place_form("/x", {}, [("above:sev", "just above x265 SEV", 4700),
                                             ("with:sev", "with x265 SEV", 4200)], {"name": "R"}, every=True)
-        self.assertIn(">just above x265 SEV · 4,700</option>", h)
-        self.assertIn(">same level as x265 SEV · 4,200</option>", h)
-        self.assertIn("<span class=lshort aria-hidden=true>All…</span>", h)
+        f, = read(h).forms
+        self.assertEqual(f.offers(), ["above:sev", "with:sev"])
+        self.assertEqual([lacks(f.choice("above:sev"), "above", "x265 SEV", 4700),
+                          lacks(f.choice("with:sev"), "same level", "x265 SEV", 4200)], [[], []])
+        self.assertEqual([b.get("value") for b in f.buttons if b.get("name") == "every"], ["1"])
+        # a button that shows a short word on a phone hides that word from a screen reader, which has the whole one
+        self.assertEqual([n.text for n in f.node.all(aria_hidden="true") if "every" in n.text.lower()], [])
 
     def test_own_score_words(self):
         v = S.ladder_view(self.svc, "sonarr")
         v = dict(v, own_scores=["megusta"], rank_opts={}, rank_why={"megusta": "x"})
-        h = S._ladder_controls({"kind": "rank", "key": "megusta", "name": "M", "score": 3400}, v)
-        self.assertIn("Your own score (3,400). Clear the box and press Set to use its default place and moves again.", h)
-        self.assertNotIn("blank it", h)
+        n = read(S._ladder_controls({"kind": "rank", "key": "megusta", "name": "M", "score": 3400}, v))
+        self.assertEqual(lacks(n.spoken, 3400, "Your own score", "Clear the box", "default place"), [])
+        self.assertEqual(n.forms, [])                          # no move while its own score holds it
 
     def test_other_files_row_adds_up(self):
         v = {"rows": [{"cf": "A"}, {"cf": "B"}], "files": {"total": 10, "labels": {"A": 4, "B": 3, "A + LQ": 3}}}
-        h = S._ladder_other_row(v, 5, [])
-        self.assertIn("<td class='num lfl' data-label=files>3</td>", h)
+        row, = read("<table>" + S._ladder_other_row(v, 5, []) + "</table>").all(data_files_other=True)
+        self.assertEqual((row.get("data-files-other"), lacks(row.text, 3)), ("3", []))
         v["files"]["total"] = 7
         self.assertEqual(S._ladder_other_row(v, 5, []), "")
 
     def test_your_formats_note_and_badge(self):
         own = [{"name": "x265 (MeGusta) - Shelf", "profiles": [["1080p", 2000]]},
                {"name": "Penalty", "profiles": [["1080p", -50]]}]
-        self.assertIn("1 format of yours adds points", S._ladder_adds_note({"own_add": own}))
-        self.assertIn("up to +2,000", S._ladder_adds_note({"own_add": own}))
+        note = read(S._ladder_adds_note({"own_add": own}))
+        self.assertEqual((lacks(note.text, "1 format", "+2,000"), note.hrefs), ([], ["#ladd"]))
         d = {"x265_tiers": {"megusta": {"names": ["MeGusta"]}, "qxr": {"names": ["QxR"]}}}
         self.assertEqual(S.ladder_add_badges(d, own), {"megusta": [("x265 (MeGusta) - Shelf", 2000)]})
         self.assertEqual(S.ladder_add_short("x265 (MeGusta) - Shelf"), "Shelf")
@@ -125,12 +141,16 @@ class Rows(CH.Base):
     def test_groups_open_under_the_name(self):
         v = S.ladder_view(self.svc, "sonarr")
         v["move"] = {"groups": [("megusta", "x265 MeGusta", ["MeGusta"])]}
-        h = S._ladder_table(v)
-        self.assertIn("<details class=lgd><summary class='gchip mut'", h)
-        self.assertIn("href='/ladder?lib=sonarr&amp;group=MeGusta#lmove'", h)
+        L = Ladder(S._ladder_table(v))
+        self.assertEqual([h for h in L.row("megusta").hrefs if h.endswith("#lmove")],
+                         ["/ladder?lib=sonarr&group=MeGusta#lmove"])
+        fold = next(n for a in L.row("megusta").node.links if a.href.endswith("#lmove") for n in a.node.over()
+                    if n.tag == "details")
+        self.assertFalse("open" in fold)
 
     def test_same_score_words(self):
-        self.assertNotIn(">= level<", S.render_ladder(S.ladder_view(self.svc, "sonarr")))
+        L = Ladder(S.render_ladder(S.ladder_view(self.svc, "sonarr")))
+        self.assertEqual([r.key for r in L.rows if "= level" in r.spoken], [])
 
 
 class Page(CH.Base):
@@ -138,26 +158,28 @@ class Page(CH.Base):
 
     def test_staged_over_the_table(self):
         self.svc.stage_rank_place("megusta", "sonarr", "place", "top")
-        h = S.render_ladder(S.ladder_view(self.svc, "sonarr"))
-        self.assertLess(h.index("<aside class=lstagedp"), h.index("<table class=lgrid"))
-        self.assertIn("<div class=ledit><div class=lmain>", h)
-        empty = S._ladder_staged({"edits": []})
-        self.assertIn("<aside class='lstagedp lsempty'", empty)
+        L = Ladder(S.render_ladder(S.ladder_view(self.svc, "sonarr")))
+        order = [n for n in L.walk() if n is L.section("staged") or n is L.tables[0]]
+        self.assertIs(order[0], L.section("staged"))
+        self.assertEqual(len(L.staged_list), 1)
+        empty = Ladder(S._ladder_staged({"edits": []}))
+        self.assertEqual((empty.staged_list, empty.section("staged").forms), ([], []))
 
     def test_audit_time_as_other_pages_say_it(self):
         v = S.ladder_view(self.svc, "sonarr", count=True)
         v["files"] = dict(v["files"], at="2026-12-21T04:05:28", total=2)
-        h = S.render_ladder(v)
-        self.assertNotIn("(2026-12-21T04:05:28)", h)
-        self.assertIn("<time title='2026-12-21 04:05'>", h)
+        at = Ladder(S.render_ladder(v)).section("files")
+        self.assertEqual([t.get("title") for t in at.all("time")], ["2026-12-21 04:05"])     # the exact time, on hover
+        self.assertEqual(lacks(at.text, "2026-12-21T04:05:28"), ["2026-12-21T04:05:28"])
 
     def test_suggested_ranks_folded(self):
         v = S.ladder_view(self.svc, "sonarr")
         v["move"] = {"suggest": [{"group": "Lumenfall", "tier": "t2", "source": "Dictionarry", "grabs": 9}],
                      "sug_all": False, "source": None, "moves": None}
-        h = S._ladder_suggest_and_moves(v)
-        self.assertTrue(h.startswith("<details class='hfold lsug'><summary>Suggested ranks"))
-        self.assertIn("id=suggested-ranks", h)
+        n = read(S._ladder_suggest_and_moves(v))
+        sec, = n.all(id="suggested-ranks")
+        self.assertEqual(["open" in x for x in sec.over() if x.tag == "details"], [False])
+        self.assertEqual(lacks(sec.text, "Lumenfall", "Dictionarry"), [])
 
     def test_css(self):
         c = css("72-ladder-review.css")

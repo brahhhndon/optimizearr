@@ -9,6 +9,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
+from ladder_facts import Ladder, lacks, read  # noqa: E402
 import test_container as C  # noqa: E402
 
 
@@ -52,11 +53,13 @@ class CutLineSaysTheFilesUnderIt(unittest.TestCase):
         self.assertEqual(S._ladder_rows_under(rows, 1, fl), 7)              # B and D; a new row has no files
         v = {"library": "radarr", "files": fl}
         c = {"at": 3700, "arr": 3700, "profiles": ["HD"]}
-        h = S._ladder_cut_row(c, v, 5, 7)
-        self.assertIn("9 files in this profile score below it today</span> <span class='mut lcutu'>(the Files "
-                      "under it: 7, by rank in every profile)</span>", h)
-        self.assertNotIn("lcutu", S._ladder_cut_row(c, v, 5, 9))           # the same: nothing to explain
-        self.assertNotIn("lcutu", S._ladder_cut_row(c, v, 5))
+        def line(*under):
+            return Ladder("<table data-oa=ladder>" + S._ladder_cut_row(c, v, 5, *under) + "</table>").lines[0]
+        why = "in every profile"
+        self.assertEqual((line(7).below, line(7).under), (9, 7))
+        self.assertEqual(lacks(line(7).text, "9 files in this profile", 7, why), [])
+        for same in (line(9), line()):                                     # the same: nothing to explain
+            self.assertEqual((same.below, lacks(same.text, "9 files in this profile", why)), (9, [why]))
 
     def test_the_table_passes_the_rows_under_each_line(self):
         v = {"library": "radarr", "rows": [
@@ -64,8 +67,10 @@ class CutLineSaysTheFilesUnderIt(unittest.TestCase):
             {"kind": "rank", "cf": "B", "name": "B", "score": 3000, "key": "b"}],
             "cutoffs": [{"at": 3700, "arr": 3700, "profiles": ["HD"], "read": True}],
             "files": {"labels": {"A": 10, "B": 4}, "cuts": {(3700, ("HD",)): (6, None)}, "total": 14}}
-        h = S._ladder_table(v)
-        self.assertIn("(the Files under it: 4, by rank in every profile)", h)
+        L = Ladder(S._ladder_table(v))
+        self.assertEqual([(x.at, x.profiles, x.above, x.below, x.under) for x in L.lines], [(3700, ["HD"], ["a"], 6, 4)])
+        self.assertEqual([(r.key, r.files) for r in L.rows], [("a", 10), ("b", 4)])
+        self.assertEqual(lacks(L.lines[0].text, 6, 4), [])
 
 
 class PreferencesSummarizesTheLadder(unittest.TestCase):
@@ -105,10 +110,10 @@ class StagedPanelNamesTheStepLeft(unittest.TestCase):
     def test_the_badge_words_under_nothing_staged(self):
         h = S._ladder_staged({"library": "radarr", "edits": [],
                               "pending_step": "1 step to do: the plan is out of date, so run plan and Apply"})
-        self.assertIn("Nothing staged yet.", h)
-        self.assertIn("<p class=lspend><a href='/changes'>Changes to apply</a>: 1 step to do: the plan is out of "
-                      "date, so run plan and Apply.</p>", h)
-        self.assertNotIn("lspend", S._ladder_staged({"library": "radarr", "edits": []}))
+        box = Ladder(h).section("staged")
+        self.assertEqual((lacks(box.text, "Nothing staged", "1 step to do: the plan is out of date, so run plan and Apply"),
+                          box.hrefs), ([], ["/changes"]))
+        self.assertEqual(Ladder(S._ladder_staged({"library": "radarr", "edits": []})).section("staged").hrefs, [])
 
 
 class StagedPanelFromTheService(C.ServiceBase):

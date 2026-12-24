@@ -17,6 +17,7 @@ sys.path.insert(0, ROOT)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 import test_changes as CH  # noqa: E402
+from ladder_facts import Ladder, lacks, read  # noqa: E402
 
 HTML = {"Accept": "text/html"}
 
@@ -42,9 +43,8 @@ class MoveRanks(CH.Base):
         self.assertNotIn("megusta", m["tiers"])
         self.assertTrue(set(m["tiers"]) - {"lq", "none"} <= keys)
         self.assertEqual(m["tiers"][-2:], ["lq", "none"])       # LQ, blocked and no rank: rows on this Ladder too
-        h = S._ladder_move(dict(v, move=m))
-        self.assertNotIn("value='megusta'", h)
-        self.assertNotIn("<optgroup label='Every Managed library'>", h)   # one list: this Ladder's ranks
+        f = read(S._ladder_move(dict(v, move=m))).all(id="lmove")[0].form("/changes/move")
+        self.assertEqual(set(f.offers("tier")) - {S.arrtool.RANK_SHIPPED, ""}, set(m["tiers"]))       # one list: this Ladder's ranks
         # sonarr's Ladder has it
         vs = S.ladder_view(self.svc, "sonarr")
         self.assertIn("megusta", S.ladder_move_view(self.svc, {}, "sonarr", vs["rows"])["tiers"])
@@ -78,15 +78,15 @@ class Thresholds(CH.Base):
     def test_ladder_form_is_the_one_place(self):
         v = S.ladder_view(self.svc, "radarr")
         self.assertFalse(v["th_set"])
-        h = S._ladder_band(v)
-        self.assertIn("<details id=lband class=lband>", h)
-        self.assertIn("action='/changes/profile'", h)
-        self.assertNotIn("back to the defaults", h)
-        self.assertIn("<details id=lband class=lband open>", S._ladder_band(dict(v, th_open=True)))
+        def form(v):
+            return Ladder(S._ladder_band(v)).section("lband").form("/changes/profile", section="thresholds")
+        self.assertEqual(form(v).ticks, {})                     # no "back to the defaults" while it has them
+        self.assertFalse(Ladder(S._ladder_band(v)).shown("lband"))
+        self.assertTrue(Ladder(S._ladder_band(dict(v, th_open=True))).shown("lband"))
         set_live(self.svc, "radarr", thresholds={"cutoffFormatScore": 4000})
         v = S.ladder_view(self.svc, "radarr")
         self.assertTrue(v["th_set"])
-        self.assertIn("name=remove value=1> back to the defaults", S._ladder_band(v))
+        self.assertEqual(form(v).ticks, {"remove": {"1": False}})
         self.assertIn("name=remove value=1", S.threshold_quick_form("radarr", True))
         self.assertNotIn("name=remove", S.threshold_quick_form("radarr"))
 
@@ -120,9 +120,12 @@ class Pages(CH.Base):
         self.assertTrue(lines)
         h = self.get("/tiers?lib=radarr")
         lad = self.get("/ladder?lib=radarr")
-        cut_rx = r"<tr[^>]*? class='lcut[^']*' data-cut=(-?\d+)"
-        self.assertEqual(re.findall(cut_rx, h), re.findall(cut_rx, lad))
-        self.assertEqual(re.findall(cut_rx, h), [str(c["at"]) for c in lines])
+        def cuts(page):
+            return [(int(n.get("data-cut")), n.get("data-profiles")) for n in read(page).all(data_cut=True)]
+        self.assertEqual(cuts(h), cuts(lad))
+        self.assertEqual([at for at, _ in cuts(h)], [c["at"] for c in lines])
+        L = Ladder(lad)
+        self.assertEqual([(L.row(k).score, k in L.lines[0].above) for k in ("qxr", "taoe")], [(3700, True), (3200, False)])
         # above the first rank under it: qxr is 3,700 (at the line), taoe 3,200 (under it)
         tbl = h.split("<section class='ladder fold'>")[1]
         cut = tbl.index("data-cut=3700")
@@ -146,7 +149,9 @@ class Pages(CH.Base):
         loc = r.getheader("Location")
         self.assertTrue(loc.startswith("/ladder?lib=radarr&th=1"), loc)
         self.assertTrue(loc.endswith("#lband"), loc)
-        self.assertIn("<details id=lband class=lband open>", self.get(loc.split("#")[0]))
+        L = Ladder(self.get(loc.split("#")[0]))
+        self.assertTrue(L.shown("lband"))
+        self.assertEqual((lacks(L.said[0], "4200"), [p["until"] for p in L.profiles.values() if p["staged"]][:1]), ([], [4200]))
 
     def test_whatif_chip_shows_the_moves_at_once(self):
         """ranks-12: GET links, the group's rank now, and the Ladder's move form filled in; nothing posts"""
