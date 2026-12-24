@@ -3,6 +3,16 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.1.7 (2026-12-24)
+
+One fix: Apply no longer refuses its own plan when "Require x264 in the name" is on. If your Apply stopped with "are not
+what plan makes now", update, run plan again and Apply.
+
+**Changes to apply**
+
+- **Apply takes the plan it just made** when "Require x264 in the name" is on and the last audit found x264 files with
+  no x264 in their name. It stopped with "are not what plan makes now" every time, before writing anything.
+
 ## Version 1.1.6 (2026-12-24)
 
 Fixes only: nothing here adds a new kind of write to your apps. Leaving Soon keeps a title when it can't tell whether it

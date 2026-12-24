@@ -295,6 +295,19 @@ class ApplyChecks(RV.Base):
             self.run_cmd(T.cmd_apply, planfile=path)
         self.assertEqual(self.radarr.writes + self.sonarr.writes, [])
 
+    def test_apply_takes_the_plan_whose_audit_note_plan_added(self):
+        # plan says how many x264 files lose their rank (from the last audit); apply works its changes out without it
+        self.model.c["decisions"]["require_x264_text"] = {"enabled": True}
+        T.write_snapshot(self.model, "snapshot-files.json.gz", {"radarr": {"files": [
+            {"codec": "x264", "name": "Movie (2020) [Bluray-1080p]-GRP.mkv"}]}})
+        self.assertEqual(T.x264_text_losses(self.model), {"radarr": 1})
+        path, plan, _ = self.plan()
+        ops = plan["instances"]["radarr"]["ops"]
+        self.assertTrue(any("Require x264 in the name is on: 1 " in n for n in ops["notes"]), ops["notes"])
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path)
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(self.radarr.writes)
+
     def test_profile_scored_only_on_deleted_formats_is_updated(self):
         cid = self.radarr.nid()
         self.radarr.cfs.append({"id": cid, "name": "Not preferred group", "includeCustomFormatWhenRenaming": False,
