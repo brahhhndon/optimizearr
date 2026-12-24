@@ -36,6 +36,7 @@ class ConfirmNamesTheClient(unittest.TestCase):          # 4-1
             h = S.confirm_flat(S.client_confirm_text(do, p))
             self.assertIn("Remove 3 torrents from Deluge " + head, h)
             self.assertIn("removed, files kept (made up reason)", h)
+            self.assertIn("<div class=tresult><table>", h)
             self.assertNotIn("torrent only, files kept", h)
             self.assertEqual(S.client_button_label(do["do"], p), label)
         none = {"rows": rows[1:]}

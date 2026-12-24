@@ -3533,14 +3533,14 @@ def client_confirm_text(f, p):
     # 4-1: a client column when the rows are in several clients (one client is named in the heading): R4-3, its width
     # is the result's
     multi = len(kinds) > 1
-    tab = ("<table><tr><th>torrent</th>" + ("<th>client</th>" if multi else "")
+    tab = ("<div class=tresult><table><tr><th>torrent</th>" + ("<th>client</th>" if multi else "")
            + "<th>category</th><th>tracker</th><th>size</th><th>result</th></tr>" + "".join(
                f"<tr><td>{_e(r.get('name') or r.get('hash'))}</td>"
                + (f"<td>{_e(arrtool.client_label(str(r.get('client') or 'qbit')))}</td>"
                   if multi else "")
                + f"<td>{_e(r.get('category'))}</td><td>{_e(r.get('tracker'))}"
                f"</td><td>{_gb(r.get('size')) if _int(r.get('size')) > 0 else ''}</td><td>{result(r)}</td></tr>"
-               for r in rows) + "</table>")
+               for r in rows) + "</table></div>")
     return confirm_text(head + intro + tab + client_cap_line(p, "qbit_writes.max_per_confirm"),
                         does=does, keeps=keeps, undo=undo, detail=detail)
 
