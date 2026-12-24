@@ -1036,6 +1036,7 @@ def addedat_original(snap_items, keys, upgraded_at, imports, fallback, fb_label=
     return None, None
 
 
+ADDEDAT_OLDER_NO_SNAPSHOT = "Plex's date is older than the upgrade, and no snapshot from before it says it changed"
 ADDEDAT_READ_SKIP = "Radarr/Sonarr could not be read (tried again next run)"
 ADDEDAT_UNREACHABLE = "instance(s) not reachable (their upgrades wait for the next run)"
 ADDEDAT_NO_ROOTS = "instance(s) whose root folders could not be read"
@@ -1164,9 +1165,15 @@ def plex_addedat_plan(model, clients, pc, conf, snap, days, now_ts=None, log=pri
                     if held is not None and cur <= held:     # upgraded again, but Plex kept the date undo put back
                         skipped["put back by plex-addedat --undo"] += 1
                         continue
-                    if cur < u["at"] - ADDEDAT_PAIR_SECS:     # Plex's date predates the upgrade: Plex didn't reset it
-                        skipped["Plex kept its date through the upgrade"] += 1
-                        continue
+                    if cur < u["at"] - ADDEDAT_PAIR_SECS:
+                        # Plex's date predates the upgrade: Plex didn't reset it. Jellyfin and Emby take the new file's
+                        # own time, often days older (1.1.8, G7-1): only a snapshot's earlier date says it changed
+                        if not isinstance(pc, MediaServerClient):
+                            skipped["Plex kept its date through the upgrade"] += 1
+                            continue
+                        if src != "snapshot":
+                            skipped[ADDEDAT_OLDER_NO_SNAPSHOT] += 1
+                            continue
                     if orig >= cur:                           # never later than Plex's own date
                         skipped["already at or before the original date"] += 1
                         continue
