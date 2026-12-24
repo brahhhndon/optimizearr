@@ -610,7 +610,9 @@ def cmd_plan(model, args):
         (" --confirm-demotions" if plan["demotions"]["needed"] else "")
     print(f"\n{total} change(s) planned; invariants ok on the planned state.\nplan file: {path}\n" +
           (f"apply with:  python3 {os.path.basename(TOOL_PATH)} apply {path}{flag}" if total else
-           "nothing to apply: every library already matches"))
+           "nothing to apply" + (": every library already matches" if not down and not any(
+               (((i.get("ops") or {}).get("rollout") or {}).get("held")) for i in plan["instances"].values()) else
+               ": every library this plan could change now already matches")))
     return 0
 
 
