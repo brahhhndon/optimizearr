@@ -449,6 +449,60 @@ class WholeRuns(RV.Base):
         self.go(6, 0, step=5 * 3600)
         self.assertEqual(len(self.gone), 1)
 
+    def test_one_outage_is_no_pace_for_the_next(self):
+        """RCA-6: 8 hours off, one look, 19 hours off: neither counts"""
+        self.stalled()
+        self.go(2, 0)
+        self.at += 8 * 3600
+        self.go(1, 0)
+        self.at += 19 * 3600
+        self.go(2, 0)
+        self.assertEqual(self.gone, [])
+
+    def test_a_nightly_run_with_one_by_hand_after_it_still_counts(self):
+        self.stalled()
+        for _ in range(8):
+            self.go(1, 0, step=3600)
+            if not self.gone:
+                self.go(1, 0, step=23 * 3600)
+        self.assertEqual(len(self.gone), 1)
+
+    def test_a_client_unreadable_every_second_run_keeps_it(self):
+        """RCA-6: strikes but no hours; it goes once runs in a row can look"""
+        self.stalled()
+        for k in range(60):
+            self.qb_kw = {"fail": True} if k % 2 else {}
+            self.go(1, 0)
+        self.assertEqual(self.gone, [])
+        self.qb_kw = {}
+        self.go(14, 0)
+        self.assertEqual(len(self.gone), 1)
+
+    def test_every_kind_of_schedule_reaches_a_slow_download(self):
+        """RCA-2: the job's own time or cron says how far apart two runs may be"""
+        for spec, hours in (({"at": "03:00"}, 24), ({"at": "03:00", "weekday": "sun"}, 168), ({"cron": "0 */6 * * *"}, 6),
+                            ({"cron": "0 */3 * * *"}, 3), ({"cron": "0 3 * * *"}, 24), ({"cron": "0 3 1 * *"}, 720),
+                            ({"every_hours": 6}, 6)):
+            for k in self.RULES:
+                with self.subTest(spec=spec, rule=k):
+                    T.write_json_atomic(T.state_path(self.model, "queue-strikes.json"), {})
+                    self.gone.clear()
+                    self.at = time.mktime((2026, 11, 1, 3, 0, 0, 0, 0, -1))
+                    self.rec.update(size=8e10, sizeleft=7e10)
+                    self.tor = {"progress": 0.2}
+                    self.rule(k)
+                    self.model.c["service"] = {"jobs": {"queue-clean": spec}}
+                    self.go(12 if hours < 24 else 6, 0.5, step=hours * 3600)
+                    self.assertEqual(len(self.gone), 1)
+
+    def test_a_cron_that_runs_often_allows_no_long_gap(self):
+        at = time.mktime((2026, 12, 9, 12, 7, 0, 0, 0, -1))
+        for spec, hours in (({"cron": "*/30 * * * *"}, 0.5), ({"cron": "0 9,12 * * *"}, 3), ({"cron": "0 12 * * *"}, 24),
+                            ({"cron": "0 12 * * *", "every_hours": 0.5}, 24), ({"at": "03:00", "every_hours": 1}, 24),
+                            ({"cron": "nonsense"}, 0.5), ({}, 0.5)):
+            self.model.c["service"] = {"jobs": {"queue-clean": spec}}
+            self.assertEqual(T.queue_every(self.model, at), hours * 3600, spec)
+
     def test_a_speed_cap_is_no_time_seen_slow(self):
         self.rule("slow_min_kbps")
         self.go(5)

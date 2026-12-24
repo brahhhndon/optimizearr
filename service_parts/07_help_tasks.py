@@ -1376,15 +1376,8 @@ def tasks_sort_rows(rows, sort, d):
 
 
 def job_every_hours(spec):
-    """R2 S05-16: how often a job's schedule runs it, in hours (every_hours; a weekly "at" 168, a daily one 24);
-    None for a job with no schedule of its own (the upgrade search) or an odd spec"""
-    spec = spec if isinstance(spec, dict) else {}
-    e = spec.get("every_hours")
-    if isinstance(e, (int, float)) and not isinstance(e, bool) and e > 0:
-        return float(e)
-    if spec.get("at"):
-        return 168.0 if spec.get("weekday") else 24.0
-    return None
+    """how often a job's schedule runs it, in hours, or None (arrtool's: queue cleaning goes by it too)"""
+    return arrtool.job_every_hours(spec)
 
 
 def job_overdue(n, j, now=None):
