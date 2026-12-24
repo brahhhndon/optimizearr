@@ -102,7 +102,8 @@ class R1UnderTheLine(Page):
         self.assertIn("No file stands on it now", S.ladder_drop_words(x, 0))
         self.assertIn("After Apply its files are upgrade targets", S.ladder_drop_words(x))        # not counted: no number
         self.assertIn("a profile that never upgrades stay", S.ladder_drop_words(dict(x, keeps=True), 3))
-        v = {"library": "tv", "files": {"labels": {"x265 A": 3}, "total": 9}}
+        v = {"library": "tv", "files": {"labels": {"x265 A": 3}, "total": 9, "by": {("x265 A", "1080p", 4500): 3}},
+             "ends": {"1080p": (False, 4700, 0)}}
         self.assertIn("its 3 files", S._ladder_drop_html(x, v))
         self.assertIn("its files", S._ladder_drop_html(dict(x, lib="other"), v))         # another library's files
         self.assertIn("&lt;b&gt;", S._ladder_drop_html(dict(x, name="<b>"), v))

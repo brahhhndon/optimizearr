@@ -167,6 +167,7 @@ class Service:
         # when a saved key last tested OK (older missing-key failures are stale), kept across a restart
         self.key_ok_at = parse_iso(st.get("key_ok_at")) if isinstance(st.get("key_ok_at"), str) else None
         self.running = None
+        self.apply_live = False           # Apply has put its files in place and its config check runs (run_apply)
         now = self.clock()
         self.next = {n: next_run(self.job_spec(n), now, parse_iso(self.jobs[n].get("last")), n in CATCH_UP_JOBS)
                      for n in JOB_ORDER}
@@ -3644,7 +3645,7 @@ class Service:
         # the tier data follows from the rank moves (or is the old copy, unchanged): the moves are compared, not it
         same_moves = _same_json(moves, live_moves)
         nothing = not edits or (cfg == live_cfg and ov == live_ov and same_moves and not converting)
-        if self.running == "apply" and not applied:
+        if self.running == "apply" and not applied and not self.apply_live:
             # a change of the plan being applied goes live whatever this list says: it can't be taken off it now
             keep = set() if nothing else {self._edit_key(e) for e in edits}
             if any(self._edit_key(e) not in keep for e in (self.plan_result or {}).get("edits") or []):
@@ -3678,7 +3679,7 @@ class Service:
         """the owner's Discard: refused while Apply runs (what it applies goes live anyway). While Apply only waits it
         works, and Apply then refuses: there is no plan for it any more"""
         with self.pending_lock:
-            if self.running == "apply" and self.pending_edits():
+            if self.running == "apply" and not self.apply_live and self.pending_edits():
                 raise ValueError(APPLY_HOLDS_STAGED)
             self._drop_pending()
 
@@ -5823,11 +5824,24 @@ class Service:
         return {n: os.path.join(self.pending_dir, n) for n in PENDING_FILES
                 if os.path.exists(os.path.join(self.pending_dir, n))}
 
-    def pending_promoted(self, applied=()):
+    def pending_promoted(self, applied=None):
         """after the generated command copied the pending files into place, the pending change is done. applied: the changes
-        of the plan Apply has just put in place; those go off the list even when something else was staged meanwhile"""
+        of the plan Apply has just put in place; those go off the list even when something else was staged meanwhile.
+        None (every tick): the shown plan's, once the live files are that plan's copies (the printed command ran)"""
         with self.pending_lock:
-            return self._pending_promoted() or self._drop_applied(applied)
+            return self._pending_promoted() or self._drop_applied(self._plan_live_edits() if applied is None else applied)
+
+    def _plan_live_edits(self):
+        """the changes of the shown plan when each file it puts in place is live as the plan copied it, else ()"""
+        pr = self.plan_result or {}
+        if pr.get("rc") != 0 or not pr.get("edits") or not pr.get("promote") or not self.pending_files():
+            return ()
+        live, src = self.live_files(), self.plan_sources(pr)
+        try:
+            same = all(_same_json(self._read_json(src[n]), self._read_json(live[n])) for n in pr["promote"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return ()
+        return pr["edits"] if same else ()
 
     def _drop_applied(self, applied):
         """1.1.8 (C10-2, G5-2): take off the list each change of the applied plan that is still as it was planned and that
@@ -5842,11 +5856,12 @@ class Service:
             rest = [x for x in left if x is not e]
             if plain(e) in done and self._same_staged(left, rest):
                 left = rest
-        if len(left) == len(edits):
-            return False
+        if len(left) == len(edits) or edits == getattr(self, "_drop_refused", None):
+            return False                             # nothing to take off, or this same list was refused before (said once)
         try:
             self._write_pending(left, applied=True)
         except (ValueError, OSError, arrtool.Abort) as e:
+            self._drop_refused = edits
             self.log("service").write(f"{self.clock():%m-%d %H:%M} the applied changes stay on the staged list: "
                                       f"{arrtool.redact(e)[:200]}\n")
             return False
@@ -7039,7 +7054,11 @@ class Service:
                 except (OSError, ValueError) as e:
                     res["promote_error"] = arrtool.redact(f"copying the staged files into place failed: {e}")[:300]
                     self.log("apply").write(f"PROMOTE FAILED: {res['promote_error']}\n")
-                live_now = pr.get("edits") if not res.get("promote_error") else ()
+                if not res.get("promote_error"):
+                    # 1.1.8: before the config check, which takes minutes: a stop during it left them on the list. From
+                    # here on what is staged is new, so it can be taken back while the check runs
+                    self.apply_live = True
+                    self.pending_promoted(pr.get("edits") or ())
                 vstart, vt0 = self.clock(), self.mono()
                 vrc, vlines = self._run_limited("verify", self.flags(self.config_path) + ["verify"])
                 vtook = round(self.mono() - vt0, 1)
@@ -7052,7 +7071,6 @@ class Service:
                     with self.lock:
                         self.recheck_wait["verify"] = iso(vstart)
                     self._recheck_save()
-                    self.pending_promoted(live_now)
                     vrc = vlines = None
                 else:
                     res.update(verify_rc=vrc, verify_summary=summary_of(vlines))
@@ -7061,7 +7079,6 @@ class Service:
                     res["verify_down"] = down     # 1.1.2 (65): the check failed only because these didn't answer
                 if vlines is not None:
                     self._record_verify(vstart, vrc, vlines, vtook)
-                    self.pending_promoted(live_now)
                 if vrc != 0 and isinstance(self.plan_result, dict):
                     # 1.1.2 (S06-01): the check after this Apply failed: what the other libraries matched is no
                     # longer known, so the next plan reads every library
@@ -7075,7 +7092,7 @@ class Service:
                         self.plan_result["others_clean"] = sorted(set(cl) | set(changed))
                         self.plan_result["live_sig"] = self._live_sig()   # the files this plan was made from
         finally:
-            self.running = None
+            self.running, self.apply_live = None, False
         self.apply_result = res
         self.log("service").write(
             f"{self.clock():%m-%d %H:%M} Apply ({who}) of the plan from {plan_id}: exit {res['rc']}"

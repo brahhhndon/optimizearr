@@ -139,6 +139,39 @@ class RealCounts(AC.Base):
         said = next(n for n in L.all(data_ladder="files")).text
         self.assertEqual(lacks(said, "1 file is in profiles this library doesn't score", "each file's own profile"), [])
 
+    def test_careful_counts_the_files_that_cross_the_line_as_the_zones_do(self):
+        """1.1.8 (R4-1): not every file on the rank: a Keep copy never upgrades, an Efficient one stops lower, and a file
+        with points of its own stays over the line"""
+        p, qxr = "1080p", "QxR"
+        names = [p, p + T.SEP + "Efficient", p + T.SEP + "Keep"]
+        self.files_are([self.film(i, qxr, names[i % 3]) for i in range(9)])
+        self.fleet([{"name": n, "upgrades": not n.endswith("Keep"), "until_score": u}
+                    for n, u in zip(names, (3700, 2200, 3700))])
+        v, L = self.page()
+        self.assertEqual(self.zones(L)["keep"], 9)
+        line = S._ladder_main_line(v)
+        row = next(r for r in v["rows"] if r["key"] == "qxr")
+        # before the press: the fold, and the line's own list
+        fold = read(S._ladder_cross_html(dict(row), dict(v, shifts={("qxr", False): {"qxr": (3700, 3500)}}))).text
+        self.assertIn("3 of its 9 files can be replaced", fold)
+        up = dict(v, shifts={("qxr", True): {"qxr": (3500, 3700)}}, files=dict(v["files"], by={
+            (row["cf"], n, 3500): 3 for n in names}))
+        self.assertIn("3 of its 9 files are kept", read(S._ladder_cross_html(dict(row), up)).text)
+        x = {"lib": "radarr", "cf": row["cf"], "key": "qxr", "name": "x265 QxR", "was": 3700, "now": 3500, "until": 3700,
+             "raised": None, "profiles": [p], "keeps": True, "tie": None}
+        self.assertIn("After Apply 3 of its 9 files are upgrade targets", S._ladder_drop_html(x, v, move=True))
+        more = dict(v, files=dict(v["files"], by={**v["files"]["by"], (row["cf"], p, 4000): 2}))
+        self.assertIn("After Apply 3 of its 11 files", S._ladder_drop_html(x, more, move=True))      # 4,000 - 200 stays
+        self.assertIn("None of its 9 files", S._ladder_drop_html(dict(x, profiles=["Other"]), v, move=True))
+        # the line moved up over them: only the files of the profiles that stop there
+        form = S._ladder_line_form(dict(v, stops=[3700, 5000], rows=v["rows"] + [dict(row, key="z", cf="z", score=5000)]), line)
+        self.assertIn("3 more files can be replaced", form)
+        # staged: the same number the zones move by
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "qxr", "value": "3500"})
+        v, L = self.page()
+        self.assertEqual(self.zones(L)["keep"], 6)
+        self.assertIn("After Apply 3 of its 9 files are upgrade targets", L.main.text)
+
     def test_a_profile_that_only_carries_scores_is_listed_and_counted(self):
         p = "1080p"
         self.files_are([self.film(i, "edge2020", "Second") for i in range(4)] + [self.film(5, "edge2020", p)])
