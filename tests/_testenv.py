@@ -16,6 +16,9 @@ in a clean state:
 - a watchdog prints every thread's stack and ends the run if one test takes longer than WATCHDOG_SECS, so a broken
   gate that lets a test reach the network fails the run instead of hanging it for hours.
 
+- a Service with no password and no token is as if the owner had chosen No login on this network (1.1.5: with no choice
+  the page is locked). `first_run(self)` in a test turns that off: the page as a new install shows it.
+
 Helpers: `offline_client()` builds a real arrtool Client that can't send anything (no retries, and a `_send` that
 fails the test), and `serve()` runs a test server with a short poll interval, so stopping it doesn't wait 0.5 s.
 `service_source()`, `service_files()` and `getsource()` read the service's code across service.py and its parts in
@@ -64,6 +67,29 @@ _isolate_env()
 POLL_SECS = 0.01
 
 
+FIRST_RUN = {"on": False}
+
+
+def _open_by_default(sv):
+    """Service.login_choice answers "open" where it would answer None (no login choice), unless first_run is on. Only
+    here, in the tests: the product has no switch for it"""
+    real = sv.Service.login_choice
+    if getattr(real, "_testenv", False):
+        return
+
+    def login_choice(self):
+        return real(self) or (None if FIRST_RUN["on"] else "open")
+    login_choice._testenv = True
+    login_choice.__doc__ = real.__doc__
+    sv.Service.login_choice = login_choice
+
+
+def first_run(case):
+    """for the rest of this test, a page with no login choice is locked, as in the product"""
+    FIRST_RUN["on"] = True
+    case.addCleanup(FIRST_RUN.update, on=False)
+
+
 def _snapshot():
     snap = {"env": dict(os.environ)}
     at = sys.modules.get("arrtool")
@@ -76,6 +102,8 @@ def _snapshot():
         snap["hooks"] = {k: v for k, v in vars(sv).items() if k.endswith("_FN") and k.isupper()}
         if hasattr(sv, "note_write"):
             _own_saves(sv)
+        if hasattr(sv, "Service"):
+            _open_by_default(sv)
     return snap
 
 

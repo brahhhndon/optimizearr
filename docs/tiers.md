@@ -13,7 +13,7 @@ This page lists every rank and every score, and why each sits where it does. The
 ranks; the format names keep the word Tier. For the short version see [the README's ladder](../README.md#the-ladder). To change scores on your own server, see
 [Changing the ranks on your server](#changing-the-ranks-on-your-server) below.
 
-Data version 2026.12.20. All numbers come from `data/tiers.json`. Edit that file only to fix a real bug in this repo
+Data version 2026.12.23. All numbers come from `data/tiers.json`. Edit that file only to fix a real bug in this repo
 ([Fixing a rank or regex in this repo](#fixing-a-rank-or-regex-in-this-repo-contributors), CONTRIBUTING.md).
 
 **Numbering.** x265 tiers are numbered 1 to 8 and x264 tiers 1 to 3. "Tier 6" on its own always means x265 Tier 6;
@@ -148,7 +148,7 @@ What 1.1.0 changed (releases only; no file you own scores differently):
 | `remux_block_new` | -3000 |
 
 <!-- gen:lq-groups -->
-LQ groups (-10000): 4K4U, VISIONPLUSHDR, Rifftrax, Scene, NoGroup, STUTTERSHIT, RU4HD, RGzsRutracker, EniaHD, ZiroMB, tarunk9c, HDHUB4U, Aisha, BeyondHD, BiTOR, BLASPHEMY, BOLS, Casius08, CLASSiCALHD, DeViSiVE, jennaortegaUHD, MAMA, MgB, NAHOM, NaNi, NiCEHEVC, Nostromo, OEPlus, seedpool, SM737, SPx, SumVision, UnKn0wn, VD0N, VisionXpert, WKS, 4kHdHub, CPTN5DW, CYPHER, KiNGSMAN, LACTATO, NIMA4K, PMI, pmHD, SiGLA, alfahd, tokar86a, TvR, ViSTA, AppleTor, Luvmichelle, MagicStar, NEXT, Taengoo, unco, SPiRiT, TOSSATO, BAT, BlackBit, BNd, C.A.A, C76, Cory, EXTREME, FF, FOXX, G4RiS, GUEIRA, LCD, MGE, MLH, N3G4N, OldT, ONLYMOViE, PD, PTHome, RiPER, RK, Tars, TM, TURG, vnlls, WTV, XiQUEXiQUE, Yatogam1, YusukeFLA, ZigZag, ZNM, Will1869.
+LQ groups (-10000): 4K4U, VISIONPLUSHDR, Rifftrax, Scene, NoGroup, STUTTERSHIT, RU4HD, RGzsRutracker, EniaHD, ZiroMB, tarunk9c, HDHUB4U, Aisha, BeyondHD, BiTOR, BLASPHEMY, BOLS, Casius08, CLASSiCALHD, DeViSiVE, jennaortega, jennaortegaUHD, MAMA, MgB, NAHOM, NaNi, NiCEHEVC, Nostromo, OEPlus, seedpool, SM737, SPx, SumVision, UnKn0wn, VD0N, VisionXpert, WKS, 4kHdHub, CPTN5DW, CYPHER, KiNGSMAN, LACTATO, NIMA4K, PMI, pmHD, SiGLA, alfahd, tokar86a, TvR, ViSTA, AppleTor, Luvmichelle, MagicStar, NEXT, Taengoo, unco, SPiRiT, TOSSATO, BAT, BlackBit, BNd, C.A.A, C76, Cory, EXTREME, FF, FOXX, G4RiS, GUEIRA, LCD, MGE, MLH, N3G4N, OldT, ONLYMOViE, PD, PTHome, RiPER, RK, Tars, TM, TURG, vnlls, WTV, XiQUEXiQUE, Yatogam1, YusukeFLA, ZigZag, ZNM, Will1869.
 <!-- /gen:lq-groups -->
 
 ## Bonuses (tie-breakers only)

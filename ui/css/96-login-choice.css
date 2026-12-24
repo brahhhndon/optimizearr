@@ -1,0 +1,11 @@
+/* 1.1.5: the page a locked Optimizearr shows (Handler._choice_page): the login's card, wider, with two choices set
+   apart by a line */
+body.bare section.choice{max-width:560px;margin-top:4vh}
+section.choice>.copt{border-top:1px solid var(--line);margin-top:18px;padding-top:4px}
+section.choice h3{margin:12px 0 4px}
+section.choice p{line-height:1.5}
+section.choice code{overflow-wrap:anywhere}
+section.choice form label{margin:4px 0 -2px}
+section.choice form label.tick{display:flex!important;align-items:flex-start;gap:8px;font-weight:400;min-height:24px;margin:6px 0;padding:0}
+section.choice form label.tick input{width:auto;flex:none;margin:3px 0 0}
+section.choice>p.mut{margin-top:18px}

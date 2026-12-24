@@ -387,6 +387,8 @@ class StreamRead(unittest.TestCase):
 
 
 class Stream(OX.Base):
+    auth = {}
+
     def setUp(self):
         super().setUp()
         for k, v in (("SSE_LIFETIME", 1.2), ("SSE_POLL", 0.05), ("SSE_HEARTBEAT", 0.3)):
@@ -399,10 +401,15 @@ class Stream(OX.Base):
     def log_path(self):
         return os.path.join(self.svc.state_dir, "logs", "audit.log")
 
+    def login(self):
+        """a login: without one, a request through a proxy is refused before the stream's caps (1.1.5)"""
+        self.svc.token = "tok-0123456789"
+        self.auth = {"Authorization": "Bearer tok-0123456789"}
+
     def stream(self, q="?job=audit", headers=None, during=None):
         """the whole response (the server ends it after SSE_LIFETIME); during(): run once it is open"""
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        c.request("GET", S.LOG_STREAM_PATH + q, headers=dict(headers or {}))
+        c.request("GET", S.LOG_STREAM_PATH + q, headers=dict(self.auth, **(headers or {})))
         r = c.getresponse()
         if during and r.status == 200:
             time.sleep(0.15)
@@ -467,6 +474,7 @@ class Stream(OX.Base):
 
     def test_per_address_cap_counts_the_browser_behind_a_trusted_proxy(self):
         self.go(trusted_proxy=S.trusted_proxy_config({"cidrs": ["127.0.0.1/32"], "header": None}))
+        self.login()
         S._SSE_OPEN["127.0.0.1"] = S.SSE_PER_ADDRESS               # the proxy's own address: not who is counted
         self.assertEqual(self.stream(headers={"X-Forwarded-For": "192.168.1.20"})[0], 200)
         S._SSE_OPEN["192.168.1.20"] = S.SSE_PER_ADDRESS            # that browser's places taken
@@ -475,6 +483,7 @@ class Stream(OX.Base):
 
     def test_a_forwarded_for_from_an_unlisted_peer_is_ignored(self):
         self.go()
+        self.login()
         S._SSE_OPEN["127.0.0.1"] = S.SSE_PER_ADDRESS
         self.assertEqual(self.stream(headers={"X-Forwarded-For": "192.168.1.20"})[0], 503)
 
@@ -518,6 +527,7 @@ class Stream(OX.Base):
 
     def test_one_proxy_can_take_only_sse_per_peer_streams(self):
         self.go(trusted_proxy=S.trusted_proxy_config({"cidrs": ["127.0.0.1/32"], "header": None}))
+        self.login()
         S._SSE_PEER["127.0.0.1"] = S.SSE_PER_PEER                  # four browsers behind the proxy already stream
         self.assertEqual(self.stream(headers={"X-Forwarded-For": "192.168.1.30"})[0], 503)
         S._SSE_PEER["127.0.0.1"] = S.SSE_PER_PEER - 1

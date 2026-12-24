@@ -1,0 +1,272 @@
+"""1.1.5: Queue and Upgrades show three or more episodes of one season as one row, with every episode's own row, id and
+buttons in the fold under it. The facts here: what is grouped and what never is, that a group's count is its
+episodes, that no button or form field of an episode changes, that a season's row has no Remove…, and that every
+count outside the lists stays what it was."""
+import datetime
+import json
+import os
+import re
+import sys
+import unittest
+import unittest.mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _bigdemo import M, S, big_demo, get, text  # noqa: E402
+
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tools"))
+import numbers_table as NT  # noqa: E402
+
+LIBS = {"sonarr": {"app": "sonarr", "ui": "http://h:1"}, "sonarr-b": {"app": "sonarr", "ui": "http://h:2"},
+        "radarr": {"app": "radarr", "ui": "http://h:3"}}
+AT = "2026-12-20T12:00:00Z"
+DEMO = None
+
+
+def setUpModule():
+    global DEMO
+    DEMO = big_demo(state=None, unraid=False, big=False)
+    M.make_seasons(DEMO.svc)
+
+
+def tearDownModule():
+    DEMO.close()
+
+
+def forms(html):
+    """every form in html: a sorted list of (its address, its hidden fields, its button's words)"""
+    out = []
+    for m in re.finditer(r"<form\b[^>]*action='([^']*)'[^>]*>(.*?)</form>", html, re.S):
+        fields = tuple(sorted(re.findall(r"<input type=hidden name='?(\w+)'? value='([^']*)'", m.group(2))))
+        out.append((m.group(1), fields, text(m.group(2)).strip()))
+    return sorted(out)
+
+
+def element(html, rid, tag):
+    """one row or list line by its id, whole (neither holds another of its own kind)"""
+    m = re.search(rf"<{tag} [^>]*\bid='{re.escape(rid)}'.*?</{tag}>", html, re.S)
+    return m.group(0) if m else None
+
+
+def group_rows(html, cls):
+    """[(the season's row, its fold)] in html"""
+    return re.findall(rf"(<tr [^>]*\bclass='[^']*\b{cls}\b[^']*'>.*?</tr>)"
+                      r"(<tr [^>]*\bclass=wgx>.*?</ul></details>(?:</div>)?</td></tr>)", html, re.S)
+
+
+def said(row):
+    return int(re.search(r"(\d+) (?:episode|download)s\b", text(row)).group(1))
+
+
+def qrow(ep, lib="sonarr", series=7, season=2, **kw):
+    first = datetime.datetime(2026, 12, 20, 12) - datetime.timedelta(hours=kw.pop("hours", 3))
+    r = {"instance": lib, "downloadId": f"{lib}{series}{season}{ep}", "title": "Made Up", "seriesId": series,
+         "queue_id": 1000 * season + ep, "release": f"Made.Up.S{season:02d}E{ep:02d}.1080p.WEB-DL.x265-AAA",
+         "category": "stalled", "detail": "stalled", "protocol": "torrent", "client": "qBittorrent",
+         "waiting": "strike 3/3, 3/6 h", "strikes": 3, "strikes_need": 3, "hours_need": 6,
+         "first_seen": first.strftime("%Y-%m-%dT%H:%M:%SZ")}
+    r.update(kw)
+    return r
+
+
+def queue_page(rows, **kw):
+    rep = {"at": AT, "rows": rows, "settings": {"categories": {"stalled": True}}, "flagged": 0}
+    return S.render_queue(rep, "removals are off", "cmd", libs=LIBS, q=kw.pop("q", {}), **kw)
+
+
+def urow(ep, lib="sonarr", series=9, season=3, flags=("score went down",), old=3700, new=1860, **kw):
+    it = {"key": series * 1000 + season * 100 + ep, "item": series, "season": season, "imports": 1,
+          "title": f"Made Up S{season:02d}E{ep:02d}", "flags": list(flags),
+          "chain": [{"date": "2026-12-18T12:00:00Z", "release": f"Made.Up.S{season:02d}E{ep:02d}.1080p.x264-B", "tier": "x264 Tier 1",
+                     "change": "down", "score": new, "by": "arr", "old": f"Made.Up.S{season:02d}E{ep:02d}.x265-A",
+                     "old_tier": "x265 MeGusta", "old_score": old}]}
+    it.update(kw)
+    return lib, it
+
+
+def upgrades_page(items):
+    insts = {}
+    for lib, it in items:
+        insts.setdefault(lib, {"app": LIBS[lib]["app"], "flagged": [], "counts": {}, "imports": 9})["flagged"].append(it)
+    return S.render_upgrades({"at": AT, "days": 30, "instances": insts}, libs=LIBS, q={})
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        for n, v in (("PAGE_AUTH_FN", lambda: True),):
+            p = unittest.mock.patch.object(S, n, v)
+            p.start()
+            self.addCleanup(p.stop)
+
+
+class Queue(Case):
+    def test_three_are_one_row_and_two_are_not(self):
+        self.assertEqual(len(group_rows(queue_page([qrow(1), qrow(2)]), "qgrp")), 0)
+        g = group_rows(queue_page([qrow(1), qrow(2), qrow(3)]), "qgrp")
+        self.assertEqual([said(row) for row, _f in g], [3])
+
+    def test_never_across_libraries_seasons_series_or_states(self):
+        two = lambda **kw: [qrow(1, **kw), qrow(2, **kw)]                       # noqa: E731
+        for other in ({"lib": "sonarr-b"}, {"season": 3}, {"series": 8}, {"act": True, "waiting": ""},
+                      {"held": "seeding", "waiting": ""}, {"error": "no answer", "act": True}):
+            html = queue_page(two() + [qrow(5, **other), qrow(6, **other)])
+            self.assertEqual(group_rows(html, "qgrp"), [], other)
+            html = queue_page(two() + [qrow(3)] + [qrow(k, **other) for k in (5, 6, 7)])
+            self.assertEqual([said(r) for r, _f in group_rows(html, "qgrp")], [3, 3], other)
+
+    def test_a_movie_or_an_unknown_season_is_never_grouped(self):
+        rows = [qrow(k, lib="radarr", series=None, movieId=4, release="Made.Up.2020.x265-A") for k in (1, 2, 3)]
+        rows += [qrow(k, series=5, release="Made.Up.Special") for k in (4, 5, 6)]
+        rows += [qrow(k, series=6, release=f"Made.Up.{x}.x265-A") for k, x in ((7, "S01-S03"), (8, "S01-03"), (9, "S01.S02"))]
+        self.assertEqual(group_rows(queue_page(rows), "qgrp"), [])
+
+    def test_a_season_pack_is_of_its_season(self):
+        for rel, sn in (("Made.Up.S02.1080p.x265-A", 2), ("Made Up S02 1080p", 2), ("Made.Up.S02E04.x265-A", 2),
+                        ("Made.Up.S02-1080p", 2), ("Made.Up.S01-S03.x265", None), ("Made.Up.S01-03.x265", None),
+                        ("Made.Up.2020.x265", None)):
+            self.assertEqual(S.queue_season({"release": rel}), sn, rel)
+
+    def test_each_episode_keeps_its_id_and_its_forms(self):
+        rows = [qrow(k) for k in range(1, 6)]
+        html = queue_page(rows)
+        for r in rows:
+            rid = S.queue_row_id(r)
+            alone = element(queue_page([r]), rid, "tr")
+            line = element(html, rid, "li")
+            self.assertTrue(alone and forms(alone))
+            self.assertEqual(forms(line), forms(alone))
+        self.assertEqual(len(re.findall(r"\bid='", html)), len(set(re.findall(r"\bid='([^']+)'", html))))
+
+    def test_the_season_row_has_no_button_that_removes(self):
+        for kw in ({}, {"act": True, "waiting": ""}, {"error": "x"}, {"category": "needs_you", "waiting": ""}):
+            (row, fold), = group_rows(queue_page([qrow(k, **kw) for k in (1, 2, 3)]), "qgrp")
+            self.assertEqual(forms(row), [])
+            self.assertEqual(fold.count("<li "), 3)
+
+    def test_the_season_row_has_its_rows_state_color(self):
+        for kw, cls in (({}, "p-find"), ({"act": True, "waiting": ""}, "p-bad"), ({"error": "x"}, "p-bad"),
+                        ({"category": "needs_you", "waiting": "", "strikes": 0}, "p-warn")):
+            html = queue_page([qrow(k, **kw) for k in (1, 2, 3)])
+            (row, fold), = group_rows(html, "qgrp")
+            self.assertIn(cls, row, kw)
+            self.assertIn(cls, fold, kw)
+
+    def test_state_is_one_line_and_kept_is_said_once(self):
+        rows = [qrow(k, hours=h, keep_in_client="its tracker is private") for k, h in ((1, 4), (2, 4), (3, 2))]
+        html = queue_page(rows)
+        (row, fold), = group_rows(html, "qgrp")
+        self.assertRegex(text(row), r"2 to 4 h")
+        self.assertEqual(html.count("its tracker is private"), 1)
+        self.assertNotIn("its tracker is private", fold)
+        self.assertRegex(text(fold), r"3 strikes")
+        rows[0]["keep_in_client"] = "another torrent shares its files"         # two reasons: each row says its own
+        (row, fold), = group_rows(queue_page(rows), "qgrp")
+        self.assertIn("its tracker is private", fold)
+        self.assertIn("another torrent shares its files", fold)
+
+    def test_when_a_season_goes_agrees_with_each_row(self):
+        now = datetime.datetime(2026, 12, 20, 12)
+        for hours, strikes in ((3, 3), (5.5, 3), (7, 3), (2, 1), (8, 1)):
+            r = qrow(1, hours=hours, strikes=strikes)
+            one, all_ = S.strike_when(r, None, AT), S.strikes_left_words([r, r, r], True, AT)
+            left = max(0, -int(-(6 - hours) // 1))
+            self.assertEqual("strike" in one, "strike" in all_, (one, all_))
+            self.assertEqual(bool(left), " h" in all_, (one, all_, now))
+            if left > 1:
+                self.assertIn(f"{left} more h", one)
+                self.assertIn(f"{left} h", all_)
+        self.assertTrue(S.strikes_left_words([qrow(1)], False, AT).startswith("Would be removed"))
+        self.assertEqual(S.strikes_left_words([qrow(1, waiting="12 min of 24 h", strikes_need=None)], True, AT), "")
+
+    def test_the_section_still_counts_downloads(self):
+        html = queue_page([qrow(k) for k in range(1, 6)])
+        self.assertEqual(NT.section_count(html, "q-stalled"), 5)
+
+
+class Upgrades(Case):
+    def test_three_are_one_row_and_two_are_not(self):
+        self.assertEqual(group_rows(upgrades_page([urow(1), urow(2)]), "ugrp"), [])
+        g = group_rows(upgrades_page([urow(1), urow(2), urow(3)]), "ugrp")
+        self.assertEqual([said(row) for row, _f in g], [3])
+        self.assertEqual(g[0][1].count("<li "), 3)
+
+    def test_never_across_libraries_seasons_or_series(self):
+        for other in ({"lib": "sonarr-b"}, {"season": 4}, {"series": 8}):
+            html = upgrades_page([urow(1), urow(2), urow(5, **other), urow(6, **other)])
+            self.assertEqual(group_rows(html, "ugrp"), [], other)
+
+    def test_before_and_now_are_one_pair_or_a_range(self):
+        (row, _f), = group_rows(upgrades_page([urow(1), urow(2), urow(3)]), "ugrp")
+        for x in ("x265 MeGusta", "3,700", "x264 Tier 1", "1,860", "−1,840"):
+            self.assertIn(x, text(row))
+        (row, _f), = group_rows(upgrades_page([urow(1), urow(2, old=3900), urow(3, new=1700)]), "ugrp")
+        for x in ("3,700–3,900", "1,700–1,860", "−1,840 to −2,040"):
+            self.assertIn(x, text(row))
+
+    def test_each_episode_keeps_its_id_and_its_forms(self):
+        items = [urow(k) for k in (1, 2, 3, 4)]
+        html = upgrades_page(items)
+        for lib, it in items:
+            rid = S.row_id("u", lib, it["item"], it["title"])
+            alone = element(upgrades_page([(lib, it)]), rid, "tr")
+            line = element(html, rid, "li")
+            self.assertTrue(forms(alone))
+            self.assertEqual(forms(line), forms(alone))
+
+    def test_the_season_search_is_wanteds(self):
+        (row, _f), = group_rows(upgrades_page([urow(1), urow(2), urow(3)]), "ugrp")
+        wanted = S._wanted_rows_html([("sonarr", "sonarr", {"item": 9, "title": "Made Up", "season": 3, "episode": k,
+                                                            "ep_id": k, "date": "2020-01-01"}) for k in (1, 2, 3)],
+                                     "/wanted", LIBS)
+        head = re.search(r"<tr [^>]*\bclass=grp>.*?</tr>", wanted, re.S).group(0)
+        strip = lambda fs: [(a, tuple(x for x in f if x[0] != "back"), w) for a, f, w in fs]      # noqa: E731
+        self.assertEqual(strip(forms(row)), strip(forms(head)))
+        self.assertEqual(len(forms(row)), 1)
+        self.assertIn("season pack", re.search(r"<button[^>]*title='([^']*)'", row).group(1))
+
+    def test_a_season_going_back_and_forth_gets_no_plain_search(self):
+        loop = ("imported 3 times in 30 days",)
+        for flags in ((loop, loop, loop), (("score went down",), ("score went down",), loop)):
+            items = [urow(k, flags=f) for k, f in enumerate(flags, 1)]
+            (row, _f), = group_rows(upgrades_page(items), "ugrp")
+            self.assertEqual([dict(f)["do"] for _a, f, _w in forms(row)], ["releases"])
+
+    def test_the_season_row_has_its_worst_rows_mark(self):
+        items = [urow(1, flags=("imported 3 times in 30 days",)), urow(2, flags=("imported 3 times in 30 days",)), urow(3)]
+        (row, fold), = group_rows(upgrades_page(items), "ugrp")
+        self.assertIn("f-bad", row)
+        self.assertEqual(sorted(re.findall(r"<li [^>]*\bf-(\w+)'", fold)), ["bad", "warn", "warn"])
+
+
+class WholePages(unittest.TestCase):
+    """the demo's Queue and Upgrades with a long season on each, and the counts other pages say"""
+    def test_the_lists_hold_every_row_once(self):
+        _st, q = get(DEMO.port, "/queue")
+        with open(os.path.join(DEMO.svc.state_dir, "queue-clean.json")) as fh:
+            rows = json.load(fh)["rows"]
+        for r in rows:
+            self.assertEqual(q.count(f"id='{S.queue_row_id(r)}'"), 1, r["release"])
+        self.assertEqual([said(r) for r, _f in group_rows(q, "qgrp")], [M.SEASON_STALLED[2]])
+        _st, u = get(DEMO.port, "/upgrades")
+        (row, fold), = group_rows(u, "ugrp")
+        self.assertEqual((said(row), fold.count("<li ")), (M.SEASON_WORSE[2],) * 2)
+
+    def test_the_same_counts_with_and_without_groups(self):
+        pages = ("/", "/queue", "/upgrades", "/fix", "/fix?area=loops", "/system/strikes")
+        counts = lambda: [re.findall(r"data-count-[\w-]+='\d+'|<b class=tn>[\d,]+</b>|<span class=mut>\([\d,]+\)</span>",   # noqa: E731
+                                     get(DEMO.port, p)[1]) for p in pages]
+        now = counts()
+        with unittest.mock.patch.object(S, "SEASON_GROUP_MIN", 10 ** 6):
+            self.assertEqual(group_rows(get(DEMO.port, "/queue")[1], "qgrp"), [])
+            self.assertEqual(counts(), now)
+
+    def test_to_fix_is_unchanged(self):
+        page = lambda: re.sub(r"\d+ (?:sec|min) ago", "", get(DEMO.port, "/fix?area=loops")[1])      # noqa: E731
+        now = page()
+        with unittest.mock.patch.object(S, "SEASON_GROUP_MIN", 10 ** 6):
+            self.assertEqual(page(), now)
+
+
+if __name__ == "__main__":
+    unittest.main()

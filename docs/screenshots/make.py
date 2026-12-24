@@ -13,6 +13,7 @@ indexer and release group pairing is invented.
     python3 docs/screenshots/make.py --unraid --big           # a real-sized Unraid install, just applied (review)
     python3 docs/screenshots/make.py --unraid --big --state staged   # the same, mid-review on Changes
     python3 docs/screenshots/make.py --unraid --big --out-of-step    # every library out of step, long error lists
+    python3 docs/screenshots/make.py --seasons                # the same demo, with lists that repeat one season
 """
 import argparse, collections, csv, datetime, gzip, http.server, json, os, random, shutil, subprocess, sys, tempfile, threading
 import base64, hashlib, re, time, urllib.parse, urllib.request
@@ -1442,6 +1443,8 @@ def why_not_for(res, season=None):
 
 def _title_info(lib, item):
     item = int(item)
+    if lib == "sonarr" and item in SEASON_SHOWS:
+        return season_show_info(item)
     if (lib, item) == SNOOZED_UNKNOWN or (VARIANT["big"] and lib in BIG_NEW and (lib, item) not in BIG_INDEX):
         # what title-info stops with for an id the arr doesn't have (answered from memory)
         raise RuntimeError(f"STOP: {lib}: no title with id {item} (HTTP 404 Not Found)")
@@ -2541,6 +2544,118 @@ def make_out_of_step(svc):
     svc.sweep.update(state="error", reason=svc.sweep.get("blocked"), proc=None)
     svc.save()
     long_flagged(svc.state_dir)
+    make_seasons(svc)
+
+
+# ---------------------------------------------------------------------------------------------------- --seasons
+# made-up shows for the lists and pages that show a season as one (1.1.5): a ten-season show with mixed files (its
+# title page's map), one with 11 stalled downloads (Queue) and one with 15 episodes replaced with worse (Upgrades).
+# id -> (title, year, tvdb, {season: one letter an episode}): p at its target, q x265 below it, x x264, m missing,
+# u not aired yet
+SEASON_SHOWS = {
+    190: ("The Tidewater Bureau", 2015, 990190, {
+        1: "x" * 13, 2: "p" * 22, 3: "ppppxxppppppppppxppppp", 4: "p" * 24, 5: "q" * 24, 6: "p" * 23,
+        7: "ppppppppppmmpppppppppp", 8: "p" * 22, 9: "p" * 14 + "x" * 6, 10: "pppppppppxxmuuuuuu"}),
+    191: ("Kettle and Crane", 2019, 990191, {1: "p" * 10, 2: "m" * 11}),
+    192: ("Mornings at Dunmore", 2012, 990192, {10: "p" * 14, 11: "x" * 15 + "ppp"})}
+SEASON_STALLED, SEASON_WORSE = (191, 2, 11), (192, 11, 15)          # (show, season, episodes)
+SEASON_FILES = {"p": ("x265", "Prof", 5200, 0.9), "q": ("x265", "QxR", 3700, 0.86), "x": ("x264", "NTb", 1800, 2.1)}
+
+
+def season_file(title, sn, ep, k):
+    """one made-up episode file: (name, codec, group, score, size in bytes)"""
+    codec, g, score, gb = SEASON_FILES[k]
+    name = f"{dotted(title)}.S{sn:02d}E{ep:02d}.1080p.{'BluRay' if codec == 'x265' else 'WEB-DL'}.{codec}-{g}.mkv"
+    size = int(gb * GB * (0.9 + (ep * 7 % 10) / 50))
+    return name, codec, g, demo_score("sonarr", name, size, score), size
+
+
+def season_show_info(sid):
+    """one of SEASON_SHOWS as title-info answers it, each episode with its file's id and score; its profile upgrades
+    until its best rank's score"""
+    title, year, tvdb, shape = SEASON_SHOWS[sid]
+    episodes, files, rows = [], [], []
+    for sn, eps in sorted(shape.items()):
+        for ep, k in enumerate(eps, 1):
+            eid = sid * 10000 + sn * 100 + ep
+            aired = NOW - datetime.timedelta(days=365 * (max(shape) - sn) + 7 * (len(eps.rstrip("u")) - ep) + 2)
+            e = {"id": eid, "season": sn, "episode": ep, "title": f"Episode {ep}",
+                 "air": aired.strftime("%Y-%m-%dT%H:%M:%SZ"), "monitored": True, "has_file": k in SEASON_FILES,
+                 "cutoff_unmet": False, "score": None, "file": None}
+            if k in SEASON_FILES:
+                name, codec, g, score, size = season_file(title, sn, ep, k)
+                e.update(score=score, file=eid + 5000000)
+                files.append({"id": eid + 5000000, "name": name, "relative": f"Season {sn:02d}/{name}",
+                              "path": f"/data/media/tv/{title} ({year})/Season {sn:02d}/{name}", "scene": name[:-4],
+                              "season": sn, "size": size,
+                              "quality": "Bluray-1080p" if codec == "x265" else "WEBDL-1080p",
+                              "resolution": "1920x1080", "codec": codec, "video": "HEVC" if codec == "x265" else "AVC",
+                              "hdr": "", "audio": "EAC3 5.1", "audio_langs": ["English"], "subs": ["English"],
+                              "group": g, "score": score, "formats": [tier_format(name)]})
+            episodes.append(e)
+        rows.append({"season": sn, "monitored": True, "files": sum(1 for k in eps if k in SEASON_FILES),
+                     "episodes": len(eps), "size": sum(f["size"] for f in files if f["season"] == sn)})
+    best = min((f["score"] for f in files if f["group"] == "Prof"), default=None)
+    return {"instance": "sonarr", "app": "sonarr", "id": sid, "title": title, "year": year, "monitored": True,
+            "status": "continuing" if "u" in shape[max(shape)] else "ended", "path": f"/data/media/tv/{title} ({year})",
+            "size": sum(f["size"] for f in files), "slug": dotted(title).lower(), "tmdbId": None, "tvdbId": tvdb,
+            "imdbId": None, "profile": "1080p", "variant": "Standard", "cutoff": "WEB 1080p", "cutoff_score": best,
+            "upgrades": True, "mode": lib_mode("sonarr", "tiered"), "protected": False, "seasons": rows,
+            "episodes": episodes, "files": files, "files_total": len(files), "history": []}
+
+
+def make_seasons(svc):
+    """`--seasons`: SEASON_STALLED's downloads on the queue's report and SEASON_WORSE's episodes on the upgrade
+    report, as arrtool writes both, and the two jobs' summaries to match"""
+    sd = svc.state_dir
+    # Queue: one season's downloads, stalled since different hours; the last three have the strikes already
+    sid, sn, n = SEASON_STALLED
+    title = SEASON_SHOWS[sid][0]
+    p = os.path.join(sd, "queue-clean.json")
+    q = T.read_json_quiet(p) or {}
+    now = datetime.datetime.fromisoformat(q["at"])
+    for ep in range(1, n + 1):
+        hours, strikes = 1.4 + ep * 0.4, 2 + ep // 3
+        q["rows"].append({
+            "instance": "sonarr", "downloadId": hashlib.sha1(f"{title}{ep}".encode()).hexdigest()[:20].upper(),
+            "title": title, "seriesId": sid, "queue_id": 900 + ep,
+            "release": f"{dotted(title)}.S{sn:02d}E{ep:02d}.1080p.WEB-DL.DDP5.1.x265-MeGusta", "category": "stalled",
+            "detail": "The download is stalled with no connections", "protocol": "torrent", "status": "downloading",
+            "client": "qBittorrent", "indexer": "Harborline", "size": int(0.6 * GB),
+            "waiting": f"strike {strikes}/3, {int(hours)}/6 h", "strikes": strikes, "strikes_need": 3, "hours_need": 6,
+            "first_seen": utc(0, hours + 0.2), "keep_in_client": "Prowlarr's indexer list wasn't read, so a hardlinked "
+            "cross-seed can't be ruled out",
+            "qb": {"state": "stalledDL", "num_seeds": 0, "availability": 0.31},
+            "strike_log": [[(now - datetime.timedelta(hours=hours * (strikes - k) / strikes)).timestamp(), "stalled", k]
+                           for k in range(1, strikes + 1)]})
+    wj(p, q)
+    # Upgrades: an x265 file each replaced by an x264 one over the last days
+    sid, sn, n = SEASON_WORSE
+    title, year = SEASON_SHOWS[sid][:2]
+    p = os.path.join(sd, "upgrades.json")
+    rep = T.read_json_quiet(p) or {}
+    lib = rep["instances"]["sonarr"]
+    flagged = []
+    for ep in range(1, n + 1):
+        name, _codec, _g, _s, size = season_file(title, sn, ep, "x")
+        rel, old = name[:-4], season_file(title, sn, ep, "q")
+        flagged.append({
+            "key": sid * 10000 + sn * 100 + ep, "item": sid, "season": sn, "year": year, "imports": 1,
+            "title": f"{title} S{sn:02d}E{ep:02d}", "flags": ["score went down", "x265 replaced by x264"],
+            "chain": [{"date": at(3 + ep % 4, ep % 9), "release": rel, "tier": "x264 Tier 1", "change": "down",
+                       "score": demo_score("sonarr", rel, size, 1800, release=True), "size": size, "by": "arr",
+                       "old": old[0], "old_tier": "x265 QxR", "old_score": old[3], "old_size": old[4]}]})
+    lib["flagged"] = list(lib.get("flagged") or []) + flagged
+    lib["imports"] = lib.get("imports", 0) + n
+    lib["counts"]["down"] = lib["counts"].get("down", 0) + n
+    wj(p, rep)
+    for job, words in (("queue-clean", f"QUEUE CLEAN: {len(q['rows'])} flagged, "
+                                       f"{sum(1 for r in q['rows'] if r.get('act'))} would be removed (reporting only)"),
+                       ("upgrade-report", f"UPGRADE REPORT: {sum(len(v.get('flagged') or []) for v in rep['instances'].values())}"
+                                          " title(s) looping or downgraded, 0 new")):
+        if isinstance(svc.jobs.get(job), dict):
+            svc.jobs[job]["summary"] = words
+    svc.save()
 
 
 LONG_FLAGGED = 130      # past power-virt.mjs's VIRT_FROM (120): Upgrades' list is windowed, Show every row shown
@@ -4313,7 +4428,7 @@ def many_queue(sd):
 
 
 def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False, many=False, out_of_step=False,
-          empty=False):
+          empty=False, seasons=False):
     """the demo's Service over made-up files in tmp. unraid, big, state: the --unraid, --big and --state variants
     (state "applied" or "staged"; default "applied" with big, else "staged", the README's). With no flags the demo
     is the README's, unchanged"""
@@ -4415,6 +4530,8 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
         if not big:
             raise ValueError("out_of_step needs big (its libraries are the big demo's)")
         make_out_of_step(svc)
+    if seasons and not out_of_step:              # --out-of-step has them already
+        make_seasons(svc)
     if empty:
         make_empty(svc)
     fill_job_logs(svc)
@@ -4832,6 +4949,9 @@ def main():
     ap.add_argument("--many", action="store_true",
                     help="two Bazarrs and two qBittorrents, for reviews of Settings → Integrations' several-servers "
                          "cards and the Queue naming the qBittorrent")
+    ap.add_argument("--seasons", action="store_true",
+                    help="lists that repeat one season (11 stalled downloads, 15 episodes replaced with worse) and "
+                         "title pages of long shows with mixed files, for reviews of Queue, Upgrades and a show's page")
     a = ap.parse_args()
     if a.jellyfin and not a.big:
         ap.error("--jellyfin needs --big (the Jellyfin demo is part of the big one)")
@@ -4840,7 +4960,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix="optimizearr-demo-")
     try:
         svc = build(tmp, broken=a.broken, unraid=a.unraid, big=a.big, state=a.state, jellyfin=a.jellyfin,
-                    many=a.many, out_of_step=a.out_of_step, empty=a.empty)
+                    many=a.many, out_of_step=a.out_of_step, empty=a.empty, seasons=a.seasons)
         srv = serve(svc, a.port)
         stop = threading.Event()
         threading.Thread(target=demo_worker, args=(svc, stop), daemon=True, name="demo-worker").start()

@@ -3596,6 +3596,34 @@ class Service:
         """the page asks for a login: OPTIMIZEARR_TOKEN is set, or a password was set on Settings"""
         return bool(self.token) or self.password_set()
 
+    def login_choice(self):
+        """how the owner chose to protect the page, read from secrets.json on every request: "token"
+        (OPTIMIZEARR_TOKEN), "password", "open" (No login on this network, set_open) or None: nothing chosen yet, and
+        the page is locked (Handler._lock). An unreadable secrets.json reads as "password" (password_set): locked"""
+        kind = self.auth_kind()
+        if kind:
+            return kind
+        try:
+            c = self._store().get("login")
+        except ValueError:
+            return "password"
+        return "open" if isinstance(c, dict) and c.get("choice") == "open" else None
+
+    def set_open(self):
+        """the owner's "No login on this network" (Handler._login_choice_post checks the setup code and the tick): one
+        entry in secrets.json. Never over a password or the token"""
+        if self.token:
+            raise ValueError(f"the page uses {TOKEN_ENV}: that is its login")
+        with self.secrets_lock:
+            d = self._store()
+            if isinstance(d.get("page"), dict) and d["page"].get("hash"):
+                raise ValueError("a password is already set: log in with it")       # a first password won the race
+            d["schema"] = 1
+            d["login"] = {"choice": "open", "at": iso(self.clock())}
+            self._save_store(d)
+        self.log("service").write(f"{self.clock():%m-%d %H:%M} no login on this network was chosen\n")
+        self._drop_setup_code()             # used once: Set a password on Settings → Login needs a new one
+
     def session_secret(self):
         if self.token:
             return self.token
@@ -3645,7 +3673,8 @@ class Service:
         return os.path.join(self.state_dir, SETUP_CODE_FILE)
 
     def setup_code(self, announce=False):
-        """the one-time code that sets the first page password, while the page has no login: made when missing,
+        """the one-time code that sets the first page password (or chooses No login on this network), while the page
+        has no login: made when missing,
         kept 0600 in the state folder, and printed once to the container log (stdout) when made. Never in
         service.log, /api/status or the support bundle. None once a password or token exists."""
         if self.auth_on():
@@ -3685,7 +3714,7 @@ class Service:
         running service (main sets ANNOUNCE_SETUP_CODE), not when a test or a script builds a Service."""
         if not ANNOUNCE_SETUP_CODE:
             return
-        print(f"Optimizearr: the page has no password yet. Setup code for the first password: {code} "
+        print(f"Optimizearr: the page has no password yet. Setup code to choose how it is protected: {code} "
               f"(also in {path}; it works once)", flush=True)
 
     def setup_code_ok(self, given):
@@ -3719,11 +3748,12 @@ class Service:
         h = hashlib.pbkdf2_hmac("sha256", new.encode(), salt, PASSWORD_ROUNDS)
         with self.secrets_lock:
             d = self._store()
-            if first and isinstance(d.get("page"), dict) and d["page"].get("hash"):
+            if first and isinstance(d.get("page"), dict) and d["page"].get("hash") and d.get("session"):
                 raise ValueError("a password is already set: log in to change it")      # two first-run posts at once
             d["schema"] = 1
             d["page"] = {"salt": salt.hex(), "hash": h.hex(), "rounds": PASSWORD_ROUNDS}
             d["session"] = secrets.token_hex(32)
+            d.pop("login", None)            # a password ends No login on this network
             self._save_store(d)
         self.log("service").write(f"{self.clock():%m-%d %H:%M} the page password was set on Settings\n")
         self._drop_setup_code()             # used once: a later first password needs a new code
