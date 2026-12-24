@@ -7,6 +7,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
 
 
@@ -313,6 +314,16 @@ class RequestsAudit(Base):
     def audit(self):
         return T.requests_audit(self.model, {k: v for k, v in self.clients.items() if k in ("radarr", "sonarr")},
                                 self.sc, days=60, now_ts=time.mktime((2026, 12, 6, 12, 0, 0, 0, 0, -1)))
+
+    def test_a_film_not_released_yet_is_no_work_in_a_read_only_library_too(self):
+        """1.1.6 (S4-3)"""
+        next(m for m in self.radarr.items if m["id"] == 30)["isAvailable"] = False
+        for mode in ("tiered", "protect"):
+            self.model.c["instances"]["radarr"]["mode"] = mode
+            b = {r["id"]: r for r in self.audit()["requests"]}
+            self.assertIn("not released yet", b[1]["blocker"], mode)
+            self.assertTrue(S.REQUEST_UNRELEASED_RX.search(b[1]["blocker"]))
+            self.assertIn("isn't monitored", b[3]["blocker"])
 
     def test_one_blocker_per_open_request(self):
         rows = {r["id"]: r for r in self.audit()["requests"]}

@@ -1778,6 +1778,10 @@ def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
                 row["blocker"] = (f"{n} has every requested season; {server} hasn't shown them yet or Seerr hasn't "
                                   "synced")
                 continue
+        if app == "radarr" and it.get("isAvailable") is False:
+            # 1.1.6 (S4-3): before the upgrade search's view, which says "a protected library" of a Read only one first
+            row["blocker"] = f"{n}: not released yet as Radarr counts it"
+            continue
         try:
             w = why_not(model, clients, row["title"], now_ts=now_ts, picks=[(n, it)])
         except Exception as e:                        # one title the arr can't explain mustn't stop the audit
