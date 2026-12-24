@@ -510,7 +510,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                          lead="You need the one-time setup code from the container's log:"),
                f"<div class=copt><h3>Set a password{'' if address else ' (recommended)'}</h3><p class=mut>At least "
                f"{PASSWORD_MIN} characters. Every page then asks for it, as Radarr and Sonarr do.</p>"
-               "<form method=post action='/settings/password'><input type=hidden name=next value=choice><input type=text name=username value=owner autocomplete=username hidden aria-hidden=true "
+               "<form method=post action='/settings/password'><input type=hidden name=next value=choice>"
+               "<input type=text name=username value=owner autocomplete=username hidden aria-hidden=true "
                f"tabindex=-1>{box('lc-code')}{pw('lc-new', 'new', 'Password')}{pw('lc-again', 'again', 'Again')}"
                "<button class=pri>Set password</button></form></div>"]
         if not address:
@@ -519,7 +520,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                        "every button that changes an app stay off until you set a password.</p>" + (
                            f"<form method=post action='{LOGIN_CHOICE_PATH}'><input type=hidden name=choice value=open>"
                            f"{box('lc-code2')}<label class=tick><input type=checkbox name=understood value=1 required> "
-                           f"<span>{CHOICE_TICK}</span></label><button class=sec>Use no login</button></form>" if self._direct()
+                           f"<span>{CHOICE_TICK}</span></label><button class=sec>Use no login</button></form>"
+                           if self._direct()
                            else "<p>It can't be chosen from here: this connection came from a public address, or through "
                            "a proxy or a tunnel. Open the page by the server's own address at home.</p>") + "</div>")
         out.append(f"<p class=mut>Or set {_e(TOKEN_ENV)} on the container and restart it: that is a login too.</p>"
@@ -4908,7 +4910,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                          + "error=" + svc.flash_error(refusal_text(e), efix)
                                                          + "#msg"})
             return self._send(400, f"{arrtool.redact(e)}\n")
-        if html_ and path == "/settings/password" and f.get("next") == "choice":
+        if html_ and self._locked and path == "/settings/password" and f.get("next") == "choice":
             # from the choice page: Status, or the setup wizard on a new install
             return self._send(303, "ok", extra=dict(extra, Location=flash_to("/", "msg", svc.flash_error(msg))))
         if html_ and path == "/settings/password" and wiz:
