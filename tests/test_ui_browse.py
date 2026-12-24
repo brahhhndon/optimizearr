@@ -323,8 +323,9 @@ class Render(unittest.TestCase):
         self.assertIn("1 missing", h)
         self.assertIn("1 not at target yet", h)
         # 1.1.2 (R15-4): season 2 has no work, so it is closed: its header only, its rows when it is opened
-        self.assertNotIn("not aired yet", h)
-        self.assertIn("not aired yet", S.render_title(dict(P3.SERIES, episodes=eps), {}, [],
+        # (1.1.5: the map above the seasons names every episode's state, so only the accordion is looked at)
+        self.assertNotIn("not aired yet", h[h.index("<section id=seasons"):])
+        self.assertIn("not aired yet</span>", S.render_title(dict(P3.SERIES, episodes=eps), {}, [],
                                                        {"sonarr": {"app": "sonarr", "mode": "tiered"}}, season=2))
         self.assertIn("name='episode' value='102'", h)
         self.assertIn("value='episode-releases'", h)

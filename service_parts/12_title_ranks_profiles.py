@@ -315,7 +315,7 @@ def title_ladder_gauge(res):
         return ""
     if res.get("app") == "sonarr":
         eps = _eps_with_files(res)
-        if not eps:
+        if not eps or season_map_shown(res):         # the map's heading has the count (1.1.5)
             return ""
         cut = title_cut(res) if _eps_scored(res) else None
         at = sum(1 for e in eps if ep_at_target(e, cut))
@@ -1214,6 +1214,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
             out.append(f"<p class=mut>The first {len(files)} of {_int(res['files_total'])} files.</p>")
         out.append("</section>")
     else:
+        out.append(render_season_map(res, back))
         out.append(render_seasons(res, back, libs, snoozed, season))
     # diagnostics: what the reports already know, each part with how old its report is, and every row checked
     # against what was just read from the arr (R06-2, R06-5, R06-11): one whose file or season changed since is

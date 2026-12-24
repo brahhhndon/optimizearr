@@ -54,6 +54,31 @@ def strike_when(r, hold, at=None):
     return "after " + " and ".join(parts) if parts else "on the next run that counts it"
 
 
+def strikes_left_words(rows, on, at=None):
+    """1.1.5: when queue cleaning takes a season's waiting downloads off, one line for them all ("Removed in about 2 to
+    5 h"), counted as strike_when counts each. on: removals are on. "" when a row has no strikes to count"""
+    hours, short = [], []
+    for r in rows:
+        first, now = local_dt(r.get("first_seen")), local_dt(at)
+        if not r.get("waiting") or not _int(r.get("strikes_need")):
+            return ""
+        short.append(max(0, _int(r.get("strikes_need")) - _int(r.get("strikes"))))
+        need = r.get("hours_need") if isinstance(r.get("hours_need"), (int, float)) else 0
+        if need and not (first and now):
+            return ""
+        hours.append(max(0.0, need - (now - first).total_seconds() / 3600) if need else 0.0)
+    lo, hi = (int(-(-x // 1)) for x in (min(hours), max(hours)))
+    lead, more = "Removed" if on else "Would be removed", max(short)
+    if not hi and not more:
+        return f"{lead} on the next run that counts them"
+    when = f" in about {f'{lo} to ' if 0 < lo < hi else ''}{hi} h" if hi else ""
+    if not when:
+        return f"{lead} after {plural(more, 'more strike')} at most"
+    return lead + when + (
+        f" ({'each needs' if all(short) else 'some need'} {'up to ' if more > 1 else ''}{plural(more, 'more strike')} "
+        "too)" if more else "")
+
+
 def strike_count_words(r):
     """a download's strikes against its limit: "7 (limit 3)" (1.1.2 live review, core-10)"""
     return f"{_int(r.get('strikes'))} <span class=mut>(limit {_int(r.get('strikes_need'))})</span>"
@@ -2512,11 +2537,12 @@ def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None, le
         f"<span class=ln>Of the {nflag - n_leg:,} scored lower: {', '.join(parts)}.</span>" if parts else "") + "</p>"
 
 
-def upgrade_need_row(n, r, it, pick, flags, k, libs, back, fix=None):
-    """fix: To fix's own row for the title (upgrades_loops_tally), so both pages give one advice: its first button, filled
-    or not, and what it says first (SAME-1: a grab loop, a release that keeps coming back, a rest). None: the report alone.
-    one compact Replaced with worse row on Upgrades (F4-01): the title and its library, the verdict, the rank and
-    score before → now, and its one recommended button with Explain (the release names are there)"""
+def upgrade_need_row(n, r, it, pick, flags, k, libs, back, fix=None, sub=False):
+    """one compact Replaced with worse row on Upgrades (F4-01): the title and its library, the verdict, the rank and
+    score before → now, and its one recommended button with Explain (the release names are there). fix: To fix's own row
+    for the title (upgrades_loops_tally), so both pages give one advice: its first button, filled or not, and what it
+    says first (SAME-1: a grab loop, a release that keeps coming back, a rest). None: the report alone. sub: as a line
+    of its season's fold (upgrade_season_rows), the same id, words and buttons"""
     rid = row_id("u", n, it.get("item"), it.get("title"))
     b = row_back(back, rid)
     acts = [a for a in upgrade_acts(n, r.get("app"), it, libs)]
@@ -2552,15 +2578,117 @@ def upgrade_need_row(n, r, it, pick, flags, k, libs, back, fix=None):
     elif k == "down" and delta.startswith("<span class='ok"):
         # Radarr/Sonarr scored the import lower at the time; this tool's rules today score the file on disk higher
         delta += " <span class='mut usrc'>(lower by Radarr/Sonarr's score at the time)</span>"
-    return (f"<tr id='{rid}' class='urow f-{LOOP_TONE.get(k, 'quiet')}'><td>"
+    row, c1, c2, c3, e_ = (("li", "<div>", "<div>", "<div class='wgc act'>", "</div>") if sub else
+                           ("tr", "<td>", "<td>", "<td class=act>", "</td>"))
+    return (f"<{row} id='{rid}' class='{'wsub ' if sub else ''}urow f-{LOOP_TONE.get(k, 'quiet')}'>{c1}"
             f"{title_link(it.get('title') or '?', n, it.get('item'), libs)} <span class='pill lab'>{_e(n)}</span>"
             + (f" {LEGACY_CHIP}" if leg else "")
             + "".join(f"<div class=uverd>{x}</div>" for x in notes if x)
             + f"<div class='mut uverd'>{loop_verdict(flags, pick)}"
-            + (f".<br>{_e(loop_plan_words(pick))}" if loop_doubt(pick) else "") + "</div></td>"
+            + (f".<br>{_e(loop_plan_words(pick))}" if loop_doubt(pick) else "") + f"</div>{e_}"
+            f"{c2}<span class=ubn><span class=mut>Before</span> {before}</span> "
+            f"<span class=ubn><span class=mut>Now</span> {after} {delta}</span>{e_}"
+            f"{c3}<div class='acts uacts'>{btn}{(' ' + exp) if exp else ''}</div>{e_}</{row}>")
+
+
+SEASON_GROUP_MIN = 3            # this many rows of one season are one row on Queue and Upgrades (1.1.5)
+SEASON_SEARCH_HINT = "Sonarr searches for this season now. It may grab one season pack instead of single episodes"
+UPGRADE_SEASON_WORDS = {"down": "replaced with a lower-scoring copy", "loop": "going back and forth",
+                      "x264": "x265 replaced by x264", "other": "to look at", "gone": "with no file now"}
+
+
+def upgrade_season_key(x):
+    """a flagged episode's (library, series, season), or None for a movie or an episode whose season isn't known"""
+    n, r, it = x[:3]
+    se = file_episodes(it.get("title"))
+    sn = it["season"] if _is_int(it.get("season")) else se[0] if se else None
+    ok = sn is not None and _int(it.get("item")) > 0 and (r.get("app") == "sonarr" or se)
+    return (n, _int(it["item"]), sn) if ok else None
+
+
+def season_groups(rows, key):
+    """rows in order, those that share a key (None: never) from SEASON_GROUP_MIN up together at their first one's
+    place: [[row, ...], ...]"""
+    keys = [key(x) for x in rows]
+    many = {k for k, c in collections.Counter(keys).items() if k is not None and c >= SEASON_GROUP_MIN}
+    out, at = [], {}
+    for k, x in zip(keys, rows):
+        if k in many and k in at:
+            at[k].append(x)
+            continue
+        out.append([x])
+        if k in many:
+            at[k] = out[-1]
+    return out
+
+
+def _span_words(vals, sep="–"):
+    """"3,700" when they agree, else "3,700–3,900"; "?" when none is known"""
+    v = sorted({x for x in vals if _is_int(x)})
+    return "?" if not v else f"{v[0]:,}" if len(v) == 1 else f"{v[0]:,}{sep}{v[-1]:,}"
+
+
+def _rank_chips(names):
+    """the ranks a season's rows hold: one or two chips, or how many"""
+    names = sorted({rank_words(x) for x in names if x})
+    return " ".join(tier_chip(x) for x in names) if len(names) < 3 else f"{len(names)} ranks"
+
+
+def upgrade_season_rows(rows, libs, back, fixrows):
+    """1.1.5: one season's flagged episodes (rows as render_upgrades holds them) as one row: how many, before → now as
+    one pair or a range, and one season search; each episode's own row and buttons are in the fold under it. The row
+    has the worst mark among them. An episode To fix would not search plainly (it goes back and forth, it rests)
+    makes the season's button Interactive Search, which grabs nothing by itself"""
+    n, r, it = rows[0][:3]
+    sn, item = upgrade_season_key(rows[0])[2], _int(it["item"])
+    name = re.sub(r" S\d+E\d+\Z", "", str(it.get("title") or "?"))
+    rid = row_id("u", n, item, f"s{sn}")
+    kinds = collections.Counter(x[5] if x[5] in UPGRADE_SEASON_WORDS else "filed" for x in rows)
+    tones = {LOOP_TONE.get(x[5], "quiet") for x in rows}
+    tone = next(t for t in ("bad", "warn", "quiet") if t in tones)
+    if len(kinds) == 1:
+        k = next(iter(kinds))
+        words = "All " + UPGRADE_SEASON_WORDS.get(k, "probably fine")
+        if k == "down" and all("x265 replaced by x264" in x[4] for x in rows):
+            words += ", x265 by x264"
+    else:
+        words = ", ".join(f"{c} {UPGRADE_SEASON_WORDS.get(k, 'probably fine')}" for k, c in kinds.most_common())
+    eps = [dict(season=sn, episode=e) for x in rows for e in (file_episodes(x[2].get("title")) or (0, []))[1]]
+    srcs = [loop_score_sources(x[3]) for x in rows]
+    now = [x[3]["now_score"] if _is_int(x[3].get("now_score")) else x[3].get("score") for x in rows]
+    fresh = any(_is_int(x[3].get("now_score")) for x in rows)        # as a row: today's score, not the import's rank
+    drops = [b - a for s, b in zip(srcs, now) for a in [s["base"]] if _is_int(a) and _is_int(b)]
+    delta = ""
+    if len(drops) == len(rows) and max(drops) < 0:
+        lo, hi = -max(drops), -min(drops)
+        delta = f"<span class='bad sdel'>−{lo:,}{f' to −{hi:,}' if hi != lo else ''}</span>"
+    # who scored each side, as each row says it, when they all say the same
+    who_b, who_n = ({s["before"][0] if s["before"] else "" for s in srcs},
+                    {s["now"].split(":")[0] if s["before"] else "" for s in srcs})
+    who_b, who_n = (f" <span class='mut usrc'>({_e(next(iter(w)))})</span>" if len(w) == 1 and any(w) else ""
+                    for w in (who_b, who_n))
+    before = f"{_rank_chips([x[3].get('old_tier') for x in rows])} <b>{_span_words([s['shown'] for s in srcs])}</b>" + who_b
+    after = ("" if fresh else f"{_rank_chips([x[3].get('tier') for x in rows])} ") + f"<b>{_span_words(now)}</b>" + who_n
+    firsts, lis = [], []
+    for x in rows:
+        fix = fixrows.get(upgrade_loop_fix_id(x[0], x[2]))
+        acts = upgrade_acts(x[0], x[1].get("app"), x[2], libs)
+        if isinstance(fix, dict) and isinstance(fix.get("chain"), dict):
+            acts = [a for a in loop_row_item(fix)[0].get("acts") or [] if isinstance(a, dict)] or acts
+        if x[5] != "gone":
+            firsts.append(acts[0].get("do") if acts else None)
+        lis.append(upgrade_need_row(*x, libs, back, fix, sub=True))
+    act = ""
+    if firsts and n in (libs or {}):
+        act = act_form(season_search_act(n, item, name, sn, SEASON_SEARCH_HINT, plain=set(firsts) == {"episode-search"}),
+                       row_back(back, rid), "small pri rowpri" if tone != "quiet" else "small")
+    return (f"<tr id='{rid}' class='urow ugrp f-{tone}'><td>{title_link(f'{name} S{sn:02d}', n, item, libs)} "
+            f"<span class='pill lab'>{_e(n)}</span><div class=uverd>{plural(len(rows), 'episode')}"
+            f"{_e(_wanted_ep_span(eps))}</div><div class='mut uverd'>{_e(words)}</div></td>"
             f"<td><span class=ubn><span class=mut>Before</span> {before}</span> "
             f"<span class=ubn><span class=mut>Now</span> {after} {delta}</span></td>"
-            f"<td class=act><div class='acts uacts'>{btn}{(' ' + exp) if exp else ''}</div></td></tr>")
+            f"<td class=act><div class='acts uacts'>{act}</div></td></tr>"
+            + season_fold(lis, 3, "episode"))
 
 
 def upgrades_loops_tally(svc, q):
@@ -2652,17 +2780,20 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
         # F4-01 / F1-04: the list is To fix's (where every row has all its buttons): here the newest few as compact
         # rows, each with its one button and Explain (the release names are there), then the way to the rest
         fixrows = lt.get("rows") if lt is not None and isinstance(lt.get("rows"), dict) else {}
-        rows_h = [upgrade_need_row(n, r, it, pick, flags, k, libs, ubase, fixrows.get(upgrade_loop_fix_id(n, it))) for n, r, it, pick, flags, k in
-                  frows[:UPGRADE_NEEDS_ROWS]]
+        groups = season_groups(frows, upgrade_season_key)[:UPGRADE_NEEDS_ROWS]
+        rows_h = [upgrade_season_rows(g, libs, ubase, fixrows) if len(g) > 1 else
+                  upgrade_need_row(*g[0], libs, ubase, fixrows.get(upgrade_loop_fix_id(g[0][0], g[0][2])))
+                  for g in groups]
+        n_shown = sum(len(g) for g in groups)
         fix_href = page_url("/fix", lib=qq.get("lib") or None, q=qq.get("q") or None, area="loops") + "#loops"
         # R2-E (S07-03): the button counts To fix's to-do rows (the number To fix opens on), "more" what isn't shown
         n_all = _int(lt.get("todo")) if lt is not None and not searching and not fkind else len(frows)
-        more = max(0, n_all - len(rows_h))
+        more = max(0, n_all - n_shown)
         body = ("<table class='uneeds'><tr><th>title</th><th>before → now</th><th>do</th></tr>" + "".join(rows_h)
                 + "</table>"
                 + f"<p><a class='btn small' href='{_e(fix_href)}'>"
                 + (f"All {n_all:,} on To fix →" if more > 0 else "More ways to fix "
-                   + ("it" if len(rows_h) == 1 else "them") + " on To fix →") + "</a>"
+                   + ("it" if n_shown == 1 else "them") + " on To fix →") + "</a>"
                 + (f" <span class=mut>{count_words(more, 'more title')} there, with Skip, Keep and Hide.</span>"
                    if more > 0 else "") + "</p>"
                 + pills

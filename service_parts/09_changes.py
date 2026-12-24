@@ -4770,6 +4770,80 @@ def queue_state_html(state, r, mark=None):
     return f"<span class='pill {cls}'>{_e(head)}</span>" + tail + (f"<div class=mut>{_e(rest)}</div>" if rest else "") + nxt
 
 
+_PACK_SEASON_RX = re.compile(r"(?i)(?<![a-z0-9])S(\d{1,4})(?![a-z0-9])(-S?\d{1,2}(?![a-z0-9]))?")
+
+
+def queue_season(r):
+    """the season a queued episode or season pack is of, from its release name, or None"""
+    rel = str(r.get("release") or "")
+    se = file_episodes(rel)
+    if se:
+        return se[0]
+    pack = _PACK_SEASON_RX.findall(rel)
+    return int(pack[0][0]) if len(pack) == 1 and not pack[0][1] else None      # "S01-S03": more than one season
+
+
+def queue_state_kind(r, mark=None):
+    """what a queue row's state is, for grouping: rows of two kinds never share a row"""
+    return (f"mark:{mark}" if mark else "removed" if r.get("removed") else "error" if r.get("error") else
+            "act" if r.get("act") else "held" if r.get("held") else "wait" if r.get("waiting") else "still")
+
+
+def queue_season_key(x):
+    """a queue row's (library, series, season, state), or None: a movie, or a download whose season isn't known"""
+    r, sn = x["r"], queue_season(x["r"])
+    ok = sn is not None and _int(r.get("seriesId")) > 0
+    return (str(r.get("instance") or ""), _int(r["seriesId"]), sn, queue_state_kind(r, x["mark"])) if ok else None
+
+
+def queue_row_html(x, sub=False, kept=True):
+    """one download of the Queue as its table row, or (sub) as a line of its season's fold: the same id and buttons.
+    kept False: the season's row says where the torrents stay, so this line doesn't"""
+    r, st = x["r"], "; ".join(s for s in (x["state"], x["kept"] if kept else "", x["tail"]) if s)
+    state = queue_state_html(st, r, x["mark"])
+    if sub:
+        return (f"<li id='{x['rid']}' class='wsub qsub'><div>{x['title']}</div><div>{x['why']}</div>"
+                f"<div{' class=bad' if r.get('error') else ''}>{state}</div>"
+                f"<div class='wgc act'><div class=acts>{x['acts']}</div></div></li>")
+    return (f"<tr id='{x['rid']}'><td>{x['title']}</td>"
+            f"<td class=qlib>{_e(r.get('instance') or '')}<div>{proto_pill(r.get('protocol'))}</div></td>"
+            # V14: Why reads label over value on a phone on every row, short or long
+            f"<td data-stk>{x['why']}</td><td{' class=bad' if r.get('error') else ''}>{state}</td>"
+            f"<td class='act fx'><div class=acts>{x['acts']}</div></td></tr>")
+
+
+def queue_season_rows(xs, libs, on, at=None):
+    """1.1.5: one season's downloads in one state (xs as render_queue holds them) as one row: how many, why, the state
+    in one line and where the torrents stay, once. Each download's own row and buttons are in the fold under it. The
+    row has no Remove…: a removal is pressed on the download it removes"""
+    r, n = xs[0]["r"], len(xs)
+    lib, item, sn, kind = queue_season_key(xs[0])
+    eps = [file_episodes(x["r"].get("release")) for x in xs]
+    what = "episode" if all(eps) else "download"
+    span = _wanted_ep_span([dict(season=e[0], episode=k) for e in eps for k in e[1]]) if all(eps) else ""
+    whys = list(dict.fromkeys(x["why"] for x in xs))
+    why = whys[0] if len(whys) == 1 else (
+        "".join(f"<div>{w}</div>" for w in dict.fromkeys(x["whys"] for x in xs)) if len({x["whys"] for x in xs}) < 3 else
+        "Different reasons: each download says its own")
+    lead = next((x["r"] for x in xs if x["r"].get("strikes")), r)       # the pill takes the strongest row's color
+    states = {x["state"] for x in xs}
+    words = strikes_left_words([x["r"] for x in xs], on, at) if kind == "wait" else ""
+    words = words or (states.pop() if len(states) == 1 else
+                      {"error": "could not remove: each says why", "held": "held: each says why",
+                       "wait": "waiting: each says how long"}.get(kind, "each says its state"))
+    keeps = list(dict.fromkeys(x["kept"] for x in xs))
+    once = len(keeps) == 1
+    stay = sum(1 for x in xs if x["kept"])
+    kept = keeps[0] if once else f"{stay} of {n} kept in the download client: each says why"
+    protos = "".join(proto_pill(p) for p in dict.fromkeys(x["r"].get("protocol") for x in xs))
+    rid = row_id("qs", lib, item, sn, r.get("category"), kind)
+    return (f"<tr id='{rid}' class='grp qgrp'><td>{title_link(f'{queue_name(r)} S{sn:02d}', lib, item, libs)}"
+            f"<div class=mut>{plural(n, what)}{_e(span)}</div></td><td class=qlib>{_e(lib)}<div>{protos}</div></td>"
+            f"<td data-stk>{why}</td><td colspan=2{' class=bad' if kind == 'error' else ''}>"
+            f"{queue_state_html('; '.join(s for s in (words, kept) if s), lead, xs[0]['mark'])}</td></tr>"
+            + season_fold([queue_row_html(x, True, not once) for x in xs], 5, what))
+
+
 QUEUE_GONE_MARKS = ("removed", "taken off")          # queue_mark's words for a row the page took off the queue
 
 
@@ -5160,7 +5234,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         thead = (QUEUE_COLS + "<tr>" + sort_th("download", "download", srt, d, href) +
                  sort_th("library", "library", srt, d, href)
                  + "<th>why</th><th>state</th><th class=act><span class=sr>Actions</span></th></tr>")
-        trs = []
+        xs = []
         for r in rows[:200]:
             mark = queue_mark(r, marks)
             kept = r.get("protocol") == "torrent" and bool(r.get("keep_in_client"))
@@ -5170,16 +5244,18 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                 ("will be removed" if applied or apply_on else "would be removed") if r.get("act") else \
                 (f"held: {r['held']}" if isinstance(r.get("held"), str) and r.get("held") else
                  queue_wait_words(r.get("waiting")) or ("waiting for you" if cat == "needs_you" else "kept"))
+            kept_w = ""
             if r.get("keep_in_client"):
                 where = (r.get("qb") or {}).get("client") if isinstance(r.get("qb"), dict) else None
                 where = where if isinstance(where, str) and where else r.get("client") \
                     if isinstance(r.get("client"), str) and r.get("client") else "the download client"
-                state += (f"; {'still' if r.get('removed') else 'kept'} in {where[:60]}: "
+                kept_w = (f"{'still' if r.get('removed') else 'kept'} in {where[:60]}: "
                           f"{keep_in_client_words(r['keep_in_client'])}")
+            tail = []
             if r.get("not_blocklisted"):
-                state += "; not blocklisted" + ("" if r.get("keep_in_client") else " (kept in the client)")
+                tail.append("not blocklisted" + ("" if r.get("keep_in_client") else " (kept in the client)"))
             if r.get("no_research"):
-                state += f"; no new search: {r['no_research']}"
+                tail.append(f"no new search: {r['no_research']}")
             notes = [str(r[k]) for k in ("junk_files", "score_gap", "unpack_waited") if r.get(k)]
             qbs = r.get("qb") if isinstance(r.get("qb"), dict) else {}
             if qbs.get("state"):
@@ -5216,12 +5292,11 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             why_html = (f"{_e(plain_)}<div class='mut qsaid'>{_e(arr_word(r.get('instance')))} says: "
                         f"{_e(said)}</div>" if plain_ and said else _e(why_case(r.get("detail") or "")))
             rid = queue_row_id(r)
-            trs.append(f"<tr id='{rid}'><td>{queue_title_cell(r, libs)}</td>"
-                       f"<td class=qlib>{_e(r.get('instance') or '')}<div>{proto_pill(r.get('protocol'))}</div></td>"
-                       # V14: Why reads label over value on a phone on every row, short or long
-                       f"<td data-stk>{why_html}{notes_html}{ia_html}</td><td{' class=bad' if r.get('error') else ''}>"
-                       f"{queue_state_html(state, r, mark)}</td><td class='act fx'><div class=acts>"
-                       + queue_act_cell(r, libs, marks, rid, q) + "</div></td></tr>")
+            xs.append({"r": r, "rid": rid, "mark": mark, "title": queue_title_cell(r, libs), "whys": why_html,
+                       "why": why_html + notes_html + ia_html, "state": str(state), "kept": kept_w,
+                       "tail": "; ".join(tail), "acts": queue_act_cell(r, libs, marks, rid, q)})
+        trs = [queue_season_rows(g, libs, bool(applied or apply_on), rep.get("at")) if len(g) > 1 else
+               queue_row_html(g[0]) for g in season_groups(xs, queue_season_key)]
         # what needs you, and any group with a download that would go, opens; the rest show their heading and count
         # A15: a group that needs a decision (Unmonitored) opens too
         # 1.1.2 live review (core-12): the biggest flagged group opens too (13 stalled, never folded under 1 open)
