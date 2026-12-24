@@ -397,6 +397,9 @@ class CrossSeed(unittest.TestCase):
             def __exit__(self, *a):
                 return False
 
+            def read(self, n=-1):
+                return b""
+
         def opener(req, timeout=None):
             seen.append((req.get_method(), req.full_url, json.loads(req.data), req.get_header("X-api-key")))
             return R()

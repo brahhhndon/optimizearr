@@ -119,9 +119,9 @@ class SeerrJournal(unittest.TestCase):
             self.send(urllib.error.URLError("down"))
         self.assertEqual(self.phases(), ["attempt", "unknown"])
 
-    def test_a_404_is_gone(self):
+    def test_a_404_is_for_the_caller_to_check(self):
         self.assertEqual(self.send(urllib.error.HTTPError("http://seerr.invalid", 404, "x", {}, io.BytesIO(b""))),
-                         "gone")
+                         "404")
         self.assertEqual(self.phases(), ["attempt", "error"])
 
 

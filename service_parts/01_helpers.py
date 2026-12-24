@@ -1891,18 +1891,27 @@ def cloudflare_block(err):
         return ""
 
 
-def delivery_result(resp, err=None):
-    """the delivery log's result: an HTTP status, or the kind of error. Never the error's text, which can carry the
+def delivery_result(resp, err=None, kind=None):
+    """the delivery log's result: an HTTP status, WEB_PAGE_RESULT when a web page answered (a login page: nothing was
+    delivered; a plain webhook may answer with any page, so it isn't judged), or the kind of error. Never the error's text, which can carry the
     target's URL (a topic or webhook path is its secret)."""
     if err is not None:
         code = getattr(err, "code", None)
         return f"HTTP {code}{cloudflare_block(err)}" if isinstance(code, int) else f"error: {type(err).__name__}"
     code = getattr(resp, "status", None)
+    raw = b""
     try:
+        if str(kind or "webhook").lower() != "webhook":
+            raw = resp.read(4096)
         resp.close()
     except Exception:
         pass
+    if isinstance(raw, bytes) and arrtool.web_page(raw):
+        return WEB_PAGE_RESULT
     return f"HTTP {code}" if isinstance(code, int) else "sent"
+
+
+WEB_PAGE_RESULT = "error: WebPage"        # delivery_result's word for a login page that answered with status 200
 
 
 # a target's kind as a sentence names it (the Send test flash and the Delivery log's second line)
@@ -1953,6 +1962,9 @@ def delivery_words(result, kind=None):
     m = _DELIVERY_ERR_RX.match(r)
     if m:
         err = m.group(1)
+        if r == WEB_PAGE_RESULT:
+            return (f"A web page answered instead of {low}: a login page or a proxy, so nothing was delivered. Use the "
+                    "app's own address, or let Optimizearr past the login.")
         if err in DELIVERY_UNREACHED:
             return (f"Couldn't reach {low}: is the address right, and can this container reach the internet? "
                     f"({err})")

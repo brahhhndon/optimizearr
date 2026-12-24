@@ -66,7 +66,7 @@ class ArrClient(unittest.TestCase):
         j = T.Journal(os.path.join(d, "j.jsonl"))
         sent = opener(http.client.IncompleteRead(b""), b"{}")
         with mock.patch.object(T._OPENER, "open", sent), self.assertRaises(ConnectionError) as e:
-            self.client(j).put("/config/naming", {"renameMovies": True})
+            self.client(j).put("/config/naming/1", {"id": 1, "renameMovies": True})
         self.assertIsInstance(e.exception, OSError)            # every "no answer" handler catches it
         with open(j.path) as fh:
             phases = [json.loads(x)["phase"] for x in fh]

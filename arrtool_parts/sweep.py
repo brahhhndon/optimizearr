@@ -3249,9 +3249,7 @@ def search_went_out(e):
     if isinstance(e, Abort):
         return False
     if isinstance(e, NO_ANSWER_ERRORS):
-        why = getattr(e, "reason", e)
-        return not isinstance(why, (ConnectionRefusedError, socket.gaierror, ssl.SSLCertVerificationError)) and \
-            getattr(why, "errno", None) not in (errno.EHOSTUNREACH, errno.ENETUNREACH, errno.EHOSTDOWN)
+        return not never_arrived(e)
     if isinstance(e, RuntimeError):
         m = re.match(r"(?:GET|POST) \S{1,400}: HTTP (\d{3})\b", str(e))
         return not m or m.group(1)[0] == "5"

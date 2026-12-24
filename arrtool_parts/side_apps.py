@@ -228,14 +228,20 @@ def cmd_act(model, args):
             + f" ({redact((doubt + ': ' if doubt else '') + str(e) or type(e).__name__)[:200]})")
     except RuntimeError as e:
         t = str(e)
-        code = re.search(r"\b(?:HTTP|status) ([45]\d\d)\b", t)
+        code = re.search(r"\b(?:HTTP|status) ([345]\d\d)\b", t)
+        who_m = _ACT_WHO_RX.match(t)
+        if isinstance(e, BadAnswer):
+            # a login page (or a proxy's), or an answer cut short: the client's own sentence, never a crash
+            done, who = _ActJournal.sent_ok, who_m.group(1) if who_m else args.instance or "The app"
+            if write_outcome(e) == "unknown":
+                die(_act_part_words(done) + maybe_done_words(who, redact(t)[:300], "the next one" if done else "it"))
+            die(_act_part_words(done) + redact(t)[:300] + (". The rest was not sent" if done else ". Nothing was changed"))
         if isinstance(e, Abort) or not code:
             part = _act_part_words([])
             if part and not isinstance(e, Abort):          # no answer at all: said in the exact error under the words
                 raise RuntimeError(part + t) from e
             raise
-        who_m = _ACT_WHO_RX.match(t)
-        who = args.instance or (who_m.group(1) if who_m else "The app")
+        who = who_m.group(1) if who_m else args.instance or "The app"
         where = re.match(r"((?:[A-Za-z]+ )?(?:GET|PUT|POST|DELETE) \S{1,120}|[A-Za-z]+ \S{1,80}):", t)
         what = f"{where.group(1)}: HTTP {code.group(1)}" if where else f"HTTP {code.group(1)}"
         said = arr_message(t)
@@ -243,7 +249,7 @@ def cmd_act(model, args):
         # earlier one went through: say so, never "refused it" alone, which reads as if nothing changed
         done = _ActJournal.sent_ok
         first = _act_part_words(done)
-        if code.group(1) in ("502", "503", "504"):
+        if int(code.group(1)) in GATEWAY_CODES and not what.startswith("GET "):
             # a gateway's answer (a proxy, or the app starting up): the write may have been applied all the same
             die(first + f"{who} didn't answer clearly (a proxy in front of it, or it is starting up), so it may or may "
                 f"not have done {'the next one' if done else 'it'}: look in {who} before pressing again"

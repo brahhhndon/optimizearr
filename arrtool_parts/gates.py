@@ -272,15 +272,194 @@ def address_host(url):
         return None
 
 
-def not_json_hint(method, path, raw, final_url=""):
-    """a web page where JSON was expected is a login page, a proxy, or a url that isn't the API"""
+def not_json_hint(method, path, raw, final_url="", page=False):
+    """a web page where JSON was expected is a login page, a proxy, or a url that isn't the API. page: already known to
+    be one (web_page)"""
     head = raw[:300].decode(errors="replace").strip()
-    if head.startswith("<") or "<html" in head.lower():
+    if page or head.startswith("<") or "<html" in head.lower():
         where = f" (redirected to {final_url})" if final_url and "/login" in final_url.lower() else ""
         return (f"{method} {path}: got a web page, not JSON{where}. A login page or a reverse proxy is answering: "
                 "point the url at the app itself (http://host:port, plus its URL Base if it has one) and check "
                 "the API key")
     return f"{method} {path}: the answer is not JSON: {head[:120]!r}"
+
+
+# ================================================================= the answer to a write (1.1.8: one rule, every writer)
+# Every writer asks these what an answer means, so the journal and the words are the same everywhere:
+#   ok       a 2xx whose body is the app's own (or empty)
+#   error    refused, nothing was changed: any other HTTP status, a refused redirect, a gate's refusal, or a web page
+#            with status 200 (a login page: the request never reached the app)
+#   unknown  it may have been done: no answer, a gateway's answer (GATEWAY_CODES), or a 2xx that is cut short or can't
+#            be read. Whoever sees it says so and never sends the write again by itself
+# tests/test_write_answers.py runs every writer through all of them and fails when a new one isn't in its table.
+GATEWAY_CODES = frozenset({502, 503, 504, 520, 521, 522, 523, 524})     # a proxy's own (52x: Cloudflare's)
+
+
+class BadAnswer(RuntimeError):
+    """an app's 2xx answer that isn't the app's: a web page (a login page or a proxy), or text nobody can read"""
+
+
+class UnclearAnswer(BadAnswer):
+    """a write that was sent and has no clear answer: it may have been done"""
+
+
+def web_page(raw, ctype=""):
+    """whether an answer is a web page. An XML answer (Plex's, rTorrent's) is not; an XHTML page is"""
+    head = (raw or b"")[:2048].decode(errors="replace").lstrip("\ufeff \t\r\n").lower()
+    if "<html" in head or "<!doctype html" in head:
+        return True
+    if not head or head.startswith("<?xml"):
+        return False
+    return head.startswith("<") or "text/html" in str(ctype or "").lower()
+
+
+def answer_type(r):
+    """an answer's Content-Type, or \"\""""
+    h = getattr(r, "headers", None)
+    return str((h.get("Content-Type") if hasattr(h, "get") else "") or "")
+
+
+def write_answer(method, path, raw, ctype="", json_only=False, final_url=""):
+    """the body of a write's 2xx answer -> its JSON (None when it is empty or plain text). A web page raises BadAnswer;
+    cut-short JSON, and with json_only anything that isn't JSON, raises UnclearAnswer"""
+    if not (raw or b"").strip():
+        return None
+    try:
+        return json.loads(raw)
+    except ValueError:
+        pass
+    cut = raw.lstrip()[:1] in (b"{", b"[")
+    if not cut and web_page(raw, ctype):
+        raise BadAnswer(not_json_hint(method, path, raw, final_url, page=True))
+    if json_only or cut:
+        raise UnclearAnswer(f"{method} {path}: the answer is cut short or can't be read: "
+                            f"{raw[:120].decode(errors='replace')!r}")
+    return None
+
+
+def write_outcome(e):
+    """what a write that ended in e is in the journal: "error" (refused: nothing was changed) or "unknown" (it may have
+    been done)"""
+    if isinstance(e, UnclearAnswer):
+        return "unknown"
+    if isinstance(e, urllib.error.HTTPError):
+        return "unknown" if e.code in GATEWAY_CODES else "error"
+    if isinstance(e, (RuntimeError, Abort)):
+        return "unknown" if gateway_answer(e) else "error"
+    return "unknown"
+
+
+def never_arrived(e):
+    """whether a request that ended in e (a NO_ANSWER_ERRORS) reached nobody: refused, no such host, its host is off, or
+    a bad certificate"""
+    why = getattr(e, "reason", e)
+    return isinstance(why, (ConnectionRefusedError, socket.gaierror, ssl.SSLCertVerificationError)) or \
+        getattr(why, "errno", None) in (errno.EHOSTUNREACH, errno.ENETUNREACH, errno.EHOSTDOWN)
+
+
+def maybe_done_words(who, why="", what="it"):
+    """what the page and the log say of a write with no clear answer"""
+    return (f"{who} didn't answer clearly, so it may or may not have done {what}: look in {who} before pressing again"
+            + (f" ({why})" if why else ""))
+
+
+def short_error(text, most):
+    """a write's error for a journal that keeps no app's words: its HTTP status, what kind of answer it was, or its first
+    words"""
+    t = str(text)
+    m = re.search(r"HTTP \d{3}", t)
+    return (m.group(0) if m else "a web page answered (a login page or a proxy)" if "got a web page" in t else
+            "the answer is cut short or can't be read" if "cut short or can't be read" in t else
+            redact(t.split(":")[0])[:most])
+
+
+def change_stopped(e, what="a change"):
+    """what stopped a run part way, for its summary: the arr's refusal, or no clear answer (that one may be done)"""
+    why = redact(str(e) or type(e).__name__)[:160]
+    if write_outcome(e) == "unknown":
+        return f"no clear answer to {what}, so that one may or may not be done: look in Radarr/Sonarr ({why})"
+    return f"Radarr/Sonarr refused {what} ({why})"
+
+
+def fail_words(ok):
+    """how a run's line and report start for one write that isn't confirmed. ok: False (refused), None (unclear)"""
+    return "FAILED" if ok is not None else "NO CLEAR ANSWER, it may have been done"
+
+
+# What plan -> apply, restore, the file fixes, queue cleaning and the upgrade search may send to a Managed library: every
+# write this tool makes there, by app. Client._req refuses anything else (1.1.8), as it always did for a protected
+# library and for the page's buttons, which have gates of their own. A new write needs its own row and a check of its body
+def _mw_record(body):
+    return isinstance(body, dict)
+
+
+def _mw_list(body):
+    return isinstance(body, list)
+
+
+def _mw_none(body):
+    return body is None
+
+
+def _mw_ids(v, most=200):
+    return isinstance(v, list) and 0 < len(v) <= most and all(_plain_int(x) for x in v)
+
+
+def _mw_editor(key):
+    """the title editor: up to 200 ids, and their quality profile or monitored: false. Never deleteFiles or a move"""
+    def ok(body):
+        if not isinstance(body, dict) or not _mw_ids(body.get(key)):
+            return False
+        rest = {k: v for k, v in body.items() if k != key}
+        return rest == {"monitored": False} and rest["monitored"] is False or \
+            set(rest) == {"qualityProfileId"} and _plain_int(rest["qualityProfileId"])
+    return ok
+
+
+MANAGED_COMMANDS = {
+    "radarr": ("MoviesSearch", "RefreshMovie", "RescanMovie", "RenameFiles", "ManualImport"),
+    "sonarr": ("EpisodeSearch", "SeasonSearch", "RefreshSeries", "RescanSeries", "RenameFiles", "ManualImport")}
+
+
+def _mw_command(app):
+    def ok(body):
+        if not isinstance(body, dict) or body.get("name") not in MANAGED_COMMANDS[app]:
+            return False
+        return body["name"] != "ManualImport" or body.get("importMode") == "copy"      # never "move" or "auto"
+    return ok
+
+
+def _managed_rows(app):
+    titles, files, key = ("movie", "moviefile", "movieIds") if app == "radarr" else \
+        ("series", "episodefile", "seriesIds")
+    rows = [("POST", r"/(?:customformat|qualityprofile)", _mw_record),
+            ("PUT", r"/(?:customformat|qualityprofile)/\d+", _mw_record),
+            ("DELETE", r"/(?:customformat|qualityprofile)/\d+", _mw_none),
+            ("PUT", r"/qualitydefinition/update", _mw_list),
+            ("PUT", r"/config/(?:naming|mediamanagement)/\d+", _mw_record),
+            ("POST", r"/(?:delayprofile|releaseprofile)", _mw_record),
+            ("PUT", r"/(?:delayprofile|releaseprofile)/\d+", _mw_record),
+            ("PUT", rf"/{titles}/editor", _mw_editor(key)),
+            ("PUT", rf"/{files}/\d+", _mw_record),                                 # a file's group or scene name
+            ("PUT", rf"/{files}/editor", _mw_record),                              # its body: quality_editor_refusal
+            ("POST", r"/command", _mw_command(app)),
+            ("POST", r"/release", lambda b: isinstance(b, dict) and set(b) == {"guid", "indexerId"}),
+            ("DELETE", r"/queue/\d+\?removeFromClient=(?:true|false)&blocklist=(?:true|false)"
+                       r"&skipRedownload=(?:true|false)&changeCategory=(?:true|false)", _mw_none)]
+    if app == "sonarr":
+        rows.append(("PUT", r"/series/\d+", _mw_record))                           # Leaving Soon's seasons
+    return [(m, re.compile(rx + r"\Z"), ok) for m, rx, ok in rows]
+
+
+MANAGED_WRITES = {app: _managed_rows(app) for app in ("radarr", "sonarr")}
+
+
+def managed_write_ok(app, method, path, body):
+    """whether MANAGED_WRITES has this write. A record's own id, when the body has one, is the path's"""
+    if not any(method == m and rx.match(str(path)) and ok(body) for m, rx, ok in MANAGED_WRITES.get(app) or ()):
+        return False
+    m = re.search(r"/(\d+)\Z", str(path))
+    return not (m and isinstance(body, dict) and "id" in body) or body["id"] == int(m.group(1))
 
 
 class Client:
@@ -685,6 +864,9 @@ class Client:
         if method != "GET" and self.protect and not self.safe_actions and not self._rename_write(method, path, body) \
                 and not self._sweep_search_write(method, path, body):
             die(f"BLOCKED: {method} {path} on protected instance {self.name} (no code path may write here)")
+        if method != "GET" and not self.protect and not self.safe_actions and \
+                not managed_write_ok(self.app, method, path, body):
+            die(f"BLOCKED: {method} {path} on {self.name}: not one of the writes this tool makes to a Managed library")
         if method != "GET" and self.write_block:
             die(f"BLOCKED: {method} {path} on {self.name}: {self.write_block}")
         if method != "GET" and urllib.parse.urlparse(path).path in self.blocked_paths:
@@ -701,9 +883,8 @@ class Client:
         try:
             out = self._send(method, path, data)
         except RuntimeError as e:          # the arr answered with an error (_send turns HTTP errors into this)
-            # a gateway's 502/503/504 may come after the arr applied it: "unknown", so Undo counts it as maybe applied
-            self.journal.write(self.name, method, path, None, phase="unknown" if gateway_answer(e) else "error",
-                               error=str(e)[:300])
+            # a gateway's 502/503/504, or a cut answer, may come after the arr applied it: "unknown", so Undo counts it
+            self.journal.write(self.name, method, path, None, phase=write_outcome(e), error=str(e)[:300])
             raise
         except BaseException as e:         # no answer (timeout, reset, stop): it may or may not have been applied
             self.journal.write(self.name, method, path, None, phase="unknown",
@@ -725,10 +906,13 @@ class Client:
             try:
                 with _OPENER.open(req, timeout=self.timeout) as r:
                     raw = r.read()
+                    if method != "GET":
+                        return write_answer(method, path, raw, answer_type(r), json_only=True,
+                                            final_url=r.geturl() if hasattr(r, "geturl") else "")
                     try:
                         return json.loads(raw) if raw else None
                     except ValueError:
-                        raise RuntimeError(not_json_hint(method, path, raw, r.geturl())) from None
+                        raise BadAnswer(not_json_hint(method, path, raw, r.geturl())) from None
             except urllib.error.HTTPError as e:
                 if not (e.code in (502, 503, 504) and method == "GET" and wait is not None):
                     raw = e.read(1 << 20)
@@ -878,18 +1062,19 @@ class SummaryJournal(Journal):
         super().write(inst, method, path, journal_summary(body), journal_summary(old), **extra)
 
 
-_GATEWAY_RX = re.compile(r"^(?:GET|PUT|POST|DELETE) \S{1,400}: HTTP (?:502|503|504)\b")
+_GATEWAY_RX = re.compile(r"^(?:GET|PUT|POST|DELETE) \S{1,400}: HTTP (?:%s)\b" % "|".join(
+    str(c) for c in sorted(GATEWAY_CODES)))
 
 
 def gateway_answer(e):
-    """a write answered 502/503/504 (Client._send's "POST /command: HTTP 504 …"): a proxy or a starting app said it,
-    and the arr may have applied the write all the same. Never a gate's refusal (an Abort)"""
+    """a write answered with a gateway's code (GATEWAY_CODES; Client._send's "POST /command: HTTP 504 …"): a proxy or a
+    starting app said it, and the arr may have applied the write all the same. Never a gate's refusal (an Abort)"""
     return isinstance(e, RuntimeError) and not isinstance(e, Abort) and bool(_GATEWAY_RX.match(str(e)))
 
 
 def journaled_write(cli, journal, n, method, path, body, slim=None, old=None, **extra):
     """one write through cli, journaled before and after: an "attempt" row before it is sent, then "ok", "error" (the
-    arr refused it, or a gate did: nothing was applied) or "unknown" (no answer: it may have been applied). Every row
+    arr refused it, or a gate did: nothing was applied) or "unknown" (no clear answer: it may have been applied). Every row
     carries slim (the fields written) and old (what was there), never the whole record, so undo-labels can use an
     "ok" or "unknown" row. The client's own journal is set aside meanwhile (one set of rows per write). -> the
     arr's answer"""
@@ -902,8 +1087,7 @@ def journaled_write(cli, journal, n, method, path, body, slim=None, old=None, **
     try:
         out = send(path, body)
     except (RuntimeError, Abort) as e:
-        journal.write(n, method, path, slim, old, phase="unknown" if gateway_answer(e) else "error",
-                      error=str(e)[:300], **extra)
+        journal.write(n, method, path, slim, old, phase=write_outcome(e), error=str(e)[:300], **extra)
         raise
     except BaseException as e:            # noqa: BLE001  no answer: it may or may not have been applied
         journal.write(n, method, path, slim, old, phase="unknown", error=f"{type(e).__name__}: {e}"[:300], **extra)

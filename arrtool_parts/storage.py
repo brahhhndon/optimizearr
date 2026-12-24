@@ -2978,7 +2978,8 @@ def act_replace_corrupt(model, args, jpath, out):
     try:
         cli.post("/command", plan["body"])
     except (RuntimeError, OSError) as e:
-        return out(ok=False, message=f"{n}: deleted the corrupt file of {label}, but the search was not sent "
+        lost = "got no clear answer (it may have started)" if write_outcome(e) == "unknown" else "was not sent"
+        return out(ok=False, message=f"{n}: deleted the corrupt file of {label}, but the search {lost} "
                                      f"({redact(str(e))[:120]}): search for it from its page")
     return out(ok=True, message=f"{n}: deleted the corrupt file of {label} ("
                                 + ("Radarr/Sonarr's Recycle Bin keeps it" if recycle else "no Recycle Bin: gone for good")

@@ -31,6 +31,17 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   calls an app with a key.
 - Every write is journaled (attempt, then ok / error / unknown) before it is sent. Journals hold ids, names, fields
   and before/after values, never a full record (records carry keys, cookies and passwords), a key or a cookie.
+- **One rule for the answer (1.1.8)**, the same in every app (`write_outcome` and `write_answer` in
+  `arrtool_parts/gates.py`): **ok** is a 2xx with the app's own body, or none. **error** (refused, nothing changed) is
+  any other HTTP status, a refused redirect, a gate's refusal, or a web page with status 200 (a login page: the write
+  never reached the app). **unknown** (it may have been done) is no answer, a gateway's (502, 503, 504, Cloudflare's
+  520 to 524), or a 2xx that is cut short or can't be read. Whoever sees "unknown" says so, says where to look, and
+  never sends the write again by itself. `tests/test_write_answers.py` runs every writer through each answer and fails
+  when a new one isn't in its table. Notifications write to no app; a login page there is a failed delivery.
+- **A Managed library takes a fixed list of writes too (1.1.8)**, `MANAGED_WRITES` in `gates.py`: the writes of plan →
+  apply, restore, the file fixes, queue cleaning and the upgrade search, by app, method, path and the body's shape.
+  `Client._req` refuses anything else (a file or title delete, `/system/...`, the app's own login settings). A new
+  write needs its own row.
 - From 1.1.0 every journal row is also written to the state database (`<state>/optimizearr.db`, `statedb.py`):
   the file first, as before, then the database, both before the write is sent. The files stay the record during
   1.1.0 and every Undo still reads its journal file. Retention drops a journal's database rows only after the file
@@ -1623,9 +1634,10 @@ webhook. Each step is checked when the button is pressed and again when it runs;
 - **Seerr request clear**: "also clear its request in Seerr" on the delete's confirm page (starts
   unticked) and **Clear in Seerr…** for a title Leaving Soon unmonitored (its own required tick box; refused for a
   title taken per season). `seerr_write` allows only `DELETE /api/v1/request/<id>` and `DELETE /api/v1/media/<id>`
-  (never `/file`), the key from `seerr.api_key_env` in a header, inside arrtool, journaled. Seerr is otherwise
-  only read. While another library still has the title with a file, or can't be read, only this library's kind of
-  request (4K or not) goes and the media entry stays.
+  (never `/file`), the key from `seerr.api_key_env` in a header, inside arrtool, journaled. Seerr answers 404 to
+  a delete that failed for any reason, so after a 404 the request (or the title's media entry) is read once more: still
+  there, or not readable, is said and the rest isn't sent (1.1.8). Seerr is otherwise only read. While another library
+  still has the title with a file, or can't be read, only this library's kind of request (4K or not) goes and the media entry stays.
 - The library rules (`disk_tiers`, `keep_tags`, `skip_favorites`, `skip_requested_days`, `skip_requesters`,
   `per_season`, `skip_watchlisted`, `keep_until_requester_watched`, `require_all_users_watched`, `sonarr_status`,
   `keep_franchise_watched_days`, `min_size_gb`, `order_by`, `free_target_gb`, `free_target_percent`,
@@ -2049,8 +2061,8 @@ it wrongly.
     after that start (or after `max_pause_hours`, whatever the mover says), every run starts the recorded hashes
     qBittorrent still shows as stopped, and only those; one started by hand or gone is dropped, and so is
     one a recheck left stopped with pieces missing (it is not started; the run says to look). One being checked,
-    moved or in error stays held until it shows as stopped, and so does one a stop or start got no answer for (a
-    gateway's 502, 503 or 504 included). A start that fails, one held because its client's switch went off, or one that
+    moved or in error stays held until it shows as stopped, and so does one a stop or start got no clear answer for (in
+    every torrent client). A start that fails, one held because its client's switch went off, or one that
     can't be started after `max_pause_hours`, is a high alert. Without `--apply` it prints what it would do.
     Never in `RUN_NOW`, `WEBHOOK_JOBS` or Turn on and run now. Undo: To fix → Storage ideas → Torrent clients: torrents
     to tidy → **Start the torrents paused for the mover…** (`qbit-mover-resume`, a confirm page) starts every torrent it holds
@@ -2290,8 +2302,9 @@ it wrongly.
     red). The search can't be taken back.
 - **detect-deletions** (off until `service.jobs.detect-deletions.enabled`): compares each arr's file
   counts with its last run (and MissingFromDisk history) and sends only (`--refresh`, never `--apply`) `POST /command`
-  RefreshMovie / RefreshSeries for monitored titles, at most `detect_deletions.max_per_run` (20), journaled. A failed Refresh is
-  retried next run. It never deletes, unmonitors or searches.
+  RefreshMovie / RefreshSeries for monitored titles, at most `detect_deletions.max_per_run` (20), journaled. A refused
+  Refresh, or one that never reached the arr, is retried next run; one with no clear answer is not (1.1.8). It never
+  deletes, unmonitors or searches.
 
 ### Give files a low score from To fix (the page's "Let the upgrade search replace…")
 
@@ -2488,8 +2501,8 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
 Commands the owner runs (or turns on as a job) outside plan → apply. Each is a dry run without `--apply`; protect
 mode refuses every one of them except where noted. Each write is journaled through `journaled_write` (or the
 client's own journal): an "attempt" row before it is sent, then "ok", "error" or "unknown", each row with only the
-fields written and the values before (never the full record). A 502, 503 or 504 answer is "unknown": a proxy or a
-starting app said it, and the arr may have applied the write.
+fields written and the values before (never the full record). Which answer is "error" and which "unknown": the one
+rule at the top of this file.
 
 - **Labels** (`labels-YYYYmmdd-HHMMSS.jsonl`): `PUT /moviefile/<id>` / `/episodefile/<id>`, the arr's own record
   read just before with only `releaseGroup` changed (`write_label`), and only while the stored group is still what

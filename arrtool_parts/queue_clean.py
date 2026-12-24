@@ -1639,13 +1639,15 @@ def _cmd_queue_clean(model, args):
                         removed += 1
                         strikes.pop(f"{n}:{r['downloadId']}:{r['category']}", None)
                         journal.write(n, "DELETE", path, None, old=r, phase="ok")
-                    except RuntimeError as e:
-                        r["error"] = str(e)[:200]
-                        journal.write(n, "DELETE", path, None, old=r, phase="error", error=r["error"])
-                        print(f"  could not remove {r['title']}: {r['error']}")
-                    except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
-                        # no answer: the arr may or may not have removed it. Say so, and send nothing more here.
-                        r["error"] = f"no answer ({type(e).__name__}): it may or may not have been removed"
+                    except (RuntimeError, urllib.error.URLError, http.client.HTTPException, OSError) as e:
+                        if write_outcome(e) == "error":
+                            r["error"] = str(e)[:200]
+                            journal.write(n, "DELETE", path, None, old=r, phase="error", error=r["error"])
+                            print(f"  could not remove {r['title']}: {r['error']}")
+                            continue
+                        # no clear answer: the arr may or may not have removed it. Say so, and send nothing more here.
+                        why = redact(str(e))[:120] if isinstance(e, RuntimeError) else type(e).__name__
+                        r["error"] = f"no answer ({why}): it may or may not have been removed"
                         journal.write(n, "DELETE", path, None, old=r, phase="unknown",
                                       error=f"{type(e).__name__}: {e}"[:300])
                         print(f"  {r['title']}: {r['error']}; no more removals in {n} this run")
@@ -2248,7 +2250,8 @@ def cmd_undo_search_run(model, args):
         except Abort:
             raise
         except (RuntimeError, urllib.error.URLError, OSError) as e:
-            errors.append({"id": i, "error": redact(str(e))[:200]})
+            errors.append({"id": i, "error": redact(str(e))[:200] + (
+                ": it may or may not have been removed" if write_outcome(e) == "unknown" else "")})
         finally:
             cli.search_undo, cli.journal = {}, None
     act_print(ok=True, removed=done, skipped=skipped, errors=errors,

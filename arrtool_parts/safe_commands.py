@@ -297,6 +297,18 @@ def _act_journal_body(method, path, body):
     return body
 
 
+def _side_failed(journal, inst, method, shown, what, path, e, hide):
+    """side_action's end when its write raised e: journaled as write_outcome says, then said that way. hide: the key"""
+    http_e = isinstance(e, urllib.error.HTTPError)
+    why = f"HTTP {e.code}" if http_e else redact(str(e)).replace(hide, "[redacted]")[:200]
+    phase = write_outcome(e)
+    journal.write(inst, method, shown, None, phase=phase,
+                  error=why if http_e else short_error(why, 80) if isinstance(e, BadAnswer) else type(e).__name__)
+    if phase == "unknown":
+        die(maybe_done_words(what, why))
+    die(f"{what}: {why}" + (f" on {path}" if http_e else ""))
+
+
 def side_action(what, conf, header, query, path, params, journal, inst):
     """the one write each of Bazarr, SABnzbd and NZBGet may get from the page: Bazarr's "search missing subtitles"
     for one title, SABnzbd's resume, NZBGet's resumedownload. A fixed method, path and parameter set; journaled like
@@ -329,22 +341,15 @@ def side_action(what, conf, header, query, path, params, journal, inst):
     try:
         with _SIDE_OPENER.open(urllib.request.Request(url, method=method, headers=hdr),
                                timeout=conf.get("timeout") or 30) as r:
-            raw = r.read(1 << 20)
-    except urllib.error.HTTPError as e:
-        journal.write(inst, method, shown, None, phase="error", error=f"HTTP {e.code}")
-        die(f"{what}: HTTP {e.code} on {path}")
-    except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
-        journal.write(inst, method, shown, None, phase="unknown", error=type(e).__name__)
-        die(f"{what}: " + redact(str(e)).replace(key, "[redacted]")[:200])
+            ans = write_answer(method, path, r.read(1 << 20), answer_type(r), json_only=what == "SABnzbd")
+        if what == "SABnzbd" and not (isinstance(ans, dict) and isinstance(ans.get("status"), bool)):
+            raise UnclearAnswer(f"{method} {path}: the answer is cut short or can't be read")
+    except (BadAnswer, urllib.error.URLError, http.client.HTTPException, OSError) as e:
+        _side_failed(journal, inst, method, shown, what, path, e, key)
     if what == "SABnzbd":
         # SABnzbd answers a refused call (a wrong key, say) with HTTP 200 and {"status": false, "error": ...}
-        try:
-            ans = json.loads(raw or b"null")
-        except ValueError:
-            ans = None
-        if not (isinstance(ans, dict) and ans.get("status") is True):
-            why = str(ans.get("error") or "status false")[:120] if isinstance(ans, dict) else "not a JSON answer"
-            why = redact(why).replace(key, "[redacted]")
+        if not ans["status"]:
+            why = redact(str(ans.get("error") or "status false")[:120]).replace(key, "[redacted]")
             journal.write(inst, method, shown, None, phase="error", error=why)
             die(f"SABnzbd refused the resume: {why}")
     journal.write(inst, method, shown, None, phase="ok")
@@ -370,15 +375,13 @@ def _nzbget_resume(conf, journal, inst):
         "Content-Type": "application/json", "Accept": "application/json", "Authorization": "Basic " + tok})
     try:
         with _SIDE_OPENER.open(req, timeout=conf.get("timeout") or 30) as r:
-            ans = json.loads(r.read(1 << 20) or b"null")
-    except urllib.error.HTTPError as e:
-        journal.write(inst, "POST", "/jsonrpc resumedownload", None, phase="error", error=f"HTTP {e.code}")
-        die(f"NZBGet: HTTP {e.code} on /jsonrpc")
-    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
-        journal.write(inst, "POST", "/jsonrpc resumedownload", None, phase="unknown", error=type(e).__name__)
-        die("NZBGet: " + redact(str(e)).replace(pw, "[redacted]")[:200])
-    if not isinstance(ans, dict) or ans.get("result") is not True:
-        err = (ans.get("error") or {}) if isinstance(ans, dict) else {}
+            ans = write_answer("POST", "/jsonrpc", r.read(1 << 20), answer_type(r), json_only=True)
+        if not isinstance(ans, dict) or not (ans.get("error") or isinstance(ans.get("result"), bool)):
+            raise UnclearAnswer("POST /jsonrpc: the answer is cut short or can't be read")
+    except (BadAnswer, urllib.error.URLError, http.client.HTTPException, OSError) as e:
+        _side_failed(journal, inst, "POST", "/jsonrpc resumedownload", "NZBGet", "/jsonrpc", e, pw)
+    if ans.get("result") is not True:
+        err = ans.get("error") or {}
         msg = err.get("message") if isinstance(err, dict) else err
         journal.write(inst, "POST", "/jsonrpc resumedownload", None, phase="error", error=str(msg or "no result")[:200])
         die(f"NZBGet did not resume: {redact(str(msg or 'no result'))[:150]}")
@@ -1012,8 +1015,12 @@ def fix_secrets(rec):
 
 
 def fix_refused(what, e):
-    """an app's error answer without its body (it can echo a record's fields): the status and its own messages"""
+    """an app's error answer without its body (it can echo a record's fields): the status and its own messages. A write
+    with no clear answer says that it may have been done"""
     t = str(e)
+    if isinstance(e, BadAnswer) or (gateway_answer(e) and not t.startswith("GET ")):
+        why = short_error(t, 60)
+        return f"{what}: {why}" if write_outcome(e) == "error" or t.startswith("GET ") else maybe_done_words(what, why)
     m = re.search(r"HTTP (\d{3})", t)
     msgs = re.findall(r'"errorMessage"\s*:\s*"([^"]{1,200})"', t)
     return (f"{what} answered HTTP {m.group(1) if m else '?'}" if m else f"{what}: no answer ({type(e).__name__})") + \
@@ -1070,8 +1077,7 @@ class _FixJournal(_ActJournal):
 
     def write(self, inst, method, path, body, old=None, **extra):
         if extra.get("error"):
-            m = re.search(r"HTTP \d{3}", str(extra["error"]))
-            extra["error"] = m.group(0) if m else redact(str(extra["error"]).split(":")[0])[:60]
+            extra["error"] = short_error(extra["error"], 60)
         if self.fix:
             extra["fix"] = self.fix
         super().write(inst, method, path, None, None, **extra)

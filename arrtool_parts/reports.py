@@ -191,7 +191,8 @@ def cmd_queue_review(model, args):
                     cli.delete(path)
                 except (RuntimeError, OSError) as e:
                     failed += 1
-                    print(f"         NOT removed: {redact(e)}")
+                    print(f"         no clear answer, it may or may not have been removed: {redact(e)}"
+                          if write_outcome(e) == "unknown" else f"         NOT removed: {redact(e)}")
                     continue
         flagged += len(bad)
     print(f"\n{flagged} download(s) {'removed (not blocklisted)' if args.apply else 'would be removed (add --apply)'}"
@@ -330,12 +331,12 @@ def cmd_import_as(model, args):
     journal.write(n, "POST", "/command", body, phase="attempt")
     try:
         res = cli.post("/command", body) or {}
-    except RuntimeError as e:
-        journal.write(n, "POST", "/command", None, phase="error", error=redact(e)[:300])
-        die(f"the import was not accepted: {redact(e)} (journal: {journal.path})")
-    except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
-        journal.write(n, "POST", "/command", None, phase="unknown", error=redact(f"{type(e).__name__}: {e}")[:300])
-        die(f"no answer from {n} ({type(e).__name__}): the import may or may not have started; look at Radarr/Sonarr's "
+    except (RuntimeError, urllib.error.URLError, http.client.HTTPException, OSError) as e:
+        phase, why = write_outcome(e), redact(f"{type(e).__name__}: {e}" if not isinstance(e, RuntimeError) else e)
+        journal.write(n, "POST", "/command", None, phase=phase, error=why[:300])
+        if phase == "error":
+            die(f"the import was not accepted: {why} (journal: {journal.path})")
+        die(f"no clear answer from {n} ({why[:200]}): the import may or may not have started; look at Radarr/Sonarr's "
             f"Activity before trying again (journal: {journal.path})")
     journal.write(n, "POST", "/command", {"id": res.get("id"), "status": res.get("status")}, phase="ok")
     print(f"\nimport of {len(rows)} file(s) as {label} sent (command {res.get('id')}); journal: {journal.path}")

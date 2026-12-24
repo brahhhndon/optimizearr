@@ -13,8 +13,9 @@ class TorrentClientError(QbitError):
     qBittorrent fails closed on these too."""
 
 
-class TorrentUnprovenError(TorrentClientError):
-    """1.1.6 (X1-6): the client answered, but not that the write was done: journaled unknown, never ok"""
+class TorrentUnprovenError(TorrentClientError, QbitUnsure):
+    """no answer, a gateway's, or (1.1.6, X1-6) one that doesn't say the write was done: a write is journaled unknown,
+    never ok and never refused. For a read it is a TorrentClientError like any other"""
 
 
 class TorrentPartialError(TorrentClientError):
@@ -199,18 +200,21 @@ class _ReadOnlyDl:
         except urllib.error.HTTPError:
             raise
         except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
-            raise TorrentClientError(f"{self.what} not reachable: {redact(str(e))[:150]}") from None
+            raise TorrentUnprovenError(f"{self.what} not reachable: {redact(str(e))[:150]}") from None
         if len(raw) > DL_MAX_BYTES:
-            raise TorrentClientError(f"{self.what}: answer larger than {DL_MAX_BYTES >> 20} MiB")
+            raise TorrentUnprovenError(f"{self.what}: answer larger than {DL_MAX_BYTES >> 20} MiB")
         return raw, hdrs
 
     def _json(self, raw, method):
         try:
             return json.loads(raw)
         except ValueError:
-            raise TorrentClientError(f"{self.what} {method}: " + not_json_hint("POST", method, raw)[:150]) from None
+            err = TorrentClientError if web_page(raw) else TorrentUnprovenError
+            raise err(f"{self.what} {method}: " + not_json_hint("POST", method, raw)[:150]) from None
 
     def _http_error(self, method, e):
+        if write_outcome(e) == "unknown":
+            return TorrentUnprovenError(f"{self.what} {method}: HTTP {e.code}")
         if e.code in (401, 403):
             self.login_failed = f"HTTP {e.code}"
         why = f" ({e.msg})" if 300 <= e.code < 400 and "refused" in str(e.msg or "") else ""
@@ -325,8 +329,10 @@ class TransmissionClient(_TorrentReader):
                     continue
                 raise self._http_error(method, e) from None
             d = self._json(raw, method)
-            if not isinstance(d, dict) or d.get("result") != "success":
-                why = d.get("result") if isinstance(d, dict) else "not a JSON object"
+            if not isinstance(d, dict) or "result" not in d:
+                raise TorrentUnprovenError(f"Transmission {method}: not a Transmission answer")
+            if d["result"] != "success":
+                why = d["result"]
                 raise TorrentClientError(f"Transmission {method}: {redact(str(why))[:100]}")
             return d.get("arguments") or {}
         raise TorrentClientError(f"Transmission {method}: refused the session id twice")
@@ -478,7 +484,7 @@ class DelugeClient(_TorrentReader):
             raise self._http_error(method, e) from None
         d = self._json(raw, method)
         if not isinstance(d, dict):
-            raise TorrentClientError(f"Deluge {method}: not a JSON object")
+            raise TorrentUnprovenError(f"Deluge {method}: not a JSON object")
         if d.get("error"):
             msg = d["error"].get("message") if isinstance(d["error"], dict) else d["error"]
             raise TorrentClientError(f"Deluge {method}: {redact(str(msg))[:120]}")
@@ -751,7 +757,10 @@ class RTorrentClient(_TorrentReader):
         except xmlrpc.client.Fault as e:
             raise TorrentClientError(f"rTorrent {method}: fault {e.faultCode}: {str(e.faultString)[:100]}") from None
         except Exception as e:                       # ExpatError, an empty params tuple
-            raise TorrentClientError(f"rTorrent {method}: not an XML-RPC answer ({type(e).__name__})") from None
+            if web_page(raw):
+                raise TorrentClientError(f"rTorrent {method}: " + not_json_hint("POST", method, raw, page=True)[:150]
+                                         ) from None
+            raise TorrentUnprovenError(f"rTorrent {method}: not an XML-RPC answer ({type(e).__name__})") from None
 
     def _scgi_post(self, body):
         """one SCGI request (a netstring of headers, CONTENT_LENGTH first, then the body); the answer is CGI-style
@@ -772,18 +781,19 @@ class RTorrentClient(_TorrentReader):
                     chunks.append(c)
                     n += len(c)
                     if n > DL_MAX_BYTES:
-                        raise TorrentClientError(f"rTorrent: answer larger than {DL_MAX_BYTES >> 20} MiB")
+                        raise TorrentUnprovenError(f"rTorrent: answer larger than {DL_MAX_BYTES >> 20} MiB")
         except OSError as e:
-            raise TorrentClientError(f"rTorrent not reachable: {str(e)[:120]}") from None
+            raise TorrentUnprovenError(f"rTorrent not reachable: {str(e)[:120]}") from None
         raw = b"".join(chunks)
         head, sep, rest = raw.partition(b"\r\n\r\n")
         if not sep:
             head, sep, rest = raw.partition(b"\n\n")
         if not sep:
-            raise TorrentClientError("rTorrent: not an SCGI answer")
+            raise TorrentUnprovenError("rTorrent: not an SCGI answer")
         m = re.search(rb"^Status:\s*(\d+)", head, re.M | re.I)
         if m and m.group(1) != b"200":
-            raise TorrentClientError(f"rTorrent: SCGI status {m.group(1).decode()}")
+            err = TorrentUnprovenError if int(m.group(1)) in GATEWAY_CODES else TorrentClientError
+            raise err(f"rTorrent: SCGI status {m.group(1).decode()}")
         return rest
 
     def version(self):
@@ -1177,7 +1187,10 @@ class _DlWriterMixin:
         n = len(str(params.get("hashes") or "").split("|"))
         if n > min(self.cap, QBIT_WRITES_HARD_MAX):           # one press, however many calls it takes
             raise PermissionError(f"{self.what} {path}: {n} torrents, more torrents than one press may change")
-        calls = self.native(path, params)                   # PermissionError for an operation it can't do
+        try:
+            calls = self.native(path, params)               # PermissionError for an operation it can't do
+        except UnclearAnswer as e:                          # a read before the write got no answer: nothing was sent
+            raise TorrentClientError(str(e)) from None
         for m, a in calls:
             why = self.refusal(m, a, self.cap)
             if why:
@@ -1192,8 +1205,7 @@ class _DlWriterMixin:
                 done += 1
         except (urllib.error.HTTPError, TorrentClientError) as e:
             err = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else redact(str(e))[:120]
-            lost = not isinstance(e, urllib.error.HTTPError) and (isinstance(e, TorrentUnprovenError) or
-                                                                  "not reachable" in str(e))
+            lost = write_outcome(e) == "unknown"
             if done:
                 # some calls landed (one torrent or file after another): journaled ok for what may have changed, the
                 # call without an answer included, so Undo, mover-pause and space-pause see it; the caller is told
@@ -1204,8 +1216,10 @@ class _DlWriterMixin:
                 self.sent.append((path, dict(params)))
                 raise TorrentPartialError(f"{self.what} {path}: partly sent ({len(landed)} of {len(calls)} calls), "
                                           f"then {err}", hashes=self._landed_hashes(landed)) from None
-            self.journal.write(app, "POST", path, body, phase="unknown" if lost else "error", error=err, qbit=summary)
-            raise TorrentClientError(f"{self.what} {path}: " + (f"no answer ({err[:80]})" if lost else err)) from None
+            self.journal.write(app, "POST", path, body, phase=write_outcome(e), error=err, qbit=summary)
+            if lost:
+                raise TorrentUnprovenError(f"{self.what} {path}: no answer ({err[:80]})") from None
+            raise TorrentClientError(f"{self.what} {path}: {err}") from None
         self.sent.append((path, dict(params)))
         self.journal.write(app, "POST", path, body, phase="ok", qbit=summary)
 
@@ -1370,7 +1384,10 @@ class DelugeWriter(_DlWriterMixin, DelugeClient):
 
     def send(self, method, params):
         if self.cookie is None:
-            self.login()
+            try:
+                self.login()
+            except UnclearAnswer as e:                      # the write itself was never sent
+                raise TorrentClientError(str(e)) from None
         ans = self._rpc(method, list(params), write_ok=True)[0]
         # 1.1.6 (X1-6): Deluge answers a remove with true; the other writes answer null
         if method == "core.remove_torrent" and ans is not True:

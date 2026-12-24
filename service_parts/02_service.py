@@ -983,7 +983,7 @@ class Service:
             body += f"\nOpen: {base}/"
         try:
             r = notify_open(target_request(t, url, title, body, level, key, n.get("base_url")))
-            self.note_delivery(kind, key, level, delivery_result(r))
+            self.note_delivery(kind, key, level, delivery_result(r, kind=kind))
         except Exception as e:     # the error text can carry the URL, whose path is the secret topic
             self.note_delivery(kind, key, level, delivery_result(None, e))
             self.log("service").write(f"{datetime.datetime.now():%m-%d %H:%M} {t.get('type') or 'ntfy'} failed: "
@@ -4798,7 +4798,8 @@ class Service:
         try:
             r = notify_open(target_request(t, u, "Optimizearr test", "A test from Settings → Notifications.",
                                            "low", "test", (self.cfg.get("notify") or {}).get("base_url")))
-            self.note_delivery(kind, "test", "low", delivery_result(r))
+            res = delivery_result(r, kind=kind)
+            self.note_delivery(kind, "test", "low", res)
         except Exception as e:
             res = delivery_result(None, e)
             self.note_delivery(kind, "test", "low", res)
@@ -4806,6 +4807,8 @@ class Service:
             words = delivery_words(res, kind)
             raise ValueError((f"The test didn't arrive. {words + ' ' if words else ''}"
                               f"The exact error: {arrtool.redact(e)}")[:400])
+        if res == WEB_PAGE_RESULT:
+            raise ValueError(f"The test didn't arrive. {delivery_words(res, kind)}")
         return f"Test sent to the {NOTIFY_TYPE_WORDS.get(kind, kind)} target."
 
     def test_key(self, env, draft=None, manual=None):
