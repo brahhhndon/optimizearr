@@ -14,9 +14,8 @@ NAV_MAIN = (("/", "Status"), ("/fix", "To fix"), ("/queue", "Queue"), ("/changes
 NAV_MORE = (("Library", (("/wanted", "Wanted"), ("/upgrades", "Upgrades"), ("/mismatches", "Mis-scored files"),
                          ("/storage", "Storage"), ("/trends", "Trends"))),
             # 1.1.2: the Ladder, one library's ranks, scores and profiles on one page (24_ladder_editor.py), the rank
-            # editor (the owner's decision 1 of 2026-12-21: Organize retired into it, Ranks reads only)
-            ("Ranks and profiles", (("/ladder", "Ladder"), ("/preferences", "Preferences"), ("/tiers", "Ranks"),
-                                    ("/profiles", "Profiles"))),
+            # editor. 1.1.5: it took in Ranks (/tiers), and Preferences became Styles (/preferences): PAGE_ALIASES
+            ("Ranks and profiles", (("/ladder", "Ladder"), ("/styles/about", "Styles"), ("/profiles", "Profiles"))),
             ("Media server", (("/media", "Media servers"), ("/leaving-soon", "Leaving Soon"))),
             ("System", (("/setup", "Setup"), ("/apps", "Apps"), ("/indexers", "Indexers"),
                         ("/system/tasks", "Tasks and logs"), ("/activity", "Activity log"))))
@@ -29,13 +28,13 @@ HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), 
             ("/upgrades", "Upgrades", (("/upgrades", "Upgrades"), ("/search", "Upgrade search"))),
             ("/mismatches", "Mis-scored files", (("/mismatches", "Mis-scored files"), ("/naming", "Naming fix"))),
             ("/trends", "Trends", (("/trends", "Trends"), ("/report/weekly", "Weekly report"))),
-            ("/tiers", "Ranks", (("/tiers", "Ranks"), ("/what-if", "What if"),
-                                 ("/explain", "Explain a release"),
-                                 ("/trash", "TRaSH compare"), ("/dict", "Dictionarry"))),
-            # 1.1.2 (backlog 45): Titles by style is Preferences' second tab (the sidebar keeps its 20 links)
-            ("/preferences", "Preferences", (("/preferences", "Preferences"), ("/styles", "Titles by style"))),
-            ("/profiles", "Profiles", (("/profiles", "Profiles"), ("/templates", "Templates"),
-                                       ("/profiles/lidarr", "Lidarr"))),
+            # 1.1.5: the Ladder's own tabs (LADDER_TABS, 24_ladder_editor.py) and the pages beside it, one row
+            ("/ladder", "Ladder", (("/ladder", "Ladder"), ("/ladder?tab=groups", "Groups"),
+                                   ("/ladder?tab=own", "Your ranks and formats"), ("/what-if", "What if"),
+                                   ("/explain", "Explain a release"), ("/trash", "Other guides"))),
+            # Titles by style keeps its address (/styles), so the bookmarks and links to a list still land on it
+            ("/styles/about", "Styles", (("/styles/about", "Styles"), ("/styles", "Titles by style"))),
+            ("/profiles", "Profiles", (("/profiles", "Profiles"), ("/profiles/lidarr", "Lidarr"))),
             ("/media", "Media servers", (("/media?server=plex", "Plex"), ("/media?server=jellyfin", "Jellyfin"),
                                          ("/media?server=emby", "Emby"))),
             ("/setup", "Setup", (("/setup", "Setup"), ("/wizard", "Setup wizard"),
@@ -43,11 +42,23 @@ HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), 
             ("/system/tasks", "Tasks and logs", (("/system/tasks", "Tasks and logs"), ("/system/logs", "Logs"),
                                                  ("/system/about", "About and support"))),
             ("/queue", "Queue", (("/queue", "Queue"), ("/queue/strikes", "Strikes"))))
+# 1.1.5: a hub's tab that is several pages: its address (its first page's) -> the pages, a second row under the tabs
+SUB_TABS = {"/trash": ("Other guides", (("/trash", "TRaSH compare"), ("/dict", "Dictionarry"), ("/templates", "Templates")))}
+SUB_OF = {u: top for top, (_, row) in SUB_TABS.items() for u, _ in row}
+
+
+def hub_pages(hub=None):
+    """[(address, name, the hub's or second row's name)]: every page the hubs' tabs hold, or one hub's; a tab that is
+    several pages (SUB_TABS) as each of them"""
+    return [x for h, name, tabs in HUB_TABS if hub in (None, h) for u, t in tabs for x in (
+        [(p, n, SUB_TABS[u][0]) for p, n in SUB_TABS[u][1]] if u in SUB_TABS else [(u, t, name)])]
+
+
 # each hub page's title (as page() gets it; "Log: x" goes by "Log") -> its path, for the tabs
 HUB_TITLE_PATH = {"Changes": "/changes", "Undo an apply": "/backups", "Undo": "/undo", "Upgrades": "/upgrades", "Search": "/search",
                   "Why not": "/search", "Mismatches": "/mismatches", "Naming fix": "/naming", "Profiles": "/profiles",
-                  "Templates": "/templates", "Lidarr": "/profiles/lidarr", "Rank ladder": "/tiers",
-                  "Preferences": "/preferences", "Titles by style": "/styles",
+                  "Templates": "/templates", "Lidarr": "/profiles/lidarr", "Ladder": "/ladder",
+                  "Styles": "/styles/about", "Titles by style": "/styles",
                   "TRaSH lists": "/trash", "Dictionarry lists": "/dict", "What if": "/what-if",
                   "Explain a release": "/explain", "Explain": "/explain", "Trends": "/trends",
                   "Weekly report": "/report/weekly", "Setup": "/setup", "Setup wizard": "/wizard",
@@ -58,7 +69,9 @@ HUB_TITLE_PATH = {"Changes": "/changes", "Undo an apply": "/backups", "Undo": "/
 # other names a page answers to (old addresses and the sidebar's words): each a plain redirect to the page's own
 # address, the query kept (a checked query only)
 PAGE_ALIASES = {"/fleet": "/apps", "/scorecard": "/indexers", "/activity-log": "/activity", "/history": "/activity",
-                "/plex": "/media?server=plex"}
+                "/plex": "/media?server=plex",
+                # 1.1.5: Ranks' own fields (q, sug, at=legacy) open the Ladder's tab that has them now (ladder_tab)
+                "/tiers": "/ladder", "/preferences": "/styles/about"}
 _ALIAS_QUERY_RX = re.compile(r"^[\w=&%.+-]{1,200}\Z")
 # a 404's "Did you mean": addresses people guess, and the page they mean (fixed; the guess is never echoed as a link)
 NOT_FOUND_GUESS = {"/system": ("/system/tasks", "Tasks"), "/tasks": ("/system/tasks", "Tasks"),
@@ -187,7 +200,8 @@ UI_ICONS = {
 }
 NAV_ICON = {"/": "status", "/fix": "fix", "/queue": "queue", "/changes": "changes", "/apps": "fleet",
             "/indexers": "scorecard", "/report/weekly": "weekly", "/system/tasks": "tasks", "/system/logs": "logs",
-            "/system/about": "about", "/settings": "settings", "/setup": "verify", "/ladder": "tiers"}
+            "/system/about": "about", "/settings": "settings", "/setup": "verify", "/ladder": "tiers",
+            "/styles/about": "preferences"}
 
 
 def nav_icon(u):
@@ -205,7 +219,7 @@ def ui_icon_svg(name):
 
 NAV = NAV_MAIN + tuple(x for _, links in NAV_MORE for x in links) + NAV_END
 # a hub's tab -> the sidebar link it lights up (only the tabs that aren't in the sidebar themselves)
-NAV_HUB = {u: hub for hub, _, tabs in HUB_TABS for u, _ in tabs if u not in {x for x, _ in NAV}}
+NAV_HUB = {u: hub for hub, _, tabs in HUB_TABS for u, *_ in tabs + tuple(hub_pages(hub)) if u not in {x for x, _ in NAV}}
 # every page the sidebar reaches, its hubs' tabs included: the fixed list a Run now / toolbar back may name
 NAV_PAGES = frozenset({u.split("?", 1)[0] for u, _ in NAV} | {u.split("?", 1)[0] for u in NAV_HUB})
 def _theme_scope(rules, theme):
@@ -933,24 +947,27 @@ def media_server_of(server, cfg=None):
 
 
 def hub_paths(title):
-    """the paths in the tab row of title's hub (empty for a page in no hub)"""
+    """the paths in the tab row of title's hub, its second row's too (empty for a page in no hub)"""
     t = str(title or "")
     path = HUB_TITLE_PATH.get(t) or HUB_TITLE_PATH.get(t.split(":", 1)[0])
-    for _, _, tabs in HUB_TABS:
-        if path in {u for u, _ in tabs}:
-            return frozenset(u for u, _ in tabs)
+    for hub, _, _ in HUB_TABS:
+        us = frozenset(u for u, *_ in hub_pages(hub))
+        if path in us:
+            return us
     return frozenset()
 
 
 def hub_of(title, current=None):
-    """-> (the hub's name, its tabs, the tab showing) for a page in a hub (HUB_TABS), or None"""
+    """-> (the hub's name, its tabs, the page showing, its name) for a page in a hub (HUB_TABS), or None. The page can
+    be one of a tab's several (SUB_TABS)"""
     t = str(title or "")
     path = HUB_TITLE_PATH.get(t) or HUB_TITLE_PATH.get(t.split(":", 1)[0])
-    if current and any(current == u for _, _, tabs in HUB_TABS for u, _ in tabs):
+    if current and any(current == u for u, *_ in hub_pages()):
         path = current
-    for _, name, tabs in HUB_TABS:
-        if path in {u for u, _ in tabs}:
-            return name, tabs, path
+    for hub, name, tabs in HUB_TABS:
+        label = next((n for u, n, _ in hub_pages(hub) if u == path), None)
+        if label:
+            return name, tabs, path, label
     return None
 
 
@@ -958,18 +975,22 @@ def hub_tabs(title, current=None):
     """the tab strip of a hub page (HUB_TABS): plain links to the hub's pages, the one showing marked. "" for a page
     that isn't in a hub. current, when it is one of a hub's tabs (/media?server=emby), is the tab marked"""
     hub = hub_of(title, current)
-    for name, tabs, path in [hub] if hub else []:
-        if path in {u for u, _ in tabs}:
-            return (f"<div class=hub role=navigation aria-label='{_e(name)} pages'>" + "".join(
-                f"<a href='{_e(lib_href(u, path))}'{' aria-current=page' if u == path else ''}>{_e(lbl)}</a>"
-                for u, lbl in tabs) + "</div>")
-    return ""
+    if not hub:
+        return ""
+    name, tabs, path, _ = hub
+
+    def row(cls, label, links, on):
+        return (f"<div class={cls} role=navigation aria-label='{_e(label)} pages'>" + "".join(
+            f"<a href='{_e(lib_href(u, path))}'{' aria-current=page' if u == on else ''}>{_e(lbl)}</a>"
+            for u, lbl in links) + "</div>")
+    top = SUB_OF.get(path)
+    return row("hub", name, tabs, top or path) + (row("'qf subtabs'", *SUB_TABS[top], path) if top else "")
 
 
 # 1.1.2 (R07-08, R13-F4): the pages that show one library's ranks, preferences or ladder (each reads ?lib=). On one of
 # them with a valid ?lib=, its tab row and the sidebar's links to the others carry the library, so Ranks, Organize,
 # What if, Ladder and Preferences keep the one picked. Added when the links are drawn: HUB_TABS stays plain paths
-LIB_KEEP_PATHS = frozenset({"/tiers", "/what-if", "/ladder", "/preferences", "/styles"})
+LIB_KEEP_PATHS = frozenset({"/what-if", "/ladder", "/styles/about", "/styles"})
 
 
 def request_lib(query):
@@ -987,8 +1008,9 @@ def page_lib():
 def lib_href(u, here):
     """u, with ?lib= of this request when both u and the page showing (here, a path) read it"""
     lib = page_lib()
-    if lib and u in LIB_KEEP_PATHS and str(here or "").partition("?")[0] in LIB_KEEP_PATHS:
-        return page_url(u, lib=lib)
+    p, _, q = u.partition("?")
+    if lib and p in LIB_KEEP_PATHS and str(here or "").partition("?")[0] in LIB_KEEP_PATHS:
+        return page_url(p, lib=lib, **dict(urllib.parse.parse_qsl(q)))
     return u
 
 
@@ -1142,6 +1164,9 @@ def cardify(body):
                 attrs = mc.group(1) or ""
                 sp = re.search(r"\bcolspan=['\"]?(\d+)", attrs)
                 span = int(sp.group(1)) if sp else 1
+                if span > 1 and "data-label=" in attrs:         # one that says its own label keeps it
+                    i[0] += span
+                    return f"<td{attrs}><div class=v>{mc.group(2)}</div></td>"
                 if span > 1:                    # a cell across columns has no one label: full width, no label
                     i[0] += span
                     return f"<td data-span{attrs}><div class=v>{mc.group(2)}</div></td>"
@@ -1209,8 +1234,8 @@ def stick_scrollers(body):
 # and source cells no longer push a phone sideways) (their own class kept)
 # (1.1.0) a data-oa mark the page script reads (data-oa=virt, trends, organize) rides along and is kept
 # (1.1.3) Torrent jobs' switches (swlist), a media server's Snapshot (snapt) and Titles by style (styl)
-# (1.1.1) Preferences' ladder (prefl: its Place select and button sat off a phone's right edge) and its lists (prefc)
-_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq|prefl|prefc|swlist|snapt|styl))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
+# (1.1.1) Styles' lists (prefc)
+_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq|prefc|swlist|snapt|styl))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
 
 
 def clear_url(path, keep=None):
@@ -2016,10 +2041,6 @@ PAGE_INTRO = {
                "Move a row, tick several and move them together, type a score or add a rank of your own. Each press is "
                "staged. Nothing reaches Radarr and Sonarr before you plan "
                "and Apply on Changes."),
-    "Organize ranks": ("One library's ladder by score: this tool's ranks, your legacy labels, your own ranks and "
-                       "the cutoff, with the files on each.",
-                       "Move your own rows with Up, Down or Place, or add a rank of your own. Each press is staged "
-                       "on Changes. Nothing reaches Radarr and Sonarr before Apply."),
     "What if": ("A dry run: what would move if a release group had another rank. It only reads.",
                 "Pick a group and a rank, press Show, and stage the move if you like what you see."),
     "Explain a release": ("How a release name scores, as Radarr/Sonarr parses it. Use it when Radarr/Sonarr grabbed something "
@@ -2083,9 +2104,6 @@ PAGE_INTRO = {
                  "this tool's config asks for.",
                  "Read them. To have the tool manage one, stage it below. It goes live only through Changes (plan, "
                  "read, Apply). Read only libraries can't be staged here."),
-    "Rank ladder": ("Every rank this tool sorts releases by, highest score first, with the groups in it and the score "
-                    "in each variant profile. It only reads.",
-                    "Find a group. Its chip opens What if, to see what moving it would change."),
     "Setup": ("The first-run steps, in order.", "Press each step's button. The next one opens when it's done."),
     "Setup wizard": ("Seven short steps from a fresh install to a first plan: your libraries, what you want, "
                      "profiles, apps and reports.",
@@ -2127,10 +2145,8 @@ PAGE_GLOSS = {
     "Changes": (("stage", "stage"), ("plan and Apply", "plan-and-apply"), ("overlay", "overlay"),
                 ("Keep and Efficient", "keep-this-copy-and-efficient"), ("upgrade until score", "min-score")),
     "What if": (("rank", "release-group-rank"), ("ladder", "ladder"), ("Organize", "organize")),
-    "Organize ranks": (("rank", "release-group-rank"), ("cutoff", "cutoff"), ("ladder", "ladder"),
-                       ("your own rank", "your-own-rank"), ("Organize", "organize")),
-    "Rank ladder": (("rank", "release-group-rank"), ("ladder", "ladder"), ("cutoff", "cutoff"),
-                    ("variants", "variants")),
+    "Ladder": (("rank", "release-group-rank"), ("level", "level"), ("stop line", "stop-line"), ("zone", "zone"),
+               ("your own rank", "your-own-rank"), ("stage", "stage")),
     "Dictionarry lists": (("rank", "release-group-rank"), ("low quality", "low-quality")),
     "Profiles": (("custom format and score", "custom-format-and-score"), ("cutoff", "cutoff"),
                  ("variants", "variants")),
@@ -2196,7 +2212,7 @@ SETTINGS_LANDING_HREF = f"/settings?tab={SETTINGS_LANDING}"
 # 1.1.2 (R11-01, R12-08, R18-09): the jump box's index, one fixed list made here and sent once a page in the header
 # box's data-jump (escaped JSON; the page script reads it, power-jump.mjs). Every sidebar page, every hub tab, every
 # Settings tab, the Settings places pages already link to, each job's Schedule row, and the release groups and ranks
-# of the ladder (each opens Ranks with it typed in). The words after a page are what an owner may type for it
+# of the ladder (each opens the Ladder's Groups tab with it typed in). The words after a page are what an owner may type for it
 JUMP_WORDS = {
     "/": "home overview dashboard", "/fix": "problems broken issues", "/queue": "downloads stuck stalled",
     "/changes": "apply plan staged review", "/backups": "undo revert roll back restore apply",
@@ -2204,10 +2220,13 @@ JUMP_WORDS = {
     "/upgrades": "imports grabbed", "/search": "upgrade search sweep pace cap limit searches a day held hand-picked handpicked",
     "/mismatches": "misscored wrong score", "/naming": "rename file names format",
     "/storage": "space hogs disk quarantine integrity copies", "/trends": "disk forecast graph",
-    "/report/weekly": "week summary", "/tiers": "ranks tiers groups",
+    "/report/weekly": "week summary",
     "/what-if": "simulate preview move a group", "/explain": "release name parse why grab score",
-    "/trash": "trash guides compare", "/dict": "dictionarry compare", "/ladder": "ladder editor scores organize move ranks",
-    "/preferences": "prefer keep efficient style", "/styles": "titles by style keep efficient",
+    "/trash": "trash guides compare", "/dict": "dictionarry compare", "/ladder": "ladder editor rank ladder tiers scores organize move ranks",
+    "/ladder?tab=groups": "ranks tiers release groups move a group suggested ranks in use",
+    "/ladder?tab=own": "own rank custom formats legacy labels prefer legacy files",
+    "/styles/about": "preferences prefer taste keep efficient lossless style lists guards",
+    "/styles": "titles by style keep efficient",
     "/profiles": "quality profiles cutoff delay release", "/templates": "templates custom formats",
     "/profiles/lidarr": "music lidarr", "/media?server=plex": "plex", "/media?server=jellyfin": "jellyfin",
     "/media?server=emby": "emby", "/leaving-soon": "delete collection grace",
@@ -2304,9 +2323,8 @@ def jump_index():
     for g, links in NAV_MORE:
         for u, t in links:
             add(t, u, g.lower())
-    for _, name, tabs in HUB_TABS:
-        for u, t in tabs:
-            add(t if t == name else f"{name} › {t}", u)
+    for u, t, name in hub_pages():
+        add(t if t == name else f"{name} › {t}", u)
     add("Help", "/help")
     for k, t in SETTINGS_TABS:
         add(f"Settings › {t}", f"/settings?tab={k}", "settings")
@@ -2426,10 +2444,9 @@ PAGE_TOOLS = {
     "Indexers": (("/upgrades", "Upgrades", "upgrades"), ("/fix?area=lqcand", "Fakes on To fix", "fix")),
     "Mismatches": (("/explain", "Explain a release", "explain"), ("/naming", "Naming fix", "mismatches")),
     "Naming fix": (("/mismatches", "Mis-scored files", "mismatches"),),
-    "Profiles": (("/changes", "Changes", "changes"), ("/tiers", "Ranks", "tiers")),
+    "Profiles": (("/changes", "Changes", "changes"), ("/ladder", "Ladder", "tiers")),
     "Lidarr": (("/apps", "Apps", "fleet"), ("/system/logs?job=lidarr-report", "Logs", "logs")),
-    "Rank ladder": (("/what-if", "What if", "what-if"), ("/profiles", "Profiles", "profiles")),
-    "Preferences": (("/ladder", "Ladder", "tiers"), ("/changes", "Changes", "changes")),
+    "Styles": (("/ladder", "Ladder", "tiers"), ("/changes", "Changes", "changes")),
     "Storage": (("/fix?tab=storage", "To fix", "fix"), ("/system/logs?job=storage-audit", "Logs", "logs")),
 }
 # each page's toolbar actions, left of its links: ("job", name, label, icon) queues that page's read-only job (only a
@@ -2600,7 +2617,7 @@ def auto_fold(body):
 # PAGE_TOOLS and the hub tabs): each the same words as its sidebar link or tab
 PAGE_H1 = {"Changes": "Changes to apply", "Undo": "All undos", "Mismatches": "Mis-scored files", "TRaSH lists": "TRaSH compare",
            "Search": "Upgrade search", "Tasks": "Tasks and logs", "Plex": "Media servers",
-           "Jellyfin / Emby": "Media servers", "Rank ladder": "Ranks", "Why not": "Upgrade search"}
+           "Jellyfin / Emby": "Media servers", "Why not": "Upgrade search"}
 
 
 def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=None, find_q="", bare=False,
@@ -2617,7 +2634,7 @@ def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=
     hub = None if h1 else hub_of(title, current)
     crumb = ""
     if hub:
-        tab_label = dict(hub[1]).get(hub[2]) or hub[0]
+        tab_label = hub[3]
         if tab_label != hub[0]:
             crumb = hub[0]
         doc_title = doc_title or (f"{tab_label} · {hub[0]}" if crumb else tab_label)
@@ -2891,6 +2908,12 @@ def setup_code_where(path):
     return out
 
 
+def setup_code_help(path):
+    """PIC-30: "Where to find it:" and its answers under it, one point of a help list"""
+    return Html("Setting it takes a new one-time setup code. Where to find it:<ul>"
+                + "".join(f"<li>{x}</li>" for x in setup_code_where(path)) + "</ul>")
+
+
 def token_lost_html():
     """the lost-login words when the login is OPTIMIZEARR_TOKEN (no "page" entry in secrets.json to delete), on
     /login and About"""
@@ -2916,8 +2939,8 @@ def lost_password_html(path, secrets=None, viewer_line=True):
              "that isn't valid JSON locks the page and stops every saved key from working.",
              "Save the file and start the container.",
              # where the code is: a list inside this step, not a second list after the steps that reads as more steps
-             "The new setup code is in the log and in the setup-code.txt file. Open Settings and enter it with a new "
-             "password. Where to find the code:"
+             "The page is locked until you choose a login again: open it, and enter the new setup code with a new "
+             "password. The code is in the log and in the setup-code.txt file:"
              + help_list(setup_code_where(path if host_config_path(path) else ""))]
     out = "<ol class=help>" + "".join(f"<li>{x}</li>" for x in steps) + "</ol>"
     if viewer_line:
@@ -3006,7 +3029,7 @@ JS_FILES = ("app.mjs", "lib/mark-js.mjs", "lib/dom.mjs", "lib/net.mjs", "lib/ui.
             # PR 6, live updates: pulse, the sidebar and Tasks kept current, the log stream
             "lib/live-pulse.mjs", "lib/live-nav.mjs", "lib/live-tasks.mjs", "lib/live-log.mjs",
             # PR 8, power features (each starts on its own page's marks; power-calc is their pure arithmetic)
-            "lib/power-calc.mjs", "lib/power-rank.mjs", "lib/power-jump.mjs", "lib/power-keys.mjs",
+            "lib/power-calc.mjs", "lib/power-jump.mjs", "lib/power-keys.mjs",
             "lib/power-trends.mjs", "lib/power-whatif.mjs", "lib/power-virt.mjs",
             # 1.1.2 preview: the Ladder's drag, keys and in-place staging
             "lib/ladder-edit.mjs",
@@ -3665,7 +3688,7 @@ def section_index(items, label="On this page", more=()):
 
 # pages whose sections get the pill row on their own (page() reads their <section id=…><h2>): long pages with three
 # or more sections (Help two: its glossary is the long one)
-INDEX_PAGES = {"Help": 2, "Rank ladder": 3, "Apps": 3, "Settings": 4}
+INDEX_PAGES = {"Help": 2, "Apps": 3, "Settings": 4}
 _SIDX_SEC_RX = re.compile(r"<section\b[^>]*?\bid=['\"]?([\w-]+)['\"]?[^>]*>(?:<details[^>]*><summary>)?\s*<h2[^>]*>(.*?)"
                           r"</h2>", re.S)
 _SIDX_COUNT_RX = re.compile(r"\s*\(([\d,]+)\)\s*\Z")
@@ -5000,7 +5023,7 @@ MISMATCH_CAUSE_FIX = {
                         "Naming fix for the rest.",
     "no_release_name": "Press Rename… on the row: it puts the group and codec in the file name, which is what "
                        "Sonarr scores these by.",
-    "no_tier_match": "Place the group in a rank (Ranks, then Changes). If you applied changes since the audit, run it "
+    "no_tier_match": "Place the group in a rank (Ladder → Groups, then Changes). If you applied changes since the audit, run it "
                      "again first (Check again on Mis-scored files). Renaming won't help: these names already carry the "
                      "codec and the group.",
 }
@@ -5065,7 +5088,7 @@ RO_EXCEPTIONS_PLACE = "Settings → Libraries → Read only libraries"
 MISMATCH_NO_RANK_MIXED_FIX = (
     "Press Rename… on their row in Mis-scored files for the names that lack the codec. The rest already carry the codec and "
     "the group, so renaming won't help them. If you applied changes since the audit, run it again first (Check again on "
-    "Mis-scored files). A file still listed after that needs its group placed in a rank (Ranks, then Changes).")
+    "Mis-scored files). A file still listed after that needs its group placed in a rank (Ladder → Groups, then Changes).")
 
 
 def no_rank_split(rows):

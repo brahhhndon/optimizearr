@@ -146,6 +146,10 @@ A collection in your media server of titles your rules say nobody watches. After
 
 A label Optimizearr gives a file in place of a release group, so the file scores as the kind of file it is. LEGACY264 and LEGACY265: the file had no release group when it was labeled (an old import, or one renamed by hand), or its group was really a piece of the episode title. The number says its codec (x264 or x265). LEGACY264HQ: an x264 file big enough for its run time to count as a Large x264 file, so no other x264 copy replaces it. LEGACY264LO: an x264 file small for its run time (an old one, or a big one whose bitrate is low). LEGACYREPLACE: an old file with a problem a new copy would fix (its audio starts in, or is only in, a language you don't want, or it is far smaller than your other LEGACY265 files, or a dubbed or unsubtitled file whose release group was real, once you turn that on), given a low score on purpose from To fix so the upgrade search replaces it. Its name is kept when a file is renamed. Otherwise nothing is wrong with these files: the label only sets their score.
 
+## Level (on the Ladder)
+
+Ranks that share one score. They share a row on the Ladder, and none of them replaces another.
+
 ## Library
 
 One Radarr or Sonarr app, for example radarr or radarr-4k.
@@ -290,13 +294,17 @@ Changes you staged and haven't applied yet. Nothing in Radarr and Sonarr changes
 
 One SQLite file in the state folder (optimizearr.db). It holds the journals, the Trends history and Find's title index, so pages read them faster. Every line is still kept in its own file first, so nothing is lost if the database is missing. A copy is made each night in db-backups. Keep /config on a local disk, not a network share.
 
+## Stop line
+
+The line across the Ladder where upgrades stop, a profile's upgrade until score. Nothing replaces a file on a rank at or above it. Move line picks the rank to stop at.
+
 ## Strike
 
 One failed check on a stuck or stalled download. After the number of strikes the queue rules allow (3 by default), it may be removed, and only when removals are on.
 
 ## TRaSH Guides
 
-A popular community set of custom formats and scores. TRaSH compare (Ranks) compares its lists with this tool's. Nothing is copied from the network.
+A popular community set of custom formats and scores. TRaSH compare (Ladder → Other guides) compares its lists with this tool's. Nothing is copied from the network.
 
 ## Upgrade search
 
@@ -333,3 +341,7 @@ A read-only page, linked from Setup, that shows for each library what the next p
 ## Your own rank
 
 A rank you make on the Ladder, under Your own ranks: release groups you pick, at a score you pick, in one library. After plan and Apply it is one custom format, Your rank: NAME. Its groups leave the ranks they had in that library. If you remove the rank later, they stay on no rank until you move them back.
+
+## Zone
+
+One of the Ladder's four parts: Kept, Replaced when better shows up, Only when nothing else is on offer, and Never grabbed. A rank's score, the stop line and the minimum score decide which one it is in.

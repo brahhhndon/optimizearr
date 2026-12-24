@@ -183,8 +183,9 @@ class Shape(unittest.TestCase):
         self.assertEqual(S.rank_place_refusal(self.OK), "")
         self.assertEqual(S.rank_place_refusal(dict(self.OK, do="place", place="with:qxr")), "")
         self.assertEqual(S.rank_place_refusal(dict(self.OK, do="place", place="default")), "")
-        # 1.1.1: Preferences' Place says where to land, as a fixed token (never a URL)
-        self.assertEqual(S.rank_place_refusal(dict(self.OK, do="place", place="top", **{"from": "preferences"})), "")
+        # where to land is a fixed word (never a URL), the Ladder's; Preferences' form is gone since 1.1.5
+        self.assertEqual(S.rank_place_refusal(dict(self.OK, do="place", place="top", **{"from": "ladder"})), "")
+        self.assertTrue(S.rank_place_refusal(dict(self.OK, do="place", place="top", **{"from": "preferences"})))
         self.assertTrue(S.rank_place_refusal(dict(self.OK, **{"from": "/elsewhere"})))
         for bad in (dict(self.OK, place="top"), dict(self.OK, do="place"), dict(self.OK, do="place", place="5700"),
                     dict(self.OK, do="place", place="top\n"), dict(self.OK, confirmed="1"), {}, None,
@@ -344,7 +345,7 @@ class Pages(CH.Base):
         self.assertEqual(code, 303)
         loc = r.getheader("Location")
         # 1.1.2 (F6-2): on to the rank's own score box on the Ladder, to type the number and press Enter
-        self.assertTrue(loc.startswith("/ladder?lib=sonarr&msg="), loc)
+        self.assertTrue(loc.startswith("/ladder?lib=sonarr&row=megusta&msg="), loc)
         self.assertTrue(loc.endswith("#lr-megusta"), loc)
         body = self.req("GET", loc)[1].decode()
         self.assertIn("keeps 650 as your own score and is no longer placed", body)

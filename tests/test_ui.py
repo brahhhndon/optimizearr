@@ -60,12 +60,12 @@ class Layout(unittest.TestCase):
         # Settings: a folding group at the end, one link a tab (1.0.7; the tabs stay on the page too)
         self.assertTrue(menu.endswith("<a href='/settings?tab=import'>Import settings</a></div></details></div></nav>"))
         self.assertIn("<summary class='gp gi-settings'>Settings</summary>", menu)
-        self.assertLessEqual(len(S.NAV), 21)   # 1.1.2 preview: the Ladder makes 21                                # the site map: about 20 links
+        self.assertLessEqual(len(S.NAV), 20)                                # the site map: about 20 links
         for g in ("Library", "Ranks and profiles", "Media server", "System"):
             self.assertIn(f"'>{g}</summary>", menu)
             self.assertIsNotNone(S.ui_icon_svg(S.NAV_GROUP_ICON[g]), g)
         menu = S.nav_html()                                                  # no page known: every section open
-        for u in ("/upgrades", "/indexers", "/trends", "/media", "/tiers", "/changes", "/apps", "/mismatches",
+        for u in ("/upgrades", "/indexers", "/trends", "/media", "/ladder", "/styles/about", "/changes", "/apps", "/mismatches",
                   "/setup", "/settings", "/wanted", "/profiles", "/system/tasks", "/activity", "/storage",
                   "/leaving-soon"):
             self.assertIn(f"href='{S.SETTINGS_LANDING_HREF if u == '/settings' else u}'", menu)
@@ -94,17 +94,16 @@ class Layout(unittest.TestCase):
         nav = S.nav_html("/trash")                                           # a hub tab lights its hub's link
         self.assertEqual(nav.count(" open>"), 1)
         self.assertIn("<details class='grp g1 cur' open><summary class='gp gi-g-profiles'>Ranks and profiles"
-                      "</summary><div class=sub><a href='/ladder'>Ladder</a><a href='/preferences'>"
-                      "Preferences</a><a href='/tiers' aria-current=page>Ranks</a>",
-                      nav)                                              # 1.1.2 preview: the Ladder heads the group
+                      "</summary><div class=sub><a href='/ladder' aria-current=page>Ladder</a><a href='/styles/about'>"
+                      "Styles</a><a href='/profiles'>Profiles</a>", nav)
         self.assertEqual(nav.count("aria-current"), 1)
         tabs = S.hub_tabs("TRaSH lists")
         self.assertIn("<a href='/trash' aria-current=page>TRaSH compare</a>", tabs)
         self.assertIn("<a href='/explain'>Explain a release</a>", tabs)
-        self.assertIn("<a href='/templates'>Templates</a>", S.hub_tabs("Profiles"))
-        self.assertIn("<a href='/tiers' aria-current=page>Ranks</a>", S.nav_html("/what-if"))
-        self.assertIn("<a href='/tiers' aria-current=page>Ranks</a>", S.nav_html("/explain"))
-        self.assertIn("<a href='/profiles' aria-current=page>Profiles</a>", S.nav_html("/templates"))
+        self.assertIn("<a href='/templates'>Templates</a>", tabs)
+        self.assertIn("<a href='/ladder' aria-current=page>Ladder</a>", S.nav_html("/what-if"))
+        self.assertIn("<a href='/ladder' aria-current=page>Ladder</a>", S.nav_html("/explain"))
+        self.assertIn("<a href='/ladder' aria-current=page>Ladder</a>", S.nav_html("/templates"))
         self.assertIn("<a href='/mismatches' aria-current=page>Mis-scored files</a>", S.nav_html("/naming"))
         self.assertIn("<a href='/system/tasks' aria-current=page>Tasks and logs</a>", S.nav_html("/system/about"))
         self.assertIn("<a href='/activity' aria-current=page>Activity log</a>", S.nav_html("/activity"))
@@ -322,7 +321,9 @@ class Pages(C.ServiceBase):
                 self.assertEqual(code, 200, u)
                 self.assertEqual(body.count("<html"), 1, u)
                 nav = nav_of(body)
-                self.assertIn(f"<a href='{S.SETTINGS_LANDING_HREF if u == '/settings' else u}' aria-current=page>", nav, u)
+                # the Ladder's own link names the library it shows (?lib=)
+                self.assertRegex(nav, rf"<a href='{re.escape(S.SETTINGS_LANDING_HREF if u == '/settings' else u)}(\?lib=[\w-]+)?'"
+                                      " aria-current=page>", u)
                 # 1.1.2 (decision 14): the phone's bar marks its own pages too
                 self.assertEqual(re.sub(r"<div class=pbar.*?</div>", "", nav).count("aria-current"), 1, u)
                 # the queue row: one problem, nothing broken now, as Status counts it (1.0.5: the split badge; one pill alone has only the badge title)

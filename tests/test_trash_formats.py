@@ -388,17 +388,13 @@ class Suggestions(unittest.TestCase):
                 for i in range(30)]
         rows[0]["staged"] = "lq"                  # never grabbed: in the fold, still saying it is staged
         rows[1]["staged"] = "lq"
-        html = S.suggested_ranks_html(rows)
+        html = S.suggested_ranks_html(rows, lib="radarr")
         self.assertIn("Suggested ranks", html)
         self.assertIn("<td>x264 Tier 1 (TRaSH)</td>", html)
         self.assertIn("staged: LQ, blocked", html)
-        # 1.1.2: Ranks only reads (each a link to the Ladder, filled in); the Ladder's own list has the Stage buttons
-        self.assertEqual(html.count("action='/changes/move'"), 0)
-        self.assertEqual(html.count("#lmove'"), S.SUGGEST_SHOWN - 1)
-        self.assertEqual(S.suggested_ranks_html(rows, ladder="radarr").count("action='/changes/move'"),
-                         S.SUGGEST_SHOWN - 1)
+        self.assertEqual(html.count("action='/changes/move'"), S.SUGGEST_SHOWN - 1)
         self.assertIn("Show all 29", html)
-        self.assertNotIn("Show all", S.suggested_ranks_html(rows, True))
+        self.assertNotIn("Show all", S.suggested_ranks_html(rows, True, lib="radarr"))
         self.assertEqual(S.suggested_ranks_html([]), "")
 
 
@@ -414,18 +410,12 @@ class SuggestionsService(P3.Base):
 
 
 class SuggestionsHttp(P3.Http):
-    def test_tiers_page_shows_them(self):
+    def test_the_groups_tab_shows_them(self):
         self.start()
         ck = self.set_password()
         with open(os.path.join(self.svc.state_dir, "known-groups.json"), "w") as fh:
             json.dump({"groups": {"madeupgrp": [{"source": "Dictionarry", "list": "1080p Quality Tier 1"}]}}, fh)
-        # live review (ranks-19): Ranks says how many there are in one line and links the Ladder, the one place
-        # the suggestions are listed and staged
-        code, body, _ = self.req("GET", "/tiers", ck)
-        self.assertEqual(code, 200)
-        self.assertIn("<b>Suggested ranks</b>: 1 release group your ranks don&#x27;t place", body.decode())
-        self.assertIn("#suggested-ranks'>See and stage them on the Ladder →</a>", body.decode())
-        code, body, _ = self.req("GET", "/ladder", ck)
+        code, body, _ = self.req("GET", "/ladder?tab=groups", ck)
         self.assertEqual(code, 200)
         self.assertIn(">x264 Tier 1 (Dictionarry)<", body.decode())
         self.assertNotIn("suggested: x264", body.decode())

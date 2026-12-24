@@ -2,7 +2,7 @@
 # Python's patch release and Alpine's version are pinned, so a build never jumps to a new Python or Alpine; bump them
 # in a PR of their own. The tag itself is re-pushed with Alpine security fixes and apk takes the current package
 # versions, so two builds of one commit can still differ in those (pin a digest, @sha256:..., to stop that)
-FROM python:3.12.16-alpine3.25
+FROM python:3.14.11-alpine3.25
 
 # tzdata: job times follow TZ. su-exec: drop from root to PUID/PGID at start. ffmpeg: its ffprobe for integrity-scan
 # (the one allowed exception to "standard library only": an external binary run as a subprocess with a

@@ -36,13 +36,13 @@ read from the last Apps check, with the files below it (upgrade candidates) coun
 ## Ranks and a studio's own library (Disney)
 
 A rank is built into custom formats, and custom formats belong to one Radarr or Sonarr. So a rank move **in one
-library only** (What if, Ranks, Changes → Move a group) works on a whole Radarr or Sonarr, never on a profile or a
+library only** (What if, the Ladder, Changes → Move a group) works on a whole Radarr or Sonarr, never on a profile or a
 set of titles inside one.
 
 - To rank groups differently for Disney (or any studio), Disney must be **its own Radarr** with its own entry in `instances.json`.
 - Disney titles in a Radarr shared with other titles use that Radarr's formats. Their profile can't rank a group differently.
 - For a few titles in a shared Radarr, use a per-title copy (Keep, Efficient) instead.
-- What if, Ranks and the staging row say this in the same words.
+- What if, the Ladder and the staging row say this in the same words.
 
 ## Keep, Efficient and Lossless (per-title copies)
 
@@ -98,7 +98,7 @@ with a capital, up to three words, not Keep, Efficient, Lossless or Standard; at
 offers **Stage: style <name>** for each style of its library (and **Stage: Standard** to move a title back out), To
 fix's bars **Stage selected: style <name>**, and a held compact collection suggests a style built from Efficient. Each
 writes only the pending `overlay.json`; a style that is only staged (not yet in the live config) gets no button until
-it is applied. The **Preferences** page lists each library's lists (Standard, Keep, Efficient, Lossless and its
+it is applied. The **Styles** page lists each library's lists (Standard, Keep, Efficient, Lossless and its
 styles) with what each changes, where its upgrades stop and how many titles are in it. Its second tab, **Titles by style**
 (1.1.2), lists one library's titles in each list from the last audit: files, size, x264 / x265 counts, main groups
 and where the choice comes from (picked in Sonarr or Radarr, `overlay.json`, or a staged change). Filter and search,
@@ -331,4 +331,4 @@ The plan's fingerprint covers the delay and release profiles and the quality siz
 `apply` refuses the plan. Re-plan.
 
 Scores themselves, and why each rank sits where it does: [tiers.md](tiers.md). Live profiles next to the config on
-the page: [status-page.md](status-page.md#ranks-and-profiles). Undoing an apply: [safety.md](safety.md#backups-and-restore).
+the page: [status-page.md](status-page.md#ladder-styles-and-profiles). Undoing an apply: [safety.md](safety.md#backups-and-restore).

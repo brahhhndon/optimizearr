@@ -66,42 +66,6 @@ class WhatIf(unittest.TestCase):
         self.assertIn("Z%27ed", h)
 
 
-class Ranks(unittest.TestCase):
-    def test_table_open_and_one_ladder_link(self):
-        d = dict(ladder(), libraries=["radarr", "sonarr", "kids"])
-        h = S.render_tiers(d)
-        self.assertIn("<section class='ladder fold'><details open><summary><h2>Ranks and scores", h)
-        self.assertIn("<p class='mut tedl'>This page only reads. <a href='/ladder?lib=radarr'>Edit on the Ladder →</a>"
-                      "</p>", h)
-        self.assertNotIn("Edit sonarr on the Ladder", h)
-        self.assertNotIn("Edit kids on the Ladder", h)
-
-    def test_intro_is_not_called_the_ladder(self):
-        h = S.render_tiers(ladder())
-        self.assertIn("<b>Each rank's release groups:</b>", h)
-        self.assertNotIn("<b>The ladder:</b>", h)
-        self.assertIn("<b>The ladder:</b>", S.LADDER_NOTE)                 # other pages keep the word's note
-
-    def test_copies_line_says_the_setting(self):
-        h = S.render_tiers(ladder(own=[]))
-        self.assertIn("<summary>Per-title copies off in radarr: Efficient, Lossless, Keep</summary>", h)
-        self.assertIn("no profile it scores is one of them", h)
-        self.assertNotIn("doesn't use", h)
-
-    def test_suggested_ranks_one_line(self):
-        rows = [{"group": "Lumenfall", "tier": "t2", "source": "TRaSH", "grabs": 3},
-                {"group": "PixelForge", "tier": "t3", "source": "TRaSH", "grabs": 0}]
-        line = S.suggested_ranks_line(rows, "", "radarr")
-        self.assertEqual(line, "<p class='mut sugline' id=suggested-ranks><b>Suggested ranks</b>: 2 release groups "
-                               "your ranks don&#x27;t place, 1 grabbed lately. <a class=nw href='/ladder?lib=radarr#"
-                               "suggested-ranks'>See and stage them on the Ladder →</a></p>")
-        self.assertIn("1 of 2 match “Lumen”", S.suggested_ranks_line(rows, "Lumen", "radarr"))
-        self.assertIn("&lt;b&gt;", S.suggested_ranks_line(rows, "<b>", "radarr"))
-        self.assertEqual(S.suggested_ranks_line([], "", "radarr"), "")
-        self.assertNotIn("<table", line)
-        self.assertNotIn("/changes/move", line)
-
-
 def prefs_view(rows, until=3000):
     return {"library": "radarr", "libraries": ["radarr"], "until": until, "gap": 300, "rows": rows, "copies": [],
             "guards": [], "others": []}
@@ -111,32 +75,13 @@ ROW_A = {"name": "x265 SEV", "kind": "x265", "key": "sev", "cf": "x265 SEV", "sc
 ROW_B = {"name": "x264 Tier 1", "kind": "x264", "key": "t1", "cf": "x264 Tier 1", "score": 1800}
 
 
-class Preferences(unittest.TestCase):
-    def test_all_default_drops_the_choice_column(self):
-        h = S.render_preferences(prefs_view([dict(ROW_A), dict(ROW_B)]))
-        self.assertNotIn("your choice", h)
-        self.assertNotIn("blank: default", h)
-        self.assertRegex(h, r"<tr class=prefcut><td (?:data-span )?colspan=3>")
-
-    def test_a_choice_keeps_the_column_and_default_shows(self):
-        h = S.render_preferences(prefs_view([dict(ROW_A, own_score=True), dict(ROW_B)]))
-        self.assertIn("<th>your choice</th>", h)
-        self.assertIn("<span class=mut>default</span>", h)
-        self.assertNotIn("<span class=sr>default</span>", h)
-        self.assertRegex(h, r"<tr class=prefcut><td (?:data-span )?colspan=4>")
-
+class Styles(unittest.TestCase):
     def test_points_to_the_ladder(self):
         h = S.render_preferences(prefs_view([dict(ROW_A), dict(ROW_B)]))
-        self.assertIn("staged on the <a href='/ladder?lib=radarr&amp;th=1#lband'>Ladder</a>, next to its cutoff line", h)
+        self.assertIn("href='/ladder?lib=radarr&amp;th=1#lband'", h)          # where upgrades stop is staged there
         self.assertNotIn("Score thresholds on <a href='/profiles'>", h)
-        self.assertIn("<a href='/ladder?lib=radarr'>Change ranks, scores and where upgrades stop on the Ladder →</a>",
-                      h)
-
-    def test_cutoff_in_the_ladders_amber(self):
-        c = css("40-preferences.css")
-        self.assertIn("table.prefl tr.prefcut>td{border-top:2px dashed var(--amber)", c)
-        self.assertIn("border-top:2px dashed var(--amber)", css("42-ladder-editor.css"))
-        self.assertNotIn("prefcut>td{border-top:2px dashed var(--accent)", c)
+        self.assertIn("href='/ladder?lib=radarr'", h)
+        self.assertNotIn("class=prefcut", h)                                # 1.1.5: no rank table here
 
 
 def prof_view(lib=None):
@@ -165,7 +110,7 @@ class Profiles(unittest.TestCase):
         c = css("47-r112-e.css")
         self.assertIn("div.chips[role=navigation][aria-label=Libraries]>a.chip.on{background:var(--wash);"
                       "color:var(--text);border-color:var(--accent)}", c)
-        self.assertIn(".lchips .lchip.on{border-color:var(--accent);background:var(--wash)", css("42-ladder-editor.css"))
+        self.assertIn(".lchips .lchip.on{border-color:var(--accent);background:var(--wash)", css("95-ladder.css"))
         h = S.render_profiles(prof_view("radarr"))
         self.assertIn("<div class=chips role=navigation aria-label='Libraries'><a class='chip on'", h)
 

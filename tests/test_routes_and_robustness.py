@@ -163,10 +163,10 @@ class StdlibRefusalsCarryHeaders(unittest.TestCase):
             self.assertNotIn(b"<", body, code)
 
     def test_a_request_line_python_cannot_read_gets_no_html(self):
-        head, body = self.raw(b"BAD\r\n\r\n")       # HTTP/0.9 style: a reply with no header block at all
+        head, body = self.raw(b"BAD\r\n\r\n")       # HTTP/0.9 style: 3.14 answers a status line, older ones didn't
         got = head.encode("latin-1") + body
         self.assertNotIn(b"<html", got.lower())
-        self.assertTrue(got.startswith(b"400 "), got[:40])
+        self.assertRegex(got, rb"\A(?:HTTP/1\.[01] )?400 ")
 
 
 # every page a wrong-typed report could reach: the sidebar's pages and the To fix and Media servers tabs

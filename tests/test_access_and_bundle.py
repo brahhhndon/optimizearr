@@ -121,7 +121,10 @@ class ForwardAuth(PageBase):
         self.assertIsNone(self.svc.apply_req)
 
     def test_without_a_password_the_page_warns(self):
+        # 1.1.5: through the proxy itself the page asks for a password; someone on the network reads the warning
         self.start(trusted_proxy=S.trusted_proxy_config({"cidrs": ["127.0.0.0/8"], "header": "Remote-User"}))
+        self.assertEqual(self.req("GET", "/", {"Remote-User": "alice"})[0], 401)
+        self.svc.svc["trusted_proxy"] = S.trusted_proxy_config({"cidrs": ["10.0.0.0/8"], "header": "Remote-User"})
         self.assertIn("ForwardAuth", self.req("GET", "/")[1].decode())
 
 

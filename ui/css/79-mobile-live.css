@@ -76,16 +76,3 @@ input.wtdt:focus-visible+label.wtdl{outline:2px solid var(--focus);outline-offse
 input.wtdt:not(:checked)~div.stepsall,input.wtdt:not(:checked)~div.howto:not(:has(div.hold)),
 input.wtdt:not(:checked)~div.howto>div>:not(div.hold){display:none}
 }
-/** mobile-4 (second live check): on a tablet (the Ladder's column 560 to 720 px, an iPad in portrait) a rank is one
-    row again: handle, tick, name and groups, then its score and Set, then ▲▼, move to, Move and All… at its right;
-    where its score comes from and its files sit small under the name. Narrower (a phone) keeps mobile-3's card */
-@container lmain (min-width:560px) and (max-width:720px){
-  table.lgrid tr[data-score]{grid-template-columns:minmax(0,1fr) auto auto;align-items:center;column-gap:.6em}
-  table.lgrid tr[data-score]>td.lname{grid-column:1;grid-row:1}
-  table.lgrid tr[data-score]>td.lsc{grid-column:2;grid-row:1}
-  table.lgrid tr[data-score]>td.lact{grid-column:3;grid-row:1;flex-wrap:nowrap;justify-content:flex-end}
-  table.lgrid tr[data-score]>td.lact form.lplace{flex:0 1 auto;display:flex;align-items:center;gap:.25em}
-  table.lgrid tr[data-score]>td.lact form.lplace select{flex:0 1 auto;max-width:7.5em}
-  table.lgrid tr[data-score]>td.lsrc{grid-column:1;grid-row:2}
-  table.lgrid tr[data-score]>td.lfl{grid-column:2/-1;grid-row:2}
-}

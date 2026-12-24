@@ -13,7 +13,8 @@ import test_access_and_bundle as AB  # noqa: E402
 # every page address the sidebar or a tab row had before the site map, with the query forms they were linked with
 OLD_ROUTES = (
     "/", "/fix", "/fix/review?area=queue", "/queue", "/changes", "/backups", "/wanted", "/upgrades", "/search", "/why-not",
-    "/mismatches", "/naming", "/storage", "/trends", "/report/weekly", "/tiers", "/what-if", "/explain", "/trash",
+    "/mismatches", "/naming", "/storage", "/trends", "/report/weekly", "/tiers", "/tiers?lib=radarr", "/tiers?q=QxR", "/tiers?sug=all",
+    "/tiers?at=legacy", "/tiers/organize", "/preferences", "/preferences?lib=radarr", "/styles", "/what-if", "/explain", "/trash",
     "/dict", "/profiles", "/templates", "/plex", "/media", "/leaving-soon", "/setup", "/wizard", "/fleet",
     "/scorecard", "/system/tasks", "/system/logs", "/system/about", "/activity", "/activity-log", "/history",
     "/help", "/settings",
@@ -33,12 +34,12 @@ def _path(u):
 
 class Sidebar(unittest.TestCase):
     def test_about_twenty_links_in_the_site_maps_groups(self):
-        self.assertLessEqual(len(S.NAV), 21)   # 1.1.2 preview: the Ladder makes 21
+        self.assertEqual(len(S.NAV), 20)       # 1.1.5: Ranks went into the Ladder, Preferences became Styles
         self.assertEqual([u for u, _ in S.NAV_MAIN], ["/", "/fix", "/queue", "/changes"])
         groups = {g: [u for u, _ in links] for g, links in S.NAV_MORE}
         self.assertEqual(groups, {
             "Library": ["/wanted", "/upgrades", "/mismatches", "/storage", "/trends"],
-            "Ranks and profiles": ["/ladder", "/preferences", "/tiers", "/profiles"],
+            "Ranks and profiles": ["/ladder", "/styles/about", "/profiles"],
             "Media server": ["/media", "/leaving-soon"],
             "System": ["/setup", "/apps", "/indexers", "/system/tasks", "/activity"]})
         self.assertEqual(S.NAV_END, (("/settings", "Settings"),))
@@ -49,8 +50,11 @@ class Sidebar(unittest.TestCase):
         self.assertEqual(tabs["/upgrades"], ["/upgrades", "/search"])
         self.assertEqual(tabs["/mismatches"], ["/mismatches", "/naming"])
         self.assertEqual(tabs["/trends"], ["/trends", "/report/weekly"])
-        self.assertEqual(tabs["/tiers"], ["/tiers", "/what-if", "/explain", "/trash", "/dict"])
-        self.assertEqual(tabs["/profiles"], ["/profiles", "/templates", "/profiles/lidarr"])
+        self.assertEqual(tabs["/ladder"], ["/ladder", "/ladder?tab=groups", "/ladder?tab=own", "/what-if", "/explain",
+                                           "/trash"])
+        self.assertEqual([u for u, _ in S.SUB_TABS["/trash"][1]], ["/trash", "/dict", "/templates"])
+        self.assertEqual(tabs["/styles/about"], ["/styles/about", "/styles"])
+        self.assertEqual(tabs["/profiles"], ["/profiles", "/profiles/lidarr"])
         self.assertEqual(tabs["/media"], ["/media?server=plex", "/media?server=jellyfin", "/media?server=emby"])
         self.assertEqual(tabs["/setup"], ["/setup", "/wizard", "/setup/recommended"])
         self.assertEqual(tabs["/system/tasks"], ["/system/tasks", "/system/logs", "/system/about"])
@@ -59,6 +63,9 @@ class Sidebar(unittest.TestCase):
         self.assertIn("<a href='/changes' aria-current=page>", S.nav_html("/backups"))
         self.assertIn("<a href='/changes' aria-current=page>", S.nav_html("/undo"))
         self.assertIn("<a href='/upgrades' aria-current=page>", S.nav_html("/search"))
+        for u in ("/what-if", "/explain", "/trash", "/dict", "/templates"):
+            self.assertIn("<a href='/ladder' aria-current=page>", S.nav_html(u), u)
+        self.assertIn("<a href='/styles/about' aria-current=page>", S.nav_html("/styles"))
 
     def test_settings_tabs(self):
         self.assertIn(("rules", "Rules"), S.SETTINGS_TABS)
@@ -134,7 +141,7 @@ class OldAddresses(AB.PageBase):
         links |= set(S.SETUP_STEP_PAGE.values())
         links |= {v[0] for v in S.NOT_FOUND_GUESS.values()}
         links |= {u for tools in S.PAGE_TOOLS.values() for u, *_ in tools}
-        links |= {u for _, _, tabs in S.HUB_TABS for u, _ in tabs}
+        links |= {u for _, _, tabs in S.HUB_TABS for u, _ in tabs} | {u for u, *_ in S.hub_pages()}
         links |= {u for u, _ in S.NAV} | set(S.PAGE_PATH.values()) | {v[0] for v in S.TITLE_FROM.values()}
         links |= set(S.PAGE_ALIASES)
         for card in S.ERROR_APP_CARD.values():

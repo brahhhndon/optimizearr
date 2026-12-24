@@ -12,7 +12,7 @@ rest is for looking things up.
 
 **On this page:** [Setup wizard](#setup-wizard) · [Finding your way around](#finding-your-way-around) ·
 [Status](#status) · [To fix](#to-fix) · [Queue](#queue) · [Changes to apply](#changes-to-apply) ·
-[Library](#library) · [Title pages](#title-pages) · [Ranks and profiles](#ranks-and-profiles) ·
+[Library](#library) · [Title pages](#title-pages) · [Ladder, Styles and Profiles](#ladder-styles-and-profiles) ·
 [Media server](#media-server) · [System](#system) · [Settings](#settings) · [Buttons that act](#buttons-that-act) ·
 [How the page behaves](#how-the-page-behaves) · [Login](#login) ·
 [Single sign-on](#single-sign-on-behind-authentik-or-authelia-forwardauth) · [Alerts](#alerts)
@@ -20,7 +20,7 @@ rest is for looking things up.
 ## Setup wizard
 
 `/wizard` (Setup → **Setup wizard**) walks a new install from a fresh container to its first plan in seven steps, with
-a step bar, Back and Next. It opens by itself on the first visit while the config has no library yet or is still the
+a step bar, Back and Next. It opens by itself on the first visit (after you [choose a login](#login)) while the config has no library yet or is still the
 one written at the first start (`_seeded_by`); **Not now** stops that for good. The **Setup wizard** tab opens it
 again at any time (while Setup has two steps or fewer done, Setup also leads with **Run the setup wizard**, which
 starts on step 1, Welcome); Settings → Keys and Libraries offer it too while the config is still the first start's.
@@ -32,7 +32,8 @@ line with a link to Changes, an **Apply on Changes →** button (it opens Change
 its confirm page are) and a smaller **Discard staged changes…** beside it.
 
 1. **Welcome and password:** what the tool does and doesn't do, and the page password (with the setup code from the
-   container log) if there isn't one yet.
+   container log) if there isn't one yet. Most people have set it already, on the page that asks [how the page is
+   protected](#login); with **No login on this network** the wizard asks for one here.
 2. **Libraries:** **Find libraries** (only reads, on press) lists every Radarr and Sonarr on the server; one outside
    the config is unticked and stays untouched unless you tick it. With a static connection the wizard says why it
    can't look, and each library gets a row with its address and a key field: **Save and test** saves the key (for
@@ -192,8 +193,8 @@ The page has a sidebar like Radarr's. From the top:
 - **Changes to apply**: every change you staged on any page. Nothing reaches Radarr or Sonarr until you press
   **Run plan** and then **Apply…** here.
 - **Library**: Wanted, Upgrades, Mis-scored files, Storage, Trends.
-- **Ranks and profiles**: Preferences (your taste in one place, 1.1.1), Ranks (the rank ladder, What if, Explain,
-  TRaSH and Dictionarry) and Profiles.
+- **Ranks and profiles**: Ladder (your ranks and scores, with What if, Explain and the other guides), Styles (what
+  each list does with a title) and Profiles.
 - **Media server**: Media servers (Plex, Jellyfin, Emby) and Leaving Soon, dimmed until you set one up.
 - **System**: Setup (your first-run checklist), Apps (health of every arr), Indexers, Tasks and logs, Activity log.
 - **Settings**: keys, login, libraries, schedule, notifications, integrations, rules, general, import settings.
@@ -206,8 +207,9 @@ Pages that belong together are one hub with tabs across the top:
 | Upgrades | Upgrades · Upgrade search |
 | Mis-scored files | Files · Naming fix |
 | Trends | Trends · Weekly report |
-| Ranks | Ranks (headed Rank ladder, read only) · What if · Explain a release · TRaSH compare · Dictionarry |
-| Profiles | Profiles · Templates · Lidarr |
+| Ladder | Ladder · Groups · Your ranks and formats · What if · Explain a release · Other guides (TRaSH compare · Dictionarry · Templates) |
+| Styles | Styles · Titles by style |
+| Profiles | Profiles · Lidarr |
 | Media servers | Plex · Jellyfin · Emby |
 | Setup | Setup · Setup wizard · Recommended setup |
 | Tasks and logs | Tasks · Logs · About and support |
@@ -228,7 +230,7 @@ A few things work the same on every page:
   A label is a few words (verb first); the whole story is on the confirm page a … button opens.
 - A long page has a row of pills under its tabs that jumps to each section (with its count), and **Top ↑**; on a
   wide screen it stays under the toolbar while you scroll: To fix's tabs, Settings → General and Notifications,
-  Ranks, Help and Apps.
+  Help and Apps.
 - The sidebar's foot (a wide screen) says the upgrade search's state, whether Report only is on (amber when it is)
   and the free disk space, each a link to its page. Where the foot isn't shown, the header says *Upgrade search:
   held* while the search is held (a phone: an amber dot and *held*).
@@ -657,6 +659,9 @@ starts its strikes again; when that keeps happening the row says so, and **Progr
 (Settings → Rules → Queue cleaning rules) lets small moves not count. A download the last check removed is counted apart ("8 were removed
 at 13:53"), not as stalled; its row stays until the next check, and Strikes lists it in a fold of its own.
 
+- **A season's downloads are one row** when three or more of one season are in the same state. The row says how many,
+  why, what happens next and where the torrents stay; the fold under it has each download with its own buttons.
+  The row has no **Remove…** of its own: press it on the download you mean. The counts still count downloads.
 - **Remove the N flagged downloads…** (with a `queue_clean` block and a page password): checks the queue again and
   lists each download it would remove on a danger confirm (at most 25, with a tick box); each is checked once more
   right before it goes, and the banner says how many went or were skipped.
@@ -818,7 +823,8 @@ upgrade search runs, and a plan that deletes formats still carrying a score must
 page never passes `--confirm-deletes`). A plan with a `FILES DEMOTED` list (files on disk the new scores or a raised until score would turn
 into upgrade targets, or a check that couldn't run) shows the list on Changes, and Apply's confirm turns red with a
 tick box. The list says which files the upgrade search leaves (picked by hand, or scoring lower than when grabbed, by its
-last plan and the stored grab history), and how many it can't tell of; RSS has no such guard, so they still count and still need the tick.
+last plan and the stored grab history; or **held after Apply (the score moved since the grab)**, for a file that will
+end up more than 500 points under its score at the grab), and how many it can't tell of; RSS has no such guard, so they still count and still need the tick.
 Only with it ticked does the page pass `--confirm-demotions`. `apply` itself still refuses a stale plan, a library that changed since the
 plan, a plan edited by hand and Read only libraries. Setup's x264 step opens Changes to apply with one card for
 `require_x264_text` ("From Setup: turn on Require x264 in the name", one **Stage it** that lands on step 2), the other
@@ -831,10 +837,10 @@ profiles or scores"), with how to change that (change the type from Read only on
 Apply changes links there from under its table.
 
 **What a rank move writes.** Moving a release group to another rank (staged on the Ladder only, since 1.1.2: its
-**Move a release group**, Suggested ranks or Ranks in use; What if, Ranks, TRaSH compare, Dictionarry and **Stage: block
-this group** on To fix link there with the move filled in) saves only the move, in `/config/rank-moves.json`, laid on top of the tiers
+**Move a release group**, Suggested ranks or Ranks in use, all on its Groups tab; What if, TRaSH compare, Dictionarry and
+**Stage: block this group** on To fix link there with the move filled in) saves only the move, in `/config/rank-moves.json`, laid on top of the tiers
 that come with the image whenever they load: the rank, regex and score fixes in later releases still reach every
-group you didn't move, and your move wins for the groups you did. **Ranks in use** (on the Ladder, read only on Ranks) lists each
+group you didn't move, and your move wins for the groups you did. **Ranks in use** (Ladder → Groups) lists each
 move with the image's rank for that group, says when that rank changed since your move, and has **Stage: this
 version's rank** to take a move out through Changes to apply. Each Apply that changes `rank-moves.json` keeps the
 old copy: Settings → General → Config backups → Rank moves copies → **Roll back…** puts one back (then plan and
@@ -844,7 +850,7 @@ copy** with **Stage the conversion** (Changes to apply links there), which stage
 move makes; on Apply the copy is kept in `state/config-backups/` and no longer read. A score override
 (`score_overrides`) or a Keep this copy / Efficient entry lives in your own config the same way. Which way to change
 scores is your call; [tiers.md](tiers.md#changing-the-ranks-on-your-server) compares them. The Score override form
-names each legacy label in words (`Legacy import x264 (LEGACY264)`) and points to **Ranks → Legacy labels**, where a
+names each legacy label in words (`Legacy import x264 (LEGACY264)`) and points to **Ladder → Your ranks and formats → Legacy labels**, where a
 label is placed against the ranks and its score worked out for you. Each format in its list shows the score the
 library has now and where it comes from when that isn't the default (`x265 MeGusta · 3,700 now (placed with x265
 QxR) · default 650`; "varies by library" when your libraries differ, listed under the form).
@@ -924,10 +930,14 @@ backups, where Optimizearr's own settings are kept.
   nothing. Wanted lists only the libraries in the config; a note says how many more Radarr and Sonarr the Apps check
   found.
 - **Upgrades:** the upgrade report. The lead says how many upgrades the window had and what the replacements saved
-  (or grew), and counts the titles under **Replaced with worse, or back and forth** (To fix's name for them) by kind:
+  (or grew), and counts the files and titles under **Replaced with worse, or back and forth** (To fix's name for them) by kind:
   *going back and forth* or *replaced with a lower-scoring copy*. The lower-scoring ones are split into *still worse or
   looping*, *with no file any more* and *better now or no real drop* (1.1.3). A line under the heading leads with To fix's number
-  ("116 to do · 44 filed as fine · 160 in the report"). The first 8 titles are one line each:
+  ("116 to do · 44 filed as fine · 160 in the report"). Three or more flagged episodes of one season share one row,
+  with *Before* → *Now* as one number or a range and one **Search season** button (Sonarr may answer it with a whole
+  season pack). Where one of those episodes is going back and forth, the button is **Interactive Search** instead,
+  which grabs nothing by itself. The fold under it has each episode's own row and buttons; the counts still count
+  episodes. The first 8 rows are:
   - the title, its library and a plain one-line verdict;
   - *Before* → *Now*: rank and score, and the score change as a green + or red − number. *Now* is the file on disk
     when the last audit scored it after the import, otherwise the copy at import;
@@ -1089,9 +1099,14 @@ back to the page it was opened from and its library (with a **disk use →** lin
 - An announced film reads **Not out yet: expected <date>**, with no upgrade facts, no Rescan files and **Why isn't it
   downloaded?** instead of Why no upgrade?. A film Radarr holds back that is already in cinemas, with no home date,
   says *in cinemas since <date>* and that Radarr waits for your minimum availability.
-- A series' ring and its words count an episode at its target only when its quality is at the cutoff and its score
-  reaches the target score (when no file's score is known, at the quality cutoff alone); the ring says *at target*,
-  as the words beside it do. An episode below its target that the upgrade search works on by itself (a Managed
+- **A show with two or more seasons has a map**, **Every episode**: one row a season, one square an episode, and the
+  season in words beside it. A square is *at target*, *below target*, *x264, below target*, *missing*, *not aired yet*
+  or *no file, not monitored*. A square opens its episode, a season's name its season (on a phone, press the name).
+  With more than 12 seasons the finished ones fold under **N seasons done**. While the profile's upgrades are off, a
+  file just reads *has a file*. When no score is known, *at target* means the quality alone, and the map says so.
+- A show with one season keeps a ring. The ring, the map and their words count an episode at its target only when its quality is at the cutoff and its score
+  reaches the target score (when no file's score is known, at the quality cutoff alone). An episode below its target
+  that the upgrade search works on by itself (a Managed
   library, upgrades on, monitored, not skipped) reads *not at target yet* in gray; amber is kept for the rows only a
   press moves on (a skipped season, a Read only library). A skipped title or season has a small **Stop skipping**
   beside its pill. A movie with no file leads with *No file on disk*.
@@ -1129,99 +1144,61 @@ back to the page it was opened from and its library (with a **disk use →** lin
   then up to 300 older than 30 days fetched again) in `state/posters/`, served from `/img/<library>/<id>.jpg`. Titles
   with no poster yet show their initials.
 
-## Ranks and profiles
+## Ladder, Styles and Profiles
 
-- **Ladder** (`/ladder?lib=…`, 1.1.2): the rank editor, one Managed library's ranks on one page, best first (the old
-  Organize page sends you here with its library). Each row shows its score (with the score it has today
-  when a staged change moves it), where the score comes from (as shipped, this version, placed at the top, moved to
-  another rank's place, level with another rank, your score, a legacy label, a size rule), its score in each profile
-  copy that scores it differently, its files once counted, and its ▲, ▼ and Move list. ▲ and ▼ swap a rank with the
-  rank above or below it (drawn only where the swap keeps the ladder's checks; a rank that shares its level has
-  none). **Move to…** offers **Just above** and **Just below** each other rank (the ranks between move one place;
-  nothing ties) and, as its own group, **Same level as** (a tie, only when you pick it), the top, its default place
-  and your own score…. **Group move**: tick several ranks in the first column, pick a place under the table and press
-  **Preview the move**: the preview lists the new order and the libraries it stages in; **Stage this move** there
-  stages it as one change. **In every Managed library** (a tick box in the group move, or **Every library…** in a
-  row's Move form) previews and stages the same place in each Managed library that has those ranks, and says which
-  libraries it skips (Read only, Language guards only, rename only). The upgrade lines of each profile cross the
-  ladder where they stop, and the profiles' stop at / minimum / step sit above it, with three
-  fields that stage the library's score thresholds (the same staging as Profiles' Score thresholds). Type a score and press Set to
-  stage your own score (blank it to clear yours); on a placed rank this also lifts that place. Under the ladder:
-  formats of yours that add to it (Keep or Stop scoring), **Prefer legacy files over low ranks** (the preset, Stage
-  for this library), and **Your own ranks** (add, change, remove, each through a confirm page). **Staged** (beside
-  the ladder, under it on a narrow screen) lists every staged change in every library with Unstage, and **Review and
-  plan…** opens Changes. When a staged change takes a rank from at or above a profile's **Upgrade until** score to under
-  it, or raises that score over it, a **Careful:** line there names the rank, both scores, the profiles and (once files are counted) how many files
-  are upgrade targets after Apply, and the *same level as* choice that avoids it; the move's preview and the press's own result
-  say it too. It warns, it never refuses. **Move a release group** starts on this library, with every library second in
-  its list. Every press only stages; nothing reaches Radarr or Sonarr until plan and Apply. With script
-  on, a press is sent in place, and a rank can be dragged by its grip (⠿) or moved with the keyboard (Space, the arrow
-  keys, Space again; Escape puts it back; Alt+↑ / Alt+↓ press a row's own ▲ and ▼); a drop between two ranks picks
-  just above or just below by name. With script off every control is a plain form. The page reads no file: **Count
-  files** reads the last library audit once and keeps the counts until the library's data changes.
-- **Preferences** (`/preferences`, 1.1.1): your taste in plain words, one Managed library at a time (a picker when
-  there are several). **What wins**: the ladder best first, the until line across it ("Upgrades stop here", with its
-  score), each row's own choice (placed at the top or level with another rank, your own score, your own rank; else
-  "as shipped"), and on each row **Edit on Ladder** (1.1.2: Preferences only reads; ranks move on the Ladder). The
-  scores in points are in a closed fold. **Titles with a list of their
-  own**: Standard, Keep, Efficient, Lossless and each of your styles, what each does (a style: built from Standard or
-  Efficient, and its own places, scores), where its upgrades stop, and how many titles the last audit found in it and
-  how many `overlay.json` lists. **The upgrade search's guards**: each one on or off, with its config key; the page
-  only shows them, never a switch. **Other libraries**: the ones that aren't Managed, with their type. It reads the
-  config, the tier data and the last audit; nothing calls an arr, and nothing changes until plan and Apply on
-  Changes.
-- **Rank ladder** (`/tiers`): every lane's custom format in score order with its Standard score and the score in each
-  copy the library uses (its Per-title copies on Settings → Libraries: Keep, Efficient, Lossless), each column headed
-  by its profile's name (`1080p · Keep`); the copies it doesn't use fold under the table with what they would change.
-  It is worked out offline by arrtool's own builder, with the release groups at each rank (each links to What if), a
-  sample release to Explain, and a search box that filters the ladder and Suggested ranks (its Show all link keeps the
-  library). The lead says higher rows win and that the arr replaces a file only when a release on a better rank scores
-  at least the profile's minimum upgrade step more; the points under it say that the "Tier N" in a format's name is
-  only its name, what the other columns are, which groups are on more than one rank, and where a name spelled more
-  than one way (Kira, KIRA) sits. On a phone each score's label reads its kind and profile (`Standard 1080p`). The
-  fold of unused copies lists each rank they score differently as `name: score`. The Lossless note counts the ranks
-  that score 0 on this library's own ladder. The samples come from `data/tier-samples.json` (written from the test
-  fixtures by `tools/gen_samples.py`); without that file the Explain column and its legend line are left out.
-  - **Suggested ranks:** release groups none of your ranks or lists place, that TRaSH's or Dictionarry's lists rank.
-    Ranks only reads (1.1.2): each row links to the Ladder, where the same list has the Stage buttons. Groups grabbed
-    lately are listed with the rank suggested and a Stage button (**Stage: block this group** for LQ,
-    blocked (never grabbed)); groups never grabbed, and names that look like a word (all small letters, or two
-    characters or fewer), are folded below with no Stage button, each still linked to What if. Only x264 Tier 1 to 3
-    and LQ, blocked are suggested; an x265 rank is always your call. See [tiers.md](tiers.md#suggested-ranks).
-  - A ladder entry that is a pattern rather than a group name (such as `de[42]`) is shown as a gray chip with no
-    What if link: What if moves one group, by its name. So is a group that is the only one in its x265 rank (Prof,
-    Sartre, MeGusta, UTR): it can't be moved (the rank would be left with no group), and its chip says to change that
-    rank's score on Changes instead (a score override of -10000 blocks it).
-  - **Legacy labels:** each legacy label (LEGACY264, LEGACY265 …) in words, its score in every Managed library
-    (default, your override, or a pill when one is staged), and where it sits on the shown library's ladder in words
-    ("sits above x264 Tier 1: a release ranked Tier 7 or higher replaces it; x264 Tier 1 doesn't"). **Rank it like**
-    (never replaced, just above or just below a rank, the default) works the score out from that library's ladder and
-    stages a score override on Changes for one library or all Managed libraries, the same override as Changes → Score
-    override; **Prefer legacy files over low ranks** lists what it would stage, then stages it (it only raises a
-    score). When the counts show no file on those labels, it says so and offers nothing.
-    The result shows in the block. Read only and Language guards only libraries aren't listed. See
-    [tiers.md](tiers.md#moving-a-legacy-label-on-ranks).
-  - **Ranks in use:** a saved move this version leaves out (a rank it no longer has, or a move that would leave an
-    x265 rank with no group, which 1.0.3 still saved) reads **not used:** with the reason, and keeps **Stage: this
-    version's rank**; until then the group has this version's rank.
-  - **Ranks in use:** the image's ranks or your edited copy in `/config` (see
-    [What a rank move writes](#changes-to-apply)).
-- **Organize** (`/tiers/organize`): retired in 1.1.2. The address sends you to the Ladder (its library kept), which
-  has everything Organize had: the file counts per rank now and after the staged changes, the cutoff lines, the copy
-  columns, your own ranks, and Up, Down and Place. See [tiers.md](tiers.md#the-ladder-and-your-own-ranks).
-- **What if:** how moving a group to another rank would change the scores of your files and recent grabs, with a
-  link, **Stage this move on the Ladder →**, that fills the move in on the Ladder's Move a release group (What if
-  itself stages nothing; 1.1.2, the Ladder is the only place a rank change is staged). Ranks' inline What if shows the
-  same link under an answer. A group's chip opens it with the group's current rank picked and marked **(now)**; picking that
-  same rank says **Nothing would change** and offers no Stage. The rank list starts with the ranks every Managed
-  library's ladder shares (x265 best first, then the x264 ranks, LQ and no rank), then **Only <libraries>** with the
-  ranks only some ladders use, so each rank is listed once. A chip for a group that can't be moved says so at once,
-  with no rank to pick. Every rank a file would match is
-  shown, joined by +, with a warning when two would add up; each table lists the 100 biggest changes and says how many
-  more there are. A move into a rank that excluded the group by name (Tigole into QxR) takes it off that exclude
-  list, so its files score in that rank. A move that would take the last group out of an x265 rank is refused in
-  words: a rank with no group would match every x265 release. Several `what-if --move` at once are checked one after
-  another, as a saved rank-moves.json is.
+- **Ladder** (`/ladder?lib=…`): one Managed library's ranks, scores and profiles, best first. Pick the library with the
+  chips; its tabs are **Ladder**, **Groups** and **Your ranks and formats**, then **What if**, **Explain a release**
+  and **Other guides**. Every press only stages: nothing reaches Radarr or Sonarr until you plan and Apply on Changes.
+  - **One row a level**: place, rank, files and score. Ranks that share a score are one row (*2 ranks, one level*), and
+    none of them replaces another. **Count files** fills in the file counts from the last library audit.
+  - **Zones:** **Kept** (nothing replaces the file), **Replaced when better shows up** (a release must score at least the
+    minimum upgrade step more), **Only when nothing else is on offer** and **Never grabbed**. **Your files only** marks
+    a label for files you already have: no release gets it.
+  - **Upgrades stop at** is the line across the table. **Move line** picks the rank to stop at, for every profile the
+    library scores; any number, the minimum and the step are under **Profiles** below the table. A staged number moves
+    the line, with today's kept as a thin mark.
+  - **Move** on a row (**More** where it can't move) has everything for that rank:
+    - **▲** and **▼** pass one line. **Move to…** puts it just above or just below another rank, at the top, at its
+      default place, or (only when you pick it) **Same level as** another rank.
+    - Its release groups (pick one to move it), **Explain a sample**, its score in your other styles, and a score of
+      your own under **Advanced**.
+    - It says so before you press when a move puts a rank under the line, or one takes it over. With script on, you
+      can also [drag it](#what-the-page-script-adds).
+  - **Move several ranks together:** tick each in its row's fold, open that section under the table, pick a place,
+    **Preview the move**, then **Stage this move**. Tick **In every Managed library** there (or press **Every library…**
+    on one rank) for the same place in each Managed library that has those ranks; the preview names the ones it skips.
+  - **Staged** is the bar at the bottom of the window, with every library's staged changes, **Unstage** for each and
+    **Run plan** (**Review and Apply** once the plan is done). A move in every library is one entry, and its Unstage
+    takes all of it back. A **Careful:** line over the
+    table warns when a staged change puts a rank under the line.
+  - **Profiles** (below the table) lists where upgrades stop, the minimum score and the step for each profile, stages
+    new ones, and has **Show each rank's score per profile**.
+- **Ladder → Groups:** **Move a release group** (with What if beside it); **Release groups by rank**, every group with a
+  search box; **Suggested ranks**, groups none of your ranks or lists place that TRaSH's or Dictionarry's lists rank,
+  each with a Stage button (groups never grabbed, and names that look like a word, are folded at the end without one;
+  only x264 Tier 1 to 3 and LQ, blocked are suggested: see [tiers.md](tiers.md#suggested-ranks)); and **Ranks in use**,
+  your saved moves with **Stage: this version's rank**. A move this version leaves out reads **not used:** with the
+  reason.
+  - A pattern (such as `de[42]`) is a gray chip: only a group name can be moved. The only group in an x265 rank can't be
+    moved either (the rank would be empty); change that rank's score instead.
+- **Ladder → Your ranks and formats:** **Your own ranks** (add, change, remove, each with a confirm page); your formats
+  that add to a rank's score (**Keep scoring** or **Stop scoring**); **Legacy labels**, each label's score in every
+  Managed library and **Rank it like** to place it (see [tiers.md](tiers.md#moving-a-legacy-label)); and **Prefer
+  legacy files over low ranks**.
+- **Old addresses:** the Ranks page (`/tiers`) is now the Ladder, Preferences (`/preferences`) is Styles, and Organize
+  (`/tiers/organize`) is the Ladder. Bookmarks still land in the right place.
+- **Styles** (`/styles/about`): what each list does, one Managed library at a time: Standard, Keep, Efficient, Lossless
+  and your own styles, where each stops upgrading and how many titles are in it. It also shows where the library's
+  upgrades stop, its best ranks, **the upgrade search's guards** (on or off, with the config key) and the libraries that
+  aren't Managed. It only reads: ranks move on the Ladder. Its second tab, **Titles by style**, lists the titles in each
+  list and stages a move for the ones you tick.
+- **What if:** how moving a group to another rank would change the scores of your files and recent grabs, with **Stage
+  this move on the Ladder →** to fill the move in (What if itself stages nothing). Picking the group's current rank
+  (marked **(now)**) says **Nothing would change**. The rank list starts with the ranks every Managed library shares,
+  then **Only <libraries>**. Every rank a file would match is shown, joined by +, with a warning when two would add up;
+  each table lists the 100 biggest changes and says how many more there are. A move into a rank that excluded the group
+  by name (Tigole into QxR) takes it off that exclude list. A move that would take the last group out of an x265 rank is
+  refused in words. Several `what-if --move` at once are checked one after another, as a saved rank-moves.json is.
 - **Explain a release:** paste a release name and see what Radarr's or Sonarr's own parser makes of it next to what
   the formats expect. It takes up to 50 names at once and prints them as test fixtures. **Explain → sandbox**
   (`/explain?sandbox=1`) shows which of this tool's formats match and the total score per profile without asking an
@@ -1245,7 +1222,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
   (and the TRaSH rows what Dictionarry says). When one of the two agrees with you, or they disagree with each other, the row
   is a note: no button, not counted. A group both rate differently from you comes first. A staged group says **Staged** and
   isn't counted. Each row has **Open What if →** to see the move first,
-  and **yours:** names the rank in effect as the Rank ladder does. On both pages a row
+  and **yours:** names the rank in effect as the Ladder does. On both pages a row
   says how many of your files are from the group, once the check has run on 1.1.3.
 - **Profiles** (`/profiles`): each library's live quality, delay and (Sonarr) release profiles, from the last Apps
   check, next to what the config sets and what is staged, with the raw JSON folded below; each quality's min /
@@ -1279,7 +1256,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
     have not chosen yet (with how many files Stop scoring would drop under the score where upgrades stop) or that you
     keep it. One whose title pattern names only a few of the library's titles isn't in the total. The
     plan file carries the same numbers per library (`ops.own_room`).
-- **Templates** (`/templates`, a Profiles tab): TRaSH's and Dictionarry's quality-profile templates (from the
+- **Templates** (`/templates`, under the Ladder's Other guides): TRaSH's and Dictionarry's quality-profile templates (from the
   `profile-templates` job, which downloads TRaSH's and Dictionarry's lists from GitHub each run and sends nothing about
   your library), and two views that need no job: **Custom formats** (TRaSH's non-tier formats and cf-groups; the
   scores you can use, from -10,000 up to the highest that keeps your bonuses under the gap between two x265 ranks and
@@ -1684,7 +1661,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   the same field, state and Test for its own keys, and the answer comes back to the card; the qBittorrent, SABnzbd and
   NZBGet cards (and the other download clients') also show the Apps check's last word on them (*Answered 1 h ago* or
   *Last check failed*), and NZBGet's card has **Test the connection** as Transmission's, Deluge's and rTorrent's do.
-- **Login:** the page password (set it, change it; a change says *Password changed. Every other browser is logged
+- **Login:** the page password (set it, change it; with **No login on this network** it says so and asks for a new
+  setup code; a change says *Password changed. Every other browser is logged
   out.*), **Forgot it?** (the steps below, folded), a **Sessions** section with **Log out everywhere…** (an amber confirm
   page first; it ends every session, this browser's too) and the viewer login.
 - **Libraries:** library addresses and, per library:
@@ -2067,15 +2045,15 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
 
 Everything here also works without script. The script only makes it quicker, and it never presses a button for you.
 
-- **Drag to rank.** On the Ladder, drag a rank (or a legacy label, or a rank of your own) by its grip to a new place
-  on the ladder. Dropping it stages the place it picked (between two x265 ranks: just above or just below, by name),
+- **Drag to rank.** On the Ladder, open a row's **Move** and drag the rank (or a legacy label, or a rank of your own)
+  by its grip to a new place. Dropping it stages the place it picked (between two x265 ranks: just above or just below, by name),
   the same request its Move button sends.
   - By keyboard: focus the grip, press Space to pick the row up, the arrow keys to move it, Space or Enter to drop it,
     Escape to put it back.
 - **Jump to.** The header box lists matching pages and titles as you type, and Explain for a pasted release name.
   It knows every page and tab by name and by the words people use for it, the Settings places it can open (Report
   only, Quarantine, the safety checks, every other card, each integration), each Schedule row, and every rank and release
-  group (each opens Ranks with it typed in). The arrow keys pick, Enter opens; with only one page matching it is picked
+  group (each opens the Ladder's Groups tab with it typed in). The arrow keys pick, Enter opens; with only one page matching it is picked
   already. Enter with nothing picked, or typed faster than the list, opens Find for the text in the box. Find lists the
   matching pages and settings first, then the titles.
 - **Keys.** Keys do nothing while you type in a field. A key never presses a button.
@@ -2115,20 +2093,35 @@ Changes.
 
 ## Login
 
-**The page has no login until you set a password on Settings or give it a token.** Without a login it can't write to
-Radarr or Sonarr (Apply needs one), but anyone who can reach it sees your library names and can stage changes, run
-jobs that only read or stop the upgrade search. Keep it on your LAN.
+**The page is locked until you choose how it is protected.** With no password and no `OPTIMIZEARR_TOKEN`, every page
+shows only the choice, and the API and `/metrics` answer 401 (`/healthz` stays open). Scheduled jobs and webhooks keep
+running. After an update from 1.1.4 or older with neither, do this at your first visit. A page with a password or token
+works as before.
+
+Your choices, each needing the one-time setup code from the container's log:
+
+- **Set a password** (recommended). Every page then asks for it.
+- **No login on this network.** Tick the box and press **Use no login**. Anyone on your network can then read every
+  page, stage changes, run jobs that only read, hide rows and stop the upgrade search. Setup, keys, settings, Apply and
+  every button that changes an app stay off until you set a password (Settings → Login).
+
+Or set `OPTIMIZEARR_TOKEN` on the container and restart it: that is a login too.
+
+**No login never counts from outside.** It works only for a direct connection from your own network (a private,
+loopback or link-local address). A public address, a request through a proxy or a tunnel (a `trusted_proxy`, or any
+proxy header), and a Tailscale address (`100.x` or `fd7a:…`) all get **This address needs a password**. A proxy that
+adds no header can't be told apart, so set a password if anything forwards to the page.
 
 ### Setting the first password
 
-Setting the first password on Settings takes the one-time **setup code** the service prints in its log at every start
-until a password is set, so nobody else on the network can claim the page first. The login page, Settings → Login, the
-wizard's first step and System → Tasks and logs → About and support say where it is the same way: on Unraid, **Docker → Optimizearr → Logs**, or
-the file `/mnt/user/appdata/optimizearr/state/setup-code.txt`; with Docker Compose, `docker logs optimizearr`, or
-`./optimizearr-config/state/setup-code.txt`. Or set `OPTIMIZEARR_TOKEN` on the container. System → Tasks and logs → About and support shows the
+The setup code is printed in the container log at every start until you choose a login, so nobody else on the network
+can claim the page first. The choice page, Settings → Login, the wizard's first step and System → Tasks and logs →
+About and support say where it is the same way: on Unraid, **Docker → Optimizearr → Logs**, or the file
+`/mnt/user/appdata/optimizearr/state/setup-code.txt`; with Docker Compose, `docker logs optimizearr`, or
+`./optimizearr-config/state/setup-code.txt`. A code works once. System → Tasks and logs → About and support shows the
 Unraid folder next to the `/config` paths on a local (Unraid) connection.
 
-Once there is a login, every page, the API and `/metrics` need it:
+Once there is a password or token, every page, the API and `/metrics` need it:
 
 - by `/login`: a cookie that lasts 30 days; a page opened before logging in is opened again after it (a path of this
   page only). A link clicked on another web site opens the page too: the login refreshes once, because the browser
@@ -2142,16 +2135,16 @@ pages readable by anyone who can reach them.
 
 ### Lost the password
 
-No restart is needed: the page reads `secrets.json` again on every request, and opening **Settings** with no password
-set makes a new setup code, prints it to the container log and saves it in `state/setup-code.txt`.
+The page reads `secrets.json` again on every request. With no password in it, the page is locked again until you choose
+a login, with a new setup code.
 
-1. Open `secrets.json` in the config folder (Unraid: `/mnt/user/appdata/optimizearr/secrets.json`) in a text editor.
-   Stopping the container first is safest, so nothing writes the file while you edit it.
+1. Stop the container (Unraid: Docker → Optimizearr → Stop), so nothing writes the file while you edit it. Open
+   `secrets.json` in the config folder (Unraid: `/mnt/user/appdata/optimizearr/secrets.json`) in a text editor.
 2. Remove the whole `"page": {…}` entry, and the comma before or after it so the file is still valid JSON; leave every
    other line (your saved keys and the session entries). A file that can't be read locks the page instead of opening it; the login page then says so and why
    (not valid JSON, or an owner other than the container's user), as do service.log and `/healthz`.
-3. Save the file and start the container (or leave it running).
-4. Open **Settings**: the page asks for a setup code. It is in the container log (`docker logs optimizearr`, or the
+3. Save the file and start the container.
+4. Open the page: it is locked and asks for the setup code. It is in the container log (`docker logs optimizearr`, or the
    Unraid Docker tab → the container's **Logs**) and in `state/setup-code.txt`.
 5. Enter the code and a new password.
 
@@ -2159,7 +2152,8 @@ The login page (**Lost your password?**), Settings → Login (**Forgot it?**) an
 with the full Unraid path. A viewer who lost the viewer password asks the owner, who sets a new one on Settings →
 Login; the login page says so. There is no reset file: editing `secrets.json` is the one way back in.
 
-Lost the token (`OPTIMIZEARR_TOKEN`)? Remove the variable from the container and restart it. About's **Lost the page
+Lost the token (`OPTIMIZEARR_TOKEN`)? Remove the variable from the container and restart it; with no password, the page
+is then locked until you choose a login. About's **Lost the page
 password?** fold follows the login the page has: these steps for a password, this sentence for `OPTIMIZEARR_TOKEN`,
 and no fold when there is no login.
 

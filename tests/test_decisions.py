@@ -172,7 +172,7 @@ class Http(HttpBase):
         self.assertIsNone(self.svc.proxy_seen)
         self.req("GET", "/api/status", {"X-Forwarded-For": "203.0.113.9"})
         self.assertIsNotNone(self.svc.proxy_seen)
-        self.assertIn("reached through a reverse proxy", self.req("GET", "/")[1].decode())
+        self.assertIn("this page through a reverse proxy", self.req("GET", "/")[1].decode())
         m = type("M", (), {"state_dir": self.cfg["state_dir"]})()
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertIn("OPTIMIZEARR_TOKEN", T.page_security_note(m))

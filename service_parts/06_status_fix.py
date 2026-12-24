@@ -1020,7 +1020,7 @@ def variant_does(v):
         return VARIANT_DOES[v]
     if v == "Standard":
         return "Standard: back to the library's own ladder (out of Keep, Efficient or a style)."
-    return f"Style {v}: this title is scored by your {v} style (Preferences lists what it changes)."
+    return f"Style {v}: this title is scored by your {v} style (Styles lists what it changes)."
 
 
 def stage_variants(ov, libraries, only=None):
@@ -6660,7 +6660,7 @@ GLOSSARY = (
      "prefers smaller files, Lossless keeps big audio tracks until a top x265 rank turns up, the Keep profile never replaces what you have."),
     ("Lossless audio", "TrueHD, DTS-HD MA and FLAC tracks: the studio's audio, bit for bit, and large. The Lossless "
      "variant keeps them. The default ranks prefer smaller files."),
-    ("TRaSH Guides", "A popular community set of custom formats and scores. TRaSH compare (Ranks) compares its lists with "
+    ("TRaSH Guides", "A popular community set of custom formats and scores. TRaSH compare (Ladder → Other guides) compares its lists with "
      "this tool's. Nothing is copied from the network."),
     ("Skip in upgrade search", "Rest one title in the upgrade search for 7, 30 or 90 days or for good. "
      "Only this tool's own search state changes. Stop skipping ends it (the upgrade search may then pick it again)."),
@@ -6749,6 +6749,12 @@ GLOSSARY = (
     ("Your own rank", "A rank you make on the Ladder, under Your own ranks: release groups you pick, at a score you pick, in one "
      "library. After plan and Apply it is one custom format, Your rank: NAME. Its groups leave the ranks they had in "
      "that library. If you remove the rank later, they stay on no rank until you move them back."),
+    ("Level (on the Ladder)", "Ranks that share one score. They share a row on the Ladder, and none of them replaces "
+     "another."),
+    ("Stop line", "The line across the Ladder where upgrades stop, a profile's upgrade until score. Nothing replaces a "
+     "file on a rank at or above it. Move line picks the rank to stop at."),
+    ("Zone", "One of the Ladder's four parts: Kept, Replaced when better shows up, Only when nothing else is on offer, "
+     "and Never grabbed. A rank's score, the stop line and the minimum score decide which one it is in."),
     ("Organize", "The old Organize page, part of the Ladder since 1.1.2: one library's whole ladder by score "
      "(this tool's ranks, your legacy labels, your own ranks and the cutoff), with the files on each. Each move is "
      "staged on Changes."),

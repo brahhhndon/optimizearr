@@ -11,8 +11,6 @@ table.tasks:not(.toff) th:nth-child(1){width:26%}table.tasks:not(.toff) th:nth-c
 section#job-sweep th:is(:nth-child(3),:nth-child(4)){width:6.5em;white-space:normal}}
 /** Apps' findings table: Finding gets the room its sentence needs at 1280 (four lines in 236 px) */
 @media (min-width:761px) and (max-width:1399px){.ftab col.c-chk{width:24%}}
-/** Ranks: the bar's legend is its own line under the scores' one */
-p.ladleg:has(+p.ladbar){margin-bottom:2px}
 /** Queue at 1280-1399: Download and Why ran to four lines (166 and 241 px) while Actions kept 300 px for its widest
     row. Actions gives 36 px: the rows whose buttons need 237 px or less keep them on one line; the one with Open in
     Radarr ↗ (277 px) puts Explain on a second line, under the others. State keeps its 13em ("held by the delay

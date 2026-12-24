@@ -244,7 +244,7 @@ class BeforeAndAfterApply(unittest.TestCase):
         self.assertIn("<span class=stepsum>Nothing staged · Add a change</span></h2></summary>", h)
         step1 = h[h.index("<section id=staged"):h.index("<section id=plan")]
         self.assertIn("<h3>Add a change</h3>", step1)
-        self.assertIn("<b>Move a group</b> <a href='/ladder#lmove'>on the Ladder →</a>", step1)   # 1.1.2: staged there
+        self.assertIn("<b>Move a group</b> <a href='/ladder?tab=groups#lmove'>on the Ladder →</a>", step1)   # 1.1.2: staged there
         e = {"kind": "move", "group": "CleanTree", "tier": "t1"}
         h = S.render_changes(changes_cs(edits=[e], describe=["x"], apply={"at": "2026-12-10T10:05:00", "rc": 0}),
                              CHOICES)

@@ -144,7 +144,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   - Changes to apply: rank moves, score overrides, decisions. A rank move (`/changes/move`) is staged from the Ladder
     only (1.1.2, the owner's decision of 2026-12-21): its **Move a release group** form, its Suggested ranks and its
     Ranks in use Stage buttons, each with `back=ladder` and `lib` (where the press lands, a checked name); What if,
-    Ranks, Changes, To fix (Stage: block this group), TRaSH compare and Dictionarry only link to it with the move
+    Changes, To fix (Stage: block this group), TRaSH compare and Dictionarry only link to it with the move
     filled in by a GET, and `tests/test_1_1_2_ladder_only_staging.py` renders every demo page to prove no other page
     has a form for it, nor for a rank's place, a legacy label or your own ranks. It stages only the move into the pending `rank-moves.json`
     (group → rank, plus removals; tier `shipped` takes the owner's move out), never a copy of the tier data; Apply
@@ -152,10 +152,10 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     shipped `data/tiers.json` whenever it loads. A move that would take the last group out of an x265 rank is
     refused at staging, and so is a change (a move back to this version's rank too) that would leave another staged
     or saved move unused (Remove on Changes runs the same check: taking a staged move away that a later move needs
-    is refused, nothing removed); a saved `rank-moves.json` that holds one has it left out, said on Ranks → Ranks in use
+    is refused, nothing removed); a saved `rank-moves.json` that holds one has it left out, said on Ladder → Groups → Ranks in use
     ("not used: why"): a rank with no group would match every x265 release. **Stage the conversion**
     (`POST /changes/convert-tiers`; on the Ladder only since 1.1.2, the owner's decision of 2026-12-21, with
-    `back=ladder` and `lib`, a checked name, which only say where the press lands; Changes and Ranks link to it)
+    `back=ladder` and `lib`, a checked name, which only say where the press lands; Changes links to it)
     stages an old full copy `/config/tiers.json` as rank moves, one line per group, worked out from that file and the
     shipped data only; while the copy is in use any staged move brings the conversion with it. On Apply, once
     rank-moves.json is live, the old copy is kept in `state/config-backups/tiers-<date-time>.json` and removed, so it
@@ -190,8 +190,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     that library until the owner moves them back (What if, or Stage: every library's rank). The remove confirm page
     says so.
   - **A shipped rank's place in one library** (the Ladder, the old Organize page until 1.1.2; 1.1.1: `POST
-    /changes/rank-place`, `do` = up | down | place, `instance`, `key` (an x265 rank key), `from` = ladder (or
-    preferences, an older page's form) and `place` only with `do=place`: `top`, `with:<rank>`, `above:<rank>`,
+    /changes/rank-place`, `do` = up | down | place, `instance`, `key` (an x265 rank key), `from` = ladder
+    (or none) and `place` only with `do=place`: `top`, `with:<rank>`, `above:<rank>`,
     `below:<rank>`, `own` or `default`; 1.1.3: with up or down also `shown`, the score the page showed: a rank moved
     since, in another tab, is refused; `rank_place_refusal`, each field by a pattern ending in `\Z`, no other field)
     stages that library's `rank_places` into the pending `instances.json`, never an arr call. Only a Managed library; a
@@ -207,7 +207,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     stages at once, no confirm page (a place, as Rank it like); a page-script route since 1.1.2 (in `JS_POSTS`,
     approved by the owner on 2026-12-21, staging only). Undo: Unstage on Changes or the Ladder before Apply (every rank the move shifted, together); after
     Apply, Place → its default place (and the ranks it swapped with), or Roll back…. The plan's FILES DEMOTED gate
-    lists any file a place lowers. Preferences only reads its ladder since 1.1.2 (no form posts there).
+    lists any file a place lowers. Styles (Preferences until 1.1.5) only reads (no form posts there).
   - **The Ladder's group move and "In every Managed library"** (1.1.2, the owner's decisions 2 and 12 of
     2026-12-21: `POST /changes/rank-order`, `RANK_ORDER_POST`: exactly `instance`, `keys` (one to twelve x265 rank
     keys, comma-separated), `to` (`above:<rank>` or `below:<rank>`; for one rank also `top`, `with:<rank>` or
@@ -244,7 +244,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     `overlay.json`, the id resolved from the last audit (`_overlay_edit`); a style the live config doesn't define for
     that library is refused. No arr call; undo: Unstage on Changes.
   - Stage: block this group on To fix is the usual `/changes/move` staging, pressed on the Ladder (the To fix row links
-    there, filled in). The Dictionarry tab of the Ranks hub (`/dict`, from `dict-watch.json`) and To fix's Dictionarry
+    there, filled in). The Dictionarry tab, under the Ladder's Other guides (`/dict`, from `dict-watch.json`) and To fix's Dictionarry
     rows link the same way: a group Dictionarry bans
     that you rank → `lq`; a group it tiers that you list as LQ → `none` (out of LQ). Group and tier pass the usual
     `/changes/move` checks; nothing else is written.
@@ -2711,7 +2711,7 @@ starting app said it, and the arr may have applied the write.
   - `POST /changes/discard` (Discard staged changes…): `confirmed=1`; a client without HTML gets 400 until it sends it.
   A browser sends Fetch Metadata on all of them over HTTPS and localhost, so the gate above covers a browser there;
   a non-browser client sends none and is judged only by the login, the Origin check and the endpoint's own checks.
-- **What if's limit (1.1.0, decision 10).** `GET /api/what-if` (the Ranks page's live preview) runs at most one at a
+- **What if's limit (1.1.0, decision 10).** `GET /api/what-if` (the Ladder's Groups tab's live preview) runs at most one at a
   time and `WHATIF_PER_MINUTE` (30) in any minute for each login session (`SessionLimit`, in memory, keyed as the
   confirm tokens are); past it a 429 with a small JSON body (`{"ok": false, "busy": true, "error": …}`) and
   `Retry-After`. The preview sends one at a time, at most one every 2.5 s, and says "Busy, try again in a moment."
@@ -2723,10 +2723,30 @@ starting app said it, and the arr may have applied the write.
   requests at once (past it a quick 503), `PER_ADDRESS = 16` of them from one address, `HEALTH_RESERVE = 4` extra
   slots that answer only `/healthz`, and a client gets `HEADER_DEADLINE = 20` seconds for its request line and headers
   and `BODY_DEADLINE = 20` seconds for a POST body, in all (the 30 s socket timeout is per read).
+- **The login choice (1.1.5)**: a choice is a password, `OPTIMIZEARR_TOKEN` or No login on this network
+  (`Service.login_choice`: `"password"`, `"token"`, `"open"` or None). With none, the page is locked: `Handler._lock`
+  runs once at the top of `_get` and once at the top of `_post`, before any route. A GET of a page goes to the choice
+  page (`/settings/login-choice`: bare, no script), every other GET and every POST but the two below gets a 401. Open:
+  `/healthz`, the stylesheet, the font, the icons and the logo (`LOCKED_FILES`, `LOCKED_ICON_RX`); webhooks keep their
+  own secret, and scheduled jobs run as configured. Never add a route above the lock, and never one to that list that
+  shows anything of the install. An unreadable `secrets.json` reads as `"password"`: locked.
+- **No login on this network (1.1.5)**: `POST /settings/login-choice`, exactly `code`, `choice=open` and `understood=1`,
+  each once. Same-origin form only, never script (not in `JS_POSTS`), never a bearer token.
+  - Changes one entry in `secrets.json` (`login: {"choice": "open", "at": …}`). No app, no config.
+  - Risk: a page security setting. Only the owner presses it; an agent never does, and never writes the entry.
+  - Confirm: the tick on the same page and the one-time setup code. A wrong code costs what a wrong password costs
+    (`_source_check`). Refused while a password or the token is set, and from any connection `Handler._direct` refuses.
+  - Journal: one line in the service log, "no login on this network was chosen" (never the code).
+  - Undo: set a password on Settings → Login (a new setup code). That removes the entry.
+  - On a schedule: never.
+  - It opens what a page without a password always allowed (read, stage, Run now of the jobs that only read) and no
+    more: every gate here that needs a password or token still refuses. It counts only for a request `Handler._direct`
+    accepts: a TCP peer in `OPEN_NETS` that is no listed `trusted_proxy`, no proxy header (`OPEN_PROXY_RX`, by name, an
+    empty value counts), no header line Python can't read, and no public IP address in `Host`. Never widen these.
 - **First password**: `POST /settings/password` while the page has no login needs the one-time setup code
-  (`setup-code.txt` in the state folder, 0600, printed to the container log at start, never to service.log, the
-  status API or the support bundle; compared with `compare_digest`, deleted once used). An agent never reads it or
-  types it: setting the password is the owner's.
+  (`setup-code.txt` in the state folder, 0600, printed to the container log at every start until a login choice exists,
+  never to service.log, the status API or the support bundle; compared with `compare_digest`, deleted once used). An
+  agent never reads it or types it: setting the password is the owner's.
 - **Viewer login** : a viewer token (a header, for Homepage, Uptime Kuma,
   Prometheus) and an optional viewer password (a `/login` for people), made, rotated and removed on Settings → Login
   (`POST /settings/viewer`: the owner's login, same origin, never a bearer token, a confirm page each time, and from

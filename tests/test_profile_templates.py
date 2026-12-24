@@ -209,7 +209,7 @@ class Stage(P3.Base):
     def test_wiring(self):
         self.assertIn("profile-templates", S.RUN_NOW)
         self.assertFalse(S.DEFAULTS["jobs"]["profile-templates"]["enabled"])
-        self.assertIn(("/templates", "Templates"), dict((h, t) for h, _, t in S.HUB_TABS)["/profiles"])
+        self.assertIn(("/templates", "Templates"), S.SUB_TABS["/trash"][1])
         self.assertIn("/templates", S.NAV_PAGES)
         self.assertIn("/changes/template", S.CHANGE_POSTS)
 

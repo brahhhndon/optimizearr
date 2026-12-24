@@ -1,8 +1,8 @@
 """Round 26, Batch H: Ranks and media (Ranks, Profiles, Dictionarry, Templates, Media servers, Leaving Soon).
 
-H1 Ranks says bold once; H2 the Dictionarry tab has an About chip and a toolbar (every Ranks / Profiles / Media hub tab
+H2 the Dictionarry tab has an About chip and a toolbar (every Ranks / Profiles / Media hub tab
 has an intro); H3 Profiles' staging forms are a grid; H4 the compare table on a phone; H5 the matching settings fold;
-H7 the Profiles headers; H8 upgrades already on; H9 the "N more" chip; H10 Ranks phone cards; H11 Leaving Soon's
+H7 the Profiles headers; H8 upgrades already on; H11 Leaving Soon's
 reasons and rules in one set of words; H12 its Last run ending; H13 the Turn delete on confirm; H14 the Templates views;
 H15 the Lidarr intro; H6 the Plex date fix card.
 Offline: made-up names only."""
@@ -22,43 +22,6 @@ from _csscheck import css_has_rule  # noqa: E402
 PHONE = "(max-width:760px)"
 
 
-def ladder(n_groups=3):
-    return {"library": "radarr", "libraries": ["radarr"], "variants": ["Lossless", "Keep"], "own": ["Lossless", "Keep"],
-            "profiles": ["HD"], "notes": {}, "sole": {},
-            "rows": [{"tier": "x265 Prof", "cf": "x265 Prof", "kind": "x265",
-                      "groups": [f"Grp{i}" for i in range(n_groups)],
-                      "scores": {"Standard": 5200, "Lossless": 5200, "Keep": 4000}}]}
-
-
-class RanksLadder(unittest.TestCase):
-    def test_h1_bold_said_once_above(self):
-        h = S.render_tiers(ladder())
-        self.assertEqual(h.count("Bold marks a score that differs from Standard."), 1)
-        self.assertNotIn("Bold: the variant", h)
-        self.assertNotIn("Amber marks", h)
-        self.assertIn("class='num sc diff'", h)
-
-    def test_h9_more_chip_flows_in_the_row(self):
-        h = S.render_tiers(ladder(S.LADDER_CHIPS + 5))
-        self.assertIn("<details class=more><summary><span class=mc>5 more</span><span class=mo>fewer</span>"
-                      "</summary></details>", h)
-        # the extra chips are the fold's siblings in the same .chips row, not inside it
-        after = h.split("</summary></details>", 1)[1].split("</div>", 1)[0]
-        self.assertIn(f">Grp{S.LADDER_CHIPS + 4}</a>", after)
-        self.assertTrue(css_has_rule(".chips>details.more:not([open])~*", "display"))
-        self.assertTrue(css_has_rule(".chips>details.more[open]", "order"))
-        self.assertTrue(css_has_rule(".chips>details.more>summary", "min-height", media=PHONE))
-
-    def test_h10_phone_scores_one_line(self):
-        h = S.render_tiers(ladder())
-        self.assertIn("<section class='ladder fold'>", h)              # 1.1.2: the matrix folds
-        self.assertIn("data-k='Standard' title='Standard: HD'", h)
-        self.assertIn("data-k='Keep'", h)
-        self.assertEqual(h.count(" class=lfull><div class=v>"), 2)
-        self.assertTrue(css_has_rule("section.ladder table.cards td.sc~td.sc::before", "content", media=PHONE))
-        self.assertTrue(css_has_rule("section.ladder table.cards td::before", "display", media=PHONE))
-
-
 class HubIntros(unittest.TestCase):
     def test_h2_dictionarry_has_about_and_toolbar(self):
         self.assertIn("Dictionarry lists", S.PAGE_INTRO)
@@ -69,9 +32,9 @@ class HubIntros(unittest.TestCase):
 
     def test_h2_every_ranks_profiles_media_tab_has_an_intro(self):
         for hub, _name, tabs in S.HUB_TABS:
-            if hub not in ("/tiers", "/profiles", "/media"):
+            if hub not in ("/ladder", "/profiles", "/media"):
                 continue
-            for path, label in tabs:
+            for path, label in [(u, t) for u, t, _row in S.hub_pages(hub) if not u.startswith("/ladder")]:
                 titles = [t for t, p in S.HUB_TITLE_PATH.items() if p == path]
                 if path == "/media?server=emby":           # served by the Jellyfin / Emby page
                     titles = ["Jellyfin / Emby"]
@@ -275,19 +238,15 @@ class Round26Check(unittest.TestCase):
         self.assertTrue(css_has_rule("form.frow.pstage .ctl>label.fl>textarea", "width", media=PHONE))
         self.assertTrue(css_has_rule("form.frow.pstage .ctl>label.fl.row>input", "width", media=PHONE))
 
-    def test_tiers_rank_column_fixed_width(self):
-        self.assertTrue(css_has_rule("section.ladder table.cards td:nth-child(2)", "width", media="(min-width:761px)"))
-
     def test_tiers_phone_dot_ends_the_score_before(self):
-        self.assertTrue(css_has_rule("section.ladder table.cards td.sc:has(+td.sc)::after", "content", media=PHONE))
         self.assertNotIn("content:'· ' attr(data-k)", S.CSS)
 
     def test_span_chip_phone_height(self):
         self.assertIn("a.chip,span.chip{min-height:40px", S.CSS)
 
     def test_a12_crumbs(self):
-        d = ladder()
-        d["others"] = ["Efficient"]
+        d = {"library": "radarr", "own": [], "others": ["Efficient"],
+             "rows": [{"tier": "x265 Prof", "cf": "x265 Prof", "scores": {"Standard": 5200, "Efficient": 1}}]}
         out = S.ladder_other_variants(d, ["Efficient"], {})
         self.assertIn("<a class=nw href='/settings?tab=libraries'>Settings → Libraries</a>", out)
         h = S.job_name_html("plex-snapshot", "nightly")
@@ -299,7 +258,7 @@ class Round26Check(unittest.TestCase):
         self.assertEqual(S.suggested_rank_words("t9", "TRaSH"), "")
         rows = [{"group": "PixelGrp", "tier": "t2", "source": "TRaSH", "grabs": 6, "staged": "t2"},
                 {"group": "OtherGrp", "tier": "t3", "source": "TRaSH", "grabs": 2}]
-        h = S.suggested_ranks_html(rows)
+        h = S.suggested_ranks_html(rows, lib="radarr")
         self.assertNotIn("<td>suggested: ", h)
         self.assertIn("<td>x264 Tier 2 (TRaSH)</td>", h)
         self.assertIn("<span class='pill p-ok'>Staged: ", h)
@@ -329,11 +288,6 @@ class Round26Check(unittest.TestCase):
     def test_empty_card_commands_left_aligned(self):
         self.assertTrue(css_has_rule("section.empty pre", "text-align"))
         self.assertTrue(css_has_rule("section.empty code.cmd", "text-align"))
-
-    def test_tiers_standard_not_bold(self):
-        h = S.render_tiers(ladder())
-        self.assertNotIn("<b>5,200</b>", h)
-        self.assertIn("class='num sc diff'", h)                          # Keep differs: bold by td.sc.diff
 
 
 if __name__ == "__main__":

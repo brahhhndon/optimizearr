@@ -69,17 +69,38 @@ Suggestions only (they only read, nothing is changed)
   watch-audit [--show N]       from Tautulli watch history: big unwatched titles for Efficient (GB reclaimable),
                                rewatched titles for Keep, transcoded 4K titles with no 1080p copy
 
-Standard library only (Python 3.9+). Run: python3 arrtool.py doctor
+Standard library only (Python 3.14 or newer). Run: python3 arrtool.py doctor
 """
+import sys
+
+# before anything else loads, so an older Python gets one sentence instead of a traceback. This file, service.py,
+# arrtool_main.py and statedb.py must stay readable by an older Python (no newer syntax), or it never gets this far
+MIN_PYTHON = (3, 14)
+
+
+def old_python(ver):
+    """the sentence for a Python older than MIN_PYTHON, "" for one that is new enough"""
+    if tuple(ver[:2]) >= MIN_PYTHON:
+        return ""
+    return "Optimizearr can't start: it needs Python %d.%d or newer, and this is Python %d.%d.%d" % (
+        MIN_PYTHON + tuple(ver[:3]))
+
+
+if old_python(sys.version_info):
+    if __name__ == "__main__":
+        print("STOP: " + old_python(sys.version_info), file=sys.stderr)
+        sys.exit(3)
+    raise ImportError(old_python(sys.version_info))
+
 import argparse, collections, contextlib, copy, csv, datetime, errno, functools, glob, gzip, hashlib, io, json, math, os, re, shlex, sqlite3, \
-    socket, stat, subprocess, sys, tarfile, threading, time, unicodedata, zlib
+    socket, stat, subprocess, tarfile, threading, time, unicodedata, zlib
 import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
 import signal
 
 import statedb  # noqa: E402  the state database (1.1.0): journals, Trends, snapshots, Find; files stay the record
 
-VERSION = "1.1.4"
+VERSION = "1.1.5"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)
 SEP = " · "
@@ -113,7 +134,7 @@ PARTS = ("model", "formats", "gates", "connect", "planning", "execution", "comma
          "monitor_review", "config_review", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")
 PART_FILES = tuple(os.path.join(PARTS_DIR, p + ".py") for p in PARTS)
-PARTS_SHA256 = "b28371bc2534351a94c7c0f49913c3810debd2bc13793141c60ec6eb6a2d9bf1"
+PARTS_SHA256 = "2bb9560ba64fec0a76392d51741416178400393309f4bb560b86753e9f69a91f"
 
 
 def parts_sha256():

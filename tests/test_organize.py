@@ -262,13 +262,7 @@ class Staging(CH.Base):
         none = next(r for r in v["rows"] if r["kind"] == "none")
         self.assertEqual((none["files"], none["files_after"]), (1, 0))
         self.assertEqual([o["name"] for o in v["own"]], ["Fav"])
-        h = S.render_organizer(v)
-        self.assertIn("<b>Fav</b>", h)
-        self.assertIn("<span class='pill p-run'>new</span> 4,100", h)
-        self.assertIn(f"action='{S.CTIER_POST}'", h)
-        self.assertIn("Upgrades stop at", h)
-        self.assertIn("staged.</b>", h)
-        assert_scripts_ok(self, h)
+        self.assertEqual(own["after"], 4100)
 
     def test_cutoff_lines(self):
         fleet = {"instances": {"radarr": {"profiles": {"quality": [
@@ -283,7 +277,6 @@ class Staging(CH.Base):
         # before the Apps check: the config's own cutoff, said so
         c = S.organizer_cutoffs(None, "radarr", {"score_profiles": ["HD-1080p"]}, R, d)
         self.assertEqual([(x["arr"], x["read"]) for x in c], [(5600, False)])
-        self.assertIn("hasn&#x27;t read this profile", S._org_cut_row(dict(c[0], files=0)))
 
     def test_upgrades_off_today_that_apply_turns_on_keeps_its_line(self):
         # final review 1.0.9 L3: a scored profile with Upgrades Allowed off in the arr today, which the next Apply
@@ -299,8 +292,6 @@ class Staging(CH.Base):
         # the owner's own upgrade_allowed: Apply leaves it off, so no line
         R2 = dict(R, profile_settings={"HD-1080p": {"upgrade_allowed": False}})
         self.assertEqual(S.organizer_cutoffs(fleet, "radarr", cfg, R2, d), [])
-        self.assertIn("Upgrades stop at", S._org_cut_html(S._org_cut_lines(
-            S.organizer_cutoffs(fleet, "radarr", cfg, R, d))[0]))
 
     def test_ghost_cutoff_line(self):
         # a cutoff the next Apply moves: the line where it is now, and a faint one where it will be
@@ -308,14 +299,8 @@ class Staging(CH.Base):
                 {"arr": 2200, "apply": 2200, "read": True, "differs": False, "profiles": ["E"]}]
         lines = S._org_cut_lines(cuts)
         self.assertEqual([(c["at"], bool(c.get("ghost"))) for c in lines], [(10000, False), (5600, True), (2200, False)])
-        g = S._org_cut_html(lines[1])
-        self.assertIn("class='cutrow ghost'", g)
-        self.assertIn("<b>Upgrades stop at 5,600</b></span> <span class='pill p-warn'>after Apply</span>", g)
-        self.assertNotIn("data-cut", g)                                  # the drag preview reads live lines only
-        self.assertIn("Radarr/Sonarr has 10,000 today.", g)
         # not read yet: no ghost (the config's own number is the line)
         self.assertEqual(len(S._org_cut_lines([dict(cuts[0], read=False)])), 1)
-        self.assertIn("grid-template-areas:'name score' 'kind files' 'act act'", S.CSS)
 
 
 class Pages(CH.Base):
@@ -337,7 +322,7 @@ class Pages(CH.Base):
         # 1.1.2 (the owner's decision 1 of 2026-12-21): Organize is the Ladder; its address sends you there
         code, _, r = self.req("GET", "/tiers/organize?lib=radarr")
         self.assertEqual((code, r.getheader("Location")), (303, "/ladder?lib=radarr"))
-        code, body, _ = self.req("GET", "/ladder?lib=radarr")
+        code, body, _ = self.req("GET", "/ladder?lib=radarr&tab=own")
         h = body.decode()
         self.assertEqual(code, 200)
         self.assertIn("Your own ranks", h)
@@ -354,7 +339,7 @@ class Pages(CH.Base):
         self.assertEqual(self.svc.pending_edits(), [])
         code, _, r = self.req("POST", S.CTIER_POST, dict(form, confirmed="1"), dict(self.origin, Accept="text/html"))
         self.assertEqual(code, 303)
-        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr&msg=[0-9a-f]{12}")
+        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr&row=fav&msg=[0-9a-f]{12}#lr-fav\Z")
         self.assertEqual([e["kind"] for e in self.svc.pending_edits()], ["ctier"])
         ch = self.req("GET", "/changes")[1].decode()
         self.assertIn("radarr: your rank Fav at score 4,100: ZZTOP", ch)    # 1.1.2 (R05-23): no file name tail
@@ -366,7 +351,7 @@ class Pages(CH.Base):
         code, _, r = self.req("POST", S.CTIER_POST, {"do": "add", "instance": "radarr-4k", "name": "X",
                                                      "groups": "Y", "place": "never", "confirmed": "1"},
                               dict(self.origin, Accept="text/html"))
-        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr-4k&error=")
+        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr-4k&tab=own&error=")
         # without a browser's Accept, add needs confirmed=1
         self.assertEqual(self.req("POST", S.CTIER_POST, dict(form, name="Other", groups="QQ"), self.origin)[0], 400)
 

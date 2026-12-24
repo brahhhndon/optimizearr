@@ -51,14 +51,14 @@ or removing that format in the arr is your call ([diagnostics.md](diagnostics.md
 ## What if
 
 The ranks are one person's taste in encoders ([tiers.md](tiers.md)). Before you move a release group to another
-rank, **Ranks → What if** shows how your files and recent grabs would score after the move. It reads the snapshot the last `audit` and `groups-report` saved, so it calls
+rank, **Ladder → What if** shows how your files and recent grabs would score after the move. It reads the snapshot the last `audit` and `groups-report` saved, so it calls
 no API and changes nothing. A button stages the move; it goes live only through **Run plan → Apply** on Changes to
 apply, and is saved as one line in `/config/rank-moves.json` on top of the image's ranks
 ([tiers.md](tiers.md#changing-the-ranks-on-your-server)). From a terminal: `arrtool.py what-if --move GROUP=TIER`.
 
 ## Explain a release
 
-**Ranks → Explain a release** takes a release name (up to 50 at once) and shows what Radarr's or Sonarr's own parser
+**Ladder → Explain a release** takes a release name (up to 50 at once) and shows what Radarr's or Sonarr's own parser
 makes of it next to what the formats expect: the formats that matched and the score. Every queued download, history row and file on a title page has an Explain link. **Explain → Sandbox (no arr)**
 (`/explain?sandbox=1`) scores names with this tool's formats alone, without asking an arr, and tests a regex of your
 own against the same names. From a terminal: `arrtool.py explain --title A --title B [--offline]`.

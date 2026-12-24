@@ -21,8 +21,8 @@ The examples use `http://192.168.1.10:8484`; put your server's address there.
   "service": {"allowed_hosts": ["optimizearr"]}
   ```
 
-- **Give the dashboard a viewer token, not your password.** Once the page has a login (a password, or
-  `OPTIMIZEARR_TOKEN`), `/api/summary` needs a token too, unless you set `"token_for": "post"`. Make one on
+- **Give the dashboard a viewer token, not your password.** Until you [choose a login](status-page.md#login),
+  `/api/summary` answers 401. Once the page has a password (or `OPTIMIZEARR_TOKEN`), `/api/summary` needs a token too, unless you set `"token_for": "post"`. Make one on
   **Settings → Login → Viewer login → Make a token…** (it needs a page password or `OPTIMIZEARR_TOKEN` first). It
   is shown once, when it is made; only its hash is kept. Send it as `Authorization: Bearer <viewer token>` (or in an
   `X-Optimizearr-Token` header). A viewer token reads pages, `/api/*` and `/metrics`; it never opens Settings, and

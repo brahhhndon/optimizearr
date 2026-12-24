@@ -21,6 +21,7 @@ import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_changes as CH  # noqa: E402
 import test_overlay_stage as OS_  # noqa: E402
+from ladder_facts import Ladder, lacks  # noqa: E402
 
 HTML = {"Accept": "text/html"}
 FETCH = {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "same-origin", "Sec-Fetch-Dest": "empty"}
@@ -44,25 +45,29 @@ class View(CH.Base):
         self.assertTrue(v["profiles"])
         self.assertTrue(all("until" in p for p in v["profiles"]))
         self.assertIsNone(v["files"])                          # no file counted until Count files
-        h = S.render_ladder(v)
-        self.assertIn("<title>Ladder · Optimizearr</title>", h)
-        self.assertIn("<table class=lgrid data-oa=ladder>", h)
-        self.assertIn("Count files", h)
-        self.assertNotIn("(preview)", h)
+        L = Ladder(S.render_ladder(v))
+        self.assertEqual(len(L.tables), 1)
+        self.assertEqual(L.library, "sonarr")
+        self.assertEqual(L.all("title")[0].text.split(" · ")[0], S.LADDER_TITLE)
+        # the page draws the rows the view has, in its order, each with its score
+        self.assertEqual([(r.key, r.kind, r.name, r.score) for r in L.rows],
+                         [(r["key"] or r["cf"], r["kind"], r["name"], sc) for r, sc in zip(v["rows"], scores)])
+        self.assertEqual(L.section("files").hrefs, ["/ladder?lib=sonarr&files=1"])        # the count, asked for by a link
+        self.assertEqual({(r.files, r.counting) for r in L.rows}, {(None, None)})
         # the rank rows' controls: the existing staging routes, landing back on the Ladder
-        rp = forms(h, S.RANK_PLACE_POST)
+        rp = L.forms_to(S.RANK_PLACE_POST)
         self.assertTrue(rp)
-        self.assertTrue(all("name='from' value='ladder'" in f for f in rp))
-        sc = forms(h, "/changes/score")
+        self.assertEqual({f.hidden["from"] for f in rp}, {"ladder"})
+        sc = L.forms_to("/changes/score")
         self.assertTrue(sc)
-        self.assertTrue(all("name='back' value='ladder'" in f for f in sc))
-        posts = set(re.findall(r"<form[^>]*method=post[^>]*action='([^']+)'", h))
+        self.assertEqual({f.hidden["back"] for f in sc}, {"ladder"})
+        posts = {f.action for f in L.main.forms if f.method == "post"}
         self.assertLessEqual(posts, {S.RANK_PLACE_POST, S.LEGACY_STEP_POST, S.LEGACY_POST, S.CTIER_POST,
                                      "/changes/score", S.FMTKEEP_POST, "/changes/remove",
                                      "/changes/profile"})       # 1.1.2: the profile line's score thresholds
-        self.assertNotIn("<script>", h)
-        self.assertNotIn(" onclick", h)
-        self.assertNotIn("confirmed", h.split("<main", 1)[1].split("</main>", 1)[0])
+        self.assertEqual([n for n in L.all("script") if "src" not in n], [])
+        self.assertEqual([k for n in L.walk() for k in n.attrs if k.startswith("on")], [])
+        self.assertEqual([n for n in L.main.walk() if n.get("name") in ("confirmed", "understood")], [])
 
     def test_score_from_words(self):
         c = self.live_cfg()
@@ -72,39 +77,47 @@ class View(CH.Base):
         v = S.ladder_view(self.svc, "sonarr")
         mg = next(r for r in v["rows"] if r.get("key") == "megusta")
         self.assertEqual(mg["src"][0], "top")
-        self.assertIn("placed at the top", S.render_ladder(v))
+        L = Ladder(S.render_ladder(v))
+        self.assertEqual(L.row("megusta").source, "top")
+        self.assertEqual(lacks(L.row("megusta").text, S.LADDER_SRC_WORDS["top"]), [])       # and said on the row
+        self.assertEqual({r.source for r in L.rows if r.key in ("qxr", "prof")}, {"shipped"})
 
     def test_staged_changes_listed_with_unstage(self):
         self.svc.stage_rank_place("megusta", "sonarr", "place", "top")
         self.svc.stage({"kind": "score", "instance": "radarr", "key": "av1", "value": "-750"})
         v = S.ladder_view(self.svc, "sonarr")
-        h = S.render_ladder(v)
-        aside = h[h.index("<aside class=lstagedp"):h.index("</aside>")]
-        self.assertIn("<h3>sonarr</h3>", aside)
-        self.assertIn("<h3>radarr</h3>", aside)
-        self.assertLess(aside.index("<h3>sonarr</h3>"), aside.index("<h3>radarr</h3>"))   # this library first
-        self.assertEqual(len(forms(aside, "/changes/remove")), 2)
-        self.assertIn("<form class='inline runplan' method=post action='/changes/plan'>", aside)   # 1.1.2: Run plan here
+        L = Ladder(S.render_ladder(v))
+        self.assertEqual([lib for lib, _, _ in L.staged_list], ["sonarr", "radarr"])      # this library first
+        for (lib, words, f), (name, value) in zip(L.staged_list, (("x265 MeGusta", "top"), ("AV1", "-750"))):
+            self.assertEqual(lacks(words, name, value), [])
+            self.assertEqual((f.hidden["back"], f.hidden["lib"]), ("ladder", "sonarr"))
+        self.assertEqual(len({f.hidden["digest"] for _, _, f in L.staged_list}), 2)
+        self.assertEqual(L.section("staged").form("/changes/plan").sends(), {})           # 1.1.2: Run plan here
         # the staged row is marked, its new score beside the old one
         mg = next(r for r in v["rows"] if r.get("key") == "megusta")
         self.assertEqual((mg["score"], mg["after"]), (650, 5700))
-        self.assertIn("<span class=lbadge title='staged changes'>1</span>", h)
+        self.assertEqual((L.row("megusta").score, L.row("megusta").now, L.row("megusta").staged), (5700, 650, True))
+        self.assertEqual(L.staged_keys(), ["megusta"])
+        # each library's own count in the switch
+        self.assertEqual([a.text for n in L.all(role="navigation", aria_label="Library") for a in n.links
+                          if a.text.split()[1:]], ["radarr 1", "sonarr 1"])
 
     def test_escaped(self):
         v = S.ladder_view(self.svc, "sonarr")
         v = dict(v, library="<b>x</b>", libraries=["<b>x</b>", "y"], edits=[(0, "<i>z</i>", "<u>w</u>")])
         h = S.render_ladder(v)
-        for bad in ("<b>x</b>", "<i>z</i>", "<u>w</u>"):
-            self.assertNotIn(bad, h)
+        self.assertEqual([bad for bad in ("<b>x</b>", "<i>z</i>", "<u>w</u>") if bad in h], [])
+        self.assertEqual([(lib, w) for lib, w, _ in Ladder(h).staged_list], [("<i>z</i>", "<u>w</u>")])   # as text
 
     def test_no_managed_library(self):
-        h = S.render_ladder({"library": None, "libraries": [], "edits": []})
-        self.assertIn("No Managed library yet", h)
+        L = Ladder(S.render_ladder({"library": None, "libraries": [], "edits": []}))
+        self.assertEqual((L.tables, L.rows, [f for f in L.main.forms if f.method == "post"]), ([], [], []))
+        self.assertEqual(L.main.hrefs.count("/settings?tab=libraries"), 1)                # where one is made
 
     def test_sidebar(self):
         self.assertEqual(dict(S.NAV_MORE)["Ranks and profiles"][0], ("/ladder", "Ladder"))
         self.assertIsNotNone(S.ui_icon_svg(S.nav_icon("/ladder")))
-        self.assertIn("Ladder", S.PAGE_INTRO)
+        self.assertTrue(S.PAGE_INTRO.get(S.LADDER_TITLE))
 
 
 class Files(CH.Base):
@@ -126,12 +139,14 @@ class Files(CH.Base):
             v = S.ladder_view(self.svc, "sonarr", count=True)
             self.assertEqual(lfs.call_count, 1)
             self.assertEqual(v["files"]["total"], 2)
-            self.assertIn("2 files counted from the last library audit", S.render_ladder(v))
+            L = Ladder(S.render_ladder(v))
+            self.assertEqual(sum(r.files for r in L.rows), 2)
+            self.assertEqual(lacks(L.section("files").text, 2), [])
             self.svc.stage_rank_place("qxr", "sonarr", "up")       # 1.1.2: ▲ swaps QxR with Sartre
             v = S.ladder_view(self.svc, "sonarr")
             self.assertEqual(lfs.call_count, 1)                    # the stage kept the counts
             self.assertEqual(v["files"]["total"], 2)
-            self.assertIn("<th class=num title='Files in every profile, by the rank each matches'>files</th>", S.render_ladder(v))
+            self.assertEqual({r.key: r.files for r in Ladder(S.render_ladder(v)).rows if r.files}, {"megusta": 2})
 
     def test_fast_after_a_stage(self):
         S.ladder_view(self.svc, "sonarr")
@@ -156,7 +171,7 @@ class Score(CH.Base):
         ic = self.instances()
         self.assertNotIn("megusta", ic.get("rank_places") or {})
         self.assertEqual(ic["score_overrides"]["megusta"], 3600)
-        self.assertIn("set x265 MeGusta to 3600", done)
+        self.assertEqual(lacks(done, "x265 MeGusta", "3600"), [])
         self.assertEqual(self.runner.calls, [])
 
     def test_the_same_as_stage_rank_own_then_score_override(self):
@@ -201,17 +216,21 @@ class Pages(CH.Base):
     req = CH.Pages.req
     origin = CH.Pages.origin
 
+    def ladder(self, path):
+        code, body, _ = self.req("GET", path)
+        self.assertEqual(code, 200, path)
+        return Ladder(body.decode())
+
     def post(self, path, body, script=False):
         return self.req("POST", path, body, dict(self.origin, **(JS if script else HTML)))
 
     def test_an_arrow_on_a_page_another_tab_made_old_is_refused(self):
         """1.1.3 (U5-03): one press on the old page moved the rank two places; the score it shows rides along"""
-        page = self.req("GET", "/ladder?lib=radarr")[1].decode()
-        m = re.search(r"name='instance' value='radarr'><input type=hidden name='key' value='prof'>"
-                      r"<input type=hidden name='from' value='ladder'>.*?</form>", page, re.S).group(0)
-        self.assertIn("name='shown'", m)
-        shown = re.search(r"name='shown' value='(-?\d+)'", m).group(1)
-        form = {"do": "down", "instance": "radarr", "key": "prof", "from": "ladder", "shown": shown}
+        L = self.ladder("/ladder?lib=radarr")
+        form = L.row("prof").move("down").sends()
+        shown = form["shown"]
+        self.assertEqual(int(shown), L.row("prof").score)
+        self.assertEqual(form, {"do": "down", "instance": "radarr", "key": "prof", "from": "ladder", "shown": shown})
         self.assertEqual(S.script_form_refusal(S.RANK_PLACE_POST, form), "")
         first = self.post(S.RANK_PLACE_POST, form, script=True)
         self.assertTrue(json.loads(first[1])["ok"], first[1])
@@ -223,21 +242,20 @@ class Pages(CH.Base):
         for bad in ("x", "1 ", "5200000000"):
             self.assertTrue(S.rank_place_refusal(dict(form, shown=bad)), bad)
         self.assertTrue(S.rank_place_refusal(dict(form, do="place", place="top")))      # Place names its place itself
-        lab = re.search(r"action='/changes/legacy-step'.*?name='key' value='([a-z0-9_]+)'", page, re.S).group(1)
+        lab = L.forms_to(S.LEGACY_STEP_POST)[0].hidden["key"]
         with self.assertRaisesRegex(ValueError, "as the page showed"):
             self.svc.stage_legacy_step(lab, "radarr", "up", shown="1")
 
     def test_page_and_library_switch(self):
-        code, body, _ = self.req("GET", "/ladder?lib=radarr")
-        h = body.decode()
-        self.assertEqual(code, 200)
-        self.assertIn("<b>radarr</b>'s ranks, best first", h)
-        self.assertIn("href='/ladder?lib=sonarr'", h)
-        self.assertIn("<a class='lchip on' href='/ladder?lib=radarr' aria-current=page>", h)
+        L = self.ladder("/ladder?lib=radarr")
+        self.assertEqual(L.library, "radarr")
+        self.assertEqual({k: v for k, v in L.libraries.items() if k in ("/ladder?lib=sonarr", "/ladder?lib=radarr")},
+                         {"/ladder?lib=sonarr": False, "/ladder?lib=radarr": True})
+        self.assertEqual(sum(L.libraries.values()), 1)
         # an unknown library falls back to the first Managed one, never an error or an echo
-        h = self.req("GET", "/ladder?lib=%3Cb%3E")[1].decode()
-        self.assertNotIn("<b>&lt;b&gt;", h)
-        self.assertIn("'s ranks, best first", h)
+        L = self.ladder("/ladder?lib=%3Cb%3E")
+        self.assertEqual("/ladder?lib=" + L.library, next(iter(L.libraries)))
+        self.assertEqual(L.main.text.count("<b>"), 0)
 
     def test_rank_place_from_the_ladder_stages_what_organize_stages(self):
         code, _, r = self.post(S.RANK_PLACE_POST, {"do": "place", "instance": "sonarr", "key": "megusta",
@@ -254,10 +272,9 @@ class Pages(CH.Base):
         self.assertEqual(ladder, [{"kind": "place", "instance": "sonarr", "key": "megusta", "value": "top"}])
 
     def test_up_with_script_in_place(self):
-        h = self.req("GET", "/ladder?lib=sonarr")[1].decode()
-        up = [f for f in forms(h, S.RANK_PLACE_POST) if "name='do' value='up'" in f]
+        up = self.ladder("/ladder?lib=sonarr").forms_to(S.RANK_PLACE_POST, do="up")
         self.assertTrue(up)
-        self.assertTrue(all("data-inplace" in f for f in up))
+        self.assertTrue(all(f.inplace for f in up))
         code, body, _ = self.post(S.RANK_PLACE_POST, {"do": "up", "instance": "sonarr", "key": "qxr",
                                                       "from": "ladder"}, script=True)
         self.assertEqual(code, 200, body)
@@ -274,19 +291,20 @@ class Pages(CH.Base):
         self.assertEqual(code, 303)
         loc = r.getheader("Location")
         self.assertTrue(loc.startswith("/ladder?lib=sonarr&row=megusta&msg="), loc)   # round 2: row= (S03-15)
-        self.assertIn("Staged: sonarr: set x265 MeGusta to 900", self.req("GET", loc)[1].decode())
+        said, at = self.ladder(loc.split("#")[0]).said
+        self.assertEqual((at, lacks(said, "sonarr", "x265 MeGusta", "900")), ("lr-megusta", []))
         self.assertEqual(self.svc.pending_edits(),
                          [{"kind": "score", "instance": "sonarr", "key": "megusta", "value": 900}])
         # a refusal comes back to the Ladder too
         code, _, r = self.post("/changes/score", {"instance": "sonarr", "key": "megusta", "value": "x",
                                                   "back": "ladder"})
-        self.assertTrue(r.getheader("Location").startswith("/ladder?lib=sonarr"))
-        self.assertIn("error=", r.getheader("Location"))
+        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=sonarr&row=megusta&error=[0-9a-f]{12}#lr-megusta\Z")
         code, _, r = self.post("/changes/remove", {"index": "0", "back": "ladder", "lib": "sonarr"})
         self.assertEqual(code, 303)
         # 1.1.2 (R13-F9): back on the Ladder, saying what was unstaged
         self.assertTrue(r.getheader("Location").startswith("/ladder?lib=sonarr&msg="), r.getheader("Location"))
-        self.assertIn("Unstaged: ", self.req("GET", r.getheader("Location"))[1].decode())
+        L = self.ladder(r.getheader("Location"))
+        self.assertEqual((L.said[1], lacks(L.said[0], "x265 MeGusta"), L.staged_list), ("top", [], []))
         self.assertEqual(self.svc.pending_edits(), [])
         # without back=ladder, Changes as before
         code, _, r = self.post("/changes/score", {"instance": "sonarr", "key": "megusta", "value": "900"})
@@ -320,7 +338,7 @@ class Script(unittest.TestCase):
         self.assertIn("lib/ladder-edit.mjs", S.JS_FILES)
         with open(os.path.join(ROOT, "ui", "js", "app.mjs"), encoding="utf-8") as fh:
             self.assertIn('import "./lib/ladder-edit.mjs";', fh.read())
-        self.assertTrue(os.path.exists(os.path.join(ROOT, "ui", "css", "42-ladder-editor.css")))
+        self.assertTrue(os.path.exists(os.path.join(ROOT, "ui", "css", "95-ladder.css")))
         self.assertIn("table.lgrid", S.load_css())
 
 

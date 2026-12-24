@@ -49,8 +49,45 @@ def app_reads_words(reads):
     return "; app reads: " + ", ".join(f"{w} {v:.1f} s" for v, w in sorted(rows, reverse=True)) if rows else ""
 
 
+# ---- the login choice (1.1.5): until the owner sets a password or OPTIMIZEARR_TOKEN, or chooses No login on this
+# network, every page is this one (Handler._lock, once in _get and once in _post, before anything else is read)
+LOGIN_CHOICE_PATH = "/settings/login-choice"
+LOGIN_CHOICE_FIELDS = {"code", "choice", "understood"}
+# the only GETs a locked page answers besides /healthz and the choice page: files that are the same on every install
+LOCKED_FILES = frozenset({"/ui/font.woff2", "/favicon.svg", "/icon.svg", "/logo.svg", "/icon.png",
+                          "/apple-touch-icon.png", "/favicon.ico"})
+LOCKED_ICON_RX = re.compile(r"/ui/[a-z0-9_-]{1,40}\.svg\Z")      # the sidebar's icons (ui_icon_svg)
+# the addresses "No login on this network" counts for. A fixed list, not ipaddress.is_private (which also holds
+# documentation, benchmark and mapped ranges); peer_in reads an IPv4-mapped IPv6 peer as its IPv4 address
+OPEN_NETS = tuple(ipaddress.ip_network(n) for n in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "::1/128", "fc00::/7",
+    "fe80::/10"))
+# Tailscale's IPv6 range is inside fc00::/7: left out, as its 100.64.0.0/10 is (a tailnet may hold other people's machines)
+TAILNET_V6 = (ipaddress.ip_network("fd7a:115c:a1e0::/48"),)
+# a header only a proxy, a tunnel or a CDN adds: PROXY_HEADERS and the other common ones, by name alone (an empty value
+# counts), with _ read as -
+OPEN_PROXY_RX = re.compile(r"(?:x-)?forwarded(?:-.*)?|x-real-.*|x-original-.*|(?:x-|true-|x-cluster-|fly-|fastly-)?client-ip|"
+                           r"via|cf-.*|cdn-.*|fly-.*|x-envoy-.*|x-proxy.*|proxy-.*|x-azure-.*|x-amz(?:n)?-.*|"
+                           r"tailscale-.*|ngrok-.*|remote-user|x-remote-.*|x-authentik-.*|x-auth-request-.*")
+LOCKED_WORDS = ("this page is locked until its owner chooses how it is protected: open it in a browser and set a "
+                "password, or choose No login on this network")
+ADDRESS_WORDS = ("this address needs a password: No login on this network counts only for a direct connection from your "
+                 "own network, not for a public or Tailscale address, a proxy or a tunnel")
+FROM_OUTSIDE = "came from an address outside your home network (a Tailscale address counts as one), or through a proxy or a tunnel."
+
+
+def own_network(addr):
+    """addr is one "No login on this network" counts for: in OPEN_NETS, and not a Tailscale address"""
+    return peer_in(addr, OPEN_NETS) and not peer_in(addr, TAILNET_V6)
+
+
+
+CHOICE_TICK = "I understand: anyone on my network can read this page without a password"
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     service = None          # set by make_server
+    _locked = ""            # this request's _lock()
     server_version = "optimizearr"
     timeout = 30            # a client that opens a connection and sends nothing no longer holds a thread forever
     # on every reply, Python's own refusals (send_error) included
@@ -200,7 +237,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 theme = "dark"
             code, body = framed_away_html(code, (extra or {}).get("Location"), self._referer_back("/"), theme)
             ctype, extra, cache, framed_away = "text/html; charset=utf-8", None, None, True
-        if 400 <= code < 600 and code not in (401, 421) and isinstance(body, str) and ctype.startswith("text/plain"):
+        if 400 <= code < 600 and code not in (401, 421) and isinstance(body, str) and \
+                ctype.startswith("text/plain") and not self._locked:       # locked: words only, no page around them
             body, ctype = self._error_page(code, body, ctype)
         if isinstance(body, str) and ctype.startswith("text/html"):
             # the nav knows the page it is on, and the To fix count once the reader may see the pages
@@ -410,12 +448,163 @@ class Handler(http.server.BaseHTTPRequestHandler):
         auth = self.headers.get("Authorization") or ""
         return auth[7:].strip() if auth.lower().startswith("bearer ") else (self.headers.get("X-Optimizearr-Token") or "")
 
+    def _proxied(self):
+        """whether this request's headers show a proxy, a tunnel or a CDN: one names it (OPEN_PROXY_RX, or the
+        trusted_proxy's own header), whatever its value, or a header line couldn't be read (Python stops at a line it
+        can't parse, and a proxy's own header may be below it). Webhooks and _direct read them the same way"""
+        if self.headers.defects or self.headers.get_payload():
+            return True
+        own = str((self.service.svc.get("trusted_proxy") or {}).get("header") or "").lower().replace("_", "-")
+        names = (k.strip().lower().replace("_", "-") for k in self.headers.keys())
+        return any(OPEN_PROXY_RX.fullmatch(k) or k == own for k in names)
+
+    def _direct(self):
+        """this request came straight from the owner's own network, as far as it can show: the TCP peer (never a
+        header) is on own_network and is no listed service.trusted_proxy, its headers show no proxy (_proxied), and the page wasn't opened at a public IP address (a forwarded port: Docker may show its own gateway as the
+        peer then). What it can't see: a proxy that adds no header, or a forwarded port under a listed host name"""
+        peer = self.client_address[0] if isinstance(self.client_address, tuple) and self.client_address else ""
+        tp = self.service.svc.get("trusted_proxy") or {}
+        if not own_network(peer) or peer_in(peer, tp.get("nets")):
+            return False
+        if self._proxied():
+            return False
+        host = re.sub(r":\d*\Z", "", str(self.headers.get("Host") or "").strip()).strip("[]")
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            return True                    # a name: only one in service.allowed_hosts got this far (_host_ok)
+        return own_network(host)
+
+    def _lock(self):
+        """why this request may see and do nothing but the choice page: "choice" (no login choice exists), "address"
+        (No login on this network, and this isn't a direct connection from it), or "" (a login decides, or it is open)"""
+        kind = self.service.login_choice()
+        if kind in ("token", "password"):
+            return ""
+        if kind == "open":
+            return "" if self._direct() else "address"
+        return "choice"
+
+    def _locked_get(self, path):
+        """a GET or HEAD while the page is locked: the choice page, a redirect to it, or a 401 for anything that isn't
+        a browser's page. Never a page's content"""
+        PAGE_FLASH.v, PAGE_FLASH.info, PAGE_PREFS.lib = None, "", None
+        if path == LOGIN_CHOICE_PATH:
+            return self._choice_page()
+        if path.startswith(("/api/", "/ui/", "/img/")) or path == "/metrics" or \
+                "text/html" not in (self.headers.get("Accept") or ""):
+            return self._send(401, self._lock_words() + "\n")
+        return self._send(303, "choose how this page is protected", extra={"Location": LOGIN_CHOICE_PATH})
+
+    def _lock_words(self):
+        return ADDRESS_WORDS if self._locked == "address" else LOCKED_WORDS
+
+    def _choice_page(self, error="", code=200):
+        """the one page a locked Optimizearr shows (bare, like the login; no script): the first password, or No login
+        on this network, each with the setup code. Nothing of this install on it but where that code is"""
+        svc = self.service
+        try:
+            svc.setup_code()                  # made (and printed to the container log) if it is missing
+        except OSError:
+            error = error or ("The setup code can't be written: the state folder must be writable by the container's "
+                              f"user (PUID and PGID). Or set {TOKEN_ENV} on the container.")
+        address = self._locked == "address"
+        pw = lambda i, n, w: (f"<label for={i}>{w}</label><input type=password id={i} name={n} "  # noqa: E731
+                              f"autocomplete=new-password required minlength={PASSWORD_MIN} maxlength=200>")
+        box = lambda i: (f"<label for={i}>Setup code</label><input id={i} name=code autocomplete=off "  # noqa: E731
+                         "required maxlength=40 spellcheck=false>")
+        out = ["<section class='login choice'><h1><img class=logo-head src='/logo.svg' alt='Optimizearr' width=220></h1>",
+               "<h2>This address needs a password</h2>" if address else "<h2>Choose how this page is protected</h2>",
+               f"<p class=bad id=msg role=alert>{_e(error)}</p>" if error else "",
+               "<p>No login on this network is on, but it counts only for a direct connection from your own network. "
+               f"This one {FROM_OUTSIDE} Open the page by the server's own address at home, or set a password.</p>" if address else
+               "<p>Until you choose, this page shows nothing and does nothing. Scheduled jobs keep running.</p>",
+               help_list(setup_code_where(svc.setup_code_path()),
+                         lead="You need the one-time setup code from the container's log:"),
+               f"<div class=copt><h3>Set a password{'' if address else ' (recommended)'}</h3><p class=mut>At least "
+               f"{PASSWORD_MIN} characters. Every page then asks for it, as Radarr and Sonarr do.</p>"
+               "<form method=post action='/settings/password'><input type=hidden name=next value=choice>"
+               "<input type=text name=username value=owner autocomplete=username hidden aria-hidden=true "
+               f"tabindex=-1>{box('lc-code')}{pw('lc-new', 'new', 'Password')}{pw('lc-again', 'again', 'Again')}"
+               "<button class=pri>Set password</button></form></div>"]
+        if not address:
+            out.append("<div class=copt><h3>No login on this network</h3><p class=mut>Anyone on your network can read "
+                       "every page, stage changes and run the checks that only read. Setup, keys, settings, Apply and "
+                       "every button that changes an app stay off until you set a password.</p>" + (
+                           f"<form method=post action='{LOGIN_CHOICE_PATH}'><input type=hidden name=choice value=open>"
+                           f"{box('lc-code2')}<label class=tick><input type=checkbox name=understood value=1 required> "
+                           f"<span>{CHOICE_TICK}</span></label><button class=sec>Use no login</button></form>"
+                           if self._direct()
+                           else f"<p>It can't be chosen from here: this connection {FROM_OUTSIDE} Open the page by the "
+                           "server's own address at home.</p>") + "</div>")
+        out.append(f"<p class=mut>Or set {_e(TOKEN_ENV)} on the container and restart it: that is a login too.</p>"
+                   "</section>")
+        html_ = page("Choose a login", "".join(out), bare=True, script=False)
+        # in safe mode every page's red banner gives the config's path and what is wrong in it: not to a locked page
+        html_ = re.sub(r"<section class=bad id=safe-mode .*?</section>",
+                       "<section class=warn><p>Safe mode: the settings file can't be read. Once you have chosen, the "
+                       "page says how to put the last working one back.</p></section>", html_, flags=re.S)
+        return self._send(code, html_, "text/html; charset=utf-8")
+
+    def _setup_code_check(self, given):
+        """the one-time setup code from the container's log, so nobody else on the network can claim the page before its
+        owner does. A wrong one costs what a wrong password costs. ValueError when it isn't right"""
+        svc = self.service
+        right = _source_check(self._peer(), lambda: svc.setup_code_ok(given))
+        if right is FLOODED:
+            raise ValueError("too many wrong codes; wait a few seconds")
+        if not right:
+            raise ValueError("wrong setup code: it is in the container's log (Unraid: Docker → "
+                             "Optimizearr → Logs; Compose: docker logs optimizearr) and in "
+                             f"{svc.setup_code_path()}" + (
+                                 f" (on Unraid: {host_config_path(svc.setup_code_path())})"
+                                 if host_config_path(svc.setup_code_path()) else ""))
+
+    def _login_choice_post(self):
+        """POST /settings/login-choice: No login on this network. Exactly code, choice=open and understood=1, from the
+        page's own origin and a direct connection; the only thing it writes is one entry in secrets.json (set_open)"""
+        html_ = "text/html" in (self.headers.get("Accept") or "")
+        if self._press_gate(LOGIN_CHOICE_PATH):
+            return None
+        try:
+            if not self._direct():
+                raise ValueError(ADDRESS_WORDS)
+            got = self._form(pairs=True)
+            f = dict(got)
+            if len(got) != len(f) or set(f) - LOGIN_CHOICE_FIELDS or f.get("choice") != "open":
+                raise ValueError(STALE_FORM)
+            if f.get("understood") != "1":
+                raise ValueError("tick the box first: it says who can read this page without a password")
+            if not self._locked:
+                raise ValueError("No login on this network is already chosen")
+            self._setup_code_check(f.get("code", ""))
+            self.service.set_open()
+        except (ValueError, OSError) as e:
+            return self._choice_refused(e, html_)
+        msg = "No login on this network is on. Set a password any time on Settings → Login."
+        if html_:
+            return self._send(303, "ok", extra={"Location": flash_to("/", "msg", self.service.flash_error(msg))})
+        return self._send(200, json.dumps({"ok": True, "message": msg}), "application/json")
+
+    def _choice_refused(self, e, html_):
+        """a refused first password or No login on this network: said on the choice page itself (every other page is
+        locked, a flash on one would never show)"""
+        if not html_:
+            return self._send(400, f"{arrtool.redact(e)}\n")
+        if not self._locked:
+            return self._send(303, "refused", extra={"Location": "/settings?tab=login&error=" + self.service.flash_error(
+                refusal_text(e)) + "#msg"})
+        if self.service.auth_on():             # another first press won: its login is the way in now
+            return self._send(303, "refused", extra={"Location": "/login"})
+        why = arrtool.redact(refusal_text(e))
+        return self._choice_page(why[:1].upper() + why[1:] + ("" if why.endswith((".", ")")) else "."), 400)
+
     def _role(self):
-        """"admin" (the owner's login: no login on the page at all, the token, the session cookie, ForwardAuth),
-        "viewer" (the viewer token in a header, or a viewer's session cookie: reads only) or None"""
+        """"admin" (the owner's login: No login on this network, the token, the session cookie, ForwardAuth), "viewer"
+        (the viewer token in a header, or a viewer's session cookie: reads only) or None"""
         svc = self.service
         if not svc.auth_on():
-            return "admin"
+            return None if self._lock() else "admin"
         if self._forward_user():
             return "admin"
         # the page's own login before a header: a proxy may add an "Authorization: Bearer" of its own to every request
@@ -711,6 +900,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if u.path == "/" and self.command in ("GET", "HEAD"):
             self._send(303, "moved", extra={"Location": "/"})            # -> <url_base>/
             return False
+        self._locked = self._lock()          # asked before _get and _post do: a locked page's refusal is words only
         self._send(404, f"not found: this page is served under {base}/ (service.url_base)\n")
         return False
 
@@ -747,6 +937,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _get(self):
         self._readable = False           # per request: a kept-alive connection serves several
         self._viewer = False
+        self._locked = ""
         self._etag_early = None
         _fq = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         PAGE_FLASH.v = self._flash_of(_fq)
@@ -757,6 +948,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         path = urllib.parse.urlparse(self.path).path
         self._note_proxy()
+        self._locked = self._lock()
         if path == "/healthz":
             live = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("live") == ["1"]
             ok, why = self.service.healthz(live=live)
@@ -766,6 +958,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.service.store_problem():         # words only: a restart can't mend the file
                 why += "; secrets.json can't be read, so the page is locked (service.log says why)"
             return self._send(200 if ok else 503, why + "\n")
+        if self._locked and path not in LOCKED_FILES and not CSS_PATH_RX.match(path) and not LOCKED_ICON_RX.match(path):
+            return self._locked_get(path)           # no login choice, or not from here: nothing below is reached
+        if path == LOGIN_CHOICE_PATH and not self.service.auth_on():
+            return self._send(303, "chosen already", extra={"Location": "/settings?tab=login"})
         if path == "/login":
             if not self.service.auth_on():
                 return self._send(303, "no login", extra={"Location": "/"})
@@ -824,8 +1020,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path in ("/icon.png", "/apple-touch-icon.png", "/favicon.ico"):
             png = _icon_bytes("icon.png")
             return self._send(200, png, "image/png", cache=ICON_CACHE) if png else self._send(404, "not found")
-        role = self._role() if self.service.auth_on() else "admin"
-        if role is None and self.service.svc.get("token_for") == "all":
+        role = self._role()
+        if role is None and (self.service.svc.get("token_for") == "all" or not self.service.auth_on()):
             return self._need_login()
         self._viewer = role == "viewer"
         self._readable = True
@@ -1579,76 +1775,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                               "text/html; charset=utf-8")
         if path == "/title":
             return self._title_page(q)
-        if path == "/tiers":
-            svc = self.service
-            lib, err = q.get("lib") or None, ""
-            try:
-                d = svc.tier_ladder(lib)
-            except (arrtool.Abort, OSError, ValueError, KeyError) as e:
-                d, err = None, f"cannot build the ladder: {arrtool.redact(e)}"
-            app = ((svc.cfg.get("instances") or {}).get((d or {}).get("library")) or {}).get("app")
-            copy = svc.tiers_legacy()
-            try:
-                lv = svc.legacy_view((d or {}).get("library"))
-            except (arrtool.Abort, OSError, ValueError, KeyError):
-                lv = {}
-            # a press in the Legacy labels block lands back on it, its result in the block
-            fl = (getattr(PAGE_FLASH, "v", None) or ("", "")) if q.get("at") == "legacy" else None
-            ranks = legacy_labels_html(lv, fl) + \
-                suggested_ranks_line(svc.rank_suggestions(), q.get("q", ""), (d or {}).get("library")) + \
-                ranks_in_use_html(svc.tiers_source(), svc.tiers_diff(), svc.upstream_commands() if copy else None,
-                                  svc.rank_moves_view(), svc.conversion_view())
-            # 1.1.2 (S02-R2-17, S03-18): one list, best first by score with the data's order breaking a tie, the same
-            # builder as Changes' rank picker (tier_option_rows); the page is one library's, so no per-ladder groups
-            pv = whatif_preview_html(rank_order(svc.whatif_tiers()), None, (d or {}).get("library"),
-                                     svc.whatif_libs()) if d and d.get("rows") else ""
-            # ranks-9 (1.1.2): where upgrades stop, drawn as the Ladder draws it, from the Ladder's own lines
-            cuts = ladder_cut_lines(svc, d["library"]) if d and d.get("rows") and d.get("library") else []
-            return self._send(200, render_tiers(d, q.get("q", ""), err, app, ranks, pv, cuts=cuts,
-                                                packs=None if d and d.get("rows") else pack_ladders(svc)),
-                              "text/html; charset=utf-8")
         if path == ORGANIZE_PATH:
             # 1.1.2 (the owner's decision 1 of 2026-12-21): Organize is retired; the Ladder is the rank editor. An old
             # link or bookmark lands there, its library (a checked name), its open rank and its result kept
             return self._send(303, "moved to the Ladder", extra={"Location": organize_to_ladder(q)})
         if path == LADDER_PATH:
-            # 1.1.2 preview: one library's whole ladder on one page (service_parts/24_ladder_editor.py); offline, and
-            # it scores files only on "Count files" (files=1), once per audit snapshot and config
-            svc = self.service
-            # 1.1.2 (decisions 2 and 12): a group move's preview (k= ticked ranks, to=), or a row's "Every
-            # library…" (its Move form's fields as a GET: instance, key, place, every=1). Read only
-            lib_ = q.get("lib") or q.get("instance") or q.get("library") or None
-            ticked = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("k") or []
-            if q.get("every") == "1" and q.get("key") and "to" not in q:
-                ticked, to_ = [q["key"]], q.get("place") or ""
-            else:
-                to_ = q.get("to") or ""
-            try:
-                v = ladder_view(svc, lib_, q.get("files") == "1")
-                if v.get("library") and (ticked or "to" in q or q.get("every") == "1"):
-                    v = dict(v, ticked=ticked[:LADDER_GROUP_MAX],
-                             preview=ladder_preview(svc, v["library"], ticked, to_, q.get("every") == "1"))
-                v = dict(v, open=str(q.get("open") or "")[:40], th_open=q.get("th") == "1")
-                if v.get("library"):
-                    # 1.1.2: Move a release group, the suggested ranks and the rank moves in use (the one place a
-                    # rank change is staged); group=, tier=, library= fill the form in, a GET that stages nothing
-                    v = dict(v, move=ladder_move_view(svc, q, v["library"], v.get("rows")))
-            except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
-                return self._send(200, page(LADDER_TITLE, f"<section class=warn><p>Can't build the ladder: "
-                                            f"{_e(arrtool.redact(e))}</p></section>", current=LADDER_PATH),
-                                  "text/html; charset=utf-8")
-            if not v.get("library"):
-                v = dict(v, packs=pack_ladders(svc))
-            asked = q.get("lib") or q.get("instance")
-            if asked and asked != v.get("library"):
-                # an anime or 4K library: its own score table, never another library's ladder in its place
-                mine = [p for p in v.get("packs") or pack_ladders(svc) if p["library"] == asked]
-                v = dict(v, library=None, packs=mine) if mine else \
-                    dict(v, asked_note=no_ladder_words((svc.cfg or {}).get("instances"), asked, v.get("library")))
-            return self._send(200, render_ladder(v, svc.flash.get(q.get("msg", ""), ""),
-                                                 svc.flash.get(q.get("error", ""), ""), row=q.get("row"),
-                                                 at=q.get("at")),
-                              "text/html; charset=utf-8")
+            return ladder_get(self, q)      # service_parts/24_ladder_editor.py
         if path == STYLES_PATH:
             svc = self.service
             try:
@@ -1671,7 +1803,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 v = svc.preferences_view(q.get("lib") or None)
             except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
-                return self._send(200, page("Preferences", f"<section class=warn><p>Can't read your preferences: "
+                return self._send(200, page("Styles", f"<section class=warn><p>Can't read the library's lists: "
                                             f"{_e(arrtool.redact(e))}</p></section>", current=PREFS_PATH),
                                   "text/html; charset=utf-8")
             if v.get("library"):
@@ -1684,6 +1816,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         svc.read_before_apply((fl_ or {}).get("at")))))
                 except (arrtool.Abort, OSError, ValueError, KeyError, TypeError):
                     pass                         # the plan's one number, as before
+                try:
+                    v = dict(v, ladder=svc.tier_ladder(v["library"]))     # what each copy changes, from Ranks (1.1.5)
+                except (arrtool.Abort, OSError, ValueError, KeyError, TypeError):
+                    pass
             else:
                 v = dict(v, packs=pack_ladders(svc))
             v = dict(v, asked_note=no_ladder_words((svc.cfg or {}).get("instances"), q.get("lib"), v.get("library")))
@@ -1753,7 +1889,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             lib_, libs_ = q.get("lib", "").strip(), self.service.whatif_libs()
             if path == "/what-if" and not group and not tier:       # the sidebar link: the form, nothing asked yet
                 return self._send(200, page("What if", WHATIF_INTRO + whatif_form(
-                    rank_order(self.service.whatif_tiers()), by_lib=self.service.whatif_by_lib(), libs=libs_)),
+                    rank_order(self.service.whatif_tiers()), by_lib=self.service.whatif_by_lib(),
+                    lib=lib_ if lib_ in libs_ else "", libs=libs_)),
                     "text/html; charset=utf-8")
             who = None
             if path == "/api/what-if":
@@ -1991,6 +2128,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         if q.get("title") or q.get("titles") or q.get("group") or q.get("regex") or q.get("a") or q.get("id") or \
                 (path in ("/wanted", "/api/wanted") and q.get("lib")):
+            self._locked = self._lock()                                   # as _unbase
             return self._send(405, "use GET", extra={"Allow": "GET"})     # don't run explain / what-if for a HEAD
         return self._get_safe()
 
@@ -2282,7 +2420,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _refused_page(self, code, why, back="/", log=False):
         """a refused button, for a browser: the page frame, what went wrong, and the way back (an API caller gets
         the plain text). log: also a button to the service log (a failure, not a refusal)"""
-        if "text/html" not in (self.headers.get("Accept") or ""):
+        if "text/html" not in (self.headers.get("Accept") or "") or self._locked:
             return self._send(code, f"{why}\n")
         self._readable = True
         lg = " <a class=btn href='/system/logs?job=service'>Service log →</a>" if log else ""
@@ -2298,6 +2436,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         PAGE_PREFS.wide = cookie_wide(self.headers.get("Cookie"))
         PAGE_PREFS.theme = cookie_theme(self.headers.get("Cookie"))
         self._admin_ok = False
+        self._locked = ""
         if not self._host_ok():
             return
         path = urllib.parse.urlparse(self.path).path
@@ -2307,6 +2446,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                        f"({self.service.safe_mode})\n")
             return self._webhook(path)          # its secret is its login; nothing else skips the checks below
         self._note_proxy()
+        self._locked = self._lock()
+        if self._locked and path not in ("/settings/password", LOGIN_CHOICE_PATH):
+            self.close_connection = True               # its body is unread
+            if "text/html" in (self.headers.get("Accept") or ""):
+                why = self._lock_words()
+                return self._choice_page(f"Nothing was done: {why}.", 401)
+            return self._send(401, self._lock_words() + "\n")
+        if path == LOGIN_CHOICE_PATH and not self.service.auth_on():
+            if self._script_gate(path):
+                return None
+            if not self._same_origin():
+                return self._send(403, "cross-origin request refused: open this page at its own address and press the "
+                                       "button there\n")
+            return self._login_choice_post()
         if path not in ("/api/stop-sweep", "/fix/ignore", SETUP_HIDE_POST, "/jobs/run", "/login", "/logout", APPLY_POST,
                         ACT_POST, SEARCH_NOW_POST, WIZARD_POST,
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
@@ -4135,15 +4288,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     # the first password: only with the setup code from the container log, so nobody else on the
                     # network can claim the page before its owner does
-                    right = _source_check(self._peer(), lambda: svc.setup_code_ok(f.get("code", "")))
-                    if right is FLOODED:
-                        raise ValueError("too many wrong codes; wait a few seconds")
-                    if not right:
-                        raise ValueError("wrong setup code: it is in the container's log (Unraid: Docker → "
-                                         "Optimizearr → Logs; Compose: docker logs optimizearr) and in "
-                                         f"{svc.setup_code_path()}" + (
-                                             f" (on Unraid: {host_config_path(svc.setup_code_path())})"
-                                             if host_config_path(svc.setup_code_path()) else ""))
+                    self._setup_code_check(f.get("code", ""))
                 # decided once, before anything is written: of two first-run posts with the right code at once, the
                 # second is refused by set_password under its lock instead of becoming a change of the first one's
                 svc.set_password(f.get("new", ""), f.get("again", ""), first=first)
@@ -4677,6 +4822,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                 + urllib.parse.quote(env, safe="")))
                     extra["_anchor"] = "#key-" + urllib.parse.quote(env, safe="")
         except (ValueError, OSError) as e:
+            if html_ and self._locked:           # the choice page's own form: every other page is locked
+                return self._choice_refused(e, html_)
             if html_ and path == CONFIG_POST and isinstance(e, NothingToSave):
                 # K1: a save with no edits is a note (blue) back on its tab, the card it came from still open; the
                 # browser lands on the note (#msg), not the card's anchor below it, so the answer is in view
@@ -4755,6 +4902,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                          + "error=" + svc.flash_error(refusal_text(e), efix)
                                                          + "#msg"})
             return self._send(400, f"{arrtool.redact(e)}\n")
+        if html_ and self._locked and path == "/settings/password" and f.get("next") == "choice":
+            # from the choice page: Status, or the setup wizard on a new install
+            return self._send(303, "ok", extra=dict(extra, Location=flash_to("/", "msg", svc.flash_error(msg))))
         if html_ and path == "/settings/password" and wiz:
             return self._send(303, "ok", extra=dict(extra, Location="/wizard?step=2&msg=" + svc.flash_error(
                 "Password set: this browser stays logged in.")))
@@ -5150,14 +5300,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     why, unchecked = svc.profile_cutoff_refusal(inst_, m_, merged["value"], e["value"])
                     if why:
                         raise ValueError(why)
-                svc.stage(merged)
+                back_ = ""
+                try:
+                    done = svc.stage_one(svc.threshold_as_today(merged))
+                    if done.nothing:
+                        back_ = words.replace("Staged: ", "Unstaged: ", 1) + ", as it is now. "
+                except NothingToStage as x:
+                    words = words if words.startswith("Nothing") else str(x).rstrip(".")
                 if e["section"] == THRESHOLD_SECTION:
                     pass                         # where the form was (above)
                 elif lib_ok:
                     # 1.1.2 (S02-R2-02): the result is said in that comparison card, where the press lands
                     dest = page_url("/profiles", lib=inst_, at="cmp") + f"#lib-{inst_}-cmp"
                 # S06-04: the plan queues itself, as on Changes; a Stage that changed nothing queues nothing
-                msg = words + "." if words.startswith("Nothing staged") else \
+                msg = words + "." if words.startswith("Nothing") else \
+                    back_ + plan_after_stage(svc, away=True)[1] if back_ else \
                     words + ". " + (unchecked + " " if unchecked else "") + plan_after_stage(svc, away=True)[1]
                 fixkey = "changes_review"
                 f = {}
@@ -5172,12 +5329,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 msg = f"Staged {what} on Changes. " + plan_after_stage(svc, away=True)[1]     # S06-04
                 f = {}
             elif path == CTIER_POST:
-                # Organize → your own ranks (custom_tiers): add, change and remove go through a confirm page; up,
-                # down and place stage at once. Back to the Organize page, its result there
+                # Your own ranks (custom_tiers): add, change and remove go through a confirm page; up, down and place
+                # stage at once. A cancel or a refusal of the first three lands on their tab; the rest at the row
                 f = self._form()
                 inst = str(f.get("instance") or "")
-                dest = ladder_dest(f) or page_url(LADDER_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst)
-                                                  else None)
+                own_form = f.get("do") in CTIER_CONFIRM_DO
+                dest = ladder_dest(f) or (page_url(
+                    LADDER_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None, tab="own",
+                    open=str(f.get("key") or "")[:40] or None) if own_form else ladder_row_url(inst, f.get("key")))
                 req = svc.custom_tier_request(f)
                 if req["do"] in CTIER_CONFIRM_DO and f.get("confirmed") != "1":
                     if "text/html" not in (self.headers.get("Accept") or ""):
@@ -5192,24 +5351,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                           **ctier_confirm_text(req).slots),
                                       "text/html; charset=utf-8")
                 done = svc.stage_custom_tier(req)
-                if not ladder_dest(f) and req["do"] in ("up", "down", "place") and req.get("key"):
-                    dest += "#" + ladder_row_id(req["key"])        # 1.1.2 (F3-16): back at the row it moved
+                if own_form and not ladder_dest(f) and req.get("value"):
+                    dest = ladder_row_url(inst, req["value"].get("name"))      # added or changed: at its row, open
                 # round 2 (S02-R2-03): the plan queues itself (read only), as a stage on Changes does
                 msg = f"Staged: {done}. " + staged_plan_words(svc.queue_plan_staged())
                 fixkey = "changes_review"
                 # round 2 (S04-R2-02): the in-place answer carries the staged count and the row's new score (text)
-                self._rank_reply = rank_inplace_reply(svc, f, req.get("key"), None,
+                self._rank_reply = rank_inplace_reply(svc, req.get("key"), None,
                                                       (req.get("value") or {}).get("score"))
                 f = {}
             elif path == LEGACY_POST:
-                # Ranks → Legacy labels: a label's place, or the preset, staged as score overrides (stage(), the
-                # same edit as Changes → Score override); back to the block, its result there
+                # Legacy labels: a label's place, or the preset, staged as score overrides (stage(), the same edit as
+                # Changes → Score override); back to the block, its result there
                 f = self._form()
                 inst = str(f.get("instance") or "")
-                dest = page_url("/tiers", lib=inst if inst != "*" else None, at="legacy") + "#legacy"
+                dest = page_url(LADDER_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None, tab="own",
+                                at="legacy") + "#legacy"
                 if f.get("back") == "organize":         # an old Organize page's press: the Ladder (1.1.2), at the row
-                    dest = page_url(LADDER_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None) + \
-                        ("#" + ladder_row_id(f["key"]) if LEGACY_KEY_RX.match(str(f.get("key") or "")) else "")
+                    dest = ladder_row_url(inst, f["key"] if LEGACY_KEY_RX.match(str(f.get("key") or "")) else None)
                 dest = ladder_dest(f) or dest           # the Ladder's (1.1.2 preview): back there, at its row
                 if f.get("preset") == "low":
                     done = svc.stage_legacy_preset(inst)
@@ -5223,33 +5382,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     # round 2 (S02-R2-03): the plan queues itself (read only), as a stage on Changes does
                     msg = "Staged: " + "; ".join(done) + ". " + staged_plan_words(svc.queue_plan_staged())
                     fixkey = "changes_review"        # S6: Changes as a link under the message
-                    self._rank_reply = rank_inplace_reply(svc, f, f.get("key"))
+                    self._rank_reply = rank_inplace_reply(svc, f.get("key"))
                 else:
                     msg = "Nothing to stage: " + "; ".join(done) + "."
                 f = {}
             elif path == RANK_PLACE_POST:
                 # 1.1.1 (backlog 40): Organize's Up, Down and Place for this version's x265 ranks, in one library.
-                # Its own exact shape (rank_place_refusal); back to Organize
+                # Its own exact shape (rank_place_refusal); back to the Ladder, at the row it moved (an old
+                # Preferences or Organize page's press too)
                 f = self._form()
                 inst = str(f.get("instance") or "")
-                dest = ladder_dest(f) or page_url(PREFS_PATH if f.get("from") == "preferences" else LADDER_PATH,
-                                                  lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
+                dest = ladder_dest(f) or ladder_row_url(inst, f.get("key"))
                 if rank_place_refusal(f):
                     raise ValueError(STALE_FORM)
-                if not ladder_dest(f):
-                    # 1.1.2 (F3-16, R02-2): without script the press lands back at the row it moved
-                    dest += "#" + (pref_row_id(f["key"]) if f.get("from") == "preferences" else
-                                   ladder_row_id(f["key"]))
                 if f["do"] == "place" and f.get("place") == RANK_PLACE_OWN:
                     # 1.1.2 (51; F6-2): your own score: the score it has now, staged as an override, its place off;
                     # then the rank's own score box on the Ladder, to type the number and press Enter
                     done, now = svc.stage_rank_own(str(f["key"]), inst)
-                    dest = page_url(LADDER_PATH, lib=inst) + "#" + ladder_row_id(str(f["key"]))
+                    dest = ladder_row_url(inst, f["key"])
                     msg = (f"Staged: {tier_word(str(f['key']))} keeps {fmt_n(now)} as your own score and is no "
                            "longer placed. Type the score you want in its box here and press Enter. "
                            + staged_plan_words(svc.queue_plan_staged()))
                     fixkey = "changes_review"
-                    self._rank_reply = rank_inplace_reply(svc, f, f["key"], now, now)
+                    self._rank_reply = rank_inplace_reply(svc, f["key"], now, now)
                 else:
                     done, was, now = svc.stage_rank_place(str(f["key"]), inst, str(f["do"]), f.get("place"),
                                                            shown=f.get("shown"))
@@ -5257,8 +5412,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     msg = rank_place_staged_words(str(f["key"]), inst, was, now, f.get("place"),
                                                   plan=staged_plan_words(svc.queue_plan_staged()))
                     if MOVE_JOINED in str(done):
-                        msg += " " + MOVE_JOINED
-                    self._rank_reply = rank_inplace_reply(svc, f, f["key"], was, now)
+                        msg += " " + MOVE_JOINED + str(done).partition(MOVE_JOINED)[2]
+                    self._rank_reply = rank_inplace_reply(svc, f["key"], was, now)
                     fixkey = "changes_review"
                 f = {}
             elif path == RANK_ORDER_POST:
@@ -5282,18 +5437,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # included), worked out by the server. Its own exact shape (legacy_step_refusal); back to Organize
                 f = self._form()
                 inst = str(f.get("instance") or "")
-                dest = ladder_dest(f) or page_url(LADDER_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst)
-                                                  else None)
+                dest = ladder_dest(f) or ladder_row_url(inst, f.get("key"))
                 if legacy_step_refusal(f):
                     raise ValueError(STALE_FORM)
                 done, was, now = svc.stage_legacy_step(str(f["key"]), inst, str(f["do"]), shown=f.get("shown"))
-                if not ladder_dest(f):
-                    dest += "#" + ladder_row_id(f["key"])        # 1.1.2 (F3-16): back at the row it moved
                 msg = (f"Staged: {legacy_label_word(tiers_data(), str(f['key'])) or str(f['key'])} goes "
                        f"{'up' if f['do'] == 'up' else 'down'} one place, from {fmt_n(was)} to {fmt_n(now)}, {inst} "
                        "only. " + staged_plan_words(svc.queue_plan_staged()))
                 fixkey = "changes_review"
-                self._rank_reply = rank_inplace_reply(svc, f, f["key"], was, now)
+                self._rank_reply = rank_inplace_reply(svc, f["key"], was, now)
                 f = {}
             elif path == TEMPLATE_POST:
                 f = self._form()
@@ -5308,9 +5460,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 f = self._form()
             if path in ("/changes/move", "/changes/score", "/changes/decision"):
                 dest = "/changes?at=add#add"     # a refusal comes back to the form it came from
-            # 1.1.2 (S02-R2-05): Ranks' inline What if's Stage this move comes back to Ranks (a fixed shape, \Z)
-            tiers_back = str(f.get("back") or "") if path == "/changes/move" and \
-                TIERS_BACK_RX.match(str(f.get("back") or "")) else None
+            tiers_back = None
             if path == "/changes/move" and f.get("back") == LADDER_BACK:
                 # 1.1.2: the Ladder's Move a release group (and its suggested ranks' and rank moves' Stage): back to
                 # the Ladder's library (a checked name), the result in that section, a refusal there too
@@ -5452,7 +5602,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     fixkey = fixkey or "changes_review"
             elif path == "/changes/remove":
                 # 1.1.2 (R13-F9, R05-24): back to the staged list, saying what was unstaged and how many are left
-                dest = ladder_dest(f, key="") or "/changes?at=staged#staged"
+                dest = (ladder_unstage_dest(f, self.headers.get("Referer"), self.headers.get("Host"))
+                        or "/changes?at=staged#staged")
                 try:
                     i_ = int(f.get("index", -1))
                 except (TypeError, ValueError):
@@ -5590,7 +5741,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             lan = peer.is_private or peer.is_loopback or peer.is_link_local
         except ValueError:
             lan = False
-        if not lan or any(self.headers.get(h) for h in PROXY_HEADERS):
+        if not lan or self._proxied():
             return self._send(403, "webhooks are LAN only: not through a tunnel or reverse proxy\n")
         m = WEBHOOK_PATH_RX.match(path)
         source = m.group(1) if m else ""
@@ -5688,6 +5839,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _405(self):
         if not self._host_ok():
             return
+        self._locked = self._lock()                  # as _unbase
         return self._send(405, "method not allowed", extra={"Allow": "GET, HEAD, POST"})
 
     do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_TRACE = do_CONNECT = _405

@@ -9,6 +9,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
+from ladder_facts import Ladder, lacks, read  # noqa: E402
 import test_container as C  # noqa: E402
 
 
@@ -37,39 +38,44 @@ class RanksCopiesAgreeWithTheLadder(C.ServiceBase):
             {"name": base}, {"name": f"{base} · Efficient"}]}}}} if k == "fleet" else real(k, *a, **kw))
         d = svc.tier_ladder("radarr")
         self.assertIn("Efficient", d["own"])
-        h = S.render_tiers(d, "", "", "radarr")
-        self.assertIn(">Efficient <br>", h)                               # its own column
-        self.assertNotRegex(h, r"Per-title copies off in [^:<]+: [^<]*Efficient")
-        self.assertIn("no profile it scores is one of them", h)
+        # 1.1.5: its own column in the Ladder's score table; Styles lists it as off no more
+        h = read(S._ladder_scores({"library": "radarr", "scores": d}))
+        self.assertIn("Efficient", [th.text for th in h.all("th")])
+        off = read(S.render_preferences(dict(svc.preferences_view("radarr"), ladder=d))).all(id="lists")[0].all("summary")
+        off = [s.text for s in off if "copies off in" in s.text]
+        self.assertTrue(off)
+        self.assertNotIn("Efficient", off[0])
 
 
 class CutLineSaysTheFilesUnderIt(unittest.TestCase):
     """ranks-7: the line said 3,276 below 3,700 while the Files cells under it added up to 3,273"""
 
-    def test_the_rows_under_a_line_and_the_difference_said(self):
-        rows = [{"cf": "A"}, {"cf": "B"}, {"cf": "C", "new": True}, {"cf": "D"}]
-        fl = {"labels": {"A": 10, "B": 5, "C": 7, "D": 2}, "cuts": {(3700, ("HD",)): (9, None)}}
-        self.assertEqual(S._ladder_rows_under(rows, 1, fl), 7)              # B and D; a new row has no files
-        v = {"library": "radarr", "files": fl}
-        c = {"at": 3700, "arr": 3700, "profiles": ["HD"]}
-        h = S._ladder_cut_row(c, v, 5, 7)
-        self.assertIn("9 files in this profile score below it today</span> <span class='mut lcutu'>(the Files "
-                      "under it: 7, by rank in every profile)</span>", h)
-        self.assertNotIn("lcutu", S._ladder_cut_row(c, v, 5, 9))           # the same: nothing to explain
-        self.assertNotIn("lcutu", S._ladder_cut_row(c, v, 5))
-
-    def test_the_table_passes_the_rows_under_each_line(self):
-        v = {"library": "radarr", "rows": [
+    def lines(self, below):
+        """a table with one line at 3,700 that `below` files score under, of the 4 files of the rank under it"""
+        return Ladder(S._ladder_table({"library": "radarr", "rows": [
             {"kind": "rank", "cf": "A", "name": "A", "score": 5000, "key": "a"},
             {"kind": "rank", "cf": "B", "name": "B", "score": 3000, "key": "b"}],
-            "cutoffs": [{"at": 3700, "arr": 3700, "profiles": ["HD"], "read": True}],
-            "files": {"labels": {"A": 10, "B": 4}, "cuts": {(3700, ("HD",)): (6, None)}, "total": 14}}
-        h = S._ladder_table(v)
-        self.assertIn("(the Files under it: 4, by rank in every profile)", h)
+            "cutoffs": [{"at": 3700, "arr": 3700, "profiles": ["HD"], "read": True}], "stops": [5000, 3000],
+            "files": {"labels": {"A": 10, "B": 4}, "cuts": {(3700, ("HD",)): (below, None)}, "total": 14}}))
+
+    def test_the_rows_under_a_line_and_the_difference_said(self):
+        why = "every profile"
+        line, = self.lines(6).lines
+        self.assertEqual((line.below, line.under), (6, 4))
+        self.assertEqual(lacks(line.text, "6 files in this profile", 4, why), [])
+        line, = self.lines(4).lines                                         # the same: nothing to explain
+        self.assertEqual((line.below, lacks(line.text.replace("One line for every profile", ""),
+                                            "4 files in this profile", why)), (4, [why]))
+
+    def test_the_table_passes_the_rows_under_each_line(self):
+        L = self.lines(6)
+        self.assertEqual([(x.at, x.profiles, x.above, x.below, x.under) for x in L.lines], [(3700, ["HD"], ["a"], 6, 4)])
+        self.assertEqual([(r.key, r.files) for r in L.rows], [("a", 10), ("b", 4)])
+        self.assertEqual(lacks(L.lines[0].text, 6, 4), [])
 
 
 class PreferencesSummarizesTheLadder(unittest.TestCase):
-    """ranks-9: Preferences showed the whole rank table with Edit on Ladder on all 23 rows"""
+    """ranks-9: Styles (Preferences until 1.1.5) says the ladder in two lines"""
 
     def view(self, **kw):
         rows = [{"name": f"R{i}", "kind": "rank", "key": f"r{i}", "cf": f"R{i}", "score": 5000 - i * 100}
@@ -77,25 +83,17 @@ class PreferencesSummarizesTheLadder(unittest.TestCase):
         rows[1]["place"] = "at the top"
         return dict({"library": "radarr", "until": 4700, "rows": rows, "gap": 300}, **kw)
 
-    def test_a_summary_and_the_table_folded(self):
-        h = S.prefs_ladder_summary(self.view())
-        self.assertIn("<p class=prefsum><span class=ln>5 ranks, best first: R1, R2, R3 …</span> <span class=ln>1 "
-                      "rank has a place, a score or a rank of yours.</span></p>", h)
-        self.assertIn("<details class='hfold prefall'><summary>Every rank, best first <span class=mut>(5)</span>"
-                      "</summary><table class=prefl>", h)
-        self.assertIn("Edit on Ladder →", h)                                # still the way to each row
-        self.assertIn("<details class='hfold prefall' open>", S.prefs_ladder_summary(self.view(), True))
-        v = self.view()
-        v["rows"][0]["staged"] = "score 5,200"
-        self.assertIn("<details class='hfold prefall' open>", S.prefs_ladder_summary(v))
+    def test_a_summary_and_no_table(self):
+        h = read(S.prefs_ladder_summary(self.view()))
+        self.assertEqual(lacks(h.text, "5 rows on its ladder", "R1, R2, R3 …", "1 rank has a place"), [])
+        self.assertEqual((h.all("table"), h.forms), ([], []))              # 1.1.5: the ranks are the Ladder's alone
         v = self.view()
         v["rows"][1].pop("place")
-        self.assertIn("Every rank has its default place and score.", S.prefs_ladder_summary(v))
+        self.assertEqual(lacks(S.prefs_ladder_summary(v), "Every rank has its default place"), [])
 
     def test_the_page_uses_it(self):
         h = S.render_preferences(dict(self.view(), libraries=["radarr"], copies=[]))
-        self.assertIn("<p class=prefsum>", h)
-        self.assertLess(h.index("<p class=prefsum>"), h.index("<table class='cards prefl'>"))
+        self.assertIn(S.prefs_ladder_summary(self.view()), h)
 
 
 class StagedPanelNamesTheStepLeft(unittest.TestCase):
@@ -105,10 +103,10 @@ class StagedPanelNamesTheStepLeft(unittest.TestCase):
     def test_the_badge_words_under_nothing_staged(self):
         h = S._ladder_staged({"library": "radarr", "edits": [],
                               "pending_step": "1 step to do: the plan is out of date, so run plan and Apply"})
-        self.assertIn("Nothing staged yet.", h)
-        self.assertIn("<p class=lspend><a href='/changes'>Changes to apply</a>: 1 step to do: the plan is out of "
-                      "date, so run plan and Apply.</p>", h)
-        self.assertNotIn("lspend", S._ladder_staged({"library": "radarr", "edits": []}))
+        box = Ladder(h).section("staged")
+        self.assertEqual((lacks(box.text, "Nothing staged", "1 step to do: the plan is out of date, so run plan and Apply"),
+                          box.hrefs), ([], ["/changes"]))
+        self.assertEqual(Ladder(S._ladder_staged({"library": "radarr", "edits": []})).section("staged").hrefs, [])
 
 
 class StagedPanelFromTheService(C.ServiceBase):
@@ -139,7 +137,7 @@ class RankSelectIsWideEnough(unittest.TestCase):
 
     def test_the_rule_outranks_the_field_width(self):
         css = S.load_css()
-        rule = ".lmove form.frow .ctl label.lmto>select[name=tier]{width:auto;min-width:200px;max-width:min(30em,100%)}"
+        rule = ".lmove form.frow .ctl label.lmto>select[name=tier]{width:auto;min-width:200px;max-width:min(30rem,100%)}"
         self.assertIn(rule, css)
         self.assertIn("<label class=lmto><span class=mut>to</span><select name=tier", S._ladder_move({
             "library": "radarr", "move": {"tier": "", "tiers": [], "now": None, "group": "NAN0", "libs": ["radarr"],

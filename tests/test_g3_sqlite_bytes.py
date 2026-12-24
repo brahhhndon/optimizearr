@@ -1,6 +1,6 @@
-"""1.0.8 test review H3: reading a settings database from bytes (the page's upload; Python 3.11+'s deserialize) is
-exercised on every Python: the branch that needs 3.11 is tested here with a stand-in connection, so a machine on 3.9
-runs both sides (test_import's real-deserialize test still runs where it exists). Offline."""
+"""1.0.8 test review H3: reading a settings database from bytes (the page's upload; sqlite3's deserialize), both sides:
+an SQLite built without deserialize, which Python 3.14 can still have, is a stand-in connection here (test_import reads
+with the real one). Offline."""
 import argparse
 import os
 import sqlite3
@@ -20,7 +20,7 @@ REAL_CONNECT = sqlite3.connect
 
 
 class NoDeserialize:
-    """a connection of a Python before 3.11: no deserialize"""
+    """a connection without deserialize (an SQLite built without it)"""
     closed = False
 
     def close(self):
@@ -28,7 +28,7 @@ class NoDeserialize:
 
 
 class WithDeserialize:
-    """a connection of Python 3.11+: deserialize(data) loads a database from bytes (done here with a temp file)"""
+    """a connection with one: deserialize(data) loads a database from bytes (done here with a temp file)"""
 
     def __init__(self, fail=False):
         self.con, self.fail, self.given = REAL_CONNECT(":memory:"), fail, None
@@ -66,12 +66,12 @@ class FromBytes(unittest.TestCase):
         with open(self.db, "rb") as fh:
             self.data = fh.read()
 
-    def test_a_python_before_3_11_says_so_and_closes_the_connection(self):
+    def test_an_sqlite_without_deserialize_says_so_and_closes_the_connection(self):
         con = NoDeserialize()
         with mock.patch.object(sqlite3, "connect", connector(con)):
             with self.assertRaises(T.Abort) as cm:
                 T.import_read_db(self.data, None, {"arr_instances": ("id",)})
-        self.assertIn("3.11", str(cm.exception))
+        self.assertIn("the container's can", str(cm.exception))
         self.assertIn("path instead of -", str(cm.exception))
         self.assertTrue(con.closed)
 
@@ -99,7 +99,7 @@ class FromBytes(unittest.TestCase):
         self.assertNotIn("Traceback", str(cm.exception))
 
     def test_a_path_never_needs_deserialize(self):
-        con = NoDeserialize()                                                       # an old Python: the path still works
+        con = NoDeserialize()                                                       # without it, the path still works
         with mock.patch.object(sqlite3, "connect", connector(con)):
             rows = T.import_read_db(None, self.db, {"arr_instances": ("id",)})
         self.assertEqual(rows["arr_instances"][0]["id"], "1")

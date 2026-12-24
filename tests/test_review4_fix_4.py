@@ -23,14 +23,6 @@ class SplitJoins(unittest.TestCase):
         self.assertIn("Choose the theme and how Optimizearr finds your apps.", S.settings_tab_lead("general"))
         self.assertNotIn("Theme, how Optimizearr", S.settings_tab_lead("general"))
 
-    def test_organize_cutoff_row_says_two_sentences(self):
-        c = {"arr": 4800, "apply": 2200, "differs": True, "read": True, "profiles": ["HD"], "files": 10, "below": 4,
-             "below_after": 6}
-        h = text(S._org_cut_row(c))
-        self.assertIn("Radarr/Sonarr has 4,800 today. The next Apply sets 2,200.", h)
-        self.assertIn("With the staged changes applied: 6.", h)
-        self.assertNotIn("; ", h)
-
     def test_profile_language_note(self):
         self.assertIn('" → Any on Apply"', _testenv.service_source())
         self.assertNotIn("; Apply sets Any", _testenv.service_source())
@@ -122,10 +114,8 @@ class PlainWords(unittest.TestCase):
         self.assertIn("<td>change</td>", h)
         self.assertNotIn("<td>write</td>", h)
 
-    def test_ranks_legend_explains_zero_and_no_sample(self):
-        s = _testenv.service_source()
-        self.assertIn("A bold 0 means no points there.", s)
-        self.assertIn("“No sample” means the tool has no example release name for that format.", s)
+    def test_a_bold_zero_is_explained(self):
+        self.assertIn("A bold 0 gives no points", _testenv.service_source())
 
 
 if __name__ == "__main__":

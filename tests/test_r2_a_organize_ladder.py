@@ -23,10 +23,21 @@ import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_changes as CH  # noqa: E402
 import test_r112_a_cache as AC  # noqa: E402
+from ladder_facts import Ladder, lacks, read  # noqa: E402
 
 HTML = {"Accept": "text/html"}
 FETCH = {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "same-origin", "Sec-Fetch-Dest": "empty"}
 JS = dict(FETCH, **{S.SCRIPT_HEADER: "1", "Accept": "application/json"})
+
+
+def refreshes(page):
+    """how often the page asks for itself again (seconds; [] = never)"""
+    return [int(n.get("content")) for n in read(page).all("meta", http_equiv="refresh")]
+
+
+def ladder_rows(html):
+    """table rows on their own, as a Ladder (a browser drops a <tr> outside a table)"""
+    return Ladder(f"<table data-oa=ladder>{html}</table>")
 
 
 def wait_idle(svc, secs=20):
@@ -59,18 +70,14 @@ class ColdLoad(AC.Base):
             self.assertTrue(v["now_counting"])
             self.assertFalse(v["now_stale"])
             self.assertTrue(v["rows"])                       # the ladder itself is there at once
-            h = S.render_organizer(v)
-            self.assertIn("Counting the files on each rank (a few seconds). This page updates by itself.", h)
-            self.assertIn("<meta http-equiv=refresh content=5>", h.replace("<noscript>", ""))
-            self.assertIn("Counting the files below the score where upgrades stop (", h)
-            self.assertNotIn("No file counts yet", h)
+            self.assertEqual(lacks(S.organize_now_counting_words(v["now_stale"]), "Counting the files on each rank",
+                                   "This page updates by itself"), [])
             self.assertEqual([k[0] for k, _ in queued], ["organize-now"])
             queued[0][1]()                                   # the worker's run
         v = self.svc.organizer_view("radarr")
         self.assertFalse(v["counting"])
         self.assertFalse(v["now_counting"])
         self.expect(v, "radarr")
-        self.assertNotIn("http-equiv=refresh", S.render_organizer(v))
 
     def test_a_new_snapshot_shows_the_last_counts_meanwhile(self):
         self.svc.organizer_view("radarr")                    # inline (fake runner): counted
@@ -85,7 +92,7 @@ class ColdLoad(AC.Base):
         self.assertTrue(v["now_counting"])
         self.assertTrue(v["now_stale"])
         self.assertEqual(v["files_total"], len(self.files["radarr"]))     # the last count, shown meanwhile
-        self.assertIn("are from the last count", S.render_organizer(v))
+        self.assertEqual(lacks(S.organize_now_counting_words(v["now_stale"]), "from the last count"), [])     # and it says so
 
     def test_same_snapshot_new_formats_match_only_the_changed_ones(self):
         self.svc.organizer_view("radarr")
@@ -127,7 +134,7 @@ class Worker(CH.Base):
         self.svc._ladder_bg("bad", lambda: 1 / 0)
         self.assertTrue(wait_idle(self.svc))
         self.assertIsNone(getattr(self.svc, "_ladder_bg_thread", None))
-        self.assertIn("division", self.svc.ladder_bg_failed_why("bad"))
+        self.assertEqual(lacks(self.svc.ladder_bg_failed_why("bad"), "division"), [])
         ran = []
         self.svc._ladder_bg("bad", lambda: ran.append("again"))      # failed a moment ago: not queued again
         self.svc._ladder_bg("good", lambda: ran.append("good"))
@@ -150,32 +157,6 @@ class Worker(CH.Base):
         self.assertTrue(wait_idle(self.svc))
         self.assertEqual(ran, [1])
 
-    def test_the_page_says_the_count_failed(self):
-        v = dict(self.svc.organizer_view("radarr"), count_error="<b>boom</b>", counting=False)
-        h = S.render_organizer(v)
-        self.assertIn("File counts failed: &lt;b&gt;boom&lt;/b&gt;", h)
-        self.assertNotIn("http-equiv=refresh", h)
-
-
-class Words(unittest.TestCase):
-    """S04-R2-03, S12-R3: while counting, the live count stays and only the after side waits"""
-
-    def test_files_cell_and_cut_line(self):
-        r = {"files": 208, "files_after": None}
-        self.assertTrue(S._org_files_cell(r, counting=True).startswith("208 → <span class=mut"))
-        self.assertIn("…", S._org_files_cell(r, counting=True))
-        self.assertEqual(S._org_files_cell(r, now_pending=True).count("…"), 1)
-        c = {"arr": 3700, "profiles": ["HD"], "read": True, "files": 10, "below": 4, "below_after": None}
-        h = S._org_cut_row(c, lib="radarr", counting=True)
-        self.assertIn("4 of 10 files are below the score where upgrades stop (3,700) now.", h)
-        self.assertIn("With the staged changes: counting…", h)
-        self.assertNotIn("counting…", S._org_cut_row(c, lib="radarr"))
-
-    def test_staged_note(self):
-        h = S.organize_staged_html("radarr", 2, ["x"], counting=True)
-        self.assertIn("Counting the files after the staged changes (a few seconds). This page updates by itself.", h)
-        self.assertIn("<span class=stgn>2 changes</span>", h)
-
 
 class LadderCache(CH.Base):
     """S03-01, S03-16: the Ladder's view through _view_cached (no clear-everything dict) and its counts Organize's"""
@@ -192,8 +173,7 @@ class LadderCache(CH.Base):
             S.ladder_view(self.svc, "radarr")
             S.ladder_view(self.svc, "radarr")
             self.assertEqual(lc.call_count, 3)
-        self.assertIn(("ladder", "radarr"), self.svc.view_lru["ladder"])
-        self.assertIn(("ladder", "sonarr"), self.svc.view_lru["ladder"])
+        self.assertTrue({("ladder", "radarr"), ("ladder", "sonarr")} <= set(self.svc.view_lru["ladder"]))
 
     def test_count_files_uses_organizes_worker(self):
         self.svc.ladder_bg_inline = False
@@ -205,25 +185,29 @@ class LadderCache(CH.Base):
         self.assertTrue(queued)
         self.assertTrue(v["files"]["counting"])
         h = S.render_ladder(v)
-        self.assertIn("This page updates by itself.", h)
-        self.assertIn("http-equiv=refresh content=5", h)
+        self.assertEqual({r.counting for r in Ladder(h).rows}, {"now"})
+        self.assertEqual(lacks(Ladder(h).section("files").text, "This page updates by itself"), [])
+        self.assertEqual(refreshes(h), [S.ORGANIZE_REFRESH_S])
 
     def test_after_counts_on_the_ladder(self):
         v = {"library": "sonarr", "files": {"labels": {"A": 5}, "after": {"A": None}, "staged": True,
                                             "counting": True, "cuts": {}}}
-        self.assertIn("5 → <span class=mut", S._ladder_files_cell({"cf": "A"}, v))
+        self.assertEqual(read(S._ladder_files_cell({"cf": "A"}, v)).text, "5 → …")
         v["files"]["after"]["A"] = 3
         v["files"]["counting"] = False
-        self.assertEqual(S._ladder_files_cell({"cf": "A"}, v), "5 → <b>3</b>")
+        self.assertEqual(read(S._ladder_files_cell({"cf": "A"}, v)).text, "5 → 3")
         c = {"at": 3700, "arr": 3700, "profiles": ["HD"]}
         v["files"]["cuts"] = {(3700, ("HD",)): (4, None)}
         v["files"]["counting"] = True
-        self.assertIn("with the staged changes: counting…", S._ladder_cut_row(c, v, 5))
+        cut, = ladder_rows(S._ladder_line_row(c, v)).lines
+        self.assertEqual((cut.at, cut.profiles, cut.below, cut.below_after, cut.counting), (3700, ["HD"], 4, None, "after"))
+        self.assertEqual(lacks(cut.text, "with the staged changes: counting…"), [])
         v["files"]["cuts"] = {(3700, ("HD",)): (4, 2)}
         v["files"]["counting"] = False
         # ranks-7 (1.1.2): what the count counts, said: the files in the profile the line names
-        self.assertIn("4 files in this profile score below it today</span> · with the staged changes: 2",
-                      S._ladder_cut_row(c, v, 5))
+        cut, = ladder_rows(S._ladder_line_row(c, v)).lines
+        self.assertEqual((cut.below, cut.below_after, cut.counting), (4, 2, None))
+        self.assertEqual(lacks(cut.text, "4 files in this profile", "with the staged changes: 2"), [])
 
 
 class Pages(CH.Base):
@@ -257,26 +241,28 @@ class Pages(CH.Base):
         self.assertEqual(a["staged"], 2)
         self.assertEqual(a["row"], "lr-qxr")
         self.assertRegex(a["score"], r"^[\d,-]+ → [\d,-]+ staged\Z")
-        self.assertIn("Planning now", a["message"])
-        h = self.get("/ladder?lib=sonarr")
-        self.assertIn("Staged <span class=lbadge>2</span>", h)
-        self.assertIn("id='lr-qxr'", h)
+        self.assertEqual(lacks(a["message"], "Planning now"), [])
+        L = Ladder(self.get("/ladder?lib=sonarr"))
+        self.assertEqual((len(L.staged_list), L.section("staged").get("data-count-staged")), (2, "2"))
+        r = L.row("qxr")
+        self.assertEqual((r.id, a["score"]), ("lr-qxr", f"{S.fmt_n(r.now)} → {S.fmt_n(r.score)} staged"))
 
     def test_edit_on_ladder_anchors_exist(self):
         for lib in [n for n, c in self.svc.cfg["instances"].items() if c.get("mode") == "tiered"]:
             with self.subTest(lib=lib):
-                ids = set(re.findall(r" id='([^']+)'", self.get(f"/ladder?lib={lib}")))
-                for path in (f"/tiers?lib={lib}", f"/preferences?lib={lib}"):     # 1.1.2: Organize is the Ladder
-                    h = self.get(path)
-                    for want in re.findall(r"href='/ladder\?lib=" + re.escape(lib) + r"#([^']+)'", h):
-                        self.assertIn(want, ids, path)
+                ids = {n.get("id") for n in Ladder(self.get(f"/ladder?lib={lib}")).all(id=True)}
+                for path in (f"/ladder?lib={lib}&tab=own", f"/ladder?lib={lib}&tab=groups", f"/styles/about?lib={lib}"):
+                    want = {x.split("#", 1)[1] for x in read(self.get(path)).hrefs if x.startswith(f"/ladder?lib={lib}#")}
+                    self.assertEqual(want - ids, set(), path)
 
     def test_same_score_set_is_refused(self):
         cur = T.Builder(self.svc.load_model(), "sonarr").scores()["megusta"]
         with self.assertRaisesRegex(ValueError, f"Nothing staged: .* already scores {S.fmt_n(cur)}"):
             self.svc.stage_ladder_score("megusta", "sonarr", str(cur))
         self.assertEqual(self.svc.pending_edits(), [])
-        self.assertIn("pattern='-?(?:[0-9]{1,4}|1[0-9]{4}|20000)?'", self.get("/ladder?lib=sonarr"))
+        L = Ladder(self.get("/ladder?lib=sonarr"))
+        self.assertEqual({f.labels["value"].get("pattern") for f in L.forms_to("/changes/score")},
+                         {"-?(?:[0-9]{1,4}|1[0-9]{4}|20000)?"})
         self.assertTrue(re.fullmatch(S.LADDER_SCORE_PATTERN, "-20000"))
         self.assertFalse(re.fullmatch(S.LADDER_SCORE_PATTERN, "20001"))
 
@@ -288,32 +274,27 @@ class Pages(CH.Base):
                 self.svc.queue[:] = []
                 code, _, r = self.req("POST", path, body, dict(self.origin, **HTML))
                 self.assertEqual(code, 303)
-                self.assertIn("msg=", r.getheader("Location"), r.getheader("Location"))
-                self.assertIn("plan", self.svc.queue)
+                self.assertRegex(r.getheader("Location"), r"[?&]msg=[0-9a-f]{12}")
+                self.assertEqual(self.svc.queue.count("plan"), 1)
 
     def test_a_refusal_shows_at_its_row(self):
         code, _, r = self.req("POST", "/changes/score", {"instance": "sonarr", "key": "megusta", "value": "x",
                                                          "back": "ladder"}, dict(self.origin, **HTML))
         self.assertEqual(code, 303)
         loc = r.getheader("Location")
-        self.assertIn("row=megusta", loc)
-        h = self.get(loc.split("#")[0])
-        self.assertLess(h.index("id='lr-megusta'"), h.index("<tr class=lflash>"))
-        self.assertIn("Score: a whole number", h[h.index("<tr class=lflash>"):])
+        self.assertRegex(loc, r"[?&]row=megusta(&|#|\Z)")
+        L = Ladder(self.get(loc.split("#")[0]))
+        said, at = L.said
+        self.assertEqual(at, "lr-megusta")
+        self.assertIn("Score: a whole number", said)           # a refusal: its exact words
+        # right under its row: before the next one
+        order = [n.get("id") or n.get("data-flash") for n in L.tables[0].walk() if "data-kind" in n or "data-flash" in n]
+        self.assertEqual(order[order.index("lr-megusta") + 1], "lr-megusta")
 
     def test_place_words_name_no_file(self):
         self.svc.stage_rank_place("megusta", "sonarr", "place", "top")
         w = S.describe_edit(self.svc.pending_edits()[0])
-        self.assertNotIn("instances.json", w)
-        self.assertNotIn("rank_places", w)
-
-    def test_preferences_shows_a_staged_score(self):
-        self.svc.stage({"kind": "score", "instance": "sonarr", "key": "megusta", "value": "800"})
-        h = self.get("/preferences?lib=sonarr")
-        row = re.search(r"<tr (?:role=row )?id='pr-megusta'.*?</tr>", h, re.S).group(0)
-        self.assertIn("staged: your own score 800", row)
-        self.assertIn("Unstage on the Ladder →", row)
-        self.assertNotIn(S.RANK_PLACE_POST, row)
+        self.assertEqual(lacks(w, "x265 MeGusta", "instances.json", "rank_places"), ["instances.json", "rank_places"])
 
 
 class TopPlace(CH.Base):

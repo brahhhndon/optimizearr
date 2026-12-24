@@ -1376,7 +1376,7 @@ class Service:
         if getattr(self, "simulate_running", False):
             out.append("estimate")
         if getattr(self, "ladder_bg_running", None):
-            out.append("Organize file counts")       # 1.1.2: the file-count worker (_ladder_bg)
+            out.append("Ladder file counts")         # 1.1.2: the file-count worker (_ladder_bg)
         if getattr(self, "whatif_running", False):
             out.append("What if")
         sl = getattr(self, "act_slots", None)
@@ -2499,12 +2499,14 @@ class Service:
                     raise ValueError("Score: a whole number from -20000 to 20000, or leave it empty to remove your override.")
                 if not -20000 <= v <= 20000:
                     raise ValueError("Score: a whole number from -20000 to 20000, or leave it empty to remove your override.")
-            place = edit.get("place")
+            place, home = edit.get("place"), edit.get("home")
             edit = {"kind": "score", "instance": edit["instance"], "key": edit["key"], "value": None if v in (None, "") else v}
             # Ranks → Legacy labels names where the score puts the label (its words on Changes); never from a form
             if isinstance(place, str) and LEGACY_PLACE_RX.match(place) and place != "default" \
                     and edit["value"] is not None and edit["key"] in legacy_label_keys(self._read_json(IMAGE_TIERS)):
                 edit["place"] = place
+            if isinstance(home, int):            # where ▲ and ▼ go back to (ladder_label_step); never from a form
+                edit["home"] = home
         elif k == "ctier":
             edit = self._ctier_edit(edit, choices)
         elif k == "place":
@@ -2963,6 +2965,16 @@ class Service:
             return None
         return {k: th[k] for k in THRESHOLD_KEYS if isinstance(th, dict) and isinstance(th.get(k), int)
                 and not isinstance(th.get(k), bool)}
+
+    def threshold_as_today(self, e):
+        """a thresholds edit without the fields that equal the default while the live config names none of its own: they
+        would stay staged and change nothing. No field left: value None (the live config as it is)"""
+        if e.get("section") != THRESHOLD_SECTION or not e.get("value"):
+            return e
+        n = e.get("instance")
+        own = profile_entry(((self.cfg or {}).get("instances") or {}).get(n), THRESHOLD_SECTION, "") or {}
+        dflt = self.threshold_defaults(n) or {}
+        return dict(e, value={k: v for k, v in e["value"].items() if k in own or v != dflt.get(k)} or None)
 
     def _threshold_edit(self, n, ic, val):
         """1.1.2 (owner decision 3): one library's score thresholds (instances.json `thresholds`): the minimum, the
@@ -3596,6 +3608,34 @@ class Service:
         """the page asks for a login: OPTIMIZEARR_TOKEN is set, or a password was set on Settings"""
         return bool(self.token) or self.password_set()
 
+    def login_choice(self):
+        """how the owner chose to protect the page, read from secrets.json on every request: "token"
+        (OPTIMIZEARR_TOKEN), "password", "open" (No login on this network, set_open) or None: nothing chosen yet, and
+        the page is locked (Handler._lock). An unreadable secrets.json reads as "password" (password_set): locked"""
+        kind = self.auth_kind()
+        if kind:
+            return kind
+        try:
+            c = self._store().get("login")
+        except ValueError:
+            return "password"
+        return "open" if isinstance(c, dict) and c.get("choice") == "open" else None
+
+    def set_open(self):
+        """the owner's "No login on this network" (Handler._login_choice_post checks the setup code and the tick): one
+        entry in secrets.json. Never over a password or the token"""
+        if self.token:
+            raise ValueError(f"the page uses {TOKEN_ENV}: that is its login")
+        with self.secrets_lock:
+            d = self._store()
+            if isinstance(d.get("page"), dict) and d["page"].get("hash"):
+                raise ValueError("a password is already set: log in with it")       # a first password won the race
+            d["schema"] = 1
+            d["login"] = {"choice": "open", "at": iso(self.clock())}
+            self._save_store(d)
+        self.log("service").write(f"{self.clock():%m-%d %H:%M} no login on this network was chosen\n")
+        self._drop_setup_code()             # used once: Set a password on Settings → Login needs a new one
+
     def session_secret(self):
         if self.token:
             return self.token
@@ -3645,7 +3685,8 @@ class Service:
         return os.path.join(self.state_dir, SETUP_CODE_FILE)
 
     def setup_code(self, announce=False):
-        """the one-time code that sets the first page password, while the page has no login: made when missing,
+        """the one-time code that sets the first page password (or chooses No login on this network), while the page
+        has no login: made when missing,
         kept 0600 in the state folder, and printed once to the container log (stdout) when made. Never in
         service.log, /api/status or the support bundle. None once a password or token exists."""
         if self.auth_on():
@@ -3685,7 +3726,7 @@ class Service:
         running service (main sets ANNOUNCE_SETUP_CODE), not when a test or a script builds a Service."""
         if not ANNOUNCE_SETUP_CODE:
             return
-        print(f"Optimizearr: the page has no password yet. Setup code for the first password: {code} "
+        print(f"Optimizearr: the page has no password yet. Setup code to choose how it is protected: {code} "
               f"(also in {path}; it works once)", flush=True)
 
     def setup_code_ok(self, given):
@@ -3719,11 +3760,12 @@ class Service:
         h = hashlib.pbkdf2_hmac("sha256", new.encode(), salt, PASSWORD_ROUNDS)
         with self.secrets_lock:
             d = self._store()
-            if first and isinstance(d.get("page"), dict) and d["page"].get("hash"):
+            if first and isinstance(d.get("page"), dict) and d["page"].get("hash") and d.get("session"):
                 raise ValueError("a password is already set: log in to change it")      # two first-run posts at once
             d["schema"] = 1
             d["page"] = {"salt": salt.hex(), "hash": h.hex(), "rounds": PASSWORD_ROUNDS}
             d["session"] = secrets.token_hex(32)
+            d.pop("login", None)            # a password ends No login on this network
             self._save_store(d)
         self.log("service").write(f"{self.clock():%m-%d %H:%M} the page password was set on Settings\n")
         self._drop_setup_code()             # used once: a later first password needs a new code
@@ -6390,6 +6432,11 @@ class Service:
             return f"docker exec -u {os.getuid()}:{os.getgid()} {container_name()}"
         return ""
 
+    def shown_python(self):
+        """the Python a pasted command starts: `python3` inside the container (its own), else the one this service runs
+        on: a computer's `python3` can be older than arrtool needs"""
+        return "python3" if self.exec_prefix() else sys.executable or "python3"
+
     def wrap(self, steps):
         """one copy-paste line: the steps joined with &&, inside `docker exec ... sh -c` when in the container"""
         line = " && ".join(" ".join(shlex.quote(a) for a in st) for st in steps)
@@ -6439,7 +6486,7 @@ class Service:
                 ("overlay.json" in promote and not os.path.exists(pr.get("overlay") or "")) or \
                 (arrtool.RANK_MOVES_FILE in promote and not os.path.exists(pr.get("moves") or "")):
             return None                                   # its copy of the staged files is gone
-        py = "python3"
+        py = self.shown_python()
         steps = [[py, ARRTOOL] + self.flags(pr["config"], pr["data"], pr.get("overlay"), pr.get("moves")) +
                  ["apply", pr["file"]] + (["--confirm-deletes"] if pr.get("confirm_deletes") else []) +
                  (["--confirm-demotions"] if pr.get("confirm_demotions") or plan_demotions(self.plan_details())
@@ -9142,8 +9189,9 @@ class Service:
                 # is the default score), not the score it has today
                 sv = per[lib]["staged_value"]
                 sv = shipped.get(k) if sv is None else sv
-                where = "staged: " + legacy_where_words(sv, L["levels"], L["cutoff"], L["gap"]).replace(
-                    "sits above", "will sit above", 1) + " once applied"
+                where = legacy_where_words(sv, L["levels"], L["cutoff"], L["gap"])
+                where = "staged: " + re.sub(r"\A(sit|ha)s (?=above|just below|the same)", lambda m: "will " + {
+                    "sit": "sit ", "ha": "have "}[m.group(1)], where) + " once applied"
             rows.append({"key": k, "name": cf, "tag": tag, "default": shipped.get(k), "libs": per, "fixed": fixed,
                          "where": where})
         L = lads[lib]
@@ -9187,7 +9235,7 @@ class Service:
         model = self.load_model()
         labels = legacy_label_keys(model.d)
         if key not in labels:
-            raise ValueError("Label: pick one of the legacy labels on Ranks.")
+            raise ValueError("Label: pick one of the legacy labels on the Ladder.")
         if key in LEGACY_FIXED_KEYS:
             raise ValueError(f"{labels[key][1]} marks files to be replaced: its score stays below every rank, so it "
                              "has no place to pick. Nothing was staged.")
@@ -9232,7 +9280,7 @@ class Service:
         model = self.load_model()
         labels = legacy_label_keys(model.d)
         if key not in labels:
-            raise ValueError("Label: pick one of the legacy labels on Ranks. Nothing was staged.")
+            raise ValueError("Label: pick one of the legacy labels on the Ladder. Nothing was staged.")
         if key in LEGACY_FIXED_KEYS:
             raise ValueError(f"{labels[key][1]} marks files to be replaced: its score stays below every rank, so it "
                              "has no place to move to. Nothing was staged.")
@@ -9247,11 +9295,17 @@ class Service:
             if not isinstance(sc, int) or isinstance(sc, bool):
                 raise ValueError(f"{instance} doesn't use {tag}: nothing was staged.")
             refuse_moved_step(tag, shown, sc)
-            st = organizer_step(organizer_places(L), sc, do == "up")
+            # 1.1.5 (CHG-2): over the next row the Ladder draws, and back again (ladder_row_steps)
+            st = ladder_label_step(model, self._staged_model(edits) if edits else model, instance, "legacy", key,
+                                   do == "up", edits)
             if not st:
                 raise ValueError(f"{tag} is at the {'top' if do == 'up' else 'bottom'} place already: nothing was "
                                  "staged.")
-            return self.stage_legacy(key, instance, st[0]), sc, st[1]
+            if st[1] == arrtool.Builder(model, instance).scores().get(key):
+                # the score it has in the live config: only the staged change to this label's score comes off
+                self._write_pending([e for e in edits if self._edit_key(e) != ("score", "", instance, key)])
+                return [f"{instance}: {score_key_word(key)} back to {fmt_n(st[1])}, as it is now"], sc, st[1]
+            return self._stage_scores(key, [(instance, st[1], st[0])], model, home=st[2]), sc, st[1]
 
     def stage_rank_place(self, key, instance, do, place=None, shown=None):
         """Organize's Up, Down or Place for one of this version's x265 ranks in one Managed library
@@ -9336,11 +9390,13 @@ class Service:
             self._write_pending(before) if before else None
             raise
         words = []
+        said = {move_joined_words(edits, n, {e["key"] for e in ed}): n for n, ed, _, _ in plan if n in joined}
+        said = {n: w for w, n in said.items()}         # one line in several libraries: said once, at the last of them
         for n, ed, fin, why in plan:
             if ed:
                 moved = ", ".join(f"{tier_word(k)} {fmt_n(fin.get(k))}" for k in keys if k in fin)
                 words.append(f"{n}: {moved}" + (f" ({plural(len(ed), 'rank')} take a new place)" if len(ed) > 1
-                                                  else "") + (". " + MOVE_JOINED if n in joined else ""))
+                                                  else "") + (". " + said[n] if n in said else ""))
             elif why:
                 words.append(f"{n}: {why}")
         return words
@@ -9461,9 +9517,9 @@ class Service:
                 raise
         return out
 
-    def _stage_scores(self, key, todo, model):
+    def _stage_scores(self, key, todo, model, home=None):
         """[(library, score or None, place)] staged as score overrides of key, all or none (a refusal puts the staged
-        list back as it was). -> [words]"""
+        list back as it was). home: ladder_label_step's. -> [words]"""
         out = []
         with self.pending_lock:
             before = self.pending_edits()
@@ -9485,7 +9541,7 @@ class Service:
                             continue
                     else:
                         e = {"kind": "score", "instance": n, "key": key, "value": v, "place": place}
-                    edits = self._stage(e)
+                    edits = self._stage(dict(e, home=home))
                     mine = [x for x in edits if self._edit_key(x) == self._edit_key(e)]
                     out.append(describe_edit(mine[-1]) if mine else describe_edit(e))
             except (ValueError, arrtool.Abort):
@@ -10141,7 +10197,7 @@ class Service:
         cur = next((ct for ct in have if str(ct.get("name") or "").lower() == key.lower()), None) if key else None
         if do != "add" and cur is None:
             raise ValueError(f"{lib} has no rank of yours named {key[:40] or '(none)'} (staged or live): open the "
-                             "Organize page again. Nothing was staged.")
+                             "Ladder again. Nothing was staged.")
         if do == "add" and len(have) >= arrtool.CUSTOM_TIERS_MAX:
             raise ValueError(f"{lib} has {arrtool.CUSTOM_TIERS_MAX} ranks of yours already, the most a library "
                              "takes: remove one first. Nothing was staged.")
@@ -10219,12 +10275,15 @@ class Service:
             sc = (cur or {}).get("score")
             if SHOWN_RX.match(str(f.get("shown") or "")):
                 refuse_moved_step(cur.get("name") or key, f["shown"], sc)
-            pts = sorted({v for _, _, v in organizer_places(lad)})
-            nxt = [v for v in pts if v > sc] if do == "up" else [v for v in pts if v < sc]
+            # 1.1.5 (CHG-2): over the next row the Ladder draws, and back again (ladder_row_steps)
+            with self.pending_lock:
+                edits = self.pending_edits()
+                nxt = ladder_label_step(model, self._staged_model(edits) if edits else model, lib, "own", key, do == "up",
+                                        edits)
             if not nxt:
                 raise ValueError(f"{key} is at the {'top' if do == 'up' else 'bottom'} place already: nothing was "
                                  "staged.")
-            new["score"] = nxt[0] if do == "up" else nxt[-1]
+            new["score"], out["home"] = nxt[1], nxt[2]
         elif place:
             if not LEGACY_PLACE_RX.match(place) or place == "default":
                 raise ValueError("Place: pick one of the places in the list. Nothing was staged.")
@@ -10261,8 +10320,15 @@ class Service:
                 try:
                     for g, _ in req.get("moves") or []:
                         self._stage({"kind": "move", "group": g, "tier": "none", "instance": lib})
-                    self._stage({"kind": "ctier", "instance": lib, "key": str(req["key"] or "").lower(),
-                                 "value": val})
+                    edit = {"kind": "ctier", "instance": lib, "key": str(req["key"] or "").lower(), "value": val,
+                            "home": req.get("home")}
+                    live = live_custom_tier(self.load_model(), lib, edit["key"]) if val and edit["key"] else None
+                    if custom_tier_same(val, live) and any(self._edit_key(e) == self._edit_key(edit) for e in before):
+                        # 1.1.5: back at what the live config has: its staged change comes off, nothing else
+                        self._write_pending([e for e in self.pending_edits()
+                                             if self._edit_key(e) != self._edit_key(edit)])
+                    else:
+                        self._stage(edit)
                 except (ValueError, arrtool.Abort):
                     self._write_pending(before)
                     raise
@@ -10287,7 +10353,8 @@ class Service:
             val = collections.OrderedDict((k, val[k]) for k in ("name", "groups", "score", "codec") if k in val)
         elif not key:
             raise ValueError(STALE_FORM)
-        return {"kind": "ctier", "instance": lib, "key": key or str(val["name"]).lower(), "value": val}
+        return dict({"kind": "ctier", "instance": lib, "key": key or str(val["name"]).lower(), "value": val},
+                    **({"home": edit["home"]} if isinstance(edit.get("home"), int) else {}))
 
     def read_before_apply(self, read_at):
         """1.1.1 (overnight review): the last Apply that passed, when a report read at read_at (the Apps check's
@@ -10469,7 +10536,7 @@ class Service:
     def mismatch_commands(self, n, cause, rows):
         """the command line for a cause, folded once per library: only what the page has no button for (the naming
         fix itself is the Naming fix page; every write stays the owner's to run)"""
-        arr = lambda *a: self.wrap([["python3", ARRTOOL] + self.flags() + list(a)])  # noqa: E731
+        arr = lambda *a: self.wrap([[self.shown_python(), ARRTOOL] + self.flags() + list(a)])  # noqa: E731
         if cause in ("scores_as_x264", "name_lacks_group", "no_tier_match"):
             return [(MISMATCH_REPAIR_WORDS, arr("repair-names", "--only", n))]
         if cause == "no_release_name":
@@ -12020,7 +12087,7 @@ class Service:
         return {"ok": not errs, "message": msg + " Each removal is in the Activity log (Queue cleaning)."}
 
     def queue_clean_command(self):
-        return self.wrap([["python3", ARRTOOL] + self.flags() + ["queue-clean", "--apply"]])
+        return self.wrap([[self.shown_python(), ARRTOOL] + self.flags() + ["queue-clean", "--apply"]])
 
     @staticmethod
     def _run_act(args, timeout, stdin=None):
@@ -12726,8 +12793,8 @@ class Service:
         inst = (self.cfg.get("instances") or {}).get(instance) if isinstance(instance, str) else None
         if not inst or inst.get("mode") == "protect" or not download_id:
             return None
-        return self.wrap([["python3", ARRTOOL] + self.flags() + ["import-as", "--instance", instance,
-                                                                  "--download", str(download_id)]])
+        return self.wrap([[self.shown_python(), ARRTOOL] + self.flags() + ["import-as", "--instance", instance,
+                                                                             "--download", str(download_id)]])
 
     def explain_batch(self, titles, instance=None, offline=False, app=None, wait=0):
         """several release names at once (up to 50), read-only; offline = this tool's formats only, no arr call;
@@ -17481,7 +17548,7 @@ class Service:
         return off
 
     def cli_line(self, args):
-        return self.wrap([["python3", ARRTOOL] + self.flags() + list(args)])
+        return self.wrap([[self.shown_python(), ARRTOOL] + self.flags() + list(args)])
 
     def _log_tail(self, name):
         """round 3: tail() of logs/<name>.log, read again only when the file changed (its time, size or inode): Status

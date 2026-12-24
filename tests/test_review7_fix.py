@@ -114,13 +114,13 @@ class OrganizeProfiles(unittest.TestCase):
         # 1.1.2 (the owner's decision 1 of 2026-12-21): Organize is the Ladder, whose cutoff lines say the same
         h = page("/ladder?lib=radarr")
         # review 8 (4): the name's own " · " held to its words (no line break inside the quotes)
-        self.assertIn(" · profile “1080p&nbsp;·&nbsp;Efficient”", h)
+        self.assertIn(">profile “1080p&nbsp;·&nbsp;Efficient”", h)
         # ranks-3 (1.1.2): the profiles' table: the name in quotes, the copy in its own column
         self.assertIn("<tr><td>“1080p · Efficient”</td><td><span class='pill p-mut'>Efficient copy</span></td><td "
                       "class=num data-label='upgrades stop at'><b>4,800</b> today → <b>2,200</b> after Apply</td>", h)
         self.assertNotIn("Radarr/Sonarr has", h)
         # 1.1.2 (R02-8): the next step right in the staged box; 1.1.3 (B5): this demo's plan is done, so it is Apply's
-        self.assertRegex(h, r"<a class='btn pri' href='/changes'>Review and Apply \(\d+ changes\) →</a>")
+        self.assertRegex(h, r"<a class='btn pri' href='/changes'>Review and Apply →</a> <span class=mut>\d+ changes in the apps<")
         self.assertIn("action='/changes/plan'><button class=pri>Run plan</button>", S.staged_run_plan_html())
 
 

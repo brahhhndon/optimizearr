@@ -264,17 +264,17 @@ class RankMovesInactive(unittest.TestCase):
     def test_panel_has_no_refused_button_for_a_gone_library(self):
         ic = {"app": "radarr", "mode": "tiered", "url": "http://radarr-disney:7878"}
         rows = T.rank_moves_rows(shipped(), self.doc(ic), {})
-        html = S.ranks_in_use_html("moves", [], moves={"rows": rows, "error": None, "file": True})
+        html = S.ranks_in_use_html("moves", [], moves={"rows": rows, "error": None, "file": True}, lib=LIB)
         self.assertIn("not active: there is no library named radarr-disney in the config", html)
         self.assertIn("Roll back…", html)
         self.assertNotIn("Stage: every library", html.split("not active")[0].rsplit("<tr>", 1)[-1] +
                          html.split("not active")[1].split("</tr>")[0])
         self.assertNotIn("/changes/move", html)
         rows = T.rank_moves_rows(shipped(), self.doc(ic), {LIB: dict(ic, url="http://other-box:7878")})
-        html = S.ranks_in_use_html("moves", [], moves={"rows": rows, "error": None, "file": True})
+        html = S.ranks_in_use_html("moves", [], moves={"rows": rows, "error": None, "file": True}, lib=LIB)
         self.assertIn("now points to another server", html)
-        # a Managed library: the way back works there (1.1.2: a link to the Ladder, which stages it)
-        self.assertIn("tier=shipped", html)
+        # a Managed library: the way back works there
+        self.assertIn("name='tier' value='shipped'", html)
 
 
 class RankMovesNewLibrary(unittest.TestCase):

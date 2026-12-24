@@ -69,17 +69,11 @@ class OrganizeFixes(CH.Base):
     def test_m13_edit_jumps_to_the_ranks_open_fold(self):
         self.live_rank()
         v = self.svc.organizer_view("radarr")
-        h = S.render_organizer(v)
-        self.assertIn("href='/ladder?lib=radarr&amp;open=Fav#own-fav'>Edit ↓</a>", h)     # 1.1.2: on the Ladder
+        h = S.organizer_own_html(v)
+        self.assertEqual(S.organizer_own_href("radarr", "Fav"), "/ladder?lib=radarr&tab=own&open=Fav#own-fav")
         self.assertNotIn("Edit…", h)
         self.assertIn("<details class=fold id='own-fav'>", h)
-        self.assertIn("<details class=fold id='own-fav' open>", S.render_organizer(dict(v, open="fav")))
-
-    def test_m11_the_audit_line_is_no_paragraph_around_a_form(self):
-        v = self.svc.organizer_view("radarr")
-        h = S.render_organizer(dict(v, files_total=0))
-        self.assertIn("<div class=mut>No file counts yet", h)
-        self.assertNotIn("<p class=mut>No file counts yet", h)
+        self.assertIn("<details class=fold id='own-fav' open>", S.organizer_own_html(dict(v, open="fav")))
 
     def test_m4_a_zero_cutoff_after_apply_counts_against_zero(self):
         import inspect
@@ -121,16 +115,6 @@ class OrganizePure(unittest.TestCase):
         finally:
             S.legacy_place_score = orig
         self.assertEqual([x[2] for x in p], [5600, 5100, 4900, 3100, 2900])
-
-    def test_l9_and_m12_counts_name_what_they_count(self):
-        row = S._org_cut_row({"arr": 500, "apply": 500, "read": True, "profiles": ["HD"], "files": 1, "below": 1})
-        self.assertIn("1 of 1 file is below the score where upgrades stop (500) now.", row)
-        row = S._org_cut_row({"arr": 500, "apply": 500, "read": True, "profiles": ["HD"], "files": 5, "below": 2})
-        self.assertIn("2 of 5 files are below the score where upgrades stop (500) now.", row)
-        self.assertEqual(S._org_files_cell({"files": 1}), "1<span class=fwd> file</span>")
-        self.assertEqual(S._org_files_cell({"files": 5, "files_after": 1}), "5 → <b>1</b><span class=fwd> file</span>")
-        self.assertNotIn("::after{content:' files'}", S.CSS)
-        self.assertIn("table.cards tr:not(.cutrow)>td:nth-child(4)>.v{white-space:nowrap}", S.CSS)
 
 
 def css_context(sel):

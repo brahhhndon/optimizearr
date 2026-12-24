@@ -391,7 +391,7 @@ the digest, the household Leaving Soon target and the delivery log moved to [not
 
 ## With a page token
 
-Once the page has a login (a password or `OPTIMIZEARR_TOKEN`), dashboards and Prometheus need a token too (`service.token_for` is `"all"` by default): send `Authorization: Bearer <token>`, the owner's or a viewer login token (Prometheus: `authorization: {credentials: <token>}` in the scrape config). `/healthz` never needs it. With `"token_for": "post"`, only actions need a login and these read endpoints stay open on your LAN.
+Until you [choose a login](status-page.md#login) these answer 401; with **No login on this network** a direct request from your LAN needs no token. Once the page has a password or `OPTIMIZEARR_TOKEN`, dashboards and Prometheus need a token too (`service.token_for` is `"all"` by default): send `Authorization: Bearer <token>`, the owner's or a viewer login token (Prometheus: `authorization: {credentials: <token>}` in the scrape config). `/healthz` never needs it. With `"token_for": "post"`, only actions need a login and these read endpoints stay open on your LAN.
 
 ## Viewer login
 

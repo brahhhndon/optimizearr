@@ -193,7 +193,7 @@ class PlacedGroups(unittest.TestCase):
 
 
 class ProfilesAgree(unittest.TestCase):
-    """9: the demo's libraries have the copies their config asks for, so Ranks' columns, Profiles and the plan's
+    """9: the demo's libraries have the copies their config asks for, so the Ladder's score table, Profiles and the plan's
     profiles agree; two profiles are both"""
 
     def test_both(self):
@@ -204,7 +204,7 @@ class ProfilesAgree(unittest.TestCase):
         prof = text(page("/profiles"))
         for p in ("1080p · Keep", "1080p · Lossless", "1080p · Efficient"):
             self.assertIn(p, prof)
-        cols = re.findall(r"<th[^>]*>(Standard|Efficient|Lossless|Keep) ", page("/tiers"))
+        cols = re.findall(r"<th[^>]*>(Standard|Efficient|Lossless|Keep)</th>", page("/ladder?scores=1"))
         self.assertEqual(cols, ["Standard", "Efficient", "Lossless", "Keep"])
         self.assertNotIn("in all 2 profiles", text(page("/wizard?map=1")))
 

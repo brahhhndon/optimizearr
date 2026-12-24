@@ -4,9 +4,11 @@
 //   place, and the page loads itself again once the server says it is staged, so the new order shows at once; the
 //   control pressed has the focus again after that load (round 2, S03-09). A Move list's pick is sent by its Move
 //   button, as without script (S03-10: an arrow key on a closed list never stages);
-// - each row with a Move list gets a grip (⠿): drag it to a new place, or focus it, press Space, move with the arrow
+// - each rank or label with a Move list gets a grip (⠿) in its row's fold: drag it to a new place, or focus it, press Space, move with the arrow
 //   keys and press Space again (Escape puts it back). The drop picks a place from that row's own Move list
 //   (power-calc.mjs ladderPick) and stages it, the same request its Move button sends;
+// - the fold of the row an address or the kept focus names is opened, and an old address whose place is on another tab
+//   now goes on to that tab;
 // - Alt+↑ and Alt+↓ on a row press nothing: they send that row's own ▲ or ▼ form, the same request.
 // Script off, the page is the same forms, each a page load. The server checks every request again.
 
@@ -16,7 +18,7 @@ import { showToast } from "./dialog-toast.mjs";
 import { setText } from "./dom.mjs";
 import { pageFocus } from "./live-pulse.mjs";
 import { JS_POSTS, postForm, urlBase } from "./net.mjs";
-import { ladderPick } from "./power-calc.mjs";
+import { gapAt, gapStep, ladderPick } from "./power-calc.mjs";
 
 /** @import { Place } from "./power-calc.mjs" */
 
@@ -73,7 +75,7 @@ function controlOf(form) {
  * @param {string} ctl
  */
 function keepFocus(form, ctl) {
-  keepFocusAt(form.closest("tr")?.id ?? "", ctl);
+  keepFocusAt(form.closest("[data-kind]")?.id ?? "", ctl);
 }
 
 /**
@@ -96,6 +98,38 @@ function dropFocus() {
     history.replaceState(rest, "");
   } catch {
     // left as it was: harmless, the next stage replaces it
+  }
+}
+
+/**
+ * Open every fold an element is in (its row's, its score's), so it can be seen and focused.
+ * @param {Element} el
+ */
+function unfold(el) {
+  for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") ?? null) {
+    d.open = true;
+  }
+}
+
+/** Open the fold of the row the address names (#lr-…), and go on to the tab an old address's place is on now. */
+function followHash() {
+  const el = location.hash.length > 1 ? document.getElementById(location.hash.slice(1)) : null;
+  if (!el) {
+    return;
+  }
+  const on = el.matches("p.lgo") ? el.querySelector("a") : null;
+  if (on) {
+    location.replace(on.href);
+    return;
+  }
+  if (el.hasAttribute("data-kind")) {
+    const d = el.querySelector("details.lfold");
+    if (d instanceof HTMLDetailsElement) {
+      d.open = true;
+    } else {
+      unfold(el);
+      el.scrollIntoView();
+    }
   }
 }
 
@@ -126,7 +160,15 @@ function restoreFocus(table) {
   const want = typeof got.ctl === "string" && sel[got.ctl] ? sel[got.ctl] : sel.grip;
   const el = row.querySelector(want) ?? row.querySelector(sel.grip) ?? row.querySelector("button, input, select");
   if (el instanceof HTMLElement) {
+    unfold(el);
     pageFocus(el, dropFocus);
+    // the focused control may be deep in the fold: the row's name (and what the press did, said under it) stays in view
+    requestAnimationFrame(() => {
+      const pad = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+      if (row.getBoundingClientRect().top < pad) {
+        row.scrollIntoView({ block: "start" });
+      }
+    });
     // the page may load itself again when the plan is done: the same control then, unless the focus has moved on
     keepFocusAt(got.row, got.ctl);
   }
@@ -238,7 +280,7 @@ function ladder(table) {
     if (!ev.altKey || (ev.key !== "ArrowUp" && ev.key !== "ArrowDown")) {
       return;
     }
-    const tr = ev.target instanceof Element ? ev.target.closest("tr[data-score]") : null;
+    const tr = ev.target instanceof Element ? ev.target.closest("[data-kind]") : null;
     const want = ev.key === "ArrowUp" ? "up" : "down";
     const form = tr?.querySelector(`form:has(input[name=do][value=${want}])`);
     if (form instanceof HTMLFormElement && form.hasAttribute("data-inplace")) {
@@ -253,12 +295,27 @@ function ladder(table) {
     }
   });
 
-  /** @type {{ row: HTMLTableRowElement, form: HTMLFormElement, places: Place[], at: number, from: number, grip: HTMLElement } | null} */
+  // the ranks ticked in their folds, said where the group move is
+  const said = root.querySelector("p.lticked");
+  const names = () =>
+    Array.from(
+      table.querySelectorAll("input.ltick:checked"),
+      (x) => x.closest("[data-kind]")?.getAttribute("data-name") ?? "",
+    );
+  table.addEventListener("change", (ev) => {
+    if (said && ev.target instanceof HTMLInputElement && ev.target.matches("input.ltick")) {
+      const on = names();
+      setText(said, on.length ? `Ticked: ${on.join(", ")}.` : "Tick each rank in its fold in the table first.");
+      unfold(said);
+    }
+  });
+
+  /** @type {{ row: HTMLTableRowElement, form: HTMLFormElement, places: Place[], at: number, from: number, grip: HTMLElement, name: string, alone: boolean } | null} */
   let lift = null;
 
-  /** the rows other than the one lifted, top to bottom */
+  /** the rows a drop can go between, top to bottom: without the one lifted, unless it is one rank of a level that stays */
   function others() {
-    return rows.filter((r) => r !== lift?.row);
+    return rows.filter((r) => r !== lift?.row || !lift.alone);
   }
 
   /**
@@ -266,8 +323,8 @@ function ladder(table) {
    * @param {number} at
    */
   function pickAt(at) {
-    if (!lift) {
-      return null;
+    if (!lift || at < 0) {
+      return null; // -1: still over its own shared level's row, no gap chosen
     }
     const o = others();
     // 1.1.2 (the owner's decision 2 of 2026-12-21): a drop between two x265 ranks picks "just above" the rank under
@@ -301,6 +358,10 @@ function ladder(table) {
     if (!lift) {
       return;
     }
+    if (lift.at < 0) {
+      setText(status, `Move ${lift.name} above or below this row to take it out of its level.`);
+      return;
+    }
     const o = others();
     if (lift.at < o.length) {
       o[lift.at].classList.add("ldrop-above");
@@ -308,7 +369,7 @@ function ladder(table) {
       o[o.length - 1].classList.add("ldrop-below");
     }
     const p = pickAt(lift.at);
-    const name = lift.row.getAttribute("data-name") || "this row";
+    const name = lift.name;
     const sel = lift.form.querySelector("select");
     const opt = p && sel ? Array.from(sel.options).find((x) => x.value === p.token) : null;
     setText(
@@ -353,41 +414,46 @@ function ladder(table) {
    * @param {HTMLElement} grip
    */
   function pickUp(row, form, grip) {
+    const me = form.closest("[data-kind]") ?? row;
     const sel = form.querySelector("select");
     if (!(sel instanceof HTMLSelectElement)) {
       return;
     }
-    const at = Math.max(0, rows.indexOf(row));
-    lift = { row, form, places: placesOf(sel), at, from: at, grip };
+    // one rank of a level several share: its row stays, so no gap is where it was
+    const at = me === row ? Math.max(0, rows.indexOf(row)) : -1;
+    lift = {
+      row,
+      form,
+      places: placesOf(sel),
+      at,
+      from: at,
+      grip,
+      name: me.getAttribute("data-name") || "this row",
+      alone: me === row,
+    };
     row.classList.add("llift");
     grip.setAttribute("aria-pressed", "true");
     show();
   }
 
-  rows.forEach((row) => {
-    const form = row.querySelector("form.lplace[data-inplace]");
-    const cell = row.querySelector("td.lname");
-    if (!cell) {
-      return;
-    }
-    if (!(form instanceof HTMLFormElement)) {
-      const none = document.createElement("span");
-      none.className = "lgrip";
-      none.setAttribute("aria-hidden", "true");
-      cell.prepend(none); // the names line up with the rows that have a grip
-      return;
+  for (const el of Array.from(table.querySelectorAll("[data-kind]"))) {
+    const form = el.querySelector("form.lplace[data-inplace]");
+    const row = el.closest("tr");
+    if (!(form instanceof HTMLFormElement) || !(row instanceof HTMLTableRowElement)) {
+      continue;
     }
     const grip = document.createElement("button");
     grip.type = "button";
     grip.className = "lgrip";
     grip.setAttribute("aria-pressed", "false");
-    grip.setAttribute("aria-label", `Move ${row.getAttribute("data-name") || "this row"}: Space, then the arrow keys`);
+    grip.setAttribute("aria-label", `Move ${el.getAttribute("data-name") || "this row"}: Space, then the arrow keys`);
+    grip.title = "Drag to a new place";
     setText(grip, "⠿");
-    cell.prepend(grip);
+    form.parentElement?.prepend(grip);
     grip.addEventListener("keydown", (ev) => {
       if (ev.key === " " || ev.key === "Enter") {
         ev.preventDefault();
-        if (lift && lift.row === row) {
+        if (lift && lift.grip === grip) {
           drop();
         } else {
           if (lift) {
@@ -397,7 +463,7 @@ function ladder(table) {
         }
       } else if (lift && (ev.key === "ArrowUp" || ev.key === "ArrowDown")) {
         ev.preventDefault();
-        lift.at = Math.min(others().length, Math.max(0, lift.at + (ev.key === "ArrowUp" ? -1 : 1)));
+        lift.at = gapStep(lift.at, ev.key === "ArrowUp", others().length, others().indexOf(row));
         show();
       } else if (lift && ev.key === "Escape") {
         ev.preventDefault();
@@ -414,41 +480,40 @@ function ladder(table) {
       pickUp(row, form, grip);
     });
     grip.addEventListener("blur", () => {
-      if (lift && lift.row === row) {
+      if (lift && lift.grip === grip) {
         cancel(); // focus left the lifted row's grip: put it back, as Organize's drag does
       }
     });
     grip.addEventListener("pointermove", (ev) => {
-      if (!lift || lift.row !== row) {
+      if (!lift || lift.grip !== grip) {
         return;
       }
       const o = others();
-      let at = o.length;
-      for (let i = 0; i < o.length; i++) {
-        const b = o[i].getBoundingClientRect();
-        if (ev.clientY < b.top + b.height / 2) {
-          at = i;
-          break;
-        }
-      }
+      const at = gapAt(
+        o.map((r) => r.getBoundingClientRect()),
+        ev.clientY,
+        o.indexOf(row),
+      );
       if (at !== lift.at) {
         lift.at = at;
         show();
       }
     });
     grip.addEventListener("pointerup", () => {
-      if (lift && lift.row === row) {
+      if (lift && lift.grip === grip) {
         drop();
       }
     });
     grip.addEventListener("pointercancel", cancel);
-  });
+  }
 }
 
 if (typeof document !== "undefined") {
   const t = document.querySelector("table[data-oa=ladder]");
   if (t instanceof HTMLTableElement) {
     ladder(t);
+    followHash();
+    addEventListener("hashchange", followHash);
     restoreFocus(t);
   }
 }

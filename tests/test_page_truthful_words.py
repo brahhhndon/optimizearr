@@ -285,8 +285,9 @@ class Words(unittest.TestCase):
         terms = [t for t, _ in S.GLOSSARY]
         self.assertIn("Connection (static or local)", terms)
         self.assertIn("Language guards", terms)
-        self.assertIn("No Managed library yet", S.render_tiers(None))
-        self.assertNotIn("mode tiered", S.render_tiers(None))
+        h = S.render_ladder({"library": None, "libraries": [], "edits": []})
+        self.assertIn("No Managed library yet", h)
+        self.assertNotIn("mode tiered", h)
         self.assertNotIn("TRaSH compare (Profiles)", SRC)
 
     def test_settings_intro_and_qbit(self):

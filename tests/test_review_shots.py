@@ -16,7 +16,7 @@ class ShotList(unittest.TestCase):
         names = [s["file"] for s in R.SHOTS]
         self.assertEqual(len(names), len(set(names)))
         for s in R.SHOTS:
-            self.assertRegex(s["file"], r"\A(desk|phone|light)-[\w.-]+\.png\Z")
+            self.assertRegex(s["file"], r"\A(desk|phone|phone-light|light)-[\w.-]+\.png\Z")
             self.assertEqual(s["file"].endswith(f"--{s['state']}.png"), bool(s["state"]), s["file"])
 
     def test_every_shot_has_its_fields(self):
@@ -30,11 +30,11 @@ class ShotList(unittest.TestCase):
 
     def test_every_state_is_shot_and_the_list_stays_small(self):
         self.assertEqual({s["state"] for s in R.SHOTS}, set(R.STATES))
-        self.assertLessEqual(len(R.SHOTS), 80)
+        self.assertLessEqual(len(R.SHOTS), 130)       # 1.1.5 added its redesign's pages in both widths and themes
 
     def test_the_earlier_rounds_names_are_kept(self):
         names = {s["file"] for s in R.SHOTS}
-        for n in ("desk-status.png", "desk-fix_tab-suggestions.png", "phone-tiers_organize_lib-radarr.png",
+        for n in ("desk-status.png", "desk-fix_tab-suggestions.png", "phone-ladder_lib-radarr.png",
                   "light-settings_tab-general.png", "desk-mismatches--folds-open.png", "desk-status--broken.png",
                   "phone-fix--script-off.png"):
             self.assertIn(n, names)

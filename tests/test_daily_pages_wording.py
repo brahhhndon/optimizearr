@@ -12,6 +12,8 @@ import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
 import test_decisions as D  # noqa: E402
+from _bigdemo import text  # noqa: E402
+from tools import layout_check  # noqa: E402
 
 
 def fleet_rep(**kw):
@@ -121,6 +123,19 @@ class TitleVerdict(unittest.TestCase):
         h = S.title_verdict_html(self.RES, {"search": [{"list": "snoozed", "key": "radarr:1"}]})
         self.assertNotIn("still looks", h)
         self.assertIn("skipped in the upgrade search", h)
+
+    def test_the_verdict_is_no_wall_of_text(self):
+        """an upgrade, a held search and stuck downloads at once: still under tools/layout_check.py's wall"""
+        now = S.datetime.datetime.now()
+        hist = [{"event": "downloadFolderImported", "date": (now - S.datetime.timedelta(hours=h)).isoformat(),
+                 "release": f"Made.Up.2020.1080p.BluRay.{c}-GRP", "score": sc}
+                for h, c, sc in ((23, "x265", 1960), (300, "x264", 1895))]
+        ctx = {"search_idle": S.search_idle_words({"enabled": True, "state": "error", "reason": "verify failed (x)"}),
+               "queue": [{"category": "stalled"}] * 12}
+        t = text(S.title_verdict_html(dict(self.RES, history=hist), ctx))
+        for w in ("from x264 to x265 (score", "The upgrade search is held", "12 downloads stuck"):
+            self.assertIn(w, t)
+        self.assertLessEqual(len(t), layout_check.WALL_MAX_CHARS, t)
 
     def test_a_search_that_is_off_is_not_looking(self):
         """IMP-TITLE-4: off is a new setup's state, and the page said the search still looks"""

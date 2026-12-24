@@ -23,9 +23,21 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
 - Keys are redacted from logs, plans, journals, error messages and the support bundle.
 
 **The page:**
-- It has no login until you set a password on Settings, or `OPTIMIZEARR_TOKEN`. Until then every write button is
-  off, and anyone who can reach the page can read it.
-- Setting the first password takes a one-time setup code that the service prints in its log at start (and keeps,
+- It is locked until you choose how it is protected: a password, `OPTIMIZEARR_TOKEN` on the container, or **No login on
+  this network**. Until then every page is the one that asks, every API and button answers 401, and only `/healthz`,
+  the stylesheet, the font and the icons are served. Scheduled jobs run as configured, and webhooks keep their own
+  secret: the lock is on the page, not on the service.
+- **No login on this network** lets anyone on your network read every page, stage changes and run the jobs that only
+  read. Every write to an app, every key and every setting still needs a password. It counts only for a direct
+  connection from a private, loopback or link-local address. A public address, a `trusted_proxy` address, a request with
+  any proxy header (`X-Forwarded-For`, `Forwarded`, `Via`, `CF-…` and the like, an empty one too) or with a header line
+  that can't be read, and a page opened at a public IP address all get "this address needs a password".
+- What it can't tell apart: a proxy or tunnel on your network that adds no header at all, a port forwarded from the
+  internet where Docker or the router shows its own private address and the page is opened by a host name you listed
+  in `service.allowed_hosts`, a VPN or guest network with private addresses, and one person at home from another. Set a
+  password if any of these is possible.
+- If `secrets.json` can't be read, the page stays locked and says so. It never falls back to no login.
+- Setting the first password, or choosing No login on this network, takes a one-time setup code that the service prints in its log at start (and keeps,
   mode `0600`, as `setup-code.txt` in the state folder). Someone else on the network can't claim the page first.
   `OPTIMIZEARR_TOKEN` on the container is the other way to give the page a login; no password can be set while it
   is.
@@ -77,7 +89,7 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
     (`/status/hide-setup`);
   - Run now, Run all and Check again of jobs that only read (`/jobs/run`), and Stop upgrade search
     (`/api/stop-sweep`);
-  - Up, Down and Place on Ranks → Organize and the Ladder (`/changes/custom-tier`, `/changes/legacy`,
+  - Up, Down and Place on the Ladder (`/changes/custom-tier`, `/changes/legacy`,
     `/changes/legacy-step`, `/changes/rank-place`);
   - the Changes staging buttons (`/changes/move`, `/changes/format-choice`, `/changes/overlay`,
     `/changes/overlay-bulk`, `/changes/score`, `/changes/decision`), and Unstage of one staged change

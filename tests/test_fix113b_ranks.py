@@ -17,6 +17,7 @@ import service as S  # noqa: E402
 import test_changes as CH  # noqa: E402
 import test_container as C  # noqa: E402
 import test_format_choices_clear as FC  # noqa: E402
+from ladder_facts import Ladder, lacks, read  # noqa: E402
 
 HTML = {"Accept": "text/html"}
 JS = {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "same-origin", "Sec-Fetch-Dest": "empty",
@@ -58,13 +59,18 @@ class R1UnderTheLine(Page):
         return self.post(S.RANK_PLACE_POST, {"do": "up", "instance": "sonarr", "key": key, "from": "ladder"}, script)
 
     def test_a_rank_that_falls_under_the_stop_is_said_and_staged(self):
-        h = self.follow(self.press()[2])[1]
+        L = Ladder(self.follow(self.press()[2])[1])
         self.assertTrue(self.staged())                                 # a warning, never a refusal
-        self.assertRegex(h, r"Careful: x265 QxR drops from [\d,]+ to [\d,]+ in sonarr, under the line where upgrades stop")
-        box = h[h.index("lstagedp"):]
-        self.assertRegex(box, r"<p class='warn ldrop'><b>Careful:</b> x265 QxR drops from")
+        words = r"Careful: x265 QxR drops from 3,700 to 3,200 in sonarr, under the line where upgrades stop"
+        said, at = L.said                                              # the "Careful:" line: its exact words, twice
+        self.assertRegex(said, words)
+        self.assertEqual(at, "lr-taoe")
+        box = L.main.text.replace(said, "")                             # over the table too, while it is staged
+        self.assertRegex(box, words)
         self.assertIn("are upgrade targets", box)
-        self.assertIn("pick “same level as x265 QxR” in x265 Tier 5&#x27;s move to… list", box)
+        self.assertIn("pick “same level as x265 QxR” in x265 Tier 5's move to… list", box)
+        r = L.row("qxr")
+        self.assertEqual((r.now, r.score, "qxr" in L.lines[0].above), (3700, 3200, False))      # and it is so
 
     def test_in_place_says_it_too(self):
         got = json.loads(self.press(script=True)[1])
@@ -76,13 +82,15 @@ class R1UnderTheLine(Page):
                                       "from": "ladder"})
         self.assertTrue(self.staged())
         self.assertEqual(S.ladder_staged_drops(self.svc, self.svc.load_model(), self.staged()), [])
-        self.assertNotIn("Careful:", self.req("GET", "/ladder?lib=sonarr")[1].decode())
+        L = Ladder(self.req("GET", "/ladder?lib=sonarr")[1].decode())
+        self.assertEqual(lacks(L.main.text, "Careful:"), ["Careful:"])
+        self.assertEqual((L.row("taoe").level, L.row("qxr").level), ("qxr", "qxr"))
 
     def test_a_long_move_is_said_whole(self):
         """three ranks trading places made a line over 200 characters, cut in the middle of a rank's name"""
         words = "radarr: " + ", ".join(f"x265 Tier {n} (Group One, Group Two, Group Three) moved" for n in range(9)) + " END"
-        h = S._ladder_staged({"library": "radarr", "edits": [(0, "radarr", words, "")]})
-        self.assertIn("(Group One, Group Two, Group Three) moved END</span>", h)
+        L = Ladder(S._ladder_staged({"library": "radarr", "edits": [(0, "radarr", words, "")]}))
+        self.assertEqual([(lib, w) for lib, w, _ in L.staged_list], [("radarr", words[len("radarr: "):])])
 
     def test_words_and_counts(self):
         x = {"lib": "tv", "cf": "x265 A", "key": "a", "name": "x265 A", "was": 5000, "now": 4500, "until": 4700,
@@ -100,11 +108,12 @@ class R1UnderTheLine(Page):
         self.assertIn("&lt;b&gt;", S._ladder_drop_html(dict(x, name="<b>"), v))
 
     def test_the_preview_says_it_before_it_is_staged(self):
-        h = self.req("GET", "/ladder?lib=sonarr&k=taoe&to=above%3Aqxr")[1].decode()
-        pv = h[h.index("<section id=lprev"):]
-        pv = pv[:pv.index("</section>")]
-        self.assertIn("<b>Careful:</b> x265 QxR drops from 3,700 to 3,200", pv)
-        self.assertNotIn("unstage", pv)                                # nothing is staged yet
+        L = Ladder(self.req("GET", "/ladder?lib=sonarr&k=taoe&to=above%3Aqxr")[1].decode())
+        pv = L.section("lprev")
+        self.assertIn("Careful: x265 QxR drops from 3,700 to 3,200", pv.text)
+        self.assertEqual(lacks(pv.text, "unstage"), ["unstage"])       # nothing is staged yet
+        drop, = pv.all(data_key="qxr")
+        self.assertEqual((drop.get("data-now"), drop.get("data-score")), ("3700", "3200"))
         self.assertEqual(self.staged(), [])
 
     def test_a_raised_line_over_a_rank_is_said_too(self):
@@ -113,8 +122,8 @@ class R1UnderTheLine(Page):
                                                        "until_score": "5200", "from": "ladder"})[2])[1]
         self.assertTrue(self.staged())
         got = S.ladder_staged_drops(self.svc, self.svc.load_model(), self.staged())
-        self.assertIn(("x265 QxR", 3700, 3700, 3700, 5200), [(x["name"], x["was"], x["now"], x["raised"], x["until"])
-                                                              for x in got])
+        self.assertEqual([(x["was"], x["now"], x["raised"], x["until"]) for x in got if x["name"] == "x265 QxR"],
+                         [(3700, 3700, 3700, 5200)])
         self.assertIn("Careful: In sonarr the line where upgrades stop goes up from 3,700 to 5,200", h)
 
     def test_a_rank_already_said_is_not_said_again(self):
@@ -151,7 +160,8 @@ class R3AndR4Cutoff(Page):
         fold = h[h.index("id='lib-sonarr-form' open"):]
         self.assertLess(fold.index("Blueray-1080p in profile"), fold.index("name=cutoff"))      # over its own form
         self.assertRegex(fold, r"<input name=cutoff[^>]* value='Blueray-1080p'>")               # kept as typed
-        self.assertRegex(fold, r"<option value='on' selected>")
+        self.assertEqual({f.picked["upgrade_allowed"] for f in read(h).all(id="lib-sonarr-form")[0].forms
+                          if f.hidden.get("section") == "quality"}, {"on"})
         self.assertIn("one of: Bluray-1080p, WEB 1080p", fold)
 
     def no_merge(self):
@@ -244,28 +254,29 @@ class R6TheMoveFormStartsHere(unittest.TestCase):
     def test_the_select(self):
         libs = ["films", "tv"]
         h = S.whatif_lib_select(libs, "tv", name="library", here="tv")
-        self.assertEqual(re.findall(r"value='([^']*)'( selected)?", h), [("tv", " selected"), ("", ""), ("films", "")])
+        self.assertEqual([(o.get("value"), "selected" in o) for o in read(h).all("option")],
+                         [("tv", True), ("", False), ("films", False)])
         h = S.whatif_lib_select(libs, "", name="library", here="tv")
-        self.assertEqual(re.findall(r"value='([^']*)' selected", h), [""])
+        self.assertEqual([o.get("value") for o in read(h).all("option") if "selected" in o], [""])
 
     def test_the_links(self):
         self.assertEqual(S.ladder_move_href("GRP", "qxr", lib="tv"), "/ladder?lib=tv&group=GRP&tier=qxr#lmove")
-        self.assertIn("library=%2A", S.ladder_move_href("GRP", "qxr", "tv", S.LADDER_EVERY))
+        self.assertEqual(S.ladder_move_href("GRP", "qxr", "tv", S.LADDER_EVERY),
+                         "/ladder?lib=tv&group=GRP&tier=qxr&library=%2A#lmove")
 
 
 class R6Served(Page):
     def test_the_page_library_first_and_kept(self):
-        pick = lambda h: re.search(r"<select name=library.*?</select>", h, re.S).group(0)     # noqa: E731
-        h = pick(self.req("GET", "/ladder?lib=sonarr&at=move")[1].decode())
-        self.assertRegex(h, r"<select name=library[^>]*><option value='sonarr' selected>")
-        h = pick(self.req("GET", "/ladder?lib=sonarr&library=*&at=move")[1].decode())
-        self.assertIn("<option value='' selected>in every library", h)
+        def pick(path):
+            f = Ladder(self.req("GET", path)[1].decode()).section("lmove").form("/changes/move")
+            return f.offers("library")[0], f.picked["library"]          # the first one it lists, the one picked
+        self.assertEqual(pick("/ladder?lib=sonarr&at=move"), ("sonarr", "sonarr"))
+        self.assertEqual(pick("/ladder?lib=sonarr&library=*&at=move")[1], "")
         # a link that names a group and no ladder means every library, as before
-        h = pick(self.req("GET", "/ladder?group=ZZNEW&tier=qxr")[1].decode())
-        self.assertIn("<option value='' selected>in every library", h)
+        self.assertEqual(pick("/ladder?group=ZZNEW&tier=qxr")[1], "")
         r = self.post("/changes/move", {"group": "ZZNEW", "tier": "qxr", "library": "sonarr", "back": "ladder",
                                         "lib": "sonarr"})[2]
-        self.assertIn("library=sonarr", r.getheader("Location"))
+        self.assertRegex(r.getheader("Location"), r"[?&]library=sonarr(&|#|\Z)")
 
 
 class R7BackToAConfirm(Page):
@@ -291,9 +302,8 @@ class R8AfterAnUnstage(Page):
         self.svc.plan_result = None
 
         def unstage():
-            h = self.req("GET", "/changes")[1].decode()
-            form = next(f for f in re.findall(r"<form\b[^>]*>.*?</form>", h, re.S) if "action='/changes/remove'" in f)
-            self.post("/changes/remove", dict(re.findall(r"name='?(\w+)'? value='([^']*)'", form)))
+            f = read(self.req("GET", "/changes")[1].decode()).forms_to("/changes/remove")[0]
+            self.post(f.action, f.sends())
         unstage()
         self.assertEqual((len(self.staged()), len(calls)), (1, 1))
         unstage()

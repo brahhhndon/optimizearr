@@ -285,8 +285,6 @@ class Counting(Base):
         self.assertTrue(all(r["files_after"] is None for r in v["rows"]))
         self.assertTrue(all(c["below_after"] is None for c in v["cutoffs"]))
         self.assertTrue(any(r["files"] for r in v["rows"]))
-        h = S.render_organizer(v)                            # the page draws it as with no staged counts
-        self.assertIn("Upgrades stop at", h)
         self.assertEqual(len(queued), 1)
         self.svc.organizer_view("radarr")
         self.assertEqual(len(queued), 2)                     # the worker skips a key queued already (_ladder_bg)
@@ -301,7 +299,7 @@ class Counting(Base):
 
         def work():
             ran.append(1)
-            self.assertIn("Organize file counts", self.svc.busy_now())
+            self.assertIn("Ladder file counts", self.svc.busy_now())
             go.wait(10)
         self.svc._ladder_bg("k", work)
         self.svc._ladder_bg("k", work)
@@ -313,7 +311,7 @@ class Counting(Base):
                 break
             time.sleep(0.05)
         self.assertEqual(ran, [1])
-        self.assertNotIn("Organize file counts", self.svc.busy_now())
+        self.assertNotIn("Ladder file counts", self.svc.busy_now())
 
     def test_a_warm_after_an_audit_only_with_the_real_runner(self):
         queued = []

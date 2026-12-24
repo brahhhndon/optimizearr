@@ -147,6 +147,9 @@ class Truthful(unittest.TestCase):
                {"season": 1, "episode": 2, "has_file": True, "score": 1000, "monitored": True}]
         res = {"app": "sonarr", "status": "ended", "cutoff_score": 3000, "episodes": eps}
         self.assertEqual(S.title_verdict_stale(res, item), "the live read shows 1 of 2 episodes at target now")
+        gone = {"season": 1, "episode": 3, "has_file": False, "monitored": True, "air": "2020-01-01"}
+        self.assertEqual(S.title_verdict_stale(dict(res, episodes=eps + [gone]), item),
+                         "the live read shows 1 of 3 aired episodes at target now")      # as the page's hero counts
         eps[1]["score"] = 4000
         self.assertEqual(S.title_verdict_stale(res, item), "")
         self.assertEqual(S.title_verdict_stale(dict(res, status="continuing"), item), "the series is continuing now")

@@ -197,7 +197,7 @@ class Profiles(unittest.TestCase):
     def test_a_stage_that_changes_nothing_says_so(self):
         e = {"section": "quality_profiles", "instance": "radarr", "match": "1080p", "value": {"cutoff": "Bluray-1080p"}}
         w = S.profile_stage_words(e, {"cutoff": "Bluray-1080p"})
-        self.assertTrue(w.startswith("Nothing staged: those values are already staged"), w)
+        self.assertTrue(w.startswith("Nothing staged: those are its values already"), w)
 
     def test_stale_line_is_one_sentence_and_a_button(self):
         w = S.profiles_stale_line(ago(60), ago(51), {"at": ago(46), "nothing": True})
@@ -224,19 +224,13 @@ class Links(unittest.TestCase):
         self.assertIn("/ladder?lib=radarr#lr-legacy264'>Ladder →",
                       S.staged_edit_links({"kind": "place", "instance": "radarr", "key": "legacy264", "value": 1}))
 
-    def test_tiers_back_is_one_shape(self):
-        for ok in ("/tiers", "/tiers?lib=radarr", "/tiers?lib=sonarr-4k"):
-            self.assertTrue(S.TIERS_BACK_RX.match(ok), ok)
-        for bad in ("/tiers?lib=a&q=b", "/tiers#x", "//evil", "/tiers?lib=a\n", "/changes"):
-            self.assertFalse(S.TIERS_BACK_RX.match(bad), bad)
-
     def test_whatif_stage_form_is_hidden_in_the_section(self):
         pv = "<section class=wipv data-oa=whatif hidden><form class=whatif></form></section>"
         h = S.whatif_stage_into(pv, "radarr", ["radarr", "sonarr"])
         # 1.1.2: a link to the Ladder's Move a release group (staged there only), its library carried
         self.assertTrue(h.endswith("</p></section>"))
         self.assertIn("<p class=wistage data-oa=wistage hidden><a class=btn "
-                      "href='/ladder?lib=radarr&amp;library=radarr#lmove'>", h)
+                      "href='/ladder?lib=radarr&amp;tab=groups&amp;library=radarr#lmove'>", h)
         self.assertNotIn("<form method=post", h)
         self.assertEqual(S.whatif_stage_into("", "radarr", []), "")
 

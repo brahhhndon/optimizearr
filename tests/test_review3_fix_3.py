@@ -179,7 +179,7 @@ class Templates(unittest.TestCase):
 class StagedPills(unittest.TestCase):
     def test_one_look(self):
         rows = [{"group": "PixelGrp", "tier": "t2", "source": "TRaSH", "grabs": 6, "staged": "t2"}]
-        self.assertIn("<span class='pill p-ok'>Staged: ", S.suggested_ranks_html(rows))
+        self.assertIn("<span class='pill p-ok'>Staged: ", S.suggested_ranks_html(rows, lib="radarr"))
         src = _testenv.service_source()
         self.assertIn("is applied'>Staged: move ", src)
         self.assertFalse("'>staged: move to" in src)

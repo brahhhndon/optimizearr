@@ -1,33 +1,9 @@
 // @ts-check
 // The arithmetic behind PR 8's power features, with no page in it (dev/js/test/power-calc.test.mjs runs it in Node):
-// where a dragged rank lands, how the cutoff lines' counts move, which rows of a long list are on screen, which
+// where a dragged rank lands, which rows of a long list are on screen, which
 // sidebar pages match what is typed, and where a pointer sits on a chart.
 
 /** @typedef {{ token: string, score: number }} Place a place a rank can go (the Place list's option) */
-/** @typedef {{ score: number, cut?: boolean }} Edge the row just above or below a drop: a rank, or a cutoff line */
-/** @typedef {{ at: number, below: number }} Cut a cutoff line: its score and the files under it */
-
-/**
- * The place a rank dropped between two rows takes: a score above the row below and under the row above. A cutoff
- * line sits under every row that scores at least its score, so a rank dropped just above a line may take the line's
- * own score ("at the cutoff"). Under a row: the highest place that fits (just below it); at the top: the lowest.
- * @param {Place[]} places
- * @param {Edge | null} above null at the top of the ladder
- * @param {Edge | null} below null at the bottom
- * @returns {Place | null} null when no place fits between the two
- */
-export function placeBetween(places, above, below) {
-  const fits = places.filter(
-    (p) =>
-      Number.isFinite(p.score) &&
-      (below === null || p.score > below.score || (below.cut === true && p.score === below.score)) &&
-      (above === null || p.score < above.score),
-  );
-  if (!fits.length) {
-    return null;
-  }
-  return fits.reduce((best, p) => ((above !== null ? p.score > best.score : p.score < best.score) ? p : best));
-}
 
 /**
  * The Ladder (1.1.2 preview): the place a row dropped between two rows takes, from its own Place list. A place
@@ -57,18 +33,37 @@ export function ladderPick(places, above, below, current) {
 }
 
 /**
- * The files under each cutoff line once a rank's files move from one score to another.
- * @param {Cut[]} cuts
- * @param {number} from the rank's score now
- * @param {number} to its score after the move
- * @param {number} files its files
- * @returns {Cut[]} the same lines, their counts moved
+ * Which gap between the rows a drag is over (0: above the first). A row lifted out of a level several ranks share
+ * stays among the rows (`keep`, its index; -1: none): over that row no gap is chosen (-1), however tall its open fold
+ * is; just above or just below it is a real move, out of the level.
+ * @param {{ top: number, bottom: number }[]} boxes the rows a drop can go between, top to bottom
+ * @param {number} y the pointer
+ * @param {number} [keep]
+ * @returns {number}
  */
-export function cutsAfter(cuts, from, to, files) {
-  return cuts.map((c) => {
-    const d = (to < c.at ? 1 : 0) - (from < c.at ? 1 : 0);
-    return { at: c.at, below: Math.max(0, c.below + d * files) };
-  });
+export function gapAt(boxes, y, keep = -1) {
+  const own = boxes[keep];
+  if (own && y >= own.top && y <= own.bottom) {
+    return -1;
+  }
+  const at = boxes.findIndex((b) => y < (b.top + b.bottom) / 2);
+  return at < 0 ? boxes.length : at;
+}
+
+/**
+ * The gap an arrow key goes to. From no gap (-1, a rank still in its shared level's row, `keep`): up is the gap just
+ * above that row, down the one just below it.
+ * @param {number} at
+ * @param {boolean} up
+ * @param {number} count how many rows
+ * @param {number} [keep]
+ * @returns {number}
+ */
+export function gapStep(at, up, count, keep = -1) {
+  if (at < 0) {
+    return up ? keep : keep + 1;
+  }
+  return Math.min(count, Math.max(0, at + (up ? -1 : 1)));
 }
 
 /**

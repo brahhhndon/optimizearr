@@ -14,9 +14,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, ROOT)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
-import test_power_features as PF  # noqa: E402
 import test_viewer_rollback as VR  # noqa: E402
-from _scripts import assert_scripts_ok  # noqa: E402
 
 
 def js(name):
@@ -148,34 +146,9 @@ class WhatIf(unittest.TestCase):
     def test_the_ranks_card_has_the_same_name(self):
         h = S.whatif_preview_html(["t1"], None, "radarr", ["radarr"])
         self.assertIn("<h2>What if</h2>", h)
-        self.assertIn("<button>Show</button>", h)
+        self.assertIn("<button class=sec>Show</button>", h)
         self.assertNotIn("Preview", h)
         self.assertIn("the server's example answer", js("power-whatif.mjs"))
-
-
-class Organize(unittest.TestCase):
-    """B13: a rank's name is the link to its groups (no link on every row), the Place fold is script's, and each
-    cutoff line is drawn once across the row"""
-
-    view = PF.Marks.view
-
-    def test_rank_name_is_the_link(self):
-        h = S.render_organizer(self.view())
-        self.assertNotIn("Its groups on Ranks →", h)
-        self.assertIn("<a class=rkn href='/tiers?lib=radarr&amp;q=x265%20Prof' title='Its groups on Ranks'><b>Prof</b></a>",
-                      h)
-        self.assertIn("A rank&#x27;s name opens its groups on Ranks.", h)
-        # without script every movable row keeps its list and its Place button as drawn
-        self.assertEqual(h.count("<button class=small aria-label='Stage the place of"), 2)
-        assert_scripts_ok(self, S.page("Organize ranks", h))
-
-    def test_place_folds_with_script_only(self):
-        mod = js("power-rank.mjs")
-        self.assertIn('setText(t, "Place ▾");', mod)
-        self.assertIn("openPlace(d.row);", mod)               # a drop opens the list with the place it picked
-        c = css("22-review-features.css")
-        self.assertIn("html.js section.organize form.lgpick.folded{display:none}", c)
-        self.assertIn("section.organize tr.cutrow>td{border-top-color:transparent;", c)
 
 
 class RecommendedTick(unittest.TestCase):

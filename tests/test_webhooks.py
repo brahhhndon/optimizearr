@@ -1,7 +1,7 @@
 """Event webhooks: Radarr, Sonarr, Tautulli and Seerr POST to /api/webhooks/<source>/<secret> and the matching jobs
 are queued (debounced). Offline: a real page server on 127.0.0.1 with the container fixture's config and a fake job
 runner; secrets.json lives in the test's temp folder. Run: python3 -m unittest discover -s tests -v"""
-import http.client, json, os, re, sys, time, unittest
+import http.client, json, os, re, socket, sys, time, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -256,6 +256,26 @@ class Http(D.HttpBase):
         self.assertEqual(self.req("POST", S.WEBHOOK_POST, ck, _testenv.with_ctok(
             self.req, S.WEBHOOK_POST, ck, {"source": "radarr", "action": "remove", "confirmed": "1"}))[0], 200)
         self.assertEqual(self.hook(new)[0], 404)
+
+    def test_a_proxy_header_is_seen_empty_or_below_a_line_python_cannot_read(self):
+        """the webhooks read a request's headers as the login lock does (Handler._proxied)"""
+        self.start()
+        path, _ = self.make(self.login())
+        body = b'{"eventType": "Test"}'
+
+        def raw(*lines):
+            head = [f"POST {path} HTTP/1.1", f"Host: 127.0.0.1:{self.port}", *lines, f"Content-Length: {len(body)}"]
+            with socket.create_connection(("127.0.0.1", self.port), timeout=20) as s:
+                s.sendall(("\r\n".join(head) + "\r\n\r\n").encode("latin-1") + body)
+                return int(s.makefile("rb").readline().split(b" ")[1])
+        for lines in (["X-Forwarded-For:"], ["X_Forwarded_For: 8.8.8.8"], ["CF-Ray: 1"], ["Via: 1.1 proxy"],
+                      ["Foo : bar", "X-Forwarded-For: 8.8.8.8"], ["nonsense", "X-Forwarded-For: 8.8.8.8"]):
+            self.assertEqual(raw(*lines), 403, lines)
+        # what the apps themselves send, and a header of the owner's own (the arrs' webhook form has a field for them)
+        self.assertEqual(raw("User-Agent: Radarr/6.0.4 (alpine 3.22)", "Accept: application/json", "Accept-Encoding: gzip, br",
+                             "Content-Type: application/json", "Connection: close", "Authorization: Basic bWFkZTp1cA==",
+                             "X-Api-Key: made-up"), 200)
+        self.assertEqual(raw("User-Agent: python-requests/2.32", "Accept: */*", "Connection: keep-alive"), 200)
 
     def test_flood_gate_rate_limit_and_body_cap(self):
         self.start()

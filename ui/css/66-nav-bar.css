@@ -4,6 +4,10 @@ the sidebar's badge. A tablet (768 to 1023 px) has the same list as an icon rail
 the menu's own tick box (input.mtog, no script): the whole menu opens as a sheet over the bar on a phone and as a
 panel beside the rail on a tablet. The old Menu button and the To fix count beside it give way to the bar. */
 nav .pbar{display:none}
+/** 1.1.5: the sidebar (210 px) and the rail (76 px) are as wide as before, and wider with the browser's text size, so a
+    larger name never pushes its count or arrow out */
+:root{--railw:4.75rem}
+@media (min-width:1024px){:root{--sidew:clamp(210px,13.125rem,30vw)}nav .links>a,nav summary.gp{white-space:normal}}
 nav .pbar .pi-status{--ic:url(/ui/status.svg)}nav .pbar .pi-fix{--ic:url(/ui/fix.svg)}
 nav .pbar .pi-queue{--ic:url(/ui/queue.svg)}nav .pbar .pi-changes{--ic:url(/ui/changes.svg)}
 nav .pbar .pi-more{--ic:url(/ui/more.svg)}
@@ -46,14 +50,14 @@ max-height:calc(100vh - 140px);max-height:calc(100dvh - 140px);border-top:1px so
 border-radius:14px 14px 0 0;padding:6px 0}
 }
 @media (min-width:768px) and (max-width:1023px){
-body{padding-left:76px}
-nav{position:fixed;z-index:30;top:0;left:0;bottom:0;width:76px;flex-direction:column;flex-wrap:nowrap;align-items:stretch;
+body{padding-left:var(--railw)}
+nav{position:fixed;z-index:30;top:0;left:0;bottom:0;width:var(--railw);flex-direction:column;flex-wrap:nowrap;align-items:stretch;
 overflow:visible;border-right:1px solid var(--sideline)}
 nav a.brand{flex:none;justify-content:center;height:56px;padding:0}nav a.brand .bname{display:none}
 nav .pbar{flex-direction:column;gap:4px;padding:6px 6px 10px}
 nav .pbar .pb{min-height:58px}
 nav input.mtog{top:0;left:0;bottom:auto}
-nav input.mtog:checked~.links{left:76px;top:0;bottom:0;width:300px;max-height:none;border-right:1px solid var(--sideline)}
+nav input.mtog:checked~.links{left:var(--railw);top:0;bottom:0;width:300px;max-height:none;border-right:1px solid var(--sideline)}
 table.simtab td.num{white-space:normal}
 }
 /** Live review 2026-12-21 (mobile-12, 13, 19): the menu below 1024 px is made for the bar beside it. It leaves out the
@@ -78,7 +82,7 @@ nav input.mtog{position:fixed;pointer-events:none}
 nav .pbar{box-sizing:border-box;height:calc(64px + env(safe-area-inset-bottom,0px))}
 }
 @media (min-width:768px) and (max-width:1023px){
-nav input.mtog:checked~label.mback{left:76px}
+nav input.mtog:checked~label.mback{left:var(--railw)}
 }
 /** decision 6: Status' verdict is its one line of counts, each a link to its place on To fix */
 section.needs.hero p.verdict a.vlk{color:inherit;text-decoration:underline;text-decoration-thickness:1px;

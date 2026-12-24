@@ -38,7 +38,7 @@ def job(name, conclusion="success", status="completed"):
     return {"name": name, "status": status, "conclusion": conclusion}
 
 
-JOBS = [job("test (3.9, 0, 1)"), job("test-all"), job("image", "skipped"), job(P.MARK + TREE)]
+JOBS = [job("test (3.14, 0, 1)"), job("test-all"), job("image", "skipped"), job(P.MARK + TREE)]
 
 
 class Proof(unittest.TestCase):

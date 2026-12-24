@@ -1,15 +1,5 @@
 /** Optimizearr's stylesheet, part 19: 1.1.0 PR 8, the power features the page script adds (ui/js/lib/power-*.mjs).
     Everything here is under html.js or on elements only script makes, so a page without script looks as before. */
-/** Ranks → Organize: the grip, the drop line and the cutoff preview (power-rank.mjs) */
-html.js .organize .grip{display:inline-block;min-width:24px;min-height:24px;margin:0 6px 0 0;padding:0 4px;font-size:16px;line-height:22px;cursor:grab;touch-action:none;vertical-align:middle;background:var(--btn);border:1px solid var(--btnb);border-radius:4px;color:var(--mut)}
-html.js .organize .grip:hover,html.js .organize .grip[aria-pressed=true]{color:var(--hi);border-color:var(--accent)}
-html.js .organize tr.dragging{opacity:.55}
-html.js .organize tr.dropat>td{box-shadow:inset 0 3px 0 var(--accent)}
-html.js .organize tr.dropend>td{box-shadow:inset 0 -3px 0 var(--accent)}
-html.js .organize tr.picked>td{background:var(--wash)}
-html.js .rkstatus{margin:6px 0;color:var(--mut)}
-html.js .cutpv{display:block;color:var(--amber)}
-html.js .cutpv:empty{display:none}
 /** the header's jump-to list (power-jump.mjs) */
 html.js .jumpl{position:absolute;top:100%;left:0;z-index:20;width:min(420px,90vw);max-height:60vh;overflow:auto;padding:4px 0;background:var(--panel);border:1px solid var(--line2);border-radius:6px;box-shadow:0 8px 24px var(--sh2)}
 html.js .jumpl[hidden]{display:none}

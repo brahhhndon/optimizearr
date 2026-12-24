@@ -1468,10 +1468,12 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
     pw = lambda n, ac: f"<input type=password name={n} autocomplete={ac} required minlength={PASSWORD_MIN}>"  # noqa: E731
     if auth is None:
         out.append("<section class=warn><h2>Set a password first</h2>" + help_list(
-            [f"Pick a password (at least {PASSWORD_MIN} characters): every page and action will then need it, the way "
-             "Radarr and Sonarr ask for theirs. Until then anyone who can reach this page can read it.",
-             "Setting the first password takes the one-time setup code Optimizearr prints in its log at every "
-             "start until a password is set. Where to find it:"] + setup_code_where(setup_path),
+            [Html("Now: <b>No login on this network</b>. Anyone on your network can read every page and stage changes. "
+                  "It counts only for a direct connection from your network: through a proxy, a tunnel or from a "
+                  "public or Tailscale address, this page asks for a password."),
+             f"Pick a password (at least {PASSWORD_MIN} characters): every page and action will then need it, the way "
+             "Radarr and Sonarr ask for theirs. That turns off “No login on this network”.",
+             setup_code_help(setup_path)],
             lead="Every page needs a login before keys can be saved (Keys tab).") +
                    "<form method=post action='/settings/password'><label>Setup code <input name=code "
                    "autocomplete=off required maxlength=40 spellcheck=false></label> "

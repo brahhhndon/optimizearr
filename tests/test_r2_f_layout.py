@@ -24,32 +24,20 @@ def js(rel):
         return f.read()
 
 
-class OrganizeBreakpoint(unittest.TestCase):
-    """S04-R2-01, S09-01: Organize keeps its table rows down to about 720 px of card (its narrowest width is about
-    700 px), not 900 px: a 1024 or 1100 px window no longer gets cards twice as tall"""
+class LegacyLabelsBreakpoint(unittest.TestCase):
+    """S04-R2-01, S09-01: the legacy labels' table turns into cards at 900 px of its own card"""
 
     def setUp(self):
         self.c = css("47-r112-e.css")
 
-    def test_organize_cards_start_at_720_px_of_its_own_card(self):
-        self.assertIn("section.organize{container-name:rkorg}", self.c)
-        self.assertIn("@container rkorg (max-width:720px){", self.c)
-        self.assertNotIn("@container rkorg (max-width:900px){\n  :is(section.organize", self.c)
-
-    def test_ranks_wider_tables_keep_900(self):
-        # the score matrix and legacy labels (Ranks) are wider than Organize's table
+    def test_cards_start_at_900_px_of_its_own_card(self):
         self.assertIn("@container rkwide (max-width:900px){", self.c)
         self.assertNotIn("@container (max-width:900px)", self.c)
 
-    def test_between_the_cards_and_900_kind_gives_up_its_170_px(self):
-        band = self.c.split("@container rkorg (max-width:900px){", 1)[1].split("\n}\n", 1)[0]
-        self.assertIn("section.ladder.organize table.cards :is(th,td):nth-child(2){width:auto;min-width:0}", band)
-
     def test_every_card_cell_uses_one_track(self):
-        # 09-ladder-profiles gives Kind 170 px (section.ladder table.cards td:nth-child(2)): the card resets it with
-        # a selector at least as specific, in both card blocks
-        rule = "section:is(.organize,.ladder,.legacy) table.cards td:nth-child(n){width:auto;min-width:0}"
-        self.assertEqual(self.c.count(rule), 2)
+        # 09-ladder-profiles gives the label column 14em (section.legacy table td:first-child): the card resets it
+        # with a selector at least as specific
+        self.assertIn("section.legacy table.cards td:nth-child(n){width:auto;min-width:0}", self.c)
 
 
 class StaleRows(unittest.TestCase):
@@ -82,12 +70,12 @@ class SectionChips(unittest.TestCase):
         self.assertEqual(text, "A very long heading that keeps on going…")
         self.assertIsNone(n)
 
-    def test_the_ranks_row(self):
+    def test_a_heading_s_muted_words_and_count(self):
         body = ("<section id=legacy class='legacy fold'><details><summary><h2>Legacy labels <span class=mut>· 5 labels"
                 " · placed on the Ladder</span></h2></summary></details></section>"
                 "<section id=suggested-ranks><h2>Suggested ranks (18)</h2></section>"
                 "<section id=ranks-in-use><h2>Ranks in use</h2></section>")
-        h = S.auto_section_index("Rank ladder", body)
+        h = S.auto_section_index(next(t for t, n in S.INDEX_PAGES.items() if n <= 3), body)
         self.assertIn(">Legacy labels <b class=c>5</b></a>", h)
         self.assertNotIn("placed on the", h)
 

@@ -26,6 +26,11 @@ Standard library only, like arrtool.py.
 import argparse, ast, collections, contextlib, copy, csv, datetime, errno, hashlib, html, http.server, ipaddress, json, os, pickle, re, shlex, shutil, signal, subprocess, sys
 import base64, concurrent.futures, gzip, hmac, inspect, io, itertools, secrets, socket, stat, tempfile, threading, time, traceback, unicodedata, urllib.parse, urllib.request
 
+if __name__ == "__main__" and sys.version_info < (3, 14):    # arrtool.MIN_PYTHON; an import gets arrtool's own refusal
+    print("STOP: Optimizearr can't start: it needs Python 3.14 or newer, and this is Python %d.%d.%d"
+          % tuple(sys.version_info[:3]), file=sys.stderr)
+    sys.exit(3)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import arrtool  # noqa: E402

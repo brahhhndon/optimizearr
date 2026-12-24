@@ -872,6 +872,134 @@ def file_pills(f):
     return "<div class=fp>" + " ".join(x for x in bits if x) + "</div>"
 
 
+def title_file_maps(files):
+    """a series' files -> ({season: [file]}, {(season, episode): file}, {id: file}): a file's season is its own, else
+    its name's; None holds what has neither"""
+    file_by, file_of = {}, {}
+    for f in files:
+        sn = f.get("season")       # a report's season: a number, or anything else filed under "Other files"
+        sn = sn if isinstance(sn, int) and not isinstance(sn, bool) else \
+            int(sn) if isinstance(sn, str) and sn.isdigit() and len(sn) < 5 else None
+        fe = file_episodes(f.get("name"))
+        if sn is None and fe:
+            sn = fe[0]
+        file_by.setdefault(sn, []).append(f)
+        if fe:
+            for n in fe[1]:
+                file_of.setdefault((fe[0], n), f)
+    return file_by, file_of, {f["id"]: f for f in files if _int(f.get("id")) > 0}
+
+
+SEASON_MAP_FOLD = 12            # a show with more seasons than this folds its finished ones on the map
+SEASON_MAP_STATES = (           # (state, the words the legend and a season's line use), in the legend's order
+    ("at", "at target"), ("low", "below target"), ("x264", "x264, below target"), ("miss", "missing"),
+    ("soon", "not aired yet"), ("off", "no file, not monitored"))
+
+
+def season_map_states(res):
+    """a series' episodes for its map: {season: [(episode, state)]}, by episode number. A file is at its target exactly
+    when ep_at_target says so (every file is while the profile's upgrades are off); x264 is told apart only while the
+    scores are known, as the target then counts them"""
+    eps = [e for e in res.get("episodes") or [] if isinstance(e, dict) and _int(e.get("id")) > 0]
+    scored, kept = _eps_scored(res), res.get("upgrades") is False
+    cut = title_cut(res) if scored else None
+    _by, file_of, by_id = title_file_maps([f for f in res.get("files") or [] if isinstance(f, dict)])
+    out = {}
+    for e in sorted(eps, key=lambda e: _int(e.get("episode"))):
+        sn = _int(e.get("season"))
+        if e.get("has_file"):
+            f = by_id.get(e.get("file")) or file_of.get((sn, _int(e.get("episode")))) or {}
+            codec = str(f.get("codec") or release_codec(f.get("name"))).lower()
+            st = "at" if kept or ep_at_target(e, cut) else "x264" if scored and codec == "x264" else "low"
+        else:
+            st = {"not aired yet": "soon", "missing": "miss"}.get(episode_state(e)[0], "off")
+        out.setdefault(sn, []).append((e, st))
+    return out
+
+
+def season_map_shown(res):
+    """does this title's page have the episode map: a series with episodes in two or more seasons, one of them aired"""
+    if res.get("app") != "sonarr":
+        return False
+    seasons = {_int(e.get("season")) for e in res.get("episodes") or [] if isinstance(e, dict) and _int(e.get("id")) > 0}
+    return len(seasons - {0}) > 1 and any(isinstance(e, dict) and (e.get("has_file") or episode_state(e)[0] !=
+                                          "not aired yet") for e in res.get("episodes") or [])
+
+
+def _ep_runs(nums):
+    """[1, 2, 3, 7] -> "E01–E03, E07"; past three runs, how many"""
+    runs = []
+    for n in sorted(set(nums)):
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    if len(runs) > 3:
+        return f"{len(set(nums))} episodes"
+    return ", ".join(f"E{a:02d}" if a == b else f"E{a:02d}–E{b:02d}" for a, b in runs)
+
+
+def _season_map_words(eps, kept=False):
+    """one season's line beside its squares: what isn't at its target, by episode; "done" when all of it is"""
+    aired = [(e, st) for e, st in eps if st != "soon"]
+    got = {st for _e2, st in aired}
+    words = dict(SEASON_MAP_STATES)
+    if not aired:
+        return "not aired yet"
+    if got == {"at"}:
+        out = ["every file kept" if kept else "at target" if len(aired) < len(eps) else "done"]
+    elif len(got) == 1:
+        out = ["all " + words[got.pop()]]
+    else:
+        out = [f"{_ep_runs([_int(e.get('episode')) for e, s in aired if s == st])} {w}" for st, w in SEASON_MAP_STATES
+               if st in got - {"at"}]
+    to_come = len(eps) - len(aired)
+    return " · ".join(out + ([f"{to_come} to come"] if to_come else []))
+
+
+def render_season_map(res, back):
+    """1.1.5: a show on one screen: one row a season, one square an episode, and the season in words beside it. The
+    squares say with their shape as well as their color what each episode is; the words say it all again, so a screen
+    reader gets the words alone. A square opens its episode and a season's name its season (on a phone only the name:
+    a square is too small to press). "" for a movie or a show with one season"""
+    if not season_map_shown(res):
+        return ""
+    lib, by, kept = res["instance"], season_map_states(res), res.get("upgrades") is False
+    base = back.replace("&why=1", "").partition("#")[0]
+    size = {_int(x.get("season")): _num(x.get("size")) for x in res.get("seasons") or [] if isinstance(x, dict)}
+    words = dict(SEASON_MAP_STATES)
+    rows, done = [], []
+    keys = sorted(by, key=lambda k: (k == 0, -k))
+    for sn in keys:
+        href = f"{base}&season={sn}"
+        sq = "".join(f"<a class=q-{st} tabindex=-1 href='{_e(href)}#{row_id('ep', lib, e['id'])}' "
+                     f"title='S{sn:02d}E{_int(e.get('episode')):02d}: {_e('has a file' if kept and st == 'at' else words[st])}'></a>"
+                     for e, st in by[sn])
+        w = _season_map_words(by[sn], kept) + (f" · {size_text(size[sn])}" if size.get(sn) else "")
+        full = all(st == "at" for _x, st in by[sn])
+        (done if full and len(keys) > SEASON_MAP_FOLD else rows).append(
+            f"<li><a class=smn href='{_e(href)}#season-{sn}'>{'Specials' if sn == 0 else f'Season {sn}'}</a>"
+            f"<span class=sms aria-hidden=true>{sq}</span><span class='smw{' mut' if full else ''}'>{_e(w)}</span></li>")
+    has = {st for v in by.values() for _x, st in v}
+    files = [st for v in by.values() for _x, st in v if st in ("at", "low", "x264")]
+    at, n, miss, aired = title_ep_counts(res)
+    count = "" if kept or not files else f"{at:,} of {n:,} {aired}at target" + (f" · {miss:,} missing" if miss else "")
+    legend = "".join(f"<span><i class=q-{st}></i>{_e('has a file' if kept and st == 'at' else w)}</span>"
+                     for st, w in SEASON_MAP_STATES if st in has)
+    # the numbers over the squares only when every season counts from 1, as its place in the row then is its number
+    ruler = "<li class=smr aria-hidden=true><span></span><span class=sms>" + "".join(
+        f"<b style='--n:{k}'>{k}</b>" for k in (1, 5, 10, 15, 20) if k <= max(map(len, by.values()))) + "</span></li>" \
+        if all([_int(e.get("episode")) for e, _s in v] == list(range(1, len(v) + 1)) for v in by.values()) else ""
+    note = ("Upgrades are off for its profile, so every file stays as it is." if kept else
+            "" if not files or _eps_scored(res) else
+            "No score to compare here, so at target means the quality alone.")
+    return (f"<section id=epmap class=epmap><h2>Every episode{f' <span class=mut>({count})</span>' if count else ''}</h2>"
+            f"<div class=sml aria-hidden=true>{legend}</div>" + (f"<p class=mut>{_e(note)}</p>" if note else "")
+            + (f"<ul class=smap>{ruler}{''.join(rows)}</ul>" if rows else "")
+            + (f"<details class=hfold><summary>{plural(len(done), 'season')} done</summary><ul class=smap>{''.join(done)}</ul>"
+               "</details>" if done else "") + "</section>")
+
+
 def render_seasons(res, back, libs=None, snoozed=(), season=None):
     """a series' seasons as one accordion, as the arr apps show a series: each season's header carries its counts and
     its buttons (Interactive Search, Search season, Monitor / Unmonitor…, Rename…, Snooze); inside it the episodes
@@ -888,21 +1016,10 @@ def render_seasons(res, back, libs=None, snoozed=(), season=None):
     seasons = {_int(x.get("season")): x for x in res.get("seasons") or [] if isinstance(x, dict)}
     eps = [e for e in res.get("episodes") or [] if isinstance(e, dict) and _int(e.get("id")) > 0]
     files = [f for f in res.get("files") or [] if isinstance(f, dict)]
-    ep_by, file_by, file_of = {}, {}, {}
+    ep_by = {}
     for e in sorted(eps, key=lambda e: _int(e.get("episode"))):
         ep_by.setdefault(_int(e.get("season")), []).append(e)
-    for f in files:
-        sn = f.get("season")       # a report's season: a number, or anything else filed under "Other files"
-        sn = sn if isinstance(sn, int) and not isinstance(sn, bool) else \
-            int(sn) if isinstance(sn, str) and sn.isdigit() and len(sn) < 5 else None
-        fe = file_episodes(f.get("name"))
-        if sn is None and fe:
-            sn = fe[0]
-        file_by.setdefault(sn, []).append(f)
-        if fe:
-            for n in fe[1]:
-                file_of.setdefault((fe[0], n), f)
-    by_id = {f["id"]: f for f in files if _int(f.get("id")) > 0}     # Sonarr's own link, whatever the file is named
+    file_by, file_of, by_id = title_file_maps(files)     # by_id: Sonarr's own link, whatever the file is named
     cut_short = _int(res.get("files_total")) > len(files)
     keys = sorted(set(seasons) | set(ep_by) | {k for k in file_by if k is not None}, key=lambda k: (k == 0, -k))
     if None in file_by:
@@ -1700,6 +1817,24 @@ def wanted_split(items, today=None):
 WANTED_SEASON_BUTTONS = 3        # a show's heading row on Wanted: one Search season button per season, up to this many
 
 
+def season_search_act(lib, item, title, sn, hint="", plain=True):
+    """the one season search button (Wanted, Upgrades): /act's fields for one season of one series. plain False: the
+    season's Interactive Search instead, which lists releases and grabs nothing by itself"""
+    act = {"instance": lib, "item": str(_int(item)), "title": str(title)[:200], "season": str(sn),
+           "do": "search" if plain else "releases",
+           "label": f"{'Search' if plain else 'Interactive Search'} season {sn}"}
+    return dict(act, hint=hint) if hint and plain else act
+
+
+def season_fold(lis, cols, what, hint=""):
+    """the row under a season's row: its own rows as a folded list ("The 15 episodes"), no script. A list, not a
+    table inside the table: a nested table keeps the whole list from being a phone's cards. hint: what is in there,
+    after the count"""
+    hint = f" <span class=mut>· {_e(hint)}</span>" if hint else ""
+    return (f"<tr class=wgx><td colspan={cols}><details class=wgm><summary>The {plural(len(lis), what)}{hint}</summary>"
+            f"<ul class=wgt>{''.join(lis)}</ul></details></td></tr>")
+
+
 def _wanted_group_head(lib, rows, back, libs, show_lib=False, future=False):
     """a show's heading row over its episodes on this page: poster, name, how many, and Search season when they are
     all one season (the existing one-season search); none when they haven't aired (future)"""
@@ -1711,8 +1846,7 @@ def _wanted_group_head(lib, rows, back, libs, show_lib=False, future=False):
     act = ""
     nums = sorted({_int(x) for x in seasons if x is not None})
     if nums and lib in (libs or {}) and _int(r.get("item")) > 0 and not future:
-        act = "".join(act_form({"instance": lib, "item": str(_int(r["item"])), "title": title[:200], "season": str(sn),
-                                "do": "search", "label": f"Search season {sn}"}, row_back(back, rid), "small")
+        act = "".join(act_form(season_search_act(lib, r["item"], title, sn, SEASON_SEARCH_HINT), row_back(back, rid), "small")
                       for sn in nums[:WANTED_SEASON_BUTTONS])
     # R2 (S01-5): one row a show: how many, which episodes and which days ("6 episodes · S04E01–E06"; "Dec 14–19")
     span = _wanted_ep_span(rows)
@@ -1814,7 +1948,7 @@ def _wanted_group_eps(lib, grp, back, libs, future=False):
     if len(grp) <= WANTED_GROUP_SHOWN + (1 if WANTED_GROUP_SHOWN else 0):
         return "".join(_wanted_ep_row(lib, x, back, libs, future) for x in grp)
     rest = [_wanted_ep_li(lib, x, back, libs, future) for x in grp[WANTED_GROUP_SHOWN:]]
-    word = f"Show {len(rest):,} more episodes" if WANTED_GROUP_SHOWN else f"Show the {len(rest):,} episodes"
+    word = f"Show {len(rest):,} more episodes" if WANTED_GROUP_SHOWN else f"The {len(rest):,} episodes"
     # a list, not a table inside the table: a nested table keeps the whole list from being a phone's cards
     return ("".join(_wanted_ep_row(lib, x, back, libs, future) for x in grp[:WANTED_GROUP_SHOWN])
             + f"<tr class=wgx><td colspan=3><details class=wgm><summary>{word}</summary>"
@@ -2541,7 +2675,7 @@ def script_form_refusal(path, f):
         # checks the whole form again (rank_place_refusal)
         if f.get("do") not in RANK_PLACE_DO or not set(f) <= {"do", "instance", "key", "place", "from", "shown"}:
             return "only Up, Down and Place of one rank"
-        return "" if f.get("from", "preferences") in ("preferences", "ladder") else "only Up, Down and Place of one rank"
+        return "" if f.get("from", LADDER_BACK) == LADDER_BACK else "only Up, Down and Place of one rank"
     if path == LEGACY_POST:
         return "" if "preset" not in f and f.get("back") in ("organize", "ladder") else \
             "only Up, Down and Place on Organize or the Ladder"

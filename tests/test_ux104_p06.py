@@ -57,7 +57,7 @@ class LqWords(unittest.TestCase):
         self.assertEqual(S.rank_pos_words(["lq_groups"]), "LQ, blocked (never grabbed)")
         self.assertEqual(S.rank_pos_words(["lq_soft"]), "LQ, last resort")
         rows = [{"group": "Kxzbad", "tier": "lq", "source": "TRaSH", "second": None, "grabs": 3, "staged": None}]
-        h = S.suggested_ranks_html(rows, ladder="radarr")              # 1.1.2: the Ladder's list stages
+        h = S.suggested_ranks_html(rows, lib="radarr")
         self.assertIn(">Stage: block this group</button>", h)
         self.assertIn("LQ, blocked (never grabbed) (TRaSH)", h)
         self.assertNotIn("low quality", h)
@@ -145,7 +145,7 @@ class Moves(unittest.TestCase):
         self.assertIn("only group in x265 Sartre", rows["Sartre"]["why"])
         self.assertFalse(rows["Tigole"]["unused"])
         self.assertIsNone(rows["Tigole"]["why"])
-        h = _html.unescape(S.ranks_in_use_html("moves", None, moves={"rows": list(rows.values())}))
+        h = _html.unescape(S.ranks_in_use_html("moves", None, moves={"rows": list(rows.values())}, lib="radarr"))
         sartre = h[h.index("<td>Sartre</td>"):]
         sartre = sartre[:sartre.index("</tr>")]
         self.assertIn("LQ, blocked (never grabbed) (not used)", sartre)
@@ -312,10 +312,10 @@ class WhatIfPage(C.ServiceBase):
         for g in ("prof", "megusta", "utr"):
             self.assertIn(g, sole)
         self.assertNotIn("tigole", sole)
-        code, h = self.get("/tiers")
-        self.assertNotIn("href='/what-if?group=Prof'", h)
-        self.assertIn("title='Prof is the only group in x265 Prof", h)
-        self.assertIn("href='/what-if?group=Tigole&amp;lib=", h)         # 1.1.2 (S04-R2-10): with its library
+        code, h = self.get("/ladder?tab=groups")                         # 1.1.5: its chip goes to its rank's row
+        self.assertRegex(h, r"href='/ladder\?lib=[\w-]+&amp;row=prof#lr-prof' title='Prof is the only group in x265 Prof")
+        self.assertNotRegex(h, r"href='[^']*group=Prof\b")
+        self.assertRegex(h, r"href='/ladder\?lib=[\w-]+&amp;group=Tigole&amp;")
 
     def test_every_managed_rank_is_listed_once(self):
         code, h = self.get("/what-if")
@@ -353,21 +353,20 @@ class WhatIfPage(C.ServiceBase):
 
 class RankChips(unittest.TestCase):
     """3.F21"""
-    def test_a_pattern_entry_is_no_what_if_link(self):
-        d = {"library": "radarr", "libraries": ["radarr"], "variants": [], "notes": {},
-             "rows": [{"tier": "t3", "cf": "x264 Tier 3", "kind": "x264", "groups": ["de[42]", "NTb"],
-                       "scores": {"Standard": 1100}}]}
-        h = S.render_tiers(d)
-        self.assertIn("<span class='chip' title='Matched by a pattern", h)
-        self.assertNotIn("what-if?group=de", h)
-        self.assertIn("href='/what-if?group=NTb&amp;lib=radarr'", h)
+    def chips(self, groups, sole=None):
+        d = {"library": "radarr", "sole": sole or {},
+             "rows": [{"tier": "t3", "cf": "x264 Tier 3", "kind": "x264", "groups": groups, "scores": {"Standard": 1}}]}
+        return S._ladder_by_rank({"library": "radarr", "move": {"ladder": d, "one": "", "q": ""}})
 
-    def test_the_only_group_in_its_rank_is_no_what_if_link(self):
-        d = {"library": "radarr", "libraries": ["radarr"], "variants": [], "notes": {}, "sole": {"sartre": "x265 Sartre"},
-             "rows": [{"tier": "sartre", "cf": "x265 Sartre", "kind": "x265", "groups": ["Sartre"],
-                       "scores": {"Standard": 4000}}]}
-        h = S.render_tiers(d)
-        self.assertNotIn("what-if?group=Sartre", h)
+    def test_a_pattern_entry_moves_nothing(self):
+        h = self.chips(["de[42]", "NTb"])
+        self.assertIn("<span class='chip' title='Matched by a pattern", h)
+        self.assertNotIn("group=de", h)
+        self.assertIn("group=NTb", h)
+
+    def test_the_only_group_in_its_rank_moves_nothing(self):
+        h = self.chips(["Sartre"], {"sartre": "x265 Sartre"})
+        self.assertNotIn("group=Sartre", h)
         self.assertIn("title='Sartre is the only group in x265 Sartre, so it can&#x27;t be moved", h)
 
 
@@ -387,7 +386,7 @@ class AddAChange(unittest.TestCase):
         self.assertIn("(now off)", dec)
         self.assertIn("(now on)", dec)
         self.assertNotIn("<option value=on selected", dec)
-        self.assertIn("<b>Move a group</b> <a href='/ladder#lmove'>on the Ladder →</a>", h)   # 1.1.2: staged there
+        self.assertIn("<b>Move a group</b> <a href='/ladder?tab=groups#lmove'>on the Ladder →</a>", h)   # 1.1.2: staged there
         for b in (">Stage score</button>", ">Stage decision</button>"):
             self.assertIn(b, h)
         sc = h[h.index("action='/changes/score'"):]
@@ -472,7 +471,7 @@ class SuggestedRanks(unittest.TestCase):
     def test_grabbed_first_the_rest_folded_without_stage(self):
         rows = [{"group": g, "tier": "t2", "source": "Dictionarry", "second": None, "grabs": n, "staged": None}
                 for g, n in (("Ardent", 4), ("ben", 3), ("lt", 0), ("Basalt", 0), ("Kx", 2))]
-        h = S.suggested_ranks_html(rows, ladder="radarr")              # 1.1.2: the Ladder's list stages
+        h = S.suggested_ranks_html(rows, lib="radarr")
         main, fold = h.split("<details class=hfold>")
         self.assertIn(">Ardent<", main)
         self.assertEqual(main.count("action='/changes/move'"), 1)
@@ -661,13 +660,7 @@ class BigDemo(unittest.TestCase):
 
     def test_suggested_ranks_fold_the_never_grabbed(self):
         from _bigdemo import get
-        st, h = get(self.demo.port, "/tiers")
-        self.assertEqual(st, 200)
-        # ranks-19 (1.1.2): Ranks has one line about them, linked to the Ladder's list; Ranks only reads
-        self.assertIn("<b>Suggested ranks</b>: 18 release groups your ranks don&#x27;t place, 1 grabbed lately.", h)
-        self.assertNotIn("action='/changes/move'", h)
-        self.assertNotIn(">Lumenfall</a>", h)
-        st, h = get(self.demo.port, "/ladder?lib=radarr")
+        st, h = get(self.demo.port, "/ladder?lib=radarr&tab=groups")
         self.assertEqual(st, 200)
         sec = h[h.index("id=suggested-ranks"):]
         sec = sec[:sec.index("</section>")]

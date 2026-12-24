@@ -67,9 +67,9 @@ def main(argv=None):
     threading.Thread(target=statedb.migrate, args=(svc.state_dir,), daemon=True, name="statedb-migrate").start()
     global ANNOUNCE_SETUP_CODE
     ANNOUNCE_SETUP_CODE = True
-    if not svc.auth_on():
+    if svc.login_choice() is None:
         try:
-            svc.setup_code(announce=True)      # in the log at every start until a password is set
+            svc.setup_code(announce=True)      # in the log at every start until a login choice exists
         except OSError as e:
             print(f"setup code not written: {arrtool.redact(e)}", file=sys.stderr, flush=True)
     try:

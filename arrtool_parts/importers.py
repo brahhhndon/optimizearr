@@ -1681,13 +1681,13 @@ def import_db_wal(data, path):
 
 def import_read_db(data, path, tables):
     """{table: [row dicts]} from a SQLite settings database, read-only, selecting only the listed columns that exist.
-    data: the file's bytes (stdin, never written to disk; needs Python 3.11+'s deserialize) or path (opened read-only)"""
+    data: the file's bytes (stdin, never written to disk; needs an SQLite with deserialize) or path (opened read-only)"""
     import sqlite3
     if data is not None:
         con = sqlite3.connect(":memory:")
         if not hasattr(con, "deserialize"):
             con.close()
-            raise Abort("reading a database from the page needs Python 3.11 or newer (the container has it); on the "
+            raise Abort("this Python's SQLite can't read a database sent from the page (the container's can); on the "
                         "command line give the file's path instead of -")
         if data[18:20] == b"\x02\x02":
             # write-ahead mode can't be opened in memory: SQLite says to set these two header bytes to 1 (in this copy)

@@ -39,10 +39,12 @@ class Sidebar(unittest.TestCase):
         self.assertIn("<a href='/mismatches'>Mis-scored files</a>", S.nav_html())    # the sidebar says the page's name
         self.assertIn(">Upgrade search</a>", S.hub_tabs("Upgrades"))
         self.assertIn("<a href='/search' aria-current=page>", S.hub_tabs("Why not"))   # a Why not answer: its tab
-        # Explain a release is a tab of Ranks, with the Rank ladder, What if and TRaSH compare
-        self.assertEqual(re.findall(r"href='([^']+)'", S.hub_tabs("Explain a release")),
-                         ["/tiers", "/what-if", "/explain", "/trash", "/dict"])
-        self.assertIn("<a href='/tiers'>Ranks</a>", S.nav_html())
+        # Explain a release is a tab of the Ladder (1.1.5); the other guides are one tab, with a second row of their own
+        row = ["/ladder", "/ladder?tab=groups", "/ladder?tab=own", "/what-if", "/explain", "/trash"]
+        self.assertEqual(re.findall(r"href='([^']+)'", S.hub_tabs("Explain a release")), row)
+        d = S.hub_tabs("Dictionarry lists")
+        self.assertEqual(re.findall(r"href='([^']+)'", d), row + ["/trash", "/dict", "/templates"])
+        self.assertEqual(re.findall(r"href='([^']+)' aria-current=page", d), ["/trash", "/dict"])
 
     def test_setup_badge(self):
         nav = S.nav_html("/", 0, {"setup": (9, 10)})

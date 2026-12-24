@@ -67,7 +67,7 @@ class Normal(Demo):
 
     def test_4_quoted_name_kept_whole(self):
         h = self.page("/ladder?lib=radarr")                              # 1.1.2: Organize is the Ladder
-        self.assertIn(" · profile “1080p&nbsp;·&nbsp;Efficient”</span>", h)
+        self.assertIn(">profile “1080p&nbsp;·&nbsp;Efficient”", h)
 
     def test_5_score_pill_has_no_plus(self):
         h = self.page("/storage")
@@ -93,9 +93,7 @@ class Normal(Demo):
                          r"settings</span> (?:change on the next Apply|differed before the last Apply)</span>")
         css = S.CSS
         self.assertIn("section.fold summary h2 .lchg{display:block}", css)
-        h = self.page("/tiers")
-        self.assertIn("<th role=columnheader scope=col class=num title='1080p · Efficient'>Efficient <br>"
-                      "<span class=mut>1080p</span></th>", h)
+        self.assertIn("title='1080p · Efficient'>Efficient</th>", self.page("/ladder?scores=1"))
 
     def test_8_words(self):
         m = self.page("/wizard?map=1")

@@ -1,14 +1,6 @@
-/** Optimizearr's stylesheet, part 40: Preferences (1.1.1, backlog 44) and the wizard's presets (backlog 37). Every
+/** Optimizearr's stylesheet, part 40: Styles (Preferences until 1.1.5) and the wizard's presets (backlog 37). Every
     rule here works with script off too. */
-/** the ladder's until line, as the Ladder draws its cutoff (tr.lcut: one amber dashed line, ranks-9) */
-table.prefl tr.prefcut>td{border-top:2px dashed var(--amber);border-bottom:0;background:none}
-table.prefl tr.prefcut b{color:var(--amber);font-weight:600}
-/** a rank's Place: the select and its button on one line, the select never wider than the column */
-table.prefl td.act form.rkplace{display:flex;flex-wrap:nowrap;gap:6px;align-items:center;justify-content:flex-end;margin:0}
-table.prefl td.act form.rkplace select{flex:1 1 auto;min-width:0;max-width:16em}
 ul.prefg{list-style:none;padding:0;margin:8px 0}
 ul.prefg>li{margin:6px 0}
 /** the wizard's presets: one card each, what it sets listed under its name */
 fieldset.wpreset label.wchoice ul{margin:4px 0 0 1.4em;padding:0}
-@media (max-width:760px){table.prefl td.act form.rkplace{justify-content:flex-start}
-table.prefl td.act form.rkplace select{max-width:none}}

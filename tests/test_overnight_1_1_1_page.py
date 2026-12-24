@@ -30,13 +30,10 @@ class CutoffAfterApply(unittest.TestCase):
         cfg = {"score_profiles": ["HD-1080p"]}
         now = S.organizer_cutoffs(fleet, "radarr", cfg, R, d)
         self.assertTrue(now[0]["differs"])
-        self.assertIn("The next Apply sets 3,700", S._org_cut_row(dict(now[0], files=0), lib="radarr"))
+        self.assertEqual([c["at"] for c in S._org_cut_lines(now)], [5600, 3700])       # today's, and the next Apply's
         old = S.organizer_cutoffs(fleet, "radarr", cfg, R, d, before_apply=True)
         self.assertEqual([(c["arr"], c["differs"], c["stale"]) for c in old], [(3700, False, True)])
-        h = "".join(S._org_cut_html(c, lib="radarr") for c in S._org_cut_lines(old))
-        self.assertNotIn("The next Apply sets", h)
-        self.assertNotIn("after Apply", h)
-        self.assertIn("Set by the last Apply", h)
+        self.assertEqual([(c["at"], bool(c.get("ghost"))) for c in S._org_cut_lines(old)], [(3700, False)])
 
     def test_profiles_say_the_read_is_from_before_the_apply(self):
         lb = {"instance": "radarr", "app": "radarr", "live": {"delay": [{"tags": [], "torrent_delay": 60}]},
@@ -213,7 +210,7 @@ class Wording(unittest.TestCase):
 
     def test_rank_place_refusal_names_what_it_takes(self):
         w = S.rank_place_refusal({"do": "up", "instance": "radarr", "key": "prof", "from": "organize"})
-        self.assertIn("from=preferences", w)
+        self.assertIn("from=ladder", w)
 
     def test_style_names_snapshot(self):
         import inspect

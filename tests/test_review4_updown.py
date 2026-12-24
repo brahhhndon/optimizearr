@@ -71,9 +71,18 @@ class Step(CH.Base):
             return S.organizer_places(S.legacy_ladder(m, "radarr"))
 
     def nxt(self, score, up):
-        # the own ranks' rule (custom_tier_request): the nearest place scoring more (less)
-        pts = sorted({v for _, _, v in self.places()})
-        return [v for v in pts if v > score][0] if up else [v for v in pts if v < score][-1]
+        # 1.1.5 (CHG-2): the nearest place past the next row the Ladder draws, or past the line where upgrades stop
+        with self.svc.pending_lock:
+            edits = self.svc.pending_edits()
+            m = self.svc._staged_model(edits) if edits else self.svc.load_model()
+            b, L = S.arrtool.Builder(m, "radarr"), S.legacy_ladder(m, "radarr")
+        rows = {r["score"] for r in S.organizer_rows(m.d, b.build(), b.cfg, L) if r["key"] != "legacy264"}
+        pts, line = {v for _, _, v in self.places()}, L["cutoff"]
+        if up:
+            row = min(x for x in rows if x > score)
+            return min(v for v in pts if v > row or v >= line > score)
+        row = max(x for x in rows if x < score)
+        return max(v for v in pts if v <= row or v < line <= score)      # a label at a rank's score is drawn under it
 
     def test_up_twice_moves_twice(self):
         one = self.nxt(1990, True)
@@ -169,7 +178,7 @@ class Pages(CH.Base):
         code, _, r = self.req("POST", S.LEGACY_STEP_POST, OK, dict(self.origin, **HTML))
         self.assertEqual(code, 303)
         loc = r.getheader("Location")
-        self.assertRegex(loc, r"^/ladder\?lib=radarr&msg=[0-9a-f]{12}")
+        self.assertRegex(loc, r"^/ladder\?lib=radarr&row=legacy264&msg=[0-9a-f]{12}")
         self.assertEqual(staged(self.svc), one)
         body = self.req("GET", loc)[1].decode()
         self.assertIn(f"goes up one place, from 1,990 to {S.fmt_n(one)}, radarr only.", body)   # 1.1.2 (R05-09)
@@ -201,7 +210,7 @@ class Pages(CH.Base):
         self.assertFalse(a["ok"])
         self.assertIn("at the top place already: nothing was staged", a["error"])
         code, _, r = self.req("POST", S.LEGACY_STEP_POST, OK, dict(self.origin, **HTML))
-        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr&error=")
+        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr&row=legacy264&error=")
         self.assertEqual(self.svc.pending_edits(), before)
 
     def test_other_shapes_refused(self):
@@ -212,7 +221,7 @@ class Pages(CH.Base):
         # a person's form of another shape: a refusal in words, back to Organize
         code, _, r = self.req("POST", S.LEGACY_STEP_POST, dict(OK, place="never"), dict(self.origin, **HTML))
         self.assertEqual(code, 303)
-        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr&error=")
+        self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr&row=legacy264&error=")
         # no Origin: refused like every Changes POST
         self.assertEqual(self.req("POST", S.LEGACY_STEP_POST, OK, {"Origin": "http://evil.example"})[0], 403)
         self.assertEqual(self.svc.pending_edits(), [])

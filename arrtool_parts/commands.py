@@ -351,8 +351,8 @@ def cmd_doctor(model, args):
     banner(model, "doctor")
     bad = []
     print(f"  python  {sys.version.split()[0]}")
-    if sys.version_info < (3, 9):
-        bad.append("Python 3.9+ required")
+    if old_python(sys.version_info):       # arrtool.py refuses at start already: doctor never says OK on one either
+        bad.append(old_python(sys.version_info))
     for n, cfg in model.c["instances"].items():
         print(f"  config  {n:30} {cfg['app']:7} {cfg['mode']}")
     for blk in sorted(LIST_OK_SECTIONS):          # Bazarr, SABnzbd, NZBGet: each server, by its name (config only)
@@ -802,14 +802,47 @@ def demotion_hold(holds, n, f):
     return "handpicked" if more and (n, f.get("item"), se) not in more["allowed"] and demotion_pick(holds, n, f) else None
 
 
-def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files, holds=None):
+def demotion_drift(model):
+    """1.1.5, read-only: will the score-drift guard hold a demoted file once the plan is applied? -> a function (library,
+    app, R, a file of the audit's list, its score after the plan, that profile's name) -> bool, by the guard's own rule
+    (drift_score) and the stored grab history. False, so the file is still warned about, when the guard is off, the
+    owner allowed an upgrade over it, or its import isn't known"""
+    if not sweep_guards_on(model.c.get("sweep") if isinstance(model.c.get("sweep"), dict) else {})["drift"]:
+        return lambda *_: False
+    kept, libs = {}, {}
+
+    def held(n, app, R, f, score, pname):
+        if not f.get("added"):
+            return False
+        if not kept:
+            kept["prov"], kept["meta"] = load_provenance(model), read_json_quiet(state_path(model, "sweep-meta.json"))
+        if n not in libs:
+            libs[n] = provenance_index(kept["prov"].get(n)), label_cost_reader(model, n, app, R)
+        index, cost = libs[n]
+        p = file_provenance(index, f.get("item"), {"id": f.get("fid"), "dateAdded": f["added"]})
+        if not p:
+            return False
+        se = f.get("season") if isinstance(f.get("season"), int) else ""
+        meta = kept["meta"] if isinstance(kept["meta"], dict) else {}
+        allow = sweep_allow_of(meta.get(target_key({"instance": n, "id": f.get("item"), "season": se})))
+        if allow and "drift" in allow["guards"]:
+            return False
+        name = str(f.get("name") or "")
+        return drift_score(p, {"id": f.get("fid"), "releaseGroup": f.get("group"), "relativePath": stored_file_name(f),
+                               "sceneName": name if f.get("scene") else "", "size": f.get("size"),
+                               "quality": {"quality": {"resolution": f.get("res")}}, "customFormatScore": score},
+                           cost, pname) is not None
+    return held
+
+
+def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files, holds=None, drift=None):
     """the files of library n (audit snapshot rows) whose score drops so that they become upgrade targets:
     they were at or over their profile's until score and fall under it, or they fall under a rank score they were at
     or over, or to one upgrade step (the profile's minUpgradeFormatScore) under it from less than that (a release of
     that rank is an upgrade now and wasn't before). A file only counts while it stays under
     the until score and its profile (after the plan) allows upgrades. A file whose score doesn't drop counts too when
     the until score rose over it (1.1.4); on a library's first Apply nearly every file can be one, so there they are
-    only said ("first_line"). -> dict with counts, causes and examples"""
+    only said ("first_line"). drift: demotion_drift's answer. -> dict with counts, causes and examples"""
     first = never_set_up(model, n, R, live)
     by_id0 = {p.get("id"): p for p in live.get("profiles") or [] if isinstance(p, dict)}
     by_name0 = {p.get("name"): p for p in by_id0.values()}
@@ -833,6 +866,11 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
         {str(g).lower() for g in ((getattr(model, "rank_moves", None) or {}).get("moves") or {})}
     overrides = _override_formats(model, n, R)
     sc_cache, delta_cache = {}, {}
+    # formats no offline score can judge (a language, a regex only .NET reads): one may add its points to a file, so the
+    # drift guard is only said to hold a file that is far enough down even with them
+    unjudged = {c.get("id") for c in cfs1 if any(s.get("implementation") not in OWN_SPEC_KINDS for s in
+                                                 c.get("specifications") or ()) or
+                regex_unreadable(c.get("specifications") or [])} if drift else set()
     # 1.1.3 (O-02): each format's conditions made ready once, not per file (the Estimate's matcher, the same answers as
     # cf_matches): most of the wait for a plan was this check, and Apply makes it again
     ready = {id(c): g for cfs in (cfs0, cfs1) for c, (_, g) in zip(cfs, prepare_cfs(cfs))}
@@ -907,6 +945,9 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
         c["count"] += 1
         # 1.1.3 (CHG-3): said, never counted out: the red confirm and the digest stay as they were
         held = demotion_hold(holds, n, f)
+        if not held and drift and drift(n, app, R, f, s1 + sum(max(0, sc1.get(i, 0)) for i in unjudged - m1),
+                                        str(p1.get("name") or "")):
+            held = "moved"
         if held:
             by = out.setdefault("held", {})
             by[held] = by.get(held, 0) + 1
@@ -934,7 +975,7 @@ def demotions_report(model, rows, snap=None, snap_err=""):
     whether apply needs --confirm-demotions. digest: what apply compares with its own check"""
     out = {"snapshot_at": (snap or {}).get("at") if isinstance(snap, dict) else None, "instances": {},
            "unchecked": []}
-    holds = demotion_holds(model) if snap is not None else {}
+    holds, drift = (demotion_holds(model), demotion_drift(model)) if snap is not None else ({}, None)
     for n, (app, live, ops, R, cfs1, profs1) in rows.items():
         if not demotion_ops(ops):
             continue
@@ -946,7 +987,7 @@ def demotions_report(model, rows, snap=None, snap_err=""):
             out["unchecked"].append({"instance": n, "why": f"{n} is not in the last audit ({out['snapshot_at']}): "
                                                            "run audit, then plan again"})
             continue
-        out["instances"][n] = file_demotions(model, n, app, live, cfs1, profs1, ops, R, v["files"], holds)
+        out["instances"][n] = file_demotions(model, n, app, live, cfs1, profs1, ops, R, v["files"], holds, drift)
     out["total"] = sum(r["demoted"] for r in out["instances"].values())
     out["checked"] = not out["unchecked"]
     out["needed"] = bool(out["total"] or out["unchecked"])
@@ -955,7 +996,8 @@ def demotions_report(model, rows, snap=None, snap_err=""):
     return out
 
 
-DEMOTION_HELD_WORDS = {"handpicked": "picked by hand", "drift": "already scored lower than when grabbed"}
+DEMOTION_HELD_WORDS = {"handpicked": "picked by hand", "drift": "already scored lower than when grabbed",
+                       "moved": "held after Apply (the score moved since the grab)"}
 
 
 def describe_demotions(dem):

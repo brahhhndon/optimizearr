@@ -54,23 +54,20 @@ jobs:
       && !(needs.plan.result == 'success' && needs.plan.outputs.tested == 'true')
     runs-on: ubuntu-latest
     # a broken gate in a test can turn a quick failure into retries that wait for hours: fail the job instead.
-    # The whole suite took 35 to 52 min per leg for 1.1.2 (3.9's container the slowest); a shard is about a quarter
+    # The whole suite took 35 to 52 min per leg for 1.1.2; a shard is about a quarter
     # of that, and 75 still leaves room for a slow runner
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        # the oldest Python the project supports (AGENTS.md) and the one the image runs, and the suite once more on
-        # 3.12 with the state database on, as an owner's container runs it (statedb.py is on by default;
+        # the one Python the project supports (AGENTS.md), which the image runs too: the suite once on the files alone
+        # and once with the state database on, as an owner's container runs it (statedb.py is on by default;
         # tests/_testenv.py turns it off unless OPTIMIZEARR_STATE_DB says otherwise). Each leg x shard is its own job,
         # with its own time limit
-        python: ["3.9", "3.12"]
+        python: ["3.14"]
         statedb: ["0", "1"]
         shard: [1, 2, 3, 4]
-        exclude:
-          - python: "3.9"
-            statedb: "1"
-    # the official image: setup-python has no 3.9 build for the newest Ubuntu runners
+    # the official image, whatever Python the runner has
     container: python:${{ matrix.python }}
     env:
       OPTIMIZEARR_STATE_DB: ${{ matrix.statedb }}
@@ -140,11 +137,11 @@ jobs:
 
   # ruff (ruff.toml: syntax errors and pyflakes only, never formatting): a dev-only check, installed here and nowhere
   # else. Pinned by version and by the hash of its Linux x86_64 wheel, so a new release changes it only by a reviewed
-  # commit. ruff.toml checks the code against Python 3.9
+  # commit. ruff.toml checks the code against Python 3.14
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    container: python:3.12
+    container: python:3.14
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

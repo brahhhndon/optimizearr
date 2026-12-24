@@ -14,13 +14,11 @@ HELP_PAGE_WORDS = {
     "/storage": "Where disk space goes: files stored twice, the cache, quarantine, and ideas to get space back.",
     # review 8 (11): what Trends shows, by its own names
     "/trends": "How your libraries change over time: x265 share, mis-scored files, below your quality and free space.",
-    "/tiers": "The ranks of release groups and their scores, to read, and What if (move a group to another rank). "
-              "Ranks are moved and scored on the Ladder.",
-    "/ladder": "One library's ranks, scores and profiles on one page: move a rank (or several), type its score, add a "
-               "rank of your own, and see every staged change beside it.",
-    "/preferences": "Your taste in one place: what wins in each library, where upgrades stop, Keep, Efficient and your "
-                    "own styles with their titles, and the upgrade search's guards.",
-    "/profiles": "Each library's quality profiles: scores, sizes, delay and release profiles, and templates.",
+    "/ladder": "One library's ranks, best first: move a rank, type its score, set where upgrades stop. Its tabs: each "
+               "rank's release groups, your own ranks and formats, What if, Explain a release, other guides.",
+    "/styles/about": "The lists a title can be on (Standard, Keep, Efficient, Lossless and your own styles), what each "
+                     "does, its titles, and the upgrade search's guards.",
+    "/profiles": "Each library's quality profiles: scores, sizes, delay and release profiles.",
     "/media": "Plex, Jellyfin and Emby: the libraries they hold and whether they match Radarr and Sonarr.",
     "/leaving-soon": "Titles your rules say nobody watches, with a grace period before anything is offered.",
     "/setup": "First time? The steps in order, and the setup wizard.",
@@ -175,7 +173,7 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
             "<li>It scores the files from the last library audit and the grabs from the last release-group report "
             "with the group moved.</li>"
             "<li>New groups the jobs found are on <a href='/fix?area=newgroups'>To fix → New release groups</a>. "
-            "Every rank is on <a href='/tiers'>Ranks</a>.</li>"
+            "Every rank's groups are on the <a href='/ladder?tab=groups'>Ladder</a>.</li>"
             f"<li>{ONE_LIBRARY_RANK_NOTE if not libs or len(libs) < 2 else ONE_LIBRARY_MOVE_NOTE}</li>"
             f"<li>{OWN_ARR_NOTE}</li>" + (
                 "<li>x265 Tier 7 (HEVC by trusted WEB/x264 groups) can't be picked here: it takes its groups "
@@ -185,27 +183,29 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
 
 # review 2 (19): What if's read-only line, the same words on the What if tab and in Ranks' in-place card
 WHATIF_READ_ONLY = "<p class=mut>It only reads: nothing is changed.</p>"
-# B12 (1.1.0 review): what an answer looks like, under the form before anything is asked (What if and Ranks' card)
+# B12 (1.1.0 review): what an answer looks like, under the form before anything is asked (What if and the Ladder's card)
 WHATIF_EXAMPLE = ("<p class='mut wiex'>You'll see, for each library, how many files and recent grabs would score up "
                   "or down.<br>Example answer (not a real result): movies: 0 files would score up and 4 down (of 12).</p>")
 
 
-def whatif_preview_html(tiers, by_lib=None, lib=None, libs=None):
-    """Ranks' What if preview (1.1.0 PR 8): the What if form, kept hidden in the page; the page script shows it and
-    answers it in place from GET /api/what-if (power-whatif.mjs), read only. Without script the group chips open the
-    What if page, as before. "" when no rank can be picked"""
+def whatif_preview_html(tiers, by_lib=None, lib=None, libs=None, group="", tier="", one=None):
+    """the What if preview on the Ladder's Groups tab (1.1.0 PR 8, on Ranks until 1.1.5): the What if form, kept hidden in
+    the page; the page script shows it and answers it in place from GET /api/what-if (power-whatif.mjs), read only.
+    group, tier: what Move a release group is filled in with, here too. Without script What if is its own tab, and a link
+    under that form. "" when no rank can be picked. PIC-20: with several libraries, the same library list as that form
+    (one: the library picked there, "" every library; None: lib), its button plain, so Stage move is the page's one green
+    button"""
     if not tiers:
         return ""
-    keep = (f"<input type=hidden name=lib value='{_e(lib)}'>" if lib and libs and len(libs) > 1 and lib in libs
-            else "")
+    keep = whatif_lib_select(libs, lib if one is None else one, here=lib) if lib in (libs or ()) else ""
     # B12 (1.1.0 review): the same name and button word as the What if tab's form
     return ("<section class=wipv data-oa=whatif hidden><h2>What if</h2>"
             "<form method=get action='/what-if' class=whatif><span class=wlab>move release group</span> "
             "<input name=group aria-label='Release group' required maxlength=40 placeholder='e.g. Tigole' "
-            "pattern='[A-Za-z0-9._+\\-]+' size=14> <span class=wto>to</span> "
-            f"<select name=tier required aria-label='Rank (best first)'>{whatif_options(tiers, '', '', by_lib)}"
-            f"</select> {keep}<button>Show</button></form>"
-            + WHATIF_READ_ONLY + "<p class=mut>A group chip below fills in the group.</p>"
+            f"pattern='[A-Za-z0-9._+\\-]+' size=14 value='{_e(group)}'> <span class=wto>to</span> "
+            f"<select name=tier required aria-label='Rank (best first)'>{whatif_options(tiers, tier, '', by_lib)}"
+            f"</select> {keep}<button class=sec>Show</button></form>"
+            + WHATIF_READ_ONLY +
             "<div class=wipo aria-live=polite>" + WHATIF_EXAMPLE + "</div></section>")
 
 
@@ -252,15 +252,13 @@ def whatif_rows(rows):
     return "".join(out)
 
 
-# the word "ladder" for a first-time owner, at its first use on a page that keeps the word (Ranks, What if,
-# Settings → Libraries, Setup): one line, linked to the Ranks page
+# the word "ladder" for a first-time owner, at its first use on a page that keeps the word (What if, Settings →
+# Libraries, Setup): one line, linked to the Ladder
 LADDER_NOTE = ("<p class='mut laddernote'><b>The ladder:</b> this tool's ranking of release groups, best first. Each "
-               "rank is a custom format worth more points the better the group (see <a href='/tiers'>Ranks</a>).</p>")
-# L9 (1.0.6): on Ranks itself the note doesn't point at the page it is on. ranks-9 (1.1.2): nor does it call itself
-# "the ladder": the Ladder is its own page, where the ranks are edited
+               "rank is a custom format worth more points the better the group (see the <a href='/ladder'>Ladder</a>).</p>")
+# over the Ladder's Release groups by rank: what a rank's groups are
 LADDER_NOTE_HERE = ("<p class='mut laddernote'><b>Each rank's release groups:</b> this tool's ranking of release "
-                    "groups, best first. Each rank is a custom format worth more points the better the group. They "
-                    "are edited on the <a href='/ladder'>Ladder</a>.</p>")
+                    "groups, best first. Each rank is a custom format worth more points the better the group.</p>")
 
 
 def whatif_choices_html(group, now, tiers, lib=""):
@@ -551,8 +549,6 @@ def local_dt(s):
     if not isinstance(s, str) or not s:
         return None
     s = s[:-1] + "+00:00" if s.endswith("Z") else s
-    # Python 3.9's fromisoformat takes 3 or 6 fraction digits; the arrs (.NET) write up to 7
-    s = re.sub(r"(T\d\d:\d\d:\d\d)\.(\d+)", lambda m: f"{m.group(1)}.{(m.group(2) + '000000')[:6]}", s, count=1)
     try:
         d = datetime.datetime.fromisoformat(s)
     except ValueError:
@@ -4301,10 +4297,12 @@ def render(st, libs=None):
     out.append(status_recommend_html(st.get("recommended_open")))
     sec = st.get("security") or {}
     if sec.get("proxy_seen") and not sec.get("token") and not sec.get("password"):
-        out.append(f"<section class=warn>This page was reached through a reverse proxy (first seen "
-                   f"{_e(sec['proxy_seen'][:16].replace('T', ' '))}) and has no token: anyone who reaches the proxy "
-                   "can see your library and stage changes. <a class='btn small' href='/settings?tab=login'>Set a "
-                   "page password →</a> or keep the page off the proxy. <details><summary>Config file and command line"
+        # 1.1.5: No login on this network never counts through a proxy (Handler._lock), so nothing is shown there
+        out.append(f"<section class=warn>Someone opened this page through a reverse proxy (first seen "
+                   f"{_e(sec['proxy_seen'][:16].replace('T', ' '))}). No login on this network doesn't count there, so "
+                   "they only see the page that asks for a password. To use it through the proxy, "
+                   "<a class='btn small' href='/settings?tab=login'>Set a "
+                   "page password →</a> or else keep the page off the proxy. <details><summary>Config file and command line"
                    f"</summary><p class=mut>Or set {TOKEN_ENV} on the container.</p></details></section>")
     if sec.get("token_short"):
         out.append(f"<section class=warn>{TOKEN_ENV} is shorter than {TOKEN_MIN} characters: easier to guess, and a "

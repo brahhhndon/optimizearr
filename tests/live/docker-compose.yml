@@ -11,7 +11,7 @@ x-common: &common
 services:
   tracker:
     <<: *common
-    image: python:3.12-alpine@sha256:f78d4aeebc7903c6a445e7480e2d765dc0f67e6d235564e66f1f556172e60612
+    image: python:3.14.11-alpine3.25@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193
     command: ["python", "-u", "/app/tracker.py"]
     volumes: ["./tracker.py:/app/tracker.py:ro"]
     ports: ["127.0.0.1:16969:6969"]
@@ -40,7 +40,7 @@ services:
 
   rtorrent-scgi:
     <<: *common
-    image: python:3.12-alpine@sha256:f78d4aeebc7903c6a445e7480e2d765dc0f67e6d235564e66f1f556172e60612
+    image: python:3.14.11-alpine3.25@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193
     command: ["python", "-u", "/app/scgi_proxy.py"]
     volumes: ["./scgi_proxy.py:/app/scgi_proxy.py:ro", "rt-run:/run/rt"]
     ports: ["127.0.0.1:15000:5000"]        # rTorrent's SCGI (scgi://127.0.0.1:15000, no login)

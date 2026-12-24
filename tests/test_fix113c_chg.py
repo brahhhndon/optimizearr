@@ -367,7 +367,8 @@ class Ladder(unittest.TestCase):
         with open(os.path.join(os.path.dirname(HERE), "service_parts", "24_ladder_editor.py"), encoding="utf-8") as fh:
             src = fh.read()
         self.assertNotIn("set in the config file for", src)
-        self.assertIn("are staged under Profiles at the top", src)
+        self.assertIn("action='/changes/profile'", S._ladder_band({"library": "radarr", "profiles": [
+            {"name": "HD", "until": 3700, "min": 0, "step": 100}], "cutoffs": []}))         # staged on the page itself
 
 
 if __name__ == "__main__":

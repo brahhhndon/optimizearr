@@ -52,9 +52,6 @@ class Stylesheet(unittest.TestCase):
     def test_space_hogs_fits_its_card(self):
         self.assertIn("@media (min-width:1280px){table.hogs td:first-child .mut.hp:not([open]){max-width:34ch}}", CSS)
 
-    def test_the_dragged_row_is_lifted_not_dimmed(self):
-        self.assertRegex(CSS, r"html\.js \.organize tr\.dragging\{opacity:1;[^}]*outline:2px solid var\(--accent\)")
-
 
 class TrendsKey(unittest.TestCase):
     def test_the_key_follows_the_series_shown(self):

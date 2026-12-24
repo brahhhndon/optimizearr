@@ -121,7 +121,8 @@ class PartsAreLoaded(unittest.TestCase):
             if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant) and n is tree.body[0]:
                 continue                                                     # the module docstring
             kinds.append(ast.unparse(n).split("\n")[0] if hasattr(ast, "unparse") else type(n).__name__)
-        want = ["HERE = os.path.dirname(os.path.abspath(__file__))", "sys.path.insert(0, HERE)",
+        want = ["if __name__ == '__main__' and sys.version_info < (3, 14):",      # 1.1.5: an old Python, before any part
+                "HERE = os.path.dirname(os.path.abspath(__file__))", "sys.path.insert(0, HERE)",
                 "def _load_part(name):"] + [f"_load_part('{n}')" for n in _testenv.service_parts()] + [
                 "if __name__ == '__main__':"]
         if hasattr(ast, "unparse"):
@@ -186,7 +187,7 @@ class OneModule(unittest.TestCase):
         # ("*" = ["F"], an `ignore` or `extend-ignore`, a new table) fails here, so pyflakes can't be turned off for
         # runtime code unnoticed
         self.assertEqual(ruff_conf(_testenv.read(os.path.join(ROOT, "ruff.toml"))), {
-            "": {"target-version": "py39"},
+            "": {"target-version": "py314"},
             "lint": {"select": ["E9", "F"]},
             "lint.per-file-ignores": {"tests/*": ["F401", "F541", "F841"],
                                       "arrtool_parts/*": ["F821"],
