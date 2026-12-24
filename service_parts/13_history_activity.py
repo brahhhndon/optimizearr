@@ -39,7 +39,7 @@ def load_history(state_dir, days=90, now=None):
     return sorted(out, key=lambda r: r["at"])
 
 
-HISTORY_NUMBERS = ("files", "misscored", "cutoff_unmet", "missing", "free_bytes", "bytes")
+HISTORY_NUMBERS = ("files", "misscored", "cutoff_unmet", "missing", "free_bytes", "total_bytes", "bytes")
 
 
 def x265_share(line):
@@ -151,32 +151,212 @@ def free_jumps(points):
     return out
 
 
+DROP_SHARE = 0.10                   # with no total to compare, a drop this big a share of the free space is a jump too
+RESIZE_SHARE = 0.01                 # the disk's total size changed: by this share and RESIZE_BYTES (a ZFS or btrfs
+RESIZE_BYTES = 20 * 10 ** 9         # share's total moves a little every day)
+
+
+def disk_breaks(points):
+    """1.1.8: where a disk's readings [(unix time, free bytes, total bytes or None)] stop being one line -> [(index,
+    kind)]. "size": the total changed (a disk added, removed or replaced). "up": free space jumped up (free_jumps: a
+    wiped pool or a big clean-up; a disk added, when the total isn't known). "down": free space dropped at once and a
+    total isn't known on both sides (perhaps a disk removed); with one total on both sides a drop is real use"""
+    pts = [(p[0], p[1]) for p in points]
+    tot = [p[2] if len(p) > 2 and isinstance(p[2], (int, float)) and p[2] > 0 else None for p in points]
+    ups = set(free_jumps(pts))
+    per_day = [(b[1] - a[1]) / max(1.0, (b[0] - a[0]) / 86400) for a, b in zip(pts, pts[1:])]
+    out = []
+    for i in range(1, len(pts)):
+        known = tot[i - 1] is not None and tot[i] is not None
+        if known and abs(tot[i] - tot[i - 1]) >= max(RESIZE_BYTES, RESIZE_SHARE * tot[i - 1]):
+            out.append((i, "size"))
+        elif i in ups:
+            out.append((i, "up"))
+        elif not known and -per_day[i - 1] >= max(JUMP_BYTES, DROP_SHARE * pts[i - 1][1]):
+            rest = sorted(abs(d) for k, d in enumerate(per_day) if k != i - 1)
+            if rest and -per_day[i - 1] > JUMP_TIMES * rest[len(rest) // 2]:
+                out.append((i, "down"))
+    return out
+
+
 def disk_forecast(points):
-    """1.1.3 (OPS-1): forecast_days with the line started again after a jump up in free space (free_jumps), so space that
-    was added never reads as a disk that fills more slowly -> {"days", "pace", "jump"}, or None with no forecast.
+    """1.1.3 (OPS-1): forecast_days with the line started again after a jump in free space or a change of the disk's size
+    (disk_breaks), so a disk added or removed never reads as a trend -> {"days", "pace", "jump", "kind"}, or None with
+    no forecast. points: (unix time, free bytes) with the total bytes as a third value when it is known.
     pace: "recent" (no jump in these points), "after" (the line since the jump) or "before" (too few nights since the
     jump, or a first week in which nothing was used yet: the pace from before it, with today's free space).
-    days None: free space isn't shrinking. jump: the jump's unix time"""
-    pts = [(t, y) for t, y in points if isinstance(y, (int, float)) and not isinstance(y, bool)]
-    jumps = free_jumps(pts)
+    days None: free space isn't shrinking. jump: the jump's unix time, kind: disk_breaks' word for it"""
+    full = [p for p in points if isinstance(p[1], (int, float)) and not isinstance(p[1], bool)]
+    pts, breaks = [(p[0], p[1]) for p in full], disk_breaks(full)
+    jumps = [i for i, _k in breaks]
     if not jumps:
         return {"days": forecast_days(pts), "pace": "recent", "jump": None} if _forecast_ok(pts) else None
+    kind = breaks[-1][1]
     new, at = pts[jumps[-1]:], pts[jumps[-1]][0]
-    days = forecast_days(new)
-    if days is None and new[-1][0] - at < 7 * 86400:
+    ok = _forecast_ok(new)
+    days = forecast_days(new) if ok else None
+    if days is None and (not ok or new[-1][0] - at < 7 * 86400):
         starts = [0] + jumps
         for a, b in reversed(list(zip(starts, starts[1:]))):
             if _forecast_ok(pts[a:b]):                               # the newest stretch long enough to have a pace
                 old = forecast_days(pts[a:b], new[-1][1])
                 if old is not None:
-                    return {"days": old, "pace": "before", "jump": at}
+                    return {"days": old, "pace": "before", "jump": at, "kind": kind}
                 break
-    return {"days": days, "pace": "after", "jump": at} if _forecast_ok(new) else None
+    return {"days": days, "pace": "after", "jump": at, "kind": kind} if ok else None
+
+
+FORECAST_NIGHTS = 7                 # a forecast needs this many nightly readings...
+FORECAST_SPARSE_DAYS = 14           # ...or, where the audit runs less often, 3 readings over this many days
 
 
 def _forecast_ok(pts):
-    """forecast_days' own bar: 3 readings over 2 days at least"""
-    return len(pts) >= 3 and pts[-1][0] - pts[0][0] >= 2 * 86400
+    """1.1.8: enough readings for a forecast, one bar for the pages, the numbers and the alert. The first few nights
+    swing too much (one big download is most of the line). Readings within half a day of each other are one night"""
+    nights, last = 0, None
+    for t, _y in pts:
+        if last is None or t - last >= 43200:
+            nights, last = nights + 1, t
+    span = pts[-1][0] - pts[0][0] if pts else 0                      # half a day's slack: a job starts late
+    return nights >= FORECAST_NIGHTS and span >= (FORECAST_NIGHTS - 1.5) * 86400 or \
+        nights >= 3 and span >= (FORECAST_SPARSE_DAYS - 0.5) * 86400
+
+
+FORECAST_WAIT_DISK = "The disk forecast appears after a week of nightly audits (counted again after a jump in free space)."
+FORECAST_WAIT_BACKLOG = "The pace of the titles below your quality appears after about 2 weeks."
+
+
+def forecast_wait_words(libs, burn="burn"):
+    """1.1.8: which forecasts are still to come and when, for Trends' and the weekly report's foot. "" when none is.
+    libs: trends() or weekly_numbers() rows; burn: the row's field with the backlog's pace"""
+    rows = list((libs or {}).values())
+    out = []
+    if any(v.get("days_left") is None and v.get("pace") is None and
+           isinstance(v.get("free_now") if "free_now" in v else v.get("free"), (int, float)) for v in rows):
+        out.append(FORECAST_WAIT_DISK)           # never for a library whose root folder reports no free space
+    if all(v.get(burn) is None for v in rows):
+        out.append(FORECAST_WAIT_BACKLOG)
+    return " ".join(out)
+
+
+SPACE_WHY = ("They can differ. A replaced file keeps its room while it is in a Recycle Bin or still seeding. New downloads "
+             "and other files on the disk use space too, and a new disk or a clean-up adds some.")
+
+
+def free_change(state_dir, days, end, only=None):
+    """1.1.8: how much the free space changed in the `days` before `end`, from the audit history:
+    {"bytes", "since", "jump", "kind"}. A disk added, removed, replaced or wiped in that time (disk_breaks) is no space
+    won or used: the count starts after it, jump is its day and kind what happened (bytes None: no reading since).
+    Each disk counts once (same_disk_groups). bytes None: not known, because a disk has no reading near the start or
+    the end; since: then the day of the first reading, when the history starts too late, or None. only: the libraries to read"""
+    by = collections.defaultdict(list)
+    for r in load_history(state_dir, days + 10, end):
+        if isinstance(r.get("free_bytes"), (int, float)) and (only is None or r["instance"] in only):
+            by[r["instance"]].append(r)
+    start = end - datetime.timedelta(days=days)
+    slack = max(1.5, days / 10)
+    ends = {n: _nearest(rows, end, 1.5) for n, rows in by.items()}
+    ends = {n: r["free_bytes"] for n, r in ends.items() if r is not None}
+    full = sorted(n for n, f in ends.items() if f <= 0)              # same_disk_groups leaves a full disk out
+    disks = [ns for _f, ns in same_disk_groups(ends)] + ([full] if full else [])
+    total, jump, kind, early = 0, None, None, False
+    for ns in disks:
+        was = next((r for r in (_nearest(by[n], start, slack) for n in ns) if r is not None), None)
+        if was is None:
+            first = min(by[n][0]["at"] for n in ns)
+            return {"bytes": None, "since": first[:10] if first > iso(start) else None}
+        n = was["instance"]
+        rows = [r for r in by[n] if r["at"] <= iso(end + datetime.timedelta(days=1.5))]
+        i0 = next(i for i, r in enumerate(rows) if r is was)
+        br = [(i, k) for i, k in disk_breaks([(parse_iso(r["at"]).timestamp(), r["free_bytes"], r.get("total_bytes"))
+                                              for r in rows]) if i > i0]
+        if br:
+            was, day = rows[br[-1][0]], rows[br[-1][0]]["at"][:10]
+            early = early or was is _nearest(rows, end, 1.5)
+            if jump is None or day > jump:
+                jump, kind = day, br[-1][1]
+        total += ends[n] - was["free_bytes"]
+    return {"bytes": total if disks and not early else None, "since": None, "jump": jump, "kind": kind}
+
+
+def recycle_bins_total(rep, lib=None):
+    """1.1.8: what the Recycle Bins hold, from the storage report: {"bytes", "at", "missing", "part"}. bytes None:
+    not known (no folder check yet, or no bin it could measure). at: when they were measured. missing: the libraries
+    whose bin could not be measured. part: the folder check stopped early, so it is at least this much. Two libraries
+    on one folder, or a bin inside another's, count once. lib: that one's only"""
+    fs = rep.get("fs") if isinstance(rep, dict) and isinstance(rep.get("fs"), dict) else {}
+    kept = fs.get("kept_at")
+    out = {"bytes": None, "at": None, "missing": [], "part": bool(fs.get("stopped"))}
+    if fs.get("ran") is False and not kept:
+        return out
+    got = {}
+    for n, b in sorted((fs.get("recycle_bins") if isinstance(fs.get("recycle_bins"), dict) else {}).items()):
+        if not isinstance(b, dict) or (lib and n != lib):
+            continue
+        if isinstance(b.get("gb"), (int, float)) and not isinstance(b["gb"], bool):
+            got[str(b.get("path") or n).rstrip("/") + "/"] = b["gb"]
+        else:
+            out["missing"].append(str(n))
+    if got:
+        out["bytes"] = round(sum(g for p, g in got.items() if not any(p != q and p.startswith(q) for q in got)) * 1e9)
+        out["at"] = kept or rep.get("at")
+    return out
+
+
+JUMP_WORDS = {"size": "the disk's total size changed (a disk added, removed or replaced)",
+              "up": "free space jumped up (a disk added, or a lot cleaned up)",
+              "down": "free space dropped at once (a disk removed, or a lot copied in)"}
+
+
+def free_change_words(c, short=False):
+    """free_change's answer in words: "300.0 GB less", "1.20 TB more", "about the same", "not known (…)", and after a
+    jump "300.0 GB less since Dec 22, when the disk's total size changed (…)". short: without the reasons"""
+    b = c.get("bytes") if isinstance(c, dict) else None
+    j = c.get("jump") if isinstance(c, dict) else None
+    if j:
+        why = JUMP_WORDS.get(c.get("kind"), JUMP_WORDS["up"])
+        if b is None:
+            return "not known yet" if short else f"not known yet, because on {day_label(j)} {why}"
+        return free_change_words({"bytes": b}) + f" since {day_label(j)}" + ("" if short else f", when {why}")
+    if b is None and short:
+        return "not known"
+    if b is None:
+        since = c.get("since") if isinstance(c, dict) else None
+        return f"not known (first reading {day_label(since)})" if since else "not known (no reading)"
+    if abs(b) < 5e7:
+        return "about the same"
+    return f"{arrtool.fmt_bytes_signed(abs(b))} {'more' if b > 0 else 'less'}"
+
+
+def recycle_bins_words(b):
+    """recycle_bins_total's answer in words: "546.2 GB (Dec 22)", or "not known (…)" """
+    if not isinstance(b, dict) or b.get("bytes") is None:
+        return "not known (the Storage check hasn't measured one)"
+    more = f", not measured for {', '.join(b['missing'][:6])}" if b.get("missing") else ""
+    day = day_label(b["at"]) if b.get("at") else "day not known"
+    return f"{'at least ' if b.get('part') else ''}{arrtool.fmt_bytes_signed(b['bytes'])} ({day}{more})"
+
+
+def space_beside_words(sb, days=None):
+    """1.1.8: the sentences that stand beside every "space saved" number: the change in free space over the same days
+    and what the Recycle Bins hold, as plain text. sb: Service.space_beside's; days: the windows to say"""
+    if not isinstance(sb, dict):
+        return []
+    free = sb.get("free") if isinstance(sb.get("free"), dict) else {}
+    ds = [str(d) for d in (days or sorted(free, key=_int)) if str(d) in free]
+    out = []
+    if ds:
+        head = "Free space" + (" on its disk" if sb.get("lib") else "") + " over the same "
+        out.append(head + (f"{ds[0]} days: {free_change_words(free[ds[0]])}" if len(ds) == 1 else
+                           "time: " + " · ".join(f"{d} days, {free_change_words(free[d])}" for d in ds)) + ".")
+    out.append(("Its Recycle Bin holds: " if sb.get("lib") else "The Recycle Bins hold: ") + recycle_bins_words(sb.get("bins")) + ".")
+    return out
+
+
+def space_beside_html(sb, days=None):
+    """space_beside_words as lines under a "space saved" number, with why the numbers can differ"""
+    ws = space_beside_words(sb, days)
+    return "".join(f"<span class=ln>{_e(w)}</span> " for w in ws) + f"<span class='ln mut'>{_e(SPACE_WHY)}</span> " if ws else ""
 
 
 def pace_words(v):
@@ -192,7 +372,10 @@ def pace_long(v):
     if not j:
         return ""
     d = day_label(f"{datetime.datetime.fromtimestamp(j):%Y-%m-%d}")
-    why = f"Free space jumped up on {d}: a disk was added, or a lot was cleaned up."
+    k = v.get("kind")
+    why = (f"The disk's total size changed on {d}: a disk was added, removed or replaced." if k == "size" else
+           f"Free space dropped at once on {d}: a disk was removed, or a lot was copied in." if k == "down" else
+           f"Free space jumped up on {d}: a disk was added, or a lot was cleaned up.")
     if v.get("pace") == "before":
         return why + " Until there are enough nights after it, this is the pace from before, with today's free space."
     return why + " The forecast uses only the days since."
@@ -214,7 +397,7 @@ def trends(state_dir, days=90, now=None, only=None):
         for r in rows:
             t = parse_iso(r.get("at"))
             if t:
-                pts.append((t.timestamp(), r.get("free_bytes")))
+                pts.append((t.timestamp(), r.get("free_bytes"), r.get("total_bytes")))
         # one window for every page, alert and number (Trends itself shows up to 90 days)
         since = (now or datetime.datetime.now()).timestamp() - FORECAST_DAYS * 86400
         fc = disk_forecast([p for p in pts if p[0] >= since]) or {}
@@ -233,7 +416,7 @@ def trends(state_dir, days=90, now=None, only=None):
                    "free_now": last.get("free_bytes"), "at": last.get("at"), "first": rows[0].get("at"),
                    # each point's day, for the page script's hover values (spark_svg days=)
                    "days": [str(r.get("at") or "")[:10] for r in rows],
-                   "days_left": fc.get("days"), "pace": fc.get("pace"), "jump": fc.get("jump"),
+                   "days_left": fc.get("days"), "pace": fc.get("pace"), "jump": fc.get("jump"), "kind": fc.get("kind"),
                    "bytes": last.get("bytes")}
     # several libraries on one share report the same free space (within same_disk_groups' tolerance): forecast it once
     return libs, [ns for _f, ns in same_disk_groups({n: v["free_now"] for n, v in libs.items()}) if len(ns) > 1]
@@ -365,7 +548,7 @@ def weekly_numbers(state_dir, now, only=None):
         out[n] = {"x265_now": x265_share(last), "x265_4w": x265_share(w4) if w4 is not None and w4 is not last else None,
                   "cutoff_now": cut_now, "cutoff_7d": closing, "cutoff_eta_days": eta,
                   "misscored": last.get("misscored"), "files": last.get("files"),
-                  "days_left": tr.get("days_left"), "pace": tr.get("pace"), "jump": tr.get("jump"),
+                  "days_left": tr.get("days_left"), "pace": tr.get("pace"), "jump": tr.get("jump"), "kind": tr.get("kind"),
                   "free": last.get("free_bytes"),
                   # disk_forecast's own bar (3 nights over 2 days at least, since the last jump in free space)
                   "history_ok": tr.get("pace") is not None}
@@ -575,11 +758,15 @@ def render_weekly(d, ago=0):
                 return f"<li{' class=bad' if bad else ''}>{body}</li>"
             return f"<li>{_e(x)}</li>"
         out.append("<section><h2>What the jobs did</h2><ul>" + "".join(did(i, x) for i, x in enumerate(d["robots"]))
-                   + "</ul></section>")
-    fc = any(v.get("days_left") is not None or v.get("cutoff_eta_days") for v in (d.get("libraries") or {}).values())
+                   + "</ul>" + (f"<p class=mut>Space saved, free space and the Recycle Bins: {_e(SPACE_WHY)}</p>"
+                                if d.get("saved_7d") is not None else "") + "</section>")
+    lr = d.get("libraries") or {}
+    fc = any(v.get("days_left") is not None or v.get("cutoff_eta_days") for v in lr.values())
+    # the backlog's pace is left out of a week that didn't go down: that isn't "too little history"
+    wait = forecast_wait_words(lr, "cutoff_7d") if lr else ""
     out.append("<section class=mut>Built from the files the jobs already saved (audit history, upgrade, queue and "
                "search reports). No app was called."
-               + (" Forecasts are straight lines." if fc else " Forecasts appear after about 2 weeks of history.")
+               + (" Forecasts are straight lines." if fc else "") + (f" {wait}" if wait else "")
                + "</section>")
     # the title stays "Weekly report" so the Trends tab row shows; the heading and the browser tab name the week.
     # R19-12: the current week says it is still running and how far in, so an hour-old week isn't read as a week
@@ -1007,13 +1194,12 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
                    "sum across its disks).</p>")
     # the forecast footnote only under a forecast; before there is one, when it comes
     fc = any(v.get("days_left") is not None or v.get("burn") for v in libs.values())
-    out.append((CUTOFF_UNMET_LINE +
+    wait = forecast_wait_words(libs)
+    out.append(CUTOFF_UNMET_LINE + (
                 "<p class=mut>Forecasts are a straight line through the history above.</p>"
                 "<p class=mut>The line under each Below your quality count compares today with about 14 days ago."
-                "</p>" if fc else
-                CUTOFF_UNMET_LINE +
-                "<p class=mut>Forecasts appear after about 2 weeks of history: one point a night is added by the "
-                "audit.</p>") + ro_p + "</section>")
+                "</p>" if fc else "") + (f"<p class=mut>{_e(wait)} The audit adds one point a night.</p>" if wait else "")
+               + ro_p + "</section>")
     if (sweep or {}).get("libraries"):
         out.append("<p class=mut>The upgrade search's searches and grabs per library: <a href='/search#searches-30d'>"
                    "Upgrade search →</a></p>")

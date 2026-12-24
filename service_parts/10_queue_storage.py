@@ -612,7 +612,8 @@ def _storage_hogs(d, q):
     elif ro and storage_read_only(libs):
         ro_note = f" · <a href='{_e(page_url('/storage', **dict(keep, ro=None)))}'>hide Read only libraries</a>"
     replaced = d.get("replaced") or {}
-    out = [storage_hogs_summary(sf["files"], libs, d.get("search_saved"), d.get("all_saved")),
+    out = [storage_hogs_summary(sf["files"], libs, d.get("search_saved"), d.get("all_saved"),
+                                d.get("space_beside")),
            "<form method=get action='/storage' class='filters hogf'><input type=hidden name=view value=hogs>"
            + ("<input type=hidden name=ro value=1>" if ro else "")
            + q_input(fq, "filter by title, path or codec") + " "
@@ -800,7 +801,29 @@ def upgrades_all_saved(rep):
     return sum(got) if got else None
 
 
-def storage_hogs_summary(files, libs=None, saved=None, all_saved=None):
+def week_space_split(rep):
+    """1.1.8: what the upgrades and the other replacements each did to the space in 7 days, for the weekly report's
+    line: " (upgrades used 22.1 GB more, other replacements used 53.9 GB more)". "" when the report doesn't split them"""
+    insts = rep.get("instances") if isinstance(rep, dict) and isinstance(rep.get("instances"), dict) else {}
+    tot, seen = {"up": 0, "other": 0}, set()
+    for v in insts.values():
+        w = ((v.get("space") or {}).get("7") if isinstance(v, dict) and isinstance(v.get("space"), dict) else None) or {}
+        if not isinstance(w, dict) or not (_int(w.get("sized")) or _int(w.get("saved"))):
+            continue
+        for k in tot:
+            if not isinstance(w.get(k), dict):
+                return ""                        # a report from before the split: only the sum is known
+            tot[k] += _int(w[k].get("saved"))
+            if _int(w[k].get("sized")):
+                seen.add(k)
+    if not seen:
+        return ""
+    return " (" + ", ".join(f"{name} " + (f"saved {arrtool.fmt_bytes_signed(tot[k])}" if tot[k] >= 0 else
+                                          f"used {arrtool.fmt_bytes_signed(-tot[k])} more")
+                            for k, name in (("up", "upgrades"), ("other", "other replacements")) if k in seen) + ")"
+
+
+def storage_hogs_summary(files, libs=None, saved=None, all_saved=None, beside=None):
     """Space hogs' plain answer: how much the library files take, how much of it is x264 in libraries the upgrade
     search covers (their size, never a promise of what comes back: A10), what its searches saved so far (saved:
     upgrade_search_saved), and where to free space now"""
@@ -835,6 +858,8 @@ def storage_hogs_summary(files, libs=None, saved=None, all_saved=None):
         # 1.1.3 (MEDIA-13): Status' number and this one, in one sentence
         shrink += (f"Replacements saved {_e(size_text(all_saved))} in 30 days, net. Of that, {_e(size_text(saved[0]))} came from "
                    "this app's own searches.<br>")
+        ws = space_beside_words(beside, (30,))
+        shrink += "".join(f"{_e(w)}<br>" for w in ws) + (f"<span class=mut>{_e(SPACE_WHY)}</span><br>" if ws else "")
     elif saved and mine:
         shrink += f"The upgrades after its searches saved {_e(size_text(saved[0]))} in {plural(saved[1], 'day')}.<br>"
     return (f"<p class=pans><b>{_e(size_text(total))} in {plural(len(rs), 'file')}</b>{ro}.<br>{shrink}To free space "
@@ -2742,7 +2767,8 @@ def upgrades_loops_tally(svc, q):
                                  and (not lib or fix_lib_match(i, lib))))
 
 
-def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, now=None, skipped=None, loops=None):
+def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, now=None, skipped=None, loops=None,
+                    beside=None):
     """loops: To fix's Replaced with worse list counts (Service.fix_area_tally's "loops"), said beside this list's"""
     rep = clean_report("upgrades", rep) if rep else None
     if not rep:
@@ -2954,7 +2980,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
         out[2] = upgrades_summary_html(rep, insts, nflag, dict(filt, within=qq.get("within") or "",
                                                                show=qq.get("show") or ""), now,
                                        todo=upgrade_todo_info(lt, nflag, live_kinds if live_ids is not None else None,
-                                                              bool(needs), len(live_names)))
+                                                              bool(needs), len(live_names)), beside=beside)
     out += [needs, render_upgrade_titles(rep, q or {}, libs, now)]
     if lib_secs and not searching:
         # each library's numbers, under one heading (a search shows only the imports it matches, never totals)
@@ -3035,12 +3061,12 @@ def upgrade_todo_words(info, kinds_all, see):
             + (see if info.get("section", True) else ""))
 
 
-def upgrades_summary_html(rep, insts, nflag, filt=None, now=None, todo=None):
+def upgrades_summary_html(rep, insts, nflag, filt=None, now=None, todo=None, beside=None):
     """Upgrades' plain answer: how many upgrades in the report's window, the space the replacements saved, whether
     anything needs the owner (titles replaced with worse or going back and forth), then a small Library · Imports ·
     Upgrades · Downgrades · Saved table whose names open that library's fold. filt: the page's q and lib (insts is
     then one library's: the answer names it). With a text search the totals are left out: the answer counts the
-    imports and titles the search matches; with a When or Kind pill on too (filt's within / show), the imports the
+    imports and titles the search matches (beside: Service.space_beside's, said under the space saved); with a When or Kind pill on too (filt's within / show), the imports the
     search matches and how many of them the list below shows (the same upgrade_title_rows the list uses)"""
     filt = filt or {}
     days = _int(rep.get("days")) or 30
@@ -3115,7 +3141,7 @@ def upgrades_summary_html(rep, insts, nflag, filt=None, now=None, todo=None):
     head_ = (f"{count_words(t_imp, 'import')}, {t_up:,} of them upgrades" if t_imp > t_up else
              count_words(t_up, "upgrade"))
     lead = (f"<p class=pans><span class=ln><b>Last {days} days{where}: {head_}.</b></span> "
-            + (f"<span class=ln>{saved_w}</span> " if saved_w else "")
+            + (f"<span class=ln>{saved_w}</span> " + space_beside_html(beside) if saved_w else "")
             + f"<span class=ln>{nxt}</span> "
             f"<span class='ln mut'>As of {when_text(rep.get('at'))}.</span></p>")
     table = ("<table class=usum><tr><th>library</th><th class=num>imports</th><th class=num>upgrades</th>"

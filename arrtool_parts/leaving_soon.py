@@ -2433,6 +2433,16 @@ def ls_franchise(items, plex, watch, by_item=False):
     return dict(out)
 
 
+def disk_of_folder(path, disks):
+    """the /diskspace row that holds the folder (the longest path it lies under), or None"""
+    rp, best, long = str(path or "").rstrip("/") + "/", None, 0
+    for x in disks:
+        dp = str(x.get("path") or "").rstrip("/") + "/"
+        if rp.startswith(dp) and len(dp) > long:
+            best, long = x, len(dp)
+    return best
+
+
 def ls_free_space(cli):
     """(free bytes, total bytes) of the disk under the library's root folders with the lowest free share, as the
     arr reports them -> or None when unknown"""
@@ -2440,12 +2450,7 @@ def ls_free_space(cli):
     disks = [x for x in cli.get("/diskspace") or [] if isinstance(x, dict)]
     pcts = []
     for r in roots:
-        rp = r.rstrip("/") + "/"
-        best = None
-        for x in disks:
-            dp = str(x.get("path") or "").rstrip("/") + "/"
-            if rp.startswith(dp) and (best is None or len(dp) > len(str(best.get("path") or "").rstrip("/") + "/")):
-                best = x
+        best = disk_of_folder(r, disks)
         tot = (best or {}).get("totalSpace")
         free = (best or {}).get("freeSpace")
         if isinstance(tot, (int, float)) and tot > 0 and isinstance(free, (int, float)) and free >= 0 and \

@@ -587,6 +587,15 @@ def scorecard_batch_names(rep):
 LOW_IMPORT_SHARE = 40        # an enabled indexer whose grabs import less often than this is named in the lead (red)
 
 
+def indexers_turned_off(fleet):
+    """1.1.8: the names of the indexers turned off in Prowlarr, from the Apps check (an empty set without one). A name
+    that is also on (two rows of one name) isn't off"""
+    pr = (fleet or {}).get("prowlarr") if isinstance(fleet, dict) and isinstance(fleet.get("prowlarr"), dict) else {}
+    ih = pr.get("indexer_health") if isinstance(pr.get("indexer_health"), dict) else {}
+    rows = [r for r in ih.get("rows") or [] if isinstance(r, dict)] if isinstance(ih.get("rows"), list) else []
+    return {str(r.get("name")) for r in rows if not r.get("enable")} - {str(r.get("name")) for r in rows if r.get("enable")}
+
+
 def indexers_lead_counts(rep, fleet):
     """what the Indexers lead counts, from what was checked: {"enabled", "fine", "look", "off", "nodef", "low",
     "pending"}. enabled/fine/look/off/nodef: Prowlarr's rows in the Apps check (look: enabled and flagged or backed

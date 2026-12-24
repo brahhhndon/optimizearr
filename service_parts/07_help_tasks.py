@@ -3046,7 +3046,15 @@ def status_tiles(st):
               f"{dl.get('lib')}: the library whose disk fills first, at the last 30 days' rate") if days is not None
              else "")
     if s.get("saved_gb_30d"):
-        tile("/upgrades", "Space saved", saved_words(s["saved_gb_30d"]), "in the last 30 days")
+        # 1.1.8: the free space over the same days and the Recycle Bins beside it, and why on hover
+        sb = st.get("space_beside")
+        sub_, hint_ = "in the last 30 days", ""
+        if isinstance(sb, dict):
+            bins = (sb.get("bins") or {}).get("bytes")
+            sub_ += (f". Free space: {free_change_words(sb['free']['30'], short=True)}. Recycle Bins: "
+                     + (arrtool.fmt_bytes_signed(bins) if bins is not None else "not known"))
+            hint_ = " ".join([*space_beside_words(sb), SPACE_WHY])
+        tile("/upgrades", "Space saved", saved_words(s["saved_gb_30d"]), sub_, "", hint_, whole=True)
     return "<div class=tiles>" + "".join(tiles) + "</div>"
 
 
