@@ -178,8 +178,10 @@ DEFAULT_DEMOS = ("normal", "big", "realistic")
 # --crawl crawls them from / like the others
 # (1.1.1) and Upgrades, whose looping titles are a long list there (make.py's long_flagged: the page script's windowed
 # list, its toolbar over the rows), and Styles, a library's lists
+# (1.1.5) and Queue and a ten-season show's page (its season map)
 DEMO_PAGES = {"realistic": ["/", "/fix", "/fix?area=problem", "/fix?area=drift", "/system/tasks", "/system/logs",
-                            "/changes", "/apps", "/indexers", "/upgrades", "/styles/about?lib=radarr"]}
+                            "/changes", "/apps", "/indexers", "/upgrades", "/styles/about?lib=radarr",
+                            "/queue", "/title?lib=sonarr&id=190"]}
 MAX_PAGES = 400              # per demo
 PER_SHAPE = 15               # pages per path and set of query keys (/title?lib=&id= has thousands)
 
