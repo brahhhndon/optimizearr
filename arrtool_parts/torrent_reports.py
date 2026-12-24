@@ -533,7 +533,7 @@ def cmd_torrent_audit(model, args):
     try:
         par = [g for g in host_guards(model, dict({"max_cache_pct": 101}, **(model.c.get("sweep") or {})))
                if g["guard"] == "parity"]
-        if par and par[0]["state"] == "wait":
+        if par and par[0]["state"] == "wait" and not par[0].get("disabled"):
             links = False
             print((f"parity state unknown ({par[0]['detail']})" if str(par[0]["detail"]).startswith("cannot") else
                    "parity check running") +

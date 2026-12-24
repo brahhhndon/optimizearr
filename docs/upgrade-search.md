@@ -152,12 +152,16 @@ The search waits (and says why on **Upgrade search**) while any safety check hol
 
 - **queue:** the download queue holds more than `sweep.max_queue` (25) downloads;
 - **cache, mover, parity** (Unraid): the download pool is over `max_cache_pct` (75) full, the mover runs, or a
-  parity check runs;
+  parity check runs, or an array disk is disabled (another failed disk could lose files);
 - **disk:** a root folder or the download pool is nearly full (`root_free_margin_gb`, `pool_margin_gb`);
 - **the arrs and indexers:** a health error, a backup or update running, many searches already queued, half or more
   of a library's indexers backing off, Prowlarr near its query limit, Cloudflare backing off
   ([cloudflare.md](cloudflare.md));
-- **your limits:** `quiet_hours`, `max_searches_per_hour`, `max_searches_per_day`.
+- **your limits:** `quiet_hours`, `max_searches_per_hour`, `max_searches_per_day`. Every search that was sent counts, also
+  one whose answer never came or made no sense. Three of those in a row end the run.
+
+A Managed library that was empty at the last config check, and couldn't be tested, is left out until a check passes with a
+title in it. The other libraries go on.
 
 With a static connection (not Unraid) the cache, mover and parity checks don't run, because they read the Unraid
 host; every other check above still does, plus any `sweep.disk_guards` you add.

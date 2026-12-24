@@ -272,7 +272,7 @@ The arr checks each indexer's newest releases on a timer and grabs any that matc
 
 ## Safety checks
 
-Things that pause the upgrade search: too many downloads queued, and on Unraid the cache pool filling up or the mover or a parity check running (with fixed addresses, the static connection, those three don't run. The queue, free space, health, indexer and cap checks do). Each shows OK, says wait (it is why the search waits now), not used here, or couldn't check. In logs and the config file: guards.
+Things that pause the upgrade search: too many downloads queued, and on Unraid the cache pool filling up or the mover or a parity check running, or a disabled array disk (with fixed addresses, the static connection, those three don't run. The queue, free space, health, indexer and cap checks do). Each shows OK, says wait (it is why the search waits now), not used here, or couldn't check. In logs and the config file: guards.
 
 ## Saves this card only
 

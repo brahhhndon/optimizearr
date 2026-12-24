@@ -301,6 +301,27 @@ class ApplyRobustness(Base):
         self.assertEqual(rc, 0, out)
         self.assertIn("sonarr (test title: Example Keep Show)", out)
 
+    def test_an_empty_plan_says_there_is_nothing_to_apply(self):
+        path, _, out = self.plan()
+        self.assertIn(" apply " + path, out)
+        self.assertEqual(self.run_cmd(T.cmd_apply, planfile=path)[0], 0)
+        path, _, out = self.plan()
+        self.assertIn("plan file: " + path, out)
+        self.assertIn("nothing to apply: every library already matches", out)
+        self.assertNotIn("apply with:", out)
+
+    def test_verify_never_tests_with_a_source_word(self):
+        """G1-6: "Web of Lies" could be read as a WEB release by the app's own parser"""
+        for app, items in (("sonarr", self.sonarr.items), ("radarr", self.radarr.items)):
+            R = T.Builder(self.model, app).build()
+            for t in ("Web of Lies", "The Web", "Remux", "BluRay Girls", "Blu Ray Nights", "HDTV Stories", "The DVD Club",
+                      "Webrip"):
+                self.assertIsNone(T.plain_test_title([{"title": t}], R), t)
+                self.assertEqual(T.plain_test_title([{"title": t}] + items, R), T.plain_test_title(items, R), t)
+            self.assertEqual(T.plain_test_title([{"title": "Charlottes Website"}], R)["title"], "Charlottes Website")
+        self.assertEqual(T.language_cases("radarr", [{"title": "Web of Lies", "year": 2001,
+                                                      "originalLanguage": {"name": "English"}}]), [])
+
     def test_injected_protected_instance_in_plan_is_refused(self):
         path, plan, _ = self.plan()
         plan["instances"]["radarr-archive"] = {"fingerprint": T.fingerprint(T.read_live(self.disney, "radarr")),

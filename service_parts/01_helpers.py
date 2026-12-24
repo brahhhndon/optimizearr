@@ -1508,6 +1508,20 @@ def setup_waiting(summary):
     return "part2" if "part 1 of 2 applied" in t else "first"
 
 
+def verify_empty(summary):
+    """the libraries a passing config check couldn't test because nothing is in them yet (arrtool's "VERIFY PASSED ...
+    (empty, not searched yet: a, b)"): the upgrade search leaves only those out"""
+    m = re.match(r"VERIFY PASSED\b.*\(empty, not searched yet: (.+)\)\s*\Z", str(summary or ""), re.S)
+    return [x.strip() for x in m.group(1).split(",") if x.strip()] if m else []
+
+
+def verify_empty_said(summary):
+    """verify_empty as a sentence ("" when there is none)"""
+    names = verify_empty(summary)
+    return "" if not names else (f"{', '.join(names)} {'is' if len(names) == 1 else 'are'} empty, so not checked and not "
+                                 "searched yet. Add a title, then check again.")
+
+
 PART1_DONE = "Part 1 of 2 done"
 PART1_NEXT = "The first Apply has two parts. One more plan and Apply sets the formats and scores."
 NOTHING_TO_CHECK = "No library is Managed, so there is nothing to check."

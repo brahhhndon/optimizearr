@@ -18079,7 +18079,8 @@ def container_name(hostname=None):
 # the parity guard's readings while Unraid's md driver works (arrtool's resync_running_words): "disk clear is running"
 # and "disk rebuild is running" are the parity check's, never the free disk space check's (live re-check 2026-12-21:
 # Tasks named free disk space while Status named parity, and Setup said the reason twice)
-_PARITY_READING_RX = re.compile(r"(?:disk (?:clear|rebuild)|parity (?:check|sync)(?: or disk rebuild)?) is running\b")
+_PARITY_READING_RX = re.compile(r"(?:disk (?:clear|rebuild)|parity (?:check|sync)(?: or disk rebuild)?) is running\b|"
+                                r"array (?:parity )?disk\b[ \w]* (?:is|are) disabled\b")     # array_reading (1.1.6)
 _GUARD_KEY_LEAD_RX = re.compile(r"(cache|mover|parity|queue|disk): ")
 
 

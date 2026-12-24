@@ -2102,10 +2102,10 @@ def plan_instance(model, name, app, live, rollout_check=None):
             # the update's new formats, not round 2: the wizard's map and the notes say so
             ops["rollout"]["update"] = True
             ops["notes"].append(f"{UPDATE_WORDS}: the file marker was checked on the live library ('{FILE_MARKER_CF}' "
-                                "on stored files, not on a test release); the new formats are planned now")
+                                "on the stored files it has, if any, not on a test release); the new formats are planned now")
         else:
             ops["notes"].append(f"rollout round 2 of 2: the file marker was checked on the live library "
-                                f"('{FILE_MARKER_CF}' on stored files, not on a test release); every held change is "
+                                f"('{FILE_MARKER_CF}' on the stored files it has, if any, not on a test release); every held change is "
                                 "planned now")
     elif stage == "P2":
         ops["rollout"] = {"stage": stage, "held": False}

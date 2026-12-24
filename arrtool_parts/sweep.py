@@ -14,6 +14,18 @@ def ssh_run(model, cmd):
     return None if r.returncode == 255 else r.stdout
 
 
+def health_all_indexers(h, idx):
+    """whether one of the arr's indexer health checks says every indexer is down. Its message is in the app's own UI
+    language, so the check's type says it: IndexerStatusCheck and IndexerLongTermStatusCheck are an "error" when all
+    are unavailable and a "warning" when they name some. IndexerSearchCheck names none: it is about every indexer
+    unless no indexer is set to search automatically, or none interactively (its two other messages)"""
+    if re.match(r"\s*all\b", str(h.get("message") or ""), re.I):
+        return True
+    if h.get("source") == "IndexerSearchCheck":
+        return any(i.get("enableAutomaticSearch") for i in idx) and any(i.get("enableInteractiveSearch") for i in idx)
+    return str(h.get("type") or "").lower() == "error"
+
+
 def indexer_guard(clients, share=0.5, when=None):
     """-> reason to wait when at least `share` of the indexers a library searches are backing off (the arr disabled
     them after failures or a rate limit), or None. Searching anyway only burns the ones that are left."""
@@ -40,13 +52,11 @@ def indexer_guard(clients, share=0.5, when=None):
             for h in health:
                 if str(h.get("source") or "") in ("IndexerStatusCheck", "IndexerLongTermStatusCheck",
                                                    "IndexerSearchCheck"):
-                    msg = str(h.get("message") or "")
-                    # "All indexers are unavailable due to failures" names none: it means every one
-                    if re.match(r"\s*all\b", msg, re.I) or (h.get("source") == "IndexerSearchCheck" and
-                                                             "all" in msg.lower()):
+                    if health_all_indexers(h, idx):
                         names |= {i.get("name") for i in idx}
-                    elif ":" in msg:
-                        names |= {x.strip() for x in msg.split(":", 1)[1].split(",")}
+                    else:                       # "Indexers unavailable due to failures: A, B" (a full-width colon in Chinese)
+                        names |= {x.strip() for x in
+                                  "".join(re.split(r"[:\uff1a]", str(h.get("message") or ""), maxsplit=1)[1:]).split(",")}
             off = [i for i in idx if i.get("name") in names]
             if len(off) >= max(1, share * len(idx)):
                 return (f"{n}: {len(off)} of {len(idx)} indexers unavailable after failures "
@@ -344,7 +354,7 @@ def ssh_guards(model, sw):
     dfc = f"df -P {shlex.quote(pool)} | tail -1; " if pool else ""
     out = ssh_run(model, f"{dfc}if pgrep -f '/usr/local/sbin/[m]over' >/dev/null; "
                          f"then echo MOVER=1; else echo MOVER=0; fi; "
-                         f"/usr/local/sbin/mdcmd status 2>/dev/null | grep -E '^mdResync(Pos|Dt|Action)?='; echo GUARDS-END")
+                         f"/usr/local/sbin/mdcmd status 2>/dev/null | grep -E '^(mdResync(Pos|Dt|Action)?|rdevStatus[.][0-9]+)='; echo GUARDS-END")
     if out is None or "GUARDS-END" not in out:
         why = "cannot reach the server over SSH for the cache/mover/parity guard"
         return [{"guard": g, "state": "wait", "detail": why} for g in ("cache", "mover", "parity")]
@@ -373,9 +383,7 @@ def ssh_guards(model, sw):
     if not re.search(r"^mdResyncPos=\d+\s*$", out, re.M):
         parity = {"state": "wait", "detail": "cannot read parity state (no mdResyncPos from mdcmd status)"}
     else:
-        ps = parity_state(out)
-        parity = ({"state": "wait", "detail": resync_running_words(out)} if ps == "running"
-                  else {"state": "ok", "detail": ps})
+        parity = array_reading(out)
     return [dict(guard="cache", **cache), dict(guard="mover", **mover), dict(guard="parity", **parity)]
 
 
@@ -479,9 +487,7 @@ def local_guards(con, sw):
             text = fh.read()
         if not re.search(r"^mdResyncPos=\d+\s*$", text, re.M):
             raise OSError("no mdResyncPos line (not Unraid's md driver?)")
-        ps = parity_state(text)
-        out.append({"guard": "parity", "state": "wait" if ps == "running" else "ok",
-                    "detail": resync_running_words(text) if ps == "running" else ps})
+        out.append(dict(guard="parity", **array_reading(text)))
     except OSError as e:
         out.append({"guard": "parity", "state": "wait",
                     "detail": f"cannot read parity state ({md or 'no path set'}): {e}"})
@@ -504,6 +510,32 @@ def resync_running_words(mdcmd_out):
         return ("disk rebuild is running" if re.match(r"D\d", tgt) else "parity sync is running" if tgt[:1] in ("P", "Q")
                 else RESYNC_ACTION_WORDS["recon"])
     return RESYNC_ACTION_WORDS.get(act, RESYNC_ACTION_WORDS["check"])
+
+
+def disabled_disks(mdcmd_out):
+    """the array disks Unraid has disabled, by name ("disk 5", "parity disk", "parity disk 2"), from the md driver's
+    rdevStatus.N lines. A disabled data disk, there or taken out (DISK_DSBL, DISK_DSBL_NEW, DISK_NP_DSBL), is worked
+    out from the others. The parity slots (0 and 29) count only with a disk in them: an empty one always reads
+    DISK_NP_DSBL, and mdNumDisabled counts it too, so that number is never used"""
+    out = []
+    for n, st in re.findall(r"^rdevStatus\.(\d+)=(\S+)[ \t]*$", mdcmd_out or "", re.M):
+        n = int(n)
+        if "DSBL" not in st or (n in (0, 29) and st.startswith("DISK_NP")):
+            continue
+        out.append("parity disk" if n == 0 else "parity disk 2" if n == 29 else f"disk {n}")
+    return out
+
+
+def array_reading(mdcmd_out):
+    """the parity guard's {"state", "detail"} from the md driver's lines: it waits while a check, sync, rebuild or
+    clear runs, and while an array disk is disabled ("disabled": True: only the upgrade search waits for that)"""
+    ps, off = parity_state(mdcmd_out), disabled_disks(mdcmd_out)
+    if ps == "running":
+        return {"state": "wait", "detail": resync_running_words(mdcmd_out)}
+    if off:
+        return {"state": "wait", "disabled": True, "detail":
+                f"array {' and '.join(off)} {'is' if len(off) == 1 else 'are'} disabled: another failed disk could lose files"}
+    return {"state": "ok", "detail": ps}
 
 
 def parity_state(mdcmd_out):
@@ -3200,21 +3232,43 @@ def search_cost(model, cli, app, r):
     return n + r["aired"]
 
 
+def search_went_out(e):
+    """whether a search that ended in e may have run, so the sweep counts it: no answer, a cut or unreadable one, or a
+    5xx (a gateway's, or the arr's own part way). Not when nothing arrived (refused, no such host, a bad certificate),
+    the app said no (3xx, 4xx) or a gate here did"""
+    if isinstance(e, StopRequested):
+        return isinstance(e, Terminated)                # else a stop during a retry wait: nothing had arrived
+    if isinstance(e, Abort):
+        return False
+    if isinstance(e, NO_ANSWER_ERRORS):
+        return not isinstance(getattr(e, "reason", e), (ConnectionRefusedError, socket.gaierror,
+                                                        ssl.SSLCertVerificationError))
+    if isinstance(e, RuntimeError):
+        m = re.match(r"(?:GET|POST) \S{1,400}: HTTP (\d{3})\b", str(e))
+        return not m or m.group(1)[0] == "5"
+    return isinstance(e, KeyboardInterrupt)
+
+
+def send_search(send, r):
+    """send() is one search of target r. r["asked"]: it went out, so the sweep counts it whatever comes after"""
+    try:
+        out = send()
+    except BaseException as e:
+        if r is not None and search_went_out(e):
+            r["asked"] = True
+        raise
+    if r is not None:
+        r["asked"] = True
+    return out
+
+
 def release_search(cli, path, r=None):
     """GET /release, the arr's interactive search: every indexer is asked, so it is sent once, with a longer wait, and
-    never again after a timeout (the arr may still be searching). r["asked"]: the search went out and no answer came,
-    so the sweep counts it"""
+    never again after a timeout (the arr may still be searching)"""
     waits, timeout = getattr(cli, "retry_waits", None), getattr(cli, "timeout", None)
     cli.retry_waits, cli.timeout = [], 180
     try:
-        return cli.get(path) or []
-    except RuntimeError:                                # the arr answered, with an error
-        raise
-    except Exception as e:
-        reason = getattr(e, "reason", e)
-        if r is not None and not isinstance(reason, ConnectionRefusedError):
-            r["asked"] = True
-        raise
+        return send_search(lambda: cli.get(path), r) or []
     finally:
         cli.retry_waits, cli.timeout = waits, timeout
 
@@ -3230,11 +3284,12 @@ def search_target(model, cli, app, r, near, recheck=None):
         g = search_min_tier(model, cli, app, r, model.dec["sweep_min_tier"], near)
         return (f"grabbed {g}" if g else "nothing at the minimum rank"), g, False
     if app == "radarr":
-        cli.post("/command", {"name": "MoviesSearch", "movieIds": [r["id"]]})
+        body = {"name": "MoviesSearch", "movieIds": [r["id"]]}
     elif not season_search(r):
-        cli.post("/command", {"name": "EpisodeSearch", "episodeIds": r["episodes"]})
+        body = {"name": "EpisodeSearch", "episodeIds": r["episodes"]}
     else:
-        cli.post("/command", {"name": "SeasonSearch", "seriesId": r["id"], "seasonNumber": r["season"]})
+        body = {"name": "SeasonSearch", "seriesId": r["id"], "seasonNumber": r["season"]}
+    send_search(lambda: cli.post("/command", body), r)
     return "searched", None, True
 
 
@@ -3434,6 +3489,7 @@ def prune_sweep_history(model, days=SWEEP_HISTORY_DAYS):
 # a run that ended with no target it may search now: the service then waits SWEEP_IDLE_SECS before the next one (each
 # start reads every library). Not longer: that next list is also how a small library's new missing title is noticed
 SWEEP_NOTHING_LEFT = "nothing left to search now"
+SWEEP_UNCLEAR_STOP = 3               # searches in a row that went out and got no clear answer: the run ends
 SWEEP_IDLE_SECS = 3600
 
 
@@ -3544,7 +3600,15 @@ def _cmd_sweep(model, args):
         k = 0
         for r in interleave(plan, sweep_priority(sw))[:args.probe]:
             cli, app, _ = clients[r["instance"]]
-            res = probe_target(model, cli, app, r, near)
+            try:
+                res = probe_target(model, cli, app, r, near)
+            except BaseException:                       # what was sent counts: this one if it went out, and those before
+                if r.pop("asked", None):
+                    note_searches(state, target_key(r), time.time())
+                    note_turn(meta.setdefault(target_key(r), {}), r["lane"], time.time())
+                write_json_atomic(st_path, state)
+                save_meta(model, meta)
+                raise
             k += 1
             key = target_key(r)
             t = time.time()
@@ -3579,6 +3643,13 @@ def _cmd_sweep(model, args):
         ver = load_json(state_path(model, "verified.json"), "verified state (run verify after the last apply)")
         if ver.get("desired_hash") != desired_hash(model):
             die("verify passed for a different tool/data/config. Run plan/apply/verify first.")
+        # a library that was empty at that check locks only its own searches: its targets wait for the next check
+        was_empty = (managed_in_plan & set(ver.get("empty") or [])) - set(ver.get("instances") or [])
+        if was_empty:
+            print(f"  not searched yet: {', '.join(sorted(was_empty))} (empty at the last config check, so its release "
+                  "names weren't tested; the next check that passes with a title in it unlocks it)")
+            plan = {k: [r for r in rs if r["instance"] not in was_empty] for k, rs in plan.items()}
+            managed_in_plan -= was_empty
         unverified = sorted(managed_in_plan - set(ver.get("instances") or []))
         if unverified:                 # a `verify --only X` must not unlock the sweep for every other library
             die(f"verify did not cover {', '.join(unverified)}; run verify (without --only, or including them) first")
@@ -3597,7 +3668,15 @@ def _cmd_sweep(model, args):
           f"searched, snoozed, recently grabbed), {n_held} held by the guards (sweep --preview lists them); "
           f"{len(todo)} to go", flush=True)
     lpm = {k: v for k, v in (sw.get("library_path_map") or {}).items() if not k.startswith("_")}
-    batches = 0
+    batches = unclear = 0
+
+    def count_search(r, key, cost):
+        """a search that went out: counted against the caps and its title stamped (the caller saves) -> its time.
+        cost is less for a pack-first season that never sent its second search"""
+        t = time.time()
+        note_searches(state, key, t, cost - (1 if r.get("pack_first") and not r.get("pack_first_episodes_sent") else 0))
+        note_turn(meta.setdefault(key, {}), r["lane"], t, r.get("hot"))
+        return t
 
     def rest(seconds):
         """nap, taking in what the owner pressed meanwhile (the page shows it once it is in sweep-meta.json)"""
@@ -3754,28 +3833,35 @@ def _cmd_sweep(model, args):
                     else:
                         note, grabbed, pending = search_target(model, cli, app, r, near)
                 except Abort:          # a refused write (protected instance) stops the sweep, not just this title
+                    if r.pop("asked", None):            # its interactive search had gone out: saved by the handler below
+                        count_search(r, key, cost)
                     raise
                 except PackFirstHeld as e:              # nothing was sent: not counted, tried again next run
                     print(f"  {now():%m-%d %H:%M} pack-first held, nothing sent: {r['instance']} {r['title']} "
                           f"{r['season']} ({e})", flush=True)
                     continue
                 except Exception as e:
-                    print(f"  search failed for {r['title']} {r['season']}: {e}")
-                    if r.pop("asked", None):            # an interactive search went out and never answered: it counts
-                        t = time.time()
-                        note_searches(state, key, t, cost)
-                        note_turn(meta.setdefault(key, {}), r["lane"], t)
+                    sent = r.pop("asked", None)
+                    print(f"  search failed for {r['title']} {r['season']}: {e}"
+                          + (" (it was sent, so it counts as a search)" if sent else ""))
+                    if sent:                            # it went out, whatever the answer: the caps count it
+                        count_search(r, key, cost)
                         write_json_atomic(st_path, state)
                         save_meta(model, meta)
+                        unclear += 1
+                        if unclear >= SWEEP_UNCLEAR_STOP:
+                            print(f"  {unclear} searches in a row got no clear answer; ending this run", flush=True)
+                            break
                     continue
+                except BaseException:                   # a stop or Ctrl-C while it was out (saved below)
+                    if r.pop("asked", None):
+                        count_search(r, key, cost)
+                    raise
                 finally:
                     sweep_journal.target = None
-                t = time.time()
-                # a pack-first season that found its pack never sent the second search
-                note_searches(state, key, t, cost - (1 if r.get("pack_first") and
-                                                     not r.get("pack_first_episodes_sent") else 0))
-                m = meta.setdefault(key, {})
-                note_turn(m, r["lane"], t, r.get("hot"))
+                unclear = 0
+                t = count_search(r, key, cost)
+                m = meta[key]
                 m["pending"] = t if pending else None
                 if r["lane"] == "badfile":              # the release searched over: is it the one that comes back?
                     m["bad"] = r.get("release") or []
@@ -3802,6 +3888,8 @@ def _cmd_sweep(model, args):
             save_meta(model, meta)
             write_json_atomic(near_p, near)
             batches += 1
+            if unclear >= SWEEP_UNCLEAR_STOP:
+                break
             if todo and (not args.max_batches or batches < args.max_batches):
                 rest(sw["pause"])
     except StopRequested as e:
@@ -3825,7 +3913,7 @@ def _cmd_sweep(model, args):
         except Exception as e:                          # noqa: BLE001  the first error is the one to show
             print(f"  sweep state not saved ({e})", flush=True)
         raise
-    if done or not todo:
+    if unclear < SWEEP_UNCLEAR_STOP and (done or not todo):
         print(f"  {SWEEP_NOTHING_LEFT}")
     print("sweep run finished (state saved; run again to continue)")
     return 0

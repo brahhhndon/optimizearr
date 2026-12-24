@@ -1,14 +1,16 @@
 """The sweep reads every page of Wanted, the Prowlarr budget counts only the indexers the swept arrs
 search (and grab limits), the "Analyse video files" warning, and verify's empty-library message. Offline.
 Run: python3 -m unittest discover -s tests -v"""
-import io, os, sys, unittest
+import io, json, os, sys, unittest
 from contextlib import redirect_stdout
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
 from test_search_lanes import FakeProwlarr, pix  # noqa: E402
 
@@ -163,14 +165,146 @@ class MediaInfo(RV.Base):
         self.assertIn("Analyse video files", T.mediainfo_off(self.radarr))
 
 
+def parser_wants_titles(arr):
+    """an app whose parser lists formats only for a title it has"""
+    real = arr.get
+
+    def get(path):
+        res = real(path)
+        return dict(res, customFormats=[]) if path.startswith("/parse?") and not arr.items else res
+    arr.get = get
+
+
 class VerifyEmptyLibrary(RV.Base):
     def test_says_to_add_one_title_and_still_fails(self):
         self.radarr.items = []
+        parser_wants_titles(self.radarr)
         rc, out = self.run_cmd(T.cmd_verify, only=["radarr"])
         self.assertEqual(rc, 1)
         self.assertIn("no plain library title to test with (0 movie in the library)", out)
         self.assertIn("add one movie with a plain English title", out)
         self.assertIn("VERIFY FAILED", out)
+
+
+class EmptyLibraryLocksOnlyItself(RV.Base):
+    """G12-1 (1.1.6): a Managed library with no title in it yet is tested with a made-up one. Where the app's parser
+    lists no format without a title, it locks only its own searches: the others still need a full pass, and any other
+    failure locks everything"""
+
+    def setUp(self):
+        super().setUp()
+        self.plain_get = self.sonarr.get
+        parser_wants_titles(self.sonarr)
+
+    def test_a_made_up_title_checks_an_empty_library_in_full(self):
+        """Sonarr 4 lists the formats without a series: a full pass, nothing left out"""
+        self.sonarr.get = self.plain_get
+        self.sonarr.items = []
+        rc, out = self.check()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("sonarr (no series in it yet; test title, made up: Quillbramble Harrow)", out)
+        self.assertTrue(out.strip().endswith("VERIFY PASSED - sweep unlocked for this exact tool/data/config."), out)
+        self.assertEqual((self.verified()["instances"], "empty" in self.verified()), (["radarr", "sonarr"], False))
+        # and it is a real check: one format its parser doesn't match fails it, and locks everything
+        real = self.sonarr.get
+
+        def broken(path):
+            res = real(path)
+            return dict(res, customFormats=[c for c in res["customFormats"] if not c["name"].startswith("LQ")]) \
+                if path.startswith("/parse?") else res
+        self.sonarr.get = broken
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual((rc, self.verified()), (1, None), out)
+
+    def verified(self):
+        p = T.state_path(self.model, "verified.json")
+        if not os.path.exists(p):
+            return None
+        with open(p) as fh:
+            return json.load(fh)
+
+    def check(self, **kw):
+        path, _, _ = self.plan()
+        self.assertEqual(self.run_cmd(T.cmd_apply, planfile=path)[0], 0)
+        return self.run_cmd(T.cmd_verify, **kw)
+
+    def empty_sonarr(self):
+        self.titles, self.sonarr.items = self.sonarr.items, []
+        rc, out = self.check()
+        self.assertEqual(rc, 0, out)
+        return out
+
+    def test_the_others_pass_and_it_is_said(self):
+        out = self.empty_sonarr()
+        self.assertIn("warn  sonarr: no title in it yet", out)
+        self.assertIn("(empty, not searched yet: sonarr)", out.strip().splitlines()[-1])
+        v = self.verified()
+        self.assertEqual((v["instances"], v["empty"]), (["radarr"], ["sonarr"]))
+        self.assertEqual(S.verify_empty(out.strip().splitlines()[-1]), ["sonarr"])
+
+    def test_any_other_failure_still_locks_everything(self):
+        self.empty_sonarr()
+        self.sonarr.cfs[0]["name"] = "renamed by hand"                # in the empty library itself
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual((rc, self.verified()), (1, None), out)
+        self.assertIn("VERIFY FAILED", out)
+
+    def test_a_failure_in_the_library_with_titles_locks_everything(self):
+        self.empty_sonarr()
+        self.radarr.cfs[0]["name"] = "renamed by hand"
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual((rc, self.verified()), (1, None), out)
+
+    def test_titles_none_of_which_is_plain_is_not_empty(self):
+        for it in self.sonarr.items:
+            it["title"] = "9-1-1"
+        rc, out = self.check()
+        self.assertEqual((rc, self.verified()), (1, None), out)
+        self.assertIn("1 inconclusive", out)
+
+    def test_every_library_empty_passes_nothing(self):
+        self.radarr.items = self.sonarr.items = []
+        parser_wants_titles(self.radarr)
+        rc, out = self.check()
+        self.assertEqual((rc, self.verified()), (1, None), out)
+        self.assertIn("2 inconclusive", out)
+
+    def test_the_search_leaves_only_that_library_out(self):
+        self.empty_sonarr()
+        self.sonarr.items = self.titles                               # titles came in after the check
+        self.model.c["sweep"].update(indexer_guard=False)
+        asked = []
+
+        def search(model, cli, app, r, near):
+            asked.append(r["instance"])
+            return "searched", False, True
+        rows = [{"instance": n, "app": n, "id": i, "season": "" if n == "radarr" else 1, "lane": "missing", "title": "T",
+                 "reason": "", "skip": ""} for i, n in enumerate(("sonarr", "radarr"), 1)]
+        # the gate itself, not the guards' own reads
+        with mock.patch.object(T, "sweep_plan", lambda *a, **k: {"missing": [dict(r) for r in rows]}), \
+                mock.patch.object(T, "search_target", search), mock.patch.object(T, "sweep_guards", lambda *a: None), \
+                mock.patch.object(T, "files_changed", lambda *a: ""), mock.patch.object(T, "desired_hash", lambda m: "x"):
+            v = self.verified()
+            v["desired_hash"] = "x"
+            T.write_json_atomic(T.state_path(self.model, "verified.json"), v)
+            rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=None, max_batches=1)
+            self.assertEqual((rc, asked), (0, ["radarr"]), out)
+            self.assertIn("not searched yet: sonarr", out)
+            v["empty"] = []                                           # not covered for another reason: refused whole
+            T.write_json_atomic(T.state_path(self.model, "verified.json"), v)
+            with self.assertRaisesRegex(T.Abort, "verify did not cover sonarr"):
+                self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=None, max_batches=1)
+
+    def test_the_page_says_it_in_amber(self):
+        line = "VERIFY PASSED - sweep unlocked for this exact tool/data/config. (empty, not searched yet: tv, kids)"
+        self.assertIn("tv, kids are empty, so not checked and not searched yet", S.summary_text(line))
+        kind, pill = S.job_pill("verify", {"rc": 0, "summary": line})
+        self.assertEqual(kind, "ok")
+        self.assertIn("p-warn", pill)
+        self.assertIn("2 empty libraries", pill)
+        tiles = "".join(S.status_tiles({"jobs": {"verify": {"rc": 0, "summary": line}}, "strip": {"verify_age_h": 1}}))
+        self.assertIn("not checked (empty): tv, kids", tiles)
+        self.assertEqual(S.verify_empty("VERIFY PASSED - sweep unlocked for this exact tool/data/config."), [])
 
 
 if __name__ == "__main__":

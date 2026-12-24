@@ -334,6 +334,14 @@ everywhere.
   app that doesn't answer is still `VERIFY FAILED`. With no Managed library at all and at least one that answered,
   `verify` says `VERIFY NOT NEEDED`: exit 1, no `verified.json`, the sweep locked, the same as waiting. After round 1 the page queues the second **plan** by itself (a
   plan only reads); the second Apply is the owner's button, as every Apply is.
+- **An empty library locks only its own searches (1.1.6).** A Managed library with no title in it is tested with a
+  made-up one, the same cases with the same pass (Sonarr 4 lists a name's formats without a series). Where the app's
+  parser lists no format at all without a title it has, those cases can't run. Then, and only then, `verify` still
+  passes for the other libraries: it prints `warn <library>: no title in it yet …`, ends `VERIFY PASSED - …
+  (empty, not searched yet: <libraries>)` (amber on the page) and stores the name under `empty` in `verified.json`, not
+  under `instances`. The sweep leaves that library's searches out, and queue-clean keeps its "not an upgrade" downloads.
+  Everything else of that library (formats, scores, sizes, an empty plan) is still checked. Any failure there or in
+  another library, or no other library that could be tested, locks the whole sweep as before.
 - **verify X9** (every tiered library with `file_marker` on): a. `File on disk` exists with the exact condition at 0 in
   every scored profile; b. up to 3 stored files list it; c. one listed-group x264 1080p file lists `x264 kept (listed
   group)` (a note if none); d. `/parse` of the synthetic unknown Bluray title, with and without `.mkv`, lists none
