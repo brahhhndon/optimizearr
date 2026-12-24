@@ -72,6 +72,10 @@ def strikes_left_words(rows, on, at=None):
     if not hi and not more:
         return f"{lead} on the next run that counts them"
     when = f" in about {f'{lo} to ' if 0 < lo < hi else ''}{hi} h" if hi else ""
+    if hi and not lo:
+        # one's hours are done: gone on the next run when its strikes are too. The rest's are the last's
+        now_ = any(not h and not s for h, s in zip(hours, short))
+        when = f" from the next run on, the last in about {hi} h" if now_ else f" in up to about {hi} h"
     if not when:
         return f"{lead} after {plural(more, 'more strike')} at most"
     return lead + when + (

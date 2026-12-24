@@ -176,6 +176,11 @@ class Queue(Case):
             if left > 1:
                 self.assertIn(f"{left} more h", one)
                 self.assertIn(f"{left} h", all_)
+        # CODE-4: one is due on the next run, the others later: never the last one's time as the time of all
+        due, late = qrow(1, hours=7, strikes=3), qrow(2, hours=1, strikes=3)
+        self.assertEqual(S.strikes_left_words([due, late, late], True, AT), "Removed from the next run on, the last in about 5 h")
+        self.assertEqual(S.strikes_left_words([qrow(1, hours=7, strikes=1), late], True, AT),
+                         "Removed in up to about 5 h (some need up to 2 more strikes too)")
         self.assertTrue(S.strikes_left_words([qrow(1)], False, AT).startswith("Would be removed"))
         self.assertEqual(S.strikes_left_words([qrow(1, waiting="12 min of 24 h", strikes_need=None)], True, AT), "")
 
