@@ -1109,23 +1109,23 @@ class MediaServerClient:
         return "not a write this tool makes"
 
     def write(self, method, path, params=None, body=None):
-        """one allowed write (write_refusal). An HTTP error means the server refused it; no answer at all raises
-        PlexUnsure (it may have been applied). -> the answer's JSON, or {}"""
+        """one allowed write (write_refusal). An HTTP error or a login page means the server refused it; no answer, a
+        gateway's or a cut one raises PlexUnsure (it may have been applied: write_outcome). -> the answer's JSON, or {}"""
         report_only_gate(f"{self.label} {method} {ms_shown_path(path)}")
         why = self.write_refusal(method, path, params, body)
         if why:
             raise Abort(f"{self.label}: refusing {method} {path}: {why}")
         try:
             with self._open(method, path, params, body) as r:
-                raw = r.read()
+                ans = write_answer(method, path, r.read(), answer_type(r))
         except urllib.error.HTTPError as e:
-            raise RuntimeError(f"{self.label} {path}: HTTP {e.code}") from None
+            raise (PlexUnsure if write_outcome(e) == "unknown" else RuntimeError)(f"{self.label} {path}: HTTP {e.code}"
+                                                                                  ) from None
+        except BadAnswer as e:
+            raise (PlexUnsure if write_outcome(e) == "unknown" else RuntimeError)(f"{self.label} {redact(e)}") from None
         except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
             raise PlexUnsure(f"{self.label} {path}: {redact(e)}") from None
-        try:
-            return json.loads(raw) if raw.strip() else {}
-        except ValueError:
-            return {}
+        return {} if ans is None else ans
 
     def items(self, path="/Items", **params):
         """every row of a paged item query (StartIndex/Limit, TotalRecordCount), in a stable order (SortBy: names
@@ -1527,7 +1527,8 @@ def ms_find_collection(mc, title):
 
 
 def ms_ls_write(mc, journal, method, path, params, **extra):
-    """one collection write, journaled before and after (attempt, then ok / error / unknown) -> (ok, answer)"""
+    """one collection write, journaled before and after (attempt, then ok / error / unknown) -> (ok, answer).
+    ok None: no clear answer"""
     if not any(method == m and rx.match(path) for m, rx in _MS_LS_WRITES):
         raise Abort(f"leaving-soon: refusing {method} {path} (not a collection membership write)")
     why = mc.write_refusal(method, path, params, None)
@@ -1538,7 +1539,7 @@ def ms_ls_write(mc, journal, method, path, params, **extra):
         ans = mc.write(method, path, params)
     except PlexUnsure as e:
         journal.write(mc.kind, method, path, params, None, phase="unknown", error=f"no answer: {redact(e)}", **extra)
-        return False, None
+        return None, None
     except RuntimeError as e:
         journal.write(mc.kind, method, path, params, None, phase="error", error=redact(e), **extra)
         return False, None
@@ -1598,6 +1599,8 @@ def _ls_undo_run_ms(model, args, conf, rows, kind):
                                      dict(ls_op="add", undo=True, instance_name=n, key=r["key"], title=r.get("title")))
                 if not ok:
                     failed += 1
+                    if ok is None and col is None:
+                        break              # the collection may exist now: a second create would make another one
                     continue
                 col["members"].add(rk)
                 ent = _ts(r.get("entered")) or int(now_ts)
@@ -1847,7 +1850,8 @@ class MSReadBackChanged(Abort):
 
 def ms_set_date(mc, journal, row, value, phase_note="", before=None):
     """one DateCreated edit: the item's full DTO with only DateCreated changed, journaled before and after, then read
-    back -> (ok, the date before). A read-back that fails after the write went out is "unknown": undo covers it.
+    back -> (ok, the date before). ok None: no clear answer, or a read-back that failed after the write went out
+    ("unknown"): undo covers it.
     value: epoch seconds, or (undo) the exact DateCreated string journaled before the edit. The read back compares
     every field the body carried (bar the volatile ones): any other change is journaled and stops the run
     (MSReadBackChanged)."""
@@ -1874,7 +1878,7 @@ def ms_set_date(mc, journal, row, value, phase_note="", before=None):
         mc.write("POST", path, None, newdto)
     except PlexUnsure as e:
         journal.write(mc.kind, "POST", path, body, old, phase="unknown", error=f"no answer: {redact(e)}", **extra)
-        return False, cur
+        return None, cur
     except RuntimeError as e:
         journal.write(mc.kind, "POST", path, body, old, phase="error", error=redact(e), **extra)
         return False, cur
@@ -1883,7 +1887,7 @@ def ms_set_date(mc, journal, row, value, phase_note="", before=None):
     except RuntimeError as e:
         journal.write(mc.kind, "POST", path, body, old, phase="unknown", error=f"read back failed: {redact(e)}",
                       **extra)
-        return False, cur
+        return None, cur
     changed = sorted(k for k in newdto if k not in MS_VOLATILE_FIELDS and adto.get(k) != newdto.get(k))
     if changed:
         journal.write(mc.kind, "POST", path, body, old, phase="error",
@@ -2014,11 +2018,11 @@ def _ms_addedat_run(model, args, kind, conf, mc, st, now_ts, days):
                                  name=f["report"])
             print(f"journal: {journal.path}  (undo: media-addedat --undo {journal.path} --apply)")
             raise
-        done += ok
+        done += bool(ok)
         failed += not ok
-        results[k] = "put back" if ok else "FAILED (see the journal)"
+        results[k] = "put back" if ok else f"{fail_words(ok)} (see the journal)"
         if not ok:
-            print(f"  FAILED: {r['title']} (see the journal)")
+            print(f"  {fail_words(ok)}: {r['title']} (see the journal)")
     jpath = journal.path if os.path.exists(journal.path) else None
     if jpath:
         print(f"journal: {journal.path}  (undo: media-addedat --undo {journal.path} --apply)")
@@ -2137,8 +2141,8 @@ def _ms_undo_one(mc, journal, r, allowed, done, apply):
            "section": r.get("section")}
     ok, _ = ms_set_date(mc, journal, row, old, "undo", before=(cur, dto))
     if not ok:
-        print(f"  FAILED: {r.get('title') or iid} (see the journal)")
-    return ok
+        print(f"  {fail_words(ok)}: {r.get('title') or iid} (see the journal)")
+    return bool(ok)
 
 
 # ms-refresh's one shape: Jellyfin's POST /Items/{itemId}/Refresh (ItemRefreshController: metadataRefreshMode,

@@ -1269,7 +1269,9 @@ def execute(model, cli, ops, R, log, readback=True):
             cli.delete(f"/qualityprofile/{pd['id']}")
             log(f"  deleted profile '{pd['name']}'")
         except RuntimeError as e:
-            log(f"  kept profile '{pd['name']}' (in use or refused): {str(e)[:120]}")
+            log(f"  no clear answer to deleting profile '{pd['name']}', it may be gone: {str(e)[:120]}"
+                if write_outcome(e) == "unknown" else
+                f"  kept profile '{pd['name']}' (in use or refused): {str(e)[:120]}")
     if ops["qdef_update"]:
         qd = cli.get("/qualitydefinition")
         want = {q["id"]: q["new"] for q in ops["qdef_update"]}

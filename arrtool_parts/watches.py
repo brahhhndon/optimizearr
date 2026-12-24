@@ -99,7 +99,10 @@ def cmd_detect_deletions(model, args):
                 except (RuntimeError, OSError) as e:
                     row["error"] = redact(e)[:120]
                     failed_total += 1
-                    retry.append(i)
+                    if write_outcome(e) == "error" or never_arrived(e):
+                        retry.append(i)
+                    else:                       # it may have been taken: never sent again by itself
+                        row["error"] = f"no clear answer, it may have refreshed ({row['error']})"[:200]
             r["refreshed"].append(row)
         budget -= len(go)
         r["pending"] = len(wait)

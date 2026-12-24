@@ -46,7 +46,7 @@ class Shapes(SeerrBase):
                 T.seerr_write(conf, j, m, p)
         self.assertEqual(self.fs.calls, [])
         self.assertEqual(T.seerr_write(conf, j, "DELETE", "/api/v1/request/1"), "ok")
-        self.assertEqual(T.seerr_write(conf, j, "DELETE", "/api/v1/request/1"), "gone")     # a 404
+        self.assertEqual(T.seerr_write(conf, j, "DELETE", "/api/v1/request/1"), "404")
         self.assertEqual(T.seerr_write(conf, j, "DELETE", "/api/v1/media/31"), "ok")
         self.assertEqual(self.fs.keys, {F.SEERR_KEY})
 
@@ -124,6 +124,46 @@ class AfterDelete(SeerrBase):
         rc, _, _ = self.ls_delete("radarr:tmdb:101", understood=True, seerr_clear=True)
         self.assertEqual(rc, 2)
         self.assertEqual(self.seerr_writes(), [])
+
+
+class A404(SeerrBase):
+    """Seerr answers a request's delete with 404 for any failure of its own (1.1.8): it is read once more"""
+
+    def clear(self):
+        sc = T.SideClient("Seerr", self.cfg["seerr"], header="X-Api-Key")
+        return T.seerr_clear(self.model(), "radarr", {"tmdbId": 101}, "Alpha", os.path.join(self.tmp, "j"), sc=sc)
+
+    def model(self):
+        class M:
+            c = self.cfg
+        return M
+
+    def test_still_there_is_not_cleared(self):
+        self.fs.fail_delete = {1}
+        with self.assertRaisesRegex(RuntimeError, "request 1 was not cleared: Seerr answered 404 and still has it"):
+            self.clear()
+        self.assertEqual(self.seerr_writes(), [("DELETE", "/api/v1/request/1")])          # nothing sent again
+
+    def test_really_gone_is_said(self):
+        listed = [dict(r) for r in self.fs.requests]
+        real = self.fs.handle
+
+        def handle(method, path, q, key):
+            if method == "GET" and path == "/api/v1/request":             # request 1 went between the list and the delete
+                self.fs.requests = listed
+                out = real(method, path, q, key)
+                self.fs.requests = [r for r in listed if r["id"] != 1]
+                return out
+            return real(method, path, q, key)
+        self.fs.handle = handle
+        self.assertIn("(1 already gone)", self.clear())
+
+    def test_unreadable_after_it_says_look(self):
+        real = self.fs.handle
+        self.fs.fail_delete = {1}
+        self.fs.handle = lambda m, p, q, k: (503, {}) if (m, p) == ("GET", "/api/v1/request/1") else real(m, p, q, k)
+        with self.assertRaisesRegex(RuntimeError, "request 1 may still be there"):
+            self.clear()
 
 
 class SeerrOnly(SeerrBase):

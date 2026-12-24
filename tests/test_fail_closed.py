@@ -662,14 +662,14 @@ class JournalFirst(unittest.TestCase):
     def test_ok_and_error(self):
         cli = T.Client("http://x/api/v3", "k", "radarr", "radarr", False, journal=self.j)
         cli._send = lambda m, p, d: {"id": 1}
-        cli.post("/command", {"name": "x"})
+        cli.post("/command", {"name": "RefreshMovie", "movieIds": [1]})
         cli.get("/system/status")                       # reads are not journaled
 
         def bad(m, p, d):
-            raise RuntimeError("PUT /x: HTTP 400 nope")
+            raise RuntimeError(f"{m} {p}: HTTP 400 nope")
         cli._send = bad
         with self.assertRaises(RuntimeError):
-            cli.put("/x", {})
+            cli.put("/customformat/1", {})
         self.assertEqual([r["phase"] for r in self.lines()], ["attempt", "ok", "attempt", "error"])
 
 
@@ -834,7 +834,7 @@ class VersionGate(unittest.TestCase):
         self.addCleanup(srv.shutdown)
         cli = T.Client(f"http://127.0.0.1:{srv.server_address[1]}/api/v3", "k", "radarr", "radarr", False)
         with self.assertRaisesRegex(RuntimeError, "HTTP 301"):
-            cli.post("/command", {"name": "x"})
+            cli.post("/command", {"name": "RefreshMovie", "movieIds": [1]})
 
 
 # ---------------------------------------------------------------- tier data

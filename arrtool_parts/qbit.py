@@ -53,6 +53,10 @@ class QbitError(RuntimeError):
     pass
 
 
+class QbitUnsure(QbitError, UnclearAnswer):
+    """a write with no clear answer: the client may have done it (write_outcome: "unknown")"""
+
+
 class QbitClient:
     """qBittorrent WebUI API v2, reads only. Auth: a qB >= 5.2 API key (Bearer), or one cookie login with
     user/password. A failed login is never retried: qBittorrent bans the address after repeated failures."""
@@ -638,17 +642,20 @@ class QbitWriter(QbitClient):
         body = urllib.parse.urlencode(params).encode()
         try:
             with self._open(path, body) as r:
-                r.read(4096)
-        except urllib.error.HTTPError as e:
-            # a gateway's 502/503/504 may come after qBittorrent did it (gateway_answer): no answer, never a refusal
-            lost = e.code in (502, 503, 504)
-            self.journal.write("qbittorrent", "POST", path, dict(params), phase="unknown" if lost else "error",
-                               error=f"HTTP {e.code}", qbit=summary)
-            raise QbitError(f"qBittorrent {path}: " + (f"no answer (HTTP {e.code})" if lost else f"HTTP {e.code}"))
+                raw = r.read(1 << 20)
+            write_answer("POST", path, raw)            # "Ok." or nothing; a login page with status 200 raises
+        except (urllib.error.HTTPError, BadAnswer) as e:
+            # a gateway's 502/503/504 may come after qBittorrent did it (write_outcome): no answer, never a refusal
+            why = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else redact(str(e))[:300]
+            phase = write_outcome(e)
+            self.journal.write("qbittorrent", "POST", path, dict(params), phase=phase, error=why, qbit=summary)
+            if phase == "unknown":
+                raise QbitUnsure(f"qBittorrent {path}: no answer ({why})") from None
+            raise QbitError(f"qBittorrent {path}: {why}") from None
         except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
             self.journal.write("qbittorrent", "POST", path, dict(params), phase="unknown", error=type(e).__name__,
                                qbit=summary)
-            raise QbitError(f"qBittorrent {path}: no answer ({type(e).__name__})")
+            raise QbitUnsure(f"qBittorrent {path}: no answer ({type(e).__name__})")
         self.sent.append((path, dict(params)))
         self.journal.write("qbittorrent", "POST", path, dict(params), phase="ok", qbit=summary)
 
@@ -2522,7 +2529,7 @@ def _mover_send(w, path, hashes, label, rows, batch, client=None, unsure=None):
             sent += [h for h in part if h.lower() in e.hashes]
             failed += [h for h in part if h.lower() not in e.hashes]
         except QbitError as e:
-            if "no answer" in str(e):
+            if write_outcome(e) == "unknown":
                 (sent if unsure is None else unsure).extend(part)       # it may have gone through: kept, looked at again
             else:
                 failed += part

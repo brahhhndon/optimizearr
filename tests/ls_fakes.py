@@ -268,6 +268,10 @@ class FakeSeerr:
         if method == "GET" and m:
             mi = self.media.get((m.group(1), int(m.group(2))))
             return 200, {"id": int(m.group(2)), "mediaInfo": mi} if mi else {"id": int(m.group(2))}
+        m = re.match(r"^/api/v1/request/(\d+)$", path)
+        if method == "GET" and m:
+            r = next((r for r in self.requests if r["id"] == int(m.group(1))), None)
+            return (200, r) if r else (404, {"message": "Request not found."})
         m = re.match(r"^/api/v1/(request|media)/(\d+)$", path)
         if method == "DELETE" and m:
             if m.group(1) == "request":

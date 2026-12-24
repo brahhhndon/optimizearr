@@ -430,7 +430,7 @@ class Poster(unittest.TestCase):
 
 # ------------------------------------------------------------------------------------------------ 11. detect-deletions
 class Detect(F.LsBase):
-    def test_a_failed_refresh_is_tried_again(self):
+    def failed_refresh(self):
         run = lambda: self.run_cmd(T.cmd_detect_deletions, only=["radarr"], refresh=True)   # noqa: E731
         run()
         self.radarr.items[1]["hasFile"] = False
@@ -438,14 +438,24 @@ class Detect(F.LsBase):
 
         def down(method, path, body):
             if method == "POST":
-                raise RuntimeError("POST /command: HTTP 503")
+                raise RuntimeError(f"POST /command: HTTP {self.code}")
             return real(method, path, body)
         self.radarr.handle = down
         rc, _, out = run()
         self.assertEqual(rc, 1, out)
         self.radarr.handle = real
         run()
+        return out
+
+    def test_a_refused_refresh_is_tried_again(self):
+        self.code = 500
+        self.failed_refresh()
         self.assertEqual(self.radarr.commands, [{"name": "RefreshMovie", "movieIds": [2]}])
+
+    def test_a_refresh_with_no_clear_answer_is_not_sent_again(self):
+        self.code = 503
+        self.failed_refresh()
+        self.assertEqual(self.radarr.commands, [])
 
 
 # ------------------------------------------------------------------------------------------------ 3, 7, 8 on the page

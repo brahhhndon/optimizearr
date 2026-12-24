@@ -106,6 +106,29 @@ class Guarded:
         return self.mem.delete(path)
 
 
+def gated(mem, name):
+    """a Managed library's fake arr with every write through the real Client._req (1.1.8): its gates, then its journal
+    when the command set one (cli.journal). The MemArr itself is returned, so a test still reads .writes and .items.
+    mem.answer(method, path), when a test sets it, answers past the gate instead (it raises what the arr's answer would)"""
+    if type(mem) is not T.MemArr or getattr(mem, "_gated", None):
+        return mem
+    mem._gated, mem.answer = True, None
+
+    def through(method, send):
+        def write(path, *body):
+            rule = T.Client("http://fake", "k", mem.app, name, False, retry_waits=[])
+            for k, v in vars(mem).items():          # what the command bound on it: journal, pack_grab, ...
+                if hasattr(T.Client, k) or k == "journal":
+                    setattr(rule, k, v)
+            rule.get = mem.get
+            rule._send = lambda m, p, data: mem.answer(m, p) if mem.answer else send(path, *body)
+            return rule._req(method, path, *body)
+        return write
+    for method in ("post", "put", "delete"):
+        setattr(mem, method, through(method.upper(), getattr(mem, method)))
+    return mem
+
+
 class Integration(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -143,7 +166,8 @@ class Integration(unittest.TestCase):
         self._connect = T.connect
         def connect(model, only=None, journal=None, need_all_listed=False, undo=False, queue_clean=False):
             model.unreachable = []
-            return {k: ((Guarded(v[0], model, k, undo, queue_clean),) + tuple(v[1:]) if model.protected(k) else v)
+            return {k: ((Guarded(v[0], model, k, undo, queue_clean),) + tuple(v[1:]) if model.protected(k) else
+                        (gated(v[0], k),) + tuple(v[1:]))
                     for k, v in self.clients.items() if not only or k in only}
         T.connect = connect
 

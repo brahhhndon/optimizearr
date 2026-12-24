@@ -1323,8 +1323,6 @@ def other_queue_reason(ctx, h, instance):
     return ""
 
 
-QUEUE_MOVE_CATEGORY_RX = re.compile(r"^/queue/(\d+)\?removeFromClient=false&blocklist=(true|false)"
-                                    r"&skipRedownload=(true|false)&changeCategory=true\Z")
 IMPORTED_CATEGORY_FIELD = {"radarr": ("movieImportedCategory", "movieCategory"),
                            "sonarr": ("tvImportedCategory", "tvCategory")}
 
@@ -1748,13 +1746,15 @@ def _cmd_queue_clean(model, args):
                         removed += 1
                         strikes.pop(f"{n}:{r['downloadId']}:{r['category']}", None)
                         journal.write(n, "DELETE", path, None, old=r, phase="ok")
-                    except RuntimeError as e:
-                        r["error"] = str(e)[:200]
-                        journal.write(n, "DELETE", path, None, old=r, phase="error", error=r["error"])
-                        print(f"  could not remove {r['title']}: {r['error']}")
-                    except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
-                        # no answer: the arr may or may not have removed it. Say so, and send nothing more here.
-                        r["error"] = f"no answer ({type(e).__name__}): it may or may not have been removed"
+                    except (RuntimeError, urllib.error.URLError, http.client.HTTPException, OSError) as e:
+                        if write_outcome(e) == "error":
+                            r["error"] = str(e)[:200]
+                            journal.write(n, "DELETE", path, None, old=r, phase="error", error=r["error"])
+                            print(f"  could not remove {r['title']}: {r['error']}")
+                            continue
+                        # no clear answer: the arr may or may not have removed it. Say so, and send nothing more here.
+                        why = redact(str(e))[:120] if isinstance(e, RuntimeError) else type(e).__name__
+                        r["error"] = f"no answer ({why}): it may or may not have been removed"
                         journal.write(n, "DELETE", path, None, old=r, phase="unknown",
                                       error=f"{type(e).__name__}: {e}"[:300])
                         print(f"  {r['title']}: {r['error']}; no more removals in {n} this run")
@@ -2022,8 +2022,6 @@ SEARCH_UNDO_SKEW_SEC = 60             # clock difference allowed between this ma
 SEARCH_UNDO_MAX_DAYS = 14             # an older run is not undone from the page (its downloads are long settled)
 SEARCH_RUN_RX = re.compile(r"sweep-\d{8}-\d{6}\.jsonl\Z")          # a run's own journal, never sweep-repairs-…
 SEARCH_UNDO_ID_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})\|([A-Za-z0-9_.:-]{1,120})\|(files|queue)\Z")
-SEARCH_UNDO_PATH_RX = re.compile(r"^/queue/(\d+)\?removeFromClient=(true|false)&blocklist=false&skipRedownload=false"
-                                 r"&changeCategory=false\Z")
 SEARCH_UNDO_SOURCES = ("Search", "UserInvokedSearch")     # what a POST /command search's grab is recorded as
 SEARCH_UNDO_GRAB_SOURCES = ("InteractiveSearch",)         # what the run's own POST /release grab is recorded as
 SEARCH_UNDO_UNTICKED = ("undo-search-run --apply needs --understood (the confirm page's tick box): nothing was "
@@ -2396,7 +2394,8 @@ def cmd_undo_search_run(model, args):
         except Abort:
             raise
         except (RuntimeError, urllib.error.URLError, OSError) as e:
-            errors.append({"id": i, "error": redact(str(e))[:200]})
+            errors.append({"id": i, "error": redact(str(e))[:200] + (
+                ": it may or may not have been removed" if write_outcome(e) == "unknown" else "")})
         finally:
             cli.search_undo, cli.journal = {}, None
     act_print(ok=True, removed=done, skipped=skipped, errors=errors,
