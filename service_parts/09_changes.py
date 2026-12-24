@@ -5275,7 +5275,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         how = "Import… here, or decide in Radarr/Sonarr (Activity → Queue)" if cat == "needs_you" else \
             "Radarr/Sonarr imports it once the title is known" if cat == "will_resolve" else \
             "Check the release in Radarr. Remove it there if it is a fake" if cat == "early" else \
-            ("Open the torrent client to see what is wrong (a full disk or a folder it can't write to, usually), then "
+            ("Open the torrent client to see what is wrong (usually a full disk or a folder it may not change), then "
              "resume or recheck the torrent there") if cat == "client_error" else \
             REPORT_ONLY_WORDS.partition(": ")[2] + ". These downloads are in a Read only library, so none is removed" \
             if all(r.get("report_only") for r in rows) else \

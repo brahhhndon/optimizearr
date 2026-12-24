@@ -259,7 +259,7 @@ class Pages(C.ServiceBase):
                 c = svc.space_beside()["free"]["30"]
                 day = (now - datetime.timedelta(days=3)).date().isoformat()
                 self.assertEqual(c, {"bytes": -120e9, "since": None, "jump": day, "kind": k})
-                self.assertIn(f"120.0 GB less since {S.day_label(day)}, when {S.JUMP_WORDS[k]}", S.free_change_words(c))
+                self.assertIn(f"120.0 GB less since {S.day_label(day)}, when {S.FREE_JUMP_WORDS[k]}", S.free_change_words(c))
                 self.assertIsNone(svc.summary()["free_change_gb_30d"])           # not 30 days' change
         # wiped: the same total, much more free. The very last reading: nothing to count yet
         svc, now = self.beside([(f, 40000) for f in before] + [(30000, 40000)])

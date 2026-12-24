@@ -14119,7 +14119,7 @@ class Service:
           [({}, s["saved_gb_30d"] * 1e9 if s["saved_gb_30d"] is not None else None)])
         m("free_change_30d_bytes", "change in free space over the same 30 days (absent: not known)", "gauge",
           [({}, s["free_change_gb_30d"] * 1e9 if s["free_change_gb_30d"] is not None else None)])
-        m("recycle_bins_bytes", "bytes in the arrs' Recycle Bins at the last Storage check (absent: not known)", "gauge",
+        m("recycle_bins_bytes", "bytes in the Recycle Bins of Radarr and Sonarr at the last Storage check (absent: not known)", "gauge",
           [({}, s["recycle_bins_gb"] * 1e9 if s["recycle_bins_gb"] is not None else None)])
         m("open_alerts", "alerts sent in the last 24 h", "gauge", [({}, s["open_alerts"])])
         m("open_problems", "high alerts not resolved yet", "gauge", [({}, len(s["open_problems"]))])

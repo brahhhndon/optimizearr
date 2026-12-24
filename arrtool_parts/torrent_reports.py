@@ -966,7 +966,7 @@ def recycle_bins_total(rep, lib=None):
     return out
 
 
-JUMP_WORDS = {"size": "the disk's total size changed (a disk added, removed or replaced)",
+FREE_JUMP_WORDS = {"size": "the disk's total size changed (a disk added, removed or replaced)",
               "up": "free space jumped up (a disk added, or a lot cleaned up)",
               "down": "free space dropped at once (a disk removed, or a lot copied in)"}
 
@@ -977,7 +977,7 @@ def free_change_words(c, short=False):
     b = c.get("bytes") if isinstance(c, dict) else None
     j = c.get("jump") if isinstance(c, dict) else None
     if j:
-        why = JUMP_WORDS.get(c.get("kind"), JUMP_WORDS["up"])
+        why = FREE_JUMP_WORDS.get(c.get("kind"), FREE_JUMP_WORDS["up"])
         if b is None:
             return "not known yet" if short else f"not known yet, because on {_day_words(j)} {why}"
         return free_change_words({"bytes": b}) + f" since {_day_words(j)}" + ("" if short else f", when {why}")

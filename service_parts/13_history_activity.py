@@ -128,7 +128,7 @@ def forecast_days(points, free=None):
 FORECAST_DAYS = 30                  # every forecast reads the last 30 days, however long the page's history is
 # 1.1.8: shared with the upgrade-report command, which says the same words
 free_jumps, disk_breaks, same_disk_groups = arrtool.free_jumps, arrtool.disk_breaks, arrtool.same_disk_groups
-SPACE_WHY, JUMP_WORDS, free_change = arrtool.SPACE_WHY, arrtool.JUMP_WORDS, arrtool.free_change
+SPACE_WHY, FREE_JUMP_WORDS, free_change = arrtool.SPACE_WHY, arrtool.FREE_JUMP_WORDS, arrtool.free_change
 free_change_words, recycle_bins_words = arrtool.free_change_words, arrtool.recycle_bins_words
 recycle_bins_total, space_beside_words = arrtool.recycle_bins_total, arrtool.space_beside_words
 SAME_DISK_BYTES, SAME_DISK_SHARE = arrtool.SAME_DISK_BYTES, arrtool.SAME_DISK_SHARE
