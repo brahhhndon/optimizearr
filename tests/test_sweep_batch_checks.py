@@ -571,6 +571,30 @@ class SearchResults(RV.Base):
         self.ra.say, self.ra.hist = {}, None                                 # answered later: the row is put right
         self.assertEqual(self.settle(3 * H)[1][1, ""]["result"], "nothing")
 
+    def test_one_command_that_fails_is_not_the_whole_library(self):
+        for i in range(1, 5):
+            self.search("radarr", i, at=i * 10)
+        bad = min(self.ra.table)
+        for err, words in ((RuntimeError(f"GET /command/{bad}: HTTP 500 oops"), {1: "unknown", 2: "nothing"}),
+                           (RuntimeError(f"GET /command/{bad}: HTTP 503 down"), {1: "unknown", 2: "unknown"}),
+                           (ConnectionError("reset"), {1: "unknown", 2: "unknown"})):
+            with self.subTest(err=str(err)):
+                if os.path.exists(self.path):
+                    os.remove(self.path)
+                self.ra.say, self.ra.reads = {f"/command/{bad}": err}, []
+                hs = T.load_sweep_history(T.state_path(self.model, "sweep-history.jsonl"))
+                rows = T._result_rows(self.model, "radarr", self.cl["radarr"], hs, {},
+                                      {T.result_key(h): float("inf") for h in hs}, self.t0 + 2 * H)
+                got = {r["id"]: r["result"] for r in rows}
+                self.assertEqual({1: got[1], 2: got[2]}, words)
+                self.assertEqual(got[2], got[4])
+                self.assertEqual(sum(p.startswith("/command/") for p in self.ra.reads), 4 if got[2] == "nothing" else 1)
+
+    def test_the_daily_report_looks_at_the_newest_too(self):
+        self.search("radarr", 1)
+        self.assertEqual(self.settle(1800, daily=False), (0, {}))
+        self.assertEqual(self.settle(1800)[1][1, ""]["result"], "nothing")   # tomorrow its command is forgotten
+
     def test_a_command_the_arr_forgot_or_never_numbered(self):
         t = self.search("radarr", 1)
         self.search("radarr", 2, at=200, cmd=False)
@@ -708,6 +732,49 @@ class ResultsOfARun(_Sweep):
                 mock.patch.object(T, "settle_results", lambda *a, **k: got.append(k) or 0):
             self.sweep()
         self.assertEqual((self.calls, got), ([], [{}]))                       # held: no search, the results still
+
+    def test_results_are_settled_with_nothing_left_to_search(self):
+        for hook in (lambda p: [rs.clear() for rs in p.values()], None):
+            got = []
+            st = os.path.join(self.model.state_dir, "sweep-state.json")
+            if os.path.exists(st):
+                os.remove(st)
+            spent = (lambda meta, lane, when=None: 0) if hook else (lambda meta, lane, when=None: 99)
+            with mock.patch.object(T, "settle_results", lambda *a, **k: got.append(k) or 0), \
+                    mock.patch.object(T, "lane_count_today", spent):
+                self.sweep(plan_hook=hook, lanes={"x264": 1, "cf_score": 1, "cutoff": 1, "missing": 1})
+            self.assertEqual((self.calls, got), ([], [{}]), "no target" if hook else "every lane spent")
+
+    def two_season_pack(self):
+        """whole runs: the sweep searches both seasons of a show, whose commands overlap, and a movie; one pack holding
+        both seasons is grabbed meanwhile. Then the daily report"""
+        so, ra = _Arr("sonarr", version="4.0.20"), _Arr("radarr", version="6.4.4")
+        so.__dict__.update({k: v for k, v in self.sonarr.__dict__.items()})
+        ra.__dict__.update({k: v for k, v in self.radarr.__dict__.items()})
+        so.clock = ra.clock = time.time()
+        so.history, ra.history = [], []
+        so.items.append({"id": 9, "title": "Pack Show", "year": 2020, "monitored": True, "qualityProfileId": 1,
+                         "seasons": [{"seasonNumber": n, "monitored": True} for n in (1, 2)]})
+        so.wanted_missing_records = [
+            {"id": sn * 100 + e, "seriesId": 9, "seasonNumber": sn, "episodeNumber": e, "airDateUtc": "2020-01-01T00:00:00Z",
+             "series": {"title": "Pack Show", "qualityProfileId": 1}} for sn in (1, 2) for e in (1, 2, 3)]
+        self.sonarr, self.radarr = so, ra
+        self.clients.update(sonarr=(so, "sonarr", "4.0.20"), radarr=(ra, "radarr", "6.4.4"))
+        self.sweep(search=T.search_target)
+        so.ev("grabbed", so.clock + 60, 9, "SABnzbd_nzo_pack0001", "Pack.Show.S01-S02.1080p.x265-Prof", 4900, 20,
+              [(sn, e) for sn in (1, 2) for e in (1, 2, 3)])
+        rc, out = self.run_cmd(T.cmd_upgrade_report, days=30, loop_min=2, json=False, only=None)
+        self.assertEqual(rc, 0, out)
+        return so, list(T.load_results(self.model)[0].values())
+
+    def test_overlapping_searches_whole_run(self):
+        so, rows = self.two_season_pack()
+        cmds = [c for c in so.commands if c.get("seriesId") == 9]
+        self.assertEqual(sorted((c["name"], c["seasonNumber"]) for c in cmds), [("SeasonSearch", 1), ("SeasonSearch", 2)])
+        show = [r for r in rows if r["instance"] == "sonarr" and r["id"] == 9]
+        self.assertEqual(sorted(r["result"] for r in show), ["coming", "nothing"], rows)      # one download, one search
+        self.assertEqual([r["dl"] for r in show if r["result"] == "coming"], [["pack0001"]])
+        self.assertEqual({r["result"] for r in rows if r["instance"] == "radarr"}, {"nothing"})
 
     def test_the_daily_report_settles_them_with_the_search_off(self):
         got = []

@@ -3586,7 +3586,9 @@ RESULT_SOURCES = {"searched": ("Search", "UserInvokedSearch"), "grabbed": ("Inte
 
 
 class ResultUnread(Exception):
-    """an answer that is missing or makes no sense: the search's result is not known, never "nothing" """
+    """an answer that is missing or makes no sense: the search's result is not known, never "nothing". down: the app
+    itself didn't answer, so it isn't asked for the other searches now"""
+    down = False
 
 
 def result_key(h):
@@ -3622,7 +3624,10 @@ def result_window(cli, h):
     except Exception as e:                              # noqa: BLE001
         if re.search(r"HTTP 404\b", str(e)):
             return ["gone"]
-        raise ResultUnread("its command wasn't read") from e
+        err = ResultUnread("its command wasn't read")
+        # an app that answers with an error (HTTP 500) failed this one command; a gateway's 502-504 is no answer
+        err.down = isinstance(e, NO_ANSWER_ERRORS) or bool(re.search(r"HTTP 50[234]\b", str(e)))
+        raise err from e
     if not isinstance(c, dict) or c.get("id", h["cmd"]) != h["cmd"] or not isinstance(c.get("status"), str) or \
             not str(c.get("name") or "Search").endswith("Search"):
         raise ResultUnread("its command's answer made no sense")
@@ -3744,8 +3749,9 @@ def search_result(model, h, win, recs, now_ts, taken, until):
 
 def result_open(p, age, daily):
     """whether a search `age` seconds old is looked at (again), its newest row p. The running search takes only those
-    with no answer yet; the daily report also those that can still change"""
-    if age < RESULT_MIN_AGE:
+    with no answer yet; the daily report also those that can still change, and the newest: by its next look the arr has
+    forgotten their commands"""
+    if age < RESULT_MIN_AGE and not daily:
         return False
     if p is None or (p["result"] == "unknown" and p.get("again")):
         return age <= (2 if not daily else SWEEP_HISTORY_DAYS if p is None else RESULT_LATE_DAYS) * 86400
@@ -3772,7 +3778,7 @@ def _result_rows(model, inst, client, hs, have, until, now_ts):
                 unread[k] = "its command hasn't ended"
         except ResultUnread as e:
             unread[k] = str(e)
-            if "read" in str(e):                        # no answer: the others are not asked for now
+            if e.down:                                  # no answer: the others are not asked for now
                 down = str(e)
     recs = []
     todo = [h for h in hs if result_key(h) not in unread and h["result"] != "nothing"]
@@ -3974,7 +3980,10 @@ def _cmd_sweep(model, args):
             except BaseException:                       # what was sent counts: this one if it went out, and those before
                 if r.pop("asked", None):
                     note_searches(state, target_key(r), time.time())
-                    note_turn(meta.setdefault(target_key(r), {}), r["lane"], time.time())
+                    m = meta.setdefault(target_key(r), {})
+                    note_turn(m, r["lane"], time.time())
+                    if r.get("by_episode"):
+                        note_episodes(m, r, time.time())
                 write_json_atomic(st_path, state)
                 save_meta(model, meta)
                 raise
@@ -3985,9 +3994,11 @@ def _cmd_sweep(model, args):
             m = meta.setdefault(key, {})
             note_turn(m, r["lane"], t)
             m["pending"] = None
+            if r.get("by_episode"):                     # their turn, as after a search
+                note_episodes(m, r, t)
             if res["beats"] and res["approved"]:
                 m.update(streak=0, next=0)
-            else:
+            elif not (r.get("by_episode") and m["first"]):       # as settle_snoozes: a first empty look is no reason
                 bump_streak(m, sw, time.time())
             print(f"  PROBE [{r['lane']}] {r['instance']} {r['title']} {r['season']}: {res['found']} found, "
                   f"{res['approved']} approved; best {res.get('score')} {res.get('tier') or ''} "
@@ -4062,6 +4073,7 @@ def _cmd_sweep(model, args):
             seconds -= 30
             take_sweep_inbox(model, meta)
     try:
+        settle()                                        # also when nothing is left to search, or every lane is spent
         while todo and (not args.max_batches or batches < args.max_batches):
             if os.path.exists(stop):
                 print("  stop file found; ending cleanly")

@@ -594,6 +594,46 @@ class HeldSeason(MissingSeasonGuarded):
         c.sweep_search = True                                          # the gate as it is takes the search
         self.assertTrue(c._sweep_search_write("POST", "/command", self.sonarr.commands[-1]))
 
+    def test_a_protected_library_whole_runs(self):
+        """sweep --apply behind the real protected rule (test_integration.Guarded): not listed, then listed, three days"""
+        self.show(history=[imported(1, 1, None, app="sonarr", episode=11)])
+        self.model.inst("sonarr")["mode"] = "protect"
+        t0, sent = time.time(), []
+
+        def run(day):
+            before = len(self.sonarr.writes), len(self.sonarr.commands)
+            with mock.patch.object(T.time, "time", lambda: t0 + day * self.DAY):
+                rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=None, max_batches=1, only=["sonarr"])
+            self.assertEqual(rc, 0, out)
+            self.assertTrue(all(tuple(w[:2]) == ("POST", "/command") for w in self.sonarr.writes[before[0]:]), out)
+            return self.sonarr.commands[before[1]:]
+        self.model.c["sweep"] = dict(SW, protected_libraries=["sonarr"])
+        for day in (0, 1.1, 2.2):
+            sent.append(run(day))
+        self.assertEqual(sent, [[{"name": "EpisodeSearch", "episodeIds": [106, 107]}],
+                                [{"name": "EpisodeSearch", "episodeIds": [104, 105]}], []])
+        self.model.c["sweep"] = dict(SW)                               # no longer listed: nothing at all
+        T.write_json_atomic(T.state_path(self.model, "sweep-state.json"), {})
+        with mock.patch.object(T, "load_json", lambda *a, **k: {"desired_hash": T.desired_hash(self.model)}):
+            self.assertEqual(run(40), [])
+
+    def test_a_probe_takes_the_episodes_turn(self):
+        self.show(history=[imported(1, 1, None, app="sonarr", episode=11)])
+        self.sonarr.releases = []
+        self.model.c["sweep"] = dict(SW, snooze_after=1)
+        before = len(self.sonarr.commands)
+        with mock.patch.object(T, "interleave", lambda plan, *_a: [r for r in plan["missing"] if r["id"] == 1]):
+            rc, out = self.run_cmd(T.cmd_sweep, apply=False, preview=None, probe=1, batch=None, pause=None, only=["sonarr"])
+        self.assertEqual((rc, len(self.sonarr.commands)), (0, before), out)
+        with open(os.path.join(self.model.state_dir, "sweep-meta.json")) as fh:
+            meta = json.load(fh)
+        e = meta[self.KEY + ":missing"]
+        self.assertEqual((sorted(e["eps"]), e.get("streak") or 0, e.get("next") or 0), (["106", "107"], 0, 0))
+        with open(os.path.join(self.model.state_dir, "sweep-state.json")) as fh:
+            state = json.load(fh)
+        (m,) = [r for r in self.plan(meta, state, time.time() + 1.1 * self.DAY) if r["lane"] == "missing"]
+        self.assertEqual((m["skip"], m["episodes"]), ("", [104, 105]))
+
     def test_the_held_season_is_never_searched_whole(self):
         self.show(history=[imported(1, 1, None, app="sonarr", episode=11)])
         m = self.check("handpicked")
