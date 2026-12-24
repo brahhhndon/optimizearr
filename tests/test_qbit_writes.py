@@ -287,6 +287,22 @@ class Act(unittest.TestCase):
         self.assertNotIn(SID, json.dumps(j))
         self.assertNotIn(PW, json.dumps(j))
 
+    def test_a_remove_with_no_clear_answer_is_never_called_not_sent(self):
+        """1.1.8: the first torrent's delete went out and a proxy answered 504; the second was never sent"""
+        for h in (H1, H2):
+            self.payload(f"T {h[:4]}")
+        for code, said, not_sent in ((504, True, 1), (409, False, 2)):
+            self.fake.fail_write = code
+            self.fake.posts.clear()
+            self.act("qbit-remove-done-files", f"{H1},{H2}", self.snap(tor(H1), tor(H2)), understood=True)
+            res = self.out[-1]
+            self.assertEqual((res["ok"], len(self.fake.posts)), (False, 1))
+            self.assertIn(f"{not_sent} torrent{'s' if not_sent > 1 else ''} not sent", res["message"])
+            self.assertEqual("T aaaa may or may not have been removed: look in qBittorrent. If it was removed, its files "
+                             "are deleted too" in res["message"], said, res["message"])
+        self.act("qbit-recheck", H1, self.snap(tor(H1)))
+        self.assertNotIn("may or may not", self.out[-1]["message"])
+
     def test_remove_done_refuses_not_done_and_queued(self):
         snap = self.snap(tor(H1, ratio=0.5), tor(H2))
 
@@ -405,6 +421,15 @@ class Act(unittest.TestCase):
         # obsolete: no library link
         self.act("qbit-tag-obsolete", H1, snap)
         self.assertEqual(self.fake.posts[-1][1], {"hashes": H1, "tags": "obsolete"})
+
+    def test_an_undo_with_no_clear_answer_says_so(self):
+        self.act("qbit-tag-tracker", H1, self.snap(tor(H1)))
+        batch, said = self.out[-1]["batch"], "T aaaa (no clear answer, so it may be undone: "
+        for code, unsure in ((504, True), (409, False)):
+            self.fake.fail_write = code
+            self.act("qbit-undo", batch, self.snap(tor(H1)))
+            self.assertFalse(self.out[-1]["ok"])
+            self.assertEqual(said in self.out[-1]["message"], unsure, self.out[-1]["message"])
 
     def test_an_undo_that_stops_half_way_can_go_on(self):
         snap = self.snap(tor(H1), tor(H2), tor(H3))

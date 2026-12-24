@@ -790,6 +790,14 @@ class Act(_Tmp):
         self.assertEqual(self.rt.writes, [("d.erase", (H3.upper(),))])
         self.assertIn("Transmission + Deluge + rTorrent", self.out[-1]["message"])
 
+    def test_deluges_unproven_remove_is_never_called_not_sent(self):
+        self.de.removed = False
+        snap = self.snap(row(H1, "transmission"), row(H2, "deluge"), row(H3, "rtorrent"))
+        self.act("qbit-remove-done", f"{H1},{H2},{H3}", snap)
+        msg = self.out[-1]["message"]
+        self.assertIn("1 torrent done before it", msg)
+        self.assertIn("may or may not have been removed: look in Deluge; 1 torrent not sent", msg)
+
     def test_a_client_whose_writes_are_off_is_left_alone(self):
         self.m.c["deluge"]["writes"] = False
         snap = self.snap(row(H1, "transmission"), row(H2, "deluge"))

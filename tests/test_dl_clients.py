@@ -210,6 +210,20 @@ class Transmission(unittest.TestCase):
         self.assertFalse(snap["ok"])
         self.assertEqual(snap["torrents"], {})
 
+    def test_a_file_list_missing_from_the_answer_fails_the_whole_read(self):
+        """1.1.8: a path guessed from the name could hide that another torrent uses the same file"""
+        base = dict(TR_TORRENTS[0], hashString="C" * 40, name="Harbor: Two?")
+        for files in (None, [], [{"name": ""}], [{"name": "a/x.mkv"}, {"name": "b/y.mkv"}]):
+            odd = dict(base, files=files)
+            if files is None:
+                del odd["files"]
+            cl, _, _ = transmission([TR_TORRENTS[0], odd])
+            snap = T.qbit_snapshot(model(transmission={"url": "http://tr:9091"}), {}, readers={"transmission": cl})
+            self.assertEqual((snap["ok"], snap["torrents"]), (False, {}), files)
+        # a magnet without its metadata has no files yet: that is no reason to stop
+        cl, _, _ = transmission([dict(base, metadataPercentComplete=0, percentDone=0, files=[])])
+        self.assertEqual(len(cl.get("torrents/info")), 1)
+
 
 # ================================================================= Deluge
 DE_TORRENTS = {

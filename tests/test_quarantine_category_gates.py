@@ -92,6 +92,15 @@ class RemoveToQuarantine(QW.Act):
         self.assertTrue(os.path.isfile(os.path.join(d, "movie.mkv")))
         self.assertTrue(os.path.isfile(os.path.join(d, "Subs", "en.srt")))
 
+    def test_an_unclear_remove_says_its_files_were_not_moved(self):
+        d = self.move_folder("T aaaa")
+        self.fake.fail_write = 504
+        self.act("qbit-remove-done-files", H1, self.snap(QW.tor(H1)), understood=True)
+        self.assertIn("may or may not have been removed: look in qBittorrent. Its files were not moved to the quarantine; "
+                      "0 torrents not sent", self.out[-1]["message"])
+        self.assertEqual(self.in_quarantine(), [])
+        self.assertTrue(os.path.isfile(os.path.join(d, "movie.mkv")))
+
     def test_a_file_that_cant_move_keeps_all_files(self):
         self.move_folder("T aaaa")
         os.symlink("/nowhere", os.path.join(self.tdir, "T aaaa", "link.nfo"))    # a symlink is never moved
