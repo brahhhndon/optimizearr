@@ -67,9 +67,10 @@ jump, so a disk that fills fast is told about at once. While that estimate is un
 than the careful one, every page shows it too and says "early estimate, from 3 nights". It can still swing.
 
 **After a jump** the line starts again from that day, so a disk that was added, removed or replaced never reads as a
-trend. A jump is a change of the disk's total size, or free space that goes up far more than it usually changes in a
-day (a wiped pool, a big clean-up). The audit keeps the total size since 1.1.8, when Radarr or Sonarr reports it. For
-readings without it, a sudden drop of a tenth of the free space or more counts as a jump too. Until
+trend. A jump is one clear step in the disk's total size, or free space that goes up far more than it usually changes in a
+day (a wiped pool, a big clean-up). The audit keeps the total size since 1.1.8, when Radarr or Sonarr reports it. A total
+that moves along with use (a ZFS dataset's falls when other datasets fill the pool) is no jump: that is use. For
+readings without a total, a sudden drop of a tenth of the free space or more counts as a jump too. Until
 there are enough nights after it (a week again), the forecast is the pace from before the jump with today's free space. The page
 says which pace it used ("at the pace before free space jumped"). Status, Trends, the weekly report, the alert,
 `/api/summary` and `/metrics` all use this one forecast; the early estimate has its own field there
@@ -77,8 +78,10 @@ says which pace it used ("at the pace before free space jumped"). Status, Trends
 
 When the forecast (not always the 30-day rate, see above) puts a disk under `notify.disk_days` (14) days from
 full, that is a high alert ([notifications.md](notifications.md#levels)). A disk with under 50 GB free (on a small
-disk: under 5% of its size, when that is known) gives the same alert without any trend: "nearly full". The alert ends
-when enough readings say otherwise, never because readings are missing. The levers that free space are gathered in
+disk: under 5% of its size) gives the same alert without any trend: "nearly full". Some apps don't list the library's
+disk, so its size isn't known: then the line is 10 GB, or 5% of the most free space seen in 30 days when that is more
+(50 GB at most). A library the open alert didn't name yet is pushed at once. The alert ends when the readings show
+enough room, never because a reading is missing. The levers that free space are gathered in
 [storage.md](storage.md); Leaving Soon's `disk_tiers` shorten its day rules as the disk fills
 ([leaving-soon.md](leaving-soon.md)).
 
@@ -102,8 +105,8 @@ report and the `upgrade-report` command show two more numbers:
   libraries aren't read.
 - **What the Recycle Bins hold,** from the last Storage check (it needs `storage.path_map`), with its date.
 
-Free space can go down even though space was saved: a replaced file keeps taking up room while it is in a Recycle Bin or still seeding, and new
-downloads and other files use the same disk.
+Free space can go down even though replacements saved space: a replaced file takes up room until it leaves the
+Recycle Bin and stops seeding, and new downloads fill the disk too.
 
 ## Weekly report
 

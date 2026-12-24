@@ -2580,16 +2580,23 @@ def cmd_scorecard(model, args):
 HISTORY_KEEP_MONTHS = 14
 
 
+ROOT_TOTAL_SLACK = 200 * 10 ** 6     # the folder's free space and its disk's are read moments apart: no further apart than this
+
+
 def root_total_bytes(cli, root):
     """1.1.8: the whole size of the disk a /rootfolder row is on, as the arr's /diskspace says it (GET only), so a later
     reading can tell a disk that was added or removed from space that was freed or used. None when unknown: no row
-    holds the folder, or that row's free space isn't the folder's (in a container "/" is another disk)"""
+    holds the folder, or that row's free space isn't the folder's. The row of "/" counts for "/" alone: some lists leave
+    the library's mount out, and then "/" is the container's own disk, even with about the same space free"""
     got = _safe_get(cli, "/diskspace", []) if root else None
     d = disk_of_folder(root.get("path"), [x for x in got if isinstance(x, dict)]) if isinstance(got, list) else None
     tot, free = (d or {}).get("totalSpace"), (d or {}).get("freeSpace")
     if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (tot, free)) or tot <= 0:
         return None
-    return tot if abs(free - root["freeSpace"]) <= max(10 * 10 ** 9, 0.002 * tot) else None
+    top = str(d.get("path") or "").rstrip("/") == ""
+    if top and str(root.get("path") or "").rstrip("/"):
+        return None
+    return tot if abs(free - root["freeSpace"]) <= ROOT_TOTAL_SLACK else None
 
 
 def history_rollup(model, n, app, cli, files, mis, items):

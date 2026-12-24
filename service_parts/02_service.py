@@ -1323,9 +1323,11 @@ class Service:
 
     def disk_check(self):
         """alert when a library's disk runs out within notify.disk_days (14), by the careful forecast or the early one
-        (early_forecast: never later than 1.1.7), or is nearly full by its free space alone (disk_low). 1.1.8 (R3-1):
-        an open alert is resolved only when each library it was about has enough readings that say otherwise, or is no
-        longer in the config or Managed; too few readings leave it as it is"""
+        (early_forecast: 1.1.7's own rule), or is nearly full by its free space alone (disk_low). 1.1.8 (R3-1): an open
+        alert is resolved only when each library it was about has enough readings that say otherwise (one that was only
+        nearly full: one reading with room), or is no longer in the config or Managed; a missing reading leaves it as it
+        is. A library the open alert didn't name yet is pushed at once (RCB-2): "libs" and "full" (only nearly full) are
+        kept with the problem"""
         key, days = "disk running out", self.disk_soon()
         try:
             libs, _ = self.trends(30, now=self.clock())
@@ -1335,7 +1337,7 @@ class Service:
         except Exception:
             return
         p = self.problems.get(key)
-        held = set()
+        held, full = set(), set((p or {}).get("full") or ())
         if p:                                    # an alert from before 1.1.8 names its libraries only in its text
             held = set(p.get("libs") or DISK_NAMES_RX.findall(str(p.get("msg") or "")) or libs)
         low = []
@@ -1343,12 +1345,19 @@ class Service:
             v = forecast_shown(v)
             if v.get("days_left") is not None and v["days_left"] < days:
                 low.append((v["days_left"], n, v))
-            elif v.get("low") or n in held and disk_low(v.get("free_now"), v.get("total_now"), 1.5):
+            elif v.get("low") or n in full and v.get("free_now") is not None and not disk_room(
+                    v["free_now"], v.get("total_now"), v.get("free_seen")):
                 low.append((0, n, dict(v, days_left=None)))
-        low.sort(key=lambda x: x[:2])
         named = {n for _d, n, _v in low}
-        wait = {n for n in held - named - ro if (have is None or n in have) and not (
-            libs.get(n) and libs[n].get("judged", libs[n].get("days_left") is not None or bool(libs[n].get("pace"))))}
+        new = named - held if p else set()
+        low.sort(key=lambda x: (x[1] not in new, *x[:2]))            # the news first: a long list is cut
+
+        def fine(n):
+            v = libs.get(n) or {}
+            if "free_now" in v and v["free_now"] is None:            # RCB-4: tonight's reading has no free space
+                return False
+            return n in full or bool(v.get("judged", v.get("days_left") is not None or bool(v.get("pace"))))
+        wait = {n for n in held - named - ro if (have is None or n in have) and not (n in libs and fine(n))}
         if low:
             old = [n for _d, n, v in low[:6] if v.get("days_left") is not None and v.get("pace") == "before"]
             line = any(v.get("days_left") is not None for _d, _n, v in low[:6])
@@ -1360,10 +1369,12 @@ class Service:
                        (" (a straight line; a share's free space is the sum across its disks). " if line else ". ")
                        + (f"{', '.join(old)}: free space jumped lately, so this is the pace from before that, with "
                           "today's free space. " if old else "")
-                       + "Free some space, or let the upgrade search shrink files (Storage).")
+                       + "Free some space, or let the upgrade search shrink files (Storage).",
+                       again=bool(new))
             p, names = self.problems.get(key), sorted(named | wait)
-            if p is not None and p.get("libs") != names:
-                p["libs"] = names
+            only = sorted({n for _d, n, v in low if v.get("days_left") is None} | (full & wait))
+            if p is not None and (p.get("libs"), p.get("full")) != (names, only):
+                p["libs"], p["full"] = names, only
                 self.save()
         elif not wait:
             self.resolve(key, f"no disk is forecast to fill within {days:g} days, and none is nearly full")

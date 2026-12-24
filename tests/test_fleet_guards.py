@@ -400,6 +400,15 @@ class History(RV.Base):
         """1.1.8: kept beside the free space, from the row that holds the root folder, and only when it is that disk"""
         roots = [{"path": "/data/tv", "freeSpace": 5e12, "accessible": True}]
         rows = [{"path": "/", "freeSpace": 1e11, "totalSpace": 2e11}]
+        real = [{"path": "/", "freeSpace": 5.30e9, "totalSpace": 39996882944}]                     # a real Sonarr 4.0.20's list
+        full = real + [{"path": "/config", "freeSpace": 5.49e9, "totalSpace": 245107195904},      # and a real Radarr's
+                       {"path": "/data", "freeSpace": 5.49e9 + 90000, "totalSpace": 245107195904}]
+        low = [dict(roots[0], freeSpace=5.49e9)]
+        for root, disks, want in ((low[0], real, None), (low[0], full, 245107195904),
+                                  (low[0], full[:1] + [dict(full[2], freeSpace=7e9)], None),     # not that disk's free space
+                                  (dict(low[0], path="/"), [dict(real[0], freeSpace=5.49e9)], 39996882944)):
+            with mock.patch.object(T, "_safe_get", lambda cli, path, d, k=disks: k):
+                self.assertEqual(T.root_total_bytes(self.sonarr, root), want, disks)
         for disks, want in ((rows + [{"path": "/data", "freeSpace": 5e12, "totalSpace": 4e13}], 4e13), (rows, None),
                             ([], None), (None, None), ([{"path": "/data", "freeSpace": 5e12}], None),
                             (rows + [{"path": "/dat", "freeSpace": 5e12, "totalSpace": 4e13}], None)):

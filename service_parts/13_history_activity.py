@@ -177,6 +177,7 @@ def _forecast_ok(pts):
 DISK_SOON = 14                      # notify.disk_days' own default: the alert's days
 DISK_LOW_BYTES = 50 * 10 ** 9       # under this much free (and DISK_LOW_SHARE of a known total) a disk is nearly full
 DISK_LOW_SHARE = 0.05
+DISK_LOW_NO_TOTAL = 10 * 10 ** 9    # the line when the total isn't known (the Apps check's own margin)
 
 
 def _nights(pts):
@@ -208,21 +209,39 @@ def _early_rule(pts):
     return {"days": days, "pace": "after", "jump": at, "nights": _nights(new)} if enough(new) else None
 
 
+def _without_removed(full, sizes):
+    """the readings as 1.1.7's rule gets them -> [(unix time, free bytes)]: as they are, but for a disk that was really
+    removed (a size_steps step down): what free space fell by across it is taken off the nights before it"""
+    pts = [(p[0], p[1], p[2] if len(p) > 2 and isinstance(p[2], (int, float)) and p[2] > 0 else None) for p in full]
+    cut, gone = {}, set()
+    for i in sizes:
+        k = next((k for k in range(i - 1, -1, -1) if pts[k][2] is not None), None)      # the last night with a total
+        if k is not None and pts[i][2] < pts[k][2] and pts[i][1] < pts[k][1]:
+            cut[k] = pts[i][1] - pts[k][1]
+            gone.update(range(k + 1, i))
+    out, off = [], 0
+    for k in range(len(pts) - 1, -1, -1):
+        off += cut.get(k, 0)
+        if k not in gone:
+            out.append((pts[k][0], pts[k][1] + off))
+    return out[::-1]
+
+
 def early_forecast(points):
-    """1.1.8 (R3-1): the forecast the alert goes by beside disk_forecast's, so it never comes later than it did in 1.1.7:
-    1.1.7's own rule, and the same rule from the last change of the disk's total size; the shorter one counts. Only
-    when the total went down (a disk removed) is the line across it left out: that is no use of space.
-    -> _early_rule's dict (with "kind" after a change of size), or None with too few readings"""
+    """1.1.8 (R3-1, RCB-1): the forecast the alert goes by beside disk_forecast's. The first is 1.1.7's own rule on the
+    readings as they are, so the alert comes on every night it came in 1.1.7; only a disk that was really removed is taken
+    out (_without_removed). The second is the same rule from the last disk added or removed. The shorter one counts,
+    so this can only add alerts. -> _early_rule's dict (with "kind" after a change of size), or None"""
     full = [p for p in points if isinstance(p[1], (int, float)) and not isinstance(p[1], bool)]
     pts, sizes = [(p[0], p[1]) for p in full], [i for i, k in disk_breaks(full) if k == "size"]
-    total = lambda rows: next((p[2] for p in rows if len(p) > 2 and isinstance(p[2], (int, float)) and p[2] > 0), 0)   # noqa: E731
-    smaller = [i for i in sizes if total(full[i:]) < total(reversed(full[:i]))]
-    got = [] if smaller else [_early_rule(pts)]
+    got = [_early_rule(_without_removed(full, sizes))]
     if sizes:
         i, start = sizes[-1], ([0] + sizes)[-2]
-        at, new, old = pts[i][0], _early_rule(pts[i:]), _early_rule(pts[start:i])
-        if (new is None or new["days"] is None) and pts[-1][0] - at < 7 * 86400 and old and old["days"] and pts[i - 1][1] > 0:
-            new = dict(old, days=round(old["days"] * pts[-1][1] / pts[i - 1][1], 1), pace="before")
+        # the pace from before ends at the last night with the old total: one without a total may be from after it
+        k = next((k for k in range(i - 1, start - 1, -1) if full[k][2]), i - 1)
+        at, new, old = pts[i][0], _early_rule(pts[i:]), _early_rule(pts[start:k + 1])
+        if (new is None or new["days"] is None) and pts[-1][0] - at < 7 * 86400 and old and old["days"] and pts[k][1] > 0:
+            new = dict(old, days=round(old["days"] * pts[-1][1] / pts[k][1], 1), pace="before")
         elif new and new["pace"] == "recent":
             new = dict(new, pace="after")
         if new:
@@ -231,12 +250,25 @@ def early_forecast(points):
     return min(got, key=lambda g: float("inf") if g["days"] is None else g["days"]) if got else None
 
 
-def disk_low(free, total=None, times=1):
-    """is a disk nearly full by its free space alone? times: a wider line, for a disk that was (no back and forth)"""
-    if not isinstance(free, (int, float)) or isinstance(free, bool):
-        return False
-    known = isinstance(total, (int, float)) and total > 0
-    return free < times * (min(DISK_LOW_BYTES, DISK_LOW_SHARE * total) if known else DISK_LOW_BYTES)
+def disk_low_line(total=None, seen=None):
+    """under how much free space a disk is nearly full: DISK_LOW_BYTES, or DISK_LOW_SHARE of its size when that is less.
+    Without its total the size isn't guessed (RCB-3: 45 GB is a lot of a small disk): DISK_LOW_NO_TOTAL, or the same
+    share of the most free space seen on it, when that is more: the disk is at least that big"""
+    ok = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0               # noqa: E731
+    if ok(total):
+        return min(DISK_LOW_BYTES, DISK_LOW_SHARE * total)
+    return max(DISK_LOW_NO_TOTAL, min(DISK_LOW_BYTES, DISK_LOW_SHARE * seen) if ok(seen) else 0)
+
+
+def disk_low(free, total=None, seen=None):
+    """is a disk nearly full by its free space alone? seen: the most free space its readings show"""
+    return isinstance(free, (int, float)) and not isinstance(free, bool) and free < disk_low_line(total, seen)
+
+
+def disk_room(free, total=None, seen=None):
+    """does this one reading show enough room to end a "nearly full"? Half as much again as its line, so it doesn't go
+    back and forth"""
+    return isinstance(free, (int, float)) and not isinstance(free, bool) and free >= 1.5 * disk_low_line(total, seen)
 
 
 def forecast_shown(v):
@@ -318,6 +350,8 @@ def trends(state_dir, days=90, now=None, only=None, soon=DISK_SOON):
         pts = [p for p in pts if p[0] >= since]
         fc, ea = disk_forecast(pts), early_forecast(pts)
         judged, fc = bool(fc or ea), fc or {}
+        size = next((p[2] for p in reversed(pts) if isinstance(p[2], (int, float)) and p[2] > 0), None)    # the last known
+        seen = max((p[1] for p in pts if isinstance(p[1], (int, float)) and not isinstance(p[1], bool)), default=None)
         if not (ea and ea["days"] is not None and ea["days"] < soon and
                 (fc.get("days") is None or ea["days"] < fc["days"])):
             ea = None
@@ -338,7 +372,7 @@ def trends(state_dir, days=90, now=None, only=None, soon=DISK_SOON):
                    "days": [str(r.get("at") or "")[:10] for r in rows],
                    "days_left": fc.get("days"), "pace": fc.get("pace"), "jump": fc.get("jump"), "kind": fc.get("kind"),
                    "early": ea, "judged": judged,
-                   "low": disk_low(last.get("free_bytes"), last.get("total_bytes")), "total_now": last.get("total_bytes"),
+                   "low": disk_low(last.get("free_bytes"), size, seen), "total_now": size, "free_seen": seen,
                    "bytes": last.get("bytes")}
     # several libraries on one share report the same free space (within same_disk_groups' tolerance): forecast it once
     return libs, [ns for _f, ns in same_disk_groups({n: v["free_now"] for n, v in libs.items()}) if len(ns) > 1]
@@ -1022,7 +1056,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
                 f"{pace_words(v)}</div>" + (f"<div class=mut>{_e(pace_long(v))}</div>" if v.get("jump") else ""))
 
     def free_html(v):
-        gb = f"{v['free_now'] / 1e12:.1f} TB" if v["free_now"] is not None else "-"
+        gb = "-" if v["free_now"] is None else f"{v['free_now'] / 1e12:.1f} TB" if v["free_now"] >= 1e12 else size_text(v["free_now"])
         return f"{gb}<br>{spark_svg(v['free'], 'Free space', fmt=size_text, days=v.get('days'), key='free')}{left_html(v)}"
     # every library on one share: its free space once, above the table, not once a row
     one_share = len(libs) > 1 and any(set(ns) >= set(libs) for ns in shared)
