@@ -62,6 +62,8 @@ LOCKED_ICON_RX = re.compile(r"/ui/[a-z0-9_-]{1,40}\.svg\Z")      # the sidebar's
 OPEN_NETS = tuple(ipaddress.ip_network(n) for n in (
     "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "::1/128", "fc00::/7",
     "fe80::/10"))
+# Tailscale's IPv6 range is inside fc00::/7: left out, as its 100.64.0.0/10 is (a tailnet may hold other people's machines)
+TAILNET_V6 = (ipaddress.ip_network("fd7a:115c:a1e0::/48"),)
 # a header only a proxy, a tunnel or a CDN adds: PROXY_HEADERS and the other common ones, by name alone (an empty value
 # counts), with _ read as -
 OPEN_PROXY_RX = re.compile(r"(?:x-)?forwarded(?:-.*)?|x-real-.*|x-original-.*|(?:x-|true-|x-cluster-|fly-|fastly-)?client-ip|"
@@ -70,7 +72,16 @@ OPEN_PROXY_RX = re.compile(r"(?:x-)?forwarded(?:-.*)?|x-real-.*|x-original-.*|(?
 LOCKED_WORDS = ("this page is locked until its owner chooses how it is protected: open it in a browser and set a "
                 "password, or choose No login on this network")
 ADDRESS_WORDS = ("this address needs a password: No login on this network counts only for a direct connection from your "
-                 "own network, not for a public address, a proxy or a tunnel")
+                 "own network, not for a public or Tailscale address, a proxy or a tunnel")
+FROM_OUTSIDE = "came from an address outside your home network (a Tailscale address counts as one), or through a proxy or a tunnel."
+
+
+def own_network(addr):
+    """addr is one "No login on this network" counts for: in OPEN_NETS, and not a Tailscale address"""
+    return peer_in(addr, OPEN_NETS) and not peer_in(addr, TAILNET_V6)
+
+
+
 CHOICE_TICK = "I understand: anyone on my network can read this page without a password"
 
 
@@ -449,11 +460,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _direct(self):
         """this request came straight from the owner's own network, as far as it can show: the TCP peer (never a
-        header) is in OPEN_NETS and is no listed service.trusted_proxy, its headers show no proxy (_proxied), and the page wasn't opened at a public IP address (a forwarded port: Docker may show its own gateway as the
+        header) is on own_network and is no listed service.trusted_proxy, its headers show no proxy (_proxied), and the page wasn't opened at a public IP address (a forwarded port: Docker may show its own gateway as the
         peer then). What it can't see: a proxy that adds no header, or a forwarded port under a listed host name"""
         peer = self.client_address[0] if isinstance(self.client_address, tuple) and self.client_address else ""
         tp = self.service.svc.get("trusted_proxy") or {}
-        if not peer_in(peer, OPEN_NETS) or peer_in(peer, tp.get("nets")):
+        if not own_network(peer) or peer_in(peer, tp.get("nets")):
             return False
         if self._proxied():
             return False
@@ -462,7 +473,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ipaddress.ip_address(host)
         except ValueError:
             return True                    # a name: only one in service.allowed_hosts got this far (_host_ok)
-        return peer_in(host, OPEN_NETS)
+        return own_network(host)
 
     def _lock(self):
         """why this request may see and do nothing but the choice page: "choice" (no login choice exists), "address"
@@ -506,8 +517,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                "<h2>This address needs a password</h2>" if address else "<h2>Choose how this page is protected</h2>",
                f"<p class=bad id=msg role=alert>{_e(error)}</p>" if error else "",
                "<p>No login on this network is on, but it counts only for a direct connection from your own network. "
-               "This one came from a public address, or through a proxy or a tunnel. Open the page by the server's own "
-               "address at home, or set a password.</p>" if address else
+               f"This one {FROM_OUTSIDE} Open the page by the server's own address at home, or set a password.</p>" if address else
                "<p>Until you choose, this page shows nothing and does nothing. Scheduled jobs keep running.</p>",
                help_list(setup_code_where(svc.setup_code_path()),
                          lead="You need the one-time setup code from the container's log:"),
@@ -525,8 +535,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                            f"{box('lc-code2')}<label class=tick><input type=checkbox name=understood value=1 required> "
                            f"<span>{CHOICE_TICK}</span></label><button class=sec>Use no login</button></form>"
                            if self._direct()
-                           else "<p>It can't be chosen from here: this connection came from a public address, or through "
-                           "a proxy or a tunnel. Open the page by the server's own address at home.</p>") + "</div>")
+                           else f"<p>It can't be chosen from here: this connection {FROM_OUTSIDE} Open the page by the "
+                           "server's own address at home.</p>") + "</div>")
         out.append(f"<p class=mut>Or set {_e(TOKEN_ENV)} on the container and restart it: that is a login too.</p>"
                    "</section>")
         html_ = page("Choose a login", "".join(out), bare=True, script=False)

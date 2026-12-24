@@ -552,8 +552,8 @@ class Open(Base):
     def test_only_from_the_network_itself(self):
         self.start()
         good = ("127.0.0.1", "10.0.0.9", "172.17.0.1", "192.168.1.20", "169.254.3.4", "::1", "fd00::5", "fe80::1%en0",
-                "::ffff:192.168.1.20")
-        bad = ("8.8.8.8", "172.32.0.1", "192.169.0.1", "100.64.0.1", "203.0.113.5", "2001:4860:4860::8888",
+                "fd7a:115c:a1e1::5", "::ffff:192.168.1.20")
+        bad = ("8.8.8.8", "172.32.0.1", "192.169.0.1", "100.64.0.1", "fd7a:115c:a1e0::5", "203.0.113.5", "2001:4860:4860::8888",
                "::ffff:8.8.8.8", "::ffff:808:808", "64:ff9b::a00:1", "2002:c0a8:101::1", "::192.168.1.1", "0.0.0.0",
                "224.0.0.1", "nonsense")
         for ok, peers in ((True, good), (False, bad)):
@@ -598,6 +598,7 @@ class Open(Base):
         self.start()
         self.peer = "172.17.0.1"
         for host, code in (("192.168.1.10:8484", 200), ("[fd00::1]:8484", 200), ("127.0.0.1", 200), ("8.8.8.8:8484", 401),
+                           ("100.101.1.2:8484", 401), ("[fd7a:115c:a1e0:ab12::1]:8484", 401),
                            ("[2001:4860:4860::8888]:8484", 401), ("[::ffff:8.8.8.8]", 401)):
             self.assertEqual(self.raw(["GET /api/status HTTP/1.1", "Host: " + host])[0], code, host)
 
@@ -607,6 +608,8 @@ class Open(Base):
         self.assertEqual(self.req("GET", "/queue", self.html())[2]["Location"], CHOICE)
         body = self.req("GET", CHOICE, self.html())[1].decode()
         self.assertIn("<h2>This address needs a password</h2>", body)
+        self.assertIn("This one came from an address outside your home network (a Tailscale address counts as one), or "
+                      "through a proxy or a tunnel. Open the page", body)          # CODE-6: true of every peer refused
         self.assertIn("action='/settings/password'", body)
         self.assertNotIn(f"action='{CHOICE}'", body)
         c, body, _ = self.req("POST", CHOICE, self.html(), dict(OPEN, code=self.svc.setup_code()))
