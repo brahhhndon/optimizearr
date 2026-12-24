@@ -782,6 +782,245 @@ def space_saved(rows, days, at=None):
     return out
 
 
+# 1.1.8: what stands beside "space saved", on the pages (service.py uses these) and in upgrade-report's output
+SAME_DISK_BYTES = 10 * 10 ** 9      # free-space readings this close (or SAME_DISK_SHARE of them) are one disk
+SAME_DISK_SHARE = 0.002
+
+
+def same_disk_groups(lib_free):
+    """[(free bytes, [library, ...])] from {library: free bytes}: readings within max(10 GB, 0.2%) of the group's
+    first (largest) one are one disk (R19-01: each audit reads a shared array minutes apart, so the bytes never
+    match exactly). The group's free space is its largest reading; names sorted. Readings that are
+    not positive numbers are left out"""
+    vals = sorted(((f, str(n)) for n, f in (lib_free or {}).items()
+                   if isinstance(f, (int, float)) and not isinstance(f, bool) and f > 0), key=lambda x: (-x[0], x[1]))
+    groups = []
+    for f, n in vals:
+        g = groups[-1] if groups else None
+        if g and g[0] - f <= max(SAME_DISK_BYTES, SAME_DISK_SHARE * g[0]):
+            g[1].append(n)
+        else:
+            groups.append((f, [n]))
+    # in name order, as the rows always were (a group sits where its first name does)
+    return sorted(((f, sorted(ns)) for f, ns in groups), key=lambda g: g[1][0])
+
+
+JUMP_TIMES = 5                      # a rise in free space this many times the usual daily change is a jump...
+JUMP_SHARE = 0.02                   # ...when it is also at least this share of the free space there was...
+JUMP_BYTES = 20 * 10 ** 9           # ...and this many bytes
+
+
+def free_jumps(points):
+    """the indexes in [(unix time, free bytes)] where free space jumped up far more than the disk's usual daily change:
+    a disk was added, or a big clean-up. A rise over a gap in the history is measured per day of it"""
+    day = {}
+    for i, (t, _y) in enumerate(points):
+        day[int(t // 86400)] = i                                     # each day's last reading
+    ends = [points[i] for _d, i in sorted(day.items())]
+    usual = [(a[0], b[0], abs(b[1] - a[1]) / max(1.0, (b[0] - a[0]) / 86400)) for a, b in zip(ends, ends[1:])]
+    out = []
+    for i in range(1, len(points)):
+        (t0, y0), (t1, y1) = points[i - 1], points[i]
+        up = (y1 - y0) / max(1.0, (t1 - t0) / 86400)
+        if up < max(JUMP_BYTES, JUMP_SHARE * y0):
+            continue
+        rest = sorted(d for a, b, d in usual if not (a < t1 and b > t0))    # the other days' changes
+        if rest and up > JUMP_TIMES * rest[len(rest) // 2]:
+            out.append(i)
+    return out
+
+
+DROP_SHARE = 0.10                   # with no total to compare, a drop this big a share of the free space is a jump too
+RESIZE_SHARE = 0.01                 # the disk's total size changed: by this share and RESIZE_BYTES (a ZFS or btrfs
+RESIZE_BYTES = 20 * 10 ** 9         # share's total moves a little every day)
+
+
+def disk_breaks(points):
+    """1.1.8: where a disk's readings [(unix time, free bytes, total bytes or None)] stop being one line -> [(index,
+    kind)]. "size": the total changed (a disk added, removed or replaced). "up": free space jumped up (free_jumps: a
+    wiped pool or a big clean-up; a disk added, when the total isn't known). "down": free space dropped at once and a
+    total isn't known on both sides (perhaps a disk removed); with one total on both sides a drop is real use"""
+    pts = [(p[0], p[1]) for p in points]
+    tot = [p[2] if len(p) > 2 and isinstance(p[2], (int, float)) and p[2] > 0 else None for p in points]
+    ups = set(free_jumps(pts))
+    per_day = [(b[1] - a[1]) / max(1.0, (b[0] - a[0]) / 86400) for a, b in zip(pts, pts[1:])]
+    out = []
+    for i in range(1, len(pts)):
+        known = tot[i - 1] is not None and tot[i] is not None
+        if known and abs(tot[i] - tot[i - 1]) >= max(RESIZE_BYTES, RESIZE_SHARE * tot[i - 1]):
+            out.append((i, "size"))
+        elif i in ups:
+            out.append((i, "up"))
+        elif not known and -per_day[i - 1] >= max(JUMP_BYTES, DROP_SHARE * pts[i - 1][1]):
+            rest = sorted(abs(d) for k, d in enumerate(per_day) if k != i - 1)
+            if rest and -per_day[i - 1] > JUMP_TIMES * rest[len(rest) // 2]:
+                out.append((i, "down"))
+    return out
+
+
+def _day_words(s):
+    """'2026-11-20…' -> 'Nov 20' (another year: 'Nov 20 2025'), as the pages say a day"""
+    try:
+        d = datetime.date.fromisoformat(str(s)[:10])
+    except ValueError:
+        return str(s)[:10]
+    return f"{d:%b} {d.day}" + (f" {d.year}" if d.year != now().year else "")
+
+
+SPACE_WHY = ("They can differ. A replaced file keeps its room while it is in a Recycle Bin or still seeding. New downloads "
+             "and other files on the disk use space too, and a new disk or a clean-up adds some.")
+
+
+def free_readings(state_dir, since):
+    """{library: [(local time, free bytes, total bytes or None)]} from the audit history (state/history) since a local
+    time, oldest first. A line or a number that can't be read is left out"""
+    d, by = os.path.join(state_dir, "history"), collections.defaultdict(list)
+    num = lambda x: x if isinstance(x, (int, float)) and not isinstance(x, bool) else None        # noqa: E731
+    try:
+        names = sorted(f for f in os.listdir(d) if re.match(r"^\d{4}-\d{2}\.jsonl\Z", f))
+    except OSError:
+        return by
+    for f in names:
+        if f[:7] < f"{since - datetime.timedelta(days=1):%Y-%m}":
+            continue
+        try:
+            got = statedb.read_lines(state_dir, f"history/{f}")
+            if got is None:
+                with open(os.path.join(d, f), errors="replace") as fh:
+                    got = fh.readlines()
+            for line in got:
+                try:
+                    r = json.loads(line)
+                    t = datetime.datetime.fromisoformat(str(r["at"]))
+                    t = zone_local(t) if t.tzinfo is None else t.astimezone().replace(tzinfo=None)
+                except (ValueError, KeyError, TypeError, OverflowError):
+                    continue
+                if t >= since and isinstance(r.get("instance"), str) and num(r.get("free_bytes")) is not None:
+                    by[r["instance"]].append((t, r["free_bytes"], num(r.get("total_bytes"))))
+        except OSError:
+            continue
+    for rows in by.values():
+        rows.sort(key=lambda r: r[0])
+    return by
+
+
+def free_change(state_dir, days, end, only=None):
+    """1.1.8: how much the free space changed in the `days` before `end` (local time), from the audit history:
+    {"bytes", "since", "jump", "kind"}. A disk added, removed, replaced or wiped in that time (disk_breaks) is no space
+    won or used: the count starts after it, jump is its day and kind what happened (bytes None: no reading since).
+    Each disk counts once (same_disk_groups). bytes None: not known, because a disk has no reading near the start or
+    the end; since: then the day of the first reading, when the history starts too late, or None. only: the libraries
+    to read"""
+    start, slack = end - datetime.timedelta(days=days), max(1.5, days / 10)
+    by = {n: rows for n, rows in free_readings(state_dir, start - datetime.timedelta(days=10)).items()
+          if only is None or n in only}
+
+    def near(rows, when, slack_days):
+        i = min(range(len(rows)), key=lambda k: abs(rows[k][0] - when))
+        return i if abs(rows[i][0] - when) <= datetime.timedelta(days=slack_days) else None
+    ends = {n: i for n, rows in by.items() if (i := near(rows, end, 1.5)) is not None}
+    free = {n: by[n][i][1] for n, i in ends.items()}
+    full = sorted(n for n, f in free.items() if f <= 0)              # same_disk_groups leaves a full disk out
+    disks = [ns for _f, ns in same_disk_groups(free)] + ([full] if full else [])
+    total, jump, kind, early = 0, None, None, False
+    for ns in disks:
+        n, i0 = next(((n, i) for n in ns if (i := near(by[n], start, slack)) is not None), (None, None))
+        if n is None:
+            first = min(by[x][0][0] for x in ns)
+            return {"bytes": None, "since": f"{first:%Y-%m-%d}" if first > start else None}
+        rows = by[n][:ends[n] + 1]
+        br = [(i, k) for i, k in disk_breaks([(t.timestamp(), f, tot) for t, f, tot in rows]) if i > i0]
+        if br:
+            i0, day = br[-1][0], f"{rows[br[-1][0]][0]:%Y-%m-%d}"
+            early = early or i0 == ends[n]
+            if jump is None or day > jump:
+                jump, kind = day, br[-1][1]
+        total += free[n] - rows[i0][1]
+    return {"bytes": total if disks and not early else None, "since": None, "jump": jump, "kind": kind}
+
+
+def recycle_bins_total(rep, lib=None):
+    """1.1.8: what the Recycle Bins hold, from the storage report: {"bytes", "at", "missing", "part"}. bytes None:
+    not known (no folder check yet, or no bin it could measure). at: when they were measured. missing: the libraries
+    whose bin could not be measured. part: the folder check stopped early, so it is at least this much. Two libraries
+    on one folder, or a bin inside another's, count once. lib: that one's only"""
+    fs = rep.get("fs") if isinstance(rep, dict) and isinstance(rep.get("fs"), dict) else {}
+    kept = fs.get("kept_at")
+    out = {"bytes": None, "at": None, "missing": [], "part": bool(fs.get("stopped"))}
+    if fs.get("ran") is False and not kept:
+        return out
+    got = {}
+    for n, b in sorted((fs.get("recycle_bins") if isinstance(fs.get("recycle_bins"), dict) else {}).items()):
+        if not isinstance(b, dict) or (lib and n != lib):
+            continue
+        if isinstance(b.get("gb"), (int, float)) and not isinstance(b["gb"], bool):
+            got[str(b.get("path") or n).rstrip("/") + "/"] = b["gb"]
+        else:
+            out["missing"].append(str(n))
+    if got:
+        out["bytes"] = round(sum(g for p, g in got.items() if not any(p != q and p.startswith(q) for q in got)) * 1e9)
+        out["at"] = kept or rep.get("at")
+    return out
+
+
+JUMP_WORDS = {"size": "the disk's total size changed (a disk added, removed or replaced)",
+              "up": "free space jumped up (a disk added, or a lot cleaned up)",
+              "down": "free space dropped at once (a disk removed, or a lot copied in)"}
+
+
+def free_change_words(c, short=False):
+    """free_change's answer in words: "300.0 GB less", "1.20 TB more", "about the same", "not known (…)", and after a
+    jump "300.0 GB less since Dec 22, when the disk's total size changed (…)". short: without the reasons"""
+    b = c.get("bytes") if isinstance(c, dict) else None
+    j = c.get("jump") if isinstance(c, dict) else None
+    if j:
+        why = JUMP_WORDS.get(c.get("kind"), JUMP_WORDS["up"])
+        if b is None:
+            return "not known yet" if short else f"not known yet, because on {_day_words(j)} {why}"
+        return free_change_words({"bytes": b}) + f" since {_day_words(j)}" + ("" if short else f", when {why}")
+    if b is None and short:
+        return "not known"
+    if b is None:
+        since = c.get("since") if isinstance(c, dict) else None
+        return f"not known (first reading {_day_words(since)})" if since else "not known (no reading)"
+    if abs(b) < 5e7:
+        return "about the same"
+    return f"{fmt_bytes_signed(abs(b))} {'more' if b > 0 else 'less'}"
+
+
+def recycle_bins_words(b):
+    """recycle_bins_total's answer in words: "546.2 GB (Dec 22)", or "not known (…)" """
+    if not isinstance(b, dict) or b.get("bytes") is None:
+        return "not known (the Storage check hasn't measured one)"
+    more = f", not measured for {', '.join(b['missing'][:6])}" if b.get("missing") else ""
+    day = _day_words(b["at"]) if b.get("at") else "day not known"
+    return f"{'at least ' if b.get('part') else ''}{fmt_bytes_signed(b['bytes'])} ({day}{more})"
+
+
+def space_beside_short(sb, days):
+    """(the change in free space, the Recycle Bins) as a few words each, "not known" where either is, for one line"""
+    free = (sb.get("free") if isinstance(sb, dict) else None) or {}
+    bins = ((sb.get("bins") if isinstance(sb, dict) else None) or {}).get("bytes")
+    return free_change_words(free.get(str(days)), short=True), \
+        "not known" if bins is None else fmt_bytes_signed(bins)
+
+
+def space_beside_words(sb, days=None):
+    """1.1.8: the sentences that stand beside every "space saved" number: the change in free space over the same days
+    and what the Recycle Bins hold, as plain text. sb: Service.space_beside's; days: the windows to say"""
+    if not isinstance(sb, dict):
+        return []
+    free = sb.get("free") if isinstance(sb.get("free"), dict) else {}
+    ds = [str(d) for d in (days or sorted(free, key=int)) if str(d) in free]
+    out = []
+    if ds:
+        head = "Free space" + (" on its disk" if sb.get("lib") else "") + " over the same "
+        out.append(head + (f"{ds[0]} days: {free_change_words(free[ds[0]])}" if len(ds) == 1 else
+                           "time: " + " · ".join(f"{d} days, {free_change_words(free[d])}" for d in ds)) + ".")
+    out.append(("Its Recycle Bin holds: " if sb.get("lib") else "The Recycle Bins hold: ") + recycle_bins_words(sb.get("bins")) + ".")
+    return out
+
+
 def sweep_yield(rows, hist, window_days=3):
     """which imports the sweep earned: an import of an item the sweep searched (or grabbed) in the window_days
     before it. -> {searches, grabbed, upgrades, new, earned: [row keys], saved, lanes}. A lane's "earned" counts imports
@@ -1598,6 +1837,13 @@ def cmd_upgrade_report(model, args):
     out["new_flags"] = len(new)
     write_json_atomic(seen_p, seen)
     write_json_atomic(state_path(model, "upgrades.json"), out)
+    if any(v.get("space", {}).get(str(int(args.days)), {}).get("sized") for n, v in out["instances"].items() if n in clients):
+        # 1.1.8: never the space saved alone: the free space over the same days and the Recycle Bins, as the pages say
+        d, lib = int(args.days), next(iter(clients)) if len(clients) == 1 else None
+        libs = {n for n in conf if not model.protected(n) and lib in (None, n)}
+        sb = {"free": {str(d): free_change(model.state_dir, d, now().replace(tzinfo=None), libs)},
+              "bins": recycle_bins_total(last_report(model, "storage-audit.json"), lib), "lib": lib}
+        print("\n" + "\n".join(space_beside_words(sb)) + "\n" + SPACE_WHY)
     print((f"\nUPGRADE REPORT: {problems} title(s) looping or downgraded, {len(new)} new" if problems
            else "\nUPGRADE REPORT: no loops or downgrades") + not_read_words(down, kept_libs))
     return 1 if new else 0

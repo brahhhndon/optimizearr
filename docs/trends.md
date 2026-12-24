@@ -82,8 +82,8 @@ The upgrade report pairs every import with the file it replaced and takes both s
   lists each import with its own size change, with CSV and JSON.
 - **Status** has a **Space saved** tile (30 days).
 
-**Free space can say something else.** So beside the space saved, Status, Upgrades, Storage → Space hogs and the weekly
-report show two more numbers:
+**Free space can say something else.** So beside the space saved, Status, Upgrades, Storage → Space hogs, the weekly
+report and the `upgrade-report` command show two more numbers:
 
 - **The change in free space over the same days,** from the nightly audits, each disk once. "Not known" when the
   history doesn't go back that far or a disk had no reading. When a disk was added, removed, replaced or wiped in that

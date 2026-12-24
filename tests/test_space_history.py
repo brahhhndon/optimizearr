@@ -118,6 +118,22 @@ class Ledger(F.RV.Base):
         rc, out = self.run_cmd(T.cmd_upgrade_report, days=30, loop_min=3)
         self.assertIn("space: 7.0 GB saved by 1 replacement(s)", out)
         self.assertIn("sweep: 1 search(es), then 1 upgrade(s)", out)
+        # 1.1.8: never the space saved alone
+        self.assertIn("Free space over the same 30 days: not known (no reading).", out)
+        self.assertIn("The Recycle Bins hold: not known", out)
+        os.makedirs(os.path.join(self.model.state_dir, "history"), exist_ok=True)
+        for d in range(33):
+            at = T.now() - datetime.timedelta(days=d)
+            with open(os.path.join(self.model.state_dir, "history", f"{at:%Y-%m}.jsonl"), "a") as fh:
+                fh.write(json.dumps({"at": at.isoformat(timespec="seconds"), "instance": "radarr",
+                                     "free_bytes": 9e12 + d * 4e10}) + "\n")
+        with open(T.state_path(self.model, "storage-audit.json"), "w") as fh:
+            json.dump({"at": "2026-12-22T21:50:10", "fs": {"ran": True, "recycle_bins": {
+                "radarr": {"path": "/r", "gb": 546.2}}}}, fh)
+        rc, out = self.run_cmd(T.cmd_upgrade_report, days=30, loop_min=3)
+        self.assertIn("Free space over the same 30 days: 1.20 TB less.", out)
+        self.assertIn("The Recycle Bins hold: 546.2 GB (Dec 22", out)
+        self.assertIn(T.SPACE_WHY, out)
         with open(os.path.join(self.model.state_dir, "upgrades.json")) as fh:
             rep = json.load(fh)["instances"]["radarr"]
         self.assertEqual(rep["space"]["30"]["saved"], 7e9)
@@ -214,6 +230,8 @@ class Pages(C.ServiceBase):
         self.assertIn("The Recycle Bins hold: 546.0 GB", h)
         self.assertIn(S._e(S.SPACE_WHY), h)
         self.assertIn("Free space: 1.20 TB less. Recycle Bins: 546.0 GB", S.status_tiles(svc.status()))
+        good = S.needs_you_html({"jobs": {}, "strip": {"saved_gb_30d": 2924.0}, "space_beside": sb})
+        self.assertIn("2.92 TB saved in 30 days (free space: 1.20 TB less, Recycle Bins: 546.0 GB)", good)
         hogs = S.storage_hogs_summary([{"size": 9e12, "codec": "x264", "lib": "radarr"}], {"radarr": {"mode": "tiered"}},
                                       (7e9, 30), 2.9e12, svc.space_beside((30,)))
         self.assertIn("Free space over the same 30 days: 1.20 TB less.", hogs)

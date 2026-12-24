@@ -2659,7 +2659,9 @@ def needs_you_html(st, hide=False):
         ok = sum(1 for n, j in jobs.items() if j.get("enabled") and job_pill(n, j)[0] in ("ok", "findings", "counted"))
         bits = ([f"{plural(ok, 'job')} OK"] if ok else []) + (
             [plural(_int(day.get("grabs")), "grab") + " in 24 h"] if _int(day.get("grabs")) else []) + (
-            [f"{saved_words(strip['saved_gb_30d'])} saved in 30 days"] if strip.get("saved_gb_30d") else [])
+            ["{} saved in 30 days (free space: {}, Recycle Bins: {})".format(
+                saved_words(strip["saved_gb_30d"]), *arrtool.space_beside_short(st.get("space_beside"), 30))]
+            if strip.get("saved_gb_30d") else [])
         verdict = "<b>All good.</b> <span class=vsub>" + _e(" · ".join(bits) if bits else
                                                            "Nothing is waiting for you.") + "</span>"
     # 5.1: while setup has steps left, its next one leads the hero (Hide on the banner hides it too)
@@ -3048,12 +3050,9 @@ def status_tiles(st):
     if s.get("saved_gb_30d"):
         # 1.1.8: the free space over the same days and the Recycle Bins beside it, and why on hover
         sb = st.get("space_beside")
-        sub_, hint_ = "in the last 30 days", ""
-        if isinstance(sb, dict):
-            bins = (sb.get("bins") or {}).get("bytes")
-            sub_ += (f". Free space: {free_change_words(sb['free']['30'], short=True)}. Recycle Bins: "
-                     + (arrtool.fmt_bytes_signed(bins) if bins is not None else "not known"))
-            hint_ = " ".join([*space_beside_words(sb), SPACE_WHY])
+        free_, bins_ = arrtool.space_beside_short(sb, 30)
+        sub_ = f"in the last 30 days. Free space: {free_}. Recycle Bins: {bins_}"
+        hint_ = " ".join([*space_beside_words(sb), SPACE_WHY])
         tile("/upgrades", "Space saved", saved_words(s["saved_gb_30d"]), sub_, "", hint_, whole=True)
     return "<div class=tiles>" + "".join(tiles) + "</div>"
 

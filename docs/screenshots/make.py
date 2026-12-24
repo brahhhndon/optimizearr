@@ -920,6 +920,9 @@ def write_storage(sd, files):
         if f and isinstance(f.get("size"), (int, float)):
             c["gb"] = round(f["size"] / GB, 1)
     wj(os.path.join(sd, "storage-audit.json"), {"at": at(1, 3), "duplicates": [dup], "fs": {
+        # what the arrs' Recycle Bins hold, said beside the space saved (Status, Upgrades, Space hogs, the week)
+        "recycle_bins": {n: {"path": f"/data/recycle/{n}", "gb": g, "files": c, "oldest_days": 6}
+                         for n, g, c in (("radarr", 212.4, 31), ("sonarr", 96.7, 74))},
         "untracked": [{"path": "/data/media/movies/Heat (1995)/Heat.1995.1080p.BluRay.x264-old.mkv",
                        "gb": 14.2, "instance": "radarr", "why": "second",
                        "kept": "Heat.1995.1080p.BluRay.x265-SEV.mkv",
