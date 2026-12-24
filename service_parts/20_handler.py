@@ -1889,7 +1889,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             lib_, libs_ = q.get("lib", "").strip(), self.service.whatif_libs()
             if path == "/what-if" and not group and not tier:       # the sidebar link: the form, nothing asked yet
                 return self._send(200, page("What if", WHATIF_INTRO + whatif_form(
-                    rank_order(self.service.whatif_tiers()), by_lib=self.service.whatif_by_lib(), libs=libs_)),
+                    rank_order(self.service.whatif_tiers()), by_lib=self.service.whatif_by_lib(),
+                    lib=lib_ if lib_ in libs_ else "", libs=libs_)),
                     "text/html; charset=utf-8")
             who = None
             if path == "/api/what-if":

@@ -1698,14 +1698,16 @@ def conversion_html(cv):
             "</div></section>")
 
 
-def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, lib=None):
+def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, lib=None, staged=0):
     """on the Ladder's Groups tab: which release-group ranks are in use (this version's, with the owner's rank moves
     on top, or an old full copy in /config), each move with this version's rank (and a note when that rank changed
     since the move), and where an old copy differs, with the commands to make it the repo's. lib: the
-    Ladder's library: each move's Stage (back to this version's rank, /changes/move back=ladder) returns to it"""
+    Ladder's library: each move's Stage (back to this version's rank, /changes/move back=ladder) returns to it.
+    staged: the group moves waiting for Apply (PIC-20)"""
     # the heading says "in use" once
-    src = {"image": "the ones that came with this version (no rank moves saved)",
-           "moves": "the ones that came with this version, with your rank moves on top (/config/rank-moves.json)",
+    src = {"image": "the ones that came with this version (no rank moves saved" + (f", {staged} staged)" if staged else ")"),
+           "moves": "the ones that came with this version, with your rank moves on top (/config/rank-moves.json"
+                    + (f", {staged} more staged)" if staged else ")"),
            "copy in /config": "your old full copy in /config (tiers.json)"}.get(source, source)
     out = [f"<section id=ranks-in-use><h2>Ranks in use</h2><p><b>{_e(sentence(src))}</b>.</p>"]
     mv = moves or {}
@@ -2072,8 +2074,8 @@ def _threshold_inputs(prefix=""):
 
 def threshold_live_html(lb, key):
     """what Radarr/Sonarr has now for one score threshold (the Apps check's key) in the profiles this library scores:
-    '3,700' when they agree, else each value with its profiles, one a line ('3,700 in 1080p', '2,200 in 1080p ·
-    Efficient'); '-' when none was read. HTML, every value escaped"""
+    '3,700' when they agree, else each value with its profiles, one a line ('3,700 in “1080p”', '2,200 in “1080p ·
+    Efficient”'); '-' when none was read. HTML, every value escaped"""
     by = collections.OrderedDict()
     for p in (lb.get("live") or {}).get("quality") or []:
         if not isinstance(p, dict):
@@ -2087,7 +2089,7 @@ def threshold_live_html(lb, key):
     if len(by) == 1:
         return _e(fmt_n(next(iter(by))))
     return "".join(f"<div><span class=nw>{_e(fmt_n(v))}</span> <span class=mut>in "
-                   f"{_e(', '.join(ns[:3]))}{' …' if len(ns) > 3 else ''}</span></div>" for v, ns in by.items())
+                   f"{_e(quoted_names(ns, 3)).replace(' · ', '&nbsp;·&nbsp;')}</span></div>" for v, ns in by.items())
 
 
 def threshold_stage_form(lb, flash=""):

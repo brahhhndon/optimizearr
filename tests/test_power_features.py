@@ -191,10 +191,13 @@ class Marks(unittest.TestCase):
         self.assertTrue(h.startswith("<section class=wipv data-oa=whatif hidden>"))   # shown by script only
         self.assertIn("<form method=get action='/what-if' class=whatif>", h)
         self.assertNotIn("method=post", h.lower())
-        self.assertIn("<input type=hidden name=lib value='radarr'>", h)
+        # PIC-20 (1.1.5): the library is a list to pick from, as the Move form's, open on the library asked for
+        self.assertIn("<select name=lib", h)
+        self.assertRegex(h, r"<option[^>]*value='radarr'[^>]* selected|<option selected[^>]*value='radarr'")
+        self.assertNotIn("type=hidden", h)
         # B12 (1.1.0 review): one name and button word with the What if tab, and an example answer before any ask
         self.assertIn("<h2>What if</h2>", h)
-        self.assertIn("<button>Show</button>", h)
+        self.assertIn("<button class=sec>Show</button>", h)        # never green: that is Stage move's
         self.assertNotIn("Preview", h)
         self.assertIn("<div class=wipo aria-live=polite>" + S.WHATIF_EXAMPLE + "</div>", h)
         # one Managed library: no library field (What if's own rule)

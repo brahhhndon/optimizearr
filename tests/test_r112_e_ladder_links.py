@@ -116,7 +116,7 @@ class Pages(CH.Base):
 
     def test_styles_says_where_upgrades_stop(self):
         h = self.get("/styles/about?lib=sonarr")
-        self.assertIn("staged on the <a href='/ladder?lib=sonarr&amp;th=1#lband'>Ladder</a>, next to its cutoff line", h)  # ranks-15
+        self.assertIn("staged on the <a href='/ladder?lib=sonarr&amp;th=1#lband'>Ladder</a>, next to where upgrades stop", h)  # ranks-15
         self.assertNotIn("as shipped", h)
 
     def test_prefs_until_today_and_after_apply(self):
@@ -126,7 +126,7 @@ class Pages(CH.Base):
         h = S.prefs_until_html(v)
         self.assertIn("Upgrades stop at <b>5,600</b> today, <b>3,700</b> after the next Apply", h)
         self.assertIn("Upgrades stop at <b>2,200</b>", h)
-        self.assertIn("staged on the <a href='/ladder?th=1#lband'>Ladder</a>, next to its cutoff line", h)    # ranks-15
+        self.assertIn("staged on the <a href='/ladder?th=1#lband'>Ladder</a>, next to where upgrades stop", h)    # ranks-15
         self.assertIn("Upgrades stop at <b>3,700</b> points", S.prefs_until_html({"until": 3700, "gap": 300}))
 
 

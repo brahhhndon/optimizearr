@@ -2,7 +2,7 @@
 
 - **The Ladder is one plain list.** Each rank is one line: its place, its name, its files and its score. **Move** on a
   line opens everything you can do with that rank.
-- **Ranks that share a score are one line**, and the ranks sit in zones: Kept, Replaced when better shows up, Only when
+- **Ranks that share a level are one line**, and the ranks sit in zones: Kept, Replaced when better shows up, Only when
   nothing else is on offer, Never grabbed.
 - **Move line** sets where upgrades stop by picking a rank. A rank's fold says before you press when a move puts it under
   that line.

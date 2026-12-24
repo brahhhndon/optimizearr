@@ -103,7 +103,7 @@ class Groups(Pages):
         sec = self.section()
         lis = {li.get("id"): li for li in sec.all("li", id=True)}
         self.assertEqual(len(lis), len(d["rows"]))
-        self.assertTrue(any(len(r["groups"]) > S.LADDER_GROUPS_SHOWN for r in d["rows"]), "a rank past the fold's cap")
+        self.assertTrue(any(len(r["groups"]) > S.LADDER_FOLD_GROUPS for r in d["rows"]), "a rank past the fold's cap")
         for r in d["rows"]:
             chips = [n.text for n in lis[S.ladder_groups_id(r["tier"])].all() if "chip" in str(n.get("class") or "").split()]
             self.assertEqual(sorted(chips), sorted(str(g) for g in r["groups"]), r["cf"])
