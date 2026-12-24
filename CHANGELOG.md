@@ -3,6 +3,146 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.1.8 (2026-12-24)
+
+Truer numbers: space saved now stands beside what happened to your free space, and the Ladder and the Estimate count
+the right files. Slow downloads can really be removed, but only if you turned that on; default settings remove nothing
+new. A held season's missing episodes are searched too. The scoring data didn't change, so there is nothing to Apply:
+if the page asks you to run plan after the update, it finds no changes.
+
+**Ladder**
+
+- **Every file is counted on its own row.** The LQ rows show their files, which "Other files" held before. A second
+  profile that carries scores, and a Lossless one, now show on the Ladder too.
+- **A zone counts each file by its own profile.** An Efficient copy stops at its own line and a Keep copy keeps every
+  file, so "Replaced when better shows up" is no longer too high.
+- **Careful and the arrows count only the files that cross the line.** Moving a rank under the line said every file on
+  it is an upgrade target, those in a Keep or an Efficient copy too. Now it reads "After Apply 63 of its 79 files".
+- **Careful names every profile a move touches.** It left out a copy, such as Lossless, that scores the rank as the
+  library does, and so its files.
+- **Kept says what it needs.** Nothing replaces a file over the line once it also has the quality its profile asks for.
+  Before that, a better quality still can (1080p over 720p).
+- **A cut count says so.** A library with more than 50,000 files reads "The first 50,000 of 103,011 files".
+- **A staged group move marks every row it touches**, the x264 ranks and the LQ rows too. A move staged to go back says
+  so and has no second Stage button.
+
+**Changes to apply**
+
+- **The plan says how many files Upgrades Allowed opens.** When it turns that on in a profile, an amber line on Changes,
+  and one in the command's output, give the number of files better releases can then replace. There is nothing to tick.
+- **It counts moved titles too:** the files of titles the same plan moves out of a profile with upgrades off.
+- **The Estimate counts the files the upgrade search takes.** Each goes by its own profile's line. Files that aren't
+  monitored are left out, and low-quality or unranked x265 files are counted.
+- **The Estimate counts your own formats without a new plan.** After a change to the config it left out the points of
+  the formats that are only in Radarr or Sonarr. Now it takes them from the last audit.
+
+**Buttons and confirms**
+
+- **"Refused" and "may have been done" now mean the same everywhere.** When an app, or a proxy in front of it, gives no
+  clear answer to a change, the page and the Activity log say it may or may not have been done and where to look. It is
+  never sent again by itself.
+- **A login page is never counted as done.** When a proxy's login page answers instead of the app, the change is shown
+  as failed, with what to check. This covers Plex, Jellyfin, Emby, Seerr, Bazarr, SABnzbd, cross-seed and qBittorrent.
+- **Clear in Seerr looks twice.** Seerr answers "not found" for some deletes that failed. The request is now read again,
+  and the page says whether it is still there.
+- **A torrent whose removal got no clear answer is no longer counted as "not sent".** The page names it, says it may
+  or may not have been removed and where to look, and says whether its files may be gone.
+- **Restore says which profile changes are not certain.** Titles whose change got no clear answer are listed apart from
+  those Radarr or Sonarr refused.
+
+**Notifications**
+
+- **A login page is a failed delivery.** Send test and the Delivery log say so, instead of "sent".
+
+**Media servers**
+
+- **Jellyfin and Emby: older files get their date back too.** When an upgrade's file was made days ago, the date fix
+  skipped it and the title looked new. It now puts the recorded date back. Without a recorded date it leaves the title
+  alone and says so.
+- **Refresh in Emby works.** It refused every title before, because it asked Emby for the library in a way Emby
+  doesn't answer.
+
+**Download clients**
+
+- **Transmission: your Ignored categories always match.** Radarr and Sonarr add their label in any place, and only the
+  first one was read. Every label counts now, and tag cleaning never removes the apps' own label.
+- **Transmission 4.0: names with characters like : or ? are found on disk.** Those files have another name there, so
+  "Remove with files" could miss that another torrent uses them. The path now comes from the torrent's file list.
+- **Transmission: a dropped torrent with two addresses for one tracker is found.** The unused second address made it
+  look as if the tracker still worked, so the torrent was never offered for removal.
+- **Mover pause leaves the client alone most of the day.** It asks the torrent client only near the mover's start and while it holds stopped torrents.
+- **Transmission: a missing file list keeps the files.** If Transmission leaves out the file list of a torrent whose
+  name may differ on disk, nothing is removed with its files.
+
+**Queue cleaning**
+
+- **Slow downloads can really be removed.** With Slow on, a limit set and removals on (Settings → Schedule), a download that stays too slow now goes, with its files in the torrent client. Small progress no longer starts its strikes again. If you had Slow on, look at Queue after updating.
+- **A fast or nearly done download is left alone.** The speed is measured over an hour, once for a whole season pack. One good hour takes every slow strike back, and a download that is 95% done is never removed as slow.
+- **Strikes stay when an app was down.** If Radarr or Sonarr can't be read, that library's strikes are kept for up to 7 days, so a stuck download can go sooner than before. Time nobody could look doesn't count, also when the torrent client or Optimizearr was off.
+- **A torrent in error has its own row on Queue.** When the torrent client stopped it with an error, such as a full disk, Queue says so. It is never removed for it.
+- **Queue and Strikes promise only what will happen.** They no longer give a removal time for a Read only library, for a torrent still waiting for its idle days, or when the safety stop would hold the run. Strikes says when a torrent stays in the client.
+- **Queue says what the removals brought.** About queue cleaning counts the last week's removals, how many were searched again and how many got a new file. The words no longer promise a new search where none starts.
+- **Episodes are counted once.** Six downloads of one episode read as 6 downloads, not 6 episodes. On Upgrades, a season's Now leaves out the episodes that have no file.
+
+**Upgrade search**
+
+- **Missing episodes of a held season get their turn.** A season the search's guards hold (hand-picked files, say) used
+  to hide its missing episodes too. They are now searched by episode, two a day, under the same caps and skips. The held
+  files are still left alone.
+- **Each search's result is written down.** Nothing, coming, better, another file, lost or unknown, in
+  `state/search-results.jsonl`. No page shows it yet. It costs one small read per search on Radarr/Sonarr and asks no
+  indexer.
+
+**Trends and reports**
+
+- **Space saved says where the space went.** Status, Upgrades, Space hogs and the weekly report show the change in free
+  space over the same days and what the Recycle Bins hold beside it, with why they differ. "Not known" when there is
+  no reading.
+- **A disk added, removed or wiped is no longer read as space won or used.** The count and the disk forecast start
+  after it, and the page says so. The nightly audit now also keeps the disk's total size.
+- **The weekly report tells upgrades from other replacements** in its line on space. It called all of it upgrades.
+- **The disk forecast waits for a week of nightly audits.** It used to speak after three, and could halve in two nights.
+  The "disk running out" alert doesn't wait: the pages then show the same early estimate and call it early.
+- **The "disk running out" alert also comes for a disk that is nearly full** (under 50 GB, or 5% of a small disk),
+  without any trend. A missing reading no longer ends it, and a library that joins an open alert is pushed at once.
+- **The weekly report no longer ranks indexers that are turned off in Prowlarr.**
+- **New numbers for dashboards:** `free_change_gb_30d` and `recycle_bins_gb` in `/api/summary`, and the same two in
+  `/metrics`.
+
+**Changes and the Ladder**
+
+- **Taking back a move never leaves two ranks tied unseen.** A score you type for a moved rank stays one entry with the
+  move: Unstage takes back all of it, and until you apply it, clearing the box puts the rank back at its place. If a
+  change does leave two ranks on the same score, the page says so.
+- **The staged list holds only real changes.** A place or a score a rank has already isn't staged, and a place in the
+  list that ties with another rank says so.
+- **What was applied leaves the list.** It stayed there when you staged something else while Apply ran, when the
+  service stopped during the config check, or after the printed command.
+- **Several presses at once each get their own check.** Two tabs, or a press beside a loading page, could fail or stage
+  a score that breaks a scoring rule.
+- **Use all recommendations stages all of them or none.** A Discard in another tab could leave half.
+- **The Ladder fits a phone better.** The open staged list has the full width, the open library is in view in the strip,
+  and the profiles' numbers stack instead of running off the side.
+- **Keyboard use on the Ladder.** The staged bar no longer covers the row that has the focus, and after Unstage the
+  focus stays in the list.
+- **Each download's buttons name its episode.** A screen reader now says which one Remove or Import is for.
+- **Space on Changes stays inside its card** in the library by library table.
+
+**Leaving Soon**
+
+- **One collection, also after a bad answer.** When making the collection got no clear answer, the same run no longer
+  makes a second one for the next library.
+- **A title added without a clear answer is still looked after.** If it stops matching the rules before the next run, it
+  is taken out again.
+- **Disk tiers read the right disk.** When Radarr or Sonarr left the library's disk out of its list, the container's own disk
+  was read in its place, and a nearly full one could shorten the days. Now the normal rules apply then.
+- **A pin to Home is not repeated blindly.** After no clear answer, the next run first looks where Plex has it pinned.
+
+**For contributors**
+
+- **A Managed library takes only listed writes.** A new write to Radarr or Sonarr needs a row in `MANAGED_WRITES`, and a
+  new writer needs one in `tests/test_write_answers.py`; both fail closed.
+
 ## Version 1.1.7 (2026-12-24)
 
 One fix: Apply no longer refuses its own plan when "Require x264 in the name" is on. If your Apply stopped with "are not
