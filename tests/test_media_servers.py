@@ -45,6 +45,7 @@ class FakeMS:
                       {"Id": UID2, "Name": "kid", "Policy": {"IsAdministrator": False, "IsDisabled": False}}]
         self.items = {}            # id -> item (with "_lib")
         self.played = {}           # (uid, id) -> UserData
+        self.sessions = []         # GET /Sessions
         self.requests, self.writes, self.unknown, self.bad_auth, self.headers = [], [], [], 0, []
         self.reset_on_write = False
         self._n = 900
@@ -136,6 +137,8 @@ class FakeMS:
                 return 200, self.libs
             if path == "/Users":
                 return 200, self.users
+            if path == "/Sessions":
+                return 200, self.sessions
             if path == "/Items":
                 return 200, self.query(q, q.get("userId") if self.kind == "jellyfin" else None)
             if len(parts) == 3 and parts[0] == "Users" and parts[2] == "Items":
@@ -822,6 +825,21 @@ class LeavingSoonMS(LS.Base):
         rc, out = self.run_ls()
         rep = {x["instance"]: x for x in self.report()["libraries"]}
         self.assertEqual([x["title"] for x in rep["radarr"]["added"]], ["Alpha"], out)
+
+    def test_a_series_no_users_list_holds_is_kept(self):
+        self.seasons(1)
+        self.cfg["leaving_soon"]["libraries"]["sonarr"].pop("per_season")
+        self.write_cfg()
+        self.assertEqual(self.sonarr_added()[0], ["Show One"])
+        real = self.ms.query
+
+        def hidden(q, uid=None):
+            rows = [x for x in real(q, uid)["Items"] if not (uid and x["Id"] == hexid(52))]
+            return {"Items": rows, "TotalRecordCount": len(rows)}
+        self.ms.query = hidden
+        added, skipped, out = self.sonarr_added()
+        self.assertEqual(added, [], out)
+        self.assertIn("the media server's users' lists don't hold it, so its plays aren't known", skipped)
 
     def test_watched_since_leaves_the_collection(self):
         self.run_ls(apply=True)

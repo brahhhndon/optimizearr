@@ -1596,7 +1596,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     server and Tautulli), not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon
     unmonitored it, and never on a protected library (one can't be in Leaving Soon, so `allow_protected` has no
     effect). The plays that last read finds are judged too (1.1.4): one from before it entered can also end a match.
-    An item or season the media server doesn't list any more is unknown, not unplayed: it is refused (1.1.6).
+    An item or season the media server doesn't list any more is unknown, not unplayed: it is refused (1.1.6). That last
+    read counts a play that is running now (the media server's sessions) and one stopped halfway, by any user, and never
+    comes from the 6-hour cache (1.1.6). A session list or history that can't be read refuses the title.
   - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
     or is outside the arr's root folders.
   - It refuses a title (whole or per season) when any other configured library has files in the same folder, inside it or
@@ -1604,8 +1606,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     own titles.
   - Per season, the seasons are unmonitored before their files are deleted.
   - One title's error is reported and the batch goes on; never widen that to skip a refusal.
-  - No clear answer to a delete (1.1.6): the record is read once (GET). Gone counts as deleted; else the result says it
-    may or may not have been deleted. It is never sent again by itself.
+  - No clear answer to a delete (1.1.6): the record is read once (GET), between two reads of `/system/status`. Only a 404
+    while the arr itself answers both counts as deleted (a proxy may say 404 for an arr that restarts); else the result
+    says it may or may not have been deleted. It is never sent again by itself.
   - `Client._ls_delete_write` allows only `DELETE /movie/<id>?deleteFiles=true&addImportExclusion=<bool>`,
     `DELETE /series/<id>?deleteFiles=true&addImportListExclusion=<bool>` and `DELETE /episodefile/<id>`, each path
     once and only the ones that run named. Never reuse the gate for anything else.

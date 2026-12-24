@@ -104,9 +104,20 @@ is kept 30 days a season, not for good. With `per_season` each season has its ow
   nobody has played anything in yet has no history, so nothing there is called never played.
 - A title no Jellyfin or Emby user's list holds, or one the server calls played without a date, stays.
 - Tautulli's archived users and libraries count too, also for `require_all_users_watched`.
-- An answer that is empty or stops short where a list belongs stops the run with nothing changed.
+- An answer without its list, or one that stops short of its own total, stops the run with nothing changed: plays,
+  playlists, collections, labels and tags, requests and watchlists.
+- A title with a tag Radarr/Sonarr gives no name for stays: it could be a keep tag.
+- A series whose history in Sonarr can't be read stays; the others are still judged.
 
 The last read before a delete keeps the same rules: an item or season the server doesn't list any more is not deleted.
+**What counts as a play there** is any play since the title entered Leaving Soon, by anyone, finished or not:
+
+- one that is running now, from the media server's own list of sessions (Plex, Jellyfin and Emby)
+- one stopped halfway, whether or not Tautulli calls it watched, read from Tautulli at that moment and never from the
+  6-hour cache. Tautulli keeps no play shorter than its own ignore time (two minutes unless you changed it)
+- without Tautulli, Plex dates only the plays of the token's account: another user's play counts only while it runs
+- Jellyfin gives a title someone watched before no new date when they start it again and stop in the first minutes
+
 Plays are matched by title and by the Plex item itself, so a show the arr
 and Plex name differently is never called never played. A play found only by its item keeps a title; it doesn't count for
 `watched_more_than_days`, since a rebuilt Plex library can give one title's item number to another.
@@ -201,8 +212,9 @@ Optimizearr does not rely on it:
 While `add_import_exclusion` is off, something else may add a deleted title again: an import list, or a monitored Radarr
 collection the movie is in. The confirm page names each such collection (or says the collections couldn't be read).
 
-When the arr gives no clear answer to a delete (a time-out, a gateway's error), the title is read once more. Gone: it counts
-as deleted. Otherwise the result says it may or may not have been deleted, and nothing is sent again.
+When the arr gives no clear answer to a delete (a time-out, a gateway's error), the title is read once more. It counts as
+deleted only when the arr itself says it has no such title: a "not found" from a proxy while the arr restarts doesn't
+count. Otherwise the result says it may or may not have been deleted, and nothing is sent again.
 
 Each delete is journaled before it is sent and again with its outcome in `journals/actions-*.jsonl` (title, ids, path,
 size, recycle bin; never a key or the arr's record), and shows on the Activity log. There is no undo here: restore from the
@@ -232,8 +244,11 @@ Per library, each optional, and it only reads:
 - `skip_watchlisted`: a title on any user's watchlist in Seerr stays out (Seerr's own watchlist, and the plex.tv
   watchlist Seerr reads for a Plex user). Every user's watchlist is read through the Seerr API
   (`GET /api/v1/user`, then `GET /api/v1/user/<id>/watchlist`, every page); a read Seerr says failed stops the run
-  with nothing changed. When plex.tv can't be read, Seerr answers as if the list were empty. So when a list that held
-  titles comes back empty, every title that was on a watchlist then still stays out for 30 days, and the page says so.
+  with nothing changed. When plex.tv can't be read, Seerr answers as if the list were empty; when it is slow, Seerr can
+  leave out a title it still counts. So when a list that held titles comes back empty, or loses some that way, every
+  title that was on any watchlist then still stays out for 30 days, and the page says so. The 30 days count for each
+  user's list, the titles for all of them together: when another list empties meanwhile, they stay out until its 30 days
+  are over too. A page that names none of the titles Seerr counts on it stops the run.
   A list that never held any looks really empty: the page counts those. A user with titles on Seerr's own watchlist gets
   only those from Seerr. Which user listed a title is never kept (only hashes and counts, in
   `leaving-soon-watchlists.json`). A title without a TMDB id stays out (it can't be checked).
