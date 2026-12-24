@@ -1639,7 +1639,7 @@ def quarantine_second(c, per, pm):
 
 
 def quarantine_id(path):
-    return hashlib.sha1(str(path).encode()).hexdigest()[:16]
+    return hashlib.sha1(str(path).encode("utf-8", "surrogatepass")).hexdigest()[:16]
 
 
 # Add to Radarr/Sonarr… for an untracked title folder of storage-audit. One POST /movie or /series with
@@ -2616,7 +2616,7 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
             stopped = True
             notes.append("stopped early to finish before the job's time limit; the rest is probed next run")
             break
-        cp = bool(every) and int(hashlib.sha1(lp.encode()).hexdigest()[:8], 16) % every == 0
+        cp = bool(every) and int(hashlib.sha1(lp.encode("utf-8", "surrogatepass")).hexdigest()[:8], 16) % every == 0
         # a Lidarr FLAC is small and cheap to read through: every one is probed with -count_packets, so a
         # truncated or garbled track (headers fine, frames unreadable) shows up, not only a broken header
         cp = cp or (ref.get("app") == "lidarr" and lp.lower().endswith(".flac"))

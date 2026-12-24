@@ -2004,7 +2004,7 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
         tok = target_secret(t.get("token_env"))
         if tok:
             h["Authorization"] = "Bearer " + tok
-        return urllib.request.Request(url, data=body.encode(), method="POST", headers=h)
+        return urllib.request.Request(url, data=body.encode("utf-8", "backslashreplace"), method="POST", headers=h)
     if kind == "apprise":
         data = {"title": title, "body": body, "type": APPRISE_TYPE.get(level, "info"), "format": "text"}
         urls = target_secret(t.get("urls_env"))
@@ -3073,6 +3073,7 @@ class Proc:
         self.pinned = []            # (line number, line): kept from the whole output (PROC_PIN_STARTS)
         self._pin_left = 0
         self.p = subprocess.Popen(launch_argv(args), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                  errors="backslashreplace",       # 1.1.6 (C5-1): a file name that isn't UTF-8 is a line too
                                   bufsize=1, env=env, cwd=HERE)
         self.t = threading.Thread(target=self._pump, args=(log, on_line), daemon=True)
         self.t.start()

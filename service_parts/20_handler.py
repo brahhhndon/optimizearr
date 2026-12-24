@@ -311,7 +311,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = body.replace(URL_BASE_META, f"<meta name=url-base content='{_e(base)}'>", 1)
         if base and isinstance(body, str) and ctype.startswith("text/html"):
             body = rebase_html(body, base)
-        data = body.encode() if isinstance(body, str) else body
+        # 1.1.6 (C5-1): a file name that isn't UTF-8 never fails a page, a download or an answer
+        data = body.encode("utf-8", "backslashreplace") if isinstance(body, str) else body
         # gzip when the browser takes it: a page is mostly text (about a tenth of its size over the wire)
         gz = (len(data) >= GZIP_MIN and code not in (204, 304) and ctype.startswith(GZIP_TYPES) and
               "gzip" in [x.split(";")[0].strip().lower() for x in (self.headers.get("Accept-Encoding") or "").split(",")])
@@ -918,7 +919,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return None
             try:
                 self.service.log("service").write(f"{self.service.clock():%m-%d %H:%M} page {urllib.parse.urlparse(self.path).path} failed: "
-                                                  f"{arrtool.redact(repr(e))}\n")
+                                                  f"{arrtool.redact(repr(e))[:300]}\n")
                 if "text/html" in (self.headers.get("Accept") or "") and getattr(self, "_readable", False):
                     try:
                         body = page("This page failed", "<section class=warn role=alert><p>This page couldn't be "
@@ -2352,7 +2353,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 where = arrtool.redact(urllib.parse.urlparse(self.path).path)
                 self.service.log("service").write(f"{self.service.clock():%m-%d %H:%M} action {where} failed: "
-                                                  f"{arrtool.redact(repr(e))}\n")
+                                                  f"{arrtool.redact(repr(e))[:300]}\n")
                 full = disk_full_words(e)
                 if "text/html" in (self.headers.get("Accept") or "") and getattr(self, "_admin_ok", False):
                     try:

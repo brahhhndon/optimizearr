@@ -213,6 +213,9 @@ def run_script():
     """arrtool as a program: `python3 arrtool.py ...`, and arrtool_main.py (the service's launcher, which imports this
     module so its compiled .pyc is used instead of compiling all of it again on every start)"""
     signal.signal(signal.SIGTERM, _on_sigterm)      # the process only: a test calling main() keeps its own handler
+    for s in (sys.stdout, sys.stderr):              # 1.1.6 (C5-1): a file name that isn't UTF-8 never stops a report
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(errors="backslashreplace")
     try:
         sys.exit(main())
     except Exception:              # rc 1 means "found something" for several commands; a crash must not look like that

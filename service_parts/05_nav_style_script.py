@@ -1345,7 +1345,7 @@ def page_url(path, **params):
     kv = getattr(URL_KEEP, "v", None)
     if kv and path in kv[0]:
         params = dict({k: v for k, v in kv[1].items() if k not in params}, **params)
-    qs = "&".join(f"{k}={urllib.parse.quote(str(v), safe='')}" for k, v in params.items() if v not in (None, "", False))
+    qs = "&".join(f"{k}={urllib.parse.quote(str(v), safe='', errors='replace')}" for k, v in params.items() if v not in (None, "", False))
     return path + ("?" + qs if qs else "")
 
 
