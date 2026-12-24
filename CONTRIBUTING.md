@@ -319,7 +319,7 @@ python3 tools/numbers_table.py                        # --demo big, --json FILE
 
 - **review_shots.py** names a shot by its page, width and state: `desk-mismatches--folds-open.png`,
   `phone-fix--script-off.png`, `desk-status--broken.png` (no state, no suffix). The list is `SHOTS` in the script;
-  keep it under about 80. One demo server and one Chrome at a time. Always give `--out` in a clone: without it the
+  keep it under 130. One demo server and one Chrome at a time. Always give `--out` in a clone: without it the
   shots go to the maintainer's own `private/planning-1.1.0/review-shots/` (a gitignored folder only the maintainer
   has). `--empty` is a demo of `docs/screenshots/make.py` with nothing to fix.
 - **shot_diff.py** decodes PNGs with the standard library. Per picture: same, changed (the share of pixels that
