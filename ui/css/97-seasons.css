@@ -34,3 +34,7 @@ section.epmap .q-off.q-off::before{content:'–'}
 ul.smap>li>span.sms{grid-column:1/-1;grid-row:2;grid-template-columns:repeat(24,minmax(0,1fr));gap:2px;max-width:405px;pointer-events:none}
 ul.smap>li>span.smw{text-align:right}ul.smap>li.smr{display:none}
 section.epmap :where(span.sms)>a{width:auto;height:auto;aspect-ratio:1;border-radius:2px;border-width:1px;font-size:8px;line-height:1.2}}
+/** between a phone and a wide window the season's state has a line of its own under why; on a phone a skipped season's
+    pill keeps its one line now that the ring beside the poster is gone */
+@media (min-width:761px) and (max-width:1279px){table:has(>colgroup.qcols) tr.qgrp>td:nth-child(n+3){grid-column:3/-1}}
+@media (max-width:760px){section.hero:has(+section.epmap)>.pills:has(>.pill.p-off){grid-column:1/-1}}

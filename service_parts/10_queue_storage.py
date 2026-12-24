@@ -2538,10 +2538,11 @@ def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None, le
 
 
 def upgrade_need_row(n, r, it, pick, flags, k, libs, back, fix=None, sub=False):
-    """sub: as a line of its season's fold (upgrade_season_rows), the same id, words and buttons. fix: To fix's own row for the title (upgrades_loops_tally), so both pages give one advice: its first button, filled
-    or not, and what it says first (SAME-1: a grab loop, a release that keeps coming back, a rest). None: the report alone.
-    one compact Replaced with worse row on Upgrades (F4-01): the title and its library, the verdict, the rank and
-    score before → now, and its one recommended button with Explain (the release names are there)"""
+    """one compact Replaced with worse row on Upgrades (F4-01): the title and its library, the verdict, the rank and
+    score before → now, and its one recommended button with Explain (the release names are there). fix: To fix's own row
+    for the title (upgrades_loops_tally), so both pages give one advice: its first button, filled or not, and what it
+    says first (SAME-1: a grab loop, a release that keeps coming back, a rest). None: the report alone. sub: as a line
+    of its season's fold (upgrade_season_rows), the same id, words and buttons"""
     rid = row_id("u", n, it.get("item"), it.get("title"))
     b = row_back(back, rid)
     acts = [a for a in upgrade_acts(n, r.get("app"), it, libs)]
