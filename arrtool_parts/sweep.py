@@ -1027,6 +1027,18 @@ def drift_words(hits, app):
     return f"{why}{more}. Check it before the upgrade search replaces it (sweep.{SWEEP_GUARD_KEYS['drift']})"
 
 
+def drift_score(p, f, label_cost=None, pname=""):
+    """the score-drift guard's rule for one file (hold_reasons; the plan's FILES DEMOTED asks it with the score the file
+    will have): its score when the guard holds it, None when it doesn't. p: its import (file_provenance). A file with
+    the tool's own low score counts without that label's drop (label_cost: label_cost_reader's): that is no drift, any
+    other drop of the same file still is"""
+    fs = f.get("customFormatScore")
+    if not (_cf_int(p[1]) and _cf_int(fs) and p[1] >= DRIFT_FROM_MIN and p[1] - fs > DRIFT_STEP):
+        return None
+    fs += label_cost(f, p[4] if len(p) > 4 else None, pname) if label_cost else 0
+    return fs if p[1] - fs > DRIFT_STEP else None
+
+
 def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, item_id):
     """[(guard, words), ...]: every guard that holds a would-be target, in SWEEP_GUARD_ORDER ([] when none does).
     target: the files that make it a target; season_files: every file a search for it could replace (a season search
@@ -1065,12 +1077,10 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
                     how = "imported by hand" if p[2] == "manual" else "picked by hand (Interactive Search)"
                     hand = ("handpicked", (f"its file was {how}; the upgrade search never replaces a hand-picked "
                                            f"file (sweep.{SWEEP_GUARD_KEYS['handpicked']})"))
-                fs = f.get("customFormatScore")
-                if on["drift"] and _cf_int(p[1]) and _cf_int(fs) and p[1] >= DRIFT_FROM_MIN and p[1] - fs > DRIFT_STEP:
-                    # the drop the owner's own low score made is no drift; any other drop of the same file still is
-                    cost = ctx["label_cost"](f, p[4] if len(p) > 4 else None, pname) if ctx.get("label_cost") else 0
-                    if p[1] - (fs + cost) > DRIFT_STEP:
-                        drift.append((dict(f, customFormatScore=fs + cost, _label_cost=cost) if cost else f, p))
+                fs = drift_score(p, f, ctx.get("label_cost"), pname) if on["drift"] else None
+                if fs is not None:
+                    cost = fs - f["customFormatScore"]
+                    drift.append((dict(f, customFormatScore=fs, _label_cost=cost) if cost else f, p))
             out += [h for h in (hand, ("drift", drift_words(drift, app)) if drift else None) if h]
     if on["compact"] and not variant_of(pname):
         names = ctx.get("compact_names") or set()

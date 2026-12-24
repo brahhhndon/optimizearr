@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "version": "2026.12.20",
+ "version": "2026.12.23",
  "about": "Server-agnostic tier data. Code (arrtool.py) holds mechanics only. Scores are base values; libraries override them in config. Sources: TRaSH Guides (MIT), Dictionarry database (attribution), owner's picks.",
  "regex": {
   "x265": "[xh][ ._-]?265|\\bHEVC(\\b|\\d)",
@@ -800,6 +800,7 @@
   "Casius08",
   "CLASSiCALHD",
   "DeViSiVE",
+  "jennaortega",
   "jennaortegaUHD",
   "MAMA",
   "MgB",
