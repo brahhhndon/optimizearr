@@ -34,7 +34,7 @@ class ShotList(unittest.TestCase):
 
     def test_the_earlier_rounds_names_are_kept(self):
         names = {s["file"] for s in R.SHOTS}
-        for n in ("desk-status.png", "desk-fix_tab-suggestions.png", "phone-tiers_organize_lib-radarr.png",
+        for n in ("desk-status.png", "desk-fix_tab-suggestions.png", "phone-ladder_lib-radarr.png",
                   "light-settings_tab-general.png", "desk-mismatches--folds-open.png", "desk-status--broken.png",
                   "phone-fix--script-off.png"):
             self.assertIn(n, names)
