@@ -141,6 +141,48 @@ class DriftAfterApply(TD.Demotions):
         self.assertTrue(ask(TD.RADARR, "radarr", None, dict(f, group="CtrlHD"), 1965 - cost, "1080p"))
 
 
+class WhatIf(DriftAfterApply):
+    """What if counts the files the score-drift guard will hold, by the same rule"""
+    def counts(self, own=None, **row):
+        name = "Made.Up.Harbor.2016.1080p.BluRay.x265-SEV"
+        r = dict({"item": self.hacksaw["id"], "title": "Made Up Harbor", "year": 2016, "season": None, "name": name,
+                  "file": name + ".mkv", "scene": False, "group": "SEV", "size": 8 * 1024 ** 3, "res": 1080, "codec": "x265",
+                  "profile": "1080p", "monitored": True, "src": "bluray", "fid": 5, "added": ADDED}, **row)
+        lib = {"app": "radarr", "files": [r]}
+        if own is not False:
+            lib["own"] = dict({"formats": [], "scores": {}, "unread": []}, **(own or {}))
+        T.write_snapshot(self.model, "snapshot-files.json.gz", {TD.RADARR: lib})
+        got = T.what_if(self.model, [("SEV", "none")], self.model.state_dir)["instances"][TD.RADARR]
+        self.assertEqual(got["counts"]["files_down"], 1)
+        self.to = got["files"][0]["score_to"]
+        return got["counts"].get("files_down_held", 0)
+
+    def test_what_if_counts_a_file_the_guard_will_hold(self):
+        self.assertEqual(self.counts(), 0)                       # no grab history: nothing is known
+        self.grabbed(4200)
+        self.assertEqual(self.counts(), 1)
+        self.grabbed(T.DRIFT_FROM_MIN - 1)                       # the guard's own floor
+        self.assertEqual(self.counts(), 0)
+        self.grabbed(T.DRIFT_FROM_MIN)
+        self.assertEqual(self.counts(), 1)
+        self.grabbed(4200, fid=6)                                # another file's import
+        self.assertEqual(self.counts(), 0)
+
+    def test_what_if_stays_unsure_where_the_plan_does(self):
+        self.grabbed(4200)
+        self.counts()
+        room = 4200 - T.DRIFT_STEP - self.to
+        self.assertEqual(self.counts(own={"scores": {"1080p": {"Mine": room}}}), 0)       # its own format may add as much
+        self.assertEqual(self.counts(own={"scores": {"1080p": {"Mine": -room}}}), 1)
+        self.assertEqual(self.counts(own={"unread": ["Mine German"]}), 0)
+        self.assertEqual(self.counts(own=False), 0)              # an audit from before those were kept
+        self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, respect_score_drift=False)
+        self.assertEqual(self.counts(), 0)
+
+
+for _n in [n for n in dir(DriftAfterApply) if n.startswith("test_") and n not in vars(WhatIf)]:
+    setattr(WhatIf, _n, None)
+
 # the inherited cases run in their own module
 for _n in [n for n in dir(TD.Demotions) if n.startswith("test_")]:
     setattr(DriftAfterApply, _n, None)
