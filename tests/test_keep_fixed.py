@@ -164,6 +164,20 @@ class RejectBlocklisted(KFBase):
         self.run_kf()
         self.assertEqual(self.rad.sent, [])
 
+    def test_a_refused_indexer_is_named_and_the_rest_go_on(self):
+        """C3-1: the app tests an enabled indexer before it saves it; one it refuses never keeps the others waiting"""
+        self.rad.fail_test = {3}
+        rep = self.run_kf()
+        self.assertEqual((self.reject(3), self.reject(4)), (False, True))
+        rows = {r["id"]: r for r in rep["switches"]["reject_blocklisted"]["rows"]}
+        self.assertEqual({k: r["state"] for k, r in rows.items() if k in (3, 4)}, {3: "error", 4: "set"})
+        self.assertIn("rad tested it and refused the save: Unable to connect", rows[3]["why"])
+        self.assertNotIn("site.example", json.dumps(rep))
+        self.assertEqual(list(T.kf_load(self.model)["switches"]["reject_blocklisted"]["items"]), ["rad:4"])
+        self.rad.fail_test = set()                                  # it answers again: the next run sets it
+        self.run_kf()
+        self.assertIs(self.reject(3), True)
+
     def test_the_gate_refuses_another_field(self):
         self.rad.safe_actions = True
         self.rad.fix_writes = [{"kind": "field", "method": "PUT", "path": "/indexer/3", "read": "/indexer/3",
@@ -329,6 +343,16 @@ class Priorities(KFBase):
         rep = self.run_kf()
         self.assertEqual(self.prowlarr.sent, [])
         self.assertIn("weekly", rep["switches"]["indexer_priorities"]["note"])
+
+    def test_a_refused_indexer_doesnt_stop_or_use_up_the_week(self):
+        self.prowlarr.fail_test = {5, 6}
+        rep = self.run_kf()
+        self.assertEqual(rep["switches"]["indexer_priorities"]["counts"].get("set", 0), 0)
+        self.assertFalse(T.kf_load(self.model)["switches"]["indexer_priorities"].get("last_write"))
+        self.prowlarr.fail_test = {5}
+        self.run_kf()
+        self.assertEqual([self.prowlarr.records[f"/indexer/{i}"]["priority"] for i in (5, 6)], [25, 22])
+        self.assertTrue(T.kf_load(self.model)["switches"]["indexer_priorities"].get("last_write"))
 
     def test_set_by_hand_since_is_left_alone(self):
         self.run_kf()

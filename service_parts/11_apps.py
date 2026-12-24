@@ -1312,9 +1312,9 @@ def apps_bulk_apply(svc, kind, picked, record=True):
     g, libs = apps_bulk_pick(svc, kind, picked)
     field = g["do"] in arrtool.FIX_FIELD_ACTIONS
     start = iso(svc.clock())
-    rows, refs = [], []
+    rows, refs, wrote, some_refused = [], [], [], 0
     for x in libs:
-        done, why, skipped = 0, "", 0
+        done, why, skipped, refused, part = 0, "", 0, [], False
         for a in x["acts"]:
             if field:
                 try:
@@ -1330,6 +1330,10 @@ def apps_bulk_apply(svc, kind, picked, record=True):
             try:
                 res = svc.act(dict(a))
             except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
+                if isinstance(e, RuntimeError) and arrtool.SAVE_REFUSED in str(e):
+                    refused.append(arrtool.redact(e)[:900])         # named; the library's other changes go on
+                    continue
+                part = isinstance(e, subprocess.TimeoutExpired) or "changed before it" in str(e)
                 why = ("it took too long; Radarr/Sonarr may still be working on it" if
                        isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e))[:300]
                 break
@@ -1337,18 +1341,26 @@ def apps_bulk_apply(svc, kind, picked, record=True):
                 why = str(res.get("message") or "refused")[:300]
                 break
             done += 1
+            if isinstance(res, dict) and res.get("refused"):
+                refused.append(arrtool.redact(arrtool.refused_words(res["refused"]))[:900])
             # the Apps row this changed: its "Fixed just now" line until the Apps check ran again
             refs.append({"scope": x["lib"], "do": a.get("do"), "item": a.get("target")})
         if why:
             out = ("error", why + (f" (changed before it in this library: {done})" if done else ""))
         elif done:
-            out = ("ok", "changed" if field else "tested")
+            out = ("ok", ". ".join(["changed" if field else "tested"] + refused))
+        elif refused:
+            out = ("error", ". ".join(refused))
         else:
             out = ("skipped", "already set: nothing sent")
         rows.append({"lib": x["lib"], "outcome": out[0], "words": out[1]})
+        # every library where something was, or may have been, written, also one that failed part way: Undo all covers
+        # it (it reads what was written from the journal)
+        wrote += [x["lib"]] if done or part else []
+        some_refused += 1 if done and refused else 0
     ok = [r["lib"] for r in rows if r["outcome"] == "ok"]
     press = {"id": secrets.token_hex(8), "kind": g["kind"], "do": g["do"], "label": g["label"], "start": start,
-             "end": iso(svc.clock()), "ok": ok, "undo": bool(field and ok), "rows": rows}
+             "end": iso(svc.clock()), "ok": wrote, "undo": bool(field and wrote), "rows": rows}
     try:
         apps_press_save(svc, press)
     except (OSError, ValueError):
@@ -1365,8 +1377,9 @@ def apps_bulk_apply(svc, kind, picked, record=True):
     msg = (f"{APPS_BULK_DONE.get(g['do'], g['label'])}: {plural(n_ok, 'library', 'libraries')} done"
            + (f", {sum(1 for r in rows if r['outcome'] == 'skipped')} already set" if
               any(r["outcome"] == "skipped" for r in rows) else "")
-           + (f", {n_bad} not done" if n_bad else "") + ".")
-    return {"ok": n_bad == 0, "message": msg, "rows": rows, "press": press, "refs": refs}
+           + (f", {n_bad} not done" if n_bad else "")
+           + (f", {some_refused} of them not on every indexer (see below)" if some_refused else "") + ".")
+    return {"ok": n_bad == 0 and not some_refused, "message": msg, "rows": rows, "press": press, "refs": refs}
 
 
 def apps_presses(svc):
@@ -1387,7 +1400,7 @@ def apps_presses_open(svc, since):
     """the presses since then that the box lists: with something left to undo, or with "back" (who set it back) when
     every value is the old one again; one undone or changed since is not listed (its Undo all would be refused)"""
     presses = [p for p in apps_presses(svc) if str(p.get("end") or "") >= since and p.get("undo") and p.get("ok")]
-    recent = (svc.fix_recent(days=7) or []) if presses else []
+    recent = (svc.fix_recent(days=7, cap=None) or []) if presses else []
     out = []
     for p in presses:
         if apps_undo_plan(svc, p["id"], recent)[1]:
@@ -1404,8 +1417,9 @@ def apps_presses_open(svc, since):
 def apps_undo_plan(svc, pid, recent=None):
     """Undo all from this press: each library's Undo as Apps → Changed from this page has it (fix_recent: the same
     action with the old value, only where this press's change is still the latest), grouped per library (Reject
-    Blocklisted Torrent Hashes: its indexers in one act, at most FIX_TARGETS_MAX). -> (press, [undo acts], [left
-    out, in words])"""
+    Blocklisted Torrent Hashes: its indexers in one act of at most FIX_TARGETS_MAX, then the next). Every row of the
+    press is read, never only the 60 the page lists. -> (press, [undo acts], [left out, in words: a library with
+    nothing that can be put back first])"""
     if not APPS_PRESS_RX.match(str(pid or "")):
         raise ValueError("press: the id of an Apply to all press")
     press = next((p for p in apps_presses(svc) if p["id"] == pid), None)
@@ -1415,7 +1429,7 @@ def apps_undo_plan(svc, pid, recent=None):
     libs = set(press.get("ok") or [])
     start, end = str(press.get("start") or ""), str(press.get("end") or "")
     acts, left = collections.OrderedDict(), []
-    for r in (svc.fix_recent(days=7) if recent is None else recent) or []:
+    for r in (svc.fix_recent(days=7, cap=None) if recent is None else recent) or []:
         u = r.get("undo") if isinstance(r, dict) else None
         at = str(r.get("at") or "")
         if not (start <= at <= end + "~"):
@@ -1428,17 +1442,25 @@ def apps_undo_plan(svc, pid, recent=None):
             continue
         key = (u["instance"], u.get("value"))
         if u["do"] == "indexer-reject-blocklisted":
-            got = acts.setdefault(key, dict(u, target=""))
-            ts = [t for t in got["target"].split(",") if t]
-            if u.get("target") and u["target"] not in ts and len(ts) < arrtool.FIX_TARGETS_MAX:
-                got["target"] = ",".join(ts + [u["target"]])
+            if not u.get("target"):
+                continue
+            n = 0
+            while len(acts.setdefault(key + (n,), dict(u, target=[]))["target"]) >= arrtool.FIX_TARGETS_MAX:
+                n += 1
+            if not any(u["target"] in acts[key + (i,)]["target"] for i in range(n + 1)):
+                acts[key + (n,)]["target"].append(u["target"])
         else:
             acts[(u["instance"], u.get("value"), u.get("target"))] = dict(u)
     out = []
     for a in acts.values():
+        if isinstance(a.get("target"), list):
+            if not a["target"]:
+                continue
+            a["target"] = ",".join(a["target"])
         a = {k: v for k, v in a.items() if k in ("do", "instance", "target", "value") and v not in (None, "")}
         out.append(a)
-    return press, out, left[:20]
+    none_ = [n for n in press.get("ok") or [] if n not in {a["instance"] for a in out}]
+    return press, out, [f"{n}: nothing of this press can be put back" for n in none_] + left
 
 
 def apps_undo_all_confirm(press, acts, left):
@@ -1451,8 +1473,8 @@ def apps_undo_all_confirm(press, acts, left):
             f"{plural(len({a['instance'] for a in acts}), 'library', 'libraries')}?</h2>"
             f"<p class=dlg-lead>Pressed {when_text(press.get('end'))}. Each library gets back the value it had "
             "before that press.</p><table><tr><th>library</th><th>puts back</th></tr>" + trs + "</table>"
-            + ("<p class=mut>Left as they are:</p><ul class=alist>" + "".join(f"<li>{_e(x)}</li>" for x in left[:8])
-               + "</ul>" if left else ""))
+            + ("<p class=mut>Left as they are:</p><ul class=alist>" + "".join(f"<li>{_e(x)}</li>" for x in left[:20])
+               + (f"<li>and {len(left) - 20} more</li>" if len(left) > 20 else "") + "</ul>" if left else ""))
     return confirm_text(body, does="Each library's Undo, one at a time: the same as its Undo on Apps → Changed from "
                                    "this page.",
                         keeps="Any setting changed again since that press, and every other setting.",
@@ -1470,7 +1492,7 @@ def fix_value_words(a):
 
 def apps_undo_all(svc, pid):
     """the confirmed Undo all: each library's undo act, one at a time; one error doesn't stop the others"""
-    press, acts, _ = apps_undo_plan(svc, pid)
+    press, acts, left = apps_undo_plan(svc, pid)
     if not acts:
         raise ValueError("nothing to put back: each library was changed again since, or put back already")
     rows = []
@@ -1478,14 +1500,21 @@ def apps_undo_all(svc, pid):
         try:
             res = svc.act(dict(a))
             ok = not (isinstance(res, dict) and res.get("ok") is False)
-            rows.append({"lib": a["instance"], "outcome": "ok" if ok else "error",
-                         "words": "put back" if ok else str(res.get("message") or "refused")[:300]})
+            refused = arrtool.redact(arrtool.refused_words(res["refused"]))[:900] if ok and isinstance(res, dict) and \
+                res.get("refused") else ""
+            rows.append({"lib": a["instance"], "outcome": "error" if refused or not ok else "ok",
+                         "words": f"put back. {refused}" if refused else "put back" if ok else
+                         str(res.get("message") or "refused")[:300]})
         except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
             rows.append({"lib": a["instance"], "outcome": "error", "words": arrtool.redact(e)[:300]})
-    n_ok = sum(1 for r in rows if r["outcome"] == "ok")
-    return {"ok": n_ok == len(rows), "rows": rows, "press": dict(press, undo=False),
-            "message": f"Put back in {plural(n_ok, 'library', 'libraries')}" + (
-                f", {len(rows) - n_ok} not done." if n_ok < len(rows) else ".")}
+    libs = {r["lib"] for r in rows}
+    bad = {r["lib"] for r in rows if r["outcome"] != "ok"}
+    # a library of the press with nothing left to put back is named too
+    rows += [{"lib": n, "outcome": "skipped", "words": "nothing of this press can be put back"}
+             for n in press.get("ok") or [] if n not in libs]
+    return {"ok": not bad, "rows": rows, "press": dict(press, undo=False),
+            "message": f"Put back in {plural(len(libs - bad), 'library', 'libraries')}" + (
+                f", {len(bad)} not done or not in full." if bad else ".")}
 
 
 OUTCOME_PILL = {"ok": ("p-ok", "done"), "skipped": ("p-mut", "skipped"), "error": ("p-bad", "not done"),
@@ -1503,12 +1532,12 @@ def render_apps_bulk_result(res, undo_done=False):
     """the result of Apply to N libraries… (or of Undo all): each library's outcome, and Undo all from this press"""
     rows = res.get("rows") or []
     press = res.get("press") or {}
-    bad = any(r.get("outcome") == "error" for r in rows)
+    bad = any(r.get("outcome") == "error" for r in rows) or res.get("ok") is False
     btn = (post_form(APPS_UNDO_ALL_POST, {"press": press["id"]}, APPS_BULK_UNDO_ALL, "small")
            if press.get("undo") and not undo_done and APPS_PRESS_RX.match(str(press.get("id") or "")) else "")
     body = (f"<section id=msg class='{'warn' if bad else 'ok'}' role=status><h2>{_e(res.get('message'))}</h2>"
             + outcome_rows_html(rows)
-            + ("<p class=mut>A library not done is left as it was. Its row on Apps keeps its own button.</p>"
+            + ("<p class=mut>What was not done is left as it was. Its row on Apps keeps its own button.</p>"
                if bad else "")
             + f"<div class=acts>{btn}<a class=btn href='/apps#changed'>Apps → Changed from this page</a></div>"
             # V16: the same words as each row's "Fixed just now" line

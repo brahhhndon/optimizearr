@@ -1959,7 +1959,8 @@ row, the libraries each a tick box (all ticked; Read only ones say so), and **Ap
 page shows every library's setting now → after (and, for an indexer setting, the indexers in each), with a tick box to
 leave any library out; it is the same color as the single button's. Each library is then sent the single button's own
 command, one at a time, read again right before it is sent (a library already set is skipped and said), and journaled
-on its own; one library's error doesn't stop the others, and the result lists each library's outcome. Undo: each
+on its own; one library's error doesn't stop the others, and the result lists each library's outcome. The apps test an indexer
+before they save it: one that is refused is named with the app's reason, and the rest go on. Undo: each
 library's **Undo…** under Changed from this page, or **Undo all from this press…** on the result page and in the box
 (for 7 days). One fix a press, at most 20 libraries.
 

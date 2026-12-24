@@ -422,6 +422,10 @@ def stop_words(output, button=None, lib=None, rc=None, cmd=None, wrote=False):
         # named, never "Not found / not reachable: it …"; the line itself stays the exact error
         ew = _stop_error_words(raw, lib=lib)
         plain, detail = (ew.said, ew.detail or raw) if ew is not None and ew.said else said_parts(raw, lib)
+    elif arrtool.SAVE_REFUSED in raw:
+        # the app answered and gave its reason, which often names the indexer's trouble ("Connection refused"): said as
+        # it is, never read as the app itself not answering
+        plain, detail = raw, ""
     else:
         plain, detail = said_parts(raw, lib)
     # a sentence keeps its case (a library's name too); after a lead its first ordinary word goes lower case

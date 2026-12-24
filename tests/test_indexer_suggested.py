@@ -18,6 +18,7 @@ AT = "2026-12-13T07:20:05"
 class Suggested(AB.ActFixBase):
     def setUp(self):
         super().setUp()
+        self.prowlarr.fail_test = set()
         self.prowlarr.records["/indexer/8"] = AB.indexer(8, "Fast")
         self.prowlarr.records["/indexer/9"] = AB.indexer(9, "Moved", priority=3)
         rep = {"at": AT, "indexers": [
@@ -56,6 +57,16 @@ class Suggested(AB.ActFixBase):
         self.assertIn("no longer in Prowlarr: Slow", res["message"])
         self.assertEqual(res["done"], [{"id": 8, "name": "Fast", "after": 10}])
         self.assertEqual(self.prowlarr.records["/indexer/8"]["priority"], 10)
+
+    def test_one_prowlarr_refuses_to_save_is_named_and_the_rest_go_on(self):
+        self.prowlarr.fail_test = {8}                                             # the first of the batch
+        res = self.run_act(do="indexer-suggested", target=T.scorecard_stamp(AT))
+        self.assertEqual([self.prowlarr.records[f"/indexer/{i}"]["priority"] for i in (8, 5)], [25, 40])
+        self.assertEqual(res["done"], [{"id": 5, "name": "Slow", "after": 40}])   # what the page lays over the scorecard
+        self.assertIn("Not changed: Fast (Prowlarr tested it and refused the save: Unable", res["message"])
+        self.prowlarr.fail_test, self.prowlarr.records["/indexer/5"]["priority"] = {5, 8}, 25
+        with self.assertRaisesRegex(T.Abort, "Not changed: Fast, Slow"):
+            self.run_act(do="indexer-suggested", target=T.scorecard_stamp(AT))
 
     def test_another_read_error_stops_it(self):
         real = self.prowlarr.get
