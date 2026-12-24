@@ -1483,7 +1483,8 @@ def _ladder_cross_html(r, v):
                            + ". To keep them, move the line too" + (", or pick “same level as”" if r["kind"] == "rank" else "")
                            + ".</p>")
             elif x == k:
-                out.append(f"<p>{press} puts it over the line: {_e(its)} {'is' if n == 1 else 'are'} kept, not replaced.</p>")
+                out.append(f"<p>{press} puts it over the line: {_e(its)} {'is' if n == 1 else 'are'} kept once "
+                           f"{'it also has' if n == 1 else 'they also have'} the quality the profile asks for.</p>")
     return f"<div class=ltell>{''.join(out)}</div>" if out else ""
 
 

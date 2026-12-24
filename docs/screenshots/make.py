@@ -881,6 +881,22 @@ def write_queue(sd):
          "status": "downloading", "act": True, "strikes": 3, "strikes_need": 3, "hours_need": 1,
          "first_seen": utc(0, 3), "strike_log": [[(NOW - datetime.timedelta(hours=h)).timestamp(), "fake", n]
                                                  for h, n in ((3, 1), (1.5, 2), (0.2, 3))]},
+        # 1.1.8: the longest states a row has (the layout check sees them): slow ones and a torrent in error
+        {"instance": "radarr", "downloadId": "A5D0C3B2E1F498765432", "title": "Blade Runner 2049", "movieId": 5,
+         "queue_id": 331, "release": "Blade.Runner.2049.2017.1080p.BluRay.x265-SEV", "category": "slow",
+         "detail": "12 KB/s over 61 min (under your 50 KB/s)", "protocol": "torrent", "status": "downloading",
+         "waiting": "measuring speed again", "strikes": 4, "strikes_need": 3, "hours_need": 6,
+         "first_seen": utc(0, 7), "strike_log": [[(NOW - datetime.timedelta(hours=5 - n)).timestamp(), "slow", n]
+                                                 for n in (1, 2, 3, 4)]},
+        {"instance": "radarr", "downloadId": "B6E1D4C3F2A509876543", "title": "Sicario", "movieId": 16, "queue_id": 332,
+         "release": "Sicario.2015.1080p.BluRay.x265-SEV", "category": "slow",
+         "detail": "9 KB/s over 61 min (under your 50 KB/s)", "protocol": "torrent", "status": "downloading",
+         "held": "96% done (left to finish)", "strikes": 3, "strikes_need": 3, "hours_need": 6, "first_seen": utc(0, 7),
+         "strike_log": [[(NOW - datetime.timedelta(hours=4 - n)).timestamp(), "slow", n] for n in (1, 2, 3)]},
+        {"instance": "radarr", "downloadId": "C7F2E5D4A3B610987654", "title": "Whiplash", "movieId": 11, "queue_id": 333,
+         "release": "Whiplash.2014.1080p.BluRay.x265-SEV", "category": "client_error",
+         "detail": "qBittorrent stopped it with an error", "protocol": "torrent", "status": "warning",
+         "qb": {"state": "error", "num_seeds": 0, "availability": 1.0}, "strikes": 0, "strikes_need": 0},
     ]
     delayed = [{"instance": "sonarr", "title": "Severance", "seriesId": 103, "queue_id": 421,
                 "release": "Severance.S02E08.1080p.BluRay.x265-SEV", "protocol": "usenet",
@@ -1305,7 +1321,7 @@ def guards():
     why = ("static connection: this safety check can't run here (a free-space floor works with any connection: "
            "sweep.disk_guards in the config)")
     return [{"guard": g, "state": "n/a", "detail": why} for g in T.HOST_GUARDS] + \
-        [{"guard": "queue", "state": "ok", "detail": "8 downloads in the queues (limit 25)"}]
+        [{"guard": "queue", "state": "ok", "detail": "11 downloads in the queues (limit 25)"}]
 
 
 SNOOZED_UNKNOWN = ("sonarr", 950)       # a series id the demo's arr doesn't have: its title page says not found
@@ -2857,7 +2873,7 @@ def unraid_guards():
     return [{"guard": "cache", "state": "ok", "detail": f"cache is 41% full, {S.int_text(1123)} GB free", "free_bytes": int(1123 * GB)},
             mover,
             {"guard": "parity", "state": "ok", "detail": "idle"},
-            {"guard": "queue", "state": "ok", "detail": "8 downloads in the queues (limit 25)"}]
+            {"guard": "queue", "state": "ok", "detail": "11 downloads in the queues (limit 25)"}]
 
 
 BIG_REENCODED = []           # (library, id) of the LEGACY264 files re-encoded to HEVC under their old name (big_files)

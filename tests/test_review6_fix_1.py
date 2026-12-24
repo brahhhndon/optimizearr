@@ -152,15 +152,15 @@ class JobCounts(unittest.TestCase):
 
 
 class QueueCounts(unittest.TestCase):
-    """6: a grab loop is a title, not a download: its chip says so, and the demo's queue check counts Queue's 8"""
+    """6: a grab loop is a title, not a download: its chip says so, and the demo's queue check counts Queue's 11"""
 
     def test_queue(self):
         h = page("/queue")
         self.assertIn("Titles in a grab loop <b>1</b>", h)          # review 7 (16)
         self.assertIn("Titles grabbed 3 or more times in the last 7 days without an import. These are not downloads "
                       "in the queue now, so the count at the top leaves them out.", text(h))
-        self.assertIn("8 downloads:", text(h))
-        self.assertIn("Queue OK (8 of 25)", text(page("/search")))
+        self.assertIn("11 downloads:", text(h))
+        self.assertIn("Queue OK (11 of 25)", text(page("/search")))
 
 
 class AppsToLookAt(unittest.TestCase):
@@ -296,7 +296,7 @@ class OrderAndWords(unittest.TestCase):
 
     def test_static_guards_not_running(self):
         # 15
-        self.assertIn("Queue OK (8 of 25) · 3 not running (cache, mover, parity): a static connection can't run "
+        self.assertIn("Queue OK (11 of 25) · 3 not running (cache, mover, parity): a static connection can't run "
                       "them", text(page("/search")))
 
     def test_upgrades_column(self):

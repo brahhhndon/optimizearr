@@ -261,7 +261,7 @@ class WholeRuns(RV.Base):
         self.rec.update(size=8e10, sizeleft=7e10)
         self.tor = {"progress": 0.2}
         self.go(14, lambda i: 5 if i < 12 else 500)
-        self.assertEqual((self.gone, self.rows[0]["waiting"]), ([], "its speed is measured again first"))
+        self.assertEqual((self.gone, self.rows[0]["waiting"]), ([], "measuring speed again"))
         self.go(6, 500)
         self.assertEqual(self.gone, [])
 
@@ -409,6 +409,85 @@ class WholeRuns(RV.Base):
         self.assertEqual(self.gone, [])                            # 5 strikes, and still under 6 hours seen
         self.go(12, 0)
         self.assertEqual(len(self.gone), 1)
+
+    def outage(self, how, hours):
+        """a time nobody could look, of one kind; the runs go on where this tool ran"""
+        if how == "off":
+            self.at += hours * 3600
+            return
+        if how == "client":
+            self.qb_kw = {"fail": True}
+            self.go(int(hours * 2), 0)
+            self.qb_kw = {}
+            return
+        real = T.queue_read
+        with mock.patch.object(T, "queue_read", side_effect=RuntimeError("HTTP 500")):
+            for _ in range(int(hours * 2)):
+                with self.assertRaises(RuntimeError):
+                    self.run_cmd(T.cmd_queue_clean, apply=True)
+                self.at += 1800
+        self.assertIs(T.queue_read, real)
+
+    def test_no_kind_of_time_unseen_counts_toward_the_hours(self):
+        for how, hours in (("queue", 8), ("queue", 0.5), ("client", 8), ("off", 8), ("off", 72)):
+            for looks in (1, 2, 4):
+                with self.subTest(how=how, hours=hours, looks=looks):
+                    T.write_json_atomic(T.state_path(self.model, "queue-strikes.json"), {})
+                    self.gone.clear()
+                    self.stalled()
+                    self.go(looks, 0)
+                    self.outage(how, hours)
+                    back = self.at
+                    self.go(30, 0)
+                    self.assertEqual(len(self.gone), 1)           # it still goes, once seen stuck for 6 hours
+                    seen = (looks - 1) * 0.5 + (self.at - back) / 3600
+                    self.assertGreaterEqual(seen, 6)
+                    self.assertLessEqual(seen, 7)
+
+    def test_a_slower_schedule_outside_the_config_still_counts(self):
+        self.stalled()
+        self.go(6, 0, step=5 * 3600)
+        self.assertEqual(len(self.gone), 1)
+
+    def test_a_speed_cap_is_no_time_seen_slow(self):
+        self.rule("slow_min_kbps")
+        self.go(5)
+        self.qb_kw = {"alt": "1"}
+        self.go(16)
+        self.qb_kw = {}
+        self.go(4)
+        self.assertEqual(self.gone, [])
+
+    def test_a_changed_limit_is_asked_at_once(self):
+        """R2-3: minutes after a slow measurement, a lower limit is what counts"""
+        self.rec.update(size=8e10, sizeleft=7e10)
+        self.tor = {"progress": 0.2}
+        self.conf(slow_min_kbps=500, quiet_hours="00:00-23:59")
+        self.go(14, 300)
+        self.go(1, 0, step=300)                                    # its last run measured 300 KB/s, 5 minutes ago
+        self.assertGreaterEqual(self.rows[0]["strikes"], 3)
+        for limit, gone in ((50, 0), (500, 1)):
+            self.conf(slow_min_kbps=limit)
+            self.go(1, 0, step=60)
+            self.assertEqual(len(self.gone), gone, limit)
+
+    def test_no_config_names_in_the_words_queue_shows(self):
+        cases = ({"slow_min_kbps": 100}, {"slow_max_hours": 1}, {"slow_days": 2}, {"slow_min_kbps": 100, "never_above_percent": 5},
+                 {"slow_min_kbps": 100, "ignore_above_gb": 5}, {"slow_min_kbps": 100, "quiet_hours": "00:00-23:59"},
+                 {"slow_min_kbps": 100, "ignore": {"trackers": ["t"]}}, {"slow_min_kbps": 100, "ignore_clients": ["qb"]},
+                 {"stall_min_days": 7})
+        self.tor = {"tracker": "udp://t"}
+        for c in cases:
+            with self.subTest(c):
+                T.write_json_atomic(T.state_path(self.model, "queue-strikes.json"), {})
+                self.rec.update(sizeleft=7e9, timeleft="9.00:00:00" if "slow_days" in c else "00:10:00", downloadClient="qb",
+                                status="stalled" if "stall_min_days" in c else "downloading")
+                self.tor["state"] = "stalledDL" if "stall_min_days" in c else "downloading"
+                self.conf(strikes=9, **c)
+                self.go(5)
+                self.assertTrue(self.rows)
+                for r in self.rows:
+                    self.assertNotIn("_", f"{r['detail']} {r.get('held') or ''} {r['waiting']}")
 
     def test_one_gone_from_a_queue_that_was_read_is_forgotten(self):
         self.stalled()

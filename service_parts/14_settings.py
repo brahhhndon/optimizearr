@@ -4610,8 +4610,9 @@ RULE_DEFAULT_CARDS = ("queue_clean", "quarantine", "integrity_scan", "detect_del
 # K16: each starts with a capital, as every help line under a field does
 QC_CATEGORY_HINT = {
     "stalled": "A torrent that stopped moving (the torrent client must agree when one is set up). After strikes",
-    "slow": "Still downloading far too slowly or for too long, by its speed over an hour. After strikes: small progress "
-            "doesn't start them again, a good speed does. Nearly done is left alone. No new search starts",
+    "slow": "Still downloading too slowly or for too long, by its speed over an hour. Set a limit too: Slow: time left "
+            "over (days) here, or slow_min_kbps or slow_max_hours in the config. With none, nothing counts as slow. After "
+            "strikes: only a good speed starts them again. Nearly done is left alone. No new search starts",
     "failed_import": "A sample, no video, or an archive Radarr/Sonarr can't open. After strikes",
     "fake": "Grabbed before the episode or film was out, or far too small. After strikes",
     "malware": "An executable inside the download. At once",

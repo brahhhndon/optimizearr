@@ -39,8 +39,8 @@ class Rules(RV.Base):
         self.assertEqual(rows[1]["category"], "metadata_stuck")
         self.assertFalse(rows[1]["act"])                                      # not 6 hours yet
         self.assertIn("/6 h", rows[1]["waiting"])
-        later = time.time() + 7 * 3600
-        rows, _ = self.run_qc(ts, cfg, st, later)
+        for k in range(1, 8):                                    # a look each hour: a gap with no look counts for nothing
+            rows, _ = self.run_qc(ts, cfg, st, time.time() + k * 3600)
         self.assertTrue(rows[1]["act"])
         self.assertEqual(T.QUEUE_CATEGORIES["metadata_stuck"][:3], (True, True, True))
 
@@ -53,7 +53,8 @@ class Rules(RV.Base):
         cfg = self.cfg(categories={"low_availability": True}, strikes=2, min_hours=0, low_availability_hours=24)
         st = {}
         self.run_qc(ts, cfg, st)
-        rows, _ = self.run_qc(ts, cfg, st, time.time() + 25 * 3600)
+        for k in range(1, 26):
+            rows, _ = self.run_qc(ts, cfg, st, time.time() + k * 3600)
         self.assertTrue(rows[1]["act"])
         rows, _ = self.run_qc([P2.torrent("h1", state="downloading", availability=1.0)], self.cfg())
         self.assertEqual(rows, {})

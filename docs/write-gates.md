@@ -2095,7 +2095,8 @@ it wrongly.
     can't be read or runs under a speed limit: kept. Never blocklisted. Every check below applies to it too.
   - `client_error` (a torrent the client stopped with an error) and `needs_you` are report only: no removal.
   - A library a run couldn't read keeps its strikes for 7 days (`strikes_kept`); the time unread counts as no strike and
-    not toward `min_hours`. A download gone from a queue that was read loses them.
+    not toward `min_hours`. Nor does time the client was unreadable or this tool was off (`strikes_unseen`).
+    A download gone from a queue that was read loses them.
   - A Usenet download (anything not known to be a torrent) is never blocklisted by queue-clean, even when the arr's
     Remove Failed is known to be off (`queue_delete_path`): a blocklisted download counts as failed, and Remove Failed
     can be turned back on. A kept torrent (cross-seed, private, below its seed target) is blocklisted only when its

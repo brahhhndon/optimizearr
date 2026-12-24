@@ -30,11 +30,13 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 "After strikes" means it has to be flagged on `strikes` (3) runs spread over at least `min_hours` (6). For a stalled
 download, progress starts the count again: any progress, unless **Progress to reset strikes (%)**
 (`min_progress_reset_pct`) asks for more. For a slow one, a good speed does. Queue says when
-a download's strikes keep starting again. Downloads still being unpacked (by Unpackerr or SABnzbd) get no failed-import strikes
+a stalled download's strikes keep starting again. Downloads still being unpacked (by Unpackerr or SABnzbd) get no failed-import strikes
 for `unpack_wait_hours` (24).
 
-When Radarr or Sonarr can't be read for a while, that library's strikes are kept, up to 7 days. The time it couldn't be
-read counts as no strike and not toward `min_hours`. A download that is gone from a queue that was read loses its strikes.
+When Radarr or Sonarr can't be read for a while, that library's strikes are kept, up to 7 days. Time nobody could
+look counts as no strike and not toward `min_hours`: Radarr or Sonarr didn't answer or its queue couldn't be read, the
+torrent client was unreadable, firewalled or disconnected, or Optimizearr or the server was off.
+A download that is gone from a queue that was read loses its strikes.
 
 ## Slow downloads
 
