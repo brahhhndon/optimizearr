@@ -26,6 +26,15 @@
       }
     },
     {
+      "name": "Not AV1",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "\\bAV1\\b"
+      }
+    },
+    {
       "name": "Not REMUX",
       "implementation": "QualityModifierSpecification",
       "negate": true,

@@ -1296,7 +1296,8 @@ class Builder:
                 add(n, sp, sc)
         src = SRC[app]
         x264br = [spec("BLURAY", "SourceSpecification", src["bluray"], required=True),
-                  spec("Not x265", "ReleaseTitleSpecification", m.rx("x265"), negate=True, required=True)]
+                  spec("Not x265", "ReleaseTitleSpecification", m.rx("x265"), negate=True, required=True),
+                  spec("Not AV1", "ReleaseTitleSpecification", m.rx("av1"), negate=True, required=True)]
         if x264_text:
             x264br.append(spec("x264", "ReleaseTitleSpecification", m.rx("x264"), required=True))
         if app == "radarr":

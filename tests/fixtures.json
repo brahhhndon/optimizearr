@@ -300,7 +300,13 @@
   {"t": "Movie (2019) (1080p BluRay x265 HEVC 10bit AAC 5.1 r00t) [UTR]", "file": "Movie (2019) [Bluray-1080p][x265]-UTR.mkv", "ctx": {"group": "UTR"}, "must": ["x265 QxR"], "not": ["x265 fallback"]},
   {"t": "Movie (2019) (1080p WEBRip x265 HEVC 10bit AAC 5.1 Sartre) [UTR]", "ctx": {"group": "UTR"}, "must": ["x265 fallback"], "not": ["x265 Tier 7 WEB (PiRaTeS, Sartre)", "x265 Sartre"]},
   {"t": "Movie (2019) (1080p BluRay x265 HEVC 10bit AAC 5.1 Sartre) [UTR]", "ctx": {"group": "UTR"}, "must": ["x265 fallback"], "not": ["x265 Sartre", "x265 Bluray source"]},
-  {"t": "Movie (2019) (1080p WEBRip x265 HEVC 10bit AAC 5.1 Sartre) [UTR]", "file": "Movie (2019) [WEBRip-1080p][x265]-UTR.mkv", "ctx": {"group": "UTR"}, "must": ["x265 fallback"], "not": ["x265 Tier 7 WEB (PiRaTeS, Sartre)"]}
+  {"t": "Movie (2019) (1080p WEBRip x265 HEVC 10bit AAC 5.1 Sartre) [UTR]", "file": "Movie (2019) [WEBRip-1080p][x265]-UTR.mkv", "ctx": {"group": "UTR"}, "must": ["x265 fallback"], "not": ["x265 Tier 7 WEB (PiRaTeS, Sartre)"]},
+  {"t": "Gladiator.2000.EXTENDED.REMASTERED.German.OPUS.DL.1080p.BluRay.x265.10bit-FuN", "must": ["Not original language"], "ctx": {"languages": ["German"], "original": "English"}},
+  {"t": "Wildwood.2026.German.5.1.MD.DL.720p.WEB.h264-LiNEUP", "must": ["Not original language"], "ctx": {"languages": ["German"], "original": "English"}},
+  {"t": "Movie.2019.1080p.BluRay.x265.OPUS.5.1-Vialle", "not": ["Not original language"], "ctx": {"languages": ["German"], "original": "English"}},
+  {"t": "The.German.Doctor.2013.1080p.BluRay.OPUS.5.1.x265-Vialle", "not": ["Not original language"], "ctx": {"languages": ["German"], "original": "English"}},
+  {"t": "The.Cat.In.The.Hat.2026.1080p.AMZN.WEB-DL.DDP5.1.HDR10_.H.265-KyoGo", "must": ["HDR/DV (block)"], "not": ["x265 Tier 7 (HEVC by trusted WEB/x264 groups)"]},
+  {"t": "Lee.Cronins.The.Mummy.2026.1080p.Bluray.AV1.Opus.7.1-heTOrico", "must": ["Codec: AV1 (last resort)"], "not": ["x264 Bluray source"]}
  ],
  "sonarr": [
   {"t": "Show.S01E01.1080p.WEB.x265-Prof", "must": ["x265 Prof"]},
@@ -414,7 +420,14 @@
   {"t": "Show.S01E01.Extended.1080p.WEB.H264-GRP", "must": ["Preferred edition"]},
   {"t": "Extended.Family.S01E01.1080p.WEB.H264-GRP", "not": ["Preferred edition"]},
   {"t": "Show (2015) S02E01 (1080p BluRay x265 HEVC 10bit AAC 5.1 Tigole) [UTR]", "file": "Show (2015) - S02E01 - Title [Bluray-1080p][x265]-UTR.mkv", "ctx": {"group": "UTR"}, "must": ["x265 Tier 6 (Tigole, DarQ, LSt, HONE)"], "not": ["x265 fallback"]},
-  {"t": "Show (2015) - S02E01 - Title [Bluray-1080p][x265]-UTR.mkv", "file": true, "ctx": {"group": "UTR"}, "not": ["x265 Tier 6 (Tigole, DarQ, LSt, HONE)"]}
+  {"t": "Show (2015) - S02E01 - Title [Bluray-1080p][x265]-UTR.mkv", "file": true, "ctx": {"group": "UTR"}, "not": ["x265 Tier 6 (Tigole, DarQ, LSt, HONE)"]},
+  {"t": "South.Park.S29E04.Meerschweinchen.am.Spiess.GERMAN.EAC3D.DL.1080p.WEB.h264-UFA", "must": ["Not original language"], "ctx": {"languages": ["German"], "original": "English"}},
+  {"t": "Show - S01E04 - Let It WEBDL-1080p.mkv", "file": true, "not": ["Streaming service (top)"]},
+  {"t": "Show - S01E04 - Both Sides Now WEBDL-1080p.mkv", "file": true, "not": ["Streaming service"]},
+  {"t": "Show - S01E04 - The Max WEBDL-1080p.mkv", "file": true, "not": ["Streaming service (good)"]},
+  {"t": "Show.S01E04.1080p.iT.WEB-DL.DDP5.1.H.264-NTb", "must": ["Streaming service (top)"]},
+  {"t": "Show.S01E04.1080p.NOW.WEB-DL.DDP5.1.H.264-NTb", "must": ["Streaming service"]},
+  {"t": "Show.S01E04.1080p.MAX.WEB-DL.DDP5.1.H.264-NTb", "must": ["Streaming service (good)"]}
  ]
 ,
  "packs": {

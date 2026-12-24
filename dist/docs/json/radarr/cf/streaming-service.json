@@ -139,7 +139,7 @@
       "negate": false,
       "required": false,
       "fields": {
-        "value": "\\b(now)\\b[ ._-]web[ ._-]?(dl|rip)?\\b|\\[(NOW)\\b|\\b(NOW)\\]"
+        "value": "\\b((?-i:NOW))\\b[ ._-]web[ ._-]?(dl|rip)?\\b|\\[(NOW)\\b|\\b(NOW)\\]"
       }
     },
     {
