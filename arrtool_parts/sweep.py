@@ -3370,13 +3370,22 @@ def send_search(send, r):
     return out
 
 
+def note_command(answer, r):
+    """r["cmd"]: the number of the command a search was sent as (settle_results asks how it ended), None when unsaid"""
+    n = answer.get("id") if isinstance(answer, dict) else None
+    r["cmd"] = n if _plain_int(n) and n else None
+
+
 def release_search(cli, path, r=None):
     """GET /release, the arr's interactive search: every indexer is asked, so it is sent once, with a longer wait, and
     never again after a timeout (the arr may still be searching)"""
     waits, timeout = getattr(cli, "retry_waits", None), getattr(cli, "timeout", None)
     cli.retry_waits, cli.timeout = [], 180
     try:
-        return send_search(lambda: cli.get(path), r) or []
+        out = send_search(lambda: cli.get(path), r)
+        if r is not None:                               # an answer that is no list of releases is no "nothing found"
+            r["answered"] = isinstance(out, list)
+        return out or []
     finally:
         cli.retry_waits, cli.timeout = waits, timeout
 
@@ -3397,7 +3406,7 @@ def search_target(model, cli, app, r, near, recheck=None):
         body = {"name": "EpisodeSearch", "episodeIds": r["episodes"]}
     else:
         body = {"name": "SeasonSearch", "seriesId": r["id"], "seasonNumber": r["season"]}
-    send_search(lambda: cli.post("/command", body), r)
+    note_command(send_search(lambda: cli.post("/command", body), r), r)
     return "searched", None, True
 
 
@@ -3558,6 +3567,17 @@ def print_preview(plan, lanes, show, why, listed=None, flagged=None, fo_skipped=
 SWEEP_HISTORY_DAYS = 90
 
 
+def log_search(model, r, app, result, release=None):
+    """a search that went out, in the history. "cmd": its command's number, "was": the score its file had; both for
+    settle_results"""
+    row = {"instance": r["instance"], "app": app, "id": r["id"], "season": r["season"], "title": r["title"],
+           "lane": r["lane"], "result": result, "release": release, "cmd": r.get("cmd"),
+           "was": r["score"] if _cf_int(r.get("score")) else None}
+    if r.get("answered") is False:
+        row["answered"] = False
+    log_sweep(model, row)
+
+
 def log_sweep(model, row):
     """one line per search, and per change of guard while waiting, in state/sweep-history.jsonl"""
     row = dict(row, at=utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"))   # UTC, like the arrs' history
@@ -3592,6 +3612,292 @@ def prune_sweep_history(model, days=SWEEP_HISTORY_DAYS):
         return
     keep = load_sweep_history(p, days)
     write_text_atomic(p, "".join(json.dumps(r) + "\n" for r in keep))
+
+
+# ---------------------------------------------------------------- what each search ended with
+# One row a search in state/search-results.jsonl (its own file: the readers of sweep-history.jsonl take every row there as
+# a search). A search is tied to its downloads by its own command's start and end, as Radarr/Sonarr say them. Reads only
+# on the arrs. No page reads the file yet. docs/commands.md names the fields and the words.
+RESULTS_FILE = "search-results.jsonl"
+RESULTS_KEEP_DAYS = 400
+RESULTS_MAX = 100_000            # rows kept at most (150 searches a day for 400 days are 60,000)
+RESULTS_EVERY = 3 * 3600         # the running search looks this often: the arrs keep an ended command one day
+RESULT_MIN_AGE = 3600            # a search is looked at once this old: its command has ended by then
+RESULT_LOST_DAYS = 4             # grabbed and nothing came in this long: "lost". Also how long a held-back grab counts
+RESULT_LATE_DAYS = 14            # a "lost" download that still comes in by now changes the row
+RESULT_GUESS_SECS = 7200         # with no command to go by: a grab this long after the search was sent is its own
+RESULT_WORDS = ("nothing", "coming", "better", "other", "lost", "unknown")
+RESULT_SOURCES = {"searched": ("Search", "UserInvokedSearch"), "grabbed": ("InteractiveSearch",)}
+
+
+class ResultUnread(Exception):
+    """an answer that is missing or makes no sense: the search's result is not known, never "nothing" """
+
+
+def result_key(h):
+    """what names one search in both files, or None for a row that names none"""
+    sn = h.get("season")
+    if not (isinstance(h.get("instance"), str) and _plain_int(h.get("id")) and _iso_ts(h.get("at")) and
+            (sn in (None, "") or _plain_int(sn))):
+        return None
+    return h["instance"], h["id"], "" if sn is None else sn, h["at"]
+
+
+def load_results(model, days=RESULTS_KEEP_DAYS, at=None):
+    """({search: its newest row}, how many lines the file has). A line cut short, or not one of ours, is left out"""
+    p, out, n = state_path(model, RESULTS_FILE), {}, 0
+    for r in load_sweep_history(p, days, at):
+        k = result_key(r)
+        if k and r.get("result") in RESULT_WORDS:
+            out.pop(k, None)
+            out[k] = r
+    try:
+        with open(p, "rb") as fh:
+            n = sum(1 for _ in fh)
+    except OSError:
+        pass
+    return out, n
+
+
+def result_window(cli, h):
+    """how a search's command ended: [status, start, end], or ["gone"] when the arr no longer has it; None while it waits
+    or runs. ResultUnread when the arr didn't answer or the answer is not that command"""
+    try:
+        c = cli.get(f"/command/{h['cmd']}")
+    except Exception as e:                              # noqa: BLE001
+        if re.search(r"HTTP 404\b", str(e)):
+            return ["gone"]
+        raise ResultUnread("its command wasn't read") from e
+    if not isinstance(c, dict) or c.get("id", h["cmd"]) != h["cmd"] or not isinstance(c.get("status"), str) or \
+            not str(c.get("name") or "Search").endswith("Search"):
+        raise ResultUnread("its command's answer made no sense")
+    if c["status"] in ("queued", "started"):
+        return None
+    a, b, sent = _iso_ts(c.get("started")), _iso_ts(c.get("ended")), _iso_ts(h["at"])
+    if a and b and a <= b and abs(a - sent) <= 86400:
+        # a "completed" command the arr itself calls unsuccessful found nothing out
+        bad = c["status"] == "completed" and c.get("result") == "unsuccessful"
+        return ["unsuccessful" if bad else c["status"], int(a), int(b)]
+    if c["status"] == "completed":
+        raise ResultUnread("its command's times made no sense")
+    return [c["status"]]                                # stopped before it began, or the arr restarted
+
+
+def result_records(cli, app, since, kinds):
+    """the arr's history since a time -> [(kind, when, item id, season or None, download id, record)]; ResultUnread when
+    an answer is missing or isn't a list of records: an empty answer must be the arr's own"""
+    out, seen = [], set()
+    for t in kinds:
+        try:
+            got = cli.get(f"/history/since?date={urllib.parse.quote(since)}&eventType={t}"
+                          + ("&includeEpisode=true" if app == "sonarr" else ""))
+        except Exception as e:                          # noqa: BLE001
+            raise ResultUnread("the history wasn't read") from e
+        got = got.get("records") if isinstance(got, dict) else got
+        if not isinstance(got, list) or not all(isinstance(r, dict) for r in got):
+            raise ResultUnread("the history's answer made no sense")
+        for r in got:
+            if not _is_event(r, app, t) or (r.get("id") is not None and r["id"] in seen):
+                continue
+            seen.add(r.get("id"))
+            ep = r.get("episode") if isinstance(r.get("episode"), dict) else {}
+            out.append((t, _iso_ts(r.get("date")), r.get("movieId" if app == "radarr" else "seriesId"),
+                        ep.get("seasonNumber"), str(r.get("downloadId") or "").strip().lower(),
+                        dict(r, data=r["data"] if isinstance(r.get("data"), dict) else {})))
+    return out
+
+
+def search_result(model, h, win, recs, now_ts, taken, until):
+    """one search's result: its history row h, its command's window (result_window; None: no command to go by) and the
+    records of its title. taken: {download: the search it counts for}, this search's own added. until: when the title
+    was searched next, a grab from then on is that search's. -> the row's own fields"""
+    sent, key, app = _iso_ts(h["at"]), result_key(h), h.get("app")
+    if h["result"] == "nothing":                        # an interactive search: its answer was known at once
+        return {"tie": "answer", "result": "nothing"} if h.get("answered") is not False else \
+            {"tie": "answer", "result": "unknown", "why": "the search's answer made no sense"}
+    if h["result"] == "grabbed":                        # its own grab, by its release's name
+        lo, hi, tie = sent - 3600, sent + 3600, "answer"
+    elif win and len(win) == 3:
+        lo, hi, tie = win[1] - 2, win[2] + 2, "command"
+    else:
+        lo, hi, tie = sent - 60, min(sent + RESULT_GUESS_SECS, until), "time"
+    by = collections.defaultdict(lambda: {"grabbed": [], "downloadFolderImported": [], "downloadFailed": []})
+    odd = False
+    for kind, t, _item, _sn, dl, r in recs:
+        if dl and kind in by[dl]:
+            by[dl][kind].append((t, r))
+    for kind, t, _item, sn, dl, r in recs:              # a grab in its window that can't be told apart
+        if kind == "grabbed" and (t is None or lo <= t <= hi) and h["result"] != "grabbed" and \
+                (not dl or t is None or not r["data"].get("releaseSource") or (app == "sonarr" and sn is None)):
+            odd = True
+    mine, late = {}, False
+    for dl, v in by.items():
+        g = [(t, r) for t, r in v["grabbed"] if t and r["data"].get("releaseSource") in RESULT_SOURCES[h["result"]]]
+        if app == "sonarr":
+            g = [(t, r) for t, r in g if (r.get("episode") or {}).get("seasonNumber") == h.get("season")]
+        if h["result"] == "grabbed":
+            g = [(t, r) for t, r in g if str(r.get("sourceTitle") or "") == str(h.get("release") or "")]
+        if not g or taken.get(dl[-8:], key) != key:     # one download counts for one search
+            continue
+        t = min(t for t, _r in g)
+        if lo <= t <= hi:
+            mine[dl] = v
+        elif tie == "command" and hi < t < min(until, hi + RESULT_LOST_DAYS * 86400):
+            mine[dl], late = v, True                    # the arr held it back (a delay profile, a client that was down)
+    row = {"tie": "later" if late else tie}
+    if not mine:
+        why = ("a grab in its time that can't be told apart" if odd else "its grab isn't in the history"
+               if h["result"] == "grabbed" else "no command to go by" if not win or win[0] == "gone" else
+               "" if win[0] == "completed" else f"the search ended as {win[0]}"[:60])
+        return dict(row, result="unknown", why=why) if why else dict(row, result="nothing")
+    taken.update({dl[-8:]: key for dl in mine})
+    grabs = [(t, r) for v in mine.values() for t, r in v["grabbed"] if t]
+    score = {id(r): _hist_int(r["data"].get("customFormatScore")) for _t, r in grabs}
+    best = max((r for _t, r in grabs), key=lambda r: score[id(r)] if score[id(r)] is not None else -10 ** 9)
+    # the LAST characters of a download id: SABnzbd's all start alike
+    row.update(grabs=len(mine), dl=sorted(dl[-8:] for dl in mine)[:30],
+               release=str(best.get("sourceTitle") or "")[:160], score=score[id(best)])
+    failed = sum(1 for v in mine.values() if v["downloadFailed"] and not v["downloadFolderImported"])
+    if failed:
+        row["failed"] = failed
+    came = {str(r["data"].get("importedPath") or r.get("id")): (t, r) for v in mine.values()
+            for t, r in v["downloadFolderImported"]}
+    if not came:
+        old = now_ts - max(t for t, _r in grabs) > RESULT_LOST_DAYS * 86400
+        return dict(row, result="lost" if failed == len(mine) or old else "coming")
+    part = "movieId" if app == "radarr" else "episodeId"
+    ids, when_ = {r.get(part) for v in mine.values() for _t, r in v["downloadFolderImported"]}, [
+        t for t, _r in came.values() if t]
+    # the files they replaced, each once however many episodes it held
+    was = {str(r.get("sourceTitle") or r.get("id")): _size(r) or 0 for kind, t, _item, _sn, _dl, r in recs
+           if kind.endswith("FileDeleted") and t and when_ and min(when_) - 600 <= t <= max(when_) + 600
+           and r.get(part) in ids and str(r["data"].get("reason") or "").lower() == "upgrade"}
+    x265 = sum(1 for _t, r in came.values() if _codec_of(str(r.get("sourceTitle") or row["release"]), model) == "x265")
+    row.update(files=len(came), x265=x265, gb=round(sum(_size(r) or 0 for _t, r in came.values()) / 1e9, 2))
+    if was:
+        row["gb_was"] = round(sum(was.values()) / 1e9, 2)
+    top = [s for s in (_hist_int(r["data"].get("customFormatScore")) for _t, r in came.values()) if s is not None]
+    if h.get("lane") == "x264":
+        ok = x265 > 0
+    elif h.get("lane") == "missing":
+        ok = True
+    else:                                               # scores first; without them, whether the arr replaced a file
+        ok = max(top) > h["was"] if top and _cf_int(h.get("was")) else bool(was)
+        ok = ok or (h.get("lane") == "cutoff" and bool(was))
+    return dict(row, result="better" if ok else "other")
+
+
+def result_open(p, age, daily):
+    """whether a search `age` seconds old is looked at (again), its newest row p. The running search takes only those
+    with no answer yet; the daily report also those that can still change"""
+    if age < RESULT_MIN_AGE:
+        return False
+    if p is None or (p["result"] == "unknown" and p.get("again")):
+        return age <= (SWEEP_HISTORY_DAYS if daily else 2) * 86400
+    if not daily or p.get("tie") == "answer" and p["result"] == "nothing":
+        return False
+    return age <= 86400 * {"better": 2, "other": 2, "nothing": RESULT_LOST_DAYS, "unknown": RESULT_LOST_DAYS,
+                           "lost": RESULT_LATE_DAYS}.get(p["result"], SWEEP_HISTORY_DAYS)
+
+
+def _result_rows(model, inst, client, hs, have, until, now_ts):
+    """the new or changed result rows of one library's open searches. client None: the library wasn't reached"""
+    wins, unread = {}, {}
+    out = []
+    cli, app = client[:2] if client else (None, None)
+    down = "" if client else "the library wasn't reached"
+    for h in hs:
+        k, p = result_key(h), have.get(result_key(h))
+        wins[k] = p.get("win") if p and isinstance(p.get("win"), list) and p["win"] else None
+        if down or wins[k] or h["result"] != "searched" or not _plain_int(h.get("cmd")):
+            continue
+        try:
+            wins[k] = result_window(cli, h)
+            if wins[k] is None:
+                unread[k] = "its command hasn't ended"
+        except ResultUnread as e:
+            unread[k] = str(e)
+            if "read" in str(e):                        # no answer: the others are not asked for now
+                down = str(e)
+    recs = []
+    todo = [h for h in hs if result_key(h) not in unread and h["result"] != "nothing"]
+    if todo and not down:
+        t0 = min([_iso_ts(h["at"]) for h in todo] + [w[1] for w in wins.values() if w and len(w) == 3])
+        gone = "movieFileDeleted" if app == "radarr" else "episodeFileDeleted"
+        since = utc_from_ts(t0 - 3700).strftime("%Y-%m-%dT%H:%M:%SZ")
+        try:
+            recs = result_records(cli, app, since, ("grabbed", "downloadFolderImported", "downloadFailed"))
+            if any(r[0] == "downloadFolderImported" for r in recs):
+                recs += result_records(cli, app, since, (gone,))
+        except ResultUnread as e:
+            down = str(e)
+    by = collections.defaultdict(list)
+    for r in recs:
+        by[r[2]].append(r)
+    taken = {d: k for k, r in have.items() if k[0] == inst for d in r.get("dl") or [] if isinstance(d, str)} \
+        if todo and not down else {}
+    for h in sorted(hs, key=lambda h: h["at"]):
+        k, p = result_key(h), have.get(result_key(h))
+        why = unread.get(k) or (down if h["result"] != "nothing" else "")
+        if why and (p or why == "its command hasn't ended" and now_ts - _iso_ts(h["at"]) < 86400):
+            if not (wins[k] and not p.get("win")):      # nothing new to say
+                continue
+        row = {"at": h["at"], "instance": inst, "app": h.get("app"), "id": h["id"], "season": k[2],
+               "title": str(h.get("title") or "")[:200], "lane": h.get("lane"), "was": h.get("was"), "win": wins[k]}
+        row.update({"result": "unknown", "why": why, "again": True} if why else
+                   search_result(model, h, wins[k], by[h["id"]], now_ts, taken, until[k]))
+        row = {f: v for f, v in row.items() if v is not None}
+        if row != p:
+            out.append(row)
+    return out
+
+
+def settle_results(model, clients, daily=False, absent=False, now_ts=None):
+    """writes one row to search-results.jsonl for each search whose result is new or changed -> how many. Called by the
+    running search (also while it waits) and by the daily upgrade report (daily: the search may be off). absent: a search
+    of a library not in clients is "unknown" too. Only searches from 1.1.8 on: an older row has no command's number"""
+    now_ts = now_ts or time.time()
+    at = utc_from_ts(now_ts)
+    hist = [h for h in load_sweep_history(state_path(model, "sweep-history.jsonl"),
+                                          SWEEP_HISTORY_DAYS if daily else RESULT_LATE_DAYS, at)
+            if "cmd" in h and h.get("result") in ("searched", "grabbed", "nothing") and result_key(h)]
+    if not hist:
+        return 0
+    n = 0
+    with _run_lock(state_path(model, "search-results.lock")) as mine:
+        if not mine:                                    # the other of the two is at it
+            return 0
+        have, lines = load_results(model, at=at)
+        opened, until, nxt = collections.defaultdict(list), {}, {}
+        for h in reversed(hist):
+            k = result_key(h)
+            until[k] = nxt.get(k[:3], float("inf"))
+            nxt[k[:3]] = _iso_ts(h["at"])
+            if (absent or h["instance"] in clients) and result_open(have.get(k), now_ts - nxt[k[:3]], daily):
+                opened[h["instance"]].append(h)
+        for inst, hs in opened.items():
+            rows = _result_rows(model, inst, clients.get(inst), hs, have, until, now_ts)
+            if rows:                                    # one write a library: a hard stop loses no other's
+                append_line(state_path(model, RESULTS_FILE),
+                            "".join(json.dumps(r, separators=(",", ":")) + "\n" for r in rows))
+                have.update({result_key(r): r for r in rows})
+                n += len(rows)
+        keep = sorted(have.values(), key=lambda r: r["at"])[-RESULTS_MAX:]
+        if lines + n > len(keep) * 1.25 + 100:          # older rows of a search, those too old, cut lines
+            write_text_atomic(state_path(model, RESULTS_FILE),
+                              "".join(json.dumps(r, separators=(",", ":")) + "\n" for r in keep))
+    return n
+
+
+def settle_results_quietly(model, clients, **kw):
+    """settle_results, for a run whose own work matters more: a fault is said, never the run's end"""
+    try:
+        return settle_results(model, clients, **kw)
+    except Abort:
+        raise
+    except Exception as e:                              # noqa: BLE001
+        print(f"  search results not written: {redact(str(e))[:160]}", flush=True)
+        return 0
 
 
 # a run that ended with no target it may search now: the service then waits SWEEP_IDLE_SECS before the next one (each
@@ -3788,6 +4094,12 @@ def _cmd_sweep(model, args):
             note_episodes(meta[key], r, t)
         return t
 
+    def settle():
+        """what the searches ended with, now and then, also while the search waits (settle_results)"""
+        if time.time() - (state.get("_results_at") or 0) >= RESULTS_EVERY:
+            state["_results_at"] = time.time()          # saved with the rest: a kill only looks again sooner
+            settle_results_quietly(model, clients)
+
     def rest(seconds):
         """nap, taking in what the owner pressed meanwhile (the page shows it once it is in sweep-meta.json)"""
         while seconds > 0 and not os.path.exists(stop):
@@ -3821,6 +4133,7 @@ def _cmd_sweep(model, args):
                 print("  verified state is gone or changed (an apply ran?), or no longer covers every library "
                       "left; stopping")
                 break
+            settle()
             why = sweep_guards(model, clients, sw, state)
             if why:
                 print(f"  {now():%m-%d %H:%M} waiting: {why}", flush=True)
@@ -3945,6 +4258,7 @@ def _cmd_sweep(model, args):
                 except Abort:          # a refused write (protected instance) stops the sweep, not just this title
                     if r.pop("asked", None):            # its interactive search had gone out: saved by the handler below
                         count_search(r, key, cost)
+                        log_search(model, r, app, "searched")
                     raise
                 except PackFirstHeld as e:              # nothing was sent: not counted, tried again next run
                     print(f"  {now():%m-%d %H:%M} pack-first held, nothing sent: {r['instance']} {r['title']} "
@@ -3956,6 +4270,7 @@ def _cmd_sweep(model, args):
                           + (" (it was sent, so it counts as a search)" if sent else ""))
                     if sent:                            # it went out, whatever the answer: the caps count it
                         count_search(r, key, cost)
+                        log_search(model, r, app, "searched")
                         write_json_atomic(st_path, state)
                         save_meta(model, meta)
                         unclear += 1
@@ -3966,6 +4281,7 @@ def _cmd_sweep(model, args):
                 except BaseException:                   # a stop or Ctrl-C while it was out (saved below)
                     if r.pop("asked", None):
                         count_search(r, key, cost)
+                        log_search(model, r, app, "searched")
                     raise
                 finally:
                     sweep_journal.target = None
@@ -3985,10 +4301,8 @@ def _cmd_sweep(model, args):
                         bump_streak(m, sw, t)
                 print(f"  {now():%m-%d %H:%M} {note} [{r['lane']}]: {r['instance']} {r['title']} {r['season']} "
                       f"({r['reason']})", flush=True)
-                log_sweep(model, {"instance": r["instance"], "app": app, "id": r["id"], "season": r["season"],
-                                  "title": r["title"], "lane": r["lane"],
-                                  "result": "grabbed" if grabbed else "searched" if pending else "nothing",
-                                  "release": grabbed if isinstance(grabbed, str) else None})
+                log_search(model, r, app, "grabbed" if grabbed else "searched" if pending else "nothing",
+                           grabbed if isinstance(grabbed, str) else None)
                 # saved after every search: a kill mid-batch (SIGKILL, a power cut) must not lose what was sent,
                 # or the next run searches it again and the day's count comes up short
                 write_json_atomic(st_path, state)

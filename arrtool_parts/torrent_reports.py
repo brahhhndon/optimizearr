@@ -1495,6 +1495,8 @@ def newer_than(rows, hours, at=None):
 def cmd_upgrade_report(model, args):
     banner(model, "upgrade-report")
     clients = connect(model, args.only)
+    # before the reports: the arrs forget a command after a day, and the search may be off or stopped
+    settle_results_quietly(model, clients, daily=True, absent=not getattr(args, "only", None))
     need_an_answer(model, clients)
     out = {"at": now().isoformat(timespec="seconds"), "days": args.days, "instances": {}}
     problems = 0
