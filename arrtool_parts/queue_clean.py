@@ -519,13 +519,95 @@ SLOW_FRESH_MINUTES = 10       # a speed measured this long ago still stands
 QUEUE_CLEAN_EVERY_HOURS = 0.5  # the queue-clean job's own schedule, when the config names none
 
 
-def queue_every(model):
-    """seconds between two queue-clean runs, by the job's schedule"""
+_CRON_RANGES = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
+
+
+def _cron_field(text, lo, hi):
+    out = set()
+    for part in text.split(","):
+        m = re.fullmatch(r"(\*|\d{1,2}(?:-\d{1,2})?)(?:/(\d{1,2}))?", part)
+        if not m:
+            return None
+        step = int(m.group(2)) if m.group(2) else 1
+        if step < 1:
+            return None
+        if m.group(1) == "*":
+            a, b = lo, hi
+        elif "-" in m.group(1):
+            a, b = (int(x) for x in m.group(1).split("-"))
+        else:
+            a = int(m.group(1))
+            b = hi if m.group(2) else a
+        if not lo <= a <= b <= hi:
+            return None
+        out.update(range(a, b + 1, step))
+    return out
+
+
+def cron_fields(expr):
+    """a five-field cron schedule (numbers, *, a-b, lists and /steps; no names or @words) -> [minutes, hours, days,
+    months, weekdays, days-is-*, weekdays-is-*], or None when it isn't one"""
+    if not isinstance(expr, str) or len(expr) > 100:
+        return None
+    parts = expr.split()
+    if len(parts) != 5:
+        return None
+    sets = [_cron_field(p, lo, hi) for p, (lo, hi) in zip(parts, _CRON_RANGES)]
+    if any(not x for x in sets):
+        return None
+    sets[4] = {d % 7 for d in sets[4]}
+    return sets + [parts[2] == "*", parts[4] == "*"]
+
+
+def _cron_match(f, t):
+    if t.minute not in f[0] or t.hour not in f[1] or t.month not in f[3]:
+        return False
+    dom, dow = t.day in f[2], (t.isoweekday() % 7) in f[4]
+    return (dom and dow) if (f[5] or f[6]) else (dom or dow)      # cron: both day fields set means either
+
+
+def cron_next(f, after, days=8):
+    """the first minute after `after` (local time) the schedule fires, or None within `days`"""
+    t = after.replace(second=0, microsecond=0) + datetime.timedelta(minutes=1)
+    for _ in range(days * 1440):
+        if _cron_match(f, t):
+            return t
+        t += datetime.timedelta(minutes=1)
+    return None
+
+
+def cron_prev(f, at, days=8):
+    """the last minute at or before `at` the schedule fired, or None within `days`"""
+    t = at.replace(second=0, microsecond=0)
+    for _ in range(days * 1440):
+        if _cron_match(f, t):
+            return t
+        t -= datetime.timedelta(minutes=1)
+    return None
+
+
+def job_every_hours(spec):
+    """R2 S05-16: how often a job's schedule runs it, in hours (a weekly "at" 168, a daily one 24, else every_hours, as
+    next_run reads them); None for a job with no schedule of its own (the upgrade search), a cron or an odd spec"""
+    spec = spec if isinstance(spec, dict) else {}
+    if spec.get("at"):
+        return 168.0 if spec.get("weekday") else 24.0
+    e = spec.get("every_hours")
+    return float(e) if isinstance(e, (int, float)) and not isinstance(e, bool) and e > 0 else None
+
+
+def queue_every(model, run_at):
+    """seconds between two queue-clean runs, by the job's schedule. A cron line: the time between its last two runs up to
+    now, so a line with uneven hours allows a long gap only where it has one"""
     x = model.c
     for k in ("service", "jobs", "queue-clean"):
         x = x.get(k) if isinstance(x, dict) else None
-    every = x.get("every_hours") if isinstance(x, dict) else None
-    return (every if _qb_num(every) and every > 0 else QUEUE_CLEAN_EVERY_HOURS) * 3600
+    f = cron_fields(x.get("cron")) if isinstance(x, dict) and x.get("cron") else None
+    if f:
+        last = cron_prev(f, datetime.datetime.fromtimestamp(run_at), 32)
+        before = cron_prev(f, last - datetime.timedelta(minutes=1), 32) if last else None
+        return (last - before).total_seconds() if before else 168 * 3600.0
+    return (job_every_hours(x) or QUEUE_CLEAN_EVERY_HOURS) * 3600
 
 
 def strike_away(s, run_at):
@@ -537,27 +619,28 @@ def strike_away(s, run_at):
 def strikes_unseen(strikes, n, run_at, every):
     """leave the time nobody looked out of a library's strikes, at the start of its run -> the keys changed. Unread: the
     last run couldn't read its queue or its torrent client. A gap: this tool, its container or the server was off, or the
-    runs stopped. A gap is told from the pace of the runs before it (step), so a slower schedule outside the config
-    still counts its hours. The wait for unpacking is by the clock and removes nothing: left as it is"""
+    runs stopped. A gap is told from the schedule, or from two of the last runs' gaps that were about as long (steps),
+    so a slower schedule outside the config still counts its hours, and one outage doesn't pass for a pace. The wait for unpacking is by the clock and removes nothing: left as it is"""
     away = set()
     for k, v in strikes.items():
         if not k.startswith(f"{n}:") or k.endswith(":unpacking") or not isinstance(v, dict) or \
                 not (_qb_num(v.get("first")) and _qb_num(v.get("seen"))):
             continue
-        gap, step = run_at - v["seen"], v.get("step")
+        gap, steps = run_at - v["seen"], v.get("steps")
+        steps = [x for x in steps if _qb_num(x)] if isinstance(steps, list) else []
         unread = v.pop("unread", None)
-        if unread or gap > 2.5 * max(every, step if _qb_num(step) else 0):
+        if unread or gap > 2.5 * every and sum(gap <= 2.5 * x for x in steps) < 2:
             strike_away(v, run_at)
             away.add(k)
         if not unread and gap > 0:
-            v["step"] = gap
+            v["steps"] = (steps + [round(gap)])[-4:]
     return away
 
 
-def slow_gap(model, cfg):
+def slow_gap(cfg, every):
     """seconds between two looks at a download after which its speed is measured from new: over a longer gap (the
     container or the app was down) an average says nothing about the download"""
-    return max(2 * slow_window(cfg), 2.5 * queue_every(model))
+    return max(2 * slow_window(cfg), 2.5 * every)
 
 
 def slow_window(cfg):
@@ -857,7 +940,8 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             freeze = f"{snap.get('label') or 'qBittorrent'} not readable ({snap.get('why') or 'unknown'})"
         elif snap.get("connection_status") in ("firewalled", "disconnected"):
             freeze = f"{snap.get('label') or 'qBittorrent'} is {snap['connection_status']}"
-    away = strikes_unseen(strikes, n, run_at, queue_every(model))
+    every = queue_every(model, run_at)
+    away = strikes_unseen(strikes, n, run_at, every)
 
     def not_seen(key):
         """nothing can be told about this download now: neither the time since the last run nor until the next counts"""
@@ -996,7 +1080,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         counts, still, capped = True, False, slow_paused(cfg, snap) if proto == "torrent" else ""
         if not broken and cat in (None, "slow") and str(r.get("status") or "").lower() == "downloading":
             cat, detail, counts, still = slow_rule(cfg, strikes, f"{n}:{dl}", rs, run_at, eta=detail if cat else "",
-                                                   gap=slow_gap(model, cfg), paused=bool(freeze or capped))
+                                                   gap=slow_gap(cfg, every), paused=bool(freeze or capped))
         elif cat in QUEUE_SPEED_CATEGORIES:
             # stuck for another reason now: no faster than before, so its slow strikes wait, uncounted
             if freeze or capped:

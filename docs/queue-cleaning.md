@@ -36,6 +36,8 @@ for `unpack_wait_hours` (24).
 When Radarr or Sonarr can't be read for a while, that library's strikes are kept, up to 7 days. Time nobody could
 look counts as no strike and not toward `min_hours`: Radarr or Sonarr didn't answer or its queue couldn't be read, the
 torrent client was unreadable, firewalled or disconnected, or Optimizearr or the server was off.
+Neither does the time on either side of a check that couldn't look. So when the torrent client can't be read on every second
+check, a stalled download gets strikes but no hours, and it stays until two checks in a row can read the client.
 A download that is gone from a queue that was read loses its strikes.
 
 ## Slow downloads

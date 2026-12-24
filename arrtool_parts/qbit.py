@@ -1986,72 +1986,7 @@ MOVER_PAUSE_RUN_MIN = 15             # the job's own schedule: how long a stoppe
 HELD_RUNNING = ("uploading", "stalledUP", "forcedUP", "downloading", "stalledDL", "forcedDL", "metaDL", "forcedMetaDL",
                 "queuedDL")
 MOVER_PAUSE_CHUNK = 50               # hashes in one stop or start request
-_CRON_RANGES = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
 MOVER_SCHEDULE_RX = re.compile(r'^shareMoverSchedule="([^"\n]{1,100})"[ \t]*$', re.M)
-
-
-def _cron_field(text, lo, hi):
-    out = set()
-    for part in text.split(","):
-        m = re.fullmatch(r"(\*|\d{1,2}(?:-\d{1,2})?)(?:/(\d{1,2}))?", part)
-        if not m:
-            return None
-        step = int(m.group(2)) if m.group(2) else 1
-        if step < 1:
-            return None
-        if m.group(1) == "*":
-            a, b = lo, hi
-        elif "-" in m.group(1):
-            a, b = (int(x) for x in m.group(1).split("-"))
-        else:
-            a = int(m.group(1))
-            b = hi if m.group(2) else a
-        if not lo <= a <= b <= hi:
-            return None
-        out.update(range(a, b + 1, step))
-    return out
-
-
-def cron_fields(expr):
-    """a five-field cron schedule (numbers, *, a-b, lists and /steps; no names or @words) -> [minutes, hours, days,
-    months, weekdays, days-is-*, weekdays-is-*], or None when it isn't one"""
-    if not isinstance(expr, str) or len(expr) > 100:
-        return None
-    parts = expr.split()
-    if len(parts) != 5:
-        return None
-    sets = [_cron_field(p, lo, hi) for p, (lo, hi) in zip(parts, _CRON_RANGES)]
-    if any(not x for x in sets):
-        return None
-    sets[4] = {d % 7 for d in sets[4]}
-    return sets + [parts[2] == "*", parts[4] == "*"]
-
-
-def _cron_match(f, t):
-    if t.minute not in f[0] or t.hour not in f[1] or t.month not in f[3]:
-        return False
-    dom, dow = t.day in f[2], (t.isoweekday() % 7) in f[4]
-    return (dom and dow) if (f[5] or f[6]) else (dom or dow)      # cron: both day fields set means either
-
-
-def cron_next(f, after, days=8):
-    """the first minute after `after` (local time) the schedule fires, or None within `days`"""
-    t = after.replace(second=0, microsecond=0) + datetime.timedelta(minutes=1)
-    for _ in range(days * 1440):
-        if _cron_match(f, t):
-            return t
-        t += datetime.timedelta(minutes=1)
-    return None
-
-
-def cron_prev(f, at, days=8):
-    """the last minute at or before `at` the schedule fired, or None within `days`"""
-    t = at.replace(second=0, microsecond=0)
-    for _ in range(days * 1440):
-        if _cron_match(f, t):
-            return t
-        t -= datetime.timedelta(minutes=1)
-    return None
 
 
 def mover_pause_conf(model_or_c):
