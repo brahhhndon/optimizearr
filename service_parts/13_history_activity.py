@@ -1363,7 +1363,7 @@ def ls_skip_words(k, rules=None):
             return words.format(ls_last_words(v))
     lead, sep, rest = key.partition("no season matches: ")
     if sep and not lead:                    # per season: each season's own reason, each said once
-        return "no season matches a rule: " + "; ".join(dict.fromkeys(ls_skip_words(x) for x in rest.split("; ")))
+        return "no season matches a rule: " + ". Also: ".join(dict.fromkeys(ls_skip_words(x) for x in rest.split("; ")))
     return next((words for rx, words in LS_SKIP_WORDS if rx.match(key)), str(k))
 
 

@@ -161,7 +161,7 @@ class LeavingSoon(unittest.TestCase):
         self.assertEqual(S.ls_skip_words("added under 365 days ago", r), "added in the last 1 year")
         self.assertEqual(S.ls_skip_words("in Keep", r), "Keep this copy or a Keep profile")
         self.assertEqual(S.ls_skip_words("no rule matches", r), "no rule matches")
-        self.assertEqual(S.ls_skip_words("played 12 d ago", {}), "played 12 d ago")     # no rule: as it is
+        self.assertEqual(S.ls_skip_words("played 12 d ago", {}), "played recently")     # no rule: R4-1's words
 
     def test_h11_tag_schedule_sentence(self):
         line = S.ls_rule_line("tag_schedules", {"kids-temp": 30})

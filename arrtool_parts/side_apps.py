@@ -1006,7 +1006,7 @@ _SUB_EPISODE_RX = re.compile(r"(?<![A-Za-z0-9])[Ss](\d{1,4})[Ee](\d{1,4})(?!\d)"
 def sub_file_entries(files, done_label=None):
     """a sub-audit row's per-file entries (1.0.8 building block 7): [{"file_id", "group", "season", "episode"}] for the
     files it counts (file id in the arr, the release group the arr stores for it, its season or None, and from 1.1.6
-    the episode its name says or None: To fix ends a row on the import of that episode only), at most
+    the episode where its name says it: To fix ends a row on the import of that episode only), at most
     SUB_FILES_MAX -> (entries, how many more). A row without this key is from a report before 1.0.8: the page offers
     no per-file button on it until the next check. done_label: files that already carry it (an earlier Let the
     upgrade search replace… press) go last, so the next check's first SUB_FILES_MAX are the ones still to do"""
@@ -1022,7 +1022,7 @@ def sub_file_entries(files, done_label=None):
         sn = sn if isinstance(sn, int) and not isinstance(sn, bool) else None
         m = _SUB_EPISODE_RX.search(os.path.basename(str(f.get("relativePath") or f.get("path") or "")))
         out.append({"file_id": fid, "group": str(f.get("releaseGroup") or "").strip()[:100], "season": sn,
-                    "episode": int(m.group(2)) if m and int(m.group(1)) == sn else None})
+                    **({"episode": int(m.group(2))} if m and int(m.group(1)) == sn else {})})
     return out[:SUB_FILES_MAX], max(0, len(out) - SUB_FILES_MAX)
 
 

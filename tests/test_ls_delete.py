@@ -653,7 +653,7 @@ class Render(unittest.TestCase):
         self.assertNotIn("name=sel value=", html)
         self.assertIn("Nothing is deleted while Delete is off", html)
         self.assertIn("&lt;Alpha&gt;", html)
-        self.assertIn("disk_tiers: 4% free", html)
+        self.assertIn("Disk tiers: 4% free", html)            # R4-8: the rule's name, not its config key
 
     def test_on_has_tick_boxes_for_matching_titles_only(self):
         html = self.page(True)

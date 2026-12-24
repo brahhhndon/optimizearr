@@ -1645,7 +1645,7 @@ class RowsEnd(Base):
             {"id": 2, "seasonNumber": 2, "relativePath": "Season 02/Made Up Pup - 021.mkv"},
             {"id": 3, "seasonNumber": 2, "relativePath": "Season 02/Made Up Pup - S01E09.mkv"},
             {"id": 4, "relativePath": "Made Up Film.mkv"}])
-        self.assertEqual([e["episode"] for e in ents], [9, None, None, None])
+        self.assertEqual([e.get("episode") for e in ents], [9, None, None, None])
 
     # ---- G12-4
     def test_no_alert_for_a_row_solved_already(self):
