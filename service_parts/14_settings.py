@@ -4800,8 +4800,8 @@ INTEGRATION_FIELD_HELP = {
     ("queue_clean", "reset_on_progress"): "A stalled download that moved again starts its strikes from zero. "
                                           "A slow one does when it is fast enough again.",
     ("queue_clean", "min_progress_reset_pct"): "How much of the download must arrive between two checks to start its "
-                                               "strikes again (0 = any progress; for a slow download 0 = only a "
-                                               "good speed does).",
+                                               "strikes again (0 = any progress). For a slow download, 0 "
+                                               "means only a good speed does.",
     ("queue_clean", "slow_days"): "A download counts as slow when its time left, also at its speed over an hour, is "
                                   "over this many days (0 = off).",
     ("queue_clean", "stall_min_days"): "qBittorrent only: a stalled torrent also needs this many days with no "

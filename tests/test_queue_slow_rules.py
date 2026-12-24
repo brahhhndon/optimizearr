@@ -255,6 +255,16 @@ class WholeRuns(RV.Base):
         self.assertGreaterEqual(self.go(30, lambda i: 5 if i < 13 else 500), 3)
         self.assertEqual(self.gone, [])
 
+    def test_full_strikes_wait_while_it_is_fast_between_two_measurements(self):
+        # its hours are full half an hour after a slow measurement, and it has been fast since
+        self.conf(slow_min_kbps=100, min_hours=5.5)
+        self.rec.update(size=8e10, sizeleft=7e10)
+        self.tor = {"progress": 0.2}
+        self.go(14, lambda i: 5 if i < 12 else 500)
+        self.assertEqual((self.gone, self.rows[0]["waiting"]), ([], "its speed is measured again first"))
+        self.go(6, 500)
+        self.assertEqual(self.gone, [])
+
     def test_nearly_done_is_left_to_finish(self):
         for left, kbps in ((8e9 * .04, 0.5), (90 * self.MB, 20)):   # 96% done; or done in under 2 hours at its speed
             self.rule("slow_min_kbps")
