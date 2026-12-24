@@ -11,5 +11,4 @@
 **Queue**
 
 - **A season's downloads are one row on Queue**, and one line under Recent strikes. Three or more in the same state
-  share it, with when they would leave the queue and where the torrents stay said once. A title page's queue has the
-  same row. **Remove…** stays on each download, in the fold under the row.
+  share it, which says once when they would leave the queue and where the torrents stay. So does a title page's queue. **Remove…** stays on each download, in the fold under the row.
