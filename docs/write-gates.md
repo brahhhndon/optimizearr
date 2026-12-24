@@ -35,7 +35,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   `arrtool_parts/gates.py`): **ok** is a 2xx with the app's own body, or none. **error** (refused, nothing changed) is
   any other HTTP status, a refused redirect, a gate's refusal, or a web page with status 200 (a login page: the write
   never reached the app). **unknown** (it may have been done) is no answer, a gateway's (502, 503, 504, Cloudflare's
-  520 to 524), or a 2xx that is cut short or can't be read. Whoever sees "unknown" says so, says where to look, and
+  520 to 524), or a 2xx that is cut short or can't be read. From Plex, a bare "200 OK" page is unknown too: its clients
+  take any 2xx, so it may be Plex's own; a changed date is then read back. Whoever sees "unknown" says so, says where to look, and
   never sends the write again by itself. `tests/test_write_answers.py` runs every writer through each answer and fails
   when a new one isn't in its table. Notifications write to no app; a login page there is a failed delivery.
 - **A Managed library takes a fixed list of writes too (1.1.8)**, `MANAGED_WRITES` in `gates.py`: the writes of plan →
@@ -1586,7 +1587,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   `_LS_PROMOTE_PATH`); `ls_plex_write_refusal` allows exactly `{metadataItemId, promotedToRecommended,
   promotedToOwnHome, promotedToSharedHome}`, the id only of a collection `ls_find_collection` found by the configured
   name (never smart), the flags only 0 or 1. Sent by `leaving-soon --apply` only when the wanted flags differ from the
-  last sent (`leaving-soon-promote.json`); journaled (`ls_op: "promote"`, before/after flags). Plex only: Jellyfin and
+  last sent (`leaving-soon-promote.json`); journaled (`ls_op: "promote"`, before/after flags). After a pin with no clear
+  answer the next run reads where Plex has it pinned (`GET` of the same path), and sends it again only when Plex says it
+  isn't there; when Plex can't say, it is not sent again until `plex_promote` changes. Plex only: Jellyfin and
   Emby get no promote call (the run says so). Undo: `leaving-soon
   --undo JOURNAL --apply` sends the same call with every flag 0 and holds it until `plex_promote` changes. Plex only.
   The endpoint is unverified against a live server and may need Plex Pass; the docs say so.

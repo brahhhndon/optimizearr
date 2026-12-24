@@ -2244,7 +2244,7 @@ def cmd_restore(model, args):
             print("  " + restore_titles_line(cli, app, s))
             continue
         try:
-            stuck = restore_instance(cli, app, s, acts, ver) or []
+            stuck, unsure = restore_instance(cli, app, s, acts, ver) or ([], [])
         except Exception as e:
             print(f"  {n}: RESTORE STOPPED: {str(e)[:200]}\n  the pre-restore backup printed above holds the state "
                   f"before this run")
@@ -2252,11 +2252,14 @@ def cmd_restore(model, args):
         except BaseException as e:             # a stop signal or Ctrl-C between two writes
             print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again}", flush=True)
             raise
-        left += len(stuck)
+        left += len(stuck) + len(unsure)
         if stuck:
             print("  not back in the profile they had then: " + ", ".join(stuck))
-        print(f"  {n}: restored" + (f", except the profile of {len(stuck)} title(s): run the restore again"
-                                    if stuck else ""))
+        if unsure:
+            print("  may or may not be back in the profile they had then (no clear answer): " + ", ".join(unsure))
+        why = [f"except the profile of {len(stuck)} title(s)"] if stuck else []
+        why += [f"the profile of {len(unsure)} title(s) is not certain"] if unsure else []
+        print(f"  {n}: restored" + (f", {' and '.join(why)}: run the restore again" if why else ""))
     if left:
         return 1
     if not args.apply:
@@ -2393,8 +2396,8 @@ def restore_snapshot_problem(s):
 def restore_instance(cli, app, s, acts, ver=None):
     """write one instance's backup back: formats, profiles (re-created if deleted), floors, naming, settings, and
     which profile each title was in. Sonarr 5 (ver): sizes go back inside the profiles, never through
-    /qualitydefinition/update (which would overwrite every profile's sizes there). -> the names of the titles the
-    arr refused to put back in their profile"""
+    /qualitydefinition/update (which would overwrite every profile's sizes there). -> (the names of the titles the
+    arr refused to put back in their profile, those it gave no clear answer for)"""
     ver = ver if ver is not None else getattr(cli, "version", None)
     to5, from5 = sizes_in_profiles(app, ver), sizes_in_profiles(app, s.get("version"))
     for a, c in acts:
@@ -2435,7 +2438,7 @@ def restore_instance(cli, app, s, acts, ver=None):
     pm = s.get("profile_map") or {}
     # a title deleted since the backup made the editor refuse its whole batch of 200: only live ids are sent
     live_ids = {it.get("id"): it.get("title") for it in cli.get("/movie" if app == "radarr" else "/series") or []}
-    stuck = []
+    stuck, unsure = [], []
     gone = sorted(int(i) for i in pm if int(i) not in live_ids)
     if gone:
         print(f"  {len(gone)} title(s) in the backup no longer exist; their profile is not restored: {gone[:10]}")
@@ -2450,8 +2453,10 @@ def restore_instance(cli, app, s, acts, ver=None):
                 cli.put("/movie/editor" if app == "radarr" else "/series/editor", {key: iids[i:i + 200],
                                                                                   "qualityProfileId": pid})
             except RuntimeError as e:
-                print(f"  could not restore profile assignment batch: {str(e)[:120]}")
-                stuck += [str(live_ids[x] or f"#{x}") for x in iids[i:i + 200]]
-    return stuck
+                unclear = write_outcome(e) == "unknown"
+                print(f"  {'no clear answer to a' if unclear else 'could not restore'} profile assignment batch: "
+                      f"{str(e)[:120]}")
+                (unsure if unclear else stuck).extend(str(live_ids[x] or f"#{x}") for x in iids[i:i + 200])
+    return stuck, unsure
 
 

@@ -376,8 +376,8 @@ class TransmissionClient(_TorrentReader):
 
     def _disk_names(self, rows):
         """1.1.8 (X1-7): content_path from the torrent's own file list where its name may not be the one on disk
-        (DISK_NAME_RX). A list that can't be read fails the whole read: a path guessed from the name could hide a
-        shared file"""
+        (DISK_NAME_RX). A list that can't be read, is missing or names no one top file or folder fails the whole
+        read: a path guessed from the name could hide a shared file. A magnet without its metadata has no files yet"""
         odd = [r for r in rows if r["content_path"] and self.DISK_NAME_RX.search(str(r["name"]))]
         if not odd:
             return
@@ -390,6 +390,9 @@ class TransmissionClient(_TorrentReader):
             top = tops.get(r["hash"]) or set()
             if len(top) == 1 and min(top) not in ("", ".", ".."):
                 r["content_path"] = f"{r['save_path']}/{min(top)}"
+            elif r["has_metadata"]:
+                raise TorrentClientError("Transmission torrent-get gave no usable file list for a torrent whose name may "
+                                         "differ on disk")
 
     @staticmethod
     def _row(t):

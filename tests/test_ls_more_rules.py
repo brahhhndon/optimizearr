@@ -2,7 +2,7 @@
 order_by / min_size_gb / the free-space target, a warn_days list, sonarr_status, keep_franchise_watched_days,
 plex_promote (its one Plex write gate and undo), leaving-soon --title, and the household notification target.
 Offline. Run: python3 -m unittest discover -s tests -v"""
-import json, os, sys, unittest
+import json, os, re, sys, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -429,6 +429,63 @@ class Run(L.Base):
         self.run_ls(apply=True)
         self.assertEqual(len(self.hubs), n + 2)                # both libraries, pinned again
         self.no_arr_writes()
+
+    def test_an_unclear_pin_is_looked_up_and_never_sent_blind(self):
+        """1.1.8: Plex pins the collection, a proxy answers 504"""
+        self.cfg["leaving_soon"]["plex_promote"] = {"home": True}
+        self.write_cfg()
+        send, pinned, shown = self.plex.handle, {}, {"on": False}
+
+        def handle(method, path, q, token):
+            if path.startswith("/hubs/sections/"):
+                if method == "GET":
+                    hub = pinned.get(path)
+                    return (200, {"MediaContainer": {"size": len(hub or []), "Hub": hub or []}}) if shown["on"] else (404, {})
+                send(method, path, q, token)
+                if shown.get("lost"):
+                    return 504, {}
+                pinned[path] = [{"identifier": f"custom.collection.{path.split('/')[3]}.{q['metadataItemId']}",
+                                 "promotedToRecommended": False, "promotedToOwnHome": True, "promotedToSharedHome": False}]
+                return (200, {}) if shown.get("ok") else (504, {})
+            return send(method, path, q, token)
+        self.plex.handle = handle
+        rc, out = self.run_ls(apply=True)
+        self.assertIn("no clear answer to pinning", out)
+        self.assertEqual(len(self.hubs), 2)
+        rc, out = self.run_ls(apply=True)                     # Plex doesn't say: not sent again
+        self.assertEqual((rc, len(self.hubs)), (1, 2), out)
+        self.assertIn("It is not sent again: look in Plex", out)
+        with open(os.path.join(self.cfg["state_dir"], T.LS_PROMOTE_STATE)) as fh:
+            before = fh.read()
+        self.cfg["leaving_soon"]["plex_promote"] = {}         # turned off meanwhile: a pin that may be there is taken off
+        self.write_cfg()
+        self.run_ls(apply=True)
+        self.assertEqual([q["promotedToOwnHome"] for _, q in self.hubs], ["1", "1", "0", "0"])
+        self.cfg["leaving_soon"]["plex_promote"] = {"home": True}      # and back to where it was
+        self.write_cfg()
+        with open(os.path.join(self.cfg["state_dir"], T.LS_PROMOTE_STATE), "w") as fh:
+            fh.write(before)
+        del self.hubs[2:]
+        shown["on"] = True
+        rc, out = self.run_ls(apply=True)                     # it says pinned: done
+        self.assertEqual((rc, len(self.hubs)), (0, 2), out)
+        self.assertIn("the last run's pin went through", out)
+        self.assertNotIn("pinned", self.run_ls(apply=True)[1])
+        # a changed setting whose pin was lost on the way: the next run sees that Plex doesn't have it, and sends it
+        self.cfg["leaving_soon"]["plex_promote"] = {"recommended": True}
+        self.write_cfg()
+        shown["lost"] = True
+        self.run_ls(apply=True)
+        self.assertEqual(len(self.hubs), 4)
+        shown.update(lost=False, ok=True)
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual((rc, len(self.hubs)), (0, 6), out)
+        shown.update(lost=True)                               # an undo with no clear answer says so
+        j = sorted(f for f in os.listdir(os.path.join(self.cfg["state_dir"], "journals"))
+                   if re.match(r"leaving-soon-2.*\.jsonl\Z", f))
+        rc, out = self.run_ls(apply=True, undo=os.path.join(self.cfg["state_dir"], "journals", j[-1]))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("unpinning 'Leaving Soon' in library 1", out)
 
     def test_efficient_first_deadline(self):
         self.cfg["leaving_soon"]["efficient_first"] = {"enabled": True, "second_grace_days": 20}

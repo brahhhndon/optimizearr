@@ -180,13 +180,20 @@ class SweepLock(RV.Base):
 
         def busy(path, body):
             if path == "/movie/editor":
-                raise RuntimeError("PUT /movie/editor: HTTP 503")
+                raise RuntimeError(f"PUT /movie/editor: HTTP {code}")
             return put(path, body)
+        code = 400
         self.radarr.put = busy
         rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=True, understood=True)
         self.assertEqual(rc, 1, out)
         self.assertIn("restored, except the profile of 3 title(s)", out)
         self.assertIn("Barbershop", out.split("not back in the profile they had then")[1])
+        code = 504                                             # it may have been done: never "not back"
+        rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=True, understood=True)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("Barbershop", out.split("may or may not be back in the profile they had then")[1])
+        self.assertIn("restored, the profile of 3 title(s) is not certain: run the restore again", out)
+        self.assertNotIn("not back in the profile", out)
 
     def test_restore_stops_on_an_error(self):
         bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "test")

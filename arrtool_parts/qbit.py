@@ -1625,7 +1625,9 @@ def _qbit_undo(snap, qb, jpath, b, preview, out, batch, model=None, remove_compl
             undo_row(row, any(x["hash"] == row["hash"] for x in go[i + 1:]))
             back.add(row["hash"])
         except (QbitError, PermissionError) as e:   # this one didn't go: the others still do
-            failed[row["hash"]] = f"{row.get('name') or row['hash'][:8]} ({redact(str(e))[:160]})"
+            failed[row["hash"]] = (f"{row.get('name') or row['hash'][:8]} ("
+                                   + ("no clear answer, so it may be undone: " if isinstance(e, UnclearAnswer) else "")
+                                   + f"{redact(str(e))[:160]})")
             back.discard(row["hash"])
     left = [r for r in rows if not r["ok"]]
     msg = f"{label}: undid {b} on {plural_n(len(back), 'torrent')}"
@@ -1803,18 +1805,26 @@ def act_qbit(model, args, jpath, out, snap=None, clients=None):
         try:
             _act_qbit_row(model, do, r, tw, batch, qbatch, to_q, qj)
         except (QbitError, PermissionError) as e:     # a client refused at send time (its own re-check): the rows
-            stopped = (r, redact(str(e))[:160])        # before it went, this one and the rest are not sent
+            # before it went and the rest are not sent; this one neither, unless its answer wasn't clear
+            stopped = (r, redact(str(e))[:160], isinstance(e, UnclearAnswer))
             break
         done.append(r)
         with_files += r.pop("_with_files", 0)
         moved += r.pop("_moved", 0)
         qfail += r.pop("_qfail", [])
     if stopped is not None:
-        r, err = stopped
+        r, err, unsure = stopped
+        kept = to_q and r.get("delete_files")
         msg = (f"{label}: {QBIT_WORDS[do].lower()}: stopped at {r.get('name') or r['hash'][:8]} ({err}): "
                f"{plural_n(len(done), 'torrent')} done before it" +
                (f" ({', '.join(str(x.get('name') or x['hash'][:8]) for x in done[:3])})" if done else "") +
-               f", {plural_n(len(go) - len(done), 'torrent')} not sent")
+               (f". {r.get('name') or r['hash'][:8]} may or may not have been "
+                f"{'removed' if do.startswith('qbit-remove') else 'changed'}: look in "
+                f"{snap_label(snap, r.get('client') or 'qbit')}"
+                + (". Its files were not moved to the quarantine" if kept else
+                   ". If it was removed, its files are deleted too" if do.endswith("-files") and r.get("delete_files")
+                   else "") + "; " if unsure else ", ") +
+               f"{plural_n(len(go) - len(done) - unsure, 'torrent')} not sent")
         if to_q and done:
             msg += f". Quarantine Undo id (moves the files back): {qbatch}"
             if qfail:

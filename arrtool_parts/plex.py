@@ -10,6 +10,10 @@ class PlexUnsure(UnclearAnswer):
     """a write with no clear answer: Plex (Jellyfin, Emby) may or may not have applied it"""
 
 
+class PlexStatusPage(PlexUnsure):
+    """the answer was a bare status page: Plex's own, or a proxy's"""
+
+
 class PlexNoAnswer(RuntimeError):
     """a read Plex didn't answer: it is off, or restarting (which it also says with a 502, 503 or 504)"""
 
@@ -105,10 +109,16 @@ class PlexClient:
         self._sent("PUT", path, params)
 
     def _sent(self, method, path, params):
-        """send one write put() or write() let through -> its JSON, or None"""
+        """send one write put() or write() let through -> its JSON, or None. A bare status page ("200 OK") raises
+        PlexStatusPage: Plex's clients take any 2xx, so it may be Plex's own answer and not a proxy's"""
         try:
             with self._open(path, method, params) as r:
-                return write_answer(method, path, r.read(), answer_type(r))
+                raw = r.read()
+                if plex_status_page(raw):
+                    raise PlexStatusPage(f"Plex {path}: a bare status page answered")
+                return write_answer(method, path, raw, answer_type(r))
+        except PlexStatusPage:
+            raise
         except urllib.error.HTTPError as e:
             raise (PlexUnsure if write_outcome(e) == "unknown" else RuntimeError)(f"Plex {path}: HTTP {e.code}"
                                                                                   ) from None
@@ -155,6 +165,14 @@ class PlexClient:
             # total that ends it; only without one does a short page
             if not rows or (start >= total if isinstance(total, int) else len(rows) < PLEX_PAGE):
                 return
+
+
+def plex_status_page(raw):
+    """whether an answer is a small web page that says only OK, with nothing to sign in to"""
+    t = (raw or b"")[:1025].decode(errors="replace")
+    return len(raw or b"") <= 1024 and t.lstrip()[:1] == "<" and "<html" in t.lower() and \
+        re.sub(r"<[^>]*>", " ", t).split() in (["OK"], ["200", "OK"], ["OK", "200", "OK"], ["200", "OK"] * 2) and \
+        not re.search(r"<(?:form|input|script|a|meta|iframe)\b", t, re.I)
 
 
 def plex_rows(mc, path, *keys):
@@ -1202,7 +1220,10 @@ def plex_set_addedat(pc, journal, row, value, locked, phase_note="", before=None
         extra["change"] = row["change"]
     journal.write("plex", "PUT", path, body, old, phase="attempt", **extra)
     try:
-        pc.put(path, **body)
+        try:
+            pc.put(path, **body)
+        except PlexStatusPage:
+            pass                                # may be Plex's own: the read back below says what happened
     except PlexUnsure as e:                     # no answer: it may have been applied, so undo must cover it
         journal.write("plex", "PUT", path, body, old, phase="unknown", error=f"no answer: {redact(e)}", **extra)
         return None, before

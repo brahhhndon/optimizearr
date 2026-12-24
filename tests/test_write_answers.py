@@ -331,6 +331,47 @@ class TheRule(unittest.TestCase):
             self.assertEqual(T.write_outcome(c.exception), "error")
 
 
+class PlexStatusPage(unittest.TestCase):
+    """a bare "200 OK" page: Plex's clients take any 2xx, so it may be Plex's own answer. Never "refused" """
+    PAGE = b"<html><head><title>OK</title></head><body><h1>200 OK</h1></body></html>"
+
+    def test_which_page(self):
+        for raw in (self.PAGE, b"<!DOCTYPE html>\n<html><body>200 OK</body></html>"):
+            self.assertTrue(T.plex_status_page(raw), raw)
+        for raw in (LOGIN, b"", b"OK", b"<html><body><form>OK</form></body></html>", b"<html><body>Welcome</body></html>",
+                    b'<?xml version="1.0"?><MediaContainer size="0"/>', self.PAGE + b" " * 1024):
+            self.assertFalse(T.plex_status_page(raw), raw)
+
+    def client(self):
+        os.environ["WA_KEY"] = "k" * 32
+        self.addCleanup(os.environ.pop, "WA_KEY", None)
+        pc = T.PlexClient({"url": "http://plex.invalid", "token_env": "WA_KEY"})
+        pc._ls_cols.add("9")
+        r = mock.MagicMock()
+        r.__enter__.return_value = r
+        r.read.return_value, r.headers = self.PAGE, {"Content-Type": "text/html"}
+        pc._open = lambda *a: r
+        return pc
+
+    def rows(self, run):
+        j = mock.Mock()
+        got = run(j)
+        return got, j.write.call_args.kwargs["phase"]
+
+    def test_a_collection_write_is_unknown(self):
+        pc = self.client()
+        got, phase = self.rows(lambda j: T.ls_plex_write(pc, j, "DELETE", "/library/collections/9/items/5", {}))
+        self.assertEqual((got[0], phase), (None, "unknown"))
+
+    def test_a_date_is_read_back(self):
+        pc = self.client()
+        for now, ok, phase in ((1700000000, True, "ok"), (1750000000, False, "error")):
+            pc.metadata = lambda rk, at=now: {"addedAt": at, "locked": True}
+            got = self.rows(lambda j: T.plex_set_addedat(pc, j, {"rk": "5", "section": "1", "type": 1}, 1700000000, True,
+                                                         before={"addedAt": 1750000000, "locked": False}))
+            self.assertEqual((got[0][0], got[1]), (ok, phase))
+
+
 class Notifications(unittest.TestCase):
     class Resp:
         status = 200

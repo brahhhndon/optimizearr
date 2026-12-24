@@ -1251,6 +1251,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             raise Abort(f"Plex collection {title!r} in {sec['title']!r} is a smart collection: this tool only adds "
                         "to a regular one. Rename it, or set leaving_soon.collection to another name")
         members = set(col["members"]) if col else set()
+        unsure_create = False             # this run's create had no clear answer: no library of this scope sends another
         for n in insts:
             c = comp[n]
             old = (st["instances"].get(n) or {})
@@ -1296,6 +1297,14 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                 else:
                     entries.pop(k)
                     held[k] = {"at": int(now_ts), "rules": rh, "why": f"the owner's title, taken out in {srv}"}
+            # in the collection by this tool's own add that was never confirmed, and no longer a candidate: taken over
+            # first, so that it leaves like any other (without it, the title would stay there and nobody would know)
+            for k, (at, op, rk) in mine.items():
+                if op == "add" and rk in members and k not in c["cands"] and (
+                        k not in entries or str(entries[k].get("left_why") or "").startswith(LS_UNCONFIRMED)):
+                    it = (c.get("items") or {}).get(k) or entries.get(k) or {}
+                    entries[k] = {"title": it.get("title") or k, "year": it.get("year"), "id": it.get("id"), "rk": rk,
+                                  "entered": int(at), "deadline": int(at + grace), "status": "in", "warned": False}
             # leave: an entry that is no longer a candidate
             for k, e in sorted(entries.items()):
                 if e.get("status") != "in" or k in c["cands"]:
@@ -1345,8 +1354,12 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                 new = new[:mx]
             rep["waiting"] += held_back
             just = {r["key"] for r in new} | ours
-            for r in back + new:
+            for i, r in enumerate(back + new):
                 if apply and r["key"] not in ours:
+                    if unsure_create and col is None:
+                        rep["failed"].append(f"{len(back + new) - i} title(s) not sent: making the collection had no "
+                                             "clear answer, and a second one must not be made. The next run looks first")
+                        break
                     extra = dict(ls_op="add", instance_name=n, key=r["key"], title=r["title"], entered=int(now_ts),
                                  collection=title)
                     ok, col, created = _ls_add(pc, journal, col, sec, title, r["rk"], extra)
@@ -1355,7 +1368,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                     if not ok:
                         rep["failed"].append(f"{r['title']}: {LS_NO_ANSWER if ok is None else 'not added'}")
                         if ok is None and col is None:
-                            break          # the collection may exist now: a second create would make another one
+                            unsure_create = True       # it may exist now: a second create would make another one
                         continue
                     members.add(r["rk"])
                 if apply:
@@ -1929,12 +1942,30 @@ def leaving_soon_undo(model, args, conf):
         return run()
 
 
+def ls_pins_now(pc, skey, rk):
+    """where Plex shows one collection pinned now: (Recommended, Home, Friends' Home) as 0/1, or None when that can't be
+    read. The read python-plexapi's Collection.visibility() makes; a collection never pinned has no Hub in the answer"""
+    try:
+        mc = pc.get(f"/hubs/sections/{skey}/manage", metadataItemId=rk)
+    except RuntimeError:
+        return None
+    hubs = mc.get("Hub", [])
+    if not mc or not isinstance(hubs, list) or not all(isinstance(h, dict) for h in hubs):
+        return None
+    hub = next((h for h in hubs if str(h.get("identifier") or "").endswith(f".{rk}")), None)
+    if hub is None:
+        return None if hubs else (0, 0, 0)
+    return tuple(int(str(hub.get(k)).lower() in ("1", "true"))
+                 for k in ("promotedToRecommended", "promotedToOwnHome", "promotedToSharedHome"))
+
+
 def ls_promote(model, pc, conf, comp, apply, journal, now_ts):
     """plex_promote: pin the Leaving Soon collection of each Plex library in comp to Home, Friends' Home and/or
     Recommended (POST /hubs/sections/<id>/manage, the call python-plexapi's and Maintainerr's hub settings make).
     Only the collection this tool finds by its name, never smart; sent only when the wanted flags differ from the
     ones last sent, journaled; an undo (the same call with every flag 0) holds until plex_promote changes. Off
-    (every flag false) sends nothing unless an earlier run turned one on. -> (lines, failed)"""
+    (every flag false) sends nothing unless an earlier run turned one on. A pin with no clear answer is never sent again
+    blind: the next run reads what Plex has first (ls_pins_now). -> (lines, failed)"""
     if isinstance(pc, MediaServerClient):
         return [], 0
     flags = ls_promote_flags(conf)
@@ -1962,8 +1993,24 @@ def ls_promote(model, pc, conf, comp, apply, journal, now_ts):
                 lines.append(f"plex_promote: {sec['title']}: undone by you; change leaving_soon.plex_promote to pin "
                              "it again")
             continue
+        if same and old.get("unclear"):
+            before = ls_pins_now(pc, sec["key"], col["rk"])
+            if before is None and old.get("conf") == chash:
+                failed += 1
+                lines.append(f"plex_promote: the last pin of {conf['collection']!r} in {sec['title']} had no clear answer, "
+                             "and Plex doesn't say where it is pinned. It is not sent again: look in Plex, or change "
+                             "leaving_soon.plex_promote")
+                continue
+            if before == flags:
+                lines.append(f"plex_promote: {conf['collection']!r} in {sec['title']} is pinned to {words(flags)}: the last "
+                             "run's pin went through")
+                if apply:
+                    secs[sec["key"]] = {"rk": col["rk"], "flags": list(flags), "conf": chash, "at": int(now_ts)}
+                    changed = True
+                continue
         if before == flags:
             continue
+        before = before or (0, 0, 0)              # not readable, and plex_promote changed since: the new wish is sent
         if not apply:
             lines.append(f"plex_promote: would pin {conf['collection']!r} in {sec['title']} to {words(flags)}")
             continue
@@ -1975,6 +2022,10 @@ def ls_promote(model, pc, conf, comp, apply, journal, now_ts):
             failed += 1
             lines.append(f"plex_promote: {'FAILED to pin' if ok is False else 'no clear answer to pinning'} "
                          f"{conf['collection']!r} in {sec['title']} (see the journal)")
+            if ok is None:
+                secs[sec["key"]] = {"rk": col["rk"], "flags": list(before), "conf": chash, "unclear": True,
+                                    "at": int(now_ts)}
+                changed = True
             continue
         secs[sec["key"]] = {"rk": col["rk"], "flags": list(flags), "conf": chash, "at": int(now_ts)}
         changed = True
@@ -2010,6 +2061,7 @@ def _ls_undo_promote(model, args, conf, rows):
                               before=r.get("after"), after=[0, 0, 0])
         if not ok:
             failed += 1
+            print(f"  {fail_words(ok)}: unpinning {conf['collection']!r} in library {skey} (see the journal)")
             continue
         secs[skey] = {"rk": rk, "flags": [0, 0, 0], "conf": stable_hash(list(ls_promote_flags(conf))), "undone": True,
                       "at": int(time.time())}
