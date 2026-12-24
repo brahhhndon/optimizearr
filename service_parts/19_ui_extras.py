@@ -982,12 +982,13 @@ def render_season_map(res, back):
             f"<span class=sms aria-hidden=true>{sq}</span><span class='smw{' mut' if full else ''}'>{_e(w)}</span></li>")
     has = {st for v in by.values() for _x, st in v}
     files = [st for v in by.values() for _x, st in v if st in ("at", "low", "x264")]
-    count = "" if kept or not files else f"{files.count('at'):,} of {len(files):,} at target"
+    at, n, miss, aired = title_ep_counts(res)
+    count = "" if kept or not files else f"{at:,} of {n:,} {aired}at target" + (f" · {miss:,} missing" if miss else "")
     legend = "".join(f"<span><i class=q-{st}></i>{_e('has a file' if kept and st == 'at' else w)}</span>"
                      for st, w in SEASON_MAP_STATES if st in has)
     # the numbers over the squares only when every season counts from 1, as its place in the row then is its number
     ruler = "<li class=smr aria-hidden=true><span></span><span class=sms>" + "".join(
-        f"<b style='--n:{n}'>{n}</b>" for n in (1, 5, 10, 15, 20)) + "</span></li>" \
+        f"<b style='--n:{k}'>{k}</b>" for k in (1, 5, 10, 15, 20) if k <= max(map(len, by.values()))) + "</span></li>" \
         if all([_int(e.get("episode")) for e, _s in v] == list(range(1, len(v) + 1)) for v in by.values()) else ""
     note = ("Upgrades are off for its profile, so every file stays as it is." if kept else
             "" if not files or _eps_scored(res) else
