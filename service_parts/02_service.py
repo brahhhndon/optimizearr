@@ -16734,7 +16734,7 @@ class Service:
             acts = []
             own = [c for c in cps if c.get("only")]             # a series' copy with episodes no other copy has
             shared = any(c.get("shared") for c in cps)          # some files are one file that two libraries list
-            only = ", ".join(f"only {c.get('instance')} has {str(c['only'])[:200]}" for c in own)
+            only = ", ".join(f"{c.get('instance')} may be the only one with {str(c['only'])[:200]}" for c in own)
             for c in cps:
                 ci = str(c.get("instance") or "")
                 if not self._act_ok(ci) or _int(c.get("item")) <= 0 or c.get("shared"):

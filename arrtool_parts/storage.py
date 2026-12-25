@@ -473,33 +473,49 @@ def storage_shared(per, sc):
 # glued on: not 720p or 10bit)
 _EP_SPAN_RX = re.compile(r"(?<![A-Za-z0-9])S(\d{1,4})[ ._-]{0,3}(E\d{1,4}(?:[ ._+&,-]{0,3}E\d{1,4}|[-+&]\d{2,3}(?![A-Za-z0-9]))*)",
                          re.I)
-# a word (not the file's extension) right after "-10": S01E01-10.Things.I.Hate can be episode 1 alone
-_EP_TITLE_RX = re.compile(r"[ ._]+[a-z]\w*[^\w]", re.I)
+# 1x05, 1x05-06, 1x05x06, 1x05-1x06: Sonarr's other style (never 1920x1080, x264 or DD5.1x265)
+_EP_X_RX = re.compile(r"(?<![A-Za-z0-9])(\d{1,2})(x(?!26[456])\d{2,3}(?:[ ._+&,-]{0,3}x(?!26[456])\d{2,3}(?!\d))*)(?!\d|[pi]\b)", re.I)
+# the name clearly ends after "-10", or goes on with a resolution, a bracket or " - ": a range, not a title's first number
+_EP_CLEAR_RX = re.compile(r"(?:\.(?:mkv|mp4|m4v|avi|m?2?ts|mov|wmv|webm|mpe?g|flv|iso))?$|[ ._]+\(?\d{3,4}[pi]\b|[ ._]*\[|[ _]-[ _]", re.I)
+# a number right after the last episode read (S01E01,02 or S01E01 to E05) that is no resolution, year, 10bit or 4K
+_EP_MORE_RX = re.compile(r"[\W_]{0,5}(?:(?:to|and|thru|through)[\W_]{0,3})?E?(?!\d{3,4}[pi]\b|\d{4}(?!\d)|\d\d?[ ._-]?bit|\dk\b)\d", re.I)
 
 
-def episodes_in_name(name, sure=False):
-    """[(season, episode)] a file's name says it holds, in the order written, in each of Sonarr's six multi-episode styles:
-    S01E01-02-03, S01E01.S01E02.S01E03, S01E01E02E03, S01E01-E02-E03, S01E01-03 and S01E01-E03. 1.1.10: one reader for
-    every check, so a file is never taken for its first episode only. sure: only what the name surely holds, so a number that may
-    begin the title (S01E01-10.Things) ends no range"""
-    out, name, last = [], str(name or ""), 0
+def _episodes_read(name, sure=False):
+    """(episodes_in_name's list, whether a number that may be one more episode follows and wasn't read)"""
+    out, name, last, more = [], str(name or ""), 0, False
+    if not _EP_SPAN_RX.search(name):
+        name = _EP_X_RX.sub(lambda m: f"S{m.group(1)}" + re.sub("x", "E", m.group(2), flags=re.I), name)
     for m in _EP_SPAN_RX.finditer(name):
-        eps, end, season = [], 0, int(m.group(1))
+        eps, end, used, season = [], 0, 0, int(m.group(1))
         for x in re.finditer(r"(E?)(\d+)", m.group(2), re.I):
             n, sep = int(x.group(2)), m.group(2)[end:x.start()]
             end = x.end()
+            if eps and sure and not x.group(1) and not _EP_CLEAR_RX.match(name, m.end()):
+                break
             if eps and "-" in sep and 0 < n - eps[-1] < 50:
-                if sure and not x.group(1) and _EP_TITLE_RX.match(name, m.start(2) + end):
-                    break
                 eps += range(eps[-1] + 1, n + 1)        # a range: the ones between are in the file too
             elif not eps or x.group(1) or sep in ("+", "&"):      # any other number with no E is something else
                 eps.append(n)
+            else:
+                more = True
+                continue
+            used = end
+        more = more or bool(_EP_MORE_RX.match(name, m.start(2) + used))
         if out and out[-1][0] == season and 1 < eps[0] - out[-1][1] < 50 and \
                 re.fullmatch(r"[ ._]*-[ ._]*", name[last:m.start()]):
             eps = [*range(out[-1][1] + 1, eps[0]), *eps]              # S01E01-S01E03: a range too
         out += [(season, e) for e in eps]
         last = m.end()
-    return list(dict.fromkeys(out))
+    return list(dict.fromkeys(out)), more
+
+
+def episodes_in_name(name, sure=False):
+    """[(season, episode)] a file's name says it holds, in the order written, in each of Sonarr's six multi-episode styles:
+    S01E01-02-03, S01E01.S01E02.S01E03, S01E01E02E03, S01E01-E02-E03, S01E01-03 and S01E01-E03; and as 1x05. 1.1.10: one
+    reader for every check, so a file is never taken for its first episode only. sure: only what the name surely holds,
+    so a number that may begin the title (S01E01-10.Things) ends no range"""
+    return _episodes_read(name, sure)[0]
 
 
 def name_episodes(name):
@@ -510,22 +526,15 @@ def name_episodes(name):
 
 def files_kept_twice(files, others):
     """which of one library's files of a series the other copy holds too: files and others are [(season or None, file
-    name)] -> [True or False, one per file]. A name that says no episode is compared by its season, and one with no
-    season either counts as held: only a file known to be different is called different. A name that can be read two ways
-    counts as the most for the file itself and the least for the other copy, so it never makes a file look held"""
-    def held(season, name, sure=False):
-        return set(episodes_in_name(name, sure)) or {(season, None)}
-    have = set().union(*(held(s, n, True) for s, n in others)) if others else set()
-    seasons = {s for s, _e in have}
+    name)] -> [True or False, one per file]. Delete advice comes from this, so only a proof counts: a name with no episode
+    we can read is never held and holds nothing. A name that can be read two ways counts as the most for the file itself
+    (and as not held when a number after its episodes wasn't read) and as the least for the other copy"""
+    have = {x for _s, n in others for x in episodes_in_name(n, True)}
 
-    def twice(season, name):
-        if not have:
-            return False
-        if (None, None) in have:
-            return True
-        return all(x in have or (x[0], None) in have or x[1] is None and (x[0] is None or x[0] in seasons)
-                   for x in held(season, name))
-    return [twice(s, n) for s, n in files]
+    def twice(name):
+        eps, more = _episodes_read(name)
+        return bool(eps) and not more and have.issuperset(eps)
+    return [twice(n) for _s, n in files]
 
 
 def season_files_words(files):
@@ -1370,7 +1379,7 @@ def cmd_storage_audit(model, args):
         for d in dups[:40]:
             print(f"  {d['title']} ({d['year']}) [{d['app']} {d['id']}], {d['gb']:.1f} GB: " +
                   "; ".join(f"{c['instance']} {c['gb']:.1f} GB {c['path']}"
-                            + (f" (only here: {c['only']})" if c.get("only") else "") for c in d["copies"]) +
+                            + (f" (may be only here: {c['only']})" if c.get("only") else "") for c in d["copies"]) +
                   ("  (one file, listed by each of them: no second copy)" if d.get("one_file") else ""))
     if pairs:
         print(f"\n4K COPIES ({n4k}, expected): {sum(c['copies'][c['uhd']] for c in pairs) / 1e9:.1f} GB in the 4K "

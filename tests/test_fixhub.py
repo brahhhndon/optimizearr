@@ -249,7 +249,7 @@ class StorageWatch(Hub):
                     for n, o in zip(("sonarr", "sonarr-b"), only)]}]})
             return next(i for i in svc.fix_items() if i["area"] == "storage")
         i = row("season 1 (8 files)", "season 4 (2 files)")
-        self.assertIn("only sonarr-b has season 4 (2 files)", i["detail"])
+        self.assertIn("sonarr-b may be the only one with season 4 (2 files)", i["detail"])
         self.assertIn("Don't delete a whole copy", i["fix"])
         self.assertIn("Keep sonarr-b:", row(None, "season 4 (2 files)")["fix"])
         self.assertIn("Keep one copy", row(None, None)["fix"])

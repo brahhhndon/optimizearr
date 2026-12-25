@@ -274,7 +274,7 @@ class Copies(unittest.TestCase):
         self.assertIn("<b>1 title kept twice at the same resolution</b>.<br>Deleting the smaller copy of each would "
                       "free about 8\u00a0GB", h)                                    # season 3, not season 4 too
         self.assertIn("smaller: 8.0\u00a0GB back", h)
-        self.assertIn("only sonarr-b has season 4 (2 files): don&#x27;t delete the whole copy", h)
+        self.assertIn("sonarr-b may be the only one with season 4 (2 files): don&#x27;t delete the whole copy", h)
         self.assertIn("16.0\u00a0GB back if the sonarr-b copy goes", self.split((1, 2, 3), (2, 3)))      # all of it shared
 
     def test_sonarr_link_promised_only_when_there(self):

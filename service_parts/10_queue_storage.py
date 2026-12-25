@@ -1119,7 +1119,7 @@ def copies_twice_bytes(g, n):
     return sum(_int(r.get("size")) for r in copies_twice(g).get(n, ((), ()))[0])
 
 
-COPIES_SPLIT_WORDS = "different episodes in each: nothing is kept twice"
+COPIES_SPLIT_WORDS = "different episodes in each, or file names without a clear episode: nothing counts as kept twice"
 
 
 def copies_back(g):
@@ -1139,7 +1139,7 @@ def copies_smaller_words(g):
         return COPIES_SPLIT_WORDS
     if not back or not each:
         return ""
-    own = [f"only {n} has {arrtool.season_files_words(eps)}" for n, (_both, eps) in twice.items() if eps]
+    own = [f"{n} may be the only one with {arrtool.season_files_words(eps)}" for n, (_both, eps) in twice.items() if eps]
     if any(r.get("shared") for n in each for r in g["copies"][n]):
         own.append("some are one file that two libraries list")
     if own:
@@ -1275,7 +1275,7 @@ def _storage_copies(d, q):
               f" <a href='{_e(t4k)}'>Show the {pair_words}</a>: usually kept on purpose." if n4k else "")
     if split:
         choice = (f" {plural(len(split), 'series', 'series')} {'is' if len(split) == 1 else 'are'} split between "
-                  "libraries, with different episodes in each." + choice)
+                  "libraries, with different episodes in each or file names without a clear episode." + choice)
     lead = (f"<p class=pans><b>{plural(len(same), 'title')} kept twice at the same resolution</b>"
             + (f".<br>Deleting the smaller copy of each would free about {_e(size_text(back_all))}" if back_all else "")
             + f".{choice}</p>" if same else
