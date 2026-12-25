@@ -69,6 +69,41 @@ class Copies(unittest.TestCase):
         self.check(movies=3)
         self.assertEqual(self.names()[1:], eight[:-1])
 
+    def test_checks_again_in_one_week_push_out_no_other_week(self):
+        for n in range(8):
+            self.check(movies=100 + n)
+        weeks = self.names()
+        for i in range(20):
+            self.check(days=0.2, movies=107)                # four days of them, over a Monday too
+            self.assertLessEqual(set(weeks), set(self.names()), i)
+            self.assertLessEqual(len(self.names()), 9)
+        newest = self.names()[0]
+        self.check(days=3, movies=107)                      # the next weekly check: the oldest week goes, and the extra one
+        self.assertEqual(self.names()[1:], weeks[:-1])
+        self.assertNotIn(newest, self.names())
+
+    def test_checks_again_stay_while_there_is_room(self):
+        self.check(movies=3)
+        first = self.names()[0]
+        for _ in range(7):
+            self.check(days=0.1, movies=3)
+        eight = self.names()
+        self.assertEqual(len(eight), 8)
+        self.check(days=0.1, movies=3)
+        self.assertEqual(self.names()[1:], eight[:-2] + [first])                    # the oldest extra one went
+
+    def test_a_copy_kept_for_good_still_counts_as_its_week(self):
+        self.check(movies=100)
+        self.check(days=4, movies=10)                       # the first is kept for good; this one is no week's
+        extra, = self.names(kept=False)
+        self.check(days=3, movies=10)
+        sunday = self.names()[0]
+        for _ in range(9):
+            self.check(days=0.1, movies=10)
+        self.assertNotIn(extra, self.names())
+        self.assertIn(sunday, self.names())
+        self.assertEqual((len(self.names(kept=False)), len(self.names(kept=True))), (8, 1))
+
     def test_twenty_lost_files_keep_the_copy_before_and_nineteen_do_not(self):
         self.check(movies=100)
         before = self.names()[0]

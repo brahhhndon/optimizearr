@@ -1297,7 +1297,8 @@ def write_storage_files(model, rows, libs=None):
 # what was on the disk. Their folder is their own, so retention never looks at them. Only keep_storage_copy removes one:
 # an ordinary one, by STORAGE_COPY_RX, never one kept for good.
 STORAGE_COPIES_DIR = "storage-copies"
-STORAGE_COPIES_KEEP = 8                        # ordinary ones
+STORAGE_COPIES_KEEP = 8                        # ordinary ones: weeks, and copies while no week needs the place
+STORAGE_COPIES_WEEK = datetime.timedelta(days=6)    # a day less than the weekly check's own, which may start late
 STORAGE_COPIES_KEPT_MAX = 12                   # kept for good: the copy from before a loss
 STORAGE_COPIES_LOSS = 20                       # files fewer in one library, as fleet's file_loss_alarm
 STORAGE_COPY_RX = re.compile(r"^file-list-(?P<ts>[0-9]{8}-[0-9]{6})(?P<kept>-kept)?\.json\.gz\Z")
@@ -1352,11 +1353,28 @@ def storage_copy_libs(state_dir, name):
     return {k: v for k, v in d.items() if _plain_int(v)} if isinstance(d, dict) else {}
 
 
+def storage_copies_gone(copies, new, stay):
+    """which ordinary copies go, by name. copies: all, newest first; new: the one just made; stay: names that wait for
+    their library and take no other copy's place. A week's copy is one made STORAGE_COPIES_WEEK or more after the one
+    before it: Check again can run many times in between, and those copies go before any week's does"""
+    weekly, last = [], None
+    for c in reversed(copies):
+        at = datetime.datetime.fromisoformat(c["at"])
+        if last is None or at - last >= STORAGE_COPIES_WEEK:
+            weekly.insert(0, c["name"])
+            last = at
+    mine = [c["name"] for c in copies if not c["kept"] and (c["name"] == new or c["name"] not in stay)]
+    weeks = [n for n in mine if n in weekly]
+    extra = [n for n in mine if n not in weekly and n != new]
+    over = max(0, len(mine) - STORAGE_COPIES_KEEP)
+    return extra[max(0, len(extra) - over):] + [n for n in weeks[STORAGE_COPIES_KEEP:] if n != new]
+
+
 def keep_storage_copy(model, libs):
     """keep the file list just written as a dated copy too. libs: {library read now: its files}. When one has lost
     STORAGE_COPIES_LOSS files or more since the last copy that read it, that copy is kept for good first (a rename: it
-    needs no space). Then the oldest ordinary copies go, but never the last one that read a library still in the config
-    (its app may be down for weeks after the disk died). -> notes to print"""
+    needs no space). Then ordinary copies go (storage_copies_gone), but never the last one that read a library still in
+    the config (its app may be down for weeks after the disk died). -> notes to print"""
     sd, notes = model.state_dir, []
     folder = os.path.join(sd, STORAGE_COPIES_DIR)
     os.makedirs(folder, exist_ok=True)
@@ -1376,7 +1394,7 @@ def keep_storage_copy(model, libs):
             words = f"{lib} has {lost} fewer files than in the copy of {last['at'][:16].replace('T', ' ')}"
             if kept >= STORAGE_COPIES_KEPT_MAX:
                 notes.append(f"{words}, but {kept} copies are kept for good already, so this one goes after "
-                             f"{STORAGE_COPIES_KEEP} newer ones. Delete one you don't need in {STORAGE_COPIES_DIR}")
+                             f"{STORAGE_COPIES_KEEP} weeks. Delete one you don't need in {STORAGE_COPIES_DIR}")
                 continue
             new = last["name"].replace(".json.gz", "-kept.json.gz")
             os.rename(os.path.join(folder, last["name"]), os.path.join(folder, new))
@@ -1405,13 +1423,12 @@ def keep_storage_copy(model, libs):
             except OSError:
                 pass
             raise
-        have.insert(0, {"name": name, "kept": False})
+        have.insert(0, {"name": name, "at": at.isoformat(), "kept": False})
         read[name] = libs
         stay = {name} | {next((c["name"] for c in have if lib in read[c["name"]]), None)
                          for lib in model.c["instances"]}
-        for c in [c for c in have if not c["kept"]][STORAGE_COPIES_KEEP:]:
-            if c["name"] not in stay:
-                os.unlink(os.path.join(folder, c["name"]))
+        for n in storage_copies_gone(have, name, stay):
+            os.unlink(os.path.join(folder, n))
     return notes
 
 

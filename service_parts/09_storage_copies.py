@@ -23,7 +23,8 @@ def storage_copies_html(copies):
     return ("<details class=hfold id=file-list-copies><summary>Older file lists: "
             + _e(plural(len(copies), "copy", "copies")) + (f", {kept} kept for good" if kept else "")
             + "</summary><p class=mut>Each weekly storage check also keeps its list of every library file here, so "
-            f"after a disk dies you can see what was on it. The newest {arrtool.STORAGE_COPIES_KEEP} stay. When a library has lost "
+            f"after a disk dies you can see what was on it. One copy a week stays for {arrtool.STORAGE_COPIES_KEEP} weeks, "
+            "and the newest one. When a library has lost "
             f"{arrtool.STORAGE_COPIES_LOSS} files or more, the copy from before is kept for good, up to "
             f"{arrtool.STORAGE_COPIES_KEPT_MAX} of them. To remove one of those, delete the file in "
             f"<code>state/{arrtool.STORAGE_COPIES_DIR}</code>. Download needs the owner's login.</p>"

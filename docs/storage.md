@@ -109,7 +109,8 @@ A disk that dies takes its files out of the arrs' lists too, and the next check 
 `storage-audit` also keeps its list as a dated copy in `state/storage-copies/`, to see later what was there: title,
 library, path, size and quality of every file. It is a list only, not a backup of the files.
 
-- The newest 8 copies stay. Two checks on one day make two copies, and no copy is ever written over.
+- One copy a week stays, for the last 8 weeks with a check, and always the newest one. More checks in one week make more
+  copies, but those go first: they never push out another week's. No copy is ever written over.
 - When a library has 20 or more files fewer than in the last copy that read it, that copy is **kept for good** (its name ends
   in `-kept`), up to 12 of them. The tool never removes one: delete the file yourself when you don't need it.
 - A library that couldn't be read is no loss, and the last copy that read it stays until it is read again.
