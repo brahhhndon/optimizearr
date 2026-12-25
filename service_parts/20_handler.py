@@ -1490,7 +1490,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                  NAMING_DONE.get(q.get("done", ""), "")), "text/html; charset=utf-8")
         if path == "/activity":
             svc = self.service
-            rows, files = journal_rows(svc.state_dir, 1000)
+            rows, files = journal_rows(svc.state_dir, NIGHT_JOURNAL_ROWS)
             libs = svc.libs()
             journal_titles(rows, svc.find_index)
             ev = history_events(rows, svc.activity_backups(), list(svc.webhook_events), svc.config_backups(),
@@ -1498,8 +1498,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # always built (it is cheap), so the Overnight tab's count is right before it is opened
             with svc.lock:
                 jobs = {n: dict(j) for n, j in svc.jobs.items()}
-            night = overnight_events(ev, jobs, recent_upgrades_feed(svc.report("upgrades"), 2000, more=True), svc.clock(),
-                                     recent_searches(svc.state_dir, 5000, 524288))
+            ups, seen = svc.report("upgrades"), recent_searches(svc.state_dir, NIGHT_SEARCHES, NIGHT_SEARCH_TAIL)
+            night = overnight_events(ev, jobs, recent_upgrades_feed(ups, None, more=True), svc.clock(), seen)
+            reads = night_reads(svc.state_dir, ups, seen, rows, files, night[1], night[2])
             # R03-12: a job's routine runs that worked are one row; R19-10: All entries holds Last night's rows too
             night = fold_night_runs(night)
             runs_ = [e for e in night[0] if e.get("log")]
@@ -1510,8 +1511,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, render_history(ev, q.get("kind", ""), _int(q.get("page", 1)) or 1, files,
                                                   svc.cli_line, now=iso(svc.clock()), sort=q.get("sort"),
                                                   d=q.get("dir"), libs=libs, overnight=night, q=q.get("q", ""),
-                                                  lib=q.get("lib", ""), decisions=decisions_recent(svc.state_dir)),
-                              "text/html; charset=utf-8")
+                                                  lib=q.get("lib", ""), decisions=decisions_recent(svc.state_dir),
+                                                  only=q.get("only", ""), reads=reads), "text/html; charset=utf-8")
         if path == FIND_API:
             # 1.1.0 PR 8: the header's jump-to box (ui/js/lib/power-jump.mjs). Read only, the same title search and
             # release-name rule as /find; titles only (no paths, no file names)

@@ -450,6 +450,19 @@ class Activity(unittest.TestCase):
 
 
 class DemoActivity(unittest.TestCase):
+    def test_last_nights_numbers_over_http(self):
+        """1.2.0, item 9: the page counts what it reads, and only= reaches the list"""
+        st, h = get(DEMO.port, "/activity?kind=overnight")
+        self.assertEqual(st, 200)
+        self.assertIn(": what this list holds</summary>", h)
+        for bad in ("zzz", "%3Cb%3E"):
+            self.assertEqual(get(DEMO.port, "/activity?kind=overnight&only=" + bad)[0], 200)
+            self.assertNotIn("one number", get(DEMO.port, "/activity?kind=overnight&only=" + bad)[1])
+        for k in S.NIGHT_ONLY:
+            # with a text, so the filter bar is there at any hour of the day the test runs
+            st, one = get(DEMO.port, "/activity?kind=overnight&q=zzz&only=" + k)
+            self.assertEqual((st, f"name='only' value='{k}'" in one), (200, True), k)
+
     def test_demo_applies_show(self):
         st, h = get(DEMO.port, "/activity")
         self.assertEqual(st, 200)
