@@ -325,6 +325,7 @@ def night_of_rows(imports=3, now=NIGHT_NOW, searches=None, jobs=None):
         bad = [{"at": f"2026-12-15T0{i}:00:00", "rc": 1} for i in (1, 2)]
         jobs = {"audit": rec({"ok": [5, "2026-12-15T03:00:00"], "failed": [2, "2026-12-15T02:00:00"]}, bad),
                 "upgrades": rec({"findings": [2, "2026-12-15T03:10:00"]}),
+                "indexers": rec({"findings": [1, "2026-12-15T03:20:00"]}),
                 "queue": {"runs": [{"at": f"2026-12-15T0{i}:30:00", "rc": 0, "kind": "ok"} for i in (1, 2, 3)]},
                 "mismatch": {"runs": [{"at": "2026-12-15T03:40:00", "rc": 0, "kind": "setup"}]}}
     night = S.fold_night_runs(S.overnight_events(ev, jobs, ups, now, searches))
@@ -357,7 +358,7 @@ class LastNightInFourLines(unittest.TestCase):
     def test_the_words(self):
         self.assertEqual(self.said(self.page()), [
             "3 files came in: 2 upgraded, 1 imported.", "The search looked for 3 titles and grabbed 1.",
-            "Jobs: 1 failed (2 lines), 1 needs a setting, 1 found something. Their changes: 1 line.",
+            "Jobs: 1 failed (2 lines), 1 needs a setting, 2 found something. Done by jobs: 1 line.",
             "Buttons and Applies: 1 Apply, 1 Restore, 1 button pressed."])
 
     def test_every_number_is_the_lines_its_link_shows(self):
@@ -386,7 +387,7 @@ class LastNightInFourLines(unittest.TestCase):
     def test_a_folded_job_is_one_job(self):
         _ev, night = night_of_rows(jobs={"queue": {"runs": [
             {"at": f"2026-12-15T0{i}:30:00", "rc": 0, "kind": "ok"} for i in (1, 2, 3)]}})
-        self.assertIn("Jobs: 1 worked, none failed. Their changes: 1 line.", self.said(self.page(night)))
+        self.assertIn("Jobs: 1 worked, none failed. Done by jobs: 1 line.", self.said(self.page(night)))
 
     def test_an_empty_night(self):
         night = S.overnight_events([], {}, [], NIGHT_NOW)
@@ -446,7 +447,7 @@ class LastNightInFourLines(unittest.TestCase):
             "At least 3 files came in: 2 upgraded, 1 imported.",
             "The search looked for at least 3 titles and grabbed at least 1.",
             "Buttons and Applies: 1 Apply, 1 Restore, at least 1 button pressed."])
-        self.assertTrue(got[2].endswith("Their changes: at least 1 line."), got[2])
+        self.assertTrue(got[2].endswith("Done by jobs: at least 1 line."), got[2])
 
     def test_an_unknown_number_shows_the_whole_night(self):
         ev, night = night_of_rows()
@@ -456,7 +457,8 @@ class LastNightInFourLines(unittest.TestCase):
         # a number that is empty now (an old link) says so, with the way back
         h = self.page(night, ev, only="downgraded")
         self.assertIn("Nothing matches these filters", h)
-        self.assertIn("href='/activity?kind=overnight'>Show all</a>", h)
+        self.assertIn("href='/activity?kind=overnight'>Show all</a></p></section>", h)      # in the card, once
+        self.assertNotIn("Only the lines behind one number", h)
 
     def test_other_tabs_stay_as_they_were(self):
         ev, night = night_of_rows()

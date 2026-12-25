@@ -2696,7 +2696,7 @@ def night_summary_html(rows, href, only="", reads=None, filtered=False):
                     + ", none failed" * (not filtered))
     said = "Jobs: " + ", ".join(jobs) if jobs else none("job run", "No job ran")
     if lines["changes"]:
-        said += ". Their changes: " + least("writes", 1, False) + a("changes", plural(lines["changes"], "line"))
+        said += ". Done by jobs: " + least("writes", 1, False) + a("changes", plural(lines["changes"], "line"))
     own = [least("writes" if k == "buttons" else "", lines[k], False) + a(k, plural(lines[k], one, many))
            for k, one, many in (("applies", "Apply", "Applies"), ("restores", "Restore", "Restores"),
                                 ("buttons", "button pressed", "buttons pressed")) if lines[k]]
@@ -3182,7 +3182,7 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
             night, lambda k: page_url("/activity", kind=kind, only=k, **({"sort": sort, "dir": d} if sort else {})),
             only, reads, bool(q or lib))
                    + (f"<p>Only the lines behind one number. <a href='{_e(page_url('/activity', kind=kind))}'>Show all of "
-                      "last night</a></p>" if only else "")
+                      "last night</a></p>" if only and rows else "")
                    + f"<details class=hmore><summary>From {n_start:%a %H:%M} to {n_end:%a %H:%M}"
                    f"{(' ' + _e(z)) if z else ''}: what this list holds</summary><p class=mut><span class=ln>This tool's own entries, plus each job's runs, "
                    "what the upgrade search searched and grabbed, and the imports the upgrade report saw.</span>"
@@ -3215,10 +3215,8 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
             out.append("<section class=empty><h2>Nothing to undo</h2><p>No Apply with a backup and no run that can "
                        "be put back.</p></section>")
     elif not shown and (q or lib or only):
-        if lead_in:
-            out.append("<section class=hist>" + lead_in + "</section>")
-        out.append(nothing_matches(q, page_url("/activity", kind=kind, q="", lib=""),
-                                   f" in {lib}" if lib and q else ""))
+        none = nothing_matches(q, page_url("/activity", kind=kind, q="", lib=""), f" in {lib}" if lib and q else "")
+        out.append("<section class=hist>" + lead_in + none + "</section>" if lead_in else none)
     elif not shown:
         h2, words = HISTORY_EMPTY.get(kind, HISTORY_EMPTY[""])
         out.append(f"<section class=empty><h2>{_e(h2)}</h2><p>{words if isinstance(words, Html) else _e(words)}</p>"

@@ -1528,6 +1528,12 @@ button at all.
   **Last night** filter
   (20:00–08:00, with job runs and imports, so it can count more than All entries). It keeps its own record of the last two
   nights: every failed run (the newest 24 a job), and how many runs worked or found something, with the last one's time.
+  Above its list four lines say what the night brought: the files that came in (upgraded, imported, downgraded), what the
+  upgrade search looked for and grabbed, the jobs that failed, need a setting or found something, and the buttons and
+  Applies. They count the list's own lines, after its filters, and each blue number shows just its lines
+  (`/activity?kind=overnight&only=upgraded`). Jobs are counted, not runs; "(3 lines)" says when a job has more than one.
+  The first line says "files as of" a time when the upgrade report is older than the night's end, and "at least" stands
+  before a number whose list was cut at its limit. The hours and what the list holds are in a fold under them.
   A run's **log** link goes to that run; when the log page no longer shows it, the row says so and names the file. Each **Apply** (and
   Restore) is one row read from the journal its backup folder keeps: when, how many changes in which libraries
   (counted as Undo an apply's heading counts them: apply.log's moved titles and unmonitors first), and how many of its
