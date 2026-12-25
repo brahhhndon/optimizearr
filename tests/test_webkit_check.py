@@ -1,6 +1,7 @@
 """tools/webkit_check.py: what it calls a finding, and that Playwright stays a pinned CI tool that never ships. Offline: no
 browser is started. Run: python3 -m unittest tests.test_webkit_check -v"""
 import json, os, re, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -30,6 +31,15 @@ class Findings(unittest.TestCase):
         got = W.findings_of({"page": "/", "width": 390, "errors": ["exception: x", "failed: timeout"]})
         self.assertEqual([(f["rule"], f["page"], f["allowed"]) for f in got], [("error", "/", False)] * 2)
         self.assertEqual([f["rule"] for f in self.press(errors=["failed: no button"])], ["error"])
+
+
+    def test_line_counts_are_left_to_the_layout_check_and_the_rest_is_judged(self):
+        m, f = {"tables": []}, lambda rule: dict(rule=rule, sel="main > p", detail="")
+        look = {"page": "/", "width": 390, "errors": [], "status": 200, "shut": m, "open": m,
+                "settle": {"ready": "complete", "script": True, "js": False}}
+        with mock.patch.object(W.L, "check", lambda m, overlap=True: [f(r) for r in ("tall", "wall", "squeezed", "overflow")]):
+            self.assertEqual([x["rule"] for x in W.findings_of(look)], ["module", "overflow"])
+            self.assertEqual([x["rule"] for x in W.findings_of(dict(look, status=500))], ["http", "module", "overflow"])
 
 
 class NeverShips(unittest.TestCase):

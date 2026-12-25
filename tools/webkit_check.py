@@ -23,6 +23,10 @@ PAGES = ("/", "/fix", "/queue", "/changes", "/ladder", "/profiles", "/upgrades",
          "/activity", "/wanted", "/apps", "/indexers", "/explain", "/title?lib=sonarr&id=103", "/system/tasks",
          "/system/logs", "/settings", "/settings?tab=libraries", "/help")
 
+# rules about how much text stands where, by its number of lines. The layout check holds them with Chrome; another engine
+# sets the same words a pixel wider or narrower, and a fourth line in a cell is no fault of Safari's
+LINES = {"wall", "tall", "squeezed"}
+
 
 def findings_of(look):
     """[finding] for one look of look.mjs, each with page, width and allowed (the layout check's own list)"""
@@ -39,6 +43,7 @@ def findings_of(look):
         found += L.rule_started(look["settle"]) + L.check(look["shut"])
         have = {(f["rule"], f["sel"]) for f in found}
         found += [f for f in L.check(look["open"], overlap=False) if (f["rule"], f["sel"]) not in have]
+        found = [f for f in found if f["rule"] not in LINES]
     found = [dict(f, page=look["page"], width=look["width"]) for f in found]
     return [dict(f, allowed=bool(L.allowed(f))) for f in found]
 

@@ -56,14 +56,14 @@ async function look(browser, width, path) {
 }
 
 /** the Ladder's Down button: one move is staged, the page stays the Ladder, and the moved row has the focus after it */
-async function press(browser, width) {
+async function press(browser, width, nth) {
   const ctx = await context(browser, width);
   const { page, errors } = await open(ctx, true);
   const out = { width, page: "/ladder", press: true, errors };
   try {
     await page.goto(`${origin}/ladder`, { timeout: 30000 });
     await settled(page);
-    const row = page.locator("tr.lrow[data-kind]:has(form input[name=do][value=down])").nth(1);
+    const row = page.locator("tr.lrow[data-kind]:has(form input[name=do][value=down])").nth(nth);
     out.row = await row.getAttribute("id");
     await row.locator("details.lfold > summary").click();
     const loaded = page.waitForEvent("load", { timeout: 20000 });
@@ -89,8 +89,9 @@ for (const width of widths) {
     looks.push(await look(browser, width, path));
   }
 }
-for (const width of widths) {
-  looks.push(await press(browser, width)); // last: a move changes the demo
+for (const [i, width] of widths.entries()) {
+  // last: a move changes the demo. Another row each time: the same one twice would put the first move back
+  looks.push(await press(browser, width, 1 + 2 * i));
 }
 console.log(JSON.stringify({ version: browser.version(), looks }));
 await browser.close();
