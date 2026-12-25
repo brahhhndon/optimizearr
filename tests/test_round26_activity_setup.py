@@ -19,9 +19,12 @@
 - J17: one private-trackers sentence; no "on Setup" on Setup.
 - J18: Setup's next pill amber; no second wizard button once the first steps are done.
 - J19: a write's Details fold has a plain line; the undo command fold is named for what it is."""
+import datetime
+import html
 import os
 import re
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -276,7 +279,9 @@ class Activity(unittest.TestCase):
         self.assertNotIn("see the searches", h)
         self.assertIn("<span class='pill p-mut'>searched</span>", h)
         self.assertIn("<span class='pill p-run'>grabbed</span> Dune.<wbr>2021.<wbr>x265-GRP", h)
-        self.assertRegex(h, r"<section class=hist><p class=mut><span class=ln>From [^<]*</span>.*?</p>(<div class='qf sortp'>.*?</div>)?<table")
+        # 1.2.0: the night in four lines, then the window and what the list holds in a fold, all in the list's card
+        self.assertRegex(h, r"<section class=hist><p><span class=ln>.*?</p><details class=hmore><summary>From [^<]*</summary>"
+                            r"<p class=mut><span class=ln>.*?</p></details>(<div class='qf sortp'>.*?</div>)?<table")
 
     def test_empty_states_and_tab_names(self):
         self.assertEqual(S.HISTORY_EMPTY["apply"][0], "No applies yet")
@@ -291,6 +296,176 @@ class Activity(unittest.TestCase):
         self.assertIn(f"<summary>{S.HISTORY_CMD_FOLD}</summary>", S.undo_cmd("x", "", S.HISTORY_CMD_FOLD))
         self.assertIn("<summary>Show the command</summary>", S.undo_cmd("x"))     # other pages keep theirs
 
+
+
+NIGHT_NOW = datetime.datetime(2026, 12, 15, 9, 0)
+NIGHT_LIBS = {"radarr": {"app": "radarr"}, "sonarr": {"app": "sonarr"}}
+
+
+def night_of_rows(imports=3, now=NIGHT_NOW, searches=None, jobs=None):
+    """a made-up night with every kind of line -> render_history's (events, night)"""
+    def w(i, j, lib="radarr"):
+        return {"at": f"2026-12-15T04:00:0{i}", "kind": "write", "what": f"{lib}: Heat {i}", "result": "ok", "lib": lib,
+                "journal": j, "title": f"Heat {i}"}
+    ev = [w(i, "queue-20261215-040000.jsonl") for i in range(3)] + [
+        {"at": "2026-12-15T05:00:00", "kind": "apply", "what": "Apply: 3 changes in radarr", "result": "ok",
+         "libs": ["radarr"]},
+        {"at": "2026-12-15T05:10:00", "kind": "apply", "what": "Restore: 3 changes in radarr", "result": "ok",
+         "libs": ["radarr"]},
+        {"at": "2026-12-15T05:20:00", "kind": "command", "what": "sonarr: Search Dark", "result": "ok", "lib": "sonarr"}]
+    ups = [{"date": f"2026-12-15T01:{i // 60:02d}:{i % 60:02d}", "change": ("up", "new", "up", "down")[i % 4],
+            "instance": ("radarr", "sonarr")[i % 2], "title": f"Title {i}", "release": f"T{i}"} for i in range(imports)]
+    if searches is None:
+        searches = [{"at": "2026-12-15T02:00:00", "result": "grabbed", "instance": "radarr", "title": "Dune"},
+                    {"at": "2026-12-15T01:30:00", "result": "nothing", "instance": "sonarr", "title": "Dark"},
+                    {"at": "2026-12-15T01:00:00", "result": "searched", "instance": "radarr", "title": "Heat"}]
+    if jobs is None:
+        def rec(n, failed=()):
+            return {"night": {"2026-12-14": {"n": n, "failed": list(failed)}}}
+        bad = [{"at": f"2026-12-15T0{i}:00:00", "rc": 1} for i in (1, 2)]
+        jobs = {"audit": rec({"ok": [5, "2026-12-15T03:00:00"], "failed": [2, "2026-12-15T02:00:00"]}, bad),
+                "upgrades": rec({"findings": [2, "2026-12-15T03:10:00"]}),
+                "queue": {"runs": [{"at": f"2026-12-15T0{i}:30:00", "rc": 0, "kind": "ok"} for i in (1, 2, 3)]},
+                "mismatch": {"runs": [{"at": "2026-12-15T03:40:00", "rc": 0, "kind": "setup"}]}}
+    night = S.fold_night_runs(S.overnight_events(ev, jobs, ups, now, searches))
+    return sorted(ev, key=lambda e: e["at"], reverse=True), night
+
+
+class LastNightInFourLines(unittest.TestCase):
+    """1.2.0, item 9: the numbers above Last night are counted from its own lines"""
+
+    def page(self, night=None, ev=(), **kw):
+        ev, night = (ev, night) if night else night_of_rows()
+        return S.render_history(list(ev), kw.pop("kind", "overnight"), overnight=night, libs=NIGHT_LIBS, now=NIGHT_NOW, **kw)
+
+    def said(self, h):
+        """the four lines as text"""
+        i = h.index("<span class=ln>")
+        return [re.sub("<[^>]+>", "", x) for x in re.findall(r"<span class=ln>(.*?)</span>(?=<span class=ln>|</p>)",
+                                                             h[i:h.index("</p>", i) + 4])]
+
+    def links(self, h):
+        return {k: html.unescape(t) for k, t in re.findall(r"[?&](?:amp;)?only=(\w+)[^']*'[^>]*>([^<]+)</a>",
+                                                           h[h.index("<span class=ln>"):h.index("what this list holds")])}
+
+    def rows(self, h):
+        """the lines the list shows"""
+        t = h[h.index("<section class=hist>"):]
+        i = t.find("<table")
+        return t[i:].count("<tr") - 1 if i >= 0 else 0
+
+    def test_the_words(self):
+        self.assertEqual(self.said(self.page()), [
+            "3 files came in: 2 upgraded, 1 imported.", "The search looked for 3 titles and grabbed 1.",
+            "Jobs: 1 failed (2 lines), 1 needs a setting, 1 found something. Their changes: 1 line.",
+            "Buttons and Applies: 1 Apply, 1 Restore, 1 button pressed."])
+
+    def test_every_number_is_the_lines_its_link_shows(self):
+        ev, night = night_of_rows(imports=250)
+        for q, lib, pg in (("", "", 1), ("", "", 2), ("", "radarr", 1), ("title 1", "", 1), ("heat", "radarr", 1)):
+            for sort, d in ((None, None), ("type", "asc")):
+                kw = {"q": q, "lib": lib, "sort": sort, "d": d}
+                links = self.links(self.page(night, ev, pg=pg, **kw))
+                self.assertTrue(links, kw)
+                for k, words in links.items():
+                    m = re.search(r"\((\d+) lines?\)", words) or re.search(r"([\d,]+)", words)
+                    n = int(m.group(1).replace(",", ""))
+                    shown = sum(self.rows(self.page(night, ev, only=k, pg=p, **kw))
+                                for p in range(1, max(1, -(-n // S.HISTORY_PAGE)) + 1))
+                    self.assertEqual(shown, n, (kw, k, words))
+
+    def test_links_keep_the_filters_and_the_pages_keep_the_number(self):
+        ev, night = night_of_rows(imports=250)
+        h = self.page(night, ev, only="upgraded", lib="radarr", sort="when", d="asc")
+        self.assertIn("lib=radarr&amp;kind=overnight&amp;only=files&amp;sort=when&amp;dir=asc'", h)
+        self.assertIn("&amp;page=2&amp;sort=when&amp;dir=asc&amp;only=upgraded", h)
+        self.assertIn("<input type=hidden name='only' value='upgraded'>", h)
+        self.assertIn("aria-current=true>125 upgraded</a>", h)
+        self.assertIn("href='/activity?lib=radarr&amp;kind=overnight'>Show all of last night</a>", h)
+
+    def test_a_folded_job_is_one_job(self):
+        _ev, night = night_of_rows(jobs={"queue": {"runs": [
+            {"at": f"2026-12-15T0{i}:30:00", "rc": 0, "kind": "ok"} for i in (1, 2, 3)]}})
+        self.assertIn("Jobs: 1 worked, none failed. Their changes: 1 line.", self.said(self.page(night)))
+
+    def test_an_empty_night(self):
+        night = S.overnight_events([], {}, [], NIGHT_NOW)
+        h = self.page(night)
+        self.assertEqual(self.said(h), ["No file came in.", "The search looked for nothing.", "No job ran.",
+                                        "No button pressed and no Apply."])
+        self.assertIn("Nothing last night", h)
+        # a filter that finds nothing never says that nothing happened
+        h = self.page(q="zzz")
+        self.assertEqual(self.said(h), ["No file matches the filter.", "No search matches the filter.",
+                                        "No job run matches the filter.", "No button or Apply matches the filter."])
+
+    def test_grabs_the_log_cannot_know(self):
+        def line(*results):
+            _ev, night = night_of_rows(searches=[{"at": f"2026-12-15T02:00:0{i}", "result": r, "instance": "radarr",
+                                                  "title": "Dune"} for i, r in enumerate(results)])
+            return self.said(self.page(night))[1]
+        self.assertEqual(line("searched", "nothing"), "The search looked for 2 titles.")
+        self.assertEqual(line("nothing"), "The search looked for 1 title and grabbed none.")
+
+    def reads(self, rep, now=NIGHT_NOW, searches=(), rows=(), files=(), size=0):
+        with tempfile.TemporaryDirectory() as d:
+            if size:
+                with open(os.path.join(d, "sweep-history.jsonl"), "wb") as fh:
+                    fh.truncate(size)
+            return S.night_reads(d, rep, list(searches), list(rows), list(files), *S.overnight_window(now))
+
+    def test_an_upgrade_report_from_before_the_nights_end(self):
+        ev, night = night_of_rows()
+        old = self.reads({"at": "2026-12-15T06:12:00"})
+        self.assertIn("2 upgraded, 1 imported (files as of Tue 06:12, the last upgrade report).",
+                      self.said(self.page(night, ev, reads=old))[0])
+        self.assertNotIn("files_at", self.reads({"at": "2026-12-15T08:00:00"}))
+        # before 08:00 the night is still going: it ends now
+        self.assertIn("files_at", self.reads({"at": "2026-12-15T06:12:00"}, datetime.datetime(2026, 12, 15, 6, 30)))
+        none = S.overnight_events([], {}, [], NIGHT_NOW)
+        self.assertEqual(self.said(self.page(none, reads=self.reads(None)))[0], "Files: no upgrade report yet.")
+
+    def test_a_list_cut_at_its_limit_says_at_least(self):
+        def rep(n, more, at="2026-12-15T01:00:00"):
+            new = [{"date": at}] * n
+            return {"at": "2026-12-15T08:30:00", "instances": {"radarr": {"recent": new[:50], "recent_more": new[50:]}
+                                                               if more else {"recent": new}}}
+        self.assertEqual(self.reads(rep(450, True))["cut"], {"files"})
+        self.assertEqual(self.reads(rep(50, False))["cut"], {"files"})
+        self.assertEqual(self.reads(rep(449, True))["cut"], set())
+        self.assertEqual(self.reads(rep(450, True, "2026-12-14T19:59:00"))["cut"], set())
+        one = [{"at": "2026-12-15T01:00:00"}]
+        self.assertEqual(self.reads(None, searches=one, size=S.NIGHT_SEARCH_TAIL + 1)["cut"], {"searches"})
+        self.assertEqual(self.reads(None, searches=one, size=S.NIGHT_SEARCH_TAIL)["cut"], set())
+        self.assertEqual(self.reads(None, rows=one * S.NIGHT_JOURNAL_ROWS)["cut"], {"writes"})
+        self.assertEqual(self.reads(None, rows=one, files=one * S.NIGHT_JOURNALS)["cut"], {"writes"})
+        self.assertEqual(self.reads(None, rows=one, files=one)["cut"], set())
+        ev, night = night_of_rows()
+        got = self.said(self.page(night, ev, reads={"cut": {"files", "searches", "writes"}}))
+        self.assertEqual([got[0], got[1], got[3]], [
+            "At least 3 files came in: 2 upgraded, 1 imported.",
+            "The search looked for at least 3 titles and grabbed at least 1.",
+            "Buttons and Applies: 1 Apply, 1 Restore, at least 1 button pressed."])
+        self.assertTrue(got[2].endswith("Their changes: at least 1 line."), got[2])
+
+    def test_an_unknown_number_shows_the_whole_night(self):
+        ev, night = night_of_rows()
+        whole = self.page(night, ev)
+        for bad in ("zzz", "upgraded\n", "<b>", ["upgraded"], None):
+            self.assertEqual(self.page(night, ev, only=bad), whole)
+        # a number that is empty now (an old link) says so, with the way back
+        h = self.page(night, ev, only="downgraded")
+        self.assertIn("Nothing matches these filters", h)
+        self.assertIn("href='/activity?kind=overnight'>Show all</a>", h)
+
+    def test_other_tabs_stay_as_they_were(self):
+        ev, night = night_of_rows()
+        for k, _ in S.HISTORY_KINDS:
+            if k != "overnight":
+                self.assertEqual(self.page(night, ev, kind=k, only="files", reads={"cut": {"files"}}),
+                                 self.page(night, ev, kind=k), k)
+        tab = re.search(r"Last night<span class=sr> </span><span class=c>\d+", self.page(night, ev)).group()
+        self.assertIn(tab, self.page(night, ev, only="files"))
 
 
 class Round26Check(unittest.TestCase):
