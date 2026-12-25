@@ -150,7 +150,7 @@ class Duplicates(StorageBase):
         self.assertEqual([c.get("only") for c in d["copies"]], [None, None])
 
     STYLES = ("S01E01-02-03", "S01E01.S01E02.S01E03", "S01E01E02E03", "S01E01-E02-E03", "S01E01-03", "S01E01-E03",
-              "S01E01 - E03", "s01e01-e02-e03", "S01E01-S01E03", "S01E01 - S01E03", "S01E01+E02+E03", "S01E01 & E02 & E03")
+              "S01E01 - E03", "s01e01-e02-e03", "S01E01-S01E03", "S01E01 - S01E03", "S01E01+E02+E03", "S01E01 & E02 & E03", "S01E01+02+03")
 
     def test_every_multi_episode_name_style_of_sonarr_is_read_whole(self):
         """1.1.10: three of the six styles were read as episode 1 only, so To fix could advise deleting the one file that

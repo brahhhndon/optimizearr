@@ -3483,7 +3483,8 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         not apply_part1(ap0) and \
         not ap0.get("promote_error") and not (ap0.get("running") or ap0.get("queued")) and \
         not isinstance(ap0.get("rolled_back"), dict)
-    st3 = (("st-done" if ap0.get("verify_rc") == 0 and not apply_part1(ap0) else "st-open") if fresh0 == "applied" else
+    st3 = (("st-done" if ap0.get("verify_rc") == 0 and not apply_part1(ap0) and not whose_unproven(
+        cs.get("plan_details")) else "st-open") if fresh0 == "applied" else
            "st-done" if plan_ok and ap_passed and plan_has_nothing(cs.get("plan_details"), pl0) else
            "st-now" if plan_ok and cs.get("apply_command") else
            "st-open" if ap0.get("at") or ap0.get("running") or ap0.get("queued") or

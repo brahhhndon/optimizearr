@@ -749,7 +749,9 @@ class Page(Case):
                                           {"at": at, "rc": 0, "edits": []})[0], "applied")
         self.assertIn("radarr is waiting for your answer", h)
         self.assertEqual(h.count(S._e("These are Optimizearr's") + "</button>"), 1)
-        self.assertIn(S._e("radarr wasn't applied: it waits for your answer."), h)
+        self.assertIn(S._e("Applied, but radarr wasn't applied: it waits for your answer."), h)
+        step = h[h.index("<section id=apply"):][:200]
+        self.assertNotIn("st-done", step)
         self.assertIn("a library waits for your answer", h)
 
     def test_the_map_has_a_word_for_it(self):

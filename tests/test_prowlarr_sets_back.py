@@ -107,6 +107,20 @@ class InProwlarr(Base):
         self.assertEqual([r["reject"] for r in rows], [False, None])
         self.assertNotIn("sekr1t", str(rows))
 
+    def test_only_an_app_at_the_librarys_own_address_gets_the_button(self):
+        """1.1.10 review 7: the only app on the same port, at another host, is read but never offered for a change"""
+        class Mem:
+            def __init__(self, r):
+                self.r = r
+
+            def get(self, p):
+                return self.r.get(p, [])
+        app = {"id": 4, "name": "R", "implementation": "Radarr", "syncLevel": "fullSync", "tags": [], "fields": [
+            {"name": "baseUrl", "value": "http://h:7878"}, {"name": T.PROWLARR_APP_REJECT_FIELD, "value": False}]}
+        for base, want in (("http://h:7878", {"id": 4, "on": False}), ("http://else:7878", None)):
+            _f, s = T.prowlarr_report(Mem({"/applications": [app]}), {"rad": (Mem({}), "radarr", base)}, 6, time.time())
+            self.assertEqual((s["sync"][0].get("reject"), s["sync"][0].get("prowlarr_app")), (want, "R"))
+
     def test_which_buttons_a_row_gets(self):
         off, on = {"id": 7, "on": False}, {"id": 7, "on": True}
         self.assertEqual(self.acts(self.refs(off)), [("prowlarr-app-reject", "7")])
