@@ -231,6 +231,14 @@ class Service:
                 os.remove(stop)        # (a Stop from the page is kept in service.json's sweep_hold, not in this file)
             remove_tmp_leftovers([self.state_dir, os.path.dirname(self.config_path)])
         self._recheck_init()
+        # C1-3: the Apply, restore or rename that waits or runs now, saved before it is queued and at each phase
+        # ({"apply" | "page-write": {...}}), so a restart in between can say what became of it; and, per library, a write
+        # that didn't finish, with the backup it took first (C1-8)
+        ow, unf = st.get("open_writes"), st.get("unfinished")
+        self.open_writes = {k: v for k, v in ow.items() if k in ("apply", "page-write") and isinstance(v, dict)} \
+            if isinstance(ow, dict) else {}
+        self.unfinished = {str(k): v for k, v in unf.items() if isinstance(v, dict)} if isinstance(unf, dict) else {}
+        self.cut_off = [] if self.safe_mode else self._writes_cut_off()        # said by the first tick
         if updated:
             self.settle_after_update(prev_ver)
         if not self.safe_mode:
@@ -275,6 +283,116 @@ class Service:
             self.alert("state file damaged", f"{what}. Optimizearr started without it: the jobs' last results and "
                        "the hidden rows on To fix are forgotten. The upgrade search waits until the next nightly "
                        "config check passes.", "high")
+
+    def _open_write(self, which, phase, **more):
+        """save where the Apply ("apply") or the restore or rename ("page-write") is, before it goes on. Ids and names
+        only: never a key, a plan's changes or an app's record"""
+        with self.lock:
+            self.open_writes[which] = dict(self.open_writes.get(which) or {}, phase=phase, **more)
+            self.save()
+
+    def _writes_cut_off(self):
+        """at start: an Apply, restore or rename the last run left open becomes its plain result (never run again by
+        itself) -> [(alert key, words)] for the first tick. One that only waited wrote nothing"""
+        said = []
+        ap, pw = self.open_writes.pop("apply", None), self.open_writes.pop("page-write", None)
+        if ap:
+            res = {"at": ap.get("at"), "plan": ap.get("plan"), "by": ap.get("by"), "rc": None, "verify_rc": None,
+                   "promoted": []}
+            phase = ap.get("phase")
+            if phase == "waiting":
+                res["summary"] = "refused: " + CUT_WAITING
+                said.append(("apply from the page failed", f"Nothing was applied: {CUT_WAITING}"))
+            elif phase in ("copying", "checking") and isinstance(ap.get("res"), dict):
+                res = dict(ap["res"])
+                if phase == "copying":
+                    res["promote_error"] = CUT_COPYING
+                    said.append(("apply from the page failed", CUT_COPYING))
+                else:                  # written, read back and copied: only its config check (it reads) runs again
+                    self.sweep["blocked"] = self.sweep["blocked"] or CHECK_STALE_BLOCK
+                    self.recheck_due.setdefault("verify", self.clock())
+                    self.log("service").write(f"{self.clock():%m-%d %H:%M} the last Apply was done when Optimizearr "
+                                              "stopped; its config check runs again\n")
+            else:
+                res.update(rc=CUT_RC, summary=CUT_APPLY)
+                said.append(("apply from the page failed", CUT_APPLY))
+            self.apply_result = res
+            if phase == "writing":
+                self.apply_backup_name()              # the backup it took first, from the state folder
+                self._note_unfinished("Apply", self.apply_result, bad=_strs(ap.get("libraries")) or None)
+            if phase != "waiting" and isinstance(self.plan_result, dict):
+                self.plan_result["others_clean"] = []       # the next plan reads every library
+        if pw:
+            kind, meta = str(pw.get("kind") or ""), pw.get("meta") if isinstance(pw.get("meta"), dict) else {}
+            what = PAGE_WRITE_WHAT.get(kind, "A change from a page button")
+            res = {"at": pw.get("at"), "kind": kind, "meta": meta, "by": pw.get("by"), "rc": None}
+            if pw.get("phase") == "waiting":
+                res["summary"] = "refused: " + CUT_WAITING
+                words = f"{what} didn't run: {CUT_WAITING}"
+            elif kind == "rename-plan":
+                res.update(rc=CUT_RC, summary="Optimizearr stopped while it ran. It only reads: press it again")
+                words = None
+            else:
+                nxt = ("Restore the same backup again, or the one it took first" if kind == "restore" else
+                       "Preview the renames again: it shows what is still to do")
+                res.update(rc=CUT_RC, summary=f"Optimizearr stopped while it ran: some of it may be done. {nxt}")
+                words = f"{what} was cut off: {res['summary']}"
+                if kind == "restore":
+                    bk = self._backup_taken("pre-restore", res["at"])
+                    if bk:
+                        res["undo"] = {"backup": bk, "instance": meta.get("instance")}
+                    self._note_unfinished("Restore", res, bad=[meta.get("instance")])
+            self.page_write = res
+            if words:
+                said.append((PAGE_WRITE_CUT, words))
+        return said
+
+    def _cut_off_said(self):
+        """once, on the first tick: the pushes of _writes_cut_off, then the state saved without the open records (until
+        then they are still on disk, so a second stop loses nothing)"""
+        said, self.cut_off = getattr(self, "cut_off", None), None
+        if said is None:
+            return
+        for key, words in said:
+            self.log("service").write(f"{self.clock():%m-%d %H:%M} {words}\n")
+            self.alert(key, words + ".")
+        if said:
+            self.save()
+
+    def _backup_taken(self, label, at):
+        """the first backup of this kind (pre-apply, pre-restore) taken in the two hours after a run started, or None"""
+        at = parse_iso(at)
+        if at is None:
+            return None
+        at = at.replace(tzinfo=None)
+        for x in reversed(self.backups()):                  # oldest first
+            if x["label"] != label:
+                continue
+            try:
+                t = datetime.datetime.strptime(x["ts"], "%Y%m%d-%H%M%S")
+            except ValueError:
+                continue
+            if at - datetime.timedelta(minutes=1) <= t <= at + datetime.timedelta(hours=2):
+                return x["name"]
+        return None
+
+    def _note_unfinished(self, what, res, bad=(), done=()):
+        """C1-8: an Apply or Restore ended. A library in done finished; one in bad (None: every library of its backup)
+        didn't, so the backup taken before it is the one that holds the library whole. The next run's own backup is of
+        that half-written state: its result names the older one too (res["older"])"""
+        name = (res.get("undo") or {}).get("backup") or res.get("backup")
+        have = {b["name"]: b["instances"] for b in self.backups()}
+        bad = list(have.get(name) or ()) if bad is None else [n for n in bad if n]
+        older = {n: self.unfinished[n] for n in dict.fromkeys(bad + list(done))
+                 if n in self.unfinished and self.unfinished[n].get("backup") != name
+                 and n in have.get(self.unfinished[n].get("backup"), ())}
+        if older:
+            res["older"] = older
+        for n in done:
+            self.unfinished.pop(n, None)
+        for n in bad:
+            if name and n not in older:                      # the oldest of several in a row stays named
+                self.unfinished[n] = {"backup": name, "at": res.get("at"), "what": what}
 
     def _state_damage_over(self, why):
         """a config check ran: the damaged-state problem closes, unless the search is still held for it (a check run by
@@ -1493,6 +1611,8 @@ class Service:
                     "fix_seen": self.fix_seen, "sweep_searches": list(self.sweep["searches"]),
                     "next": {n: iso(t) for n, t in self.next.items()}, "plan": self.plan_result,
                     "apply": self.apply_result, "page_write": self.page_write,
+                    "open_writes": getattr(self, "open_writes", None) or {},
+                    "unfinished": getattr(self, "unfinished", None) or {},
                     "plan_again": bool(getattr(self, "plan_again", False)),
                     "key_ok_at": iso(getattr(self, "key_ok_at", None)),
                     "proxy_seen": self.proxy_warning(), "proxy_last": self.proxy_last, "token_set": self.auth_on(),
@@ -1821,6 +1941,7 @@ class Service:
                 self.resolve("verify failed", "the config check passed")
                 self._state_damage_over("the config check passed")
                 self.resolve("apply from the page failed", "the config check passed")
+                self.resolve(PAGE_WRITE_CUT, "the config check passed")
             else:
                 self._block(f"verify failed ({summ or 'exit ' + str(rc)})")
                 if update_waiting_words(summ):
@@ -2105,6 +2226,7 @@ class Service:
         with self._quiet_lock():          # pushes wait until the lock is released (they can take 20 s a target)
             self._state_writes()
             self._state_damage_said()
+            self._cut_off_said()
             self._maybe_reload(now)
             if not hasattr(self, "config_refused"):     # the first tick checks the config the service started on
                 self.check_live_config()
@@ -6878,6 +7000,7 @@ class Service:
             why = self.apply_refusal(plan_id) or self.demotions_refusal(demotions)
             if why:
                 raise ValueError(why)
+            self._open_write("apply", "waiting", plan=plan_id, by=who, at=iso(self.clock()))
             self.apply_req = (plan_id, who, demotions)
             self.sweep["stopping_for_apply"] = None
             self.queue.append("apply")
@@ -7008,6 +7131,7 @@ class Service:
                 p_, d_ = split_said(why)
                 res.update(rc=None, summary="refused: " + p_ + (f" ({d_})" if d_ else ""))
                 self.apply_result = res
+                self.open_writes.pop("apply", None)
                 self.log("service").write(f"{start:%m-%d %H:%M} Apply refused when it came to run: {why}\n")
                 if waited:
                     # the owner pressed Apply and may have left: an Apply that waited and then didn't run is said
@@ -7024,6 +7148,8 @@ class Service:
             # --confirm-demotions only for the plan whose FILES DEMOTED the owner ticked on the red confirm (the
             # digest checked again just above); arrtool checks the list once more against live and the snapshot
             dm = plan_demotions(self.plan_details())
+            self._open_write("apply", "writing", plan=plan_id, by=who, at=iso(start),
+                             libraries=plan_changed_libraries(self.plan_details()))
             rc, lines = self._run_limited("apply", self.flags(pr["config"], pr["data"], pr.get("overlay"),
                                                                     pr.get("moves")) +
                                           ["apply", pr["file"]] + (["--confirm-demotions"] if dm else []))
@@ -7031,7 +7157,11 @@ class Service:
             bk = apply_backup_from(lines)
             if bk:
                 res["backup"] = bk                # the Applied card's Undo names it
+            where = apply_where(lines)
+            if where:
+                res["where"] = where              # N14-4: which libraries it did, which failed, which it didn't touch
             if rc == 0:
+                self._open_write("apply", "copying", res=dict(res))
                 try:
                     # pending_lock, then config_write_lock (save_config's order): a Settings save can't write
                     # instances.json while the plan's copy replaces it
@@ -7070,6 +7200,7 @@ class Service:
                     # here on what is staged is new, so it can be taken back while the check runs
                     self.apply_live = True
                     self.pending_promoted(pr.get("edits") or ())
+                self._open_write("apply", "checking", res=dict(res))
                 vstart, vt0 = self.clock(), self.mono()
                 vrc, vlines = self._run_limited("verify", self.flags(self.config_path) + ["verify"])
                 vtook = round(self.mono() - vt0, 1)
@@ -7104,7 +7235,14 @@ class Service:
                         self.plan_result["live_sig"] = self._live_sig()   # the files this plan was made from
         finally:
             self.running, self.apply_live = None, False
+        if res["rc"] == 0:
+            self._note_unfinished("Apply", res, done=changed or _strs(self.unfinished))
+        elif res.get("where"):
+            self._note_unfinished("Apply", res, bad=[res["where"]["at"]], done=res["where"]["done"])
+        elif res.get("backup"):                   # ended with no word of where: any of its libraries may be half done
+            self._note_unfinished("Apply", res, bad=changed)
         self.apply_result = res
+        self.open_writes.pop("apply", None)
         self.log("service").write(
             f"{self.clock():%m-%d %H:%M} Apply ({who}) of the plan from {plan_id}: exit {res['rc']}"
             + (f", verify exit {res['verify_rc']}" if res["verify_rc"] is not None else "")
@@ -7167,6 +7305,9 @@ class Service:
             why = self.page_write_refusal(kind, meta)
             if why:
                 raise ValueError(why)
+            # its library and backup only: a rename's titles stay out of the record
+            self._open_write("page-write", "waiting", kind=kind, by=who, at=iso(self.clock()),
+                             meta={k: meta[k] for k in ("backup", "instance") if meta.get(k)})
             self.pw_req = {"kind": kind, "args": list(args), "meta": dict(meta), "who": who}
             self.queue.append("page-write")
         self.log("service").write(f"{self.clock():%m-%d %H:%M} page {kind} queued ({who}): "
@@ -7184,6 +7325,7 @@ class Service:
                 res["summary"] = "refused: " + why
             else:
                 before = {b["name"] for b in self.backups()}
+                self._open_write("page-write", "writing", at=iso(start))
                 rc, lines = self._run_limited("page-write", self.flags() + req["args"])
                 res.update(rc=rc, summary=summary_of(lines) or (lines[-1].strip()[:200] if lines else ""),
                            lines=[arrtool.redact(x)[:300] for x in lines[-40:]])
@@ -7191,9 +7333,12 @@ class Service:
                     made = [b for b in self.backups() if b["name"] not in before and b["label"] == "pre-restore"]
                     if made:
                         res["undo"] = {"backup": made[0]["name"], "instance": meta.get("instance")}
+                        lib = [meta.get("instance")]
+                        self._note_unfinished("Restore", res, **({"done": lib} if rc == 0 else {"bad": lib}))
         finally:
             self.running = None
         self.page_write = res
+        self.open_writes.pop("page-write", None)
         self.log("service").write(f"{self.clock():%m-%d %H:%M} page {kind}: "
                                   f"{'exit ' + str(res['rc']) if res['rc'] is not None else res.get('summary')}\n")
         if kind != "rename-plan" and res["rc"] not in (0, None):
@@ -7201,6 +7346,8 @@ class Service:
                        f"the {kind} stopped with an error (exit code {res['rc']})", "low")
         elif res["rc"] == 0 and kind:
             self.recheck_after("page-write", kind, scope=meta.get("instance"))
+        if res["rc"] == 0 and kind:
+            self.resolve(PAGE_WRITE_CUT, "the next one ran to its end")
         self.save()
         return res["rc"]
 
@@ -7240,7 +7387,9 @@ class Service:
             r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + self.restore_args(name, instance), 180)
         finally:
             self.act_slots.release()
-        out = arrtool.redact(((r.stdout or "") + (r.stderr or "")).strip())[-6000:]
+        out = arrtool.redact(((r.stdout or "") + (r.stderr or "")).strip())
+        if len(out) > RESTORE_PREVIEW_MAX:       # said, never cut in silence: the owner ticks that this was read
+            out = out[:RESTORE_PREVIEW_MAX] + "\n\n" + RESTORE_CUT
         return out, r.returncode == 0
 
     # the naming fix: rename-plan -> set the format -> one pilot, checked by the owner -> capped batches
@@ -13194,21 +13343,9 @@ class Service:
         ap = self.apply_result or {}
         if ap.get("backup") and BACKUP_DIR_RX.match(str(ap["backup"])):
             return str(ap["backup"])
-        at = parse_iso(ap.get("at"))
-        if at is None or "backup" in ap or ap.get("rc") is None:
+        if parse_iso(ap.get("at")) is None or "backup" in ap or ap.get("rc") is None:
             return None                         # looked up once already (None: none was found), or never ran
-        at = at.replace(tzinfo=None)
-        found = None
-        for x in reversed(self.backups()):                  # oldest first
-            if x["label"] != "pre-apply":
-                continue
-            try:
-                t = datetime.datetime.strptime(x["ts"], "%Y%m%d-%H%M%S")
-            except ValueError:
-                continue
-            if at - datetime.timedelta(minutes=1) <= t <= at + datetime.timedelta(hours=2):
-                found = x["name"]
-                break
+        found = self._backup_taken("pre-apply", ap.get("at"))
         with self.lock:
             if self.apply_result is ap:
                 # kept with the result, so Changes and Status don't list the state folder on every draw. A new dict,

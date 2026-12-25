@@ -12,6 +12,7 @@ ALERT_FIX = {
     "sweep stopped on an error": ("The upgrade search stopped", "/system/logs?job=sweep", "Its log"),
     "apply from the page failed": ("Apply failed", "/changes#plan", "Run plan again"),
     "page restore or rename failed": ("A restore or rename failed", "/activity", "Activity log"),
+    PAGE_WRITE_CUT: ("A restore or rename was cut off", "/backups", "Undo an apply"),
     "grab loops": ("Grab loops", "/queue", "Queue"),
     "upgrade loops": (LOOPS_NAME, "/upgrades", "Upgrades"),
     UPDATE_ALERT: ("This version has changes to apply", "/changes", "Changes"),
@@ -59,6 +60,7 @@ ALERT_DO = {
     "service error": "If this repeats, it is a bug: the container log has the details.",
     "apply from the page failed": "Run plan again on Changes, then Apply.",
     "page restore or rename failed": "The Activity log has the details.",
+    PAGE_WRITE_CUT: "Start it again from the page it was on, or put the library back with Restore… on Undo an apply.",
 }
 # a resolved problem's effect, after "X passes again"
 ALERT_AFTER = {"verify failed": "The upgrade search may run.",

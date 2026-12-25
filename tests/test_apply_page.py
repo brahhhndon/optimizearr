@@ -665,6 +665,105 @@ class ApplyPage(D.HttpBase):
         self.assertEqual(self.svc.apply_result["rc"], 1)
         self.assertIn("failed", self.req("GET", "/changes", ck)[1].decode())
 
+    # -- a restart between the press and the end (C1-3), and the older backup (C1-8)
+    def restarted(self, before_tick=None):
+        """the service as a new process finds it: only what is on disk"""
+        self.sent = []
+        self.svc = S.Service(self.cpath, runner=self.runner, clock=self.svc.clock,
+                             notifier=lambda t, m: self.sent.append(f"{t}: {m}"))
+        self.assertEqual(self.svc.queue, [])                       # never run again by itself
+        self.svc.tick()
+        return self.svc
+
+    def test_a_restart_before_a_queued_apply_runs_says_so(self):
+        ck, pid = (self.start(), self.set_password())[1], None
+        pid = self.make_plan()
+        self.apply(ck, pid)
+        self.assertIn("apply", self.svc.queue)
+        svc = self.restarted()
+        self.assertIsNone(svc.apply_result["rc"])
+        self.assertIn("Nothing was applied: Optimizearr restarted", S.apply_words(svc.apply_result["summary"]))
+        self.assertIn("apply from the page failed", svc.problems)
+        self.assertEqual(len(self.sent), 1, self.sent)
+        self.assertEqual(self.calls, [])
+        self.restarted()                                           # said once
+        self.assertEqual(self.sent, [])
+
+    def cut_at(self, step):
+        """the process dies while the Apply is at this step (its saved state is what a power cut leaves)"""
+        self.start()
+        self.set_password()
+        pid = self.make_plan()
+        self.svc.queue_apply(pid, "me")
+        self.svc.queue.clear()
+        run = self.svc.runner.run
+
+        def dies(name, args, log, should_abort=lambda: False):
+            if name == "apply":
+                os.makedirs(os.path.join(self.svc.state_dir, f"pre-apply-{self.svc.clock():%Y%m%d-%H%M%S}"))
+                with open(os.path.join(self.svc.state_dir, f"pre-apply-{self.svc.clock():%Y%m%d-%H%M%S}",
+                                       "radarr.json"), "w") as fh:
+                    fh.write("{}")
+            if name == step:
+                raise KeyboardInterrupt
+            return run(name, args, log, should_abort)
+        self.svc.runner.run = dies
+        with self.assertRaises(KeyboardInterrupt):
+            self.svc.run_apply()
+        self.svc.runner.run = run
+        with open(self.svc.state_path) as fh:
+            rec = json.load(fh)["open_writes"]["apply"]
+        svc = self.restarted()
+        self.assertEqual(svc.open_writes, {})
+        with open(svc.state_path) as fh:
+            self.assertEqual(json.load(fh)["open_writes"], {})
+        return rec, svc
+
+    def test_a_restart_while_apply_writes_is_a_failed_apply_with_its_next_step(self):
+        rec, svc = self.cut_at("apply")
+        self.assertEqual(rec["phase"], "writing")
+        self.assertEqual(S.apply_outcome(svc.apply_result), "write")
+        plain, raw, _ = S.apply_failed_words(svc.apply_result)
+        self.assertIn("stopped before it was done", plain)
+        self.assertIn("Run plan again", plain)
+        self.assertIn("Restore…", plain)
+        self.assertTrue(svc.apply_failed())                        # Status' and To fix's row
+        self.assertIn("apply from the page failed", svc.problems)
+        self.assertEqual(len(self.sent), 1, self.sent)
+        self.assertTrue(svc.apply_result["backup"].startswith("pre-apply-"))
+        self.assertEqual(svc.unfinished["radarr"]["backup"], svc.apply_result["backup"])
+
+    def test_a_restart_during_the_config_check_only_checks_again(self):
+        rec, svc = self.cut_at("verify")
+        self.assertEqual(rec["phase"], "checking")
+        self.assertEqual((svc.apply_result["rc"], svc.apply_result["verify_rc"]), (0, None))
+        self.assertEqual([n for n, _ in self.calls], ["apply", "verify"])      # the check ran again, the Apply didn't
+        self.assertEqual(self.sent, [])
+
+    def test_the_apply_after_one_that_did_not_finish_names_the_older_backup(self):
+        _, svc = self.cut_at("apply")
+        old = svc.apply_result["backup"]
+        newer = "pre-apply-20991231-000000"
+        os.makedirs(os.path.join(svc.state_dir, newer))
+        with open(os.path.join(svc.state_dir, newer, "radarr.json"), "w") as fh:
+            fh.write("{}")
+        res = {"backup": newer, "at": "2099-12-31T00:00:00", "rc": 0}
+        svc._note_unfinished("Apply", res, done=["radarr"])
+        self.assertEqual(res["older"]["radarr"]["backup"], old)
+        self.assertEqual(svc.unfinished, {})                       # finished now: the run after this names none
+        h = S.apply_undo_line(res, ["radarr"])
+        self.assertIn(f"name=backup value='{old}'", h)
+        self.assertIn(f"name=backup value='{newer}'", h)
+        again = {"backup": newer, "at": "2099-12-31T01:00:00", "rc": 0}
+        svc._note_unfinished("Apply", again, done=["radarr"])
+        self.assertNotIn("older", again)
+
+    def test_a_stopped_apply_shows_which_libraries_it_did(self):
+        h = S.render_apply_state({"at": "2026-12-09T10:00:00", "rc": 1, "summary": "POST-APPLY CHECKS FAILED: - lib-b: x",
+                                  "where": {"done": ["lib-a"], "how": "failed its check", "at": "lib-b",
+                                            "left": ["lib-c"]}})
+        self.assertIn("It stopped at lib-b (its check failed). Done and checked: lib-a. Not touched: lib-c.", h)
+
     def test_token_page_and_no_cross_origin_bearer(self):
         self.start(token=C.TOKEN if hasattr(C, "TOKEN") else "tok-0123456789abcdef")
         tok = self.svc.token

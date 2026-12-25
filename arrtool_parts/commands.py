@@ -1118,6 +1118,18 @@ def plan_stale_part(plan, model):
     return "config or overlay"
 
 
+APPLY_STOPPED_AT = "WHERE IT STOPPED:"            # an apply's line of which libraries it did (service.py reads it back)
+
+
+def apply_stopped_at(plan, names, n, how):
+    """that line: the libraries of this plan written and checked before n, n itself (how: "failed its check" or "part
+    way"), and those not touched. A library the plan changes nothing in is left out"""
+    has = [x for x in names if x == n or count_ops(plan["instances"][x]["ops"])]
+    i = has.index(n)
+    return (f"{APPLY_STOPPED_AT} done: {', '.join(has[:i]) or 'none'}; {how}: {n}; "
+            f"not touched: {', '.join(has[i + 1:]) or 'none'}")
+
+
 def cmd_apply(model, args):
     banner(model, "apply")
     report_only_gate("apply")          # before verified.json is dropped and a backup written for nothing
@@ -1236,11 +1248,14 @@ def cmd_apply(model, args):
             if ops.get("unmonitor"):
                 ls_mark_unmonitored(model, n, ops["unmonitor"])
         except Exception as e:
-            log(f"STOPPED on {n}: {e}\n{undo}")
+            log(f"STOPPED on {n}: {e}\n{apply_stopped_at(plan, names, n, 'part way')}\n{undo}")
             logf.close()
+            # the last line is what the page shows of this run: the error, not the way back
+            print(f"APPLY FAILED: {n}: {e}")
             return 1
         except BaseException as e:             # a stop signal or Ctrl-C between two writes: say it, then end as asked
-            log(f"STOPPED part-way on {n} ({type(e).__name__}): plan and apply again, or {undo}")
+            log(f"STOPPED part-way on {n} ({type(e).__name__}): plan and apply again, or {undo}\n"
+                f"{apply_stopped_at(plan, names, n, 'part way')}")
             logf.close()
             raise
         live = read_live(cli, app)
@@ -1265,6 +1280,10 @@ def cmd_apply(model, args):
             full.append(n)
             matched[n] = live
         fails += f
+        if f:
+            # N14-4: what went wrong here may go wrong in the next library too, so nothing more is written
+            log(apply_stopped_at(plan, names, n, "failed its check"))
+            break
     logf.close()
     if fails:
         print("\nPOST-APPLY CHECKS FAILED:")

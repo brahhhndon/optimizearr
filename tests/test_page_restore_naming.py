@@ -195,6 +195,42 @@ class RestorePage(A.PageBase):
         self.assertIn("Undo:", page)
         self.assertIn("value='pre-restore-20261209-101010'", page)
 
+    def after_restart(self):
+        self.sent = []
+        svc = S.Service(self.cpath, runner=self.runner, clock=self.svc.clock,
+                        notifier=lambda t, m: self.sent.append(f"{t}: {m}"))
+        self.assertEqual(svc.queue, [])
+        svc.tick()
+        return svc
+
+    def test_a_restart_before_or_during_a_restore_is_said_and_never_resumed(self):
+        h = self.ready()
+        self.post(h, confirmed="1", understood="1")
+        svc = self.after_restart()
+        self.assertIsNone(svc.page_write["rc"])
+        self.assertIn("restarted before it began", svc.page_write["summary"])
+        self.assertIn(S.PAGE_WRITE_CUT, svc.problems)                      # a To fix row, and one push
+        self.assertEqual(len(self.sent), 1, self.sent)
+        took = f"pre-restore-{self.svc.clock():%Y%m%d-%H%M%S}"
+
+        def dies(name, args):
+            os.makedirs(os.path.join(self.svc.state_dir, took))
+            with open(os.path.join(self.svc.state_dir, took, "radarr.json"), "w") as fh:
+                json.dump(A.snap(), fh)
+            raise KeyboardInterrupt
+        with mock.patch.object(self.svc, "_run_limited", dies), self.assertRaises(KeyboardInterrupt):
+            self.svc.queue.clear()
+            self.svc.run_page_write()
+        with open(self.svc.state_path) as fh:
+            rec = json.load(fh)["open_writes"]["page-write"]
+        self.assertEqual((rec["phase"], set(rec["meta"])), ("writing", {"backup", "instance"}))
+        self.assertNotIn("args", rec)
+        svc = self.after_restart()
+        self.assertEqual(svc.page_write["undo"], {"backup": took, "instance": "radarr"})
+        self.assertIn("Restore the same backup again", svc.page_write["summary"])
+        self.assertEqual(svc.unfinished["radarr"]["backup"], took)
+        self.assertTrue([i for i in svc.fix_items() if "A restore or rename was cut off" in str(i)])
+
     def test_never_a_job(self):
         self.assertNotIn("page-write", S.RUN_NOW)
         self.assertIn("page-write", S.TURN_ON_NEVER)

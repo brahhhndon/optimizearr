@@ -19,6 +19,10 @@ def verify_why(summary):
 BACKUP_WRITTEN_RX = re.compile(r"^backup written to (\S{1,400})\s*\Z")
 
 
+APPLY_WHERE_RX = re.compile(re.escape(arrtool.APPLY_STOPPED_AT) + r" done: (.+?); (failed its check|part way): (\S+); "
+                            r"not touched: (.+)\Z")
+
+
 def apply_backup_from(lines):
     """the pre-apply backup an apply run printed ("backup written to <folder>"): its folder name, or None"""
     for ln in lines or []:
@@ -69,6 +73,39 @@ def apply_card(ap, nxt=None, libs=None):
             f"{line}{undo}<p class=sc-actions>{btn}</p></div></div>")
 
 
+def apply_where(lines):
+    """the line of an Apply that stopped (arrtool's apply_stopped_at) -> {"done": [...], "how", "at", "left": [...]}, or
+    None"""
+    for ln in reversed(lines or []):
+        m = APPLY_WHERE_RX.match(str(ln).strip())
+        if m:
+            done, left = ([x for x in g.split(", ") if x != "none"] for g in (m.group(1), m.group(4)))
+            return {"done": done, "how": m.group(2), "at": m.group(3), "left": left}
+    return None
+
+
+def apply_where_words(ap):
+    """which libraries a stopped Apply did, in a sentence each; "" when it doesn't say"""
+    w = (ap or {}).get("where")
+    if not isinstance(w, dict) or not w.get("at"):
+        return ""
+    done, left = _strs(w.get("done")), _strs(w.get("left"))
+    return (f"It stopped at {w['at']} ({'its check failed' if 'check' in str(w.get('how')) else 'part way'}). "
+            + (f"Done and checked: {', '.join(done)}. " if done else "")
+            + (f"Not touched: {', '.join(left)}." if left else "No other library was left to do.")).strip()
+
+
+def older_backup_html(older):
+    """C1-8: {library: {"backup", "at", "what"}}: the run before this one didn't finish there, so this run's own backup
+    holds that library half written. The older backup is named, with its own Restore…"""
+    return "".join(
+        f"<p class=sc-quiet>{_e(n)}: the {_e(str(u.get('what') or 'Apply'))} before this one ({_when(u.get('at'))}) didn't "
+        f"finish, so this run's backup holds {_e(n)} part way. As it was before both: {_e(u['backup'])} "
+        f"{restore_button(u['backup'], n)}</p>"
+        for n, u in (older.items() if isinstance(older, dict) else ())
+        if isinstance(u, dict) and BACKUP_DIR_RX.match(str(u.get("backup") or "")))
+
+
 def apply_undo_line(ap, libs=None):
     """1.1.2 (decision 13 of 2026-12-21): "Undo this Apply…" on the Apply's card and result: Restore… of the backup
     that Apply took first, a button a library it changed (the Restore gate's own form: its first press shows the dry
@@ -81,7 +118,8 @@ def apply_undo_line(ap, libs=None):
     if not btns:
         btns = f"<a class='btn small' href='/backups?show={_e(q)}#b-{_e(q)}'>Undo this Apply…</a>"
     return (f"<p class='sc-actions undoap'>{btns} <span class=mut>each shows what goes back first, then asks</span>"
-            "<span class=dsep> · </span><a class=nw href='/undo'>Every undo →</a></p>")
+            "<span class=dsep> · </span><a class=nw href='/undo'>Every undo →</a></p>"
+            + older_backup_html((ap or {}).get("older")))
 
 
 def _apply_changed_words(m):
@@ -346,6 +384,8 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
         facts.append(f"The config check <span class='pill {'p-ok' if ap['verify_rc'] == 0 else 'p-bad'}'>"
                      f"{'passed' if ap['verify_rc'] == 0 else 'failed'}</span>"
                      + (f": {_e(stop(why))}" if why else "."))
+    if apply_where_words(ap):
+        facts.append(_e(apply_where_words(ap)))
     if ap.get("promoted"):
         facts.append(_e(promoted_words(ap["promoted"])))
     if ap.get("promote_error"):
@@ -692,7 +732,7 @@ def apply_failed_words(ap, when=None, pl=None):
     app = arr_word(lib) if lib else "Radarr/Sonarr"
     app = lib if lib and app == "Radarr/Sonarr" else app
     code = _ERR_HTTP_RX.search(body)
-    stopped = "ended by SIGTERM" in body         # the time limit or a container stop, part way
+    stopped = "ended by SIGTERM" in body or raw == CUT_APPLY       # the time limit or a container stop, part way
     lost = stopped or bool(_APPLY_LOST_RX.search(body)) or ap.get("phase") == "unknown"
     if m and m.group(2) != "GET":
         what = next((w for k, w in APPLY_PATH_WORDS if m.group(3).startswith(k)), "a setting")
@@ -1103,7 +1143,10 @@ def plan_rows(ops):
     for u in each("cf_update"):
         old, new = g(u, "old_name"), g(g(u, "body", {}), "name")
         rows.append((f"Format {old}", (f"rename to {new}, then " if new and new != old else "") +
-                     (str(g(u, "why")) or "update its conditions")))
+                     # S3-3: the groups added and removed, by name (a plan from before 1.1.9 has no "diff")
+                     (str(g(u, "why")) or "update its conditions" + (
+                         ": " + "; ".join(str(x) for x in g(u, "diff")) if g(u, "diff") and
+                         isinstance(g(u, "diff"), list) else ""))))
     for c in each("cf_delete"):
         rows.append((f"Format {g(c, 'name')}", f"delete it ({g(c, 'why')})" if g(c, "why") else "delete it"))
     for q in each("profile_create"):

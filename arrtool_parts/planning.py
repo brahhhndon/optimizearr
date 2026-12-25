@@ -1338,6 +1338,124 @@ def cf_spec_diff(mine, ladder, app=None):
     return "differs", out[:3]
 
 
+# the title conditions this tool builds from a list of group names (Builder.names_regex), by their name
+CF_NAME_LISTS = frozenset({"Group", "Not an x265-tier name", "Not an x265-tier encoder", "Not another tier's encoder",
+                           "Not a higher tier", "Not a tier that keeps UTR re-uploads"})
+# these name the same groups again (a re-post of one of them): said only when nothing else changed
+CF_UTR_LIST_RX = re.compile(r"Not UTR(?: \(\d+\))?\Z|Not an encoder's UTR re-post\Z")
+_CF_RISKY_LIST = r"(?<=[\s.\-_\[(])(?:"                     # how names_regex opens its end-anchored names
+CHANGE_NAMES_MAX = 40                                       # group names one line of a format's change holds
+
+
+def _rx_split(v):
+    """a regex at its top-level "|" (never inside brackets, a class or an escape)"""
+    out, cur, depth, cls, i = [], "", 0, False, 0
+    while i < len(v):
+        c = v[i]
+        if c == "\\":
+            cur, i = cur + v[i:i + 2], i + 2
+            continue
+        if cls:
+            cls = c != "]"
+        elif c == "[":
+            cls = True
+        elif c in "()":
+            depth += 1 if c == "(" else -1
+        elif c == "|" and not depth:
+            out.append(cur)
+            cur, i = "", i + 1
+            continue
+        cur, i = cur + c, i + 1
+    return out + [cur]
+
+
+def cf_group_names(sp, aliases=None):
+    """the release groups one condition lists: {name}, or None when it isn't a list of groups or can't be read as one.
+    aliases: tiers.json's group_aliases, so a group with several spellings counts by its own name"""
+    impl, v = sp.get("implementation"), sval(sp)
+    if not isinstance(v, str):
+        return None
+    v = v.replace("(?-i:Kira)", "Kira")
+    if impl == "ReleaseTitleSpecification" and sp.get("name") in CF_NAME_LISTS:
+        head, risky, rest = v.partition(_CF_RISKY_LIST)
+        parts = rest.partition(r")[\])\s]*")[0].split("|") if risky else []
+        for m in re.finditer(r"\\b\(\?:((?:[^()\\]|\\.)*)\)\\b", head):
+            parts += m.group(1).split("|")
+        head = re.sub(r"\\b\(\?:(?:[^()\\]|\\.)*\)\\b", "", head)
+        parts += re.findall(r"\\b((?:[^\\|()]|\\[^bBsSdDwW])+)\\b", head)
+    elif impl == "ReleaseGroupSpecification":
+        v = re.sub(r"^\^(?:\(\?:10bit-\|8bit-\)\?)?|\$\Z", "", v)
+        if len(_rx_split(v)) == 1 and v.startswith("(") and v.endswith(")") and not v.startswith("(?"):
+            v = v[1:-1]
+        by_rx = {rx: g for g, rx in (aliases or {}).items()}
+        if v in by_rx:
+            return {by_rx[v]}
+        for rx, g in sorted(by_rx.items(), key=lambda x: -len(x[0])):
+            v = re.sub(r"(?:(?<=\|)|\A)" + re.escape(rx) + r"(?=\||\Z)", lambda m, g=g: re.escape(g), v)
+        parts = _rx_split(v)
+    else:
+        return None
+    parts = [p for p in parts if p]
+    if not parts or any(re.search(r"[()\[\]|*?+^$.\\\n]", re.sub(r"\\\W", "", p)) or not re.search(r"[^\W_]", p) for p in parts):
+        return None                                    # a pattern, not a name
+    return {re.sub(r"\\(\W)", r"\1", p) for p in parts}
+
+
+def cf_change_lines(old, new, aliases=None):
+    """what an update does to a format's conditions, in short lines: the release groups added to and removed from what
+    it matches ("adds group A") and from what it leaves out, then any other condition by its name. [] when its
+    conditions stay as they are"""
+    a = [s for s in (old or {}).get("specifications") or [] if isinstance(s, dict)]
+    b = [s for s in (new or {}).get("specifications") or [] if isinstance(s, dict)]
+    ka, kb = collections.Counter(norm_spec(s) for s in a), collections.Counter(norm_spec(s) for s in b)
+    if ka == kb:
+        return []
+    sets = {(side, neg): set() for side in "ab" for neg in (False, True)}
+    rest, lists = {"a": [], "b": []}, {"a": {}, "b": {}}
+    for side, specs, only in (("a", a, ka - kb), ("b", b, kb - ka)):
+        for s in specs:
+            names, label = cf_group_names(s, aliases), str(s.get("name") or "a condition")
+            if names is not None:
+                sets[side, bool(s.get("negate"))] |= names
+                if norm_spec(s) in only:
+                    lists[side][label] = ({n.lower() for n in names}, bool(s.get("negate")), bool(s.get("required")),
+                                          sorted(re.split(r"[|()]+", str(sval(s)))))
+            elif norm_spec(s) in only:
+                rest[side].append(label)
+    order = [k for k, x in lists["a"].items() if lists["b"].get(k) == x]        # the same names, in another order
+    for side, other in (("a", "b"), ("b", "a")):
+        for label, (names, neg, *_how) in lists[side].items():
+            # a list that names the same groups and yet changed (how one is spelled, required or not), or one the
+            # other side's lists hold already: the group lines below can't say it
+            twin = lists[other].get(label)
+            if label not in order and (twin[:2] == (names, neg) if twin else
+                                       names <= {n.lower() for n in sets[other, neg]}):
+                rest[side].append(label)
+    lines = []
+
+    def said(verb, names, tail=""):
+        if names:
+            ns = sorted(names, key=lambda x: (x.lower(), x))
+            more = len(ns) - CHANGE_NAMES_MAX
+            lines.append(f"{verb} group{'s' if len(ns) > 1 else ''} {', '.join(ns[:CHANGE_NAMES_MAX])}"
+                         + (f" and {more} more" if more > 0 else "") + tail)
+    # a group whose capital letters alone changed is the same group to the arr
+    for neg, add, rem in ((False, "", ""), (True, " to the ones it leaves out", " from the ones it leaves out")):
+        x, y = sets["a", neg], sets["b", neg]
+        lx, ly = {n.lower() for n in x}, {n.lower() for n in y}
+        said("adds", {n for n in y if n.lower() not in lx}, add)
+        said("removes", {n for n in x if n.lower() not in ly}, rem)
+    gone, come = (list(dict.fromkeys(n for n in rest[k] if not (lines and CF_UTR_LIST_RX.match(n)))) for k in "ab")
+    for verb, names in (("changes", [n for n in come if n in gone]), ("adds", [n for n in come if n not in gone]),
+                        ("removes", [n for n in gone if n not in come])):
+        if names:
+            lines.append(f"{verb} condition{'s' if len(names) > 1 else ''} " + ", ".join(f"'{cf_cut(n)}'" for n in names[:6])
+                         + (f" and {len(names) - 6} more" if len(names) > 6 else ""))
+    if not lines:
+        lines = ["lists the same groups in another order" if order else "changes how its conditions are written"]
+    return lines
+
+
 # ================================================================= the file marker and its two-round rollout (1.0.9)
 # One 0-point format, "File on disk", tells a file on disk from a release: its Release Title condition matches a
 # media extension, which a stored file's name carries and a release title never does (the arr strips it). The
@@ -1905,7 +2023,9 @@ def plan_instance(model, name, app, live, rollout_check=None):
             touched.add(existing["id"])
             nb = dict(existing, **body)
             if norm(nb) != norm(existing):
-                ops["cf_update"].append({"id": existing["id"], "old_name": existing["name"], "body": nb})
+                # diff: what changes, by group, for the plan's text and Changes (part of what apply works out again)
+                ops["cf_update"].append({"id": existing["id"], "old_name": existing["name"], "body": nb,
+                                         "diff": cf_change_lines(existing, nb, b.d.get("group_aliases"))})
             if existing["name"] != target:
                 renames[existing["name"]] = target
     managed |= R["managed_extra"]
@@ -2561,7 +2681,8 @@ def describe(ops):
         L.append(f"  CREATE CF   '{b['name']}' ({len(b['specifications'])} conditions)")
     for u in ops["cf_update"]:
         lab = f"'{u['old_name']}'" + (f" -> '{u['body']['name']}'" if u["old_name"] != u["body"]["name"] else "")
-        L.append(f"  UPDATE CF   {lab}" + (f"  ({u['why']})" if u.get("why") else ""))
+        L.append(f"  UPDATE CF   {lab}" + (
+            f"  ({u.get('why') or '; '.join(u['diff'])})" if u.get("why") or u.get("diff") else ""))
     for c in ops["cf_delete"]:
         L.append(f"  DELETE CF   '{c['name']}'  ({c['why']})")
     for p in ops["profile_create"]:

@@ -353,11 +353,160 @@ class ApplyChecks(RV.Base):
         old = next(p for p in self.radarr.profiles if p["name"] == "Old")
         self.assertTrue(any(fi["score"] for fi in old["formatItems"]), "the plan's profile update was skipped")
 
+    def test_apply_stops_at_the_first_library_whose_check_fails(self):
+        path, _, _ = self.plan()
+        put = self.radarr.put
+
+        def drops(p, body):                # answers OK and saves nothing: the read-back finds it
+            return [] if p == "/qualitydefinition/update" else put(p, body)
+        self.radarr.put = drops
+        with mock.patch.object(T, "_settle_sleep", lambda s: None):
+            rc, out = self.run_cmd(T.cmd_apply, planfile=path)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("POST-APPLY CHECKS FAILED:", out)
+        self.assertEqual(self.sonarr.writes, [])                       # the next library: not one write
+        self.assertIn(f"{T.APPLY_STOPPED_AT} done: none; failed its check: radarr; not touched: sonarr", out)
+        self.assertEqual(S.apply_where(out.splitlines()),
+                         {"done": [], "how": "failed its check", "at": "radarr", "left": ["sonarr"]})
+        self.assertTrue(S.summary_of(out.splitlines()).startswith("POST-APPLY CHECKS FAILED: - radarr"))
+
+    def test_apply_that_an_app_ends_says_which_libraries_it_did(self):
+        path, _, _ = self.plan()
+
+        def dies(p, body):
+            raise RuntimeError(f"PUT {p}: HTTP 500 Internal Server Error")
+        self.sonarr.put = dies
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path)
+        self.assertEqual(rc, 1, out)
+        w = S.apply_where(out.splitlines())
+        self.assertEqual(w, {"done": ["radarr"], "how": "part way", "at": "sonarr", "left": []})
+        self.assertIn("HTTP 500", S.summary_of(out.splitlines()))      # the page's line: the error, not the way back
+        self.assertEqual(S.apply_where_words({"where": w}), "It stopped at sonarr (part way). Done and checked: radarr. "
+                         "No other library was left to do.")
+
+    def test_the_plan_names_the_groups_a_format_gains_and_loses(self):
+        path, plan, _ = self.plan()
+        ups = plan["instances"]["radarr"]["ops"]["cf_update"]
+        t2 = next(u for u in ups if u["old_name"].startswith("x264 Tier 2"))
+        self.assertTrue(any(x.startswith("adds group") and "KNiVES" in x for x in t2["diff"]), t2["diff"])
+        rows = json.dumps(S.plan_rows(plan["instances"]["radarr"]["ops"]))
+        self.assertIn("update its conditions: ", rows)
+        self.assertIn("KNiVES", rows)
+        for change in (lambda: t2.update(diff=["adds group nobody"]), lambda: t2.pop("diff")):   # edited, or an old plan's
+            change()
+            I.wjson(path, plan)
+            with self.assertRaisesRegex(T.Abort, "not what plan makes now"):
+                self.run_cmd(T.cmd_apply, planfile=path)
+        self.assertEqual(self.radarr.writes + self.sonarr.writes, [])
+
+    def test_a_format_change_is_read_as_groups(self):
+        def cf(rx, name="x", neg=False):
+            return {"name": "F", "specifications": [dict(T.spec(name, "ReleaseGroupSpecification", rx), negate=neg)]}
+        self.assertEqual(T.cf_change_lines(cf("^(AAA|BBB)$"), cf("^(AAA|CCC)$")),
+                         ["adds group CCC", "removes group BBB"])
+        self.assertEqual(T.cf_change_lines(cf("^(AAA|BBB)$"), cf("^(BBB|AAA)$")),
+                         ["lists the same groups in another order"])
+        self.assertTrue(T.cf_change_lines(cf("a.*b"), cf("a.+b"))[0].startswith("changes condition"))
+
     def test_protected_library_write_is_refused_by_the_harness(self):
         cli, _, _ = T.connect(self.model)["radarr-archive"]
         with self.assertRaisesRegex(T.Abort, "BLOCKED"):
             cli.put("/qualityprofile/1", {})
         self.assertEqual(self.disney.writes, [])
+
+
+class RestoreSaysWhatItDoes(RV.Base):
+    """Restore's dry run names each value that goes back, and a restore reads back before it says restored"""
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(T, "_settle_sleep", lambda s: None)
+        p.start()
+        self.addCleanup(p.stop)
+        self.dp = {"id": 1, "order": 1, "enableUsenet": True, "enableTorrent": True, "preferredProtocol": "usenet",
+                   "usenetDelay": 0, "torrentDelay": 60, "tags": []}
+        self.radarr.delayprofile = [dict(self.dp)]
+        self.radarr.naming["renameMovies"] = True
+        self.bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "test")
+        p = self.radarr.profiles[0]
+        self.was = (p["formatItems"][0]["name"], p["formatItems"][0]["score"], p["minFormatScore"])
+        p["formatItems"][0]["score"], p["minFormatScore"] = 1234, 77
+        self.radarr.naming["renameMovies"] = False
+        self.radarr.delayprofile[0]["torrentDelay"] = 5
+        self.gone = self.radarr.cfs.pop()["name"]
+        self.radarr.cfs[0]["specifications"] = [T.spec("x", "ReleaseTitleSpecification", "zzz")]
+
+    def restore(self, **kw):
+        return self.run_cmd(T.cmd_restore, dir=self.bdir, **dict({"apply": False, "understood": False}, **kw))
+
+    def test_the_dry_run_lists_every_value_now_to_backup(self):
+        rc, out = self.restore()
+        self.assertEqual((rc, self.radarr.writes), (0, []), out)
+        vals = S.restore_values(out)
+        self.assertIsNotNone(vals, out)
+        name = self.radarr.profiles[0]["name"]
+        for want in (f"quality profile '{name}': score of '{self.was[0]}': 1234 -> {self.was[1]}",
+                     f"quality profile '{name}': Minimum custom format score: 77 -> {self.was[2]}",
+                     f"custom format '{self.gone}': made again",
+                     "delay profile 'the default': Torrent delay: 5 -> 60"):
+            self.assertIn(want, vals)
+        self.assertTrue(any(v.startswith("naming: Rename movies: ") for v in vals), vals)
+        self.assertTrue(any(v.startswith(f"custom format '{self.radarr.cfs[0]['name']}': adds group") for v in vals), vals)
+        h = S.restore_dry_run_html(out, "radarr")
+        self.assertIn(f"put {len(vals)} values in radarr back", h)
+        self.assertIn("1234 → ", h)
+
+    def test_nothing_to_do_says_so(self):
+        self.restore(apply=True, understood=True)
+        rc, out = self.restore()
+        self.assertEqual((rc, S.restore_values(out)), (0, []), out)
+
+    def test_a_restore_reads_back_and_says_restored_and_checked(self):
+        rc, out = self.restore(apply=True, understood=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("radarr: restored and checked", out)
+
+    def test_an_app_that_drops_a_save_is_said_and_exits_1(self):
+        put = self.radarr.put
+        self.radarr.put = lambda p, b: {} if p.startswith("/config/naming") else put(p, b)
+        rc, out = self.restore(apply=True, understood=True)
+        self.assertEqual(rc, 1, out)
+        self.assertIn(T.RESTORE_LEFT_HEAD, out)
+        self.assertIn("naming: Rename movies: ", out)
+        self.assertIn("radarr: restored, but 1 thing is not as in the backup", out)
+
+    def test_a_read_back_that_fails_is_not_restored_and_checked(self):
+        with mock.patch.object(T, "restore_left", side_effect=RuntimeError("GET /tag: HTTP 503")):
+            rc, out = self.restore(apply=True, understood=True)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("couldn't be read back to check", out)
+        self.assertNotIn("restored and checked", out)
+
+    def test_what_a_restore_leaves_alone_is_no_failure(self):
+        extra = dict(copy.deepcopy(self.radarr.profiles[0]), id=77, name="Made since")
+        self.radarr.profiles.append(extra)
+        self.radarr.delayprofile.append(dict(self.dp, id=9, order=2, tags=[1]))
+        slow, get = [2], self.radarr.get
+
+        def late(p, *a, **k):                 # the app answers the sizes it had, twice, after the write
+            r = get(p, *a, **k)
+            if p == "/qualitydefinition" and slow[0] and any("/qualitydefinition" in w[1] for w in self.radarr.writes):
+                slow[0] -= 1
+                r = [dict(x, minSize=99) for x in r]
+            return r
+        self.radarr.get = late
+        rc, out = self.restore(apply=True, understood=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(slow, [0])
+        rc, out = self.restore()
+        self.assertIn("left in place, made since the backup: quality profile 'Made since'", out)
+        self.assertIn("1 delay profile", out)
+
+    def test_an_answer_of_the_wrong_shape_is_never_no_difference(self):
+        get = self.radarr.get
+        self.radarr.get = lambda p, *a, **k: {} if p == "/qualityprofile" else get(p, *a, **k)
+        with self.assertRaises((RuntimeError, T.Abort)):
+            self.restore()
 
 
 class RenameAndLabels(RV.Base):
