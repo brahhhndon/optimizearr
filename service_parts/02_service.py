@@ -11,6 +11,8 @@ class _NullLog:
 
 # the library's lists a format choice on Changes is saved in, and the choice each one holds
 FMTKEEP_KEYS = {"keep_formats": "keep", "zero_formats": "zero", "claim_formats": "claim"}
+# the check after these waits longer than RECHECK_DEBOUNCE: Prowlarr passes the setting on to the library first
+RECHECK_LATER = {"prowlarr-app-reject": 120}
 
 
 class Service:
@@ -6293,7 +6295,10 @@ class Service:
         if not jobs:
             return ()
         now = self.clock()
-        at = now + datetime.timedelta(seconds=RECHECK_DEBOUNCE if delay is None else delay)
+        if delay is None:
+            delay = max([RECHECK_DEBOUNCE] + [RECHECK_LATER.get(d, 0) for d in
+                                              [key] + [r.get("do") for r in refs or [] if isinstance(r, dict)]])
+        at = now + datetime.timedelta(seconds=delay)
         only = sorted({str(x) for x in only if isinstance(x, str) and x}) if isinstance(only, (list, tuple, set)) \
             else None
         with self.lock:

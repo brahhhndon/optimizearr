@@ -376,11 +376,17 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
     if key in ("IndexerStatusCheck", "IndexerLongTermStatusCheck"):
         return [dict(base, do="arr-retest", label="Retest indexers…")]
     if key == "indexer-blocklist":
-        ids = [x for x in _lst(ref.get("indexers")) if isinstance(x, int) and not isinstance(x, bool) and x > 0]
-        if ids:            # Prowlarr's own indexers too: it holds until the next sync, and the row and confirm say so
-            return [dict(base, do="indexer-reject-blocklisted", target=",".join(str(x) for x in
-                                                                               ids[:arrtool.FIX_TARGETS_MAX]),
-                         label="Turn it on…")]
+        # 1.1.10: where Prowlarr's own switch for this library is known, its indexers get only the button that lasts
+        # (none when it is on there already), and the library's own indexers keep theirs
+        app = pid("app")
+        ids = [x for x in _lst(ref.get("own" if app or ref.get("app_on") is True else "indexers"))
+               if isinstance(x, int) and not isinstance(x, bool) and x > 0]
+        out = [dict(base, do="prowlarr-app-reject", target=str(app), label="Turn it on in Prowlarr…")] if app else []
+        if ids:            # without that, Prowlarr's too: it holds until the next sync, and the row and confirm say so
+            out.append(dict(base, do="indexer-reject-blocklisted", target=",".join(
+                str(x) for x in ids[:arrtool.FIX_TARGETS_MAX]),
+                label="Turn it on for the library's own…" if app or ref.get("app_on") is True else "Turn it on…"))
+        return out
     if key == "delay-profile" and pid("delay") and ref.get("to") in ("usenet", "torrent"):
         return [dict(base, do="delay-protocol", target=str(pid("delay")), value=ref["to"],
                      label=f"Prefer {ref['to']}…")]
@@ -405,7 +411,8 @@ def cutoff_button_ok(lib):
 
 # 1.1.3 (A6): the Apps fixes whose finding names the value the setting has now, so a newer Apps check tells whether a
 # change made here was put back: do -> (that value from the finding's ref)
-FIX_NOW_VALUE = {"indexer-reject-blocklisted": lambda ref: False, "delay-protocol": lambda ref: ref.get("protocol"),
+FIX_NOW_VALUE = {"indexer-reject-blocklisted": lambda ref: False, "prowlarr-app-reject": lambda ref: False,
+                 "delay-protocol": lambda ref: ref.get("protocol"),
                  "mm-propers": lambda ref: ref.get("value"), "mm-episode-title": lambda ref: ref.get("value")}
 SET_BACK_PROWLARR = "Prowlarr's sync"
 SET_BACK_OTHER = "something"
@@ -526,11 +533,16 @@ FIX_HEADINGS = {   # do -> (heading, button) for a change; {name} the record, {l
     "indexer-disable": ("Turn off the indexer {name} in Prowlarr?", "Disable it"),
     "indexer-priority": ("Set {name}'s priority in Prowlarr to 50, the lowest?", "Set priority to 50"),
     "indexer-reject-blocklisted": ("Have {lib} refuse torrents you already blocklisted?", "Turn it on"),
+    "prowlarr-app-reject": ("Have Prowlarr turn on Reject Blocklisted Torrent Hashes in {lib}?", "Turn it on in Prowlarr"),
     "delay-protocol": ("Have {lib} prefer {after} when both are found?", "Prefer {after}"),
     "mm-propers": ("Stop {lib} upgrading to Propers and Repacks on its own?", "Set Do not Prefer"),
     "mm-episode-title": ("Let {lib} import season packs before episode titles are known?",
                          "Set Only for Bulk Season Releases"),
 }
+# what Prowlarr's own sync does right after it saves an app (it runs with every save there, not only this one)
+PROWLARR_APP_SYNC_WORDS = ("That sync is Prowlarr's usual one: it may send each indexer a test search, it puts back Prowlarr's "
+                           "own priorities, seed limits and categories, adds back indexers deleted in the library, and "
+                           "removes ones whose categories no longer match.")
 FIX_WHAT = {   # do -> (what happens, what stays) in words
     "indexer-disable": ("Prowlarr stops searching this indexer and stops sending it to Radarr and Sonarr.",
                         "The indexer is not deleted. Its settings stay."),
@@ -538,6 +550,11 @@ FIX_WHAT = {   # do -> (what happens, what stays) in words
                          "The indexer stays on, with all its other settings."),
     "indexer-reject-blocklisted": ("Radarr/Sonarr checks a torrent against its blocklist before it sends it to the "
                                    "download client.", "Everything else in the library's indexer settings."),
+    "prowlarr-app-reject": ("Prowlarr tests its connection to the library, saves this one setting, and passes it on to the "
+                            "library's torrent indexers right away. The library then checks a torrent against its "
+                            "blocklist before it sends it to the download client. " + PROWLARR_APP_SYNC_WORDS,
+                            "Everything else in Prowlarr: its indexers, their keys, and this app's address, tags, "
+                            "categories and sync level."),
     "delay-protocol": ("When both a torrent and a Usenet release are found, the library takes the preferred one "
                        "first.", "Its other delay settings, the minutes too."),
     "mm-propers": ("Optimizearr's scores decide upgrades instead (a Repack still scores higher).",
@@ -562,6 +579,9 @@ FIX_UNDO_WHAT = {
     "indexer-reject-blocklisted": ("Radarr/Sonarr stops checking a torrent against its blocklist before it sends it "
                                    "to the download client. A release you blocked can come back under another name.",
                                    "Everything else in the library's indexer settings, and the blocklist itself."),
+    "prowlarr-app-reject": ("Prowlarr turns this setting off again in the library's torrent indexers. A release you blocked "
+                            "can come back under another name. " + PROWLARR_APP_SYNC_WORDS,
+                            "Everything else in Prowlarr, and the library's blocklist itself."),
     "mm-propers": ("Radarr/Sonarr handles Propers and Repacks by its old setting again ({after}), not by "
                    "Optimizearr's scores alone.", "Every other media management setting."),
     "mm-episode-title": ("Sonarr goes back to its old rule for episodes whose title isn't known yet ({after}). A "
@@ -634,6 +654,8 @@ def fix_parts(f, p):
             return f"Turn the indexer {name} back on in Prowlarr?", "Turn it back on"
         if do == "indexer-priority":
             return f"Put {name}'s priority back to {was} in Prowlarr?", "Put it back"
+        if do == "prowlarr-app-reject":
+            return f"Have Prowlarr turn Reject Blocklisted Torrent Hashes back {was} in {lib}?", "Put it back"
         return f"Put {lib}'s {_e(rows[0].get('setting'))} back to {was}?", "Put it back"
     pro = _e(after) + "s" if after == "torrent" else _e(after)
     head, button = FIX_HEADINGS[do]
@@ -666,7 +688,7 @@ def fix_confirm_text(f, p):
     if danger:
         out.append("<div class='banner bad' role=alert><b>This can't be undone.</b> The indexer and its settings are "
                    "deleted from Prowlarr. It can't be added back because Prowlarr no longer has its definition.</div>")
-    where = "Prowlarr" if do in arrtool.FIX_PROWLARR_ACTIONS else f"<b>{_e(f.get('instance'))}</b>"
+    where = "Prowlarr" if do in arrtool.FIX_PROWLARR_ACTIONS + ("prowlarr-app-reject",) else f"<b>{_e(f.get('instance'))}</b>"
     if do == "prowlarr-sync":
         # Sync tests nothing: it runs Prowlarr's own task, so no indexer list (round 26)
         out.append(f"<p>In {where}: Sync App Indexers.</p>")
@@ -832,23 +854,27 @@ APPS_UNDO_ALL_POST = "/apps/undo-all"
 RECOMMEND_PATH = "/setup/recommended"
 RECOMMEND_POST = "/setup/recommended"
 # the Apps fixes "Same fix in several libraries" may press for several libraries at once (each its single button's
-# act); never a Prowlarr button (Prowlarr is one app) and never indexer-delete
-APPS_BULK_DOS = ("indexer-reject-blocklisted", "delay-protocol", "mm-propers", "mm-episode-title", "arr-retest")
+# act); never a Prowlarr button (Prowlarr is one app), but for prowlarr-app-reject, whose record there is one for each
+# library, and never indexer-delete
+APPS_BULK_DOS = ("indexer-reject-blocklisted", "prowlarr-app-reject", "delay-protocol", "mm-propers", "mm-episode-title", "arr-retest")
 APPS_BULK_MAX = 20               # libraries one press may change (one fix kind a press)
 APPS_BULK_FORM_MAX = 8192
-APPS_BULK_KIND_RX = re.compile(r"^(indexer-reject-blocklisted|delay-protocol|mm-propers|mm-episode-title|arr-retest)"
+APPS_BULK_KIND_RX = re.compile(r"^(indexer-reject-blocklisted|prowlarr-app-reject|delay-protocol|mm-propers|mm-episode-title|arr-retest)"
                                r"(?::(usenet|torrent))?\Z")
 APPS_PRESS_RX = re.compile(r"^[0-9a-f]{16}\Z")
 APPS_PRESSES_FILE = "apps-bulk-presses.json"
 APPS_PRESSES_KEEP = 20
 # each kind's check in words (the box's row and the Recommended setup row)
 APPS_BULK_CHECK = {"indexer-reject-blocklisted": "Reject Blocklisted Torrent Hashes is off",
+                   "prowlarr-app-reject": "Reject Blocklisted Torrent Hashes is off in Prowlarr",
                    "delay-protocol": "A delay profile prefers a protocol with no download client",
                    "mm-propers": "Propers and Repacks upgrade on their own",
                    "mm-episode-title": "Episode Title Required is Always",
                    "arr-retest": "Indexers failing in Radarr/Sonarr"}
 APPS_BULK_WHY = {"indexer-reject-blocklisted": "A release you removed and blocklisted can come straight back under "
                                                "another name.",
+                 "prowlarr-app-reject": "A release you removed and blocklisted can come straight back under another name. "
+                                        "Turned on in Prowlarr, it lasts.",
                  "delay-protocol": "It prefers a kind of release the library has no download client for.",
                  "mm-propers": "A Repack can replace a better-ranked release. Optimizearr's scores decide instead.",
                  "mm-episode-title": "A fresh episode with a TBA title waits up to 12 h for its name.",
@@ -858,18 +884,21 @@ PROWLARR_REJECT_WARN = ("On indexers from Prowlarr this lasts until Prowlarr's n
                         f"Prowlarr, {arrtool.PROWLARR_REJECT_WHERE}.")
 # the bulk confirm's heading ({n}: "3 libraries", {label}: the button's words)
 APPS_BULK_HEAD = {"indexer-reject-blocklisted": "Turn on Reject Blocklisted Torrent Hashes in {n}?",
+                  "prowlarr-app-reject": "Have Prowlarr turn on Reject Blocklisted Torrent Hashes in {n}?",
                   "delay-protocol": "{label} in the delay profiles of {n}?",
                   "mm-propers": "Set Propers and Repacks to Do not Prefer in {n}?",
                   "mm-episode-title": "Set Episode Title Required to Only for Bulk Season Releases in {n}?",
                   "arr-retest": "Test the indexers again in {n}?"}
 APPS_BULK_DONE = {"indexer-reject-blocklisted": "Reject Blocklisted Torrent Hashes turned on",
+                  "prowlarr-app-reject": "Reject Blocklisted Torrent Hashes turned on in Prowlarr",
                   "delay-protocol": "Preferred protocol changed", "mm-propers": "Propers and Repacks set to Do not Prefer",
                   "mm-episode-title": "Episode Title Required set to Only for Bulk Season Releases",
                   "arr-retest": "Indexers tested"}
 # preferences: offered on Recommended setup, never pre-ticked
 APPS_BULK_PREFERENCE = ("mm-episode-title",)
 # kinds Recommended setup leaves to Apps (a test is no setting to recommend)
-RECOMMEND_SKIP_DOS = ("arr-retest",)
+# nor prowlarr-app-reject: it makes Prowlarr sync, so it is pressed on Apps, with that said
+RECOMMEND_SKIP_DOS = ("arr-retest", "prowlarr-app-reject")
 APPS_BULK_UNDO_ALL = "Undo all from this press…"
 BULK_SETUP_POSTS = (APPS_BULK_POST, APPS_UNDO_ALL_POST, RECOMMEND_POST)
 BULK_SETUP_JOBS = ("apps-bulk-preview", "apps-bulk", "apps-undo-all", "recommend-apply")
@@ -1091,7 +1120,8 @@ def apps_bulk_groups(rep, libs):
                 k = apps_bulk_kind(a)
                 g = groups.setdefault(k, {"kind": k, "do": a["do"], "label": str(a.get("label") or "").rstrip("…"),
                                           "libs": collections.OrderedDict(), "sev": "info", "prowlarr": False})
-                if a["do"] == "indexer-reject-blocklisted" and (f.get("ref") or {}).get("prowlarr"):
+                if a["do"] == "indexer-reject-blocklisted" and (f.get("ref") or {}).get("prowlarr") and \
+                        not ((f.get("ref") or {}).get("app") or (f.get("ref") or {}).get("app_on")):
                     g["prowlarr"] = True          # Prowlarr's own switch decides there (PROWLARR_REJECT_WHERE)
                 if wait:
                     g["wait"] = max(wait, g.get("wait") or 0)
@@ -1292,7 +1322,8 @@ def apps_bulk_confirm(p):
                 arrtool.prowlarr_synced(r.get("name")) for x in todo for r in x["rows"]) else ""))
     if spec:
         does, keeps = FIX_WHAT[do]
-        does = ("Each ticked library in turn, through its own fix button's check: " + after_colon(does))
+        does = ("Each ticked library in turn, through its own fix button's check: " + after_colon(does)
+                if do != "prowlarr-app-reject" else "One library's app in Prowlarr at a time: " + after_colon(does))
         undo = (f"Apps → {FIX_CHANGED_LINK} has an Undo for each library, and the result page an "
                 f"{_e(APPS_BULK_UNDO_ALL)} that puts every library back.")
     else:

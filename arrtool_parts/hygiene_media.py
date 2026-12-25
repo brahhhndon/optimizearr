@@ -717,7 +717,8 @@ def _settings_change_words(c):
 #   indexer-reject-blocklisted: the arr's own indexer (instance, id or name), its fields entry
 #   indexer-priority / indexer-disable: a Prowlarr indexer, which Prowlarr's sync writes to each arr's copy named
 #     "<name> (Prowlarr)" (priority; enable or the three search switches, or the copy removed / added back)
-SETTINGS_OWN_DOS = ("indexer-reject-blocklisted", "indexer-priority", "indexer-disable")
+#   prowlarr-app-reject: Prowlarr's switch for one library: Prowlarr writes it to that library's "… (Prowlarr)" indexers
+SETTINGS_OWN_DOS = ("indexer-reject-blocklisted", "prowlarr-app-reject", "indexer-priority", "indexer-disable")
 SETTINGS_OWN_SLACK = 86400          # a write up to a day before the last snapshot still counts (Prowlarr syncs later)
 SETTINGS_SEARCH_FIELDS = ("enableRss", "enableAutomaticSearch", "enableInteractiveSearch")
 
@@ -771,6 +772,9 @@ def settings_change_own(c, inst, writes):
         if w["do"] == "indexer-reject-blocklisted":
             if w["instance"] == inst and (w["target"] == str(c.get("id") or "") or w["name"] == name):
                 mine.append(w)
+        elif w["do"] == "prowlarr-app-reject":
+            if w["instance"] == inst and prowlarr_synced(name):
+                mine.append(w)
         elif not w["instance"] and w["name"] and name == f"{w['name']} (Prowlarr)":
             mine.append(w)
     if not mine:
@@ -786,7 +790,7 @@ def settings_change_own(c, inst, writes):
         n_fields = len(fields)
         for f, _old, new in fields:
             for w in reversed(mine):
-                if (w["do"] == "indexer-reject-blocklisted" and f == "fields." + REJECT_BLOCKLISTED_FIELD
+                if (w["do"] in ("indexer-reject-blocklisted", "prowlarr-app-reject") and f == "fields." + REJECT_BLOCKLISTED_FIELD
                         and _same_typed(new, w["after"])) or \
                         (w["do"] == "indexer-priority" and f == "priority" and _same_typed(new, w["after"])) or \
                         (w["do"] == "indexer-disable" and f in ("enable",) + SETTINGS_SEARCH_FIELDS

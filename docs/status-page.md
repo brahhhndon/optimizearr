@@ -1424,8 +1424,10 @@ button at all.
   folded. An indexer an app has lacked for a day or more says since when, and where to look in Prowlarr, in place of
   **Sync now…** (1.1.3). A cutoff score out of reach on a profile no monitored title uses is a note, and a delay profile
   that prefers a kind no client handles says how long releases wait: with no delay set it is a note, in no Same fix
-  group and not on Recommended setup. Once Prowlarr's sync has set Reject Blocklisted Torrent Hashes back, its Same fix
-  row leads with the step in Prowlarr, and **Apply to N libraries…** folds under **More**. Download clients show
+  group and not on Recommended setup. Reject Blocklisted Torrent Hashes off on indexers from Prowlarr has **Turn it on in
+  Prowlarr…** (1.1.10), alone or for several libraries; once it is on there the row says there is nothing to do. Where the
+  Apps check couldn't tell which app in Prowlarr is the library's, the older button stays: once Prowlarr's sync has
+  set it back, its Same fix row leads with the step in Prowlarr, and **Apply to N libraries…** folds under **More**. Download clients show
   what the check found in a client's own settings (1.1.3: a share limit that removes files, a shared category, a low
   upload cap); its problems and warnings count as one thing to look at per client, and a problem is on To fix too. They show
   the connection, what the client is doing, and **stalled** (amber, linking Queue) apart from **unpacking**; under
@@ -1868,7 +1870,7 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   labels, no audio in your language) fix the files there now too, oldest found first, at most 25 or 50 a run until
   done; their dry run and red confirm say how many ("6 files now, then new ones as they arrive; at most 25 a run").
   Prowlarr sets Reject Blocklisted Torrent Hashes on its own indexers at every sync, so that switch says to turn it
-  on in Prowlarr, and Apps doesn't offer it for those. Apps' Turn it on… and Prefer torrent…, Indexers' Set the
+  on in Prowlarr, and Apps doesn't offer it for those: it has **Turn it on in Prowlarr…** instead. Apps' Turn it on… and Prefer torrent…, Indexers' Set the
   suggested priorities… and To fix's 4K HDR and Audio language bulk buttons have a **Keep it fixed** link to their switch.
 - **General:** host names, theme (dark by default; Light or Auto follows the browser; its confirm names only what
   changed, "dark (default) → light"), **Connection** (static or local: each library's url and key, or your Unraid
@@ -2010,7 +2012,8 @@ library's **Undo…** under Changed from this page, or **Undo all from this pres
 | **Set priority to 50 (lowest)…** (Apps and Indexers) | A slow indexer's priority, to 50 |
 | **Set the suggested priorities (N)…** (Indexers) | Each indexer's priority to the scorecard's suggestion (1..50), at most 20 |
 | **Sync now…** | Prowlarr's Sync App Indexers, for an app that lacks indexers |
-| **Turn it on…** | Reject Blocklisted Torrent Hashes on the arr's torrent indexers (on Prowlarr's own, until its next sync: turn it on in Prowlarr) |
+| **Turn it on…** | Reject Blocklisted Torrent Hashes on the arr's torrent indexers (on Prowlarr's own, until its next sync) |
+| **Turn it on in Prowlarr…** | Prowlarr's own switch for that setting, for this library: it lasts, and Prowlarr passes it on |
 | **Prefer torrent…** (or usenet) | A delay profile whose protocol has no client |
 | **Set Do not Prefer…** | Propers and Repacks |
 | **Set Only for Bulk Season Releases…** | Sonarr's Episode Title Required |

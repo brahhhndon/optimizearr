@@ -57,6 +57,7 @@ class HiddenRows(unittest.TestCase):
 
 class UndoConfirms(unittest.TestCase):
     UNDO = {"indexer-disable": "true", "indexer-priority": "25", "indexer-reject-blocklisted": "false",
+            "prowlarr-app-reject": "false",
             "mm-propers": "preferAndUpgrade", "mm-episode-title": "always"}
 
     def form(self, do, value=None):

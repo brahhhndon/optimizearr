@@ -2091,7 +2091,8 @@ def demo_preview(do, rest):
         # the real preview's shape (arrtool's act --preview): the setting in the arr's words, now -> after
         _app, field, value, _ok, words = T.FIX_FIELD_ACTIONS[do]
         before = {"mm-propers": "preferAndUpgrade", "mm-episode-title": "always", "delay-protocol": "usenet",
-                  "indexer-disable": True, "indexer-priority": 25, "indexer-reject-blocklisted": False}.get(do)
+                  "indexer-disable": True, "indexer-priority": 25, "indexer-reject-blocklisted": False,
+                  "prowlarr-app-reject": False}.get(do)
         back = _opt(rest, "value")
         if back:
             # an Undo (or Prefer Usenet): the value the form names, as arrtool reads it, from the fix's own value
@@ -2099,8 +2100,9 @@ def demo_preview(do, rest):
             before, value = ("torrent" if back == "usenet" else "usenet") if do == "delay-protocol" else value, back
         # Reject Blocklisted Torrent Hashes is a torrent indexer's setting: a torrent indexer, never a Usenet one
         name = ("Media management" if do.startswith("mm-") else "delay profile 1" if do == "delay-protocol" else
-                "TorrentHub" if do == "indexer-reject-blocklisted" else "Orbit NZB")
-        where = "Prowlarr" if do in T.FIX_PROWLARR_ACTIONS else inst
+                "TorrentHub" if do == "indexer-reject-blocklisted" else
+                f"{inst} (Settings → Apps)" if do == "prowlarr-app-reject" else "Orbit NZB")
+        where = "Prowlarr" if do in T.FIX_PROWLARR_ACTIONS + ("prowlarr-app-reject",) else inst
         return {"title": f"Change {words} in {where}?", "field": field,
                 "rows": [{"id": 1, "name": name, "setting": words, "before": before, "after": value}],
                 "note": "Only this setting changes; everything else stays as the app has it."}
@@ -3179,7 +3181,9 @@ def _big_prowlarr_answers(when_ts):
                           "and (or) re-add to Prowlarr", "wikiUrl": "https://wiki.servarr.com/"}]
     apps = [{"id": i + 1, "name": n, "implementation": APP[n].capitalize(), "syncLevel": "fullSync",
              "tags": [1] if n in ("radarr-4k", "sonarr-4k") else [],
-             "fields": [{"name": "baseUrl", "value": UI[n]}]}
+             # one app has Prowlarr's own Reject Blocklisted on already; the others' is off
+             "fields": [{"name": "baseUrl", "value": UI[n]},
+                        {"name": T.PROWLARR_APP_REJECT_FIELD, "value": n == "sonarr-docs"}]}
             for i, n in enumerate(n for n in UI if n not in ("radarr-docs", "sonarr-kids"))]
     return {"/health": health, "/indexer": ixs, "/applications": apps, "/tag": [{"id": 1, "label": "hd"}],
             "/indexerstatus": status, "/indexerstats": stats}
@@ -3205,6 +3209,7 @@ def big_prowlarr(svc, sd):
         [{"arr": n, "app": APP[n], "state": "no app", "missing": [], "extra": [], "local": [], "priority": []}
          for n in BIG_READ_ONLY]
     fl["prowlarr"] = pr
+    T.prowlarr_reject_refs(fl.get("instances") or {}, pr["sync"])
     wj(os.path.join(sd, "fleet.json"), fl)
     big_scorecard(svc, sd)
 

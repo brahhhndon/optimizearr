@@ -240,6 +240,38 @@ class Record(Case):
         self.assertEqual(self.radarr.writes, [])
         self.assertTrue(sonarr[0].writes, res)
 
+    def test_a_broken_condition_of_theirs_is_only_said(self):
+        self.arr({"HD Bluray Tier 01": 1800})
+        c = self.radarr.cfs[0]
+        c["specifications"] = [T.spec("Words", "ReleaseTitleSpecification", r"\[GRP\]")]
+        was = copy.deepcopy(c)
+        ops = self.ops()
+        self.assertNotIn(c["id"], [o["id"] for o in ops["cf_update"]])
+        self.assertEqual(len([n for n in ops["notes"] if n.startswith("!! 'HD Bluray Tier 01' has a condition that")]), 1)
+        self.settle()
+        self.assertEqual(next(x for x in self.radarr.cfs if x["id"] == was["id"]), was)
+
+    def test_the_record_is_kept_before_the_first_write(self):
+        self.arr(THEIRS)
+        kept, sends = [], {k: getattr(T.MemArr, k) for k in ("post", "put")}
+
+        def seen(kind):
+            def send(mem, p, body):
+                if on and mem is self.radarr and not kept:              # never the plan's own try-out copy
+                    kept.append(self.record() if os.path.exists(self.path()) else {})
+                return sends[kind](mem, p, body)
+            return send
+        on = []
+        with mock.patch.object(T.MemArr, "post", seen("post")), mock.patch.object(T.MemArr, "put", seen("put")):
+            for _ in range(4):                       # the first Apply that has a score of theirs to put to 0
+                path, plan, _out = self.plan()
+                on[:] = [1] if plan["instances"][self.LIB]["ops"]["owned"]["was"] else []
+                self.assertEqual(self.run_cmd(T.cmd_apply, planfile=path)[0], 0)
+                if kept:
+                    break
+        self.assertEqual({n: list(b["scores"].values()) for n, b in kept[0].get("beside", {}).items()},
+                         {n: [v] for n, v in THEIRS.items() if n != "Mine"})       # Mine isn't in the way of ours
+
     def test_a_damaged_record_plans_nothing(self):
         self.arr(dict(THEIRS))
         self.settle()

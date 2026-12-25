@@ -316,6 +316,12 @@ class OwnWrites(unittest.TestCase):
         self.assertTrue(T.settings_change_own(chg("Indexer", name="Own", fields=f, id="3"), "r", rb)["all"])
         self.assertIsNone(T.settings_change_own(chg("Indexer", name="Own", fields=f, id="3"), "other", rb))
         self.assertIsNone(T.settings_change_own(chg("Download client", name="Own", fields=f), "r", rb))
+        pa = [w(do="prowlarr-app-reject", instance="r", target="1", name="Radarr", after=True)]        # 1.1.10
+        self.assertTrue(T.settings_change_own(chg("Indexer", name="Any (Prowlarr)", fields=f), "r", pa)["all"])
+        for name, inst, fields in (("Own", "r", f), ("Any (Prowlarr)", "other", f), ("Any (Prowlarr)", "r", ALL_OFF),
+                                   ("Any (Prowlarr)", "r", [[f[0][0], True, False]])):
+            self.assertIsNone(T.settings_change_own(chg("Indexer", name=name, fields=fields), inst, pa), (name, inst))
+        self.assertIn("prowlarr-app-reject", T.SETTINGS_OWN_DOS)
 
     def test_journal_window_and_rows_read(self):
         NOW = datetime.datetime.now().isoformat()           # read once: every row below uses this one reading

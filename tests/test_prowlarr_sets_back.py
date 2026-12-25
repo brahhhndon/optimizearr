@@ -82,8 +82,83 @@ class Finding(RV.Base):
         self.assertNotIn("Prowlarr", f["fix"])
         self.assertNotIn("prowlarr", f["ref"])
         f = self.lint("A (Prowlarr)", "Own")
-        self.assertEqual(f["ref"]["prowlarr"], "some")
+        self.assertEqual((f["ref"]["prowlarr"], f["ref"]["own"]), ("some", [2]))
         self.assertIn("isn't from Prowlarr: Settings → Indexers", f["fix"])
+
+
+class InProwlarr(Base):
+    """1.1.10: the button that lasts, Prowlarr's own switch for the library"""
+    LIB2 = {"rad": dict(LIBS["rad"]), "ro": dict(LIBS["ro"])}
+
+    def refs(self, reject, prowlarr="all", own=()):
+        f = finding(prowlarr)
+        if own:
+            f["ref"]["own"] = list(own)
+        T.prowlarr_reject_refs({"rad": {"findings": [f]}}, [dict({"arr": "rad"}, **({"reject": reject} if reject else {}))])
+        return f
+
+    def acts(self, f):
+        return [(a["do"], a["target"]) for a in S.fleet_acts("arr", "rad", f, self.LIB2)]
+
+    def test_the_apps_check_keeps_the_switch_and_no_key(self):
+        rows = T.prowlarr_app_rows([{"id": 4, "name": "R", "implementation": "Radarr", "syncLevel": "fullSync", "fields": [
+            {"name": "baseUrl", "value": "http://h:7878"}, {"name": "apiKey", "value": "sekr1t"},
+            {"name": T.PROWLARR_APP_REJECT_FIELD, "value": False}]}, {"id": 5, "implementation": "Radarr", "fields": []}], {})
+        self.assertEqual([r["reject"] for r in rows], [False, None])
+        self.assertNotIn("sekr1t", str(rows))
+
+    def test_which_buttons_a_row_gets(self):
+        off, on = {"id": 7, "on": False}, {"id": 7, "on": True}
+        self.assertEqual(self.acts(self.refs(off)), [("prowlarr-app-reject", "7")])
+        self.assertEqual(self.acts(self.refs(off, "some", (4,))),
+                         [("prowlarr-app-reject", "7"), ("indexer-reject-blocklisted", "4")])
+        f = self.refs(on)
+        self.assertEqual(self.acts(f), [])
+        self.assertIn("Nothing to do", f["fix"])
+        self.assertEqual(self.acts(self.refs(on, "some", (4,))), [("indexer-reject-blocklisted", "4")])
+        self.assertEqual(self.acts(self.refs(None)), [("indexer-reject-blocklisted", "3,4")])     # not known: as before
+        self.assertEqual(self.acts(self.refs(off, None)), [("indexer-reject-blocklisted", "3,4")])
+
+    def test_several_libraries_at_once(self):
+        rep = fleet(libs=("rad", "ro"))
+        for i, n in enumerate(("rad", "ro"), 1):
+            rep["instances"][n]["findings"][0]["ref"]["app"] = i
+        g = S.apps_bulk_groups(rep, self.LIB2)
+        self.assertEqual([(x["do"], x["prowlarr"], [a["target"] for lib in x["libs"] for a in lib["acts"]]) for x in g],
+                         [("prowlarr-app-reject", False, ["1", "2"])])
+        self.assertRegex(g[0]["kind"], S.APPS_BULK_KIND_RX)
+        self.assertIn("Apply to 2 libraries", S.apps_bulk_box(g, rep=rep))
+        row = {"id": 1, "name": "Radarr", "setting": "x", "before": False, "after": True}
+        page, _ = S.apps_bulk_confirm({"kind": g[0]["kind"], "do": g[0]["do"], "label": "x", "libs": [
+            {"lib": n, "ro": False, "rows": [row], "set": False, "error": ""} for n in ("rad", "ro")]})
+        self.assertIn("Have Prowlarr turn on Reject Blocklisted Torrent Hashes in 2 libraries?", str(page))
+        self.assertNotIn(S._e(S.PROWLARR_REJECT_WARN), str(page))
+        svc = Svc(self.tmp, rep, ("rad", "ro"))
+        self.assertEqual([r for r in S.recommendations(svc) if r["kind"] == "apps"], [])
+
+    def test_the_confirm_says_what_prowlarrs_sync_does(self):
+        def page(before, after, **f):
+            t = S.fix_confirm_text(dict({"do": "prowlarr-app-reject", "instance": "rad"}, **f), {"title": "t", "rows": [
+                {"name": "Radarr", "setting": "x", "before": before, "after": after}]})
+            return f"{t} {t.slots}"
+        h = page(False, True)
+        for w in ("Have Prowlarr turn on", "In Prowlarr:", "test search", "adds back indexers deleted in the library"):
+            self.assertIn(w, h)
+        self.assertIn("turn Reject Blocklisted Torrent Hashes back off in rad?", page(True, False, value="false"))
+
+    def test_its_undo_and_when_it_was_set_back(self):
+        rep = fleet()
+        svc = Svc(self.tmp, rep)
+        svc.journal(False, True, ids=(7,), do="prowlarr-app-reject")
+        rep["instances"]["rad"]["findings"][0]["ref"]["app_on"] = True              # on there, not here yet: still ours
+        self.assertEqual({k: v for k, v in svc.fix_recent()[0]["undo"].items() if k != "label"},
+                         {"do": "prowlarr-app-reject", "target": "7", "value": "false", "instance": "rad"})
+        rep["instances"]["rad"]["findings"][0]["ref"] = {"indexers": [3], "prowlarr": "all", "app": 7}
+        self.assertEqual(svc.fix_recent()[0]["back"], "something")                  # off in Prowlarr again
+
+    def test_the_check_after_it_waits_for_prowlarr(self):
+        self.assertGreaterEqual(S.RECHECK_LATER["prowlarr-app-reject"], 120)
+        self.assertEqual(S.RECHECK_ACTS["prowlarr-app-reject"], (("fleet",), ""))
 
 
 class SetBack(Base):

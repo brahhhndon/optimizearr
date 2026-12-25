@@ -1442,7 +1442,7 @@ def lint_instance(model, n, app, cli, now_ts=None):
     if lvl and "delete" in str(lvl).lower() and lists:
         F.append(finding("danger", "import-list-sync", f"import list sync level '{lvl}': a title dropped from a list "
                          "is removed with its files", "Set Clean Library Level to Log only: Settings → Import Lists"))
-    off, off_ids, synced = [], [], []
+    off, off_ids, own_ids, synced = [], [], [], []
     for ix in _safe_get(cli, "/indexer", []) or []:
         fl = {f.get("name"): f.get("value") for f in ix.get("fields") or []
               if f.get("name") == REJECT_BLOCKLISTED_FIELD}
@@ -1452,13 +1452,15 @@ def lint_instance(model, n, app, cli, now_ts=None):
             synced.append(prowlarr_synced(ix.get("name")))
             if _plain_int(ix.get("id")):
                 off_ids.append(ix["id"])
+                own_ids += [] if synced[-1] else [ix["id"]]
     if off:
         F.append(finding("warn", "indexer-blocklist", f"Reject Blocklisted Torrent Hashes is off on {len(off)} "
                          f"indexer{'' if len(off) == 1 else 's'}: {', '.join(off)} (a removed release can come "
                          "straight back under another name)",
                          reject_blocklisted_fix(any(synced), not all(synced)),
                          ref=dict({"indexers": off_ids[:FIX_TARGETS_MAX]} if off_ids else {},
-                                  **({"prowlarr": "all" if all(synced) else "some"} if any(synced) else {})),
+                                  **(dict({"prowlarr": "all" if all(synced) else "some"},
+                                          **({"own": own_ids[:FIX_TARGETS_MAX]} if own_ids else {})) if any(synced) else {})),
                          names=off))
     for p in _safe_get(cli, "/qualityprofile", []) or []:
         pos = sum(max(0, fi.get("score") or 0) for fi in p.get("formatItems") or [])
@@ -1669,6 +1671,45 @@ def _prowlarr_app_for(app, base, app_rows):
     return None
 
 
+def prowlarr_app_rows(apps, tags):
+    """Prowlarr's apps as this tool may keep them: never an application's other fields (they carry the arr's API key).
+    reject: its own Sync Reject Blocklisted Torrent Hashes, None on a Prowlarr without it"""
+    out = []
+    for a in apps or []:
+        if not isinstance(a, dict):
+            continue
+        fl = {f.get("name"): f.get("value") for f in a.get("fields") or [] if isinstance(f, dict) and
+              f.get("name") in ("baseUrl", "syncCategories", "animeSyncCategories", PROWLARR_APP_REJECT_FIELD)}
+        on = fl.get(PROWLARR_APP_REJECT_FIELD)
+        out.append({"id": a.get("id"), "name": a.get("name"), "impl": a.get("implementation"),
+                    "syncLevel": a.get("syncLevel"), "tags": [tags.get(t, t) for t in a.get("tags") or []],
+                    "tag_ids": list(a.get("tags") or []), "port": _port_of(fl.get("baseUrl") or ""),
+                    "host": _host_of(fl.get("baseUrl") or ""), "reject": on if isinstance(on, bool) else None,
+                    "cats": set(fl.get("syncCategories") or []) | set(fl.get("animeSyncCategories") or [])})
+    return out
+
+
+PROWLARR_REJECT_ON = "Nothing to do: it is on in Prowlarr, which turns it on here at its next sync."
+
+
+def prowlarr_reject_refs(insts, sync):
+    """the "Reject Blocklisted Torrent Hashes is off" finding of each library Prowlarr keeps in step gets what Prowlarr's
+    own switch says: ref app (its id there) while that is off, so the page offers the one that lasts; or ref app_on:
+    Prowlarr has it on, and its next sync turns it on here"""
+    by = {r["arr"]: r for r in sync or [] if isinstance(r, dict)}
+    for n, r in insts.items():
+        a = (by.get(n) or {}).get("reject")
+        for f in r.get("findings") or [] if isinstance(a, dict) else ():
+            if f.get("check") != "indexer-blocklist" or not (f.get("ref") or {}).get("prowlarr"):
+                continue
+            if a["on"]:
+                f["ref"]["app_on"] = True
+                f["fix"] = PROWLARR_REJECT_ON + (" For an indexer that isn't from Prowlarr: Settings → Indexers → edit "
+                                                 "(Show Advanced)" if f["ref"]["prowlarr"] == "some" else "")
+            else:
+                f["ref"]["app"] = a["id"]
+
+
 def prowlarr_nodef(health):
     """the indexer names Prowlarr's IndexerNoDefinitionCheck lists (its definition is gone)"""
     nodef = set()
@@ -1711,15 +1752,8 @@ def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
                              "disable it)",
                              ref={"indexer": ix["id"], "enable": bool(ix.get("enable"))}
                              if _plain_int(ix.get("id")) else None))
-    app_rows = []
-    for a in apps:
-        fl = {f.get("name"): f.get("value") for f in a.get("fields") or []
-              if f.get("name") in ("baseUrl", "syncCategories", "animeSyncCategories")}
-        cats = set(fl.get("syncCategories") or []) | set(fl.get("animeSyncCategories") or [])
-        app_rows.append({"id": a.get("id"), "name": a.get("name"), "impl": a.get("implementation"),
-                         "syncLevel": a.get("syncLevel"), "tags": [tags.get(t, t) for t in a.get("tags") or []],
-                         "tag_ids": list(a.get("tags") or []), "port": _port_of(fl.get("baseUrl") or ""),
-                         "host": _host_of(fl.get("baseUrl") or ""), "cats": cats})
+    app_rows = prowlarr_app_rows(apps, tags)
+    for a in app_rows:
         if a.get("syncLevel") not in ("fullSync",):
             F.append(finding("info", "prowlarr-sync", f"app {a.get('name')} sync level is {a.get('syncLevel')}: "
                              "indexer changes in Prowlarr don't reach it", "Set its Sync Level to Full Sync: Prowlarr → Settings → Apps"))
@@ -1767,6 +1801,9 @@ def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
         row = {"arr": n, "app": app, "prowlarr_app": None, "state": "ok", "missing": [], "extra": [], "local": [],
                "priority": []}
         sync.append(row)
+        if isinstance(a, dict) and a["reject"] is not None and _plain_int(a["id"]) and a["syncLevel"] == "fullSync" and \
+                a["impl"] in ("Radarr", "Sonarr"):
+            row["reject"] = {"id": a["id"], "on": a["reject"]}
         try:
             have = cli.get("/indexer") or []
         except Exception as e:
@@ -1980,6 +2017,7 @@ def cmd_fleet(model, args):
     else:
         try:
             pf, summ = prowlarr_report(pcli, arr_bases, fs["failing_hours"], now_ts)
+            prowlarr_reject_refs(out["instances"], summ.get("sync"))
             out["prowlarr"] = dict(summ, name=pname, findings=sorted(pf, key=lambda x: SEV_ORDER.get(x["sev"], 3)))
         except Exception as e:
             out["prowlarr"] = {"name": pname, "error": f"not read: {str(e)[:150]}"}
