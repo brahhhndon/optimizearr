@@ -1,0 +1,10 @@
+/** 1.1.10: Find and Help in the phone's More sheet (nav .mtools), where the thumb is. The header's box is about 100 px wide
+    on a phone and scrolls away with the page. Help leaves the header there; the theme switch stays (decided 2026-12-18) */
+nav .mtools{display:none}
+@media (max-width:767px){
+nav .mtools{display:block}
+nav .links .mtools a{min-height:44px;font-weight:600}
+nav .mtools a.mfind::before{--ic:url(/ui/search.svg)}nav .mtools a.mhelp::before{--ic:url(/ui/help.svg)}
+header.top .hl a[href='/help']{display:none}
+}
+form.findbig{display:flex;gap:8px;max-width:520px;margin:0 auto 12px}form.findbig input{flex:1 1 auto;min-width:0}

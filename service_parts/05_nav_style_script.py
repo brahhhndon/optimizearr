@@ -817,8 +817,10 @@ def nav_html(current=None, fix_count=None, badges=None):
             # mback: the open menu's backdrop below 1024 px; a tap on the dimmed page closes it (the tick box's own
             # label, no script). Hidden while the menu is closed and on a wide screen
             "<label for=navt class=mbtn>Menu</label><label for=navt class=mback aria-hidden=true></label>"
-            "<div class=links>" + "".join(a(u, t) for u, t in NAV_MAIN) +
-            groups + settings_group() + "</div>" + nav_foot(badges.get("foot")) + "</nav>")
+            # 1.1.10: a phone's header scrolls away and its box is narrow: Find and Help are in the sheet the thumb opens
+            "<div class=links><div class=mtools><a class=mfind href='/find'>Find a page or title</a></div>"
+            + "".join(a(u, t) for u, t in NAV_MAIN) + groups + settings_group()
+            + "<div class=mtools><a class=mhelp href='/help'>Help</a></div></div>" + nav_foot(badges.get("foot")) + "</nav>")
 
 
 # 1.1.2 (owner, 2026-12-21, decision 14): below 1024 px the main pages sit in a bar of their own, each an icon and a
@@ -2218,12 +2220,12 @@ SETTINGS_LANDING_HREF = f"/settings?tab={SETTINGS_LANDING}"
 # Settings tab, the Settings places pages already link to, each job's Schedule row, and the release groups and ranks
 # of the ladder (each opens the Ladder's Groups tab with it typed in). The words after a page are what an owner may type for it
 JUMP_WORDS = {
-    "/": "home overview dashboard", "/fix": "problems broken issues", "/queue": "downloads stuck stalled",
+    "/": "home overview dashboard", "/fix": "problems broken issues errors duplicates files hidden rows wrong language", "/queue": "downloads stuck stalled manual interactive import failed",
     "/changes": "apply plan staged review", "/backups": "undo revert roll back restore apply",
     "/undo": "undo revert put back every undo run torrent quarantine",
-    "/upgrades": "imports grabbed", "/search": "upgrade search sweep pace cap limit searches a day held hand-picked handpicked",
+    "/upgrades": "imports grabbed worse downgraded better replaced", "/search": "upgrade search now sweep missing skipped pace cap limit searches a day held hand-picked handpicked",
     "/mismatches": "misscored wrong score", "/naming": "rename file names format",
-    "/storage": "space hogs disk quarantine integrity copies", "/trends": "disk forecast graph",
+    "/storage": "free space saved hogs disk full quarantine integrity copies duplicates twice recycle bin big files", "/trends": "disk forecast graph",
     "/report/weekly": "week summary",
     "/what-if": "simulate preview move a group", "/explain": "release name parse why grab score",
     "/trash": "trash guides compare", "/dict": "dictionarry compare", "/ladder": "ladder editor rank ladder tiers scores organize move ranks",
@@ -2236,8 +2238,8 @@ JUMP_WORDS = {
     "/media?server=emby": "emby", "/leaving-soon": "delete collection grace",
     "/setup": "steps checklist", "/wizard": "first run guided", "/setup/recommended": "recommended settings",
     "/apps": "radarr sonarr prowlarr health fleet", "/indexers": "indexers scorecard fakes",
-    "/system/tasks": "jobs run now tasks", "/system/logs": "logs log output",
-    "/system/about": "about support bundle version update", "/queue/strikes": "strikes stalled",
+    "/system/tasks": "jobs run now tasks", "/system/logs": "logs log output errors",
+    "/system/about": "about support bundle version updates changelog release notes new", "/queue/strikes": "strikes stalled",
     "/activity": "history activity log what changed", "/help": "help keys docs",
     "/settings?tab=keys": "api key token secret", "/settings?tab=import": "import from another tool decluttarr config file",
 }
@@ -2245,7 +2247,8 @@ JUMP_WORDS = {
 JUMP_SETTINGS = (
     ("Upgrade search: searches a day", schedule_url("sweep") + "-pace",                 # its pace row's anchor
      "pace cap limit daily batch quiet hours"),
-    ("Report only", "/settings?tab=general#report-only", "dry run nothing sent"),
+    ("Report only", "/settings?tab=general#report-only",
+     "dry run nothing sent stop pause everything all writers turn off disable kill switch emergency"),
     ("Safety checks", "/settings?tab=general#safety-checks", "guards disk space"),
     ("Mover check", "/settings?tab=general#guard-mover", "mover guard unraid"),
     ("Cache check", "/settings?tab=general#guard-cache", "cache pool guard"),
@@ -2265,7 +2268,7 @@ JUMP_SETTINGS = (
     ("Add or remove a library", "/settings?tab=libraries#find", "new library instance find libraries on this server add one by hand"),
     # APPS-4: every other card and named fold. The Integrations and Rules cards join from their own lists (jump_cards);
     # tests/test_fix113b_apps.py reads every tab and fails when a card's name finds nothing here
-    ("Theme", "/settings?tab=general#theme", "dark light auto colors"),
+    ("Theme", "/settings?tab=general#theme", "dark light auto colors mode"),
     ("Update check and host names", "/settings?tab=general#general-card",
      "general advanced new release other web addresses for this page reverse proxy"),
     ("Password", "/settings?tab=login#password", "change page password"),
@@ -2288,6 +2291,12 @@ JUMP_SETTINGS = (
     ("Mover pause", "/settings?tab=rules&open=mover_pause#mover-pause", "unraid torrents stop"),
     ("Ignored downloads", "/settings?tab=rules&open=ignored_downloads#ignored-downloads", "skip leave alone"),
     ("Saved keys nothing uses", "/settings?tab=keys#unused-keys", "unused old key delete"),
+)
+# 1.1.10 (DAILY-3): what an owner asks for that is a place on a page, not a page: (its name, its fixed address, its words)
+JUMP_PLACES = (
+    ("Last night", "/activity?kind=overnight", "overnight while i slept this morning what happened"),
+    ("Why hasn't a title upgraded", "/search#why-not", "why not wasn't grabbed fetched upgraded no upgrade"),
+    ("Storage ideas", "/fix?area=storage", "free space saved duplicates recycle bin stored twice clean up"),
 )
 # what an owner may type for an Integrations or Rules card besides its name and its group's name
 JUMP_CARD_WORDS = {
@@ -2330,6 +2339,8 @@ def jump_index():
     for u, t, name in hub_pages():
         add(t if t == name else f"{name} › {t}", u)
     add("Help", "/help")
+    for t, u, w in JUMP_PLACES:
+        add(t, u, w)
     for k, t in SETTINGS_TABS:
         add(f"Settings › {t}", f"/settings?tab={k}", "settings")
     for t, u, w in JUMP_SETTINGS + tuple(jump_cards()):

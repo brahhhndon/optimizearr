@@ -3177,7 +3177,11 @@ def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit
     q = (q or "").strip()[:FIND_Q_MAX]
     out = [render_find_pages(pages_)]
     if not q:
-        return page("Find", "<section class=empty><h2>Find a title</h2><p>Type a movie or series in the box above. "
+        # 1.1.10: a box of its own, full width: the phone's More sheet opens this page, and the header's box is narrow
+        return page("Find", "<section class=empty><h2>Find a page or title</h2><form class=findbig method=get action='/find' "
+                            "role=search><input type=search name=q maxlength=300 required autofocus aria-label='A page, a "
+                            "setting, a movie or a series'> <button class=pri>Find</button></form>"
+                            "<p>Type a page, a setting, a movie or a series. "
                             "It looks through every library (the last audit's file list), To fix, the queue, "
                             "upgrades, Wanted and mismatches, and offers Why not. Paste a release name to have it "
                             "explained.</p></section>")
@@ -3192,7 +3196,9 @@ def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit
     # Why not by the name typed only when no title matched: a matched title has its own Why not link
     if not (titles and titles[0]):
         shown = q if q != q.lower() else " ".join(w[:1].upper() + w[1:] for w in q.split(" "))
-        out.append(f"<section><h2>Why not</h2><p><a href='/why-not?title={urllib.parse.quote(q)}'>Why hasn't "
+        # 1.1.10: words that name a page ("stop everything") aren't called a title first
+        head = "Looking for a title?" if pages_ and not others else "Why not"
+        out.append(f"<section><h2>{head}</h2><p><a href='/why-not?title={urllib.parse.quote(q)}'>Why hasn't "
                    f"<b>{_e(shown)}</b> been upgraded or fetched? →</a></p></section>")
     # only the pages that have it; the ones with nothing (To fix too, when it has nothing) are one line
     found = [(lbl, href, n) for lbl, href, n in counts if n]
