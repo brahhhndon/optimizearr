@@ -1278,14 +1278,141 @@ def storage_4k_pairs(rows):
     return out
 
 
-def write_storage_files(model, rows):
+def write_storage_files(model, rows, libs=None):
+    """libs: {library that was read: its files}, written before the files so a dated copy tells them without being
+    read whole (storage_copy_libs)"""
     path = state_path(model, STORAGE_FILES)
     tmp = path + ".tmp"
-    blob = json.dumps({"at": now().isoformat(timespec="seconds"), "files": rows}).encode("utf-8")
+    d = {"at": now().isoformat(timespec="seconds")}
+    if libs is not None:
+        d["libs"] = libs
+    blob = json.dumps(dict(d, files=rows)).encode("utf-8")
     with gzip.open(tmp, "wb") as fh:               # one write, as write_snapshot
         fh.write(blob)
     os.replace(tmp, path)
     statedb.put_snapshot(os.path.dirname(path), STORAGE_FILES)        # 1.1.0 dual write (quiet on a database error)
+
+
+# Dated copies of that list (1.2.0): the list itself is written over by the first check after a disk died, and with it
+# what was on the disk. Their folder is their own, so retention never looks at them. Only keep_storage_copy removes one:
+# an ordinary one, by STORAGE_COPY_RX, never one kept for good.
+STORAGE_COPIES_DIR = "storage-copies"
+STORAGE_COPIES_KEEP = 8                        # ordinary ones
+STORAGE_COPIES_KEPT_MAX = 12                   # kept for good: the copy from before a loss
+STORAGE_COPIES_LOSS = 20                       # files fewer in one library, as fleet's file_loss_alarm
+STORAGE_COPY_RX = re.compile(r"^file-list-(?P<ts>[0-9]{8}-[0-9]{6})(?P<kept>-kept)?\.json\.gz\Z")
+STORAGE_COPY_HEAD = 256 * 1024                 # "at" and "libs" stand in here
+
+
+def storage_copies(state_dir):
+    """the dated copies, newest first: [{"name", "at", "size", "kept"}]. Only plain files with a name this tool
+    gives, in a real folder: never a link"""
+    folder = os.path.join(state_dir, STORAGE_COPIES_DIR)
+    out = []
+    try:
+        if not stat.S_ISDIR(os.lstat(folder).st_mode):
+            return out
+        names = os.listdir(folder)
+    except OSError:
+        return out
+    for n in names:
+        m = STORAGE_COPY_RX.match(n)
+        if not m:
+            continue
+        try:
+            at = datetime.datetime.strptime(m.group("ts"), "%Y%m%d-%H%M%S")
+            st = os.lstat(os.path.join(folder, n))
+        except (OSError, ValueError):
+            continue
+        if stat.S_ISREG(st.st_mode):
+            out.append({"name": n, "at": at.isoformat(), "size": st.st_size, "kept": bool(m.group("kept"))})
+    return sorted(out, key=lambda c: (c["at"], c["name"]), reverse=True)
+
+
+def read_storage_copy(state_dir, name):
+    """a dated copy's bytes, as they are on disk, or None: only for a name in the list, never a path"""
+    if name not in [c["name"] for c in storage_copies(state_dir)]:
+        return None
+    try:
+        fd = os.open(os.path.join(state_dir, STORAGE_COPIES_DIR, name), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with open(fd, "rb") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def storage_copy_libs(state_dir, name):
+    """{library: files} of the libraries that were read for this copy; {} when the copy can't be read"""
+    try:
+        with gzip.open(os.path.join(state_dir, STORAGE_COPIES_DIR, name), "rb") as fh:
+            head = fh.read(STORAGE_COPY_HEAD).decode("utf-8", "ignore")
+        d = json.loads(head.partition(', "files": [')[0] + "}").get("libs")      # a quote inside a name is escaped
+    except (OSError, ValueError, EOFError, zlib.error, AttributeError):
+        return {}
+    return {k: v for k, v in d.items() if _plain_int(v)} if isinstance(d, dict) else {}
+
+
+def keep_storage_copy(model, libs):
+    """keep the file list just written as a dated copy too. libs: {library read now: its files}. When one has lost
+    STORAGE_COPIES_LOSS files or more since the last copy that read it, that copy is kept for good first (a rename: it
+    needs no space). Then the oldest ordinary copies go, but never the last one that read a library still in the config
+    (its app may be down for weeks after the disk died). -> notes to print"""
+    sd, notes = model.state_dir, []
+    folder = os.path.join(sd, STORAGE_COPIES_DIR)
+    os.makedirs(folder, exist_ok=True)
+    if not stat.S_ISDIR(os.lstat(folder).st_mode):
+        raise OSError(f"{STORAGE_COPIES_DIR} is a link, not a folder")
+    with _run_lock(os.path.join(sd, STORAGE_COPIES_DIR + ".lock"), wait=10) as mine:
+        if not mine:
+            raise OSError("another storage check is writing one")
+        have = storage_copies(sd)
+        read = {c["name"]: storage_copy_libs(sd, c["name"]) for c in have}
+        kept = sum(c["kept"] for c in have)
+        for lib, n in sorted(libs.items()):
+            last = next((c for c in have if lib in read[c["name"]]), None)
+            lost = read[last["name"]][lib] - n if last else 0
+            if lost < STORAGE_COPIES_LOSS or last["kept"]:
+                continue
+            words = f"{lib} has {lost} fewer files than in the copy of {last['at'][:16].replace('T', ' ')}"
+            if kept >= STORAGE_COPIES_KEPT_MAX:
+                notes.append(f"{words}, but {kept} copies are kept for good already, so this one goes after "
+                             f"{STORAGE_COPIES_KEEP} newer ones. Delete one you don't need in {STORAGE_COPIES_DIR}")
+                continue
+            new = last["name"].replace(".json.gz", "-kept.json.gz")
+            os.rename(os.path.join(folder, last["name"]), os.path.join(folder, new))
+            read[new] = read.pop(last["name"])
+            last.update(name=new, kept=True)
+            kept += 1
+            notes.append(f"{words}: that copy is kept for good")
+        taken = {c["at"] for c in have}
+        at = now().replace(microsecond=0, tzinfo=None)
+        while at.isoformat() in taken:                  # never over another copy, also not in the same second
+            at += datetime.timedelta(seconds=1)
+        name = f"file-list-{at:%Y%m%d-%H%M%S}.json.gz"
+        tmp = os.path.join(folder, ".new.tmp")
+        try:
+            with open(os.path.join(sd, STORAGE_FILES), "rb") as src:
+                if os.path.lexists(tmp):                # left by a run that was stopped
+                    os.unlink(tmp)
+                with open(tmp, "xb") as fh:
+                    fh.write(src.read())
+                    fh.flush()
+                    os.fsync(fh.fileno())
+            os.rename(tmp, os.path.join(folder, name))
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        have.insert(0, {"name": name, "kept": False})
+        read[name] = libs
+        stay = {name} | {next((c["name"] for c in have if lib in read[c["name"]]), None)
+                         for lib in model.c["instances"]}
+        for c in [c for c in have if not c["kept"]][STORAGE_COPIES_KEEP:]:
+            if c["name"] not in stay:
+                os.unlink(os.path.join(folder, c["name"]))
+    return notes
 
 
 def read_storage_files(state_dir):
@@ -1387,7 +1514,15 @@ def cmd_storage_audit(model, args):
                 r["lib_4k"] = True
             if shared.get((r.get("lib"), r.get("file"))):
                 r["shared"] = shared[(r["lib"], r["file"])]
-        write_storage_files(model, frows)
+        libs = {n: sum(isinstance(f, dict) for _, f in d["files"]) for n, d in sorted(per.items()) if not d["error"]}
+        write_storage_files(model, frows, libs)
+        if libs and not args.only:       # a check of some libraries only is not the whole list: no dated copy
+            try:
+                for note in keep_storage_copy(model, libs):
+                    print(f"  note: {note}")
+            except Exception as e:       # noqa: BLE001  a side product of a side product
+                print("  note: no dated copy of the file list kept "
+                      f"({redact(getattr(e, 'strerror', None) or str(e) or type(e).__name__)[:80]})")
     except OSError as e:
         print(f"  note: {STORAGE_FILES} not written ({e.strerror or type(e).__name__})")
     # the 4K copies counted as Storage → Copies counts them (storage_4k_pairs: one rule for both)

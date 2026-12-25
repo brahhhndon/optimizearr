@@ -1773,6 +1773,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                               "text/html; charset=utf-8")
         if path in ("/storage/export", "/mismatches/export", "/fix/export", "/upgrades/export"):
             return self._export(path, q)
+        if path == STORAGE_COPY_PATH:
+            return storage_copy_get(self, q, role)      # service_parts/09_storage_copies.py
         if path in ("/mismatches", "/api/mismatches"):
             mm = self.service.mismatches()
             if path == "/api/mismatches":
