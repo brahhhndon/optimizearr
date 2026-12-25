@@ -149,6 +149,40 @@ class Duplicates(StorageBase):
         (d,), _ = T.storage_duplicates(per(one, [(1, 1, "-E02")]))
         self.assertEqual([c.get("only") for c in d["copies"]], [None, None])
 
+    STYLES = ("S01E01-02-03", "S01E01.S01E02.S01E03", "S01E01E02E03", "S01E01-E02-E03", "S01E01-03", "S01E01-E03",
+              "S01E01 - E03", "s01e01-e02-e03")
+
+    def test_every_multi_episode_name_style_of_sonarr_is_read_whole(self):
+        """1.1.10: three of the six styles were read as episode 1 only, so To fix could advise deleting the one file that
+        held episodes 2 and 3. Every reader of episode names gives the same answer"""
+        three = {(1, 1), (1, 2), (1, 3)}
+        for x in self.STYLES:
+            n = f"Quarry Lane (2015) - {x} - Dawn WEBDL-1080p.mkv"
+            self.assertEqual(T.name_episodes(n), (1, [1, 2, 3]), x)
+            self.assertEqual(T._episodes_named("/tv/a/" + n), three, x)
+            self.assertEqual(T._name_episodes("/tv/a/" + n), three, x)
+            self.assertEqual(T.files_kept_twice([(1, n)], [(1, "Quarry Lane - S01E01.mkv")]), [False], x)
+            self.assertEqual(T.files_kept_twice([(1, n)], [(1, f"S01E0{e}.mkv") for e in (1, 2, 3)]), [True], x)
+
+    def test_other_numbers_in_a_name_are_not_episodes(self):
+        for x, want in (("S01E05-720p.mkv", (1, [5])), ("S01E05-10bit.mkv", (1, [5])), ("S01E05-480.mkv", (1, [5])),
+                        ("S01E05 - 24 Hours 1080p.mkv", (1, [5])), ("S01E05-1080p-x265.mkv", (1, [5])),
+                        ("S2012E05-E06.mkv", (2012, [5, 6])), ("S01E03E01.mkv", (1, [1, 3])),
+                        ("Movie.2019.1080p.mkv", None), ("", None), (None, None)):
+            self.assertEqual(T.name_episodes(x), want, x)
+        self.assertEqual(T.files_kept_twice([(1, "S01E10.S02E01.mkv")], [(1, "S01E10.mkv")]), [False])
+
+    def test_no_copy_is_called_a_duplicate_when_it_alone_holds_an_episode(self):
+        def per(kids):
+            return {n: {"app": "sonarr", "items": [{"id": 1, "title": "Quarry Lane", "year": 2015, "tvdbId": 777,
+                                                    "path": f"/{n}/Quarry Lane"}],
+                        "files": [({"id": 1}, {"id": i, "size": 9 * MB, "seasonNumber": 1, "relativePath": f"Season 1/{x}.mkv"})
+                                  for i, x in enumerate(v, 1)]}
+                    for n, v in (("tv", ["S01E01", "S01E04"]), ("kids", [kids]))}
+        for x in self.STYLES:
+            self.assertEqual(T.storage_duplicates(per(x))[0], [], x)
+        self.assertEqual(len(T.storage_duplicates(per("S01E01"))[0]), 1)       # a real duplicate is still named
+
     def test_a_file_whose_episodes_are_not_known_counts_as_kept_twice(self):
         self.assertEqual(T.files_kept_twice([(1, "Quarry Lane - 001.mkv"), (4, "x.mkv")], [(1, "S01E09.mkv")]),
                          [True, False])

@@ -469,15 +469,33 @@ def storage_shared(per, sc):
     return {k: sorted(v) for k, v in out.items()}
 
 
+# SxxEyy with every episode written after it: E02, -E02, " - E02" and -02 (two or three digits, nothing glued on: not 720p
+# or 10bit)
+_EP_SPAN_RX = re.compile(r"(?<![A-Za-z0-9])S(\d{1,4})[ ._-]{0,3}(E\d{1,4}(?:[ ._-]{0,3}E\d{1,4}|-\d{2,3}(?![A-Za-z0-9]))*)", re.I)
+
+
+def episodes_in_name(name):
+    """[(season, episode)] a file's name says it holds, in the order written, in each of Sonarr's six multi-episode styles:
+    S01E01-02-03, S01E01.S01E02.S01E03, S01E01E02E03, S01E01-E02-E03, S01E01-03 and S01E01-E03. 1.1.10: one reader for
+    every check, so a file is never taken for its first episode only"""
+    out = []
+    for m in _EP_SPAN_RX.finditer(str(name or "")):
+        eps, end = [], 0
+        for x in re.finditer(r"(E?)(\d+)", m.group(2), re.I):
+            n, dash = int(x.group(2)), "-" in m.group(2)[end:x.start()]
+            end = x.end()
+            if eps and dash and 0 < n - eps[-1] < 50:
+                eps += range(eps[-1] + 1, n + 1)        # a range: the ones between are in the file too
+            elif not eps or x.group(1):                 # a number with no E that ends no range is something else
+                eps.append(n)
+        out += [(int(m.group(1)), e) for e in eps]
+    return list(dict.fromkeys(out))
+
+
 def name_episodes(name):
-    """(season, [episode numbers]) a file's name says it holds (S01E02, S01E02E03, S01E02-E04), or None"""
-    m = _EP_IN_NAME_RX.search(str(name or ""))
-    if not m:
-        return None
-    eps = [int(x) for x in re.findall(r"E(\d{1,4})", m.group(2), re.I)]
-    if len(eps) == 2 and "-" in m.group(2) and 0 < eps[1] - eps[0] < 50:
-        eps = list(range(eps[0], eps[1] + 1))
-    return int(m.group(1)), eps
+    """(season, [episode numbers]) a file's name says it holds, or None; the first season's, should it name two"""
+    got = episodes_in_name(name)
+    return (got[0][0], sorted(e for s, e in got if s == got[0][0])) if got else None
 
 
 def files_kept_twice(files, others):
@@ -485,10 +503,7 @@ def files_kept_twice(files, others):
     name)] -> [True or False, one per file]. A name that says no episode is compared by its season, and one with no
     season either counts as held: only a file known to be different is called different"""
     def held(season, name):
-        got = name_episodes(name)
-        if got:
-            return {(got[0], e) for e in got[1]}
-        return {(season, None)}
+        return set(episodes_in_name(name)) or {(season, None)}
     have = set().union(*(held(s, n) for s, n in others)) if others else set()
     seasons = {s for s, _e in have}
 
@@ -2619,8 +2634,7 @@ def _integrity_ref(ref):
 
 def _name_episodes(path):
     """the (season, episode) numbers a file name gives; empty when it gives none"""
-    m = re.search(r"(?i)(?<![a-z0-9])s(\d{1,4})((?:[ ._-]*e\d{1,4})+)", os.path.basename(str(path or "")))
-    return {(int(m.group(1)), int(e)) for e in re.findall(r"\d+", m.group(2))} if m else set()
+    return set(episodes_in_name(os.path.basename(str(path or ""))))
 
 
 def _integrity_follow_key(ref):
