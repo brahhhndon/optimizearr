@@ -1711,7 +1711,11 @@ def prowlarr_reject_refs(insts, sync):
     Prowlarr has it on, and its next sync turns it on here"""
     by = {r["arr"]: r for r in sync or [] if isinstance(r, dict)}
     for n, r in insts.items():
-        a = (by.get(n) or {}).get("reject")
+        a, far = (by.get(n) or {}).get("reject"), (by.get(n) or {}).get("elsewhere")
+        for f in r.get("findings") or [] if far else ():
+            if f.get("check") == "indexer-blocklist" and (f.get("ref") or {}).get("prowlarr"):
+                f["fix"] += (f". There is no button for that here: Prowlarr has this library at {far[0]}, Optimizearr at "
+                             f"{far[1]}, so it may be another one")
         for f in r.get("findings") or [] if isinstance(a, dict) else ():
             if f.get("check") != "indexer-blocklist" or not (f.get("ref") or {}).get("prowlarr"):
                 continue
@@ -1817,6 +1821,8 @@ def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
         if prowlarr_app_is(a, base) and a["reject"] is not None and _plain_int(a["id"]) and a["syncLevel"] == "fullSync" and \
                 a["impl"] in ("Radarr", "Sonarr"):
             row["reject"] = {"id": a["id"], "on": a["reject"]}
+        elif isinstance(a, dict) and a["reject"] is False and a["syncLevel"] == "fullSync" and a["impl"] in ("Radarr", "Sonarr"):
+            row["elsewhere"] = [prowlarr_app_at(a), prowlarr_app_at({"host": _host_of(base), "port": _port_of(base)})]
         try:
             have = cli.get("/indexer") or []
         except Exception as e:

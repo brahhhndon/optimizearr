@@ -168,10 +168,25 @@ class Duplicates(StorageBase):
         for x, want in (("S01E05-720p.mkv", (1, [5])), ("S01E05-10bit.mkv", (1, [5])), ("S01E05-480.mkv", (1, [5])),
                         ("S01E05 - 24 Hours 1080p.mkv", (1, [5])), ("S01E05-1080p-x265.mkv", (1, [5])),
                         ("S2012E05-E06.mkv", (2012, [5, 6])), ("S01E03E01.mkv", (1, [1, 3])),
-                        ("S01E01-10.Things.I.Hate.1080p.mkv", (1, [1])), ("S01E01-10.1080p.WEB.mkv", (1, list(range(1, 11)))),
+                        ("S01E01-10.Things.I.Hate.1080p.mkv", (1, list(range(1, 11)))), ("S01E01-10.1080p.WEB.mkv", (1, list(range(1, 11)))),
                         ("Movie.2019.1080p.mkv", None), ("", None), (None, None)):
             self.assertEqual(T.name_episodes(x), want, x)
         self.assertEqual(T.files_kept_twice([(1, "S01E10.S02E01.mkv")], [(1, "S01E10.mkv")]), [False])
+
+    def test_a_long_range_is_never_its_first_episode_only(self):
+        """1.1.10 recheck N1: any word after the range, even the extension, made it episode 1, so the only copy of the
+        others looked kept twice"""
+        for x, last in (("Show.S01E01-12.mkv", 12), ("Show.S01E01-08.mp4", 8), ("Show - S01E01-12 Pilot.mkv", 12),
+                        ("Show.S01E01-12.iNTERNAL.1080p.mkv", 12), ("Show.S01E01-12.EXTENDED.1080p.mkv", 12),
+                        ("Show - S01E01-12.mkv", 12)):
+            self.assertEqual(T.name_episodes(x), (1, list(range(1, last + 1))), x)
+            self.assertEqual(T.files_kept_twice([(1, x)], [(1, "Show - S01E01.mkv")]), [False], x)
+
+    def test_a_number_that_may_begin_the_title_proves_no_other_episode(self):
+        """finding 14, the other way round: episode 1, "10 Things...", doesn't hold episode 5"""
+        other = [(1, "Show.S01E01-10.Things.I.Hate.1080p.mkv")]
+        self.assertEqual(T.files_kept_twice([(1, "S01E01.mkv"), (1, "S01E05.mkv")], other), [True, False])
+        self.assertEqual(T.files_kept_twice([(1, "S01E05.mkv")], [(1, "Show.S01E01-10.mkv")]), [True])
 
     def test_no_copy_is_called_a_duplicate_when_it_alone_holds_an_episode(self):
         def per(kids):

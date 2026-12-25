@@ -559,6 +559,44 @@ class Leave(Case):
         self.settle()
         self.assertEqual((self.scores()["x265 Prof"], self.scores()["Mine"]), (0, 40))
 
+    def test_lq_with_our_conditions_alone_is_no_proof(self):
+        """1.1.10 recheck N3: copied from a Managed library into one that never was"""
+        self.arr({"LQ": -10000, "Mine": 40})
+        want = T.managed_builds(self.model, "radarr")["LQ groups (block)"][0]
+        self.radarr.cfs[0].update(specifications=copy.deepcopy(T.Builder(
+            self.model, self.LIB).build()["cfs"]["LQ groups (block)"]["specifications"]))
+        self.assertEqual(T.norm(dict(self.radarr.cfs[0], name="LQ groups (block)")), want)
+        self.leave(mode="addon")
+        ops = self.ops()
+        self.assertEqual((ops["whose"]["own"], ops["whose"]["ask"]), ([], []))
+        self.settle()
+        self.assertEqual(self.scores()["LQ"], -10000)
+
+    def test_the_record_and_every_copy_gone_is_said(self):
+        """1.1.10 recheck N4"""
+        words = "the record of your own scores is gone, and so is every copy of it"
+        self.arr(dict(THEIRS))
+        self.settle()
+        inst = copy.deepcopy(self.model.c["instances"][self.LIB])
+        self.leave(mode="addon")
+        self.assertNotIn(words, T.describe(self.ops()))
+        self.model.c["instances"][self.LIB] = inst
+        self.forget(kept=False)
+        for f in glob.glob(os.path.join(self.model.state_dir, "pre-*", self.LIB + ".json")):
+            with open(f) as fh:
+                snap = json.load(fh)
+            snap.pop("format_owners", None)
+            I.wjson(f, snap)
+        self.leave(mode="addon")
+        self.assertIn(words, T.describe(self.ops()))
+
+    def test_a_claim_too_late_is_said_on_leaving(self):
+        self.arr(dict(THEIRS))
+        self.settle()
+        self.leave(mode="addon", claim_formats=["LQ"])
+        self.assertIn("'LQ' was said to be Optimizearr's, but the record has it as yours: its score comes back",
+                      T.describe(self.ops()))
+
     def test_no_record_never_touches_a_4k_profile_nobody_picked(self):
         self.arr({"Mine": 40}, uhd={"Mine": 40})
         self.model.c["instances"][self.LIB]["score_profiles"] = ["1080p"]

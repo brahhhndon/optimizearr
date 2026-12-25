@@ -473,16 +473,15 @@ def storage_shared(per, sc):
 # glued on: not 720p or 10bit)
 _EP_SPAN_RX = re.compile(r"(?<![A-Za-z0-9])S(\d{1,4})[ ._-]{0,3}(E\d{1,4}(?:[ ._+&,-]{0,3}E\d{1,4}|[-+&]\d{2,3}(?![A-Za-z0-9]))*)",
                          re.I)
-# S01E01-10.Things.I.Hate: a number after the dash that begins the title, not a range of ten. Only for a long range with
-# words after it that no release name has there
-_EP_TITLE_RX = re.compile(r"[ ._]+(?!(?:web|blu|bd|br|hd|uhd|dvd|sd|remux|proper|repack|complete|multi|dual|dubbed|subbed|"
-                          r"amzn|nf|dsnp|hmax|atvp|hulu|x26|h26|hevc|av1|german|french|italian|spanish)[a-z0-9]*\b)[a-z]", re.I)
+# a word (not the file's extension) right after "-10": S01E01-10.Things.I.Hate can be episode 1 alone
+_EP_TITLE_RX = re.compile(r"[ ._]+[a-z]\w*[^\w]", re.I)
 
 
-def episodes_in_name(name):
+def episodes_in_name(name, sure=False):
     """[(season, episode)] a file's name says it holds, in the order written, in each of Sonarr's six multi-episode styles:
     S01E01-02-03, S01E01.S01E02.S01E03, S01E01E02E03, S01E01-E02-E03, S01E01-03 and S01E01-E03. 1.1.10: one reader for
-    every check, so a file is never taken for its first episode only"""
+    every check, so a file is never taken for its first episode only. sure: only what the name surely holds, so a number that may
+    begin the title (S01E01-10.Things) ends no range"""
     out, name, last = [], str(name or ""), 0
     for m in _EP_SPAN_RX.finditer(name):
         eps, end, season = [], 0, int(m.group(1))
@@ -490,7 +489,7 @@ def episodes_in_name(name):
             n, sep = int(x.group(2)), m.group(2)[end:x.start()]
             end = x.end()
             if eps and "-" in sep and 0 < n - eps[-1] < 50:
-                if not x.group(1) and n - eps[-1] > 5 and _EP_TITLE_RX.match(name, m.start(2) + end):
+                if sure and not x.group(1) and _EP_TITLE_RX.match(name, m.start(2) + end):
                     break
                 eps += range(eps[-1] + 1, n + 1)        # a range: the ones between are in the file too
             elif not eps or x.group(1) or sep in ("+", "&"):      # any other number with no E is something else
@@ -512,10 +511,11 @@ def name_episodes(name):
 def files_kept_twice(files, others):
     """which of one library's files of a series the other copy holds too: files and others are [(season or None, file
     name)] -> [True or False, one per file]. A name that says no episode is compared by its season, and one with no
-    season either counts as held: only a file known to be different is called different"""
-    def held(season, name):
-        return set(episodes_in_name(name)) or {(season, None)}
-    have = set().union(*(held(s, n) for s, n in others)) if others else set()
+    season either counts as held: only a file known to be different is called different. A name that can be read two ways
+    counts as the most for the file itself and the least for the other copy, so it never makes a file look held"""
+    def held(season, name, sure=False):
+        return set(episodes_in_name(name, sure)) or {(season, None)}
+    have = set().union(*(held(s, n, True) for s, n in others)) if others else set()
     seasons = {s for s, _e in have}
 
     def twice(season, name):

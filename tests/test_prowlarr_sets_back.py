@@ -120,6 +120,11 @@ class InProwlarr(Base):
         for base, want in (("http://h:7878", {"id": 4, "on": False}), ("http://else:7878", None)):
             _f, s = T.prowlarr_report(Mem({"/applications": [app]}), {"rad": (Mem({}), "radarr", base)}, 6, time.time())
             self.assertEqual((s["sync"][0].get("reject"), s["sync"][0].get("prowlarr_app")), (want, "R"))
+            f = finding("all")
+            f["fix"] = "x"
+            T.prowlarr_reject_refs({"rad": {"findings": [f]}}, s["sync"])                # recheck N2: and it says why
+            self.assertEqual(f["fix"], "x" if want else "x. There is no button for that here: Prowlarr has this library at "
+                             "h:7878, Optimizearr at else:7878, so it may be another one")
 
     def test_which_buttons_a_row_gets(self):
         off, on = {"id": 7, "on": False}, {"id": 7, "on": True}

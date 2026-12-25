@@ -317,7 +317,7 @@ def format_owners(model, name, R, live):
         # one that scores waits for an answer (a library with a full Apply on record; else nothing says we were here)
         managed = managed_builds(model, app)
         left = {n for n in (tool | set(old)) & set(by) if n not in R["cfs"]}
-        was = any(n in rows or same_as_built(n) for n in left)
+        was = any(n in rows or n not in guide and same_as_built(n) for n in left)     # LQ's conditions alone prove nothing
         scored = {fi["name"] for p in live["profiles"] for fi in p["formatItems"] if fi["score"]}
         known |= left if was else left & scored - guide if done else set()
         done = done or was

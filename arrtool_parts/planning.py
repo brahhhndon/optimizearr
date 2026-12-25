@@ -2235,6 +2235,13 @@ def plan_instance(model, name, app, live, rollout_check=None):
             if c:
                 ops["notes"].append(f"'{p['name']}' keeps {plural_n(c, 'score')} of ours: no Apply wrote that profile, so the "
                                     f"plan leaves it alone. Set them to 0 in {APP_LABEL.get(app, app)}, or delete the profile")
+    if R["mode"] == "addon" and taken_back and own["block"] is None and taken_back & set(shared_names(model)):
+        # formats only 1.1.10 and later make, and no record nor a copy of it
+        ops["notes"].append("!! the record of your own scores is gone, and so is every copy of it: a score of yours that "
+                            "Managed set to 0 stays at 0. Set it again in the app, or use Undo an apply → Restore")
+    for n in sorted(own["claimed"] & {n for v in R["owned"]["give"].values() for n in v}):
+        ops["notes"].append(f"'{n}' was said to be Optimizearr's, but the record has it as yours: its score comes back. Set "
+                            f"it to 0 in {APP_LABEL.get(app, app)} if you don't want it")
     after_sc = {}                                     # the ladder map's scores after the plan, by scored profile
     for p in scored_profiles + [p for p in profiles if p["id"] not in scored_ids and base_of(p["name"]) in settings
                                 and p["name"] not in R["delete_profiles"]]:
