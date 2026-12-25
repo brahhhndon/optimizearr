@@ -5544,15 +5544,15 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                 # G1 S7: no title or entry id to send (an older report, a library not set up here): the arr's own page
                 btn = "<span class=mut>in Radarr/Sonarr (Activity → Blocklist)</span>"
             trs.append(f"<tr id={bid}><td>{title_link(x.get('title') or '', n, x.get('item'), libs)}"
-                       f"{queue_rel_html(x.get('release'))}</td><td>{_e(n)}</td><td>rank {_e(x.get('tier'))}, stalled</td>"
+                       f"{queue_rel_html(x.get('release'))}</td><td>{_e(n)}</td><td>rank {_e(x.get('tier'))}, {'slow' if x.get('why') == 'slow' else 'stalled'}</td>"
                        f"<td>{_e(str(x.get('date') or '')[:10])}</td>"
                        f"<td class='act fx'><div class=acts>{btn}</div></td></tr>")
         # the sentence names Unblock… only where a row has it
         intro = (f"<p class=mut>From the last Blocklist report ({when_text((blocked or {}).get('at'))}): upper-rank releases "
-                 "queue-clean removed only because the torrent stalled. "
+                 "queue-clean removed only because the torrent stalled or was slow. "
                  + ("Unblock… shows the entry and asks. It can search again too.</p>" if n_btn else
                     "Unblock them in Radarr/Sonarr (Activity → Blocklist) if you want them tried again.</p>"))
-        out.append(fold_section("q-blocklisted", "Good releases blocklisted for stalling", intro + fold_rows(
+        out.append(fold_section("q-blocklisted", "Good releases blocklisted as stalled or slow", intro + fold_rows(
             ("queue", "bl"), QUEUE_COLS + "<tr><th>release</th><th>library</th><th>why</th><th>blocklisted</th>"
                              "<th class=act><span class=sr>Actions</span></th></tr>", trs)
             + more_rows(len(bl), 100), count=len(bl)))

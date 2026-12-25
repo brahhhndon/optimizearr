@@ -1250,7 +1250,8 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             row["no_research"] = f"{loops[lk]['failed']} grabs without an import in {cfg.get('grab_loop_days', 7)} d"
         if cat == "slow":
             row["loop_ids"] = slow_loop_ids(app, rs)         # journaled with a removal: what the limit below counts
-            why = slow_loop_reason(cli, app, rs, cfg, (ctx.get("slow_searched") or {}).get(n))
+            why = slow_loop_reason(cli, app, rs, cfg, (ctx.get("slow_searched") or {}).get(n),
+                                   ctx.get("slow_days") or SLOW_LOOP_DAYS)
             if why:
                 row["no_research"] = row.get("no_research") or why
         rows.append(row)
@@ -1265,35 +1266,55 @@ def slow_loop_ids(app, rs):
     return sorted({x[k] for x in rs if _plain_int(x.get(k))})
 
 
-def slow_loop_days(cfg):
-    """how far back slow removals count toward grab_loop_max. grab_loop_days alone is too short: with slow_max_hours a
-    release may take days to go, so three never fit in a week and every new one would be searched again, for ever"""
-    cycle = (cfg.get("slow_max_hours") or 0) + (cfg.get("min_hours") or 0)
+def slow_loop_days(cfg, every=0):
+    """how far back slow removals count toward grab_loop_max. grab_loop_days alone is too short: a release may take days
+    to go, so three never fit in a week and every new one would be searched again, for ever. The longest a slow download
+    may stay by these rules, twice over: slow_max_hours, the most hours and strikes any rule asks (a strike needs a whole
+    slow_window_minutes and a run: every is the seconds between two), and a night of quiet hours"""
+    rules = [r for r in cfg.get("strike_rules") or [] if not r["categories"] or "slow" in r["categories"]]
+    strikes = max([queue_strikes(cfg, "slow")] + [r["strikes"] for r in rules])
+    cycle = (cfg.get("slow_max_hours") or 0) + max([cfg.get("min_hours") or 0] + [r["min_hours"] or 0 for r in rules]) + \
+        strikes * max((cfg.get("slow_window_minutes") or 0) / 60, every / 3600) + (24 if cfg.get("quiet_hours") else 0)
     return max(SLOW_LOOP_DAYS, cfg.get("grab_loop_days") or 0,
                math.ceil(2 * max(1, cfg.get("grab_loop_max") or 0) * cycle / 24))
 
 
-def slow_searched(model, cfg):
-    """{library: [(when, in UTC, {movie, episode or album ids})]}: the slow downloads queue cleaning removed in the last
-    slow_loop_days with a new search. Reads its own journals"""
-    cut = (now() - datetime.timedelta(days=slow_loop_days(cfg))).isoformat(timespec="seconds")
-    out = {}
-    for r in queue_clean_removals(model):
+QUEUE_SLOW = "queue-slow.json"      # slow_searched's rows, kept past the journals' own days (service.retention)
+
+
+def slow_searched(model, days):
+    """{library: [[when, in UTC, [movie, episode or album ids], the grab]]}: the slow downloads queue cleaning removed in the
+    last `days` days with a new search: its journals', and the ones queue-slow.json kept from journals since deleted. One
+    that got no clear answer counts: it may have searched. A grab counts once, however often its removal was tried"""
+    cut = utc_from_ts(time.time() - days * 86400).strftime("%Y-%m-%dT%H:%M:%SZ")
+    kept = read_json_quiet(state_path(model, QUEUE_SLOW))
+    rows = [(str(n), *x) for n, xs in (kept.items() if isinstance(kept, dict) else ()) for x in (xs if isinstance(xs, list) else ())
+            if isinstance(x, list) and len(x) == 3 and isinstance(x[0], str) and isinstance(x[1], list)]
+    for r in queue_clean_removals(model, unclear=True):
         at = _local_iso_ts(r.get("at"))
-        if r.get("category") == "slow" and r.get("searched") and at is not None and str(r["at"]) >= cut:
-            out.setdefault(r.get("instance"), []).append(
-                (utc_from_ts(at).strftime("%Y-%m-%dT%H:%M:%SZ"), set(r.get("loop_ids") or [])))
+        if r.get("category") == "slow" and r.get("searched") and at is not None:
+            grab = f"{r['downloadId']} {r['added']}" if r.get("downloadId") and r.get("added") else ""
+            rows.append((str(r.get("instance")), utc_from_ts(at).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                         [i for i in r.get("loop_ids") or [] if _plain_int(i)], grab))
+    last = {}
+    for n, at, ids, grab in sorted(rows, key=lambda x: x[1]):
+        if at >= cut:
+            last[(n, grab or (at, tuple(ids)))] = [at, ids, grab]
+    out = {}
+    for (n, _k), x in last.items():
+        out.setdefault(n, []).append(x)
     return out
 
 
-def slow_loop_reason(cli, app, rs, cfg, past):
+def slow_loop_reason(cli, app, rs, cfg, past, days):
     """why removing this slow download starts no new search, or "": grab_loop_max slow ones were removed and searched
     again for the same movie, or for one same episode (a season pack and a single episode count together), with none
-    imported since. past: slow_searched's own list for this library. Imports that can't be read count as none"""
+    imported since. past: slow_searched's own list for this library, of the last `days` days. Imports that can't be read
+    count as none"""
     most, ids = max(1, cfg.get("grab_loop_max") or 0), slow_loop_ids(app, rs)
 
     def worst(came):
-        return max((sum(1 for at, x in past or [] if i in x and at > came.get(i, "")) for i in ids), default=0)
+        return max((sum(1 for at, x, _grab in past or [] if i in x and at > came.get(i, "")) for i in ids), default=0)
     n = worst({})
     if n >= most and app in ("radarr", "sonarr"):
         came, item = {}, rs[0].get("movieId" if app == "radarr" else "seriesId")
@@ -1305,7 +1326,7 @@ def slow_loop_reason(cli, app, rs, cfg, past):
                 i = r.get("movieId" if app == "radarr" else "episodeId")
                 came[i] = max(came.get(i, ""), str(r.get("date") or ""))
         n = worst(came)
-    return f"{n} slow downloads removed without an import in {slow_loop_days(cfg):g} d" if n >= most else ""
+    return f"{n} slow downloads removed without an import in {days:g} d" if n >= most else ""
 
 
 def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_name=None):
@@ -1973,6 +1994,8 @@ def _cmd_queue_clean(model, args):
     # forget strikes for downloads that are gone or fine now
     strikes = strikes_kept(strikes, run_at, ctx.get("read") or ())
     write_json_atomic(sp, strikes)
+    if "slow_searched" in ctx:
+        write_json_atomic(state_path(model, QUEUE_SLOW), ctx["slow_searched"])     # this run's own are in its journal
     slog = strikes_kept(slog, run_at, ctx.get("read") or ())
     write_json_atomic(slp, slog)
     extra = queue_clean_extras(model, ctx, args)
@@ -2074,7 +2097,8 @@ def queue_clean_context(model, clients, cfg, run_at):
     ctx["block_days"] = days
     ctx["loop_ours"] = loop_our_removals(model, days)
     if cfg["categories"].get("slow") and cfg.get("slow_blocklist"):
-        ctx["slow_searched"] = slow_searched(model, cfg)
+        ctx["slow_days"] = slow_loop_days(cfg, queue_every(model, run_at))
+        ctx["slow_searched"] = slow_searched(model, ctx["slow_days"])
     ctx["left"], ctx["gone"] = queue_gone_load(read_json_quiet(state_path(model, "queue-clean.json")), days, run_at)
     cp = state_path(model, "content-verdicts.json")
     try:

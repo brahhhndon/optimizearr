@@ -608,6 +608,21 @@ class Removals(F.QueueClean):
         rc, out = self.run_cmd(T.cmd_removal_regret)
         self.assertIn("REMOVAL REGRET: 1 of 1", out)
 
+    def test_good_releases_blocked_as_slow_are_listed_too(self):
+        """R1-7: a slow removal blocklists as a stalled one does"""
+        rows = [{"instance": "radarr", "release": f"M{i}.1080p.x265-SEV", "category": c, "title": "M"}
+                for i, c in enumerate(("stalled", "slow", "malware"))]
+        self.radarr.blocklist = [{"id": i, "sourceTitle": r["release"], "indexer": "PublicIdx", "message": "x"}
+                                 for i, r in enumerate(rows)]
+        self.radarr.indexers = [{"name": "PublicIdx"}]
+        with mock.patch.object(T, "queue_clean_removals", lambda *a, **k: rows):
+            rc, out = self.run_cmd(T.cmd_blocklist_report)
+        self.assertEqual(rc, 0, out)
+        with open(T.state_path(self.model, "blocklist-report.json")) as fh:
+            rep = json.load(fh)["instances"]["radarr"]
+        self.assertEqual([x["why"] for x in rep["stalled_good_tier"]], ["stalled", "slow"])
+        self.assertIn("SLOW, GOOD TIER", out)
+
 
 class RegretByEpisode(unittest.TestCase):
     def imp(self, s, e, title="x"):

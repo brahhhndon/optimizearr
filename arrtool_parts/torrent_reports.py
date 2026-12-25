@@ -15,9 +15,10 @@ def journal_at_utc(s):
     return d.astimezone(datetime.timezone.utc).replace(tzinfo=None)
 
 
-def queue_clean_removals(model):
+def queue_clean_removals(model, unclear=False):
     """every queue-clean removal in the journals: [{at, instance, title, release, category, detail, indexer, score,
-    tier, movieId, seriesId, added, protocol}]. at is the journal's local time; journal_at_utc reads it as UTC"""
+    tier, movieId, seriesId, added, protocol}]. at is the journal's local time; journal_at_utc reads it as UTC.
+    unclear: those that got no clear answer too (an "unknown" row, or an attempt with no outcome after it)"""
     d = state_path(model, "journals")
     out = []
     try:
@@ -26,11 +27,17 @@ def queue_clean_removals(model):
         return out
     for f in names:
         with open(os.path.join(d, f), errors="replace") as fh:
+            es = []
             for line in fh:
                 try:
-                    e = json.loads(line)
+                    es.append(json.loads(line))
                 except ValueError:
                     continue
+            if unclear:
+                es = [e if e.get("phase") not in ("attempt", "unknown") else dict(e, phase="ok") for i, e in enumerate(es)
+                      if isinstance(e, dict) and not (e.get("phase") == "attempt" and i + 1 < len(es) and isinstance(
+                          es[i + 1], dict) and es[i + 1].get("path") == e.get("path") and es[i + 1].get("phase") != "attempt")]
+            for e in es:
                 o = e.get("old") if isinstance(e.get("old"), dict) else None
                 # a removal is an "ok" line (older journals wrote one line, no phase); an attempt with no
                 # outcome, or an error, is not one
@@ -62,7 +69,7 @@ def read_blocklist(cli, page_size=1000, max_pages=20):
 
 def cmd_blocklist_report(model, args):
     """the arrs' blocklists joined with queue-clean's own reasons: by reason, by indexer (flagging ones no longer
-    configured), and good-tier releases blocked only for stalling. Unblocking is the owner's call, in the arr."""
+    configured), and good-tier releases blocked only for being stalled or slow. Unblocking is the owner's call, in the arr."""
     banner(model, "blocklist-report")
     clients = connect(model, args.only)
     need_an_answer(model, clients)
@@ -92,8 +99,8 @@ def cmd_blocklist_report(model, args):
                 gone[ix] += 1
             g = _parse_ctx(src).get("group")
             tr = tier_rank_of_group(model, g) if g else None
-            if j and j.get("category") == "stalled" and tr and tr[1] >= mid:
-                stalled_good.append({"release": src, "tier": tr[0], "date": b.get("date"), "id": b.get("id"),
+            if j and j.get("category") in ("stalled", "slow") and tr and tr[1] >= mid:
+                stalled_good.append({"release": src, "why": j["category"], "tier": tr[0], "date": b.get("date"), "id": b.get("id"),
                                      "item": b.get("movieId") if app == "radarr" else b.get("seriesId"),
                                      "title": ((b.get("movie") or b.get("series") or {}).get("title")),
                                      "protocol": b.get("protocol"), "message": (b.get("message") or "")[:200]})
@@ -106,13 +113,13 @@ def cmd_blocklist_report(model, args):
         for ix, k in gone.items():
             print(f"  {k:5} from {ix}, which is no longer an indexer here")
         for x in stalled_good[:10]:
-            print(f"  STALLED, GOOD TIER ({x['tier']}): {x['release'][:90]}")
+            print(f"  {x['why'].upper()}, GOOD TIER ({x['tier']}): {x['release'][:90]}")
     down = libs_not_read(model, failed)
     kept = keep_last(model, last_report(model, "blocklist-report.json"), out["instances"], down)
     total += sum(v.get("count") or 0 for v in kept.values())
     write_json_atomic(state_path(model, "blocklist-report.json"), out)
     print(f"\nBLOCKLIST REPORT: {total} entries on {len(out['instances'])} libraries; "
-          f"{sum(len(v.get('stalled_good_tier') or []) for v in out['instances'].values())} good-tier stall(s)"
+          f"{sum(len(v.get('stalled_good_tier') or []) for v in out['instances'].values())} good-tier stalled or slow"
           + not_read_words(down, kept))
     return 0
 
@@ -876,14 +883,17 @@ def size_steps(totals):
 
 
 SAME_NIGHT = 6 * 3600               # two libraries' readings this close are one night's
-BORROW_NIGHTS = 3                   # as many nights must show the same free space before a total is borrowed
+BORROW_NIGHTS = 3                   # as many nights must show the same free space before a total is borrowed...
+BORROW_SHARE = 0.01                 # ...to this share of it...
+BORROW_ALIKE = 5                    # ...and changes that differ by at most a fifth of their size
 
 
 def borrow_totals(by):
     """1.1.9 (RCC-3): a library whose app never lists its disk gets the total of a library on the same disk, so a removed
     disk is no trend for one of them and none for the other. by: {library: [(unix time, free bytes, total or None)]}, a
-    copy with the totals filled in back. The same disk: the free space was the same (same_disk_groups' tolerance) on
-    every night both were read, the last one and BORROW_NIGHTS in all. Any doubt: no total, as before"""
+    copy with the totals filled in back. The same disk: on every night both were read, the last one and BORROW_NIGHTS in all,
+    the free space was the same (same_disk_groups' tolerance, and BORROW_SHARE of it at most), and it moved alike from
+    night to night: two disks can have as much free, and even keep it, but don't change together. Any doubt: no total"""
     num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)                        # noqa: E731
     out = dict(by)
     lenders = {n: [p for p in pts if num(p[1])] for n, pts in by.items() if any(p[2] for p in pts)}
@@ -895,7 +905,12 @@ def borrow_totals(by):
             pair = [(p, min(lenders[other], key=lambda q, t=p[0]: abs(q[0] - t))) for p in mine]
             pair = [(p, q) for p, q in pair if abs(p[0] - q[0]) <= SAME_NIGHT]
             if len(pair) < BORROW_NIGHTS or pair[-1][0] is not mine[-1] or any(
-                    abs(p[1] - q[1]) > max(SAME_DISK_BYTES, SAME_DISK_SHARE * max(p[1], q[1])) for p, q in pair):
+                    abs(p[1] - q[1]) > min(BORROW_SHARE * min(p[1], q[1]),
+                                           max(SAME_DISK_BYTES, SAME_DISK_SHARE * max(p[1], q[1]))) for p, q in pair):
+                continue
+            moved = [(b[0][1] - a[0][1], b[1][1] - a[1][1]) for a, b in zip(pair, pair[1:])]
+            size = sum(abs(x) for x, _y in moved)
+            if any(p[1] != q[1] for p, q in pair) and not (size and size >= BORROW_ALIKE * sum(abs(x - y) for x, y in moved)):
                 continue
             got = {p[0]: q[2] for p, q in pair}
             out[n] = [(p[0], p[1], got.get(p[0])) for p in pts]

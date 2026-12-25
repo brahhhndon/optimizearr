@@ -2113,7 +2113,8 @@ it wrongly.
   - A slow torrent it removes is blocklisted and searched again (`queue_clean.slow_blocklist`, on unless set false; the
     owner's yes of 2026-12-24), through the same `DELETE /queue/<id>` as every removal. No other gate, no search
     command of its own. `slow_loop_reason` sends `skipRedownload=true` once `grab_loop_max` slow removals of the same
-    movie or episode were searched again with no import since, over at least 30 days (`slow_searched`: its own journals).
+    movie or episode were searched again with no import since, over at least 30 days (`slow_searched`: its own journals,
+    and `state/queue-slow.json` for those since deleted). A removal with no clear answer counts too.
   - `client_error` (a torrent the client stopped with an error) and `needs_you` are report only: no removal.
   - A library a run couldn't read keeps its strikes for 7 days (`strikes_kept`); the time unread counts as no strike and
     not toward `min_hours`. Nor does time the client was unreadable or this tool was off (`strikes_unseen`).
