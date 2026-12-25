@@ -517,8 +517,8 @@ function writeCounts(raw) {
   if (!raw || typeof raw !== "object") {
     return;
   }
-  const c = /** @type {{area?: unknown, head?: unknown, chip?: unknown, tabs?: unknown, lead?: unknown,
-   *   all?: unknown, bsall?: unknown}} */ (raw);
+  const c = /** @type {{area?: unknown, head?: unknown, chip?: unknown, chipw?: unknown, tabs?: unknown,
+   *   lead?: unknown, all?: unknown, bsall?: unknown}} */ (raw);
   const area = typeof c.area === "string" && /^[a-z-]{1,40}$/.test(c.area) ? c.area : "";
   const sec = area ? document.getElementById(area) : null;
   if (sec && typeof c.head === "string") {
@@ -527,12 +527,19 @@ function writeCounts(raw) {
       setText(span, `(${c.head})`);
     }
   }
-  if (area && typeof c.chip === "number") {
+  // a list that needs nothing from you has words for its count ("483 not counted")
+  const chip =
+    typeof c.chip === "number"
+      ? c.chip.toLocaleString("en-US")
+      : typeof c.chipw === "string" && /^[\d,]+ not counted$/.test(c.chipw)
+        ? c.chipw
+        : "";
+  if (area && chip) {
     for (const a of Array.from(document.querySelectorAll("div.sidx a.sp"))) {
       const href = a.getAttribute("href") || "";
       const el = a.querySelector(".c");
       if (el && (href.endsWith(`#${area}`) || href.split("#")[0].split(/[?&]/).includes(`area=${area}`))) {
-        setText(el, c.chip.toLocaleString("en-US"));
+        setText(el, chip);
         if (a instanceof HTMLElement && c.bsall === 0 && c.chip === 0 && !a.hasAttribute("aria-current")) {
           a.hidden = true; // nothing left in the section: its chip leaves the index (the heading says so)
         }

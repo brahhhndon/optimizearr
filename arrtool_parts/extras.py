@@ -128,9 +128,6 @@ def hot_retries_today(meta, now_ts=None):
                for v in (meta or {}).values() if isinstance(v, dict))
 
 
-SERIES_SKIP_SEASON = "*"         # sweep-meta.json's key for a whole series: "library:seriesId:*"
-
-
 def series_skip(meta, r, now_ts):
     """why the upgrade search leaves this Sonarr target alone because the owner skipped its whole series, or "" """
     if r.get("app") not in (None, "sonarr") or r.get("season") in (None, ""):

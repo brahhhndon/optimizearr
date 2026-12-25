@@ -3670,7 +3670,8 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
     if i > 0:
         nav.append(f"<a class=btn href='/fix/review?area={_e(area)}&amp;i={i - 1}'>‹ Previous</a>")
     if it["area"] != "problem":
-        for days, words in (("30", "Hide 30 days"), ("forever", "Hide for good")):
+        for days, words in (("30", "Hide 30 days"), ("forever", {"set": "Hide until something new",
+                                                               "file": "Hide until a new import"}.get(fix_tied(it), "Hide for good"))):
             nav.append(post_form("/fix/ignore", {"id": it["id"], "days": days, "review": area, "i": i}, words,
                                  aria=f"{words}: {str(it['what'])[:120]}"))
     # the row's own button (Import…, Search…) is the one primary on the card; moving on is a plain button

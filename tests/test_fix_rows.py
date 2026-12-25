@@ -532,6 +532,110 @@ class HideTiedToTheCopy(Base):
         self.assertIn("Hide for good", S.fix_hide_row("x:-:1", "/fix", "Other"))
 
 
+class HideTiedToWhatItLists(Base):
+    """1.1.9 (P2-1): Hide on a row that sums up several things is for those things: a new one shows the row again"""
+    def drift(self, svc, *differs, text="radarr: 1 difference(s) from desired state"):
+        def run(name, argv, log, should_abort=None):
+            wj(self.state, "drift-history.json", {"differs": {"radarr": list(differs)}})
+            return 1, ["DRIFT:", "  " + text]
+        with mock.patch.object(svc.runner, "run", run):
+            svc.run_job("drift")
+        return next(i for i in svc._fix_items_build() if i["area"] == "drift")
+
+    def test_a_later_edit_shows_after_a_hide(self):
+        svc = self.service(jobs={"drift": {"at": "04:00"}})
+        svc.ignore_fix(self.drift(svc, "a", "b")["id"], "forever")
+        self.assertTrue(self.drift(svc, "a", "b")["ignored"])
+        self.assertTrue(self.drift(svc, "b")["ignored"])                  # one put right: nothing new
+        # the same words and the same number, another edit
+        self.assertFalse(self.drift(svc, "b", "c")["ignored"])
+        self.assertEqual(svc.ignored, {})
+
+    def test_another_library_shows_and_a_lost_library_is_its_own_row(self):
+        svc = self.service(jobs={"drift": {"at": "04:00"}})
+        a = self.drift(svc, text="radarr: 1 difference(s) from desired state")
+        svc.ignore_fix(a["id"], "forever")
+        down = self.drift(svc, text="sonarr: configured but not reachable")
+        self.assertNotEqual(down["id"], a["id"])
+        self.assertFalse(down["ignored"])
+        self.assertFalse(self.drift(svc, text="sonarr: 40 difference(s) from desired state")["ignored"])
+
+    def test_a_hide_from_before_on_such_a_row_ends_once(self):
+        svc = self.service(jobs={"drift": {"at": "04:00"}})
+        rid = self.drift(svc, "a")["id"]
+        svc.ignored[rid] = "forever"                                      # by 1.1.8: what it was for isn't known
+        self.assertFalse(self.drift(svc, "a")["ignored"])
+        svc.ignore_fix(rid, "forever")
+        self.assertTrue(self.drift(svc, "a")["ignored"])
+
+    def mismatches(self, names, count=None):
+        wj(self.state, "mismatches.json", {"at": "x", "instances": {"radarr": {
+            "app": "radarr", "counts": {"no_tier_match": count or len(names)}, "reencode": [], "remux": [],
+            "rows": [{"cause": "no_tier_match", "title": n, "item": 1, "season": None, "group": "G", "tier": "T1",
+                      "name": n, "score": 0} for n in names]}}})
+
+    def test_mis_scored_files_of_one_cause(self):
+        svc = self.service(jobs={})
+        self.mismatches(["Made Up A", "Made Up B"])
+        row = lambda: self.items(svc, "misscored")[0]                      # noqa: E731
+        svc.ignore_fix(row()["id"], "forever")
+        self.assertTrue(row()["ignored"])
+        self.mismatches(["Made Up B"])
+        self.assertTrue(row()["ignored"])
+        self.mismatches(["Made Up B"], count=40)                           # more than the list holds
+        self.assertFalse(row()["ignored"])
+        svc.ignore_fix(row()["id"], "forever")
+        self.mismatches(["Made Up C"])
+        self.assertFalse(row()["ignored"])
+
+    def test_every_row_that_sums_up_is_tied(self):
+        demo = big_demo()
+        self.addCleanup(demo.close)
+        rows = demo.svc.fix_items()
+        seen = {i["area"] for i in rows}
+        self.assertTrue({"misscored", "tags"} & seen, seen)
+        for area in ("misscored", "group", "tags", "seasons"):
+            for i in [i for i in rows if i["area"] == area]:
+                self.assertTrue(str(i.get("hide_for")).startswith(S.HIDE_SET), i["id"])
+
+    def test_the_words_say_when_it_comes_back(self):
+        h = S.fix_hide_row("drift:-:live", "/fix", "Edits", tied="set")
+        self.assertIn("Hide until something new", h)
+        self.assertNotIn("Hide for good", h)
+        self.assertTrue(S.hide_covers("abc", "abc"))
+        self.assertFalse(S.hide_covers("abc", S.hide_set(["a"])))
+        self.assertFalse(S.hide_covers(S.hide_set(["a"]), S.hide_set(["a"], 2)))
+
+
+class CountsAgree(Base):
+    """1.1.9 (S5-5): a list's chip and heading say one number, the true one"""
+    def remux(self, n):
+        r = T.mismatch_report("radarr", "radarr", [], [], [
+            {"title": f"Made Up {k}", "item": k, "file": k, "season": None, "name": f"Made.Up.{k}.mkv",
+             "quality": "Remux-1080p", "to": "Bluray-1080p", "why": []} for k in range(1, n + 1)])
+        wj(self.state, "mismatches.json", {"at": "x", "instances": {"radarr": r}})
+
+    def test_every_mislabeled_remux_counts(self):
+        svc = self.service(jobs={})
+        self.remux(230)
+        rows = svc.fix_items()
+        self.assertEqual(svc.fix_counts(rows)["mislabeled-remux"], 230)
+        self.assertEqual(S.head_n(self.items(svc, "mislabeled-remux")), "230")
+        self.assertEqual(len(svc.remuxlabel_rows()), 230)                 # each row has its button's own row
+
+    def test_a_hide_in_place_gives_the_chip_its_new_words(self):
+        svc = self.service(jobs={})
+        wj(self.state, T.FILE_ONLY_FILE, {"at": "x", "instances": {"radarr": {"app": "radarr", "count": 456, "rows": [
+            {"item": k, "file_id": k, "title": f"Made Up {k}", "year": 2001, "formats": [["MP4", -500]], "gap": 500,
+             "penalty": -500} for k in range(1, 201)]}}})
+        svc.ignore_fix(self.items(svc, "fileonly")[0]["id"], "forever")
+        c = svc.fix_answer_counts("fileonly")
+        self.assertEqual((c["chipw"], c["head"]), ("455 not counted", "455 not counted"))
+        self.assertIn("455 not counted", S.render_fix(svc.fix_items(), tab="suggestions"))
+        with open(os.path.join(ROOT, "ui", "js", "lib", "dialog-inplace.mjs")) as fh:
+            self.assertIn("c.chipw", fh.read())
+
+
 class SearchOnDowngrades(unittest.TestCase):
     def test_a_one_time_drop_gets_a_plain_search_first(self):
         acts = S.upgrade_acts("radarr", "radarr", flagged("Rel-AAA"), LIBS)

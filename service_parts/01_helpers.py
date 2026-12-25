@@ -3166,6 +3166,18 @@ NO_ANSWER_RX = re.compile(r"connection refused|timed out|timeout|connection rese
                           r"name or service not known|temporary failure in name|HTTP 50[234]\b|not reachable", re.I)
 
 
+# a run that did its work except for what it couldn't read ("0 put back; 1 could not be read (looked at again next run)").
+# A write that failed in the same run is said as it always was
+_UNREAD_RX = re.compile(r"\b\d+ could not be read \(looked at again next run\)|: a server could not be read")
+
+
+def no_answer_kind(summ):
+    """why a failed run's last line says an app didn't answer: "app" (the one the job needs), "unread" (a part it
+    couldn't read), or "" when it says anything else"""
+    s = str(summ or "")
+    return "app" if NO_ANSWER_RX.search(s) else "unread" if _UNREAD_RX.search(s) and " FAILED" not in s else ""
+
+
 _VERIFY_DOWN_RX = re.compile(r"^\s*FAIL\s+([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): configured but not reachable\s*\Z")
 
 
@@ -3211,6 +3223,20 @@ def drift_libraries(rc, lines):
     if not out or len(out) > DRIFT_LIBS_MAX or (rc == 1 and all(v == "clean" for v in out.values())):
         return None
     return out
+
+
+def drift_differs_read(state_dir, since):
+    """1.1.9: the marks of what the drift run just ended found different (arrtool drift_differs), or None when its file
+    is not from this run (since: the wall clock at its start) or can't be read"""
+    p = os.path.join(state_dir, "drift-history.json")
+    try:
+        if os.stat(p).st_mtime < since - 2:
+            return None
+        with open(p, encoding="utf-8") as fh:
+            d = json.load(fh)["differs"]
+        return sorted({str(x)[:40] for v in d.values() for x in v})
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 # ================================================================= running arrtool

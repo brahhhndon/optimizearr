@@ -93,6 +93,20 @@ class ActivityMerge(unittest.TestCase):
         ev = S.history_events(jr, [], [], [])
         self.assertEqual(ev[0]["what"], "radarr: Made Up Film (2001)")
 
+    def test_a_season_search_shows_its_title_and_season(self):
+        """1.1.9 (G6-3): the upgrade search's rows name their target; a command's name is no title"""
+        base = {"at": "2026-12-16T03:00:00", "instance": "sonarr", "method": "POST", "path": "/command", "phase": "ok",
+                "body": {"name": "SeasonSearch", "seriesId": 7, "seasonNumber": 2}}
+        write_journal(self.tmp, "sweep-20261216-030000.jsonl", [
+            dict(base, target="sonarr:7:2"), dict(base, target="sonarr:7:3:missing"), dict(base, target="other:7:4"),
+            dict(base, target="sonarr:7:x"), base])
+        jr, _ = S.journal_rows(self.tmp, 1000)
+        S.journal_titles(jr, lambda: [{"lib": "sonarr", "item": 7, "title": "Made Up Show", "year": 2001}])
+        ev = S.history_events(jr, [], [], [])
+        self.assertEqual(sorted(e["what"] for e in ev), ["sonarr: Made Up Show (2001) S02",
+                                                         "sonarr: Made Up Show (2001) S03"] + ["sonarr: ran a command"] * 3)
+        self.assertEqual({e["item"] for e in ev if "Made Up" in e["what"]}, {7})
+
     def test_change_words_never_show_a_key_like_field(self):
         self.assertEqual(S.journal_change_words({"apiKey": "x1", "enable": True}, {"apiKey": "x0", "enable": False}),
                          "enable: off → on")

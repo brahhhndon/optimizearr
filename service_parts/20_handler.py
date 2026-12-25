@@ -1502,6 +1502,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                      recent_searches(svc.state_dir, 5000, 524288))
             # R03-12: a job's routine runs that worked are one row; R19-10: All entries holds Last night's rows too
             night = fold_night_runs(night)
+            runs_ = [e for e in night[0] if e.get("log")]
+            shown_ = log_shown_anchors(svc.state_dir, sorted({e["log"] for e in runs_}))
+            for e in runs_:
+                e["log_shown"] = shown_[e["log"]]      # the same rows: All entries tells them apart by which row it is
             ev = activity_all_events(ev, night)
             return self._send(200, render_history(ev, q.get("kind", ""), _int(q.get("page", 1)) or 1, files,
                                                   svc.cli_line, now=iso(svc.clock()), sort=q.get("sort"),
@@ -2691,6 +2695,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             back = f.get("back") if f.get("back") in FIX_BACKS else "/fix"
             words = (f"Hid {plural(n, 'row')} " + ("for good: they stay off To fix and never alert again" if
                                                    f["days"] == "forever" else "for 30 days")
+                     + (". One that sums up several things comes back when something new joins it"
+                        if self.service.hide_tied([v for k, v in got if k == "id"]) == "set" else "")
                      + ". Show one again from the Hidden link above the list.")
             if self._script():
                 # 1.1.0: Hide selected in place: the same words; the page takes the ticked rows off the list. 1.1.2
@@ -2740,7 +2746,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             back = hide_back(f.get("back"))         # the area or tab page it was pressed on, its sort and page kept
             if back == "/fix" and area:
                 back = f"/fix?tab={FIX_TAB_OF[area]}"
-            words = (ignore_words(f["days"]) if not f["id"].startswith(UPLOAD_CAP_ID) else
+            words = (ignore_words(f["days"], tied=self.service.hide_tied([f["id"]])) if not f["id"].startswith(UPLOAD_CAP_ID) else
                      "Queue mentions the upload cap again while downloads are stalled." if f["days"] == "0" else
                      "Noted: the upload cap is on purpose. Queue stops mentioning it, unless the cap changes. Nothing "
                      "changed in qBittorrent. Undo below, or later on Apps → Download clients.")
@@ -2752,7 +2758,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                       link={"href": "/setup", "label": "Show Setup"})
             if self._script() and review:
                 # 1.1.0: a review card's Hide in place: the same words as its page; the next card is one press away
-                return self._js_reply(True, ignore_words(f["days"], False), hidden=True,
+                return self._js_reply(True, ignore_words(f["days"], False, self.service.hide_tied([f["id"]])), hidden=True,
                                       link={"href": f"/fix/review?area={f['review']}&i={int(f['i'])}",
                                             "label": "Next card"})
             if self._script():
@@ -2771,7 +2777,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if review:                                  # back to the review card
                 back = f"/fix/review?area={f['review']}&i={int(f['i'])}"
                 return self._send(303, "ok", extra={"Location": back_with(back, "msg", self.service.flash_error(
-                    ignore_words(f["days"], False)))})
+                    ignore_words(f["days"], False, self.service.hide_tied([f["id"]]))))})
             # back to the page it was pressed on; the result (with Undo) inside the row's area section, where the
             # browser lands (#msg), not at the top of a long page
             undo = ("hide", f["id"], back) if f["days"] != "0" else None

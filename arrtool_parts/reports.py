@@ -1919,6 +1919,9 @@ def reencode_suspect(f):
         not REENCODE_X265.search(f["name"] or "")
 
 
+REMUX_LISTED_MAX = 2000          # rows a library lists on To fix, where each one counts: a cut list would count short
+
+
 def mismatch_report(n, app, mis, files, remux=None):
     """audit's mis-scored files grouped by cause, plus re-encode suspects (HEVC on disk, but the name the arr scores
     says x264: an in-place re-encode keeps the old name, so the file keeps scoring as x264 and the sweep keeps
@@ -1937,7 +1940,7 @@ def mismatch_report(n, app, mis, files, remux=None):
     remux = [{k: r.get(k) for k in ("title", "item", "file", "season", "name", "quality", "to", "why")}
              for r in remux or []]
     return {"app": app, "counts": dict(counts), "reencode_suspects": len(reenc), "rows": rows[:500],
-            "reencode": reenc[:200], "remux_mislabeled": len(remux), "remux": remux[:200]}
+            "reencode": reenc[:200], "remux_mislabeled": len(remux), "remux": remux[:REMUX_LISTED_MAX]}
 
 
 # ================================================================= scored down by a file-only format (1.0.9, read-only)

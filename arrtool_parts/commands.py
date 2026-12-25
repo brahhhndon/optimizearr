@@ -1975,6 +1975,24 @@ def drift_keys(ops):
     return out
 
 
+def drift_differs(n, ops, live, fails):
+    """1.1.9: one short mark for each thing that differs in a library, made from its name and how it is in the arr now.
+    To fix ties a Hide to them: the same edit stays hidden, a new one or another value shows"""
+    out = set()
+    if ops:
+        now_ = live_things(live)
+        out |= {(k, str(now_.get(drift_key_thing(k)))) for k in drift_keys(ops) if not k.startswith("profile '")}
+        out |= {(f"format '{c['name']}'", str(now_.get(f"format '{c['name']}'"))) for c in ops["cf_delete"]}
+        out |= {(f"profile '{p['name']}'", str(ch).rsplit(" -> ", 1)[0]) for p in ops["profile_update"]
+                for ch in p.get("changes") or []}
+        out |= {(k, str(p.get("name"))) for k in ("profile_create", "profile_delete") for p in ops[k]}
+        out |= {(k, stable_hash({x: m.get(x) for x in ("id", "title", "from")})) for k in ("moves", "unmonitor")
+                for m in ops.get(k) or []}
+        out |= {("size", stable_hash(p)) for k in ("size_update", "qsize_profile_update") for p in ops.get(k) or []}
+    out |= {("fails", str(x)) for x in fails}
+    return sorted(stable_hash([n, *x])[:12] for x in out)
+
+
 def writer_suspects(hist, n, keys, now_ts=None):
     """hist {instance: {key: {"episodes", "open", "last"}}}: an episode starts when a key drifts after it was right.
     -> keys that drifted back two or more times"""
@@ -2032,6 +2050,7 @@ def cmd_drift(model, args):
             isinstance(hist.get("libraries"), dict) else {}
     except (OSError, ValueError):
         hist = {}
+    differs = {}                 # library -> drift_differs, for To fix's Hide
     by_lib = {}                  # each Managed library's own result: queue cleaning holds "not an upgrade" per library
     for n, (cli, app, ver) in clients.items():
         if model.protected(n):
@@ -2057,6 +2076,7 @@ def cmd_drift(model, args):
             updating[n] = upd["count"]
             problems += upd["fails"]
             by_lib[n] = "found edits" if upd["fails"] else "waits for Apply"
+            differs[n] = drift_differs(n, None, live, upd["fails"])
             continue
         if count_ops(ops):
             problems.append(f"{n}: {count_ops(ops)} difference(s) from desired state")
@@ -2079,9 +2099,11 @@ def cmd_drift(model, args):
                                                 and not model.inst(n).get("pack") else ()))
         problems += f
         by_lib[n] = "clean" if len(problems) == before else "found edits"
+        if by_lib[n] != "clean":
+            differs[n] = drift_differs(n, ops, live, f + ["rollout"] * bool(ro.get("held")))
         if by_lib[n] == "clean":
             matched[n] = live
-    write_json_atomic(hp, {"version": DRIFT_HISTORY_V, "libraries": hist})
+    write_json_atomic(hp, {"version": DRIFT_HISTORY_V, "libraries": hist, "differs": differs})
     last_match_mark(model, matched)
     errs = getattr(model, "connect_errors", None) or {}
     for n in getattr(model, "unreachable", None) or []:

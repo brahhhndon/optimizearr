@@ -749,9 +749,23 @@ def journal_row_title(r):
     """a journal row's title: the one a writer named (title=), else the record's own name the summary journal keeps
     (a profile's, a format's); '' when it names none"""
     t = r.get("title") if isinstance(r.get("title"), str) else ""
+    if not t and str(r.get("path") or "").split("?")[0].endswith("/command"):
+        return ""                              # its name is the command's ("SeasonSearch"), never a title
     if not t and isinstance(r.get("body"), dict) and isinstance(r["body"].get("name"), str):
         t = r["body"]["name"]
     return arrtool.redact(t.strip())[:200]
+
+
+JOURNAL_TARGET_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}):(\d{1,9}):(\d{0,4})(?::missing)?\Z")
+
+
+def journal_target(r):
+    """a journal row's (arr id, season or None) from the "library:id:season" the upgrade search notes with each send, when
+    the library is the row's own; else (None, None)"""
+    m = JOURNAL_TARGET_RX.match(str(r.get("target") or ""))
+    if not m or m.group(1) != r.get("instance") or not int(m.group(2)):
+        return None, None
+    return int(m.group(2)), int(m.group(3)) if m.group(3) else None
 
 
 def _journal_value_words(v):
@@ -829,7 +843,7 @@ def journal_titles(rows, index):
              for t in index() if (t.get("lib"), t.get("item")) in need}
     for r in rows:
         if not r.get("title") and (r.get("instance"), r.get("item")) in names:
-            r["title"] = names[(r["instance"], r["item"])][:200]
+            r["title"] = names[(r["instance"], r["item"])][:200] + season_suffix(r.get("season"))
     return rows
 
 
@@ -867,6 +881,8 @@ def journal_rows(state_dir, limit=200):
                          not isinstance(r.get("item"), bool) else None,
                          # 1.0.8 (C1): the title a writer named, else the record's own name; what the write changed
                          "title": journal_row_title(r), "change": journal_change_words(r.get("body"), r.get("old"))})
+            if rows[-1]["item"] is None:
+                rows[-1]["item"], rows[-1]["season"] = journal_target(r)       # 1.1.9 (G6-3)
             rows[-1].update(queue_removal_row(f, r))
         # an "attempt" row with no ok/error/unknown row after it: the process died mid-write
         done = kinds.get("ok", 0) + kinds.get("error", 0) + kinds.get("unknown", 0)
