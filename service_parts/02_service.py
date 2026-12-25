@@ -1172,18 +1172,19 @@ class Service:
         self.digest = [d for d in self.digest if d.get("key") != key] + [
             dict({"at": iso(now), "key": key, "msg": msg[:1600 if old else 400]}, **({"news": news} if news else {}))]
 
-    def alert(self, key, msg, level=None, again=False, news=None):
+    def alert(self, key, msg, level=None, again=False, news=None, part=None, said=None):
         """a high alert opens a problem: one push, reminders at 24 h and 72 h, then the digest only, and a
         'resolved' push when its check passes again. Low alerts push at most once a day per key; digest alerts
         (and low ones in notify.quiet_hours) wait for the daily digest. The bookkeeping is under self.lock (the
         page's threads read and save it); the push goes out after the lock is released. again: the check found
         something new while its problem is open (the Apps check): pushed now, the reminders' clock unchanged. A low
-        one held back by the once-a-day limit waits for the digest, unless it says the same again. news: _to_digest"""
+        one held back by the once-a-day limit waits for the digest, unless it says the same again. news: _to_digest.
+        part: the name its push goes out (and is muted) under, when that isn't key; said: the push's own text (disk_check)"""
         with self._quiet_lock():
-            return self._alert(key, msg, level, again, news)
+            return self._alert(key, msg, level, again, news, part or key, said or msg)
 
-    def _alert(self, key, msg, level=None, again=False, news=None):
-        now = self.clock()
+    def _alert(self, key, msg, level, again, news, part, said):
+        now, said = self.clock(), arrtool.redact(said)
         level = self.alert_level(key, level)
         msg = arrtool.redact(msg)
         if level == "high" and not resolvable(key):
@@ -1196,10 +1197,10 @@ class Service:
                 if again and due <= p.get("reminders", 0):
                     p["msg"] = msg[:400]
                     if "sent_to" in p:
-                        p["sent_to"] = self._high_sent_to(key, p["sent_to"])
+                        p["sent_to"] = self._high_sent_to(part, p["sent_to"])
                     self.alerts[key] = iso(now)
                     self.log("service").write(f"{now:%m-%d %H:%M} ALERT {key}: {msg}\n")
-                    self._send(f"Optimizearr: {alert_title(key)}", alert_push_text(key, msg), "high", key)
+                    self._send(f"Optimizearr: {alert_title(part)}", alert_push_text(part, said), "high", part)
                     self.save()
                     return True
                 if due <= p.get("reminders", 0):
@@ -1210,14 +1211,14 @@ class Service:
                     return False
                 p["reminders"], p["msg"] = due, msg[:400]
                 if "sent_to" in p:
-                    p["sent_to"] = self._high_sent_to(key, p["sent_to"])
+                    p["sent_to"] = self._high_sent_to(part, p["sent_to"])
                 self.alerts[key] = iso(now)
                 self.log("service").write(f"{now:%m-%d %H:%M} ALERT (reminder {due}) {key}: {msg}\n")
-                self._send(f"Optimizearr: still open: {alert_title(key)}", alert_push_text(key, msg), "high", key)
+                self._send(f"Optimizearr: still open: {alert_title(part)}", alert_push_text(part, said), "high", part)
                 self.save()
                 return True
             self.problems[key] = {"since": iso(now), "reminders": 0, "msg": msg[:400],
-                                  "sent_to": self._high_sent_to(key)}
+                                  "sent_to": self._high_sent_to(part)}
         else:
             last = parse_iso(self.alerts.get(key))
             if last and (now - last).total_seconds() < ALERT_EVERY and key not in EVERY_RUN_ALERTS:
@@ -1226,7 +1227,7 @@ class Service:
                         self.alert_said.get(key) != msg[:400]:
                     self.alert_said[key] = msg[:400]
                     self.log("service").write(f"{now:%m-%d %H:%M} for the digest: {key}: {msg}\n")
-                    self._to_digest(now, key, msg, news, add=not key.startswith("drift "))  # drift: how it stands now
+                    self._to_digest(now, part, said, news, add=not key.startswith("drift "))  # drift: how it stands now
                     self.save()
                 return False
             self.alert_said[key] = msg[:400]
@@ -1235,14 +1236,14 @@ class Service:
         if level == "high once":
             level = "high"
         if level == "digest" or (level == "low" and self.quiet(now)):
-            self._to_digest(now, key, msg, news, add=key in EVERY_RUN_ALERTS or bool(news))
+            self._to_digest(now, part, said, news, add=key in EVERY_RUN_ALERTS or bool(news))
             if getattr(self.notifier, "__func__", None) is Service._ntfy and \
                     any(any(str(key).startswith(p) for p in target_only(t) or ())
                         for t in (self.cfg.get("notify") or {}).get("targets") or [] if isinstance(t, dict)):
                 self._send(LS_HOUSEHOLD_TITLE.get(key) or f"Optimizearr: {alert_title(key)}", msg, "household",
                            key)      # a household target: now, not later
         else:
-            self._send(f"Optimizearr: {alert_title(key)}", alert_push_text(key, msg), level, key)
+            self._send(f"Optimizearr: {alert_title(part)}", alert_push_text(part, said), level, part)
         self.save()
         return True
 
@@ -1326,19 +1327,20 @@ class Service:
         if not p:
             return False
         now = self.clock()
+        name = key if p.get("days_told", True) else p.get("part") or key       # what its pushes were muted under
         self.alerts.pop(key, None)
         lasted = fmt_duration((now - (parse_iso(p.get("since")) or now)).total_seconds())
         self.log("service").write(f"{now:%m-%d %H:%M} RESOLVED {key}: resolved after {lasted}"
                                   + (f" ({why})" if why else "") + "\n")
-        body = resolved_text(key, lasted, why)
+        body = resolved_text(name, lasted, why)
         if self.quiet(now):
-            self._to_digest(now, f"resolved: {key}", body)
+            self._to_digest(now, f"resolved: {name}", body)
         else:
-            if "sent_to" in p and getattr(self.notifier, "__func__", None) is Service._ntfy and not self.muted(key):
+            if "sent_to" in p and getattr(self.notifier, "__func__", None) is Service._ntfy and not self.muted(name):
                 if not hasattr(self, "_resolved_to"):
                     self._resolved_to = {}
-                self._resolved_to[key] = list(p["sent_to"])      # read (and dropped) by _ntfy when it goes out
-            self._send(f"Optimizearr: fixed: {alert_noun(key)}", body, "resolved", key)
+                self._resolved_to[name] = list(p["sent_to"])      # read (and dropped) by _ntfy when it goes out
+            self._send(f"Optimizearr: fixed: {alert_noun(name)}", body, "resolved", name)
         self.save()
         return True
 
@@ -1365,7 +1367,7 @@ class Service:
         """(what waits, the open problems) of a digest, for the send and the preview alike: a muted key is not pushed, in
         the digest either: its waiting line, its "fixed" line and its open problem"""
         return ([d for d in digest if not self.muted(re.sub(r"^resolved: ", "", str(d.get("key") or "")))],
-                {k: p for k, p in problems.items() if not self.muted(k)})
+                {(p or {}).get("part") or k: p for k, p in problems.items() if not self.muted((p or {}).get("part") or k)})
 
     def _maybe_digest(self, now):
         at = parse_hhmm((self.cfg.get("notify") or {}).get("digest_at") or "08:00")
@@ -1417,8 +1419,14 @@ class Service:
         return set(insts) if isinstance(insts, dict) and insts else None
 
     def trends(self, days=90, now=None):
-        """trends() over the libraries the config has now"""
-        return trends(self.state_dir, days, now, only=self.history_libs(), soon=self.disk_soon())
+        """trends() over the libraries the config has now. 1.1.9 (RCC-4): a disk an open alert calls nearly full stays
+        "low" until it has room again (disk_room), so the pages and the alert say it on the same days"""
+        out = trends(self.state_dir, days, now, only=self.history_libs(), soon=self.disk_soon())
+        for n in (self.problems.get(DISK_ALERT) or {}).get("full") or ():
+            v = out[0].get(n)
+            if v and v.get("free_now") is not None and not disk_room(v["free_now"], v.get("total_now"), v.get("free_seen")):
+                v["low"] = True
+        return out
 
     def disk_soon(self):
         """notify.disk_days: a disk forecast to be full within this many days is alerted"""
@@ -1430,10 +1438,13 @@ class Service:
         alert is resolved only when each library it was about has enough readings that say otherwise (one that was only
         nearly full: one reading with room), or is no longer in the config or Managed; a missing reading leaves it as it
         is. A library the open alert didn't name yet is pushed at once (RCB-2): "libs" and "full" (only nearly full) are
-        kept with the problem"""
-        key, days = "disk running out", self.disk_soon()
+        kept with the problem. 1.1.9: "told" is {library: {"at": its last push, "near": as nearly full}}: one that left the
+        alert and is back within DISK_TOLD_DAYS is no news (RCC-2). When only nearly full disks are left to say, the
+        push goes out as DISK_LOW_ALERT, which has a mute of its own: "quiet" are the libraries nearly full while it is
+        muted, so a forecast that puts one of them under the days is news"""
+        key, days, now = DISK_ALERT, self.disk_soon(), self.clock()
         try:
-            libs, _ = self.trends(30, now=self.clock())
+            libs, _ = self.trends(30, now=now)
             # a Read only library isn't audited: its old readings are no forecast
             ro, have = set(read_only_libs(self.cfg)[0]), self.history_libs()
             libs = {n: v for n, v in libs.items() if n not in ro}
@@ -1448,11 +1459,18 @@ class Service:
             v = forecast_shown(v)
             if v.get("days_left") is not None and v["days_left"] < days:
                 low.append((v["days_left"], n, v))
-            elif v.get("low") or n in full and v.get("free_now") is not None and not disk_room(
-                    v["free_now"], v.get("total_now"), v.get("free_seen")):
+            elif v.get("low"):
                 low.append((0, n, dict(v, days_left=None)))
         named = {n for _d, n, _v in low}
-        new = named - held if p else set()
+        near = {n for _d, n, v in low if v.get("days_left") is None}
+        told = {n: t for n, t in ((p or {}).get("told") or {}).items() if isinstance(t, dict) and parse_iso(t.get("at")) and
+                (now - parse_iso(t["at"])).total_seconds() < DISK_TOLD_DAYS * 86400}
+        quiet = set((p or {}).get("quiet") or ()) & named
+        new = {n for n in named - held if n not in told} | {
+            n for n in quiet - near if n not in told or told[n].get("near")} if p else set()
+        was_open = p is not None
+        # with "nearly full" muted, a push about a forecast leaves the nearly full ones out
+        hush = self.muted(DISK_LOW_ALERT) and not self.muted(key)
         low.sort(key=lambda x: (x[1] not in new, *x[:2]))            # the news first: a long list is cut
 
         def fine(n):
@@ -1462,23 +1480,37 @@ class Service:
             return n in full or bool(v.get("judged", v.get("days_left") is not None or bool(v.get("pace"))))
         wait = {n for n in held - named - ro if (have is None or n in have) and not (n in libs and fine(n))}
         if low:
-            old = [n for _d, n, v in low[:6] if v.get("days_left") is not None and v.get("pace") == "before"]
-            line = any(v.get("days_left") is not None for _d, _n, v in low[:6])
-            # 1.1.3 (SAME-2): each library's own pace, in the words the Disk tile, Trends and the weekly report use
-            self.alert(key, "; ".join(
-                f"{n}: {size_text(v['free_now'])} free, nearly full" if v.get("days_left") is None else
-                f"{n}: {disk_time(d) if d < 13.5 else f'about {d:.0f} days'} left "
-                + (pace_words(v) if v.get("pace") else DISK_PACE) for d, n, v in low[:6]) +
-                       (" (a straight line; a share's free space is the sum across its disks). " if line else ". ")
-                       + (f"{', '.join(old)}: free space jumped lately, so this is the pace from before that, with "
-                          "today's free space. " if old else "")
-                       + "Free some space, or let the upgrade search shrink files (Storage).",
-                       again=bool(new))
+            def words(rows):
+                """the alert's text about these. 1.1.3 (SAME-2): each library's own pace, in the words the Disk tile, Trends
+                and the weekly report use"""
+                old = [n for _d, n, v in rows if v.get("days_left") is not None and v.get("pace") == "before"]
+                line = any(v.get("days_left") is not None for _d, _n, v in rows)
+                return "; ".join(
+                    f"{n}: {size_text(v['free_now'])} free, nearly full" if v.get("days_left") is None else
+                    f"{n}: {disk_time(d) if d < 13.5 else f'about {d:.0f} days'} left "
+                    + (pace_words(v) if v.get("pace") else DISK_PACE) for d, n, v in rows) + (
+                        " (a straight line; a share's free space is the sum across its disks). " if line else ". ") + (
+                        f"{', '.join(old)}: free space jumped lately, so this is the pace from before that, with "
+                        "today's free space. " if old else "") + (
+                        "Free some space, or let the upgrade search shrink files (Storage).")
+            part = DISK_LOW_ALERT if named == near else key
+            rows = [x for x in low if x[1] not in near or part != key or not hush][:6]
+            sent = self.alert(key, words(low[:6]), part=part, said=words(rows),
+                              again=bool(new - near if hush and part == key else new))
             p, names = self.problems.get(key), sorted(named | wait)
-            only = sorted({n for _d, n, v in low if v.get("days_left") is None} | (full & wait))
-            if p is not None and (p.get("libs"), p.get("full")) != (names, only):
-                p["libs"], p["full"] = names, only
-                self.save()
+            if p is not None:
+                if sent and not self.muted(part):
+                    told.update({n: {"at": iso(now), "near": n in near} for _d, n, _v in rows})
+                was = dict(p)
+                p.update(libs=names, full=sorted(near | (full & wait)), told=told,
+                         quiet=sorted(near if hush else quiet & near))
+                # whether its "fixed" is the forecast's or only nearly full's. One open since before 1.1.9: as before
+                p["days_told"] = was.get("days_told", was_open) or part == key
+                p.pop("part", None)
+                if part != key:
+                    p["part"] = part
+                if p != was:
+                    self.save()
         elif not wait:
             self.resolve(key, f"no disk is forecast to fill within {days:g} days, and none is nearly full")
 
@@ -5511,11 +5543,12 @@ class Service:
 
     def muted(self, key):
         """a push for key is held back: the owner muted exactly that key (its reminders and its "resolved" push go
-        with it). The alerts notify.levels can't lower are never muted."""
+        with it). A mute of the disk alert covers its "nearly full" pushes too, as before 1.1.9; theirs covers only them.
+        The alerts notify.levels can't lower are never muted."""
         key = str(key or "")
         if not key or key in ALWAYS_PUSH:
             return False
-        return key in self.mutes()
+        return key in self.mutes() or key == DISK_LOW_ALERT and DISK_ALERT in self.mutes()
 
     def mute_check(self, key, days=None):
         """the key and duration a Mute… form may save: a key the delivery log lists (or one muted now), never an
@@ -14352,6 +14385,9 @@ class Service:
         """the weekly report as data; /report/weekly renders it, the Sunday push carries the headline"""
         now = now or self.clock()
         libs = weekly_numbers(self.state_dir, now, only=self.history_libs(), soon=self.disk_soon())
+        for n, v in self.trends(30, now)[0].items():             # nearly full on the same days as every page (trends)
+            if n in libs:
+                libs[n]["low"] = v.get("low")
         _ro_now, _ = read_only_libs(self.cfg)
         libs = {n: v for n, v in libs.items() if n not in set(_ro_now)}       # not checked, never a share
         up = self.report("upgrades") or {}

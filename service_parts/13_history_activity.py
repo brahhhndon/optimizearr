@@ -337,17 +337,16 @@ def trends(state_dir, days=90, now=None, only=None, soon=DISK_SOON):
         if now is not None and r["at"] > iso(now):       # a past week's report: nothing after its end
             continue
         by.setdefault(r["instance"], []).append(r)
-    libs = {}
+    libs, points = {}, {}
+    # one window for every page, alert and number (Trends itself shows up to 90 days)
+    since = (now or datetime.datetime.now()).timestamp() - FORECAST_DAYS * 86400
     for n, rows in by.items():
-        last = rows[-1]
-        pts = []
-        for r in rows:
-            t = parse_iso(r.get("at"))
-            if t:
-                pts.append((t.timestamp(), r.get("free_bytes"), r.get("total_bytes")))
-        # one window for every page, alert and number (Trends itself shows up to 90 days)
-        since = (now or datetime.datetime.now()).timestamp() - FORECAST_DAYS * 86400
-        pts = [p for p in pts if p[0] >= since]
+        ats = [(parse_iso(r.get("at")), r) for r in rows]
+        points[n] = [(t.timestamp(), r.get("free_bytes"), r.get("total_bytes")) for t, r in ats if t and
+                     t.timestamp() >= since]
+    points = arrtool.borrow_totals(points)
+    for n, rows in by.items():
+        last, pts = rows[-1], points[n]
         fc, ea = disk_forecast(pts), early_forecast(pts)
         judged, fc = bool(fc or ea), fc or {}
         size = next((p[2] for p in reversed(pts) if isinstance(p[2], (int, float)) and p[2] > 0), None)    # the last known
@@ -568,7 +567,7 @@ def _weekly_disk(v):
     """a library's "Disk full in" cell: the forecast, or why there is none"""
     v = forecast_shown(v)
     if v.get("days_left") is not None:
-        return disk_time(v["days_left"]) + (f", {pace_words(v)}" if v.get("jump") or v.get("nights") else "")
+        return ("nearly full now, " if disk_low_shown(v) else "") + disk_time(v["days_left"]) + (f", {pace_words(v)}" if v.get("jump") or v.get("nights") else "")
     if v.get("low"):
         return "nearly full now"
     if "free" in v and not isinstance(v.get("free"), (int, float)):
@@ -812,7 +811,11 @@ def queue_removal_row(name, r):
             "change": arrtool.redact(f"Queue cleaning's removal: {why}" + (f" ({detail})" if detail else "")
                                      + (f", from {ix}" if ix else "")
                                      + ("; left in the download client" if "removeFromClient=false" in
-                                        str(r.get("path") or "") else ""))[:400],
+                                        str(r.get("path") or "") else "")
+                                     # Radarr/Sonarr search again only for a release they blocklist
+                                     + ("; blocklisted" + (" and searched again" if "&skipRedownload=false" in str(r["path"])
+                                                           else "") if "&blocklist=true" in str(r.get("path") or "") else "")
+                                     )[:400],
             "alarm": cat in ("malware", "fake")}
 
 
@@ -1052,7 +1055,9 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
         v = forecast_shown(v)
         if v["days_left"] is None:
             return "<div class=warn>nearly full</div>" if v.get("low") else ""
-        return (f"<div class={'warn' if v['days_left'] < 180 else 'mut'}>{disk_time(v['days_left'])} left "
+        low = disk_low_shown(v)
+        return (f"<div class={'warn' if low or v['days_left'] < 180 else 'mut'}>{'nearly full, ' if low else ''}"
+                f"{disk_time(v['days_left'])} left "
                 f"{pace_words(v)}</div>" + (f"<div class=mut>{_e(pace_long(v))}</div>" if v.get("jump") else ""))
 
     def free_html(v):

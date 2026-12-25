@@ -456,7 +456,7 @@ everywhere.
 - **Integrations** only reads the fields listed in `INTEGRATION_EDITORS` for one block and keeps every other key of
   it. None of them turns a writer on (`WRITER_SWITCH_KEYS`, checked by a test): `qbit_writes.*`,
   `leaving_soon.enabled` / `delete` / `plex_promote`, `quarantine.*`, `queue-clean.apply`, `allow_protected`,
-  `queue_clean.remove_from_client`, `cross_seed.trigger_after_upgrade`, `integrity_scan.replace_corrupt` and
+  `queue_clean.remove_from_client`, `queue_clean.slow_blocklist`, `cross_seed.trigger_after_upgrade`, `integrity_scan.replace_corrupt` and
   `sub_audit.low_score_real_groups` keep
   their own buttons and danger confirms. Keys are never fields of the card's form, only the names of the variables that
   hold them, and those sit in the card's closed **Advanced** fold: a blank one is named for the owner (below).
@@ -517,13 +517,14 @@ everywhere.
 - **Integrations → qBittorrent: Turn qBittorrent buttons on…** (`qbit_writes.enabled`), **Integrations →
   Transmission / Deluge / rTorrent: Turn Transmission buttons on…** etc. (`transmission.writes`, `deluge.writes`,
   `rtorrent.writes`; the confirm also says what that client can't do) and **Rules → Queue cleaning
-  rules: Turn removing from the client on…** (`queue_clean.remove_from_client`, on unless set false) are the
+  rules: Turn removing from the client on…** (`queue_clean.remove_from_client`, on unless set false) and **Turn blocklist and search on…**
+  (`queue_clean.slow_blocklist`, on unless set false) are the
   `writer_switch` save (`writer_switch_mutation`, `PAGE_SWITCHES`): it sets only
   that one key, through the same config save (confirm, staged-clash check, model check, backup). Turning one **on**
   (off to on, as the tool reads it, `page_switch_on`) is a red danger confirm that says what becomes possible (the
   client's buttons, each behind its own confirm, and the torrent jobs already set to write that start at
   their next run; or that queue cleaning deletes removed torrents' files, only torrents nothing else uses, never
-  Usenet data), with a tick box (`understood`) the service checks; **Turn off…** (for
+  Usenet data; or that a slow torrent's release is blocklisted and searched again), with a tick box (`understood`) the service checks; **Turn off…** (for
   `queue_clean.remove_from_client`: **Keep files in the client…**) is one plain save. Undo: Turn
   off; files already deleted stay deleted. Roll back… counts them like every writer switch (`writers_turned_on`).
 - **Settings → Rules → Files and checks** (1.0.5) are more `integration` saves, the same gate as every Rules card
@@ -1458,8 +1459,9 @@ Indexers' Set the suggested priorities…, and To fix's 4K HDR and Audio languag
 ## Writer switches
 
 Every setting that turns a writer on, or a guard of the upgrade search off. Only the owner sets one: an agent never
-does (AGENTS.md rule 8). Each is off until then, but `queue_clean.remove_from_client`, which is on unless set to
-false (and does nothing until queue cleaning removes). A test compares this list with the code's lists, both ways.
+does (AGENTS.md rule 8). Each is off until then, but `queue_clean.remove_from_client` and
+`queue_clean.slow_blocklist`, which are on unless set to false (and do nothing until queue cleaning removes; the second
+only with the `slow` category on, which is off by default). A test compares this list with the code's lists, both ways.
 
 - **On a card in Settings, or in the config** (`WRITER_SWITCH_KEYS`, service_parts/14_settings.py; Roll back…'s words
   for each are `ROLLBACK_SWITCH_WORDS`):
@@ -1467,7 +1469,7 @@ false (and does nothing until queue cleaning removes). A test compares this list
     qBittorrent has its own `writes` (`QBIT_SERVER_SWITCH`);
   - torrent jobs: `qbit_writes.mover_pause.enabled`, `qbit_writes.space_pause.enabled`,
     `qbit_writes.category_moves.enabled`, `qbit_writes.remove_files_to_quarantine`;
-  - queue cleaning: `queue_clean.change_category`, `queue_clean.remove_from_client`;
+  - queue cleaning: `queue_clean.change_category`, `queue_clean.remove_from_client`, `queue_clean.slow_blocklist`;
   - Leaving Soon: `leaving_soon.enabled`, `leaving_soon.delete.enabled`,
     `leaving_soon.delete.allow_protected`, `leaving_soon.delete.add_import_exclusion`,
     `leaving_soon.plex_promote.home`, `leaving_soon.plex_promote.shared_home`,
@@ -2105,7 +2107,11 @@ it wrongly.
   - The `slow` category (off by default) removes since 1.1.8 (before, any small progress started its strikes again): a
     strike only for a speed measured slow over at least `slow_window_minutes`, once for a whole download; one good
     measurement takes them all back. Unknown bytes left, size or progress, 95% done, a paused torrent, a client that
-    can't be read or runs under a speed limit: kept. Never blocklisted. Every check below applies to it too.
+    can't be read or runs under a speed limit: kept. Every check below applies to it too.
+  - A slow torrent it removes is blocklisted and searched again (`queue_clean.slow_blocklist`, on unless set false; the
+    owner's yes of 2026-12-24), through the same `DELETE /queue/<id>` as every removal. No other gate, no search
+    command of its own. `slow_loop_reason` sends `skipRedownload=true` once `grab_loop_max` slow removals of the same
+    movie or episode were searched again with no import since, over at least 30 days (`slow_searched`: its own journals).
   - `client_error` (a torrent the client stopped with an error) and `needs_you` are report only: no removal.
   - A library a run couldn't read keeps its strikes for 7 days (`strikes_kept`); the time unread counts as no strike and
     not toward `min_hours`. Nor does time the client was unreadable or this tool was off (`strikes_unseen`).

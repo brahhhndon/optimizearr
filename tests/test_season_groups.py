@@ -266,9 +266,13 @@ class Queue(Case):
         self.assertEqual([r["protocol"] for r in rep["rows"] + rep["normal"]], ["torrent", "usenet", "torrent"])
         self.assertTrue(rep["rows"][0]["keep_in_client"])            # its removal only leaves the queue (arrtool)
 
-    def test_a_slow_download_starts_no_new_search(self):
+    def test_a_slow_download_is_searched_again_unless_that_is_off(self):
         rep = {"at": AT, "rows": [qrow(1, category="slow")], "settings": {"categories": {"slow": True, "stalled": True}}}
-        self.assertIn("not blocklisted, and no new search starts", text(S.render_queue(rep, None, "cmd", libs=LIBS, q={})))
+        no = "not blocklisted, and no new search starts"
+        self.assertNotIn(no, text(S.render_queue(rep, None, "cmd", libs=LIBS, q={})))
+        self.assertIn("searched again", text(S.render_queue(rep, None, "cmd", libs=LIBS, q={})))
+        rep["settings"]["slow_blocklist"] = False
+        self.assertIn(no, text(S.render_queue(rep, None, "cmd", libs=LIBS, q={})))
         rep["rows"] = [qrow(1)]
         rep["removals"] = {"days": 7, "removed": 87, "searched": 55, "brought": 0, "unknown": 5}
         h = text(S.render_queue(rep, None, "cmd", libs=LIBS, q={}))

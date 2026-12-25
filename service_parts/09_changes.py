@@ -4891,7 +4891,7 @@ def queue_outcome_html(x):
                  f"{'has' if brought == 1 else 'have'} a new file since")
         said += f", and {unknown:,} can't be told." if unknown else "."
     return [f"<p class=mut id=q-outcome>{_e(said)} A new search starts only when the release is blocklisted, so never for "
-            "a Usenet download, a slow one, or a torrent that stays in the client (unless Remove Failed is known to be "
+            "a Usenet download or a torrent that stays in the client (unless Remove Failed is known to be "
             "off for that download client in Radarr or Sonarr).</p>"]
 
 
@@ -5309,6 +5309,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             calm = ""
         bl, search, strikes, what = arrtool.QUEUE_CATEGORIES.get(cat, (False, False, False, "from another "
                                                                          "version of the tool"))
+        bl = bl and arrtool.queue_blocklists(cat, rep.get("settings") if isinstance(rep.get("settings"), dict) else {})
         # what already says "never removed" / "no strikes": how only adds what to do
         how = "Import… here, or decide in Radarr/Sonarr (Activity → Queue)" if cat == "needs_you" else \
             "Radarr/Sonarr imports it once the title is known" if cat == "will_resolve" else \

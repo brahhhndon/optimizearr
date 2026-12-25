@@ -1934,6 +1934,7 @@ def _config_labels():
     for k in arrtool.TORRENT_WRITE_KINDS:
         labels[f"{k}.writes"] = f"{arrtool.DL_CLIENT_LABELS[k]}'s buttons"
     labels["queue_clean.remove_from_client"] = "Queue cleaning: remove torrents from the client too, with their files"
+    labels["queue_clean.slow_blocklist"] = "Queue cleaning: blocklist slow torrents and search again"
     # L10a (1.0.6): queue cleaning's settings with no field on Rules, named as the fields beside them are (an
     # import's map showed "Slow min kbps: 100 KB/s" and "Categories metadata stuck")
     qc = INTEGRATION_EDITORS["queue_clean"][0]
@@ -2134,6 +2135,9 @@ ROLLBACK_SWITCH_WORDS = {
                                             "deletes a removed torrent's files in the torrent client (only torrents "
                                             "nothing "
                                             "else uses; Usenet data is never deleted)"),
+    ("queue_clean", "slow_blocklist"): ("Queue cleaning: blocklist slow torrents and search again",
+                                        "blocklists the release of each slow torrent it removes and searches again (only "
+                                        "while Remove: slow is on; never a Usenet download)"),
     ("integrity_scan", "replace_corrupt"): ("Replace file… (integrity scan)", "offers deleting a file that fails to decode and "
                                             "searching again (each one still behind its own confirm)"),
     ("sub_audit", "low_score_real_groups"): ("Low score for dubbed and unsubtitled files (Subtitle check)",

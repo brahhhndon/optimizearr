@@ -23,6 +23,7 @@ QUEUE_CLEAN_DEFAULTS = {
     "slow_min_kbps": 0,           # slow: averaged under this many KB/s over slow_window_minutes (0 = off)
     "slow_window_minutes": 60,    # ... measured between runs at least this far apart
     "slow_max_hours": 0,          # slow: still downloading this many hours after it was grabbed (0 = off)
+    "slow_blocklist": True,       # a slow torrent it removes is blocklisted and searched again (needs categories.slow)
     "slow_pause_on_limits": True, # qBittorrent: no slow strikes while its alternate speed limits are on, or it runs
                                   # at 80% or more of its global download limit (a cap, not a bad torrent)
     "never_above_percent": 0,     # never strike a download this far along as stalled or slow (0 = off)
@@ -64,7 +65,7 @@ QUEUE_CATEGORIES = {
     "not_upgrade": (True, False, False, "finished, but Radarr/Sonarr won't import it: not an upgrade over the file on disk"),
     "failed_import": (True, True, True, "finished, but nothing in it can be imported (sample, no video, archive)"),
     "stalled": (True, True, True, "torrent stalled: no peers, or stuck fetching metadata"),
-    "slow": (False, True, True, "download would take too long"),
+    "slow": (True, True, True, "download would take too long"),     # both only with slow_blocklist: queue_blocklists
     "policy": (False, False, False, "queue-review: the release is worse than the file it would replace"),
     "orphan": (False, False, False, "its movie or series was deleted from Radarr/Sonarr (kept so old configs load: the queue "
                                     "can't tell a deleted title from an unmatched download, so these are needs_you)"),
@@ -84,6 +85,7 @@ QUEUE_CATEGORIES = {
                                        "extract); no strikes while it waits"),
 }
 EARLY_DAYS = 7
+SLOW_LOOP_DAYS = 30         # slow downloads of one title count toward grab_loop_max at least this long
 _RX_HOME_SOURCE = re.compile(r"web[ .-]?(dl|rip)|\bweb\b|blu-?ray|bdrip|brrip|remux|\bbd(25|50|66|100)?\b", re.I)
 # no .com / .js: tracker web addresses ("www.1337x.com") end in those; checked only at the very end of a file name
 DANGEROUS_EXT = r"\.(exe|lnk|scr|bat|cmd|msi|vbs|vbe|jse|wsf|ps1|jar|apk|hta|pif|cpl)"
@@ -140,6 +142,12 @@ def unpack_wait(r):
     return ""
 
 
+def queue_blocklists(cat, cfg):
+    """whether removing a download of this category blocklists its release (a torrent's: queue_delete_path has the
+    guards). Slow has a setting of its own, on unless set false"""
+    return QUEUE_CATEGORIES[cat][0] and (cat != "slow" or (cfg or {}).get("slow_blocklist") is not False)
+
+
 def queue_clean_settings(model):
     cfg = copy.deepcopy(QUEUE_CLEAN_DEFAULTS)
     user = model.c.get("queue_clean") or {}
@@ -168,7 +176,7 @@ def queue_clean_settings(model):
     for k in ("never_above_percent", "min_progress_reset_pct"):
         if cfg[k] > 100:
             die(f"config: queue_clean.{k} is a percentage, 0 to 100")
-    for k in ("remove_from_client", "reset_on_progress", "content_blocker", "slow_pause_on_limits",
+    for k in ("remove_from_client", "reset_on_progress", "content_blocker", "slow_pause_on_limits", "slow_blocklist",
               "change_category"):
         if not isinstance(cfg[k], bool):
             die(f"config: queue_clean.{k} must be true or false")
@@ -1240,8 +1248,64 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         lk = row_loop_key(app, rs)
         if lk and lk in loops and loops[lk]["failed"] >= cfg.get("grab_loop_max", 3):
             row["no_research"] = f"{loops[lk]['failed']} grabs without an import in {cfg.get('grab_loop_days', 7)} d"
+        if cat == "slow":
+            row["loop_ids"] = slow_loop_ids(app, rs)         # journaled with a removal: what the limit below counts
+            why = slow_loop_reason(cli, app, rs, cfg, (ctx.get("slow_searched") or {}).get(n))
+            if why:
+                row["no_research"] = row.get("no_research") or why
         rows.append(row)
     return rows
+
+
+def slow_loop_ids(app, rs):
+    """what a download is for: its movie's id, its episodes' or its albums'"""
+    if app == "sonarr":
+        return queue_episode_ids(rs)
+    k = "albumId" if app == "lidarr" else "movieId"
+    return sorted({x[k] for x in rs if _plain_int(x.get(k))})
+
+
+def slow_loop_days(cfg):
+    """how far back slow removals count toward grab_loop_max. grab_loop_days alone is too short: with slow_max_hours a
+    release may take days to go, so three never fit in a week and every new one would be searched again, for ever"""
+    cycle = (cfg.get("slow_max_hours") or 0) + (cfg.get("min_hours") or 0)
+    return max(SLOW_LOOP_DAYS, cfg.get("grab_loop_days") or 0,
+               math.ceil(2 * max(1, cfg.get("grab_loop_max") or 0) * cycle / 24))
+
+
+def slow_searched(model, cfg):
+    """{library: [(when, in UTC, {movie, episode or album ids})]}: the slow downloads queue cleaning removed in the last
+    slow_loop_days with a new search. Reads its own journals"""
+    cut = (now() - datetime.timedelta(days=slow_loop_days(cfg))).isoformat(timespec="seconds")
+    out = {}
+    for r in queue_clean_removals(model):
+        at = _local_iso_ts(r.get("at"))
+        if r.get("category") == "slow" and r.get("searched") and at is not None and str(r["at"]) >= cut:
+            out.setdefault(r.get("instance"), []).append(
+                (utc_from_ts(at).strftime("%Y-%m-%dT%H:%M:%SZ"), set(r.get("loop_ids") or [])))
+    return out
+
+
+def slow_loop_reason(cli, app, rs, cfg, past):
+    """why removing this slow download starts no new search, or "": grab_loop_max slow ones were removed and searched
+    again for the same movie, or for one same episode (a season pack and a single episode count together), with none
+    imported since. past: slow_searched's own list for this library. Imports that can't be read count as none"""
+    most, ids = max(1, cfg.get("grab_loop_max") or 0), slow_loop_ids(app, rs)
+
+    def worst(came):
+        return max((sum(1 for at, x in past or [] if i in x and at > came.get(i, "")) for i in ids), default=0)
+    n = worst({})
+    if n >= most and app in ("radarr", "sonarr"):
+        came, item = {}, rs[0].get("movieId" if app == "radarr" else "seriesId")
+        hist = _safe_get(cli, f"/history/movie?movieId={item}" if app == "radarr" else
+                         f"/history/series?seriesId={item}", None)
+        num = HISTORY_TYPES[app]["downloadFolderImported"]
+        for r in hist if isinstance(hist, list) else []:
+            if isinstance(r, dict) and r.get("eventType") in ("downloadFolderImported", num, str(num)):
+                i = r.get("movieId" if app == "radarr" else "episodeId")
+                came[i] = max(came.get(i, ""), str(r.get("date") or ""))
+        n = worst(came)
+    return f"{n} slow downloads removed without an import in {slow_loop_days(cfg):g} d" if n >= most else ""
 
 
 def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_name=None):
@@ -1601,7 +1665,7 @@ def queue_delete_path(row, cfg, remove_failed=None):
     the owner's rule; kept torrents) is only blocklisted when its client is known to have Remove Failed off. Anything
     that is not known to be a torrent (Usenet above all) is never blocklisted (AGENTS.md): a blocklisted download
     counts as failed, and Remove Failed can be turned back on at any time."""
-    blocklist, search, _, _ = QUEUE_CATEGORIES[row["category"]]
+    blocklist, search = queue_blocklists(row["category"], cfg), QUEUE_CATEGORIES[row["category"]][1]
     if row.get("no_research"):
         search = False
     # the owner's rule: Usenet downloads are never deleted from the download client (complete/incomplete stay)
@@ -1629,8 +1693,17 @@ def queue_preview_row(r):
             # Radarr/Sonarr search again only for a download they blocklist (marked failed)
             "blocklist": q.get("blocklist") == "true",
             "search": q.get("blocklist") == "true" and q.get("skipRedownload") == "false",
+            "no_search": str(r.get("no_research") or "")[:200] or None,
             "kept": str(r.get("keep_in_client") or "")[:200] or None,
             "not_blocklisted": str(r.get("not_blocklisted") or "")[:200] or None}
+
+
+def queue_sends_words(path):
+    """what a removal's DELETE asks for besides leaving the queue, for the run's own list. Radarr/Sonarr search again
+    only for a release they blocklist"""
+    if "&blocklist=true" not in path:
+        return "not blocklisted, no new search"
+    return "blocklisted, " + ("searched again" if "&skipRedownload=false" in path else "no new search")
 
 
 def dl_unhealthy(cli):
@@ -1849,6 +1922,7 @@ def _cmd_queue_clean(model, args):
                 print(f"  {tag} [{r['category']}] {r['title']}: {r['detail'][:110]}"
                       + (f" ({r['waiting']})" if r["waiting"] else "") + (f" (held: {r['held']})" if r.get("held") else "")
                       + (f" (kept in client: {r['keep_in_client']})" if r.get("keep_in_client") and r["act"] else "")
+                      + (f" ({queue_sends_words(queue_delete_path(dict(r), cfg, remove_failed))})" if r["act"] else "")
                       + (f" (no new search: {r['no_research']})" if r.get("no_research") else "")
                       + f"\n         {r['release'][:100]}")
             for r in todo:
@@ -1999,6 +2073,8 @@ def queue_clean_context(model, clients, cfg, run_at):
     ctx["block_msgs"] = queue_messages_load(ctx["block_path"], days, run_at)
     ctx["block_days"] = days
     ctx["loop_ours"] = loop_our_removals(model, days)
+    if cfg["categories"].get("slow") and cfg.get("slow_blocklist"):
+        ctx["slow_searched"] = slow_searched(model, cfg)
     ctx["left"], ctx["gone"] = queue_gone_load(read_json_quiet(state_path(model, "queue-clean.json")), days, run_at)
     cp = state_path(model, "content-verdicts.json")
     try:

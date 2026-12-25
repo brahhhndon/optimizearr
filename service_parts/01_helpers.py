@@ -1485,12 +1485,24 @@ ALERT_LEVELS = {"verify failed": "high", "queue clean safety stop": "high", "con
                 "state file damaged": "high",
                 "mover pause: torrents still stopped": "high", "space pause: torrents still stopped": "high",
                 "apply from the page failed": "high", "restore or rename cut off": "high"}
+# 1.1.9: the disk alert when it is only about disks nearly full by their free space. One alert and one problem ("disk
+# running out"), but a push under its own name, so it can be muted apart. The ":" makes notify.levels' and a mute of
+# "disk running out" cover it too
+DISK_ALERT, DISK_LOW_ALERT = "disk running out", "disk running out: nearly full"
+DISK_TOLD_DAYS = 7                  # a library pushed this lately is no news when it comes back into the open alert
 RESOLVED_BY_CHECK = {k for k, v in ALERT_LEVELS.items() if v == "high"}   # a check resolves each of these
 
 
 def resolvable(key):
     """an alert whose check passes again later (a problem it opens gets resolved); other kinds are events"""
     return key in RESOLVED_BY_CHECK or key.startswith("job failed: ")
+
+
+def disk_low_shown(v):
+    """1.1.9 (RCC-4): does a page say "nearly full" for this row (a trends() or weekly_numbers() one, or disk_left's)? As
+    the alert does: on its own, and before a forecast of two weeks or more. Under two weeks the days are the news"""
+    d = v.get("days_left") if "days_left" in v else v.get("days")
+    return bool(v.get("low")) and (d is None or d >= DISK_SOON)
 
 
 # low alerts that go out every time (one a run), not once a day: Keep it fixed's notice lists that run's changes

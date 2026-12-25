@@ -138,6 +138,23 @@ class ForecastAfterAJump(unittest.TestCase):
         self.assertIsNone(first(rows((9000, 20, 20, T_), (4600, 20, 20, 16000))))
         self.assertEqual(first(rows((9000, 20, 20, T_), (4600, 500, 10, 16000))), 23)             # 1.1.7: 25
 
+    def test_two_big_writes_are_use_and_one_disk_removed_is_not(self):
+        """1.1.9 (RCC-1): a quiet pool's total stands still to the byte, then two big writes elsewhere take from it and from
+        the free space alike. The price, taken on purpose: two disks really removed within the readings look the same"""
+        def rows(*at):                                               # own use of 10 GB a night; 1.6 TB gone on each of these nights
+            return [(i * DAY, 4 * TB - 0.01 * TB * i - 1.6 * TB * sum(i >= n for n in at),
+                     20 * TB - 1.6 * TB * sum(i >= n for n in at)) for i in range(16)]
+        two, one = rows(8, 13), rows(8)
+        self.assertEqual(S.disk_breaks(two), [])
+        self.assertLess(S.early_forecast(two)["days"], 14)
+        self.assertEqual(S.disk_breaks(one), [(8, "size")])
+        for n in range(3, len(one) + 1):
+            for f in (S.disk_forecast(one[:n]), S.early_forecast(one[:n])):
+                self.assertTrue(f is None or f["days"] is None or f["days"] > 100, (n, f))
+        # one disk removed and one added is still two clear steps
+        self.assertEqual([k for _i, k in S.disk_breaks([(t, y, tot + (4 * TB if t >= 12 * DAY else 0)) for t, y, tot in one])],
+                         ["size", "size"])
+
     def test_a_total_that_drifts_is_no_disk_removed(self):
         """RCB-1: a ZFS dataset's total falls with what other datasets write: 1.1.7's own nights, and use, not a size change"""
         for start, per, first in ((6000, 250, 12), (3000, 150, 8)):
@@ -303,6 +320,140 @@ class OneForecastEverywhere(R.Base):
         self.assertIn("sonarr: about 13 days left", told[-1][2])
         self.assertEqual({lv for _n, lv, _m in told}, {"high"})
 
+    def nights(self, n, rows, each=None):
+        """n nights: rows(night) -> [(library, free, total)], then the check. -> the pushes [(night, key, level, text)],
+        the "fixed" ones too; a muted one never gets here"""
+        start, got, self.night = self.clock(), [], 0
+        self.svc.notifier = lambda title, msg, level=None, key=None: got.append((self.night, key, level, msg))
+        at = lambda: start + datetime.timedelta(days=self.night)                                   # noqa: E731
+        with mock.patch.object(self.svc, "history_libs", return_value={"radarr", "sonarr"}), \
+                mock.patch.object(self, "clock", side_effect=at), mock.patch.object(self.svc, "clock", side_effect=at):
+            for self.night in range(n):
+                for lib, free, total in rows(self.night):
+                    self.write([free], lib=lib, total=total)
+                if each:
+                    each(self.night)
+                self.svc.disk_check()
+        return got
+
+    def mute(self, key):
+        self.svc._save_mutes({key: {"until": None, "at": "2026-01-01T00:00:00"}})
+
+    def test_one_that_goes_and_comes_back_is_no_news_for_a_week(self):
+        """1.1.9 (RCC-2): and no library's first push is later"""
+        back = {2, 3, 5, 6, 12, 13}                                  # the nights sonarr has little room; radarr always
+        real = S.trends
+
+        def odd(*a, **kw):
+            libs, shared = real(*a, **kw)
+            libs["sonarr"].update(early=None, judged=True, low=False, days_left=5.0 if self.night in back else 90.0, pace="recent")
+            return libs, shared
+        with mock.patch.object(S, "trends", odd):
+            got = self.nights(16, lambda _n: [("radarr", 45e9, TB), ("sonarr", 5 * TB, 9 * TB)])
+        self.assertEqual([n for n, *_ in got], [0, 1, 2, 3, 12])      # 1 and 3: the reminders. Not on night 5
+        self.assertIn("sonarr: about 5 days left", got[2][3])
+
+    def test_a_library_without_a_total_takes_its_disks(self):
+        """1.1.9 (RCC-3): a disk removed under two libraries, one of which never lists it"""
+        gone = lambda n: 9 * TB - 0.02 * TB * n - (4.4 * TB if n >= 12 else 0)                     # noqa: E731
+        for near, says in ((1e9, False), (0.4 * TB, True)):          # the same disk, and one that only looks a bit like it
+            _testenv.new_history(self.cfg["state_dir"])
+            self.svc.problems.clear()
+            self.nights(16, lambda n: [("radarr", gone(n), 20 * TB if n < 12 else 16 * TB), ("sonarr", gone(n) - near, None)])
+            libs = S.trends(self.cfg["state_dir"], now=self.clock() + datetime.timedelta(days=15))[0]
+            self.assertEqual(libs["sonarr"]["total_now"], None if says else 16 * TB)
+            same = [S.forecast_shown(libs[n])["days_left"] for n in ("radarr", "sonarr")]
+            self.assertEqual(abs(same[0] - same[1]) > 5, says, same)
+
+    def test_a_total_is_borrowed_only_from_the_same_disk(self):
+        a = [(i * DAY, 5 * TB - i * 1e10, 10 * TB if i else None) for i in range(5)]
+        b = [(t + 600, y - 1e9, None) for t, y, _x in a]
+        self.assertEqual([p[2] for p in T.borrow_totals({"a": a, "b": b})["b"]], [None] + [10 * TB] * 4)
+        for name, other in (("one night apart", b[:3] + [(b[3][0], 1 * TB, None)] + b[4:]), ("two nights", b[-2:]),
+                            ("not its last night", b + [(5 * DAY, 4.9 * TB, None)]),
+                            ("read at another time", [(t + 8 * 3600, y, None) for t, y, _x in b])):
+            self.assertTrue(all(p[2] is None for p in T.borrow_totals({"a": a, "b": other})["b"]), name)
+        own = [(t, y, 7 * TB) for t, y, _x in b]
+        self.assertEqual(T.borrow_totals({"a": a, "b": own})["b"], own)      # its own total is never replaced
+
+    def test_pages_say_nearly_full_with_the_weeks_left(self):
+        """1.1.9 (RCC-4): as the alert does, and as long as it does"""
+        def pages():
+            libs, shared = self.svc.trends()
+            week = S.render_weekly(self.svc.weekly_data())
+            foot = [r["t"] for r in S.nav_foot_rows({"disk": self.svc.disk_left_cached()})][-1]
+            self.assertEqual("nearly full" in foot, "nearly full" in week, foot)
+            return S.render_trends(libs, shared), S.status_tiles(self.svc.status()), week
+        self.fresh([(45 + 0.9 * (9 - i)) * 1e9 for i in range(10)], total=TB)        # 45 GB, 7 weeks at this rate
+        self.assertIn("nearly full. Free some space", self.said())
+        for h in pages():
+            self.assertRegex(h, r"nearly full( now)?, about 7 weeks")
+        self.fresh([(60 + 0.9 * (9 - i)) * 1e9 for i in range(10)], total=TB)        # over the line, under 1.5 times it
+        self.assertIn("nearly full", self.said())
+        for h in pages():
+            self.assertRegex(h, r"nearly full( now)?, about \d+ weeks")
+        self.fresh([(90 + 0.9 * (9 - i)) * 1e9 for i in range(10)], total=TB)
+        self.assertFalse(self.said())
+        for h in pages():
+            self.assertNotIn("nearly full", h)
+        self.fresh([(45 + 9 * (9 - i)) * 1e9 for i in range(10)], total=TB)          # days are the news under two weeks
+        self.assertIn("about 5 days left", self.said())
+        for h in pages():
+            self.assertNotIn("nearly full", h)
+
+    def filling(self, n):
+        return [("radarr", 45e9, TB), ("sonarr", (2000 - 60 * n) * 1e9, 9 * TB)]
+
+    def test_nearly_full_has_a_mute_of_its_own(self):
+        self.mute(S.DISK_LOW_ALERT)
+        got = self.nights(26, self.filling)
+        self.assertEqual([(n, k) for n, k, *_ in got], [(20, S.DISK_ALERT)])         # the forecast, on its own night
+        self.assertIn("sonarr: about 13 days left", got[0][3])
+        self.assertNotIn("radarr", got[0][3])                         # what is muted isn't in it; Status still says it
+        self.assertIn("radarr: 45\xa0GB free, nearly full", self.said())
+        log = [r["result"] for r in self.svc.notify_log() if r["key"] == S.DISK_LOW_ALERT]
+        self.assertEqual(log, ["muted"] * 3)                          # it opened, and two reminders
+
+    def test_a_muted_nearly_full_disk_still_gets_its_forecast(self):
+        self.mute(S.DISK_LOW_ALERT)
+        got = self.nights(22, lambda n: [("radarr", 48e9 - (max(0, n - 10) * 4e9), TB)])
+        self.assertEqual([k for _n, k, *_ in got][:1], [S.DISK_ALERT])
+        self.assertIn("days left", got[0][3])
+
+    def test_the_old_mute_covers_what_it_covered(self):
+        self.mute(S.DISK_ALERT)
+        self.assertEqual(self.nights(26, self.filling), [])
+        self.assertTrue(self.svc.muted(S.DISK_LOW_ALERT))
+        row = {"at": "2026-12-20T01:00:00", "target": "ntfy", "key": S.DISK_LOW_ALERT, "level": "high", "result": "HTTP 200"}
+        self.assertIn("Mute…</button>", S.render_notify_log([row], {}))
+        self.assertNotIn("Mute…</button>", S.render_notify_log([row], self.svc.mutes()))
+        self.assertIn("Disk nearly full", S.mute_confirm(S.DISK_ALERT, "7"))
+        self.assertIn("still sent", S.mute_confirm(S.DISK_LOW_ALERT, "7"))
+
+    def test_nearly_full_alone_is_named_so_and_fixed_so(self):
+        got = self.nights(5, lambda n: [("radarr", 45e9 if n < 4 else 0.5 * TB, TB)])
+        self.assertEqual([(n, k, lv) for n, k, lv, _m in got], [(0, S.DISK_LOW_ALERT, "high"), (1, S.DISK_LOW_ALERT, "high"),
+                                                               (3, S.DISK_LOW_ALERT, "high"), (4, S.DISK_LOW_ALERT, "resolved")])
+        self.assertEqual(S.alert_title(S.DISK_LOW_ALERT), "Disk nearly full")
+        self.svc.cfg["notify"] = {"levels": {S.DISK_ALERT: "digest"}}                # notify.levels covers both, as before
+        self.assertEqual(self.svc.alert_level(S.DISK_LOW_ALERT), "digest")
+
+    def test_the_digest_leaves_a_muted_nearly_full_out_and_keeps_a_forecast(self):
+        self.mute(S.DISK_LOW_ALERT)
+        self.nights(2, lambda n: [("radarr", 45e9, TB)])
+        self.assertEqual(self.svc._digest_parts([], self.svc.problems)[1], {})
+        self.svc.problems.clear()
+        self.nights(26, self.filling)
+        self.assertEqual(list(self.svc._digest_parts([], self.svc.problems)[1]), [S.DISK_ALERT])
+
+    def test_an_alert_open_since_before_the_update_goes_on(self):
+        """no second push for a disk it named, and its "fixed" as before"""
+        self.svc.problems[S.DISK_ALERT] = {"since": S.iso(self.clock() - datetime.timedelta(days=9)), "reminders": 2, "sent_to": [],
+                                           "msg": "radarr: 45\xa0GB free, nearly full. Free some space", "libs": ["radarr"],
+                                           "full": ["radarr"]}
+        got = self.nights(4, lambda n: [("radarr", 45e9 if n < 3 else 0.5 * TB, TB)])
+        self.assertEqual([(n, k, lv) for n, k, lv, _m in got], [(3, S.DISK_ALERT, "resolved")])
+
     def test_a_big_disk_added_ends_the_alert(self):
         self.write([3.0 * TB - 0.1 * TB * i for i in range(22)] + [20 * TB])
         with mock.patch.object(self.svc, "alert") as al:
@@ -430,6 +581,11 @@ class RemovalsInActivity(unittest.TestCase):
         r = rows["01"]
         self.assertEqual((r["title"], r["item"], r["alarm"]), ("Quiet Pines S04E06", 12, True))
         self.assertEqual(r["change"], "Queue cleaning's removal: malware (blocked file(s): x.exe), from SomeIndexer")
+        for path, words in (("blocklist=true&skipRedownload=false", "; blocklisted and searched again"),
+                            ("blocklist=true&skipRedownload=true", "; blocklisted"), ("blocklist=false&skipRedownload=false", "")):
+            x = S.queue_removal_row("queue-clean-1.jsonl", {"method": "DELETE", "path": "/queue/1?removeFromClient=true&" + path,
+                                                            "old": {"title": "M", "category": "slow", "movieId": 1}})
+            self.assertEqual(x["change"], f"Queue cleaning's removal: {S.QC_WHY_WORDS['slow']}{words}")
         self.assertIn("02", rows)                                                     # an old row still renders
         self.assertFalse(rows["02"].get("alarm") or rows["03"].get("alarm"))
 

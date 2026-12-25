@@ -927,7 +927,7 @@ def nav_foot_rows(foot):
         days = dl.get("days")
         soon = days is not None and days < DISK_SOON_DAYS
         rows.append({"h": "/trends", "d": "warn" if soon or dl.get("low") else "",
-                     "t": f"Disk: {size_text(dl['free'])} free" + (f", {disk_time(days)} left" + (" (early estimate)" if (dl.get("nights") or FORECAST_NIGHTS) < FORECAST_NIGHTS
+                     "t": f"Disk: {size_text(dl['free'])} free" + (", nearly full" if disk_low_shown(dl) else f", {disk_time(days)} left" + (" (early estimate)" if (dl.get("nights") or FORECAST_NIGHTS) < FORECAST_NIGHTS
                                                                   else "") if soon else "")})
     return rows
 

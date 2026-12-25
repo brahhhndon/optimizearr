@@ -39,7 +39,7 @@ def queue_clean_removals(model):
                 out.append({"at": e.get("at"), "instance": e.get("instance"),
                             **{k: o.get(k) for k in ("title", "release", "category", "detail", "indexer", "score",
                                                      "tier", "movieId", "seriesId", "added", "protocol",
-                                                     "downloadId")},
+                                                     "downloadId", "loop_ids")},
                             # 1.1.3 (OPS-4): did the removal leave the torrent in the client, and why
                             "left_in_client": "removeFromClient=false" in str(e.get("path") or ""),
                             "kept_why": o.get("keep_in_client"),
@@ -845,7 +845,9 @@ RESIZE_STEPS = 2                    # ...with at most so many steps in the readi
 def size_steps(totals):
     """1.1.8 (RCB-1): where a disk was really added, removed or replaced -> ([index], drifts). totals: each night's total
     bytes, None when not known. A clear step only: one big change of a total that otherwise stands still. A total that
-    moves along with use, by however little (a ZFS dataset's is its own files plus the pool's free space), drifts: no step in it"""
+    moves along with use, by however little (a ZFS dataset's is its own files plus the pool's free space), drifts: no step in it.
+    1.1.9 (RCC-1): so does one that went down in two steps: on a quiet pool those are two big writes, and two disks removed
+    within the readings are rare. A false alert after two real removals is the price; it ends as free space holds"""
     known = [(i, t) for i, t in enumerate(totals) if isinstance(t, (int, float)) and t > 0]
     steps, still, small = [], 0, 0
     for (_i, a), (k, b) in zip(known, known[1:]):
@@ -855,8 +857,37 @@ def size_steps(totals):
             steps.append(k)
         else:
             small += 1
-    drifts = small > 0 or len(steps) > RESIZE_STEPS
+    val, before = dict(known), {k: a for (_i, a), (k, _b) in zip(known, known[1:])}
+    drifts = small > 0 or len(steps) > RESIZE_STEPS or sum(val[k] < before[k] for k in steps) > 1
     return ([] if drifts or still < RESIZE_STILL_NIGHTS else steps), drifts
+
+
+SAME_NIGHT = 6 * 3600               # two libraries' readings this close are one night's
+BORROW_NIGHTS = 3                   # as many nights must show the same free space before a total is borrowed
+
+
+def borrow_totals(by):
+    """1.1.9 (RCC-3): a library whose app never lists its disk gets the total of a library on the same disk, so a removed
+    disk is no trend for one of them and none for the other. by: {library: [(unix time, free bytes, total or None)]}, a
+    copy with the totals filled in back. The same disk: the free space was the same (same_disk_groups' tolerance) on
+    every night both were read, the last one and BORROW_NIGHTS in all. Any doubt: no total, as before"""
+    num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)                        # noqa: E731
+    out = dict(by)
+    lenders = {n: [p for p in pts if num(p[1])] for n, pts in by.items() if any(p[2] for p in pts)}
+    for n, pts in by.items():
+        mine = [p for p in pts if num(p[1])]
+        if n in lenders or len(mine) < BORROW_NIGHTS:
+            continue
+        for other in sorted(lenders):
+            pair = [(p, min(lenders[other], key=lambda q, t=p[0]: abs(q[0] - t))) for p in mine]
+            pair = [(p, q) for p, q in pair if abs(p[0] - q[0]) <= SAME_NIGHT]
+            if len(pair) < BORROW_NIGHTS or pair[-1][0] is not mine[-1] or any(
+                    abs(p[1] - q[1]) > max(SAME_DISK_BYTES, SAME_DISK_SHARE * max(p[1], q[1])) for p, q in pair):
+                continue
+            got = {p[0]: q[2] for p, q in pair}
+            out[n] = [(p[0], p[1], got.get(p[0])) for p in pts]
+            break
+    return out
 
 
 def disk_breaks(points):

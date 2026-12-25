@@ -327,8 +327,8 @@ in [write-gates.md](write-gates.md), "Undo this search run…".
 - queue-clean's slow rules (the `slow` category, off by default): `slow_days` (time left over N days), `slow_max_hours`
   (still downloading N hours after the grab, and needing as long again) and `slow_min_kbps` (an average under N KB/s
   with over 2 hours left). The speed is measured between two runs at least `slow_window_minutes` (60) apart, once for a
-  whole season pack; each slow measurement is one strike, and a good one takes them all back. A slow download is never
-  blocklisted and starts no new search ([how it is judged](queue-cleaning.md#slow-downloads)). While qBittorrent's
+  whole season pack; each slow measurement is one strike, and a good one takes them all back. A slow torrent it
+  removes is blocklisted and searched again (`slow_blocklist`, on; [how it is judged](queue-cleaning.md#slow-downloads)). While qBittorrent's
   alternate speed limits are on, or it runs at 80% of its global
   download limit, slow strikes pause (`slow_pause_on_limits`, on). `never_above_percent` never strikes a download that
   far along as stalled or slow; `min_progress_reset_pct` is how much of the size must move before `reset_on_progress`

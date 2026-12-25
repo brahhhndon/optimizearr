@@ -175,6 +175,33 @@ class WriterSwitches(VR.Base):
         self.post(switch="queue_clean.remove_from_client", enabled="off", confirmed="1")
         self.assertIs(self.file()["queue_clean"]["remove_from_client"], False)
 
+    def test_blocklisting_slow_torrents_is_on_and_only_on_again_is_a_danger_confirm(self):
+        """1.1.9 (backlog 86)"""
+        key = "queue_clean.slow_blocklist"
+        value = lambda: self.file().get("queue_clean", {}).get("slow_blocklist")         # noqa: E731
+        self.assertIn(("queue_clean", "slow_blocklist"), S.WRITER_SWITCH_DEFAULT_ON)
+        code, body, _ = self.post(switch=key, enabled="off")
+        self.assertIn("no new search starts", body.decode())
+        self.assertNotIn("name=understood", body.decode())
+        self.post(switch=key, enabled="off", confirmed="1")
+        self.assertIs(value(), False)
+        self.assertIn("Turn blocklist and search on…", self.req("GET", "/settings?tab=rules", self.html(self.ck))[1].decode())
+        code, body, _ = self.post(switch=key, enabled="on")
+        page = body.decode()
+        for x in ("dlg-bad", "name=understood", "blocklists that release and searches for another", "never blocklisted",
+                  "Nothing happens until both"):
+            self.assertIn(x, page)
+        self.post(switch=key, enabled="on", confirmed="1")
+        self.assertIs(value(), False)
+        self.post(switch=key, enabled="on", confirmed="1", understood="1")
+        self.assertIs(value(), True)
+        live = {"queue_clean": {"categories": {"slow": True}}, "service": {"jobs": {"queue-clean": {"enabled": True,
+                                                                                                  "apply": True}}}}
+        self.assertIn("starts at its next run", S.writer_switch_confirm_text(key, "on", live))
+        on = S.writers_turned_on({"queue_clean": {"slow_blocklist": False}}, {"queue_clean": {}})
+        self.assertIn(key, [k for k, *_ in on])
+        self.assertIn("slow_blocklist", T.IMPORT_NEVER)
+
     def test_the_card_save_never_sets_it(self):
         self.svc.save_config(lambda c: c.setdefault("queue_clean", {}).update(remove_from_client=False), "test")
         mut, _ = S.integration_mutation({"block": "queue_clean", "strikes": "4", "remove_from_client": "on"},
