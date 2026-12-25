@@ -62,8 +62,8 @@ class SpaceAndYield(unittest.TestCase):
             dict(up(4, 40, 9e9, 3e9), **k),                                   # too long ago
             dict(up(5, 2, 9e9, 3e9), codec="x264", old_codec="x264"), dict(up(6, 2, 9e9, 3e9), codec="x265", old_codec="?"),
             {"date": utc(days=-1), "size": 5e9, "codec": "x265", "old_codec": "x264"}]          # the old size isn't known
-        self.assertEqual(T.x265_swaps(rows, 90), {"days": 30, "files": 2, "old_bytes": 14e9, "new_bytes": 12e9})
-        self.assertEqual(T.x265_swaps(rows, 3.0), {"days": 3, "files": 1, "old_bytes": 8e9, "new_bytes": 5e9})
+        self.assertEqual(T.x265_swaps(rows, 90), {"days": 30, "files": 2, "unsized": 1, "old_bytes": 14e9, "new_bytes": 12e9})
+        self.assertEqual(T.x265_swaps(rows, 3.0), {"days": 3, "files": 1, "unsized": 1, "old_bytes": 8e9, "new_bytes": 5e9})
 
     def test_the_ledger_marks_them(self):
         def pair(e):
