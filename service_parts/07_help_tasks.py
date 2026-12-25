@@ -955,6 +955,16 @@ def run_anchor(at):
     return f"run-{t:%Y%m%d-%H%M}" if t else ""
 
 
+def shown_run_anchor(at, shown=None):
+    """run_anchor, only when the job's log page has that run now (shown: its log_shown_anchors; None: not checked), else
+    "". The run's ===== line is written a moment after its start time: it may carry the next minute"""
+    a, t = run_anchor(at), local_dt(at)
+    if not a or shown is None or a in shown:
+        return a
+    nxt = run_anchor((t + datetime.timedelta(minutes=1)).isoformat(timespec="seconds"))
+    return nxt if nxt in shown else ""
+
+
 def run_dots(name, j, shown=None):
     """the last runs of a job as dots, oldest first, each a link to that run in the job's log. shown: the run anchors
     the job's log page shows now (log_shown_anchors); a run no longer in them is a plain dot that says so, not a link
@@ -967,11 +977,7 @@ def run_dots(name, j, shown=None):
         kind = r.get("kind") if r.get("kind") in RUN_DOT_WORDS else "ok"
         t = local_dt(r["at"])
         tip = f"{RUN_DOT_WORDS[kind]} {t.day} {t:%b %H:%M}" + (f" (exit code {r.get('rc')})" if kind == "failed" else "")
-        anchor = run_anchor(r["at"])
-        if shown is not None and anchor not in shown:
-            # the run's ===== line is written a moment after its start time: it may carry the next minute
-            nxt = run_anchor((t + datetime.timedelta(minutes=1)).isoformat(timespec="seconds"))
-            anchor = nxt if nxt in shown else ""
+        anchor = shown_run_anchor(r["at"], shown)
         if not anchor:
             tip += " · not in the lines the log page shows"
             out.append(f"<span class='rdot gone rd-{kind}' title='{_e(tip)}' role=img aria-label='{_e(tip)}'></span>")

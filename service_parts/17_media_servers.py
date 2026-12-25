@@ -1825,11 +1825,7 @@ def schedule_run_line(n, j, on, now=None, shown=None):
         return ""                         # off and never run: nothing to say beside the unticked box
     parts = []
     if j.get("last") and kind not in ("running", "queued"):
-        a_ = run_anchor(j["last"])
-        if a_ and shown is not None and a_ not in shown:
-            t_ = local_dt(j["last"])
-            nxt_ = run_anchor((t_ + datetime.timedelta(minutes=1)).isoformat(timespec="seconds")) if t_ else ""
-            a_ = nxt_ if nxt_ in shown else ""
+        a_ = shown_run_anchor(j["last"], shown)
         log = page_url("/system/logs", job=n) + (f"#{a_}" if a_ else "")
         parts.append(f"last run: {pill} <a href='{_e(log)}'>{when_text(j['last'], now)}</a>")
     elif kind in ("running", "queued"):

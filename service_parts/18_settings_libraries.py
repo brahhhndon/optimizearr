@@ -2636,8 +2636,12 @@ def history_what(e, libs):
     """an Activity log entry's words, its title a link to its page where the entry names one"""
     what = str(e.get("what") or "")
     if e.get("log"):
-        return (f"{_e(what)} · <a href='{_e(page_url('/system/logs', job=e['log']))}#{run_anchor(e.get('run_at'))}'>"
-                "log</a>")
+        # 1.1.9 (S5-4): log_shown, the runs that log page has now: an older run is only in the file itself, and said so
+        a_ = shown_run_anchor(e.get("run_at"), e.get("log_shown"))
+        href_ = _e(page_url("/system/logs", job=e["log"]))
+        return (f"{_e(what)} · " + (f"<a href='{href_}#{a_}'>log</a>" if a_ else
+                f"<a href='{href_}'>log</a> <span class=mut>(this run is further back: it is in the file "
+                f"state/logs/{_e(e['log'])}.log)</span>"))
     if e.get("href") == "/search#searches":                          # a fixed page of this tool, never from a request
         return f"<a href='{e['href']}'>{_e(what)}</a>"
     href = str(e.get("href") or "")

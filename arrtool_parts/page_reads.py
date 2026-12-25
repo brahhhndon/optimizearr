@@ -1,6 +1,58 @@
 # Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
 # every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
 # ================================================================= search reports (read-only)
+SERIES_SKIP_SEASON = "*"         # sweep-meta.json's key for a whole series: "library:seriesId:*"
+SEARCH_LISTED_MAX = 2000         # rows the search report keeps in each list: To fix and Upgrade search count them
+
+
+def searched_titles(clients, keys):
+    """{search key: {"on": its title (and season) is still there and monitored, "profile": its quality profile's id}} for
+    the keys whose library answered. A key left out is not known: never taken for unmonitored or gone"""
+    libs, out = {}, {}
+    for k in keys:
+        n, i, s = (k.split(":") + ["", ""])[:3]
+        if n not in clients or not i.isdigit():
+            continue
+        cli, app = clients[n][:2]
+        if n not in libs:
+            try:
+                got = cli.get("/movie" if app == "radarr" else "/series")
+            except (Abort, Exception):
+                got = None
+            # an empty list from a library that was searched is an odd answer, not proof that every title is gone
+            libs[n] = {str(x.get("id")): x for x in got if isinstance(x, dict)} if isinstance(got, list) else {}
+        if not libs[n]:
+            continue
+        it = libs[n].get(i) or {}
+        on = it.get("monitored") is not False if it else False
+        if on and app == "sonarr" and s.isdigit() and isinstance(it.get("seasons"), list) and it["seasons"]:
+            on = any(isinstance(x, dict) and x.get("seasonNumber") == int(s) and x.get("monitored") is not False
+                     for x in it["seasons"])
+        out[k] = {"on": on, "profile": it.get("qualityProfileId")}
+    return out
+
+
+def streaks_under_profile(meta, titles, last):
+    """each searched title's empty searches in a row under the profile it has now: a title that changed profile since the
+    last report counts from there. last: that report's "profiles", {key: {"id", "from": the count at the change}}.
+    -> ({key: count}, the "profiles" for this report). A title that can't be read keeps what was known"""
+    out, profs = {}, {}
+    for k, v in meta.items():
+        n = v.get("streak") if isinstance(v, dict) else None
+        if not _plain_int(n) or n < 1:
+            continue
+        was = last.get(k) if isinstance(last, dict) and isinstance(last.get(k), dict) else {}
+        base = was["from"] if _plain_int(was.get("from")) and was["from"] <= n else 0      # fewer now: it began again
+        pid = (titles.get(k) or {}).get("profile")
+        if pid is None:
+            pid = was.get("id")
+        elif was.get("id") is not None and pid != was["id"]:
+            base = n
+        profs[k] = {"id": pid, "from": base}
+        out[k] = n - base
+    return out, profs
+
+
 def cmd_search_report(model, args):
     """what the sweep planner knows, with no indexer call: lane sizes and today's use, snoozed titles, the give-up
     list (searched again and again with nothing found), near misses, and Prowlarr's budget"""
@@ -16,6 +68,18 @@ def cmd_search_report(model, args):
     lanes = sweep_lanes(sw)
     give_after = sw.get("snooze_after", 3) + 2
     snoozed, give = [], []
+    # 1.1.9 (P2-2): who is still monitored, there, and in the profile it was searched for. One list a library, and only
+    # for the libraries with an empty search on record
+    keys = [k for k, v in meta.items() if isinstance(v, dict) and _plain_int(v.get("streak")) and v["streak"] > 0]
+    try:
+        clients = connect(model, only=sorted({k.split(":")[0] for k in keys})) if keys else {}
+    except (Abort, Exception):
+        clients = {}                                          # not known: every title stays listed
+    titles = searched_titles(clients, keys)
+    last = read_json_quiet(state_path(model, "search-report.json"))
+    streaks, profiles = streaks_under_profile(meta, titles, last.get("profiles") if isinstance(last, dict) else None)
+    yours = {k.removesuffix(SWEEP_MISSING_KEY) for k, v in meta.items()          # skipped by the owner: decided
+             if isinstance(v, dict) and v.get("manual") and (v.get("next") or 0) > t}
     for k, v in meta.items():
         if not isinstance(v, dict):
             continue
@@ -27,8 +91,9 @@ def cmd_search_report(model, args):
             row["loop_rest"] = str(v["loop_rest"])[:60]       # rested after looping (rest_looping)
         if (v.get("next") or 0) > t:
             snoozed.append(row)
-        if row["streak"] >= give_after:
-            give.append(row)
+        if streaks.get(k, 0) >= give_after and (titles.get(k) or {}).get("on") is not False and row["key"] not in yours \
+                and ":".join(k.split(":")[:2] + [SERIES_SKIP_SEASON]) not in yours:
+            give.append(dict(row, streak=streaks[k]))
     for rows in (snoozed, give):                          # a season once: the owner's skip, else the longer rest
         best = {}
         for row in sorted(rows, key=lambda r: (r["manual"], r["next"] or 0, r["streak"])):
@@ -54,8 +119,9 @@ def cmd_search_report(model, args):
             reasons[r] += c
     out = {"at": now().isoformat(timespec="seconds"),
            "lanes": {L: {"per_day": lanes.get(L), "today": lane_count_today(meta, L)} for L in LANE_ORDER},
-           "snoozed": sorted(snoozed, key=lambda r: -r["streak"])[:300],
-           "give_up": sorted(give, key=lambda r: -r["streak"])[:200],
+           "snoozed": sorted(snoozed, key=lambda r: -r["streak"])[:SEARCH_LISTED_MAX],
+           "give_up": sorted(give, key=lambda r: -r["streak"])[:SEARCH_LISTED_MAX],
+           "give_up_count": len(give), "snoozed_count": len(snoozed), "profiles": profiles,
            "near_miss_reasons": reasons.most_common(15), "budget": budget,
            "caps": sweep_caps(model, _read_sweep_state(model), meta, t)}
     out["fix_lanes"] = fix_lane_report(model, sw, meta, t)

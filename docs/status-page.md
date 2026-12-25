@@ -448,7 +448,11 @@ Dictionarry differences, and titles that never find anything.
   the scan* when a newer import came in (left out of the counts). A series' row needs the import of the episodes it is
   about (1.1.6). A row that knows only the season stays until its check has run: an import into that season queues the
   check, at most once an hour (not one you turned off: that waits for **Check again**).
-- **Hide** (30 days or for good) takes a row off the list. Each section has its own *Selected in this section* bar,
+- **Hide** (30 days or for good) takes a row off the list. A row that sums up several things (**Edits in Radarr or
+  Sonarr**, mis-scored files of one cause, wrong release groups, unused tags, seasons, lists of torrents) has **Hide
+  until something new**: it stays hidden while it lists only what it listed then, and comes back when anything joins it,
+  within the 30 days too (1.1.9). A Hide on such a row from before 1.1.9 ends once, as it doesn't say what it was for.
+  Each section has its own *Selected in this section* bar,
   right under its rows (Hide selected for 30 days, Hide selected for good, Stage selected, Select all N in
   this section), which stays in view at the bottom of the window while you scroll a long section, ticked or not. On a
   phone it sits at the end of its list until you tick a row, then stays in view; each *What to do* band has
@@ -648,7 +652,9 @@ Dictionarry differences, and titles that never find anything.
   (`state/config-review.json`), and **Check again** runs the Config check. It never changes the config, and it never
   alerts. **Hide** hides a row as on any To fix row, for 30 days or for good.
 - **Groups that keep sending fakes** has **Stage: block this group** (a rank move, staged on Changes to apply), and
-  **Searched again and again, nothing found** leads with **Unmonitor…** (Search now is under More).
+  **Searched again and again, nothing found** leads with **Unmonitor…** (Search now is under More). It leaves out a
+  title that is unmonitored, no longer in its app, or skipped by you, and a new quality profile starts its count again
+  from the next Search report. When the app doesn't answer, its titles stay listed (1.1.9).
 - Space hogs, Mis-scored files and To fix have CSV and JSON downloads.
 
 ## Queue
@@ -1504,7 +1510,8 @@ button at all.
   what the jobs wrote, and the rest; a type with nothing in it is a link in one line under the tabs), pages and an
   **Last night** filter
   (20:00–08:00, with job runs and imports, so it can count more than All entries). It keeps its own record of the last two
-  nights: every failed run (the newest 24 a job), and how many runs worked or found something, with the last one's time. Each **Apply** (and
+  nights: every failed run (the newest 24 a job), and how many runs worked or found something, with the last one's time.
+  A run's **log** link goes to that run; when the log page no longer shows it, the row says so and names the file. Each **Apply** (and
   Restore) is one row read from the journal its backup folder keeps: when, how many changes in which libraries
   (counted as Undo an apply's heading counts them: apply.log's moved titles and unmonitors first), and how many of its
   writes failed, linking to its backup and Restore… on Undo an apply; the backup itself reads "Backup taken before the
@@ -2259,7 +2266,9 @@ Set `notify.ntfy_url` (or `notify.targets` for Gotify, Pushover, Telegram, Slack
   status page. You get one notification, reminders after 24 h and 72 h, and a "resolved" notification when the check
   passes again.
 - **Low**, sent quietly and at most once a day per kind: a new release group, a newly looping title, TRaSH or
-  Dictionarry list changes, a job's first failure, a safety check holding the upgrade search for over 12 hours.
+  Dictionarry list changes, a job's first failure (a job that runs every hour and got no answer from an app, or couldn't
+  read a library, says so only when it lasts: twice for the same reason, or three failed runs in a row), a safety
+  check holding the upgrade search for over 12 hours.
 - **Digest**, one notification a day at `notify.digest_at` (08:00): edits in Radarr or Sonarr (drift), plus any low
   alert raised during `notify.quiet_hours`. A time inside quiet hours is sent as they end.
 

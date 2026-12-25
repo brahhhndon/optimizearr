@@ -234,6 +234,36 @@ class RunDots(unittest.TestCase):
         self.assertIn("href='/system/logs?job=audit#run-20261213-0401'", h)
         self.assertNotIn("rdot gone", h)
 
+    def test_activity_links_only_a_run_its_log_shows(self):
+        """1.1.9 (S5-4)"""
+        e = {"kind": "job", "what": "Audit ran", "log": "audit", "run_at": "2026-12-12T04:00:00"}
+        h = S.history_what(dict(e, log_shown={"run-20261213-0400"}), {})
+        self.assertIn("href='/system/logs?job=audit'", h)
+        self.assertNotIn("#run-", h)
+        self.assertIn("state/logs/audit.log", h)
+        h = S.history_what(dict(e, log_shown={"run-20261212-0401"}), {})
+        self.assertIn("job=audit#run-20261212-0401'>log</a>", h)
+        self.assertNotIn("further back", h)
+
+    def test_no_dead_run_link_on_the_activity_log(self):
+        links = r"/system/logs\?job=([a-z-]+)#(run-[0-9-]+)"
+        found = re.findall(links, get(DEMO.port, "/activity?kind=overnight")[1])
+        self.assertTrue(found)
+        for job, a in found:
+            self.assertIn(f"id='{a}'", get(DEMO.port, f"/system/logs?job={job}")[1])
+        # its log was cleared since: the row says so, and links to no run
+        path = os.path.join(DEMO.svc.state_dir, "logs", f"{found[0][0]}.log")
+        with open(path) as fh:
+            was = fh.read()
+        try:
+            open(path, "w").close()
+            page = get(DEMO.port, "/activity?kind=overnight")[1]
+        finally:
+            with open(path, "w") as fh:
+                fh.write(was)
+        self.assertNotIn(found[0][0], {j for j, _a in re.findall(links, page)})
+        self.assertIn("further back", page)
+
     def test_shown_anchors(self):
         d = logs_dir({"audit": ["===== 2026-12-13 04:00:00 arrtool audit", "AUDIT: 0 failures"]})
         self.assertEqual(S.log_shown_anchors(d, ["audit", "verify"]),

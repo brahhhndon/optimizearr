@@ -934,7 +934,9 @@ everywhere.
   bar's `run-all-update` queues the new and out of date checks, the same list; Tasks' Running and queued section
   only reads the queue).
 - The page may also stop the upgrade search after its batch (it resumes after the next nightly verify passes, never from a
-  page button; one that paused for an Apply isn't stopped by the owner, so it goes on by itself), hide a To fix row (Ignore, or **Hide selected for 30 days** / **Hide selected for good** on
+  page button; one that paused for an Apply isn't stopped by the owner, so it goes on by itself), hide a To fix row
+  (Ignore, or **Hide selected for 30 days** / **Hide selected for good**, on a
+  section of rows that sum up several things **Hide selected until something new**, on
   up to 200 ticked rows at `/fix/ignore-bulk`, `days` only `30` or `forever`, never a Broken now row, from each To fix
   section's own bar: only the service's own state; Hidden on the page lists them and Show again brings one back; a
   group row's Hide also stores its titles' ids, from the service's own To fix list, so they stay hidden if the group

@@ -323,7 +323,7 @@ def audit_monitor_review(model, n, cli, app, keep, items=None, profiles=None, fi
 # reads anyway; the page decides which rows to show (in Efficient, listed or staged; or suggested for it). Only reads.
 EFFICIENT_REFUSE_FILE = "efficient-refuse.json"
 EFFICIENT_REFUSE_AT = -10000          # a format Efficient scores at or below this (and the base doesn't) refuses a file
-EFFICIENT_REFUSE_ROWS_MAX = 300       # rows a library keeps (titles in Efficient first); the count says how many
+EFFICIENT_REFUSE_ROWS_MAX = 2000      # rows a library keeps (titles in Efficient first); the count says how many
 
 
 def efficient_refused_formats(model, name, R):
