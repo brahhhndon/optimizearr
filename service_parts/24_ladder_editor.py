@@ -702,6 +702,9 @@ def _ladder_copy_cols(R, b, cfg, rows, profiles=()):
     return out[:6]
 
 
+PAREN_END = r"\s*\([^()]*\)\Z"          # a rank's list of groups at the end of its name
+
+
 # the staged kinds that set a rank's score: a place, a score of the owner's own, their own rank
 LADDER_RANK_EDITS = ("place", "score", "ctier")
 # the routes that stage one (each says a rank it takes under the line where upgrades stop)
@@ -753,6 +756,48 @@ def ladder_drops(base, after, lib, live=()):
                     for t, _, sc in rank_place_options(base, lib, r["key"])):
                 x["tie"] = (r["key"], re.sub(r"\s*\([^()]*\)\Z", "", r["name"]) or r["name"])
                 break
+    return sorted(out.values(), key=lambda x: -x["was"])
+
+
+def ladder_group_drops(svc, model, staged, lib, rows, live=()):
+    """1.1.9 (P3-5): the staged group moves that take a group of library lib from a rank at or over a profile's line to a
+    place under it: no rank's score changes, so ladder_drops can't see one. -> [{lib, groups, cf, to, name, to_name, was,
+    now, until, profiles}], a row for each pair of ranks; to None: no rank is left"""
+    out = collections.OrderedDict()
+    try:
+        b, a = arrtool.Builder(model, lib), arrtool.Builder(staged, lib)
+        R, Ra, d, da = b.build(), a.build(), model.d_for(lib), staged.d_for(lib)
+        was_p, now_p = (_ladder_ends(_ladder_profiles(r_, b_, d_, b_.cfg, live, most=None))
+                        for r_, b_, d_ in ((R, b, d), (Ra, a, da)))
+        at = {r["key"]: r for r in rows if r["kind"] in ("rank", "x264") and r.get("key")}
+        at.update({f"x264 list {lst}": at[k] for k, lst in arrtool.WHATIF_X264.items() if k in at})
+        at.update({LADDER_LQ_LISTS[r["cf"]]: r for r in rows if r["cf"] in LADDER_LQ_LISTS})
+        kind = (lambda k: "LQ" if k in LADDER_LQ_LISTS.values() else "x264" if k.startswith("x264") else "x265")
+
+        def score(bb, RR, prof, cf):
+            v = arrtool.variant_of(prof)
+            return dict(RR["scores"], **((bb.variant_scores(RR, v)[0] or {}) if v else {})).get(cf) if cf else 0
+        for g in dict.fromkeys(str(e["group"]) for e in svc.pending_edits() if isinstance(e, dict) and e.get("kind") == "move"
+                               and e.get("instance") in (None, "", lib) and e.get("group")):
+            p0, p1 = ([k for k in arrtool.group_position(x, g) if k in at] for x in (d, da))
+            for k in p0:
+                if k in p1 or kind(k) == "LQ":
+                    continue
+                to = next((x for x in p1 if kind(x) == "LQ"), None) or next((x for x in p1 if kind(x) == kind(k)), None)
+                r, t = at[k], at.get(to)
+                for prof, (never, until, _) in now_p.items():
+                    w = was_p.get(prof)
+                    if not prof or never or not w or w[0] or not isinstance(until, int) or not isinstance(w[1], int):
+                        continue
+                    x, y = score(b, R, prof, r["cf"]), score(a, Ra, prof, t["cf"] if t else None)
+                    if isinstance(x, int) and isinstance(y, int) and x >= w[1] and y < until:
+                        z = out.setdefault((r["cf"], t and t["cf"], x, y, until), {
+                            "lib": lib, "groups": [], "cf": r["cf"], "to": t and t["cf"], "name": r["name"],
+                            "to_name": t["name"] if t else "no rank", "was": x, "now": y, "until": until, "profiles": []})
+                        z["groups"] += [g] * (g not in z["groups"])
+                        z["profiles"] += [prof] * (prof not in z["profiles"])
+    except (arrtool.Abort, OSError, KeyError, TypeError, ValueError, AttributeError):
+        pass                                      # the count of the files (_ladder_rest) still says how many fall
     return sorted(out.values(), key=lambda x: -x["was"])
 
 
@@ -821,15 +866,15 @@ def ladder_ties_said(svc, before):
 
 
 def ladder_drop_words(x, files=None, of=None):
-    """one ladder_drops row in plain words. files: how many files on that rank stand under the line then, when they are
+    """one ladder_drops row in plain words. files: how many files on that rank fall under their line, when they are
     counted. of: every file on the rank (1.1.8: the others are in a copy with another line, or that never upgrades)"""
     who = ", ".join(p if p.startswith("every profile") else f"“{p}”" for p in x["profiles"][:3]) + (f" and {len(x['profiles']) - 3} more"
                                                             if len(x["profiles"]) > 3 else "")
     has = isinstance(files, int) and not isinstance(files, bool)
-    what = (f"None of its {plural(of, 'file')} is an upgrade target after Apply, but one that comes later can be."
+    what = (f"None of its {plural(of, 'file')} becomes an upgrade target after Apply, but one that comes later can be one."
             if files == 0 and has and of else
             "No file stands on it now, but one that does later is an upgrade target." if files == 0 and has else
-            f"After Apply {fmt_n(files)} of its {plural(of, 'file')} {'is an upgrade target' if files == 1 else 'are upgrade targets'}: "
+            f"After Apply {fmt_n(files)} of its {plural(of, 'file')} {'becomes an upgrade target' if files == 1 else 'become upgrade targets'}: "
             f"{'it' if files == 1 else 'they'} can be searched for and downloaded again." if has and of and files < of else
             f"After Apply its {plural(files, 'file')} {'is an upgrade target' if files == 1 else 'are upgrade targets'}: "
             f"{'it' if files == 1 else 'they'} can be searched for and downloaded again." if has else
@@ -920,9 +965,11 @@ def _ladder_compute(svc, model, lib):
                           for k in THRESHOLD_KEYS),
             "copies": _ladder_copy_cols(Rs, bs, bs.cfg, rows, profs),
             "ends": _ladder_ends(_ladder_profiles(Rs, bs, d, bs.cfg, live_p, most=None)),
+            "ends_was": _ladder_ends(_ladder_profiles(R, b, d, b.cfg, live_p, most=None)),
             "own_add": own_add, "add_badges": ladder_add_badges(d, own_add),
             "staged": staged is not None, "stage_error": stage_err,
             "drops": ladder_staged_drops(svc, model, svc.pending_edits()) if staged is not None else [],
+            "group_drops": ladder_group_drops(svc, model, staged, lib, rows, live_p) if staged is not None else [],
             "ties": ladder_staged_ties(svc, model, svc.pending_edits()) if staged is not None else [],
             "fleet_at": (fl_ or {}).get("at"), "planned": bool((svc.plan_result or {}).get("file"))}
 
@@ -948,6 +995,7 @@ def ladder_files(svc, lib, count=False):
     return {"labels": dict({r["cf"]: r.get("files") or 0 for r in rows}, **now),
             "after": after if ov.get("staged") else {},
             "by": by_s if ov.get("staged") else by, "of": ov.get("files_of"),
+            "change": ov.get("files_change") if ov.get("staged") else None,          # ladder_change (1.1.9)
             "cuts": {(c.get("arr"), tuple(c.get("profiles") or ())): (c.get("below"), c.get("below_after"))
                      for c in ov.get("cutoffs") or () if isinstance(c, dict)},
             # ranks-4: Organize's lines one by one, so a Ladder line that joins several (one a score) adds theirs up
@@ -1391,21 +1439,62 @@ def _ladder_counted(v):
         not fl.get("now_counting") or fl.get("now_stale")) else None
 
 
-def _ladder_line_files(v, at, names=None):
-    """1.1.8: the files a move over or under the line `at` can touch: {(rank, whole score): files} of the profiles whose
-    upgrades stop there (never a copy that never upgrades, nor one with another line), with the staged changes. names:
-    only these profiles. None while that isn't counted, or when no profile here stops at that score"""
-    by, ends = (v.get("files") or {}).get("by"), v.get("ends") or {}
-    if _ladder_counted(v) is None or by is None or not any(not e[0] and e[1] == at for e in ends.values()):
-        return None
+def _ladder_end(ends, prof):
+    """(its profile upgrades, the score where they stop), as arrtool.change_row takes them; None: a profile this library
+    doesn't score. ends: _ladder_ends"""
+    e = (ends or {}).get(prof or "") or (ends or {}).get(None)
+    return None if e is None else (not e[0] and isinstance(e[1], int), e[1])
+
+
+def _ladder_in(v, prof, names):
+    """is this file's profile one of `names` (a line's, or a warning's)? None or "every profile it scores": every one"""
     own = next((p["name"] for p in v.get("profiles") or () if not p.get("copy")), "")
-    if names is None or any(str(n).startswith("every profile") for n in names):
-        names = None
+    return not names or (prof or own) in names or any(str(n).startswith("every profile") for n in names)
+
+
+def _ladder_effect(v):
+    """1.1.9 (P3-1): what the staged changes do to the files, by arrtool.change_row: {(rank now, rank after, profile,
+    row): files}. None while that isn't counted or nothing is staged"""
+    ch = (v.get("files") or {}).get("change")
+    if ch is None or _ladder_counted(v) is None:
+        return None
+    kept = v.get("_effect")                       # one page asks for each line and warning: worked out once
+    if kept and kept[0] is ch and kept[1] is v.get("ends") and kept[2] is v.get("ends_was"):
+        return kept[3]
     out = collections.Counter()
+    for (l0, s0, l1, s1, prof), n in ch.items():
+        e0, e1 = _ladder_end(v.get("ends_was"), prof), _ladder_end(v.get("ends"), prof)
+        if e0 and e1:
+            out[l0, l1, prof, arrtool.change_row((e0[0], s0, e0[1]), (e1[0], s1, e1[1]))] += n
+    v["_effect"] = (ch, v.get("ends"), v.get("ends_was"), out)
+    return out
+
+
+def _ladder_turn(v, moves=None, stop=None, names=None):
+    """the same for a press that isn't staged yet, on top of what is: {(rank, profile, row): files}. moves: {rank: the points
+    it gains} (only their files are in the answer); stop: (a line, where it goes: only the files between the two); names:
+    only these profiles. A copy with a score of its own for a rank
+    doesn't move with it, unless names picks it. None while the files aren't counted"""
+    by = (v.get("files") or {}).get("by")
+    if by is None or _ladder_counted(v) is None:
+        return None
+    moves, out = moves or {}, collections.Counter()
+    copy_ = {p["name"]: p.get("copy") for p in v.get("profiles") or ()}
+    cols = dict(v.get("copies") or ())
+    base = {r["cf"]: _ladder_score(r) for r in v.get("rows") or ()}
+    lo, hi = (min(stop), max(stop)) if stop else (0, 0)
     for (cf, prof, sc), n in by.items():
-        end = ends.get(prof or "") or ends.get(None)
-        if end and not end[0] and end[1] == at and (names is None or (prof or own) in names):
-            out[cf, sc] += n
+        if cf not in moves and not lo <= sc < hi:                   # it can't cross
+            continue
+        e = _ladder_end(v.get("ends"), prof)
+        if e is None or not _ladder_in(v, prof, names):
+            continue
+        gain = moves.get(cf, 0)
+        if gain and names is None:
+            col = cols.get(copy_.get(prof) or arrtool.variant_of(prof or "")) or {}
+            gain = gain if col.get(cf, base.get(cf)) == base.get(cf) else 0
+        to = stop[1] if stop and e[1] == stop[0] else e[1]
+        out[cf, prof, arrtool.change_row((e[0], sc, e[1]), (e[0], sc + gain, to))] += n
     return out
 
 
@@ -1493,6 +1582,7 @@ def _ladder_cross_html(r, v):
     line = _ladder_main_line(v)
     if not line or r.get("gone"):
         return ""
+    ends = v.get("ends") or {}
     at, by = line["at"], {x.get("key"): x for x in v.get("rows") or () if x.get("key")}
     out = []
     for up in (True, False):
@@ -1503,16 +1593,33 @@ def _ladder_cross_html(r, v):
             st = _ladder_row_step(v, r, up)
             moves = {k: (_ladder_score(r), st[1])} if st else {}
         press = "Up one" if up else "Down one"
+        turn = _ladder_turn(v, {by[x]["cf"]: b - a for x, (a, b) in moves.items() if x in by and isinstance(a, int)})
         for x, (a, b) in moves.items():
             y = by.get(x)
-            if not y or not isinstance(a, int) or (a >= at) == (b >= at):
+            if not y or not isinstance(a, int):
                 continue
             it = "it" if x == k else re.sub(r"\s*\([^()]*\)\Z", "", y["name"])
             # 1.1.8: the files that cross the line with it, by their whole score, in the profiles this names
             names = _ladder_who_names(line, v, y["cf"])
-            fs, of = _ladder_line_files(v, at, names or None), _ladder_rank_files(v, y["cf"])
-            n = None if fs is None else sum(k for (cf, sc), k in fs.items() if cf == y["cf"] and (
-                sc + b - a < at if a >= at else sc < at <= sc + b - a))
+            of = _ladder_rank_files(v, y["cf"])
+            here = (lambda prof: _ladder_in(v, prof, names) and (_ladder_end(ends, prof) or (0, 0))[1] == at)   # noqa: B023
+            cross = (a >= at) != (b >= at)
+            n = None if turn is None else sum(k for (cf, prof, row), k in turn.items() if cf == y["cf"] and here(prof)
+                                              and row == ("start" if a >= at else "stop"))
+            # 1.1.9: the files this takes under a line that the sentence below doesn't count: another profile's line, or a
+            # rank that stays on its side while a file's whole score doesn't
+            more = collections.Counter()
+            for (cf, prof, row), c in (turn or {}).items():
+                if cf == y["cf"] and row == "start" and not (cross and a >= at and here(prof)):
+                    more[prof or next((p["name"] for p in v.get("profiles") or () if not p.get("copy")), "?")] += c
+            if more:
+                c = sum(more.values())
+                out.append(f"<p><b>{press} {'also ' if cross and a >= at else ''}puts {_e(plural(c, 'file'))} of "
+                           f"{_e('this rank' if x == k else re.sub(PAREN_END, '', y['name']))} under the line</b> in "
+                           f"{_e(quoted_names(list(more), 3))}, by {'its' if c == 1 else 'their'} whole score: "
+                           f"{'it' if c == 1 else 'they'} can be replaced by a better release after Apply.</p>")
+            if not cross:
+                continue
             its = "its files" if n is None else f"its {plural(n, 'file')}" if n == of else \
                 f"{fmt_n(n)} of its {plural(of, 'file')}"
             if a >= at:
@@ -1536,11 +1643,12 @@ def _ladder_line_form(v, line):
     for r in v.get("rows") or ():
         if r["kind"] in ("rank", "x264", "own") and not r.get("gone"):
             by.setdefault(_ladder_score(r), []).append(re.sub(r"\s*\([^()]*\)\Z", "", r["name"]))
-    fs, o = _ladder_line_files(v, at) or {}, ""
+    o = ""
     for sc in v.get("stops") or ():
         if sc == at or sc not in by:
             continue
-        n = sum(k for (_, x), k in fs.items() if min(sc, at) <= x < max(sc, at))
+        n = sum(k for (_, _, row), k in (_ladder_turn(v, stop=(at, sc)) or {}).items()
+                if row == ("start" if sc > at else "stop"))
         o += (f"<option value={_int(sc)}>stop at {_e(_ladder_level_words(by[sc]))} · {_e(fmt_n(sc))}"
               + (f" · {_e(plural(n, 'more file'))} can be replaced" if n and sc > at else
                  f" · {_e(plural(n, 'more file'))} kept" if n else "") + "</option>")
@@ -1572,11 +1680,21 @@ def _ladder_line_row(c, v, main=False):
     below, more, hooks = "", "", ""
     if fl and not c.get("ghost"):
         n, a = _ladder_cut_counts(c, fl)
+        starts = stops = 0
+        if fl.get("staged") and fl.get("change") is not None:
+            # 1.1.9: who crosses the line, not only how many stand under it: as many can start as stop
+            for (_, _, prof, row), k in (_ladder_effect(v) or {}).items():
+                if prof in (c.get("profiles") or (prof,)):
+                    starts, stops = starts + k * (row == "start"), stops + k * (row == "stop")
+            if c.get("staged") and c.get("profiles"):       # a line that moves: against where it goes, and per profile
+                n = sum(k for (_, s0, _, _, prof), k in fl["change"].items() if prof in c["profiles"] and s0 < c["arr"])
+                a = sum(k for (_, _, _, s1, prof), k in fl["change"].items() if prof in c["profiles"] and s1 < c["apply"])
         if fl.get("now_counting") and not fl.get("now_stale"):
             below, hooks = " · counting the files below it…", _ladder_hook(below_wait="now")
         elif isinstance(n, int):
             under = _ladder_files_between(v, -10 ** 9, score)
             hooks = _ladder_hook(below=n, below_after=a if fl.get("staged") and a != n else None, under=under,
+                                 starts=starts or None, stops=stops or None,
                                  below_wait="after" if fl.get("staged") and a is None and fl.get("counting") else None)
             # ranks-7 (1.1.2): what it counts, said: the files in the profiles it names, by each file's whole score
             # (its rank plus your formats), so it isn't the Files column's sum of the rows under it
@@ -1588,8 +1706,10 @@ def _ladder_line_row(c, v, main=False):
                 below += " (without some of your formats)"
             if fl.get("staged") and a is None and fl.get("counting"):
                 below += " · with the staged changes: counting…"
-            elif fl.get("staged") and isinstance(a, int) and a != n:
-                below += f" · with the staged changes: {_e(fmt_n(a))}"
+            elif fl.get("staged") and isinstance(a, int) and (a != n or starts or stops):
+                turn = " and ".join([f"{fmt_n(starts)} more can be replaced"] * bool(starts)
+                                    + [f"{fmt_n(stops)} no longer"] * bool(stops))
+                below += f" · with the staged changes: {_e(fmt_n(a))}{_e(f' ({turn})' if turn else '')}"
             if under != n:
                 more = (f"<p class=mut>The Files column adds up to {_e(fmt_n(under))} under the line: it counts every profile, "
                         "by rank. The line counts its own profiles, by a file's whole score (the rank plus your "
@@ -2014,6 +2134,7 @@ def _ladder_preview_html(v):
             f"<ol class=lplist>{''.join(lis)}</ol>{line}"
             + sk + "".join(_ladder_drop_html(dict(x, tie=None), v, move=True) for x in drops[:6])
             + (f"<p class=mut>And {_e(plural(len(drops) - 6, 'more rank'))} the same way.</p>" if len(drops) > 6 else "")
+            + _ladder_preview_rest(pv, v)
             + f"<div class=btnrow>{stage} {back}</div><p class=mut>Staging only: nothing reaches "
               f"{_e(arr_word(lib))} until you plan and Apply on Changes.</p></section>")
 
@@ -2083,18 +2204,99 @@ def _ladder_drop_html(x, v, move=False):
     """1.1.3 (RANKS-1): one rank a staged change takes under the line where upgrades stop; its files counted only for
     the ladder shown, once they are. 1.1.8: only those in the profiles it names, by their whole score. move: not staged
     yet (the preview), so each file's score is still the one before it"""
-    fl = v.get("files") or {}
-    fs = _ladder_line_files(v, x["until"], x["profiles"]) if x["lib"] == v.get("library") and \
-        not fl.get("now_counting") else None
-    by = x["now"] - x["was"] if move else 0
-    n = None if fs is None else sum(k for (cf, sc), k in fs.items() if cf == x["cf"] and sc + by < x["until"])
-    return f"<p class='warn ldrop'><b>Careful:</b> {_e(ladder_drop_words(x, n, _ladder_rank_files(v, x['cf'])))}</p>"
+    n = of = None
+    if x["lib"] == v.get("library") and not (v.get("files") or {}).get("now_counting"):
+        if move:
+            got = _ladder_turn(v, {x["cf"]: x["now"] - x["was"]}, names=x["profiles"])
+            n = None if got is None else sum(k for (cf, _, row), k in got.items() if cf == x["cf"] and row == "start")
+            of = _ladder_rank_files(v, x["cf"])
+        else:
+            got = _ladder_effect(v)
+            n = None if got is None else sum(k for (l0, _, prof, row), k in got.items() if row == "start" and _ladder_by_drop(
+                v, x, l0, prof))
+            of = None if got is None else sum(k for (l0, _, _, _, _), k in v["files"]["change"].items() if l0 == x["cf"])
+    return f"<p class='warn ldrop'{_ladder_hook(starts=n)}><b>Careful:</b> {_e(ladder_drop_words(x, n, of))}</p>"
+
+
+def _ladder_preview_rest(pv, v):
+    """1.1.9: the files of the shown library a previewed move takes under their line by their whole score, on ranks that
+    don't cross it themselves (the warnings above name those that do); "" for none"""
+    cfs = {r["key"]: r["cf"] for r in v.get("rows") or () if r["kind"] == "rank"}
+    drops = [x for x in pv.get("drops") or () if x["lib"] == v.get("library")]
+    got = None if (v.get("files") or {}).get("now_counting") else _ladder_turn(v, {
+        cfs[k]: b - a for k, _, a, b, _ in pv.get("order") or () if k in cfs and isinstance(a, int) and isinstance(b, int)})
+    n = sum(k for (cf, prof, row), k in (got or {}).items() if row == "start" and not any(
+        _ladder_by_drop(v, x, cf, prof) for x in drops))
+    return (f"<p class='warn ldrop'{_ladder_hook(starts=n)}><b>Careful:</b> {_e(plural(n, ('more ' if drops else '') + 'file'))} "
+            f"{'falls' if n == 1 else 'fall'} under the line where upgrades stop by {'its' if n == 1 else 'their'} whole score, "
+            f"though {'its' if n == 1 else 'their'} rank doesn't cross it. After Apply {'it' if n == 1 else 'they'} can be "
+            "searched for and downloaded again.</p>") if n else ""
+
+
+def _ladder_by_drop(v, x, label, prof):
+    """does warning x (a ladder_drops row) speak for a file on rank `label` in this profile?"""
+    return label == x["cf"] and _ladder_in(v, prof, x["profiles"])
+
+
+def _ladder_group_files(v, x, got):
+    """(files that fall under their line, files that move) with one ladder_group_drops row, by _ladder_effect's answer"""
+    def mine(l0, l1, prof):
+        return l0 == x["cf"] and (l1 == x["to"] if x["to"] else l1 != l0) and _ladder_in(v, prof, x["profiles"]) and not any(
+            _ladder_by_drop(v, y, l0, prof) for y in v.get("drops") or () if y["lib"] == v.get("library"))
+    rows = [(row, k) for (l0, l1, prof, row), k in (got or {}).items() if mine(l0, l1, prof)]
+    return sum(k for row, k in rows if row == "start"), sum(k for _, k in rows)
+
+
+def _ladder_group_drop_html(x, v):
+    """1.1.9 (P3-5): one ladder_group_drops row: a group that a staged move takes under the line where upgrades stop"""
+    got = None if (v.get("files") or {}).get("now_counting") else _ladder_effect(v)
+    n, of = (None, None) if got is None else _ladder_group_files(v, x, got)
+    short = (lambda w: re.sub(PAREN_END, "", w) or w)
+    said = (f"{names_words(x['groups'][:5])}{' and ' + str(len(x['groups']) - 5) + ' more' if len(x['groups']) > 5 else ''} "
+            f"{'moves' if len(x['groups']) == 1 else 'move'} from {short(x['name'])} ({fmt_n(x['was'])}) to {short(x['to_name'])} "
+            f"({fmt_n(x['now'])}) in {x['lib']}, under the line where upgrades stop ({fmt_n(x['until'])} in "
+            f"{quoted_names(x['profiles'], 3)}).")
+    what = ("After Apply its files there are upgrade targets: they can be searched for and downloaded again." if n is None and
+            len(x["groups"]) == 1 else "After Apply their files there are upgrade targets: they can be searched for and "
+            "downloaded again." if n is None else
+            "No file on disk falls under it now, but one that comes later is an upgrade target." if not n else
+            f"After Apply {plural(n, 'file')}{f' of the {fmt_n(of)} that move' if of > n else ''} "
+            f"{'becomes an upgrade target: it' if n == 1 else 'become upgrade targets: they'} can be searched for and "
+            "downloaded again.")
+    return f"<p class='warn ldrop'{_ladder_hook(starts=n)}><b>Careful:</b> {_e(said)} {_e(what)}</p>"
+
+
+def _ladder_rest_html(v):
+    """1.1.9: the files the staged changes take under their line that no other warning here counts (a format of the
+    owner's, a place that is no rank's, a score just over the line): never left unsaid. "" for none, or not counted"""
+    got = None if (v.get("files") or {}).get("now_counting") else _ladder_effect(v)
+    if got is None:
+        return ""
+    drops = [x for x in v.get("drops") or () if x["lib"] == v.get("library")]
+    ways = [(x["cf"], x["to"], x["profiles"]) for x in v.get("group_drops") or ()]
+    rest = collections.Counter()
+    for (l0, l1, prof, row), k in got.items():
+        if row == "start" and not any(_ladder_by_drop(v, x, l0, prof) for x in drops) and not any(
+                l0 == cf and (l1 == to if to else l1 != l0) and _ladder_in(v, prof, ps) for cf, to, ps in ways):
+            rest[l0, l1] += k
+    n = sum(rest.values())
+    if not n:
+        return ""
+    short = (lambda w: re.sub(PAREN_END, "", w) or w)
+    said = ", ".join((f"{fmt_n(k)} on {short(a)}" if a == b else f"{fmt_n(k)} from {short(a)} to {short(b)}")
+                     for (a, b), k in rest.most_common(4)) + (f" and {len(rest) - 4} more ways" if len(rest) > 4 else "")
+    more = "more " if drops or ways else ""
+    return (f"<p class='warn ldrop'{_ladder_hook(starts=n)}><b>Careful:</b> the staged changes take {_e(plural(n, more + 'file'))} "
+            f"in {_e(v['library'])} under the line where their profile's upgrades stop, by their whole score: {_e(said)}. After "
+            f"Apply {'it is an upgrade target: it' if n == 1 else 'they are upgrade targets: they'} can be searched for and "
+            "downloaded again.</p>")
 
 
 def _ladder_careful(v):
     """1.1.3 (RANKS-1): the ranks a staged change takes under a line where upgrades stop, over the ladder and never
     folded away. 1.1.8: and the ties the staged changes make"""
     return "".join(_ladder_drop_html(x, v) for x in v.get("drops") or ()) + "".join(
+        _ladder_group_drop_html(x, v) for x in v.get("group_drops") or ()) + _ladder_rest_html(v) + "".join(
         f"<p class='warn ldrop'><b>Careful:</b> {_e(ladder_tie_words(t))}</p>" for t in v.get("ties") or ())
 
 

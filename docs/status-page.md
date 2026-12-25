@@ -1165,7 +1165,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
     offer** and **Never grabbed**. **Your files only** marks a label for files you already have: no release gets it.
     A zone's file count goes by each file's own profile (an Efficient copy stops at its own line, a Keep copy keeps
     every file) and its whole score. The **Files** column counts by rank, so its rows can add up to another number.
-  - **Upgrades stop at** is the line across the table. **Move line** picks the rank to stop at, for every profile the
+  - **Upgrades stop at** is the line across the table. With staged changes it says how many more files can be replaced
+    and how many no longer, even when as many stand under it as before. **Move line** picks the rank to stop at, for every profile the
     library scores; any number, the minimum and the step are under **Profiles** below the table. A staged number moves
     the line, with today's kept as a thin mark.
   - **Move** on a row (**More** where it can't move) has everything for that rank:
@@ -1181,7 +1182,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
   - **Staged** is the bar at the bottom of the window, with every library's staged changes, **Unstage** for each and
     **Run plan** (**Review and Apply** once the plan is done). A move in every library is one entry, and its Unstage
     takes all of it back. A **Careful:** line over the
-    table warns when a staged change puts a rank under the line, or leaves two ranks on the same score that you didn't
+    table warns when a staged change puts a rank under the line, when a moved group's files or any others fall under
+    their profile's line by their whole score (with how many, once the files are counted), or leaves two ranks on the same score that you didn't
     put on the same level. The message after a stage or an Unstage says it too. A score you type for a moved rank goes
     over its place: until you apply it, clear the box and the rank is back at that place.
   - **Profiles** (below the table) lists where upgrades stop, the minimum score and the step for each profile, stages
@@ -1206,7 +1208,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
   aren't Managed. It only reads: ranks move on the Ladder. Its second tab, **Titles by style**, lists the titles in each
   list and stages a move for the ones you tick.
 - **What if:** how moving a group to another rank would change the scores of your files and recent grabs, with **Stage
-  this move on the Ladder →** to fill the move in (What if itself stages nothing). Picking the group's current rank
+  this move on the Ladder →** to fill the move in (What if itself stages nothing). It starts from your staged changes and
+  says how many files cross the line where their own profile's upgrades stop. Picking the group's current rank
   (marked **(now)**) says **Nothing would change**. The rank list starts with the ranks every Managed library shares,
   then **Only <libraries>**. Every rank a file would match is shown, joined by +, with a warning when two would add up;
   each table lists the 100 biggest changes and says how many more there are. A move into a rank that excluded the group

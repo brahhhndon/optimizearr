@@ -77,13 +77,40 @@ class WhatIf(RV.Base):
         self.assertIsNone(r["grabs_at"])
         self.assertEqual(r["instances"]["radarr"]["counts"]["files_up"], 1)
 
+    def line_counts(self, moves, files, **snap):
+        T.write_snapshot(self.model, "snapshot-files.json.gz", {"radarr": dict({"app": "radarr", "files": files}, **snap)})
+        c = T.what_if(self.model, moves)["instances"]["radarr"]["counts"]
+        return {k: c[k] for k in ("files_down", "files_start", "files_stop", "files_down_kept")}
+
+    def test_each_file_goes_by_its_own_profile(self):
+        """1.1.9 (P3-6): the line of a file's own profile, and a profile that never upgrades"""
+        keep = "1080p" + T.SEP + "Keep"
+        f = [snap_file("Film A", "Film.A.2020.1080p.BluRay.x265-Ghost", "Ghost"),
+             snap_file("Film B", "Film.B.2020.1080p.BluRay.x265-Ghost", "Ghost", profile=keep)]
+        self.assertEqual(self.line_counts([("Ghost", "compact")], f),
+                         {"files_down": 2, "files_start": 1, "files_stop": 0, "files_down_kept": 1})
+        # to a rank that is over the line too
+        self.assertEqual(self.line_counts([("Ghost", "sev")], f)["files_start"], 0)
+        prof = [snap_file("Film C", "Film.C.2020.1080p.BluRay.x265-ZZNEW", "ZZNEW")]
+        self.assertEqual(self.line_counts([("ZZNEW", "qxr")], prof)["files_stop"], 1)
+
+    def test_the_owners_own_format_counts_in_the_whole_score(self):
+        """1.1.9 (P3-6): points of a format only the arr has can keep a file over its line"""
+        f = [snap_file("Film A", "Film.A.2020.1080p.BluRay.x265-Ghost", "Ghost")]
+        cf = {"name": "Mine", "specifications": [{"name": "m", "implementation": "ReleaseTitleSpecification", "negate": False,
+                                                  "required": True, "fields": [{"name": "value", "value": "BluRay"}]}]}
+        own = {"scores": {"1080p": {"Mine": 9000}}, "formats": [cf]}
+        self.assertTrue(T.snapshot_foreign(own))
+        self.assertEqual(self.line_counts([("Ghost", "compact")], f, own=own)["files_down_kept"], 1)
+
     def test_new_group_into_qxr_scores_up_only_where_involved(self):
         self.write_snaps()
         r = T.what_if(self.model, [("ZZNEW", "qxr")])
         res = r["instances"]["radarr"]
         self.assertEqual(res["counts"], {"files_up": 1, "files_down": 0, "grabs_up": 1, "grabs_down": 0,
                                          "files_checked": 1, "grabs_checked": 1, "files_changed": 1,
-                                         "grabs_changed": 1, "files_stacked": 0, "grabs_stacked": 0})
+                                         "grabs_changed": 1, "files_stacked": 0, "grabs_stacked": 0,
+                                         "files_start": 0, "files_stop": 1, "files_down_kept": 0})
         f = res["files"][0]
         self.assertEqual((f["title"], f["from"], f["to"]), ("New Group Film", "(no rank)", "x265 QxR"))
         self.assertGreater(f["score_to"], f["score_from"])

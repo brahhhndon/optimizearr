@@ -96,6 +96,18 @@ class EstimateCacheTests(unittest.TestCase):
         self.assertEqual(fresh, second)
         self.assertGreater(fresh["instances"]["radarr"]["files"], 0)
 
+    def test_a_file_is_matched_by_its_stored_quality(self):
+        """1.1.9: as FILES DEMOTED does: the source the arr stored, not only what the file's name says"""
+        f = {"name": "Film.2020.1080p.x265-QxR", "group": "QxR", "size": 2 * 1024 ** 3, "res": 1080, "src": "webdl"}
+        self.assertEqual((T.listed_kw(f)["source"], "modifier" in T.listed_kw(f)), ("webdl", False))
+        self.assertEqual(T.listed_kw(dict(f, src="blurayraw"))["modifier"], 5)
+        self.assertNotIn("source", T.listed_kw(dict(f, src=None)))
+        ctx = T._demotion_ctx(f)
+        self.assertEqual({k: v for k, v in T.listed_kw(f).items() if k in ctx}, {k: v for k, v in ctx.items() if k in T.listed_kw(f)})
+        web = {"name": "Mine", "specifications": [spec("SourceSpecification", 7, required=True)]}
+        got = {src: bool(T.evaluate([web], f["name"], "radarr", **T.listed_kw(dict(f, src=src)))) for src in ("webdl", "bluray")}
+        self.assertEqual(got, {"webdl": True, "bluray": False})
+
     def test_cache_is_used_and_dropped_when_formats_change(self):
         self.run_est()
         calls = []

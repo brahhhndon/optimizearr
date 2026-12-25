@@ -74,6 +74,29 @@ class Matcher(Base):
         self.assertLess(seen[0], 1.5 * len(T.Builder(self.model, "radarr").build()["cfs"]))
 
 
+class Staged(Base):
+    def test_what_if_starts_from_what_is_staged(self):
+        """1.1.9 (P3-6): the same answer as after those changes, from the arrtool run and in this process; the page says so"""
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "sev", "value": "100"})
+        m = self.svc._staged_model(self.svc.pending_edits())
+        want = json.loads(json.dumps(T.what_if(m, [("SEV", "qxr")], self.svc.state_dir, limit=100, library="radarr")))
+        self.assertNotEqual(want["instances"]["radarr"]["counts"], self.in_process("SEV", "qxr", "radarr")["instances"]["radarr"]["counts"])
+        self.svc.runner = RealRunner()
+        for runner in (RealRunner(), None):
+            self.svc.runner = runner
+            self.svc._org_cache = {}
+            got = self.svc.what_if("SEV", "qxr", "radarr")
+            self.assertEqual(json.loads(json.dumps(got["instances"])), want["instances"], runner)
+            self.assertEqual(got["staged"], 1)
+        self.assertIn("on top of your", S.render_whatif(got, [], "SEV", "qxr", lib="radarr"))
+
+    def test_a_staged_move_of_the_same_group_is_the_answer_not_the_start(self):
+        self.svc.stage({"kind": "move", "group": "SEV", "tier": "qxr", "instance": "radarr"})
+        model, edits = self.svc.whatif_model("sev", "radarr")
+        self.assertEqual((edits, model.d_for("radarr") == self.model.d_for("radarr")), ([], True))
+        self.assertEqual(len(self.svc.whatif_model("NTb", "radarr")[1]), 1)
+
+
 class Command(Base):
     def test_out_writes_the_same_answer_as_json(self):
         out = os.path.join(self.svc.state_dir, "w.json")
